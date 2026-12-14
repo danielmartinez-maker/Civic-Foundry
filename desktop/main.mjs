@@ -23,17 +23,42 @@ function runSmoke(window) {
   });
   const started = Date.now();
   const probe = async () => {
-    let state = { canvas: false, controls: 0 };
+    let state = {
+      canvas: false,
+      controls: 0,
+      assetsReady: false,
+      assetDiagnostics: [],
+    };
     try {
-      state = await window.webContents.executeJavaScript(
-        "({ canvas: !!document.querySelector('canvas'), controls: document.querySelectorAll('[data-testid]').length })",
-      );
+      // Atlas preload is asynchronous; the renderer exposes its diagnostics once loading settles.
+      state = await window.webContents.executeJavaScript(`(async () => {
+        const renderer = window.__civicApp?.renderer;
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        if (renderer?.preloadAssets) await Promise.race([renderer.preloadAssets(), wait(15000)]);
+        // Give the render loop a few frames to build the sprite scene from the loaded atlases.
+        let stats = renderer?.debugSceneStats ? renderer.debugSceneStats() : null;
+        for (let i = 0; i < 40 && stats && stats.terrainSprites === 0; i += 1) {
+          await wait(250);
+          stats = renderer.debugSceneStats();
+        }
+        return {
+          canvas: !!document.querySelector('canvas'),
+          controls: document.querySelectorAll('[data-testid]').length,
+          assetsReady: !!renderer && !!stats && stats.atlasGeneration > 0,
+          assetStats: stats,
+          assetDiagnostics: renderer?.assetDiagnostics ? [...renderer.assetDiagnostics()] : [],
+        };
+      })()`);
     } catch (error) {
       errors.push(String(error));
     }
-    const ready = state.canvas && state.controls > 0;
+    const ready = state.canvas && state.controls > 0 && state.assetsReady;
     if (ready || errors.length > 0 || Date.now() - started > SMOKE_TIMEOUT_MS) {
-      const ok = ready && errors.length === 0;
+      const ok =
+        ready &&
+        errors.length === 0 &&
+        state.assetDiagnostics.length === 0 &&
+        (state.assetStats?.terrainSprites ?? 0) > 0;
       console.log(
         `CIVIC_FOUNDRY_DESKTOP_SMOKE_${ok ? "PASS" : "FAIL"} ${JSON.stringify({
           version: app.getVersion(),
@@ -69,9 +94,8 @@ function createWindow() {
 
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
-  window.once("ready-to-show", () => {
-    if (!SMOKE) window.show();
-  });
+  // Smoke runs show the window too: a hidden window never paints, so no sprites would be drawn.
+  window.once("ready-to-show", () => window.show());
   if (SMOKE) runSmoke(window);
   void window.loadFile(join(root, "dist", "index.html"));
   return window;
