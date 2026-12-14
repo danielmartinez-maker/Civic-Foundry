@@ -151,6 +151,10 @@ Coverage includes:
 
 `tests/urban-fabric-fuzz.test.ts` uses fixed seeds and repeated controlled mutation attempts to expose topology/reference drift. After each operation the graph must validate and remain reconstructable from its snapshot; controlled land accounting must remain conserved within the accepted tolerance.
 
+### Live Urban Fabric loop
+
+`tests/urban-fabric-runtime-authority.test.ts` proves the lifecycle, renovation/adaptive-reuse, property-market, and highest-and-best-use passes advance from the kernel tick in a seeded city; that twin runs are byte-identical; that save → load → continue equals uninterrupted simulation; that an injected failure rolls back the whole tick; that site assembly executes atomically through the cadastral mutation boundary; and that a 4,000-tick soak preserves cadastral, canonical-building, and property invariants.
+
 ### Zoning, massing, development, and lifecycle
 
 Coverage includes:

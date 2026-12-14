@@ -47,13 +47,15 @@ Private development is intended to depend on feasibility and market conditions, 
 
 Urban Fabric supports building condition, effective age, maintenance need, deterioration, renovation/adaptive reuse, distress, redevelopment, demolition, and grandfathered/nonconforming behavior. Redevelopment is constrained by economics and displacement/relocation safeguards.
 
+Buildings age every 50 ticks, renovation projects advance every 10 ticks, and an annual (250-tick) market pass evaluates highest-and-best-use and starts renovation or adaptive reuse when that beats holding. See [Known Issues](Known-Issues-and-Technical-Debt.md#urban-fabric-live-loop--now-driven-by-the-kernel-tick) for cadence details and remaining gaps.
+
 ## Parcel mutation
 
 Supported legal operations include split, assembly, right-of-way dedication, and easement create/remove. Runtime mutations must coordinate cadastre, parcel zoning, canonical buildings, property holdings, and the derived legacy-lot projection transactionally.
 
 ## Property state
 
-Current Urban Fabric property systems track live parcel holdings and historical transactions. Historical records should survive later parcel changes and may reference retired parcel IDs only when cadastral lineage validates that history.
+Current Urban Fabric property systems track live parcel holdings and historical transactions. Built parcels receive a deterministic original-owner holding that the annual market pass revalues; assembly acquisitions are recorded as `assembly` transactions. Historical records should survive later parcel changes and may reference retired parcel IDs only when cadastral lineage validates that history.
 
 ## Boundary with transportation
 

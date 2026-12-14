@@ -146,6 +146,22 @@ Renovation/adaptive reuse and redevelopment are constrained by zoning, project e
 
 Site assembly is evaluated only when the geometric/economic uplift exceeds acquisition friction and remains bounded to deterministic parcel sets.
 
+### Live kernel scheduling
+
+`SimulationCore` registers three kernel systems after the inherited `legacy-v7-city` system, so they read freshly refreshed city snapshots in the same tick:
+
+```text
+legacy-v7-city            every tick
+  → urban-fabric.renovation  every 10 ticks   advance renovation / adaptive-reuse projects
+  → urban-fabric.lifecycle   every 50 ticks   age standing BuildingV2 (BuildingLifecycleSystem)
+  → urban-fabric.market      every 250 ticks  property holdings → highest-and-best-use →
+                                              renovation / adaptive-reuse starts → assembly search
+```
+
+Each lifecycle and market pass first re-runs the canonical building projection so the `BuildingV2` store is current regardless of how `step()` calls are chunked. Passes iterate canonical IDs in ordinal order and are pure functions of authoritative state; they draw no random stream because kernel RNG state is not part of Save V9. Writes go only through `BuildingSystem.restoreV2`, `PropertyMarketSystem`, and — for legal-land changes — `CadastralRuntimeMutationService`. Because the passes run inside the kernel tick, the registered authoritative transaction checkpoint rolls back the entire tick on failure.
+
+Property holdings are established for parcels carrying a canonical building (deterministic original owner `owner:<parcelId>`), revalued annually from land plus stabilized improvement value net of maintenance backlog, and released again when the parcel no longer carries a building and has no transaction history, so a cleared parcel is not left protected against legacy re-zoning. Highest-and-best-use compares hold, renovation, adaptive reuse, the inherited redevelopment opportunity's residual land value, and site assembly. Renovation and adaptive reuse are started by the market pass; redevelopment remains owned by the inherited redevelopment execution pipeline; site assembly is evaluated but executed only through the explicit `SimulationCore.executeSiteAssembly()` path (see the wiki known-issues page for why it is not automatic).
+
 ## Property market
 
 `PropertyMarketSystem` owns canonical current parcel holdings and recorded property transactions for the Urban Fabric layer. Transactions validate ownership and commit atomically across multi-parcel transfers.

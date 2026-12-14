@@ -50,6 +50,10 @@ Persists canonical physical building state, including parcel references, footpri
 
 Persists authoritative property holdings and transactions used by the Urban Fabric property market. Every persisted parcel reference is validated during hydration.
 
+### Live Urban Fabric state
+
+The live Urban Fabric kernel passes (lifecycle, renovation/adaptive reuse, property holdings, highest-and-best-use) persist exclusively through the fields above: lifecycle, project, and entitlement changes live on `buildingsV2`, and holdings/reservation values live on `propertyMarket`. They introduce no new persisted field, and they draw no kernel random stream, so save → load → continue reproduces uninterrupted simulation.
+
 ## V9 hydration order
 
 `hydrateCoreV9()` restores in this order:
