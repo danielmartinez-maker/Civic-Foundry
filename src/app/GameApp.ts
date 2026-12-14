@@ -8,6 +8,7 @@ import { mapTransitOverlay, type TransitOverlayMode } from '../rendering/Transit
 import type { ServiceDepartment } from '../data/services.ts';
 import type { TransitMode } from '../data/transit.ts';
 import { collectHudMetrics, HudView } from '../ui/Hud.ts';
+import { crashSeverityForIncident } from '../simulation/transportation/TransportNetworkStore.ts';
 import { inspectCell, inspectTransitLine, inspectTransitVehicle, type Inspection } from '../ui/Inspector.ts';
 import { ToolController, type ToolId } from '../ui/ToolController.ts';
 import { collectTransitPanelState, TransitPanelController } from '../ui/TransitPanel.ts';
@@ -118,6 +119,7 @@ export class GameApp {
   private lastTransitStatusTick = -1;
   private openDockTab: DockTab | null = null;
   private notificationTimer = 0;
+  private lastAnnouncedCrashTick = -1;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -511,6 +513,7 @@ export class GameApp {
       if (ticks > 0) {
         this.tickAccumulator -= ticks;
         this.core.step(ticks);
+        this.announceCrashes();
       }
     }
     this.hud.update(collectHudMetrics(this.core));
@@ -619,6 +622,19 @@ export class GameApp {
     });
     this.updateSpeedButtons();
     this.renderTransitPanel();
+  }
+
+  /** Major and severe crashes close lanes and pull responders, so tell the player. */
+  private announceCrashes(): void {
+    const fresh = this.core.transportation3R.incidents.active().filter((incident) => {
+      const severity = crashSeverityForIncident(incident);
+      return incident.startTick > this.lastAnnouncedCrashTick && (severity === 'major' || severity === 'severe');
+    });
+    const latest = fresh.at(-1);
+    if (!latest) return;
+    this.lastAnnouncedCrashTick = Math.max(...fresh.map((incident) => incident.startTick));
+    const severity = crashSeverityForIncident(latest);
+    this.flash(severity === 'severe' ? 'Severe crash: road closed, responders dispatched' : 'Crash: lanes blocked, responders dispatched', 'error');
   }
 
   private flash(message: string, kind: 'ok' | 'error'): void {

@@ -53,7 +53,16 @@ import type {
   WorldGeneratedPayload,
   WorldMigratedTo1RPayload,
 } from "../../world/foundation/WorldFoundationTypes.ts";
-import { Transportation3RRuntime } from "../transportation/TransportNetworkStore.ts";
+import {
+  MANAGED_PARKING_PREFIX,
+  Transportation3RRuntime,
+  crashSeverityForIncident,
+  deriveParkingFacilities,
+  type ParkingFacility,
+  type TransportationIncident,
+} from "../transportation/TransportNetworkStore.ts";
+import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
+import type { TripPurpose } from "../traffic/TripGenerationSystem.ts";
 import { MovementAwareIntersectionAdapter } from "../traffic/IntersectionSystem.ts";
 import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
 import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
@@ -147,6 +156,21 @@ function footprintsMatchWithinTolerance(
     CANONICAL_BUILDING_FOOTPRINT_TOLERANCE_M2
   );
 }
+
+const PARKING_DWELL_TICKS: Readonly<Record<TripPurpose, number>> =
+  Object.freeze({
+    commute: 480,
+    shopping: 120,
+  });
+const PARKING_SWEEP_INTERVAL_TICKS = 100;
+const PARKING_INVENTORY_INTERVAL_TICKS = 20;
+const CRASH_RESPONSE_RADIUS_CELLS = 6;
+const CARDINAL_OFFSETS = Object.freeze([
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+] as const);
 
 export class SimulationCore extends LegacySimulationCore {
   readonly world: WorldFoundation;
@@ -357,13 +381,109 @@ export class SimulationCore extends LegacySimulationCore {
         this.economyDomain.freightVehicles.edgeLoads(),
       ),
     );
-    for (const outcome of this.traffic.recentOutcomes) {
-      this.transportation3R.parking.release(`trip:${outcome.tripId}`);
-    }
+    this.advanceParking();
+    for (const crash of this.transportation3R.generateCrashes({
+      seed: this.seed,
+      tick: this.clock.tick,
+      edgeMetrics: this.traffic.edgeMetrics,
+    }))
+      this.dispatchCrashResponse(crash);
     this.transportation3R.updateCosts(
       this.transportationGraph,
       this.traffic.edgeMetrics,
       this.clock.tick,
+    );
+  }
+
+  /**
+   * 3R.6 parking lifecycle: arriving cars park for a purpose-specific dwell,
+   * failed trips free their space at once, dwell expiries vacate spaces, and
+   * the explicit inventory follows the built city.
+   */
+  private advanceParking(): void {
+    const parking = this.transportation3R.parking;
+    const tick = this.clock.tick;
+    for (const outcome of this.traffic.recentOutcomes) {
+      const vehicleId = `trip:${outcome.tripId}`;
+      if (parking.isParked(vehicleId)) continue;
+      if (outcome.success)
+        parking.scheduleRelease(
+          vehicleId,
+          tick + PARKING_DWELL_TICKS[outcome.purpose],
+        );
+      else parking.release(vehicleId);
+    }
+    parking.releaseDue(tick);
+    if (tick % PARKING_SWEEP_INTERVAL_TICKS === 0) {
+      const enRoute = new Set(
+        this.traffic.activeVehicles.map((vehicle) => `trip:${vehicle.tripId}`),
+      );
+      for (const vehicleId of parking.reservedVehicleIds()) {
+        if (
+          vehicleId.startsWith("trip:") &&
+          !parking.isParked(vehicleId) &&
+          !enRoute.has(vehicleId)
+        )
+          parking.release(vehicleId);
+      }
+    }
+    if (tick % PARKING_INVENTORY_INTERVAL_TICKS === 0)
+      parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+  }
+
+  private parkingInventory(): ParkingFacility[] {
+    const facilities: ParkingFacility[] = [];
+    for (const building of this.buildings.occupied()) {
+      const definition = definitionForBuilding(building);
+      let curbFrontageCells = 0;
+      for (const [dx, dy] of CARDINAL_OFFSETS) {
+        const road = this.roads.get(building.x + dx, building.y + dy);
+        if (road && road.type !== "arterial") curbFrontageCells++;
+      }
+      facilities.push(
+        ...deriveParkingFacilities({
+          id: building.id,
+          zone: building.zone as "residential" | "commercial" | "industrial",
+          intensity: definition.intensity,
+          residentCapacity: definition.residentCapacity,
+          jobCapacity: definition.jobCapacity,
+          curbFrontageCells,
+        }),
+      );
+    }
+    return facilities;
+  }
+
+  /** 3R.7: crashes become service incidents at the nearest occupied building. */
+  private dispatchCrashResponse(crash: TransportationIncident): void {
+    if (
+      crash.requiredResponse !== "police" &&
+      crash.requiredResponse !== "medical"
+    )
+      return;
+    const anchor = this.transportation3R.segmentAnchorCell(crash.segmentId);
+    if (!anchor) return;
+    let nearest: ReturnType<typeof this.buildings.occupied>[number] | undefined;
+    let nearestDistance = CRASH_RESPONSE_RADIUS_CELLS + 1;
+    for (const building of this.buildings.occupied()) {
+      const distance =
+        Math.abs(building.x - anchor.x) + Math.abs(building.y - anchor.y);
+      if (
+        distance < nearestDistance ||
+        (distance === nearestDistance && nearest && building.id < nearest.id)
+      ) {
+        nearest = building;
+        nearestDistance = distance;
+      }
+    }
+    if (!nearest) return;
+    const severity = crashSeverityForIncident(crash);
+    this.incidents.createIncident(
+      crash.requiredResponse,
+      nearest,
+      severity === "severe" ? 0.9 : severity === "major" ? 0.6 : 0.3,
+      this.clock.tick,
+      this.serviceDispatch,
     );
   }
 
@@ -458,12 +578,7 @@ export class SimulationCore extends LegacySimulationCore {
   }
 
   private parkingState(destinationBuildingId: string) {
-    const hasExplicitParking = this.transportation3R.parking
-      .snapshot()
-      .facilities.some(
-        (facility) => facility.destinationId === destinationBuildingId,
-      );
-    return hasExplicitParking
+    return this.transportation3R.parking.hasDestination(destinationBuildingId)
       ? this.transportation3R.parking.destinationState(destinationBuildingId)
       : null;
   }

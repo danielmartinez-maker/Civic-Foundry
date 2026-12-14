@@ -27,13 +27,14 @@ Current milestone status:
 - 1R — World Foundation 2.0: **Implemented**
 - 2R — Urban Fabric 2.0: **Implemented**
 - Desktop GPU runtime: **Implemented**
-- 3R — Transportation Engine 2.0: **Target / next major authority replacement**
+- 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, dynamic routing, generalized cost, parking inventory, crashes, Save V10)
+- 4R — Civic Institutions: **Target / next major authority replacement**
 
 The default persistence envelope remains:
 
 ```text
-saveVersion: 9
-gameVersion: 0.9.0-urban-fabric
+saveVersion: 10
+gameVersion: 0.10.0-transportation-3r
 ```
 
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.
@@ -46,7 +47,8 @@ Civic Foundry uses one authoritative owner per fact.
 - `CadastralGraph` is the canonical legal-land authority for parcels, topology, frontage/access, easements, ownership identity, and lineage.
 - `LotSystem` is a derived compatibility facade for inherited cell-based consumers; it is not a second land authority.
 - Canonical Urban Fabric building state is represented by `BuildingV2`; inherited building records remain only where compatibility still requires them.
-- Save V9 is the current accepted Urban Fabric persistence envelope.
+- Save V10 is the current persistence envelope: Save V9 Urban Fabric state plus the `transportation3R` authority (intersections, dynamic routing, incidents, parking).
+- `Transportation3RRuntime` owns routing, intersection control, parking and road incidents for the live core; the frozen V7 oracle keeps legacy transportation.
 - Current transportation, transit, economy, housing, services, utilities, tax, and treasury systems remain playable through compatibility seams where their deeper 2.0 replacements have not yet earned authority.
 - `GpuWorldRenderer` is presentation-only. It reads authoritative state and cannot manufacture simulation outcomes or save facts.
 - Electron owns window/application hosting, not simulation state.

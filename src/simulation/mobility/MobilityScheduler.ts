@@ -109,6 +109,8 @@ const CARDINAL = [
   [-1, 0],
 ] as const;
 
+const UNMET_COST_SENTINEL = -1;
+
 export class MobilityScheduler {
   readonly multimodalGraph = new MultimodalRoutingGraph();
   readonly journeyPlanner = new JourneyPlanner();
@@ -270,8 +272,17 @@ export class MobilityScheduler {
 
   snapshotState(): MobilitySchedulerStateSnapshot {
     return Object.freeze({
+      // Unmet trips carry an infinite cost in memory; saves only hold finite numbers,
+      // so encode it as -1 (real costs are never negative) and decode on restore.
       decisions: Object.freeze(
-        this.decisions.map((decision) => Object.freeze({ ...decision })),
+        this.decisions.map((decision) =>
+          Object.freeze({
+            ...decision,
+            chosenCost: Number.isFinite(decision.chosenCost)
+              ? decision.chosenCost
+              : UNMET_COST_SENTINEL,
+          }),
+        ),
       ),
       crowdingPenaltyTicks: this.crowdingPenaltyTicks,
       fiscalOperatingCursor: this.fiscalOperatingCursor,
@@ -295,7 +306,17 @@ export class MobilityScheduler {
     }
     this.decisions.length = 0;
     this.decisions.push(
-      ...state.decisions.map((decision) => Object.freeze({ ...decision })),
+      ...state.decisions.map((decision) =>
+        Object.freeze({
+          ...decision,
+          chosenCost:
+            decision.chosenCost === UNMET_COST_SENTINEL ||
+            decision.chosenCost === null ||
+            !Number.isFinite(decision.chosenCost)
+              ? Number.POSITIVE_INFINITY
+              : decision.chosenCost,
+        }),
+      ),
     );
     this.crowdingPenaltyTicks = state.crowdingPenaltyTicks;
     this.fiscalOperatingCursor = state.fiscalOperatingCursor;

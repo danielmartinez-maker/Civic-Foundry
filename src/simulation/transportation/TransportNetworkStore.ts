@@ -1,14 +1,42 @@
-import { ALL_VEHICLE_PERMISSIONS, type Carriageway, type CarriagewayId, type JunctionId, type Lane, type LaneId, type LaneOperatingState, type RoadSegment, type TransportMutationResult, type TransportNetworkAuthority, type TransportNetworkSnapshot, type TurnMovement, type TurnMovementId, type VehiclePermissionMask } from './TransportNetworkTypes.ts';
-import type { RoadSystem } from '../../world/roads/RoadSystem.ts';
-import type { EdgeTrafficMetric } from '../traffic/TrafficSystem.ts';
-import type { RouteResult } from '../traffic/PathfindingSystem.ts';
-import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
-import { type DynamicRouteOptions, DynamicRoutingSystem, GeneralizedTravelCostSystem } from './MovementAwarePathfindingSystem.ts';
-import { IntersectionControlSystem } from '../traffic/IntersectionSystem.ts';
-import { buildLaneGroups } from './LaneGroupBuilder.ts';
-import { type LegacyAuthorityProjection, LegacyRoadNetworkAdapter } from './LegacyRoadNetworkAdapter.ts';
-import { LegacyTransportationGraphAdapter } from './LegacyTransportationGraphAdapter.ts';
-import { buildRoutingTopology, type RoutingTopology } from './RoutingTopology.ts';
+import {
+  ALL_VEHICLE_PERMISSIONS,
+  type Carriageway,
+  type CarriagewayId,
+  type JunctionId,
+  type Lane,
+  type LaneId,
+  type LaneOperatingState,
+  type RoadSegment,
+  type TransportMutationResult,
+  type TransportNetworkAuthority,
+  type TransportNetworkSnapshot,
+  type TurnMovement,
+  type TurnMovementId,
+  type VehiclePermissionMask,
+} from "./TransportNetworkTypes.ts";
+import type { RoadSystem } from "../../world/roads/RoadSystem.ts";
+import type { EdgeTrafficMetric } from "../traffic/TrafficSystem.ts";
+import type { RouteResult } from "../traffic/PathfindingSystem.ts";
+import type {
+  TransportationEdge,
+  TransportationGraph,
+} from "../traffic/TransportationGraph.ts";
+import {
+  type DynamicRouteOptions,
+  DynamicRoutingSystem,
+  GeneralizedTravelCostSystem,
+} from "./MovementAwarePathfindingSystem.ts";
+import { IntersectionControlSystem } from "../traffic/IntersectionSystem.ts";
+import { buildLaneGroups } from "./LaneGroupBuilder.ts";
+import {
+  type LegacyAuthorityProjection,
+  LegacyRoadNetworkAdapter,
+} from "./LegacyRoadNetworkAdapter.ts";
+import { LegacyTransportationGraphAdapter } from "./LegacyTransportationGraphAdapter.ts";
+import {
+  buildRoutingTopology,
+  type RoutingTopology,
+} from "./RoutingTopology.ts";
 
 function requireId(value: string, label: string): void {
   if (value.length === 0) throw new Error(`${label} id must not be empty`);
@@ -23,24 +51,39 @@ function requireNonNegative(value: number, label: string): void {
   if (value < 0) throw new Error(`${label} must be non-negative`);
 }
 
-function requirePermissionMask(mask: VehiclePermissionMask, label: string): void {
-  if (!Number.isInteger(mask) || mask < 0 || (mask & ~ALL_VEHICLE_PERMISSIONS) !== 0) {
+function requirePermissionMask(
+  mask: VehiclePermissionMask,
+  label: string,
+): void {
+  if (
+    !Number.isInteger(mask) ||
+    mask < 0 ||
+    (mask & ~ALL_VEHICLE_PERMISSIONS) !== 0
+  ) {
     throw new Error(`${label} contains invalid vehicle permissions`);
   }
 }
 
-function indexedById<T extends { id: string }>(items: readonly T[], label: string): Map<string, T> {
+function indexedById<T extends { id: string }>(
+  items: readonly T[],
+  label: string,
+): Map<string, T> {
   const result = new Map<string, T>();
   for (const item of items) {
     requireId(item.id, label);
-    if (result.has(item.id)) throw new Error(`Duplicate ${label} id: ${item.id}`);
+    if (result.has(item.id))
+      throw new Error(`Duplicate ${label} id: ${item.id}`);
     result.set(item.id, item);
   }
   return result;
 }
 
-function requireUniqueReferences(values: readonly string[], label: string): void {
-  if (new Set(values).size !== values.length) throw new Error(`${label} contains duplicate references`);
+function requireUniqueReferences(
+  values: readonly string[],
+  label: string,
+): void {
+  if (new Set(values).size !== values.length)
+    throw new Error(`${label} contains duplicate references`);
 }
 
 function compareId<T extends { id: string }>(a: T, b: T): number {
@@ -50,30 +93,44 @@ function compareId<T extends { id: string }>(a: T, b: T): number {
 function copySegment(segment: RoadSegment): RoadSegment {
   return {
     ...segment,
-    carriagewayIds: [...segment.carriagewayIds].sort((a, b) => a.localeCompare(b)),
+    carriagewayIds: [...segment.carriagewayIds].sort((a, b) =>
+      a.localeCompare(b),
+    ),
     ...(segment.sourceLegacyCells
-      ? { sourceLegacyCells: [...segment.sourceLegacyCells].sort((a, b) => a.localeCompare(b)) }
+      ? {
+          sourceLegacyCells: [...segment.sourceLegacyCells].sort((a, b) =>
+            a.localeCompare(b),
+          ),
+        }
       : {}),
   };
 }
 
-function copyCarriageway(carriageway: Carriageway, laneById: ReadonlyMap<string, Lane>): Carriageway {
+function copyCarriageway(
+  carriageway: Carriageway,
+  laneById: ReadonlyMap<string, Lane>,
+): Carriageway {
   return {
     ...carriageway,
     laneIds: [...carriageway.laneIds].sort((a, b) => {
       const aLane = laneById.get(a);
       const bLane = laneById.get(b);
-      if (aLane && bLane && aLane.ordinal !== bLane.ordinal) return aLane.ordinal - bLane.ordinal;
+      if (aLane && bLane && aLane.ordinal !== bLane.ordinal)
+        return aLane.ordinal - bLane.ordinal;
       return a.localeCompare(b);
     }),
   };
 }
 
-function copyMovement(movement: TurnMovement, laneById: ReadonlyMap<string, Lane>): TurnMovement {
+function copyMovement(
+  movement: TurnMovement,
+  laneById: ReadonlyMap<string, Lane>,
+): TurnMovement {
   const laneOrder = (a: string, b: string): number => {
     const aLane = laneById.get(a);
     const bLane = laneById.get(b);
-    if (aLane && bLane && aLane.ordinal !== bLane.ordinal) return aLane.ordinal - bLane.ordinal;
+    if (aLane && bLane && aLane.ordinal !== bLane.ordinal)
+      return aLane.ordinal - bLane.ordinal;
     return a.localeCompare(b);
   };
   return {
@@ -83,24 +140,34 @@ function copyMovement(movement: TurnMovement, laneById: ReadonlyMap<string, Lane
   };
 }
 
-function canonicalizeAuthority(authority: TransportNetworkAuthority): TransportNetworkAuthority {
+function canonicalizeAuthority(
+  authority: TransportNetworkAuthority,
+): TransportNetworkAuthority {
   const lanes = authority.lanes.map((lane) => ({ ...lane })).sort(compareId);
   const laneById = new Map(lanes.map((lane) => [lane.id, lane]));
   return {
-    junctions: authority.junctions.map((junction) => ({ ...junction })).sort(compareId),
+    junctions: authority.junctions
+      .map((junction) => ({ ...junction }))
+      .sort(compareId),
     segments: authority.segments.map(copySegment).sort(compareId),
-    carriageways: authority.carriageways.map((item) => copyCarriageway(item, laneById)).sort(compareId),
+    carriageways: authority.carriageways
+      .map((item) => copyCarriageway(item, laneById))
+      .sort(compareId),
     lanes,
-    movements: authority.movements.map((item) => copyMovement(item, laneById)).sort(compareId),
+    movements: authority.movements
+      .map((item) => copyMovement(item, laneById))
+      .sort(compareId),
   };
 }
 
-export function validateTransportAuthority(authority: TransportNetworkAuthority): void {
-  const junctions = indexedById(authority.junctions, 'junction');
-  const segments = indexedById(authority.segments, 'segment');
-  const carriageways = indexedById(authority.carriageways, 'carriageway');
-  const lanes = indexedById(authority.lanes, 'lane');
-  indexedById(authority.movements, 'movement');
+export function validateTransportAuthority(
+  authority: TransportNetworkAuthority,
+): void {
+  const junctions = indexedById(authority.junctions, "junction");
+  const segments = indexedById(authority.segments, "segment");
+  const carriageways = indexedById(authority.carriageways, "carriageway");
+  const lanes = indexedById(authority.lanes, "lane");
+  indexedById(authority.movements, "movement");
 
   for (const junction of authority.junctions) {
     requireFinite(junction.x, `Junction ${junction.id} x`);
@@ -108,44 +175,77 @@ export function validateTransportAuthority(authority: TransportNetworkAuthority)
   }
 
   for (const segment of authority.segments) {
-    if (!junctions.has(segment.startJunctionId) || !junctions.has(segment.endJunctionId)) {
+    if (
+      !junctions.has(segment.startJunctionId) ||
+      !junctions.has(segment.endJunctionId)
+    ) {
       throw new Error(`Segment ${segment.id} references a missing junction`);
     }
     if (segment.startJunctionId === segment.endJunctionId) {
       throw new Error(`Segment ${segment.id} endpoints must be distinct`);
     }
-    requireUniqueReferences(segment.carriagewayIds, `Segment ${segment.id} carriageways`);
+    requireUniqueReferences(
+      segment.carriagewayIds,
+      `Segment ${segment.id} carriageways`,
+    );
     requireFinite(segment.lengthMeters, `Segment ${segment.id} length`);
-    if (segment.lengthMeters <= 0) throw new Error(`Segment ${segment.id} length must be positive`);
+    if (segment.lengthMeters <= 0)
+      throw new Error(`Segment ${segment.id} length must be positive`);
     requireNonNegative(segment.speedLimitKph, `Segment ${segment.id} speed`);
     requireFinite(segment.condition, `Segment ${segment.id} condition`);
     for (const carriagewayId of segment.carriagewayIds) {
       const carriageway = carriageways.get(carriagewayId);
       if (!carriageway || carriageway.segmentId !== segment.id) {
-        throw new Error(`Segment ${segment.id} references invalid carriageway ${carriagewayId}`);
+        throw new Error(
+          `Segment ${segment.id} references invalid carriageway ${carriagewayId}`,
+        );
       }
     }
   }
 
   for (const carriageway of authority.carriageways) {
     const segment = segments.get(carriageway.segmentId);
-    if (!segment) throw new Error(`Carriageway ${carriageway.id} references missing segment ${carriageway.segmentId}`);
+    if (!segment)
+      throw new Error(
+        `Carriageway ${carriageway.id} references missing segment ${carriageway.segmentId}`,
+      );
     if (!segment.carriagewayIds.includes(carriageway.id)) {
-      throw new Error(`Carriageway ${carriageway.id} is not owned by segment ${segment.id}`);
+      throw new Error(
+        `Carriageway ${carriageway.id} is not owned by segment ${segment.id}`,
+      );
     }
-    const expectedFrom = carriageway.direction === 'forward' ? segment.startJunctionId : segment.endJunctionId;
-    const expectedTo = carriageway.direction === 'forward' ? segment.endJunctionId : segment.startJunctionId;
-    if (carriageway.fromJunctionId !== expectedFrom || carriageway.toJunctionId !== expectedTo) {
-      throw new Error(`Carriageway ${carriageway.id} endpoints do not match its segment orientation`);
+    const expectedFrom =
+      carriageway.direction === "forward"
+        ? segment.startJunctionId
+        : segment.endJunctionId;
+    const expectedTo =
+      carriageway.direction === "forward"
+        ? segment.endJunctionId
+        : segment.startJunctionId;
+    if (
+      carriageway.fromJunctionId !== expectedFrom ||
+      carriageway.toJunctionId !== expectedTo
+    ) {
+      throw new Error(
+        `Carriageway ${carriageway.id} endpoints do not match its segment orientation`,
+      );
     }
-    requireUniqueReferences(carriageway.laneIds, `Carriageway ${carriageway.id} lanes`);
+    requireUniqueReferences(
+      carriageway.laneIds,
+      `Carriageway ${carriageway.id} lanes`,
+    );
     const ordinals = new Set<number>();
     for (const laneId of carriageway.laneIds) {
       const lane = lanes.get(laneId);
       if (!lane || lane.carriagewayId !== carriageway.id) {
-        throw new Error(`Carriageway ${carriageway.id} references invalid lane ${laneId}`);
+        throw new Error(
+          `Carriageway ${carriageway.id} references invalid lane ${laneId}`,
+        );
       }
-      if (ordinals.has(lane.ordinal)) throw new Error(`Duplicate lane ordinal ${lane.ordinal} in carriageway ${carriageway.id}`);
+      if (ordinals.has(lane.ordinal))
+        throw new Error(
+          `Duplicate lane ordinal ${lane.ordinal} in carriageway ${carriageway.id}`,
+        );
       ordinals.add(lane.ordinal);
     }
   }
@@ -153,9 +253,12 @@ export function validateTransportAuthority(authority: TransportNetworkAuthority)
   for (const lane of authority.lanes) {
     const carriageway = carriageways.get(lane.carriagewayId);
     if (!carriageway || !carriageway.laneIds.includes(lane.id)) {
-      throw new Error(`Lane ${lane.id} references invalid carriageway ${lane.carriagewayId}`);
+      throw new Error(
+        `Lane ${lane.id} references invalid carriageway ${lane.carriagewayId}`,
+      );
     }
-    if (!Number.isInteger(lane.ordinal) || lane.ordinal < 0) throw new Error(`Lane ${lane.id} ordinal must be a non-negative integer`);
+    if (!Number.isInteger(lane.ordinal) || lane.ordinal < 0)
+      throw new Error(`Lane ${lane.id} ordinal must be a non-negative integer`);
     requirePermissionMask(lane.permissions, `Lane ${lane.id}`);
     requireNonNegative(lane.baseCapacityPerMinute, `Lane ${lane.id} capacity`);
     requireNonNegative(lane.freeFlowSpeedKph, `Lane ${lane.id} speed`);
@@ -164,32 +267,65 @@ export function validateTransportAuthority(authority: TransportNetworkAuthority)
   for (const movement of authority.movements) {
     const from = carriageways.get(movement.fromCarriagewayId);
     const to = carriageways.get(movement.toCarriagewayId);
-    if (!from || !to) throw new Error(`Movement ${movement.id} references a missing carriageway`);
-    if (!junctions.has(movement.junctionId)) throw new Error(`Movement ${movement.id} references missing junction ${movement.junctionId}`);
+    if (!from || !to)
+      throw new Error(
+        `Movement ${movement.id} references a missing carriageway`,
+      );
+    if (!junctions.has(movement.junctionId))
+      throw new Error(
+        `Movement ${movement.id} references missing junction ${movement.junctionId}`,
+      );
     if (from.toJunctionId !== movement.junctionId) {
-      throw new Error(`Movement ${movement.id} incoming carriageway must terminate at junction ${movement.junctionId}`);
+      throw new Error(
+        `Movement ${movement.id} incoming carriageway must terminate at junction ${movement.junctionId}`,
+      );
     }
     if (to.fromJunctionId !== movement.junctionId) {
-      throw new Error(`Movement ${movement.id} outgoing carriageway must originate at junction ${movement.junctionId}`);
+      throw new Error(
+        `Movement ${movement.id} outgoing carriageway must originate at junction ${movement.junctionId}`,
+      );
     }
-    requireUniqueReferences(movement.fromLaneIds, `Movement ${movement.id} incoming lanes`);
-    requireUniqueReferences(movement.toLaneIds, `Movement ${movement.id} outgoing lanes`);
+    requireUniqueReferences(
+      movement.fromLaneIds,
+      `Movement ${movement.id} incoming lanes`,
+    );
+    requireUniqueReferences(
+      movement.toLaneIds,
+      `Movement ${movement.id} outgoing lanes`,
+    );
     if (movement.fromLaneIds.length === 0 || movement.toLaneIds.length === 0) {
-      throw new Error(`Movement ${movement.id} must reference incoming and outgoing lanes`);
+      throw new Error(
+        `Movement ${movement.id} must reference incoming and outgoing lanes`,
+      );
     }
     for (const laneId of movement.fromLaneIds) {
-      if (!from.laneIds.includes(laneId)) throw new Error(`Movement ${movement.id} incoming lane ${laneId} belongs to the wrong carriageway`);
+      if (!from.laneIds.includes(laneId))
+        throw new Error(
+          `Movement ${movement.id} incoming lane ${laneId} belongs to the wrong carriageway`,
+        );
     }
     for (const laneId of movement.toLaneIds) {
-      if (!to.laneIds.includes(laneId)) throw new Error(`Movement ${movement.id} outgoing lane ${laneId} belongs to the wrong carriageway`);
+      if (!to.laneIds.includes(laneId))
+        throw new Error(
+          `Movement ${movement.id} outgoing lane ${laneId} belongs to the wrong carriageway`,
+        );
     }
     requirePermissionMask(movement.permissions, `Movement ${movement.id}`);
-    requireNonNegative(movement.basePenaltyTicks, `Movement ${movement.id} penalty`);
+    requireNonNegative(
+      movement.basePenaltyTicks,
+      `Movement ${movement.id} penalty`,
+    );
   }
 }
 
 function emptyAuthority(): TransportNetworkAuthority {
-  return { junctions: [], segments: [], carriageways: [], lanes: [], movements: [] };
+  return {
+    junctions: [],
+    segments: [],
+    carriageways: [],
+    lanes: [],
+    movements: [],
+  };
 }
 
 export class TransportNetworkStore {
@@ -197,33 +333,62 @@ export class TransportNetworkStore {
   costEpoch = 0;
   private authority: TransportNetworkAuthority = emptyAuthority();
 
-  replaceAuthority(authority: TransportNetworkAuthority): TransportMutationResult {
+  replaceAuthority(
+    authority: TransportNetworkAuthority,
+  ): TransportMutationResult {
     try {
       validateTransportAuthority(authority);
       const candidate = canonicalizeAuthority(authority);
-      if (JSON.stringify(candidate) === JSON.stringify(this.authority)) return { ok: true, changed: false };
+      if (JSON.stringify(candidate) === JSON.stringify(this.authority))
+        return { ok: true, changed: false };
       this.authority = candidate;
       this.topologyRevision += 1;
       return { ok: true, changed: true };
     } catch (error) {
-      return { ok: false, changed: false, reason: error instanceof Error ? error.message : String(error) };
+      return {
+        ok: false,
+        changed: false,
+        reason: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 
-  setLaneOperatingState(laneId: LaneId, state: LaneOperatingState): TransportMutationResult {
-    return this.mutateLane(laneId, (lane) => lane.operatingState === state ? lane : { ...lane, operatingState: state });
+  setLaneOperatingState(
+    laneId: LaneId,
+    state: LaneOperatingState,
+  ): TransportMutationResult {
+    return this.mutateLane(laneId, (lane) =>
+      lane.operatingState === state ? lane : { ...lane, operatingState: state },
+    );
   }
 
-  setLanePermissions(laneId: LaneId, permissions: VehiclePermissionMask): TransportMutationResult {
-    return this.mutateLane(laneId, (lane) => lane.permissions === permissions ? lane : { ...lane, permissions });
+  setLanePermissions(
+    laneId: LaneId,
+    permissions: VehiclePermissionMask,
+  ): TransportMutationResult {
+    return this.mutateLane(laneId, (lane) =>
+      lane.permissions === permissions ? lane : { ...lane, permissions },
+    );
   }
 
-  setMovementAllowed(movementId: TurnMovementId, allowed: boolean): TransportMutationResult {
-    return this.mutateMovement(movementId, (movement) => movement.allowed === allowed ? movement : { ...movement, allowed });
+  setMovementAllowed(
+    movementId: TurnMovementId,
+    allowed: boolean,
+  ): TransportMutationResult {
+    return this.mutateMovement(movementId, (movement) =>
+      movement.allowed === allowed ? movement : { ...movement, allowed },
+    );
   }
 
-  setMovementPermissions(movementId: TurnMovementId, permissions: VehiclePermissionMask): TransportMutationResult {
-    return this.mutateMovement(movementId, (movement) => movement.permissions === permissions ? movement : { ...movement, permissions });
+  setMovementPermissions(
+    movementId: TurnMovementId,
+    permissions: VehiclePermissionMask,
+  ): TransportMutationResult {
+    return this.mutateMovement(movementId, (movement) =>
+      movement.permissions === permissions
+        ? movement
+        : { ...movement, permissions },
+    );
   }
 
   advanceCostEpoch(): number {
@@ -233,16 +398,23 @@ export class TransportNetworkStore {
 
   snapshot(): TransportNetworkSnapshot {
     const copy = canonicalizeAuthority(this.authority);
-    return { ...copy, topologyRevision: this.topologyRevision, costEpoch: this.costEpoch };
+    return {
+      ...copy,
+      topologyRevision: this.topologyRevision,
+      costEpoch: this.costEpoch,
+    };
   }
 
   restore(snapshot: TransportNetworkSnapshot): void {
     validateTransportAuthority(snapshot);
-    if (!Number.isSafeInteger(snapshot.topologyRevision) || snapshot.topologyRevision < 0) {
-      throw new Error('topologyRevision must be a non-negative safe integer');
+    if (
+      !Number.isSafeInteger(snapshot.topologyRevision) ||
+      snapshot.topologyRevision < 0
+    ) {
+      throw new Error("topologyRevision must be a non-negative safe integer");
     }
     if (!Number.isSafeInteger(snapshot.costEpoch) || snapshot.costEpoch < 0) {
-      throw new Error('costEpoch must be a non-negative safe integer');
+      throw new Error("costEpoch must be a non-negative safe integer");
     }
     const authority: TransportNetworkAuthority = {
       junctions: snapshot.junctions,
@@ -256,36 +428,60 @@ export class TransportNetworkStore {
     this.costEpoch = snapshot.costEpoch;
   }
 
-  private mutateLane(laneId: LaneId, transform: (lane: Lane) => Lane): TransportMutationResult {
+  private mutateLane(
+    laneId: LaneId,
+    transform: (lane: Lane) => Lane,
+  ): TransportMutationResult {
     const current = this.authority.lanes.find((lane) => lane.id === laneId);
-    if (!current) return { ok: false, changed: false, reason: `Unknown lane: ${laneId}` };
+    if (!current)
+      return { ok: false, changed: false, reason: `Unknown lane: ${laneId}` };
     const next = transform(current);
     if (next === current) return { ok: true, changed: false };
     return this.commitTopologyMutation({
       ...this.authority,
-      lanes: this.authority.lanes.map((lane) => lane.id === laneId ? next : lane),
+      lanes: this.authority.lanes.map((lane) =>
+        lane.id === laneId ? next : lane,
+      ),
     });
   }
 
-  private mutateMovement(movementId: TurnMovementId, transform: (movement: TurnMovement) => TurnMovement): TransportMutationResult {
-    const current = this.authority.movements.find((movement) => movement.id === movementId);
-    if (!current) return { ok: false, changed: false, reason: `Unknown movement: ${movementId}` };
+  private mutateMovement(
+    movementId: TurnMovementId,
+    transform: (movement: TurnMovement) => TurnMovement,
+  ): TransportMutationResult {
+    const current = this.authority.movements.find(
+      (movement) => movement.id === movementId,
+    );
+    if (!current)
+      return {
+        ok: false,
+        changed: false,
+        reason: `Unknown movement: ${movementId}`,
+      };
     const next = transform(current);
     if (next === current) return { ok: true, changed: false };
     return this.commitTopologyMutation({
       ...this.authority,
-      movements: this.authority.movements.map((movement) => movement.id === movementId ? next : movement),
+      movements: this.authority.movements.map((movement) =>
+        movement.id === movementId ? next : movement,
+      ),
     });
   }
 
-  private commitTopologyMutation(authority: TransportNetworkAuthority): TransportMutationResult {
+  private commitTopologyMutation(
+    authority: TransportNetworkAuthority,
+  ): TransportMutationResult {
     try {
       validateTransportAuthority(authority);
       this.authority = canonicalizeAuthority(authority);
       this.topologyRevision += 1;
       return { ok: true, changed: true };
     } catch (error) {
-      return { ok: false, changed: false, reason: error instanceof Error ? error.message : String(error) };
+      return {
+        ok: false,
+        changed: false,
+        reason: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 }
@@ -308,6 +504,8 @@ export type ParkingFacility = Readonly<{
 export type ParkingReservation = Readonly<{
   vehicleId: string;
   facilityId: string;
+  /** Tick at which a parked (arrived) vehicle vacates its space; absent while en route. */
+  releaseTick?: number;
 }>;
 
 export type ParkingAuthoritySnapshot = Readonly<{
@@ -360,9 +558,207 @@ function canonicalFacility(input: ParkingFacility): ParkingFacility {
   });
 }
 
+function sameFacility(
+  a: ParkingFacility | undefined,
+  b: ParkingFacility,
+): boolean {
+  return (
+    a !== undefined &&
+    a.destinationId === b.destinationId &&
+    a.capacity === b.capacity &&
+    a.occupied === b.occupied &&
+    a.legal === b.legal &&
+    a.pricePerTrip === b.pricePerTrip &&
+    a.baseSearchTicks === b.baseSearchTicks &&
+    a.curbRegulation === b.curbRegulation
+  );
+}
+
+export type ParkingInventoryBuilding = Readonly<{
+  id: string;
+  zone: "residential" | "commercial" | "industrial";
+  intensity: "low" | "medium" | "high";
+  residentCapacity: number;
+  jobCapacity: number;
+  /** Adjacent road cells that allow curbside parking (local/collector). */
+  curbFrontageCells: number;
+}>;
+
+export const MANAGED_PARKING_PREFIX = "inv:";
+
+const OFF_STREET_RATIO = Object.freeze({ low: 0.6, medium: 0.3, high: 0.12 });
+const OFF_STREET_PRICE = Object.freeze({ low: 0, medium: 1, high: 4 });
+const OFF_STREET_SEARCH = Object.freeze({ low: 1, medium: 2, high: 1 });
+
+/**
+ * Derives the explicit 3R.6 parking inventory for one building: curb spaces
+ * along its parking-legal frontage plus an off-street lot (low/medium
+ * intensity) or structured garage (high intensity). Denser buildings supply
+ * fewer, pricier spaces per trip end, so scarcity concentrates downtown.
+ */
+export function deriveParkingFacilities(
+  building: ParkingInventoryBuilding,
+): ParkingFacility[] {
+  const facilities: ParkingFacility[] = [];
+  const curbCapacity = Math.max(0, Math.floor(building.curbFrontageCells)) * 2;
+  if (curbCapacity > 0) {
+    const commercial = building.zone === "commercial";
+    const regulation: CurbRegulation =
+      commercial && building.intensity !== "low"
+        ? "metered"
+        : building.zone === "industrial"
+          ? "time-limited"
+          : building.zone === "residential" && building.intensity === "high"
+            ? "permit"
+            : "none";
+    const price =
+      regulation === "metered"
+        ? building.intensity === "high"
+          ? 3
+          : 1.5
+        : regulation === "permit"
+          ? 0.5
+          : 0;
+    facilities.push({
+      id: `${MANAGED_PARKING_PREFIX}curb:${building.id}`,
+      destinationId: building.id,
+      capacity: curbCapacity,
+      occupied: 0,
+      legal: true,
+      pricePerTrip: price,
+      baseSearchTicks: 6,
+      curbRegulation: regulation,
+    });
+  }
+  const demandBasis = building.residentCapacity * 0.5 + building.jobCapacity;
+  const offStreet = Math.round(
+    demandBasis * OFF_STREET_RATIO[building.intensity],
+  );
+  if (offStreet > 0) {
+    facilities.push({
+      id: `${MANAGED_PARKING_PREFIX}${building.intensity === "high" ? "garage" : "lot"}:${building.id}`,
+      destinationId: building.id,
+      capacity: offStreet,
+      occupied: 0,
+      legal: true,
+      pricePerTrip: OFF_STREET_PRICE[building.intensity],
+      baseSearchTicks: OFF_STREET_SEARCH[building.intensity],
+      curbRegulation: "none",
+    });
+  }
+  return facilities;
+}
+
 export class ParkingAuthoritySystem {
   private readonly facilities = new Map<string, ParkingFacility>();
   private readonly reservationByVehicle = new Map<string, string>();
+  private readonly releaseTickByVehicle = new Map<string, number>();
+  private readonly facilityCountByDestination = new Map<string, number>();
+
+  hasDestination(destinationId: string): boolean {
+    return (this.facilityCountByDestination.get(destinationId) ?? 0) > 0;
+  }
+
+  /** Marks an arrived vehicle as parked until `releaseTick`. */
+  scheduleRelease(vehicleId: string, releaseTick: number): boolean {
+    if (!this.reservationByVehicle.has(vehicleId)) return false;
+    this.releaseTickByVehicle.set(
+      vehicleId,
+      safeCount(releaseTick, "parking releaseTick"),
+    );
+    return true;
+  }
+
+  isParked(vehicleId: string): boolean {
+    return this.releaseTickByVehicle.has(vehicleId);
+  }
+
+  /** Releases every parked vehicle whose dwell has ended; returns the count. */
+  releaseDue(tick: number): number {
+    const due = [...this.releaseTickByVehicle.entries()]
+      .filter(([, releaseTick]) => releaseTick <= tick)
+      .map(([vehicleId]) => vehicleId)
+      .sort();
+    for (const vehicleId of due) this.release(vehicleId);
+    return due.length;
+  }
+
+  reservedVehicleIds(): readonly string[] {
+    return Object.freeze([...this.reservationByVehicle.keys()].sort());
+  }
+
+  /**
+   * Reconciles every facility whose id starts with `prefix` against `desired`.
+   * Occupancy of managed facilities is owned by reservations; capacity never
+   * drops below the spaces currently held. A vanished facility that still
+   * holds vehicles becomes illegal (no new arrivals) until they leave.
+   */
+  syncManaged(prefix: string, desired: readonly ParkingFacility[]): number {
+    const held = new Map<string, number>();
+    for (const facilityId of this.reservationByVehicle.values())
+      held.set(facilityId, (held.get(facilityId) ?? 0) + 1);
+    let changes = 0;
+    const wanted = new Set<string>();
+    for (const input of desired) {
+      if (!input.id.startsWith(prefix))
+        throw new Error(`managed parking id must start with ${prefix}`);
+      wanted.add(input.id);
+      const occupied = held.get(input.id) ?? 0;
+      const next = canonicalFacility({
+        ...input,
+        occupied,
+        capacity: Math.max(input.capacity, occupied),
+      });
+      if (!sameFacility(this.facilities.get(next.id), next)) {
+        this.setFacility(next);
+        changes++;
+      }
+    }
+    for (const facility of [...this.facilities.values()]) {
+      if (!facility.id.startsWith(prefix) || wanted.has(facility.id)) continue;
+      const occupied = held.get(facility.id) ?? 0;
+      if (occupied === 0) {
+        this.deleteFacility(facility.id);
+        changes++;
+        continue;
+      }
+      const retired = canonicalFacility({
+        ...facility,
+        legal: false,
+        capacity: occupied,
+        occupied,
+      });
+      if (!sameFacility(facility, retired)) {
+        this.setFacility(retired);
+        changes++;
+      }
+    }
+    return changes;
+  }
+
+  private setFacility(facility: ParkingFacility): void {
+    const previous = this.facilities.get(facility.id);
+    if (previous) this.untrackDestination(previous.destinationId);
+    this.facilities.set(facility.id, facility);
+    this.facilityCountByDestination.set(
+      facility.destinationId,
+      (this.facilityCountByDestination.get(facility.destinationId) ?? 0) + 1,
+    );
+  }
+
+  private deleteFacility(facilityId: string): boolean {
+    const previous = this.facilities.get(facilityId);
+    if (!previous) return false;
+    this.facilities.delete(facilityId);
+    this.untrackDestination(previous.destinationId);
+    return true;
+  }
+
+  private untrackDestination(destinationId: string): void {
+    const count = (this.facilityCountByDestination.get(destinationId) ?? 0) - 1;
+    if (count > 0) this.facilityCountByDestination.set(destinationId, count);
+    else this.facilityCountByDestination.delete(destinationId);
+  }
 
   upsert(facility: ParkingFacility): void {
     const canonical = canonicalFacility(facility);
@@ -374,13 +770,13 @@ export class ParkingAuthoritySystem {
         "parking occupancy cannot drop below active reservations",
       );
     }
-    this.facilities.set(canonical.id, canonical);
+    this.setFacility(canonical);
   }
 
   remove(facilityId: string): boolean {
     if ([...this.reservationByVehicle.values()].includes(facilityId))
       return false;
-    return this.facilities.delete(facilityId);
+    return this.deleteFacility(facilityId);
   }
 
   reserve(destinationId: string, vehicleId: string): string | null {
@@ -426,6 +822,7 @@ export class ParkingAuthoritySystem {
       Object.freeze({ ...facility, occupied: facility.occupied - 1 }),
     );
     this.reservationByVehicle.delete(vehicleId);
+    this.releaseTickByVehicle.delete(vehicleId);
     return true;
   }
 
@@ -490,9 +887,14 @@ export class ParkingAuthoritySystem {
       ),
       reservations: Object.freeze(
         [...this.reservationByVehicle.entries()]
-          .map(([vehicleId, facilityId]) =>
-            Object.freeze({ vehicleId, facilityId }),
-          )
+          .map(([vehicleId, facilityId]) => {
+            const releaseTick = this.releaseTickByVehicle.get(vehicleId);
+            return Object.freeze(
+              releaseTick === undefined
+                ? { vehicleId, facilityId }
+                : { vehicleId, facilityId, releaseTick },
+            );
+          })
           .sort((a, b) => a.vehicleId.localeCompare(b.vehicleId)),
       ),
     });
@@ -508,6 +910,7 @@ export class ParkingAuthoritySystem {
     }
     const reservations = new Map<string, string>();
     const reservationCounts = new Map<string, number>();
+    const releaseTicks = new Map<string, number>();
     for (const reservation of snapshot.reservations) {
       if (reservation.vehicleId.length === 0)
         throw new Error("parking reservation vehicleId must be non-empty");
@@ -522,6 +925,11 @@ export class ParkingAuthoritySystem {
         );
       }
       reservations.set(reservation.vehicleId, reservation.facilityId);
+      if (reservation.releaseTick !== undefined)
+        releaseTicks.set(
+          reservation.vehicleId,
+          safeCount(reservation.releaseTick, "parking releaseTick"),
+        );
       reservationCounts.set(
         reservation.facilityId,
         (reservationCounts.get(reservation.facilityId) ?? 0) + 1,
@@ -535,11 +943,15 @@ export class ParkingAuthoritySystem {
     }
 
     this.facilities.clear();
-    for (const [id, facility] of facilities) this.facilities.set(id, facility);
+    this.facilityCountByDestination.clear();
+    for (const facility of facilities.values()) this.setFacility(facility);
     this.reservationByVehicle.clear();
     for (const [vehicleId, facilityId] of reservations) {
       this.reservationByVehicle.set(vehicleId, facilityId);
     }
+    this.releaseTickByVehicle.clear();
+    for (const [vehicleId, releaseTick] of releaseTicks)
+      this.releaseTickByVehicle.set(vehicleId, releaseTick);
   }
 }
 
@@ -634,6 +1046,18 @@ export class TransportationIncidentSystem {
 
   remove(incidentId: string): boolean {
     return this.incidents.delete(incidentId);
+  }
+
+  /** Forgets generated crashes that ended before `beforeTick` so saves stay bounded. */
+  prune(beforeTick: number): number {
+    let removed = 0;
+    for (const [id, incident] of [...this.incidents.entries()]) {
+      if (incident.kind === "crash" && incident.endTick < beforeTick) {
+        this.incidents.delete(id);
+        removed++;
+      }
+    }
+    return removed;
   }
 
   advance(simulationTick: number): void {
@@ -734,6 +1158,91 @@ function legacyEdgeId(
   toY: number,
 ): string {
   return `e:${legacyNodeId(fromX, fromY)}>${legacyNodeId(toX, toY)}`;
+}
+
+// ---- 3R.7 crash and disruption model.
+export type CrashGenerationInput = Readonly<{
+  seed: number;
+  tick: number;
+  edgeMetrics: readonly EdgeTrafficMetric[];
+}>;
+
+export type CrashSeverity = "minor" | "major" | "severe";
+
+/** Evaluations run on this cadence; risk per evaluation covers the whole window. */
+export const CRASH_EVALUATION_INTERVAL_TICKS = 5;
+const CRASH_RISK_PER_VEHICLE = 0.00006;
+const CRASH_PROBABILITY_CEILING = 0.08;
+const CRASH_HISTORY_TICKS = 300;
+const WEATHER_WINDOW_TICKS = 240;
+
+/** Stateless, seed-stable uniform in [0, 1): identical after save -> load. */
+export function transportationHashUnit(
+  seed: number,
+  tick: number,
+  key: string,
+): number {
+  let h = (0x811c9dc5 ^ (seed >>> 0)) >>> 0;
+  const text = `${tick}|${key}`;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return (h >>> 0) / 0x1_0000_0000;
+}
+
+/** Deterministic road-surface wetness for the weather window containing `tick` (0 dry .. 1 storm). */
+export function transportationWeatherWetness(
+  seed: number,
+  tick: number,
+): number {
+  const window = Math.floor(tick / WEATHER_WINDOW_TICKS);
+  const roll = transportationHashUnit(seed, window, "weather");
+  return roll < 0.6 ? 0 : (roll - 0.6) / 0.4;
+}
+
+const CRASH_SEVERITY_PROFILE: Readonly<
+  Record<
+    CrashSeverity,
+    Readonly<{
+      capacityMultiplier: number;
+      traversalPenaltyTicks: number;
+      durationTicks: number;
+      requiredResponse: TransportationResponseKind;
+    }>
+  >
+> = Object.freeze({
+  minor: {
+    capacityMultiplier: 0.6,
+    traversalPenaltyTicks: 4,
+    durationTicks: 60,
+    requiredResponse: "police",
+  },
+  major: {
+    capacityMultiplier: 0.3,
+    traversalPenaltyTicks: 10,
+    durationTicks: 150,
+    requiredResponse: "medical",
+  },
+  severe: {
+    capacityMultiplier: 0,
+    traversalPenaltyTicks: 20,
+    durationTicks: 90,
+    requiredResponse: "medical",
+  },
+});
+
+export function crashSeverityForIncident(
+  incident: TransportationIncident,
+): CrashSeverity | null {
+  if (incident.kind !== "crash") return null;
+  const match = /:(minor|major|severe)$/.exec(incident.id);
+  return match ? (match[1] as CrashSeverity) : null;
 }
 
 export class Transportation3RRuntime {
@@ -945,6 +1454,146 @@ export class Transportation3RRuntime {
     return (
       Math.max(edge.freeFlowTicks, baseCost) + effects.traversalPenaltyTicks
     );
+  }
+
+  /**
+   * 3R.7: rolls crash risk for every loaded carriageway. Probability grows with
+   * exposure (vehicles on the link), speed, junction geometry (approach legs),
+   * control type (uncontrolled conflicts > stop > signal), pavement condition
+   * and wet weather. Crashes cut segment capacity, add delay and request an
+   * emergency response; severe crashes close the segment for routing.
+   */
+  generateCrashes(
+    input: CrashGenerationInput,
+  ): readonly TransportationIncident[] {
+    const tick = safeTick(input.tick, "crash tick");
+    this.incidents.advance(tick);
+    this.incidents.prune(tick - CRASH_HISTORY_TICKS);
+    if (tick % CRASH_EVALUATION_INTERVAL_TICKS !== 0) return Object.freeze([]);
+    const snapshot = this.networkSnapshot();
+    if (snapshot.segments.length === 0) return Object.freeze([]);
+
+    const active = this.incidents.active();
+    const blockedSegments = new Set(
+      active.map((incident) => incident.segmentId),
+    );
+    const activeCrashes = active.filter(
+      (incident) => incident.kind === "crash",
+    ).length;
+    const crashCap = Math.min(6, 1 + Math.floor(snapshot.segments.length / 40));
+    if (activeCrashes >= crashCap) return Object.freeze([]);
+
+    const legsByJunction = new Map<JunctionId, number>();
+    for (const segment of snapshot.segments) {
+      for (const junctionId of [segment.startJunctionId, segment.endJunctionId])
+        legsByJunction.set(
+          junctionId,
+          (legsByJunction.get(junctionId) ?? 0) + 1,
+        );
+    }
+    const carriagewayById = new Map(
+      snapshot.carriageways.map((carriageway) => [carriageway.id, carriageway]),
+    );
+    const wetness = transportationWeatherWetness(input.seed, tick);
+    const weatherFactor = 1 + wetness * 0.9;
+    const created: TransportationIncident[] = [];
+    const metrics = [...input.edgeMetrics]
+      .filter((metric) => metric.weightedVehicles > 0)
+      .sort((a, b) => a.edgeId.localeCompare(b.edgeId));
+
+    for (const metric of metrics) {
+      if (activeCrashes + created.length >= crashCap) break;
+      const carriagewayId = this.carriagewayByLegacyEdge.get(metric.edgeId);
+      const carriageway = carriagewayId
+        ? carriagewayById.get(carriagewayId)
+        : undefined;
+      const segment = carriagewayId
+        ? this.segmentByCarriageway.get(carriagewayId)
+        : undefined;
+      if (!carriageway || !segment || blockedSegments.has(segment.id)) continue;
+
+      const legs = legsByJunction.get(carriageway.toJunctionId) ?? 1;
+      const control =
+        legs <= 2
+          ? "none"
+          : this.intersections.controlType(carriageway.toJunctionId);
+      const geometryFactor = legs >= 4 ? 1.4 : legs === 3 ? 1.15 : 0.8;
+      const controlFactor =
+        control === "signal" ? 0.7 : control === "stop" ? 1 : 0.6;
+      const speedFactor = (Math.max(10, segment.speedLimitKph) / 50) ** 2;
+      const conditionFactor = 1 + Math.max(0, 1 - segment.condition);
+      const probability = Math.min(
+        CRASH_PROBABILITY_CEILING,
+        CRASH_RISK_PER_VEHICLE *
+          metric.weightedVehicles *
+          speedFactor *
+          geometryFactor *
+          controlFactor *
+          conditionFactor *
+          weatherFactor,
+      );
+      if (
+        transportationHashUnit(input.seed, tick, `crash|${metric.edgeId}`) >=
+        probability
+      )
+        continue;
+
+      const severityRoll = transportationHashUnit(
+        input.seed,
+        tick,
+        `severity|${metric.edgeId}`,
+      );
+      const severity: CrashSeverity =
+        severityRoll < 0.05 + wetness * 0.05
+          ? "severe"
+          : severityRoll < 0.3
+            ? "major"
+            : "minor";
+      const profile = CRASH_SEVERITY_PROFILE[severity];
+      const laneId = carriageway.laneIds[0];
+      const incident = canonicalIncident({
+        id: `crash:${tick}:${segment.id}:${severity}`,
+        kind: "crash",
+        segmentId: segment.id,
+        laneIds: laneId === undefined ? [] : [laneId],
+        startTick: tick,
+        endTick: tick + profile.durationTicks,
+        capacityMultiplier: profile.capacityMultiplier,
+        traversalPenaltyTicks: profile.traversalPenaltyTicks,
+        requiredResponse: profile.requiredResponse,
+      });
+      this.incidents.upsert(incident);
+      blockedSegments.add(segment.id);
+      created.push(incident);
+    }
+    return Object.freeze(created);
+  }
+
+  /** Legacy grid cell nearest the middle of a segment, for dispatching responders. */
+  segmentAnchorCell(
+    segmentId: string,
+  ): Readonly<{ x: number; y: number }> | undefined {
+    const snapshot = this.networkSnapshot();
+    const segment = snapshot.segments.find(
+      (candidate) => candidate.id === segmentId,
+    );
+    if (!segment) return undefined;
+    const junctions = snapshot.junctions.filter(
+      (junction) =>
+        junction.id === segment.startJunctionId ||
+        junction.id === segment.endJunctionId,
+    );
+    if (junctions.length === 0) return undefined;
+    return Object.freeze({
+      x: Math.round(
+        junctions.reduce((sum, junction) => sum + junction.x, 0) /
+          junctions.length,
+      ),
+      y: Math.round(
+        junctions.reduce((sum, junction) => sum + junction.y, 0) /
+          junctions.length,
+      ),
+    });
   }
 
   private rebuildIndexes(snapshot: TransportNetworkSnapshot): void {

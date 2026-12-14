@@ -93,6 +93,11 @@ test("Save V6 resumes active firms freight and financial accruals identically", 
   const save = serializeCoreV6(uninterrupted);
   const loaded = hydrateCoreV6(structuredClone(save));
   assert.deepEqual(serializeCoreV6(loaded), save);
+  // V6 predates Transportation 3R: loading it starts parking occupancy and crash
+  // history neutrally (Save V10 is the format that carries them). Mirror that
+  // migration on the reference so the comparison isolates what V6 does encode.
+  uninterrupted.transportation3R.parking.restore(loaded.transportation3R.parking.snapshot());
+  uninterrupted.transportation3R.incidents.restore(loaded.transportation3R.incidents.snapshot());
   uninterrupted.step(700);
   loaded.step(700);
   assert.deepEqual(serializeCoreV6(loaded), serializeCoreV6(uninterrupted));

@@ -1,11 +1,31 @@
-# Save Format — V9
+# Save Format — V10
 
 Current canonical persistence envelope:
 
-- `saveVersion: 9`
-- `gameVersion: "0.9.0-urban-fabric"`
+- `saveVersion: 10`
+- `gameVersion: "0.10.0-transportation-3r"`
 
-Save V9 extends, rather than replaces, the existing compatibility chain. Save V8 remains the explicit World Foundation format and V7 remains available for historical migration/parity tests.
+Save V10 is the Transportation Engine 2.0 (3R) format. It is the complete V9 Urban Fabric envelope plus one authoritative `transportation3R` field. Save V9 remains the explicit Urban Fabric format, Save V8 the World Foundation format, and V7 stays available for historical migration/parity tests.
+
+## Transportation 3R V10 additions
+
+```ts
+transportation3R: {
+  intersections: IntersectionControlSnapshot   // per-junction control overrides and signal/queue state
+  dynamicRouting: DynamicRoutingSnapshot       // cost epoch + per-carriageway travel/congestion/incident/blocked state
+  incidents: TransportationIncidentSnapshot    // current tick + crash/closure/hazard incidents
+  parking: ParkingAuthoritySnapshot            // facilities + reservations (optional releaseTick per parked vehicle)
+}
+```
+
+- **Network topology is not stored.** Junctions, carriageways, lanes and turn movements are a deterministic projection of the persisted roads. Hydration rebuilds the projection first, then validates every carriageway, segment, lane and junction reference in `transportation3R` against it. A dangling reference fails the load.
+- **Parking (3R.6).** Managed inventory facilities (`inv:curb:*`, `inv:lot:*`, `inv:garage:*`) are re-derived from occupied buildings and their curb frontage every 20 ticks. Their occupancy is owned by reservations, so it is persisted. A reservation without `releaseTick` is a car still driving to its destination. A reservation with `releaseTick` is a parked car that leaves at that tick (dwell: 480 ticks for commutes, 120 for shopping). Earlier V10 saves, written before `releaseTick` existed, remain valid.
+- **Crashes (3R.7).** Generated crashes are ordinary incidents with ids `crash:<tick>:<segmentId>:<minor|major|severe>`. Crash rolls are a stateless hash of the seed, tick and edge id, so no extra RNG state is needed. Ended crashes are pruned 300 ticks after they end, keeping saves bounded.
+- **Mobility decisions.** An unmet trip has an infinite chosen cost in memory. Saves store it as `-1`, and hydration restores infinity. This keeps every persisted number finite.
+
+### V9 → V10 migration
+
+Loading V9 or older initializes 3R state neutrally: no incidents, an empty parking inventory (rebuilt at the next 20-tick sync), cost epoch 0 and default intersection control. Continuation from a pre-V10 save therefore matches an uninterrupted run only once that run's 3R parking and incident state is reset the same way.
 
 ## Inherited state
 
@@ -86,22 +106,22 @@ The migration boundary is intentionally compatibility-first:
 
 The supported current-load chain remains progressive:
 
-`V3/V4/V5/V6 → V7 → V8 → V9`
+`V3/V4/V5/V6 → V7 → V8 → V9 → V10`
 
-Older formats retain their explicit serializers/hydrators for migration tests and historical fixtures. A V7-or-earlier load receives the deterministic neutral World Foundation migration behavior established by V8, then the deterministic Urban Fabric migration required by V9.
+Older formats retain their explicit serializers/hydrators for migration tests and historical fixtures. A V7-or-earlier load receives the deterministic neutral World Foundation migration behavior established by V8, then the deterministic Urban Fabric migration required by V9, then the neutral Transportation 3R initialization required by V10.
 
 ## Derived and non-persisted state
 
-V9 still excludes state that can be deterministically reconstructed or is presentation-only, including:
+V10 still excludes state that can be deterministically reconstructed or is presentation-only, including:
 
-- transportation and multimodal route caches;
+- transportation and multimodal route caches, the 3R network projection, and routing topology;
 - render geometry, selected cells/parcels, overlay modes, and UI state;
 - recomputable zoning envelopes, massing candidates, compliance diagnostics, highest-and-best-use evaluations, redevelopment-pressure diagnostics, bids, and other transient underwriting outputs;
 - other caches and diagnostics already excluded by inherited formats.
 
 ## Compatibility guarantees
 
-The public `serializeCore()` / `hydrateCore()` API uses V9 by default.
+The public `serializeCore()` / `hydrateCore()` API uses V10 by default. Explicit V9 serialization (`serializeCoreV9`) remains available with `saveVersion: 9` and `gameVersion: "0.9.0-urban-fabric"`.
 
 Explicit V8 serialization remains available and continues to use:
 

@@ -22,6 +22,8 @@ export type HudMetrics = Readonly<{
   averageNetworkSpeed: number;
   averageCommuteTicks: number;
   delayedTripShare: number;
+  activeCrashes: number;
+  parkingOccupancy: number;
   jobAccessibility: number;
   commercialAccessibility: number;
   serviceQuality: number;
@@ -70,6 +72,8 @@ export function collectHudMetrics(core: SimulationCore): HudMetrics {
     averageNetworkSpeed: core.trafficSnapshot.averageNetworkSpeed,
     averageCommuteTicks: core.trafficSnapshot.averageCommuteTicks,
     delayedTripShare: core.trafficSnapshot.delayedTripShare,
+    activeCrashes: core.transportation3R.incidents.active().filter((incident) => incident.kind === 'crash').length,
+    parkingOccupancy: parkingOccupancy(core),
     jobAccessibility: core.trafficSnapshot.jobAccessibility,
     commercialAccessibility: core.trafficSnapshot.commercialAccessibility,
     serviceQuality: core.neighborhoodSnapshot.citywideServiceQuality,
@@ -97,6 +101,17 @@ export function collectHudMetrics(core: SimulationCore): HudMetrics {
   };
 }
 
+function parkingOccupancy(core: SimulationCore): number {
+  let capacity = 0;
+  let occupied = 0;
+  for (const facility of core.transportation3R.parking.snapshot().facilities) {
+    if (!facility.legal) continue;
+    capacity += facility.capacity;
+    occupied += facility.occupied;
+  }
+  return capacity > 0 ? occupied / capacity : 0;
+}
+
 export function percent(value: number): string {
   return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
 }
@@ -105,7 +120,7 @@ const STAT_GROUPS: readonly (readonly [title: string, stats: readonly (readonly 
   ['Budget', [['treasury', 'Treasury'], ['net', 'Recurring balance']]],
   ['People', [['population', 'Population'], ['demand', 'Demand R / C / I'], ['jobs', 'Employed / jobs']]],
   ['Utilities', [['power', 'Power'], ['water', 'Water'], ['garbage', 'Waste']]],
-  ['Traffic', [['vehicles', 'Vehicles'], ['congestion', 'Congestion'], ['access', 'Job access'], ['commute', 'Average commute']]],
+  ['Traffic', [['vehicles', 'Vehicles'], ['congestion', 'Congestion'], ['access', 'Job access'], ['commute', 'Average commute'], ['crashes', 'Road crashes'], ['parking', 'Parking occupied']]],
   ['Services', [['service', 'Service quality'], ['education', 'Education'], ['service-fleet', 'Service fleet'], ['service-jobs', 'Waiting calls']]],
   ['Transit', [['transit-share', 'Transit share'], ['person-access', 'Person access'], ['ridership', 'Ridership'], ['transit-wait', 'Transit wait'], ['transit-reliability', 'Reliability'], ['transit-crowding', 'Crowding']]],
   ['Industry', [['firms', 'Firms'], ['shortage', 'Input shortage'], ['freight', 'Freight in transit'], ['trade', 'Imports / exports']]],
@@ -150,6 +165,8 @@ export class HudView {
     this.trend?.setAttribute('data-sign', metrics.netRecurringBalance >= 0 ? 'up' : 'down');
     this.set('vehicles', String(metrics.activeVehicles));
     this.set('congestion', percent(metrics.congestionIndex));
+    this.set('crashes', String(metrics.activeCrashes));
+    this.set('parking', percent(metrics.parkingOccupancy));
     this.set('access', percent(metrics.jobAccessibility));
     this.set('commute', metrics.averageCommuteTicks > 0 ? `${metrics.averageCommuteTicks.toFixed(1)} ticks` : '—');
     this.set('service', percent(metrics.serviceQuality));

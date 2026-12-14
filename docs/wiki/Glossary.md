@@ -68,7 +68,9 @@
 
 **Save V8** — World Foundation persistence envelope.
 
-**Save V9** — current Urban Fabric persistence envelope (`saveVersion: 9`, `gameVersion: 0.9.0-urban-fabric`).
+**Save V10** — current persistence envelope (`saveVersion: 10`, `gameVersion: 0.10.0-transportation-3r`): Save V9 plus `transportation3R` intersection, routing, incident and parking state.
+
+**Save V9** — Urban Fabric persistence envelope (`saveVersion: 9`, `gameVersion: 0.9.0-urban-fabric`).
 
 **GpuWorldRenderer** — PixiJS/WebGL production presentation renderer.
 

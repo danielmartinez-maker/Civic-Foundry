@@ -13,6 +13,25 @@
 ### Phase 2R — Urban Fabric 2.0
 **Implemented.** Adds canonical cadastral parcels, dimensional zoning, buildable envelopes, `BuildingV2`, mixed-use massing, lifecycle, renovation/adaptive reuse, highest-and-best-use analysis, property market, site assembly, parcel mutation, cross-domain mutation coordination, and Save V9.
 
+### Phase 3R — Transportation Engine 2.0
+**Implemented; acceptance review pending.** The 3R runtime is the routing authority for the live 3R core. It covers:
+
+- lane-level network authority projected from roads;
+- turn movements, and stop or signal intersection control with movement-aware queues;
+- dynamic routing with a cost epoch that invalidates on topology or cost change;
+- generalized travel cost for car versus transit;
+- an explicit parking inventory (3R.6): curb, lot and garage spaces with regulation, price, occupancy, dwell and cruising penalty, where scarcity removes the car option or raises its cost;
+- live crash generation (3R.7): crash odds respond to volume, speed, junction geometry, control type, pavement condition and wet weather; crashes cut capacity, close segments when severe, and dispatch police or medical responders;
+- Save V10.
+
+The frozen V7 compatibility oracle keeps the legacy behavior.
+
+Known gaps:
+
+- Weather is a deterministic synthetic wet/dry window, not a climate system.
+- No player UI exists yet for signal timing, curb regulation or parking pricing.
+- Crash responders are dispatched to the nearest occupied building rather than to the roadway itself.
+
 ### Desktop GPU Runtime
 **Implemented.** PixiJS 8/WebGL is the production world-rendering path, hosted locally by Electron for Windows desktop. Browser remains a development and smoke-test target.
 
@@ -24,10 +43,8 @@ These systems are real and playable but several remain **Transitional** because 
 
 ## Next major phase
 
-### 3R — Transportation Engine 2.0
-**Target / next major authority replacement.** Planned scope includes road hierarchy, lane authority, turns, intersection movement groups, signal phases, parking, incidents/crashes, dynamic routing, generalized travel cost, trip causality, and migration of current road state.
-
-Existing transportation remains available until 3R passes acceptance gates.
+### 4R — Civic Institutions
+**Target / next major authority replacement.** 3R (Transportation Engine 2.0) is implemented and awaiting its acceptance review. Its remaining player-facing work is controls for signal timing, curb regulation and parking pricing.
 
 ## Long-range sequence
 

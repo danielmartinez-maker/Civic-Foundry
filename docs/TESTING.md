@@ -182,14 +182,30 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
-## Save V9 acceptance
+## Save V10 acceptance
 
-Current default persistence remains:
+Current default persistence is:
 
 ```text
-saveVersion: 9
-gameVersion: 0.9.0-urban-fabric
+saveVersion: 10
+gameVersion: 0.10.0-transportation-3r
 ```
+
+Tests in `tests/save-v9.test.ts` require:
+
+- exact V10 round-trip of `transportation3R`;
+- neutral 3R initialization when loading V9;
+- that a seeded live city with generated crashes and a managed parking inventory continues identically after save, load and continue.
+
+Tests in `tests/transport2-network-store.test.ts` cover:
+
+- parking inventory derivation;
+- managed sync and dwell release;
+- scarcity raising the generalized car cost;
+- deterministic crash generation, and its sensitivity to volume, speed and control type;
+- crash capacity effects, responders, the concurrency cap and pruning.
+
+## Save V9 acceptance (Urban Fabric layer)
 
 Tests require:
 

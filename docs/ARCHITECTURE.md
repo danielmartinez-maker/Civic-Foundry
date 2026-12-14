@@ -184,14 +184,20 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
-## Save V9
+## Save V10
 
 Current default persistence is:
 
 ```ts
-saveVersion: 9
-gameVersion: '0.9.0-urban-fabric'
+saveVersion: 10
+gameVersion: '0.10.0-transportation-3r'
 ```
+
+Save V10 is the complete Save V9 envelope plus `transportation3R`, which holds intersection control, dynamic-routing state, road incidents (including generated crashes) and parking facilities and reservations. The 3R network itself is rebuilt from the persisted roads on load, and every persisted 3R reference is validated against that projection. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
+
+`Transportation3RRuntime` (in `src/simulation/transportation/TransportNetworkStore.ts`) is the transportation authority of the live `SimulationCore`. It refreshes the lane-level network, runs the parking lifecycle and crash generation before routing each tick, and serves routes through movement-aware dynamic routing. `LegacySimulationCore`, the frozen V7 oracle, keeps the legacy transportation path.
+
+## Save V9 (Urban Fabric layer)
 
 Save V9 extends the complete V8 World Foundation envelope with:
 

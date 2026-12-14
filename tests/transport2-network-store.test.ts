@@ -4,7 +4,8 @@ import { TransportNetworkStore, validateTransportAuthority } from '../src/simula
 import { ALL_VEHICLE_PERMISSIONS, type TransportNetworkAuthority, VEHICLE_PERMISSION } from '../src/simulation/transportation/TransportNetworkTypes.ts';
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
-import { Transportation3RRuntime } from '../src/simulation/transportation/TransportNetworkStore.ts';
+import { GeneralizedTravelCostSystem } from "../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
+import { MANAGED_PARKING_PREFIX, ParkingAuthoritySystem, Transportation3RRuntime, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 
@@ -228,5 +229,154 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "n:4,2",
       "n:5,2",
     ]);
+  });
+}
+
+// 3R.6 parking inventory and 3R.7 crash model: block-scoped helpers.
+{
+  function grid(width: number, height: number): TerrainGrid {
+    const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
+      elevation: 0.5,
+      water: false,
+      buildable: true,
+      biome: "grass",
+    }));
+    return new TerrainGrid(width, height, cells);
+  }
+
+  function crossroads(type: "local" | "arterial"): {
+    runtime: Transportation3RRuntime;
+    graph: TransportationGraph;
+  } {
+    const roads = new RoadSystem(grid(11, 11));
+    const treasury = new TreasurySystem(1_000_000);
+    roads.placePath(Array.from({ length: 11 }, (_, x) => ({ x, y: 5 })), type, treasury);
+    roads.placePath(Array.from({ length: 11 }, (_, y) => ({ x: 5, y })), type, treasury);
+    const graph = new TransportationGraph();
+    const runtime = new Transportation3RRuntime();
+    runtime.refreshNetwork(roads, graph);
+    return { runtime, graph };
+  }
+
+  function loadedMetrics(graph: TransportationGraph, vehicles: number, onlyInto?: string) {
+    return graph.edges.filter((edge) => onlyInto === undefined || edge.id.endsWith(`>${onlyInto}`)).map((edge) => ({
+      edgeId: edge.id,
+      weightedVehicles: vehicles,
+      utilization: 0.5,
+      congestion: 0.2,
+      averageSpeedCellsPerSecond: 1,
+      travelTimeTicks: edge.freeFlowTicks,
+    }));
+  }
+
+  function crashCount(type: "local" | "arterial", vehicles: number, ticks: number, controlOverride?: "signal" | "stop"): number {
+    const { runtime, graph } = crossroads(type);
+    if (controlOverride) {
+      const centre = runtime.junctionIdForLegacyNode("n:5,5");
+      assert.ok(centre);
+      runtime.intersections.setControlType(centre, controlOverride);
+    }
+    const metrics = loadedMetrics(graph, vehicles, controlOverride ? "n:5,5" : undefined);
+    const ids = new Set<string>();
+    for (let tick = 0; tick < ticks; tick += 1) {
+      for (const crash of runtime.generateCrashes({ seed: 9, tick, edgeMetrics: metrics })) ids.add(crash.id);
+      // Clear generated crashes so the active-crash cap does not mask risk differences.
+      for (const incident of runtime.incidents.active()) runtime.incidents.remove(incident.id);
+    }
+    return ids.size;
+  }
+
+  test("3R.6 parking inventory gives dense buildings fewer, pricier spaces per trip end", () => {
+    const low = deriveParkingFacilities({ id: "b:low", zone: "commercial", intensity: "low", residentCapacity: 0, jobCapacity: 40, curbFrontageCells: 2 });
+    const high = deriveParkingFacilities({ id: "b:high", zone: "commercial", intensity: "high", residentCapacity: 0, jobCapacity: 40, curbFrontageCells: 2 });
+    const arterialOnly = deriveParkingFacilities({ id: "b:art", zone: "residential", intensity: "low", residentCapacity: 10, jobCapacity: 0, curbFrontageCells: 0 });
+    const spaces = (list: readonly { capacity: number }[]) => list.reduce((sum, facility) => sum + facility.capacity, 0);
+    assert.ok(spaces(high) < spaces(low));
+    assert.equal(high.find((facility) => facility.id.startsWith("inv:curb:"))?.curbRegulation, "metered");
+    assert.ok(high.some((facility) => facility.id.startsWith("inv:garage:") && facility.pricePerTrip > 0));
+    assert.equal(low.find((facility) => facility.id.startsWith("inv:curb:"))?.curbRegulation, "none");
+    assert.equal(arterialOnly.some((facility) => facility.id.startsWith("inv:curb:")), false);
+  });
+
+  test("3R.6 managed sync keeps held spaces, retires vanished facilities and ignores manual ones", () => {
+    const parking = new ParkingAuthoritySystem();
+    parking.upsert({ id: "manual:lot", destinationId: "dest:m", capacity: 3, occupied: 1, legal: true, pricePerTrip: 0, baseSearchTicks: 1, curbRegulation: "none" });
+    const inventory = deriveParkingFacilities({ id: "dest:a", zone: "commercial", intensity: "medium", residentCapacity: 0, jobCapacity: 10, curbFrontageCells: 1 });
+    assert.ok(parking.syncManaged(MANAGED_PARKING_PREFIX, inventory) > 0);
+    assert.equal(parking.syncManaged(MANAGED_PARKING_PREFIX, inventory), 0);
+    assert.equal(parking.hasDestination("dest:a"), true);
+    const held = parking.reserve("dest:a", "trip:1");
+    assert.ok(held);
+
+    parking.syncManaged(MANAGED_PARKING_PREFIX, []);
+    const retired = parking.snapshot().facilities.find((facility) => facility.id === held);
+    assert.equal(retired?.legal, false);
+    assert.equal(retired?.occupied, 1);
+    assert.equal(parking.reserve("dest:a", "trip:2"), null);
+    assert.ok(parking.snapshot().facilities.some((facility) => facility.id === "manual:lot"));
+
+    assert.equal(parking.scheduleRelease("trip:1", 50), true);
+    assert.equal(parking.releaseDue(49), 0);
+    assert.equal(parking.releaseDue(50), 1);
+    parking.syncManaged(MANAGED_PARKING_PREFIX, []);
+    assert.equal(parking.hasDestination("dest:a"), false);
+    assert.equal(parking.hasDestination("dest:m"), true);
+  });
+
+  test("3R.6 parked dwell survives snapshot restore and scarcity raises generalized car cost", () => {
+    const parking = new ParkingAuthoritySystem();
+    parking.syncManaged(MANAGED_PARKING_PREFIX, [
+      { id: "inv:curb:d", destinationId: "d", capacity: 2, occupied: 0, legal: true, pricePerTrip: 1.5, baseSearchTicks: 6, curbRegulation: "metered" },
+    ]);
+    const empty = parking.destinationState("d");
+    parking.reserve("d", "trip:a");
+    parking.scheduleRelease("trip:a", 400);
+    const restored = new ParkingAuthoritySystem();
+    restored.restore(structuredClone(parking.snapshot()));
+    assert.deepEqual(restored.snapshot(), parking.snapshot());
+    assert.equal(restored.isParked("trip:a"), true);
+
+    const half = restored.destinationState("d");
+    restored.reserve("d", "trip:b");
+    const full = restored.destinationState("d");
+    assert.ok(half.searchPenaltyTicks > empty.searchPenaltyTicks);
+    assert.equal(full.available, 0);
+
+    const costs = new GeneralizedTravelCostSystem();
+    const carCost = (state: typeof empty) =>
+      costs.evaluate({ mode: "car", available: state.available > 0, inVehicleTimeTicks: 30, waitTimeTicks: 0, accessEgressTicks: 0, transferCount: 0, transferPenaltyTicks: 0, reliabilityPenaltyTicks: 0, parkingSearchTicks: state.searchPenaltyTicks, moneyCost: state.pricePerTrip, moneyWeightTicksPerCurrency: 4 })?.totalTicks ?? null;
+    assert.ok((carCost(half) ?? 0) > (carCost(empty) ?? 0));
+    assert.equal(carCost(full), null);
+  });
+
+  test("3R.7 crash generation is deterministic and responds to volume, speed and control", () => {
+    assert.equal(crashCount("local", 4, 2000), crashCount("local", 4, 2000));
+    const quiet = crashCount("local", 1, 4000);
+    const busy = crashCount("local", 8, 4000);
+    assert.ok(busy > quiet, `busy ${busy} quiet ${quiet}`);
+    assert.ok(crashCount("arterial", 4, 4000) > crashCount("local", 4, 4000));
+    assert.ok(crashCount("local", 20, 6000, "stop") > crashCount("local", 20, 6000, "signal"));
+    const dry = Array.from({ length: 200 }, (_, window) => transportationWeatherWetness(3, window * 240));
+    assert.ok(dry.some((wetness) => wetness === 0) && dry.some((wetness) => wetness > 0.5));
+  });
+
+  test("3R.7 crashes cut capacity, request responders, cap concurrency and expire", () => {
+    const { runtime, graph } = crossroads("arterial");
+    const metrics = loadedMetrics(graph, 40);
+    let tick = 0;
+    while (runtime.incidents.active().length === 0 && tick < 2000) {
+      runtime.generateCrashes({ seed: 4, tick, edgeMetrics: metrics });
+      tick += 1;
+    }
+    const [crash] = runtime.incidents.active();
+    assert.ok(crash);
+    assert.equal(crash.kind, "crash");
+    assert.ok(crashSeverityForIncident(crash));
+    assert.ok(runtime.incidentCapacityMultipliers()[crash.segmentId]! < 1);
+    assert.ok(runtime.incidents.serviceRequests().some((request) => request.incidentId === crash.id));
+    for (let extra = 0; extra < 400; extra += 1) runtime.generateCrashes({ seed: 4, tick: tick + extra, edgeMetrics: metrics });
+    assert.ok(runtime.incidents.active().filter((incident) => incident.kind === "crash").length <= 6);
+    runtime.generateCrashes({ seed: 4, tick: crash.endTick + 400, edgeMetrics: [] });
+    assert.equal(runtime.incidents.snapshot().incidents.some((incident) => incident.id === crash.id), false);
   });
 }
