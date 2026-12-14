@@ -182,6 +182,16 @@ Construction, civic and utility sprites share the building cell so their lots si
 - `shadow` — soft south-east cast shadows;
 - `draw_tree`, `draw_shrub`, `draw_vehicle` — shared site furniture reused inside building lots.
 
+Detail is added once in the shared primitives so every sprite picks it up consistently:
+
+- facade materials inferred from wall colour (`MATERIALS`): brick courses, lap siding with corner boards, coursed stone/block, precast panel joints, stucco, plus light weathering streaks;
+- base ambient occlusion and a lit rim on top edges of every box;
+- framed windows with glass gradients, mullions, transoms, sills, a sky reflection and a few lit rooms;
+- shingle/seam courses on pitched roofs, membrane seams, vents and skylights on flat roofs;
+- textured ground (`SURFACES`): mown lawn stripes and tufts, paving joints, oil-stained cracked asphalt, gravel and dirt;
+- street furniture (`_dress`): mailboxes, AC units, hedges, hydrants, benches, planters, bike racks, bollards, dumpsters, barrels and pallets;
+- head/tail lights on vehicles, leaf texture on trees, and patches, manholes and storm drains on roads.
+
 Building variants differ by massing, roof form, materials and site treatment (lawns, parking, yards, plazas), not only by colour. All randomness is seeded, so builds are byte-for-byte reproducible.
 
 ## Manifest contract

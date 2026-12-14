@@ -80,6 +80,28 @@ PAL = {
 }
 
 
+SURFACES: dict[str, str] = {PAL['lawn']: 'lawn', PAL['lawn2']: 'lawn', PAL['grass']: 'lawn', '#7b9a68': 'lawn',
+                             PAL['paving']: 'paving', PAL['sidewalk']: 'paving', '#bfb8ab': 'paving', '#cdc4b2': 'paving',
+                             PAL['parking']: 'asphalt', '#666c70': 'asphalt', '#6b7174': 'asphalt', '#7c8185': 'asphalt',
+                             '#7c7b76': 'asphalt', '#8f8d87': 'asphalt', PAL['gravel']: 'gravel', '#8f8c84': 'gravel',
+                             '#9c998f': 'gravel', '#8a8466': 'gravel', '#a9a69b': 'gravel', PAL['dirt']: 'dirt'}
+
+# Facade material per wall colour, so every box picks up a consistent surface texture.
+MATERIALS: dict[str, str] = {}
+for _k in ('brick', 'brick_dark', 'brick_tan', 'brick_brown'):
+    MATERIALS[PAL[_k]] = 'brick'
+for _k in ('siding_cream', 'siding_blue', 'siding_sage', 'siding_grey'):
+    MATERIALS[PAL[_k]] = 'siding'
+for _k in ('stone', 'stone_warm'):
+    MATERIALS[PAL[_k]] = 'stone'
+for _k in ('concrete_light', 'precast'):
+    MATERIALS[PAL[_k]] = 'panel'
+MATERIALS.update({'#9c6b55': 'brick', '#a24d3f': 'brick', '#d7c9b0': 'stone', '#e1d5c0': 'stone', '#cbc3b2': 'block',
+                  '#c9c4b8': 'panel', '#d3d0c6': 'panel', '#b8b5ab': 'panel', '#b4b3ab': 'panel', '#8b9cad': 'panel',
+                  '#e6e3dc': 'panel', '#d9cfbd': 'stucco', '#d9d6cc': 'panel', '#cbbfa8': 'stucco', '#c9c4b5': 'block',
+                  '#d8cdb8': 'stone', '#b9b3a4': 'panel', '#a6a99f': 'panel', '#cbc7bc': 'panel'})
+
+
 # ----------------------------------------------------------- sheet / defs --
 
 class Sheet:
@@ -89,6 +111,10 @@ class Sheet:
         self.name = name
         self.defs: dict[str, str] = {}
         self.body: list[str] = []
+        self.defs['ao'] = ('<linearGradient id="ao" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2529" stop-opacity="0"/>'
+                           '<stop offset=".55" stop-color="#1c2529" stop-opacity="0"/><stop offset="1" stop-color="#1c2529" stop-opacity=".26"/></linearGradient>')
+        self.defs['sheen'] = ('<linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".32"/>'
+                              '<stop offset=".45" stop-color="#ffffff" stop-opacity=".06"/><stop offset=".55" stop-color="#ffffff" stop-opacity="0"/></linearGradient>')
         self.defs['soft'] = ('<filter id="soft" x="-20%" y="-20%" width="140%" height="140%">'
                              '<feGaussianBlur stdDeviation="1.4"/></filter>')
 
@@ -134,6 +160,7 @@ class Canvas:
         self.sheet = sheet
         self.ox = ox
         self.oy = oy
+        self.rnd = random.Random(int(ox * 31 + oy * 17))
 
     # projection ---------------------------------------------------------
     def P(self, x: float, y: float, z: float = 0.0) -> Point:
@@ -189,12 +216,90 @@ class Canvas:
     # solids -------------------------------------------------------------
     def box(self, x0: float, y0: float, x1: float, y1: float, z0: float, z1: float, color: str,
             top: str | None = None, left: str | None = None, right: str | None = None,
-            outline: float = 0.22) -> None:
+            outline: float = 0.22, material: str | None = None) -> None:
         stroke = OUTLINE if outline else None
         ex = f' stroke-opacity="{_f(outline)}"' if outline else ''
         self.poly([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)], left or shade(color, LIT), None, stroke, 0.7, ex)
         self.poly([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], right or shade(color, SHADE), None, stroke, 0.7, ex)
+        kind = material if material is not None else MATERIALS.get(color)
+        if kind and kind != 'none':
+            self.texture('L', y1, x0, x1, z0, z1, kind, shade(color, LIT))
+            self.texture('R', x1, y0, y1, z0, z1, kind, shade(color, SHADE))
+        if z1 - z0 >= 8 and z0 < 30:
+            self.face_quad('L', y1, x0, x1, z0, min(z1, z0 + 26), 'url(#ao)')
+            self.face_quad('R', x1, y0, y1, z0, min(z1, z0 + 26), 'url(#ao)')
         self.poly([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], top or shade(color, 1.06), None, stroke, 0.7, ex)
+        if z1 - z0 >= 3 and (x1 - x0) > 0.04:
+            self.line((x0, y1, z1), (x1, y1, z1), '#ffffff', 0.7, 0.28, 'butt')
+            self.line((x1, y0, z1), (x1, y1, z1), '#ffffff', 0.6, 0.16, 'butt')
+            self.line((x1, y1, z0), (x1, y1, z1), '#ffffff', 0.6, 0.14, 'butt')
+
+    def texture(self, face: str, plane: float, u0: float, u1: float, z0: float, z1: float, kind: str, base: str) -> None:
+        """Low-contrast surface rhythm; kept coarse enough to survive the 50% gameplay scale."""
+        if z1 - z0 < 5 or u1 - u0 < 0.04:
+            return
+        dark, light = shade(base, 0.72), shade(base, 1.18)
+        if kind == 'brick':
+            z, row = z0 + 3.2, 0
+            while z < z1 - 0.6:
+                self.face_line(face, plane, u0, u1, z, z, dark, 0.45, 0.22)
+                row += 1
+                z += 3.2
+            for k in range(int((z1 - z0) / 9)):
+                u = u0 + (u1 - u0) * self.rnd.random()
+                zz = z0 + 2 + k * 9 + self.rnd.random() * 4
+                self.face_quad(face, plane, u, min(u1, u + 0.03), zz, zz + 2.4, shade(base, 0.86 + self.rnd.random() * 0.2), 0.55)
+        elif kind == 'siding':
+            z = z0 + 2.6
+            while z < z1 - 0.4:
+                self.face_line(face, plane, u0, u1, z, z, dark, 0.5, 0.25)
+                self.face_line(face, plane, u0, u1, z + 0.7, z + 0.7, light, 0.4, 0.25)
+                z += 2.6
+            self.face_line(face, plane, u0 + 0.004, u0 + 0.004, z0, z1, '#f2efe7', 1.0, 0.6)
+            self.face_line(face, plane, u1 - 0.004, u1 - 0.004, z0, z1, '#f2efe7', 1.0, 0.6)
+        elif kind in ('stone', 'block'):
+            course = 6.5 if kind == 'stone' else 4.5
+            unit = 0.07 if kind == 'stone' else 0.05
+            row, z = 0, z0
+            while z < z1 - 0.5:
+                zt = min(z1, z + course)
+                self.face_line(face, plane, u0, u1, zt, zt, dark, 0.5, 0.22)
+                off = unit / 2 if row % 2 else 0.0
+                u = u0 + off + unit
+                while u < u1 - 0.01:
+                    self.face_line(face, plane, u, u, z, zt, dark, 0.4, 0.16)
+                    u += unit
+                row += 1
+                z = zt
+        elif kind == 'panel':
+            z = z0 + 18
+            while z < z1 - 2:
+                self.face_line(face, plane, u0, u1, z, z, dark, 0.55, 0.22)
+                z += 18
+            n = max(1, int((u1 - u0) / 0.14))
+            for k in range(1, n):
+                u = u0 + (u1 - u0) * k / n
+                self.face_line(face, plane, u, u, z0, z1, dark, 0.45, 0.14)
+        elif kind == 'stucco':
+            for _ in range(int((u1 - u0) * (z1 - z0) / 1.2) + 2):
+                u = u0 + (u1 - u0) * self.rnd.random()
+                zz = z0 + (z1 - z0) * self.rnd.random()
+                self.face_quad(face, plane, u, min(u1, u + 0.02), zz, min(z1, zz + 1.2), dark if self.rnd.random() < 0.5 else light, 0.25)
+        # weathering streaks below the parapet
+        if z1 - z0 > 30:
+            for _ in range(2):
+                u = u0 + (u1 - u0) * (0.15 + 0.7 * self.rnd.random())
+                self.face_quad(face, plane, u, u + 0.012, z1 - 10 - self.rnd.random() * 8, z1 - 1, dark, 0.12)
+
+    def courses(self, e0: tuple[float, float, float], e1: tuple[float, float, float], r0: tuple[float, float, float],
+                r1: tuple[float, float, float], rise: float, color: str, opacity: float = 0.3, step: float = 2.4) -> None:
+        """Shingle/standing-seam courses running parallel to an eave, from eave (e0-e1) up to ridge (r0-r1)."""
+        n = max(2, int(rise / step))
+        for k in range(1, n):
+            t = k / n
+            a = tuple(e0[i] + (r0[i] - e0[i]) * t for i in range(3))
+            b = tuple(e1[i] + (r1[i] - e1[i]) * t for i in range(3))
+            self.line(a, b, color, 0.55, opacity, 'butt')  # type: ignore[arg-type]
 
     def flat_roof(self, x0: float, y0: float, x1: float, y1: float, z: float, membrane: str = PAL['roof_membrane'],
                   inset: float = 0.025) -> None:
@@ -203,6 +308,20 @@ class Canvas:
         self.poly([(x0 + inset, y0 + inset, z), (x1 - inset, y0 + inset, z), (x1 - inset, y0 + inset + 0.03, z),
                    (x0 + inset + 0.03, y0 + inset + 0.03, z), (x0 + inset + 0.03, y1 - inset, z), (x0 + inset, y1 - inset, z)],
                   '#20282c', 0.14)
+        w, d = x1 - x0 - 2 * inset, y1 - y0 - 2 * inset
+        if w * d > 0.04:
+            n = int(w / 0.09)
+            for k in range(1, n):
+                u = x0 + inset + w * k / n
+                self.line((u, y0 + inset, z), (u, y1 - inset, z), shade(membrane, 0.82), 0.5, 0.35, 'butt')
+            for _ in range(2 if w * d > 0.15 else 1):
+                vx = x0 + inset + 0.06 + (w - 0.12) * self.rnd.random()
+                vy = y0 + inset + 0.06 + (d - 0.12) * self.rnd.random()
+                self.cylinder(vx, vy, 0.012, z, z + 3.5, '#9aa0a0', '#6d7374')
+            if w * d > 0.12:
+                hx = x0 + inset + 0.05 + (w - 0.16) * self.rnd.random()
+                hy = y0 + inset + 0.05 + (d - 0.14) * self.rnd.random()
+                self.box(hx, hy, hx + 0.08, hy + 0.06, z, z + 2, '#9fb6c0', top='#b9d0d8', outline=0.2)  # skylight
 
     def gable_x(self, x0: float, y0: float, x1: float, y1: float, z: float, rise: float, roof: str,
                 wall: str, eave: float = 0.03) -> None:
@@ -212,6 +331,8 @@ class Canvas:
         self.poly([(xa, y0 - eave, z), (xb, y0 - eave, z), (xb, ym, z + rise), (xa, ym, z + rise)], shade(roof, 0.82), None, OUTLINE, 0.6, ' stroke-opacity=".25"')
         self.poly([(x1, y0, z), (x1, y1, z), (x1, ym, z + rise)], shade(wall, SHADE), None, OUTLINE, 0.6, ' stroke-opacity=".22"')
         self.poly([(xa, ym, z + rise), (xb, ym, z + rise), (xb, y1 + eave, z), (xa, y1 + eave, z)], shade(roof, 1.04), None, OUTLINE, 0.6, ' stroke-opacity=".25"')
+        self.courses((xa, y1 + eave, z), (xb, y1 + eave, z), (xa, ym, z + rise), (xb, ym, z + rise), rise, shade(roof, 0.78), 0.45)
+        self.line((xa, y1 + eave, z), (xb, y1 + eave, z), shade(roof, 0.6), 1.1, 0.7, 'butt')
         self.line((xa, ym, z + rise), (xb, ym, z + rise), shade(roof, 1.25), 1.0, 0.8)
 
     def gable_y(self, x0: float, y0: float, x1: float, y1: float, z: float, rise: float, roof: str,
@@ -222,6 +343,8 @@ class Canvas:
         self.poly([(x0 - eave, ya, z), (xm, ya, z + rise), (xm, yb, z + rise), (x0 - eave, yb, z)], shade(roof, 1.04), None, OUTLINE, 0.6, ' stroke-opacity=".25"')
         self.poly([(x0, y1, z), (x1, y1, z), (xm, y1, z + rise)], shade(wall, LIT), None, OUTLINE, 0.6, ' stroke-opacity=".22"')
         self.poly([(xm, ya, z + rise), (x1 + eave, ya, z), (x1 + eave, yb, z), (xm, yb, z + rise)], shade(roof, 0.74), None, OUTLINE, 0.6, ' stroke-opacity=".25"')
+        self.courses((x0 - eave, ya, z), (x0 - eave, yb, z), (xm, ya, z + rise), (xm, yb, z + rise), rise, shade(roof, 0.78), 0.45)
+        self.courses((x1 + eave, ya, z), (x1 + eave, yb, z), (xm, ya, z + rise), (xm, yb, z + rise), rise, shade(roof, 0.55), 0.4)
         self.line((xm, ya, z + rise), (xm, yb, z + rise), shade(roof, 1.25), 1.0, 0.8)
 
     def hip(self, x0: float, y0: float, x1: float, y1: float, z: float, rise: float, roof: str,
@@ -239,11 +362,15 @@ class Canvas:
             self.poly([(x0, y0, z), a, (x0, y1, z)], shade(roof, 0.95), None, OUTLINE, 0.6, st)
             self.poly([(x0, y1, z), a, b, (x1, y1, z)], shade(roof, 1.05), None, OUTLINE, 0.6, st)
             self.poly([(x1, y0, z), (x1, y1, z), b], shade(roof, 0.72), None, OUTLINE, 0.6, st)
+            self.courses((x0, y1, z), (x1, y1, z), a, b, rise, shade(roof, 0.78), 0.45)
+            self.courses((x1, y0, z), (x1, y1, z), b, b, rise, shade(roof, 0.55), 0.4)
         else:
             self.poly([(x0, y0, z), (x1, y0, z), a], shade(roof, 0.82), None, OUTLINE, 0.6, st)
             self.poly([(x0, y0, z), a, b, (x0, y1, z)], shade(roof, 0.97), None, OUTLINE, 0.6, st)
             self.poly([(x1, y0, z), (x1, y1, z), b, a], shade(roof, 0.72), None, OUTLINE, 0.6, st)
             self.poly([(x0, y1, z), b, (x1, y1, z)], shade(roof, 1.05), None, OUTLINE, 0.6, st)
+            self.courses((x0, y1, z), (x1, y1, z), b, b, rise, shade(roof, 0.78), 0.45)
+            self.courses((x1, y0, z), (x1, y1, z), a, b, rise, shade(roof, 0.55), 0.4)
         self.line(a, b, shade(roof, 1.25), 1.0, 0.7)
 
     def cylinder(self, x: float, y: float, r: float, z0: float, z1: float, color: str, top: str | None = None,
@@ -294,9 +421,29 @@ class Canvas:
             for c in range(cols):
                 mid = u0 + bay * (c + 0.5)
                 half = bay * wfrac / 2
-                self.face_quad(face, plane, mid - half, mid + half, wz0, wz1, glass)
-                if sill:
-                    self.face_line(face, plane, mid - half, mid + half, wz0, wz0, sill, 0.9, 0.9)
+                self.window(face, plane, mid - half, mid + half, wz0, wz1, glass, sill)
+
+    def window(self, face: str, plane: float, a: float, b: float, z0: float, z1: float, glass: str,
+               sill: str | None = None, frame: str = '#e4e0d6') -> None:
+        fr = shade(frame, 1.0 if face == 'L' else 0.78)
+        self.face_quad(face, plane, a - 0.005, b + 0.005, z0 - 0.7, z1 + 0.7, fr, 0.85)
+        self.face_quad(face, plane, a, b, z0, z1, self.sheet.linear(shade(glass, 1.22), shade(glass, 0.82)))
+        lit = self.rnd.random() < 0.12
+        if lit:
+            self.face_quad(face, plane, a, b, z0, z1, '#f0d898', 0.38)
+        h = z1 - z0
+        if face == 'L':
+            self.poly([(a, plane, z1), (a + (b - a) * 0.45, plane, z1), (a, plane, z1 - h * 0.65)], '#ffffff', 0.2)
+        if b - a > 0.05:
+            n = max(2, int((b - a) / 0.055))
+            for k in range(1, n):
+                u = a + (b - a) * k / n
+                self.face_line(face, plane, u, u, z0, z1, fr, 0.6, 0.75)
+        if h > 6.5:
+            self.face_line(face, plane, a, b, z0 + h * 0.68, z0 + h * 0.68, fr, 0.55, 0.7)
+        self.face_line(face, plane, a, b, z1 - 0.3, z1 - 0.3, '#1c2529', 0.6, 0.25)   # head shadow
+        if sill:
+            self.face_line(face, plane, a - 0.006, b + 0.006, z0 - 0.6, z0 - 0.6, sill, 1.2, 0.95)
 
     def ribbons(self, face: str, plane: float, u0: float, u1: float, z0: float, z1: float, floor_h: float,
                 color: str | None = None, hfrac: float = 0.45, margin: float = 0.025) -> None:
@@ -307,6 +454,8 @@ class Canvas:
         g = shade(glass, 1.0 if face == 'L' else 0.78)
         fill = self.sheet.linear(shade(g, 1.18), shade(g, 0.86))
         self.face_quad(face, plane, u0, u1, z0, z1, fill)
+        if face == 'L':
+            self.face_quad(face, plane, u0, u1, z0, z1, 'url(#sheen)')
         floors = max(1, int((z1 - z0 + 0.01) // floor_h))
         for f in range(1, floors):
             z = z0 + f * floor_h
@@ -339,7 +488,114 @@ class Canvas:
                     sp = [(plane, a, z), (plane, b, z), (plane + depth, b, z - drop), (plane + depth, a, z - drop)]
                 self.poly(sp, PAL['trim'], 0.55)
 
+    # ground surfaces -------------------------------------------------------
+    def surface(self, x0: float, y0: float, x1: float, y1: float, fill: str) -> None:
+        """Ground patch with a texture matched to its material (lawn, paving, asphalt, gravel, dirt)."""
+        self.ground(x0, y0, x1, y1, fill)
+        kind = SURFACES.get(fill)
+        w, d = x1 - x0, y1 - y0
+        rnd = self.rnd
+        if kind == 'lawn':
+            n = max(1, int(w / 0.09))
+            for k in range(0, n, 2):
+                a = x0 + w * k / n
+                self.ground(a, y0, min(x1, a + w / n), y1, shade(fill, 1.08), 0, 0.55)
+            for _ in range(int(w * d * 120)):
+                px, py = x0 + w * rnd.random(), y0 + d * rnd.random()
+                (sx, sy) = self.P(px, py)
+                self.emit(f'<path d="M{_f(sx)},{_f(sy)}l-.6,-1.8M{_f(sx)},{_f(sy)}l.8,-1.6" stroke="{shade(fill, 0.8)}" stroke-width=".6" opacity=".7"/>')
+        elif kind == 'paving':
+            step = 0.07
+            u = x0 + step
+            while u < x1 - 0.01:
+                self.line((u, y0, 0), (u, y1, 0), shade(fill, 0.86), 0.45, 0.6, 'butt')
+                u += step
+            u = y0 + step
+            while u < y1 - 0.01:
+                self.line((x0, u, 0), (x1, u, 0), shade(fill, 0.86), 0.45, 0.6, 'butt')
+                u += step
+        elif kind == 'asphalt':
+            for _ in range(max(1, int(w * d * 14))):
+                px, py = x0 + w * (0.1 + 0.8 * rnd.random()), y0 + d * (0.1 + 0.8 * rnd.random())
+                sx, sy = self.P(px, py)
+                self.emit(f'<ellipse cx="{_f(sx)}" cy="{_f(sy)}" rx="{_f(2 + rnd.random() * 3)}" ry="{_f(1 + rnd.random() * 1.3)}" fill="#1c2125" opacity=".22"/>')
+            for _ in range(max(1, int(w * d * 6))):
+                px, py = x0 + w * rnd.random(), y0 + d * rnd.random()
+                pts = [(px, py, 0)]
+                for _k in range(3):
+                    px += (rnd.random() - 0.5) * 0.08
+                    py += (rnd.random() - 0.5) * 0.08
+                    pts.append((min(x1, max(x0, px)), min(y1, max(y0, py)), 0))
+                self.polyline(pts, '#2a2f33', 0.5, 0.45)
+        elif kind in ('gravel', 'dirt'):
+            for _ in range(int(w * d * 160)):
+                px, py = x0 + w * rnd.random(), y0 + d * rnd.random()
+                sx, sy = self.P(px, py)
+                col = shade(fill, 0.78 + rnd.random() * 0.45)
+                self.emit(f'<rect x="{_f(sx)}" y="{_f(sy)}" width="1.1" height=".8" fill="{col}" opacity=".8"/>')
+
     # site furniture -------------------------------------------------------
+    def hydrant(self, x: float, y: float) -> None:
+        self.cylinder(x, y, 0.012, 0, 5, '#c0443b', '#d9675d')
+        self.box(x - 0.02, y - 0.006, x + 0.02, y + 0.006, 2.5, 3.5, '#c0443b', outline=0)
+
+    def bench(self, x: float, y: float, along: str = 'x') -> None:
+        if along == 'x':
+            self.box(x - 0.05, y - 0.012, x + 0.05, y + 0.012, 2.5, 3.5, '#8a6a4e', outline=0.2)
+            self.box(x - 0.05, y - 0.014, x + 0.05, y - 0.006, 3.5, 7, '#8a6a4e', outline=0.2)
+        else:
+            self.box(x - 0.012, y - 0.05, x + 0.012, y + 0.05, 2.5, 3.5, '#8a6a4e', outline=0.2)
+            self.box(x - 0.014, y - 0.05, x - 0.006, y + 0.05, 3.5, 7, '#8a6a4e', outline=0.2)
+
+    def mailbox(self, x: float, y: float) -> None:
+        self.line((x, y, 0), (x, y, 6), '#5a5048', 1.0)
+        self.box(x - 0.012, y - 0.02, x + 0.012, y + 0.02, 6, 9, '#3f5a6a', outline=0.3)
+
+    def ac_unit(self, x: float, y: float, z: float = 0.0) -> None:
+        self.box(x - 0.025, y - 0.025, x + 0.025, y + 0.025, z, z + 5, '#c9ccca', outline=0.3)
+        cx, cy = self.P(x, y, z + 5)
+        self.emit(f'<ellipse cx="{_f(cx)}" cy="{_f(cy)}" rx="2.2" ry="1.1" fill="#6d7374"/>')
+
+    def planter(self, x: float, y: float) -> None:
+        self.box(x - 0.03, y - 0.03, x + 0.03, y + 0.03, 0, 3.5, '#a7a197', outline=0.3)
+        self.shrub(x, y, 0.45, int(x * 100 + y * 1000))
+
+    def bollards(self, x0: float, y0: float, x1: float, y1: float, n: int = 4) -> None:
+        for k in range(n):
+            t = k / max(1, n - 1)
+            self.cylinder(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 0.008, 0, 4, '#4a5256', '#d6a83c')
+
+    def dumpster(self, x: float, y: float, color: str = '#4f7a5c') -> None:
+        self.box(x - 0.05, y - 0.03, x + 0.05, y + 0.03, 0, 7, color, outline=0.35)
+        self.box(x - 0.052, y - 0.032, x + 0.052, y + 0.032, 7, 8, shade(color, 0.7), outline=0.3)
+
+    def barrels(self, x: float, y: float, n: int = 3, color: str = '#3f6f9a') -> None:
+        for k in range(n):
+            self.cylinder(x + (k % 2) * 0.03, y + (k // 2) * 0.03 + (k % 2) * 0.012, 0.013, 0, 6, color, shade(color, 1.2))
+
+    def pallets(self, x: float, y: float, layers: int = 3) -> None:
+        for k in range(layers):
+            self.box(x - 0.035, y - 0.035, x + 0.035, y + 0.035, k * 3.2, k * 3.2 + 1.2, '#a07d56', outline=0.25)
+            self.box(x - 0.03, y - 0.03, x + 0.03, y + 0.03, k * 3.2 + 1.2, k * 3.2 + 3.2, '#c9b896' if k % 2 else '#8f9a8c', outline=0.2)
+
+    def bike_rack(self, x: float, y: float) -> None:
+        for k in range(3):
+            px = x + k * 0.025
+            self.polyline([(px, y, 0), (px, y, 4), (px, y + 0.02, 4), (px, y + 0.02, 0)], '#6f7577', 0.8)
+
+    def hedge(self, x0: float, y0: float, x1: float, y1: float, h: float = 5.0) -> None:
+        self.box(x0, y0, x1, y1, 0, h, '#5d7d51', top='#78985f', outline=0.2, material='none')
+        for _ in range(int(max(x1 - x0, y1 - y0) / 0.02)):
+            px = x0 + (x1 - x0) * self.rnd.random()
+            py = y0 + (y1 - y0) * self.rnd.random()
+            sx, sy = self.P(px, py, h)
+            self.emit(f'<circle cx="{_f(sx)}" cy="{_f(sy)}" r="1" fill="#8fae74" opacity=".8"/>')
+
+    def power_pole(self, x: float, y: float, h: float = 34.0) -> None:
+        self.line((x, y, 0), (x, y, h), '#6b5646', 1.4)
+        self.line((x - 0.04, y + 0.04, h - 3), (x + 0.04, y - 0.04, h - 3), '#6b5646', 1.2)
+        self.cylinder(x + 0.02, y + 0.02, 0.01, h - 9, h - 5, '#8e9496')
+
     def tree(self, x: float, y: float, size: float = 1.0, kind: str = 'round', seed: int = 0, z: float = 0.0,
              shadow: bool = True) -> None:
         draw_tree(self, x, y, size, kind, seed, z, shadow)
@@ -433,6 +689,12 @@ def draw_tree(c: Canvas, x: float, y: float, size: float, kind: str, seed: int, 
         if px <= bx + radius * 0.1 and py <= cy + radius * 0.1:
             c.emit(f'<circle cx="{_f(px - r * 0.25)}" cy="{_f(py - r * 0.3)}" r="{_f(r * 0.5)}" fill="{light}" opacity=".85"/>')
     c.emit(f'<circle cx="{_f(bx + radius * 0.35)}" cy="{_f(cy + radius * 0.35)}" r="{_f(radius * 0.42)}" fill="{dark}" opacity=".45"/>')
+    for _ in range(int(14 * size) + 6):
+        ang, dist = rnd.uniform(0, 6.283), radius * math.sqrt(rnd.random()) * 0.95
+        px, py = bx + math.cos(ang) * dist, cy + math.sin(ang) * dist * 0.85 - radius * 0.1
+        upper_left = (px - bx) + (py - cy) < 0
+        col = light if upper_left and rnd.random() < 0.7 else dark
+        c.emit(f'<circle cx="{_f(px)}" cy="{_f(py)}" r="{_f(rnd.uniform(0.9, 1.8) * max(0.7, size))}" fill="{col}" opacity=".75"/>')
 
 
 def draw_shrub(c: Canvas, x: float, y: float, size: float, seed: int, flowers: str | None = None) -> None:
@@ -549,9 +811,23 @@ def draw_vehicle(c: Canvas, x: float, y: float, orientation: int, kind: str, col
     for (a0, a1, b0, b1, z0, z1, col) in parts:
         x0, y0, x1, y1 = rect(a0, a1, b0, b1)
         solids.append(((x0 + x1 + y0 + y1) / 2, z0, (x0, y0, x1, y1, z0, z1, col)))
-    solids.sort(key=lambda s: (round(s[0], 3), s[1]))
+    solids.sort(key=lambda s: s[0] + s[1] * 0.012)
     for _, _, (x0, y0, x1, y1, z0, z1, col) in solids:
         c.box(x0, y0, x1, y1, z0, z1, col, outline=0.3)
+    # head/tail lights on the visible end of the vehicle
+    (ba0, ba1, bb0, bb1, bz0, bz1, _bc) = parts[0]
+    front_a = max(p[1] for p in parts)
+    rear_a = min(p[0] for p in parts)
+    showing_front = fx > 0 or fy > 0
+    end_a = front_a if showing_front else rear_a
+    lamp_col = '#f6efcf' if showing_front else '#d0443b'
+    for side in (-1, 1):
+        lb = side * bw * 0.68
+        lx0, ly0, lx1, ly1 = rect(end_a - 0.002, end_a + 0.002, lb - 0.018, lb + 0.018)
+        if fx != 0:
+            c.poly([(x1p, ly0, bz0 + 2.5) for x1p in (lx1,)] + [(lx1, ly1, bz0 + 2.5), (lx1, ly1, bz0 + 4.5), (lx1, ly0, bz0 + 4.5)], lamp_col)
+        else:
+            c.poly([(lx0, ly1, bz0 + 2.5), (lx1, ly1, bz0 + 2.5), (lx1, ly1, bz0 + 4.5), (lx0, ly1, bz0 + 4.5)], lamp_col)
     for (a0, a1, b0, b1, z0, z1, col) in deco:
         x0, y0, x1, y1 = rect(a0, a1, b0, b1)
         if b0 < 0 < b1 and abs(b1) > 0.09:
@@ -728,6 +1004,27 @@ def roads() -> str:
                                 c.ground(dx * a0 if dx > 0 else dx * a1, t0, dx * a1 if dx > 0 else dx * a0, t1, '#e6e2d6', 0.85)
                             else:
                                 c.ground(t0, dy * a0 if dy > 0 else dy * a1, t1, dy * a1 if dy > 0 else dy * a0, '#e6e2d6', 0.85)
+            # surface wear: patches, a manhole and curbside storm drains
+            rnd = random.Random(row * 97 + mask * 13)
+            for _ in range(2):
+                px, py = rnd.uniform(-h * 0.7, h * 0.7), rnd.uniform(-h * 0.7, h * 0.7)
+                c.ground(px - 0.05, py - 0.03, px + 0.03, py + 0.04, '#363b3f', 0.55)
+            mx, my = (h * 0.45, -h * 0.35) if mask % 2 else (-h * 0.35, h * 0.45)
+            sx, sy = c.P(mx, my)
+            c.emit(f'<ellipse cx="{_f(sx)}" cy="{_f(sy)}" rx="3.4" ry="1.7" fill="#2d3236" stroke="#575d61" stroke-width=".6"/>')
+            if degree:
+                b = present[0]
+                dx, dy = arms[b]
+                if dx:
+                    gx0, gx1 = sorted((dx * (h + 0.12), dx * (h + 0.18)))
+                    c.ground(gx0, h - 0.035, gx1, h - 0.005, '#24292c')
+                else:
+                    gy0, gy1 = sorted((dy * (h + 0.12), dy * (h + 0.18)))
+                    c.ground(h - 0.035, gy0, h - 0.005, gy1, '#24292c')
+            for _ in range(3):
+                px, py = rnd.uniform(-h, h), rnd.uniform(-h, h)
+                c.polyline([(px, py, 0), (px + rnd.uniform(-0.06, 0.06), py + rnd.uniform(-0.06, 0.06), 0),
+                            (px + rnd.uniform(-0.08, 0.08), py + rnd.uniform(-0.08, 0.08), 0)], '#2a2f33', 0.5, 0.5)
             if degree == 0:
                 c.ground(-h * 0.4, -h * 0.4, h * 0.4, h * 0.4, '#4a5055')
             sh.body.append('</g>')
@@ -749,7 +1046,11 @@ BUILDINGS = [
 
 
 def _lot(c: Canvas, fill: str, inset: float = 0.03) -> None:
-    c.ground(-0.5 + inset, -0.5 + inset, 0.5 - inset, 0.5 - inset, fill)
+    c.surface(-0.5 + inset, -0.5 + inset, 0.5 - inset, 0.5 - inset, fill)
+    # curb/edge strip around the lot
+    e0, e1 = -0.5 + inset, 0.5 - inset
+    c.line((e0, e1, 0), (e1, e1, 0), '#d4cdc1', 1.0, 0.7, 'butt')
+    c.line((e1, e0, 0), (e1, e1, 0), '#a39c90', 1.0, 0.7, 'butt')
 
 
 def _rooftop_units(c: Canvas, z: float, spots: Sequence[tuple[float, float, float, float]]) -> None:
@@ -761,7 +1062,7 @@ def _rooftop_units(c: Canvas, z: float, spots: Sequence[tuple[float, float, floa
 
 def res_detached_01(c: Canvas) -> None:
     _lot(c, PAL['lawn'])
-    c.ground(0.18, 0.1, 0.36, 0.47, PAL['paving'])               # driveway
+    c.surface(0.18, 0.1, 0.36, 0.47, PAL['paving'])               # driveway
     c.ground(-0.05, 0.12, 0.01, 0.47, '#cbc4b6')                 # path
     c.tree(-0.32, -0.3, 1.0, 'oak', 3)
     c.shadow(-0.24, -0.2, 0.36, 0.12, 36)
@@ -783,7 +1084,7 @@ def res_detached_01(c: Canvas) -> None:
 
 def res_detached_02(c: Canvas) -> None:
     _lot(c, PAL['lawn2'])
-    c.ground(-0.06, 0.2, 0.18, 0.47, PAL['paving'])
+    c.surface(-0.06, 0.2, 0.18, 0.47, PAL['paving'])
     c.tree(0.33, -0.3, 0.9, 'round', 5)
     c.shadow(-0.34, -0.22, 0.28, 0.2, 30)
     c.box(-0.34, -0.22, 0.28, 0.02, 0, 18, PAL['siding_blue'])
@@ -805,7 +1106,7 @@ def res_detached_02(c: Canvas) -> None:
 
 def res_detached_03(c: Canvas) -> None:
     _lot(c, PAL['lawn'])
-    c.ground(0.2, -0.1, 0.46, 0.14, PAL['paving'])
+    c.surface(0.2, -0.1, 0.46, 0.14, PAL['paving'])
     c.ground(0.0, 0.2, 0.05, 0.47, '#cbc4b6')
     c.ground(-0.4, 0.26, -0.12, 0.42, '#7b6a52')                  # garden bed
     for k in range(3):
@@ -828,7 +1129,7 @@ def res_detached_03(c: Canvas) -> None:
 
 def res_rowhouse(c: Canvas) -> None:
     _lot(c, PAL['paving'])
-    c.ground(-0.46, 0.24, 0.46, 0.46, PAL['lawn'])
+    c.surface(-0.46, 0.24, 0.46, 0.46, PAL['lawn'])
     units = [(-0.4, -0.13, 56, PAL['brick']), (-0.13, 0.14, 62, PAL['brick_tan']), (0.14, 0.41, 56, PAL['brick_brown'])]
     c.shadow(-0.4, -0.26, 0.41, 0.2, 60)
     for i, (x0, x1, h, col) in enumerate(units):
@@ -880,8 +1181,8 @@ def res_courtyard(c: Canvas) -> None:
     c.windows('L', 0.42, -0.42, -0.16, 0, h, 19, 3, '#4f6672', 0.5, 0.55, sill=PAL['trim'])
     c.windows('R', -0.16, -0.16, 0.42, 0, h, 19, 4, '#4f6672', 0.5, 0.55, sill=PAL['trim'])
     c.windows('L', -0.16, -0.16, 0.16, 0, h, 19, 3, '#4f6672', 0.5, 0.55, sill=PAL['trim'])
-    c.ground(-0.16, -0.16, 0.16, 0.44, PAL['lawn'])
-    c.ground(-0.03, -0.16, 0.03, 0.44, '#cdc4b2')
+    c.surface(-0.16, -0.16, 0.16, 0.44, PAL['lawn'])
+    c.surface(-0.03, -0.16, 0.03, 0.44, '#cdc4b2')
     c.tree(0.0, 0.08, 0.85, 'round', 31)
     c.box(0.16, -0.16, 0.42, 0.42, 0, h, st)
     c.windows('L', 0.42, 0.16, 0.42, 0, h, 19, 3, '#4f6672', 0.5, 0.55, sill=PAL['trim'])
@@ -893,7 +1194,7 @@ def res_courtyard(c: Canvas) -> None:
 
 def res_slab(c: Canvas) -> None:
     _lot(c, PAL['paving'])
-    c.ground(-0.46, 0.2, 0.46, 0.46, PAL['lawn'])
+    c.surface(-0.46, 0.2, 0.46, 0.46, PAL['lawn'])
     c.shadow(-0.42, -0.14, 0.42, 0.14, 120)
     h = 122
     c.box(-0.42, -0.14, 0.42, 0.14, 0, h, PAL['precast'])
@@ -939,7 +1240,7 @@ def res_podium(c: Canvas) -> None:
 
 def res_tower(c: Canvas) -> None:
     _lot(c, PAL['paving'])
-    c.ground(-0.44, 0.18, -0.06, 0.44, PAL['lawn'])
+    c.surface(-0.44, 0.18, -0.06, 0.44, PAL['lawn'])
     c.shadow(-0.2, -0.2, 0.2, 0.2, 130)
     c.box(-0.2, -0.2, 0.2, 0.2, 0, 126, '#d9d6cc')
     c.face_quad('L', 0.2, -0.18, 0.18, 0, 10, '#4b6270')
@@ -1006,7 +1307,7 @@ def com_strip(c: Canvas) -> None:
 
 def com_small_office(c: Canvas) -> None:
     _lot(c, PAL['lawn'])
-    c.ground(0.12, -0.46, 0.46, 0.46, PAL['parking'])
+    c.surface(0.12, -0.46, 0.46, 0.46, PAL['parking'])
     c.stalls(0.14, 0.44, -0.3, 0.3, 5, 'y')
     c.shadow(-0.34, -0.28, 0.1, 0.28, 56)
     c.box(-0.34, -0.28, 0.1, 0.28, 0, 54, PAL['concrete_light'])
@@ -1181,7 +1482,7 @@ def ind_repair(c: Canvas) -> None:
 
 def ind_warehouse(c: Canvas) -> None:
     _lot(c, PAL['parking'])
-    c.ground(-0.46, 0.24, 0.46, 0.46, '#6b7174')
+    c.surface(-0.46, 0.24, 0.46, 0.46, '#6b7174')
     c.shadow(-0.42, -0.38, 0.38, 0.2, 32)
     col = '#c9c4b8'
     c.box(-0.42, -0.38, 0.38, 0.2, 0, 30, col)
@@ -1324,6 +1625,38 @@ def ind_manufacturing(c: Canvas) -> None:
     c.car(0.0, 0.4, 0, '#d1a03e', 'box_truck')
 
 
+def _dress(key: str, c: Canvas) -> None:
+    """Small street furniture along the two front (viewer-facing) lot edges."""
+    if key.startswith('res_low'):
+        c.mailbox(0.42, 0.42 if key.endswith('02') else 0.3)
+        c.ac_unit(0.3, -0.24) if key.endswith('01') else c.ac_unit(-0.42, -0.1)
+        if key.endswith('01'):
+            c.hedge(-0.45, 0.42, -0.1, 0.46)
+    elif key.startswith('res_mid'):
+        c.hydrant(0.44, 0.0)
+        c.bike_rack(-0.1, 0.42)
+        c.dumpster(0.4, -0.4, '#3f5f7f')
+    elif key.startswith('res_high'):
+        c.bench(-0.05, 0.44)
+        c.planter(0.44, -0.05)
+        c.bike_rack(0.2, 0.42)
+    elif key.startswith('com'):
+        c.hydrant(0.45, 0.32)
+        if key.startswith('com_low_strip'):
+            c.bollards(-0.42, -0.04, 0.42, -0.04, 8)
+            c.dumpster(-0.42, 0.42, '#4f6f8f')
+        else:
+            c.bench(0.0, 0.45)
+            c.planter(0.45, -0.3)
+            c.planter(-0.3, 0.45)
+            c.lamp(0.45, 0.45, 22)
+    elif key.startswith('ind'):
+        c.dumpster(-0.4, 0.42, '#7a4a3c')
+        c.barrels(0.4, -0.44, 3)
+        c.pallets(0.44, 0.2, 2)
+        c.bollards(0.46, 0.32, 0.46, 0.44, 3)
+
+
 BUILDING_DRAWERS: dict[str, Callable[[Canvas], None]] = {
     'res_low_detached_01': res_detached_01, 'res_low_detached_02': res_detached_02, 'res_low_detached_03': res_detached_03,
     'res_mid_rowhouse_01': res_rowhouse, 'res_mid_walkup_01': res_walkup, 'res_mid_courtyard_01': res_courtyard,
@@ -1351,7 +1684,7 @@ def _sprite_group(sh: Sheet, slot: int, width: int, draw: Callable[[Canvas], Non
 def buildings() -> str:
     sh = Sheet('buildings')
     for i, (key, _, _) in enumerate(BUILDINGS):
-        _sprite_group(sh, i, 128, BUILDING_DRAWERS[key])
+        _sprite_group(sh, i, 128, lambda c, k=key: (BUILDING_DRAWERS[k](c), _dress(k, c)))
     return sh.svg()
 
 
@@ -1455,7 +1788,7 @@ def construction() -> str:
 
 def civic_fire(c: Canvas) -> None:
     _lot(c, PAL['paving'])
-    c.ground(-0.34, 0.2, 0.2, 0.47, '#8f8d87')
+    c.surface(-0.34, 0.2, 0.2, 0.47, '#8f8d87')
     col = '#a24d3f'
     c.box(-0.34, -0.38, -0.2, -0.24, 0, 84, col)                       # hose tower
     c.windows('L', -0.24, -0.34, -0.2, 10, 78, 14, 1, '#4b6270', 0.5, 0.4)
@@ -1478,7 +1811,7 @@ def civic_fire(c: Canvas) -> None:
 
 def civic_police(c: Canvas) -> None:
     _lot(c, PAL['paving'])
-    c.ground(0.14, -0.46, 0.46, 0.1, PAL['parking'])
+    c.surface(0.14, -0.46, 0.46, 0.1, PAL['parking'])
     c.stalls(0.16, 0.44, -0.4, 0.06, 4, 'y')
     col = '#8b9cad'
     c.shadow(-0.38, -0.3, 0.12, 0.3, 46)
@@ -1500,7 +1833,7 @@ def civic_police(c: Canvas) -> None:
 
 def civic_clinic(c: Canvas) -> None:
     _lot(c, PAL['lawn'])
-    c.ground(0.1, -0.46, 0.46, 0.46, PAL['paving'])
+    c.surface(0.1, -0.46, 0.46, 0.46, PAL['paving'])
     col = '#e6e3dc'
     c.shadow(-0.38, -0.32, 0.22, 0.26, 46)
     c.box(-0.38, -0.32, 0.22, 0.26, 0, 42, col)
@@ -1641,7 +1974,7 @@ def utility_power(c: Canvas) -> None:
 
 def utility_water(c: Canvas) -> None:
     _lot(c, PAL['lawn'])
-    c.ground(-0.46, 0.1, 0.0, 0.46, PAL['paving'])
+    c.surface(-0.46, 0.1, 0.0, 0.46, PAL['paving'])
     c.cylinder(0.24, 0.18, 0.18, 0, 22, '#b9c1c3', '#a6b0b3')            # ground reservoir
     c.shadow(-0.38, 0.16, -0.08, 0.4, 22)
     c.box(-0.38, 0.16, -0.08, 0.4, 0, 20, '#cbbfa8')                      # pump house
