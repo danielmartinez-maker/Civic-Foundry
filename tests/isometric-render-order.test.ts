@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareDepthKeys, makeDepthKey } from '../src/rendering/passes/RenderOrder.ts';
+import { compareDepthKeys, makeDepthKey, type SpriteCommand } from '../src/rendering/passes/RenderOrder.ts';
+import { roadCommands, terrainCommands } from '../src/rendering/passes/GroundRenderPass.ts';
+import { objectCommands, staticSceneSignature } from '../src/rendering/passes/ObjectRenderPass.ts';
+import { vehicleCommands } from '../src/rendering/VehicleRenderer.ts';
+import { AssetRegistry } from '../src/rendering/assets/AssetRegistry.ts';
+import { PASS_A_ASSET_MANIFEST } from '../src/rendering/assets/PassAAssetManifest.ts';
+import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
+import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
+import { serializeCore } from '../src/save/save.ts';
 
 test('objects sort by isometric depth then elevation then stable id', () => {
   const keys = [
@@ -20,4 +28,79 @@ test('world compositor keeps analytical overlays above moving vehicles and selec
     makeDepthKey('roads', 10, 10, 0, 'road'),
   ].sort(compareDepthKeys);
   assert.deepEqual(keys.map((key) => key.stableId), ['terrain', 'road', 'vehicle', 'overlay', 'selection']);
+});
+
+function sceneCore(): SimulationCore {
+  const width = 10;
+  const height = 8;
+  const cells: TerrainCell[] = Array.from({ length: width * height }, (_, index) => ({
+    elevation: 0.5, water: false, buildable: true, biome: index % 7 === 3 ? 'forest' : 'grass',
+  }));
+  const core = new SimulationCore({ terrain: new TerrainGrid(width, height, cells), seed: 77, startingFunds: 1_000_000 });
+  core.clock.setSpeed(0);
+  assert.equal(core.buildRoad([{ x: 1, y: 4 }, { x: 2, y: 4 }, { x: 3, y: 4 }, { x: 4, y: 4 }], 'local').ok, true);
+  core.paintZone([{ x: 2, y: 3 }, { x: 3, y: 3 }], 'residential');
+  core.buildings.restore([
+    { id: 'b:occupied', lotId: 'lot:a', x: 2, y: 3, zone: 'residential', definitionId: 'residential_apartment', status: 'occupied', constructionStartedTick: 0, completionTick: 0 },
+    { id: 'b:construction', lotId: 'lot:b', x: 3, y: 3, zone: 'residential', definitionId: 'residential_apartment', status: 'construction', constructionStartedTick: 0, completionTick: 100 },
+  ]);
+  assert.equal(core.placeServiceFacility('fire_station', 4, 5).ok, true);
+  assert.equal(core.placeUtility('power', 1, 5).ok, true);
+  return core;
+}
+
+const catalog = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+const manifestIds = new Set(PASS_A_ASSET_MANIFEST.entries.map((entry) => entry.assetId));
+
+function assertDepthSorted(commands: readonly SpriteCommand[]): void {
+  for (let i = 1; i < commands.length; i += 1) assert.ok(compareDepthKeys(commands[i - 1]!.depth, commands[i]!.depth) <= 0, `out of order at ${i}`);
+}
+
+test('GPU/Canvas sprite command builders resolve manifest art in deterministic depth order', () => {
+  const core = sceneCore();
+  const before = JSON.stringify(serializeCore(core));
+  for (const turn of [0, 1, 2, 3] as const) {
+    const terrain = terrainCommands(core, catalog, turn);
+    const roads = roadCommands(core, turn);
+    const objects = objectCommands(core, catalog, turn);
+    assert.equal(terrain.length, 80);
+    assert.equal(roads.length, 4);
+    for (const list of [terrain, roads, objects]) {
+      assertDepthSorted(list);
+      assert.deepEqual(list.filter((command) => !manifestIds.has(command.assetId)), []);
+      assert.equal(new Set(list.map((command) => command.key)).size, list.length);
+    }
+    assert.deepEqual(objectCommands(core, catalog, turn), objects, 'rebuilding is deterministic');
+    const construction = objects.find((command) => command.key === 'building:b:construction');
+    assert.match(construction?.assetId ?? '', /^construction_/);
+    assert.equal(construction?.depth.layerRank, 5, 'construction draws above objects');
+    assert.ok(objects.some((command) => command.key.startsWith('civic:')));
+    assert.ok(objects.some((command) => command.key.startsWith('utility:')));
+    const occupiedCells = new Set([...core.roads.list(), ...core.buildings.list()].map((item) => `${item.x},${item.y}`));
+    for (const tree of objects.filter((command) => command.key.startsWith('tree:'))) assert.ok(!occupiedCells.has(`${tree.x},${tree.y}`));
+    assert.deepEqual(vehicleCommands(core, catalog, turn), []);
+  }
+  assert.equal(JSON.stringify(serializeCore(core)), before, 'command building never mutates simulation state');
+});
+
+test('camera rotation changes road masks and draw order but never the building variant family', () => {
+  const core = sceneCore();
+  const end0 = roadCommands(core, 0).find((command) => command.key === 'road:1,4')!;
+  const end1 = roadCommands(core, 1).find((command) => command.key === 'road:1,4')!;
+  assert.equal(end0.assetId, 'road_local_mask_02');
+  assert.equal(end1.assetId, 'road_local_mask_04');
+  const family = (turn: 0 | 1 | 2 | 3) => objectCommands(core, catalog, turn).find((command) => command.key === 'building:b:occupied')!.assetId.replace(/_o\d$/, '');
+  assert.equal(family(0), family(1));
+  assert.equal(family(0), family(3));
+  const order = (turn: 0 | 1 | 2 | 3) => objectCommands(core, catalog, turn).map((command) => command.key).join();
+  assert.notEqual(order(0), order(2));
+});
+
+test('static scene signature tracks content and rotation but not repeated reads', () => {
+  const core = sceneCore();
+  const first = staticSceneSignature(core, 0);
+  assert.equal(staticSceneSignature(core, 0), first);
+  assert.notEqual(staticSceneSignature(core, 1), first);
+  core.buildRoad([{ x: 6, y: 1 }], 'collector');
+  assert.notEqual(staticSceneSignature(core, 0), first);
 });

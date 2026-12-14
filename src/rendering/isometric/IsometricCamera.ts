@@ -73,6 +73,21 @@ export class IsometricCamera {
     };
   }
 
+  /**
+   * Zoom- and pan-independent map position (canvas = pan + logical * zoom).
+   * Retained GPU layers place sprites in this frame and apply pan/zoom as a
+   * single container transform, so camera moves never rebuild the scene.
+   */
+  worldToLogical(x: number, y: number, size: WorldSize): Point {
+    const rotated = rotateWorldPoint(x, y, size, this.quarterTurnValue);
+    const projected = projectRotatedPoint(rotated.x, rotated.y, this.metrics);
+    const offset = this.logicalMapOffset(size);
+    return { x: offset.x + projected.x, y: offset.y + projected.y };
+  }
+
+  /** Translation applied after scaling logical coordinates by `zoom`. */
+  get panOffset(): Point { return { x: this.panX, y: this.panY }; }
+
   canvasToCell(canvasX: number, canvasY: number, size: WorldSize): { x: number; y: number } | null {
     if (!Number.isFinite(canvasX) || !Number.isFinite(canvasY)) return null;
     const offset = this.logicalMapOffset(size);
