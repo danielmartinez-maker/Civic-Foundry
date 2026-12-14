@@ -16,6 +16,9 @@
 ### Desktop GPU Runtime
 **Implemented.** PixiJS 8/WebGL is the production world-rendering path, hosted locally by Electron for Windows desktop. Browser remains a development and smoke-test target.
 
+### Native C++ kernel
+**Transitional.** The C++ engine has rewritten the kernel layer (random stream registry, system scheduler, domain event journal, simulation kernel, snapshot registry, transaction checkpoints, and the legacy simulation core compatibility rewrite). The kernel domain is native-authoritative; all gameplay domains remain TypeScript-authoritative. See [docs/cpp/NATIVE_ENGINE.md](../cpp/NATIVE_ENGINE.md) and `docs/cpp/NATIVE_AUTHORITY_STATE.json`.
+
 ## Transitional gameplay domains
 
 The current playable baseline still includes road graphs, traffic, transit, taxation, treasury, utilities, firms, production, inventories, freight, housing affordability, relocation, service facilities, emergency/service vehicles, incidents, budgets, and neighborhood quality.

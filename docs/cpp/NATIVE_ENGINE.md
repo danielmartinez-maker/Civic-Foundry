@@ -1,8 +1,8 @@
-# Native Engine — Stack 0
+# Native Engine
 
 ## Status
 
-**Transitional / shadow.** TypeScript remains authoritative for all gameplay domains. The native engine owns only deterministic migration infrastructure and a normalized copy of Save V9 when explicitly loaded.
+**Transitional.** The native kernel domain is native-authoritative per `docs/cpp/NATIVE_AUTHORITY_STATE.json`: the C++ engine owns deterministic kernel infrastructure (random streams, system scheduler, domain event journal, simulation kernel step/transaction semantics, snapshot registry, transaction checkpoints, and the legacy simulation core compatibility rewrite). Gameplay domains (world, cadastre, buildings, transportation, population, economy, services) remain TypeScript-authoritative and are marked `unowned` by the native engine. The native engine also holds a normalized copy of Save V9 when explicitly loaded.
 
 ## Toolchain
 

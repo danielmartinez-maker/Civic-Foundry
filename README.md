@@ -27,6 +27,7 @@ Current milestone status:
 - 1R — World Foundation 2.0: **Implemented**
 - 2R — Urban Fabric 2.0: **Implemented**
 - Desktop GPU runtime: **Implemented**
+- Native C++ kernel (K005–K010 rewrites, K009 checkpoints): **Transitional**, kernel domain native-authoritative; gameplay domains remain TypeScript-authoritative
 - 3R — Transportation Engine 2.0: **Target / next major authority replacement**
 
 The default persistence envelope remains:

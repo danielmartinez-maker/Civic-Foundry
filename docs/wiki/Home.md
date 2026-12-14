@@ -10,6 +10,7 @@ Civic Foundry is a systems-heavy city, metropolitan, and regional simulation bui
 | Phase 1R — World Foundation 2.0 | **Implemented** |
 | Phase 2R — Urban Fabric 2.0 | **Implemented** |
 | Desktop GPU Runtime — PixiJS/WebGL + Electron | **Implemented** |
+| Native C++ kernel (K005–K010, K009 checkpoints) | **Transitional** — kernel domain native-authoritative; gameplay domains TypeScript-authoritative |
 | Existing traffic, transit, economy, housing, services, utilities | **Transitional** |
 | Phase 3R — Transportation Engine 2.0 | **Target / next major replacement** |
 

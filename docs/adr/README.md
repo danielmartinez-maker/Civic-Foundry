@@ -6,7 +6,7 @@ Use an ADR when a decision changes repository-wide architecture, public module b
 
 Use the next four-digit sequence and a short kebab-case title, for example:
 
-`0002-adopt-import-map.md`
+`0003-short-kebab-title.md`
 
 ## Template
 
