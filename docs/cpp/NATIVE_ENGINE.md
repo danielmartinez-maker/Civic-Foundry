@@ -59,3 +59,12 @@ Native Save V9 parsing validates the current envelope, rejects non-finite numeri
 ## Domain hashes
 
 Hash protocol version `1` sorts JSON object keys, preserves array order, and canonicalizes semantic state before FNV-1a-64 hashing. Equivalent command payload objects therefore hash identically regardless of input property order. Stack 0 owns only `kernel`. `world`, `cadastre`, `buildings`, `transportation`, `population`, `economy`, and `services` explicitly report `unowned` until later stacks transfer authority.
+
+## World foundation and JavaScript numeric parity
+
+Shadow ports of the core RNG/clock (K011–K012) and the world foundation —
+geometry, terrain and hydrology (W001–W003) — live under `civic/world/` and
+replay TypeScript-generated fixtures bit for bit. Code that must match
+TypeScript uses `civic/jsmath/` (vendored V8 fdlibm, ECMAScript `toFixed`,
+`localeCompare`) instead of `<cmath>`. See `WORLD_FOUNDATION_NATIVE.md` for
+the numeric rules, the fixture workflow and the recorded divergences.
