@@ -62,6 +62,7 @@ import {
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
+import { CivicInstitutionSystem } from "../services/ServiceFacilitySystem.ts";
 import type { TripPurpose } from "../traffic/TripGenerationSystem.ts";
 import { MovementAwareIntersectionAdapter } from "../traffic/IntersectionSystem.ts";
 import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
@@ -186,6 +187,7 @@ export class SimulationCore extends LegacySimulationCore {
   readonly siteAssembly: SiteAssemblySystem;
   readonly cadastralMutations: CadastralRuntimeMutationService;
   readonly transportation3R: Transportation3RRuntime;
+  readonly civicInstitutions: CivicInstitutionSystem;
 
   constructor(options: SimulationCoreOptions = {}) {
     const hydration = activeHydrationOverride();
@@ -257,6 +259,8 @@ export class SimulationCore extends LegacySimulationCore {
       this.queuedOutgoingEdge(vehicleId),
     );
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    this.civicInstitutions = new CivicInstitutionSystem(this.services);
+    this.services.setOperationsModel(this.civicInstitutions);
     this.world = world;
     this.parcelGeneration = new ParcelGenerationSystem();
     this.cadastre = new CadastralGraph();
@@ -513,6 +517,13 @@ export class SimulationCore extends LegacySimulationCore {
       this.clock.tick,
       this.serviceDispatch,
     );
+  }
+
+  /** 4R.1: one operations shift per CIVIC_SHIFT_TICKS (staffing, condition, maintenance). */
+  protected override advanceCivicInstitutions(): void {
+    this.civicInstitutions.advance(this.clock.tick, {
+      unemployedResidents: this.employmentSnapshot.unemployed,
+    });
   }
 
   /** The graph is a pure projection of roads, so the persisted road revision identifies it. */

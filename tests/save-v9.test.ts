@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
-import { hydrateCoreV9, serializeCoreV9 } from '../src/save/saveV9.ts';
+import { hydrateCoreV9, serializeCoreV10, serializeCoreV9 } from '../src/save/saveV9.ts';
 import { deriveParkingFacilities } from '../src/simulation/transportation/TransportNetworkStore.ts';
 import { serializeCoreV8 } from '../src/save/saveV8.ts';
 import { CadastralGraph } from '../src/world/cadastre/CadastralGraph.ts';
@@ -256,18 +256,18 @@ test('Save V8 migrates deterministically into Save V9 Urban Fabric state', () =>
   assert.equal(serializeCoreV9(first).saveVersion, 9);
 });
 
-test('default save API advances to V10 while explicit V8 remains available', () => {
+test('default save API advances to V11 while explicit V8 remains available', () => {
   const core = urbanFabricCore();
   const current = serializeCore(core);
-  assert.equal(current.saveVersion, 10);
-  assert.equal(current.gameVersion, '0.10.0-transportation-3r');
+  assert.equal(current.saveVersion, 11);
+  assert.equal(current.gameVersion, '0.11.0-civic-institutions');
   const restored = hydrateCore(structuredClone(current));
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
   assert.deepEqual(restored.propertyMarket.snapshot(), core.propertyMarket.snapshot());
   assert.equal(serializeCoreV8(core).saveVersion, 8);
 
   const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown };
-  assert.equal(packageJson.version, '0.10.0-transportation-3r');
+  assert.equal(packageJson.version, '0.11.0-civic-institutions');
 });
 
 // Folded from save-v10-transportation.test.ts: block-scoped so its helpers stay local.
@@ -330,11 +330,11 @@ test('default save API advances to V10 while explicit V8 remains available', () 
     return core;
   }
 
-  test("default save advances to V10 and round-trips Transportation 3R authority exactly", () => {
+  test("default save carries V10 Transportation 3R authority and round-trips it exactly", () => {
     const core = transportationCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 10);
-    assert.equal(save.gameVersion, "0.10.0-transportation-3r");
+    assert.equal(save.saveVersion, 11);
+    assert.equal(save.gameVersion, "0.11.0-civic-institutions");
     assert.equal(save.transportation3R.incidents.incidents.length, 1);
     assert.equal(save.transportation3R.parking.facilities.length, 1);
     assert.ok(save.transportation3R.dynamicRouting.costEpoch > 0);
@@ -369,7 +369,7 @@ test('default save API advances to V10 while explicit V8 remains available', () 
     assert.ok(
       restored.transportation3R.networkSnapshot().carriageways.length > 0,
     );
-    assert.equal(serializeCore(restored).saveVersion, 10);
+    assert.equal(serializeCore(restored).saveVersion, 11);
   });
   test("player street controls (signals, parking meter rate) persist through V10 and reprice parking", () => {
     const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
@@ -427,3 +427,51 @@ test('default save API advances to V10 while explicit V8 remains available', () 
     assert.deepEqual(serializeCore(restored), serializeCore(core));
   });
 }
+
+// ---- V11 Civic Institutions persistence and migration.
+{
+  function civicCore(): SimulationCore {
+    const core = new SimulationCore({ terrain: flatTerrain(24, 16), startingFunds: 2_000_000, seed: 31 });
+    core.buildRoad(Array.from({ length: 24 }, (_, x) => ({ x, y: 8 })), "collector");
+    assert.equal(core.placeServiceFacility("fire_station", 4, 7).ok, true);
+    assert.equal(core.placeServiceFacility("hospital", 12, 7).ok, true);
+    core.setServiceFunding("healthcare", 60);
+    for (let shift = 0; shift < 30; shift++) core.civicInstitutions.advance(shift * 25, { unemployedResidents: 3 });
+    return core;
+  }
+
+  test("Save V11 round-trips civic institution staffing and condition exactly", () => {
+    const core = civicCore();
+    const save = serializeCore(core);
+    assert.equal(save.saveVersion, 11);
+    assert.equal(save.civicInstitutions.facilities.length, 2);
+    const hospital = save.civicInstitutions.facilities.find((record) => record.facilityId === core.services.listFacilities().find((f) => f.type === "hospital")!.id)!;
+    assert.ok(hospital.staff < 40 && hospital.condition < 100, "underfunded hospital is short-staffed and wearing");
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(restored.civicInstitutions.snapshot(), core.civicInstitutions.snapshot());
+    assert.deepEqual(serializeCore(restored), save);
+    core.step(120);
+    restored.step(120);
+    assert.deepEqual(serializeCore(restored), serializeCore(core));
+
+    const forged = structuredClone(save);
+    (forged.civicInstitutions.facilities[0] as { staff: number }).staff = -1;
+    assert.throws(() => hydrateCore(forged), /non-negative/);
+  });
+
+  test("Save V10 migrates into V11 without losing placed facilities: everything stays fully staffed", () => {
+    const core = civicCore();
+    const v10 = serializeCoreV10(core, serializeCoreV9(core));
+    assert.equal(v10.saveVersion, 10);
+    const restored = hydrateCore(structuredClone(v10));
+    assert.deepEqual(restored.services.listFacilities(), core.services.listFacilities());
+    for (const facility of restored.services.listFacilities()) {
+      const view = restored.civicInstitutions.view(facility);
+      assert.equal(view.staff, view.staffingRequired);
+      assert.equal(view.condition, 100);
+      assert.equal(view.vehiclesInService, view.fleetSize);
+    }
+    assert.equal(serializeCore(restored).saveVersion, 11);
+  });
+}
+

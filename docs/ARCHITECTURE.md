@@ -184,14 +184,20 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
-## Save V10
+## Save V11
 
 Current default persistence is:
 
 ```ts
-saveVersion: 10
-gameVersion: '0.10.0-transportation-3r'
+saveVersion: 11
+gameVersion: '0.11.0-civic-institutions'
 ```
+
+Save V11 is the complete Save V10 envelope plus `civicInstitutions`: the staff, building condition and fleet condition of every service facility, and the tick of the last shift. Loading V10 or older seeds every placed facility fully staffed. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
+
+`CivicInstitutionSystem` (in `src/simulation/services/ServiceFacilitySystem.ts`) is installed into `ServiceFacilitySystem` as its operations model, in the live `SimulationCore` only. Effective staffing, capacity, vehicles in service and department effectiveness (which sets dispatch turnaround) then come from institutional state instead of the funding formula. It advances once per 25-tick shift, after transportation routing is prepared. Derived views are cached until a shift, a restore or a facility placement changes them. `LegacySimulationCore`, the frozen V7 oracle, keeps funding-only services.
+
+## Save V10 (Transportation 3R layer)
 
 Save V10 is the complete Save V9 envelope plus `transportation3R`, which holds intersection control, dynamic-routing state, road incidents (including generated crashes) and parking facilities and reservations. The 3R network itself is rebuilt from the persisted roads on load, and every persisted 3R reference is validated against that projection. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
 

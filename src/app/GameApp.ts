@@ -43,6 +43,7 @@ const ICON_PATHS: Readonly<Record<string, string>> = Object.freeze({
   'service-fire': '<path d="M12 21.5c-4 0-6.8-2.7-6.8-6.4 0-4.6 4.4-6.7 4.9-11.6 3 1.8 4.5 4.6 4.3 7.4 1-.6 1.8-1.7 2.1-3 1.5 1.6 2.3 4.4 2.3 7.2 0 3.7-2.8 6.4-6.8 6.4z"/><path d="M12 21.5c-1.7 0-2.9-1.2-2.9-2.8 0-2 1.7-2.9 2.9-4.7 1.2 1.8 2.9 2.7 2.9 4.7 0 1.6-1.2 2.8-2.9 2.8z"/>',
   'service-police': '<path d="M12 2.5l7.5 3v6c0 5-3.3 8.4-7.5 10-4.2-1.6-7.5-5-7.5-10v-6z"/><path d="M12 8l1.3 2.7 3 .4-2.2 2.1.5 3-2.6-1.4-2.6 1.4.5-3-2.2-2.1 3-.4z"/>',
   'service-clinic': '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 7v10M7 12h10"/>',
+  'service-hospital': '<path d="M4 21V9h5V3h6v6h5v12z"/><path d="M12 6v5M9.5 8.5h5M9 21v-4h6v4"/>',
   'service-school': '<path d="M2.5 9L12 4.5 21.5 9 12 13.5z"/><path d="M6.5 11v5c1.5 1.6 3.5 2.4 5.5 2.4s4-.8 5.5-2.4v-5"/><path d="M21.5 9v6"/>',
   'service-landfill': '<path d="M2 16V8h11v8"/><path d="M13 11h4.5l3 3v2H13"/><circle cx="6" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/><path d="M5 5.5h5"/>',
   'service-recycling': '<path d="M7.5 9.5L10 5h4l2 3.5"/><path d="M14.5 7.3l2 1.2 1.2-2"/><path d="M18.5 12.5l2 3.6-2 3.4H14"/><path d="M15.6 21l-1.6-1.5 1.6-1.6"/><path d="M9.5 19.5H5.6l-2-3.5 2.2-4"/><path d="M3.8 13.3l2-1.3 1.3 2"/>',
@@ -83,6 +84,7 @@ const TOOLS: readonly ToolSpec[] = [
   ['service-fire', 'Fire station', '4', 'services', 'service-fire', 'Covers nearby blocks against fire.'],
   ['service-police', 'Police station', '5', 'services', 'service-police', 'Covers nearby blocks for safety.'],
   ['service-clinic', 'Clinic', '6', 'services', 'service-clinic', 'Brings healthcare to nearby residents.'],
+  ['service-hospital', 'Hospital', '0', 'services', 'service-hospital', 'Big healthcare campus: 80 beds and three ambulances, once it hires its 40 staff.'],
   ['service-school', 'Elementary school', '7', 'services', 'service-school', 'Adds school seats for nearby children.'],
   ['service-landfill', 'Waste depot', '8', 'services', 'service-landfill', 'Sends trucks to collect waste.'],
   ['service-recycling', 'Recycling center', '9', 'services', 'service-recycling', 'Diverts waste from the landfill.'],
@@ -157,7 +159,7 @@ export class GameApp {
     const meter = (id: string, label: string, glyph: string) => `<div class="meter" data-meter="${id}" title="${label}">${icon(glyph)}<span class="meter-track"><span class="meter-fill"></span></span><strong data-hud="${id}">—</strong></div>`;
     return `<div class="game-shell">
       <header class="topbar">
-        <div class="brand-plate"><h1>Civic Foundry</h1><div class="eyebrow">Transportation 3R</div></div>
+        <div class="brand-plate"><h1>Civic Foundry</h1><div class="eyebrow">Civic Institutions</div></div>
         <div class="counters">
           <div class="counter counter-money"><span class="counter-label">Treasury</span><strong data-hud="treasury">—</strong><em data-hud="net" data-trend>—</em></div>
           <div class="counter"><span class="counter-label">Citizens</span><strong data-hud="population">—</strong><em data-hud="jobs">—</em></div>
@@ -169,7 +171,7 @@ export class GameApp {
           <div class="meters">${meter('power', 'Power supplied', 'power')}${meter('water', 'Water supplied', 'water')}${meter('garbage', 'Waste collected', 'service-recycling')}</div>
         </div>
         <div class="clock"><div class="speed-group" role="group" aria-label="Simulation speed">${speedButtons}</div><span class="tick-readout">Tick <strong data-hud="tick">0</strong></span></div>
-        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" title="Save city (Save V10 format)">${icon('save')}<span>Save</span></button><button class="plate-btn" data-action="load" data-testid="load" title="Load the last saved city">${icon('load')}<span>Load</span></button></div>
+        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" title="Save city (Save V11 format)">${icon('save')}<span>Save</span></button><button class="plate-btn" data-action="load" data-testid="load" title="Load the last saved city">${icon('load')}<span>Load</span></button></div>
       </header>
       <main class="stage">
         <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
@@ -492,7 +494,7 @@ export class GameApp {
   private keydown(event: KeyboardEvent): void {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
     const key = event.key.toLowerCase();
-    const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', b: 'bulldoze', s: 'traffic-signal' };
+    const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', '0': 'service-hospital', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', b: 'bulldoze', s: 'traffic-signal' };
     if (shortcut[key]) this.selectTool(shortcut[key]);
     if (key === 'q') this.renderer.rotate(-1);
     if (key === 'e') this.renderer.rotate(1);
@@ -602,7 +604,7 @@ export class GameApp {
     const json = JSON.stringify(serializeCore(this.core));
     this.fallbackSave = json;
     try { localStorage.setItem(STORAGE_KEY, json); } catch { /* fallback retained */ }
-    this.flash(`Saved V10 at tick ${this.core.clock.tick}.`, 'ok');
+    this.flash(`Saved V11 at tick ${this.core.clock.tick}.`, 'ok');
   }
 
   private load(): void {
@@ -625,7 +627,7 @@ export class GameApp {
       this.syncInputsFromCore();
       this.renderTransitPanel();
       this.renderEconomyPanel();
-      this.flash(`Loaded V10 at tick ${this.core.clock.tick}.`, 'ok');
+      this.flash(`Loaded V11 at tick ${this.core.clock.tick}.`, 'ok');
       this.renderInspector();
     } catch (error) {
       this.flash(error instanceof Error ? error.message : 'Load failed', 'error');

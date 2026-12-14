@@ -22,7 +22,7 @@
 - generalized travel cost for car versus transit;
 - an explicit parking inventory (3R.6): curb, lot and garage spaces with regulation, price, occupancy, dwell and cruising penalty, where scarcity removes the car option or raises its cost;
 - live crash generation (3R.7): crash odds respond to volume, speed, junction geometry, control type, pavement condition and wet weather; crashes cut capacity, close segments when severe, and dispatch police or medical responders;
-- Save V10.
+- Save V10 (now carried forward inside Save V11).
 
 The frozen V7 compatibility oracle keeps the legacy behavior.
 
@@ -41,10 +41,28 @@ The current playable baseline still includes road graphs, traffic, transit, taxa
 
 These systems are real and playable but several remain **Transitional** because later 2.0 phases will deepen or replace their authority.
 
+### Phase 4R — Civic Institutions
+**Facility operations implemented (4R.1); 4R.2–4R.5 in progress.** `CivicInstitutionSystem` turns each service facility into an operating institution in the live core:
+
+- every facility has a real headcount, a building condition and a fleet condition;
+- staff are hired once per 25-tick shift toward a target set by department funding and the city's ability to pay, at most 3 per shift, from unemployed residents plus a regional commuter allowance of half the required staff;
+- capacity, vehicles in service and dispatch turnaround all come from staffing and condition, so a facility with no staff serves no one and sends no vehicles;
+- each vehicle needs a crew, and a fleet worn below 40% condition takes half its vehicles off the road;
+- maintenance spending follows department funding, so under-funding wears buildings and fleets down over time;
+- dispatch assigns only idle, crewed vehicles, so one unit is never booked for two incidents;
+- hospitals (80 beds, 40 staff, three ambulances) join clinics in healthcare;
+- the facility inspector shows staff, condition, vehicles in service, the current bottleneck and the job queue;
+- Save V11, which seeds pre-4R facilities fully staffed.
+
+Known gaps:
+
+- Civic staff are drawn from the unemployed pool but are not yet counted in the employment statistics.
+- Education (teachers, classrooms, attainment), waste routing and ambulance intake and wait times are still on the legacy formulas.
+
 ## Next major phase
 
-### 4R — Civic Institutions
-**Target / next major authority replacement.** 3R (Transportation Engine 2.0) is implemented and awaiting its acceptance review. Its remaining player-facing work is controls for signal timing and per-street curb regulation.
+### 5R — Mobility & Transit
+**Target.** 3R (Transportation Engine 2.0) is implemented and awaiting its acceptance review. Its remaining player-facing work is controls for signal timing and per-street curb regulation. 4R continues with education, waste and healthcare intake.
 
 ## Long-range sequence
 

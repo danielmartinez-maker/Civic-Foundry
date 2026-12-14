@@ -38,7 +38,7 @@ test('Pass A manifest validates and contains complete Tier 1 coverage', () => {
   assert.equal(new Set(entries.filter((e) => e.category === 'building').map((e) => e.variantKey)).size, 27);
   assert.equal(PASS_A_BUILDING_VARIANTS.length, 27);
   assert.equal(entries.filter((e) => e.category === 'construction').length, 12);
-  assert.equal(entries.filter((e) => e.category === 'civic').length, 6);
+  assert.equal(entries.filter((e) => e.category === 'civic').length, 7);
   assert.equal(entries.filter((e) => e.category === 'utility').length, 3);
   assert.equal(entries.filter((e) => e.category === 'vegetation').length, 9);
   assert.equal(entries.filter((e) => e.category === 'vehicle').length, PASS_A_VEHICLE_FAMILIES.length * 4);
@@ -62,7 +62,7 @@ test('all 16 road masks exist exactly once for each current class', () => {
 });
 
 test('required civic, utility, and vehicle families resolve in the manifest', () => {
-  for (const type of ['fire_station','police_station','clinic','elementary_school','landfill','recycling_center']) assert.ok(PASS_A_ASSET_MANIFEST.entries.some((e) => e.category === 'civic' && e.subcategory === type));
+  for (const type of ['fire_station','police_station','clinic','elementary_school','landfill','recycling_center','hospital']) assert.ok(PASS_A_ASSET_MANIFEST.entries.some((e) => e.category === 'civic' && e.subcategory === type));
   for (const type of ['power','water','landfill']) assert.ok(PASS_A_ASSET_MANIFEST.entries.some((e) => e.category === 'utility' && e.subcategory === type));
   for (const variantKey of PASS_A_VEHICLE_FAMILIES) {
     const orientations = PASS_A_ASSET_MANIFEST.entries.filter((e) => e.variantKey === variantKey).map((e) => e.orientation).sort();

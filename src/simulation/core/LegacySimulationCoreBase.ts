@@ -614,9 +614,13 @@ export class LegacySimulationCore {
     return true;
   }
 
+  /** 4R hook: the V7 oracle keeps funding-only services. */
+  protected advanceCivicInstitutions(): void {}
+
   private runLegacyV7Tick(): void {
     this.refreshTransportationGraph();
     this.prepareTransportationRouting();
+    this.advanceCivicInstitutions();
     this.serviceVehicles.syncFleet(this.services);
 
     const serviceEvents = this.serviceVehicles.step(

@@ -1,9 +1,35 @@
-# Save Format — V10
+# Save Format — V11
 
 Current canonical persistence envelope:
 
-- `saveVersion: 10`
-- `gameVersion: "0.10.0-transportation-3r"`
+- `saveVersion: 11`
+- `gameVersion: "0.11.0-civic-institutions"`
+
+Save V11 is the Civic Institutions (4R) format. It is the complete V10 envelope plus one authoritative `civicInstitutions` field. Save V10 remains the explicit Transportation 3R format.
+
+## Civic Institutions V11 additions
+
+```ts
+civicInstitutions: {
+  lastShiftTick: number                         // tick of the last staffing/maintenance shift, -1 before the first
+  facilities: Array<{
+    facilityId: string                          // must name a placed service facility
+    staff: number                               // non-negative integer headcount
+    condition: number                           // building condition, 0..100
+    fleetCondition: number                      // vehicle fleet condition, 0..100
+  }>
+}
+```
+
+- **What is derived, not stored.** Staffing ratio, effective capacity, vehicles in service, department effectiveness and the limiting factor are pure functions of the records and the facility definitions. Hydration rebuilds them.
+- **Validation.** A record for an unknown facility, a duplicate record, a negative or fractional headcount, or a condition outside 0..100 fails the load.
+- **Facilities placed since the last shift** have no record yet and run on their opening crew. Serialization writes their opening record, so a save made mid-shift round-trips exactly.
+
+### V10 → V11 migration
+
+Loading V10 or older keeps every placed facility and seeds it fully staffed (staff = required staff) at condition 100. Pre-4R cities therefore keep their service levels on load; under-funding then takes effect over the following shifts.
+
+## Transportation 3R V10 additions
 
 Save V10 is the Transportation Engine 2.0 (3R) format. It is the complete V9 Urban Fabric envelope plus one authoritative `transportation3R` field. Save V9 remains the explicit Urban Fabric format, Save V8 the World Foundation format, and V7 stays available for historical migration/parity tests.
 
@@ -106,13 +132,13 @@ The migration boundary is intentionally compatibility-first:
 
 The supported current-load chain remains progressive:
 
-`V3/V4/V5/V6 → V7 → V8 → V9 → V10`
+`V3/V4/V5/V6 → V7 → V8 → V9 → V10 → V11`
 
-Older formats retain their explicit serializers/hydrators for migration tests and historical fixtures. A V7-or-earlier load receives the deterministic neutral World Foundation migration behavior established by V8, then the deterministic Urban Fabric migration required by V9, then the neutral Transportation 3R initialization required by V10.
+Older formats retain their explicit serializers/hydrators for migration tests and historical fixtures. A V7-or-earlier load receives the deterministic neutral World Foundation migration behavior established by V8, then the deterministic Urban Fabric migration required by V9, then the neutral Transportation 3R initialization required by V10, then the fully staffed Civic Institutions seeding required by V11.
 
 ## Derived and non-persisted state
 
-V10 still excludes state that can be deterministically reconstructed or is presentation-only, including:
+V11 still excludes state that can be deterministically reconstructed or is presentation-only, including:
 
 - transportation and multimodal route caches, the 3R network projection, and routing topology;
 - render geometry, selected cells/parcels, overlay modes, and UI state;
@@ -121,7 +147,7 @@ V10 still excludes state that can be deterministically reconstructed or is prese
 
 ## Compatibility guarantees
 
-The public `serializeCore()` / `hydrateCore()` API uses V10 by default. Explicit V9 serialization (`serializeCoreV9`) remains available with `saveVersion: 9` and `gameVersion: "0.9.0-urban-fabric"`.
+The public `serializeCore()` / `hydrateCore()` API uses V11 by default. Explicit V10 serialization (`serializeCoreV10`) remains available with `saveVersion: 10` and `gameVersion: "0.10.0-transportation-3r"`. Explicit V9 serialization (`serializeCoreV9`) remains available with `saveVersion: 9` and `gameVersion: "0.9.0-urban-fabric"`.
 
 Explicit V8 serialization remains available and continues to use:
 

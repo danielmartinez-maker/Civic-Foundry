@@ -65,7 +65,8 @@ The current authoritative map is intentionally explicit:
 - `WorldFoundation` owns physical/geographic state;
 - `CadastralGraph` owns legal parcels/topology;
 - `LotSystem` remains a derived compatibility facade;
-- Save V10 is the current persistence envelope (Save V9 Urban Fabric state plus `transportation3R`);
+- Save V11 is the current persistence envelope (Save V10 state plus `civicInstitutions`);
+- `CivicInstitutionSystem` is the service-operations authority of the live core; the frozen V7 oracle keeps funding-only services;
 - `Transportation3RRuntime` is the transportation authority of the live core; the frozen V7 oracle keeps legacy transportation;
 - `GpuWorldRenderer` is presentation-only;
 - Prism remains a target/mirror program until a reviewed migration transfers authority.

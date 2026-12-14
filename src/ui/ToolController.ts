@@ -10,7 +10,7 @@ export type ToolId =
   | 'road-local' | 'road-collector' | 'road-arterial'
   | 'zone-residential' | 'zone-commercial' | 'zone-industrial'
   | 'power' | 'water' | 'landfill'
-  | 'service-fire' | 'service-police' | 'service-clinic' | 'service-school' | 'service-landfill' | 'service-recycling'
+  | 'service-fire' | 'service-police' | 'service-clinic' | 'service-hospital' | 'service-school' | 'service-landfill' | 'service-recycling'
   | 'transit-stop' | 'transit-metro-station'
   | 'traffic-signal'
   | 'bulldoze';
@@ -21,7 +21,7 @@ const roadType = (tool: ToolId): RoadType | undefined => tool.startsWith('road-'
 const zoneType = (tool: ToolId): ZoneType | undefined => tool.startsWith('zone-') ? tool.slice(5) as ZoneType : undefined;
 const utilityType = (tool: ToolId): UtilityFacilityType | undefined => ['power', 'water', 'landfill'].includes(tool) ? tool as UtilityFacilityType : undefined;
 const SERVICE_TOOL_TYPES: Partial<Record<ToolId, ServiceFacilityType>> = {
-  'service-fire': 'fire_station', 'service-police': 'police_station', 'service-clinic': 'clinic',
+  'service-fire': 'fire_station', 'service-police': 'police_station', 'service-clinic': 'clinic', 'service-hospital': 'hospital',
   'service-school': 'elementary_school', 'service-landfill': 'landfill', 'service-recycling': 'recycling_center',
 };
 

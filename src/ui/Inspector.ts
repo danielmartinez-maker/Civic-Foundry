@@ -6,6 +6,13 @@ import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geome
 import { ParcelInspector } from './ParcelInspector.ts';
 
 
+const FACILITY_LIMIT_COPY = Object.freeze({
+  none: 'none, running at full strength',
+  staff: 'short of staff, hiring each shift',
+  condition: 'building wear, raise department funding',
+  fleet: 'vehicles off the road, raise funding or hire crews',
+});
+
 export type FirmInspectionDto = Readonly<{
   id: string; archetype: string; status: string; filledJobs: number; jobCapacity: number; vacancies: number; throughput?: number;
   inputShortage: number; logisticsCost: number; operatingMargin: number; cashHealth: number; distressReason?: string;
@@ -170,7 +177,10 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
   const serviceFacility = core.services.getAt(x, y);
   if (serviceFacility) {
     const definition = SERVICE_DEFINITIONS[serviceFacility.type];
-    const openJobs = core.serviceDispatch.listJobs().filter((job) => job.assignedFacilityId === serviceFacility.id && !['completed', 'failed'].includes(job.status)).length;
+    const jobs = core.serviceDispatch.listJobs();
+    const openJobs = jobs.filter((job) => job.assignedFacilityId === serviceFacility.id && !['completed', 'failed'].includes(job.status)).length;
+    const waitingJobs = jobs.filter((job) => job.department === serviceFacility.department && job.status === 'waiting').length;
+    const operations = core.civicInstitutions.view(serviceFacility);
     return {
       kind: 'service',
       title: definition.label,
@@ -179,10 +189,12 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Department: ${serviceFacility.department}`,
         `Funding: ${core.services.getFunding(serviceFacility.department)}%`,
         `Fiscal payment: ${Math.round(core.services.getFiscalPaymentRatio() * 100)}%`,
-        `Effective staffing: ${core.services.effectiveStaffing(serviceFacility.id).toFixed(1)}`,
-        `Effective capacity: ${core.services.effectiveCapacity(serviceFacility.id).toFixed(1)}`,
-        `Active vehicles: ${core.services.activeVehicleCount(serviceFacility.id)}`,
-        `Open jobs: ${openJobs}`,
+        `Effective staffing: ${operations.staff} of ${operations.staffingRequired} staff (${Math.round(operations.staffingRatio * 100)}%)`,
+        `Effective capacity: ${operations.effectiveCapacity.toFixed(1)} of ${operations.physicalCapacity}`,
+        `Active vehicles: ${operations.vehiclesInService} of ${operations.fleetSize} in service`,
+        `Building condition: ${Math.round(operations.condition)}%${operations.fleetSize > 0 ? ` · fleet ${Math.round(operations.fleetCondition)}%` : ''}`,
+        `Bottleneck: ${FACILITY_LIMIT_COPY[operations.limitingFactor]}`,
+        `Open jobs: ${openJobs}${waitingJobs > 0 ? ` · ${waitingJobs} waiting citywide` : ''}`,
         `Operating cost: $${Math.round(definition.monthlyOperatingCost * core.services.getFunding(serviceFacility.department) / 100).toLocaleString()}`,
       ],
     };

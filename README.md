@@ -28,13 +28,14 @@ Current milestone status:
 - 2R — Urban Fabric 2.0: **Implemented**
 - Desktop GPU runtime: **Implemented**
 - 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, dynamic routing, generalized cost, parking inventory, crashes, Save V10)
-- 4R — Civic Institutions: **Target / next major authority replacement**
+- 4R — Civic Institutions: **Facility operations implemented** (staffing drawn from the labor pool, building and fleet condition, maintenance budgets, crewed vehicles, hospitals, Save V11); education, waste and full dispatch-chain refinements continue
+- 5R — next major authority replacement
 
 The default persistence envelope remains:
 
 ```text
-saveVersion: 10
-gameVersion: 0.10.0-transportation-3r
+saveVersion: 11
+gameVersion: 0.11.0-civic-institutions
 ```
 
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.
@@ -47,7 +48,8 @@ Civic Foundry uses one authoritative owner per fact.
 - `CadastralGraph` is the canonical legal-land authority for parcels, topology, frontage/access, easements, ownership identity, and lineage.
 - `LotSystem` is a derived compatibility facade for inherited cell-based consumers; it is not a second land authority.
 - Canonical Urban Fabric building state is represented by `BuildingV2`; inherited building records remain only where compatibility still requires them.
-- Save V10 is the current persistence envelope: Save V9 Urban Fabric state plus the `transportation3R` authority (intersections, dynamic routing, incidents, parking).
+- Save V11 is the current persistence envelope: Save V10 state (Urban Fabric plus the `transportation3R` authority) plus the `civicInstitutions` authority (staff, building condition and fleet condition per facility).
+- `CivicInstitutionSystem` owns facility staffing, condition and fleet readiness for the live core; service capacity, vehicles in service and dispatch turnaround derive from it. The frozen V7 oracle keeps funding-only services.
 - `Transportation3RRuntime` owns routing, intersection control, parking and road incidents for the live core; the frozen V7 oracle keeps legacy transportation.
 - Current transportation, transit, economy, housing, services, utilities, tax, and treasury systems remain playable through compatibility seams where their deeper 2.0 replacements have not yet earned authority.
 - `GpuWorldRenderer` is presentation-only. It reads authoritative state and cannot manufacture simulation outcomes or save facts.

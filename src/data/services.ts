@@ -1,6 +1,6 @@
 export type ServiceDepartment = 'fire' | 'police' | 'healthcare' | 'education' | 'garbage';
 export type ServiceVehicleType = 'fire_engine' | 'patrol_car' | 'ambulance' | 'garbage_truck';
-export type ServiceFacilityType = 'fire_station' | 'police_station' | 'clinic' | 'elementary_school' | 'landfill' | 'recycling_center';
+export type ServiceFacilityType = 'fire_station' | 'police_station' | 'clinic' | 'hospital' | 'elementary_school' | 'landfill' | 'recycling_center';
 
 export type ServiceDefinition = Readonly<{
   id: ServiceFacilityType;
@@ -32,6 +32,11 @@ export const SERVICE_DEFINITIONS: Readonly<Record<ServiceFacilityType, ServiceDe
     id: 'clinic', label: 'Clinic', department: 'healthcare', vehicleType: 'ambulance', baseVehicleCount: 1,
     baseCapacity: 20, studentCapacity: 0, constructionCost: 22_000, monthlyOperatingCost: 320, staffingRequired: 14,
     dispatchTurnaroundTicks: 12, processingEfficiency: 1,
+  }),
+  hospital: Object.freeze({
+    id: 'hospital', label: 'Hospital', department: 'healthcare', vehicleType: 'ambulance', baseVehicleCount: 3,
+    baseCapacity: 80, studentCapacity: 0, constructionCost: 65_000, monthlyOperatingCost: 900, staffingRequired: 40,
+    dispatchTurnaroundTicks: 9, processingEfficiency: 1,
   }),
   elementary_school: Object.freeze({
     id: 'elementary_school', label: 'Elementary School', department: 'education', vehicleType: null, baseVehicleCount: 0,

@@ -182,14 +182,27 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
-## Save V10 acceptance
+## Save V11 and 4R acceptance
 
 Current default persistence is:
 
 ```text
-saveVersion: 10
-gameVersion: 0.10.0-transportation-3r
+saveVersion: 11
+gameVersion: 0.11.0-civic-institutions
 ```
+
+Tests in `tests/save-v9.test.ts` require an exact V11 round-trip of `civicInstitutions`, identical continuation after load, rejection of forged records, and V10 → V11 migration that keeps every facility and seeds it fully staffed.
+
+Tests in `tests/service-core-integration.test.ts` cover the 4R acceptance criteria:
+
+- a facility with no staff has no capacity and no vehicles;
+- capacity, vehicles in service and dispatch turnaround rise with staffing;
+- hiring is limited by the labor pool, the regional allowance and funding;
+- under-funded maintenance wears buildings and fleets and takes vehicles out of service;
+- one crewed unit answers one call, and no unit is assigned to two incidents;
+- hospitals are healthcare institutions with beds, staff and ambulances.
+
+## Save V10 acceptance
 
 Tests in `tests/save-v9.test.ts` require:
 

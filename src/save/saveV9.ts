@@ -8,6 +8,7 @@ import type { DynamicRoutingSnapshot } from '../simulation/transportation/Moveme
 import type { IntersectionControlSnapshot } from '../simulation/traffic/IntersectionSystem.ts';
 import type { ParkingAuthoritySnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
+import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -439,3 +440,50 @@ function validateTransportationReferences(
   }
 }
 
+
+// ---- Save V11: 4R Civic Institutions (folded here; the TypeScript file count is frozen).
+export type SaveV11 = Omit<SaveV10, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 11;
+    gameVersion: "0.11.0-civic-institutions";
+    civicInstitutions: CivicInstitutionsSnapshot;
+  }>;
+
+export function serializeCoreV11(
+  core: SimulationCore,
+  baseV10: SaveV10 = serializeCoreV10(core),
+): SaveV11 {
+  core.civicInstitutions.syncFacilities();
+  return Object.freeze({
+    ...baseV10,
+    saveVersion: 11,
+    gameVersion: "0.11.0-civic-institutions",
+    civicInstitutions: core.civicInstitutions.snapshot(),
+  });
+}
+
+/**
+ * Loads V11, or migrates any older save: facilities placed before 4R keep
+ * working at their full required staff in good condition, so no placed asset
+ * loses service on upgrade.
+ */
+export function hydrateCoreV11(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 11) {
+    const migrated = hydrateCoreV10(input);
+    migrated.civicInstitutions.seedFullyStaffed();
+    return migrated;
+  }
+  if (input.gameVersion !== "0.11.0-civic-institutions")
+    throw new Error("invalid V11 game version");
+  if (!isRecord(input.civicInstitutions))
+    throw new Error("civicInstitutions must be an object");
+  const save = input as unknown as SaveV11;
+  const { civicInstitutions, ...withoutInstitutions } = save;
+  const core = hydrateCoreV10({
+    ...withoutInstitutions,
+    saveVersion: 10,
+    gameVersion: "0.10.0-transportation-3r",
+  });
+  core.civicInstitutions.restore(civicInstitutions);
+  return core;
+}

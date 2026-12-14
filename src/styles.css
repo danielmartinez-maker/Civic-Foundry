@@ -1107,6 +1107,11 @@ kbd {
   --tile: #ff7eb6;
 }
 
+.tool-tile[data-tool="service-hospital"] {
+  --tile: #ff3d7f;
+  --tile-ink: var(--cream);
+}
+
 .tool-tile[data-tool="service-school"] {
   --tile: #ffd84d;
 }

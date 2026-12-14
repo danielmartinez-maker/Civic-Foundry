@@ -65,9 +65,13 @@ test('unpaid service obligations reduce facility operational effectiveness rathe
   assert.equal(core.placeServiceFacility('fire_station', 3, 7).ok, true);
   const station = core.services.listFacilities()[0]!;
   const funded = core.services.effectiveCapacity(station.id);
+  // 4R institutions: a fiscal shortfall works through the operating budget, so
+  // staff attrition and deferred maintenance cut output over the next shifts.
   core.services.setFiscalPaymentRatio(0.5);
+  for (let shift = 0; shift < 12; shift++) core.civicInstitutions.advance(shift * 25, { unemployedResidents: 0 });
   assert.ok(core.services.effectiveCapacity(station.id) < funded);
   assert.ok(core.services.activeVehicleCount(station.id) <= 1);
+  assert.ok(core.services.legacyFundingEffectiveness('fire') < 1, 'legacy funding formula still reflects the shortfall');
 });
 
 test('congestion raises service route cost while emergency priority still reduces the congestion penalty', () => {
@@ -137,3 +141,96 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
   core.step(1);
   assert.equal(core.wasteCollection.getBuildingWaste('cadence-home')?.currentCollectibleWaste, 2);
 });
+
+// ---- 4R Civic Institutions acceptance.
+{
+  function stationCity(): { core: SimulationCore; stationId: string } {
+    const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 21 });
+    core.buildRoad(Array.from({ length: 20 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
+    assert.equal(core.placeServiceFacility('fire_station', 3, 7).ok, true);
+    return { core, stationId: core.services.listFacilities()[0]!.id };
+  }
+
+  function withStaff(core: SimulationCore, facilityId: string, staff: number, condition = 100, fleetCondition = 100): void {
+    core.civicInstitutions.syncFacilities();
+    const snapshot = core.civicInstitutions.snapshot();
+    core.civicInstitutions.restore({
+      lastShiftTick: snapshot.lastShiftTick,
+      facilities: snapshot.facilities.map((record) => (record.facilityId === facilityId ? { facilityId, staff, condition, fleetCondition } : record)),
+    });
+    core.serviceVehicles.syncFleet(core.services);
+  }
+
+  test('4R: facility capacity and vehicles cannot exist without staff, and scale with staffing', () => {
+    const { core, stationId } = stationCity();
+    const opening = core.civicInstitutions.view(core.services.getFacility(stationId)!);
+    assert.equal(opening.staff, 6, 'a new station opens with its regional opening crew');
+    withStaff(core, stationId, 0);
+    assert.equal(core.services.effectiveCapacity(stationId), 0);
+    assert.equal(core.services.activeVehicleCount(stationId), 0);
+    assert.equal(core.serviceVehicles.availableVehicleIds(stationId).length, 0);
+    withStaff(core, stationId, 4);
+    const partial = core.services.effectiveCapacity(stationId);
+    assert.equal(core.services.activeVehicleCount(stationId), 1);
+    withStaff(core, stationId, 12);
+    assert.ok(core.services.effectiveCapacity(stationId) > partial);
+    assert.equal(core.services.activeVehicleCount(stationId), 2);
+    assert.ok(core.services.fundingEffectiveness('fire') > 0.99);
+  });
+
+  test('4R: hiring is bounded by the labor pool and funding; maintenance budget drives condition', () => {
+    const { core, stationId } = stationCity();
+    const station = () => core.civicInstitutions.view(core.services.getFacility(stationId)!);
+    for (let shift = 0; shift < 10; shift++) core.civicInstitutions.advance(shift * 25, { unemployedResidents: 0 });
+    assert.equal(station().staff, 6, 'without unemployed residents only the regional share can be recruited');
+    for (let shift = 10; shift < 20; shift++) core.civicInstitutions.advance(shift * 25, { unemployedResidents: 500 });
+    assert.equal(station().staff, 12, 'a local labor pool fills the funded target');
+    core.setServiceFunding('fire', 150);
+    for (let shift = 20; shift < 30; shift++) core.civicInstitutions.advance(shift * 25, { unemployedResidents: 500 });
+    assert.equal(station().staff, 15, 'overfunding staffs up to 125% of the requirement');
+
+    core.setServiceFunding('fire', 50);
+    for (let shift = 30; shift < 230; shift++) core.civicInstitutions.advance(shift * 25, { unemployedResidents: 500 });
+    const neglected = station();
+    assert.equal(neglected.staff, 6);
+    assert.ok(neglected.condition < 90, `condition ${neglected.condition} should decay when underfunded`);
+    assert.ok(neglected.fleetCondition < 40);
+    assert.ok(neglected.vehiclesInService < 2, 'a worn-out fleet takes vehicles out of service');
+    assert.ok(['staff', 'condition', 'fleet'].includes(neglected.limitingFactor));
+  });
+
+  test('4R: staffing measurably changes dispatch outcomes and a unit is never double-booked', () => {
+    const run = (staff: number) => {
+      const { core, stationId } = stationCity();
+      withStaff(core, stationId, staff);
+      const targets: Building[] = [16, 18, 20].map((x, index) => ({ id: `b${index}`, lotId: `l${index}`, x, y: 9, zone: 'residential', definitionId: 'residential_fixture', status: 'occupied', constructionStartedTick: 0, completionTick: 0 }));
+      for (const target of targets) core.serviceDispatch.createJob('fire_response', target.id, 1, 0.8);
+      core.transportationGraph.rebuildIfNeeded(core.roads);
+      core.serviceDispatch.assignWaiting(targets, core.services, core.serviceVehicles, core.transportationGraph, core.pathfinding, (edge) => edge.freeFlowTicks, 1);
+      const assigned = core.serviceDispatch.listJobs().filter((job) => job.assignedVehicleId);
+      return { assigned, vehicles: core.services.activeVehicleCount(stationId), turnaround: core.services.fundingEffectiveness('fire') };
+    };
+    const thin = run(4);
+    const full = run(12);
+    assert.equal(thin.assigned.length, 1, 'one crewed engine answers one call');
+    assert.equal(full.assigned.length, 2);
+    for (const result of [thin, full]) {
+      const units = result.assigned.map((job) => job.assignedVehicleId);
+      assert.equal(new Set(units).size, units.length, 'no unit is assigned to two incidents');
+      assert.ok(units.length <= result.vehicles);
+    }
+    assert.ok(full.turnaround > thin.turnaround, 'better staffing shortens dispatch turnaround');
+  });
+
+  test('4R: hospitals are healthcare institutions with beds, staff and an ambulance fleet', () => {
+    const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 22 });
+    core.buildRoad(Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
+    assert.equal(core.placeServiceFacility('hospital', 5, 7).ok, true);
+    const hospital = core.services.listFacilities()[0]!;
+    assert.equal(hospital.department, 'healthcare');
+    const view = core.civicInstitutions.view(hospital);
+    assert.equal(view.physicalCapacity, 80);
+    assert.equal(view.fleetSize, 3);
+    assert.ok(view.vehiclesInService >= 1);
+  });
+}

@@ -1937,9 +1937,44 @@ def civic_recycling(c: Canvas) -> None:
     c.car(0.32, 0.28, 3, '#5f8a5e', 'garbage_truck')
 
 
+def civic_hospital(c: Canvas) -> None:
+    _lot(c, PAL['paving'])
+    c.ground(-0.46, 0.22, -0.06, 0.46, PAL['lawn'])
+    col = '#e9e6df'
+    # low podium wing with the emergency bay
+    c.shadow(-0.42, -0.42, 0.34, 0.18, 30)
+    c.box(-0.42, -0.42, 0.34, 0.18, 0, 26, col)
+    c.ribbons('L', 0.18, -0.42, 0.34, 4, 26, 11, '#5f8a9a', 0.45)
+    c.ribbons('R', 0.34, -0.42, 0.18, 4, 26, 11, '#5f8a9a', 0.45)
+    c.face_quad('L', 0.18, 0.06, 0.3, 0, 14, '#3f4a50')                # ambulance doors
+    c.box(0.02, 0.18, 0.36, 0.3, 14, 16, '#f2efe8', outline=0.25)      # emergency canopy
+    c.face_quad('L', 0.3, 0.02, 0.36, 14, 16, '#c8443c', out=0.002)
+    c.box(-0.43, -0.43, 0.35, 0.19, 26, 28, '#cfd6d8')
+    c.flat_roof(-0.42, -0.42, 0.34, 0.18, 28, PAL['roof_dark'])
+    # ward tower
+    c.shadow(-0.36, -0.36, 0.04, 0.06, 96)
+    c.box(-0.36, -0.36, 0.04, 0.06, 28, 104, col)
+    c.ribbons('L', 0.06, -0.36, 0.04, 30, 102, 12, '#4f7d90', 0.5)
+    c.ribbons('R', 0.04, -0.36, 0.06, 30, 102, 12, '#4f7d90', 0.5)
+    c.face_quad('L', 0.06, -0.36, 0.04, 66, 68, '#5d9a7c')
+    c.face_quad('R', 0.04, -0.36, 0.06, 66, 68, '#5d9a7c')
+    c.box(-0.37, -0.37, 0.05, 0.07, 104, 107, '#cfd6d8')
+    c.flat_roof(-0.36, -0.36, 0.04, 0.06, 107, PAL['roof_dark'])
+    # rooftop helipad: plain circle and bar, no lettering
+    hx, hy = c.P(-0.16, -0.15, 107)
+    c.emit(f'<ellipse cx="{_f(hx)}" cy="{_f(hy)}" rx="11" ry="5.5" fill="none" stroke="#e8c64a" stroke-width="1.2"/>'
+           f'<path d="M{_f(hx - 4)},{_f(hy)}h8" stroke="#f1eee6" stroke-width="1.4"/>')
+    # green cross high on the tower (generic health glyph, not a protected emblem)
+    c.face_quad('L', 0.06, -0.2, -0.12, 84, 100, '#3f9a6c', out=0.002)
+    c.face_quad('L', 0.06, -0.24, -0.08, 89, 95, '#3f9a6c', out=0.002)
+    c.car(0.3, 0.38, 1, '#eceae4', 'ambulance')
+    c.tree(-0.36, 0.38, 0.7, 'round', 171)
+    c.shrub(-0.16, 0.4, 0.8, 172, '#e3c86a')
+
+
 def civic() -> str:
     sh = Sheet('civic')
-    for i, draw in enumerate((civic_fire, civic_police, civic_clinic, civic_school, civic_landfill, civic_recycling)):
+    for i, draw in enumerate((civic_fire, civic_police, civic_clinic, civic_school, civic_landfill, civic_recycling, civic_hospital)):
         _sprite_group(sh, i, 128, draw)
     return sh.svg()
 

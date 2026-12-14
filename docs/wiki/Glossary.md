@@ -68,7 +68,11 @@
 
 **Save V8** — World Foundation persistence envelope.
 
-**Save V10** — current persistence envelope (`saveVersion: 10`, `gameVersion: 0.10.0-transportation-3r`): Save V9 plus `transportation3R` intersection, routing, incident and parking state.
+**Save V11** — current persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
+
+**Civic institution** — a service facility run as an operating institution (4R): its output depends on hired staff, building condition and fleet condition, not just funding.
+
+**Save V10** — Transportation 3R persistence envelope (`saveVersion: 10`, `gameVersion: 0.10.0-transportation-3r`): Save V9 plus `transportation3R` intersection, routing, incident and parking state.
 
 **Save V9** — Urban Fabric persistence envelope (`saveVersion: 9`, `gameVersion: 0.9.0-urban-fabric`).
 
