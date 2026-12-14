@@ -28,6 +28,7 @@ civic_enable_sanitizers(civic_v8_fdlibm)
 
 add_library(civic_engine STATIC
   engine/src/core/AuthoritativeTransactionCheckpoint.cpp
+  engine/src/core/CoreTypes.cpp
   engine/src/core/Kernel.cpp
   engine/src/core/NativeEngine.cpp
   engine/src/core/RandomStreamRegistry.cpp
@@ -51,6 +52,7 @@ if(CIVIC_BUILD_TESTS)
   add_executable(civic_engine_tests
     tests/core/CoreTests.cpp
     tests/core/K006KernelTests.cpp
+    tests/core/K012ClockAndTypesTests.cpp
     tests/core/SeededRandomTests.cpp
     tests/jsmath/JsMathParityTests.cpp
     tests/core/LegacyCompatibilityTests.cpp
