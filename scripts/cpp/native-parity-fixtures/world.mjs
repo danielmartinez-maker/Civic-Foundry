@@ -9,6 +9,15 @@ import {
   resolveWorldGenerationConfig,
 } from "../../../src/world/generation/WorldGenerationConfig.ts";
 import { GeometryIndex } from "../../../src/world/geometry/GeometryIndex.ts";
+import { resolveDepressions } from "../../../src/world/hydrology/DepressionResolver.ts";
+import { DrainageGraph } from "../../../src/world/hydrology/DrainageGraph.ts";
+import { FloodModel } from "../../../src/world/hydrology/FloodModel.ts";
+import { HydrologyModel } from "../../../src/world/hydrology/HydrologyModel.ts";
+import {
+  generatedLegacyTerrain,
+  physicalTerrainFromLegacy,
+  snapshotLegacyTerrain,
+} from "../../../src/world/terrain/LegacyTerrainAdapter.ts";
 import {
   SOIL_PROPERTIES,
   calculateLandPreparationMultiplier,
@@ -658,9 +667,274 @@ function buildTerrainFixture({ fixtureRandom, captureError }) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// W003 hydrology
+
+/** The input preparation of WorldFoundation.hydrologyForLegacy / WorldGenerator. */
+function hydrologyInputs(terrain) {
+  const count = terrain.width * terrain.height;
+  const elevation = new Float64Array(count);
+  const water = new Uint8Array(count);
+  for (let y = 0; y < terrain.height; y++) {
+    for (let x = 0; x < terrain.width; x++) {
+      const sample = terrain.getPhysical(x, y);
+      elevation[y * terrain.width + x] = sample.elevationMeters;
+      if (sample.surfaceWater !== "none") water[y * terrain.width + x] = 1;
+    }
+  }
+  return { elevation, water };
+}
+
+// Impervious-surface callbacks mirrored exactly by the native suite.
+export const IMPERVIOUS_SURFACES = {
+  striped: { imperviousFractionAt: (x, y) => ((x * 7 + y * 3) % 10) / 10 },
+  overRange: { imperviousFractionAt: (x, y) => (x - 3) / 5 + y * 0 },
+};
+
+const STORMS = [
+  { event: { id: "storm:10y", rainfallMm: 85, durationHours: 6 } },
+  {
+    event: {
+      id: "storm:100y",
+      rainfallMm: 210,
+      durationHours: 3,
+      saturationFactor: 0.35,
+    },
+  },
+  {
+    event: {
+      id: "cloudburst",
+      rainfallMm: 140,
+      durationHours: 0.5,
+      saturationFactor: 1,
+    },
+    surface: "striped",
+  },
+  {
+    event: {
+      id: "levee-test",
+      rainfallMm: 60,
+      durationHours: 12,
+      saturationFactor: 0,
+    },
+    surface: "overRange",
+  },
+  { event: { id: "drizzle", rainfallMm: 0, durationHours: 2 } },
+];
+
+function encodeHydrology(snapshot) {
+  return {
+    conditioned: snapshot.conditionedElevationMeters,
+    receiver: snapshot.receiver,
+    accumulation: snapshot.flowAccumulation,
+    watershedIds: snapshot.watershedIds,
+    susceptibility: snapshot.floodSusceptibility,
+    watersheds: snapshot.watersheds,
+    channels: snapshot.channels,
+  };
+}
+
+function floodRuns(terrain, hydrology) {
+  return STORMS.map(({ event, surface }) => ({
+    event,
+    surface: surface ?? null,
+    result: new FloodModel().run(
+      event,
+      terrain,
+      hydrology,
+      surface ? IMPERVIOUS_SURFACES[surface] : undefined,
+    ),
+  }));
+}
+
+function buildHydrologyFixture({ captureError }) {
+  const worlds = [];
+  for (const preset of WORLD_FORM_PRESETS) {
+    const seed = 500 + worlds.length * 104729;
+    const config = resolveWorldGenerationConfig({
+      width: 24,
+      height: 16,
+      preset,
+    });
+    const terrain = generatePhysicalTerrain(config, terrainStreams(seed));
+    const { elevation, water } = hydrologyInputs(terrain);
+    const conditioned = resolveDepressions(
+      terrain.width,
+      terrain.height,
+      elevation,
+      water,
+    );
+    const hydrology = HydrologyModel.build(terrain, conditioned);
+    const graph = DrainageGraph.build(
+      terrain.width,
+      terrain.height,
+      conditioned,
+      water,
+    );
+    worlds.push({
+      seed,
+      config,
+      hydrology: encodeHydrology(hydrology.snapshotAuthoritative()),
+      outlets: graph.listOutlets(),
+      order: graph.topologicalOrder(),
+      floods: floodRuns(terrain, hydrology),
+      legacy: generatedLegacyTerrain(terrain, hydrology)
+        .snapshot()
+        .map((cell) => [
+          cell.elevation,
+          cell.water,
+          cell.buildable,
+          cell.biome,
+        ]),
+    });
+  }
+
+  const legacyGrid = TerrainGrid.generate(30, 20, 77);
+  const legacySnapshot = snapshotLegacyTerrain(legacyGrid);
+  const legacyTerrain = physicalTerrainFromLegacy(legacySnapshot);
+  const legacyInputs = hydrologyInputs(legacyTerrain);
+  const legacyHydrology = HydrologyModel.build(
+    legacyTerrain,
+    resolveDepressions(30, 20, legacyInputs.elevation, legacyInputs.water),
+  );
+  const legacyWorld = {
+    width: 30,
+    height: 20,
+    seed: 77,
+    physical: encodeSamples(legacyTerrain.snapshotAuthoritative().samples),
+    hydrology: encodeHydrology(legacyHydrology.snapshotAuthoritative()),
+    floods: floodRuns(legacyTerrain, legacyHydrology),
+  };
+
+  // Hand-built 9x7 basin: a rim, a flat plateau, an interior pit and a lake.
+  const width = 9;
+  const height = 7;
+  const raw = new Float64Array(width * height);
+  const lake = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const edge = x === 0 || y === 0 || x === width - 1 || y === height - 1;
+      raw[y * width + x] = edge
+        ? 20 + ((x + y) % 3)
+        : x >= 5
+          ? 12
+          : 15 - ((x * y) % 4);
+    }
+  }
+  raw[3 * width + 3] = 4;
+  raw[0 * width + 4] = 10;
+  lake[2 * width + 6] = 1;
+  raw[2 * width + 6] = 11;
+  const basinConditioned = resolveDepressions(width, height, raw, lake);
+  const basinGraph = DrainageGraph.build(width, height, basinConditioned, lake);
+  const basin = {
+    width,
+    height,
+    raw: Array.from(raw),
+    lake: Array.from(lake),
+    conditioned: Array.from(basinConditioned),
+    receiver: basinGraph.snapshotReceivers(),
+    outlets: basinGraph.listOutlets(),
+    order: basinGraph.topologicalOrder(),
+  };
+
+  const errors = {
+    resolverDimensions: captureError(() =>
+      resolveDepressions(0, 1, new Float64Array(0), new Uint8Array(0)),
+    ),
+    resolverLength: captureError(() =>
+      resolveDepressions(2, 2, new Float64Array(3), new Uint8Array(4)),
+    ),
+    resolverFinite: captureError(() =>
+      resolveDepressions(1, 1, new Float64Array([NaN]), new Uint8Array(1)),
+    ),
+    undrainedFlat: captureError(() =>
+      DrainageGraph.build(width, height, raw, lake),
+    ),
+    drainageIndex: captureError(() => basinGraph.receiverIndex(width * height)),
+    floodId: captureError(() =>
+      new FloodModel().run(
+        { id: " \t", rainfallMm: 1, durationHours: 1 },
+        legacyTerrain,
+        legacyHydrology,
+      ),
+    ),
+    floodRain: captureError(() =>
+      new FloodModel().run(
+        { id: "x", rainfallMm: -1, durationHours: 1 },
+        legacyTerrain,
+        legacyHydrology,
+      ),
+    ),
+    floodDuration: captureError(() =>
+      new FloodModel().run(
+        { id: "x", rainfallMm: 1, durationHours: Infinity },
+        legacyTerrain,
+        legacyHydrology,
+      ),
+    ),
+    floodSaturation: captureError(() =>
+      new FloodModel().run(
+        { id: "x", rainfallMm: 1, durationHours: 1, saturationFactor: 1.5 },
+        legacyTerrain,
+        legacyHydrology,
+      ),
+    ),
+    floodDimensions: captureError(() =>
+      new FloodModel().run(
+        { id: "x", rainfallMm: 1, durationHours: 1 },
+        generatePhysicalTerrain(
+          resolveWorldGenerationConfig({ width: 3, height: 3 }),
+          terrainStreams(1),
+        ),
+        legacyHydrology,
+      ),
+    ),
+    floodImpervious: captureError(() =>
+      new FloodModel().run(
+        { id: "x", rainfallMm: 1, durationHours: 1 },
+        legacyTerrain,
+        legacyHydrology,
+        { imperviousFractionAt: () => NaN },
+      ),
+    ),
+    sampleBounds: captureError(() => legacyHydrology.sampleAt(30, 0)),
+    buildDimensions: captureError(() =>
+      HydrologyModel.build(legacyTerrain, new Float64Array(5)),
+    ),
+    restoreReceiver: captureError(() =>
+      HydrologyModel.restore({
+        ...legacyHydrology.snapshotAuthoritative(),
+        receiver: legacyHydrology
+          .snapshotAuthoritative()
+          .receiver.map((r, i) => (i === 0 ? 600 : r)),
+      }),
+    ),
+    restoreSusceptibility: captureError(() =>
+      HydrologyModel.restore({
+        ...legacyHydrology.snapshotAuthoritative(),
+        floodSusceptibility: legacyHydrology
+          .snapshotAuthoritative()
+          .floodSusceptibility.map((v, i) => (i === 0 ? 1.5 : v)),
+      }),
+    ),
+    legacyDimensions: captureError(() =>
+      generatedLegacyTerrain(
+        generatePhysicalTerrain(
+          resolveWorldGenerationConfig({ width: 3, height: 3 }),
+          terrainStreams(1),
+        ),
+        legacyHydrology,
+      ),
+    ),
+  };
+  return { worlds, legacyWorld, basin, errors };
+}
+
 export async function buildWorldFixtures(helpers) {
   return {
     "world-geometry.json": buildGeometryFixture(helpers),
     "world-terrain.json": buildTerrainFixture(helpers),
+    "world-hydrology.json": buildHydrologyFixture(helpers),
   };
 }

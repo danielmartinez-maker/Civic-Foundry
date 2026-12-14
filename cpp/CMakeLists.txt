@@ -39,6 +39,12 @@ add_library(civic_engine STATIC
   engine/src/world/geometry/GeometryIndex.cpp
   engine/src/world/geometry/PolygonMath.cpp
   engine/src/world/geometry/SegmentMath.cpp
+  engine/src/world/hydrology/DepressionResolver.cpp
+  engine/src/world/hydrology/DrainageGraph.cpp
+  engine/src/world/hydrology/FloodModel.cpp
+  engine/src/world/hydrology/HydrologyModel.cpp
+  engine/src/world/hydrology/WatershedModel.cpp
+  engine/src/world/terrain/LegacyTerrainAdapter.cpp
   engine/src/world/terrain/SoilModel.cpp
   engine/src/world/terrain/TerrainField.cpp
   engine/src/world/terrain/TerrainGenerator.cpp
@@ -66,6 +72,7 @@ if(CIVIC_BUILD_TESTS)
     tests/jsmath/JsMathParityTests.cpp
     tests/world/W001GeometryParityTests.cpp
     tests/world/W002TerrainParityTests.cpp
+    tests/world/W003HydrologyParityTests.cpp
     tests/core/LegacyCompatibilityTests.cpp
     tests/persistence/SaveV9Tests.cpp
     tests/parity/ParityTests.cpp
