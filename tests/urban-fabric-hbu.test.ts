@@ -134,3 +134,21 @@ function transactionInput(overrides: Partial<PropertyTransactionInput> = {}): Pr
     ...overrides,
   };
 }
+
+test('property holdings can be registered, revalued, and released only without transaction history', () => {
+  const market = new PropertyMarketSystem([{ parcelId: 'parcel:a', ownerId: 'owner:a', reservationValue: 100 }]);
+  market.registerHolding({ parcelId: 'parcel:b', ownerId: 'owner:b', reservationValue: 50 });
+  assert.throws(() => market.registerHolding({ parcelId: 'parcel:b', ownerId: 'owner:x', reservationValue: 1 }), /duplicate/);
+  assert.throws(() => market.revalue('parcel:b', -1), /reservationValue/);
+  market.revalue('parcel:b', 75);
+  assert.equal(market.reservationValue('parcel:b'), 75);
+
+  market.transact({ tick: 3, parcelIds: ['parcel:a'], buyerId: 'owner:b', sellerId: 'owner:a', purpose: 'sale', price: 100, landValue: 40, improvementValue: 60 });
+  assert.equal(market.hasTransactionHistory('parcel:a'), true);
+  assert.throws(() => market.releaseHolding('parcel:a'), /transaction history/);
+
+  market.releaseHolding('parcel:b');
+  assert.equal(market.ownerOf('parcel:b'), undefined);
+  assert.throws(() => market.releaseHolding('parcel:b'), /no owner record/);
+  assert.deepEqual(market.snapshot().holdings.map((holding) => holding.parcelId), ['parcel:a']);
+});

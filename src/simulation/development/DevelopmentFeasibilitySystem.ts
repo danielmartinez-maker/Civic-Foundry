@@ -14,7 +14,8 @@ import type {
 } from './DevelopmentTypes.ts';
 
 const INTENSITY_RANK: Readonly<Record<BuildingIntensity, number>> = Object.freeze({ low: 0, medium: 1, high: 2 });
-const ZONE_BASE_LAND_VALUE: Readonly<Record<ZoneType, number>> = Object.freeze({
+/** Base legacy-cell land value by zone; the market land-value multiplier scales it. */
+export const ZONE_BASE_LAND_VALUE: Readonly<Record<ZoneType, number>> = Object.freeze({
   residential: 12_000,
   commercial: 18_000,
   industrial: 10_000,

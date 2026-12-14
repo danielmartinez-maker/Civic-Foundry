@@ -72,6 +72,40 @@ export class PropertyMarketSystem {
     return this.holdings.get(parcelId)?.reservationValue;
   }
 
+  /**
+   * Records a new current holding for a live parcel. The caller is responsible for
+   * proving the parcel exists in `CadastralGraph`; duplicate holdings are rejected.
+   */
+  registerHolding(seed: PropertyHoldingSeed): void {
+    const [holding] = validateHoldings([seed]);
+    if (this.holdings.has(holding!.parcelId)) throw new Error(`duplicate property holding: ${holding!.parcelId}`);
+    this.holdings.set(holding!.parcelId, { ...holding! });
+  }
+
+  /**
+   * Releases a current holding that carries no recorded transaction history. Holdings
+   * referenced by a transaction are permanent so historical rows never dangle.
+   */
+  releaseHolding(parcelId: string): void {
+    validateEntityId('parcelId', parcelId);
+    if (!this.holdings.has(parcelId)) throw new Error(`property parcel has no owner record: ${parcelId}`);
+    if (this.hasTransactionHistory(parcelId)) throw new Error(`property holding has transaction history: ${parcelId}`);
+    this.holdings.delete(parcelId);
+  }
+
+  /** Updates the seller reservation value used by acquisition and assembly economics. */
+  revalue(parcelId: string, reservationValue: number): void {
+    validateEntityId('parcelId', parcelId);
+    validateNonNegative('reservationValue', reservationValue);
+    const holding = this.holdings.get(parcelId);
+    if (!holding) throw new Error(`property parcel has no owner record: ${parcelId}`);
+    holding.reservationValue = reservationValue;
+  }
+
+  hasTransactionHistory(parcelId: string): boolean {
+    return this.transactions.some((transaction) => transaction.parcelIds.includes(parcelId));
+  }
+
   transact(input: PropertyTransactionInput): PropertyTransaction {
     const parcelIds = validateTransaction(input, this.holdings);
     const transaction: PropertyTransaction = Object.freeze({
