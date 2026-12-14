@@ -1,0 +1,33 @@
+# Windows x64 desktop packaging (ADR 0003). Run `npm run desktop:dist` after `npm run build`.
+appId: com.civicfoundry.desktop
+productName: Civic Foundry
+copyright: Copyright © Civic Foundry contributors
+directories:
+  output: release
+  buildResources: build-resources
+# The app is the self-contained static build plus the Electron host; runtime
+# dependencies (PixiJS, Clipper2) are already vendored into dist/vendor.
+files:
+  - desktop/**
+  - dist/**
+  - package.json
+  - "!**/node_modules/**"
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  icon: build-resources/icon.png
+  executableName: CivicFoundry
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Civic Foundry
+  artifactName: Civic-Foundry-${version}-win-x64-setup.${ext}
+portable:
+  artifactName: Civic-Foundry-${version}-win-x64-portable.${ext}

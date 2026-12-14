@@ -39,7 +39,8 @@ The network-backed dependency audit is intentionally separate from `verify:fast`
 | Save V9 TS↔C++ differential round trip | `node --experimental-strip-types tests/native-v9-roundtrip.mjs <civic_native.node>` | `native-msvc` / Save V9 cross-language round trip | Native/persistence | Yes for Stack 0 | Windows/MSVC + Node 22 | Save V9 parity |
 | MSVC Release compilation | `cmake --build cpp/build-msvc --config Release --parallel` | `native-msvc` / MSVC Release build | Native/release | Yes for Stack 0 | Windows/MSVC | Native build |
 | Clang ASan/UBSan suite | `ctest --test-dir cpp/build-clang --output-on-failure` after sanitizer configuration | `native-clang-sanitized` | Native/sanitizer | Yes for Stack 0 | Linux/Clang | Native correctness / UB |
-| Windows desktop launch/package | documented release check | Not in standard CI | Platform | Release-dependent | Windows | Desktop host |
+| Windows desktop launch/package | `npm run desktop:dist` + `node scripts/desktop-smoke.mjs release/win-unpacked/CivicFoundry.exe` | `Desktop Windows x64` / package | Platform | Yes | Windows x64 | Desktop host |
+| Desktop host smoke (development Electron) | `npm run test:desktop:smoke` | Local only | Platform | No | Electron | Desktop host |
 
 ## Native migration prerequisites
 

@@ -89,7 +89,7 @@ The repository baseline uses:
 - deterministic Markdown whitespace/final-newline formatting without audit-table reflow;
 - `clipper2-ts` behind controlled cadastral geometry boundaries;
 - PixiJS 8.20.1;
-- Electron 44;
+- Electron 44 (patched 44.x) and electron-builder 26 for Windows x64 packaging;
 - Python Playwright 1.55.0 + Chromium for browser smoke testing;
 - Pillow 11.3.0 for deterministic visual/asset tooling.
 
@@ -162,6 +162,8 @@ npm run test:smoke:isometric
 npm run test:smoke:portable
 npm run dev
 npm run desktop
+npm run test:desktop:smoke
+npm run desktop:dist
 ```
 
 The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
@@ -169,6 +171,10 @@ The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
 ## Build and run
 
 `npm run build` compiles the application into `dist/`, copies pinned local browser runtime dependencies, and generates deterministic atlases. `npm run dev` serves the compiled browser build on port 5173. `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
+
+### Windows x64 app
+
+`npm run desktop:dist` (after `npm run build`) packages the game as a 64-bit Windows installer and a portable executable in `release/`; `npm run desktop:dir` produces the unpacked app only. `npm run test:desktop:smoke` launches the desktop host in smoke mode and fails unless the game loads without renderer errors; pass a packaged `CivicFoundry.exe` path to smoke-test a build. The `Desktop Windows x64` workflow builds, smoke-tests and uploads both executables on every pull request and push to `main`. See ADR 0003.
 
 Generated output belongs outside version control. Repository policy and `.gitignore` cover `dist/`, Rust `target/`, coverage, Playwright reports, test artifacts, common caches, and temporary outputs. The existing asset policy remains stricter for source/runtime asset binaries.
 
