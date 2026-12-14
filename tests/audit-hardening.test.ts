@@ -121,10 +121,10 @@ test('GameApp retains historical save slots while presenting the current Save V9
   const source = await readFile(new URL('../src/app/GameApp.ts', import.meta.url), 'utf8');
   assert.match(source, /civic-foundry-save-v7/);
   assert.match(source, /civic-foundry-save-v6/);
-  assert.match(source, />Save V9</);
+  assert.match(source, /title="Save city \(Save V9 format\)"/);
   assert.match(source, /Saved V9 at tick/);
   assert.match(source, /Loaded V9 at tick/);
-  assert.doesNotMatch(source, />Save V7</);
+  assert.doesNotMatch(source, />Save V7<|Save V7 format/);
   assert.doesNotMatch(source, /Saved V7|Loaded V7/);
 });
 

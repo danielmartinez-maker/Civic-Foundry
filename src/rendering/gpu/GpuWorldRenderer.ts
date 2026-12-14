@@ -414,7 +414,7 @@ export class GpuWorldRenderer {
       antialias: true,
       autoDensity: true,
       resolution: Math.max(1, window.devicePixelRatio || 1),
-      background: '#11171b',
+      background: '#0c1648',
       resizeTo: this.canvas.parentElement ?? window,
     });
 

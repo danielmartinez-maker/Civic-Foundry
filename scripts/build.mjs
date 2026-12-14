@@ -51,6 +51,32 @@ async function copyOptionalVendorFiles(root) {
   await copyFile(pixiSource, join(vendor, "pixi.mjs"));
 }
 
+// HUD typefaces (OFL-1.1) ship inside dist so the offline desktop app never fetches fonts.
+const HUD_FONTS = [
+  [
+    "@fontsource-variable/big-shoulders-display",
+    "big-shoulders-display-latin-wght-normal.woff2",
+  ],
+  [
+    "@fontsource-variable/atkinson-hyperlegible-next",
+    "atkinson-hyperlegible-next-latin-wght-normal.woff2",
+  ],
+];
+
+async function copyHudFonts(root) {
+  const fonts = join(root, "dist", "fonts");
+  await mkdir(fonts, { recursive: true });
+  for (const [pkg, file] of HUD_FONTS) {
+    const source = join(root, "node_modules", ...pkg.split("/"), "files", file);
+    if (!(await pathExists(source))) {
+      throw new Error(
+        `HUD font ${pkg} is missing; run npm ci before building.`,
+      );
+    }
+    await copyFile(source, join(fonts, file));
+  }
+}
+
 function runCommand(command, args, { cwd, label }) {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(command, args, {
@@ -128,6 +154,7 @@ export async function build(root = repositoryRoot) {
   await runTypeScriptCompiler(root);
   await copyStaticFiles(root);
   await copyOptionalVendorFiles(root);
+  await copyHudFonts(root);
   await runAtlasRenderer(root);
 }
 

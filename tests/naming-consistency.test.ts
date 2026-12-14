@@ -23,7 +23,7 @@ test('current runtime presentation uses canonical milestone and waste terminolog
   const gameAppSource = await readFile(new URL('../src/app/GameApp.ts', import.meta.url), 'utf8');
   const inspectorSource = await readFile(new URL('../src/ui/Inspector.ts', import.meta.url), 'utf8');
 
-  assert.match(gameAppSource, /URBAN FABRIC 2\.0 · DESKTOP GPU RUNTIME/);
+  assert.match(gameAppSource, /<div class="eyebrow">Urban Fabric 2\.0<\/div>/);
   assert.doesNotMatch(gameAppSource, /PHASE VI · FIRMS, PRODUCTION & FREIGHT/);
   assert.match(gameAppSource, /<option value="garbage">Waste<\/option>/);
   assert.doesNotMatch(gameAppSource, /<option value="garbage">Garbage<\/option>/);

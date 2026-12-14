@@ -83,7 +83,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     title: "Civic Foundry",
-    backgroundColor: "#11171b",
+    backgroundColor: "#070d33",
     show: false,
     webPreferences: {
       nodeIntegration: false,

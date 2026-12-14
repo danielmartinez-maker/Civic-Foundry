@@ -94,6 +94,14 @@ def main() -> None:
         assert page.evaluate("() => window.__civicApp.core.zoning.get(7,6)") == "commercial"
 
         page.locator('[data-testid="tool-road-local"]').click()
+        # The HUD floats over the full-bleed map; centre the drag area so no panel covers it.
+        page.evaluate("""() => {
+          const app=window.__civicApp;
+          const p=app.renderer.worldToCanvas(5.5,4.5,app.core);
+          const rect=document.querySelector('#world').getBoundingClientRect();
+          app.renderer.pan(rect.width*.5-p.x,rect.height*.45-p.y);
+        }""")
+        page.wait_for_timeout(60)
         sx, sy = page_point(page, 3, 3)
         ex, ey = page_point(page, 8, 6)
         page.mouse.move(sx, sy)

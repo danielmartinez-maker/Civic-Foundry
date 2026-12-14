@@ -38,11 +38,14 @@ def main() -> None:
         page.set_content(html, wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
 
-        assert page.locator('[data-testid="land-housing-panel"]').is_visible()
+        # Map layers stay on screen; the housing board and policy controls sit in the Housing drawer.
         assert page.locator('[data-testid="land-housing-overlay"]').is_visible()
         assert page.locator('[data-testid="land-housing-overlay-canvas"]').is_visible()
-        assert page.locator('[data-testid="development-policy-controls"]').is_visible()
         assert page.locator('[data-testid="urban-fabric-overlay"]').is_visible()
+        page.locator('[data-testid="tab-housing"]').click()
+        assert page.locator('[data-testid="land-housing-panel"]').is_visible()
+        assert page.locator('[data-testid="development-policy-controls"]').is_visible()
+        page.locator('[data-testid="tab-housing"]').click()
 
         page.locator('[data-testid="urban-fabric-overlay"]').select_option("cadastre")
         assert page.locator('[data-testid="urban-fabric-overlay"]').input_value() == "cadastre"
@@ -121,6 +124,7 @@ def main() -> None:
             assert label in parcel_inspector
         assert page.evaluate("window.__civicApp.renderer.currentUrbanFabricSelectedParcelId") == parcel_click["parcelId"]
 
+        page.locator('[data-testid="tab-housing"]').click()
         page.locator('[data-testid="policy-density-bonus"]').select_option("1")
         page.locator('[data-testid="policy-affordable-share"]').fill("20")
         page.locator('[data-testid="policy-development-fee"]').fill("5")

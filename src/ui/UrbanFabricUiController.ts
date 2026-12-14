@@ -21,20 +21,18 @@ export class UrbanFabricUiController {
   private selectedParcelId: string | null = null;
 
   constructor(private readonly app: GameApp, private readonly root: HTMLElement) {
-    const economySection = this.required<HTMLElement>('[data-testid="economy-panel"]').closest<HTMLElement>('.panel-section');
-    if (!economySection) throw new Error('Missing economy panel section');
-
-    const section = document.createElement('div');
-    section.className = 'panel-section';
-    section.dataset.urbanFabricSection = '';
-    section.innerHTML = `<h3>Urban fabric</h3>
+    const layersHost = this.required<HTMLElement>('[data-dock-host="layers"]');
+    const row = document.createElement('label');
+    row.className = 'layer-row';
+    row.dataset.urbanFabricSection = '';
+    row.innerHTML = `<span>Land parcels</span>
       <select id="urban-fabric-overlay" data-testid="urban-fabric-overlay" aria-label="Urban fabric overlay">
         <option value="none">Off</option>
         <option value="cadastre">Cadastre</option>
         <option value="zoning-envelope">Zoning envelope</option>
         <option value="redevelopment">Redevelopment</option>
       </select>`;
-    economySection.insertAdjacentElement('afterend', section);
+    layersHost.append(row);
 
     this.select = this.required<HTMLSelectElement>('#urban-fabric-overlay');
     this.legend = this.required('#overlay-legend');

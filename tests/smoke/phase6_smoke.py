@@ -57,10 +57,15 @@ def main() -> None:
         page.set_content(html, wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
 
-        assert page.locator("h1").inner_text() == "CIVIC FOUNDRY"
-        assert page.locator(".eyebrow").inner_text() == "URBAN FABRIC 2.0 · DESKTOP GPU RUNTIME"
-        assert page.locator('[data-testid="save"]').inner_text() == "Save V9"
+        assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
+        assert page.locator(".eyebrow").inner_text() == "Urban Fabric 2.0"
+        assert page.locator('[data-testid="save"]').inner_text().strip().upper() == "SAVE"
+        # Detail panels live in the HUD drawer; open Economy, check it, then close the drawer.
+        assert not page.locator('[data-testid="economy-panel"]').is_visible()
+        page.locator('[data-testid="tab-economy"]').click()
         assert page.locator('[data-testid="economy-panel"]').is_visible()
+        page.locator('[data-testid="tab-economy"]').click()
+        assert not page.locator('[data-testid="economy-panel"]').is_visible()
 
         setup = page.evaluate("""
         async () => {
