@@ -24,6 +24,7 @@ add_library(civic_engine STATIC
   engine/src/core/Kernel.cpp
   engine/src/core/NativeEngine.cpp
   engine/src/core/RandomStreamRegistry.cpp
+  engine/src/core/SeededRandom.cpp
   engine/src/core/SnapshotRegistry.cpp
   engine/src/persistence/SaveV9.cpp
   engine/src/bridge/civic_engine.cpp

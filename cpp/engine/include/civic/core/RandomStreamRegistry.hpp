@@ -7,20 +7,10 @@
 #include <vector>
 
 #include <civic/core/Error.hpp>
+#include <civic/core/SeededRandom.hpp>
 #include <civic/core/Utf16Ordinal.hpp>
 
 namespace civic {
-
-class SeededRandom final {
-public:
-    explicit SeededRandom(std::uint32_t seed) noexcept;
-    [[nodiscard]] double next() noexcept;
-    [[nodiscard]] Result<std::uint32_t> nextInt(std::uint32_t max_exclusive) noexcept;
-    [[nodiscard]] std::uint32_t state() const noexcept { return state_; }
-    void restore(std::uint32_t state) noexcept;
-private:
-    std::uint32_t state_{};
-};
 
 using RandomStreamSnapshot = std::map<std::string, std::uint32_t, Utf16OrdinalLess>;
 
