@@ -39,3 +39,37 @@ export function compareDepthKeys(a: DepthKey, b: DepthKey): number {
     || a.elevation - b.elevation
     || a.stableId.localeCompare(b.stableId);
 }
+
+export type BlockStyle = 'residential' | 'commercial' | 'industrial' | 'construction' | 'civic' | 'utility';
+
+/** Primitive drawn in place of a sprite whose texture is unavailable. */
+export type SpriteFallback =
+  | Readonly<{ kind: 'terrain'; biome: string }>
+  | Readonly<{ kind: 'road'; roadType: string }>
+  | Readonly<{ kind: 'block'; style: BlockStyle; height: number }>
+  | Readonly<{ kind: 'vehicle'; color: string; radius: number }>
+  | Readonly<{ kind: 'none' }>;
+
+/**
+ * Renderer-agnostic sprite draw command. Built by the pass command builders and
+ * consumed by both the Canvas2D passes and the GPU renderer, so both pick the
+ * same art and order it identically.
+ */
+export type SpriteCommand = Readonly<{
+  /** Stable presentation identity (retained-sprite key). */
+  key: string;
+  assetId: string;
+  /** World cell coordinates (fractional for vehicles). */
+  x: number;
+  y: number;
+  depth: DepthKey;
+  fallback: SpriteFallback;
+  /** Short Canvas2D fallback label. */
+  label: string;
+  /** Private-traffic queue indicator. */
+  queued?: boolean;
+}>;
+
+export function sortSpriteCommands<T extends Pick<SpriteCommand, 'depth'>>(commands: T[]): T[] {
+  return commands.sort((a, b) => compareDepthKeys(a.depth, b.depth));
+}

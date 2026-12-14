@@ -4,20 +4,122 @@ import { AssetRegistry } from '../assets/AssetRegistry.ts';
 import { constructionStageFor } from '../assets/ConstructionVisuals.ts';
 import { SpritePainter } from '../assets/SpritePainter.ts';
 import { selectBuildingVariantEntry, selectCoordinateVariantEntry, selectStableVariantEntry } from '../assets/VariantSelector.ts';
-import type { AssetManifestEntry } from '../assets/AssetTypes.ts';
 import { IsometricCamera } from '../isometric/IsometricCamera.ts';
 import { isProjectedSpriteVisible, type Viewport } from '../isometric/IsometricCulling.ts';
-import { rotateWorldPoint } from '../isometric/IsometricProjection.ts';
-import { compareDepthKeys, makeDepthKey, type DepthKey } from './RenderOrder.ts';
+import { rotateWorldPoint, type QuarterTurn } from '../isometric/IsometricProjection.ts';
+import type { AssetQuerySource } from './GroundRenderPass.ts';
+import { makeDepthKey, sortSpriteCommands, type SpriteCommand, type SpriteFallback } from './RenderOrder.ts';
 
-type DrawCommand = Readonly<{
-  depth: DepthKey;
-  entry: AssetManifestEntry | undefined;
-  assetId: string;
-  x: number;
-  y: number;
-  label: string;
-}>;
+const INTENSITY_HEIGHT = Object.freeze({ low: 18, medium: 27, high: 38 });
+const NO_FALLBACK: SpriteFallback = Object.freeze({ kind: 'none' });
+
+/**
+ * Buildings, construction sites, civic/utility facilities and forest trees in
+ * deterministic depth order. Variants come from stable identity (building id,
+ * facility id, cell coordinate); camera rotation only selects the orientation.
+ */
+export function objectCommands(core: SimulationCore, assets: AssetQuerySource, turn: QuarterTurn): SpriteCommand[] {
+  const size = { width: core.terrain.width, height: core.terrain.height };
+  const commands: SpriteCommand[] = [];
+  const buildingEntries = assets.query({ category: 'building' });
+  const buildings = core.buildings.list();
+  const services = core.services.listFacilities();
+  const utilities = core.utilities.listFacilities();
+  const roads = core.roads.list();
+
+  for (const building of buildings) {
+    const rotated = rotateWorldPoint(building.x, building.y, size, turn);
+    const intensity = definitionForBuilding(building).intensity;
+    if (building.status === 'construction') {
+      const stage = constructionStageFor(building, core.clock.tick);
+      const candidates = assets.query({ category: 'construction', intensity, constructionStage: stage });
+      const entry = selectStableVariantEntry(`${building.id}|construction|${stage}`, candidates, turn);
+      commands.push({
+        key: `building:${building.id}`,
+        assetId: entry?.assetId ?? `construction_${intensity}_${stage}`,
+        x: building.x, y: building.y,
+        depth: makeDepthKey('construction', rotated.x, rotated.y, 0, building.id),
+        fallback: { kind: 'block', style: 'construction', height: INTENSITY_HEIGHT[intensity] * 0.55 },
+        label: 'CN',
+      });
+    } else {
+      const entry = selectBuildingVariantEntry(building, turn, buildingEntries);
+      commands.push({
+        key: `building:${building.id}`,
+        assetId: entry?.assetId ?? `building:${building.definitionId}`,
+        x: building.x, y: building.y,
+        depth: makeDepthKey('objects', rotated.x, rotated.y, 0, building.id),
+        fallback: { kind: 'block', style: building.zone, height: INTENSITY_HEIGHT[intensity] },
+        label: building.zone.slice(0, 1),
+      });
+    }
+  }
+
+  for (const facility of services) {
+    const rotated = rotateWorldPoint(facility.x, facility.y, size, turn);
+    const entry = selectStableVariantEntry(facility.id, assets.query({ category: 'civic', subcategory: facility.type }), turn);
+    commands.push({
+      key: `civic:${facility.id}`,
+      assetId: entry?.assetId ?? `civic_${facility.type}_01`,
+      x: facility.x, y: facility.y,
+      depth: makeDepthKey('objects', rotated.x, rotated.y, 0, facility.id),
+      fallback: { kind: 'block', style: 'civic', height: 30 },
+      label: facility.department.slice(0, 2),
+    });
+  }
+
+  for (const facility of utilities) {
+    const rotated = rotateWorldPoint(facility.x, facility.y, size, turn);
+    const entry = selectStableVariantEntry(facility.id, assets.query({ category: 'utility', subcategory: facility.type }), turn);
+    commands.push({
+      key: `utility:${facility.id}`,
+      assetId: entry?.assetId ?? `utility_${facility.type}_01`,
+      x: facility.x, y: facility.y,
+      depth: makeDepthKey('objects', rotated.x, rotated.y, 0, facility.id),
+      fallback: { kind: 'block', style: 'utility', height: 25 },
+      label: facility.type.slice(0, 2),
+    });
+  }
+
+  const occupied = new Set<string>();
+  for (const item of [...buildings, ...services, ...utilities, ...roads]) occupied.add(`${item.x},${item.y}`);
+  const trees = assets.query({ category: 'vegetation', subcategory: 'large' });
+  for (let y = 0; y < size.height; y += 1) {
+    for (let x = 0; x < size.width; x += 1) {
+      if (core.terrain.get(x, y).biome !== 'forest' || occupied.has(`${x},${y}`)) continue;
+      const entry = selectCoordinateVariantEntry('forest-tree', x, y, trees);
+      const rotated = rotateWorldPoint(x, y, size, turn);
+      commands.push({
+        key: `tree:${x},${y}`,
+        assetId: entry?.assetId ?? 'tree_large_missing',
+        x, y,
+        depth: makeDepthKey('objects', rotated.x, rotated.y, 0, `tree:${x},${y}`),
+        fallback: NO_FALLBACK,
+        label: 'T',
+      });
+    }
+  }
+
+  return sortSpriteCommands(commands);
+}
+
+/**
+ * Cheap content signature for retained road/zoning/object layers: changes on
+ * placement, demolition, status, construction stage or camera rotation, never
+ * on pan/zoom or simulation state that does not affect these sprites.
+ */
+export function staticSceneSignature(core: SimulationCore, turn: QuarterTurn): string {
+  const parts: string[] = [`t${turn}`, `${core.terrain.width}x${core.terrain.height}`];
+  for (const road of core.roads.list()) parts.push(`r${road.x},${road.y},${road.type}`);
+  for (const zone of core.zoning.list()) parts.push(`z${zone.x},${zone.y},${zone.zone}`);
+  for (const building of core.buildings.list()) {
+    const stage = building.status === 'construction' ? constructionStageFor(building, core.clock.tick) : 'done';
+    parts.push(`b${building.id},${building.x},${building.y},${building.zone},${building.definitionId},${stage}`);
+  }
+  for (const facility of core.services.listFacilities()) parts.push(`s${facility.id},${facility.type},${facility.x},${facility.y}`);
+  for (const facility of core.utilities.listFacilities()) parts.push(`u${facility.id},${facility.type},${facility.x},${facility.y}`);
+  return parts.join('|');
+}
 
 export class ObjectRenderPass {
   private readonly painter = new SpritePainter();
@@ -28,62 +130,11 @@ export class ObjectRenderPass {
   draw(ctx: CanvasRenderingContext2D, core: SimulationCore, camera: IsometricCamera, viewport: Viewport): void {
     const worldSize = { width: core.terrain.width, height: core.terrain.height };
     const sourceScale = 0.5 * camera.zoom;
-    const commands: DrawCommand[] = [];
-    const buildingEntries = this.assets.query({ category: 'building' });
-    const buildings = core.buildings.list();
-    const services = core.services.listFacilities();
-    const utilities = core.utilities.listFacilities();
-    const roads = core.roads.list();
-
-    for (const building of buildings) {
-      const rotated = rotateWorldPoint(building.x, building.y, worldSize, camera.quarterTurns);
-      if (building.status === 'construction') {
-        const stage = constructionStageFor(building, core.clock.tick);
-        const intensity = definitionForBuilding(building).intensity;
-        const candidates = this.assets.query({ category: 'construction', intensity, constructionStage: stage });
-        const entry = selectStableVariantEntry(`${building.id}|construction|${stage}`, candidates, camera.quarterTurns);
-        commands.push({ depth: makeDepthKey('construction', rotated.x, rotated.y, 0, building.id), entry, assetId: entry?.assetId ?? `construction_${intensity}_${stage}`, x: building.x, y: building.y, label: 'CN' });
-      } else {
-        const entry = selectBuildingVariantEntry(building, camera.quarterTurns, buildingEntries);
-        commands.push({ depth: makeDepthKey('objects', rotated.x, rotated.y, 0, building.id), entry, assetId: entry?.assetId ?? `building:${building.definitionId}`, x: building.x, y: building.y, label: building.zone.slice(0, 1) });
-      }
-    }
-
-    for (const facility of services) {
-      const rotated = rotateWorldPoint(facility.x, facility.y, worldSize, camera.quarterTurns);
-      const variantKey = `civic_${facility.type}_01`;
-      const entry = selectStableVariantEntry(facility.id, this.assets.query({ category: 'civic', subcategory: facility.type }), camera.quarterTurns);
-      commands.push({ depth: makeDepthKey('objects', rotated.x, rotated.y, 0, facility.id), entry, assetId: entry?.assetId ?? variantKey, x: facility.x, y: facility.y, label: facility.department.slice(0, 2) });
-    }
-
-    for (const facility of utilities) {
-      const rotated = rotateWorldPoint(facility.x, facility.y, worldSize, camera.quarterTurns);
-      const variantKey = `utility_${facility.type}_01`;
-      const entry = selectStableVariantEntry(facility.id, this.assets.query({ category: 'utility', subcategory: facility.type }), camera.quarterTurns);
-      commands.push({ depth: makeDepthKey('objects', rotated.x, rotated.y, 0, facility.id), entry, assetId: entry?.assetId ?? variantKey, x: facility.x, y: facility.y, label: facility.type.slice(0, 2) });
-    }
-
-    const occupied = new Set([
-      ...buildings.map((item) => `${item.x},${item.y}`),
-      ...services.map((item) => `${item.x},${item.y}`),
-      ...utilities.map((item) => `${item.x},${item.y}`),
-      ...roads.map((item) => `${item.x},${item.y}`),
-    ]);
-    const trees = this.assets.query({ category: 'vegetation', subcategory: 'large' });
-    for (let y = 0; y < core.terrain.height; y += 1) {
-      for (let x = 0; x < core.terrain.width; x += 1) {
-        if (core.terrain.get(x, y).biome !== 'forest' || occupied.has(`${x},${y}`)) continue;
-        const entry = selectCoordinateVariantEntry('forest-tree', x, y, trees);
-        const rotated = rotateWorldPoint(x, y, worldSize, camera.quarterTurns);
-        commands.push({ depth: makeDepthKey('objects', rotated.x, rotated.y, 0, `tree:${x},${y}`), entry, assetId: entry?.assetId ?? 'tree_large_missing', x, y, label: 'T' });
-      }
-    }
-
-    commands.sort((a, b) => compareDepthKeys(a.depth, b.depth));
-    for (const command of commands) {
+    for (const command of objectCommands(core, this.assets, camera.quarterTurns)) {
       const center = camera.tileCenter(command.x, command.y, worldSize);
-      if (command.entry && !isProjectedSpriteVisible(center, command.entry, sourceScale, viewport)) continue;
-      this.painter.draw(ctx, this.assets.resolveAssetId(command.assetId), center, sourceScale, { footprintWidth: 1, footprintHeight: 1, label: command.label });
+      const resolution = this.assets.resolveAssetId(command.assetId);
+      if (resolution.kind === 'sprite' && !isProjectedSpriteVisible(center, resolution.entry, sourceScale, viewport)) continue;
+      this.painter.draw(ctx, resolution, center, sourceScale, { footprintWidth: 1, footprintHeight: 1, label: command.label });
     }
   }
 }

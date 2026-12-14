@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateAssetManifest } from '../src/rendering/assets/AssetManifestValidation.ts';
+import { atlasFrameForEntry, normalizedSpriteAnchor, planManifestFrames, validateAssetManifest } from '../src/rendering/assets/AssetManifestValidation.ts';
 import { AssetRegistry } from '../src/rendering/assets/AssetRegistry.ts';
 import { PASS_A_ASSET_MANIFEST, PASS_A_BUILDING_VARIANTS, PASS_A_VEHICLE_FAMILIES } from '../src/rendering/assets/PassAAssetManifest.ts';
 import type { AssetManifest } from '../src/rendering/assets/AssetTypes.ts';
@@ -66,4 +66,27 @@ test('required civic, utility, and vehicle families resolve in the manifest', ()
     const orientations = PASS_A_ASSET_MANIFEST.entries.filter((e) => e.variantKey === variantKey).map((e) => e.orientation).sort();
     assert.deepEqual(orientations, [0,1,2,3]);
   }
+});
+
+test('atlas frame planning maps every Pass A entry to an in-bounds sub-rectangle with its anchor', () => {
+  const plan = planManifestFrames(PASS_A_ASSET_MANIFEST);
+  assert.deepEqual(plan.errors, []);
+  assert.equal(plan.frames.size, PASS_A_ASSET_MANIFEST.entries.length);
+  const road = plan.frames.get('road_collector_mask_05');
+  assert.deepEqual(road, { atlasId: 'roads', frame: { x: 5 * 128, y: 64, width: 128, height: 64 }, anchor: { x: 0.5, y: 0.5 } });
+  const vehicle = plan.frames.get('vehicle_suv_01_o3');
+  assert.deepEqual(vehicle?.frame, { x: (1 * 4 + 3) * 80, y: 0, width: 80, height: 64 });
+  assert.deepEqual(vehicle?.anchor, { x: 40 / 80, y: 43 / 64 });
+  const building = PASS_A_ASSET_MANIFEST.entries.find((entry) => entry.category === 'building')!;
+  assert.deepEqual(normalizedSpriteAnchor(building), { x: 64 / 128, y: 160 / 192 });
+});
+
+test('atlas frame planning reports out-of-bounds, degenerate and orphaned frames', () => {
+  const base = validManifest();
+  const entry = base.entries[0]!;
+  assert.match(String(atlasFrameForEntry({ ...entry, sourceRect: { x: 64, y: 0, width: 128, height: 64 } }, base.atlases[0]!)), /exceeds atlas a/);
+  assert.match(String(atlasFrameForEntry({ ...entry, sourceRect: { x: 0, y: 0, width: 0, height: 64 } }, base.atlases[0]!)), /invalid source rect/);
+  const plan = planManifestFrames({ ...base, entries: [entry, { ...entry, assetId: 'orphan', atlasId: 'missing' }] });
+  assert.deepEqual(plan.errors, ['orphan: unknown atlas missing']);
+  assert.equal(plan.frames.size, 1);
 });
