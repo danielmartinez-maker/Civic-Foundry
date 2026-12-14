@@ -57,8 +57,8 @@ const constructionEntries: AssetManifestEntry[] = intensities.flatMap((intensity
     const variantKey = `construction_${intensity}_${stage}`;
     return {
       assetId: `${variantKey}_o0`, variantKey, atlasId: 'construction',
-      sourceRect: { x: slot * 128, y: 0, width: 128, height: 160 },
-      footprint: { width: 1, height: 1 }, anchor: { x: 64, y: 144 },
+      sourceRect: { x: slot * 128, y: 0, width: 128, height: 192 },
+      footprint: { width: 1, height: 1 }, anchor: { x: 64, y: 160 },
       category: 'construction', intensity, constructionStage: stage, orientation: 0, weight: 1,
       tags: ['symmetric', 'north-american'],
     };
@@ -68,16 +68,16 @@ const constructionEntries: AssetManifestEntry[] = intensities.flatMap((intensity
 const civicTypes = ['fire_station', 'police_station', 'clinic', 'elementary_school', 'landfill', 'recycling_center'] as const;
 const civicEntries: AssetManifestEntry[] = civicTypes.map((type, index) => ({
   assetId: `civic_${type}_01_o0`, variantKey: `civic_${type}_01`, atlasId: 'civic',
-  sourceRect: { x: index * 128, y: 0, width: 128, height: 160 },
-  footprint: { width: 1, height: 1 }, anchor: { x: 64, y: 144 },
+  sourceRect: { x: index * 128, y: 0, width: 128, height: 192 },
+  footprint: { width: 1, height: 1 }, anchor: { x: 64, y: 160 },
   category: 'civic', subcategory: type, orientation: 0, weight: 1, tags: ['symmetric', 'north-american'],
 }));
 
 const utilityTypes = ['power', 'water', 'landfill'] as const;
 const utilityEntries: AssetManifestEntry[] = utilityTypes.map((type, index) => ({
   assetId: `utility_${type}_01_o0`, variantKey: `utility_${type}_01`, atlasId: 'utilities',
-  sourceRect: { x: index * 128, y: 0, width: 128, height: 160 },
-  footprint: { width: 1, height: 1 }, anchor: { x: 64, y: 144 },
+  sourceRect: { x: index * 128, y: 0, width: 128, height: 192 },
+  footprint: { width: 1, height: 1 }, anchor: { x: 64, y: 160 },
   category: 'utility', subcategory: type, orientation: 0, weight: 1, tags: ['symmetric', 'north-american'],
 }));
 
