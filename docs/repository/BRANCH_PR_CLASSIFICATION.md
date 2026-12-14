@@ -67,7 +67,9 @@ New branches should use purpose-first names:
 - `chore/...`
 - `archive/...`
 
-Do not reuse legacy phase numbers when the number no longer matches the canonical roadmap. A branch name is descriptive metadata; it must not imply that a target architecture is current authority.
+Do not reuse legacy phase numbers when the number no longer matches the canonical roadmap.
+
+The full standard, and the mapping that migrates every legacy branch name to it, is in [`BRANCH_NAMING.md`](BRANCH_NAMING.md). A branch name is descriptive metadata; it must not imply that a target architecture is current authority.
 
 ## Destructive-cleanup decision
 
