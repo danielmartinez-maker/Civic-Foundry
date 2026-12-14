@@ -34,6 +34,10 @@ add_library(civic_engine STATIC
   engine/src/core/RandomStreamRegistry.cpp
   engine/src/core/SeededRandom.cpp
   engine/src/jsmath/JsMath.cpp
+  engine/src/jsmath/JsString.cpp
+  engine/src/world/geometry/GeometryIndex.cpp
+  engine/src/world/geometry/PolygonMath.cpp
+  engine/src/world/geometry/SegmentMath.cpp
   $<TARGET_OBJECTS:civic_v8_fdlibm>
   engine/src/core/SnapshotRegistry.cpp
   engine/src/persistence/SaveV9.cpp
@@ -55,6 +59,7 @@ if(CIVIC_BUILD_TESTS)
     tests/core/K012ClockAndTypesTests.cpp
     tests/core/SeededRandomTests.cpp
     tests/jsmath/JsMathParityTests.cpp
+    tests/world/W001GeometryParityTests.cpp
     tests/core/LegacyCompatibilityTests.cpp
     tests/persistence/SaveV9Tests.cpp
     tests/parity/ParityTests.cpp

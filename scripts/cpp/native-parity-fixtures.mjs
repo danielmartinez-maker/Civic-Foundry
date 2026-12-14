@@ -12,7 +12,6 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import * as prettier from "prettier";
 
 import { buildWorldFixtures } from "./native-parity-fixtures/world.mjs";
 
@@ -174,7 +173,54 @@ function buildJsMathFixture() {
     123e-20,
     1.5e300,
   ].map((x) => [bits(x), String(x)]);
-  return { unary, binary, toFixed, toString: toStringCases };
+  return {
+    unary,
+    binary,
+    toFixed,
+    toString: toStringCases,
+    localeCompare: buildLocaleCompareCases(),
+  };
+}
+
+function randomAsciiString(random) {
+  const alphabet = "aAbBzZ09_-.:,; \t~$#@\u0001\u007f";
+  let text = "";
+  const size = Math.floor(random() * 6);
+  for (let index = 0; index < size; index++) {
+    text +=
+      random() < 0.15
+        ? String.fromCharCode(Math.floor(random() * 128))
+        : alphabet[Math.floor(random() * alphabet.length)];
+  }
+  return text;
+}
+
+function buildLocaleCompareCases() {
+  const random = fixtureRandom(0x5eed0002);
+  const ids = [
+    "block:0001",
+    "block:0002",
+    "Block:0001",
+    "block-0001",
+    "block_0001",
+    "channel:000010",
+    "channel:000002",
+    "a",
+    "A",
+    "",
+    "ab",
+    "aB",
+    "Ab",
+  ];
+  const cases = [];
+  for (const a of ids)
+    for (const b of ids) cases.push([a, b, Math.sign(a.localeCompare(b))]);
+  for (let index = 0; index < 1500; index++) {
+    const a = randomAsciiString(random);
+    const b = random() < 0.3 ? a.toUpperCase() : randomAsciiString(random);
+    cases.push([a, b, Math.sign(a.localeCompare(b))]);
+  }
+  return cases;
 }
 
 // ---------------------------------------------------------------------------
@@ -186,14 +232,11 @@ export async function buildFixtures() {
   };
   const output = {};
   for (const [name, body] of Object.entries(fixtures)) {
-    const json = JSON.stringify({
+    // Compact generated JSON; the fixture directory is excluded from Prettier.
+    output[name] = `${JSON.stringify({
       generator: "scripts/cpp/native-parity-fixtures.mjs",
       ...body,
-    });
-    output[name] = await prettier.format(json, {
-      parser: "json",
-      printWidth: 160,
-    });
+    })}\n`;
   }
   return output;
 }

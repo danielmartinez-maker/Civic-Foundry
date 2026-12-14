@@ -47,7 +47,9 @@ private:
 [[nodiscard]] inline double number(json_object* value) { return json_object_get_double(value); }
 [[nodiscard]] inline std::int64_t integer(json_object* value) { return json_object_get_int64(value); }
 [[nodiscard]] inline bool boolean(json_object* value) { return json_object_get_boolean(value) != 0; }
-[[nodiscard]] inline std::string string(json_object* value) { return json_object_get_string(value); }
+[[nodiscard]] inline std::string string(json_object* value) {
+    return {json_object_get_string(value), static_cast<std::size_t>(json_object_get_string_len(value))};
+}
 [[nodiscard]] inline bool isNull(json_object* value) { return value == nullptr || json_object_get_type(value) == json_type_null; }
 
 // Doubles serialized as IEEE-754 bit patterns (16 hex digits).

@@ -6,6 +6,7 @@
 #include <string>
 
 #include <civic/jsmath/JsMath.hpp>
+#include <civic/jsmath/JsString.hpp>
 
 #include "../support/ParityFixture.hpp"
 
@@ -105,4 +106,21 @@ TEST(JsMathParity, IntegerAndFinitePredicatesFollowNumberSemantics) {
     EXPECT_FALSE(civic::js::isInteger(NAN));
     EXPECT_FALSE(civic::js::isFinite(-INFINITY));
     EXPECT_TRUE(civic::js::isFinite(1e308));
+}
+
+TEST(JsStringParity, LocaleCompareMatchesIcuRootCollationForAscii) {
+    auto* cases = member(fixture().root(), "localeCompare");
+    ASSERT_GT(length(cases), 1500U);
+    for (std::size_t index = 0; index < length(cases); ++index) {
+        auto* item = at(cases, index);
+        const std::string a = civic::test::string(at(item, 0));
+        const std::string b = civic::test::string(at(item, 1));
+        EXPECT_EQ(civic::js::localeCompare(a, b), static_cast<int>(civic::test::integer(at(item, 2)))) << '"' << a << "\" vs \"" << b << '"';
+    }
+}
+
+TEST(JsStringParity, NonAsciiFallsBackToUtf16OrderAndIsFlagged) {
+    EXPECT_TRUE(civic::js::isLocaleCompareExact("block:0001"));
+    EXPECT_FALSE(civic::js::isLocaleCompareExact("\xC3\xA9"));
+    EXPECT_LT(civic::js::localeCompare("a", "\xC3\xA9"), 0);
 }

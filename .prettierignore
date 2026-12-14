@@ -10,3 +10,4 @@ target/
 assets/source/
 docs/superpowers/
 *.tsbuildinfo
+cpp/tests/fixtures/parity/
