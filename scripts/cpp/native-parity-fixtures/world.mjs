@@ -9,6 +9,9 @@ import {
   resolveWorldGenerationConfig,
 } from "../../../src/world/generation/WorldGenerationConfig.ts";
 import { GeometryIndex } from "../../../src/world/geometry/GeometryIndex.ts";
+import { SeededRandom } from "../../../src/simulation/core/SeededRandom.ts";
+import { generateAdministrativeHierarchy } from "../../../src/world/geography/AdministrativeBoundaryGenerator.ts";
+import { GeographyHierarchy } from "../../../src/world/geography/GeographyHierarchy.ts";
 import { resolveDepressions } from "../../../src/world/hydrology/DepressionResolver.ts";
 import { DrainageGraph } from "../../../src/world/hydrology/DrainageGraph.ts";
 import { FloodModel } from "../../../src/world/hydrology/FloodModel.ts";
@@ -931,10 +934,292 @@ function buildHydrologyFixture({ captureError }) {
   return { worlds, legacyWorld, basin, errors };
 }
 
+// ---------------------------------------------------------------------------
+// W004 geography
+
+function geographyRoots(random) {
+  const rect = (w, h) => ({
+    points: [
+      { x: 0, y: 0 },
+      { x: w, y: 0 },
+      { x: w, y: h },
+      { x: 0, y: h },
+    ],
+  });
+  const roots = [
+    { name: "square", polygon: rect(100, 100), simple: true },
+    { name: "wide", polygon: rect(240, 60), simple: true },
+    { name: "tall", polygon: rect(48, 180), simple: true },
+    {
+      name: "lshape",
+      polygon: {
+        points: [
+          { x: 0, y: 0 },
+          { x: 120, y: 0 },
+          { x: 120, y: 40 },
+          { x: 50, y: 40 },
+          { x: 50, y: 110 },
+          { x: 0, y: 110 },
+        ],
+      },
+    },
+    {
+      name: "clockwise",
+      simple: true,
+      polygon: { points: rect(90, 70).points.slice().reverse() },
+    },
+  ];
+  roots.push({
+    name: "triangle",
+    polygon: {
+      points: [
+        { x: 0, y: 0 },
+        { x: 150, y: 10 },
+        { x: 30, y: 90 },
+      ],
+    },
+  });
+  roots.push({
+    name: "sliver",
+    polygon: {
+      points: [
+        { x: 0, y: 0 },
+        { x: 300, y: 4 },
+        { x: 310, y: 12 },
+        { x: 5, y: 9 },
+      ],
+    },
+  });
+  // Deep spikes make many centroid cuts fail the minimum-area rule.
+  const spiky = [];
+  for (let index = 0; index < 16; index++) {
+    const angle = (index / 16) * Math.PI * 2;
+    const r = index % 2 === 0 ? 60 : 9;
+    spiky.push({
+      x: round(70 + Math.cos(angle) * r, 6),
+      y: round(70 + Math.sin(angle) * r, 6),
+    });
+  }
+  roots.push({ name: "spiky", polygon: { points: spiky } });
+  // A wide base with a thin spike: cuts near the centroid can leave a sliver
+  // smaller than the 8% minimum-area rule.
+  for (const [width, top] of [
+    [1, 200],
+    [2, 160],
+    [1.5, 230],
+    [1, 400],
+    [0.5, 300],
+    [3, 600],
+  ]) {
+    const left = 50 - width / 2;
+    const right = 50 + width / 2;
+    roots.push({
+      name: `pin${width}x${top}`,
+      polygon: {
+        points: [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 20 },
+          { x: right, y: 20 },
+          { x: right, y: top },
+          { x: left, y: top },
+          { x: left, y: 20 },
+          { x: 0, y: 20 },
+        ],
+      },
+    });
+  }
+  for (let index = 0; index < 3; index++) {
+    roots.push({
+      name: `star${index}`,
+      polygon: {
+        points: starPolygon(random, { x: 60, y: 50 }, 55, 7 + index * 3),
+      },
+    });
+  }
+  return roots;
+}
+
+function geographyQueries(random, hierarchy, entities) {
+  const kinds = [
+    undefined,
+    "region",
+    "municipality",
+    "district",
+    "neighborhood",
+    "block",
+  ];
+  const at = [];
+  for (let index = 0; index < 24; index++) {
+    // Mix interior samples with exact vertices (boundary inclusion paths).
+    const vertexSource = entities[Math.floor(random() * entities.length)];
+    const point =
+      random() < 0.3
+        ? vertexSource.boundary.points[
+            Math.floor(random() * vertexSource.boundary.points.length)
+          ]
+        : {
+            x: round(random() * 260 - 10, 4),
+            y: round(random() * 200 - 10, 4),
+          };
+    const kind = kinds[Math.floor(random() * kinds.length)];
+    at.push({
+      point,
+      kind: kind ?? null,
+      id: hierarchy.entityAt(point, kind)?.id ?? null,
+    });
+  }
+  const probes = [
+    ...entities.map((entity) => entity.id).filter((_, i) => i % 3 === 0),
+    "missing",
+  ];
+  return {
+    list: hierarchy.list().map((entity) => entity.id),
+    listByKind: Object.fromEntries(
+      kinds
+        .filter(Boolean)
+        .map((kind) => [kind, hierarchy.list(kind).map((entity) => entity.id)]),
+    ),
+    children: probes.map((id) => ({
+      id,
+      children: hierarchy.childrenOf(id).map((entity) => entity.id),
+      parent: hierarchy.parentOf(id)?.id ?? null,
+      exists: hierarchy.get(id) !== undefined,
+    })),
+    at,
+  };
+}
+
+function geographyErrorCases(entities, captureError) {
+  const clone = () => entities.map((entity) => ({ ...entity }));
+  const blockIndex = entities.findIndex((entity) => entity.kind === "block");
+  const block = entities[blockIndex];
+  const sibling = entities.find(
+    (entity, index) =>
+      index !== blockIndex &&
+      entity.kind === "block" &&
+      entity.parentId === block.parentId,
+  );
+  const cases = {
+    blankId: () => clone().map((e, i) => (i === 3 ? { ...e, id: " \t" } : e)),
+    duplicate: () => [...clone(), { ...entities[2] }],
+    noRoot: () => clone().filter((e) => e.kind !== "region"),
+    twoRoots: () => [
+      ...clone(),
+      { ...entities[0], id: "region:1", sortKey: ".001" },
+    ],
+    regionParent: () => [
+      ...clone(),
+      { ...entities[0], id: "region:9", parentId: "region:0" },
+    ],
+    nullParent: () =>
+      clone().map((e, i) => (i === blockIndex ? { ...e, parentId: null } : e)),
+    missingParent: () =>
+      clone().map((e, i) =>
+        i === blockIndex ? { ...e, parentId: "neighborhood:nope" } : e,
+      ),
+    wrongParentKind: () =>
+      clone().map((e, i) =>
+        i === blockIndex ? { ...e, parentId: "municipality:region:0:000" } : e,
+      ),
+    outsideParent: () =>
+      clone().map((e, i) =>
+        i === blockIndex
+          ? {
+              ...e,
+              boundary: {
+                points: e.boundary.points.map((p) => ({
+                  x: p.x + 5000,
+                  y: p.y,
+                })),
+              },
+            }
+          : e,
+      ),
+    siblingOverlap: () =>
+      clone().map((e) =>
+        e.id === sibling.id ? { ...e, boundary: block.boundary } : e,
+      ),
+    zeroAreaChild: () => {
+      const p = block.boundary.points;
+      const mid = { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 };
+      return clone().map((e, i) =>
+        i === blockIndex
+          ? { ...e, boundary: { points: [p[0], mid, p[1]] } }
+          : e,
+      );
+    },
+  };
+  const output = {};
+  for (const [name, build] of Object.entries(cases)) {
+    const input = build();
+    output[name] = {
+      entities: input,
+      error: captureError(() => new GeographyHierarchy(input)),
+    };
+  }
+  return output;
+}
+
+function buildGeographyFixture({ fixtureRandom, captureError }) {
+  const random = fixtureRandom(0x5eed0400);
+  const roots = geographyRoots(random);
+  const seeds = [1, 0x9e3779b9, 42, 0];
+  const generated = [];
+  for (const root of roots) {
+    // Plain rectangles add little beyond the first two seeds.
+    const rootSeeds = root.simple ? seeds.slice(0, 2) : seeds;
+    for (const seed of rootSeeds) {
+      const rng = new SeededRandom(seed);
+      const entry = { root: root.name, polygon: root.polygon, seed };
+      try {
+        const entities = generateAdministrativeHierarchy(root.polygon, rng);
+        entry.entities = entities;
+        entry.rngState = rng.getState();
+      } catch (error) {
+        entry.error = error.message;
+        generated.push(entry);
+        continue;
+      }
+      try {
+        // Reverse insertion order exercises validation and canonical sorting.
+        const hierarchy = new GeographyHierarchy(
+          entry.entities.slice().reverse(),
+        );
+        entry.queries = geographyQueries(random, hierarchy, entry.entities);
+      } catch (error) {
+        // Concave roots can yield cuts the hierarchy validator rejects; see
+        // docs/cpp/WORLD_FOUNDATION_NATIVE.md.
+        entry.hierarchyError = error.message;
+      }
+      generated.push(entry);
+    }
+  }
+  const base = generated.find((entry) => entry.entities).entities;
+  const degenerate = {
+    points: [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 20, y: 0 },
+    ],
+  };
+  return {
+    generated,
+    errors: geographyErrorCases(base, captureError),
+    degenerateRoot: {
+      polygon: degenerate,
+      error: captureError(() =>
+        generateAdministrativeHierarchy(degenerate, new SeededRandom(3)),
+      ),
+    },
+  };
+}
+
 export async function buildWorldFixtures(helpers) {
   return {
     "world-geometry.json": buildGeometryFixture(helpers),
     "world-terrain.json": buildTerrainFixture(helpers),
     "world-hydrology.json": buildHydrologyFixture(helpers),
+    "world-geography.json": buildGeographyFixture(helpers),
   };
 }

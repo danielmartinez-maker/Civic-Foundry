@@ -13,6 +13,7 @@ and does not commit gameplay facts (Gate A in `NATIVE_AUTHORITY_GATES.md`).
 | W001  | `src/world/geometry/*`, `src/world/geography/GeographyTypes.ts`                                                                            | `civic::world` geometry (`civic/world/geometry/`)    |
 | W002  | `src/world/terrain/{TerrainTypes,SoilModel,TerrainField,TerrainGrid,TerrainGenerator}.ts`, `src/world/generation/WorldGenerationConfig.ts` | `civic::world` terrain (`civic/world/terrain/`)      |
 | W003  | `src/world/hydrology/*`, `src/world/terrain/LegacyTerrainAdapter.ts`                                                                       | `civic::world` hydrology (`civic/world/hydrology/`)  |
+| W004  | `src/world/geography/{AdministrativeBoundaryGenerator,GeographyHierarchy}.ts`                                                              | `civic::world` geography (`civic/world/geography/`)  |
 
 Every TypeScript exception becomes a `Result` error carrying the identical
 message. Ledger status for all of them is `shadow_complete` / `parity`.
@@ -64,7 +65,10 @@ regenerate their inputs natively from the same seeds through the production
 than isolated functions. Suites were mutation-checked: replacing
 `localeCompare` with byte order, changing a rounding precision or a soil
 threshold, altering the D8 tie-break, or reordering the flood volume sum each
-fail them.
+fail them. The geography corpus includes thin-spike "pin" roots because the
+generator's 8% minimum-piece rule never binds for convex roots (any cut near
+the centroid leaves at least 4/9 of a convex shape on each side); lowering the
+threshold, reversing the centroid sort or dropping an overlap test fails it.
 
 ## Known divergences (DEFERRED)
 
@@ -101,3 +105,19 @@ proceeds without a decision.
 6. **Clock range.** `SimulationClock` ticks are `uint64` natively and stepping
    past `UINT64_MAX` is an error; TypeScript ticks lose integer precision past
    2^53.
+7. **Generated geography can fail its own validation.** For concave roots
+   (the fixture's L-shape, thin-spike and some star polygons),
+   `generateAdministrativeHierarchy` clips with half-planes that can leave a
+   child with a vertex outside its parent, so `new GeographyHierarchy(...)`
+   rejects the generator's own output with `geography outside parent`. The
+   native port reproduces both halves exactly (the fixture records the
+   rejection). The default root is the rectangular world bounds, which
+   never triggers it, but `ScenarioWorldDefinition.rootBoundary` accepts any
+   polygon, so a concave scenario root can make `generateWorldComponents`
+   throw unless the scenario also supplies `administrativeBoundaries`. No
+   scenario in the repository does this today (only a test sets
+   `rootBoundary`). A `CORRECTION` is needed before concave roots are
+   supported.
+8. **`trim()` and malformed UTF-8.** `GeographyHierarchy` treats ids made only
+   of ECMAScript whitespace as empty, as `String.prototype.trim` does; a native
+   id that is not valid UTF-8 is never considered blank.

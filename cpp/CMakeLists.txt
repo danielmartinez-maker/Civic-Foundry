@@ -39,6 +39,8 @@ add_library(civic_engine STATIC
   engine/src/world/geometry/GeometryIndex.cpp
   engine/src/world/geometry/PolygonMath.cpp
   engine/src/world/geometry/SegmentMath.cpp
+  engine/src/world/geography/AdministrativeBoundaryGenerator.cpp
+  engine/src/world/geography/GeographyHierarchy.cpp
   engine/src/world/hydrology/DepressionResolver.cpp
   engine/src/world/hydrology/DrainageGraph.cpp
   engine/src/world/hydrology/FloodModel.cpp
@@ -73,6 +75,7 @@ if(CIVIC_BUILD_TESTS)
     tests/world/W001GeometryParityTests.cpp
     tests/world/W002TerrainParityTests.cpp
     tests/world/W003HydrologyParityTests.cpp
+    tests/world/W004GeographyParityTests.cpp
     tests/core/LegacyCompatibilityTests.cpp
     tests/persistence/SaveV9Tests.cpp
     tests/parity/ParityTests.cpp
