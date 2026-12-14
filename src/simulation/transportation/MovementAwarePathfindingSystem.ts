@@ -1,5 +1,15 @@
-import { type RoutingArc, type RoutingState, routingStateKey, type RoutingTopology } from './RoutingTopology.ts';
-import type { CarriagewayId, JunctionId, TurnMovementId, VehiclePermissionMask } from './TransportNetworkTypes.ts';
+import {
+  type RoutingArc,
+  type RoutingState,
+  routingStateKey,
+  type RoutingTopology,
+} from "./RoutingTopology.ts";
+import type {
+  CarriagewayId,
+  JunctionId,
+  TurnMovementId,
+  VehiclePermissionMask,
+} from "./TransportNetworkTypes.ts";
 
 export type MovementRouteResult = Readonly<{
   junctionIds: readonly JunctionId[];
@@ -35,13 +45,22 @@ function defaultArcCost(arc: RoutingArc): number {
   return arc.traversalTicks + arc.movementPenaltyTicks;
 }
 
-function hasOriginState(topology: RoutingTopology, junctionId: string): boolean {
+function hasOriginState(
+  topology: RoutingTopology,
+  junctionId: string,
+): boolean {
   const key = routingStateKey({ junctionId });
-  return topology.states.some((candidate) => routingStateKey(candidate) === key);
+  return topology.states.some(
+    (candidate) => routingStateKey(candidate) === key,
+  );
 }
 
 export class MovementAwarePathfindingSystem {
-  readonly diagnostics: MovementPathfindingDiagnostics = { requests: 0, cacheHits: 0, cacheMisses: 0 };
+  readonly diagnostics: MovementPathfindingDiagnostics = {
+    requests: 0,
+    cacheHits: 0,
+    cacheMisses: 0,
+  };
   private readonly cache = new Map<string, MovementRouteResult | null>();
   private cachedTopologyRevision = -1;
 
@@ -58,15 +77,19 @@ export class MovementAwarePathfindingSystem {
       this.cachedTopologyRevision = topology.revision;
     }
 
-    const canCache = options.arcCost === undefined || options.costKey !== undefined;
-    const cacheKey = `${topology.revision}|${options.costEpoch}|${options.permissions}|${options.costKey ?? 'static'}|${startJunctionId}|${endJunctionId}`;
+    const canCache =
+      options.arcCost === undefined || options.costKey !== undefined;
+    const cacheKey = `${topology.revision}|${options.costEpoch}|${options.permissions}|${options.costKey ?? "static"}|${startJunctionId}|${endJunctionId}`;
     if (canCache && this.cache.has(cacheKey)) {
       this.diagnostics.cacheHits++;
       return this.cache.get(cacheKey) ?? null;
     }
     this.diagnostics.cacheMisses++;
 
-    if (!hasOriginState(topology, startJunctionId) || !hasOriginState(topology, endJunctionId)) {
+    if (
+      !hasOriginState(topology, startJunctionId) ||
+      !hasOriginState(topology, endJunctionId)
+    ) {
       if (canCache) this.cache.set(cacheKey, null);
       return null;
     }
@@ -85,7 +108,9 @@ export class MovementAwarePathfindingSystem {
     const startState: RoutingState = { junctionId: startJunctionId };
     const startKey = routingStateKey(startState);
     const costOf = options.arcCost ?? defaultArcCost;
-    const open: QueueEntry[] = [{ state: startState, stateKey: startKey, g: 0, f: 0, incomingArcId: '' }];
+    const open: QueueEntry[] = [
+      { state: startState, stateKey: startKey, g: 0, f: 0, incomingArcId: "" },
+    ];
     const best = new Map<string, number>([[startKey, 0]]);
     const stateByKey = new Map<string, RoutingState>([[startKey, startState]]);
     const previousStateKey = new Map<string, string>();
@@ -93,11 +118,13 @@ export class MovementAwarePathfindingSystem {
     let goalKey: string | undefined;
 
     while (open.length > 0) {
-      open.sort((a, b) =>
-        a.f - b.f
-        || a.g - b.g
-        || a.stateKey.localeCompare(b.stateKey)
-        || a.incomingArcId.localeCompare(b.incomingArcId));
+      open.sort(
+        (a, b) =>
+          a.f - b.f ||
+          a.g - b.g ||
+          a.stateKey.localeCompare(b.stateKey) ||
+          a.incomingArcId.localeCompare(b.incomingArcId),
+      );
       const current = open.shift();
       if (!current) break;
       const known = best.get(current.stateKey);
@@ -118,9 +145,10 @@ export class MovementAwarePathfindingSystem {
         const priorG = best.get(nextKey);
         const priorArcId = previousArc.get(nextKey)?.id;
         const improves = priorG === undefined || nextG < priorG - EPSILON;
-        const tiesDeterministically = priorG !== undefined
-          && Math.abs(nextG - priorG) <= EPSILON
-          && arc.id.localeCompare(priorArcId ?? '\uffff') < 0;
+        const tiesDeterministically =
+          priorG !== undefined &&
+          Math.abs(nextG - priorG) <= EPSILON &&
+          arc.id.localeCompare(priorArcId ?? "\uffff") < 0;
         if (!improves && !tiesDeterministically) continue;
 
         best.set(nextKey, nextG);
@@ -356,6 +384,12 @@ export class DynamicRoutingSystem {
   private currentState = canonicalState({});
   private signature = stateSignature(this.currentState);
   private epoch = 0;
+  /** In-memory only: changes whenever the state is replaced (update or restore). */
+  private revision = 0;
+
+  get stateRevision(): number {
+    return this.revision;
+  }
 
   get costEpoch(): number {
     return this.epoch;
@@ -372,6 +406,7 @@ export class DynamicRoutingSystem {
       this.currentState = next;
       this.signature = nextSignature;
       this.epoch++;
+      this.revision++;
     }
     return this.epoch;
   }
@@ -440,6 +475,7 @@ export class DynamicRoutingSystem {
     this.currentState = state;
     this.signature = stateSignature(state);
     this.epoch = snapshot.costEpoch;
+    this.revision++;
     this.pathfinding.clearCache();
   }
 }

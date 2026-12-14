@@ -1035,17 +1035,87 @@ function canonicalIncident(
   });
 }
 
+const NO_INCIDENT_EFFECTS: TransportationIncidentEffects = Object.freeze({
+  capacityMultiplier: 1,
+  closedLaneIds: Object.freeze([]),
+  traversalPenaltyTicks: 0,
+});
+
 export class TransportationIncidentSystem {
   private readonly incidents = new Map<string, TransportationIncident>();
   private currentTick = 0;
+  /** Bumped on every incident mutation; keys the per-tick active/effects cache. */
+  private version = 0;
+  private cache:
+    | {
+        tick: number;
+        version: number;
+        active: readonly TransportationIncident[];
+        effects: Map<string, TransportationIncidentEffects>;
+      }
+    | undefined;
 
   upsert(incident: TransportationIncident): void {
     const canonical = canonicalIncident(incident);
     this.incidents.set(canonical.id, canonical);
+    this.version++;
   }
 
   remove(incidentId: string): boolean {
-    return this.incidents.delete(incidentId);
+    const removed = this.incidents.delete(incidentId);
+    if (removed) this.version++;
+    return removed;
+  }
+
+  private activeView(): NonNullable<TransportationIncidentSystem["cache"]> {
+    const cached = this.cache;
+    if (
+      cached &&
+      cached.tick === this.currentTick &&
+      cached.version === this.version
+    )
+      return cached;
+    const active = Object.freeze(
+      [...this.incidents.values()]
+        .filter(
+          (incident) =>
+            incident.startTick <= this.currentTick &&
+            this.currentTick < incident.endTick,
+        )
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    const grouped = new Map<string, TransportationIncident[]>();
+    for (const incident of active) {
+      const list = grouped.get(incident.segmentId);
+      if (list) list.push(incident);
+      else grouped.set(incident.segmentId, [incident]);
+    }
+    const effects = new Map<string, TransportationIncidentEffects>();
+    for (const [segmentId, matching] of grouped) {
+      let capacityMultiplier = 1;
+      let traversalPenaltyTicks = 0;
+      const closedLaneIds = new Set<string>();
+      for (const incident of matching) {
+        capacityMultiplier *= incident.capacityMultiplier;
+        traversalPenaltyTicks += incident.traversalPenaltyTicks;
+        for (const laneId of incident.laneIds) closedLaneIds.add(laneId);
+      }
+      effects.set(
+        segmentId,
+        Object.freeze({
+          capacityMultiplier,
+          closedLaneIds: Object.freeze([...closedLaneIds].sort()),
+          traversalPenaltyTicks,
+        }),
+      );
+    }
+    this.cache = {
+      tick: this.currentTick,
+      version: this.version,
+      active,
+      effects,
+    };
+    return this.cache;
   }
 
   /** Forgets generated crashes that ended before `beforeTick` so saves stay bounded. */
@@ -1057,6 +1127,7 @@ export class TransportationIncidentSystem {
         removed++;
       }
     }
+    if (removed > 0) this.version++;
     return removed;
   }
 
@@ -1065,34 +1136,15 @@ export class TransportationIncidentSystem {
   }
 
   active(): readonly TransportationIncident[] {
-    return Object.freeze(
-      [...this.incidents.values()]
-        .filter(
-          (incident) =>
-            incident.startTick <= this.currentTick &&
-            this.currentTick < incident.endTick,
-        )
-        .sort((a, b) => a.id.localeCompare(b.id)),
-    );
+    return this.activeView().active;
+  }
+
+  hasActive(): boolean {
+    return this.activeView().active.length > 0;
   }
 
   effectsForSegment(segmentId: string): TransportationIncidentEffects {
-    const matching = this.active().filter(
-      (incident) => incident.segmentId === segmentId,
-    );
-    let capacityMultiplier = 1;
-    let traversalPenaltyTicks = 0;
-    const closedLaneIds = new Set<string>();
-    for (const incident of matching) {
-      capacityMultiplier *= incident.capacityMultiplier;
-      traversalPenaltyTicks += incident.traversalPenaltyTicks;
-      for (const laneId of incident.laneIds) closedLaneIds.add(laneId);
-    }
-    return Object.freeze({
-      capacityMultiplier,
-      closedLaneIds: Object.freeze([...closedLaneIds].sort()),
-      traversalPenaltyTicks,
-    });
+    return this.activeView().effects.get(segmentId) ?? NO_INCIDENT_EFFECTS;
   }
 
   serviceRequests(): readonly TransportationServiceRequest[] {
@@ -1138,6 +1190,7 @@ export class TransportationIncidentSystem {
     this.incidents.clear();
     for (const [id, incident] of next) this.incidents.set(id, incident);
     this.currentTick = currentTick;
+    this.version++;
   }
 }
 
@@ -1245,6 +1298,10 @@ export function crashSeverityForIncident(
   return match ? (match[1] as CrashSeverity) : null;
 }
 
+const NO_CAPACITY_REDUCTION: Readonly<Record<string, number>> = Object.freeze(
+  {},
+);
+
 export class Transportation3RRuntime {
   readonly dynamicRouting = new DynamicRoutingSystem();
   readonly generalizedCosts = new GeneralizedTravelCostSystem();
@@ -1256,6 +1313,11 @@ export class Transportation3RRuntime {
   private readonly graphAdapter = new LegacyTransportationGraphAdapter();
   private readonly networkStore = new TransportNetworkStore();
   private projection: LegacyAuthorityProjection | undefined;
+  private refreshedGraph: TransportationGraph | undefined;
+  private refreshedGraphRevision = -1;
+  private costValues: Float64Array | undefined;
+  private costBlockedKey = "";
+  private costFingerprintRevision = -1;
   private topology: RoutingTopology | undefined;
   private currentSnapshot: TransportNetworkSnapshot | undefined;
   private readonly carriagewayByLegacyEdge = new Map<string, CarriagewayId>();
@@ -1267,6 +1329,16 @@ export class Transportation3RRuntime {
 
   refreshNetwork(roads: RoadSystem, graph: TransportationGraph): boolean {
     const projection = this.networkAdapter.projectAuthorityIfNeeded(roads);
+    // Hot path: intersections, traffic and the kernel all ask for a refresh several
+    // times per tick. The adapter returns the identical projection object until the
+    // road revision moves, so skip re-validating and re-comparing the whole network.
+    if (
+      projection === this.projection &&
+      graph === this.refreshedGraph &&
+      graph.revision === this.refreshedGraphRevision &&
+      this.currentSnapshot !== undefined
+    )
+      return false;
     const mutation = this.networkStore.replaceAuthority(projection.authority);
     if (!mutation.ok)
       throw new Error(mutation.reason ?? "transport authority rejected");
@@ -1289,6 +1361,8 @@ export class Transportation3RRuntime {
       this.rebuildIndexes(this.currentSnapshot);
     }
 
+    this.refreshedGraph = graph;
+    this.refreshedGraphRevision = graph.revision;
     return topologyChanged || graphChanged;
   }
 
@@ -1302,50 +1376,74 @@ export class Transportation3RRuntime {
     simulationTick: number,
   ): number {
     this.incidents.advance(simulationTick);
-    const metricByEdge = new Map(
-      edgeMetrics.map((metric) => [metric.edgeId, metric]),
-    );
-    const travelTimeTicksByCarriageway: Record<CarriagewayId, number> = {};
-    const congestionPenaltyTicksByCarriageway: Record<CarriagewayId, number> =
-      {};
-    const incidentPenaltyTicksByCarriageway: Record<CarriagewayId, number> = {};
+    const metricByEdge = new Map<string, EdgeTrafficMetric>();
+    for (const metric of edgeMetrics) metricByEdge.set(metric.edgeId, metric);
+    const carriageways = this.networkSnapshot().carriageways;
+    const count = carriageways.length;
+    // Numeric scratch rows (travel, congestion, incident) in canonical carriageway
+    // order: comparing these is far cheaper than rebuilding and signing records.
+    const values = new Float64Array(count * 3);
     const blockedCarriagewayIds: CarriagewayId[] = [];
+    const anyIncident = this.incidents.hasActive();
 
-    for (const carriageway of this.networkSnapshot().carriageways) {
+    for (let index = 0; index < count; index++) {
+      const carriageway = carriageways[index]!;
       const edgeId = this.legacyEdgeByCarriageway.get(carriageway.id);
       const edge = edgeId ? graph.getEdge(edgeId) : undefined;
       const metric = edgeId ? metricByEdge.get(edgeId) : undefined;
       const freeFlow = edge?.freeFlowTicks ?? 0;
-      travelTimeTicksByCarriageway[carriageway.id] = freeFlow;
-      congestionPenaltyTicksByCarriageway[carriageway.id] = Math.max(
+      values[index * 3] = freeFlow;
+      values[index * 3 + 1] = Math.max(
         0,
         (metric?.travelTimeTicks ?? freeFlow) - freeFlow,
       );
-
+      if (!anyIncident) continue;
       const segment = this.segmentByCarriageway.get(carriageway.id);
       const effects = segment
         ? this.incidents.effectsForSegment(segment.id)
-        : {
-            capacityMultiplier: 1,
-            closedLaneIds: [],
-            traversalPenaltyTicks: 0,
-          };
-      incidentPenaltyTicksByCarriageway[carriageway.id] =
-        effects.traversalPenaltyTicks;
-      const closed = new Set(effects.closedLaneIds);
+        : NO_INCIDENT_EFFECTS;
+      values[index * 3 + 2] = effects.traversalPenaltyTicks;
       const allLanesClosed =
         carriageway.laneIds.length > 0 &&
-        carriageway.laneIds.every((laneId) => closed.has(laneId));
+        effects.closedLaneIds.length > 0 &&
+        carriageway.laneIds.every((laneId) =>
+          effects.closedLaneIds.includes(laneId),
+        );
       if (effects.capacityMultiplier <= 0 || allLanesClosed)
         blockedCarriagewayIds.push(carriageway.id);
     }
 
-    return this.dynamicRouting.updateState({
+    const blockedKey = blockedCarriagewayIds.join(",");
+    const previous = this.costValues;
+    if (
+      previous !== undefined &&
+      previous.length === values.length &&
+      blockedKey === this.costBlockedKey &&
+      this.dynamicRouting.stateRevision === this.costFingerprintRevision &&
+      previous.every((value, index) => value === values[index])
+    )
+      return this.dynamicRouting.costEpoch;
+
+    const travelTimeTicksByCarriageway: Record<CarriagewayId, number> = {};
+    const congestionPenaltyTicksByCarriageway: Record<CarriagewayId, number> =
+      {};
+    const incidentPenaltyTicksByCarriageway: Record<CarriagewayId, number> = {};
+    for (let index = 0; index < count; index++) {
+      const id = carriageways[index]!.id;
+      travelTimeTicksByCarriageway[id] = values[index * 3]!;
+      congestionPenaltyTicksByCarriageway[id] = values[index * 3 + 1]!;
+      incidentPenaltyTicksByCarriageway[id] = values[index * 3 + 2]!;
+    }
+    const epoch = this.dynamicRouting.updateState({
       travelTimeTicksByCarriageway,
       congestionPenaltyTicksByCarriageway,
       incidentPenaltyTicksByCarriageway,
       blockedCarriagewayIds,
     });
+    this.costValues = values;
+    this.costBlockedKey = blockedKey;
+    this.costFingerprintRevision = this.dynamicRouting.stateRevision;
+    return epoch;
   }
 
   findLegacyRoute(
@@ -1434,6 +1532,7 @@ export class Transportation3RRuntime {
   }
 
   incidentCapacityMultipliers(): Readonly<Record<string, number>> {
+    if (!this.incidents.hasActive()) return NO_CAPACITY_REDUCTION;
     const result: Record<string, number> = {};
     for (const segment of this.networkSnapshot().segments) {
       result[segment.id] = this.incidents.effectsForSegment(
