@@ -759,12 +759,12 @@
       "inventoryId": "CF-TS-0063",
       "path": "src/simulation/core/SeededRandom.ts",
       "kind": "production",
-      "assignedStack": null,
-      "targetNativeOwner": null,
-      "nativeTestOwner": null,
-      "status": "pending",
+      "assignedStack": "K011",
+      "targetNativeOwner": "civic::SeededRandom",
+      "nativeTestOwner": "cpp/tests/core/SeededRandomTests.cpp",
+      "status": "shadow_complete",
       "currentAuthority": "typescript",
-      "parityClassification": "unclassified",
+      "parityClassification": "parity",
       "cutoverDependencies": []
     },
     {
