@@ -1,10 +1,5 @@
-import { routingStateKey, type RoutingArc, type RoutingState, type RoutingTopology } from './RoutingTopology.ts';
-import type {
-  CarriagewayId,
-  JunctionId,
-  TurnMovementId,
-  VehiclePermissionMask,
-} from './TransportNetworkTypes.ts';
+import { type RoutingArc, type RoutingState, routingStateKey, type RoutingTopology } from './RoutingTopology.ts';
+import type { CarriagewayId, JunctionId, TurnMovementId, VehiclePermissionMask } from './TransportNetworkTypes.ts';
 
 export type MovementRouteResult = Readonly<{
   junctionIds: readonly JunctionId[];
@@ -184,5 +179,267 @@ export class MovementAwarePathfindingSystem {
   clearCache(): void {
     this.cache.clear();
     this.cachedTopologyRevision = -1;
+  }
+}
+
+// ---- Folded from GeneralizedTravelCostSystem.ts (TypeScript file count is frozen during the C++ migration).
+export type GeneralizedTravelCostInput = Readonly<{
+  mode: string;
+  available: boolean;
+  inVehicleTimeTicks: number;
+  waitTimeTicks: number;
+  accessEgressTicks: number;
+  transferCount: number;
+  transferPenaltyTicks: number;
+  reliabilityPenaltyTicks: number;
+  parkingSearchTicks: number;
+  moneyCost: number;
+  moneyWeightTicksPerCurrency: number;
+}>;
+
+export type GeneralizedTravelCostBreakdown = Readonly<{
+  inVehicleTimeTicks: number;
+  waitTimeTicks: number;
+  accessEgressTicks: number;
+  transferPenaltyTicks: number;
+  reliabilityPenaltyTicks: number;
+  parkingSearchTicks: number;
+  moneyImpedanceTicks: number;
+}>;
+
+export type GeneralizedTravelCostResult = Readonly<{
+  input: GeneralizedTravelCostInput;
+  totalTicks: number;
+  breakdown: GeneralizedTravelCostBreakdown;
+}>;
+
+function finiteNonNegative(value: number, label: string): number {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`${label} must be finite and non-negative`);
+  }
+  return value;
+}
+
+function validate(input: GeneralizedTravelCostInput): void {
+  if (input.mode.trim().length === 0) throw new Error("mode must be non-empty");
+  finiteNonNegative(input.inVehicleTimeTicks, "inVehicleTimeTicks");
+  finiteNonNegative(input.waitTimeTicks, "waitTimeTicks");
+  finiteNonNegative(input.accessEgressTicks, "accessEgressTicks");
+  finiteNonNegative(input.transferPenaltyTicks, "transferPenaltyTicks");
+  finiteNonNegative(input.reliabilityPenaltyTicks, "reliabilityPenaltyTicks");
+  finiteNonNegative(input.parkingSearchTicks, "parkingSearchTicks");
+  finiteNonNegative(input.moneyCost, "moneyCost");
+  finiteNonNegative(
+    input.moneyWeightTicksPerCurrency,
+    "moneyWeightTicksPerCurrency",
+  );
+  if (!Number.isSafeInteger(input.transferCount) || input.transferCount < 0) {
+    throw new Error("transferCount must be a non-negative safe integer");
+  }
+}
+
+export class GeneralizedTravelCostSystem {
+  evaluate(
+    input: GeneralizedTravelCostInput,
+  ): GeneralizedTravelCostResult | null {
+    validate(input);
+    if (!input.available) return null;
+
+    const breakdown: GeneralizedTravelCostBreakdown = Object.freeze({
+      inVehicleTimeTicks: input.inVehicleTimeTicks,
+      waitTimeTicks: input.waitTimeTicks,
+      accessEgressTicks: input.accessEgressTicks,
+      transferPenaltyTicks: input.transferCount * input.transferPenaltyTicks,
+      reliabilityPenaltyTicks: input.reliabilityPenaltyTicks,
+      parkingSearchTicks: input.parkingSearchTicks,
+      moneyImpedanceTicks: input.moneyCost * input.moneyWeightTicksPerCurrency,
+    });
+    const totalTicks = Object.values(breakdown).reduce(
+      (total, value) => total + value,
+      0,
+    );
+    if (!Number.isFinite(totalTicks))
+      throw new Error("generalized travel cost must remain finite");
+
+    return Object.freeze({
+      input: Object.freeze({ ...input }),
+      totalTicks,
+      breakdown,
+    });
+  }
+}
+
+// ---- Folded from DynamicRoutingSystem.ts (TypeScript file count is frozen during the C++ migration).
+export type DynamicRoutingStateInput = Readonly<{
+  travelTimeTicksByCarriageway?: Readonly<Record<CarriagewayId, number>>;
+  congestionPenaltyTicksByCarriageway?: Readonly<Record<CarriagewayId, number>>;
+  incidentPenaltyTicksByCarriageway?: Readonly<Record<CarriagewayId, number>>;
+  blockedCarriagewayIds?: readonly CarriagewayId[];
+  blockedMovementIds?: readonly TurnMovementId[];
+}>;
+
+export type DynamicRoutingSnapshot = Readonly<{
+  costEpoch: number;
+  state: Readonly<{
+    travelTimeTicksByCarriageway: Readonly<Record<CarriagewayId, number>>;
+    congestionPenaltyTicksByCarriageway: Readonly<
+      Record<CarriagewayId, number>
+    >;
+    incidentPenaltyTicksByCarriageway: Readonly<Record<CarriagewayId, number>>;
+    blockedCarriagewayIds: readonly CarriagewayId[];
+    blockedMovementIds: readonly TurnMovementId[];
+  }>;
+}>;
+
+export type DynamicRouteOptions = Readonly<{
+  permissions: VehiclePermissionMask;
+  destinationAccessible: boolean;
+  costKey?: string;
+  carriagewayCost?: (carriagewayId: CarriagewayId) => number;
+}>;
+
+function canonicalRecord(
+  input: Readonly<Record<string, number>> | undefined,
+  label: string,
+): Readonly<Record<string, number>> {
+  const result: Record<string, number> = {};
+  for (const key of Object.keys(input ?? {}).sort()) {
+    if (key.length === 0) throw new Error(`${label} contains an empty id`);
+    result[key] = finiteNonNegative(input?.[key] ?? 0, `${label}.${key}`);
+  }
+  return Object.freeze(result);
+}
+
+function canonicalIds(
+  input: readonly string[] | undefined,
+  label: string,
+): readonly string[] {
+  const ids = [...new Set(input ?? [])].sort();
+  if (ids.some((id) => id.length === 0))
+    throw new Error(`${label} contains an empty id`);
+  return Object.freeze(ids);
+}
+
+function canonicalState(
+  input: DynamicRoutingStateInput,
+): DynamicRoutingSnapshot["state"] {
+  return Object.freeze({
+    travelTimeTicksByCarriageway: canonicalRecord(
+      input.travelTimeTicksByCarriageway,
+      "travelTimeTicksByCarriageway",
+    ),
+    congestionPenaltyTicksByCarriageway: canonicalRecord(
+      input.congestionPenaltyTicksByCarriageway,
+      "congestionPenaltyTicksByCarriageway",
+    ),
+    incidentPenaltyTicksByCarriageway: canonicalRecord(
+      input.incidentPenaltyTicksByCarriageway,
+      "incidentPenaltyTicksByCarriageway",
+    ),
+    blockedCarriagewayIds: canonicalIds(
+      input.blockedCarriagewayIds,
+      "blockedCarriagewayIds",
+    ),
+    blockedMovementIds: canonicalIds(
+      input.blockedMovementIds,
+      "blockedMovementIds",
+    ),
+  });
+}
+
+function stateSignature(state: DynamicRoutingSnapshot["state"]): string {
+  return JSON.stringify(state);
+}
+
+export class DynamicRoutingSystem {
+  private readonly pathfinding = new MovementAwarePathfindingSystem();
+  private currentState = canonicalState({});
+  private signature = stateSignature(this.currentState);
+  private epoch = 0;
+
+  get costEpoch(): number {
+    return this.epoch;
+  }
+
+  get diagnostics(): MovementPathfindingDiagnostics {
+    return this.pathfinding.diagnostics;
+  }
+
+  updateState(input: DynamicRoutingStateInput): number {
+    const next = canonicalState(input);
+    const nextSignature = stateSignature(next);
+    if (nextSignature !== this.signature) {
+      this.currentState = next;
+      this.signature = nextSignature;
+      this.epoch++;
+    }
+    return this.epoch;
+  }
+
+  findRoute(
+    topology: RoutingTopology,
+    startJunctionId: JunctionId,
+    endJunctionId: JunctionId,
+    options: DynamicRouteOptions,
+  ): MovementRouteResult | null {
+    if (!options.destinationAccessible) return null;
+
+    const blockedCarriageways = new Set(
+      this.currentState.blockedCarriagewayIds,
+    );
+    const blockedMovements = new Set(this.currentState.blockedMovementIds);
+    const arcCost = (arc: RoutingArc): number => {
+      if (blockedCarriageways.has(arc.carriagewayId)) return Number.NaN;
+      if (arc.movementId && blockedMovements.has(arc.movementId))
+        return Number.NaN;
+
+      const base = options.carriagewayCost
+        ? options.carriagewayCost(arc.carriagewayId)
+        : (this.currentState.travelTimeTicksByCarriageway[arc.carriagewayId] ??
+            arc.traversalTicks) +
+          (this.currentState.congestionPenaltyTicksByCarriageway[
+            arc.carriagewayId
+          ] ?? 0);
+      if (!Number.isFinite(base) || base < 0) return Number.NaN;
+      const incident =
+        this.currentState.incidentPenaltyTicksByCarriageway[
+          arc.carriagewayId
+        ] ?? 0;
+      return base + incident + arc.movementPenaltyTicks;
+    };
+
+    const costKey = options.carriagewayCost
+      ? options.costKey === undefined
+        ? undefined
+        : `dynamic:${this.epoch}:${options.costKey}`
+      : `dynamic:${this.epoch}`;
+    return this.pathfinding.findRoute(
+      topology,
+      startJunctionId,
+      endJunctionId,
+      {
+        permissions: options.permissions,
+        costEpoch: this.epoch,
+        ...(costKey === undefined ? {} : { costKey }),
+        arcCost,
+      },
+    );
+  }
+
+  snapshot(): DynamicRoutingSnapshot {
+    return Object.freeze({ costEpoch: this.epoch, state: this.currentState });
+  }
+
+  restore(snapshot: DynamicRoutingSnapshot): void {
+    if (!Number.isSafeInteger(snapshot.costEpoch) || snapshot.costEpoch < 0) {
+      throw new Error(
+        "dynamic routing costEpoch must be a non-negative safe integer",
+      );
+    }
+    const state = canonicalState(snapshot.state);
+    this.currentState = state;
+    this.signature = stateSignature(state);
+    this.epoch = snapshot.costEpoch;
+    this.pathfinding.clearCache();
   }
 }

@@ -53,8 +53,8 @@ import type {
   WorldGeneratedPayload,
   WorldMigratedTo1RPayload,
 } from "../../world/foundation/WorldFoundationTypes.ts";
-import { Transportation3RRuntime } from "../transportation/Transportation3RRuntime.ts";
-import { MovementAwareIntersectionAdapter } from "../transportation/MovementAwareIntersectionAdapter.ts";
+import { Transportation3RRuntime } from "../transportation/TransportNetworkStore.ts";
+import { MovementAwareIntersectionAdapter } from "../traffic/IntersectionSystem.ts";
 import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
 import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
 import type { RouteResult } from "../traffic/PathfindingSystem.ts";

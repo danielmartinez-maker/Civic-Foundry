@@ -1,17 +1,14 @@
-import {
-  ALL_VEHICLE_PERMISSIONS,
-  type Carriageway,
-  type Lane,
-  type LaneId,
-  type LaneOperatingState,
-  type RoadSegment,
-  type TransportMutationResult,
-  type TransportNetworkAuthority,
-  type TransportNetworkSnapshot,
-  type TurnMovement,
-  type TurnMovementId,
-  type VehiclePermissionMask,
-} from './TransportNetworkTypes.ts';
+import { ALL_VEHICLE_PERMISSIONS, type Carriageway, type CarriagewayId, type JunctionId, type Lane, type LaneId, type LaneOperatingState, type RoadSegment, type TransportMutationResult, type TransportNetworkAuthority, type TransportNetworkSnapshot, type TurnMovement, type TurnMovementId, type VehiclePermissionMask } from './TransportNetworkTypes.ts';
+import type { RoadSystem } from '../../world/roads/RoadSystem.ts';
+import type { EdgeTrafficMetric } from '../traffic/TrafficSystem.ts';
+import type { RouteResult } from '../traffic/PathfindingSystem.ts';
+import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
+import { type DynamicRouteOptions, DynamicRoutingSystem, GeneralizedTravelCostSystem } from './MovementAwarePathfindingSystem.ts';
+import { IntersectionControlSystem } from '../traffic/IntersectionSystem.ts';
+import { buildLaneGroups } from './LaneGroupBuilder.ts';
+import { type LegacyAuthorityProjection, LegacyRoadNetworkAdapter } from './LegacyRoadNetworkAdapter.ts';
+import { LegacyTransportationGraphAdapter } from './LegacyTransportationGraphAdapter.ts';
+import { buildRoutingTopology, type RoutingTopology } from './RoutingTopology.ts';
 
 function requireId(value: string, label: string): void {
   if (value.length === 0) throw new Error(`${label} id must not be empty`);
@@ -289,6 +286,701 @@ export class TransportNetworkStore {
       return { ok: true, changed: true };
     } catch (error) {
       return { ok: false, changed: false, reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+}
+
+// ---- Folded from ParkingAuthoritySystem.ts (TypeScript file count is frozen during the C++ migration).
+export type CurbRegulation =
+  "none" | "metered" | "loading" | "permit" | "no-parking" | "time-limited";
+
+export type ParkingFacility = Readonly<{
+  id: string;
+  destinationId: string;
+  capacity: number;
+  occupied: number;
+  legal: boolean;
+  pricePerTrip: number;
+  baseSearchTicks: number;
+  curbRegulation: CurbRegulation;
+}>;
+
+export type ParkingReservation = Readonly<{
+  vehicleId: string;
+  facilityId: string;
+}>;
+
+export type ParkingAuthoritySnapshot = Readonly<{
+  facilities: readonly ParkingFacility[];
+  reservations: readonly ParkingReservation[];
+}>;
+
+export type ParkingDestinationState = Readonly<{
+  capacity: number;
+  occupied: number;
+  available: number;
+  legalCapacity: number;
+  pricePerTrip: number;
+  searchPenaltyTicks: number;
+  curbRegulations: readonly CurbRegulation[];
+}>;
+
+function safeCount(value: number, label: string): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${label} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
+function finiteNonNegative(value: number, label: string): number {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`${label} must be finite and non-negative`);
+  }
+  return value;
+}
+
+function canonicalFacility(input: ParkingFacility): ParkingFacility {
+  if (input.id.length === 0)
+    throw new Error("parking facility id must be non-empty");
+  if (input.destinationId.length === 0)
+    throw new Error("parking destinationId must be non-empty");
+  const capacity = safeCount(input.capacity, "parking capacity");
+  const occupied = safeCount(input.occupied, "parking occupancy");
+  if (occupied > capacity)
+    throw new Error("parking occupancy cannot exceed capacity");
+  return Object.freeze({
+    ...input,
+    capacity,
+    occupied,
+    pricePerTrip: finiteNonNegative(input.pricePerTrip, "parking pricePerTrip"),
+    baseSearchTicks: finiteNonNegative(
+      input.baseSearchTicks,
+      "parking baseSearchTicks",
+    ),
+  });
+}
+
+export class ParkingAuthoritySystem {
+  private readonly facilities = new Map<string, ParkingFacility>();
+  private readonly reservationByVehicle = new Map<string, string>();
+
+  upsert(facility: ParkingFacility): void {
+    const canonical = canonicalFacility(facility);
+    const reservationCount = [...this.reservationByVehicle.values()].filter(
+      (facilityId) => facilityId === canonical.id,
+    ).length;
+    if (reservationCount > canonical.occupied) {
+      throw new Error(
+        "parking occupancy cannot drop below active reservations",
+      );
+    }
+    this.facilities.set(canonical.id, canonical);
+  }
+
+  remove(facilityId: string): boolean {
+    if ([...this.reservationByVehicle.values()].includes(facilityId))
+      return false;
+    return this.facilities.delete(facilityId);
+  }
+
+  reserve(destinationId: string, vehicleId: string): string | null {
+    if (vehicleId.length === 0)
+      throw new Error("parking vehicleId must be non-empty");
+    if (this.reservationByVehicle.has(vehicleId))
+      return this.reservationByVehicle.get(vehicleId) ?? null;
+
+    const candidates = [...this.facilities.values()]
+      .filter(
+        (facility) =>
+          facility.destinationId === destinationId &&
+          facility.legal &&
+          facility.curbRegulation !== "no-parking" &&
+          facility.occupied < facility.capacity,
+      )
+      .sort(
+        (a, b) =>
+          a.pricePerTrip - b.pricePerTrip ||
+          a.baseSearchTicks - b.baseSearchTicks ||
+          a.id.localeCompare(b.id),
+      );
+    const selected = candidates[0];
+    if (!selected) return null;
+
+    this.facilities.set(
+      selected.id,
+      Object.freeze({ ...selected, occupied: selected.occupied + 1 }),
+    );
+    this.reservationByVehicle.set(vehicleId, selected.id);
+    return selected.id;
+  }
+
+  release(vehicleId: string): boolean {
+    const facilityId = this.reservationByVehicle.get(vehicleId);
+    if (!facilityId) return false;
+    const facility = this.facilities.get(facilityId);
+    if (!facility || facility.occupied <= 0) {
+      throw new Error("parking reservation references invalid occupancy");
+    }
+    this.facilities.set(
+      facility.id,
+      Object.freeze({ ...facility, occupied: facility.occupied - 1 }),
+    );
+    this.reservationByVehicle.delete(vehicleId);
+    return true;
+  }
+
+  destinationState(destinationId: string): ParkingDestinationState {
+    const matching = [...this.facilities.values()]
+      .filter((facility) => facility.destinationId === destinationId)
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const legal = matching.filter(
+      (facility) => facility.legal && facility.curbRegulation !== "no-parking",
+    );
+    const capacity = matching.reduce(
+      (total, facility) => total + facility.capacity,
+      0,
+    );
+    const occupied = matching.reduce(
+      (total, facility) => total + facility.occupied,
+      0,
+    );
+    const legalCapacity = legal.reduce(
+      (total, facility) => total + facility.capacity,
+      0,
+    );
+    const legalOccupied = legal.reduce(
+      (total, facility) => total + facility.occupied,
+      0,
+    );
+    const available = Math.max(0, legalCapacity - legalOccupied);
+    const pricePerTrip =
+      legal.length > 0
+        ? Math.min(...legal.map((facility) => facility.pricePerTrip))
+        : 0;
+    const baseSearchTicks =
+      legalCapacity > 0
+        ? legal.reduce(
+            (total, facility) =>
+              total + facility.baseSearchTicks * facility.capacity,
+            0,
+          ) / legalCapacity
+        : 0;
+    const occupancyRatio =
+      legalCapacity > 0 ? legalOccupied / legalCapacity : 1;
+    const searchPenaltyTicks = baseSearchTicks * (1 + occupancyRatio * 2);
+    const curbRegulations = Object.freeze(
+      [...new Set(legal.map((facility) => facility.curbRegulation))].sort(),
+    );
+
+    return Object.freeze({
+      capacity,
+      occupied,
+      available,
+      legalCapacity,
+      pricePerTrip,
+      searchPenaltyTicks,
+      curbRegulations,
+    });
+  }
+
+  snapshot(): ParkingAuthoritySnapshot {
+    return Object.freeze({
+      facilities: Object.freeze(
+        [...this.facilities.values()].sort((a, b) => a.id.localeCompare(b.id)),
+      ),
+      reservations: Object.freeze(
+        [...this.reservationByVehicle.entries()]
+          .map(([vehicleId, facilityId]) =>
+            Object.freeze({ vehicleId, facilityId }),
+          )
+          .sort((a, b) => a.vehicleId.localeCompare(b.vehicleId)),
+      ),
+    });
+  }
+
+  restore(snapshot: ParkingAuthoritySnapshot): void {
+    const facilities = new Map<string, ParkingFacility>();
+    for (const facility of snapshot.facilities) {
+      const canonical = canonicalFacility(facility);
+      if (facilities.has(canonical.id))
+        throw new Error(`duplicate parking facility id: ${canonical.id}`);
+      facilities.set(canonical.id, canonical);
+    }
+    const reservations = new Map<string, string>();
+    const reservationCounts = new Map<string, number>();
+    for (const reservation of snapshot.reservations) {
+      if (reservation.vehicleId.length === 0)
+        throw new Error("parking reservation vehicleId must be non-empty");
+      if (reservations.has(reservation.vehicleId)) {
+        throw new Error(
+          `duplicate parking reservation vehicle: ${reservation.vehicleId}`,
+        );
+      }
+      if (!facilities.has(reservation.facilityId)) {
+        throw new Error(
+          `parking reservation references unknown facility: ${reservation.facilityId}`,
+        );
+      }
+      reservations.set(reservation.vehicleId, reservation.facilityId);
+      reservationCounts.set(
+        reservation.facilityId,
+        (reservationCounts.get(reservation.facilityId) ?? 0) + 1,
+      );
+    }
+    for (const [facilityId, count] of reservationCounts) {
+      const facility = facilities.get(facilityId);
+      if (!facility || count > facility.occupied) {
+        throw new Error("parking snapshot reservations exceed occupancy");
+      }
+    }
+
+    this.facilities.clear();
+    for (const [id, facility] of facilities) this.facilities.set(id, facility);
+    this.reservationByVehicle.clear();
+    for (const [vehicleId, facilityId] of reservations) {
+      this.reservationByVehicle.set(vehicleId, facilityId);
+    }
+  }
+}
+
+// ---- Folded from TransportationIncidentSystem.ts (TypeScript file count is frozen during the C++ migration).
+export type TransportationIncidentKind =
+  "crash" | "breakdown" | "closure" | "hazard";
+export type TransportationResponseKind =
+  "police" | "fire" | "medical" | "road-service" | "none";
+
+export type TransportationIncident = Readonly<{
+  id: string;
+  kind: TransportationIncidentKind;
+  segmentId: string;
+  laneIds: readonly string[];
+  startTick: number;
+  endTick: number;
+  capacityMultiplier: number;
+  traversalPenaltyTicks: number;
+  requiredResponse: TransportationResponseKind;
+}>;
+
+export type TransportationIncidentSnapshot = Readonly<{
+  currentTick: number;
+  incidents: readonly TransportationIncident[];
+}>;
+
+export type TransportationIncidentEffects = Readonly<{
+  capacityMultiplier: number;
+  closedLaneIds: readonly string[];
+  traversalPenaltyTicks: number;
+}>;
+
+export type TransportationServiceRequest = Readonly<{
+  incidentId: string;
+  requiredResponse: Exclude<TransportationResponseKind, "none">;
+}>;
+
+function safeTick(value: number, label: string): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${label} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
+function canonicalIncident(
+  input: TransportationIncident,
+): TransportationIncident {
+  if (input.id.length === 0) throw new Error("incident id must be non-empty");
+  if (input.segmentId.length === 0)
+    throw new Error("incident segmentId must be non-empty");
+  const startTick = safeTick(input.startTick, "incident startTick");
+  const endTick = safeTick(input.endTick, "incident endTick");
+  if (endTick <= startTick)
+    throw new Error("incident endTick must be greater than startTick");
+  if (
+    !Number.isFinite(input.capacityMultiplier) ||
+    input.capacityMultiplier < 0 ||
+    input.capacityMultiplier > 1
+  ) {
+    throw new Error(
+      "incident capacityMultiplier must be finite and between 0 and 1",
+    );
+  }
+  if (
+    !Number.isFinite(input.traversalPenaltyTicks) ||
+    input.traversalPenaltyTicks < 0
+  ) {
+    throw new Error(
+      "incident traversalPenaltyTicks must be finite and non-negative",
+    );
+  }
+  const laneIds = [...new Set(input.laneIds)].sort();
+  if (laneIds.some((id) => id.length === 0))
+    throw new Error("incident lane ids must be non-empty");
+
+  return Object.freeze({
+    ...input,
+    laneIds: Object.freeze(laneIds),
+    startTick,
+    endTick,
+  });
+}
+
+export class TransportationIncidentSystem {
+  private readonly incidents = new Map<string, TransportationIncident>();
+  private currentTick = 0;
+
+  upsert(incident: TransportationIncident): void {
+    const canonical = canonicalIncident(incident);
+    this.incidents.set(canonical.id, canonical);
+  }
+
+  remove(incidentId: string): boolean {
+    return this.incidents.delete(incidentId);
+  }
+
+  advance(simulationTick: number): void {
+    this.currentTick = safeTick(simulationTick, "simulationTick");
+  }
+
+  active(): readonly TransportationIncident[] {
+    return Object.freeze(
+      [...this.incidents.values()]
+        .filter(
+          (incident) =>
+            incident.startTick <= this.currentTick &&
+            this.currentTick < incident.endTick,
+        )
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    );
+  }
+
+  effectsForSegment(segmentId: string): TransportationIncidentEffects {
+    const matching = this.active().filter(
+      (incident) => incident.segmentId === segmentId,
+    );
+    let capacityMultiplier = 1;
+    let traversalPenaltyTicks = 0;
+    const closedLaneIds = new Set<string>();
+    for (const incident of matching) {
+      capacityMultiplier *= incident.capacityMultiplier;
+      traversalPenaltyTicks += incident.traversalPenaltyTicks;
+      for (const laneId of incident.laneIds) closedLaneIds.add(laneId);
+    }
+    return Object.freeze({
+      capacityMultiplier,
+      closedLaneIds: Object.freeze([...closedLaneIds].sort()),
+      traversalPenaltyTicks,
+    });
+  }
+
+  serviceRequests(): readonly TransportationServiceRequest[] {
+    return Object.freeze(
+      this.active()
+        .filter(
+          (
+            incident,
+          ): incident is TransportationIncident & {
+            requiredResponse: Exclude<TransportationResponseKind, "none">;
+          } => incident.requiredResponse !== "none",
+        )
+        .map((incident) =>
+          Object.freeze({
+            incidentId: incident.id,
+            requiredResponse: incident.requiredResponse,
+          }),
+        ),
+    );
+  }
+
+  snapshot(): TransportationIncidentSnapshot {
+    return Object.freeze({
+      currentTick: this.currentTick,
+      incidents: Object.freeze(
+        [...this.incidents.values()].sort((a, b) => a.id.localeCompare(b.id)),
+      ),
+    });
+  }
+
+  restore(snapshot: TransportationIncidentSnapshot): void {
+    const currentTick = safeTick(
+      snapshot.currentTick,
+      "incident snapshot currentTick",
+    );
+    const next = new Map<string, TransportationIncident>();
+    for (const incident of snapshot.incidents) {
+      const canonical = canonicalIncident(incident);
+      if (next.has(canonical.id))
+        throw new Error(`duplicate incident id: ${canonical.id}`);
+      next.set(canonical.id, canonical);
+    }
+    this.incidents.clear();
+    for (const [id, incident] of next) this.incidents.set(id, incident);
+    this.currentTick = currentTick;
+  }
+}
+
+// ---- Folded from Transportation3RRuntime.ts (TypeScript file count is frozen during the C++ migration).
+export type LegacyDynamicRouteOptions = DynamicRouteOptions &
+  Readonly<{
+    edgeCost?: (edge: TransportationEdge) => number;
+  }>;
+
+function legacyNodeId(x: number, y: number): string {
+  return `n:${x},${y}`;
+}
+
+function legacyEdgeId(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+): string {
+  return `e:${legacyNodeId(fromX, fromY)}>${legacyNodeId(toX, toY)}`;
+}
+
+export class Transportation3RRuntime {
+  readonly dynamicRouting = new DynamicRoutingSystem();
+  readonly generalizedCosts = new GeneralizedTravelCostSystem();
+  readonly incidents = new TransportationIncidentSystem();
+  readonly parking = new ParkingAuthoritySystem();
+  readonly intersections = new IntersectionControlSystem();
+
+  private readonly networkAdapter = new LegacyRoadNetworkAdapter();
+  private readonly graphAdapter = new LegacyTransportationGraphAdapter();
+  private readonly networkStore = new TransportNetworkStore();
+  private projection: LegacyAuthorityProjection | undefined;
+  private topology: RoutingTopology | undefined;
+  private currentSnapshot: TransportNetworkSnapshot | undefined;
+  private readonly carriagewayByLegacyEdge = new Map<string, CarriagewayId>();
+  private readonly legacyEdgeByCarriageway = new Map<CarriagewayId, string>();
+  private readonly junctionByLegacyNode = new Map<string, JunctionId>();
+  private readonly legacyNodeByJunction = new Map<JunctionId, string>();
+  private readonly segmentByCarriageway = new Map<CarriagewayId, RoadSegment>();
+  private readonly movementByTurn = new Map<string, TurnMovementId>();
+
+  refreshNetwork(roads: RoadSystem, graph: TransportationGraph): boolean {
+    const projection = this.networkAdapter.projectAuthorityIfNeeded(roads);
+    const mutation = this.networkStore.replaceAuthority(projection.authority);
+    if (!mutation.ok)
+      throw new Error(mutation.reason ?? "transport authority rejected");
+
+    const graphChanged = graph.loadProjection(
+      this.graphAdapter.project(projection),
+    );
+    const topologyChanged =
+      mutation.changed ||
+      this.currentSnapshot === undefined ||
+      this.currentSnapshot.topologyRevision !==
+        this.networkStore.topologyRevision;
+    this.projection = projection;
+
+    if (topologyChanged) {
+      this.currentSnapshot = this.networkStore.snapshot();
+      const laneGroups = buildLaneGroups(this.currentSnapshot);
+      this.topology = buildRoutingTopology(this.currentSnapshot, laneGroups);
+      this.intersections.configure(this.currentSnapshot);
+      this.rebuildIndexes(this.currentSnapshot);
+    }
+
+    return topologyChanged || graphChanged;
+  }
+
+  networkSnapshot(): TransportNetworkSnapshot {
+    return this.currentSnapshot ?? this.networkStore.snapshot();
+  }
+
+  updateCosts(
+    graph: TransportationGraph,
+    edgeMetrics: readonly EdgeTrafficMetric[],
+    simulationTick: number,
+  ): number {
+    this.incidents.advance(simulationTick);
+    const metricByEdge = new Map(
+      edgeMetrics.map((metric) => [metric.edgeId, metric]),
+    );
+    const travelTimeTicksByCarriageway: Record<CarriagewayId, number> = {};
+    const congestionPenaltyTicksByCarriageway: Record<CarriagewayId, number> =
+      {};
+    const incidentPenaltyTicksByCarriageway: Record<CarriagewayId, number> = {};
+    const blockedCarriagewayIds: CarriagewayId[] = [];
+
+    for (const carriageway of this.networkSnapshot().carriageways) {
+      const edgeId = this.legacyEdgeByCarriageway.get(carriageway.id);
+      const edge = edgeId ? graph.getEdge(edgeId) : undefined;
+      const metric = edgeId ? metricByEdge.get(edgeId) : undefined;
+      const freeFlow = edge?.freeFlowTicks ?? 0;
+      travelTimeTicksByCarriageway[carriageway.id] = freeFlow;
+      congestionPenaltyTicksByCarriageway[carriageway.id] = Math.max(
+        0,
+        (metric?.travelTimeTicks ?? freeFlow) - freeFlow,
+      );
+
+      const segment = this.segmentByCarriageway.get(carriageway.id);
+      const effects = segment
+        ? this.incidents.effectsForSegment(segment.id)
+        : {
+            capacityMultiplier: 1,
+            closedLaneIds: [],
+            traversalPenaltyTicks: 0,
+          };
+      incidentPenaltyTicksByCarriageway[carriageway.id] =
+        effects.traversalPenaltyTicks;
+      const closed = new Set(effects.closedLaneIds);
+      const allLanesClosed =
+        carriageway.laneIds.length > 0 &&
+        carriageway.laneIds.every((laneId) => closed.has(laneId));
+      if (effects.capacityMultiplier <= 0 || allLanesClosed)
+        blockedCarriagewayIds.push(carriageway.id);
+    }
+
+    return this.dynamicRouting.updateState({
+      travelTimeTicksByCarriageway,
+      congestionPenaltyTicksByCarriageway,
+      incidentPenaltyTicksByCarriageway,
+      blockedCarriagewayIds,
+    });
+  }
+
+  findLegacyRoute(
+    graph: TransportationGraph,
+    startNodeId: string,
+    endNodeId: string,
+    options: LegacyDynamicRouteOptions,
+  ): RouteResult | null {
+    const topology = this.topology;
+    const startJunctionId = this.junctionByLegacyNode.get(startNodeId);
+    const endJunctionId = this.junctionByLegacyNode.get(endNodeId);
+    if (!topology || !startJunctionId || !endJunctionId) return null;
+
+    const route = this.dynamicRouting.findRoute(
+      topology,
+      startJunctionId,
+      endJunctionId,
+      {
+        permissions: options.permissions,
+        destinationAccessible: options.destinationAccessible,
+        ...(options.costKey === undefined ? {} : { costKey: options.costKey }),
+        ...(options.edgeCost
+          ? {
+              carriagewayCost: (carriagewayId: CarriagewayId): number => {
+                const edgeId = this.legacyEdgeByCarriageway.get(carriagewayId);
+                const edge = edgeId ? graph.getEdge(edgeId) : undefined;
+                return edge ? options.edgeCost!(edge) : Number.NaN;
+              },
+            }
+          : {}),
+      },
+    );
+    if (!route) return null;
+
+    const nodeIds = route.junctionIds.map((junctionId) =>
+      this.legacyNodeByJunction.get(junctionId),
+    );
+    const edgeIds = route.carriagewayIds.map((carriagewayId) =>
+      this.legacyEdgeByCarriageway.get(carriagewayId),
+    );
+    if (
+      nodeIds.some((nodeId) => nodeId === undefined) ||
+      edgeIds.some((edgeId) => edgeId === undefined)
+    )
+      return null;
+    return Object.freeze({
+      nodeIds: Object.freeze(nodeIds as string[]),
+      edgeIds: Object.freeze(edgeIds as string[]),
+      totalCost: route.totalCost,
+    });
+  }
+
+  segmentIdForLegacyEdge(edgeId: string): string | undefined {
+    const carriagewayId = this.carriagewayByLegacyEdge.get(edgeId);
+    return carriagewayId
+      ? this.segmentByCarriageway.get(carriagewayId)?.id
+      : undefined;
+  }
+
+  carriagewayIdForLegacyEdge(edgeId: string): CarriagewayId | undefined {
+    return this.carriagewayByLegacyEdge.get(edgeId);
+  }
+
+  junctionIdForLegacyNode(nodeId: string): JunctionId | undefined {
+    return this.junctionByLegacyNode.get(nodeId);
+  }
+
+  movementIdForLegacyTurn(
+    nodeId: string,
+    incomingEdgeId: string,
+    outgoingEdgeId: string,
+  ): TurnMovementId | undefined {
+    const junctionId = this.junctionByLegacyNode.get(nodeId);
+    const incoming = this.carriagewayByLegacyEdge.get(incomingEdgeId);
+    const outgoing = this.carriagewayByLegacyEdge.get(outgoingEdgeId);
+    if (!junctionId || !incoming || !outgoing) return undefined;
+    return this.movementByTurn.get(`${junctionId}|${incoming}|${outgoing}`);
+  }
+
+  legacyNodeIdForJunction(junctionId: JunctionId): string | undefined {
+    return this.legacyNodeByJunction.get(junctionId);
+  }
+
+  legacyEdgeIdForCarriageway(carriagewayId: CarriagewayId): string | undefined {
+    return this.legacyEdgeByCarriageway.get(carriagewayId);
+  }
+
+  incidentCapacityMultipliers(): Readonly<Record<string, number>> {
+    const result: Record<string, number> = {};
+    for (const segment of this.networkSnapshot().segments) {
+      result[segment.id] = this.incidents.effectsForSegment(
+        segment.id,
+      ).capacityMultiplier;
+    }
+    return Object.freeze(result);
+  }
+
+  incidentAdjustedEdgeCost(edge: TransportationEdge, baseCost: number): number {
+    const carriagewayId = this.carriagewayByLegacyEdge.get(edge.id);
+    const segment = carriagewayId
+      ? this.segmentByCarriageway.get(carriagewayId)
+      : undefined;
+    if (!segment) return baseCost;
+    const effects = this.incidents.effectsForSegment(segment.id);
+    if (effects.capacityMultiplier <= 0) return Number.POSITIVE_INFINITY;
+    return (
+      Math.max(edge.freeFlowTicks, baseCost) + effects.traversalPenaltyTicks
+    );
+  }
+
+  private rebuildIndexes(snapshot: TransportNetworkSnapshot): void {
+    this.carriagewayByLegacyEdge.clear();
+    this.legacyEdgeByCarriageway.clear();
+    this.junctionByLegacyNode.clear();
+    this.legacyNodeByJunction.clear();
+    this.segmentByCarriageway.clear();
+    this.movementByTurn.clear();
+
+    const junctionById = new Map(
+      snapshot.junctions.map((junction) => [junction.id, junction]),
+    );
+    const segmentById = new Map(
+      snapshot.segments.map((segment) => [segment.id, segment]),
+    );
+    for (const junction of snapshot.junctions) {
+      const nodeId = legacyNodeId(junction.x, junction.y);
+      this.junctionByLegacyNode.set(nodeId, junction.id);
+      this.legacyNodeByJunction.set(junction.id, nodeId);
+    }
+    for (const carriageway of snapshot.carriageways) {
+      const from = junctionById.get(carriageway.fromJunctionId);
+      const to = junctionById.get(carriageway.toJunctionId);
+      if (!from || !to) continue;
+      const edgeId = legacyEdgeId(from.x, from.y, to.x, to.y);
+      this.carriagewayByLegacyEdge.set(edgeId, carriageway.id);
+      this.legacyEdgeByCarriageway.set(carriageway.id, edgeId);
+      const segment = segmentById.get(carriageway.segmentId);
+      if (segment) this.segmentByCarriageway.set(carriageway.id, segment);
+    }
+    for (const movement of snapshot.movements) {
+      this.movementByTurn.set(
+        `${movement.junctionId}|${movement.fromCarriagewayId}|${movement.toCarriagewayId}`,
+        movement.id,
+      );
     }
   }
 }

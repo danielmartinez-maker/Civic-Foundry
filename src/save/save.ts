@@ -5,7 +5,7 @@ import { hydrateCoreV6, serializeCoreV6 } from './saveV6.ts';
 import { hydrateCoreV7, serializeCoreV7, type SaveV7 } from './saveV7.ts';
 import { hydrateCoreV8, serializeCoreV8 } from './saveV8.ts';
 import { hydrateCoreV9, serializeCoreV9 } from './saveV9.ts';
-import { hydrateCoreV10, serializeCoreV10, type SaveV10 } from './saveV10.ts';
+import { hydrateCoreV10, serializeCoreV10, type SaveV10 } from './saveV9.ts';
 
 export type { SaveTrafficVehicle, SaveV3, SaveV4 } from './saveLegacy.ts';
 export type { SaveV5 } from './saveV5.ts';
@@ -13,7 +13,7 @@ export type { SaveV6 } from './saveV6.ts';
 export type { SaveV7 } from './saveV7.ts';
 export type { SaveV8 } from './saveV8.ts';
 export type { SaveV9 } from './saveV9.ts';
-export type { SaveV10 } from './saveV10.ts';
+export type { SaveV10 } from './saveV9.ts';
 export {
   hydrateCoreV4,
   serializeCoreV4,
