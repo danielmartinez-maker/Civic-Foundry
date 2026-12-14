@@ -1,6 +1,15 @@
-import type { TransportationGraph } from './TransportationGraph.ts';
-import { type Carriageway, type Junction, type JunctionId, roadClassRank, type RoadSegment, type TransportNetworkAuthority, type TurnMovement, type TurnMovementId } from '../transportation/TransportNetworkTypes.ts';
-import type { Transportation3RRuntime } from '../transportation/TransportNetworkStore.ts';
+import type { TransportationGraph } from "./TransportationGraph.ts";
+import {
+  type Carriageway,
+  type Junction,
+  type JunctionId,
+  roadClassRank,
+  type RoadSegment,
+  type TransportNetworkAuthority,
+  type TurnMovement,
+  type TurnMovementId,
+} from "../transportation/TransportNetworkTypes.ts";
+import type { Transportation3RRuntime } from "../transportation/TransportNetworkStore.ts";
 
 export type IntersectionQueueEntry = Readonly<{
   vehicleId: string;
@@ -309,6 +318,7 @@ export type IntersectionControlSnapshot = Readonly<{
 }>;
 
 const SIGNAL_CYCLE_TICKS = 80;
+const ALL_WAY_STOP_LANE_SHARE = 0.5;
 const HORIZONTAL_THROUGH_END = 30;
 const HORIZONTAL_LEFT_END = 40;
 const VERTICAL_THROUGH_END = 70;
@@ -535,10 +545,29 @@ export class IntersectionControlSystem {
       .sort((a, b) => a.localeCompare(b));
     if (movementIds.length === 0) return [];
 
+    const control = this.controlType(junctionId);
+    // An all-way stop serves one vehicle at a time across the whole junction:
+    // roughly half of one lane's saturation flow, shared by the approaches that
+    // currently have queues, however many lanes they have. Signals keep full lane
+    // capacity during green, so they out-serve stops once demand is heavy.
+    const stopApproaches =
+      control === "stop"
+        ? new Set(
+            movementIds.map(
+              (movementId) =>
+                this.requireMovement(movementId).fromCarriagewayId,
+            ),
+          ).size
+        : 0;
     for (const movementId of movementIds) {
       const permission = this.movementPermission(movementId, tick);
       if (permission === "prohibited") continue;
-      const perTick = this.serviceCapacityPerTick(movementId, context);
+      const perTick =
+        control === "stop"
+          ? (this.serviceCapacityPerTick(movementId, context, true) *
+              ALL_WAY_STOP_LANE_SHARE) /
+            Math.max(1, stopApproaches)
+          : this.serviceCapacityPerTick(movementId, context);
       const credit = this.serviceCredits.get(movementId) ?? 0;
       const cap = Math.max(1, perTick * 10);
       this.serviceCredits.set(
@@ -547,7 +576,6 @@ export class IntersectionControlSystem {
       );
     }
 
-    const control = this.controlType(junctionId);
     const protectedIds = movementIds.filter(
       (movementId) => this.movementPermission(movementId, tick) === "protected",
     );
@@ -752,6 +780,7 @@ export class IntersectionControlSystem {
   private serviceCapacityPerTick(
     movementId: TurnMovementId,
     context: IntersectionCapacityContext,
+    singleLane = false,
   ): number {
     const movement = this.requireMovement(movementId);
     const incoming = this.carriagewayById.get(movement.fromCarriagewayId);
@@ -764,9 +793,12 @@ export class IntersectionControlSystem {
       ? Math.max(0, Math.min(1, multiplierRaw))
       : 0;
     const lanes = new Set(movement.fromLaneIds);
-    const capacityPerMinute = this.authority.lanes
-      .filter((lane) => lanes.has(lane.id) && lane.operatingState === "open")
-      .reduce((sum, lane) => sum + lane.baseCapacityPerMinute, 0);
+    const open = this.authority.lanes.filter(
+      (lane) => lanes.has(lane.id) && lane.operatingState === "open",
+    );
+    const capacityPerMinute = singleLane
+      ? Math.max(0, ...open.map((lane) => lane.baseCapacityPerMinute))
+      : open.reduce((sum, lane) => sum + lane.baseCapacityPerMinute, 0);
     return (capacityPerMinute * multiplier) / SIMULATION_TICKS_PER_MINUTE;
   }
 }

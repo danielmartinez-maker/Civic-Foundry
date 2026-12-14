@@ -250,9 +250,19 @@ test('movement generation is deterministic and independent of physical array ord
 
     assert.equal(control.queueDemand("m:west-through"), 1);
     assert.equal(control.queueDemand("m:north-through"), 1);
-    assert.deepEqual(control.stepJunction("j:center", 2), ["vehicle:a"]);
+    // All-way stops discharge slowly (shared single-lane headway), so step until
+    // the next release; the order and one-movement-at-a-time rule are what matter.
+    let tick = 1;
+    const nextRelease = (): string[] => {
+      for (let guard = 0; guard < 200; guard++) {
+        const released = control.stepJunction("j:center", ++tick);
+        if (released.length > 0) return released;
+      }
+      return [];
+    };
+    assert.deepEqual(nextRelease(), ["vehicle:a"]);
     control.removeVehicle("vehicle:a");
-    assert.deepEqual(control.stepJunction("j:center", 3), ["vehicle:b"]);
+    assert.deepEqual(nextRelease(), ["vehicle:b"]);
   });
 
   test("signal control exposes protected and permissive movement permissions and deterministic phase service", () => {
@@ -279,6 +289,36 @@ test('movement generation is deterministic and independent of physical array ord
     assert.deepEqual(control.stepJunction("j:center", 5), ["vehicle:h"]);
     control.removeVehicle("vehicle:h");
     assert.deepEqual(control.stepJunction("j:center", 45), ["vehicle:v"]);
+  });
+
+  test("3R acceptance: heavy two-approach demand clears faster under signals than all-way stop", () => {
+    const served = (controlType: "stop" | "signal"): number => {
+      const control = new IntersectionControlSystem();
+      control.configure(NETWORK);
+      control.setControlType("j:center", controlType);
+      for (let i = 0; i < 40; i++) {
+        for (const movement of ["m:west-through", "m:north-through"]) {
+          control.enqueue(movement, {
+            vehicleId: `${movement}:${i}`,
+            travelerWeight: 1,
+            queuedTick: 0,
+            priority: "normal",
+          });
+        }
+      }
+      let released = 0;
+      for (let tick = 1; tick <= 120; tick++) {
+        for (const vehicleId of control.stepJunction("j:center", tick)) {
+          control.removeVehicle(vehicleId);
+          released++;
+        }
+      }
+      return released;
+    };
+    const stop = served("stop");
+    const signal = served("signal");
+    console.log(`3R intersection throughput stop=${stop} signal=${signal}`);
+    assert.ok(signal > stop, `signal ${signal} should out-serve stop ${stop}`);
   });
 
   test("intersection state round-trips deterministically with pending releases intact", () => {

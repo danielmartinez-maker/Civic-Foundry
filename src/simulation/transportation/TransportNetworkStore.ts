@@ -511,7 +511,11 @@ export type ParkingReservation = Readonly<{
 export type ParkingAuthoritySnapshot = Readonly<{
   facilities: readonly ParkingFacility[];
   reservations: readonly ParkingReservation[];
+  /** Citywide multiplier on priced managed parking (meters, lots, garages); absent = 1. */
+  meterRateMultiplier?: number;
 }>;
+
+export const PARKING_METER_RATE_RANGE = Object.freeze({ min: 0, max: 4 });
 
 export type ParkingDestinationState = Readonly<{
   capacity: number;
@@ -598,6 +602,7 @@ const OFF_STREET_SEARCH = Object.freeze({ low: 1, medium: 2, high: 1 });
  */
 export function deriveParkingFacilities(
   building: ParkingInventoryBuilding,
+  meterRateMultiplier = 1,
 ): ParkingFacility[] {
   const facilities: ParkingFacility[] = [];
   const curbCapacity = Math.max(0, Math.floor(building.curbFrontageCells)) * 2;
@@ -625,7 +630,7 @@ export function deriveParkingFacilities(
       capacity: curbCapacity,
       occupied: 0,
       legal: true,
-      pricePerTrip: price,
+      pricePerTrip: price * meterRateMultiplier,
       baseSearchTicks: 6,
       curbRegulation: regulation,
     });
@@ -641,7 +646,7 @@ export function deriveParkingFacilities(
       capacity: offStreet,
       occupied: 0,
       legal: true,
-      pricePerTrip: OFF_STREET_PRICE[building.intensity],
+      pricePerTrip: OFF_STREET_PRICE[building.intensity] * meterRateMultiplier,
       baseSearchTicks: OFF_STREET_SEARCH[building.intensity],
       curbRegulation: "none",
     });
@@ -654,6 +659,23 @@ export class ParkingAuthoritySystem {
   private readonly reservationByVehicle = new Map<string, string>();
   private readonly releaseTickByVehicle = new Map<string, number>();
   private readonly facilityCountByDestination = new Map<string, number>();
+  private meterRate = 1;
+
+  get meterRateMultiplier(): number {
+    return this.meterRate;
+  }
+
+  setMeterRateMultiplier(multiplier: number): void {
+    if (
+      !Number.isFinite(multiplier) ||
+      multiplier < PARKING_METER_RATE_RANGE.min ||
+      multiplier > PARKING_METER_RATE_RANGE.max
+    )
+      throw new Error(
+        `parking meter rate must be between ${PARKING_METER_RATE_RANGE.min} and ${PARKING_METER_RATE_RANGE.max}`,
+      );
+    this.meterRate = multiplier;
+  }
 
   hasDestination(destinationId: string): boolean {
     return (this.facilityCountByDestination.get(destinationId) ?? 0) > 0;
@@ -882,6 +904,7 @@ export class ParkingAuthoritySystem {
 
   snapshot(): ParkingAuthoritySnapshot {
     return Object.freeze({
+      ...(this.meterRate === 1 ? {} : { meterRateMultiplier: this.meterRate }),
       facilities: Object.freeze(
         [...this.facilities.values()].sort((a, b) => a.id.localeCompare(b.id)),
       ),
@@ -952,6 +975,9 @@ export class ParkingAuthoritySystem {
     this.releaseTickByVehicle.clear();
     for (const [vehicleId, releaseTick] of releaseTicks)
       this.releaseTickByVehicle.set(vehicleId, releaseTick);
+    this.meterRate = 1;
+    if (snapshot.meterRateMultiplier !== undefined)
+      this.setMeterRateMultiplier(snapshot.meterRateMultiplier);
   }
 }
 
@@ -1290,6 +1316,22 @@ const CRASH_SEVERITY_PROFILE: Readonly<
   },
 });
 
+export type JunctionMarker = Readonly<{
+  x: number;
+  y: number;
+  control: "stop" | "signal";
+}>;
+export type CrashMarker = Readonly<{
+  id: string;
+  x: number;
+  y: number;
+  severity: CrashSeverity;
+}>;
+export type TransportMarkers = Readonly<{
+  junctions: readonly JunctionMarker[];
+  crashes: readonly CrashMarker[];
+}>;
+
 export function crashSeverityForIncident(
   incident: TransportationIncident,
 ): CrashSeverity | null {
@@ -1316,6 +1358,9 @@ export class Transportation3RRuntime {
   private refreshedGraph: TransportationGraph | undefined;
   private refreshedGraphRevision = -1;
   private costValues: Float64Array | undefined;
+  private markerCache:
+    | { topologyRevision: number; junctions: readonly JunctionMarker[] }
+    | undefined;
   private costBlockedKey = "";
   private costFingerprintRevision = -1;
   private topology: RoutingTopology | undefined;
@@ -1666,6 +1711,92 @@ export class Transportation3RRuntime {
       created.push(incident);
     }
     return Object.freeze(created);
+  }
+
+  /**
+   * Player control: switch a road junction (legacy node "n:x,y") between stop and
+   * signal control. Persisted through the intersection snapshot (Save V10).
+   */
+  setJunctionControl(
+    nodeId: string,
+    controlType: "stop" | "signal",
+  ): { ok: boolean; reason?: string } {
+    const junctionId = this.junctionByLegacyNode.get(nodeId);
+    if (!junctionId) return { ok: false, reason: "not a road junction" };
+    if (this.junctionLegCount(junctionId) < 3)
+      return {
+        ok: false,
+        reason: "only intersections of three or more roads take signals",
+      };
+    this.intersections.setControlType(junctionId, controlType);
+    this.markerCache = undefined;
+    return { ok: true };
+  }
+
+  junctionControlAt(nodeId: string): "stop" | "signal" | null {
+    const junctionId = this.junctionByLegacyNode.get(nodeId);
+    if (!junctionId || this.junctionLegCount(junctionId) < 3) return null;
+    return this.intersections.controlType(junctionId);
+  }
+
+  private junctionLegCount(junctionId: JunctionId): number {
+    let legs = 0;
+    for (const segment of this.networkSnapshot().segments)
+      if (
+        segment.startJunctionId === junctionId ||
+        segment.endJunctionId === junctionId
+      )
+        legs++;
+    return legs;
+  }
+
+  /**
+   * Render-facing markers: controlled intersections and active crash scenes, in
+   * legacy grid cells. Junction markers are cached per topology/control change.
+   */
+  transportMarkers(): TransportMarkers {
+    const snapshot = this.networkSnapshot();
+    const cached = this.markerCache;
+    let junctions: readonly JunctionMarker[];
+    if (cached && cached.topologyRevision === snapshot.topologyRevision) {
+      junctions = cached.junctions;
+    } else {
+      const legs = new Map<JunctionId, number>();
+      for (const segment of snapshot.segments)
+        for (const id of [segment.startJunctionId, segment.endJunctionId])
+          legs.set(id, (legs.get(id) ?? 0) + 1);
+      junctions = Object.freeze(
+        snapshot.junctions
+          .filter((junction) => (legs.get(junction.id) ?? 0) >= 3)
+          .map((junction) =>
+            Object.freeze({
+              x: junction.x,
+              y: junction.y,
+              control: this.intersections.controlType(junction.id),
+            }),
+          ),
+      );
+      this.markerCache = {
+        topologyRevision: snapshot.topologyRevision,
+        junctions,
+      };
+    }
+    const crashes: CrashMarker[] = [];
+    for (const incident of this.incidents.active()) {
+      const severity = crashSeverityForIncident(incident);
+      if (!severity) continue;
+      const anchor = this.segmentAnchorCell(incident.segmentId);
+      if (anchor)
+        crashes.push(
+          Object.freeze({
+            id: incident.id,
+            x: anchor.x,
+            y: anchor.y,
+            severity,
+          }),
+        );
+    }
+    return Object.freeze({ junctions, crashes: Object.freeze(crashes) });
   }
 
   /** Legacy grid cell nearest the middle of a segment, for dispatching responders. */

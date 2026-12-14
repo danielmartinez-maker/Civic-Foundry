@@ -29,7 +29,7 @@ The frozen V7 compatibility oracle keeps the legacy behavior.
 Known gaps:
 
 - Weather is a deterministic synthetic wet/dry window, not a climate system.
-- No player UI exists yet for signal timing, curb regulation or parking pricing.
+- Players can switch any intersection of three or more roads between stop and signal control (Traffic signal tool, `S`) and set a citywide parking meter rate (City drawer). An all-way stop serves about half of one lane's saturation flow, shared across its queued approaches, so busy junctions need signals. Signal timing (cycle, offsets) and per-street curb regulation are not yet player-editable.
 - Crash responders are dispatched to the nearest occupied building rather than to the roadway itself.
 
 ### Desktop GPU Runtime
@@ -44,7 +44,7 @@ These systems are real and playable but several remain **Transitional** because 
 ## Next major phase
 
 ### 4R — Civic Institutions
-**Target / next major authority replacement.** 3R (Transportation Engine 2.0) is implemented and awaiting its acceptance review. Its remaining player-facing work is controls for signal timing, curb regulation and parking pricing.
+**Target / next major authority replacement.** 3R (Transportation Engine 2.0) is implemented and awaiting its acceptance review. Its remaining player-facing work is controls for signal timing and per-street curb regulation.
 
 ## Long-range sequence
 

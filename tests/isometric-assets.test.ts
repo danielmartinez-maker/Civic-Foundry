@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { atlasFrameForEntry, normalizedSpriteAnchor, planManifestFrames, validateAssetManifest } from '../src/rendering/assets/AssetManifestValidation.ts';
 import { AssetRegistry } from '../src/rendering/assets/AssetRegistry.ts';
-import { PASS_A_ASSET_MANIFEST, PASS_A_BUILDING_VARIANTS, PASS_A_VEHICLE_FAMILIES } from '../src/rendering/assets/PassAAssetManifest.ts';
+import { PASS_A_ASSET_MANIFEST, PASS_A_BUILDING_VARIANTS, PASS_A_VEHICLE_FAMILIES, TRANSPORT_MARKER_TYPES } from '../src/rendering/assets/PassAAssetManifest.ts';
+import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
+import { objectCommands, staticSceneSignature } from '../src/rendering/passes/ObjectRenderPass.ts';
 import type { AssetManifest } from '../src/rendering/assets/AssetTypes.ts';
 
 function validManifest(): AssetManifest {
@@ -89,4 +91,25 @@ test('atlas frame planning reports out-of-bounds, degenerate and orphaned frames
   const plan = planManifestFrames({ ...base, entries: [entry, { ...entry, assetId: 'orphan', atlasId: 'missing' }] });
   assert.deepEqual(plan.errors, ['orphan: unknown atlas missing']);
   assert.equal(plan.frames.size, 1);
+});
+
+test('3R transport props live in free utilities-atlas slots and mark junctions and crashes', () => {
+  const utilities = PASS_A_ASSET_MANIFEST.atlases.find((atlas) => atlas.atlasId === 'utilities')!;
+  const transport = PASS_A_ASSET_MANIFEST.entries.filter((e) => e.category === 'transport');
+  assert.deepEqual(transport.map((e) => e.subcategory), [...TRANSPORT_MARKER_TYPES]);
+  const utilityRects = PASS_A_ASSET_MANIFEST.entries.filter((e) => e.atlasId === 'utilities').map((e) => e.sourceRect.x);
+  assert.equal(new Set(utilityRects).size, utilityRects.length, 'utilities atlas slots must not overlap');
+  for (const entry of transport) assert.ok(entry.sourceRect.x + entry.sourceRect.width <= utilities.width);
+
+  const core = new SimulationCore({ width: 12, height: 12, seed: 3, startingFunds: 1_000_000 });
+  core.buildRoad(Array.from({ length: 12 }, (_, x) => ({ x, y: 6 })), 'collector');
+  core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 6, y })), 'collector');
+  const assets = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+  const before = staticSceneSignature(core, 0);
+  const stop = objectCommands(core, assets, 0).find((command) => command.key === 'junction:6,6');
+  assert.equal(stop?.assetId, 'transport_stop_01_o0');
+  assert.deepEqual(core.setIntersectionControl(6, 6, 'signal'), { ok: true });
+  assert.equal(objectCommands(core, assets, 0).find((command) => command.key === 'junction:6,6')?.assetId, 'transport_signal_01_o0');
+  assert.notEqual(staticSceneSignature(core, 0), before, 'control changes must rebuild the retained object layer');
+  assert.equal(core.setIntersectionControl(2, 6, 'signal').ok, false, 'mid-block cells are not intersections');
 });

@@ -441,17 +441,45 @@ export class SimulationCore extends LegacySimulationCore {
         if (road && road.type !== "arterial") curbFrontageCells++;
       }
       facilities.push(
-        ...deriveParkingFacilities({
-          id: building.id,
-          zone: building.zone as "residential" | "commercial" | "industrial",
-          intensity: definition.intensity,
-          residentCapacity: definition.residentCapacity,
-          jobCapacity: definition.jobCapacity,
-          curbFrontageCells,
-        }),
+        ...deriveParkingFacilities(
+          {
+            id: building.id,
+            zone: building.zone as "residential" | "commercial" | "industrial",
+            intensity: definition.intensity,
+            residentCapacity: definition.residentCapacity,
+            jobCapacity: definition.jobCapacity,
+            curbFrontageCells,
+          },
+          this.transportation3R.parking.meterRateMultiplier,
+        ),
       );
     }
     return facilities;
+  }
+
+  /** Player control: stop or signal control at the road intersection on cell (x, y). */
+  setIntersectionControl(
+    x: number,
+    y: number,
+    controlType: "stop" | "signal",
+  ): { ok: boolean; reason?: string } {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.setJunctionControl(`n:${x},${y}`, controlType);
+  }
+
+  intersectionControlAt(x: number, y: number): "stop" | "signal" | null {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.junctionControlAt(`n:${x},${y}`);
+  }
+
+  /**
+   * Player policy: citywide multiplier on priced parking (meters, lots, garages).
+   * Takes effect immediately on the managed inventory; persisted in Save V10.
+   */
+  setParkingMeterRate(multiplier: number): void {
+    const parking = this.transportation3R.parking;
+    parking.setMeterRateMultiplier(multiplier);
+    parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
   }
 
   /** 3R.7: crashes become service incidents at the nearest occupied building. */

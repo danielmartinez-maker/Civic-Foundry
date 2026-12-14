@@ -5,6 +5,7 @@ import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { hydrateCoreV9, serializeCoreV9 } from '../src/save/saveV9.ts';
+import { deriveParkingFacilities } from '../src/simulation/transportation/TransportNetworkStore.ts';
 import { serializeCoreV8 } from '../src/save/saveV8.ts';
 import { CadastralGraph } from '../src/world/cadastre/CadastralGraph.ts';
 import { CadastralMutationSystem } from '../src/world/cadastre/CadastralMutationSystem.ts';
@@ -370,6 +371,34 @@ test('default save API advances to V10 while explicit V8 remains available', () 
     );
     assert.equal(serializeCore(restored).saveVersion, 10);
   });
+  test("player street controls (signals, parking meter rate) persist through V10 and reprice parking", () => {
+    const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
+    core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector");
+    core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), "collector");
+    assert.equal(core.intersectionControlAt(7, 6), "stop");
+    assert.deepEqual(core.setIntersectionControl(7, 6, "signal"), { ok: true });
+
+    core.transportation3R.parking.syncManaged("inv:", [
+      { id: "inv:curb:b", destinationId: "b", capacity: 4, occupied: 0, legal: true, pricePerTrip: 3, baseSearchTicks: 6, curbRegulation: "metered" },
+    ]);
+    assert.throws(() => core.setParkingMeterRate(9), /between/);
+    core.setParkingMeterRate(2);
+    assert.equal(core.transportation3R.parking.meterRateMultiplier, 2);
+
+    const save = serializeCore(core);
+    assert.equal(save.transportation3R.parking.meterRateMultiplier, 2);
+    const restored = hydrateCore(structuredClone(save));
+    assert.equal(restored.intersectionControlAt(7, 6), "signal");
+    assert.equal(restored.transportation3R.parking.meterRateMultiplier, 2);
+    assert.deepEqual(serializeCore(restored), save);
+
+    const standard = deriveParkingFacilities({ id: "d", zone: "commercial", intensity: "high", residentCapacity: 0, jobCapacity: 30, curbFrontageCells: 1 });
+    const doubled = deriveParkingFacilities({ id: "d", zone: "commercial", intensity: "high", residentCapacity: 0, jobCapacity: 30, curbFrontageCells: 1 }, 2);
+    for (let i = 0; i < standard.length; i++) assert.equal(doubled[i]!.pricePerTrip, standard[i]!.pricePerTrip * 2);
+    core.setParkingMeterRate(1);
+    assert.equal(serializeCore(core).transportation3R.parking.meterRateMultiplier, undefined, "default rate stays out of the save");
+  });
+
   test("live 3R crashes and parking inventory persist through V10 and continue identically", () => {
     const core = new SimulationCore({ terrain: flat(40, 24), startingFunds: 2_000_000, seed: 77 });
     core.buildRoad(Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })), "collector");

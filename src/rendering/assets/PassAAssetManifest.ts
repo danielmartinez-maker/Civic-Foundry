@@ -81,6 +81,15 @@ const utilityEntries: AssetManifestEntry[] = utilityTypes.map((type, index) => (
   category: 'utility', subcategory: type, orientation: 0, weight: 1, tags: ['symmetric', 'north-american'],
 }));
 
+/** 3R road props drawn over a road tile; they share the utilities atlas (slots 3-6). */
+export const TRANSPORT_MARKER_TYPES = ['signal', 'stop', 'crash_minor', 'crash_severe'] as const;
+const transportEntries: AssetManifestEntry[] = TRANSPORT_MARKER_TYPES.map((type, index) => ({
+  assetId: `transport_${type}_01_o0`, variantKey: `transport_${type}_01`, atlasId: 'utilities',
+  sourceRect: { x: (utilityTypes.length + index) * 128, y: 0, width: 128, height: 192 },
+  footprint: { width: 1, height: 1 }, anchor: { x: 64, y: 160 },
+  category: 'transport', subcategory: type, orientation: 0, weight: 1, tags: ['symmetric', 'north-american'],
+}));
+
 const vegetationVariants = [
   ['tree_street_young_01','young'], ['tree_street_young_02','young'],
   ['tree_street_mature_01','mature'], ['tree_street_mature_02','mature'],
@@ -114,7 +123,7 @@ const vehicleEntries: AssetManifestEntry[] = PASS_A_VEHICLE_FAMILIES.flatMap((va
 
 const entries = Object.freeze([
   ...terrainEntries, ...roadEntries, ...buildingEntries, ...constructionEntries,
-  ...civicEntries, ...utilityEntries, ...vegetationEntries, ...vehicleEntries,
+  ...civicEntries, ...utilityEntries, ...transportEntries, ...vegetationEntries, ...vehicleEntries,
 ]);
 
 export const PASS_A_ASSET_MANIFEST: AssetManifest = Object.freeze({

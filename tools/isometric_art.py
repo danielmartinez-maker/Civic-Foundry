@@ -1997,9 +1997,119 @@ def utility_landfill(c: Canvas) -> None:
     _landfill(c, True)
 
 
+# ------------------------------------------------------- transport (3R) --
+# Overlay props drawn on top of an existing road tile: nothing here paints the
+# road surface, so the autotiled pavement underneath keeps showing through.
+
+def _cone(c: Canvas, x: float, y: float, h: float = 7.0) -> None:
+    bx, by = c.P(x, y)
+    tx, ty = c.P(x, y, h)
+    c.emit(f'<path d="M{_f(bx - 2.6)},{_f(by)}L{_f(tx)},{_f(ty)}L{_f(bx + 2.6)},{_f(by)}Z" fill="#ef7a1f" stroke="#7a3510" stroke-width=".4"/>'
+           f'<path d="M{_f(bx - 1.6)},{_f(by - h * 0.42)}L{_f(bx + 1.6)},{_f(by - h * 0.42)}" stroke="#f4f1ea" stroke-width="1.1"/>'
+           f'<ellipse cx="{_f(bx)}" cy="{_f(by + 0.4)}" rx="3.4" ry="1.5" fill="#3b2a1f" opacity=".55"/>')
+
+
+def _signal_mast(c: Canvas, x: float, y: float, arm_dx: float, arm_dy: float) -> None:
+    c.ellipse_shadow(x, y, 0.04, 0.25)
+    c.line((x, y, 0), (x, y, 30), '#2f383c', 2.0)
+    c.line((x, y, 29), (x + arm_dx, y + arm_dy, 29), '#2f383c', 1.5)
+    hx, hy = x + arm_dx, y + arm_dy
+    c.box(hx - 0.025, hy - 0.025, hx + 0.025, hy + 0.025, 15, 28, '#263034', outline=0.4)
+    for z, colour in ((25.5, '#ff4b3e'), (21.5, '#ffc93c'), (17.5, '#3ee08f')):
+        px, py = c.P(hx + 0.026, hy + 0.026, z)
+        c.emit(f'<circle cx="{_f(px)}" cy="{_f(py)}" r="1.3" fill="{colour}"/>')
+    px, py = c.P(hx + 0.026, hy + 0.026, 17.5)
+    c.emit(f'<circle cx="{_f(px)}" cy="{_f(py)}" r="3.4" fill="#3ee08f" opacity=".28"/>')
+
+
+def transport_signal(c: Canvas) -> None:
+    """Mast-arm traffic signals on opposite corners plus a painted stop bar."""
+    for (x0, y0, x1, y1) in ((-0.4, -0.18, -0.4, 0.18), (0.4, -0.18, 0.4, 0.18), (-0.18, -0.4, 0.18, -0.4), (-0.18, 0.4, 0.18, 0.4)):
+        c.line((x0, y0, 0), (x1, y1, 0), '#f4f1ea', 1.6, 0.85, 'butt')
+    _signal_mast(c, -0.44, -0.44, 0.22, 0.0)
+    _signal_mast(c, 0.44, 0.44, -0.22, 0.0)
+    _signal_mast(c, 0.44, -0.44, 0.0, 0.22)
+
+
+def _stop_sign(c: Canvas, x: float, y: float) -> None:
+    c.ellipse_shadow(x, y, 0.03, 0.22)
+    c.line((x, y, 0), (x, y, 17), '#8c9497', 1.3)
+    cx, cy = c.P(x, y, 20)
+    r = 4.2
+    pts = ' '.join(f'{_f(cx + r * math.cos(math.pi / 8 + k * math.pi / 4))},{_f(cy + r * math.sin(math.pi / 8 + k * math.pi / 4))}'
+                   for k in range(8))
+    c.emit(f'<polygon points="{pts}" fill="#d22f27" stroke="#f4f1ea" stroke-width=".9"/>')
+
+
+def transport_stop(c: Canvas) -> None:
+    """All-way stop: stop bars and octagonal signs on each corner."""
+    for (x0, y0, x1, y1) in ((-0.4, -0.18, -0.4, 0.18), (0.4, -0.18, 0.4, 0.18), (-0.18, -0.4, 0.18, -0.4), (-0.18, 0.4, 0.18, 0.4)):
+        c.line((x0, y0, 0), (x1, y1, 0), '#f4f1ea', 2.0, 0.9, 'butt')
+    for (x, y) in ((-0.45, -0.45), (0.45, -0.45), (0.45, 0.45), (-0.45, 0.45)):
+        _stop_sign(c, x, y)
+
+
+def _debris(c: Canvas, x: float, y: float, seed: int) -> None:
+    rnd = random.Random(seed)
+    for _ in range(9):
+        px, py = c.P(x + rnd.uniform(-0.12, 0.12), y + rnd.uniform(-0.08, 0.08))
+        colour = rnd.choice(('#c9d6dc', '#9aa6ab', '#e9e2cf', '#59656a'))
+        c.emit(f'<rect x="{_f(px)}" y="{_f(py)}" width="{_f(rnd.uniform(0.8, 2.0))}" height="{_f(rnd.uniform(0.5, 1.2))}" '
+               f'fill="{colour}" transform="rotate({rnd.randint(0, 90)} {_f(px)} {_f(py)})"/>')
+
+
+def _beacon(c: Canvas, x: float, y: float, z: float, colour: str) -> None:
+    px, py = c.P(x, y, z)
+    c.emit(f'<circle cx="{_f(px)}" cy="{_f(py)}" r="7" fill="{colour}" opacity=".22"/>'
+           f'<circle cx="{_f(px)}" cy="{_f(py)}" r="2" fill="{colour}"/>')
+
+
+def transport_crash_minor(c: Canvas) -> None:
+    """Fender-bender: two cars meeting at an angle, debris, cones, a patrol car."""
+    c.car(-0.34, -0.36, 0, '#273a57', 'police')
+    _beacon(c, -0.34, -0.36, 15, '#3b7bff')
+    _beacon(c, -0.37, -0.39, 15, '#ff3b3b')
+    c.ground(-0.32, -0.2, 0.22, 0.2, '#2b3134', opacity=0.18)
+    c.car(-0.12, 0.02, 0, '#c8493a', 'sedan')
+    c.car(0.1, -0.08, 1, '#3d6f9c', 'suv')
+    _debris(c, -0.0, -0.02, 11)
+    for (x, y) in ((-0.38, 0.28), (-0.24, 0.32), (0.3, 0.26), (0.36, -0.3)):
+        _cone(c, x, y)
+
+
+def _smoke(c: Canvas, x: float, y: float, z: float) -> None:
+    px, py = c.P(x, y, z)
+    for k, (dx, dy, r, o) in enumerate(((0, 0, 6, .55), (4, -8, 8, .45), (-2, -17, 10, .35), (6, -27, 12, .25), (2, -38, 13, .15))):
+        tone = '#4a4f52' if k < 2 else '#7c8386'
+        c.emit(f'<circle cx="{_f(px + dx)}" cy="{_f(py + dy)}" r="{r}" fill="{tone}" opacity="{o}" filter="url(#soft)"/>')
+
+
+def transport_crash_severe(c: Canvas) -> None:
+    """Major collision closing the road: wreck, fire, smoke, barricades and a fire engine."""
+    c.car(-0.34, -0.38, 0, '#b23f37', 'fire_engine')
+    _beacon(c, -0.34, -0.38, 20, '#ff3b3b')
+    _beacon(c, -0.3, -0.42, 20, '#ffb02e')
+    c.ground(-0.4, -0.3, 0.32, 0.3, '#1f2427', opacity=0.25)
+    c.car(-0.08, -0.02, 1, '#6d6f70', 'box_truck')
+    c.car(0.14, 0.06, 2, '#9b2f2a', 'sedan')
+    _debris(c, 0.04, 0.0, 23)
+    fx, fy = c.P(0.16, 0.06, 10)
+    c.emit(f'<path d="M{_f(fx - 5)},{_f(fy)}q2,-10 5,-14q3,6 5,14z" fill="#f28b2c"/><path d="M{_f(fx - 2.5)},{_f(fy)}q1.5,-6 2.5,-8q1.5,4 2.5,8z" fill="#ffe08a"/>')
+    _smoke(c, 0.12, 0.02, 22)
+    for i in range(4):
+        y = -0.36 + i * 0.24
+        c.box(-0.46, y - 0.03, -0.42, y + 0.07, 0, 6, '#f4f1ea', outline=0.3)
+        c.face_quad('L', y + 0.07, -0.46, -0.42, 2, 4, '#e2422f')
+    for (x, y) in ((0.42, -0.36), (0.44, -0.1), (0.42, 0.16)):
+        _cone(c, x, y, 8)
+
+
+TRANSPORT_SPRITES = (transport_signal, transport_stop, transport_crash_minor, transport_crash_severe)
+
+
 def utilities() -> str:
     sh = Sheet('utilities')
-    for i, draw in enumerate((utility_power, utility_water, utility_landfill)):
+    for i, draw in enumerate((utility_power, utility_water, utility_landfill, *TRANSPORT_SPRITES)):
         _sprite_group(sh, i, 128, draw)
     return sh.svg()
 

@@ -81,6 +81,33 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
     });
   }
 
+  // 3R road props: intersection control at junctions, crash scenes on blocked segments.
+  const markers = core.transportation3R.transportMarkers();
+  const crashCells = new Set(markers.crashes.map((crash) => `${crash.x},${crash.y}`));
+  for (const junction of markers.junctions) {
+    if (crashCells.has(`${junction.x},${junction.y}`)) continue;
+    const rotated = rotateWorldPoint(junction.x, junction.y, size, turn);
+    commands.push({
+      key: `junction:${junction.x},${junction.y}`,
+      assetId: `transport_${junction.control}_01_o0`,
+      x: junction.x, y: junction.y,
+      depth: makeDepthKey('objects', rotated.x, rotated.y, 0, `junction:${junction.x},${junction.y}`),
+      fallback: NO_FALLBACK,
+      label: junction.control === 'signal' ? 'SG' : 'ST',
+    });
+  }
+  for (const crash of markers.crashes) {
+    const rotated = rotateWorldPoint(crash.x, crash.y, size, turn);
+    commands.push({
+      key: `crash:${crash.id}`,
+      assetId: `transport_crash_${crash.severity === 'minor' ? 'minor' : 'severe'}_01_o0`,
+      x: crash.x, y: crash.y,
+      depth: makeDepthKey('objects', rotated.x, rotated.y, 0, crash.id),
+      fallback: NO_FALLBACK,
+      label: '!',
+    });
+  }
+
   const occupied = new Set<string>();
   for (const item of [...buildings, ...services, ...utilities, ...roads]) occupied.add(`${item.x},${item.y}`);
   const trees = assets.query({ category: 'vegetation', subcategory: 'large' });
@@ -118,6 +145,9 @@ export function staticSceneSignature(core: SimulationCore, turn: QuarterTurn): s
   }
   for (const facility of core.services.listFacilities()) parts.push(`s${facility.id},${facility.type},${facility.x},${facility.y}`);
   for (const facility of core.utilities.listFacilities()) parts.push(`u${facility.id},${facility.type},${facility.x},${facility.y}`);
+  const markers = core.transportation3R.transportMarkers();
+  for (const junction of markers.junctions) parts.push(`j${junction.x},${junction.y},${junction.control}`);
+  for (const crash of markers.crashes) parts.push(`k${crash.id}`);
   return parts.join('|');
 }
 

@@ -47,6 +47,7 @@ const ICON_PATHS: Readonly<Record<string, string>> = Object.freeze({
   'service-landfill': '<path d="M2 16V8h11v8"/><path d="M13 11h4.5l3 3v2H13"/><circle cx="6" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/><path d="M5 5.5h5"/>',
   'service-recycling': '<path d="M7.5 9.5L10 5h4l2 3.5"/><path d="M14.5 7.3l2 1.2 1.2-2"/><path d="M18.5 12.5l2 3.6-2 3.4H14"/><path d="M15.6 21l-1.6-1.5 1.6-1.6"/><path d="M9.5 19.5H5.6l-2-3.5 2.2-4"/><path d="M3.8 13.3l2-1.3 1.3 2"/>',
   'transit-stop': '<rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 10h16M8 17v3M16 17v3"/><circle cx="8" cy="13.5" r=".6"/><circle cx="16" cy="13.5" r=".6"/>',
+  'traffic-signal': '<rect x="8" y="2" width="8" height="16" rx="2.5"/><circle cx="12" cy="6" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="12" cy="14" r="1.4"/><path d="M12 18v4M8 22h8"/>',
   'transit-metro-station': '<circle cx="12" cy="12" r="9"/><path d="M7.5 16V8l4.5 5 4.5-5v8"/>',
   bulldoze: '<path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/>',
   city: '<path d="M3 21h18"/><path d="M5 21V10h4v11M10 21V4h5v17M16 21v-8h4v8"/>',
@@ -72,6 +73,7 @@ const TOOLS: readonly ToolSpec[] = [
   ['road-local', 'Local road', 'R', 'roads', 'road-local', 'Drag across the map to lay a two-lane street.'],
   ['road-collector', 'Collector road', 'C', 'roads', 'road-collector', 'Drag to build a four-lane collector.'],
   ['road-arterial', 'Arterial road', 'A', 'roads', 'road-arterial', 'Drag to build a divided arterial.'],
+  ['traffic-signal', 'Traffic signal', 'S', 'roads', 'traffic-signal', 'Click an intersection to switch between stop signs and signals.'],
   ['zone-residential', 'Residential zone', '1', 'zones', 'zone-residential', 'Click cells next to roads for homes.'],
   ['zone-commercial', 'Commercial zone', '2', 'zones', 'zone-commercial', 'Click cells next to roads for shops and offices.'],
   ['zone-industrial', 'Industrial zone', '3', 'zones', 'zone-industrial', 'Click cells next to roads for workshops and plants.'],
@@ -174,6 +176,9 @@ export class GameApp {
         <nav class="rail" aria-label="City panels">${tabs}</nav>
         <aside class="drawer plate" data-drawer hidden>
           <section class="dock-page" id="dock-city" data-dock="city" hidden><h2>City</h2><div id="hud" class="stat-board"></div>
+            <div class="street-policy" data-testid="street-policy"><h3>Street policy</h3>
+              <label class="field-row"><span>Parking meter rate</span><select data-parking-rate data-testid="parking-meter-rate"><option value="0">Free</option><option value="0.5">Half</option><option value="1" selected>Standard</option><option value="2">Double</option><option value="3">Triple</option></select></label>
+              <p class="legend" data-parking-status>Pricier parking pushes trips to transit and frees curb space downtown.</p></div>
             <div class="debug"><h3>Traffic engine</h3><div data-debug="pathfinding"></div><div data-debug="traffic"></div></div></section>
           <section class="dock-page" id="dock-transit" data-dock="transit" hidden><h2>Transit</h2>
             <div class="transit-panel" data-testid="transit-panel">
@@ -287,6 +292,20 @@ export class GameApp {
     this.bindTransitControls();
     window.addEventListener('keydown', (event) => this.keydown(event));
     this.updateSpeedButtons();
+    this.bindStreetPolicy();
+  }
+
+  private bindStreetPolicy(): void {
+    const select = this.required<HTMLSelectElement>('[data-parking-rate]');
+    select.addEventListener('change', () => {
+      const rate = Number(select.value);
+      try {
+        this.core.setParkingMeterRate(rate);
+        this.flash(rate === 0 ? 'Parking is now free citywide.' : `Parking meters set to ${rate}× the standard rate.`, 'ok');
+      } catch (error) {
+        this.flash(error instanceof Error ? error.message : 'Parking rate rejected', 'error');
+      }
+    });
   }
 
   private bindTransitControls(): void {
@@ -473,7 +492,7 @@ export class GameApp {
   private keydown(event: KeyboardEvent): void {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
     const key = event.key.toLowerCase();
-    const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', b: 'bulldoze' };
+    const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', b: 'bulldoze', s: 'traffic-signal' };
     if (shortcut[key]) this.selectTool(shortcut[key]);
     if (key === 'q') this.renderer.rotate(-1);
     if (key === 'e') this.renderer.rotate(1);
@@ -614,6 +633,8 @@ export class GameApp {
   }
 
   private syncInputsFromCore(): void {
+    const parkingRate = this.root.querySelector<HTMLSelectElement>('[data-parking-rate]');
+    if (parkingRate) parkingRate.value = String(this.core.transportation3R.parking.meterRateMultiplier);
     this.root.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((input) => {
       input.value = String(this.core.taxes.getRate(input.dataset.tax as ZoneType) * 100);
     });

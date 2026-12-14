@@ -45,6 +45,16 @@ export function inspectParcelAt(core: SimulationCore, x: number, y: number): str
   return parcel ? new ParcelInspector().render(parcel.id, core) : null;
 }
 
+/** 3R facts for a road cell: intersection control and any crash scene on it. */
+function roadTransportLines(core: SimulationCore, x: number, y: number): string[] {
+  const lines: string[] = [];
+  const control = core.intersectionControlAt(x, y);
+  if (control) lines.push(`Intersection: ${control === 'signal' ? 'traffic signals' : 'all-way stop'} (Traffic signal tool toggles)`);
+  const crash = core.transportation3R.transportMarkers().crashes.find((marker) => marker.x === x && marker.y === y);
+  if (crash) lines.push(`Crash scene: ${crash.severity}${crash.severity === 'severe' ? ', road closed' : ', lanes blocked'}`);
+  return lines;
+}
+
 export function inspectCell(core: SimulationCore, x: number, y: number): Inspection {
   const transitStop = core.transit.getStopAt(x, y);
   if (transitStop) {
@@ -206,6 +216,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Traffic volume: ${avg((metric) => metric.weightedVehicles).toFixed(1)}`,
         `Congestion: ${Math.round(avg((metric) => metric.congestion) * 100)}%`,
         `Average speed: ${avg((metric) => metric.averageSpeedCellsPerSecond).toFixed(2)} cells/s`,
+        ...roadTransportLines(core, x, y),
       ],
     };
   }
