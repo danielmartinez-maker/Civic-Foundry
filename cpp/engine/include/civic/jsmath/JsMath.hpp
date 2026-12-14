@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <span>
 #include <string>
 
@@ -36,6 +37,10 @@ namespace civic::js {
 // Number.isInteger / Number.isFinite.
 [[nodiscard]] bool isInteger(double x) noexcept;
 [[nodiscard]] bool isFinite(double x) noexcept;
+
+// ECMAScript ToInt32 / ToUint32 (the conversions behind `^`, `|`, `>>> 0`).
+[[nodiscard]] std::int32_t toInt32(double x) noexcept;
+[[nodiscard]] std::uint32_t toUint32(double x) noexcept;
 
 // Number.prototype.toFixed(digits) for digits in [0, 100].
 [[nodiscard]] std::string toFixed(double x, int digits);

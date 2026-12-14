@@ -86,6 +86,15 @@ double round(double x) noexcept {
     return result;
 }
 
+std::uint32_t toUint32(double x) noexcept {
+    if (!std::isfinite(x)) return 0U;
+    double modulo = std::fmod(std::trunc(x), 4294967296.0);
+    if (modulo < 0) modulo += 4294967296.0;
+    return static_cast<std::uint32_t>(modulo);
+}
+
+std::int32_t toInt32(double x) noexcept { return static_cast<std::int32_t>(toUint32(x)); }
+
 bool isFinite(double x) noexcept { return std::isfinite(x); }
 bool isInteger(double x) noexcept { return std::isfinite(x) && std::trunc(x) == x; }
 

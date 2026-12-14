@@ -35,9 +35,14 @@ add_library(civic_engine STATIC
   engine/src/core/SeededRandom.cpp
   engine/src/jsmath/JsMath.cpp
   engine/src/jsmath/JsString.cpp
+  engine/src/world/generation/WorldGenerationConfig.cpp
   engine/src/world/geometry/GeometryIndex.cpp
   engine/src/world/geometry/PolygonMath.cpp
   engine/src/world/geometry/SegmentMath.cpp
+  engine/src/world/terrain/SoilModel.cpp
+  engine/src/world/terrain/TerrainField.cpp
+  engine/src/world/terrain/TerrainGenerator.cpp
+  engine/src/world/terrain/TerrainGrid.cpp
   $<TARGET_OBJECTS:civic_v8_fdlibm>
   engine/src/core/SnapshotRegistry.cpp
   engine/src/persistence/SaveV9.cpp
@@ -60,6 +65,7 @@ if(CIVIC_BUILD_TESTS)
     tests/core/SeededRandomTests.cpp
     tests/jsmath/JsMathParityTests.cpp
     tests/world/W001GeometryParityTests.cpp
+    tests/world/W002TerrainParityTests.cpp
     tests/core/LegacyCompatibilityTests.cpp
     tests/persistence/SaveV9Tests.cpp
     tests/parity/ParityTests.cpp

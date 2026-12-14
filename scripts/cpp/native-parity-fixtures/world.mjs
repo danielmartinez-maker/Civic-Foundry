@@ -3,7 +3,19 @@
 // Every section records the inputs it feeds to the TypeScript implementation
 // together with the outputs, so the native suites replay identical inputs.
 
+import { RandomStreamRegistry } from "../../../src/simulation/kernel/RandomStreamRegistry.ts";
+import {
+  WORLD_FORM_PRESETS,
+  resolveWorldGenerationConfig,
+} from "../../../src/world/generation/WorldGenerationConfig.ts";
 import { GeometryIndex } from "../../../src/world/geometry/GeometryIndex.ts";
+import {
+  SOIL_PROPERTIES,
+  calculateLandPreparationMultiplier,
+} from "../../../src/world/terrain/SoilModel.ts";
+import { TerrainField } from "../../../src/world/terrain/TerrainField.ts";
+import { generatePhysicalTerrain } from "../../../src/world/terrain/TerrainGenerator.ts";
+import { TerrainGrid } from "../../../src/world/terrain/TerrainGrid.ts";
 import {
   frontageOverlapLength,
   normalizePolygon,
@@ -427,8 +439,228 @@ function buildGeometryFixture({ fixtureRandom, captureError }) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// W002 terrain
+
+export const SAMPLE_FIELDS = [
+  "elevationMeters",
+  "slope",
+  "aspectRadians",
+  "soilClass",
+  "soilDepthMeters",
+  "bearingCapacityKpa",
+  "bedrockDepthMeters",
+  "groundwaterDepthMeters",
+  "vegetationClass",
+  "contaminationIndex",
+  "landPreparationMultiplier",
+  "surfaceWater",
+  "buildable",
+];
+
+/** Physical samples as compact row arrays in SAMPLE_FIELDS order. */
+export function encodeSamples(samples) {
+  return samples.map((sample) => SAMPLE_FIELDS.map((field) => sample[field]));
+}
+
+/** The production stream wiring from WorldGenerator.ts. */
+export function terrainStreams(seed) {
+  const registry = new RandomStreamRegistry(seed);
+  return {
+    topography: registry.stream("world.topography"),
+    soils: registry.stream("world.soils"),
+    groundwater: registry.stream("world.groundwater"),
+    vegetation: registry.stream("world.vegetation"),
+  };
+}
+
+function buildTerrainFixture({ fixtureRandom, captureError }) {
+  const random = fixtureRandom(0x5eed0201);
+  const soilProperties = Object.entries(SOIL_PROPERTIES).map(
+    ([soil, properties]) => ({ soil, ...properties }),
+  );
+  const soils = Object.keys(SOIL_PROPERTIES);
+  const preparation = [];
+  for (let index = 0; index < 300; index++) {
+    const input = {
+      slope: round(random() * 2, 6),
+      soilClass: soils[index % soils.length],
+      bedrockDepthMeters: round(random() * 25, 5),
+      groundwaterDepthMeters: round(random() * 6, 5),
+      contaminationIndex: round(random() * 1.4 - 0.2, 4),
+      floodSusceptibility: round(random() * 1.4 - 0.2, 4),
+    };
+    preparation.push({
+      input,
+      multiplier: calculateLandPreparationMultiplier(input),
+    });
+  }
+  const preparationErrors = [
+    {
+      slope: -1,
+      soilClass: "loam",
+      bedrockDepthMeters: 1,
+      groundwaterDepthMeters: 1,
+      contaminationIndex: 0,
+      floodSusceptibility: 0,
+    },
+    {
+      slope: 1,
+      soilClass: "loam",
+      bedrockDepthMeters: -1,
+      groundwaterDepthMeters: 1,
+      contaminationIndex: 0,
+      floodSusceptibility: 0,
+    },
+  ].map((input) => ({
+    input,
+    error: captureError(() => calculateLandPreparationMultiplier(input)),
+  }));
+
+  const configs = [
+    {},
+    { preset: "plain" },
+    { width: 1.5 },
+    { width: 0 },
+    { height: -3 },
+    { metersPerCell: 0 },
+    { preset: "volcano" },
+    { width: 7, height: 3, metersPerCell: 12.5, preset: "basin" },
+  ].map((input) => {
+    try {
+      return { input, config: resolveWorldGenerationConfig(input) };
+    } catch {
+      return {
+        input,
+        error: captureError(() => resolveWorldGenerationConfig(input)),
+      };
+    }
+  });
+
+  const generated = [];
+  const shapes = [
+    [16, 10],
+    [1, 1],
+    [1, 6],
+    [9, 1],
+  ];
+  for (const preset of WORLD_FORM_PRESETS) {
+    for (const [width, height] of shapes) {
+      const seed = 1000 + generated.length * 7919;
+      const config = resolveWorldGenerationConfig({
+        width,
+        height,
+        metersPerCell: width === 16 ? 30 : 17.5,
+        preset,
+      });
+      generated.push({
+        seed,
+        config,
+        samples: encodeSamples(
+          generatePhysicalTerrain(
+            config,
+            terrainStreams(seed),
+          ).snapshotAuthoritative().samples,
+        ),
+      });
+    }
+  }
+  const defaults = resolveWorldGenerationConfig({});
+  generated.push({
+    seed: 41,
+    config: defaults,
+    samples: encodeSamples(
+      generatePhysicalTerrain(
+        defaults,
+        terrainStreams(41),
+      ).snapshotAuthoritative().samples,
+    ),
+  });
+
+  const legacy = [
+    [12, 9, 41],
+    [1, 1, 0],
+    [40, 24, 7],
+    [8, 5, -123456],
+    [6, 6, 2.75],
+    [5, 4, 2 ** 40 + 17],
+    [3, 7, 4294967295],
+  ].map(([width, height, seed]) => ({
+    width,
+    height,
+    seed,
+    cells: TerrainGrid.generate(width, height, seed)
+      .snapshot()
+      .map((cell) => [cell.elevation, cell.water, cell.buildable, cell.biome]),
+  }));
+
+  const base = generatePhysicalTerrain(
+    resolveWorldGenerationConfig({ width: 2, height: 1 }),
+    terrainStreams(3),
+  ).snapshotAuthoritative().samples;
+  const mutate = (patch) => [{ ...base[0], ...patch }, base[1]];
+  const fieldErrors = [
+    ["dimensions", () => TerrainField.fromSamples(0, 1, 30, [])],
+    ["metersPerCell", () => TerrainField.fromSamples(2, 1, Infinity, base)],
+    ["count", () => TerrainField.fromSamples(3, 1, 30, base)],
+    [
+      "nonFinite",
+      () => TerrainField.fromSamples(2, 1, 30, mutate({ aspectRadians: NaN })),
+    ],
+    [
+      "negativeSlope",
+      () => TerrainField.fromSamples(2, 1, 30, mutate({ slope: -0.1 })),
+    ],
+    [
+      "zeroBearing",
+      () =>
+        TerrainField.fromSamples(2, 1, 30, mutate({ bearingCapacityKpa: 0 })),
+    ],
+    [
+      "contamination",
+      () =>
+        TerrainField.fromSamples(2, 1, 30, mutate({ contaminationIndex: 1.5 })),
+    ],
+    [
+      "preparation",
+      () =>
+        TerrainField.fromSamples(
+          2,
+          1,
+          30,
+          mutate({ landPreparationMultiplier: 0 }),
+        ),
+    ],
+    [
+      "outOfBounds",
+      () => TerrainField.fromSamples(2, 1, 30, base).getPhysical(2, 0),
+    ],
+    ["gridOutOfBounds", () => TerrainGrid.generate(2, 2, 1).get(-1, 0)],
+    ["gridDimensions", () => TerrainGrid.generate(0, 2, 1)],
+  ].map(([name, fn]) => ({ name, error: captureError(fn) }));
+  const derived = TerrainField.fromSamples(2, 1, 30, [
+    { ...base[0], slope: 0.71, buildable: true },
+    { ...base[1], surfaceWater: "lake", buildable: true },
+  ]);
+  return {
+    sampleFields: SAMPLE_FIELDS,
+    soilProperties,
+    preparation,
+    preparationErrors,
+    configs,
+    generated,
+    legacy,
+    fieldErrors,
+    derivedBuildable: {
+      input: encodeSamples(base),
+      output: [derived.isBuildable(0, 0), derived.isBuildable(1, 0)],
+    },
+  };
+}
+
 export async function buildWorldFixtures(helpers) {
   return {
     "world-geometry.json": buildGeometryFixture(helpers),
+    "world-terrain.json": buildTerrainFixture(helpers),
   };
 }
