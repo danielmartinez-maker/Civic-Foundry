@@ -153,7 +153,7 @@ export class GameApp {
     const meter = (id: string, label: string, glyph: string) => `<div class="meter" data-meter="${id}" title="${label}">${icon(glyph)}<span class="meter-track"><span class="meter-fill"></span></span><strong data-hud="${id}">—</strong></div>`;
     return `<div class="game-shell">
       <header class="topbar">
-        <div class="brand-plate"><h1>Civic Foundry</h1><div class="eyebrow">Urban Fabric 2.0</div></div>
+        <div class="brand-plate"><h1>Civic Foundry</h1><div class="eyebrow">Transportation 3R</div></div>
         <div class="counters">
           <div class="counter counter-money"><span class="counter-label">Treasury</span><strong data-hud="treasury">—</strong><em data-hud="net" data-trend>—</em></div>
           <div class="counter"><span class="counter-label">Citizens</span><strong data-hud="population">—</strong><em data-hud="jobs">—</em></div>
@@ -165,7 +165,7 @@ export class GameApp {
           <div class="meters">${meter('power', 'Power supplied', 'power')}${meter('water', 'Water supplied', 'water')}${meter('garbage', 'Waste collected', 'service-recycling')}</div>
         </div>
         <div class="clock"><div class="speed-group" role="group" aria-label="Simulation speed">${speedButtons}</div><span class="tick-readout">Tick <strong data-hud="tick">0</strong></span></div>
-        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" title="Save city (Save V9 format)">${icon('save')}<span>Save</span></button><button class="plate-btn" data-action="load" data-testid="load" title="Load the last Save V9 city">${icon('load')}<span>Load</span></button></div>
+        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" title="Save city (Save V10 format)">${icon('save')}<span>Save</span></button><button class="plate-btn" data-action="load" data-testid="load" title="Load the last saved city">${icon('load')}<span>Load</span></button></div>
       </header>
       <main class="stage">
         <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
@@ -536,7 +536,8 @@ export class GameApp {
   private renderDebug(): void {
     const pathfinding = this.root.querySelector<HTMLElement>('[data-debug="pathfinding"]');
     const traffic = this.root.querySelector<HTMLElement>('[data-debug="traffic"]');
-    if (pathfinding) pathfinding.textContent = `Routes: ${this.core.pathfinding.diagnostics.requests} · cache ${this.core.pathfinding.diagnostics.cacheHits}/${this.core.pathfinding.diagnostics.requests}`;
+    const routing = this.core.transportation3R.dynamicRouting.diagnostics;
+    if (pathfinding) pathfinding.textContent = `Routes: ${routing.requests} · cache ${routing.cacheHits}/${routing.requests} · cost epoch ${this.core.transportation3R.dynamicRouting.costEpoch}`;
     if (traffic) traffic.textContent = `Edges ${this.core.transportationGraph.edges.length} · active ${this.core.traffic.activeVehicles.length} · completed ${this.core.traffic.completedTrips} · failed ${this.core.traffic.failedTrips}`;
   }
 
@@ -579,7 +580,7 @@ export class GameApp {
     const json = JSON.stringify(serializeCore(this.core));
     this.fallbackSave = json;
     try { localStorage.setItem(STORAGE_KEY, json); } catch { /* fallback retained */ }
-    this.flash(`Saved V9 at tick ${this.core.clock.tick}.`, 'ok');
+    this.flash(`Saved V10 at tick ${this.core.clock.tick}.`, 'ok');
   }
 
   private load(): void {
@@ -602,7 +603,7 @@ export class GameApp {
       this.syncInputsFromCore();
       this.renderTransitPanel();
       this.renderEconomyPanel();
-      this.flash(`Loaded V9 at tick ${this.core.clock.tick}.`, 'ok');
+      this.flash(`Loaded V10 at tick ${this.core.clock.tick}.`, 'ok');
       this.renderInspector();
     } catch (error) {
       this.flash(error instanceof Error ? error.message : 'Load failed', 'error');

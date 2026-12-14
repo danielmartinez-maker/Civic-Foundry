@@ -573,6 +573,11 @@ export class LegacySimulationCore {
 
   protected prepareTransportationRouting(): void {}
 
+  /** Revision the economy uses to detect network changes (in-memory counter for the V7 oracle). */
+  protected economyGraphRevision(): number {
+    return this.transportationGraph.revision;
+  }
+
   protected roadTravelTime(edge: TransportationEdge): number {
     return this.traffic.getEdgeTravelTime(edge);
   }
@@ -641,6 +646,7 @@ export class LegacySimulationCore {
         : {}),
       population: this.population.population,
       graph: this.transportationGraph,
+      graphRevision: this.economyGraphRevision(),
       pathfinding: this.pathfinding,
       roadTravelTime: (edge) => this.roadTravelTime(edge),
       utilityRatio: Math.min(
@@ -1461,7 +1467,7 @@ export class LegacySimulationCore {
     return false;
   }
 
-  private mergeEdgeLoads(
+  protected mergeEdgeLoads(
     ...sources: Readonly<Record<string, number>>[]
   ): Record<string, number> {
     const result: Record<string, number> = {};

@@ -255,16 +255,16 @@ test('Save V8 migrates deterministically into Save V9 Urban Fabric state', () =>
   assert.equal(serializeCoreV9(first).saveVersion, 9);
 });
 
-test('default save API advances to V9 while explicit V8 remains available', () => {
+test('default save API advances to V10 while explicit V8 remains available', () => {
   const core = urbanFabricCore();
   const current = serializeCore(core);
-  assert.equal(current.saveVersion, 9);
-  assert.equal(current.gameVersion, '0.9.0-urban-fabric');
+  assert.equal(current.saveVersion, 10);
+  assert.equal(current.gameVersion, '0.10.0-transportation-3r');
   const restored = hydrateCore(structuredClone(current));
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
   assert.deepEqual(restored.propertyMarket.snapshot(), core.propertyMarket.snapshot());
   assert.equal(serializeCoreV8(core).saveVersion, 8);
 
   const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown };
-  assert.equal(packageJson.version, '0.9.0-urban-fabric');
+  assert.equal(packageJson.version, '0.10.0-transportation-3r');
 });

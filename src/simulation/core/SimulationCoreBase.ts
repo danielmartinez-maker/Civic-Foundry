@@ -346,6 +346,17 @@ export class SimulationCore extends LegacySimulationCore {
   }
 
   protected override prepareTransportationRouting(): void {
+    // Edge metrics cached by the previous traffic step are mid-tick values that saves do
+    // not persist. Recompute them from the current (persisted) vehicle state exactly as
+    // hydration does, so routing costs match after save -> load -> continue.
+    this.traffic.refreshMetrics(
+      this.transportationGraph,
+      this.mergeEdgeLoads(
+        this.serviceVehicles.edgeLoads(),
+        this.mobility.vehicles.edgeLoads(),
+        this.economyDomain.freightVehicles.edgeLoads(),
+      ),
+    );
     for (const outcome of this.traffic.recentOutcomes) {
       this.transportation3R.parking.release(`trip:${outcome.tripId}`);
     }
@@ -354,6 +365,11 @@ export class SimulationCore extends LegacySimulationCore {
       this.traffic.edgeMetrics,
       this.clock.tick,
     );
+  }
+
+  /** The graph is a pure projection of roads, so the persisted road revision identifies it. */
+  protected override economyGraphRevision(): number {
+    return this.transportationGraph.sourceRoadRevision;
   }
 
   protected override roadTravelTime(edge: TransportationEdge): number {

@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.9.0-urban-fabric",
+  "version": "0.10.0-transportation-3r",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",

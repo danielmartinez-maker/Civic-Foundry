@@ -155,7 +155,8 @@ test('SimulationCore generates, routes, and advances traffic from the managed ci
   core.step(1600);
   assert.ok(core.cadastre.listParcels().length >= 7, 'fixture must retain distinct canonical trip origins and destinations');
   assert.ok(core.transportationGraph.edges.length > 0);
-  assert.ok(core.pathfinding.diagnostics.requests > 0);
+  // Car trips route through the 3R movement-aware dynamic router, not the legacy pathfinder.
+  assert.ok(core.transportation3R.dynamicRouting.diagnostics.requests > 0);
   assert.ok(core.traffic.completedTrips + core.traffic.activeVehicles.length > 0);
   assert.ok(core.trafficSnapshot.jobAccessibility >= 0 && core.trafficSnapshot.jobAccessibility <= 1);
   assert.ok(core.trafficSnapshot.commercialAccessibility >= 0 && core.trafficSnapshot.commercialAccessibility <= 1);

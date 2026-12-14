@@ -20,9 +20,11 @@ export type QueuedOutgoingEdgeResolver = (
 export class MovementAwareIntersectionAdapter extends IntersectionSystem {
   private refreshNetwork: (() => void) | undefined;
   private resolveQueuedOutgoingEdge: QueuedOutgoingEdgeResolver | undefined;
+  private readonly runtime: Transportation3RRuntime;
 
-  constructor(private readonly runtime: Transportation3RRuntime) {
+  constructor(runtime: Transportation3RRuntime) {
     super();
+    this.runtime = runtime;
   }
 
   setNetworkRefresher(refreshNetwork: () => void): void {

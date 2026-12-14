@@ -21,8 +21,8 @@ test('default generated Save V9 round-trips exactly with authoritative world sta
   const core = new SimulationCore({ width: 18, height: 12, seed: 42 });
   core.step(25);
   const save = serializeCore(core);
-  assert.equal(save.saveVersion, 9);
-  assert.equal(save.gameVersion, '0.9.0-urban-fabric');
+  assert.equal(save.saveVersion, 10);
+  assert.equal(save.gameVersion, '0.10.0-transportation-3r');
   assert.equal(save.world.mode, 'generated-1r');
   const loaded = hydrateCore(structuredClone(save));
   assert.deepEqual(serializeCore(loaded), save);

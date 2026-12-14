@@ -60,7 +60,7 @@ test('current Save V9 resumes developer capital commitments, housing state, and 
   const uninterrupted = buildDevelopmentCity();
   advanceUntilCommitment(uninterrupted);
   const save = serializeCore(uninterrupted);
-  assert.equal(save.saveVersion, 9);
+  assert.equal(save.saveVersion, 10);
   const loaded = hydrateCore(structuredClone(save));
   assert.deepEqual(serializeCore(loaded), save);
   assert.deepEqual(loaded.housingRelocation.snapshotState(), uninterrupted.housingRelocation.snapshotState());

@@ -25,6 +25,8 @@ export type EconomySchedulerStateSnapshot=Readonly<{
   nextShipmentId:number;lastGraphRevision:number;financials:readonly Readonly<{firmId:string;values:FirmCycleFinancials}>[];businessFormations:number;businessClosures:number;industrialOutput:number;wholesaleThroughput:number;retailSales:number;freightDelayTotal:number;freightDeliveries:number;logisticsCostTotal:number;logisticsShipments:number;employment:EmploymentSnapshot;
 }>;
 export type EconomyTickInputs=Readonly<{
+  /** Revision that gates gateway rebuilds; defaults to graph.revision. */
+  graphRevision?:number;
   tick:number;buildings?:readonly Building[];population:number;graph:TransportationGraph;pathfinding:PathfindingSystem;roadTravelTime:(edge:TransportationEdge)=>number;
   utilityRatio:number;serviceRatio:number;personAccessibility:number;localDemand:number;width:number;height:number;taxRate:number;
 }>;
@@ -42,7 +44,10 @@ export class EconomyScheduler{
   constructor(seed:number){this.firms=new FirmSystem(seed);this.employment=this.employmentSystem.evaluate(0,0);}
 
   tick(input:EconomyTickInputs):EconomyDomainSnapshot{
-    if(input.graph.revision!==this.lastGraphRevision){this.trade.rebuildGateways(input.graph,input.width,input.height);this.lastGraphRevision=input.graph.revision;}
+    // Gateways rebuild when the network revision changes. Callers may key this to a persisted
+    // revision (graphRevision); the frozen V7 oracle keeps the graph's in-memory counter.
+    const graphRevision=input.graphRevision??input.graph.revision;
+    if(graphRevision!==this.lastGraphRevision){this.trade.rebuildGateways(input.graph,input.width,input.height);this.lastGraphRevision=graphRevision;}
     const events=this.freightVehicles.step(input.graph,input.roadTravelTime,input.tick);this.applyFreightEvents(events);
     if(input.tick%ECONOMY_CADENCE.lifecycle===0&&input.buildings){this.cachedBuildings=new Map(input.buildings.map(b=>[b.id,{...b}]));this.firms.syncEligibleBuildings(input.buildings,input.tick);this.runLifecycle(input);}
     if(input.tick%ECONOMY_CADENCE.production===0){this.allocateLabor(input);this.runProduction(input);}
