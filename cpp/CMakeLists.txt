@@ -19,20 +19,30 @@ else()
   set(CIVIC_JSON_TARGET PkgConfig::JSONC)
 endif()
 
+# Vendored V8 12.4 fdlibm: the exact Math.* implementation of the TypeScript
+# reference runtime (Node.js 22). Third-party code, so project warnings are off.
+add_library(civic_v8_fdlibm OBJECT third_party/v8-fdlibm/ieee754.cc)
+target_include_directories(civic_v8_fdlibm PUBLIC third_party/v8-fdlibm)
+civic_enable_deterministic_fp(civic_v8_fdlibm)
+civic_enable_sanitizers(civic_v8_fdlibm)
+
 add_library(civic_engine STATIC
   engine/src/core/AuthoritativeTransactionCheckpoint.cpp
   engine/src/core/Kernel.cpp
   engine/src/core/NativeEngine.cpp
   engine/src/core/RandomStreamRegistry.cpp
   engine/src/core/SeededRandom.cpp
+  engine/src/jsmath/JsMath.cpp
+  $<TARGET_OBJECTS:civic_v8_fdlibm>
   engine/src/core/SnapshotRegistry.cpp
   engine/src/persistence/SaveV9.cpp
   engine/src/bridge/civic_engine.cpp
 )
-target_include_directories(civic_engine PUBLIC engine/include)
+target_include_directories(civic_engine PUBLIC engine/include PRIVATE third_party/v8-fdlibm)
 target_link_libraries(civic_engine PUBLIC ${CIVIC_JSON_TARGET})
 target_compile_definitions(civic_engine PUBLIC CIVIC_ENGINE_STATIC)
 civic_enable_warnings(civic_engine)
+civic_enable_deterministic_fp(civic_engine)
 civic_enable_sanitizers(civic_engine)
 
 if(CIVIC_BUILD_TESTS)
@@ -42,12 +52,15 @@ if(CIVIC_BUILD_TESTS)
     tests/core/CoreTests.cpp
     tests/core/K006KernelTests.cpp
     tests/core/SeededRandomTests.cpp
+    tests/jsmath/JsMathParityTests.cpp
     tests/core/LegacyCompatibilityTests.cpp
     tests/persistence/SaveV9Tests.cpp
     tests/parity/ParityTests.cpp
     tests/parity/LegacyCompatibilityParityTests.cpp
   )
   target_link_libraries(civic_engine_tests PRIVATE civic_engine GTest::gtest_main ${CIVIC_JSON_TARGET})
+  target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PARITY_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/parity")
+  civic_enable_deterministic_fp(civic_engine_tests)
   civic_enable_warnings(civic_engine_tests)
   civic_enable_sanitizers(civic_engine_tests)
   add_executable(civic_c_abi_smoke tests/parity/c_abi_smoke.c)
