@@ -357,6 +357,16 @@ export class SimulationCore extends LegacySimulationCore {
     this.economyDomain.setEntrepreneurshipPolicy(
       new EntrepreneurshipSystem((firms, population, inputs) => this.skilledLabor.idleBySkill(firms, population, inputs)),
     );
+    // 7R.6 release-time settlement: the developer market notifies synchronously when a
+    // commitment is released or cancelled, so its finance project is repaid and removed
+    // in the same tick — before the next registry posting pass and before any save can
+    // be taken — instead of lingering with frozen balances until the next pass. Award
+    // ids settle in sorted order, so several releases in one tick are deterministic.
+    this.developerMarket.onCommitmentsRemoved((awardIds) => {
+      for (const awardId of [...new Set(awardIds)].sort((a, b) => a.localeCompare(b)))
+        this.developmentFinance.settleProject(awardId, this.clock.tick, this.realEstate);
+      this.planning.reconcile(new Set(this.developerMarket.listCommitments().map((commitment) => commitment.awardId)));
+    });
     this.world = world;
     this.parcelGeneration = new ParcelGenerationSystem();
     this.cadastre = new CadastralGraph();
@@ -490,9 +500,16 @@ export class SimulationCore extends LegacySimulationCore {
     x: number,
     y: number,
   ): { ok: boolean; kind?: "road" | "building" | "zone"; reason?: string } {
+    // The commitment behind this cell, under either building id, captured before the
+    // building goes: the legacy bulldoze cancels by legacy building id, which misses a
+    // commitment keyed by the canonical building id, so the live core cancels it by its
+    // own building id below, settling its finance project in the same call.
+    const commitment = this.commitmentAt(x, y);
     const result = super.bulldozeAt(x, y);
     if (result.ok && (result.kind === "road" || result.kind === "zone"))
       this.rebuildCadastreFromLegacyState();
+    if (result.ok && result.kind === "building" && commitment)
+      this.developerMarket.cancelProject(commitment.buildingId, 0.5);
     if (result.ok) this.reconcileCanonicalBuildingProjection();
     return result;
   }
@@ -883,8 +900,11 @@ export class SimulationCore extends LegacySimulationCore {
     this.realEstate.postTransactions(this.propertyMarket.listTransactions(), (ownerId) => this.classifyOwner(ownerId));
     const liveAwards = new Set(this.developerMarket.listCommitments().map((commitment) => commitment.awardId));
     this.developmentFinance.advance(this.clock.tick, this.realEstate, liveAwards);
+    // Safety net only: commitments settle their projects at release time (see the
+    // commitments-removed listener in the constructor), so this sweep finds nothing.
     this.developmentFinance.reconcile(liveAwards, this.clock.tick, this.realEstate);
     this.planning.reconcile(liveAwards);
+    this.planning.sweep(this.clock.tick);
     const sales = this.propertyMarkets.clear(this.marketBuildingInputs(), this.clock.tick, this.realEstate);
     const bands = this.housingRelocationSnapshot.byBand;
     this.mortgages.cycle({

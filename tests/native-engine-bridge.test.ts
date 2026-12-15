@@ -789,6 +789,31 @@ test("seeded cadastre fixtures match reference hashes after twin core mutations"
     ),
   );
   assert.deepEqual(actual, expected);
+  const fixtureInputs: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-cadastre/inputs.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(
+    fixtureInputs,
+    Object.fromEntries(
+      Object.entries({ mutated: a, baseline: c }).map(([name, core]) => {
+        const snapshot = core.cadastre.snapshot();
+        return [
+          name,
+          {
+            ...snapshot,
+            parcels: snapshot.parcels.map((parcel) => ({
+              ...parcel,
+              boundary: core.cadastre.parcelPolygon(parcel.id),
+            })),
+          },
+        ];
+      }),
+    ),
+  );
+
   for (const core of [a, b]) {
     const split = core.cadastre
       .listLineage()

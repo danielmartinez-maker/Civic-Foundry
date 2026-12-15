@@ -464,6 +464,30 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     market.clear([],300,registry); assert.equal(market.summary().listings,0);
   });
 
+  test('7R.4 ownerless sales move no proceeds and count no sale volume',()=>{
+    const market=new PropertyMarkets(); const registry=ledger();
+    market.clear([{...input(units(0,0,0,4)),ownerId:undefined}],0,registry);
+    const sales=market.clear([{...input(units(0,0,2,2)),ownerId:undefined}],1,registry);
+    // No owner collects, so no proceeds move and no sale is recorded anywhere:
+    // saleVolume must equal the ledger proceeds actually moved (zero).
+    assert.deepEqual(sales,[],'an ownerless sale is not returned for mortgage financing');
+    assert.equal(registry.ownerView('landlord:b1')!.cash,0);
+    const summary=market.summary();
+    assert.equal(summary.homesSold,0);
+    assert.equal(summary.saleVolume,registry.ownerView('landlord:b1')!.cash);
+    assert.equal(summary.comparables,0);
+    assert.equal(summary.priceIndex,1,'no comparable feeds the index');
+    assert.equal(market.listingView('b1',100_000)!.sales,0);
+    assert.equal(registry.ledgerTotalCents(),0);
+    // The same building with an owner counts its next sale, and the volume
+    // recorded is exactly the proceeds the ledger moved to that owner.
+    market.clear([input(units(0,0,4,0))],2,registry);
+    assert.equal(market.summary().homesSold,2);
+    assert.equal(market.summary().saleVolume,registry.ownerView('landlord:b1')!.cash);
+    assert.ok(market.summary().saleVolume>0);
+    assert.equal(registry.ledgerTotalCents(),0);
+  });
+
   test('7R.3/7R.4 market snapshots round-trip and reject forged values',()=>{
     const market=new PropertyMarkets(); const registry=ledger();
     market.clear([input(units(2,3,1,2))],0,registry); market.clear([input(units(4,1,2,1))],1,registry);
@@ -1346,6 +1370,165 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.throws(()=>core.step(REAL_ESTATE_RULES.cadenceTicks),/construction debt/);
   });
 
+  // ---- Release-time settlement: a finance project must not outlive its commitment.
+  // Pre-change, a released or cancelled commitment left its project (with frozen posted
+  // balances and construction debt) in the book until the next 50-tick registry pass
+  // reconciled it, so a save in that window carried a project with no live commitment.
+
+  test('7R.6 cancelling a mid-build commitment settles its finance project in the same tick',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const target=core.developmentFinance.snapshot().projects.find((project)=>project.postedDrawCents+project.postedInterestCents>0)!;
+    assert.ok(target,'a mid-build project carries posted balances to settle');
+    const commitment=core.developerMarket.listCommitments().find((item)=>item.awardId===target.awardId)!;
+    assert.ok(commitment,'the mid-build project has a live commitment');
+    assert.ok(core.planning.approval(target.awardId),'the mid-build project has a planning approval');
+    const posted=target.postedDrawCents+target.postedInterestCents;
+    const debtBefore=constructionDebtCentsOf(core.realEstate,target.developerId);
+    const cashBefore=cashCents(core.realEstate,target.developerId);
+    const cancelledBefore=core.developmentFinance.summary(core.clock.tick).cancelled;
+    const tickBefore=core.clock.tick;
+    assert.equal(core.developerMarket.cancelProject(commitment.buildingId,0.5),true);
+    assert.equal(core.clock.tick,tickBefore,'settlement happens in the same tick as the cancellation');
+    assert.equal(core.developmentFinance.project(target.awardId),undefined,'the cancelled project is removed immediately, not at the next registry pass');
+    assert.equal(core.developmentFinance.summary(tickBefore).cancelled,cancelledBefore+1,'the cancellation is counted at cancel time');
+    assert.equal(constructionDebtCentsOf(core.realEstate,target.developerId),debtBefore-posted,'construction debt drops by exactly the posted total');
+    assert.equal(cashCents(core.realEstate,target.developerId),cashBefore-posted,'the developer repays exactly the posted total in cash');
+    assert.equal(core.planning.approval(target.awardId),undefined,'the planning approval is forgotten with the commitment');
+    assert.equal(core.realEstate.ledgerTotalCents(),0,'the ledger stays zero-sum');
+    const save=serializeCore(core);
+    assert.deepEqual(serializeCore(hydrateCore(structuredClone(save))),save,'a save taken right after the cancellation hydrates and round-trips');
+  });
+
+  test('7R.6 bulldozing a mid-build building settles its finance project in the same tick',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const target=core.developmentFinance.snapshot().projects.find((project)=>project.postedDrawCents+project.postedInterestCents>0)!;
+    assert.ok(target,'a mid-build project carries posted balances to settle');
+    const commitment=core.developerMarket.listCommitments().find((item)=>item.awardId===target.awardId)!;
+    const building=core.buildings.list().find((item)=>core.buildings.getV2At(item.x,item.y)?.id===commitment.buildingId)!;
+    assert.ok(building,'the mid-build project has a building to bulldoze');
+    const posted=target.postedDrawCents+target.postedInterestCents;
+    const debtBefore=constructionDebtCentsOf(core.realEstate,target.developerId);
+    const tickBefore=core.clock.tick;
+    assert.deepEqual(core.bulldozeAt(building.x,building.y),{ok:true,kind:'building'});
+    assert.equal(core.clock.tick,tickBefore,'settlement happens in the same tick as the bulldoze');
+    assert.equal(core.developerMarket.commitmentForBuilding(commitment.buildingId),undefined,'bulldozing cancels the building commitment');
+    assert.equal(core.developmentFinance.project(target.awardId),undefined,'the bulldozed project is settled and removed immediately');
+    assert.equal(constructionDebtCentsOf(core.realEstate,target.developerId),debtBefore-posted,'construction debt drops by exactly the posted total');
+    assert.equal(core.realEstate.ledgerTotalCents(),0,'the ledger stays zero-sum');
+    const save=serializeCore(core);
+    assert.deepEqual(serializeCore(hydrateCore(structuredClone(save))),save,'a save taken right after the bulldoze hydrates and round-trips');
+  });
+
+  test('7R.6 released commitments settle in their release tick and no tick carries an orphan project',()=>{
+    const core=buildBoundaryConnectedMixedUseCity();
+    const previous=new Map<string,string>();
+    let releases=0;
+    for(let stepped=0;stepped<400;stepped++){
+      core.step(1);
+      const tick=core.clock.tick;
+      const commitments=new Map(core.developerMarket.listCommitments().map((commitment)=>[commitment.awardId,commitment] as const));
+      const projects=core.developmentFinance.snapshot().projects;
+      for(const project of projects)assert.ok(commitments.has(project.awardId),`tick ${tick}: project ${project.awardId} has a live commitment`);
+      for(const awardId of previous.keys()){
+        if(commitments.has(awardId))continue;
+        releases+=1;
+        assert.equal(projects.find((project)=>project.awardId===awardId),undefined,`tick ${tick}: released project ${awardId} is settled in its release tick`);
+      }
+      const postedByDeveloper=new Map<string,number>();
+      for(const project of projects)postedByDeveloper.set(project.developerId,(postedByDeveloper.get(project.developerId)??0)+project.postedDrawCents+project.postedInterestCents);
+      for(const owner of core.realEstate.snapshot().owners)assert.equal(owner.constructionDebtCents,postedByDeveloper.get(owner.ownerId)??0,`tick ${tick}: ${owner.ownerId} construction debt equals its open posted balances`);
+      previous.clear();
+      for(const project of projects)previous.set(project.awardId,project.developerId);
+    }
+    assert.ok(releases>=2,`both reference-city commitments were released and settled in their release ticks (saw ${releases})`);
+  });
+
+  test('7R.6 final cash and debt at completion match the pre-change run exactly',()=>{
+    // Baseline recorded from the run before release-time settlement (same seed and
+    // horizon): settlement only repays earlier, the amounts are the frozen posted
+    // balances either way, so at tick 1500 every cent must still land in the same place.
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1500);
+    const summary=core.developmentFinance.summary(core.clock.tick);
+    assert.equal(summary.admitted,2); assert.equal(summary.completed,2); assert.equal(summary.cancelled,0); assert.equal(summary.activeProjects,0);
+    const owners=new Map(core.realEstate.snapshot().owners.map((owner)=>[owner.ownerId,owner] as const));
+    assert.equal(owners.get('institutional_developer')?.cash,-2316676,'developer cash matches the pre-change final balance');
+    assert.equal(owners.get('institutional_developer')?.constructionDebtCents,0,'no residual construction debt');
+    assert.equal(owners.get('owner:legacy-parcel:0:8:parcel:4,11')?.cash,41349673,'landlord cash matches the pre-change final balance');
+    assert.equal(core.realEstate.snapshot().balances.lenders,-28658983,'lender balance matches the pre-change final balance');
+    assert.equal(core.realEstate.snapshot().balances.households,-10374014,'household balance matches the pre-change final balance');
+    assert.equal(core.realEstate.ledgerTotalCents(),0,'the ledger stays zero-sum');
+  });
+
+  test('7R.6 a V22 project without a live commitment is rejected, however its balances are forged',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const save=serializeCore(core);
+    type ForgeSave={developmentMarket:{commitments:{awardId:string}[]};developmentFinance:{projects:{awardId:string;developerId:string;postedDrawCents:number;postedInterestCents:number}[]};realEstate:{owners:{ownerId:string;constructionDebtCents:number}[]}};
+    const target=save.developmentFinance.projects.find((project)=>project.postedDrawCents+project.postedInterestCents>0)!;
+    assert.ok(target,'a mid-build project carries the balances to forge');
+    assert.ok(target.postedDrawCents>0,'the mid-build project has posted draws to lower');
+    const withoutCommitment=(forged:ForgeSave)=>{forged.developmentMarket.commitments=forged.developmentMarket.commitments.filter((commitment)=>commitment.awardId!==target.awardId);};
+    const forgedProject=(forged:ForgeSave)=>forged.developmentFinance.projects.find((project)=>project.awardId===target.awardId)!;
+    const adjustDebt=(forged:ForgeSave,delta:number)=>{
+      const owner=forged.realEstate.owners.find((item)=>item.ownerId===target.developerId)!;
+      owner.constructionDebtCents+=delta;
+    };
+    const noLiveCommitment=new RegExp(`project ${target.awardId.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')} has no live developer commitment`);
+    // Deleting the commitment alone: the balances still equal the progress targets and
+    // the debt still matches them, so only the missing commitment condemns the save.
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      withoutCommitment(forged);
+      assert.throws(()=>hydrateCore(forged),noLiveCommitment);
+    }
+    // Deleting the commitment and zeroing the project's posted balances and its share
+    // of construction debt, to hide the debt entirely.
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      withoutCommitment(forged);
+      const project=forgedProject(forged);
+      adjustDebt(forged,-(project.postedDrawCents+project.postedInterestCents));
+      project.postedDrawCents=0; project.postedInterestCents=0;
+      assert.throws(()=>hydrateCore(forged),noLiveCommitment);
+    }
+    // Deleting the commitment and lowering the posted balance by one cent, inside what
+    // the old bound for non-live projects allowed, with the debt adjusted to match.
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      withoutCommitment(forged);
+      forgedProject(forged).postedDrawCents-=1;
+      adjustDebt(forged,-1);
+      assert.throws(()=>hydrateCore(forged),noLiveCommitment);
+    }
+    // Deleting every commitment and zeroing every posted balance and construction debt.
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      forged.developmentMarket.commitments=[];
+      for(const project of forged.developmentFinance.projects){project.postedDrawCents=0;project.postedInterestCents=0;}
+      for(const owner of forged.realEstate.owners)owner.constructionDebtCents=0;
+      assert.throws(()=>hydrateCore(forged),/has no live developer commitment/);
+    }
+  });
+
+  test('7R.6 every tick of a bulldozing construction boom hydrates under the strict V22 rules',()=>{
+    const core=buildBoundaryConnectedMixedUseCity();
+    let bulldozed=0;
+    for(let stepped=0;stepped<400;stepped++){
+      core.step(1);
+      if(core.clock.tick===200){
+        const target=core.developmentFinance.snapshot().projects.find((project)=>project.postedDrawCents+project.postedInterestCents>0)!;
+        const commitment=core.developerMarket.listCommitments().find((item)=>item.awardId===target.awardId)!;
+        const building=core.buildings.list().find((item)=>core.buildings.getV2At(item.x,item.y)?.id===commitment.buildingId)!;
+        assert.deepEqual(core.bulldozeAt(building.x,building.y),{ok:true,kind:'building'});
+        bulldozed+=1;
+      }
+      const save=serializeCore(core);
+      const restored=hydrateCore(structuredClone(save));
+      assert.deepEqual(serializeCore(restored),save,`tick ${core.clock.tick}: the save hydrates and round-trips under the strict V22 rules`);
+    }
+    assert.equal(bulldozed,1,'the mid-build bulldoze happened inside the window');
+    assert.equal(core.clock.tick,400,'the old lingering window (ticks 337-399) was serialized at every tick');
+  });
+
 }
 
 // ---- 7R slice 5: planning and approval (7R.8).
@@ -1400,6 +1583,23 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     assert.throws(()=>new PlanningPipeline().restore(badKey as never),/key/);
     const counts=structuredClone(pipeline.snapshot()) as unknown as {filed:number}; counts.filed=0;
     assert.throws(()=>new PlanningPipeline().restore(counts as never),/counts/);
+  });
+
+  test('7R.8 permits lapse on the registry cadence with no intervening awards',()=>{
+    const core=buildBoundaryConnectedMixedUseCity();
+    const filed=core.planning.file(application({lotId:'lot:lapsed'}));
+    assert.equal(core.planning.summary(core.clock.tick).expired,0);
+    // Jump the clock to the exact expiry tick and run only the registry pass
+    // (advanceRealEstate, the 50-tick kernel system): no legacy tick and no
+    // award admission runs, so nothing sweeps through that path.
+    core.clock.restore(filed.expiresTick,1);
+    core.advanceRealEstate();
+    assert.equal(core.planning.entitlement('lot:lapsed','residential_rowhouse',core.clock.tick),undefined,'the expired permit is gone');
+    assert.equal(core.planning.summary(core.clock.tick).expired,1,'expired increments on the cadence sweep');
+    // A second sweep in the same tick (e.g. at award admission) must not double-count.
+    core.planning.sweep(core.clock.tick);
+    core.advanceRealEstate();
+    assert.equal(core.planning.summary(core.clock.tick).expired,1,'sweeping twice in one tick counts the lapse once');
   });
 
   test('7R.8 live awards wait for permits, then build; saves as V18 and V17 migrates with no applications',()=>{
@@ -1514,6 +1714,31 @@ import { serializeCoreV18 } from '../src/save/save.ts';
     assert.throws(()=>new RedevelopmentSafeguards().restore(negative as never),/assistance/);
     const counts=structuredClone(safeguards.snapshot()) as unknown as {approved:number}; counts.approved=0;
     assert.throws(()=>new RedevelopmentSafeguards().restore(counts as never),/counts/);
+  });
+
+  test('7R.9 settle records the clamped payment actually moved',()=>{
+    const ledger=new RealEstateRegistry(); const mortgages=new MortgageBook();
+    const safeguards=new RedevelopmentSafeguards();
+    // A negative posted rent makes the raw assistance negative; the ledger
+    // payment clamps at zero, so the case record and totals must clamp too.
+    safeguards.settle({tick:10,buildingId:'b1',awardId:'award:clamped',developerId:'developer:a',displacedRenters:2,displacedOwners:0,postedRent:-900,askingPrice:0},ledger,mortgages);
+    const clamped=safeguards.caseFor('award:clamped')!;
+    assert.equal(clamped.assistance,0);
+    assert.equal(clamped.buyouts,0);
+    assert.equal(safeguards.summary().assistancePaid,0);
+    assert.equal(safeguards.summary().buyoutsPaid,0);
+    assert.equal(ledger.ledgerTotalCents(),0);
+    // Clamped assistance does not offset a buyout that is actually paid.
+    safeguards.settle({tick:11,buildingId:'b2',awardId:'award:mixed',developerId:'developer:a',displacedRenters:1,displacedOwners:1,postedRent:-900,askingPrice:100_000},ledger,mortgages);
+    const mixed=safeguards.caseFor('award:mixed')!;
+    const buyouts=Math.round(100_000*(1+REDEVELOPMENT_RULES.buyoutPremium)*100);
+    assert.equal(mixed.assistance,0);
+    assert.equal(mixed.buyouts,buyouts);
+    assert.equal(safeguards.summary().buyoutsPaid,buyouts/100);
+    assert.equal(ledger.ownerView('developer:a')!.debt,buyouts/100,'lenders financed exactly the recorded buyout');
+    assert.equal(ledger.ledgerTotalCents(),0);
+    const restored=new RedevelopmentSafeguards(); restored.restore(structuredClone(safeguards.snapshot()));
+    assert.deepEqual(restored.snapshot(),safeguards.snapshot());
   });
 
   test('7R.9 live displacement checks read unit stock; saves as V19 and V18 migrates with no cases',()=>{
