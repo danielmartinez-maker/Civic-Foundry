@@ -853,11 +853,12 @@ def terrain() -> str:
         base = {'grass': PAL['grass'], 'forest': PAL['forest'], 'rock': PAL['rock'], 'water': PAL['water']}[kind]
         sh.body.append(f'<polygon points="{diamond}" fill="{base}"/>')
         if kind == 'water':
-            sh.body.append(f'<polygon points="{diamond}" fill="{sh.linear(shade(base, 1.08), shade(base, 0.92))}"/>')
-            for _ in range(7 if i % 2 else 6):
+            # Leave the shoreline and depth contrast to world-space lighting.
+            sh.body.append(f'<polygon points="{diamond}" fill="{sh.linear(shade(base, 1.015), shade(base, 0.98))}"/>')
+            for _ in range(5 if i % 2 else 4):
                 x, y = rnd.uniform(14, 100), rnd.uniform(14, 52)
                 w = rnd.uniform(10, 22)
-                sh.body.append(f'<path d="M{_f(x)},{_f(y)}q{_f(w / 4)},-2.2 {_f(w / 2)},0t{_f(w / 2)},0" fill="none" stroke="#8fb3c8" stroke-width="1.1" opacity=".55"/>')
+                sh.body.append(f'<path d="M{_f(x)},{_f(y)}q{_f(w / 4)},-2.2 {_f(w / 2)},0t{_f(w / 2)},0" fill="none" stroke="#8fb3c8" stroke-width="1.1" opacity=".34"/>')
             for _ in range(5):
                 x, y = rnd.uniform(20, 108), rnd.uniform(12, 52)
                 sh.body.append(f'<path d="M{_f(x)},{_f(y)}h{_f(rnd.uniform(3, 6))}" stroke="#d6e6ee" stroke-width="1" opacity=".55"/>')

@@ -1,4 +1,5 @@
-import { Application, Container, Graphics, ImageSource, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Application, Container, Graphics, ImageSource, Particle, ParticleContainer, Rectangle, Sprite, Texture } from 'pixi.js';
+import type { Building } from '../../simulation/buildings/BuildingSystem.ts';
 import type { SimulationCore } from '../../simulation/core/SimulationCore.ts';
 import { LEGACY_CELL_SIZE_METERS, type WorldPoint } from '../../world/cadastre/Geometry.ts';
 import type { EconomyOverlayMode } from '../EconomyOverlayLayer.ts';
@@ -7,14 +8,15 @@ import type { TrafficOverlayMode } from '../TrafficOverlayLayer.ts';
 import type { TransitOverlayMode } from '../TransitOverlayLayer.ts';
 import type { UrbanFabricOverlayMode } from '../CadastralOverlayLayer.ts';
 import { PASS_A_ASSET_MANIFEST } from '../assets/PassAAssetManifest.ts';
+import { constructionStageFor, type ConstructionVisualStage } from '../assets/ConstructionVisuals.ts';
 import { IsometricCamera } from '../isometric/IsometricCamera.ts';
-import type { TerrainGrid } from '../../world/terrain/TerrainGrid.ts';
+import type { TerrainCell, TerrainGrid } from '../../world/terrain/TerrainGrid.ts';
 import { AssetRegistry } from '../assets/AssetRegistry.ts';
 import { planManifestFrames, type SpriteAnchor } from '../assets/AssetManifestValidation.ts';
 import type { AssetManifest, AssetManifestEntry } from '../assets/AssetTypes.ts';
-import type { Point } from '../isometric/IsometricProjection.ts';
+import { DEFAULT_ISO_METRICS, type Point } from '../isometric/IsometricProjection.ts';
 import { roadCommands, terrainCommands } from '../passes/GroundRenderPass.ts';
-import { objectCommands, staticSceneSignature } from '../passes/ObjectRenderPass.ts';
+import { objectCommands } from '../passes/ObjectRenderPass.ts';
 import type { BlockStyle, SpriteCommand } from '../passes/RenderOrder.ts';
 import { vehicleCommands } from '../VehicleRenderer.ts';
 
@@ -22,6 +24,46 @@ export type GpuPoint = Readonly<{ x: number; y: number }>;
 export type CellSelection = Readonly<{ x: number; y: number }> | null;
 type RendererWorldSize = Readonly<{ width: number; height: number }>;
 type CellCoord = Readonly<{ x: number; y: number }>;
+type TransportMarkers = ReturnType<SimulationCore['transportation3R']['transportMarkers']>;
+type Parcel = ReturnType<SimulationCore['cadastre']['getParcel']>;
+type Bounds = { left: number; top: number; right: number; bottom: number };
+type SpriteBucket = Bounds & { nodes: Container[]; visible: boolean | null };
+type TerrainChunk = Bounds & {
+  container: Container;
+  tiles: ParticleContainer;
+  surface: Graphics;
+  waterDetail: Graphics;
+};
+type VehicleMotion = Readonly<{ sprite: Sprite; from: Point; to: Point }>;
+
+const EMPTY_PATH: readonly CellCoord[] = [];
+const TERRAIN_CHUNK_SIZE = 16;
+const SPRITE_BUCKET_SIZE = 384;
+const HALF_TILE_WIDTH = DEFAULT_ISO_METRICS.tileWidth / 2;
+const HALF_TILE_HEIGHT = DEFAULT_ISO_METRICS.tileHeight / 2;
+const TILE_EDGES = [
+  { dx: 1, dy: 0, corners: [[.5, -.5], [.5, .5]] },
+  { dx: 0, dy: 1, corners: [[.5, .5], [-.5, .5]] },
+  { dx: -1, dy: 0, corners: [[-.5, .5], [-.5, -.5]] },
+  { dx: 0, dy: -1, corners: [[-.5, -.5], [.5, -.5]] },
+] as const;
+
+function intersects(a: Bounds, b: Bounds): boolean {
+  return a.right >= b.left && a.left <= b.right && a.bottom >= b.top && a.top <= b.bottom;
+}
+
+function terrainTint(cell: TerrainCell, east: TerrainCell, south: TerrainCell): number {
+  if (cell.water) {
+    const shallowness = Math.max(0, Math.min(1, (cell.elevation - 0.15) / 0.17));
+    return (Math.round(116 + 59 * shallowness) << 16)
+      | (Math.round(161 + 60 * shallowness) << 8)
+      | Math.round(205 + 33 * shallowness);
+  }
+  const slope = east.elevation + south.elevation - 2 * cell.elevation;
+  const light = Math.max(0.69, Math.min(1, 0.89 + cell.elevation * 0.14 - slope * 0.65));
+  return (Math.round(255 * light) << 16) | (Math.round(250 * light) << 8) | Math.round(235 * light);
+}
+
 
 type BlockPalette = Readonly<{ top: string; left: string; right: string; outline: string }>;
 
@@ -194,13 +236,17 @@ class GpuSpriteLayer {
   private readonly atlases: GpuAtlasTextures;
   private readonly sprites = new Map<string, Sprite>();
   private readonly inlineFallbacks: Container[] = [];
+  private readonly buckets: Map<string, SpriteBucket> | null;
 
-  constructor(container: Container, atlases: GpuAtlasTextures) {
+  constructor(container: Container, atlases: GpuAtlasTextures, spatialCull = false) {
     this.container = container;
     this.atlases = atlases;
+    this.buckets = spatialCull ? new Map() : null;
   }
 
   get spriteCount(): number { return this.sprites.size; }
+
+  sprite(key: string): Sprite | undefined { return this.sprites.get(key); }
 
   sync(
     commands: readonly SpriteCommand[],
@@ -208,6 +254,7 @@ class GpuSpriteLayer {
     inlineFallback?: (command: SpriteCommand, at: Point) => Container | null,
   ): SpriteCommand[] {
     this.container.removeChildren();
+    this.buckets?.clear();
     for (const fallback of this.inlineFallbacks.splice(0)) fallback.destroy();
     const misses: SpriteCommand[] = [];
     const seen = new Set<string>();
@@ -222,6 +269,8 @@ class GpuSpriteLayer {
         if (inline) {
           this.inlineFallbacks.push(inline);
           this.container.addChild(inline);
+          const h = command.fallback.kind === 'block' ? command.fallback.height : 0;
+          this.index(inline, at, HALF_TILE_WIDTH + 1, HALF_TILE_HEIGHT + h + 1, HALF_TILE_WIDTH + 1, HALF_TILE_HEIGHT + 1);
         }
         continue;
       }
@@ -237,6 +286,11 @@ class GpuSpriteLayer {
       sprite.anchor.set(resolved.anchor.x, resolved.anchor.y);
       sprite.position.set(at.x, at.y);
       this.container.addChild(sprite);
+      if (this.buckets) {
+        const w = resolved.entry.sourceRect.width * SOURCE_ART_SCALE;
+        const h = resolved.entry.sourceRect.height * SOURCE_ART_SCALE;
+        this.index(sprite, at, w * resolved.anchor.x, h * resolved.anchor.y, w * (1 - resolved.anchor.x), h * (1 - resolved.anchor.y));
+      }
     }
 
     for (const [key, sprite] of this.sprites) {
@@ -246,52 +300,103 @@ class GpuSpriteLayer {
     }
     return misses;
   }
+
+  cull(view: Bounds): void {
+    if (!this.buckets) return;
+    for (const bucket of this.buckets.values()) {
+      const visible = intersects(bucket, view);
+      if (visible === bucket.visible) continue;
+      bucket.visible = visible;
+      for (const node of bucket.nodes) node.visible = visible;
+    }
+  }
+
+  // Index drawables without moving them out of painter order. One test per
+  // bucket retains tall sprites whose feet are outside the viewport.
+  private index(node: Container, at: Point, left: number, top: number, right: number, bottom: number): void {
+    if (!this.buckets) return;
+    const key = `${Math.floor(at.x / SPRITE_BUCKET_SIZE)},${Math.floor(at.y / SPRITE_BUCKET_SIZE)}`;
+    let bucket = this.buckets.get(key);
+    if (!bucket) {
+      bucket = { nodes: [], visible: null, left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+      this.buckets.set(key, bucket);
+    }
+    bucket.nodes.push(node);
+    bucket.left = Math.min(bucket.left, at.x - left);
+    bucket.top = Math.min(bucket.top, at.y - top);
+    bucket.right = Math.max(bucket.right, at.x + right);
+    bucket.bottom = Math.max(bucket.bottom, at.y + bottom);
+  }
 }
 
-// Presentation-only facade. Authoritative state remains inside SimulationCore.
-//
-// Scene graph (draw order follows RenderOrder):
-//   scene
-//   ├─ world  (logical map space; pan/zoom is this container's transform)
-//   │   ├─ terrain sprites → terrain primitives (fallback + unbuildable tint)
-//   │   ├─ zoning tint
-//   │   ├─ road sprites → road primitive fallback
-//   │   ├─ objects/construction (sprites and inline fallback blocks, depth-sorted)
-//   │   └─ vehicle sprites → vehicle primitives (fallback + queue markers)
-//   ├─ overlays   (canvas space, redrawn per frame)
-//   └─ selection  (canvas space, redrawn per frame)
-// Terrain/roads/zoning/objects are retained and rebuilt only when their content
-// signature, the camera rotation or the loaded texture set changes.
+// Presentation-only scene. World layers use logical map coordinates, while
+// selection and parcel outlines remain in canvas space for readable strokes.
 export class GpuWorldRenderer {
   readonly canvas: HTMLCanvasElement;
   private readonly camera = new IsometricCamera();
   private readonly application = new Application();
   private readonly assetCatalog = new AssetRegistry(PASS_A_ASSET_MANIFEST);
   private readonly atlases = new GpuAtlasTextures(PASS_A_ASSET_MANIFEST, (source) => this.application.renderer.texture.initSource(source));
-  private readonly scene = new Container();
   private readonly world = new Container();
-  private readonly terrainSprites = new GpuSpriteLayer(new Container(), this.atlases);
-  private readonly terrainLayer = new Graphics();
+  private readonly terrainLayer = new Container();
+  private readonly terrainBase = new Graphics();
   private readonly zoningLayer = new Graphics();
-  private readonly roadSprites = new GpuSpriteLayer(new Container(), this.atlases);
+  private readonly roadSprites = new GpuSpriteLayer(new Container(), this.atlases, true);
   private readonly roadLayer = new Graphics();
-  private readonly objectSprites = new GpuSpriteLayer(new Container(), this.atlases);
+  private readonly shadowLayer = new Graphics();
+  private readonly objectSprites = new GpuSpriteLayer(new Container(), this.atlases, true);
   private readonly vehicleSprites = new GpuSpriteLayer(new Container(), this.atlases);
   private readonly vehicleLayer = new Graphics();
-  private readonly overlayLayer = new Graphics();
+  private readonly overlayTint = new Graphics();
+  private readonly parcelOutline = new Graphics();
   private readonly selectionLayer = new Graphics();
+  private readonly reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private initialized = false;
-  private initializing: Promise<void> | null = null;
+  private readonly initializing: Promise<void>;
+  private previousCore: SimulationCore | null = null;
   private terrainKey: Readonly<{ terrain: TerrainGrid; turn: number; generation: number }> | null = null;
-  private staticKey: string | null = null;
+  private readonly terrainChunks = new Map<number, TerrainChunk>();
+  private terrainTileCount = 0;
+  private visibleTerrainChunks = 0;
   private terrainRebuilds = 0;
   private staticRebuilds = 0;
+  private zoningRebuilds = 0;
+  private objectRebuilds = 0;
+  private renderedFrames = 0;
+  private frameDirty = true;
+  private view: Bounds = { left: 0, top: 0, right: 0, bottom: 0 };
+  private viewWidth = 0;
+  private viewHeight = 0;
+  private zoneRevision = -1;
+  private roadRevision = -1;
+  private buildingRevision = -1;
+  private serviceRevision = -1;
+  private utilityRevision = -1;
+  private depotRevision = -1;
+  private junctions: TransportMarkers['junctions'] | null = null;
+  private crashSignature = '';
+  private constructionTick = -1;
+  private constructionStages: readonly Readonly<{ building: Building; stage: ConstructionVisualStage }>[] = [];
+  private vehicleTick = -1;
+  private vehicleGraphRevision = -1;
+  private vehicleTransitRevision = -1;
+  private vehicleCommands: readonly SpriteCommand[] = [];
+  private vehicleMisses: readonly SpriteCommand[] = [];
+  private vehicleMotions: readonly VehicleMotion[] = [];
+  private vehicleMotionStarted = 0;
+  private vehicleMotionDuration = 0;
+  private vehicleMarkerZoom = 0;
+  private overlayColor: string | null = null;
+  private outlinedParcel: Parcel = undefined;
+  private lastSelected: CellSelection = null;
+  private lastPreviewPath: readonly CellCoord[] = EMPTY_PATH;
   private lastWorldSize: RendererWorldSize | null = null;
   private urbanFabricOverlayMode: UrbanFabricOverlayMode = 'none';
   private urbanFabricSelectedParcelId: string | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
+    this.canvas.addEventListener('webglcontextrestored', () => { this.frameDirty = true; });
     this.initializing = this.initialize();
     void this.initializing.then(() => this.atlases.load());
   }
@@ -344,7 +449,7 @@ export class GpuWorldRenderer {
   }
 
   async preloadAssets(): Promise<void> {
-    await this.ready();
+    await this.initializing;
     await this.atlases.load();
   }
 
@@ -356,12 +461,17 @@ export class GpuWorldRenderer {
   debugSceneStats(): Readonly<Record<string, number>> {
     return Object.freeze({
       atlasGeneration: this.atlases.generation,
-      terrainSprites: this.terrainSprites.spriteCount,
+      terrainSprites: this.terrainTileCount,
+      terrainChunks: this.terrainChunks.size,
+      visibleTerrainChunks: this.visibleTerrainChunks,
       roadSprites: this.roadSprites.spriteCount,
       objectSprites: this.objectSprites.spriteCount,
       vehicleSprites: this.vehicleSprites.spriteCount,
       terrainRebuilds: this.terrainRebuilds,
       staticRebuilds: this.staticRebuilds,
+      zoningRebuilds: this.zoningRebuilds,
+      objectRebuilds: this.objectRebuilds,
+      renderedFrames: this.renderedFrames,
     });
   }
 
@@ -370,40 +480,52 @@ export class GpuWorldRenderer {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     this.application.renderer.resize(Math.round(rect.width), Math.round(rect.height));
+    this.frameDirty = true;
   }
 
   draw(
     core: SimulationCore,
     overlayMode: TrafficOverlayMode,
     selected: CellSelection,
-    previewPath: readonly CellCoord[] = [],
+    previewPath: readonly CellCoord[] = EMPTY_PATH,
     serviceOverlayMode: ServiceOverlayMode = 'none',
     transitOverlayMode: TransitOverlayMode = 'none',
     economyOverlayMode: EconomyOverlayMode = 'none',
     urbanFabricOverlayMode?: UrbanFabricOverlayMode,
     selectedParcelId?: string | null,
   ): void {
-    this.worldSize(core);
+    const size = this.worldSize(core);
     if (!this.initialized) return;
 
-    const pan = this.camera.panOffset;
-    this.world.position.set(pan.x, pan.y);
-    this.world.scale.set(this.camera.zoom);
-    this.overlayLayer.clear();
-    this.selectionLayer.clear();
-    this.syncTerrain(core);
-    this.syncStaticScene(core);
-    this.drawVehicles(core);
-    this.drawOverlayTint(
-      core,
-      overlayMode,
-      serviceOverlayMode,
-      transitOverlayMode,
-      economyOverlayMode,
+    const coreChanged = core !== this.previousCore;
+    this.previousCore = core;
+    const terrainChanged = this.syncTerrain(core, size);
+    const viewChanged = this.syncView(terrainChanged);
+    const staticChanged = this.syncStaticScene(core, size, coreChanged || terrainChanged);
+    if (viewChanged || staticChanged) {
+      this.roadSprites.cull(this.view);
+      this.objectSprites.cull(this.view);
+    }
+    const vehiclesChanged = this.syncVehicles(core, size, coreChanged || terrainChanged, staticChanged);
+    const overlaysChanged = this.syncOverlay(
+      core, size, terrainChanged, viewChanged || coreChanged || terrainChanged,
+      overlayMode, serviceOverlayMode, transitOverlayMode, economyOverlayMode,
       urbanFabricOverlayMode ?? this.urbanFabricOverlayMode,
       selectedParcelId === undefined ? this.urbanFabricSelectedParcelId : selectedParcelId,
     );
-    this.drawSelection(core, selected, previewPath);
+    const selectionChanged = viewChanged || terrainChanged
+      || this.lastSelected !== selected || this.lastPreviewPath !== previewPath;
+    if (selectionChanged) {
+      this.lastSelected = selected;
+      this.lastPreviewPath = previewPath;
+      this.drawSelection(size, selected, previewPath);
+    }
+
+    if (this.frameDirty || viewChanged || terrainChanged || staticChanged || vehiclesChanged || overlaysChanged || selectionChanged) {
+      this.application.render();
+      this.renderedFrames++;
+      this.frameDirty = false;
+    }
   }
 
   private async initialize(): Promise<void> {
@@ -414,32 +536,36 @@ export class GpuWorldRenderer {
       antialias: true,
       autoDensity: true,
       resolution: Math.max(1, window.devicePixelRatio || 1),
-      background: '#0c1648',
+      autoStart: false,
+      background: '#101f2d',
       resizeTo: this.canvas.parentElement ?? window,
     });
 
     this.world.addChild(
-      this.terrainSprites.container,
+      this.terrainBase,
       this.terrainLayer,
       this.zoningLayer,
       this.roadSprites.container,
       this.roadLayer,
+      this.shadowLayer,
       this.objectSprites.container,
       this.vehicleSprites.container,
       this.vehicleLayer,
+      this.overlayTint,
     );
-    this.scene.addChild(this.world, this.overlayLayer, this.selectionLayer);
-    this.application.stage.addChild(this.scene);
+    this.application.stage.addChild(this.world, this.parcelOutline, this.selectionLayer);
     this.initialized = true;
-  }
-
-  private async ready(): Promise<void> {
-    if (this.initializing) await this.initializing;
-    while (!this.initialized) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
   }
 
   private logicalPoint(command: SpriteCommand, size: RendererWorldSize): GpuPoint {
     return this.camera.worldToLogical(command.x, command.y, size);
+  }
+
+  private logicalRect(x1: number, y1: number, x2: number, y2: number, size: RendererWorldSize): readonly GpuPoint[] {
+    return [
+      this.camera.worldToLogical(x1, y1, size), this.camera.worldToLogical(x2, y1, size),
+      this.camera.worldToLogical(x2, y2, size), this.camera.worldToLogical(x1, y2, size),
+    ];
   }
 
   private logicalDiamond(x: number, y: number, size: RendererWorldSize): readonly GpuPoint[] {
@@ -454,60 +580,213 @@ export class GpuWorldRenderer {
     ];
   }
 
-  private syncTerrain(core: SimulationCore): void {
+  private syncView(terrainChanged: boolean): boolean {
+    const { width, height } = this.application.renderer.screen;
+    const pan = this.camera.panOffset;
+    const zoom = this.camera.zoom;
+    const changed = this.viewWidth !== width || this.viewHeight !== height
+      || this.world.x !== pan.x || this.world.y !== pan.y || this.world.scale.x !== zoom;
+    if (!changed && !terrainChanged) return false;
+    this.viewWidth = width;
+    this.viewHeight = height;
+    this.world.position.set(pan.x, pan.y);
+    this.world.scale.set(zoom);
+
+    this.view = {
+      left: -pan.x / zoom, top: -pan.y / zoom,
+      right: (width - pan.x) / zoom, bottom: (height - pan.y) / zoom,
+    };
+    this.visibleTerrainChunks = 0;
+    for (const chunk of this.terrainChunks.values()) {
+      chunk.container.visible = intersects(chunk, this.view);
+      chunk.waterDetail.visible = zoom >= 0.7;
+      if (chunk.container.visible) this.visibleTerrainChunks++;
+    }
+    return changed;
+  }
+
+  private syncTerrain(core: SimulationCore, size: RendererWorldSize): boolean {
     const turn = this.camera.quarterTurns;
     const generation = this.atlases.generation;
     const key = this.terrainKey;
-    if (key && key.terrain === core.terrain && key.turn === turn && key.generation === generation) return;
+    if (key && key.terrain === core.terrain && key.turn === turn && key.generation === generation) return false;
     this.terrainKey = { terrain: core.terrain, turn, generation };
-    this.terrainRebuilds += 1;
-
-    const size = this.worldSize(core);
-    const misses = this.terrainSprites.sync(terrainCommands(core, this.assetCatalog, turn), (command) => this.logicalPoint(command, size));
-    this.terrainLayer.clear();
-    for (const command of misses) {
-      const biome = command.fallback.kind === 'terrain' ? command.fallback.biome : 'grass';
-      this.fillDiamond(this.terrainLayer, this.logicalDiamond(command.x, command.y, size), TERRAIN_COLORS[biome] ?? '#8ea86f', 1, '#1d2929', 0.34);
-    }
-    for (let y = 0; y < core.terrain.height; y += 1) {
-      for (let x = 0; x < core.terrain.width; x += 1) {
-        const terrain = core.terrain.get(x, y);
-        if (!terrain.buildable && !terrain.water) this.fillDiamond(this.terrainLayer, this.logicalDiamond(x, y, size), '#ffffff', 0.08);
+    this.terrainRebuilds++;
+    this.terrainTileCount = 0;
+    this.terrainChunks.clear();
+    for (const child of this.terrainLayer.removeChildren()) child.destroy({ children: true });
+    this.terrainBase.clear();
+    this.fillPolygon(this.terrainBase, this.logicalRect(-0.5, -0.5, size.width - 0.5, size.height - 0.5, size), '#788565', 1);
+    // Underpaint contiguous water so the atlas diamonds' antialiased edges
+    // blend into water even when the tiles rotate or change mip levels.
+    for (let y = 0; y < size.height; y++) {
+      let x = 0;
+      while (x < size.width) {
+        if (!core.terrain.get(x, y).water) { x++; continue; }
+        const start = x++;
+        while (x < size.width && core.terrain.get(x, y).water) x++;
+        this.fillPolygon(this.terrainBase, this.logicalRect(start - 0.5, y - 0.5, x - 0.5, y + 0.5, size), '#356282', 1);
       }
     }
+
+    const columns = Math.ceil(size.width / TERRAIN_CHUNK_SIZE);
+    for (const command of terrainCommands(core, this.assetCatalog, turn)) {
+      const { x, y } = command;
+      const bucket = Math.floor(y / TERRAIN_CHUNK_SIZE) * columns + Math.floor(x / TERRAIN_CHUNK_SIZE);
+      let chunk = this.terrainChunks.get(bucket);
+      if (!chunk) {
+        chunk = this.createTerrainChunk();
+        this.terrainChunks.set(bucket, chunk);
+        this.terrainLayer.addChild(chunk.container);
+      }
+
+      const at = this.logicalPoint(command, size);
+      chunk.left = Math.min(chunk.left, at.x - HALF_TILE_WIDTH - 2);
+      chunk.top = Math.min(chunk.top, at.y - HALF_TILE_HEIGHT - 2);
+      chunk.right = Math.max(chunk.right, at.x + HALF_TILE_WIDTH + 2);
+      chunk.bottom = Math.max(chunk.bottom, at.y + HALF_TILE_HEIGHT + 2);
+
+      const cell = core.terrain.get(x, y);
+      const east = x + 1 < size.width ? core.terrain.get(x + 1, y) : cell;
+      const south = y + 1 < size.height ? core.terrain.get(x, y + 1) : cell;
+      const texture = this.atlases.texture(command.assetId);
+      const shoreEdges = this.drawTerrainEdges(core.terrain, size, chunk.surface, x, y, cell.water);
+      if (texture) {
+        chunk.tiles.addParticle(new Particle({
+          texture: texture.texture,
+          x: at.x, y: at.y,
+          anchorX: texture.anchor.x, anchorY: texture.anchor.y,
+          scaleX: SOURCE_ART_SCALE, scaleY: SOURCE_ART_SCALE,
+          tint: terrainTint(cell, east, south),
+        }));
+        this.terrainTileCount++;
+      } else {
+        if (!this.atlases.hasEntry(command.assetId)) this.atlases.noteMissingEntry(command.assetId);
+        const biome = command.fallback.kind === 'terrain' ? command.fallback.biome : 'grass';
+        // Draw fallback tiles behind the shoreline geometry, just like atlas tiles.
+        this.fillDiamond(this.terrainBase, this.logicalDiamond(x, y, size), TERRAIN_COLORS[biome] ?? '#8ea86f', 1, '#263a3c', 0.34);
+      }
+
+      if (!cell.buildable && !cell.water) this.fillDiamond(chunk.surface, this.logicalDiamond(x, y, size), '#e6d7b1', 0.10);
+      if (cell.water && ((x * 13 + y * 29) % 11) < 3) {
+        const length = 4 + ((x * 7 + y * 3) % 9);
+        chunk.waterDetail.moveTo(at.x - length, at.y - 1).lineTo(at.x + length, at.y - 1)
+          .stroke({ color: '#c1f5eb', alpha: shoreEdges ? 0.45 : 0.23, width: 1 });
+        chunk.waterDetail.moveTo(at.x - length / 3, at.y + 3).lineTo(at.x + length / 2, at.y + 3)
+          .stroke({ color: '#a5e4df', alpha: 0.21, width: 1 });
+      }
+    }
+    return true;
   }
 
-  private syncStaticScene(core: SimulationCore): void {
-    const turn = this.camera.quarterTurns;
-    const signature = `${this.atlases.generation}#${staticSceneSignature(core, turn)}`;
-    if (signature === this.staticKey) return;
-    this.staticKey = signature;
-    this.staticRebuilds += 1;
-    const size = this.worldSize(core);
+  private createTerrainChunk(): TerrainChunk {
+    const container = new Container();
+    const tiles = new ParticleContainer({ dynamicProperties: { position: false } });
+    const surface = new Graphics();
+    const waterDetail = new Graphics();
+    container.addChild(tiles, surface, waterDetail);
+    return { container, tiles, surface, waterDetail, left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  }
 
-    this.zoningLayer.clear();
-    for (const zone of core.zoning.list()) {
-      this.fillDiamond(this.zoningLayer, this.logicalDiamond(zone.x, zone.y, size), ZONE_COLORS[zone.zone] ?? '#ffffff', 0.28);
+  private drawTerrainEdges(
+    terrain: TerrainGrid, size: RendererWorldSize, surface: Graphics, x: number, y: number, water: boolean,
+  ): number {
+    let shoreEdges = 0;
+    for (const { dx, dy, corners: [[ax, ay], [bx, by]] } of TILE_EDGES) {
+      const nx = x + dx;
+      const ny = y + dy;
+      const inBounds = terrain.inBounds(nx, ny);
+      if (inBounds && (!water || terrain.get(nx, ny).water)) continue;
+      const a = this.camera.worldToLogical(x + ax, y + ay, size);
+      const b = this.camera.worldToLogical(x + bx, y + by, size);
+      const center = this.camera.worldToLogical(x, y, size);
+      if (inBounds) {
+        shoreEdges++;
+        // Keep the shallow bank and foam on the water side of the shared edge.
+        const x1 = a.x * .80 + center.x * .20, y1 = a.y * .80 + center.y * .20;
+        const x2 = b.x * .80 + center.x * .20, y2 = b.y * .80 + center.y * .20;
+        surface.poly([a.x, a.y, b.x, b.y, x2, y2, x1, y1])
+          .fill({ color: '#65bdad', alpha: 0.52 });
+        surface.moveTo(x1, y1).lineTo(x2, y2)
+          .stroke({ color: '#dcf7d7', alpha: 0.66, width: 1.2 });
+      } else if ((a.y + b.y) / 2 > center.y) {
+        const base = 13;
+        this.terrainBase.poly([a.x, a.y, b.x, b.y, b.x, b.y + base, a.x, a.y + base])
+          .fill(water ? '#174255' : a.y < b.y ? '#635340' : '#413c37');
+        this.terrainBase.moveTo(a.x, a.y + 5).lineTo(b.x, b.y + 5)
+          .stroke({ color: water ? '#499392' : '#ab8b63', alpha: .62, width: 2 });
+      }
+    }
+    return shoreEdges;
+  }
+
+  private syncStaticScene(core: SimulationCore, size: RendererWorldSize, reset: boolean): boolean {
+    const roadsChanged = reset || this.roadRevision !== core.roads.geometryRevision;
+    const zoningChanged = reset || this.zoneRevision !== core.zoning.cellRevision;
+    const markers = core.transportation3R.transportMarkers();
+    const crashes = markers.crashes.map(({ id, x, y, severity }) => `${id}:${x},${y}:${severity}`).join('|');
+    const tick = core.clock.tick;
+    const stageChanged = this.constructionTick !== tick
+      && this.constructionStages.some(({ building, stage }) => constructionStageFor(building, tick) !== stage);
+    this.constructionTick = tick;
+    const objectsChanged = roadsChanged || stageChanged || this.buildingRevision !== core.buildings.legacyRevision
+      || this.serviceRevision !== core.services.revision || this.utilityRevision !== core.utilities.facilityRevision
+      || this.depotRevision !== core.transitFleet.depotRevision || this.junctions !== markers.junctions
+      || this.crashSignature !== crashes;
+
+    if (zoningChanged) {
+      this.zoneRevision = core.zoning.cellRevision;
+      this.zoningRebuilds++;
+      this.zoningLayer.clear();
+      for (const zone of core.zoning.list()) {
+        this.fillDiamond(this.zoningLayer, this.logicalDiamond(zone.x, zone.y, size), ZONE_COLORS[zone.zone] ?? '#ffffff', 0.28);
+      }
     }
 
-    const roadMisses = this.roadSprites.sync(roadCommands(core, turn), (command) => this.logicalPoint(command, size));
-    this.roadLayer.clear();
-    for (const command of roadMisses) {
-      const roadType = command.fallback.kind === 'road' ? command.fallback.roadType : 'local';
-      const polygon = this.logicalDiamond(command.x, command.y, size);
-      this.fillDiamond(this.roadLayer, polygon, ROAD_COLORS[roadType] ?? '#66584f', 1, '#c5b7a7', 0.12);
-      const center = this.camera.worldToLogical(command.x, command.y, size);
-      this.roadLayer
-        .moveTo(center.x - 7.7, center.y)
-        .lineTo(center.x + 7.7, center.y)
-        .stroke({ color: '#d8d1c8', alpha: 0.2, width: 1 });
+    if (roadsChanged) {
+      this.roadRevision = core.roads.geometryRevision;
+      this.roadLayer.clear();
+      const misses = this.roadSprites.sync(roadCommands(core, this.camera.quarterTurns), (command) => this.logicalPoint(command, size));
+      for (const command of misses) {
+        const roadType = command.fallback.kind === 'road' ? command.fallback.roadType : 'local';
+        this.fillDiamond(this.roadLayer, this.logicalDiamond(command.x, command.y, size), ROAD_COLORS[roadType] ?? '#66584f', 1, '#c5b7a7', 0.12);
+        const center = this.logicalPoint(command, size);
+        this.roadLayer.moveTo(center.x - 7.7, center.y).lineTo(center.x + 7.7, center.y)
+          .stroke({ color: '#d8d1c8', alpha: 0.2, width: 1 });
+      }
     }
 
-    this.objectSprites.sync(
-      objectCommands(core, this.assetCatalog, turn),
-      (command) => this.logicalPoint(command, size),
-      (command) => this.blockFallback(command, size),
-    );
+    if (objectsChanged) {
+      this.buildingRevision = core.buildings.legacyRevision;
+      this.serviceRevision = core.services.revision;
+      this.utilityRevision = core.utilities.facilityRevision;
+      this.depotRevision = core.transitFleet.depotRevision;
+      this.junctions = markers.junctions;
+      this.crashSignature = crashes;
+      this.constructionStages = core.buildings.list().filter((building) => building.status === 'construction')
+        .map((building) => ({ building, stage: constructionStageFor(building, tick) }));
+      this.objectRebuilds++;
+      const commands = objectCommands(core, this.assetCatalog, this.camera.quarterTurns);
+      this.drawBuildingShadows(commands, size);
+      this.objectSprites.sync(commands, (command) => this.logicalPoint(command, size), (command) => this.blockFallback(command, size));
+    }
+
+    if (!zoningChanged && !roadsChanged && !objectsChanged) return false;
+    this.staticRebuilds++;
+    return true;
+  }
+
+  private drawBuildingShadows(commands: readonly SpriteCommand[], size: RendererWorldSize): void {
+    this.shadowLayer.clear();
+    for (const command of commands) {
+      if (command.fallback.kind !== 'block') continue;
+      const { x, y } = this.logicalPoint(command, size);
+      const reach = command.fallback.height * 0.82;
+      this.shadowLayer.poly([
+        x - 22, y + 4, x - 3, y - 10, x + reach + 18, y + 3, x + reach, y + 13, x + 2, y + 15,
+      ]).fill({ color: '#192e3a', alpha: .24 });
+      this.shadowLayer.ellipse(x + 4, y + 4, 23, 8).fill({ color: '#192e3a', alpha: .26 });
+    }
   }
 
   private blockFallback(command: SpriteCommand, size: RendererWorldSize): Graphics | null {
@@ -525,84 +804,114 @@ export class GpuWorldRenderer {
     return graphics;
   }
 
-  private drawVehicles(core: SimulationCore): void {
-    const size = this.worldSize(core);
-    const commands = vehicleCommands(core, this.assetCatalog, this.camera.quarterTurns);
-    const misses = new Set(this.vehicleSprites.sync(commands, (command) => this.logicalPoint(command, size)));
+  private syncVehicles(core: SimulationCore, size: RendererWorldSize, reset: boolean, sceneChanged: boolean): boolean {
+    const tick = core.clock.tick;
+    const graphRevision = core.transportationGraph.revision;
+    const transitRevision = core.transit.revision;
+    const now = performance.now();
+    let changed = false;
+    let markersChanged = false;
+    if (reset || sceneChanged || tick !== this.vehicleTick || graphRevision !== this.vehicleGraphRevision
+      || transitRevision !== this.vehicleTransitRevision) {
+      const commands = vehicleCommands(core, this.assetCatalog, this.camera.quarterTurns);
+      const motions: VehicleMotion[] = [];
+      const interpolate = !reset && tick === this.vehicleTick + 1 && core.clock.speed > 0 && !this.reduceMotion.matches;
+      this.vehicleMisses = this.vehicleSprites.sync(commands, (command) => {
+        const to = this.logicalPoint(command, size);
+        const sprite = interpolate && !command.queued ? this.vehicleSprites.sprite(command.key) : undefined;
+        if (sprite && this.atlases.texture(command.assetId)) {
+          const from = { x: sprite.x, y: sprite.y };
+          const distance = Math.hypot(to.x - from.x, to.y - from.y);
+          if (distance > 0.01 && distance <= DEFAULT_ISO_METRICS.tileWidth * 1.5) motions.push({ sprite, from, to });
+        }
+        return to;
+      });
+      this.vehicleMotions = motions;
+      this.vehicleMotionStarted = now;
+      this.vehicleMotionDuration = 100 / Math.max(1, core.clock.speed);
+      this.vehicleTick = tick;
+      this.vehicleGraphRevision = graphRevision;
+      this.vehicleTransitRevision = transitRevision;
+      changed = this.vehicleCommands.length > 0 || commands.length > 0;
+      markersChanged = changed;
+      this.vehicleCommands = commands;
+    }
+
+    if (this.vehicleMotions.length > 0) {
+      const phase = core.clock.speed === 0 || this.reduceMotion.matches
+        ? 1 : Math.min(1, (now - this.vehicleMotionStarted) / this.vehicleMotionDuration);
+      for (const { sprite, from, to } of this.vehicleMotions) {
+        sprite.position.set(from.x + (to.x - from.x) * phase, from.y + (to.y - from.y) * phase);
+      }
+      if (phase === 1) this.vehicleMotions = [];
+      changed = true;
+    }
+
+    if (markersChanged || this.vehicleMarkerZoom !== this.camera.zoom) {
+      this.drawVehicleMarkers(size);
+    }
+    return changed;
+  }
+
+  private drawVehicleMarkers(size: RendererWorldSize): void {
+    this.vehicleMarkerZoom = this.camera.zoom;
     this.vehicleLayer.clear();
-    for (const command of commands) {
-      const point = this.camera.worldToLogical(command.x, command.y, size);
+    const misses = new Set(this.vehicleMisses);
+    for (const command of this.vehicleCommands) {
       if (misses.has(command) && command.fallback.kind === 'vehicle') {
-        this.vehicleLayer
-          .circle(point.x, point.y - 2, Math.max(1.5 / this.camera.zoom, command.fallback.radius))
-          .fill({ color: command.fallback.color, alpha: 0.96 })
-          .stroke({ color: '#1d2528', alpha: 0.75, width: 1 });
+        const point = this.logicalPoint(command, size);
+        this.vehicleLayer.circle(point.x, point.y - 2, Math.max(1.5 / this.camera.zoom, command.fallback.radius))
+          .fill({ color: command.fallback.color, alpha: 0.96 }).stroke({ color: '#1d2528', alpha: 0.75, width: 1 });
       } else if (command.queued && this.camera.zoom >= 0.8) {
+        const point = this.logicalPoint(command, size);
         this.vehicleLayer.circle(point.x, point.y - 7, 2).fill({ color: '#ffd166' });
       }
     }
   }
 
-  private drawOverlayTint(
-    core: SimulationCore,
-    traffic: TrafficOverlayMode,
-    service: ServiceOverlayMode,
-    transit: TransitOverlayMode,
-    economy: EconomyOverlayMode,
-    urbanFabric: UrbanFabricOverlayMode,
-    selectedParcelId: string | null,
-  ): void {
-    const activeColor = traffic !== 'none'
-      ? OVERLAY_COLORS.traffic
-      : service !== 'none'
-        ? OVERLAY_COLORS.service
-        : transit !== 'none'
-          ? OVERLAY_COLORS.transit
-          : economy !== 'none'
-            ? OVERLAY_COLORS.economy
-            : urbanFabric !== 'none'
-              ? OVERLAY_COLORS.urbanFabric
-              : null;
-    if (!activeColor) return;
-
-    const size = this.worldSize(core);
-    for (let y = 0; y < core.terrain.height; y += 1) {
-      for (let x = 0; x < core.terrain.width; x += 1) {
-        this.fillDiamond(this.overlayLayer, this.camera.tilePolygon(x, y, size), activeColor, 0.055);
+  private syncOverlay(
+    core: SimulationCore, size: RendererWorldSize, boundsChanged: boolean, viewChanged: boolean,
+    traffic: TrafficOverlayMode, service: ServiceOverlayMode, transit: TransitOverlayMode,
+    economy: EconomyOverlayMode, urbanFabric: UrbanFabricOverlayMode, selectedParcelId: string | null,
+  ): boolean {
+    const activeColor = traffic !== 'none' ? OVERLAY_COLORS.traffic
+      : service !== 'none' ? OVERLAY_COLORS.service
+        : transit !== 'none' ? OVERLAY_COLORS.transit
+          : economy !== 'none' ? OVERLAY_COLORS.economy
+            : urbanFabric !== 'none' ? OVERLAY_COLORS.urbanFabric : null;
+    const tintChanged = activeColor !== this.overlayColor || (activeColor !== null && boundsChanged);
+    if (tintChanged) {
+      this.overlayColor = activeColor;
+      this.overlayTint.clear();
+      if (activeColor) {
+        // The existing wash covers every tile uniformly. The union of their
+        // diamonds is exactly this quadrilateral, at any camera rotation.
+        const points = this.logicalRect(-0.5, -0.5, size.width - 0.5, size.height - 0.5, size);
+        this.fillPolygon(this.overlayTint, points, activeColor, 0.055);
       }
     }
-
-    if (urbanFabric !== 'none' && selectedParcelId && core.cadastre.getParcel(selectedParcelId)) {
-      const points = core.cadastre
-        .parcelPolygon(selectedParcelId)
-        .map((point) => this.worldMetersToCanvas(point, core));
-      if (points.length >= 3) this.strokePolygon(this.overlayLayer, points, '#ffe7f7', 3, 0.95);
+    const parcel = urbanFabric !== 'none' && selectedParcelId ? core.cadastre.getParcel(selectedParcelId) : undefined;
+    const outlineChanged = parcel !== this.outlinedParcel || (parcel !== undefined && viewChanged);
+    if (outlineChanged) {
+      this.outlinedParcel = parcel;
+      this.parcelOutline.clear();
+      if (parcel && selectedParcelId) {
+        const points = core.cadastre.parcelPolygon(selectedParcelId).map((point) => this.worldMetersToCanvas(point, core));
+        if (points.length >= 3) this.strokePolygon(this.parcelOutline, points, '#ffe7f7', 3, 0.95);
+      }
     }
+    return tintChanged || outlineChanged;
   }
 
-  private drawSelection(core: SimulationCore, selected: CellSelection, previewPath: readonly CellCoord[]): void {
-    const size = this.worldSize(core);
+  private drawSelection(size: RendererWorldSize, selected: CellSelection, previewPath: readonly CellCoord[]): void {
+    this.selectionLayer.clear();
     for (const cell of previewPath) {
-      this.fillDiamond(
-        this.selectionLayer,
-        this.camera.tilePolygon(cell.x, cell.y, size),
-        '#f5c45f',
-        0.3,
-        '#ffe29a',
-        0.7,
-        Math.max(1, 1.5 * this.camera.zoom),
-      );
+      this.fillDiamond(this.selectionLayer, this.camera.tilePolygon(cell.x, cell.y, size),
+        '#f5c45f', 0.3, '#ffe29a', 0.7, Math.max(1, 1.5 * this.camera.zoom));
     }
     if (!selected) return;
-    this.fillDiamond(
-      this.selectionLayer,
-      this.camera.tilePolygon(selected.x, selected.y, size),
-      '#ffffff',
-      0.08,
-      '#ffffff',
-      0.95,
-      Math.max(1.5, 2 * this.camera.zoom),
-    );
+    this.fillDiamond(this.selectionLayer, this.camera.tilePolygon(selected.x, selected.y, size),
+      '#ffffff', 0.08, '#ffffff', 0.95, Math.max(1.5, 2 * this.camera.zoom));
   }
 
   private fillDiamond(
@@ -646,8 +955,9 @@ export class GpuWorldRenderer {
   }
 
   private worldSize(core: SimulationCore): RendererWorldSize {
-    const size = { width: core.terrain.width, height: core.terrain.height };
-    this.lastWorldSize = size;
-    return size;
+    const last = this.lastWorldSize;
+    if (last?.width === core.terrain.width && last.height === core.terrain.height) return last;
+    this.lastWorldSize = { width: core.terrain.width, height: core.terrain.height };
+    return this.lastWorldSize;
   }
 }

@@ -12,6 +12,9 @@ export class ZoningSystem {
   private readonly roads: RoadSystem;
   private readonly zones = new Map<string, ZonedCell>();
   private readonly parcelAssignments = new Map<string, ParcelZoningAssignment>();
+  private cellRevisionValue = 0;
+
+  get cellRevision(): number { return this.cellRevisionValue; }
 
   constructor(terrain: TerrainGrid, roads: RoadSystem) {
     this.terrain = terrain;
@@ -22,14 +25,18 @@ export class ZoningSystem {
     let painted = 0;
     for (const coord of coords) {
       if (!this.terrain.isBuildable(coord.x, coord.y) || this.roads.has(coord.x, coord.y)) continue;
-      this.zones.set(cellKey(coord.x, coord.y), { x: coord.x, y: coord.y, zone });
+      const key = cellKey(coord.x, coord.y);
+      if (this.zones.get(key)?.zone !== zone) {
+        this.zones.set(key, { x: coord.x, y: coord.y, zone });
+        this.cellRevisionValue++;
+      }
       painted++;
     }
     return { painted };
   }
 
   clear(x: number, y: number): void {
-    this.zones.delete(cellKey(x, y));
+    if (this.zones.delete(cellKey(x, y))) this.cellRevisionValue++;
   }
 
   get(x: number, y: number): ZoneType | undefined {
@@ -41,6 +48,7 @@ export class ZoningSystem {
   }
 
   restore(cells: readonly ZonedCell[]): void {
+    this.cellRevisionValue++;
     this.zones.clear();
     for (const cell of cells) {
       if (!this.terrain.isBuildable(cell.x, cell.y) || this.roads.has(cell.x, cell.y)) throw new Error('invalid restored zoning cell');

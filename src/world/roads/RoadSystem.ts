@@ -16,6 +16,10 @@ export class RoadSystem {
   private readonly cells = new Map<string, RoadCell>();
   private costMultiplierAt: (x: number, y: number) => number;
   revision = 0;
+  private geometryRevisionValue = 0;
+
+  /** Monotonic even when an authoritative restore rewinds the routing revision. */
+  get geometryRevision(): number { return this.geometryRevisionValue; }
 
   constructor(terrain: TerrainGrid, costMultiplierAt: (x: number, y: number) => number = () => 1) {
     this.terrain = terrain;
@@ -57,6 +61,7 @@ export class RoadSystem {
     if (!treasury.tryDebit(cost, `Build ${type} road`)) return { ok: false, cost, reason: 'insufficient funds' };
     for (const coord of newCoords) this.cells.set(cellKey(coord.x, coord.y), { x: coord.x, y: coord.y, type });
     this.revision++;
+    this.geometryRevisionValue++;
     return { ok: true, cost };
   }
 
@@ -66,6 +71,7 @@ export class RoadSystem {
     if (!existing) return undefined;
     this.cells.delete(key);
     this.revision++;
+    this.geometryRevisionValue++;
     return existing;
   }
 
@@ -74,6 +80,7 @@ export class RoadSystem {
   }
 
   restore(cells: readonly RoadCell[], revision: number): void {
+    this.geometryRevisionValue++;
     this.cells.clear();
     for (const cell of cells) {
       if (!this.terrain.isBuildable(cell.x, cell.y)) throw new Error('invalid restored road cell');

@@ -92,10 +92,12 @@ def main() -> None:
           const { SimulationCore } = await import('http://civic.test/src/simulation/core/SimulationCore.js');
           const { TerrainGrid } = await import('http://civic.test/src/world/terrain/TerrainGrid.js');
           const app=window.__civicApp,width=40,height=24;
-          const cells=Array.from({length:width*height},(_,i)=>({
-            elevation:.5, water:false, buildable:true,
-            biome: (i%37===0?'forest':i%53===0?'rock':'grass')
-          }));
+          const cells=Array.from({length:width*height},(_,i)=>{
+            const x=i%width,y=Math.floor(i/width);
+            const water=x<2 || (y<4 && x<12);
+            return {elevation:water ? 0.20+x*.006 : 0.45+.12*Math.sin(x*.34)*Math.cos(y*.3),
+              water,buildable:!water,biome: water?'water':i%37===0?'forest':i%53===0?'rock':'grass'};
+          });
           app.core=new SimulationCore({terrain:new TerrainGrid(width,height,cells),seed:5150,startingFunds:5000000});
           app.core.clock.setSpeed(0);
           const rows=[6,10,14,18];
@@ -138,6 +140,7 @@ def main() -> None:
         }
         """)
 
+        capture(page, "waterfront.png", 5, 4)
         capture(page, "suburban_edge.png", 6, 5)
         capture(page, "urban_mixed_density.png", 15, 7)
         capture(page, "dense_core.png", 26, 9)
@@ -159,7 +162,7 @@ def main() -> None:
     if errors:
         raise AssertionError("browser errors: " + repr(errors))
     expected = {
-        "suburban_edge.png", "urban_mixed_density.png", "dense_core.png", "industrial_logistics.png",
+        "waterfront.png", "suburban_edge.png", "urban_mixed_density.png", "dense_core.png", "industrial_logistics.png",
         "civic_cluster.png", "construction.png", "traffic_freight.png", "overlay.png",
     }
     assert {p.name for p in OUTPUT.glob("*.png")} >= expected
