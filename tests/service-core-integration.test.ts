@@ -8,6 +8,13 @@ import { EconomySystem } from '../src/simulation/economy/EconomySystem.ts';
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { DemandSystem } from '../src/simulation/demand/DemandSystem.ts';
 import type { Building } from '../src/simulation/buildings/BuildingSystem.ts';
+import { LegacySimulationCore } from '../src/simulation/core/LegacySimulationCore.ts';
+import {
+  LANDFILL_VOLUME,
+  MAX_CLASS_SIZE,
+  validateCivicInstitutions,
+  type CivicInstitutionsConsistencyInput,
+} from '../src/simulation/services/ServiceFacilitySystem.ts';
 
 function flatTerrain(width = 32, height = 18): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -249,14 +256,14 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(staff(), 6, 'commuters alone never exceed half the required staff (6 of 12)');
   });
 
-  test('4R: fleet condition 39 takes vehicles out of service, 40 does not — exact counts for fleets of two and three', () => {
+  test('4R: fleet condition 39 takes half (rounded down) out of service, 40 does not — exact counts for fleets of one, two and three', () => {
     const { core, stationId } = stationCity();
     const station = () => core.civicInstitutions.view(core.services.getFacility(stationId)!);
     withStaff(core, stationId, 12, 100, 40);
     assert.equal(station().fleetSize, 2);
     assert.equal(station().vehiclesInService, 2, 'at 40% the whole crewed fleet is in service');
     withStaff(core, stationId, 12, 100, 39);
-    assert.equal(station().vehiclesInService, 1, 'below 40% half of a two-vehicle fleet is out of service');
+    assert.equal(station().vehiclesInService, 1, 'below 40% floor(2/2) of a two-vehicle fleet is out of service');
 
     const hospitalCity = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 22 });
     hospitalCity.buildRoad(Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
@@ -267,8 +274,18 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(hospital().fleetSize, 3);
     assert.equal(hospital().vehiclesInService, 3, 'at 40% all three ambulances are in service');
     withStaff(hospitalCity, hospitalId, 40, 100, 39);
-    // The code removes ceil(3/2) = 2 vehicles, not a literal half of three.
-    assert.equal(hospital().vehiclesInService, 1, 'below 40% two of three ambulances are out of service');
+    assert.equal(hospital().vehiclesInService, 2, 'below 40% floor(3/2) of three ambulances is out of service, leaving two');
+
+    const clinicCity = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 22 });
+    clinicCity.buildRoad(Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
+    assert.equal(clinicCity.placeServiceFacility('clinic', 5, 7).ok, true);
+    const clinicId = clinicCity.services.listFacilities()[0]!.id;
+    const clinic = () => clinicCity.civicInstitutions.view(clinicCity.services.getFacility(clinicId)!);
+    withStaff(clinicCity, clinicId, 14, 100, 40);
+    assert.equal(clinic().fleetSize, 1);
+    assert.equal(clinic().vehiclesInService, 1, 'at 40% the single ambulance is in service');
+    withStaff(clinicCity, clinicId, 14, 100, 39);
+    assert.equal(clinic().vehiclesInService, 1, 'below 40% floor(1/2) is zero, so a single-vehicle clinic keeps its ambulance');
   });
 }
 
@@ -359,6 +376,31 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(healthcare.stays[0]!.releaseTick, 110, 'the earlier group took the bed (severity 0 stay of 100 ticks from tick 10)');
     assert.equal(healthcare.waiting[0]!.arrivedTick, 10, 'the later group is still waiting');
     assert.equal(healthcare.waiting[0]!.stayTicks, 300);
+  });
+
+  test('4R.2: intake serves by arrivedTick even when a later-arriving group was admitted first', () => {
+    const { core, facilityId } = institutionCity('clinic', 1);
+    const clinic = core.services.getFacility(facilityId)!;
+    assert.equal(core.civicInstitutions.intakeView(clinic).beds, 1, 'one free bed for the two groups');
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 10, 1), true, 'the later-arriving group is admitted first');
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 0, 0), true, 'the earlier-arriving group is admitted second');
+    core.civicInstitutions.advanceIntake(10);
+    assert.deepEqual(core.civicInstitutions.intakeView(clinic), { beds: 1, occupiedBeds: 1, waitingPatients: 1 });
+    const healthcare = core.civicInstitutions.snapshot().healthcare!;
+    assert.equal(healthcare.admitted, 1);
+    assert.equal(healthcare.stays[0]!.releaseTick, 110, 'the earlier arrival took the bed (severity 0 stay of 100 ticks from tick 10)');
+    assert.equal(healthcare.waiting[0]!.arrivedTick, 10, 'the later arrival is still waiting');
+    assert.equal(healthcare.waiting[0]!.stayTicks, 300);
+
+    const tie = institutionCity('clinic', 1);
+    const tieClinic = tie.core.services.getFacility(tie.facilityId)!;
+    assert.equal(tie.core.civicInstitutions.admitAmbulancePatient(tie.facilityId, 5, 0), true, 'first of two same-tick arrivals');
+    assert.equal(tie.core.civicInstitutions.admitAmbulancePatient(tie.facilityId, 5, 1), true, 'second of two same-tick arrivals');
+    tie.core.civicInstitutions.advanceIntake(5);
+    assert.deepEqual(tie.core.civicInstitutions.intakeView(tieClinic), { beds: 1, occupiedBeds: 1, waitingPatients: 1 });
+    const tieHealthcare = tie.core.civicInstitutions.snapshot().healthcare!;
+    assert.equal(tieHealthcare.stays[0]!.releaseTick, 105, 'equal arrival ticks keep insertion order: the first admitted took the bed');
+    assert.equal(tieHealthcare.waiting[0]!.stayTicks, 300, 'the second same-tick arrival is still waiting');
   });
 
   test('4R.2: a patient with no staffed bed leaves untreated at exactly 240 ticks of waiting, not at 239', () => {
@@ -519,5 +561,212 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(open!.landfillUsed, 6, 'hauled 6 per tick and landfilled on arrival');
     assert.equal(open!.intake, 6);
     assert.throws(() => core.civicInstitutions.restore({ ...snapshot, waste: { facilities: [{ facilityId: ids[0]!, intake: 0, residue: 0, landfillUsed: 150_001 }], recycled: 0, landfilled: 0 } }), /landfillUsed/);
+  });
+}
+
+// ---- 4R kernel invariant: civic-institutions-consistent.
+{
+  type DeepMutable<T> = T extends readonly unknown[]
+    ? DeepMutable<T[number]>[]
+    : T extends object
+      ? { -readonly [K in keyof T]: DeepMutable<T[K]> }
+      : T;
+
+  function operatingCity(): SimulationCore {
+    const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 24 });
+    core.buildRoad(Array.from({ length: 22 }, (_, i) => ({ x: i + 2, y: 9 })), 'collector');
+    core.buildings.restore([home('home-a', 18, 8), home('home-b', 20, 8), { ...home('shop', 16, 8), zone: 'commercial' }]);
+    core.population.restore(120);
+    core.transportationGraph.rebuildIfNeeded(core.roads);
+    assert.equal(core.placeUtility('power', 21, 8).ok, true);
+    assert.equal(core.placeUtility('water', 22, 8).ok, true);
+    for (const [type, x] of [['fire_station', 3], ['police_station', 5], ['clinic', 7], ['hospital', 9], ['elementary_school', 11], ['landfill', 13], ['recycling_center', 15]] as const) {
+      assert.equal(core.placeServiceFacility(type, x, 8).ok, true, `${type} placed`);
+    }
+    core.step(300);
+    return core;
+  }
+
+  function consistencyInput(core: SimulationCore): CivicInstitutionsConsistencyInput {
+    const facilities = core.services.listFacilities();
+    // Snapshot first: it syncs one record per placed facility, which the views then read.
+    const institutions = core.civicInstitutions.snapshot();
+    return {
+      facilities,
+      institutions,
+      views: facilities.map((facility) => core.civicInstitutions.view(facility)),
+      vehicles: core.serviceVehicles.listVehicles(),
+      jobs: core.serviceDispatch.listJobs(),
+      schoolEnrollment: facilities
+        .filter((facility) => facility.department === 'education')
+        .map((facility) => ({ facilityId: facility.id, enrolled: core.education.enrolledAt(facility.id) })),
+    };
+  }
+
+  let live: { core: SimulationCore; input: CivicInstitutionsConsistencyInput } | undefined;
+  function operating(): { core: SimulationCore; input: CivicInstitutionsConsistencyInput } {
+    live ??= (() => {
+      const core = operatingCity();
+      return { core, input: consistencyInput(core) };
+    })();
+    return live;
+  }
+
+  function corruptedInput(): DeepMutable<CivicInstitutionsConsistencyInput> {
+    return structuredClone(operating().input) as DeepMutable<CivicInstitutionsConsistencyInput>;
+  }
+
+  function ensureTwoJobs(input: DeepMutable<CivicInstitutionsConsistencyInput>): void {
+    const jobs = input.jobs as Array<{ id: string; status: string; assignedVehicleId?: string; assignedFacilityId?: string }>;
+    assert.ok(jobs.length > 0, 'operating city must have service jobs to clone');
+    while (jobs.length < 2) jobs.push({ ...jobs[0]!, id: `${jobs[0]!.id}-clone-${jobs.length}` });
+  }
+
+  function ensureWaitingGroup(input: DeepMutable<CivicInstitutionsConsistencyInput>): void {
+    const healthcare = input.institutions.healthcare!;
+    if (healthcare.waiting.length === 0 && healthcare.stays.length === 0) {
+      const clinic = input.facilities.find((facility) => facility.department === 'healthcare')!;
+      healthcare.waiting.push({ facilityId: clinic.id, patients: 1, arrivedTick: 0, stayTicks: 50 });
+    }
+  }
+
+  function ensureWasteRecord(input: DeepMutable<CivicInstitutionsConsistencyInput>): void {
+    const waste = input.institutions.waste!;
+    if (waste.facilities.length === 0) {
+      const depot = input.facilities.find((facility) => facility.type === 'landfill')!;
+      waste.facilities.push({ facilityId: depot.id, intake: 0, residue: 0, landfillUsed: 0 });
+    }
+  }
+
+  test('4R invariant: civic-institutions-consistent is registered on the live core only and passes while services operate', () => {
+    const { core, input } = operating();
+    const invariant = core.kernel.invariants.list().find((item) => item.id === 'civic-institutions-consistent');
+    assert.ok(invariant, 'live core registers the civic-institutions invariant');
+    assert.equal(invariant.cadence.every, 25, 'invariant cadence matches the 25-tick civic shift');
+    const legacy = new LegacySimulationCore({ terrain: flatTerrain(), seed: 24 });
+    assert.equal(
+      legacy.kernel.invariants.list().some((item) => item.id === 'civic-institutions-consistent'),
+      false,
+      'the frozen V7 oracle keeps funding-only services without the 4R invariant',
+    );
+
+    // The 300-tick operating city above already ran the invariant at every due tick;
+    // assert the snapshot it checked really exercised hospitals, ambulances, waste and schools.
+    const types = new Set(input.facilities.map((facility) => facility.type));
+    for (const type of ['fire_station', 'clinic', 'hospital', 'elementary_school', 'landfill', 'recycling_center']) {
+      assert.ok(types.has(type as CivicInstitutionsConsistencyInput['facilities'][number]['type']), `${type} is operating`);
+    }
+    assert.ok(input.vehicles.length > 0, 'service vehicles exist');
+    assert.ok(input.jobs.length > 0, 'service jobs exist');
+    assert.ok(input.institutions.waste && input.institutions.waste.facilities.length > 0, 'waste logistics records exist');
+    assert.ok(input.schoolEnrollment.length > 0, 'school enrollment is reported');
+    assert.doesNotThrow(() => validateCivicInstitutions(input));
+  });
+
+  test('4R invariant validator: a record referencing an unknown facility is rejected', () => {
+    const input = corruptedInput();
+    input.institutions.facilities[0]!.facilityId = 'service:missing';
+    assert.throws(() => validateCivicInstitutions(input), /civic institution references unknown facility: service:missing/);
+  });
+
+  test('4R invariant validator: a facility without a record is rejected', () => {
+    const input = corruptedInput();
+    const missingId = input.facilities[0]!.id;
+    input.institutions.facilities = input.institutions.facilities.filter((record) => record.facilityId !== missingId);
+    assert.throws(() => validateCivicInstitutions(input), new RegExp(`service facility ${missingId} has no civic institution record`));
+  });
+
+  test('4R invariant validator: a duplicate record for one facility is rejected', () => {
+    const input = corruptedInput();
+    input.institutions.facilities.push({ ...input.institutions.facilities[0]! });
+    assert.throws(() => validateCivicInstitutions(input), /duplicate civic institution record/);
+  });
+
+  test('4R invariant validator: negative staff is rejected', () => {
+    const input = corruptedInput();
+    input.institutions.facilities[0]!.staff = -1;
+    assert.throws(() => validateCivicInstitutions(input), /staff must be a non-negative integer/);
+  });
+
+  test('4R invariant validator: condition outside 0..100 is rejected', () => {
+    const input = corruptedInput();
+    input.institutions.facilities[0]!.condition = 101;
+    assert.throws(() => validateCivicInstitutions(input), /condition must be within 0\.\.100/);
+  });
+
+  test('4R invariant validator: more vehicles in service than the staff can crew is rejected', () => {
+    const input = corruptedInput();
+    const fireView = input.views.find((view) => input.facilities.find((facility) => facility.id === view.facilityId)?.type === 'fire_station')!;
+    fireView.vehiclesInService = fireView.fleetSize;
+    const fireRecord = input.institutions.facilities.find((record) => record.facilityId === fireView.facilityId)!;
+    fireRecord.staff = 0;
+    assert.throws(() => validateCivicInstitutions(input), /vehicles in service .* crews only 0/);
+  });
+
+  test('4R invariant validator: one vehicle booked on two active jobs is rejected', () => {
+    const input = corruptedInput();
+    ensureTwoJobs(input);
+    const vehicle = input.vehicles[0]!;
+    const [first, second] = input.jobs as Array<{ id: string; status: string; assignedVehicleId?: string; assignedFacilityId?: string }>;
+    for (const job of [first!, second!]) {
+      job.status = 'responding';
+      job.assignedVehicleId = vehicle.id;
+      job.assignedFacilityId = vehicle.facilityId;
+    }
+    vehicle.currentJobId = first!.id;
+    assert.throws(() => validateCivicInstitutions(input), new RegExp(`service vehicle ${vehicle.id} is assigned to multiple active jobs`));
+  });
+
+  test('4R invariant validator: a vehicle referencing an unknown job is rejected', () => {
+    const input = corruptedInput();
+    input.vehicles[0]!.currentJobId = 'service-job:missing';
+    assert.throws(() => validateCivicInstitutions(input), /references unknown job: service-job:missing/);
+  });
+
+  test('4R invariant validator: an active job referencing an unknown vehicle is rejected', () => {
+    const input = corruptedInput();
+    ensureTwoJobs(input);
+    const job = input.jobs[0] as { id: string; status: string; assignedVehicleId?: string; assignedFacilityId?: string };
+    job.status = 'responding';
+    job.assignedVehicleId = 'service-vehicle:missing';
+    assert.throws(() => validateCivicInstitutions(input), /references unknown vehicle: service-vehicle:missing/);
+  });
+
+  test('4R invariant validator: a job referencing an unknown facility is rejected', () => {
+    const input = corruptedInput();
+    ensureTwoJobs(input);
+    (input.jobs[0] as { assignedFacilityId?: string }).assignedFacilityId = 'service:missing';
+    assert.throws(() => validateCivicInstitutions(input), /service job .* references unknown facility: service:missing/);
+  });
+
+  test('4R invariant validator: a healthcare queue group at a non-healthcare facility is rejected', () => {
+    const input = corruptedInput();
+    ensureWaitingGroup(input);
+    input.institutions.healthcare!.waiting[0]!.facilityId = 'service:missing';
+    assert.throws(() => validateCivicInstitutions(input), /healthcare intake references a non-healthcare facility: service:missing/);
+  });
+
+  test('4R invariant validator: a waste record at a non-waste facility is rejected', () => {
+    const input = corruptedInput();
+    ensureWasteRecord(input);
+    input.institutions.waste!.facilities[0]!.facilityId = 'service:missing';
+    assert.throws(() => validateCivicInstitutions(input), /waste logistics references a non-waste facility: service:missing/);
+  });
+
+  test('4R invariant validator: landfill used above capacity is rejected', () => {
+    const input = corruptedInput();
+    ensureWasteRecord(input);
+    input.institutions.waste!.facilities[0]!.landfillUsed = LANDFILL_VOLUME + 1;
+    assert.throws(() => validateCivicInstitutions(input), /landfillUsed .* exceeds landfill capacity 150000/);
+  });
+
+  test('4R invariant validator: enrollment from an earlier evaluation may exceed the current classrooms', () => {
+    // Enrollment is derived at the last education evaluation; a later shift can
+    // remove a classroom before the next one, so this is not a violation.
+    const input = corruptedInput();
+    const enrollment = input.schoolEnrollment[0]!;
+    const schoolView = input.views.find((view) => view.facilityId === enrollment.facilityId)!;
+    enrollment.enrolled = schoolView.classrooms * MAX_CLASS_SIZE + 1;
+    assert.doesNotThrow(() => validateCivicInstitutions(input));
   });
 }

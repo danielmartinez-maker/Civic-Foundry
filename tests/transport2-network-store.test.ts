@@ -5,7 +5,7 @@ import { ALL_VEHICLE_PERMISSIONS, type TransportNetworkAuthority, VEHICLE_PERMIS
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
 import { GeneralizedTravelCostSystem } from "../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
-import { MANAGED_PARKING_PREFIX, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
+import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
 import { serializeCore } from "../src/save/save.ts";
@@ -289,6 +289,21 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     return ids.size;
   }
 
+  function crashCountInWeatherWindows(windows: readonly number[], vehicles: number): number {
+    const { runtime, graph } = crossroads("arterial");
+    const metrics = loadedMetrics(graph, vehicles);
+    let count = 0;
+    for (const window of windows) {
+      for (let offset = 0; offset < 240; offset += CRASH_EVALUATION_INTERVAL_TICKS) {
+        const tick = window * 240 + offset;
+        count += runtime.generateCrashes({ seed: 9, tick, edgeMetrics: metrics }).length;
+        // Clear generated crashes so the active-crash cap does not mask risk differences.
+        for (const incident of runtime.incidents.active()) runtime.incidents.remove(incident.id);
+      }
+    }
+    return count;
+  }
+
   test("3R.6 parking inventory gives dense buildings fewer, pricier spaces per trip end", () => {
     const low = deriveParkingFacilities({ id: "b:low", zone: "commercial", intensity: "low", residentCapacity: 0, jobCapacity: 40, curbFrontageCells: 2 });
     const high = deriveParkingFacilities({ id: "b:high", zone: "commercial", intensity: "high", residentCapacity: 0, jobCapacity: 40, curbFrontageCells: 2 });
@@ -361,6 +376,34 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(crashCount("local", 20, 6000, "stop") > crashCount("local", 20, 6000, "signal"));
     const dry = Array.from({ length: 200 }, (_, window) => transportationWeatherWetness(3, window * 240));
     assert.ok(dry.some((wetness) => wetness === 0) && dry.some((wetness) => wetness > 0.5));
+  });
+
+  test("3R.7 wet weather raises crash counts under identical arterial load", () => {
+    const dryWindows: number[] = [];
+    const wetWindows: number[] = [];
+    for (let window = 0; window < 1000 && (dryWindows.length < 40 || wetWindows.length < 40); window += 1) {
+      const wetness = transportationWeatherWetness(9, window * 240);
+      if (wetness === 0 && dryWindows.length < 40) dryWindows.push(window);
+      else if (wetness > 0.5 && wetWindows.length < 40) wetWindows.push(window);
+    }
+    assert.equal(dryWindows.length, 40);
+    assert.equal(wetWindows.length, 40);
+    assert.ok(dryWindows.every((window) => transportationWeatherWetness(9, window * 240) === 0));
+    assert.ok(wetWindows.every((window) => transportationWeatherWetness(9, window * 240) > 0.5));
+
+    const dry = crashCountInWeatherWindows(dryWindows, 8);
+    const wet = crashCountInWeatherWindows(wetWindows, 8);
+    assert.ok(dry > 0, `dry ${dry}`);
+    assert.ok(wet > dry, `wet ${wet} > dry ${dry}`);
+  });
+
+  test("3R.7 live legacy projection sets every segment condition to 1, so conditionFactor is inert", () => {
+    const { runtime } = crossroads("arterial");
+    const segments = runtime.networkSnapshot().segments;
+    assert.ok(segments.length > 0);
+    assert.ok(segments.every((segment) => segment.condition === 1));
+    // generateCrashes uses 1 + max(0, 1 - condition), which is 1 for every segment above.
+    assert.ok(segments.every((segment) => 1 + Math.max(0, 1 - segment.condition) === 1));
   });
 
   test("3R.7 crashes cut capacity, request responders, cap concurrency and expire", () => {
