@@ -967,18 +967,23 @@ export function serializeCoreV22(
  * A genuine V22 save carries, on every development finance project, the posted draw and
  * interest balances in integer cents, and on every ledger owner the construction debt
  * sub-account those postings accrued to. Every value must be a present, non-negative
- * safe integer; posted balances must not exceed their completion loan targets and must
+ * safe integer; posted balances must not exceed their completion loan targets and, for
+ * every live project (one whose award still has a developer-market commitment), must
  * equal the targets at the most recent registry pass at or before the save tick that
- * the project's tick and progress allow (a wholly unposted save is the migrated V21
- * state, where both restore at zero); and each owner's construction debt must equal
- * exactly the sum of its open projects' posted balances. All of this is checked here
- * against the raw input before any candidate core state is built, so a forged save
- * throws without committing anything.
+ * the project's tick and progress allow. There is no wholly-unposted exemption: a V21
+ * save migrates by posting that catch-up during hydration (see hydrateCoreV22), so
+ * every genuine V22 save, migrated or native, already carries it. A project that is
+ * no longer live carries the balances frozen at its last posted pass, so it must not
+ * exceed the target at the most recent pass; and each owner's construction debt must
+ * equal exactly the sum of its open projects' posted balances. All of this is checked
+ * here against the raw input before any candidate core state is built, so a forged
+ * save throws without committing anything.
  */
 function validateV22PostedBalances(
   developmentFinance: unknown,
   realEstate: unknown,
   tick: unknown,
+  developmentMarket: unknown,
 ): void {
   if (!isRecord(developmentFinance))
     throw new Error("developmentFinance must be an object");
@@ -990,9 +995,18 @@ function validateV22PostedBalances(
     throw new Error("invalid real estate construction debt");
   const postedByDeveloper = new Map<string, number>();
   const lastPassTick = tick - (tick % REAL_ESTATE_RULES.cadenceTicks);
-  const projectPostings: { developerId: string; postedDrawCents: number; postedInterestCents: number; progressDrawCents: number; progressInterestCents: number }[] = [];
+  const liveAwardIds = new Set<string>();
+  if (isRecord(developmentMarket) && Array.isArray(developmentMarket.commitments)) {
+    for (const raw of developmentMarket.commitments) {
+      if (isRecord(raw) && typeof raw.awardId === "string" && raw.awardId.length > 0)
+        liveAwardIds.add(raw.awardId);
+    }
+  }
+  const projectPostings: { awardId: string; developerId: string; postedDrawCents: number; postedInterestCents: number; progressDrawCents: number; progressInterestCents: number }[] = [];
   for (const raw of developmentFinance.projects) {
     if (!isRecord(raw) || !isRecord(raw.proForma))
+      throw new Error("invalid development finance posted balance");
+    if (typeof raw.awardId !== "string" || raw.awardId.length === 0)
       throw new Error("invalid development finance posted balance");
     if (typeof raw.developerId !== "string" || raw.developerId.length === 0)
       throw new Error("invalid development finance posted balance");
@@ -1036,6 +1050,7 @@ function validateV22PostedBalances(
       lastPassTick,
     );
     projectPostings.push({
+      awardId: raw.awardId,
       developerId: raw.developerId,
       postedDrawCents,
       postedInterestCents,
@@ -1059,21 +1074,21 @@ function validateV22PostedBalances(
       );
     constructionByOwner.set(raw.ownerId, value);
   }
-  // A wholly unposted save — every posted balance and every construction debt at
-  // zero — is a V21 migration saved before its first registry pass, where both
-  // legitimately restore at zero; every other save must carry exactly the targets
-  // posted at its most recent registry pass.
-  const unpostedMigration =
-    projectPostings.every(
-      (posting) =>
-        posting.postedDrawCents === 0 && posting.postedInterestCents === 0,
-    ) &&
-    [...constructionByOwner.values()].every((value) => value === 0);
+  // No wholly-unposted exemption: a save that zeroes every posted balance and every
+  // construction debt while a live project is past its start is a forgery, not a
+  // migration, because the V21 -> V22 migration posts the catch-up at load. Every live
+  // project must therefore carry exactly the targets at the most recent registry
+  // pass; a project that is no longer live froze at an earlier pass and must carry no
+  // more than the most recent pass's targets.
   for (const posting of projectPostings) {
+    const live = liveAwardIds.has(posting.awardId);
     if (
-      !unpostedMigration &&
-      (posting.postedDrawCents !== posting.progressDrawCents ||
-        posting.postedInterestCents !== posting.progressInterestCents)
+      (live &&
+        (posting.postedDrawCents !== posting.progressDrawCents ||
+          posting.postedInterestCents !== posting.progressInterestCents)) ||
+      (!live &&
+        (posting.postedDrawCents > posting.progressDrawCents ||
+          posting.postedInterestCents > posting.progressInterestCents))
     )
       throw new Error(
         `invalid development finance posted balance inconsistent with project progress at tick ${tick}`,
@@ -1108,17 +1123,32 @@ function validateV22PostedBalances(
 /**
  * Loads V22, validating every posted balance and construction debt balance before
  * delegating. V21 and older saves migrate through hydrateCoreV21; their projects carry
- * no posted balances and their owners no construction debt, both restoring at zero, so
- * the first registry pass after load posts the catch-up exactly once.
+ * no posted balances and their owners no construction debt, both restoring at zero.
+ * The migration then performs the construction-finance catch-up during hydration:
+ * for each live project it posts the targets for the most recent registry pass,
+ * floor(tick / cadenceTicks) * cadenceTicks, exactly as the registry pass at that
+ * tick would have, so the migrated core is indistinguishable from a native V22 core
+ * that never saved and its first registry pass after load posts nothing twice. A save
+ * with no projects past their start posts nothing, because every target is still zero.
  */
 export function hydrateCoreV22(input: unknown): SimulationCore {
-  if (!isRecord(input) || input.saveVersion !== 22) return hydrateCoreV21(input);
+  if (!isRecord(input) || input.saveVersion !== 22) {
+    const migrated = hydrateCoreV21(input);
+    const tick = migrated.clock.tick;
+    const lastPassTick = tick - (tick % REAL_ESTATE_RULES.cadenceTicks);
+    const liveAwardIds = new Set(
+      migrated.developerMarket.listCommitments().map((commitment) => commitment.awardId),
+    );
+    migrated.developmentFinance.advance(lastPassTick, migrated.realEstate, liveAwardIds);
+    return migrated;
+  }
   if (input.gameVersion !== "0.22.0-construction-ledger")
     throw new Error("invalid V22 game version");
   validateV22PostedBalances(
     input.developmentFinance,
     input.realEstate,
     isRecord(input.clock) ? input.clock.tick : undefined,
+    input.developmentMarket,
   );
   return hydrateCoreV21({
     ...input,

@@ -890,7 +890,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.deepEqual(twin.developmentFinance.snapshot(),core.developmentFinance.snapshot(),'same seed, same finance book');
   });
 
-  test('7R.6 a V21 save with a mid-construction project and no postings finishes with no residual construction debt',()=>{
+  test('7R.6 a V21 save with a mid-construction project and no postings posts at load and finishes with no residual construction debt',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
     const save=serializeCore(core);
     assert.ok(save.developmentFinance.projects.length>0,'a project is mid-construction');
@@ -915,14 +915,17 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal(v21.realEstate.owners.reduce((sum,owner)=>sum+owner.cash,0)+Object.values(v21.realEstate.balances).reduce((sum,value)=>sum+value,0),0,'the reversed V21 ledger still balances');
     v21.saveVersion=21; v21.gameVersion='0.21.0-life-cycle';
     const migrated=hydrateCore(v21);
-    for(const project of migrated.developmentFinance.snapshot().projects)
-      assert.equal(project.postedDrawCents+project.postedInterestCents,0,'migration invents no postings the old save never made');
-    for(const owner of migrated.realEstate.snapshot().owners)
-      assert.equal(owner.constructionDebtCents,0,'migration starts construction debt at zero alongside the zero posted balances');
+    // The V21 -> V22 migration posts the most recent registry pass during hydration,
+    // restoring exactly the finance book and ledger the no-save run had at the save tick.
+    assert.deepEqual(serializeCore(migrated),save,'migration posts once at load, restoring the original V22 save exactly');
+    assert.ok(migrated.developmentFinance.snapshot().projects.some((project)=>project.postedDrawCents+project.postedInterestCents>0),'a mid-build project has posted balances after migration');
     assert.equal(migrated.realEstate.ledgerTotalCents(),0);
-    // Continue until every migrated project has closed; stepping throws if a repayment
-    // would drive any developer debt negative, and the kernel invariant guards each pass.
-    for(let waited=0;waited<3000&&migrated.developmentFinance.snapshot().projects.some((project)=>originalAwardIds.has(project.awardId));waited+=100)migrated.step(100);
+    // Continue in lockstep with the never-saved reference run until every migrated
+    // project has closed; stepping throws if a repayment would drive any developer
+    // debt negative, and the kernel invariant guards each pass.
+    for(let waited=0;waited<3000&&migrated.developmentFinance.snapshot().projects.some((project)=>originalAwardIds.has(project.awardId));waited+=100){migrated.step(100);core.step(100);}
+    assert.deepEqual(migrated.realEstate.snapshot(),core.realEstate.snapshot(),'the migrated run reaches the same final ledger, cent for cent, as the run that never saved');
+    assert.deepEqual(migrated.developmentFinance.snapshot(),core.developmentFinance.snapshot(),'the migrated run reaches the same final finance book as the run that never saved');
     assert.equal(migrated.developmentFinance.snapshot().projects.filter((project)=>originalAwardIds.has(project.awardId)).length,0,'every migrated project closed');
     assert.equal(migrated.realEstate.ledgerTotalCents(),0);
     for(const developerId of originalDevelopers){
@@ -1072,10 +1075,6 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     for(const owner of v21.realEstate.owners)delete owner.constructionDebtCents;
     v21.saveVersion=21; v21.gameVersion='0.21.0-life-cycle';
     const migrated=hydrateCore(v21);
-    for(const project of migrated.developmentFinance.snapshot().projects)
-      assert.equal(project.postedDrawCents+project.postedInterestCents,0,'migration starts posted balances at zero');
-    for(const owner of migrated.realEstate.snapshot().owners)
-      assert.equal(owner.constructionDebtCents,0,'migration starts construction debt at zero');
     const postedTotals=(candidate:SimulationCore)=>{
       const posted=new Map<string,number>();
       for(const project of candidate.developmentFinance.snapshot().projects)
@@ -1091,10 +1090,15 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
       for(const [developerId,total] of posted)
         assert.equal(candidate.realEstate.ownerView(developerId)?.constructionDebtCents??0,total,`${developerId}: construction debt equals its posted total`);
     };
+    // Posting now happens during hydration, at the most recent registry pass, so the
+    // migrated core already matches the no-save run before any further step.
+    assert.deepEqual(postedTotals(migrated),postedTotals(liveCore),'migration posts exactly the no-save run totals at load, once');
+    assertExactConstruction(migrated);
+    assert.deepEqual(serializeCore(migrated),save,'migration at load restores the original V22 save exactly');
     const cadence=REAL_ESTATE_RULES.cadenceTicks;
     const remainder=migrated.clock.tick%cadence; const toNextPass=remainder===0?cadence:cadence-remainder;
     migrated.step(toNextPass); liveCore.step(toNextPass);
-    assert.deepEqual(postedTotals(migrated),postedTotals(liveCore),'the catch-up posted exactly the no-save run totals, once');
+    assert.deepEqual(postedTotals(migrated),postedTotals(liveCore),'the catch-up is not posted a second time at the first pass after load');
     assertExactConstruction(migrated);
     const restored=hydrateCore(structuredClone(serializeCore(migrated)));
     assert.deepEqual(postedTotals(restored),postedTotals(migrated),'the save between postings preserved the posted totals');
@@ -1167,6 +1171,18 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
       project.postedDrawCents=completionDraw+1;
       assert.throws(()=>hydrateCore(forged),/exceeds its completion loan target/);
     }
+  });
+
+  test('7R.6 zeroing every posted balance and construction debt in a V22 save is rejected with no wholly-unposted exemption',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const save=serializeCore(core);
+    assert.ok(save.developmentFinance.projects.some((project)=>project.postedDrawCents+project.postedInterestCents>0),'a mid-build project carries postings to zero');
+    type ZeroedSave={developmentFinance:{projects:{postedDrawCents:number;postedInterestCents:number}[]};realEstate:{owners:{constructionDebtCents:number;cash:number}[]}};
+    const forged=structuredClone(save) as unknown as ZeroedSave;
+    for(const project of forged.developmentFinance.projects){project.postedDrawCents=0;project.postedInterestCents=0;}
+    for(const owner of forged.realEstate.owners)owner.constructionDebtCents=0;
+    assert.deepEqual(forged.realEstate.owners.map((owner)=>owner.cash),(save.realEstate.owners.map((owner)=>owner.cash)),'the forgery leaves cash untouched');
+    assert.throws(()=>hydrateCore(forged),/invalid development finance posted balance inconsistent with project progress at tick 200/);
   });
 
   test('7R.6 failing ledger and book restores are atomic',()=>{
