@@ -21,8 +21,8 @@ test('default generated Save V9 round-trips exactly with authoritative world sta
   const core = new SimulationCore({ width: 18, height: 12, seed: 42 });
   core.step(25);
   const save = serializeCore(core);
-  assert.equal(save.saveVersion, 17);
-  assert.equal(save.gameVersion, '0.17.0-development-finance');
+  assert.equal(save.saveVersion, 18);
+  assert.equal(save.gameVersion, '0.18.0-planning');
   assert.equal(save.world.mode, 'generated-1r');
   const loaded = hydrateCore(structuredClone(save));
   assert.deepEqual(serializeCore(loaded), save);

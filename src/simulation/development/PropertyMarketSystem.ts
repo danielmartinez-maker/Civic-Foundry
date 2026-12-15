@@ -991,7 +991,7 @@ export function constructionBoom(utilization: number): Readonly<{ escalation: nu
  * Builds a project's pro forma for a contractor bid and a lender's terms. The developer borrows
  * its leverage on cost, cut to the lender's loan-to-cost limit.
  */
-export function proForma(input: DevelopmentFinanceInput, contractor: ContractorProfile, escalation: number, delayShare: number, lender: LenderProfile): ProForma {
+export function proForma(input: DevelopmentFinanceInput, contractor: ContractorProfile, escalation: number, delayShare: number, lender: LenderProfile, stretch = false): ProForma {
   const rules = DEVELOPMENT_FINANCE_RULES;
   const physical = input.opportunity as Partial<PhysicalDevelopmentFeasibilityResult>;
   const hardCost = input.opportunity.hardConstructionCost * (1 + contractor.markup) * (1 + escalation);
@@ -1004,7 +1004,8 @@ export function proForma(input: DevelopmentFinanceInput, contractor: ContractorP
   const fees = hardCost * rules.permitFeeRate;
   const rate = input.marketRate + lender.spread;
   const beforeCarry = landAcquisition + demolition + hardCost + sitePreparation + softCost + fees;
-  const leverage = Math.min(input.developerLeverage, lender.maxLoanToCost);
+  // A stretch loan lends up to the lender's own limit when the developer is short of equity.
+  const leverage = stretch ? lender.maxLoanToCost : Math.min(input.developerLeverage, lender.maxLoanToCost);
   // Carry is itself financed: solve total = beforeCarry + loan * rate * years * draw, loan = leverage * total.
   const carryFactor = rate * (scheduleTicks / rules.ticksPerYear) * rules.averageDrawShare;
   const totalCost = beforeCarry / Math.max(1e-9, 1 - leverage * carryFactor);
@@ -1070,7 +1071,8 @@ export class DevelopmentFinanceBook {
     const exposure = this.lenderExposure();
     let refusedForEquity = false;
     for (const lender of [...rules.lenders].sort((a, b) => a.spread - b.spread || a.id.localeCompare(b.id))) {
-      const terms = proForma(input, contractor, boom.escalation, boom.delayShare, lender);
+      let terms = proForma(input, contractor, boom.escalation, boom.delayShare, lender);
+      if (terms.equity - input.award.requiredEquity > input.developerCapital) terms = proForma(input, contractor, boom.escalation, boom.delayShare, lender, true);
       if (terms.debtServiceCoverage < lender.minDebtServiceCoverage) continue;
       if ((exposure.get(lender.id) ?? 0) + terms.loan > lender.maxExposure) continue;
       // The developer already set aside the V7 equity; any more must come from free capital.
@@ -1166,4 +1168,174 @@ export class DevelopmentFinanceBook {
     if (this.completed + this.cancelled + this.projects.size > this.admitted) throw new Error('invalid development finance counts');
   }
 
+}
+
+// ---- 7R.8 Planning and approval.
+import { PLANNING_RULES, PLANNING_STAGES, type PlanningStage } from '../../data/economy.ts';
+import type { ZoneType } from '../core/types.ts';
+
+const INTENSITY_ORDER: readonly BuildingIntensity[] = Object.freeze(['low', 'medium', 'high']);
+type Entitlement = { key: string; lotId: string; definitionId: string; zone: ZoneType; variance: boolean; filedTick: number; zoningTick: number; reviewTick: number; permitTick: number; expiresTick: number };
+type Approval = { awardId: string; key: string; variance: boolean; filedTick: number; permitTick: number; startTick: number };
+export type PlanningSnapshot = Readonly<{
+  entitlements: readonly Readonly<Entitlement>[];
+  approvals: readonly Readonly<Approval>[];
+  filed: number;
+  variances: number;
+  expired: number;
+  started: number;
+  financingFailed: number;
+}>;
+export type PlanningApplication = Readonly<{ lotId: string; definitionId: string; zone: ZoneType; intensity: BuildingIntensity; tick: number; densityBonus: boolean; permittingReduction: number }>;
+export type EntitlementView = Readonly<{ key: string; lotId: string; definitionId: string; stage: PlanningStage; variance: boolean; filedTick: number; permitTick: number; expiresTick: number }>;
+
+/** The entitlement key: approvals run with the land and the building type, not the developer. */
+export function entitlementKey(lotId: string, definitionId: string): string {
+  return `${lotId}|${definitionId}`;
+}
+
+/** Whether a building needs a variance hearing in its zone. */
+export function needsVariance(zone: ZoneType, intensity: BuildingIntensity, densityBonus: boolean): boolean {
+  if (zone === 'residential' && densityBonus) return false;
+  return INTENSITY_ORDER.indexOf(intensity) > INTENSITY_ORDER.indexOf(PLANNING_RULES.byRightIntensity[zone]);
+}
+
+/**
+ * 7R.8 planning pipeline. A developer award without an entitlement files an application and
+ * waits; the application passes concept, a zoning check or variance hearing, planning review
+ * and permit on a schedule fixed when it is filed. Once permitted, the next award for the same
+ * lot and building type goes to financing close, and construction starts only if it is
+ * financed. Permits lapse after their validity.
+ */
+export class PlanningPipeline {
+  private entitlements = new Map<string, Entitlement>();
+  private approvals = new Map<string, Approval>();
+  private filed = 0;
+  private variances = 0;
+  private expired = 0;
+  private started = 0;
+  private financingFailed = 0;
+
+  /** Files an application, scheduling every stage from the policy in force today. */
+  file(application: PlanningApplication): EntitlementView {
+    const rules = PLANNING_RULES;
+    const key = entitlementKey(application.lotId, application.definitionId);
+    const existing = this.entitlements.get(key);
+    if (existing) return this.view(existing, application.tick);
+    const variance = needsVariance(application.zone, application.intensity, application.densityBonus);
+    const faster = 1 - Math.max(0, Math.min(0.5, application.permittingReduction));
+    const zoningTick = application.tick + rules.conceptTicks + (variance ? rules.varianceTicks : rules.zoningTicks);
+    const administrative = !variance && application.intensity === 'low';
+    const reviewTick = zoningTick + (administrative ? 0 : Math.round(rules.reviewTicks * faster));
+    const permitTick = reviewTick + Math.round(rules.permitTicks * faster);
+    const entitlement: Entitlement = { key, lotId: application.lotId, definitionId: application.definitionId, zone: application.zone, variance, filedTick: application.tick, zoningTick, reviewTick, permitTick, expiresTick: permitTick + rules.permitValidTicks };
+    this.entitlements.set(key, entitlement);
+    this.filed += 1;
+    if (variance) this.variances += 1;
+    return this.view(entitlement, application.tick);
+  }
+
+  /** Lapses permits whose validity has run out. */
+  sweep(tick: number): void {
+    for (const [key, entitlement] of [...this.entitlements].sort(([a], [b]) => a.localeCompare(b))) {
+      if (tick < entitlement.expiresTick) continue;
+      this.entitlements.delete(key);
+      this.expired += 1;
+    }
+  }
+
+  entitlement(lotId: string, definitionId: string, tick: number): EntitlementView | undefined {
+    const entitlement = this.entitlements.get(entitlementKey(lotId, definitionId));
+    return entitlement ? this.view(entitlement, tick) : undefined;
+  }
+
+  /** Financing closed: construction starts and the entitlement is used. */
+  startConstruction(lotId: string, definitionId: string, awardId: string, tick: number): void {
+    const key = entitlementKey(lotId, definitionId);
+    const entitlement = this.entitlements.get(key);
+    if (!entitlement || tick < entitlement.permitTick) throw new Error(`no issued permit for ${key}`);
+    this.entitlements.delete(key);
+    this.approvals.set(awardId, { awardId, key, variance: entitlement.variance, filedTick: entitlement.filedTick, permitTick: entitlement.permitTick, startTick: tick });
+    this.started += 1;
+  }
+
+  /** Financing did not close; the permit stays valid for a later award. */
+  recordFinancingFailure(): void {
+    this.financingFailed += 1;
+  }
+
+  /** Forgets approvals whose development has been released or cancelled. */
+  reconcile(liveAwardIds: ReadonlySet<string>): void {
+    for (const awardId of [...this.approvals.keys()].sort()) if (!liveAwardIds.has(awardId)) this.approvals.delete(awardId);
+  }
+
+  approval(awardId: string): Readonly<Approval> | undefined {
+    const approval = this.approvals.get(awardId);
+    return approval ? Object.freeze({ ...approval }) : undefined;
+  }
+
+  private view(entitlement: Entitlement, tick: number): EntitlementView {
+    return Object.freeze({ key: entitlement.key, lotId: entitlement.lotId, definitionId: entitlement.definitionId, stage: stageAt(entitlement, tick), variance: entitlement.variance, filedTick: entitlement.filedTick, permitTick: entitlement.permitTick, expiresTick: entitlement.expiresTick });
+  }
+
+  summary(tick: number): Readonly<{ applications: number; byStage: Readonly<Record<PlanningStage, number>>; filed: number; variances: number; expired: number; started: number; financingFailed: number }> {
+    const byStage = Object.fromEntries(PLANNING_STAGES.map((stage) => [stage, 0])) as Record<PlanningStage, number>;
+    for (const entitlement of this.entitlements.values()) byStage[stageAt(entitlement, tick)] += 1;
+    return Object.freeze({ applications: this.entitlements.size, byStage: Object.freeze(byStage), filed: this.filed, variances: this.variances, expired: this.expired, started: this.started, financingFailed: this.financingFailed });
+  }
+
+  snapshot(): PlanningSnapshot {
+    return {
+      entitlements: [...this.entitlements.values()].sort((a, b) => a.key.localeCompare(b.key)).map((item) => ({ ...item })),
+      approvals: [...this.approvals.values()].sort((a, b) => a.awardId.localeCompare(b.awardId)).map((item) => ({ ...item })),
+      filed: this.filed,
+      variances: this.variances,
+      expired: this.expired,
+      started: this.started,
+      financingFailed: this.financingFailed,
+    };
+  }
+
+  restore(snapshot: PlanningSnapshot): void {
+    const count = (value: unknown, label: string, min = 0): number => {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) throw new Error(`invalid planning ${label}`);
+      return value;
+    };
+    if (!snapshot || !Array.isArray(snapshot.entitlements) || !Array.isArray(snapshot.approvals)) throw new Error('invalid planning snapshot');
+    const entitlements = new Map<string, Entitlement>();
+    for (const raw of snapshot.entitlements as readonly Readonly<Entitlement>[]) {
+      if (typeof raw?.lotId !== 'string' || typeof raw.definitionId !== 'string' || raw.key !== entitlementKey(raw.lotId, raw.definitionId) || entitlements.has(raw.key)) throw new Error('invalid planning entitlement key');
+      if (raw.zone !== 'residential' && raw.zone !== 'commercial' && raw.zone !== 'industrial') throw new Error('invalid planning zone');
+      if (typeof raw.variance !== 'boolean') throw new Error('invalid planning variance');
+      const filedTick = count(raw.filedTick, 'filed tick');
+      const zoningTick = count(raw.zoningTick, 'zoning tick', filedTick);
+      const reviewTick = count(raw.reviewTick, 'review tick', zoningTick);
+      const permitTick = count(raw.permitTick, 'permit tick', reviewTick);
+      const expiresTick = count(raw.expiresTick, 'expiry tick', permitTick);
+      entitlements.set(raw.key, { key: raw.key, lotId: raw.lotId, definitionId: raw.definitionId, zone: raw.zone, variance: raw.variance, filedTick, zoningTick, reviewTick, permitTick, expiresTick });
+    }
+    const approvals = new Map<string, Approval>();
+    for (const raw of snapshot.approvals as readonly Readonly<Approval>[]) {
+      if (typeof raw?.awardId !== 'string' || raw.awardId.length === 0 || approvals.has(raw.awardId) || typeof raw.key !== 'string' || typeof raw.variance !== 'boolean') throw new Error('invalid planning approval');
+      const filedTick = count(raw.filedTick, 'approval filed tick');
+      const permitTick = count(raw.permitTick, 'approval permit tick', filedTick);
+      approvals.set(raw.awardId, { awardId: raw.awardId, key: raw.key, variance: raw.variance, filedTick, permitTick, startTick: count(raw.startTick, 'approval start tick', permitTick) });
+    }
+    this.entitlements = entitlements;
+    this.approvals = approvals;
+    this.filed = count(snapshot.filed, 'filed');
+    this.variances = count(snapshot.variances, 'variances');
+    this.expired = count(snapshot.expired, 'expired');
+    this.started = count(snapshot.started, 'started');
+    this.financingFailed = count(snapshot.financingFailed, 'financing failures');
+    if (this.variances > this.filed || this.started + this.expired + this.entitlements.size > this.filed) throw new Error('invalid planning counts');
+  }
+}
+
+function stageAt(entitlement: Entitlement, tick: number): PlanningStage {
+  if (tick < entitlement.filedTick + PLANNING_RULES.conceptTicks) return 'concept';
+  if (tick < entitlement.zoningTick) return entitlement.variance ? 'variance' : 'zoning';
+  if (tick < entitlement.reviewTick) return 'planning-review';
+  if (tick < entitlement.permitTick) return 'permit';
+  return 'financing';
 }

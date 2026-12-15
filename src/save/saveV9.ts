@@ -11,7 +11,7 @@ import type { TransportationIncidentSnapshot } from '../simulation/transportatio
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import { RealEstateRegistry, type DevelopmentFinanceSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { RealEstateRegistry, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -771,5 +771,46 @@ export function hydrateCoreV17(input: unknown): SimulationCore {
     gameVersion: "0.16.0-mortgages",
   });
   core.developmentFinance.restore(developmentFinance);
+  return core;
+}
+
+// ---- Save V18: 7R.8 planning and approval.
+export type SaveV18 = Omit<SaveV17, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 18;
+    gameVersion: "0.18.0-planning";
+    planning: PlanningSnapshot;
+  }>;
+
+export function serializeCoreV18(
+  core: SimulationCore,
+  baseV17: SaveV17 = serializeCoreV17(core),
+): SaveV18 {
+  return Object.freeze({
+    ...baseV17,
+    saveVersion: 18,
+    gameVersion: "0.18.0-planning",
+    planning: core.planning.snapshot(),
+  });
+}
+
+/**
+ * Loads V18, or migrates any older save with an empty planning pipeline: projects
+ * already under way keep going, and every award from the migration on needs a permit.
+ */
+export function hydrateCoreV18(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 18) return hydrateCoreV17(input);
+  if (input.gameVersion !== "0.18.0-planning")
+    throw new Error("invalid V18 game version");
+  if (!isRecord(input.planning))
+    throw new Error("planning must be an object");
+  const save = input as unknown as SaveV18;
+  const { planning, ...withoutPlanning } = save;
+  const core = hydrateCoreV17({
+    ...withoutPlanning,
+    saveVersion: 17,
+    gameVersion: "0.17.0-development-finance",
+  });
+  core.planning.restore(planning);
   return core;
 }

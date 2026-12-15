@@ -1,13 +1,53 @@
-# Save Format — V17
+# Save Format — V18
 
 Current canonical persistence envelope:
 
-- `saveVersion: 17`
-- `gameVersion: "0.17.0-development-finance"`
+- `saveVersion: 18`
+- `gameVersion: "0.18.0-planning"`
 
-Save V17 is the development-finance (7R slice 4) format. It is the complete V16 envelope plus one authoritative `developmentFinance` field. Save V16 remains the explicit mortgages format.
+Save V18 is the planning (7R slice 5) format. It is the complete V17 envelope plus one authoritative `planning` field. Save V17 remains the explicit development-finance format.
+
+## Planning V18 additions
+
+```ts
+planning: {
+  entitlements: Array<{                         // open applications and unused permits
+    key: string                                 // `${lotId}|${definitionId}`
+    lotId: string
+    definitionId: string
+    zone: 'residential' | 'commercial' | 'industrial'
+    variance: boolean                           // needed a variance hearing
+    filedTick: number
+    zoningTick: number                          // zoning check or variance hearing ends
+    reviewTick: number                          // planning review ends
+    permitTick: number                          // permit issued; financing may close from here
+    expiresTick: number                         // permit lapses
+  }>
+  approvals: Array<{ awardId, key, variance, filedTick, permitTick, startTick }>  // projects under way
+  filed: number
+  variances: number
+  expired: number
+  started: number
+  financingFailed: number
+}
+```
+
+- **Stages (7R.8).** A developer award with no entitlement for its lot and building type files an application. The award is cancelled with full capital recovery, and the application moves through its stages on a schedule fixed when it is filed:
+  - concept: 5 ticks;
+  - a zoning check (10 ticks), or a variance hearing (60 ticks) for a building above its zone's by-right intensity (medium for residential and commercial, high for industrial);
+  - planning review: 30 ticks, skipped for low-intensity by-right buildings, which get administrative approval;
+  - permit: 10 ticks.
+- **Financing close and construction.** Once the permit has issued, the next award for that lot and building type goes to financing close. If financing closes, construction starts and the permit is used; if not, the permit stays valid for a later award. Entitlements run with the land, so any developer may use one. Unused permits lapse 500 ticks after they issue.
+- **Policy.** The residential density bonus makes high-intensity housing by-right. The permitting cost reduction shortens review and permit by the same share.
+- **Validation.** Mismatched keys, unknown zones, stage ticks out of order, and more started, lapsed or open applications than were filed fail the load.
+
+### V17 → V18 migration
+
+Loading V17 or older starts with no applications. Projects already under way keep going, and every award from the migration on needs a permit.
 
 ## Development finance V17 additions
+
+Save V17 is the development-finance (7R slice 4) format. It is the complete V16 envelope plus one authoritative `developmentFinance` field. Save V16 remains the explicit mortgages format.
 
 ```ts
 developmentFinance: {
@@ -49,7 +89,7 @@ developmentFinance: {
   - Community bank: 65%, 1.3×, 3%, $1.5M.
 
   The loan is the developer's leverage cut to the lender's loan-to-cost limit. Coverage is net operating income over 25-year amortizing debt service. Exposure counts open loans until the developer's commitment is released.
-- **Equity.** Any equity above what the developer set aside at award must fit within its free capital; if it does not, the project is refused.
+- **Equity.** Any equity above what the developer set aside at award must fit within its free capital. If it does not, the lender may make a stretch loan up to its own loan-to-cost limit, still subject to coverage. If that is not enough, the project is refused.
 - **Pro forma (7R.6).** The pro forma covers:
   - land acquisition and demolition (with relocation);
   - escalated hard cost with the contractor's markup;

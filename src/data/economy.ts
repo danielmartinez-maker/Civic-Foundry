@@ -265,4 +265,34 @@ export const DEVELOPMENT_FINANCE_RULES = Object.freeze({
   leaseUpTicks: 100,
 });
 
+/** 7R.8 planning stages a development passes before financing closes and construction starts. */
+export type PlanningStage = 'concept' | 'zoning' | 'variance' | 'planning-review' | 'permit' | 'financing';
+export const PLANNING_STAGES: readonly PlanningStage[] = Object.freeze(['concept', 'zoning', 'variance', 'planning-review', 'permit', 'financing']);
+export const PLANNING_STAGE_LABELS: Readonly<Record<PlanningStage, string>> = Object.freeze({
+  concept: 'Concept',
+  zoning: 'Zoning check',
+  variance: 'Variance hearing',
+  'planning-review': 'Planning review',
+  permit: 'Permit',
+  financing: 'Awaiting financing',
+});
+
+/**
+ * 7R.8 planning durations, in ticks. A building above its zone's by-right intensity needs a
+ * variance hearing instead of a zoning check; the residential density bonus makes high-intensity
+ * housing by-right. Low-intensity by-right buildings get administrative approval and skip planning
+ * review. The permitting reduction policy shortens review and permit. A permit lapses if financing
+ * does not close within its validity.
+ */
+export const PLANNING_RULES = Object.freeze({
+  conceptTicks: 5,
+  zoningTicks: 10,
+  varianceTicks: 60,
+  reviewTicks: 30,
+  permitTicks: 10,
+  permitValidTicks: 500,
+  byRightIntensity: Object.freeze({ residential: 'medium', commercial: 'medium', industrial: 'high' } as const),
+});
+
+
 

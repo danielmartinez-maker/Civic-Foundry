@@ -9,7 +9,7 @@ import type {
   PhysicalDevelopmentFeasibilityResult,
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
-import { DevelopmentFinanceBook, MortgageBook, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
+import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
 import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
@@ -25,10 +25,12 @@ import {
   type BuildingV2,
 } from "../buildings/BuildingTypes.ts";
 import {
+  BUILDING_DEFINITION_BY_ID,
   BUILDING_VARIANTS,
   getBuildingDefinition,
+  type BuildingIntensity,
 } from "../../data/buildings.ts";
-import { typologyForLegacyDefinition } from "../../data/buildingTypologies.ts";
+import { BUILDING_TYPOLOGY_BY_ID, typologyForLegacyDefinition } from "../../data/buildingTypologies.ts";
 import type { Lot } from "../../world/lots/LotSystem.ts";
 import { WorldFoundation } from "../../world/foundation/WorldFoundation.ts";
 import { CadastralGraph } from "../../world/cadastre/CadastralGraph.ts";
@@ -224,6 +226,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly mortgages = new MortgageBook();
   /** 7R.6/7R.7: development pro formas, construction lenders and contractor crews. */
   readonly developmentFinance = new DevelopmentFinanceBook();
+  /** 7R.8: entitlements moving through concept, zoning, review and permit. */
+  readonly planning = new PlanningPipeline();
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -817,7 +821,9 @@ export class SimulationCore extends LegacySimulationCore {
     for (const holding of [...this.propertyMarket.snapshot().holdings].sort((a, b) => a.parcelId.localeCompare(b.parcelId)))
       if (this.realEstate.kindOf(holding.ownerId) === undefined) this.realEstate.registerOwner(holding.ownerId, this.classifyOwner(holding.ownerId));
     this.realEstate.postTransactions(this.propertyMarket.listTransactions(), (ownerId) => this.classifyOwner(ownerId));
-    this.developmentFinance.reconcile(new Set(this.developerMarket.listCommitments().map((commitment) => commitment.awardId)), this.clock.tick);
+    const liveAwards = new Set(this.developerMarket.listCommitments().map((commitment) => commitment.awardId));
+    this.developmentFinance.reconcile(liveAwards, this.clock.tick);
+    this.planning.reconcile(liveAwards);
     const sales = this.propertyMarkets.clear(this.marketBuildingInputs(), this.clock.tick, this.realEstate);
     const bands = this.housingRelocationSnapshot.byBand;
     this.mortgages.cycle({
@@ -850,19 +856,32 @@ export class SimulationCore extends LegacySimulationCore {
     return inputs;
   }
 
-  /** The financed project behind a building under development, by its developer commitment. */
-  developmentProjectAt(x: number, y: number) {
-    const ids = [this.buildings.getV2At(x, y)?.id, this.buildings.getAt(x, y)?.id].filter((id): id is string => id !== undefined);
-    for (const id of ids) {
-      const commitment = this.developerMarket.commitmentForBuilding(id);
-      const project = commitment ? this.developmentFinance.project(commitment.awardId) : undefined;
-      if (project) return project;
+  /** The developer commitment behind a building under development, under either building id. */
+  private commitmentAt(x: number, y: number) {
+    for (const id of [this.buildings.getV2At(x, y)?.id, this.buildings.getAt(x, y)?.id]) {
+      const commitment = id ? this.developerMarket.commitmentForBuilding(id) : undefined;
+      if (commitment) return commitment;
     }
     return undefined;
   }
 
+  /** The financed project behind a building under development. */
+  developmentProjectAt(x: number, y: number) {
+    const commitment = this.commitmentAt(x, y);
+    return commitment ? this.developmentFinance.project(commitment.awardId) : undefined;
+  }
+
+  /** The planning approval behind a building under development. */
+  developmentApprovalAt(x: number, y: number) {
+    const commitment = this.commitmentAt(x, y);
+    return commitment ? this.planning.approval(commitment.awardId) : undefined;
+  }
+
   protected override admitDevelopmentAwards(awards: DevelopmentAward[], opportunities: readonly DevelopmentFeasibilityResult[], marketInterestRate: number): DevelopmentAward[] {
     const admitted: DevelopmentAward[] = [];
+    const tick = this.clock.tick;
+    const policy = this.developmentPolicy.snapshot();
+    this.planning.sweep(tick);
     for (const award of awards) {
       const opportunity = opportunities.find(
         (item) => item.lotId === award.lotId && item.definitionId === award.definitionId && ((item as Partial<PhysicalDevelopmentFeasibilityResult>).candidateId ?? "") === (award.physicalCandidateId ?? ""),
@@ -870,6 +889,13 @@ export class SimulationCore extends LegacySimulationCore {
       const developer = this.developerMarket.getDeveloperState(award.developerId);
       if (!opportunity || !developer) {
         admitted.push(award);
+        continue;
+      }
+      // 7R.8: no construction without an issued permit for this lot and building type.
+      const entitlement = this.planning.entitlement(award.lotId, award.definitionId, tick)
+        ?? this.planning.file({ lotId: award.lotId, definitionId: award.definitionId, zone: award.zone, intensity: definitionIntensity(award.definitionId), tick, densityBonus: policy.densityBonus === 1, permittingReduction: policy.permittingCostReduction });
+      if (entitlement.stage !== "financing") {
+        this.developerMarket.cancelProject(award.buildingId, 1);
         continue;
       }
       const decision = this.developmentFinance.underwrite({
@@ -880,8 +906,13 @@ export class SimulationCore extends LegacySimulationCore {
         developerLeverage: Math.min(developer.maxLeverage, 0.75),
         developerCapital: developer.availableCapital,
       });
-      if (decision.admitted) admitted.push(award);
-      else this.developerMarket.cancelProject(award.buildingId, 1);
+      if (decision.admitted) {
+        this.planning.startConstruction(award.lotId, award.definitionId, award.awardId, tick);
+        admitted.push(award);
+      } else {
+        this.planning.recordFinancingFailure();
+        this.developerMarket.cancelProject(award.buildingId, 1);
+      }
     }
     return admitted;
   }
@@ -1385,4 +1416,12 @@ export class SimulationCore extends LegacySimulationCore {
 
     this.buildings.restoreV2(canonical);
   }
+}
+
+/** A building type's intensity: its legacy definition's, or by stories for a physical typology. */
+function definitionIntensity(definitionId: string): BuildingIntensity {
+  const legacy = BUILDING_DEFINITION_BY_ID[definitionId];
+  if (legacy) return legacy.intensity;
+  const stories = BUILDING_TYPOLOGY_BY_ID[definitionId]?.maxStories ?? 1;
+  return stories >= 5 ? "high" : stories >= 3 ? "medium" : "low";
 }

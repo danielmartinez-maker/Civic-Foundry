@@ -182,6 +182,27 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V18 and 7R planning acceptance
+
+`tests/economy-integration.test.ts` covers the fifth 7R slice:
+
+- an application passes concept, zoning, planning review and permit in order, and financing closes only after the permit;
+- a permit is used once;
+- variances follow the by-right intensities and the density bonus;
+- low-intensity by-right homes skip review;
+- the permitting reduction shortens the schedule;
+- unused permits lapse;
+- forged pipelines are rejected;
+- a live city files applications before it builds and every project under way was approved, and the inspector and housing panel show approvals and applications;
+- Save V18 round-trips and continues identically, and V17 migrates with no applications.
+
+Four existing live tests now allow for planning time before construction:
+
+- city foundation: 160 ticks;
+- routed garbage migration: 350 ticks;
+- safeguarded redevelopment: steps until the replacement starts, and compares population across that step;
+- 7R.6/7R.7 live finance: 80 ticks.
+
 ## Save V17 and 7R development finance acceptance
 
 `tests/economy-integration.test.ts` covers the fourth 7R slice:
@@ -256,8 +277,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 Current default persistence is:
 
 ```text
-saveVersion: 17
-gameVersion: 0.17.0-development-finance
+saveVersion: 18
+gameVersion: 0.18.0-planning
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

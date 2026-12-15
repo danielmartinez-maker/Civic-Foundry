@@ -184,6 +184,10 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
+## Save V18
+
+Save V18 is the complete Save V17 envelope plus `planning`. `PlanningPipeline` (in `src/simulation/development/PropertyMarketSystem.ts`) runs inside the live `admitDevelopmentAwards` override, before financing. An award with no issued permit for its lot and building type files an application, or finds it still in review, and is cancelled with full recovery. A permitted award goes to `DevelopmentFinanceBook`, and the permit is used when financing closes. The `real-estate.registry` pass forgets approvals whose commitments are gone. The transaction checkpoint captures the pipeline.
+
 ## Save V17
 
 Save V17 is the complete Save V16 envelope plus `developmentFinance`. The legacy core passes each allocation's awards through the protected `admitDevelopmentAwards` hook before it starts construction. The frozen V7 oracle admits every award. The live core underwrites each award in `DevelopmentFinanceBook` (in `src/simulation/development/PropertyMarketSystem.ts`) with a contractor and a lender, and cancels the rest with full capital recovery. Projects are keyed by award id, because Save V7 re-projects commitment building ids onto legacy buildings. The `real-estate.registry` pass closes projects whose commitments are gone. The transaction checkpoint captures the book.
@@ -209,8 +213,8 @@ Save V13 is the complete Save V12 envelope plus `firmAccounts`. `FirmAccountsSys
 Current default persistence is:
 
 ```ts
-saveVersion: 17
-gameVersion: '0.17.0-development-finance'
+saveVersion: 18
+gameVersion: '0.18.0-planning'
 ```
 
 Save V12 is the complete Save V11 envelope plus `transitFleet`: transit depots, owned vehicle units, the timetable slot of every running vehicle, and per-line schedule adherence. `TransitFleetSystem` (in `src/simulation/transit/TransitOperationsSystem.ts`) is installed into `TransitOperationsSystem` with `setFleetPolicy`, in the live `SimulationCore` only. It replaces headway dispatch with timetabled dispatch from depot-stored units. It also supplies the stop hook that `TransitVehicleSystem` calls after boarding, for arrival lateness, bunching and holding. Depots occupy their cell through the `extraOccupantAt` hook on the legacy core, which the frozen V7 oracle leaves empty. The kernel transaction checkpoint captures the fleet. Loading V11 or older hands existing fleets to the contract operator. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
