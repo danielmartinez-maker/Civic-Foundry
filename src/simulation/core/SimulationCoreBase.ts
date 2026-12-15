@@ -829,12 +829,20 @@ export class SimulationCore extends LegacySimulationCore {
     this.civicInstitutions.advanceIntake(this.clock.tick);
   }
 
-  /** An ambulance back at its clinic or hospital hands its patient to intake. */
+  /**
+   * An ambulance back at its clinic or hospital hands its patient to intake.
+   * applyVehicleEvents has already run for these events when this hook is
+   * called, so a genuine arrival reads servicing and a genuine homecoming
+   * reads completed. A cancelled (failed) job keeps its failed status
+   * through both: its recalled vehicle still reports home arrival, and an
+   * arrived event from a failed job must neither shorten a crash nor admit
+   * a patient for a call that never serviced the scene.
+   */
   protected override afterServiceVehicleEvents(events: readonly ServiceVehicleEvent[]): void {
     for (const event of events) {
       const job = this.serviceDispatch.getJob(event.jobId);
       if (!job) continue;
-      if (event.type === "arrived" && job.roadwayTarget) {
+      if (event.type === "arrived" && job.status === "servicing" && job.roadwayTarget) {
         // 3R.7: the responder is on the crash roadway. Clearing the scene
         // takes the same scene-service time the vehicle system just started,
         // so the crash disruption ends at arrival plus that time (never
@@ -850,6 +858,7 @@ export class SimulationCore extends LegacySimulationCore {
         );
       }
       if (event.type !== "completed") continue;
+      if (job.status !== "completed") continue;
       if (job.type !== "medical_response") continue;
       const vehicle = this.serviceVehicles.getVehicle(event.vehicleId);
       if (vehicle) this.civicInstitutions.admitAmbulancePatient(vehicle.facilityId, this.clock.tick, job.severity);

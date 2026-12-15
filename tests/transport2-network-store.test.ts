@@ -1213,7 +1213,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   // so roadway dispatch and building dispatch choose different stations.
   const roadwayTargetCrashId = "crash:0:s:legacy:5,8>6,8:minor";
 
-  function crashTargetCity(seed = 77) {
+  function crashTargetCity(seed = 77, responseKind: "police" | "medical" = "police") {
     const core = new SimulationCore({
       terrain: grid(24, 16),
       startingFunds: 2_000_000,
@@ -1236,8 +1236,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
         completionTick: 0,
       },
     ]);
-    assert.equal(core.placeServiceFacility("police_station", 3, 7).ok, true);
-    assert.equal(core.placeServiceFacility("police_station", 18, 7).ok, true);
+    const facilityType = responseKind === "medical" ? "clinic" : "police_station";
+    assert.equal(core.placeServiceFacility(facilityType, 3, 7).ok, true);
+    assert.equal(core.placeServiceFacility(facilityType, 18, 7).ok, true);
     const segment = core.transportation3R
       .networkSnapshot()
       .segments.find((candidate) => candidate.id === "s:legacy:5,8>6,8");
@@ -1258,7 +1259,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       endTick: 60,
       capacityMultiplier: 0.6,
       traversalPenaltyTicks: 4,
-      requiredResponse: "police",
+      requiredResponse: responseKind,
     });
     const roadwayTarget = {
       crashId: roadwayTargetCrashId,
@@ -1267,7 +1268,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       laneIds: [...laneIds],
     } as const;
     const incidentId = core.incidents.createIncident(
-      "police",
+      responseKind,
       core.buildings.getById("home")!,
       0.3,
       core.clock.tick,
@@ -1431,6 +1432,48 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.deepEqual(restored.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
     assert.equal(restored.incidents.getIncident(incidentId)!.status, "resolved");
     assert.deepEqual(restored.incidents.getIncident(incidentId)!.roadwayTarget, roadwayTarget);
+  });
+
+  test("3R.7 a recalled ambulance reaching home does not admit a patient for its cancelled job", () => {
+    const { core, incidentId } = crashTargetCity(77, "medical");
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    assert.equal(core.serviceDispatch.getJob(jobId)!.type, "medical_response");
+    stepUntil(
+      core,
+      () => {
+        const job = core.serviceDispatch.getJob(jobId);
+        const vehicle = job?.assignedVehicleId
+          ? core.serviceVehicles.getVehicle(job.assignedVehicleId)
+          : undefined;
+        return vehicle?.currentNodeId === "n:4,8";
+      },
+      300,
+      "ambulance should be en route past (4,8)",
+    );
+    const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
+    const waitingBefore = core.civicInstitutions.healthcareTotals().waitingPatients;
+
+    // Demolishing the anchor road cancels the job and recalls the ambulance;
+    // its home arrival still emits a vehicle "completed" event, which must
+    // not be treated as a completed medical call.
+    assert.equal(core.bulldozeAt(6, 8).kind, "road");
+    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "failed");
+    stepUntil(
+      core,
+      () => core.serviceVehicles.getVehicle(vehicleId)?.currentJobId === null,
+      300,
+      "recalled ambulance should reach home",
+    );
+    const vehicle = core.serviceVehicles.getVehicle(vehicleId)!;
+    assert.ok(
+      vehicle.state === "idle" || vehicle.state === "recovering",
+      "recalled ambulance is home (idle or recovering), not still serving",
+    );
+    assert.equal(
+      core.civicInstitutions.healthcareTotals().waitingPatients,
+      waitingBefore,
+      "a cancelled job admits no patient when its vehicle gets home",
+    );
   });
 
   test("Save V23 carries the crash roadway target through load and a mid-response save continues identically", () => {
