@@ -27,7 +27,21 @@ Urban Fabric 2.0 already supplies canonical parcel/building/property foundations
   - Open jobs are reported as skill shortages or as out of commuting range.
   - Each sector belongs to an occupation group (sales & service, production, logistics, professional, care & education).
   - Clearing is a pure function of saved state, so no save change is needed.
-- **Compatibility.** Only the live core keeps firm accounts and the skilled labor market. The V7 oracle is unchanged. V12 saves migrate with zero balances.
+- **Entrepreneurship and business dynamics (6R.5).** A forming firm's founder scores the opportunity, replacing the old constant `sectorGap`. Half the score is the market gap for the line of business:
+  - retail: retail jobs against 0.06 per resident;
+  - wholesale: one wholesaler per two retailers;
+  - industry: industrial jobs against what the export market absorbs.
+
+  The other half is how well idle local workers fit the sector. The firm enters the candidate sector its idle workers fit best. At each lifecycle settlement:
+  - a fully staffed, profitable firm with cash to spare pays capex to add 2 jobs, up to twice its base capacity;
+  - a firm with half its jobs vacant sheds 2, down to half its base.
+- **Supplier choice (6R.6).** Buyers rank suppliers by the delivered price at their door:
+  - the seller's unit price: its sector price, or the regional import price (1.15× base plus gateway handling);
+  - plus transport over the congested route;
+  - plus a risk premium when the seller's spare stock barely covers the order.
+
+  Congestion therefore changes who supplies whom. A shipment's logistics accounting still uses the route cost.
+- **Compatibility.** Only the live core keeps firm accounts, the skilled labor market, entrepreneurs and supplier choice. All four are functions of saved state, so Save V13 is unchanged. The V7 oracle is unchanged. V12 saves migrate with zero balances.
 
 ## Economy 2.0 target
 

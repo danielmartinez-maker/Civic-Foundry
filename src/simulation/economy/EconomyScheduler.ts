@@ -1,4 +1,4 @@
-import { ARCHETYPES, ECONOMY_CADENCE, ECONOMY_PRICES, FIRM_ACCOUNT_RULES, LEDGER_ACCOUNTS, SECTORS, SECTOR_IDS, type Commodity, type FirmArchetype, type SectorId } from '../../data/economy.ts';
+import { ARCHETYPES, BUSINESS_DYNAMICS, ECONOMY_CADENCE, ECONOMY_PRICES, FIRM_ACCOUNT_RULES, LABOR_RULES, LEDGER_ACCOUNTS, SECTORS, SECTOR_IDS, SKILL_TIERS, SUPPLIER_RULES, type Commodity, type FirmArchetype, type SectorId, type SkillTier } from '../../data/economy.ts';
 import type { Building } from '../buildings/BuildingSystem.ts';
 import type { EmploymentSnapshot } from '../employment/EmploymentSystem.ts';
 import { EmploymentSystem } from '../employment/EmploymentSystem.ts';
@@ -48,6 +48,12 @@ export class EconomyScheduler{
   private laborPolicy:Pick<LaborMarketSystem,'allocateDetailed'>|null=null;
   /** 6R.4: live-only skill-matched labor market. The frozen V7 oracle keeps the homogeneous pool. */
   setLaborPolicy(policy:Pick<LaborMarketSystem,'allocateDetailed'>|null):void{this.laborPolicy=policy;}
+  private supplierPolicy:SupplierCostPolicy|null=null;
+  /** 6R.6: live-only supplier choice by delivered cost. The V7 oracle picks the shortest route. */
+  setSupplierPolicy(policy:SupplierCostPolicy|null):void{this.supplierPolicy=policy;}
+  private entrepreneurshipPolicy:EntrepreneurshipPolicy|null=null;
+  /** 6R.5: live-only entrepreneurs who weigh market gaps and local skills. */
+  setEntrepreneurshipPolicy(policy:EntrepreneurshipPolicy|null):void{this.entrepreneurshipPolicy=policy;}
 
   tick(input:EconomyTickInputs):EconomyDomainSnapshot{
     // Gateways rebuild when the network revision changes. Callers may key this to a persisted
@@ -79,10 +85,11 @@ export class EconomyScheduler{
   private runLifecycle(input:EconomyTickInputs):void{
     const gateways=this.trade.listGateways();
     for(const firm of this.firms.list().filter(f=>f.status==='forming')){
+      const opportunity=this.entrepreneurshipPolicy?.evaluate(firm,this.firms.list(),{population:input.population,accessibility:input.personAccessibility,utilityRatio:input.utilityRatio,tick:input.tick});
       const access=this.accessNodesForFirm(firm,input.graph);
       const reachable=access.some(nodeId=>gateways.some(g=>input.pathfinding.findRoute(input.graph,nodeId,g.nodeId,{costKey:'freight-free-flow'})!==null));
-      const score=this.lifecycle.scoreFormation({reachableGateway:reachable,utilityRatio:input.utilityRatio,laborAvailability:this.employment.workforce===0?1:Math.max(0,1-this.employment.unemploymentRate),accessibility:input.personAccessibility,localDemand:Math.min(1,input.localDemand),sectorGap:1,taxRate:input.taxRate});
-      if(score>=0.35){this.firms.update(firm.id,{status:'operating',vacancies:firm.jobCapacity});this.inventories.syncFirm({...firm,status:'operating'});this.financials.set(firm.id,this.blankFinancials());this.accountsPolicy?.open(firm);this.businessFormations++;}
+      const score=this.lifecycle.scoreFormation({reachableGateway:reachable,utilityRatio:input.utilityRatio,laborAvailability:this.employment.workforce===0?1:Math.max(0,1-this.employment.unemploymentRate),accessibility:input.personAccessibility,localDemand:Math.min(1,input.localDemand),sectorGap:opportunity?.sectorGap??1,taxRate:input.taxRate});
+      if(score>=0.35){this.firms.update(firm.id,{status:'operating',vacancies:firm.jobCapacity});this.inventories.syncFirm({...firm,status:'operating'});this.financials.set(firm.id,this.blankFinancials());this.accountsPolicy?.open(firm,opportunity?.sector);this.businessFormations++;}
     }
     for(const firm of this.firms.list().filter(f=>(f.status==='operating'||f.status==='distressed')&&f.formationTick<input.tick)){
       const accrual=this.financials.get(firm.id)??this.blankFinancials();
@@ -90,7 +97,9 @@ export class EconomyScheduler{
       const values={...accrual,taxCost,operatingMargin:accrual.revenue-accrual.inputCost-accrual.wageCost-accrual.utilityCost-taxCost-accrual.logisticsCost-accrual.shortagePenalty};
       const settlement=this.accountsPolicy?.settle(firm,values,{taxRate:input.taxRate,productionCycles:ECONOMY_CADENCE.lifecycle/ECONOMY_CADENCE.production,inventoryValue:this.inventoryValue(firm.id)});
       const evaluated=this.lifecycle.evaluateFirm(firm,values,input.tick);
-      const update=settlement?.insolvent?{...evaluated,status:'closed' as const,closureTick:input.tick,distressReason:'insolvent: debt above credit limit'}:evaluated;
+      const closing=settlement?.insolvent?{...evaluated,status:'closed' as const,closureTick:input.tick,distressReason:'insolvent: debt above credit limit'}:evaluated;
+      const jobCapacity=closing.status!=='closed'?settlement?.jobCapacity:undefined;
+      const update=jobCapacity!==undefined&&jobCapacity!==firm.jobCapacity?{...closing,jobCapacity,filledJobs:Math.min(firm.filledJobs,jobCapacity),vacancies:Math.max(0,jobCapacity-Math.min(firm.filledJobs,jobCapacity))}:closing;
       this.firms.update(firm.id,update);
       if(update.status==='closed'){this.accountsPolicy?.close(firm.id);this.cleanupClosedFirm(firm.id);this.businessClosures++;this.financials.delete(firm.id);}else this.financials.set(firm.id,this.blankFinancials());
     }
@@ -112,9 +121,13 @@ export class EconomyScheduler{
       if(!this.freightVehicles.hasDispatchCapacity())break;
       const destinationNodes=this.destinationNodes(order,input.graph);if(destinationNodes.length===0)continue;
       const candidates=this.candidates(order);
-      const match=this.freightDemand.matchOrder(order,candidates,candidate=>{const routed=this.bestCandidateRoute(candidate,destinationNodes,input);return routed?this.routeCost(routed.route,input):Infinity;});
-      if(!match)continue;
-      const routed=this.bestCandidateRoute({kind:match.originKind,id:match.originId,available:match.quantity},destinationNodes,input);if(!routed)continue;
+      const policy=this.supplierPolicy;
+      const choice=this.freightDemand.matchOrder(order,candidates,candidate=>{const routed=this.bestCandidateRoute(candidate,destinationNodes,input);if(!routed)return Infinity;const routeCost=this.routeCost(routed.route,input);return policy?policy.deliveredCost(order,candidate,routeCost):routeCost;});
+      if(!choice)continue;
+      const routed=this.bestCandidateRoute({kind:choice.originKind,id:choice.originId,available:choice.quantity},destinationNodes,input);if(!routed)continue;
+      // The shipment's generalized cost stays the congested route cost, which logistics accounting uses.
+      const match=policy?{...choice,generalizedCost:this.routeCost(routed.route,input)}:choice;
+      if(policy)policy.recordChoice(order,choice.originKind,choice.originId,choice.generalizedCost);
       this.dispatchMatch(order,match,routed,input);
     }
   }
@@ -147,8 +160,9 @@ export class EconomyScheduler{
 /** inventoryValue: goods on hand at market value, which secures working-capital borrowing. */
 export type SettlementContext = Readonly<{ taxRate: number; productionCycles: number; inventoryValue: number }>;
 export type FirmAccountsPolicy = {
-  open(firm: Firm): void;
-  settle(firm: Firm, values: FirmCycleFinancials, context: SettlementContext): Readonly<{ insolvent: boolean }>;
+  open(firm: Firm, sector?: SectorId): void;
+  /** jobCapacity: the capacity the firm expands or contracts to, when it changes. */
+  settle(firm: Firm, values: FirmCycleFinancials, context: SettlementContext): Readonly<{ insolvent: boolean; jobCapacity?: number }>;
   close(firmId: string): void;
 };
 export const STATEMENT_LINES = ['revenue', 'inputs', 'payroll', 'rent', 'utilities', 'logistics', 'taxes', 'interest', 'capex'] as const;
@@ -214,13 +228,14 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
   private writtenOff = 0;
   private insolvencies = 0;
 
-  open(firm: Firm): void {
+  open(firm: Firm, sector?: SectorId): void {
     if (this.accounts.has(firm.id)) return;
+    const chosen = sector && SECTORS[sector].operatesAs === 'firm' && SECTORS[sector].archetypes.includes(firm.archetype) ? sector : sectorForFirm(firm.id, firm.archetype);
     // No fabricated history: a new or migrated firm starts with zero cash, zero debt.
-    this.accounts.set(firm.id, { firmId: firm.id, sector: sectorForFirm(firm.id, firm.archetype), cash: 0, debt: 0, last: blankLines(), cumulativeRevenue: 0, cumulativeProfit: 0, cycles: 0 });
+    this.accounts.set(firm.id, { firmId: firm.id, sector: chosen, cash: 0, debt: 0, last: blankLines(), cumulativeRevenue: 0, cumulativeProfit: 0, cycles: 0 });
   }
 
-  settle(firm: Firm, values: FirmCycleFinancials, context: SettlementContext): Readonly<{ insolvent: boolean }> {
+  settle(firm: Firm, values: FirmCycleFinancials, context: SettlementContext): Readonly<{ insolvent: boolean; jobCapacity?: number }> {
     this.open(firm);
     const account = this.accounts.get(firm.id)!;
     const sector = SECTORS[account.sector];
@@ -257,8 +272,12 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     account.cumulativeRevenue += lines.revenue;
     account.cumulativeProfit += profitOf(lines);
     const insolvent = account.debt > this.payrollCents(firm, account.sector, FIRM_ACCOUNT_RULES.creditLimitPayrollCycles) + cents(context.inventoryValue);
-    if (insolvent) this.insolvencies++;
-    return { insolvent };
+    if (insolvent) {
+      this.insolvencies++;
+      return { insolvent };
+    }
+    const jobCapacity = this.resize(firm, account);
+    return jobCapacity === undefined ? { insolvent } : { insolvent, jobCapacity };
   }
 
   /** Winds a closed firm up: cash repays lenders, unpaid debt is written off, the rest returns to owners. */
@@ -382,6 +401,31 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     }
   }
 
+  /**
+   * 6R.5 business dynamics: a fully staffed, profitable firm with cash to spare
+   * pays to expand; a firm whose jobs stood half empty sheds them. Capacity stays
+   * within a band around its archetype's base.
+   */
+  private resize(firm: Firm, account: AccountRecord): number | undefined {
+    const rules = BUSINESS_DYNAMICS;
+    const base = ARCHETYPES[firm.archetype].jobCapacity;
+    const step = rules.capacityStep;
+    const max = Math.round(base * rules.maxCapacityScale);
+    const min = Math.max(1, Math.round(base * rules.minCapacityScale));
+    if (firm.jobCapacity > min && firm.vacancies >= Math.ceil(firm.jobCapacity * rules.contractionVacancyShare)) {
+      return Math.max(min, firm.jobCapacity - step);
+    }
+    if (firm.jobCapacity >= max || firm.vacancies > 0 || firm.filledJobs < firm.jobCapacity || profitOf(account.last) <= 0) return undefined;
+    const added = Math.min(step, max - firm.jobCapacity);
+    const cost = cents(added * SECTORS[account.sector].capexPerJob * rules.expansionCapexMultiple);
+    const buffer = this.payrollCents({ ...firm, jobCapacity: firm.jobCapacity + added }, account.sector, rules.expansionCashBufferPayrollCycles);
+    if (account.cash < cost + buffer) return undefined;
+    this.transfer(account, 'region', cost);
+    this.flows.capex += cost;
+    account.last.capex += cost;
+    return firm.jobCapacity + added;
+  }
+
   private payrollCents(firm: Firm, sector: SectorId, payrollCycles: number): number {
     return cents(firm.jobCapacity * ECONOMY_PRICES.wagePerJob * SECTORS[sector].wageMultiplier * PRODUCTION_CYCLES * payrollCycles);
   }
@@ -392,4 +436,118 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     if (typeof to === 'string') this.balances.set(to, (this.balances.get(to) ?? 0) + amount);
     else to.cash += amount;
   }
+}
+
+// ---- 6R.6 supplier choice by delivered cost.
+// A buyer compares suppliers on the price it would pay at its own door: the seller's
+// unit price (its sector's price, or the regional import price plus gateway handling),
+// transport over the congested route, and a risk premium when the seller's spare stock
+// barely covers the order. Congestion therefore changes who supplies whom.
+export type SupplierCostPolicy = {
+  deliveredCost(order: FreightOrder, candidate: FreightCandidate, routeCost: number): number;
+  recordChoice(order: FreightOrder, originKind: 'firm' | 'gateway', originId: string, deliveredCost: number): void;
+};
+export type SupplierChoiceView = Readonly<{ originKind: 'firm' | 'gateway'; originId: string; unitDeliveredCost: number; tick: number }>;
+
+export class SupplierChoiceSystem implements SupplierCostPolicy {
+  private readonly sectorOfFirm: (firmId: string) => SectorId | undefined;
+  private readonly now: () => number;
+  private lastChoice = new Map<string, SupplierChoiceView>();
+  constructor(sectorOfFirm: (firmId: string) => SectorId | undefined, now: () => number) {
+    this.sectorOfFirm = sectorOfFirm;
+    this.now = now;
+  }
+
+  unitPrice(commodity: Commodity, candidate: Pick<FreightCandidate, 'kind' | 'id'>): number {
+    const base = ECONOMY_PRICES[commodity];
+    if (candidate.kind === 'gateway') return base * SUPPLIER_RULES.importPriceMultiplier + ECONOMY_PRICES.gatewayHandlingPerUnit;
+    const sector = this.sectorOfFirm(candidate.id);
+    return base * (sector ? SECTORS[sector].priceMultiplier : 1);
+  }
+
+  deliveredCost(order: FreightOrder, candidate: FreightCandidate, routeCost: number): number {
+    if (!Number.isFinite(routeCost) || routeCost < 0) return Infinity;
+    const quantity = Math.max(1e-9, order.quantity);
+    // Exports have one possible origin; their cost is just the route.
+    if (order.destinationKind === 'gateway') return routeCost;
+    const spare = Number.isFinite(candidate.available) ? Math.max(0, candidate.available - quantity) / quantity : Infinity;
+    const risk = Math.max(0, 1 - spare / SUPPLIER_RULES.comfortableStockMultiple) * SUPPLIER_RULES.inventoryRiskPerUnit;
+    const perUnit = this.unitPrice(order.commodity, candidate) + routeCost * SUPPLIER_RULES.transportPerUnitTick + risk;
+    return perUnit * quantity;
+  }
+
+  recordChoice(order: FreightOrder, originKind: 'firm' | 'gateway', originId: string, deliveredCost: number): void {
+    if (order.destinationKind !== 'firm') return;
+    this.lastChoice.set(order.destinationId, Object.freeze({ originKind, originId, unitDeliveredCost: deliveredCost / Math.max(1e-9, order.quantity), tick: this.now() }));
+  }
+
+  /** The supplier a firm last chose, for display. Derived and not saved. */
+  lastSupplier(firmId: string): SupplierChoiceView | undefined {
+    return this.lastChoice.get(firmId);
+  }
+}
+
+// ---- 6R.5 entrepreneurship.
+// A forming firm's founder weighs the market gap for its line of business against
+// how well idle local workers fit each sector it could enter, then enters the sector
+// with the best labor fit. The opportunity replaces the transitional constant sector gap.
+export type EntrepreneurshipInputs = Readonly<{ population: number; accessibility: number; utilityRatio: number; tick: number }>;
+export type EntrepreneurshipPolicy = {
+  evaluate(firm: Firm, firms: readonly Firm[], input: EntrepreneurshipInputs): Readonly<{ sectorGap: number; sector: SectorId }>;
+};
+export type IdleSkillSource = (firms: readonly Firm[], population: number, inputs: Readonly<{ accessibility: number; utilityRatio: number }>) => Readonly<Record<SkillTier, number>>;
+
+export class EntrepreneurshipSystem implements EntrepreneurshipPolicy {
+  private readonly idleSkills: IdleSkillSource;
+  private cache: { tick: number; firms: readonly Firm[]; idle: Readonly<Record<SkillTier, number>> } | null = null;
+  constructor(idleSkills: IdleSkillSource) {
+    this.idleSkills = idleSkills;
+  }
+
+  evaluate(firm: Firm, firms: readonly Firm[], input: EntrepreneurshipInputs): Readonly<{ sectorGap: number; sector: SectorId }> {
+    if (!this.cache || this.cache.tick !== input.tick || this.cache.firms !== firms) this.cache = { tick: input.tick, firms, idle: this.idleSkills(firms, input.population, input) };
+    const idle = this.cache.idle;
+    const candidates = sectorCandidates(firm.archetype);
+    let best: { sector: SectorId; fit: number } = { sector: candidates[0] ?? 'retail', fit: -1 };
+    for (const sector of candidates) {
+      const fit = laborFit(sector, firm.jobCapacity, idle);
+      if (fit > best.fit + 1e-12) best = { sector, fit };
+    }
+    const rules = BUSINESS_DYNAMICS;
+    const gap = marketGap(firm.archetype, firms, input.population);
+    const sectorGap = Math.max(0, Math.min(1, rules.marketGapWeight * gap + rules.laborFitWeight * Math.max(0, best.fit)));
+    return Object.freeze({ sectorGap, sector: best.sector });
+  }
+}
+
+/** Share of a sector's jobs, weighted by skill, that idle qualified workers could fill. */
+export function laborFit(sector: SectorId, jobs: number, idle: Readonly<Record<SkillTier, number>>): number {
+  let fit = 0;
+  for (const tier of SKILL_TIERS) {
+    const share = SECTORS[sector].skills[tier];
+    if (share <= 0) continue;
+    const needed = Math.max(1, jobs * share);
+    const qualified = LABOR_RULES.substitution[tier].reduce((sum, worker) => sum + Math.max(0, idle[worker]), 0);
+    fit += share * Math.min(1, qualified / needed);
+  }
+  return fit;
+}
+
+/** Unserved demand for a line of business, 0 (saturated) to 1 (wide open). */
+export function marketGap(archetype: FirmArchetype, firms: readonly Firm[], population: number): number {
+  const active = firms.filter((firm) => firm.status === 'operating' || firm.status === 'distressed');
+  const clamp = (value: number) => Math.max(0, Math.min(1, value));
+  const jobsOf = (kinds: readonly FirmArchetype[]) => active.filter((firm) => kinds.includes(firm.archetype)).reduce((sum, firm) => sum + firm.jobCapacity, 0);
+  const rules = BUSINESS_DYNAMICS;
+  if (archetype === 'retail_local') {
+    const demand = Math.max(0, population) * rules.retailJobsPerResident;
+    return demand <= 0 ? 0 : clamp(1 - jobsOf(['retail_local']) / demand);
+  }
+  if (archetype === 'wholesale_logistics') {
+    const retailers = active.filter((firm) => firm.archetype === 'retail_local').length;
+    const wholesalers = active.filter((firm) => firm.archetype === 'wholesale_logistics').length;
+    return retailers === 0 ? 0.3 : clamp(1 - wholesalers / Math.ceil(retailers / 2));
+  }
+  const capacity = Math.max(0, population) * 0.5 * rules.industrialJobsPerWorker;
+  return capacity <= 0 ? 0.3 : clamp(1 - jobsOf(['light_manufacturing', 'assembly_manufacturing']) / capacity);
 }

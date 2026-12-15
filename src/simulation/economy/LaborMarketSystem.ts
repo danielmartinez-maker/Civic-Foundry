@@ -146,6 +146,16 @@ export class SkilledLaborMarket {
     const snapshot: EmploymentSnapshot = { workforce, totalJobs, employed, unemployed, vacancies: Math.max(0, totalJobs - employed), unemploymentRate: workforce === 0 ? 0 : unemployed / workforce };
     return { snapshot, filledByFirm: Object.freeze(filledByFirm) };
   }
+  /** Workers of each skill a clearing would leave idle, without changing the displayed clearing. */
+  idleBySkill(firms: readonly Firm[], population: number, inputs: { accessibility: number; utilityRatio: number }): Readonly<SkillCounts> {
+    const last = this.last;
+    const byFirm = this.lastByFirm;
+    this.allocateDetailed(firms, population, inputs);
+    const cleared = this.last!;
+    this.last = last;
+    this.lastByFirm = byFirm;
+    return Object.freeze({ low: cleared.supply.low - cleared.employed.low, mid: cleared.supply.mid - cleared.employed.mid, high: cleared.supply.high - cleared.employed.high });
+  }
   /** Latest clearing, for display. Derived: recomputed every production cycle, never saved. */
   latest(): SkilledLaborSnapshot | null { return this.last; }
   firmView(firmId: string): FirmLaborView | undefined { return this.lastByFirm.get(firmId); }

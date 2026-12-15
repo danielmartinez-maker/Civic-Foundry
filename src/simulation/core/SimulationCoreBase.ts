@@ -75,7 +75,7 @@ import type {
 } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
 import { TransitFleetSystem } from "../transit/TransitOperationsSystem.ts";
-import { FirmAccountsSystem } from "../economy/EconomyScheduler.ts";
+import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem } from "../economy/EconomyScheduler.ts";
 import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSystem.ts";
 
 /** 5R.2 traveler utility: income sets car ownership and how much money weighs against time. */
@@ -214,6 +214,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly firmAccounts: FirmAccountsSystem;
   /** 6R.4: workers matched to jobs by skill, occupation and commuting range. */
   readonly skilledLabor: SkilledLaborMarket;
+  /** 6R.6: suppliers chosen by delivered cost over congested routes. */
+  readonly supplierChoice: SupplierChoiceSystem;
 
   constructor(options: SimulationCoreOptions = {}) {
     const hydration = activeHydrationOverride();
@@ -317,6 +319,17 @@ export class SimulationCore extends LegacySimulationCore {
       sectorOf: (firm) => this.firmAccounts.sectorOf(firm),
     });
     this.economyDomain.setLaborPolicy(this.skilledLabor);
+    this.supplierChoice = new SupplierChoiceSystem(
+      (firmId) => {
+        const firm = this.economyDomain.firms.get(firmId);
+        return firm ? this.firmAccounts.sectorOf(firm) : undefined;
+      },
+      () => this.clock.tick,
+    );
+    this.economyDomain.setSupplierPolicy(this.supplierChoice);
+    this.economyDomain.setEntrepreneurshipPolicy(
+      new EntrepreneurshipSystem((firms, population, inputs) => this.skilledLabor.idleBySkill(firms, population, inputs)),
+    );
     this.world = world;
     this.parcelGeneration = new ParcelGenerationSystem();
     this.cadastre = new CadastralGraph();

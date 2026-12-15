@@ -122,3 +122,37 @@ export const LABOR_RULES = Object.freeze({
   /** Job tier → the worker tiers qualified for it: a worker may take a job at or below their skill, never above it. */
   substitution: Object.freeze({ low: ['low', 'mid', 'high'], mid: ['mid', 'high'], high: ['high'] }) as Readonly<Record<SkillTier, readonly SkillTier[]>>,
 });
+
+// ---- 6R.5 business dynamics: entrepreneurs, expansion and contraction.
+export const BUSINESS_DYNAMICS = Object.freeze({
+  /** Jobs added or shed in one lifecycle step. */
+  capacityStep: 2,
+  /** Job capacity stays within these multiples of the archetype's base capacity. */
+  minCapacityScale: 0.5,
+  maxCapacityScale: 2,
+  /** Expansion is paid in cash: capexPerJob × this, per job added. */
+  expansionCapexMultiple: 50,
+  /** A firm expands only with this many payroll cycles of cash left after paying for it. */
+  expansionCashBufferPayrollCycles: 2,
+  /** A firm contracts when at least this share of its jobs stood vacant. */
+  contractionVacancyShare: 0.5,
+  /** Retail jobs a resident supports; drives the retail market gap. */
+  retailJobsPerResident: 0.06,
+  /** Industrial jobs per worker the export market absorbs. */
+  industrialJobsPerWorker: 0.5,
+  /** Weights of market gap and labor fit in an entrepreneur's opportunity score. */
+  marketGapWeight: 0.5,
+  laborFitWeight: 0.5,
+});
+
+// ---- 6R.6 supplier choice by delivered cost.
+export const SUPPLIER_RULES = Object.freeze({
+  /** Currency per unit per tick of congested route travel time. */
+  transportPerUnitTick: ECONOMY_PRICES.logisticsPerTickUnit * 10,
+  /** Unit penalty when a supplier's stock barely covers the order (inventory risk). */
+  inventoryRiskPerUnit: 1.5,
+  /** Spare stock, as a multiple of the order, above which a supplier carries no inventory risk. */
+  comfortableStockMultiple: 2,
+  /** Imports arrive at the regional price: the base price times this, plus gateway handling. */
+  importPriceMultiplier: 1.15,
+});
