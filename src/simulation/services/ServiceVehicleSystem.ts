@@ -15,7 +15,12 @@ import type {
 } from "../traffic/TransportationGraph.ts";
 
 export type ServiceVehicleState =
-  "idle" | "outbound" | "servicing" | "returning" | "recovering" | "unavailable";
+  | "idle"
+  | "outbound"
+  | "servicing"
+  | "returning"
+  | "recovering"
+  | "unavailable";
 
 /**
  * 4R.4 dispatch chain, installed by the live core only. Scene service time and
@@ -114,7 +119,10 @@ export class ServiceVehicleSystem {
             homeNodeId: null,
             serviceRemainingTicks: 0,
           });
-        } else if (existing.currentJobId === null && existing.state !== "recovering") {
+        } else if (
+          existing.currentJobId === null &&
+          existing.state !== "recovering"
+        ) {
           existing.state = shouldBeAvailable ? "idle" : "unavailable";
         }
       }
@@ -378,13 +386,23 @@ export class ServiceVehicleSystem {
       vehicle.edgeProgressTicks = 0;
       vehicle.currentNodeId = vehicle.destinationNodeId;
       vehicle.serviceRemainingTicks = this.operations
-        ? Math.max(1, Math.round(this.operations.sceneServiceTicks(this.copy(vehicle), jobId)))
+        ? Math.max(
+            1,
+            Math.round(
+              this.operations.sceneServiceTicks(this.copy(vehicle), jobId),
+            ),
+          )
         : 10;
       events.push({ type: "arrived", vehicleId: vehicle.id, jobId });
     } else if (vehicle.state === "returning") {
       events.push({ type: "completed", vehicleId: vehicle.id, jobId });
       this.resetIdle(vehicle);
-      const recovery = this.operations ? Math.max(0, Math.round(this.operations.recoveryTicks(this.copy(vehicle)))) : 0;
+      const recovery = this.operations
+        ? Math.max(
+            0,
+            Math.round(this.operations.recoveryTicks(this.copy(vehicle))),
+          )
+        : 0;
       if (recovery > 0) {
         vehicle.state = "recovering";
         vehicle.serviceRemainingTicks = recovery;
