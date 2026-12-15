@@ -1,0 +1,28 @@
+# Prism current-save integration
+
+The Prism Rust workspace preserves the verified P0/P1 substrate and P2A world and cadastre mirror from PR #158. Its integration branch starts from current Civic Foundry and includes current save inputs in the Linux and Windows gates.
+
+## Inspect a city save
+
+From the repository root, run:
+
+```sh
+cargo +1.98.0 run --locked --manifest-path engine/prism/Cargo.toml -p prism-domain --bin prism-city-inspect -- city.json
+```
+
+Use `-` in place of the filename to read JSON from standard input. The inspector validates the world and urban fabric data, then reports the save version, tick, spatial dimensions, parcel IDs, lineage count, and canonical spatial hash. It recognizes the exact game-version pairs for saves V9 through V15. Gameplay and the current save envelope remain owned by the existing runtime. The hash covers the world and cadastre projection.
+
+The compatibility test generates its saves through the current TypeScript serializers and covers a played city, a committed parcel split, reload, and rejection of malformed inputs. Run it after building the inspector:
+
+```sh
+cargo +1.98.0 build --locked --manifest-path engine/prism/Cargo.toml -p prism-domain --bin prism-city-inspect
+node --experimental-strip-types tests/prism-current-save.test.mjs engine/prism/target/debug/prism-city-inspect
+```
+
+Append `.exe` to the binary path on Windows.
+
+## Authority handoff
+
+The current runtime owns terrain, geography, hydrology, flooding, and cadastre. Prism's import builds derived indexes and validates spatial state alongside that runtime. Current main also has a separate native C++ migration control plane. Rust Prism is tracked separately and leaves its C++ authority ledger untouched.
+
+The land handoff needs an application bridge with one writable owner per domain. It must preserve parcel IDs, zoning and building references, property history, deterministic continuing saves, and rollback after a failed edit. Geography and cadastre can advance independently of flood and hydrology computation. Once those gates are verified on the same gameplay scenario, the application can select a native owner and retire its superseded paths.

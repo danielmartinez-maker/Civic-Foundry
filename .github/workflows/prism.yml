@@ -1,0 +1,51 @@
+name: Prism Native
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prism-native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install Rust
+        run: rustup toolchain install 1.98.0 --profile minimal --component rustfmt,clippy
+      - name: Install TypeScript reference dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check formatting
+        working-directory: engine/prism
+        run: cargo +1.98.0 fmt --all -- --check
+      - name: Check Rust warnings
+        working-directory: engine/prism
+        run: cargo +1.98.0 clippy --workspace --all-targets --locked -- -D warnings
+      - name: Run native tests
+        working-directory: engine/prism
+        run: cargo +1.98.0 test --workspace --locked
+      - name: Run release invariants
+        working-directory: engine/prism
+        run: cargo +1.98.0 test --workspace --release --locked --test p0_invariants --test p1_invariants --test p2a_invariants
+      - name: Build the native city inspector
+        working-directory: engine/prism
+        run: cargo +1.98.0 build --locked -p prism-domain --bin prism-city-inspect
+      - name: Compare real game saves on Linux
+        if: runner.os == 'Linux'
+        run: node --experimental-strip-types tests/prism-current-save.test.mjs engine/prism/target/debug/prism-city-inspect
+      - name: Compare real game saves on Windows
+        if: runner.os == 'Windows'
+        run: node --experimental-strip-types tests/prism-current-save.test.mjs engine/prism/target/debug/prism-city-inspect.exe
