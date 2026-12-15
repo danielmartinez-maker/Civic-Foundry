@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { serializeCoreV9 } from '../src/save/saveV9.ts';
+import { serializeCore } from '../src/save/save.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 
 function flatTerrain(width = 20, height = 12): TerrainGrid {
@@ -91,4 +92,22 @@ test('bulldoze failure rolls back building, housing, economy, and cadastral stat
 
   assert.throws(() => core.bulldozeAt(building.x, building.y), /forced bulldoze failure/);
   assert.deepEqual(serializeCoreV9(core), before);
+});
+test('a failed tick rolls back Transportation 3R and civic institution state with everything else', () => {
+  const core = servicedVacantCore();
+  assert.equal(core.placeServiceFacility('clinic', 12, 7).ok, true);
+  core.civicInstitutions.admitAmbulancePatient(core.services.listFacilities()[0]!.id, 0, 0.5);
+  core.step(25); // the first shift runs at tick 1; the failing tick 26 is the next one
+  const originalAdvance = core.incidents.advance.bind(core.incidents);
+  core.incidents.advance = () => {
+    throw new Error('forced late tick failure');
+  };
+  const before = serializeCore(core);
+  assert.throws(() => core.step(1), /forced late tick failure/);
+  core.incidents.advance = originalAdvance;
+  const after = serializeCore(core);
+  assert.deepEqual(after.civicInstitutions, before.civicInstitutions, 'the staffing shift of tick 26 is undone');
+  assert.deepEqual(after.transportation3R, before.transportation3R);
+  assert.deepEqual(after, before);
+  assert.equal(core.civicInstitutions.snapshot().lastShiftTick, 1, 'the tick-26 shift did not survive the rollback');
 });

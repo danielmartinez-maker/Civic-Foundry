@@ -477,7 +477,7 @@ test('default save API advances to V11 while explicit V8 remains available', () 
 
 
 // ---- V11 healthcare intake persistence (4R.2).
-test("Save V11 carries healthcare intake; a live ambulance hand-off continues identically after load", () => {
+test("Save V11 carries healthcare intake and waste logistics; a live city continues identically after load", () => {
   const core = new SimulationCore({ terrain: flatTerrain(40, 24), startingFunds: 2_000_000, seed: 77 });
   core.buildRoad(Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })), "collector");
   core.buildRoad(Array.from({ length: 24 }, (_, y) => ({ x: 18, y })), "arterial");
@@ -489,21 +489,27 @@ test("Save V11 carries healthcare intake; a live ambulance hand-off continues id
   for (const [x, y] of [[30, 13], [33, 13], [36, 13]] as const) core.placeUtility("landfill", x, y);
   assert.equal(core.placeServiceFacility("clinic", 16, 13).ok, true);
   assert.equal(core.placeServiceFacility("elementary_school", 12, 13).ok, true);
+  assert.equal(core.placeServiceFacility("landfill", 24, 13).ok, true);
   core.step(1500);
+  const depot = core.services.listFacilities().find((facility) => facility.type === "landfill")!;
+  assert.ok(core.civicInstitutions.wasteView(depot).landfillUsed > 0, "trucks unloaded at their own depot");
+  assert.ok(core.wasteCollection.processedTotal >= core.civicInstitutions.wasteTotals().landfilled);
   assert.ok(core.civicInstitutions.healthcareTotals().admitted >= 1, "an ambulance delivered a patient to the clinic");
   const school = core.services.listFacilities().find((facility) => facility.type === "elementary_school")!;
   assert.ok(core.education.enrolledAt(school.id) > 0);
 
   const save = serializeCore(core);
   assert.ok(save.civicInstitutions.healthcare!.stays.length >= 1);
+  assert.ok(save.civicInstitutions.waste!.landfilled > 0);
   const restored = hydrateCore(structuredClone(save));
   assert.deepEqual(serializeCore(restored), save);
   core.step(200);
   restored.step(200);
   assert.deepEqual(serializeCore(restored), serializeCore(core));
 
-  const legacyV11 = structuredClone(save) as { civicInstitutions: { healthcare?: unknown } };
+  const legacyV11 = structuredClone(save) as { civicInstitutions: { healthcare?: unknown; waste?: unknown } };
   delete legacyV11.civicInstitutions.healthcare;
+  delete legacyV11.civicInstitutions.waste;
   assert.equal(hydrateCore(legacyV11 as typeof save).civicInstitutions.healthcareTotals().admitted, 0, "V11 saves from before intake load empty");
   const forged = structuredClone(save);
   (forged.civicInstitutions.healthcare!.stays as unknown as Array<{ facilityId: string }>)[0]!.facilityId = school.id;

@@ -23,6 +23,13 @@ function institutionLines(
     const wait = Math.round(core.civicInstitutions.healthcareTotals().recentWaitTicks);
     return [`Beds: ${intake.occupiedBeds} of ${intake.beds} staffed beds in use`, `Intake: ${intake.waitingPatients} waiting · typical wait ${wait} ticks`];
   }
+  if (facility.department === 'garbage') {
+    const waste = core.civicInstitutions.wasteView(facility);
+    const queued = `Unloaded and waiting: ${Math.round(waste.intake)}`;
+    if (waste.recycles) return [queued, `Residue to haul to a landfill: ${Math.round(waste.residue)}`];
+    const fill = waste.landfillVolume > 0 ? Math.round((waste.landfillUsed / waste.landfillVolume) * 100) : 0;
+    return [queued, `Landfill: ${fill}% full${fill >= 100 ? ', hauling new waste to other depots' : ''}`];
+  }
   if (operations.classrooms > 0) {
     const pupils = Math.round(core.education.enrolledAt(facility.id));
     const classSize = operations.teachers > 0 ? Math.round(pupils / operations.teachers) : 0;
@@ -199,6 +206,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
     const openJobs = jobs.filter((job) => job.assignedFacilityId === serviceFacility.id && !['completed', 'failed'].includes(job.status)).length;
     const waitingJobs = jobs.filter((job) => job.department === serviceFacility.department && job.status === 'waiting').length;
     const operations = core.civicInstitutions.view(serviceFacility);
+    const recovering = core.serviceVehicles.listVehicles().filter((vehicle) => vehicle.facilityId === serviceFacility.id && vehicle.state === 'recovering').length;
     return {
       kind: 'service',
       title: definition.label,
@@ -209,7 +217,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Fiscal payment: ${Math.round(core.services.getFiscalPaymentRatio() * 100)}%`,
         `Effective staffing: ${operations.staff} of ${operations.staffingRequired} staff (${Math.round(operations.staffingRatio * 100)}%)`,
         `Effective capacity: ${operations.effectiveCapacity.toFixed(1)} of ${operations.physicalCapacity}`,
-        `Active vehicles: ${operations.vehiclesInService} of ${operations.fleetSize} in service`,
+        `Active vehicles: ${operations.vehiclesInService} of ${operations.fleetSize} in service${recovering > 0 ? ` · ${recovering} restocking at base` : ''}`,
         `Building condition: ${Math.round(operations.condition)}%${operations.fleetSize > 0 ? ` · fleet ${Math.round(operations.fleetCondition)}%` : ''}`,
         `Bottleneck: ${FACILITY_LIMIT_COPY[operations.limitingFactor]}`,
         ...institutionLines(core, serviceFacility, operations),

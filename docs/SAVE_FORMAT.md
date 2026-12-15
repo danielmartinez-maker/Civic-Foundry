@@ -25,10 +25,17 @@ civicInstitutions: {
     turnedAway: number                          // patients who left after the 240-tick maximum wait
     recentWaitTicks: number                     // moving average of intake wait, 0..240
   }
+  waste?: {                                     // 4R.5 logistics; absent in the earliest V11 saves
+    facilities: Array<{ facilityId, intake, residue, landfillUsed }> // per waste facility, finite and non-negative
+    recycled: number                            // waste diverted by recycling since the city began
+    landfilled: number                          // waste landfilled since the city began
+  }
 }
 ```
 
 - **What is derived, not stored.** Staffing ratio, effective capacity, vehicles in service, department effectiveness and the limiting factor are pure functions of the records and the facility definitions. Hydration rebuilds them.
+- **Recovering units (4R.4).** A service vehicle restocking at base after a call is stored in the inherited `services.vehicles` list with state `recovering`; `serviceRemainingTicks` holds the ticks left. Older saves never contain it.
+- **Waste logistics.** Records must name a waste depot or recycling center, appear once, and hold finite non-negative amounts; `landfillUsed` cannot exceed the 150,000-unit landfill volume. The inherited citywide `processingQueue` stays in the save and is still drained for cargo delivered without a facility. A V11 save without `waste` loads with empty queues.
 - **Healthcare intake.** Stays and waiting groups must name a clinic or hospital, hold at least one patient, and use non-negative integer ticks. A V11 save without `healthcare` loads with an empty intake.
 - **Validation.** A record for an unknown facility, a duplicate record, a negative or fractional headcount, or a condition outside 0..100 fails the load.
 - **Facilities placed since the last shift** have no record yet and run on their opening crew. Serialization writes their opening record, so a save made mid-shift round-trips exactly.

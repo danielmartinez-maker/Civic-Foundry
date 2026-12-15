@@ -262,6 +262,23 @@ export class SimulationCore extends LegacySimulationCore {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
     this.civicInstitutions = new CivicInstitutionSystem(this.services);
     this.services.setOperationsModel(this.civicInstitutions);
+    this.serviceDispatch.setTriage(true);
+    this.wasteCollection.setLogisticsPolicy({
+      deliver: (facilityId, cargo) => this.civicInstitutions.deliverWaste(facilityId, cargo),
+      process: () => this.civicInstitutions.processWaste(),
+      queued: () => this.civicInstitutions.queuedWaste(),
+    });
+    this.serviceVehicles.setOperationsPolicy({
+      sceneServiceTicks: (vehicle, jobId) => {
+        const facility = this.services.getFacility(vehicle.facilityId);
+        const job = this.serviceDispatch.getJob(jobId);
+        return facility && job ? this.civicInstitutions.sceneServiceTicks(facility, job.type, job.severity) : 10;
+      },
+      recoveryTicks: (vehicle) => {
+        const facility = this.services.getFacility(vehicle.facilityId);
+        return facility ? this.civicInstitutions.recoveryTicks(facility) : 0;
+      },
+    });
     this.world = world;
     this.parcelGeneration = new ParcelGenerationSystem();
     this.cadastre = new CadastralGraph();

@@ -42,7 +42,7 @@ The current playable baseline still includes road graphs, traffic, transit, taxa
 These systems are real and playable but several remain **Transitional** because later 2.0 phases will deepen or replace their authority.
 
 ### Phase 4R — Civic Institutions
-**Facility operations (4R.1), healthcare intake (4R.2) and school classrooms (4R.3) implemented; dispatch-chain refinements (4R.4) and waste logistics (4R.5) in progress.** `CivicInstitutionSystem` turns each service facility into an operating institution in the live core:
+**Implemented; acceptance review pending.** Facility operations (4R.1), healthcare intake (4R.2), school classrooms (4R.3), the emergency dispatch chain (4R.4) and linked waste logistics (4R.5). `CivicInstitutionSystem` turns each service facility into an operating institution in the live core:
 
 - every facility has a real headcount, a building condition and a fleet condition;
 - staff are hired once per 25-tick shift toward a target set by department funding and the city's ability to pay, at most 3 per shift, from unemployed residents plus a regional commuter allowance of half the required staff;
@@ -52,6 +52,8 @@ These systems are real and playable but several remain **Transitional** because 
 - dispatch assigns only idle, crewed vehicles, so one unit is never booked for two incidents;
 - hospitals (80 beds, 40 staff, three ambulances) join clinics in healthcare;
 - an ambulance that returns to its clinic or hospital hands its patient to intake; walk-ins arrive each shift in proportion to residents; patients take a staffed bed when one is free, wait first come first served when none is, and leave untreated after 240 ticks; long waits cut the healthcare outcome score by up to half;
+- emergency calls run an explicit chain: the most severe waiting call takes the next free unit; time on scene grows with severity and shrinks with crew strength; an ambulance's return leg carries its patient to intake; and each unit restocks at base (turnaround scaled by crew strength and fleet condition) before it can be booked again;
+- waste is a linked logistics chain: each truck unloads at its own depot or recycling center, which processes only its own queue at its staffed rate; a waste depot fills a finite landfill of 150,000 units; recycling diverts 60% and its residue is hauled (6 units per tick) to the depot with the most room; a full depot hauls its new intake to other depots, and with nowhere to go the waste stays in the backlog;
 - a school has one classroom per 24 design seats, each classroom needs a teacher, and classes can be crowded up to 32; crowded classes lower teaching quality, which scales the education score;
 - the facility inspector shows staff, condition, vehicles in service, the current bottleneck and the job queue;
 - Save V11, which seeds pre-4R facilities fully staffed.
@@ -64,7 +66,7 @@ Known gaps:
 ## Next major phase
 
 ### 5R — Mobility & Transit
-**Target.** 3R (Transportation Engine 2.0) is implemented and awaiting its acceptance review. Its remaining player-facing work is controls for signal timing and per-street curb regulation. 4R continues with the dispatch chain and waste logistics.
+**Target.** 3R (Transportation Engine 2.0) is implemented and awaiting its acceptance review. Its remaining player-facing work is controls for signal timing and per-street curb regulation. 4R is awaiting its acceptance review.
 
 ## Long-range sequence
 

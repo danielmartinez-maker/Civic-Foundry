@@ -65,6 +65,13 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
     developerMarket: core.developerMarket.snapshotState(),
     developmentPolicy: core.developmentPolicySnapshot,
     housingRelocation: core.housingRelocation.snapshotState(),
+    transportation3R: {
+      intersections: core.transportation3R.intersections.snapshot(),
+      dynamicRouting: core.transportation3R.dynamicRouting.snapshot(),
+      incidents: core.transportation3R.incidents.snapshot(),
+      parking: core.transportation3R.parking.snapshot(),
+    },
+    civicInstitutions: core.civicInstitutions.snapshot(),
   });
 }
 
@@ -103,6 +110,12 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.services.restore(checkpoint.services.facilities, checkpoint.services.funding, checkpoint.services.nextFacilityId, checkpoint.services.fiscalPaymentRatio);
   core.serviceDispatch.restore(checkpoint.services.jobs, checkpoint.services.nextJobId);
   core.serviceVehicles.restore(checkpoint.services.vehicles);
+  core.civicInstitutions.restore(checkpoint.civicInstitutions);
+  core.transportation3R.refreshNetwork(core.roads, core.transportationGraph);
+  core.transportation3R.incidents.restore(checkpoint.transportation3R.incidents);
+  core.transportation3R.parking.restore(checkpoint.transportation3R.parking);
+  core.transportation3R.dynamicRouting.restore(checkpoint.transportation3R.dynamicRouting);
+  core.transportation3R.intersections.restore(checkpoint.transportation3R.intersections);
   core.incidents.restore(checkpoint.services.incidents, checkpoint.services.incidentOutcomes, checkpoint.services.incidentRngState, checkpoint.services.nextIncidentId);
   core.wasteCollection.restore(
     checkpoint.services.waste.buildings,
