@@ -1,3 +1,4 @@
+import type { Transportation3RRuntime } from "../simulation/transportation/TransportNetworkStore.ts";
 import {
   NativeEngineBridge,
   nativeShadowEnabledFromGlobal,
@@ -425,8 +426,6 @@ export function hashBuildings(store: BuildingSystem) {
   };
   return { version: 1 as const, value: hashJson(projection), sections };
 }
-
-import type { Transportation3RRuntime } from "../simulation/transportation/TransportNetworkStore.ts";
 
 // Timestamps and discrete counters are integers; physical quantities, costs,
 // durations and credits use six decimal places.
