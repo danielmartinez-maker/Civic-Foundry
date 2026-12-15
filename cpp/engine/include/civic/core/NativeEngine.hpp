@@ -56,6 +56,7 @@ public:
     [[nodiscard]] Result<std::string> saveV9() const;
     [[nodiscard]] std::uint64_t tick() const noexcept { return clock_.tick(); }
     [[nodiscard]] DemandWeightMode demandWeightMode() const noexcept { return demand_weight_mode_; }
+    [[nodiscard]] static std::uint64_t fnv1a64(std::string_view bytes) noexcept;
 
 private:
     friend struct NativeEngineTestAccess;
@@ -63,7 +64,6 @@ private:
     explicit NativeEngine(const EngineConfig&);
     [[nodiscard]] Result<void> rejectIfFaulted() const;
     [[nodiscard]] std::string kernelCanonicalState() const;
-    static std::uint64_t fnv1a64(std::string_view bytes) noexcept;
 
     std::uint32_t seed_{};
     DemandWeightMode demand_weight_mode_{DemandWeightMode::conservation};

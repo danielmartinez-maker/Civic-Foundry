@@ -45,3 +45,20 @@ TEST(WorldProjection, MatchesTypeScriptFixtureHashes) {
         }
     }
 }
+
+TEST(WorldProjection, QuantizesAndCanonicalizesValues) {
+    JsonPtr snapshot{json_tokener_parse(R"({"z":-0.0000001,"height":2,"a":-1.2345675,"slope":0.123456789,"text":"a\\nb"})"), &json_object_put};
+    ASSERT_NE(snapshot, nullptr);
+    const auto projection = civic::projectWorld(snapshot.get());
+    ASSERT_TRUE(projection.has_value());
+    EXPECT_EQ(*projection, R"({"a":-1234568,"height":2,"slope":12345679,"text":"a\\nb","z":0})");
+}
+
+TEST(WorldProjection, RejectsFractionalIntegersAndUnsafeMagnitudes) {
+    JsonPtr fractional{json_tokener_parse(R"({"width":1.5})"), &json_object_put};
+    JsonPtr unsafe{json_tokener_parse(R"({"value":9007199255})"), &json_object_put};
+    ASSERT_NE(fractional, nullptr);
+    ASSERT_NE(unsafe, nullptr);
+    EXPECT_FALSE(civic::projectWorld(fractional.get()).has_value());
+    EXPECT_FALSE(civic::projectWorld(unsafe.get()).has_value());
+}
