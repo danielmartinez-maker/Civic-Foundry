@@ -170,3 +170,31 @@ including checkpoint restoration and continuation checks, before Gate C.
 Open decisions: confirmation of world projection coverage and numeric precision; V20
 boundary design; representative scenarios and approved performance ceilings;
 the reviewed recovery procedure after an accepted authority transition.
+
+### Cadastre reference projection v1
+
+The TypeScript reference projects the current cadastral snapshot: nodes, edges
+(including rights-of-way), blocks, parcels, easements and lineage. Stable IDs
+order entities and unordered references. Parcel boundary edges remain topology;
+the traced outer ring is an additional geometric projection. The derived lot
+facade and caches are excluded. The current model has exactly one outer ring per
+parcel and no interior rings. Adding interior rings is a model change and must
+increment the cadastre projection version. Rings omit a repeated closing point,
+use counterclockwise orientation according to the signed area of quantized
+vertices, and begin at the lexicographically smallest vertex. Fewer than three
+distinct vertices and zero quantized area are rejected. Easement polylines retain
+vertex order. Lineage is authoritative, so split followed by assembly is not a
+hash reset even if the resulting physical footprint matches.
+
+| Field | Decimal places | Rationale |
+| --- | ---: | --- |
+| Coordinates (nodes, rings, centroids, easements) | 6 | One micrometre grid, finer than the geometry system's centimetre grid. |
+| Parcel area in square metres | 6 | At most 0.0000005 m� rounding per value, 100,000 times smaller than the 0.05 m� conservation tolerance. |
+| Lineage ticks | integer | Discrete authoritative value, unchanged. |
+
+Numbers use scaled integers and the world projection's half-away-from-zero rule;
+non-finite and out-of-range values are rejected. Coordinate rounding is not a
+universal bound on area error: that also depends on perimeter and vertex count.
+The native implementation, matching fixtures across runtimes, and parity and
+performance validation remain future work; this reference does not transfer
+authority to the native engine.

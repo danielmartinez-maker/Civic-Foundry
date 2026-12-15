@@ -474,3 +474,377 @@ test("world section hashes isolate hydrology changes", async () => {
   }
   assert.deepEqual(hashWorldFoundation(world), before);
 });
+
+test("cadastre projection canonicalizes boundary traversal and ordering", async () => {
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const native = await import("../src/native/ShadowSimulationRunner.ts");
+  const hash = Reflect.get(native, "hashCadastre");
+  assert.equal(typeof hash, "function");
+  const snapshot = cadastreFixture();
+  const graph = new CadastralGraph(snapshot);
+  const parcel = snapshot.parcels[0];
+  const block = snapshot.blocks[0];
+  assert.ok(parcel && block);
+  const reordered = new CadastralGraph({
+    ...snapshot,
+    nodes: [...snapshot.nodes].reverse(),
+    edges: [...snapshot.edges].reverse(),
+    parcels: [
+      { ...parcel, boundaryEdgeIds: [...parcel.boundaryEdgeIds].reverse() },
+    ],
+    blocks: [{ ...block, boundary: [...block.boundary].reverse() }],
+  });
+  assert.deepEqual(hash(graph), hash(reordered));
+  const rotated = new CadastralGraph({
+    ...snapshot,
+    parcels: [
+      {
+        ...parcel,
+        boundaryEdgeIds: [
+          ...parcel.boundaryEdgeIds.slice(1),
+          parcel.boundaryEdgeIds[0] as string,
+        ],
+      },
+    ],
+    blocks: [
+      {
+        ...block,
+        boundary: [
+          ...block.boundary.slice(1),
+          block.boundary[0] as { x: number; y: number },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(hash(graph), hash(rotated));
+});
+
+function cadastreFixture(): import("../src/world/cadastre/CadastralTypes.ts").CadastralSnapshot {
+  return {
+    nodes: [
+      { id: "n0", point: { x: 0, y: 0 } },
+      { id: "n1", point: { x: 40, y: 0 } },
+      { id: "n2", point: { x: 40, y: 20 } },
+      { id: "n3", point: { x: 0, y: 20 } },
+    ],
+    edges: [
+      {
+        id: "e0",
+        fromNodeId: "n0",
+        toNodeId: "n1",
+        leftParcelId: "p0",
+        kind: "street-frontage",
+        roadRef: "south",
+      },
+      {
+        id: "e1",
+        fromNodeId: "n1",
+        toNodeId: "n2",
+        leftParcelId: "p0",
+        kind: "property-boundary",
+      },
+      {
+        id: "e2",
+        fromNodeId: "n2",
+        toNodeId: "n3",
+        leftParcelId: "p0",
+        kind: "property-boundary",
+      },
+      {
+        id: "e3",
+        fromNodeId: "n3",
+        toNodeId: "n0",
+        leftParcelId: "p0",
+        kind: "property-boundary",
+      },
+    ],
+    blocks: [
+      {
+        id: "block",
+        boundary: [
+          { x: 0, y: 0 },
+          { x: 40, y: 0 },
+          { x: 40, y: 20 },
+          { x: 0, y: 20 },
+        ],
+        parcelIds: ["p0"],
+        roadEdgeIds: ["e0"],
+      },
+    ],
+    parcels: [
+      {
+        id: "p0",
+        blockId: "block",
+        boundaryEdgeIds: ["e0", "e1", "e2", "e3"],
+        areaM2: 800,
+        centroid: { x: 20, y: 10 },
+        frontageEdgeIds: ["e0"],
+        accessEdgeIds: ["e0"],
+        zoningDistrictId: "R2",
+        ownerId: "owner:a",
+        historicalParentIds: [],
+      },
+    ],
+    easements: [],
+    lineage: [],
+  };
+}
+
+test("cadastre projection rejects non-finite and degenerate geometry", async () => {
+  const { projectCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const graph = new CadastralGraph(cadastreFixture());
+  const make = (ring: readonly { x: number; y: number }[]) =>
+    ({
+      snapshot: () => graph.snapshot(),
+      parcelPolygon: () => ring,
+    }) as unknown as InstanceType<typeof CadastralGraph>;
+  assert.throws(
+    () =>
+      projectCadastre(
+        make([
+          { x: NaN, y: 0 },
+          { x: 1, y: 0 },
+          { x: 0, y: 1 },
+        ]),
+      ),
+    /finite/,
+  );
+  assert.throws(
+    () =>
+      projectCadastre(
+        make([
+          { x: 0, y: 0 },
+          { x: 1, y: 0 },
+          { x: 2, y: 0 },
+        ]),
+      ),
+    /zero area/,
+  );
+  assert.throws(
+    () =>
+      projectCadastre(
+        make([
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+          { x: 1, y: 0 },
+        ]),
+      ),
+    /three distinct/,
+  );
+});
+
+test("cadastre hash retains split and assembly lineage and agrees for twin mutations", async () => {
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const { CadastralMutationSystem } =
+    await import("../src/world/cadastre/CadastralMutationSystem.ts");
+  const { hashCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const graphs = [
+    new CadastralGraph(cadastreFixture()),
+    new CadastralGraph(cadastreFixture()),
+  ];
+  const initial = hashCadastre(
+    graphs[0] as InstanceType<typeof CadastralGraph>,
+  );
+  for (const graph of graphs) {
+    const mutation = new CadastralMutationSystem(graph);
+    const split = mutation.splitParcel("p0", [
+      { x: 20, y: 0 },
+      { x: 20, y: 20 },
+    ]);
+    assert.equal(split.committed, true);
+    const assembly = mutation.assembleParcels(split.resultingParcelIds);
+    assert.equal(assembly.committed, true);
+    assert.deepEqual(
+      graph.snapshot().lineage.map((event) => event.kind),
+      ["split", "assembly"],
+    );
+  }
+  const a = graphs[0];
+  const b = graphs[1];
+  assert.ok(a && b);
+  assert.deepEqual(hashCadastre(a), hashCadastre(b));
+  assert.notEqual(hashCadastre(a).value, initial.value);
+  assert.notEqual(hashCadastre(a).sections.lineage, initial.sections.lineage);
+});
+
+test("cadastre reference hash survives Save V9 hydration", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const { hashCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = new SimulationCore({ width: 12, height: 8, seed: 45 });
+  const restored = hydrateCoreV9(structuredClone(serializeCoreV9(core)));
+  assert.deepEqual(
+    hashCadastre(core.cadastre),
+    hashCadastre(restored.cadastre),
+  );
+});
+
+test("seeded cadastre fixtures match reference hashes after twin core mutations", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { TerrainGrid } = await import("../src/world/terrain/TerrainGrid.ts");
+  const { hashCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const create = (seed: number) => {
+    const terrain = new TerrainGrid(
+      8,
+      6,
+      Array.from({ length: 48 }, () => ({
+        elevation: 0.5,
+        water: false,
+        buildable: true,
+        biome: "grass" as const,
+      })),
+    );
+    const core = new SimulationCore({ terrain, seed, startingFunds: 300000 });
+    assert.equal(
+      core.buildRoad(
+        [
+          { x: 0, y: 2 },
+          { x: 1, y: 2 },
+          { x: 2, y: 2 },
+          { x: 3, y: 2 },
+          { x: 4, y: 2 },
+        ],
+        "local",
+      ).ok,
+      true,
+    );
+    core.paintZone(
+      [
+        { x: 1, y: 1 },
+        { x: 2, y: 1 },
+        { x: 3, y: 1 },
+      ],
+      "residential",
+    );
+    core.rebuildCadastreFromLegacyState();
+    return core;
+  };
+  const a = create(37),
+    b = create(37),
+    c = create(38);
+  assert.ok(a.cadastre.listParcels().length > 0);
+  assert.deepEqual(hashCadastre(a.cadastre), hashCadastre(b.cadastre));
+  for (const core of [a, b]) {
+    const parcel = core.cadastre.listParcels()[0];
+    assert.ok(parcel);
+    const ring = core.cadastre.parcelPolygon(parcel.id);
+    const xs = ring.map((p) => p.x),
+      ys = ring.map((p) => p.y);
+    const x = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const result = core.cadastralMutations.splitParcel(parcel.id, [
+      { x, y: Math.min(...ys) },
+      { x, y: Math.max(...ys) },
+    ]);
+    assert.equal(result.committed, true);
+  }
+  assert.deepEqual(hashCadastre(a.cadastre), hashCadastre(b.cadastre));
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const restored = hydrateCoreV9(structuredClone(serializeCoreV9(a)));
+  assert.deepEqual(hashCadastre(restored.cadastre), hashCadastre(a.cadastre));
+  const actual = Object.fromEntries(
+    Object.entries({ mutated: a, baseline: c }).map(([name, core]) => {
+      const hash = hashCadastre(core.cadastre);
+      return [
+        name,
+        Object.fromEntries(
+          Object.entries({ value: hash.value, ...hash.sections }).map(
+            ([key, value]) => [key, value.toString()],
+          ),
+        ),
+      ];
+    }),
+  );
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-cadastre/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(actual, expected);
+  for (const core of [a, b]) {
+    const split = core.cadastre
+      .listLineage()
+      .find((event) => event.kind === "split");
+    assert.ok(split);
+    assert.equal(
+      core.cadastralMutations.assembleParcels(split.resultingParcelIds)
+        .committed,
+      true,
+    );
+  }
+  assert.deepEqual(hashCadastre(a.cadastre), hashCadastre(b.cadastre));
+});
+
+test("cadastre projection rejects non-finite lineage ticks", async () => {
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const { projectCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const graph = new CadastralGraph(cadastreFixture());
+  const invalid = {
+    ...graph.snapshot(),
+    lineage: [
+      {
+        id: "bad",
+        tick: NaN,
+        kind: "split" as const,
+        sourceParcelIds: [],
+        resultingParcelIds: [],
+      },
+    ],
+  };
+  const source = {
+    snapshot: () => invalid,
+    parcelPolygon: (id: string) => graph.parcelPolygon(id),
+  } as unknown as InstanceType<typeof CadastralGraph>;
+  assert.throws(() => projectCadastre(source), /finite/);
+});
+
+test("right-of-way and easement mutations change their authoritative sections", async () => {
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const { CadastralMutationSystem } =
+    await import("../src/world/cadastre/CadastralMutationSystem.ts");
+  const { hashCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const graph = new CadastralGraph(cadastreFixture());
+  const mutation = new CadastralMutationSystem(graph);
+  const before = hashCadastre(graph);
+  assert.equal(
+    mutation.createEasement(["p0"], "utility", [
+      { x: 8, y: 0 },
+      { x: 8, y: 20 },
+    ]).committed,
+    true,
+  );
+  const easement = hashCadastre(graph);
+  assert.notEqual(easement.sections.easements, before.sections.easements);
+  const id = graph.listEasements()[0]?.id;
+  assert.ok(id);
+  assert.equal(mutation.removeEasement(id).committed, true);
+  assert.equal(
+    mutation.dedicateRightOfWay("p0", [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 4 },
+      { x: 0, y: 4 },
+    ]).committed,
+    true,
+  );
+  const rightOfWay = hashCadastre(graph);
+  assert.notEqual(rightOfWay.sections.edges, before.sections.edges);
+  assert.notEqual(rightOfWay.sections.lineage, before.sections.lineage);
+});
