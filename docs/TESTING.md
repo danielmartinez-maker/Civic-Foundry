@@ -182,6 +182,20 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V23 and crash roadway targets
+
+`tests/transport2-network-store.test.ts` covers the explicit crash roadway target:
+
+- a crash-response incident and its job carry the recorded `{ crashId, segmentId, anchorNodeId, laneIds }`, exactly one job targets a crash, facility choice uses distance to the anchor (a station nearer the crash but farther from the anchored building wins), the responder's destination is the anchor node, and arrival ticks match the route to the anchor;
+- an incident without a roadway target keeps building-access dispatch;
+- the `crash-responders-consistent` validator rejects a job whose crash or service incident is missing, whose roadway disagrees with the crash record, or a duplicate active job for one crash;
+- in the live core the first assigned crash responder's destination is the crash anchor, never a building access node;
+- a responder arriving at the roadway shortens the crash to arrival plus scene service time, with the exact seeded ticks pinned (dispatch 10, arrival 27, scene 17, crash end 44 against an unstopped 60, call completion 59);
+- demolishing the crash roadway after dispatch cancels the job, resolves its incident, ends the crash, and returns the vehicle home idle;
+- a mid-response V23 save round-trips deep-equal and continues identically to the unsaved run after load;
+- a genuine V22 save migrates to V23 with no roadway target and no invented responder job, keeping building-access dispatch;
+- forged V23 targets (missing crash incident, missing service incident, mismatched roadway segment, duplicate responder job) fail the load and leave the source core untouched.
+
 ## Save V22 and construction finance in the ledger
 
 `tests/economy-integration.test.ts` covers the construction-ledger posting:
@@ -338,8 +352,8 @@ Four existing live tests now allow for planning time before construction:
 Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
-saveVersion: 22
-gameVersion: 0.22.0-construction-ledger
+saveVersion: 23
+gameVersion: 0.23.0-crash-responders
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

@@ -72,7 +72,11 @@
 
 **Save V21** — persistence envelope (`saveVersion: 21`, `gameVersion: 0.21.0-life-cycle`): Save V20 plus `householdLifeCycle`, the Phase 8 carried births and deaths and life-event totals.
 
-**Save V22** — current persistence envelope (`saveVersion: 22`, `gameVersion: 0.22.0-construction-ledger`): Save V21 plus each development finance project's posted draw and capitalized interest balances in integer cents.
+**Save V22** — persistence envelope (`saveVersion: 22`, `gameVersion: 0.22.0-construction-ledger`): Save V21 plus each development finance project's posted draw and capitalized interest balances in integer cents.
+
+**Save V23** — current persistence envelope (`saveVersion: 23`, `gameVersion: 0.23.0-crash-responders`): Save V22 plus the explicit crash roadway target recorded on crash-response incidents and their jobs, so responders travel to the crash segment; older incidents carry no target and keep building-access dispatch.
+
+**Roadway target** — the crash id, segment id, anchor node and lane ids recorded on a crash-response incident and its job when the response is created. Dispatch reads it directly instead of inferring which crash an incident belongs to, so it survives save/load and the crash record being pruned after the call.
 
 **Save V20** — Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.
 

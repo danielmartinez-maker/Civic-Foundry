@@ -1,11 +1,32 @@
-# Save Format — V22
+# Save Format — V23
 
 Current canonical persistence envelope:
 
-- `saveVersion: 22`
-- `gameVersion: "0.22.0-construction-ledger"`
+- `saveVersion: 23`
+- `gameVersion: "0.23.0-crash-responders"`
 
-Save V22 is the construction-ledger format. It is the complete V21 envelope with each `developmentFinance` project carrying the construction finance balances actually posted to the property ledger and each `realEstate` owner carrying the `constructionDebtCents` sub-account those postings accrued to. Save V21 remains the life cycle (Phase 8 slice 2) format.
+Save V23 is the crash-responders format. It is the complete V22 envelope plus the explicit roadway target each crash-response incident and its dispatch job carry in the inherited `services` blob. Save V22 remains the construction-ledger format (below).
+
+## Crash roadway targets V23 additions
+
+```ts
+services: {
+  incidents: Array<{
+    // ...every earlier field unchanged, plus when this incident is a crash response:
+    roadwayTarget?: {                               // recorded at creation, never re-derived
+      crashId: string                               // transportation crash id: crash:<tick>:<segmentId>:<severity>
+      segmentId: string                             // the crash segment id, also embedded in crashId
+      anchorNodeId: string                          // roadway destination node (n:<x>,<y>), a segment endpoint
+      laneIds: readonly string[]                    // lanes the crash closed
+    }
+  }>
+  jobs: Array<{ /* ...the identical roadwayTarget on the spawned job */ }>
+}
+```
+
+- **Ownership.** `SimulationCoreBase.dispatchCrashResponse` records the target once, when the crash creates its incident and job; `ServiceDispatchSystem` reads the job field directly to route the responder to the anchor node. No saved state is inferred from tick, kind, severity or building position.
+- **Validation.** Hydration checks every target against the raw input before any candidate state is built: exact shape, crash id format and embedded tick/severity, `segmentId` equal to the crash segment, the anchor equal to one of that segment's endpoint cells, incident/job agreement (one incident per targeted job, matching police/medical/fire job type), and no duplicate active claim on one crash. An active incident/job pair must additionally reference a transportation crash present in the save whose segment, lanes, start tick and required response match the target, with the anchor cell present among the save's road cells. Terminal pairs (completed or cancelled calls) are shape- and agreement-checked only, because their crash record may legitimately have been pruned after the call ended. A forged target, a job whose incident is missing, a roadway mismatch or a duplicate responder job rejects the load and leaves nothing half-applied.
+- **Migration.** V22 and older saves carry no roadway target; any such field is stripped and their incidents keep building-access dispatch. No responder job is invented for a crash that is already open at migration — an existing crash with no job in a migrated save is valid.
 
 ## Development finance V22 additions
 
