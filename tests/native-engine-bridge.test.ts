@@ -217,3 +217,167 @@ test("shadow feature flag constructs a dev/test session only when explicitly ena
     1,
   );
 });
+
+test("world reference projection is deterministic and seed-sensitive", async () => {
+  const native = await import("../src/native/ShadowSimulationRunner.ts");
+  assert.equal(
+    typeof Reflect.get(native, "projectWorldFoundation"),
+    "function",
+  );
+  const project = Reflect.get(native, "projectWorldFoundation");
+  const hash = Reflect.get(native, "hashWorldFoundation");
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const a = new SimulationCore({ width: 12, height: 8, seed: 41 }).world;
+  const b = new SimulationCore({ width: 12, height: 8, seed: 41 }).world;
+  const c = new SimulationCore({ width: 12, height: 8, seed: 42 }).world;
+  assert.deepEqual(project(a), project(b));
+  assert.equal(hash(a).value, hash(b).value);
+  assert.notEqual(hash(a).value, hash(c).value);
+});
+
+test("world projection ignores list order and spatial-index rebuilds", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { WorldFoundation } =
+    await import("../src/world/foundation/WorldFoundation.ts");
+  const { projectWorldFoundation, hashWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const world = new SimulationCore({ width: 12, height: 8, seed: 43 }).world;
+  const snapshot = world.snapshotAuthoritative();
+  const reordered = WorldFoundation.restore({
+    ...snapshot,
+    geography: { entities: [...snapshot.geography.entities].reverse() },
+    hydrology: {
+      ...snapshot.hydrology,
+      watersheds: [...snapshot.hydrology.watersheds].reverse(),
+      channels: [...snapshot.hydrology.channels].reverse(),
+    },
+  });
+  world.spatialIndex.rebuild([], []);
+  assert.deepEqual(
+    projectWorldFoundation(world),
+    projectWorldFoundation(reordered),
+  );
+  assert.equal(
+    hashWorldFoundation(world).value,
+    hashWorldFoundation(reordered).value,
+  );
+});
+
+test("world projection quantizes boundaries and rejects non-finite state", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { WorldFoundation } =
+    await import("../src/world/foundation/WorldFoundation.ts");
+  const { projectWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const snapshot = new SimulationCore({
+    width: 12,
+    height: 8,
+    seed: 44,
+  }).world.snapshotAuthoritative();
+  const sample = snapshot.terrain.samples[0];
+  assert.ok(sample);
+  function at(elevationMeters: number) {
+    assert.ok(sample);
+    return WorldFoundation.restore({
+      ...snapshot,
+      terrain: {
+        ...snapshot.terrain,
+        samples: [
+          { ...sample, elevationMeters },
+          ...snapshot.terrain.samples.slice(1),
+        ],
+      },
+    });
+  }
+  assert.equal(
+    projectWorldFoundation(at(1.2345674)).terrain.samples[0]?.elevationMeters,
+    1.234567,
+  );
+  assert.equal(
+    projectWorldFoundation(at(1.2345676)).terrain.samples[0]?.elevationMeters,
+    1.234568,
+  );
+  const channel = snapshot.hydrology.channels[0];
+  assert.ok(channel);
+  const invalid = WorldFoundation.restore({
+    ...snapshot,
+    hydrology: {
+      ...snapshot.hydrology,
+      channels: [
+        { ...channel, capacityVolumeM3: Number.NaN },
+        ...snapshot.hydrology.channels.slice(1),
+      ],
+    },
+  });
+  assert.throws(() => projectWorldFoundation(invalid), /finite/);
+});
+
+test("flood projection survives V9 hydration and leaves physical world unchanged through ticks", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const { projectWorldFoundation, hashWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = new SimulationCore({ width: 12, height: 8, seed: 45 });
+  const before = projectWorldFoundation(core.world);
+  core.runDesignStorm({ id: "storm:80", rainfallMm: 80, durationHours: 2 });
+  core.step(5);
+  const after = projectWorldFoundation(core.world);
+  assert.deepEqual(after.terrain, before.terrain);
+  assert.deepEqual(after.geography, before.geography);
+  assert.deepEqual(after.hydrology, before.hydrology);
+  assert.notDeepEqual(after.lastFloodResult, before.lastFloodResult);
+  const loaded = hydrateCoreV9(structuredClone(serializeCoreV9(core)));
+  assert.deepEqual(projectWorldFoundation(loaded.world), after);
+  assert.equal(
+    hashWorldFoundation(loaded.world).value,
+    hashWorldFoundation(core.world).value,
+  );
+});
+
+test("seeded world fixtures match the version 1 semantic hashes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { TerrainGrid } = await import("../src/world/terrain/TerrainGrid.ts");
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const { hashWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const minimal = new SimulationCore({
+    terrain: new TerrainGrid(
+      2,
+      2,
+      Array.from({ length: 4 }, () => ({
+        elevation: 0.5,
+        water: false,
+        buildable: true,
+        biome: "grass" as const,
+      })),
+    ),
+    seed: 1,
+  });
+  const generated = new SimulationCore({ seed: 42 });
+  const flood = new SimulationCore({ width: 12, height: 8, seed: 45 });
+  flood.runDesignStorm({ id: "storm:80", rainfallMm: 80, durationHours: 2 });
+  flood.step(5);
+  const saved = hydrateCoreV9(structuredClone(serializeCoreV9(flood)));
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-world/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const actual = Object.fromEntries(
+    Object.entries({ minimal, generated, flood, saved }).map(([name, core]) => [
+      name,
+      hashWorldFoundation(core.world).value.toString(),
+    ]),
+  );
+  assert.deepEqual(actual, expected);
+  assert.equal(hashWorldFoundation(generated.world).version, 1);
+});

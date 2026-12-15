@@ -98,6 +98,30 @@ seed, input and command journal. Preserve mismatches and classify them; only
 `docs/cpp/NATIVE_AUTHORITY_GATES.md:69`). Passing the validator checks the
 artifact contract, not the truth or provenance of its measurements.
 
+The TypeScript reference now projects the public authoritative world snapshot to
+sorted, detached JSON and hashes its canonical UTF-8 JSON using the existing
+version 1 FNV-1a 64-bit domain hash convention. The reference fixtures cover a
+minimal legacy world, generated world, flood and V9 reload. Spatial indexes and
+render data are excluded; cell arrays retain cell-index order and geography,
+watershed and channel records are sorted by ID. These are reference-side results
+only: no native world mirror exists yet. Do not emit a C005 world evidence
+skeleton, placeholder native values, or parity claims. Produce C005 world
+evidence only after a native world mirror exists.
+
+**Proposed, pending maintainer confirmation:** compare canonical values exactly,
+without epsilon comparisons. Reject non-finite numbers; normalize negative zero
+and round finite values with JavaScript `toFixed`, as follows:
+
+| Field family | Decimal places | Resolution basis |
+| --- | ---: | --- |
+| Slope, aspect and geography coordinates | 8 | Terrain slope and aspect are generated to 8 decimals; geometry uses the same proposed precision. |
+| Soil, bedrock and groundwater depths; bearing capacity; legacy elevation | 5 | Terrain generation and legacy terrain use 5 decimals. |
+| Other continuous world values, including elevation, hydrology, flood volumes and depth | 6 | Terrain elevation, hydrology susceptibility and channel capacity use 6 decimals; flood and other continuous fields use the same proposed precision. |
+| Dimensions, seed, cell indexes, counts and other integer fields | Exact | Integer values are preserved. |
+
+The last two rows extend generator precision to values that may have finer
+intermediate resolution; their suitability for cross-runtime parity needs
+maintainer review. The existing native ownership status remains unowned.
 Persistence: `serializeCore` currently emits V20 (`src/save/save.ts:54`); the
 native boundary explicitly remains a normalized V9 copy
 (`src/native/NativeEngineBridge.ts:176`, `docs/cpp/NATIVE_ENGINE.md:55`). Do
@@ -123,6 +147,6 @@ diagnostics, and leave TypeScript and player saves untouched. A future cutover
 must ship a rehearsed recovery path for the single owner and current saves,
 including checkpoint restoration and continuation checks, before Gate C.
 
-Open decisions: exact world semantic projection and numeric tolerances; V20
+Open decisions: confirmation of world projection coverage and numeric precision; V20
 boundary design; representative scenarios and approved performance ceilings;
 the reviewed recovery procedure after an accepted authority transition.
