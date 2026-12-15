@@ -1,4 +1,11 @@
 import type {
+  CivicInstitutionSystem,
+  ServiceFacilitySystem,
+} from "../simulation/services/ServiceFacilitySystem.ts";
+import type { ServiceVehicleSystem } from "../simulation/services/ServiceVehicleSystem.ts";
+import type { ServiceDispatchSystem } from "../simulation/services/ServiceDispatchSystem.ts";
+import type { FirmAccountsSystem } from "../simulation/economy/EconomyScheduler.ts";
+import type {
   HouseholdRegistry,
   PopulationSystem,
 } from "../simulation/population/PopulationSystem.ts";
@@ -550,6 +557,162 @@ export function hashPopulation(core: PopulationReference) {
     aggregate: hashJson(projection.aggregate),
     households: hashJson(projection.households),
     lifeCycle: hashJson(projection.lifeCycle),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type EconomyReference = Readonly<{ firmAccounts: FirmAccountsSystem }>;
+
+function normalizeEconomy(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value))
+      throw new Error("economy " + key + " must be a safe integer");
+    return quantize(value, 0, "economy " + key);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeEconomy(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((name) => [name, normalizeEconomy(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached reference for the persisted firm accounts and their ledger. */
+export function projectEconomy(core: EconomyReference) {
+  const snapshot = core.firmAccounts.snapshot();
+  const accounts = [...snapshot.accounts].sort((a, b) =>
+    a.firmId < b.firmId ? -1 : a.firmId > b.firmId ? 1 : 0,
+  );
+  const projection = {
+    accounts: { accounts },
+    ledger: {
+      balances: snapshot.balances,
+      flows: snapshot.flows,
+      writtenOff: snapshot.writtenOff,
+      insolvencies: snapshot.insolvencies,
+    },
+  };
+  return normalizeEconomy(projection) as typeof projection;
+}
+
+export function hashEconomy(core: EconomyReference) {
+  const projection = projectEconomy(core);
+  const sections = {
+    accounts: hashJson(projection.accounts),
+    ledger: hashJson(projection.ledger),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+type ServicesReference = Readonly<{
+  services: ServiceFacilitySystem;
+  civicInstitutions: CivicInstitutionSystem;
+  serviceVehicles: ServiceVehicleSystem;
+  serviceDispatch: ServiceDispatchSystem;
+}>;
+
+function normalizeServices(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    const integer = [
+      "x",
+      "y",
+      "nextFacilityId",
+      "nextJobId",
+      "lastShiftTick",
+      "staff",
+      "patients",
+      "releaseTick",
+      "arrivedTick",
+      "stayTicks",
+      "admitted",
+      "turnedAway",
+      "createdTick",
+      "responseStartTick",
+      "arrivalTick",
+      "completionTick",
+      "currentEdgeIndex",
+      "accumulatedDelayTicks",
+    ].includes(key);
+    if (integer && !Number.isSafeInteger(value))
+      throw new Error("services " + key + " must be a safe integer");
+    return quantize(value, integer ? 0 : 6, "services " + key);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeServices(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .filter((name) => object[name] !== undefined)
+        .map((name) => [name, normalizeServices(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached persisted service authorities. Institution snapshot synchronizes facilities. */
+export function projectServices(core: ServicesReference) {
+  const institutions = core.civicInstitutions.snapshot();
+  const byFacility = (a: { facilityId: string }, b: { facilityId: string }) =>
+    a.facilityId < b.facilityId ? -1 : a.facilityId > b.facilityId ? 1 : 0;
+  const healthcare = institutions.healthcare;
+  const waste = institutions.waste;
+  const projection = {
+    facilities: {
+      facilities: [...core.services.listFacilities()].sort(compareId),
+      funding: core.services.fundingSnapshot(),
+      fiscalPaymentRatio: core.services.getFiscalPaymentRatio(),
+      nextFacilityId: core.services.getNextId(),
+    },
+    institutions: {
+      ...institutions,
+      facilities: [...institutions.facilities].sort(byFacility),
+      ...(healthcare
+        ? {
+            healthcare: {
+              ...healthcare,
+              stays: [...healthcare.stays].sort(
+                (a, b) =>
+                  byFacility(a, b) ||
+                  a.releaseTick - b.releaseTick ||
+                  a.patients - b.patients,
+              ),
+              waiting: [...healthcare.waiting],
+            },
+          }
+        : {}),
+      ...(waste
+        ? {
+            waste: {
+              ...waste,
+              facilities: [...waste.facilities].sort(byFacility),
+            },
+          }
+        : {}),
+    },
+    vehicles: {
+      vehicles: [...core.serviceVehicles.listVehicles()].sort(compareId),
+    },
+    dispatch: {
+      jobs: [...core.serviceDispatch.listJobs()].sort(compareId),
+      nextJobId: core.serviceDispatch.getNextJobId(),
+    },
+  };
+  return normalizeServices(projection) as typeof projection;
+}
+
+export function hashServices(core: ServicesReference) {
+  const projection = projectServices(core);
+  const sections = {
+    dispatch: hashJson(projection.dispatch),
+    facilities: hashJson(projection.facilities),
+    institutions: hashJson(projection.institutions),
+    vehicles: hashJson(projection.vehicles),
   };
   return { version: 1 as const, value: hashJson(projection), sections };
 }
