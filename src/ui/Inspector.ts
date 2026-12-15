@@ -238,6 +238,11 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
       );
     }
     const developmentLines: string[] = [];
+    const approval = core.developmentApprovalAt(building.x, building.y);
+    if (approval)
+      developmentLines.push(
+        `Approval: ${approval.variance ? 'variance granted' : 'by right'} · filed tick ${approval.filedTick} · permit tick ${approval.permitTick} · ${approval.permitTick - approval.filedTick} ticks in planning`,
+      );
     const project = core.developmentProjectAt(building.x, building.y);
     if (project) {
       const terms = project.proForma;

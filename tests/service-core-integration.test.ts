@@ -127,7 +127,8 @@ test('routed garbage backlog does not hard-stop initial migration before the fir
     assert.equal(core.placeServiceFacility(type, x, 13).ok, true);
   }
   assert.equal(core.cadastre.listParcels().length, 16, 'garbage fixture must retain independent canonical development sites');
-  core.step(250);
+  // 7R.8: every site is permitted before construction, which adds about 100 ticks here.
+  core.step(350);
   assert.ok(core.buildings.occupied().length >= 10);
   assert.ok(core.garbageSnapshot.backlog > 0, 'collection should have real in-flight backlog');
   assert.ok(core.population.population > 0, 'temporary routed waste backlog must not make a serviced city permanently uninhabitable');

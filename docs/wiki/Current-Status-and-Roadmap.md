@@ -66,7 +66,7 @@ Known gaps:
 ## Next major phase
 
 ### 5R — Mobility & Transit
-**In progress.** Four slices are implemented in the live core:
+**In progress.** Five slices are implemented in the live core:
 
 - Depots and fleet (5R.4): bus depots and rail yards store owned vehicle units and maintain them in bays. A finite regional contract operator covers early service at 1.5× operating cost.
 - Scheduled operations (5R.3): runs follow a timetable. A run without a free unit departs late, and one more than a headway late is missed, so lateness carries between runs. Arrival lateness, on-time share and bunching are tracked, and on-time vehicles hold to restore the headway.
@@ -105,8 +105,10 @@ All six 6R slices are in place and awaiting the phase acceptance review.
 - Developer finance (7R.6): every award carries a pro forma. It covers land, demolition, hard and soft costs, fees, interest carry, schedule and lease-up, net operating income, cap rate and value, the debt and equity split, coverage, IRR and equity multiple.
 - Lenders and contractors (7R.7): three lenders underwrite construction loans on loan-to-cost, debt-service coverage and exposure. Three contractors supply crews. When crews run out, awards are deferred. Above 60% crew use, costs escalate and schedules stretch.
 - Save V17 migrates projects under way without inventing pro formas.
+- Planning and approval (7R.8): every project passes concept, a zoning check or variance hearing, planning review and permit before financing closes and construction starts. Small by-right homes get administrative approval. The density bonus and the permitting reduction policies speed approvals up. Unused permits lapse.
+- Save V18 migrates with no applications.
 
-Still to come: planning stages (7R.8) and generalized redevelopment safeguards (7R.9), plus posting construction finance to the property ledger. Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
+Still to come: generalized redevelopment safeguards (7R.9), plus posting construction finance to the property ledger. Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for signal timing and per-street curb regulation.
 

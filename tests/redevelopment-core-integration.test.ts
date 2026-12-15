@@ -56,7 +56,13 @@ test('SimulationCore sends safeguarded occupied residential redevelopment throug
   const core = redevelopmentCore(3, 6);
   const originalIds = new Set(core.buildings.list().map((building) => building.id));
 
-  core.step(20);
+  // 7R.8: the high-intensity replacement needs a variance hearing, review and permit first,
+  // so step until it starts and compare population across the step that demolishes.
+  let populationBeforeAward = core.population.population;
+  for (let ticks = 0; ticks < 400 && !core.buildings.list().some((building) => building.status === 'construction'); ticks += 10) {
+    populationBeforeAward = core.population.population;
+    core.step(10);
+  }
 
   const replacements = core.buildings.list().filter((building) => building.status === 'construction');
   assert.ok(replacements.length >= 1, 'expected at least one safeguarded redevelopment award');
@@ -69,7 +75,7 @@ test('SimulationCore sends safeguarded occupied residential redevelopment throug
     assert.ok((BUILDING_DEFINITION_BY_ID[replacement.definitionId]?.intensity === 'medium')
       || (BUILDING_DEFINITION_BY_ID[replacement.definitionId]?.intensity === 'high'));
   }
-  assert.equal(core.population.population, 6, 'demolition must not directly mutate aggregate population');
+  assert.equal(core.population.population, populationBeforeAward, 'demolition must not directly mutate aggregate population');
   assert.ok(core.buildings.residentialCapacity() >= core.population.population, 'remaining occupied stock must absorb current population');
   const committedBuildingIds = new Set(core.developerMarket.listCommitments().map((commitment) => commitment.buildingId));
   assert.ok(replacements.every((replacement) => committedBuildingIds.has(replacement.id)), 'active redevelopment must retain its authoritative developer commitment');

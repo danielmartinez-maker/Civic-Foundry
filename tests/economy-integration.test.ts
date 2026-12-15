@@ -109,7 +109,7 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 17); assert.equal(save.gameVersion,'0.17.0-development-finance');
+    assert.equal(save.saveVersion, 18); assert.equal(save.gameVersion,'0.18.0-planning');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -364,7 +364,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 17); assert.equal(save.realEstate.transfers,1);
+    assert.equal(save.saveVersion, 18); assert.equal(save.realEstate.transfers,1);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -469,7 +469,7 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.ok(html.includes('Rental market')&&html.includes('Home sales'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 17); assert.equal(save.gameVersion,'0.17.0-development-finance');
+    assert.equal(save.saveVersion, 18); assert.equal(save.gameVersion,'0.18.0-planning');
     assert.deepEqual(save.propertyMarkets,core.propertyMarkets.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -579,7 +579,7 @@ import { serializeCoreV15 } from '../src/save/save.ts';
     assert.ok(html.includes('Mortgages')&&html.includes('Loans turned down'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 17); assert.equal(save.gameVersion,'0.17.0-development-finance');
+    assert.equal(save.saveVersion, 18); assert.equal(save.gameVersion,'0.18.0-planning');
     assert.deepEqual(save.mortgages,core.mortgages.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -681,8 +681,8 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.throws(()=>new DevelopmentFinanceBook().restore(counts as never),/counts/);
   });
 
-  test('7R.6/7R.7 live awards are underwritten, saved as V17, and the V7 oracle has no finance book',()=>{
-    const core=buildBoundaryConnectedMixedUseCity(); core.step(20);
+  test('7R.6/7R.7 live awards are underwritten, saved, and the V7 oracle has no finance book',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(80);
     const commitments=core.developerMarket.listCommitments();
     assert.ok(commitments.length>0);
     for(const commitment of commitments)assert.ok(core.developmentFinance.project(commitment.awardId),`${commitment.awardId} has a pro forma`);
@@ -694,7 +694,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal('developmentFinance' in new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}),false);
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,17); assert.equal(save.gameVersion,'0.17.0-development-finance');
+    assert.equal(save.saveVersion, 18); assert.equal(save.gameVersion,'0.18.0-planning');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);
@@ -706,5 +706,88 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     migrated.step(REAL_ESTATE_RULES.cadenceTicks);
     const forged=structuredClone(save) as unknown as {developmentFinance:unknown}; forged.developmentFinance=null;
     assert.throws(()=>hydrateCore(forged),/developmentFinance must be an object/);
+  });
+}
+
+// ---- 7R slice 5: planning and approval (7R.8).
+import { PlanningPipeline, needsVariance } from '../src/simulation/development/PropertyMarketSystem.ts';
+import { PLANNING_RULES } from '../src/data/economy.ts';
+import { serializeCoreV17 } from '../src/save/save.ts';
+{
+  const application=(overrides:Partial<{lotId:string;definitionId:string;zone:'residential'|'commercial'|'industrial';intensity:'low'|'medium'|'high';tick:number;densityBonus:boolean;permittingReduction:number}>={})=>({lotId:'lot:1',definitionId:'residential_rowhouse',zone:'residential' as const,intensity:'medium' as const,tick:0,densityBonus:false,permittingReduction:0,...overrides});
+
+  test('7R.8 projects pass concept, zoning, review and permit in order before financing',()=>{
+    const pipeline=new PlanningPipeline();
+    const filed=pipeline.file(application());
+    assert.equal(filed.stage,'concept'); assert.equal(filed.variance,false);
+    const stages:string[]=[];
+    for(let tick=0;tick<=filed.permitTick;tick++){const stage=pipeline.entitlement('lot:1','residential_rowhouse',tick)!.stage;if(stages.at(-1)!==stage)stages.push(stage);}
+    assert.deepEqual(stages,['concept','zoning','planning-review','permit','financing']);
+    assert.equal(filed.permitTick,PLANNING_RULES.conceptTicks+PLANNING_RULES.zoningTicks+PLANNING_RULES.reviewTicks+PLANNING_RULES.permitTicks);
+    // Filing again returns the same entitlement.
+    assert.equal(pipeline.file(application({tick:5})).filedTick,0);
+    assert.throws(()=>pipeline.startConstruction('lot:1','residential_rowhouse','award:1',filed.permitTick-1),/no issued permit/);
+    pipeline.recordFinancingFailure();
+    pipeline.startConstruction('lot:1','residential_rowhouse','award:1',filed.permitTick);
+    assert.equal(pipeline.entitlement('lot:1','residential_rowhouse',filed.permitTick),undefined,'a permit is used once');
+    assert.equal(pipeline.approval('award:1')!.permitTick,filed.permitTick);
+    const summary=pipeline.summary(filed.permitTick);
+    assert.deepEqual([summary.filed,summary.started,summary.financingFailed,summary.applications],[1,1,1,0]);
+    pipeline.reconcile(new Set()); assert.equal(pipeline.approval('award:1'),undefined);
+  });
+
+  test('7R.8 variances, administrative approval, policy levers and lapsed permits',()=>{
+    assert.equal(needsVariance('residential','high',false),true);
+    assert.equal(needsVariance('residential','high',true),false,'the density bonus makes high-intensity housing by right');
+    assert.equal(needsVariance('commercial','medium',false),false);
+    assert.equal(needsVariance('industrial','high',false),false);
+    const pipeline=new PlanningPipeline();
+    const tower=pipeline.file(application({lotId:'lot:tower',definitionId:'residential_apartment',intensity:'high'}));
+    assert.ok(tower.variance); assert.equal(pipeline.entitlement('lot:tower','residential_apartment',PLANNING_RULES.conceptTicks)!.stage,'variance');
+    const rowhouse=pipeline.file(application());
+    assert.ok(tower.permitTick-rowhouse.permitTick===PLANNING_RULES.varianceTicks-PLANNING_RULES.zoningTicks);
+    const cottage=pipeline.file(application({lotId:'lot:small',definitionId:'residential_cottage',intensity:'low'}));
+    assert.equal(cottage.permitTick,PLANNING_RULES.conceptTicks+PLANNING_RULES.zoningTicks+PLANNING_RULES.permitTicks,'small by-right homes skip planning review');
+    const fast=pipeline.file(application({lotId:'lot:fast',permittingReduction:0.5}));
+    assert.ok(fast.permitTick<rowhouse.permitTick,'the permitting reduction policy shortens review and permit');
+    pipeline.sweep(rowhouse.expiresTick);
+    assert.equal(pipeline.entitlement('lot:1','residential_rowhouse',rowhouse.expiresTick),undefined);
+    assert.ok(pipeline.summary(rowhouse.expiresTick).expired>=1);
+    const restored=new PlanningPipeline(); restored.restore(structuredClone(pipeline.snapshot()));
+    assert.deepEqual(restored.snapshot(),pipeline.snapshot());
+    const forged=structuredClone(pipeline.snapshot()) as unknown as {entitlements:{permitTick:number;reviewTick:number}[]}; forged.entitlements[0]!.permitTick=forged.entitlements[0]!.reviewTick-1;
+    assert.throws(()=>new PlanningPipeline().restore(forged as never),/permit tick/);
+    const badKey=structuredClone(pipeline.snapshot()) as unknown as {entitlements:{key:string}[]}; badKey.entitlements[0]!.key='elsewhere';
+    assert.throws(()=>new PlanningPipeline().restore(badKey as never),/key/);
+    const counts=structuredClone(pipeline.snapshot()) as unknown as {filed:number}; counts.filed=0;
+    assert.throws(()=>new PlanningPipeline().restore(counts as never),/counts/);
+  });
+
+  test('7R.8 live awards wait for permits, then build; saves as V18 and V17 migrates with no applications',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(20);
+    // The first awards file applications instead of building.
+    assert.equal(core.developerMarket.listCommitments().length,0,'no construction before a permit');
+    const early=core.planning.summary(core.clock.tick);
+    assert.ok(early.filed>0); assert.equal(early.started,0);
+    core.step(60);
+    const commitments=core.developerMarket.listCommitments();
+    assert.ok(commitments.length>0,'permitted projects reach construction');
+    for(const commitment of commitments)assert.ok(core.planning.approval(commitment.awardId),`${commitment.awardId} was approved`);
+    const building=core.buildings.list().find((item)=>core.developmentApprovalAt(item.x,item.y))!;
+    assert.ok(inspectCell(core,building.x,building.y).lines.some((line)=>line.startsWith('Approval:')));
+    const html=new LandHousingPanel().render(core.landHousingMarketSnapshot,core.housingChoiceSnapshot,core.housingTenureSnapshot,core.housingRelocationSnapshot,core.redevelopmentPressureSnapshot,core.redevelopmentExecutionSnapshot,{...core.realEstate.summary(),units:core.residentialUnitStock(),owners:core.realEstate.kindCounts(),planning:core.planning.summary(core.clock.tick)});
+    assert.ok(html.includes('Planning applications')&&html.includes('Permits'));
+
+    const save=serializeCore(core);
+    assert.equal(save.saveVersion,18); assert.equal(save.gameVersion,'0.18.0-planning');
+    const restored=hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored),save);
+    core.step(400); restored.step(400);
+    assert.deepEqual(serializeCore(restored),serializeCore(core));
+
+    const migrated=hydrateCore(structuredClone(serializeCoreV17(core)));
+    assert.equal(migrated.planning.summary(migrated.clock.tick).filed,0,'no applications are invented');
+    const forged=structuredClone(save) as unknown as {planning:unknown}; forged.planning='approved';
+    assert.throws(()=>hydrateCore(forged),/planning must be an object/);
   });
 }

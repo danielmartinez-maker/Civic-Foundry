@@ -1,4 +1,4 @@
-import { OWNER_KINDS, OWNER_KIND_LABELS, UNIT_STATES, UNIT_STATE_LABELS, type OwnerKind, type UnitState } from '../data/economy.ts';
+import { OWNER_KINDS, OWNER_KIND_LABELS, PLANNING_STAGES, PLANNING_STAGE_LABELS, type PlanningStage, UNIT_STATES, UNIT_STATE_LABELS, type OwnerKind, type UnitState } from '../data/economy.ts';
 import type { BuildingUnits } from '../simulation/development/PropertyMarketSystem.ts';
 import type { LandHousingMarketSnapshot } from '../simulation/development/LandHousingMarketSystem.ts';
 import type { HousingChoiceSnapshot } from '../simulation/housing/HousingChoiceSystem.ts';
@@ -16,7 +16,10 @@ const titleCase = (value: string): string => value.split('-').map((part) => part
 const average = (values: readonly number[]): number => values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
 /** 7R: the city's housing units, owners and property transfers. */
-export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number; markets?: PropertyMarketsView; mortgages?: MortgagesView; development?: DevelopmentFinanceView }>;
+export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number; markets?: PropertyMarketsView; mortgages?: MortgagesView; development?: DevelopmentFinanceView; planning?: PlanningView }>;
+
+/** 7R.8: applications moving through the planning stages. */
+export type PlanningView = Readonly<{ applications: number; byStage: Readonly<Record<PlanningStage, number>>; variances: number; expired: number; started: number; financingFailed: number }>;
 
 /** 7R.6/7R.7: the development pipeline, its lenders and contractors. */
 export type DevelopmentFinanceView = Readonly<{ activeProjects: number; constructionLoans: number; crewsInUse: number; crewCapacity: number; escalation: number; completed: number; cancelled: number; deferredForContractors: number; refusedFinancing: number; refusedEquity: number }>;
@@ -124,6 +127,12 @@ export class LandHousingPanel {
         const turnedDown = (['lower', 'middle', 'upper'] as const).filter((band) => rejected[band] > 0).map((band) => `${rejected[band]} ${band}-income`).join(' · ');
         rows.push(['Mortgages', `${mortgages.activeLoans} active · ${money(mortgages.outstanding)} owed · ${(mortgages.averageRate * 100).toFixed(2)}% average rate · ${mortgages.cashPurchases} cash buys`]);
         rows.push(['Loans turned down', turnedDown || 'None']);
+      }
+      const planning = realEstate.planning;
+      if (planning) {
+        const stages = PLANNING_STAGES.filter((stage) => planning.byStage[stage] > 0).map((stage) => `${planning.byStage[stage]} ${PLANNING_STAGE_LABELS[stage].toLowerCase()}`).join(' · ');
+        rows.push(['Planning applications', `${planning.applications} open${stages ? ` · ${stages}` : ''}`]);
+        rows.push(['Permits', `${planning.started} built · ${planning.variances} variances · ${planning.financingFailed} financing failures · ${planning.expired} lapsed`]);
       }
       const development = realEstate.development;
       if (development) {
