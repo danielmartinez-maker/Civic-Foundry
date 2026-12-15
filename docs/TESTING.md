@@ -182,6 +182,20 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V22 and construction finance in the ledger
+
+`tests/economy-integration.test.ts` covers the construction-ledger posting:
+
+- completion debt equals the pro forma loan to the cent, and the developer's net cash after closing is lower by exactly the interest carry than a no-carry project's;
+- completion debt equals `round(loan × 100)` exactly over seeded loan/carry pairs — fractional cents, zero and full carries, and carries above half the loan — with posted draw and interest targets non-negative and non-decreasing at every tick;
+- advance is idempotent at a repeated tick, catches up identically from misaligned ticks, and reaches exactly the loan on a schedule the registry cadence does not divide;
+- a cancellation between passes posts nothing further and repays exactly the posted balance with zero residual construction debt;
+- repaying beyond the recorded ledger debt throws and leaves every balance untouched;
+- on every pass, ledger debt equals the finance book's posted balances and the ledger sums to zero, deterministically across two identical runs;
+- a live core saves as V22, round-trips deep-equal with posted balances intact, and continues identically after load, matching a twin core exactly;
+- a V21 save whose mid-construction project and ledger carry no postings migrates to zero posted balances, catches up once, and finishes with no residual construction debt and no negative debt;
+- forged V22 posted balances (negative, fractional, above the completion target, or missing) fail the load and leave the live core untouched.
+
 ## Save V21 and Phase 8 life cycle acceptance
 
 `tests/city-foundation.test.ts` covers the life cycle:
@@ -195,7 +209,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 
 - whole births and deaths happen, and households still match housing;
 - the panel shows life events;
-- Save V21 round-trips and continues identically;
+- Save V22 round-trips and continues identically;
 - V20 migration invents no events.
 
 ## Save V20 and Phase 8 household acceptance
@@ -324,8 +338,8 @@ Four existing live tests now allow for planning time before construction:
 Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
-saveVersion: 21
-gameVersion: 0.21.0-life-cycle
+saveVersion: 22
+gameVersion: 0.22.0-construction-ledger
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

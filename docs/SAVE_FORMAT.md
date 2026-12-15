@@ -1,11 +1,33 @@
-# Save Format — V21
+# Save Format — V22
 
 Current canonical persistence envelope:
 
-- `saveVersion: 21`
-- `gameVersion: "0.21.0-life-cycle"`
+- `saveVersion: 22`
+- `gameVersion: "0.22.0-construction-ledger"`
 
-Save V21 is the life cycle (Phase 8 slice 2) format. It is the complete V20 envelope plus one authoritative `householdLifeCycle` field. Save V20 remains the explicit households format.
+Save V22 is the construction-ledger format. It is the complete V21 envelope with each `developmentFinance` project carrying the construction finance balances actually posted to the property ledger and each `realEstate` owner carrying the `constructionDebtCents` sub-account those postings accrued to. Save V21 remains the life cycle (Phase 8 slice 2) format.
+
+## Development finance V22 additions
+
+```ts
+developmentFinance: {
+  projects: Array<{
+    // ...every V17 field unchanged, plus:
+    postedDrawCents: number                      // cash principal draws posted to the ledger, integer cents
+    postedInterestCents: number                  // capitalized interest posted to the ledger, integer cents
+  }>
+}
+realEstate: {
+  owners: Array<{
+    // ...every V14 field unchanged, plus:
+    constructionDebtCents: number                // construction draws + capitalized interest posted, integer cents
+  }>
+}
+```
+
+- **Posted balances (7R).** Each registry pass advances a live project by posting its draw and interest targets at that tick less what was already posted, and records the result here. Cash draws fund only the pro forma loan net of its interest carry (the loan already finances the carry); the carry capitalizes into the developer's construction debt reaching the carry at completion, so total construction debt at completion equals the pro forma loan exactly. Construction draws and interest post only to `constructionDebtCents`, never to general ledger debt, so sale and rent auto-repayment — which repay general debt only — can never shrink construction debt below the posted balances mid-build. The completion targets are snapped to integer cents — draws are the rounded loan net of the rounded carry — so that equality holds for every loan/carry pair, and each target curve stays non-negative and non-decreasing. Closing a project — completion or cancellation — repays exactly `postedDrawCents + postedInterestCents` in cash out of construction debt and clears exactly that amount, so the developer bears the carry itself; repaying more than the recorded construction debt throws rather than clamping.
+- **Validation.** A genuine V22 save must carry both posted balances on every project and `constructionDebtCents` on every owner as present non-negative safe integers. Posted balances must not exceed their completion targets in integer cents (the rounded loan net of the rounded carry, and the rounded carry) and, for every live project, must equal the targets at the most recent registry pass at or before the save tick that the project tick and progress allow. There is no wholly-unposted exemption: zeroing every posted balance and construction debt in a save whose live projects are past their start is rejected as inconsistent with project progress, because the V21 migration below posts that catch-up during hydration, so every genuine V22 save already carries it. Every owner's construction debt must equal exactly the sum of its open projects' posted balances. Every live project is also cross-checked against its developer-market commitment before any state is built: `startTick` against the commitment's `awardTick`, `developerId` against the commitment's developer, `completionTick` against the commitment's `completionTick` plus the pro forma's `delayTicks`, `scheduleTicks` against completion minus start, and a developer with posted balances must exist as a real-estate owner; each mismatch throws naming the forged field. Hydration checks all of this against the raw input before any candidate state is built, and the finance book's and ledger's strict restores re-validate their own fields before committing — a failed restore leaves the existing snapshot unchanged — so a forged balance fails the load and leaves nothing half-applied.
+- **Migration.** V21 and older saves carry no posted balances and no construction debt; their projects and owners restore at zero and hydration then posts, for each live project, the draw and interest targets for the most recent registry pass — floor(save tick / registry cadence) × cadence — exactly as the registry pass at that tick would have. A save with no projects past their start posts nothing. The migrated core therefore carries the same posted balances, construction debt and drawn cash a native V22 run had at the save tick, its first registry pass after load posts nothing twice, and a project loaded mid-construction later repays exactly what was posted to it, the catch-up included. Projects are not advanced once no longer live, so a cancellation between passes stops postings at the last posted balance.
 
 ## Life cycle V21 additions
 

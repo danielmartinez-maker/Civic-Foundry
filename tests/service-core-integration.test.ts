@@ -499,6 +499,73 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     const readyAt = runUntil(core, completedAt + 1, () => core.serviceVehicles.getVehicle(unit)!.state === 'idle');
     assert.equal(readyAt - completedAt, core.civicInstitutions.recoveryTicks(station));
   });
+
+  test('4R.4: a completed medical response hands its patient to clinic intake through the live tick', () => {
+    const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 41 });
+    core.buildRoad(Array.from({ length: 20 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
+    assert.equal(core.placeServiceFacility('clinic', 3, 7).ok, true);
+    const clinicId = core.services.listFacilities()[0]!.id;
+    const clinic = core.services.getFacility(clinicId)!;
+    core.civicInstitutions.restore({ lastShiftTick: -1, facilities: [{ facilityId: clinicId, staff: 14, condition: 100, fleetCondition: 100 }] });
+    core.serviceVehicles.syncFleet(core.services);
+    core.transportationGraph.rebuildIfNeeded(core.roads);
+    // No residents: walk-ins (SimulationCoreBase.advanceCivicInstitutions at
+    // LegacySimulationCoreBase tick line 666, before vehicle events) can never
+    // add a waiting patient, so any increase is the ambulance hand-off in
+    // afterServiceVehicleEvents (SimulationCoreBase.ts:718-726).
+    assert.equal(core.population.population, 0);
+    assert.equal(core.civicInstitutions.intakeView(clinic).waitingPatients, 0);
+
+    const jobId = core.serviceDispatch.createJob('medical_response', 'patient', 0, 0.9);
+    core.serviceDispatch.assignWaiting([home('patient', 18, 9)], core.services, core.serviceVehicles, core.transportationGraph, core.pathfinding, (edge) => edge.freeFlowTicks, 0);
+    const assigned = core.serviceDispatch.getJob(jobId)!;
+    assert.equal(assigned.status, 'responding');
+    assert.equal(assigned.assignedFacilityId, clinicId);
+
+    let completed = false;
+    for (let tick = 0; tick < 400 && !completed; tick++) {
+      core.step(1);
+      completed = core.serviceDispatch.getJob(jobId)!.status === 'completed';
+    }
+    assert.equal(completed, true, 'medical job completes through the live tick');
+    // Stopped on the completion tick: advanceIntake (next tick) has not yet
+    // moved the hand-off patient into a staffed bed.
+    assert.equal(core.civicInstitutions.intakeView(clinic).waitingPatients, 1, 'returning ambulance hands exactly one patient to intake');
+    assert.equal(core.civicInstitutions.healthcareTotals().waitingPatients, 1);
+  });
+
+  test('4R.4: crowded twin school lowers the live education ratio at equal enrollment', () => {
+    const twin = (staff: number, condition: number) => {
+      const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 23 });
+      core.buildRoad(Array.from({ length: 20 }, (_, i) => ({ x: i + 2, y: 9 })), 'collector');
+      core.buildings.restore([home('home', 18, 8)]);
+      core.population.restore(355);
+      assert.equal(core.placeServiceFacility('elementary_school', 6, 8).ok, true);
+      const schoolId = core.services.listFacilities()[0]!.id;
+      const school = core.services.getFacility(schoolId)!;
+      // lastShiftTick 0 freezes staffing/condition until tick 25; the service
+      // loop (demand and education) runs on ticks divisible by 10.
+      core.civicInstitutions.restore({ lastShiftTick: 0, facilities: [{ facilityId: schoolId, staff, condition, fleetCondition: 100 }] });
+      core.step(10);
+      return { core, school, snapshot: core.educationSnapshot };
+    };
+    // Same department effectiveness (0.5) in both twins, so only the
+    // EducationSystem school-quality wiring (SimulationCoreBase.schoolQualityModel
+    // at LegacySimulationCoreBase.ts:891-899) can separate the ratios.
+    const full = twin(12, 0);
+    const crowded = twin(6, 100);
+    assert.equal(full.snapshot.eligibleStudents, 64);
+    assert.equal(crowded.snapshot.eligibleStudents, 64);
+    assert.equal(full.snapshot.enrolledStudents, 64);
+    assert.equal(crowded.snapshot.enrolledStudents, 64, 'equal enrollment in both twins');
+    assert.equal(full.core.civicInstitutions.view(full.school).teachers, 5);
+    assert.equal(crowded.core.civicInstitutions.view(crowded.school).teachers, 2, 'same pupils, fewer teachers');
+    assert.ok(crowded.snapshot.educationServiceRatio < full.snapshot.educationServiceRatio, 'crowding lowers the live educationServiceRatio');
+    assert.ok(
+      Math.abs(crowded.snapshot.educationServiceRatio - full.snapshot.educationServiceRatio * 0.75) < 1e-9,
+      'only teaching quality differs: 32-pupil classes score 0.75 against the design class size',
+    );
+  });
 }
 
 // ---- 4R.5 linked waste logistics.

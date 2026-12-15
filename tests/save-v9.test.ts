@@ -5,7 +5,7 @@ import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { hydrateCoreV9, serializeCoreV10, serializeCoreV9 } from '../src/save/saveV9.ts';
-import { deriveParkingFacilities } from '../src/simulation/transportation/TransportNetworkStore.ts';
+import { deriveParkingFacilities, validateTransportation3R } from '../src/simulation/transportation/TransportNetworkStore.ts';
 import { serializeCoreV8 } from '../src/save/saveV8.ts';
 import { CadastralGraph } from '../src/world/cadastre/CadastralGraph.ts';
 import { CadastralMutationSystem } from '../src/world/cadastre/CadastralMutationSystem.ts';
@@ -259,15 +259,15 @@ test('Save V8 migrates deterministically into Save V9 Urban Fabric state', () =>
 test('default save API advances to V13 while explicit V8 remains available', () => {
   const core = urbanFabricCore();
   const current = serializeCore(core);
-  assert.equal(current.saveVersion, 21);
-  assert.equal(current.gameVersion, '0.21.0-life-cycle');
+  assert.equal(current.saveVersion, 22);
+  assert.equal(current.gameVersion, '0.22.0-construction-ledger');
   const restored = hydrateCore(structuredClone(current));
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
   assert.deepEqual(restored.propertyMarket.snapshot(), core.propertyMarket.snapshot());
   assert.equal(serializeCoreV8(core).saveVersion, 8);
 
   const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown };
-  assert.equal(packageJson.version, '0.21.0-life-cycle');
+  assert.equal(packageJson.version, '0.22.0-construction-ledger');
 });
 
 // Folded from save-v10-transportation.test.ts: block-scoped so its helpers stay local.
@@ -333,8 +333,8 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("default save carries V10 Transportation 3R authority and round-trips it exactly", () => {
     const core = transportationCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 21);
-    assert.equal(save.gameVersion, "0.21.0-life-cycle");
+    assert.equal(save.saveVersion, 22);
+    assert.equal(save.gameVersion, "0.22.0-construction-ledger");
     assert.equal(save.transportation3R.incidents.incidents.length, 1);
     assert.equal(save.transportation3R.parking.facilities.length, 1);
     assert.ok(save.transportation3R.dynamicRouting.costEpoch > 0);
@@ -369,7 +369,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.ok(
       restored.transportation3R.networkSnapshot().carriageways.length > 0,
     );
-    assert.equal(serializeCore(restored).saveVersion, 21);
+    assert.equal(serializeCore(restored).saveVersion, 22);
   });
   test("player street controls (signals, parking meter rate) persist through V10 and reprice parking", () => {
     const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
@@ -486,21 +486,68 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assertCorruptRejected(core, emptyDestination, valid, "facility with empty destinationId");
   });
 
-  test("Save V21 rejects an incident referencing a nonexistent segment or lane", () => {
+  // Maintainer ruling, superseding the original #177 expectation that
+  // these payloads throw: pre-fix saves legitimately contain active
+  // incidents whose road was demolished before network-rebuild
+  // reconciliation existed, so hydration ends such an incident and keeps
+  // it as history instead of rejecting the save. Genuinely corrupt
+  // payloads (duplicate incident ids, malformed numbers, bad control
+  // types, null routing values, parking errors, ...) still throw; see
+  // the tests below, which keep their atomicity assertions.
+  test("Save V21 cleans up an active incident referencing a nonexistent segment or lane instead of rejecting it", () => {
     const core = transportationCore();
     const valid = serializeCore(core);
+    const beforeCore = JSON.stringify(serializeCore(core));
+
+    const assertCleanedUp = (payload: unknown, label: string) => {
+      const restored = hydrateCore(payload);
+      const snapshot = restored.transportation3R.incidents.snapshot();
+      const incident = snapshot.incidents.find((item) => item.id === "incident:v10");
+      assert.ok(incident, `${label}: cleaned-up incident is kept as ended history`);
+      assert.equal(incident.endTick, snapshot.currentTick, `${label}: incident ends at the snapshot tick`);
+      assert.equal(
+        restored.transportation3R.incidents.active().some((item) => item.id === "incident:v10"),
+        false,
+        `${label}: incident is no longer active`,
+      );
+      assert.doesNotThrow(
+        () =>
+          validateTransportation3R({
+            tick: restored.clock.tick,
+            network: restored.transportation3R.networkSnapshot(),
+            intersections: restored.transportation3R.intersections.snapshot(),
+            dynamicRouting: restored.transportation3R.dynamicRouting.snapshot(),
+            parking: restored.transportation3R.parking.snapshot(),
+            incidents: restored.transportation3R.incidents.snapshot(),
+          }),
+        `${label}: restored core passes validateTransportation3R`,
+      );
+    };
 
     const missingSegment = jsonClone(valid);
     const segmentIncident = missingSegment.transportation3R.incidents.incidents[0];
     assert.ok(segmentIncident);
     (segmentIncident as { segmentId: unknown }).segmentId = "s:legacy:missing";
-    assertCorruptRejected(core, missingSegment, valid, "incident references missing segment");
+    assertCleanedUp(missingSegment, "incident references missing segment");
 
     const missingLane = jsonClone(valid);
     const laneIncident = missingLane.transportation3R.incidents.incidents[0];
     assert.ok(laneIncident);
     (laneIncident as { laneIds: unknown }).laneIds = ["l:legacy:missing"];
-    assertCorruptRejected(core, missingLane, valid, "incident references missing lane");
+    assertCleanedUp(missingLane, "incident references missing lane");
+
+    // Cleanup is not a rejection, but it must still be atomic: it does not
+    // mutate a pre-existing core, and the valid save still loads afterwards.
+    assert.equal(
+      JSON.stringify(serializeCore(core)),
+      beforeCore,
+      "cleanup hydration mutated the pre-existing core",
+    );
+    assert.deepEqual(
+      serializeCore(hydrateCore(jsonClone(valid))),
+      valid,
+      "valid save must still load after a cleanup hydration",
+    );
   });
 
   test("Save V21 rejects a duplicate incident id", () => {
@@ -838,7 +885,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("Save V11 round-trips civic institution staffing and condition exactly", () => {
     const core = civicCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 21);
+    assert.equal(save.saveVersion, 22);
     assert.equal(save.civicInstitutions.facilities.length, 2);
     const hospital = save.civicInstitutions.facilities.find((record) => record.facilityId === core.services.listFacilities().find((f) => f.type === "hospital")!.id)!;
     assert.ok(hospital.staff < 40 && hospital.condition < 100, "underfunded hospital is short-staffed and wearing");
@@ -866,7 +913,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       assert.equal(view.condition, 100);
       assert.equal(view.vehiclesInService, view.fleetSize);
     }
-    assert.equal(serializeCore(restored).saveVersion, 21);
+    assert.equal(serializeCore(restored).saveVersion, 22);
   });
 }
 
@@ -910,3 +957,194 @@ test("Save V11 carries healthcare intake and waste logistics; a live city contin
   (forged.civicInstitutions.healthcare!.stays as unknown as Array<{ facilityId: string }>)[0]!.facilityId = school.id;
   assert.throws(() => hydrateCore(forged), /non-healthcare/);
 });
+
+// ---- 4R.F5 civic-institution save corruption (carried into the current save
+// version by serializeCore/hydrateCore). hydrateCore builds a fresh core, so a
+// rejected payload must throw with the restore validation message without
+// touching a pre-existing core, and the valid payload must still load.
+{
+  type CurrentSave = ReturnType<typeof serializeCore>;
+
+  function jsonClone<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value)) as T;
+  }
+
+  function civicSeededCore(): SimulationCore {
+    const core = new SimulationCore({ terrain: flatTerrain(24, 16), startingFunds: 2_000_000, seed: 37 });
+    core.buildRoad(Array.from({ length: 24 }, (_, x) => ({ x, y: 8 })), "collector");
+    assert.equal(core.placeServiceFacility("fire_station", 2, 7).ok, true);
+    assert.equal(core.placeServiceFacility("police_station", 4, 7).ok, true);
+    assert.equal(core.placeServiceFacility("clinic", 6, 7).ok, true);
+    assert.equal(core.placeServiceFacility("elementary_school", 8, 7).ok, true);
+    assert.equal(core.placeServiceFacility("landfill", 10, 7).ok, true);
+    for (let shift = 0; shift < 3; shift++) core.civicInstitutions.advance(shift * 25, { unemployedResidents: 50, residents: 0 });
+    const clinic = core.services.listFacilities().find((facility) => facility.type === "clinic")!;
+    const landfill = core.services.listFacilities().find((facility) => facility.type === "landfill")!;
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(clinic.id, 10, 0.5), true, "live waiting patient");
+    assert.equal(core.civicInstitutions.deliverWaste(landfill.id, 12), true, "live waste intake");
+    return core;
+  }
+
+  function assertCivicCorruptRejected(
+    core: SimulationCore,
+    payload: unknown,
+    valid: CurrentSave,
+    expected: RegExp,
+    label: string,
+  ): void {
+    const before = JSON.stringify(serializeCore(core));
+    assert.throws(() => hydrateCore(payload), expected, label);
+    assert.equal(
+      JSON.stringify(serializeCore(core)),
+      before,
+      `${label}: failed hydration mutated the pre-existing core`,
+    );
+    assert.deepEqual(
+      serializeCore(hydrateCore(jsonClone(valid))),
+      valid,
+      `${label}: valid save must still load after a rejected payload`,
+    );
+  }
+
+  test("current save rejects a civic institution record for an unknown facility or a duplicate record", () => {
+    const core = civicSeededCore();
+    const valid = serializeCore(core);
+    assert.equal(valid.civicInstitutions.facilities.length, 5, "one record per department facility");
+
+    const unknown = jsonClone(valid);
+    const unknownRecord = unknown.civicInstitutions.facilities[0]!;
+    (unknownRecord as { facilityId: unknown }).facilityId = "service:missing";
+    assertCivicCorruptRejected(core, unknown, valid, /unknown facility/, "civic record for unknown facility");
+
+    const duplicate = jsonClone(valid);
+    const records = duplicate.civicInstitutions.facilities as unknown as Array<Record<string, unknown>>;
+    records.push({ ...records[0] });
+    assertCivicCorruptRejected(core, duplicate, valid, /duplicate civic institution record/, "duplicate civic institution record");
+  });
+
+  test("current save rejects out-of-range conditions and fractional or negative staff", () => {
+    const core = civicSeededCore();
+    const valid = serializeCore(core);
+    const corruptions: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
+      ["condition 101", /condition must be within 0\.\.100/, (p) => {
+        (p.civicInstitutions.facilities[0] as { condition: unknown }).condition = 101;
+      }],
+      ["fleetCondition -1", /fleetCondition must be within 0\.\.100/, (p) => {
+        (p.civicInstitutions.facilities[0] as { fleetCondition: unknown }).fleetCondition = -1;
+      }],
+      ["fractional staff", /staff must be a non-negative integer/, (p) => {
+        (p.civicInstitutions.facilities[0] as { staff: unknown }).staff = 1.5;
+      }],
+      ["negative staff", /staff must be a non-negative integer/, (p) => {
+        (p.civicInstitutions.facilities[0] as { staff: unknown }).staff = -1;
+      }],
+    ];
+    for (const [label, expected, corrupt] of corruptions) {
+      const payload = jsonClone(valid);
+      corrupt(payload);
+      assertCivicCorruptRejected(core, payload, valid, expected, label);
+    }
+  });
+
+  test("current save rejects waste above landfill volume and waste records on non-waste facilities", () => {
+    const core = civicSeededCore();
+    const valid = serializeCore(core);
+    const landfill = core.services.listFacilities().find((facility) => facility.type === "landfill")!;
+    const clinic = core.services.listFacilities().find((facility) => facility.type === "clinic")!;
+    assert.equal(valid.civicInstitutions.waste!.facilities[0]!.facilityId, landfill.id);
+
+    const overflow = jsonClone(valid);
+    (overflow.civicInstitutions.waste!.facilities[0] as { landfillUsed: unknown }).landfillUsed = 150_001;
+    assertCivicCorruptRejected(core, overflow, valid, /landfillUsed must be a finite non-negative amount/, "landfillUsed 150001");
+
+    const nonWaste = jsonClone(valid);
+    const wasteRecords = nonWaste.civicInstitutions.waste!.facilities as unknown as Array<Record<string, unknown>>;
+    wasteRecords.push({ facilityId: clinic.id, intake: 1, residue: 0, landfillUsed: 0 });
+    assertCivicCorruptRejected(core, nonWaste, valid, /non-waste facility/, "waste record on a clinic");
+  });
+
+  test("current save rejects healthcare waits, stays, or waiting groups that break intake rules", () => {
+    const core = civicSeededCore();
+    const valid = serializeCore(core);
+    const fire = core.services.listFacilities().find((facility) => facility.type === "fire_station")!;
+    const school = core.services.listFacilities().find((facility) => facility.type === "elementary_school")!;
+    const clinic = core.services.listFacilities().find((facility) => facility.type === "clinic")!;
+    assert.equal(valid.civicInstitutions.healthcare!.waiting.length, 1, "seeded waiting group");
+
+    const longWait = jsonClone(valid);
+    (longWait.civicInstitutions.healthcare as { recentWaitTicks: unknown }).recentWaitTicks = 241;
+    assertCivicCorruptRejected(core, longWait, valid, /recentWaitTicks must be within 0\.\.240/, "recentWaitTicks 241");
+
+    const stayOnSchool = jsonClone(valid);
+    const stays = stayOnSchool.civicInstitutions.healthcare!.stays as unknown as Array<Record<string, unknown>>;
+    stays.push({ facilityId: school.id, patients: 1, releaseTick: 100 });
+    assertCivicCorruptRejected(core, stayOnSchool, valid, /non-healthcare/, "healthcare stay on a school");
+
+    const waitingOnFire = jsonClone(valid);
+    (waitingOnFire.civicInstitutions.healthcare!.waiting[0] as { facilityId: unknown }).facilityId = fire.id;
+    assertCivicCorruptRejected(core, waitingOnFire, valid, /non-healthcare/, "waiting group on a fire station");
+
+    const zeroPatients = jsonClone(valid);
+    (zeroPatients.civicInstitutions.healthcare!.waiting[0] as { patients: unknown }).patients = 0;
+    assertCivicCorruptRejected(core, zeroPatients, valid, /waiting group must hold patients/, "waiting group with 0 patients");
+
+    const fractionalPatients = jsonClone(valid);
+    (fractionalPatients.civicInstitutions.healthcare!.waiting[0] as { patients: unknown }).patients = 1.5;
+    assertCivicCorruptRejected(core, fractionalPatients, valid, /patients must be a non-negative integer/, "waiting group with fractional patients");
+
+    const emptyStay = jsonClone(valid);
+    const emptyStays = emptyStay.civicInstitutions.healthcare!.stays as unknown as Array<Record<string, unknown>>;
+    emptyStays.push({ facilityId: clinic.id, patients: 0, releaseTick: 100 });
+    assertCivicCorruptRejected(core, emptyStay, valid, /stay must hold patients/, "healthcare stay with 0 patients");
+  });
+
+  test("current save rejects string or null values in civic numeric fields", () => {
+    const core = civicSeededCore();
+    const valid = serializeCore(core);
+    const corruptions: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
+      ["staff string", /staff must be a non-negative integer/, (p) => {
+        (p.civicInstitutions.facilities[0] as { staff: unknown }).staff = "12";
+      }],
+      ["condition null", /condition must be within 0\.\.100/, (p) => {
+        (p.civicInstitutions.facilities[0] as { condition: unknown }).condition = null;
+      }],
+      ["landfillUsed string", /landfillUsed must be a finite non-negative amount/, (p) => {
+        (p.civicInstitutions.waste!.facilities[0] as { landfillUsed: unknown }).landfillUsed = "0";
+      }],
+      ["waiting patients null", /patients must be a non-negative integer/, (p) => {
+        (p.civicInstitutions.healthcare!.waiting[0] as { patients: unknown }).patients = null;
+      }],
+      ["recentWaitTicks string", /recentWaitTicks must be within 0\.\.240/, (p) => {
+        (p.civicInstitutions.healthcare as { recentWaitTicks: unknown }).recentWaitTicks = "12";
+      }],
+    ];
+    for (const [label, expected, corrupt] of corruptions) {
+      const payload = jsonClone(valid);
+      corrupt(payload);
+      assertCivicCorruptRejected(core, payload, valid, expected, label);
+    }
+  });
+
+  // Direct live-system restore atomicity: a snapshot that throws part-way
+  // must leave the system's own snapshot unchanged (validate, then swap).
+  test("live civic institution restore is atomic when a later entry is invalid", () => {
+    const core = civicSeededCore();
+    const institutions = core.civicInstitutions;
+    const before = institutions.snapshot();
+
+    const badCondition = structuredClone(before);
+    const records = badCondition.facilities as unknown as Array<{ staff: number; condition: number }>;
+    records[0]!.staff += 1;
+    records[1]!.condition = 101;
+    assert.throws(() => institutions.restore(badCondition), /condition must be within 0\.\.100/);
+    assert.deepEqual(institutions.snapshot(), before);
+
+    const badWaste = structuredClone(before);
+    const wasteFacilities = badWaste.waste!.facilities as unknown as Array<{ intake: number; landfillUsed: number }>;
+    const wasteRecords = badWaste.facilities as unknown as Array<{ staff: number }>;
+    wasteRecords[0]!.staff += 1;
+    wasteFacilities[0]!.landfillUsed = 150_001;
+    assert.throws(() => institutions.restore(badWaste), /landfillUsed must be a finite non-negative amount/);
+    assert.deepEqual(institutions.snapshot(), before);
+  });
+}

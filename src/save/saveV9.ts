@@ -8,11 +8,13 @@ import type { DynamicRoutingSnapshot } from '../simulation/transportation/Moveme
 import type { IntersectionControlSnapshot } from '../simulation/traffic/IntersectionSystem.ts';
 import type { ParkingAuthoritySnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
+import { endActiveIncidentsWithMissingReferences } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
 import type { HouseholdSnapshot, LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
-import { RealEstateRegistry, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { RealEstateRegistry, developmentPostedCentsAt, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { REAL_ESTATE_RULES } from '../data/economy.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -322,16 +324,103 @@ export function hydrateCoreV10(input: unknown): SimulationCore {
   };
   const core = hydrateCoreV9(v9);
   core.transportation3R.refreshNetwork(core.roads, core.transportationGraph);
-  validateTransportationReferences(core, save.transportation3R);
-  core.transportation3R.incidents.restore(save.transportation3R.incidents);
-  core.transportation3R.parking.restore(save.transportation3R.parking);
+  const transportation3R = pruneStaleTransportationSaveState(core, save.transportation3R);
+  validateTransportationReferences(core, transportation3R);
+  core.transportation3R.incidents.restore(transportation3R.incidents);
+  core.transportation3R.parking.restore(transportation3R.parking);
   core.transportation3R.dynamicRouting.restore(
-    save.transportation3R.dynamicRouting,
+    transportation3R.dynamicRouting,
   );
   core.transportation3R.intersections.restore(
-    save.transportation3R.intersections,
+    transportation3R.intersections,
   );
   return core;
+}
+
+/**
+ * Cleans references that predate network-rebuild reconciliation out of an
+ * old save instead of rejecting it as corrupt: active incidents whose
+ * segment or lane has been demolished are ended at the snapshot tick (they
+ * stay in history), not-yet-started incidents whose segment or lane has
+ * been demolished are removed entirely (they never happened, so they do
+ * not belong in history and must not become active later with a dangling
+ * reference), while ended incidents are kept as-is even when the road
+ * they named is gone, last stepped ticks for demolished junctions are
+ * dropped, and dynamic routing record/blocked keys for carriageways and
+ * movements that no longer exist are pruned (cost epoch preserved).
+ */
+function pruneStaleTransportationSaveState(
+  core: SimulationCore,
+  state: TransportationSaveStateV10,
+): TransportationSaveStateV10 {
+  const network = core.transportation3R.networkSnapshot();
+  const junctionIds = new Set(network.junctions.map((item) => item.id));
+  const carriagewayIds = new Set(network.carriageways.map((item) => item.id));
+  const movementIds = new Set(network.movements.map((item) => item.id));
+  const segmentIds = new Set(network.segments.map((item) => item.id));
+  const laneIds = new Set(network.lanes.map((item) => item.id));
+  const incidents = endActiveIncidentsWithMissingReferences(
+    state.incidents.incidents,
+    state.incidents.currentTick,
+    segmentIds,
+    laneIds,
+  );
+  const incidentsChanged =
+    incidents.length !== state.incidents.incidents.length ||
+    incidents.some(
+      (incident, index) => incident !== state.incidents.incidents[index],
+    );
+  const lastSteppedTicks = state.intersections.lastSteppedTicks.filter((item) =>
+    junctionIds.has(item.junctionId),
+  );
+  const filterRoutingRecord = (record: Readonly<Record<string, number>>) => {
+    const entries = Object.entries(record).filter(([id]) => carriagewayIds.has(id));
+    return {
+      record: Object.freeze(Object.fromEntries(entries)),
+      changed: entries.length !== Object.keys(record).length,
+    };
+  };
+  const travel = filterRoutingRecord(state.dynamicRouting.state.travelTimeTicksByCarriageway);
+  const congestion = filterRoutingRecord(state.dynamicRouting.state.congestionPenaltyTicksByCarriageway);
+  const incidentPenalty = filterRoutingRecord(state.dynamicRouting.state.incidentPenaltyTicksByCarriageway);
+  const blockedCarriagewayIds = state.dynamicRouting.state.blockedCarriagewayIds.filter((id) =>
+    carriagewayIds.has(id),
+  );
+  const blockedMovementIds = state.dynamicRouting.state.blockedMovementIds.filter((id) =>
+    movementIds.has(id),
+  );
+  const dynamicRoutingChanged =
+    travel.changed ||
+    congestion.changed ||
+    incidentPenalty.changed ||
+    blockedCarriagewayIds.length !== state.dynamicRouting.state.blockedCarriagewayIds.length ||
+    blockedMovementIds.length !== state.dynamicRouting.state.blockedMovementIds.length;
+  return Object.freeze({
+    intersections:
+      lastSteppedTicks.length === state.intersections.lastSteppedTicks.length
+        ? state.intersections
+        : Object.freeze({
+            ...state.intersections,
+            lastSteppedTicks: Object.freeze(lastSteppedTicks),
+          }),
+    dynamicRouting: dynamicRoutingChanged
+      ? Object.freeze({
+          costEpoch: state.dynamicRouting.costEpoch,
+          state: Object.freeze({
+            ...state.dynamicRouting.state,
+            travelTimeTicksByCarriageway: travel.record,
+            congestionPenaltyTicksByCarriageway: congestion.record,
+            incidentPenaltyTicksByCarriageway: incidentPenalty.record,
+            blockedCarriagewayIds: Object.freeze(blockedCarriagewayIds),
+            blockedMovementIds: Object.freeze(blockedMovementIds),
+          }),
+        })
+      : state.dynamicRouting,
+    incidents: incidentsChanged
+      ? Object.freeze({ currentTick: state.incidents.currentTick, incidents })
+      : state.incidents,
+    parking: state.parking,
+  });
 }
 
 function validateTransportationReferences(
@@ -340,9 +429,7 @@ function validateTransportationReferences(
 ): void {
   const network = core.transportation3R.networkSnapshot();
   const junctionIds = new Set(network.junctions.map((item) => item.id));
-  const segmentIds = new Set(network.segments.map((item) => item.id));
   const carriagewayIds = new Set(network.carriageways.map((item) => item.id));
-  const laneIds = new Set(network.lanes.map((item) => item.id));
   const movementIds = new Set(network.movements.map((item) => item.id));
 
   for (const control of state.intersections.controls) {
@@ -430,18 +517,12 @@ function validateTransportationReferences(
     }
   }
 
-  for (const incident of state.incidents.incidents) {
-    if (!segmentIds.has(incident.segmentId)) {
-      throw new Error(
-        `V10 incident references missing segment: ${incident.segmentId}`,
-      );
-    }
-    for (const laneId of incident.laneIds) {
-      if (!laneIds.has(laneId)) {
-        throw new Error(`V10 incident references missing lane: ${laneId}`);
-      }
-    }
-  }
+  // Incident segment/lane references are deliberately not validated here:
+  // pruneStaleTransportationSaveState has already ended active incidents
+  // whose segment or lane is gone and removed not-yet-started incidents
+  // with a missing segment or lane, and ended incidents are retained as
+  // history even when the road they named has been demolished. Old saves
+  // therefore load and are cleaned up on restore instead of being rejected.
 }
 
 
@@ -941,4 +1022,282 @@ export function hydrateCoreV21(input: unknown): SimulationCore {
   });
   core.households.restoreLifeCycle(householdLifeCycle);
   return core;
+}
+
+// ---- Save V22: 7R construction finance posted balances.
+export type SaveV22 = Omit<SaveV21, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 22;
+    gameVersion: "0.22.0-construction-ledger";
+  }>;
+
+export function serializeCoreV22(
+  core: SimulationCore,
+  baseV21: SaveV21 = serializeCoreV21(core),
+): SaveV22 {
+  return Object.freeze({
+    ...baseV21,
+    saveVersion: 22,
+    gameVersion: "0.22.0-construction-ledger",
+    developmentFinance: core.developmentFinance.snapshot(),
+  });
+}
+
+/**
+ * A genuine V22 save carries, on every development finance project, the posted draw and
+ * interest balances in integer cents, and on every ledger owner the construction debt
+ * sub-account those postings accrued to. Every value must be a present, non-negative
+ * safe integer; posted balances must not exceed their completion loan targets and, for
+ * every live project (one whose award still has a developer-market commitment), must
+ * equal the targets at the most recent registry pass at or before the save tick that
+ * the project's tick and progress allow. There is no wholly-unposted exemption: a V21
+ * save migrates by posting that catch-up during hydration (see hydrateCoreV22), so
+ * every genuine V22 save, migrated or native, already carries it. A project that is
+ * no longer live carries the balances frozen at its last posted pass, so it must not
+ * exceed the target at the most recent pass; and each owner's construction debt must
+ * equal exactly the sum of its open projects' posted balances. Every live project is
+ * also cross-checked against its developer-market commitment before any of that: its
+ * start tick is the commitment's award tick, its developer is the commitment's
+ * developer, its completion tick is the commitment's completion tick plus the pro
+ * forma's boom delay ticks (the schedule a construction boom stretches), its pro forma
+ * schedule spans start to completion, and a developer with posted balances exists as
+ * a ledger owner. All of this is checked here against the raw input before any
+ * candidate core state is built, so a forged save throws without committing anything.
+ */
+function validateV22PostedBalances(
+  developmentFinance: unknown,
+  realEstate: unknown,
+  tick: unknown,
+  developmentMarket: unknown,
+): void {
+  if (!isRecord(developmentFinance))
+    throw new Error("developmentFinance must be an object");
+  if (!Array.isArray(developmentFinance.projects))
+    throw new Error("invalid development finance posted balance");
+  if (typeof tick !== "number" || !Number.isSafeInteger(tick) || tick < 0)
+    throw new Error("invalid development finance posted balance at save tick");
+  if (!isRecord(realEstate) || !Array.isArray(realEstate.owners))
+    throw new Error("invalid real estate construction debt");
+  const postedByDeveloper = new Map<string, number>();
+  const lastPassTick = tick - (tick % REAL_ESTATE_RULES.cadenceTicks);
+  const commitmentsByAwardId = new Map<string, { developerId: string; awardTick: number; completionTick: number }>();
+  if (isRecord(developmentMarket) && Array.isArray(developmentMarket.commitments)) {
+    for (const raw of developmentMarket.commitments) {
+      if (!isRecord(raw) || typeof raw.awardId !== "string" || raw.awardId.length === 0) continue;
+      if (
+        typeof raw.developerId !== "string" ||
+        raw.developerId.length === 0 ||
+        typeof raw.awardTick !== "number" ||
+        !Number.isSafeInteger(raw.awardTick) ||
+        raw.awardTick < 0 ||
+        typeof raw.completionTick !== "number" ||
+        !Number.isSafeInteger(raw.completionTick) ||
+        raw.completionTick < raw.awardTick
+      )
+        continue;
+      if (commitmentsByAwardId.has(raw.awardId))
+        throw new Error(`invalid development market commitment duplicate award ${raw.awardId}`);
+      commitmentsByAwardId.set(raw.awardId, {
+        developerId: raw.developerId,
+        awardTick: raw.awardTick,
+        completionTick: raw.completionTick,
+      });
+    }
+  }
+  const projectPostings: { awardId: string; developerId: string; startTick: number; completionTick: number; scheduleTicks: number; delayTicks: number; postedDrawCents: number; postedInterestCents: number; progressDrawCents: number; progressInterestCents: number }[] = [];
+  for (const raw of developmentFinance.projects) {
+    if (!isRecord(raw) || !isRecord(raw.proForma))
+      throw new Error("invalid development finance posted balance");
+    if (typeof raw.awardId !== "string" || raw.awardId.length === 0)
+      throw new Error("invalid development finance posted balance");
+    if (typeof raw.developerId !== "string" || raw.developerId.length === 0)
+      throw new Error("invalid development finance posted balance");
+    if (
+      typeof raw.startTick !== "number" ||
+      !Number.isSafeInteger(raw.startTick) ||
+      raw.startTick < 0
+    )
+      throw new Error("invalid development finance posted balance");
+    if (
+      typeof raw.completionTick !== "number" ||
+      !Number.isSafeInteger(raw.completionTick) ||
+      raw.completionTick < raw.startTick
+    )
+      throw new Error("invalid development finance posted balance");
+    const { loan, interestCarry, scheduleTicks, delayTicks } = raw.proForma;
+    if (
+      typeof delayTicks !== "number" ||
+      !Number.isSafeInteger(delayTicks) ||
+      delayTicks < 0
+    )
+      throw new Error("invalid development finance posted balance");
+    if (
+      typeof loan !== "number" ||
+      !Number.isFinite(loan) ||
+      typeof interestCarry !== "number" ||
+      !Number.isFinite(interestCarry) ||
+      typeof scheduleTicks !== "number" ||
+      !Number.isSafeInteger(scheduleTicks) ||
+      scheduleTicks < 0
+    )
+      throw new Error("invalid development finance posted balance");
+    const loanCents = Math.max(0, Math.round(loan * 100));
+    const targets = developmentPostedTargetsCents({ loan, interestCarry });
+    const posted = (value: unknown): number => {
+      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+        throw new Error("invalid development finance posted balance");
+      return value;
+    };
+    const postedDrawCents = posted(raw.postedDrawCents);
+    const postedInterestCents = posted(raw.postedInterestCents);
+    if (
+      postedDrawCents > targets.drawCents ||
+      postedInterestCents > targets.interestCents ||
+      postedDrawCents + postedInterestCents > loanCents
+    )
+      throw new Error(
+        "invalid development finance posted balance exceeds its completion loan target",
+      );
+    const progress = developmentPostedCentsAt(
+      { loan, interestCarry, scheduleTicks },
+      raw.startTick,
+      lastPassTick,
+    );
+    projectPostings.push({
+      awardId: raw.awardId,
+      developerId: raw.developerId,
+      startTick: raw.startTick,
+      completionTick: raw.completionTick,
+      scheduleTicks,
+      delayTicks,
+      postedDrawCents,
+      postedInterestCents,
+      progressDrawCents: progress.drawCents,
+      progressInterestCents: progress.interestCents,
+    });
+  }
+  const constructionByOwner = new Map<string, number>();
+  for (const raw of realEstate.owners) {
+    if (!isRecord(raw) || typeof raw.ownerId !== "string" || raw.ownerId.length === 0)
+      throw new Error("invalid real estate construction debt");
+    const value = raw.constructionDebtCents;
+    if (
+      typeof value !== "number" ||
+      !Number.isSafeInteger(value) ||
+      value < 0 ||
+      constructionByOwner.has(raw.ownerId)
+    )
+      throw new Error(
+        `invalid real estate construction debt for ${raw.ownerId}`,
+      );
+    constructionByOwner.set(raw.ownerId, value);
+  }
+  // Cross-check every live project against its developer-market commitment, and
+  // against the ledger, before trusting any of its own fields: the posted targets
+  // above are derived from the project's pro forma and start tick, so a forged
+  // project that disagrees with the commitment the building is actually being built
+  // under must be rejected here, with the mismatched field named. A project whose
+  // commitment has already been released or cancelled is no longer live and is
+  // awaiting repayment of its frozen balances, so it has no commitment to check
+  // against. The completion check allows for a construction boom: underwrite sets the
+  // project completion to the commitment completion plus the pro forma delay ticks,
+  // and the schedule to the commitment duration plus those same delay ticks.
+  for (const posting of projectPostings) {
+    const commitment = commitmentsByAwardId.get(posting.awardId);
+    if (!commitment) continue;
+    if (posting.startTick !== commitment.awardTick)
+      throw new Error(`invalid development finance project ${posting.awardId} startTick ${posting.startTick} does not match commitment awardTick ${commitment.awardTick}`);
+    if (posting.developerId !== commitment.developerId)
+      throw new Error(`invalid development finance project ${posting.awardId} developerId ${posting.developerId} does not match commitment developerId ${commitment.developerId}`);
+    if (posting.completionTick !== commitment.completionTick + posting.delayTicks)
+      throw new Error(`invalid development finance project ${posting.awardId} completionTick ${posting.completionTick} does not match commitment completionTick ${commitment.completionTick} plus delayTicks ${posting.delayTicks}`);
+    if (posting.scheduleTicks !== posting.completionTick - posting.startTick)
+      throw new Error(`invalid development finance project ${posting.awardId} proForma.scheduleTicks ${posting.scheduleTicks} does not match completionTick - startTick ${posting.completionTick - posting.startTick}`);
+    if (
+      posting.postedDrawCents + posting.postedInterestCents > 0 &&
+      !constructionByOwner.has(posting.developerId)
+    )
+      throw new Error(`construction finance developer ${posting.developerId} for project ${posting.awardId} is not a real estate owner`);
+  }
+  // No wholly-unposted exemption: a save that zeroes every posted balance and every
+  // construction debt while a live project is past its start is a forgery, not a
+  // migration, because the V21 -> V22 migration posts the catch-up at load. Every live
+  // project must therefore carry exactly the targets at the most recent registry
+  // pass; a project that is no longer live froze at an earlier pass and must carry no
+  // more than the most recent pass's targets.
+  for (const posting of projectPostings) {
+    const live = commitmentsByAwardId.has(posting.awardId);
+    if (
+      (live &&
+        (posting.postedDrawCents !== posting.progressDrawCents ||
+          posting.postedInterestCents !== posting.progressInterestCents)) ||
+      (!live &&
+        (posting.postedDrawCents > posting.progressDrawCents ||
+          posting.postedInterestCents > posting.progressInterestCents))
+    )
+      throw new Error(
+        `invalid development finance posted balance inconsistent with project progress at tick ${tick}`,
+      );
+    postedByDeveloper.set(
+      posting.developerId,
+      (postedByDeveloper.get(posting.developerId) ?? 0) +
+        posting.postedDrawCents +
+        posting.postedInterestCents,
+    );
+  }
+  const constructionMismatch = (ownerId: string, constructionDebt: number, postedTotal: number): void => {
+    if (constructionDebt !== postedTotal)
+      throw new Error(
+        `construction debt for ${ownerId} of ${constructionDebt} cents does not equal posted construction balances of ${postedTotal} cents`,
+      );
+  };
+  for (const [ownerId, constructionDebt] of constructionByOwner)
+    constructionMismatch(
+      ownerId,
+      constructionDebt,
+      postedByDeveloper.get(ownerId) ?? 0,
+    );
+  for (const [developerId, postedTotal] of postedByDeveloper)
+    constructionMismatch(
+      developerId,
+      constructionByOwner.get(developerId) ?? 0,
+      postedTotal,
+    );
+}
+
+/**
+ * Loads V22, validating every posted balance and construction debt balance before
+ * delegating. V21 and older saves migrate through hydrateCoreV21; their projects carry
+ * no posted balances and their owners no construction debt, both restoring at zero.
+ * The migration then performs the construction-finance catch-up during hydration:
+ * for each live project it posts the targets for the most recent registry pass,
+ * floor(tick / cadenceTicks) * cadenceTicks, exactly as the registry pass at that
+ * tick would have, so the migrated core is indistinguishable from a native V22 core
+ * that never saved and its first registry pass after load posts nothing twice. A save
+ * with no projects past their start posts nothing, because every target is still zero.
+ */
+export function hydrateCoreV22(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 22) {
+    const migrated = hydrateCoreV21(input);
+    const tick = migrated.clock.tick;
+    const lastPassTick = tick - (tick % REAL_ESTATE_RULES.cadenceTicks);
+    const liveAwardIds = new Set(
+      migrated.developerMarket.listCommitments().map((commitment) => commitment.awardId),
+    );
+    migrated.developmentFinance.advance(lastPassTick, migrated.realEstate, liveAwardIds);
+    return migrated;
+  }
+  if (input.gameVersion !== "0.22.0-construction-ledger")
+    throw new Error("invalid V22 game version");
+  validateV22PostedBalances(
+    input.developmentFinance,
+    input.realEstate,
+    isRecord(input.clock) ? input.clock.tick : undefined,
+    input.developmentMarket,
+  );
+  return hydrateCoreV21({
+    ...input,
+    saveVersion: 21,
+    gameVersion: "0.21.0-life-cycle",
+  });
 }
