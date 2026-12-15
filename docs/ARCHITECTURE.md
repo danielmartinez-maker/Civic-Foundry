@@ -195,6 +195,8 @@ gameVersion: '0.12.0-mobility-transit'
 
 Save V12 is the complete Save V11 envelope plus `transitFleet`: transit depots, owned vehicle units, the timetable slot of every running vehicle, and per-line schedule adherence. `TransitFleetSystem` (in `src/simulation/transit/TransitOperationsSystem.ts`) is installed into `TransitOperationsSystem` with `setFleetPolicy`, in the live `SimulationCore` only. It replaces headway dispatch with timetabled dispatch from depot-stored units. It also supplies the stop hook that `TransitVehicleSystem` calls after boarding, for arrival lateness, bunching and holding. Depots occupy their cell through the `extraOccupantAt` hook on the legacy core, which the frozen V7 oracle leaves empty. The kernel transaction checkpoint captures the fleet. Loading V11 or older hands existing fleets to the contract operator. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
 
+Traveler choice (5R.2) works through the `travelerSegments` hook on the mobility context. The live core splits each trip by the income bands that `HousingRelocationSystem` houses at its origin, by car access and into a reduced-mobility share. `MobilityScheduler` ranks car, transit, walking and cycling for each segment, then sums the choices per mode. The frozen V7 oracle returns no segments and keeps its binary car-or-transit choice. The income mix is summed in canonical order and rounded to 1e-4, so float noise in migrated housing state cannot change a choice.
+
 ## Save V11
 
 Save V11 is the complete Save V10 envelope plus `civicInstitutions`: the staff, building condition and fleet condition of every service facility, and the tick of the last shift. Loading V10 or older seeds every placed facility fully staffed. See [SAVE_FORMAT.md](SAVE_FORMAT.md).

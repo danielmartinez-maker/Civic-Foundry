@@ -72,7 +72,10 @@ Known gaps:
 - Scheduled operations (5R.3): runs follow a timetable. A run without a free unit departs late, and one more than a headway late is missed, so lateness carries between runs. Arrival lateness, on-time share and bunching are tracked, and on-time vehicles hold to restore the headway.
 - Save V12 migrates existing lines to contract-operated service plans.
 
-Next: walking and cycling modes, income-based traveler utility, and accessibility-aware passenger queues (5R.1, 5R.2, 5R.5).
+- Traveler utility and active modes (5R.1, 5R.2): each trip is split into weighted segments by the income bands housed at its origin, by car access (55%, 85% and 95% car ownership for lower, middle and upper incomes) and into a 6% reduced-mobility share. Lower incomes weigh fares, fuel and parking four times as heavily as upper incomes. Each segment picks the cheapest of car, transit, walking (up to 12 cells, or 4 with reduced mobility) and cycling (up to 40 cells, not with reduced mobility). Reduced-mobility riders weigh waits, crowding, transfers and access walks more heavily.
+- Passenger queues (5R.5): a full vehicle leaves riders on the platform, and each line counts them. Their weight stays in the queue until a later vehicle boards them.
+
+Still to come: taxi, trolleybus, tram and rail service variants, ferries, and step-free station attributes.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for signal timing and per-street curb regulation.
 

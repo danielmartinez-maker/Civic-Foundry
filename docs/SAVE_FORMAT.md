@@ -44,6 +44,8 @@ transitFleet: {
 - **Fleet.** Units are procured into the first depot with free storage for the mode. A bus depot stores 12 bus, BRT or tram units and a rail yard 8 metro units, each with 2 maintenance bays. When no depot has room, the contract operator supplies a unit at 1.5× operating cost. Idle contract units move to a city depot once one has room. A unit below condition 60 waits for a free bay and spends 120 ticks in maintenance.
 - **Validation.** A unit at an unknown depot, a running unit without a run (or the reverse), a run whose vehicle does not exist, a running vehicle without a unit, or a depot on a road, building, service, stop or unbuildable cell fails the load.
 
+- **Traveler choices (5R slice 2).** The persisted `transit.mobility.decisions` log can now hold the modes `walk` and `cycle`, as well as `car`, `transit` and `unmet`. Traveler segments are derived from housing allocations each time trips are generated, so they are not stored.
+
 ### V11 → V12 migration
 
 Loading V11 or older gives the contract operator enough capacity for every existing line's fleet limit (and at least its 6 units). Vehicles already on the road finish their runs as contract units. Existing transit lines therefore become valid timetabled service plans without losing a run.

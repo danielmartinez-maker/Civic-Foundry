@@ -54,7 +54,14 @@ export type MobilityTickContext = Readonly<{
     mode: "car" | "transit",
     trip: MobilityPersonTrip,
     plan: JourneyPlan,
+    segment?: TravelerSegment,
   ) => number | null;
+  /**
+   * 5R.2: weighted traveler segments (income band, car access, reduced
+   * mobility) for a trip. Absent or empty, the trip is one car-or-transit
+   * traveler, as in the V7 model.
+   */
+  travelerSegments?: (trip: MobilityPersonTrip) => readonly TravelerSegment[];
   reserveCarTrip?: (trip: MobilityPersonTrip) => boolean;
   generateTrips: () => readonly MobilityPersonTrip[];
   submitCarTrip: (
@@ -67,6 +74,8 @@ export type MobilityTickContext = Readonly<{
 export type MobilitySnapshot = Readonly<{
   carModeShare: number;
   transitModeShare: number;
+  /** 5R.1: share of traveler weight that walked or cycled. */
+  activeModeShare: number;
   unmetShare: number;
   personAccessibility: number;
   ridership: number;
@@ -77,8 +86,28 @@ export type MobilitySnapshot = Readonly<{
   transitFareRevenue: number;
 }>;
 
+/** 5R.2: one weighted slice of a trip's travelers that chooses its own mode. */
+export type TravelerSegment = Readonly<{
+  key: string;
+  share: number;
+  moneyWeightTicksPerCurrency: number;
+  carAvailable: boolean;
+  reducedMobility: boolean;
+}>;
+
+/** 5R.1 active modes: door-to-door ticks per cell walked or cycled along the street grid. */
+export const ACTIVE_MODE_RULES = Object.freeze({
+  walkTicksPerCell: 18,
+  cycleTicksPerCell: 9,
+  cycleComfortTicks: 40,
+  maxWalkCells: 12,
+  maxAccessibleWalkCells: 4,
+  maxCycleCells: 40,
+  reducedMobilityCrowdingFactor: 1.5,
+});
+
 export type MobilityDecision = Readonly<{
-  mode: "car" | "transit" | "unmet";
+  mode: "car" | "transit" | "walk" | "cycle" | "unmet";
   travelerWeight: number;
   purpose: MobilityPersonTrip["purpose"];
   chosenCost: number;
@@ -235,6 +264,10 @@ export class MobilityScheduler {
         totalDecisionWeight <= 0
           ? 0
           : modeWeight("transit") / totalDecisionWeight,
+      activeModeShare:
+        totalDecisionWeight <= 0
+          ? 0
+          : (modeWeight("walk") + modeWeight("cycle")) / totalDecisionWeight,
       unmetShare:
         totalDecisionWeight <= 0
           ? 0
@@ -375,6 +408,20 @@ export class MobilityScheduler {
         costKey: `mobility-transit:${context.costEpoch ?? Math.floor(context.tick / 10)}`,
       },
     );
+    const segments = context.travelerSegments?.(trip) ?? [];
+    if (segments.length > 0) {
+      this.routeSegmentedTrip(
+        trip,
+        segments,
+        carRoute,
+        rawCarPlan,
+        rawTransitPlan,
+        context,
+        start,
+        end,
+      );
+      return;
+    }
     const carPlan = this.applyGeneralizedCost("car", trip, rawCarPlan, context);
     const transitPlan = this.applyGeneralizedCost(
       "transit",
@@ -442,14 +489,216 @@ export class MobilityScheduler {
     });
   }
 
+  /**
+   * 5R.1/5R.2: every segment ranks car (if it has one), transit, cycling and
+   * walking by its own generalized cost. Choices are summed per mode, so the
+   * trip still submits at most one car trip and one transit cohort, and the
+   * segment weights always add back to the trip weight.
+   */
+  private routeSegmentedTrip(
+    trip: MobilityPersonTrip,
+    segments: readonly TravelerSegment[],
+    carRoute: RouteResult | null,
+    rawCarPlan: JourneyPlan | null,
+    rawTransitPlan: JourneyPlan | null,
+    context: MobilityTickContext,
+    start: string,
+    end: string,
+  ): void {
+    type Mode = MobilityDecision["mode"];
+    type Option = { mode: Mode; cost: number; waitTicks: number };
+    const rank: Readonly<Record<Mode, number>> = {
+      walk: 0,
+      cycle: 1,
+      transit: 2,
+      car: 3,
+      unmet: 4,
+    };
+    const cells = this.tripCells(start, end, carRoute);
+    const crowding = this.crowdingPenaltyTicks + this.capacityPressureTicks();
+    const totalShare = segments.reduce(
+      (sum, segment) => sum + Math.max(0, segment.share),
+      0,
+    );
+    if (!(totalShare > 0)) throw new Error("traveler segments carry no share");
+    let assigned = 0;
+    const weights = segments.map((segment, index) => {
+      const weight =
+        index === segments.length - 1
+          ? trip.travelerWeight - assigned
+          : (trip.travelerWeight * Math.max(0, segment.share)) / totalShare;
+      assigned += weight;
+      return Math.max(0, weight);
+    });
+    const ranked = segments.map((segment): Option[] => {
+      const options: Option[] = [];
+      if (segment.carAvailable && carRoute) {
+        const plan = this.applyGeneralizedCost(
+          "car",
+          trip,
+          rawCarPlan,
+          context,
+          segment,
+        );
+        if (plan)
+          options.push({
+            mode: "car",
+            cost: plan.totalGeneralizedCost,
+            waitTicks: 0,
+          });
+      }
+      const transit = this.applyGeneralizedCost(
+        "transit",
+        trip,
+        rawTransitPlan,
+        context,
+        segment,
+      );
+      if (transit)
+        options.push({
+          mode: "transit",
+          cost:
+            transit.totalGeneralizedCost +
+            crowding *
+              (segment.reducedMobility
+                ? ACTIVE_MODE_RULES.reducedMobilityCrowdingFactor
+                : 1),
+          waitTicks: transit.expectedWaitTicks,
+        });
+      const walkLimit = segment.reducedMobility
+        ? ACTIVE_MODE_RULES.maxAccessibleWalkCells
+        : ACTIVE_MODE_RULES.maxWalkCells;
+      if (cells <= walkLimit)
+        options.push({
+          mode: "walk",
+          cost: cells * ACTIVE_MODE_RULES.walkTicksPerCell,
+          waitTicks: 0,
+        });
+      if (!segment.reducedMobility && cells <= ACTIVE_MODE_RULES.maxCycleCells)
+        options.push({
+          mode: "cycle",
+          cost:
+            cells * ACTIVE_MODE_RULES.cycleTicksPerCell +
+            ACTIVE_MODE_RULES.cycleComfortTicks,
+          waitTicks: 0,
+        });
+      return options.sort(
+        (a, b) => a.cost - b.cost || rank[a.mode] - rank[b.mode],
+      );
+    });
+
+    let carAllowed = true;
+    let transitAllowed = true;
+    let carReserved = false;
+    for (;;) {
+      const picks = ranked.map(
+        (options) =>
+          options.find(
+            (option) =>
+              (option.mode !== "car" || carAllowed) &&
+              (option.mode !== "transit" || transitAllowed),
+          ) ?? {
+            mode: "unmet" as Mode,
+            cost: Number.POSITIVE_INFINITY,
+            waitTicks: 0,
+          },
+      );
+      const weightOf = (mode: Mode): number =>
+        picks.reduce(
+          (sum, pick, index) =>
+            sum + (pick.mode === mode ? (weights[index] ?? 0) : 0),
+          0,
+        );
+      const carWeight = weightOf("car");
+      if (carWeight > 0 && !carReserved) {
+        if (!(context.reserveCarTrip?.(trip) ?? true)) {
+          carAllowed = false;
+          continue;
+        }
+        carReserved = true;
+      }
+      const transitWeight = weightOf("transit");
+      if (
+        transitWeight > 0 &&
+        (!rawTransitPlan ||
+          !this.enqueueTransitTrip(
+            { ...trip, travelerWeight: transitWeight },
+            rawTransitPlan,
+            context.transit,
+          ))
+      ) {
+        transitAllowed = false;
+        continue;
+      }
+      if (carWeight > 0 && carRoute)
+        context.submitCarTrip(trip, carWeight, carRoute);
+      for (const mode of [
+        "car",
+        "transit",
+        "walk",
+        "cycle",
+        "unmet",
+      ] as const) {
+        const weight = weightOf(mode);
+        if (weight <= 0) continue;
+        let costSum = 0;
+        let waitSum = 0;
+        picks.forEach((pick, index) => {
+          if (pick.mode !== mode) return;
+          costSum += pick.cost * (weights[index] ?? 0);
+          waitSum += pick.waitTicks * (weights[index] ?? 0);
+        });
+        this.record({
+          mode,
+          travelerWeight: weight,
+          purpose: trip.purpose,
+          chosenCost:
+            mode === "unmet" ? Number.POSITIVE_INFINITY : costSum / weight,
+          expectedWaitTicks: waitSum / weight,
+        });
+      }
+      return;
+    }
+  }
+
+  /** Street-grid length of a trip in cells: along the car route when there is one. */
+  private tripCells(
+    start: string,
+    end: string,
+    route: RouteResult | null,
+  ): number {
+    const at = (nodeId: string): readonly [number, number] | null => {
+      const match = /^n:(-?\d+),(-?\d+)$/.exec(nodeId);
+      return match ? [Number(match[1]), Number(match[2])] : null;
+    };
+    if (route && route.nodeIds.length > 1) {
+      let cells = 0;
+      for (let i = 1; i < route.nodeIds.length; i++) {
+        const a = at(route.nodeIds[i - 1] ?? "");
+        const b = at(route.nodeIds[i] ?? "");
+        if (a && b) cells += Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+      }
+      if (cells > 0) return cells;
+    }
+    const a = at(start);
+    const b = at(end);
+    return a && b
+      ? (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])) * 1.25
+      : Number.POSITIVE_INFINITY;
+  }
+
   private applyGeneralizedCost(
     mode: "car" | "transit",
     trip: MobilityPersonTrip,
     plan: JourneyPlan | null,
     context: MobilityTickContext,
+    segment?: TravelerSegment,
   ): JourneyPlan | null {
     if (!plan) return null;
-    const cost = context.generalizedCost?.(mode, trip, plan);
+    const cost =
+      segment === undefined
+        ? context.generalizedCost?.(mode, trip, plan)
+        : context.generalizedCost?.(mode, trip, plan, segment);
     if (cost === null) return null;
     if (cost === undefined) return plan;
     if (!Number.isFinite(cost) || cost < 0)
