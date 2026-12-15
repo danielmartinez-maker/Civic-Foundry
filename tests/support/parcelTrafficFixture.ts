@@ -7,6 +7,8 @@ export type OccupiedParcelSite = Readonly<{
   x: number;
   y: number;
   zone: ZoneType;
+  /** Variant definition (e.g. a medium/high building); defaults to the zone's low definition. */
+  definitionId?: string;
 }>;
 
 export function fixtureBuildingId(x: number, y: number): string {
@@ -29,7 +31,7 @@ export function seedOccupiedParcelSites(
       x: site.x,
       y: site.y,
       zone: site.zone,
-      definitionId: BUILDING_DEFINITIONS[site.zone].id,
+      definitionId: site.definitionId ?? BUILDING_DEFINITIONS[site.zone].id,
       status: 'occupied',
       constructionStartedTick: 0,
       completionTick: 0,
