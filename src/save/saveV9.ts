@@ -8,6 +8,7 @@ import type { DynamicRoutingSnapshot } from '../simulation/transportation/Moveme
 import type { IntersectionControlSnapshot } from '../simulation/traffic/IntersectionSystem.ts';
 import type { ParkingAuthoritySnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
+import { endActiveIncidentsWithMissingReferences } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
@@ -322,16 +323,50 @@ export function hydrateCoreV10(input: unknown): SimulationCore {
   };
   const core = hydrateCoreV9(v9);
   core.transportation3R.refreshNetwork(core.roads, core.transportationGraph);
-  validateTransportationReferences(core, save.transportation3R);
-  core.transportation3R.incidents.restore(save.transportation3R.incidents);
-  core.transportation3R.parking.restore(save.transportation3R.parking);
+  const transportation3R = pruneStaleTransportationSaveState(core, save.transportation3R);
+  validateTransportationReferences(core, transportation3R);
+  core.transportation3R.incidents.restore(transportation3R.incidents);
+  core.transportation3R.parking.restore(transportation3R.parking);
   core.transportation3R.dynamicRouting.restore(
-    save.transportation3R.dynamicRouting,
+    transportation3R.dynamicRouting,
   );
   core.transportation3R.intersections.restore(
-    save.transportation3R.intersections,
+    transportation3R.intersections,
   );
   return core;
+}
+
+/**
+ * Cleans references that predate network-rebuild reconciliation out of an
+ * old save instead of rejecting it as corrupt: active incidents whose
+ * segment or lane has been demolished are ended at the snapshot tick (they
+ * stay in history), while ended incidents are kept as-is even when the road
+ * they named is gone.
+ */
+function pruneStaleTransportationSaveState(
+  core: SimulationCore,
+  state: TransportationSaveStateV10,
+): TransportationSaveStateV10 {
+  const network = core.transportation3R.networkSnapshot();
+  const segmentIds = new Set(network.segments.map((item) => item.id));
+  const laneIds = new Set(network.lanes.map((item) => item.id));
+  const incidents = endActiveIncidentsWithMissingReferences(
+    state.incidents.incidents,
+    state.incidents.currentTick,
+    segmentIds,
+    laneIds,
+  );
+  const incidentsChanged = incidents.some(
+    (incident, index) => incident !== state.incidents.incidents[index],
+  );
+  return Object.freeze({
+    intersections: state.intersections,
+    dynamicRouting: state.dynamicRouting,
+    incidents: incidentsChanged
+      ? Object.freeze({ currentTick: state.incidents.currentTick, incidents })
+      : state.incidents,
+    parking: state.parking,
+  });
 }
 
 function validateTransportationReferences(
@@ -340,9 +375,7 @@ function validateTransportationReferences(
 ): void {
   const network = core.transportation3R.networkSnapshot();
   const junctionIds = new Set(network.junctions.map((item) => item.id));
-  const segmentIds = new Set(network.segments.map((item) => item.id));
   const carriagewayIds = new Set(network.carriageways.map((item) => item.id));
-  const laneIds = new Set(network.lanes.map((item) => item.id));
   const movementIds = new Set(network.movements.map((item) => item.id));
 
   for (const control of state.intersections.controls) {
@@ -430,18 +463,11 @@ function validateTransportationReferences(
     }
   }
 
-  for (const incident of state.incidents.incidents) {
-    if (!segmentIds.has(incident.segmentId)) {
-      throw new Error(
-        `V10 incident references missing segment: ${incident.segmentId}`,
-      );
-    }
-    for (const laneId of incident.laneIds) {
-      if (!laneIds.has(laneId)) {
-        throw new Error(`V10 incident references missing lane: ${laneId}`);
-      }
-    }
-  }
+  // Incident segment/lane references are deliberately not validated here:
+  // pruneStaleTransportationSaveState has already ended active incidents
+  // whose segment or lane is gone, and ended incidents are retained as
+  // history even when the road they named has been demolished. Old saves
+  // therefore load and are cleaned up on restore instead of being rejected.
 }
 
 

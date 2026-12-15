@@ -8,7 +8,7 @@ import { GeneralizedTravelCostSystem } from "../src/simulation/transportation/Mo
 import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
-import { serializeCore } from "../src/save/save.ts";
+import { hydrateCore, serializeCore } from "../src/save/save.ts";
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 
@@ -250,6 +250,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   function crossroads(type: "local" | "arterial"): {
     runtime: Transportation3RRuntime;
     graph: TransportationGraph;
+    roads: RoadSystem;
   } {
     const roads = new RoadSystem(grid(11, 11));
     const treasury = new TreasurySystem(1_000_000);
@@ -258,7 +259,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const graph = new TransportationGraph();
     const runtime = new Transportation3RRuntime();
     runtime.refreshNetwork(roads, graph);
-    return { runtime, graph };
+    return { runtime, graph, roads };
   }
 
   function loadedMetrics(graph: TransportationGraph, vehicles: number, onlyInto?: string) {
@@ -424,6 +425,37 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(runtime.incidents.active().filter((incident) => incident.kind === "crash").length <= 6);
     runtime.generateCrashes({ seed: 4, tick: crash.endTick + 400, edgeMetrics: [] });
     assert.equal(runtime.incidents.snapshot().incidents.some((incident) => incident.id === crash.id), false);
+  });
+
+  test("3R.7 bulldozing a road under a generated crash ends the incident at the current tick but keeps its history", () => {
+    const { runtime, graph, roads } = crossroads("arterial");
+    const metrics = loadedMetrics(graph, 40);
+    let tick = 0;
+    while (runtime.incidents.active().length === 0 && tick < 2000) {
+      runtime.generateCrashes({ seed: 4, tick, edgeMetrics: metrics });
+      tick += 1;
+    }
+    const [crash] = runtime.incidents.active();
+    assert.ok(crash);
+    assert.equal(crash.kind, "crash");
+    // Advance past the start tick so the crash is active at a later current tick.
+    const currentTick = crash.startTick + 1;
+    runtime.generateCrashes({ seed: 4, tick: currentTick, edgeMetrics: [] });
+    assert.ok(runtime.incidents.active().some((incident) => incident.id === crash.id));
+
+    const segment = runtime.networkSnapshot().segments.find((item) => item.id === crash.segmentId);
+    assert.ok(segment);
+    const [cell] = segment.sourceLegacyCells ?? [];
+    assert.ok(cell);
+    const [xText, yText] = cell.split(",");
+    assert.ok(roads.remove(Number(xText), Number(yText)));
+
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    const ended = runtime.incidents.snapshot().incidents.find((incident) => incident.id === crash.id);
+    assert.ok(ended, "ended crash stays in incident history for statistics");
+    assert.equal(ended.endTick, currentTick);
+    assert.equal(runtime.incidents.active().some((incident) => incident.id === crash.id), false);
+    assert.equal(runtime.incidents.serviceRequests().some((request) => request.incidentId === crash.id), false);
   });
 }
 
@@ -640,6 +672,34 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(
       JSON.stringify(serializeCore(withInvariant)),
       JSON.stringify(serializeCore(withoutInvariant)),
+    );
+  });
+
+  test("old-style save with a dangling active incident loads and is ended on restore", () => {
+    const core = transportationCity();
+    core.step(20);
+    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    const currentTick = forged.transportation3R.incidents.currentTick;
+    assert.ok(currentTick > 0, "incident snapshot tick is past the forged incident start");
+    forged.transportation3R.incidents.incidents.push({
+      id: "crash:old-save",
+      kind: "crash",
+      segmentId: "s:legacy:0,0>99,99",
+      laneIds: ["l:missing"],
+      startTick: 0,
+      endTick: currentTick + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 5,
+      requiredResponse: "police",
+    });
+    const restored = hydrateCore(forged);
+    const snapshot = restored.transportation3R.incidents.snapshot();
+    const ended = snapshot.incidents.find((incident) => incident.id === "crash:old-save");
+    assert.ok(ended, "dangling incident is kept as ended history, not dropped");
+    assert.equal(ended.endTick, snapshot.currentTick);
+    assert.equal(
+      restored.transportation3R.incidents.active().some((incident) => incident.id === "crash:old-save"),
+      false,
     );
   });
 

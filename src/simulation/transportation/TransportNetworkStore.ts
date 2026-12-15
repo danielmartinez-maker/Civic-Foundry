@@ -1065,6 +1065,41 @@ function canonicalIncident(
   });
 }
 
+/**
+ * Ends incidents that are active at `currentTick` but whose segment or lane
+ * no longer exists, by moving their endTick to `currentTick`. Ended and
+ * future incidents are returned unchanged: ended incidents stay in history
+ * (they are only persisted and read for statistics, never for routing), and
+ * a future incident is not active yet. The end is `startTick + 1` when the
+ * incident starts at `currentTick`, because zero-length windows
+ * (endTick <= startTick) are not representable; such an incident becomes
+ * inactive on the next tick advance, before the next invariant check.
+ * Shared by the live runtime (on network rebuild) and save restore (old
+ * saves written before incidents were reconciled).
+ */
+export function endActiveIncidentsWithMissingReferences(
+  incidents: readonly TransportationIncident[],
+  currentTick: number,
+  validSegmentIds: ReadonlySet<string>,
+  validLaneIds: ReadonlySet<string>,
+): readonly TransportationIncident[] {
+  const tick = safeTick(currentTick, "incident currentTick");
+  return Object.freeze(
+    incidents.map((incident) => {
+      const isActive = incident.startTick <= tick && tick < incident.endTick;
+      if (!isActive) return incident;
+      const missing =
+        !validSegmentIds.has(incident.segmentId) ||
+        incident.laneIds.some((laneId) => !validLaneIds.has(laneId));
+      if (!missing) return incident;
+      return canonicalIncident({
+        ...incident,
+        endTick: Math.max(tick, incident.startTick + 1),
+      });
+    }),
+  );
+}
+
 const NO_INCIDENT_EFFECTS: TransportationIncidentEffects = Object.freeze({
   capacityMultiplier: 1,
   closedLaneIds: Object.freeze([]),
@@ -1146,6 +1181,34 @@ export class TransportationIncidentSystem {
       effects,
     };
     return this.cache;
+  }
+
+  /**
+   * Ends active incidents whose segment or lane no longer exists (network
+   * rebuild), keeping them in history to age out through prune(). Removals
+   * are applied in sorted incident id order. Returns the ended incident ids.
+   */
+  endActiveWithMissingReferences(
+    validSegmentIds: ReadonlySet<string>,
+    validLaneIds: ReadonlySet<string>,
+  ): readonly string[] {
+    const sorted = [...this.incidents.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    );
+    const reconciled = endActiveIncidentsWithMissingReferences(
+      sorted,
+      this.currentTick,
+      validSegmentIds,
+      validLaneIds,
+    );
+    const endedIds: string[] = [];
+    for (const incident of reconciled) {
+      if (incident === this.incidents.get(incident.id)) continue;
+      this.incidents.set(incident.id, incident);
+      endedIds.push(incident.id);
+    }
+    if (endedIds.length > 0) this.version++;
+    return Object.freeze(endedIds);
   }
 
   /** Forgets generated crashes that ended before `beforeTick` so saves stay bounded. */
@@ -1408,6 +1471,7 @@ export class Transportation3RRuntime {
       this.topology = buildRoutingTopology(this.currentSnapshot, laneGroups);
       this.intersections.configure(this.currentSnapshot);
       this.rebuildIndexes(this.currentSnapshot);
+      this.endActiveIncidentsWithMissingReferences(this.currentSnapshot);
     }
 
     this.refreshedGraph = graph;
@@ -1832,6 +1896,15 @@ export class Transportation3RRuntime {
           junctions.length,
       ),
     });
+  }
+
+  private endActiveIncidentsWithMissingReferences(
+    snapshot: TransportNetworkSnapshot,
+  ): void {
+    this.incidents.endActiveWithMissingReferences(
+      new Set(snapshot.segments.map((segment) => segment.id)),
+      new Set(snapshot.lanes.map((lane) => lane.id)),
+    );
   }
 
   private rebuildIndexes(snapshot: TransportNetworkSnapshot): void {
