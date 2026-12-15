@@ -306,16 +306,34 @@ export function hashCadastre(graph: CadastralGraph) {
 import type { BuildingSystem } from "../simulation/buildings/BuildingSystem.ts";
 
 // Scaled integers: geometry, area, ratios, condition and costs use six
-// decimals; counts, years, floor levels and ticks must be integral.
+// decimals; counts, years, floor levels and tick timestamps must be integral;
+// tick durations are quantized like other continuous values.
 function normalizeBuildingValue(value: unknown, key = ""): unknown {
   if (typeof value === "number") {
-    const integer = ["stories", "yearBuilt", "level", "ageTicks", "deferredMaintenanceTicks", "lastMajorRenovationTick", "vacancyDurationTicks", "approvalTick", "startedTick", "completionTick", "residentialUnits", "jobs", "hotelRooms"].includes(key);
-    if (integer && !Number.isSafeInteger(value)) throw new Error("building " + key + " must be a safe integer");
+    const integer = [
+      "stories",
+      "yearBuilt",
+      "level",
+      "lastMajorRenovationTick",
+      "approvalTick",
+      "startedTick",
+      "completionTick",
+      "residentialUnits",
+      "jobs",
+      "hotelRooms",
+    ].includes(key);
+    if (integer && !Number.isSafeInteger(value))
+      throw new Error("building " + key + " must be a safe integer");
     return quantize(value, integer ? 0 : 6, "building " + key);
   }
-  if (Array.isArray(value)) return value.map((item) => normalizeBuildingValue(item, key));
+  if (Array.isArray(value))
+    return value.map((item) => normalizeBuildingValue(item, key));
   if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([name, item]) => [name, normalizeBuildingValue(item, name)]));
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, item]) => item !== undefined)
+        .map(([name, item]) => [name, normalizeBuildingValue(item, name)]),
+    );
   }
   return value;
 }
@@ -325,18 +343,76 @@ export function projectBuildings(store: BuildingSystem) {
   const buildings = [...store.listV2()].sort(compareId);
   const ids = new Set<string>();
   for (const building of buildings) {
-    if (!building.id.trim() || ids.has(building.id)) throw new Error("invalid or duplicate building id");
+    if (!building.id.trim() || ids.has(building.id))
+      throw new Error("invalid or duplicate building id");
     ids.add(building.id);
-    if (!building.parcelIds.length || building.parcelIds.some((id) => !id.trim()) || new Set(building.parcelIds).size !== building.parcelIds.length) throw new Error("invalid building parcel ids");
+    if (
+      !building.parcelIds.length ||
+      building.parcelIds.some((id) => !id.trim()) ||
+      new Set(building.parcelIds).size !== building.parcelIds.length
+    )
+      throw new Error("invalid building parcel ids");
   }
   const projection = {
-    identity: buildings.map(({id, parcelIds, typologyId, developerId, ownerId, yearBuilt}) => ({id, parcelIds: sortedIds(parcelIds), typologyId, developerId, ownerId, yearBuilt})),
-    massing: buildings.map(({id, footprint, grossFloorAreaM2, usableFloorAreaM2, heightMeters, stories, realizedFAR, coverageRatio, floors, entitlement, projectCost}) => ({id, footprint: cadastreRing(footprint), grossFloorAreaM2, usableFloorAreaM2, heightMeters, stories, realizedFAR, coverageRatio, floors, entitlement: {...entitlement, approvedUses: [...entitlement.approvedUses].sort()}, projectCost})),
-    lifecycle: buildings.map(({id, status, lifecycle, project}) => ({id, status, lifecycle, project})),
+    identity: buildings.map(
+      ({ id, parcelIds, typologyId, developerId, ownerId, yearBuilt }) => ({
+        id,
+        parcelIds: sortedIds(parcelIds),
+        typologyId,
+        developerId,
+        ownerId,
+        yearBuilt,
+      }),
+    ),
+    massing: buildings.map(
+      ({
+        id,
+        footprint,
+        grossFloorAreaM2,
+        usableFloorAreaM2,
+        heightMeters,
+        stories,
+        realizedFAR,
+        coverageRatio,
+        floors,
+        entitlement,
+        projectCost,
+      }) => ({
+        id,
+        footprint: cadastreRing(footprint),
+        grossFloorAreaM2,
+        usableFloorAreaM2,
+        heightMeters,
+        stories,
+        realizedFAR,
+        coverageRatio,
+        floors,
+        entitlement: {
+          ...entitlement,
+          approvedUses: [...entitlement.approvedUses].sort(),
+        },
+        projectCost,
+      }),
+    ),
+    lifecycle: buildings.map(({ id, status, lifecycle, project }) => ({
+      id,
+      status,
+      lifecycle,
+      project,
+    })),
   };
   // Footprints have already been quantized by cadastreRing.
-  const normalized = normalizeBuildingValue({...projection, massing: projection.massing.map(({footprint: _footprint, ...rest}) => ({...rest, footprint: []}))}) as typeof projection;
-  normalized.massing = normalized.massing.map((item, index) => ({...item, footprint: projection.massing[index]?.footprint ?? []}));
+  const normalized = normalizeBuildingValue({
+    ...projection,
+    massing: projection.massing.map(({ footprint: _footprint, ...rest }) => ({
+      ...rest,
+      footprint: [],
+    })),
+  }) as typeof projection;
+  normalized.massing = normalized.massing.map((item, index) => ({
+    ...item,
+    footprint: projection.massing[index]?.footprint ?? [],
+  }));
   return sortJsonKeys(normalized) as typeof projection;
 }
 
@@ -347,5 +423,5 @@ export function hashBuildings(store: BuildingSystem) {
     massing: hashJson(projection.massing),
     lifecycle: hashJson(projection.lifecycle),
   };
-  return {version: 1 as const, value: hashJson(projection), sections};
+  return { version: 1 as const, value: hashJson(projection), sections };
 }

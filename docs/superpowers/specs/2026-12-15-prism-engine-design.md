@@ -198,3 +198,24 @@ universal bound on area error: that also depends on perimeter and vertex count.
 The native implementation, matching fixtures across runtimes, and parity and
 performance validation remain future work; this reference does not transfer
 authority to the native engine.
+
+
+### Buildings reference projection v1
+
+The detached BuildingV2 projection contains identity, massing, and lifecycle
+sections, each with its own hash and a hash of the complete projection. Buildings
+and parcel references sort by ID; approved uses sort lexicographically. Floors
+and use allocations retain their authoritative order. Footprints use the
+cadastre ring normalization. Legacy buildings and caches are excluded. JSON
+keys are sorted and UTF-8 FNV-1a hashes use the world reference contract.
+
+| Field | Decimal places | Rationale |
+| --- | ---: | --- |
+| Footprint coordinates, areas, dimensions, ratios, conditions, costs, progress and other continuous values | 6 | Scaled integers at six decimal places. |
+| Tick durations: ageTicks, deferredMaintenanceTicks, vacancyDurationTicks | 6 | Accumulators measured in ticks, which may be fractional; vacancy decay can subtract a quarter cadence. |
+| Tick timestamps: approvalTick, lastMajorRenovationTick, startedTick, completionTick | integer | Points on the simulation timeline must be safe integers. |
+| stories, yearBuilt, level, residentialUnits, jobs, hotelRooms | integer | Discrete counts, floor levels and years must be safe integers. |
+
+Values use half-away-from-zero rounding, with non-finite and unsafe scaled
+values rejected. This is a reference contract, not native parity or an authority
+transfer.

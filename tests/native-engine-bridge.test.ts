@@ -851,29 +851,64 @@ test("right-of-way and easement mutations change their authoritative sections", 
 });
 
 test("buildings projection isolates lifecycle and parcel reference changes", async () => {
-  const { BuildingSystem } = await import("../src/simulation/buildings/BuildingSystem.ts");
+  const { BuildingSystem } =
+    await import("../src/simulation/buildings/BuildingSystem.ts");
   const native = await import("../src/native/ShadowSimulationRunner.ts");
   const hash = Reflect.get(native, "hashBuildings");
   assert.equal(typeof hash, "function");
   const buildings = new BuildingSystem();
-  buildings.restoreV2([{
-    id: "building:a", parcelIds: ["p2", "p1"], typologyId: "house",
-    footprint: [{x: 0, y: 0}, {x: 10, y: 0}, {x: 0, y: 10}],
-    grossFloorAreaM2: 50, usableFloorAreaM2: 45, heightMeters: 3,
-    stories: 1, realizedFAR: 0.5, coverageRatio: 0.5, floors: [],
-    status: "occupied", yearBuilt: 2000, projectCost: 100,
-    entitlement: {approvalTick: 0, zoningDistrictId: "R2", approvedFAR: 1, approvedHeightMeters: 3, approvedUses: ["residential"]},
-    lifecycle: {ageTicks: 0, condition: 100, structuralCondition: 100, systemsCondition: 100, exteriorCondition: 100, maintenanceBacklog: 0, deferredMaintenanceTicks: 0, effectiveAge: 0, vacancyDurationTicks: 0, distressScore: 0},
-  }]);
+  buildings.restoreV2([
+    {
+      id: "building:a",
+      parcelIds: ["p2", "p1"],
+      typologyId: "house",
+      footprint: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 0, y: 10 },
+      ],
+      grossFloorAreaM2: 50,
+      usableFloorAreaM2: 45,
+      heightMeters: 3,
+      stories: 1,
+      realizedFAR: 0.5,
+      coverageRatio: 0.5,
+      floors: [],
+      status: "occupied",
+      yearBuilt: 2000,
+      projectCost: 100,
+      entitlement: {
+        approvalTick: 0,
+        zoningDistrictId: "R2",
+        approvedFAR: 1,
+        approvedHeightMeters: 3,
+        approvedUses: ["residential"],
+      },
+      lifecycle: {
+        ageTicks: 0,
+        condition: 100,
+        structuralCondition: 100,
+        systemsCondition: 100,
+        exteriorCondition: 100,
+        maintenanceBacklog: 0,
+        deferredMaintenanceTicks: 0,
+        effectiveAge: 0,
+        vacancyDurationTicks: 0,
+        distressScore: 0,
+      },
+    },
+  ]);
   const initial = hash(buildings);
   const building = buildings.listV2()[0];
   assert.ok(building);
-  buildings.restoreV2([{...building, lifecycle: {...building.lifecycle, ageTicks: 1}}]);
+  buildings.restoreV2([
+    { ...building, lifecycle: { ...building.lifecycle, ageTicks: 1 } },
+  ]);
   const aged = hash(buildings);
   assert.notEqual(aged.sections.lifecycle, initial.sections.lifecycle);
   assert.equal(aged.sections.identity, initial.sections.identity);
   assert.equal(aged.sections.massing, initial.sections.massing);
-  buildings.restoreV2([{...building, parcelIds: ["p3"]}]);
+  buildings.restoreV2([{ ...building, parcelIds: ["p3"] }]);
   const changed = hash(buildings);
   assert.notEqual(changed.sections.identity, initial.sections.identity);
   assert.equal(changed.sections.massing, initial.sections.massing);
@@ -881,20 +916,62 @@ test("buildings projection isolates lifecycle and parcel reference changes", asy
 });
 
 async function buildingCity(seed: number) {
-  const { SimulationCore } = await import("../src/simulation/core/SimulationCore.ts");
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
   const { TerrainGrid } = await import("../src/world/terrain/TerrainGrid.ts");
-  const terrain = new TerrainGrid(8, 6, Array.from({length: 48}, () => ({elevation: 0.5, water: false, buildable: true, biome: "grass" as const})));
-  const core = new SimulationCore({terrain, seed, startingFunds: 300000});
-  assert.equal(core.buildRoad([{x: 0, y: 2}, {x: 1, y: 2}, {x: 2, y: 2}, {x: 3, y: 2}, {x: 4, y: 2}], "local").ok, true);
-  core.paintZone([{x: 1, y: 1}, {x: 2, y: 1}, {x: 3, y: 1}], "residential");
-  core.buildings.restore([{id: "building:lot:1,1", lotId: "lot:1,1", x: 1, y: 1, zone: "residential", definitionId: "residential_cottage", status: "occupied", constructionStartedTick: 0, completionTick: 0}]);
+  const terrain = new TerrainGrid(
+    8,
+    6,
+    Array.from({ length: 48 }, () => ({
+      elevation: 0.5,
+      water: false,
+      buildable: true,
+      biome: "grass" as const,
+    })),
+  );
+  const core = new SimulationCore({ terrain, seed, startingFunds: 300000 });
+  assert.equal(
+    core.buildRoad(
+      [
+        { x: 0, y: 2 },
+        { x: 1, y: 2 },
+        { x: 2, y: 2 },
+        { x: 3, y: 2 },
+        { x: 4, y: 2 },
+      ],
+      "local",
+    ).ok,
+    true,
+  );
+  core.paintZone(
+    [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+      { x: 3, y: 1 },
+    ],
+    "residential",
+  );
+  core.buildings.restore([
+    {
+      id: "building:lot:1,1",
+      lotId: "lot:1,1",
+      x: 1,
+      y: 1,
+      zone: "residential",
+      definitionId: "residential_cottage",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    },
+  ]);
   core.rebuildCadastreFromLegacyState();
   assert.ok(core.buildings.listV2().length);
   return core;
 }
 
 test("building projection preserves identity across actual parcel split and assembly", async () => {
-  const { hashBuildings } = await import("../src/native/ShadowSimulationRunner.ts");
+  const { hashBuildings } =
+    await import("../src/native/ShadowSimulationRunner.ts");
   const core = await buildingCity(37);
   const building = core.buildings.listV2()[0];
   assert.ok(building);
@@ -905,49 +982,126 @@ test("building projection preserves identity across actual parcel split and asse
   const buildingMaxX = Math.max(...building.footprint.map((p) => p.x));
   const x = (maxX + buildingMaxX) / 2;
   const before = hashBuildings(core.buildings);
-  const split = core.cadastralMutations.splitParcel(id, [{x, y: Math.min(...ring.map((p) => p.y))}, {x, y: Math.max(...ring.map((p) => p.y))}]);
+  const split = core.cadastralMutations.splitParcel(id, [
+    { x, y: Math.min(...ring.map((p) => p.y)) },
+    { x, y: Math.max(...ring.map((p) => p.y)) },
+  ]);
   assert.equal(split.committed, true);
   assert.equal(core.buildings.listV2()[0]?.id, building.id);
   const after = hashBuildings(core.buildings);
   assert.notEqual(after.sections.identity, before.sections.identity);
   assert.equal(after.sections.massing, before.sections.massing);
   assert.equal(after.sections.lifecycle, before.sections.lifecycle);
-  assert.equal(core.cadastralMutations.assembleParcels(split.resultingParcelIds).committed, true);
+  assert.equal(
+    core.cadastralMutations.assembleParcels(split.resultingParcelIds).committed,
+    true,
+  );
   assert.equal(core.buildings.listV2()[0]?.id, building.id);
-  assert.notEqual(hashBuildings(core.buildings).sections.identity, after.sections.identity);
+  assert.notEqual(
+    hashBuildings(core.buildings).sections.identity,
+    after.sections.identity,
+  );
 });
 
 test("building projection sorts buildings and references and rejects invalid data", async () => {
-  const { hashBuildings, projectBuildings } = await import("../src/native/ShadowSimulationRunner.ts");
-  const { BuildingSystem } = await import("../src/simulation/buildings/BuildingSystem.ts");
+  const { hashBuildings, projectBuildings } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { BuildingSystem } =
+    await import("../src/simulation/buildings/BuildingSystem.ts");
   const core = await buildingCity(37);
   const original = core.buildings.listV2()[0];
   assert.ok(original);
-  const second = {...original, id: "building:second", parcelIds: ["p2", "p1"]};
-  const a = new BuildingSystem(), b = new BuildingSystem();
+  const second = {
+    ...original,
+    id: "building:second",
+    parcelIds: ["p2", "p1"],
+  };
+  const a = new BuildingSystem(),
+    b = new BuildingSystem();
   a.restoreV2([original, second]);
-  b.restoreV2([{...second, parcelIds: ["p1", "p2"]}, original]);
+  b.restoreV2([{ ...second, parcelIds: ["p1", "p2"] }, original]);
   assert.deepEqual(hashBuildings(a), hashBuildings(b));
-  b.restoreV2([{...original, heightMeters: NaN}]);
+  b.restoreV2([{ ...original, heightMeters: NaN }]);
   assert.throws(() => projectBuildings(b), /finite/);
-  b.restoreV2([{...original, lifecycle: {...original.lifecycle, ageTicks: 1.5}}]);
+  b.restoreV2([
+    {
+      ...original,
+      entitlement: { ...original.entitlement, approvalTick: 1.5 },
+    },
+  ]);
   assert.throws(() => projectBuildings(b), /integer/);
-  b.restoreV2([{...original, parcelIds: []}]);
+  b.restoreV2([{ ...original, parcelIds: [] }]);
   assert.throws(() => projectBuildings(b), /parcel/);
 });
 
 test("seeded buildings hashes survive V9 hydration and twin continuation", async () => {
   const { readFileSync } = await import("node:fs");
-  const { hashBuildings } = await import("../src/native/ShadowSimulationRunner.ts");
-  const { serializeCoreV9, hydrateCoreV9 } = await import("../src/save/save.ts");
-  const a = await buildingCity(37), twin = await buildingCity(37), other = await buildingCity(38);
-  assert.deepEqual(hashBuildings(a.buildings), hashBuildings(hydrateCoreV9(structuredClone(serializeCoreV9(a))).buildings));
-  a.step(5); twin.step(5);
+  const { hashBuildings } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const a = await buildingCity(37),
+    twin = await buildingCity(37),
+    other = await buildingCity(38);
+  assert.deepEqual(
+    hashBuildings(a.buildings),
+    hashBuildings(hydrateCoreV9(structuredClone(serializeCoreV9(a))).buildings),
+  );
+  const before = hashBuildings(a.buildings);
+  a.step(50);
+  twin.step(50);
+  const after = hashBuildings(a.buildings);
+  assert.equal(after.sections.identity, before.sections.identity);
+  assert.equal(after.sections.massing, before.sections.massing);
+  assert.notEqual(after.sections.lifecycle, before.sections.lifecycle);
   assert.deepEqual(hashBuildings(a.buildings), hashBuildings(twin.buildings));
-  const actual = Object.fromEntries(Object.entries({aged: a, initial: other}).map(([name, core]) => {
-    const hash = hashBuildings(core.buildings);
-    return [name, Object.fromEntries(Object.entries({value: hash.value, ...hash.sections}).map(([key, value]) => [key, value.toString()]))];
-  }));
-  const expected: unknown = JSON.parse(readFileSync(new URL("./fixtures/prism-buildings/hashes.json", import.meta.url), "utf8"));
+  const actual = Object.fromEntries(
+    Object.entries({ aged: a, initial: other }).map(([name, core]) => {
+      const hash = hashBuildings(core.buildings);
+      return [
+        name,
+        Object.fromEntries(
+          Object.entries({ value: hash.value, ...hash.sections }).map(
+            ([key, value]) => [key, value.toString()],
+          ),
+        ),
+      ];
+    }),
+  );
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-buildings/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
   assert.deepEqual(actual, expected);
+});
+
+test("building projection quantizes fractional tick durations", async () => {
+  const { projectBuildings } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  const building = core.buildings.listV2()[0];
+  assert.ok(building);
+  core.buildings.restoreV2([
+    {
+      ...building,
+      lifecycle: {
+        ...building.lifecycle,
+        ageTicks: 1.25,
+        deferredMaintenanceTicks: 2.5,
+        vacancyDurationTicks: 12.5000004,
+      },
+    },
+  ]);
+  const projected = projectBuildings(core.buildings);
+  assert.equal(projected.lifecycle[0]?.lifecycle.ageTicks, 1250000);
+  assert.equal(
+    projected.lifecycle[0]?.lifecycle.deferredMaintenanceTicks,
+    2500000,
+  );
+  assert.equal(
+    projected.lifecycle[0]?.lifecycle.vacancyDurationTicks,
+    12500000,
+  );
 });
