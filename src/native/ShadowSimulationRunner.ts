@@ -1,3 +1,7 @@
+import type {
+  HouseholdRegistry,
+  PopulationSystem,
+} from "../simulation/population/PopulationSystem.ts";
 import type { Transportation3RRuntime } from "../simulation/transportation/TransportNetworkStore.ts";
 import {
   NativeEngineBridge,
@@ -490,11 +494,6 @@ export function hashTransportation(runtime: Transportation3RRuntime) {
   };
   return { version: 1 as const, value: hashJson(projection), sections };
 }
-
-import type {
-  HouseholdRegistry,
-  PopulationSystem,
-} from "../simulation/population/PopulationSystem.ts";
 
 type PopulationReference = Readonly<{
   population: PopulationSystem;
