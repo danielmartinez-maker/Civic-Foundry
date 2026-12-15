@@ -153,3 +153,85 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     assert.throws(() => hydrateCore(ghost), /missing vehicle|no fleet unit/);
   });
 }
+
+// ---- 5R slice 2: active modes (5R.1), traveler utility (5R.2), left-behind passengers (5R.5).
+{
+  const { ACTIVE_MODE_RULES } = await import('../src/simulation/mobility/MobilityScheduler.ts');
+  const { SimulationCore } = await import('../src/simulation/core/SimulationCore.ts');
+  const { TransitFleetSystem } = await import('../src/simulation/transit/TransitOperationsSystem.ts');
+  type Segment = { key: string; share: number; moneyWeightTicksPerCurrency: number; carAvailable: boolean; reducedMobility: boolean };
+  const mixed: Segment[] = [
+    { key: 'lower|car', share: 0.2, moneyWeightTicksPerCurrency: 8, carAvailable: true, reducedMobility: false },
+    { key: 'lower|no-car', share: 0.2, moneyWeightTicksPerCurrency: 8, carAvailable: false, reducedMobility: false },
+    { key: 'upper|car', share: 0.54, moneyWeightTicksPerCurrency: 2, carAvailable: true, reducedMobility: false },
+    { key: 'reduced-mobility', share: 0.06, moneyWeightTicksPerCurrency: 4, carAvailable: true, reducedMobility: true },
+  ];
+  function segmentedRun(opts: { enabled: boolean; segments: Segment[]; tripTo?: string; ticks?: number; mode?: 'bus' | 'brt'; congestion?: number }) {
+    const s = scenario(20, 0, opts.mode ?? 'brt'); s.transit.setEnabled(s.line, opts.enabled);
+    const m = new MobilityScheduler(); let car = 0; let carSubmissions = 0;
+    const t0 = { ...trip, destinationRoadNodeId: opts.tripTo ?? trip.destinationRoadNodeId };
+    for (let t = 0; t <= (opts.ticks ?? 100); t++) m.tick({ tick: t, roadGraph: s.graph, transit: s.transit, pathfinding: s.path, roadTravelTime: (e) => e.freeFlowTicks * (opts.congestion ?? 4), generateTrips: () => (t === 100 ? [t0] : []), submitCarTrip: (_, w) => { car += w; carSubmissions++; }, travelerSegments: () => opts.segments });
+    const byMode = (mode: string) => m.snapshotState().decisions.filter((d) => d.mode === mode).reduce((sum, d) => sum + d.travelerWeight, 0);
+    return { m, car, carSubmissions, byMode };
+  }
+
+  test('5R.2 segmented travelers conserve trip weight and submit one car trip at most', () => {
+    const r = segmentedRun({ enabled: true, segments: mixed });
+    const total = ['car', 'transit', 'walk', 'cycle', 'unmet'].reduce((sum, mode) => sum + r.byMode(mode), 0);
+    assert.ok(Math.abs(total - 20) < 1e-9);
+    assert.ok(r.carSubmissions <= 1);
+    assert.ok(Math.abs(r.car - r.byMode('car')) < 1e-9);
+    assert.ok(Math.abs(r.m.passengers.totalWaitingWeight() + r.m.vehicles.listVehicles().reduce((sum, v) => sum + v.onboard.reduce((x, c) => x + c.travelerWeight, 0), 0) + r.m.operations.snapshotLine('transit-line:1').completedPassengerWeight - r.byMode('transit')) < 1e-9);
+  });
+
+  test('5R acceptance: competitive transit removes car trips and serves car-free travelers', () => {
+    const without = segmentedRun({ enabled: false, segments: mixed });
+    const withTransit = segmentedRun({ enabled: true, segments: mixed });
+    assert.ok(without.car > 0);
+    assert.ok(withTransit.car < without.car, `car weight ${withTransit.car} should fall below ${without.car}`);
+    assert.ok(withTransit.byMode('transit') > 0);
+    assert.ok(withTransit.byMode('unmet') < without.byMode('unmet') || without.byMode('unmet') === 0);
+  });
+
+  test('5R.1 short trips walk, middle trips cycle, and car-free travelers cannot drive', () => {
+    const carFree: Segment[] = [{ key: 'no-car', share: 1, moneyWeightTicksPerCurrency: 4, carAvailable: false, reducedMobility: false }];
+    const short = segmentedRun({ enabled: false, segments: carFree, tripTo: 'n:5,2' });
+    assert.equal(short.byMode('walk'), 20);
+    const middle = segmentedRun({ enabled: false, segments: carFree, tripTo: 'n:13,2' });
+    assert.equal(middle.byMode('cycle'), 20);
+    assert.equal(middle.car, 0);
+    const reduced = segmentedRun({ enabled: false, segments: [{ ...carFree[0]!, reducedMobility: true }], tripTo: 'n:13,2' });
+    assert.equal(reduced.byMode('cycle'), 0, 'reduced-mobility travelers do not cycle');
+    assert.equal(reduced.byMode('walk'), 0, `walks past ${ACTIVE_MODE_RULES.maxAccessibleWalkCells} cells are not offered`);
+    assert.equal(reduced.byMode('unmet'), 20, 'without step-free transit or a car the trip is unmet');
+  });
+
+  test('5R.5 a full vehicle leaves riders behind without losing them', () => {
+    const s = scenario(50, 0, 'bus'); const m = new MobilityScheduler(); const fleet = new TransitFleetSystem(); m.operations.setFleetPolicy(fleet); m.operations.setFleetLimit(s.line, 2);
+    const big = { ...trip, travelerWeight: 150 };
+    for (let t = 0; t < 140; t++) m.tick({ tick: t, roadGraph: s.graph, transit: s.transit, pathfinding: s.path, roadTravelTime: (e) => e.freeFlowTicks, generateTrips: () => (t === 0 ? [{ ...big, departureTick: 0 }] : []), submitCarTrip: () => {}, travelerSegments: () => [{ key: 'step-free', share: 1, moneyWeightTicksPerCurrency: 4, carAvailable: false, reducedMobility: true }] });
+    const transitWeight = m.snapshotState().decisions.filter((d) => d.mode === 'transit').reduce((sum, d) => sum + d.travelerWeight, 0);
+    assert.equal(transitWeight, 150);
+    assert.ok(fleet.lineView(s.line).leftBehindWeight > 0, 'a 60-seat bus leaves riders on the platform');
+    const onboard = m.vehicles.listVehicles().reduce((sum, v) => sum + v.onboard.reduce((x, c) => x + c.travelerWeight, 0), 0);
+    assert.ok(Math.abs(onboard + m.passengers.totalWaitingWeight() + m.operations.snapshotLine(s.line).completedPassengerWeight - 150) < 1e-9);
+  });
+
+  test('5R.2 the live core prices money by income and splits travelers by the bands housed at the origin', () => {
+    const core = new SimulationCore({ width: 16, height: 10, seed: 3 });
+    const hooks = core as unknown as {
+      travelerSegments(trip: MobilityPersonTrip): readonly Segment[];
+      generalizedTravelCost(mode: 'car' | 'transit', trip: MobilityPersonTrip, plan: unknown, segment?: Segment): number | null;
+    };
+    const segments = hooks.travelerSegments(trip);
+    assert.ok(Math.abs(segments.reduce((sum, segment) => sum + segment.share, 0) - 1) < 1e-9);
+    assert.ok(segments.some((segment) => !segment.carAvailable));
+    assert.ok(segments.some((segment) => segment.reducedMobility));
+    const plan = { mode: 'transit', nodeIds: [], legs: [], totalGeneralizedCost: 50, walkingTicks: 4, expectedWaitTicks: 10, inVehicleTicks: 30, transferPenaltyTicks: 0, fare: 3, boardings: 1, transfers: 0 };
+    const lower = hooks.generalizedTravelCost('transit', trip, plan, segments.find((segment) => segment.key === 'lower|no-car'));
+    const upper = hooks.generalizedTravelCost('transit', trip, plan, segments.find((segment) => segment.key === 'upper|car'));
+    assert.ok(lower !== null && upper !== null);
+    assert.ok(Math.abs(lower - upper - (8 - 2) * 3) < 1e-9, 'a $3 fare weighs 18 ticks more on a lower-income traveler');
+    assert.ok(core.mobilitySnapshot.activeModeShare >= 0);
+  });
+}

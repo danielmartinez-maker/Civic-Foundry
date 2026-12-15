@@ -40,7 +40,7 @@ function transitCore(): { core: SimulationCore; lineId: string; stopA: string; s
 test('HUD mirrors authoritative Phase V mobility values', () => {
   const { core } = transitCore();
   core.mobilitySnapshot = Object.freeze({
-    carModeShare: 0.37, transitModeShare: 0.58, unmetShare: 0.05, personAccessibility: 0.81,
+    carModeShare: 0.37, transitModeShare: 0.58, activeModeShare: 0, unmetShare: 0.05, personAccessibility: 0.81,
     ridership: 420, meanWaitTicks: 18.5, reliability: 0.93, crowding: 0.64,
     transitOperatingCost: 125.5, transitFareRevenue: 76.25,
   });
@@ -90,7 +90,7 @@ test('transit stop, line, and vehicle inspectors expose authoritative operating 
 test('transit overlays expose deterministic data and numeric legends', () => {
   const { core } = transitCore();
   core.mobilitySnapshot = Object.freeze({
-    carModeShare: 0.4, transitModeShare: 0.55, unmetShare: 0.05, personAccessibility: 0.78,
+    carModeShare: 0.4, transitModeShare: 0.55, activeModeShare: 0, unmetShare: 0.05, personAccessibility: 0.78,
     ridership: 110, meanWaitTicks: 12, reliability: 0.9, crowding: 0.5,
     transitOperatingCost: 30, transitFareRevenue: 15,
   });

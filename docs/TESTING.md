@@ -202,7 +202,12 @@ The 5R tests are in `tests/transit-integration.test.ts`. They cover these accept
 - depots need road frontage, block other uses and are paid from the treasury;
 - Save V12 round-trips fleet state exactly and continues identically;
 - V11 saves migrate existing lines to contract-operated service plans;
-- forged fleet state is rejected.
+- forged fleet state is rejected;
+- segmented travelers conserve trip weight and submit at most one car trip;
+- competitive transit removes car trips and serves travelers without a car;
+- short trips walk, middle-length trips cycle, and reduced-mobility travelers neither cycle nor walk far;
+- a full vehicle leaves riders behind without losing their weight;
+- the live core prices money by income band and splits travelers by the bands housed at the origin.
 
 ## Save V11 and 4R acceptance
 

@@ -85,6 +85,7 @@ import {
   MobilityScheduler,
   type MobilityPersonTrip,
   type MobilitySnapshot,
+  type TravelerSegment,
 } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
 import { EconomyScheduler } from "../economy/EconomyScheduler.ts";
@@ -609,8 +610,16 @@ export class LegacySimulationCore {
     _mode: "car" | "transit",
     _trip: MobilityPersonTrip,
     plan: JourneyPlan,
+    _segment?: TravelerSegment,
   ): number | null {
     return plan.totalGeneralizedCost;
+  }
+
+  /** 5R.2 hook: the V7 oracle treats every trip as one car-or-transit traveler. */
+  protected travelerSegments(
+    _trip: MobilityPersonTrip,
+  ): readonly TravelerSegment[] {
+    return [];
   }
 
   protected reserveCarTrip(_trip: MobilityPersonTrip): boolean {
@@ -700,8 +709,9 @@ export class LegacySimulationCore {
       costEpoch: this.transportationCostEpoch(),
       routeCar: (trip, startNodeId, endNodeId) =>
         this.routeCarTrip(trip, startNodeId, endNodeId),
-      generalizedCost: (mode, trip, plan) =>
-        this.generalizedTravelCost(mode, trip, plan),
+      generalizedCost: (mode, trip, plan, segment) =>
+        this.generalizedTravelCost(mode, trip, plan, segment),
+      travelerSegments: (trip) => this.travelerSegments(trip),
       reserveCarTrip: (trip) => this.reserveCarTrip(trip),
       generateTrips: () =>
         this.clock.tick % 100 === 0

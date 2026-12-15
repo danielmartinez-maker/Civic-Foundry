@@ -69,9 +69,21 @@ import { MovementAwareIntersectionAdapter } from "../traffic/IntersectionSystem.
 import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
 import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
 import type { RouteResult } from "../traffic/PathfindingSystem.ts";
-import type { MobilityPersonTrip } from "../mobility/MobilityScheduler.ts";
+import type {
+  MobilityPersonTrip,
+  TravelerSegment,
+} from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
 import { TransitFleetSystem } from "../transit/TransitOperationsSystem.ts";
+
+/** 5R.2 traveler utility: income sets car ownership and how much money weighs against time. */
+export const TRAVELER_RULES = Object.freeze({
+  carOwnership: Object.freeze({ lower: 0.55, middle: 0.85, upper: 0.95 }),
+  moneyWeightTicksPerCurrency: Object.freeze({ lower: 8, middle: 4, upper: 2 }),
+  reducedMobilityShare: 0.06,
+  fuelCostPerCell: 0.05,
+  defaultIncomeMix: Object.freeze({ lower: 0.35, middle: 0.45, upper: 0.2 }),
+});
 import {
   TRANSIT_DEPOT_DEFINITIONS,
   type TransitDepotType,
@@ -664,11 +676,90 @@ export class SimulationCore extends LegacySimulationCore {
     );
   }
 
+  /**
+   * 5R.2: a trip's travelers split by the income bands housed at its origin,
+   * by car access within each band, and a reduced-mobility share. Lower
+   * incomes weigh money more and own fewer cars.
+   */
+  protected override travelerSegments(
+    trip: MobilityPersonTrip,
+  ): readonly TravelerSegment[] {
+    const mix = this.originIncomeMix(trip.originBuildingId);
+    const rules = TRAVELER_RULES;
+    const segments: TravelerSegment[] = [];
+    for (const band of ["lower", "middle", "upper"] as const) {
+      const share = mix[band] * (1 - rules.reducedMobilityShare);
+      if (share <= 0) continue;
+      const own = rules.carOwnership[band];
+      const moneyWeight = rules.moneyWeightTicksPerCurrency[band];
+      if (own > 0)
+        segments.push({ key: `${band}|car`, share: share * own, moneyWeightTicksPerCurrency: moneyWeight, carAvailable: true, reducedMobility: false });
+      if (own < 1)
+        segments.push({ key: `${band}|no-car`, share: share * (1 - own), moneyWeightTicksPerCurrency: moneyWeight, carAvailable: false, reducedMobility: false });
+    }
+    segments.push({
+      key: "reduced-mobility",
+      share: rules.reducedMobilityShare,
+      moneyWeightTicksPerCurrency: rules.moneyWeightTicksPerCurrency.middle,
+      carAvailable: true,
+      reducedMobility: true,
+    });
+    return segments;
+  }
+
+  private incomeMixCache: {
+    tick: number;
+    byBuilding: Map<string, Record<"lower" | "middle" | "upper", number>>;
+    city: Record<"lower" | "middle" | "upper", number>;
+  } | null = null;
+
+  private originIncomeMix(
+    buildingId: string,
+  ): Readonly<Record<"lower" | "middle" | "upper", number>> {
+    if (!this.incomeMixCache || this.incomeMixCache.tick !== this.clock.tick) {
+      const byBuilding = new Map<string, Record<"lower" | "middle" | "upper", number>>();
+      const city = { lower: 0, middle: 0, upper: 0 };
+      // Sum in a canonical order: allocation order can differ after a load,
+      // and float sums must not, or a resumed city would diverge.
+      const allocations = [...this.housingRelocation.snapshotState().allocations].sort(
+        (a, b) =>
+          a.buildingId.localeCompare(b.buildingId) ||
+          a.band.localeCompare(b.band) ||
+          a.tenure.localeCompare(b.tenure),
+      );
+      for (const allocation of allocations) {
+        const entry = byBuilding.get(allocation.buildingId) ?? { lower: 0, middle: 0, upper: 0 };
+        entry[allocation.band] += allocation.residents;
+        city[allocation.band] += allocation.residents;
+        byBuilding.set(allocation.buildingId, entry);
+      }
+      this.incomeMixCache = { tick: this.clock.tick, byBuilding, city };
+    }
+    const normalize = (mix: Record<"lower" | "middle" | "upper", number>) => {
+      const total = mix.lower + mix.middle + mix.upper;
+      // Shares are rounded to 1e-4 so float noise in housing state (for example
+      // allocations rebuilt by a migration) cannot change a traveler's choice.
+      const round = (value: number) => Math.round((value / total) * 10_000) / 10_000;
+      return total > 0
+        ? { lower: round(mix.lower), middle: round(mix.middle), upper: round(mix.upper) }
+        : null;
+    };
+    const local = this.incomeMixCache.byBuilding.get(buildingId);
+    return (
+      (local && normalize(local)) ??
+      normalize(this.incomeMixCache.city) ??
+      TRAVELER_RULES.defaultIncomeMix
+    );
+  }
+
   protected override generalizedTravelCost(
     mode: "car" | "transit",
     trip: MobilityPersonTrip,
     plan: JourneyPlan,
+    segment?: TravelerSegment,
   ): number | null {
+    const moneyWeight = segment?.moneyWeightTicksPerCurrency ?? 4;
+    const reduced = segment?.reducedMobility === true;
     const reliabilityPenaltyTicks =
       mode === "car"
         ? this.trafficSnapshot.congestionIndex * 20
@@ -686,8 +777,13 @@ export class SimulationCore extends LegacySimulationCore {
           transferPenaltyTicks: 0,
           reliabilityPenaltyTicks,
           parkingSearchTicks: parking?.searchPenaltyTicks ?? 0,
-          moneyCost: parking?.pricePerTrip ?? 0,
-          moneyWeightTicksPerCurrency: 4,
+          moneyCost:
+            (parking?.pricePerTrip ?? 0) +
+            (segment
+              ? Math.max(0, plan.nodeIds.length - 1) *
+                TRAVELER_RULES.fuelCostPerCell
+              : 0),
+          moneyWeightTicksPerCurrency: moneyWeight,
         })?.totalTicks ?? null
       );
     }
@@ -696,15 +792,16 @@ export class SimulationCore extends LegacySimulationCore {
         mode,
         available: true,
         inVehicleTimeTicks: plan.inVehicleTicks,
-        waitTimeTicks: plan.expectedWaitTicks,
-        accessEgressTicks: plan.walkingTicks,
+        waitTimeTicks: plan.expectedWaitTicks * (reduced ? 1.5 : 1),
+        accessEgressTicks: plan.walkingTicks * (reduced ? 2 : 1),
         transferCount: plan.transfers,
         transferPenaltyTicks:
-          plan.transfers > 0 ? plan.transferPenaltyTicks / plan.transfers : 0,
+          (plan.transfers > 0 ? plan.transferPenaltyTicks / plan.transfers : 0) *
+          (reduced ? 2 : 1),
         reliabilityPenaltyTicks,
         parkingSearchTicks: 0,
         moneyCost: plan.fare,
-        moneyWeightTicksPerCurrency: 4,
+        moneyWeightTicksPerCurrency: moneyWeight,
       })?.totalTicks ?? null
     );
   }

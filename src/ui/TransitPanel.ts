@@ -28,12 +28,14 @@ export type TransitPanelLineState = Readonly<{
   lateDepartures: number;
   missedSlots: number;
   bunchedArrivals: number;
+  leftBehindWeight: number;
 }>;
 
 export type TransitPanelState = Readonly<{
   stops: readonly Readonly<{ id: string; type: string; x: number; y: number; lines: readonly string[]; waitingWeight: number }>[];
   lines: readonly TransitPanelLineState[];
   modeShare: number;
+  activeModeShare: number;
   personAccessibility: number;
   meanWaitTicks: number;
   crowding: number;
@@ -66,6 +68,7 @@ export function collectTransitPanelState(core: SimulationCore): TransitPanelStat
       lateDepartures: fleet.lateDepartures,
       missedSlots: fleet.missedSlots,
       bunchedArrivals: fleet.bunchedArrivals,
+      leftBehindWeight: fleet.leftBehindWeight,
     });
   });
   const queueSnapshot = core.mobility.passengers.snapshot();
@@ -80,6 +83,7 @@ export function collectTransitPanelState(core: SimulationCore): TransitPanelStat
     stops: Object.freeze(stops),
     lines: Object.freeze(lines),
     modeShare: core.mobilitySnapshot.transitModeShare,
+    activeModeShare: core.mobilitySnapshot.activeModeShare,
     personAccessibility: core.mobilitySnapshot.personAccessibility,
     meanWaitTicks: core.mobilitySnapshot.meanWaitTicks,
     crowding: core.mobilitySnapshot.crowding,
