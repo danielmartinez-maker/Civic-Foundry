@@ -192,6 +192,9 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - a live city keeps one balanced account per active firm, and the V7 oracle has no accounts;
 - Save V13 round-trips and continues identically, V12 migrates with zero balances, and unbalanced, mis-sectored or orphaned accounts are rejected;
 - the economy panel lists sectors and ledger totals;
+- buyers choose suppliers by delivered cost, congestion can flip the choice to imports, and thin stock carries a risk premium;
+- founders enter the sector idle local skills fit best, and saturated markets score lower;
+- expansion is paid in cash and capped, contraction is floored, and the ledger stays balanced;
 - skilled labor never exceeds the workers of a skill or the jobs of a tier, overqualified workers fill jobs below their skill but never above it, workers beyond commuting range are not hired, and the V7 oracle keeps its single labor pool.
 
 ## Save V12 and 5R acceptance

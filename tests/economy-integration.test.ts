@@ -202,3 +202,93 @@ import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
     assert.equal(legacy.skilledLabor,undefined);
   });
 }
+
+// ---- 6R.5 entrepreneurship and business dynamics, 6R.6 supplier choice.
+import { EntrepreneurshipSystem, SupplierChoiceSystem, laborFit, marketGap } from '../src/simulation/economy/EconomyScheduler.ts';
+import { FreightDemandSystem, type FreightCandidate, type FreightOrder } from '../src/simulation/economy/FreightDemandSystem.ts';
+import { ARCHETYPES, BUSINESS_DYNAMICS, ECONOMY_PRICES, SUPPLIER_RULES } from '../src/data/economy.ts';
+{
+  const order:FreightOrder={id:'order:1',commodity:'manufactured_goods',quantity:10,destinationKind:'firm',destinationId:'firm:buyer',createdTick:0,priority:1,status:'waiting'};
+  const sectors:Record<string,SectorId>={'firm:food':'food_processing','firm:auto':'automotive'};
+  const choice=()=>new SupplierChoiceSystem((id)=>sectors[id],()=>0);
+  const pick=(candidates:FreightCandidate[],routes:Record<string,number>)=>{const s=choice();return new FreightDemandSystem().matchOrder(order,candidates,(c)=>s.deliveredCost(order,c,routes[c.id]!));};
+  const cycle=(p:Partial<FirmCycleFinancials>={}):FirmCycleFinancials=>({revenue:0,inputCost:0,wageCost:14,utilityCost:3,taxCost:0,logisticsCost:1,shortagePenalty:0,operatingMargin:0,...p});
+  const context={taxRate:0.1,productionCycles:5,inventoryValue:0};
+  const firmBase=(p:Partial<Firm>={}):Firm=>({id:'firm:1',buildingId:'b1',zone:'industrial',archetype:'assembly_manufacturing',status:'operating',jobCapacity:14,filledJobs:14,vacancies:0,productivity:1,cashHealth:0.7,consecutiveLossCycles:0,consecutiveRecoveryCycles:0,formationTick:0,lastOperatingMargin:0,...p} as Firm);
+
+  test('6R.6 buyers choose suppliers by delivered cost: price, congested transport and stock risk',()=>{
+    const s=choice();
+    assert.equal(s.unitPrice('manufactured_goods',{kind:'gateway',id:'g'}),ECONOMY_PRICES.manufactured_goods*SUPPLIER_RULES.importPriceMultiplier+ECONOMY_PRICES.gatewayHandlingPerUnit);
+    assert.ok(s.unitPrice('manufactured_goods',{kind:'firm',id:'firm:food'})<s.unitPrice('manufactured_goods',{kind:'firm',id:'firm:auto'}));
+    const candidates:FreightCandidate[]=[{kind:'firm',id:'firm:food',available:100},{kind:'gateway',id:'gateway:0',available:Infinity}];
+    // A cheaper local producer wins on a free-flowing route, even when the gateway is closer.
+    assert.equal(pick(candidates,{'firm:food':40,'gateway:0':10})!.originId,'firm:food');
+    // Congestion on the local route raises its delivered cost until imports win.
+    assert.equal(pick(candidates,{'firm:food':400,'gateway:0':10})!.originId,'gateway:0');
+    // A dearer local producer loses to imports at equal distance.
+    assert.equal(pick([{kind:'firm',id:'firm:auto',available:100},{kind:'gateway',id:'gateway:0',available:Infinity}],{'firm:auto':10,'gateway:0':10})!.originId,'gateway:0');
+    // A supplier whose stock barely covers the order carries a risk premium.
+    assert.ok(s.deliveredCost(order,{kind:'firm',id:'firm:food',available:10},20)>s.deliveredCost(order,{kind:'firm',id:'firm:food',available:100},20));
+    // Exports have one origin and cost only their route.
+    assert.equal(s.deliveredCost({...order,destinationKind:'gateway'},{kind:'firm',id:'firm:food',available:100},25),25);
+  });
+
+  test('6R.5 entrepreneurs weigh market gaps and enter the sector idle local skills fit best',()=>{
+    const lowOnly={low:30,mid:0,high:0}; const plenty={low:50,mid:50,high:50};
+    assert.ok(laborFit('hospitality',8,lowOnly)>laborFit('retail',8,lowOnly));
+    assert.equal(laborFit('software_technology',8,plenty),1);
+    assert.equal(laborFit('automotive',14,{low:0,mid:0,high:0}),0);
+    const retail=firmBase({id:'firm:9',archetype:'retail_local',zone:'commercial',jobCapacity:8,status:'forming'});
+    assert.equal(marketGap('retail_local',[],1000),1);
+    const saturated=Array.from({length:10},(_,i)=>firmBase({id:`firm:r${i}`,archetype:'retail_local',zone:'commercial',jobCapacity:8}));
+    assert.equal(marketGap('retail_local',saturated,1000),0);
+    const lowCity=new EntrepreneurshipSystem(()=>lowOnly);
+    const open=lowCity.evaluate(retail,[],{population:1000,accessibility:1,utilityRatio:1,tick:250});
+    assert.equal(open.sector,'hospitality');
+    const crowded=lowCity.evaluate(retail,saturated,{population:1000,accessibility:1,utilityRatio:1,tick:500});
+    assert.ok(crowded.sectorGap<open.sectorGap,'a saturated market is a weaker opportunity');
+    const steel=new EntrepreneurshipSystem(()=>lowOnly).evaluate(firmBase({status:'forming'}),[],{population:100,accessibility:1,utilityRatio:1,tick:250});
+    assert.equal(steel.sector,'steel_metals');
+    // An account opened in a chosen sector keeps it; a sector that does not fit the firm is refused.
+    const accounts=new FirmAccountsSystem();
+    accounts.open(retail,'hospitality'); assert.equal(accounts.sectorOf(retail),'hospitality');
+    const other=firmBase({id:'firm:10',archetype:'retail_local',zone:'commercial'}); accounts.open(other,'automotive');
+    assert.ok(SECTORS[accounts.sectorOf(other)].archetypes.includes('retail_local'));
+  });
+
+  test('6R.5 profitable full firms pay to expand, half-empty firms contract, within bounds and in balance',()=>{
+    const accounts=new FirmAccountsSystem(); let firm=firmBase();
+    const base=ARCHETYPES[firm.archetype].jobCapacity; const max=Math.round(base*BUSINESS_DYNAMICS.maxCapacityScale); const min=Math.round(base*BUSINESS_DYNAMICS.minCapacityScale);
+    const profitable=cycle({revenue:400,wageCost:20});
+    let expanded=0;
+    for(let i=0;i<40;i++){
+      const result=accounts.settle(firm,profitable,context);
+      if(result.jobCapacity!==undefined){assert.ok(result.jobCapacity>firm.jobCapacity);expanded++;firm=firmBase({jobCapacity:result.jobCapacity,filledJobs:result.jobCapacity});}
+      assert.equal(accounts.ledgerTotalCents(),0);
+    }
+    assert.ok(expanded>0); assert.equal(firm.jobCapacity,max,'expansion stops at the cap');
+    assert.ok(accounts.ledger().flows.capex>0);
+    assert.equal(accounts.settle(firmBase({jobCapacity:14,filledJobs:12,vacancies:2}),profitable,context).jobCapacity,undefined,'a firm with vacancies does not expand');
+    let shrinking=firmBase({id:'firm:2',filledJobs:3,vacancies:11});
+    for(let i=0;i<10;i++){const result=accounts.settle(shrinking,cycle({revenue:30}),context);assert.equal(result.insolvent,false);if(result.jobCapacity!==undefined)shrinking=firmBase({id:'firm:2',jobCapacity:result.jobCapacity,filledJobs:3,vacancies:Math.max(0,result.jobCapacity-3)});}
+    assert.equal(shrinking.jobCapacity,min,'contraction stops at the floor');
+    assert.equal(accounts.ledgerTotalCents(),0);
+  });
+
+  test('6R live economy: capacities stay in bounds, suppliers are chosen by delivered cost, saves continue identically',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(2000);
+    for(const firm of core.economyDomain.firms.list().filter(f=>f.status==='operating'||f.status==='distressed')){
+      const base=ARCHETYPES[firm.archetype].jobCapacity;
+      assert.ok(firm.jobCapacity>=Math.round(base*BUSINESS_DYNAMICS.minCapacityScale)&&firm.jobCapacity<=Math.round(base*BUSINESS_DYNAMICS.maxCapacityScale));
+      assert.ok(firm.filledJobs<=firm.jobCapacity);
+    }
+    assert.equal(core.firmAccounts.ledgerTotalCents(),0);
+    const html=new EconomyPanel().render(core.economyDomain.snapshot(core.clock.tick),core.firmAccounts,core.skilledLabor.latest(),core.economyDomain.firms.list());
+    assert.ok(html.includes('Job capacity'));
+    const save=serializeCore(core); const restored=hydrateCore(structuredClone(save));
+    core.step(750); restored.step(750);
+    assert.deepEqual(serializeCore(restored),serializeCore(core));
+    const legacy=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}) as unknown as Record<string,unknown>;
+    assert.equal(legacy.supplierChoice,undefined);
+  });
+}
