@@ -321,7 +321,7 @@ Four existing live tests now allow for planning time before construction:
 
 ## Save V12 and 5R acceptance
 
-Current default persistence is:
+Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
 saveVersion: 21

@@ -562,13 +562,13 @@ The migration boundary is intentionally compatibility-first:
 
 The supported current-load chain remains progressive:
 
-`V3/V4/V5/V6 → V7 → V8 → V9 → V10 → V11`
+`V3/V4/V5/V6 → V7 → V8 → V9 → V10 → V11 → …` — the chain continues to the head version `serializeCore` in `src/save/save.ts` writes today; that function's returned `saveVersion` is the authority, not this line.
 
 Older formats retain their explicit serializers/hydrators for migration tests and historical fixtures. A V7-or-earlier load receives the deterministic neutral World Foundation migration behavior established by V8, then the deterministic Urban Fabric migration required by V9, then the neutral Transportation 3R initialization required by V10, then the fully staffed Civic Institutions seeding required by V11.
 
 ## Derived and non-persisted state
 
-V11 still excludes state that can be deterministically reconstructed or is presentation-only, including:
+V11 — and every layer built on it — still excludes state that can be deterministically reconstructed or is presentation-only, including:
 
 - transportation and multimodal route caches, the 3R network projection, and routing topology;
 - render geometry, selected cells/parcels, overlay modes, and UI state;
@@ -577,7 +577,7 @@ V11 still excludes state that can be deterministically reconstructed or is prese
 
 ## Compatibility guarantees
 
-The public `serializeCore()` / `hydrateCore()` API uses V11 by default. Explicit V10 serialization (`serializeCoreV10`) remains available with `saveVersion: 10` and `gameVersion: "0.10.0-transportation-3r"`. Explicit V9 serialization (`serializeCoreV9`) remains available with `saveVersion: 9` and `gameVersion: "0.9.0-urban-fabric"`.
+The public `serializeCore()` / `hydrateCore()` API uses the current head version by default — the `saveVersion` of the object `serializeCore` in `src/save/save.ts` returns. V11 is one carried layer in its chain; check that function rather than this prose for today's head version. Explicit V10 serialization (`serializeCoreV10`) remains available with `saveVersion: 10` and `gameVersion: "0.10.0-transportation-3r"`. Explicit V9 serialization (`serializeCoreV9`) remains available with `saveVersion: 9` and `gameVersion: "0.9.0-urban-fabric"`.
 
 Explicit V8 serialization remains available and continues to use:
 
