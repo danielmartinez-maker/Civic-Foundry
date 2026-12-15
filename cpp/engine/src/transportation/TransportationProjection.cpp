@@ -1,17 +1,17 @@
 #include <civic/transportation/TransportationProjection.hpp>
 #include <civic/world/WorldProjection.hpp>
 #include "../projection/CanonicalJson.hpp"
-#include "../persistence/detail/SaveV9Json.hpp"
 #include <json-c/json.h>
 
 #include <cmath>
 #include <initializer_list>
+#include <memory>
 #include <string_view>
 #include <utility>
 
 namespace {
 using civic::Result;
-using civic::save_v9_detail::JsonPtr;
+using JsonPtr = std::unique_ptr<json_object, decltype(&json_object_put)>;
 
 bool integerKey(std::string_view key) {
     for (const auto name : {"tick", "queuedTick", "lastSteppedTick", "startTick", "endTick",
@@ -65,7 +65,7 @@ Result<json_object*> normalize(json_object* value, std::string_view key) {
 
 namespace civic {
 Result<std::string> projectTransportation(json_object* snapshot) {
-    if (!save_v9_detail::isObject(snapshot))
+    if (!snapshot || json_object_get_type(snapshot) != json_type_object)
         return std::unexpected(make_error(ErrorCode::serialization_failure, "transportation snapshot must be an object"));
     JsonPtr root{json_object_new_object(), &json_object_put};
     for (const char* name : {"network", "control", "routing", "parking", "incidents"}) {
