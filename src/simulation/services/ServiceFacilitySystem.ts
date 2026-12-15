@@ -1,6 +1,6 @@
 import type { TerrainGrid } from '../../world/terrain/TerrainGrid.ts';
 import type { RoadSystem } from '../../world/roads/RoadSystem.ts';
-import type { ServiceJobType } from './ServiceDispatchSystem.ts';
+import type { ServiceJobStatus, ServiceJobType } from './ServiceDispatchSystem.ts';
 import type { TreasurySystem } from '../treasury/TreasurySystem.ts';
 import {
   SERVICE_DEFINITIONS,
@@ -240,6 +240,38 @@ export type CivicInstitutionsSnapshot = Readonly<{
   healthcare?: HealthcareIntakeSnapshot;
   /** Absent in V11 saves written before waste logistics; treated as empty. */
   waste?: WasteLogisticsSnapshot;
+}>;
+
+/** One service vehicle's assignment, as seen by the civic-institutions invariant. */
+export type CivicInstitutionVehicleAssignment = Readonly<{
+  id: string;
+  facilityId: string;
+  currentJobId: string | null;
+}>;
+
+/** One service job's assignment, as seen by the civic-institutions invariant. */
+export type CivicInstitutionJobAssignment = Readonly<{
+  id: string;
+  status: ServiceJobStatus;
+  assignedVehicleId?: string;
+  assignedFacilityId?: string;
+}>;
+
+/** Pupils enrolled at one school in the last education evaluation. */
+export type CivicSchoolEnrollment = Readonly<{ facilityId: string; enrolled: number }>;
+
+/**
+ * Everything the civic-institutions invariant checks, assembled from the owning
+ * systems' snapshot/read APIs (facilities, institution snapshot and views,
+ * vehicles, jobs, school enrollment).
+ */
+export type CivicInstitutionsConsistencyInput = Readonly<{
+  facilities: readonly ServiceFacility[];
+  institutions: CivicInstitutionsSnapshot;
+  views: readonly FacilityOperationsView[];
+  vehicles: readonly CivicInstitutionVehicleAssignment[];
+  jobs: readonly CivicInstitutionJobAssignment[];
+  schoolEnrollment: readonly CivicSchoolEnrollment[];
 }>;
 
 export type CivicLaborPool = Readonly<{
@@ -870,5 +902,164 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
     this.recentWaitTicks = healthcare?.recentWaitTicks ?? 0;
     this.syncFacilities();
     this.invalidate();
+  }
+}
+
+const ACTIVE_JOB_STATUSES: ReadonlySet<ServiceJobStatus> = new Set(['assigned', 'responding', 'servicing', 'returning']);
+
+/**
+ * Pure snapshot validator behind the `civic-institutions-consistent` kernel
+ * invariant: one record and view per placed facility, sane staffing and
+ * conditions, crews for the vehicles in service, healthcare and waste queue
+ * references, no vehicle booked on two active jobs, landfill bounds, school
+ * enrollment references, and job/vehicle references to existing records. It
+ * deliberately does not bound occupied beds by staffed beds (admitted patients
+ * stay until their release tick when staffing drops) nor enrollment by current
+ * classrooms (enrollment is from the last education evaluation, which can
+ * precede a shift that removes a classroom).
+ */
+export function validateCivicInstitutions(input: CivicInstitutionsConsistencyInput): void {
+  const facilityById = new Map<string, ServiceFacility>();
+  for (const facility of input.facilities) {
+    if (facilityById.has(facility.id)) throw new Error(`duplicate service facility: ${facility.id}`);
+    facilityById.set(facility.id, facility);
+  }
+  const facilityIds = [...facilityById.keys()].sort((a, b) => a.localeCompare(b));
+
+  const { institutions } = input;
+  if (!Number.isInteger(institutions.lastShiftTick) || institutions.lastShiftTick < -1)
+    throw new Error('civic institutions lastShiftTick must be an integer >= -1');
+  const recordById = new Map<string, FacilityOperationsRecord>();
+  for (const record of institutions.facilities) {
+    if (!facilityById.has(record.facilityId)) throw new Error(`civic institution references unknown facility: ${record.facilityId}`);
+    if (recordById.has(record.facilityId)) throw new Error(`duplicate civic institution record: ${record.facilityId}`);
+    if (!Number.isSafeInteger(record.staff) || record.staff < 0)
+      throw new Error(`civic institution ${record.facilityId} staff must be a non-negative integer`);
+    for (const [label, value] of [["condition", record.condition], ["fleetCondition", record.fleetCondition]] as const)
+      if (!Number.isFinite(value) || value < 0 || value > 100)
+        throw new Error(`civic institution ${record.facilityId} ${label} must be within 0..100`);
+    recordById.set(record.facilityId, record);
+  }
+  for (const facilityId of facilityIds)
+    if (!recordById.has(facilityId)) throw new Error(`service facility ${facilityId} has no civic institution record`);
+
+  const viewById = new Map<string, FacilityOperationsView>();
+  for (const view of input.views) {
+    if (!facilityById.has(view.facilityId)) throw new Error(`civic institution view references unknown facility: ${view.facilityId}`);
+    if (viewById.has(view.facilityId)) throw new Error(`duplicate civic institution view: ${view.facilityId}`);
+    viewById.set(view.facilityId, view);
+  }
+  for (const facilityId of facilityIds)
+    if (!viewById.has(facilityId)) throw new Error(`service facility ${facilityId} has no civic institution view`);
+  for (const view of [...input.views].sort((a, b) => a.facilityId.localeCompare(b.facilityId))) {
+    const record = recordById.get(view.facilityId)!;
+    if (!Number.isInteger(view.vehiclesInService) || view.vehiclesInService < 0)
+      throw new Error(`civic institution ${view.facilityId} vehicles in service must be a non-negative integer`);
+    if (view.vehiclesInService > view.fleetSize)
+      throw new Error(`civic institution ${view.facilityId} has ${view.vehiclesInService} vehicles in service, exceeding its fleet size ${view.fleetSize}`);
+    if (view.fleetSize > 0) {
+      const crewSize = Math.max(1, Math.floor(view.staffingRequired / (view.fleetSize + 1)));
+      const crewed = Math.floor(record.staff / crewSize);
+      if (view.vehiclesInService > crewed)
+        throw new Error(`civic institution ${view.facilityId} has ${view.vehiclesInService} vehicles in service but ${record.staff} staff crews only ${crewed}`);
+    }
+  }
+
+  const healthcare = institutions.healthcare;
+  if (healthcare) {
+    const healthcareFacility = (id: string): void => {
+      const facility = facilityById.get(id);
+      if (!facility || facility.department !== 'healthcare') throw new Error(`healthcare intake references a non-healthcare facility: ${id}`);
+    };
+    const count = (value: number, label: string): number => {
+      if (!Number.isSafeInteger(value) || value < 0) throw new Error(`healthcare ${label} must be a non-negative integer`);
+      return value;
+    };
+    for (const stay of healthcare.stays) {
+      healthcareFacility(stay.facilityId);
+      if (count(stay.patients, 'patients') === 0) throw new Error('healthcare stay must hold patients');
+      count(stay.releaseTick, 'releaseTick');
+    }
+    for (const group of healthcare.waiting) {
+      healthcareFacility(group.facilityId);
+      if (count(group.patients, 'patients') === 0) throw new Error('waiting group must hold patients');
+      count(group.arrivedTick, 'arrivedTick');
+      count(group.stayTicks, 'stayTicks');
+    }
+    count(healthcare.admitted, 'admitted');
+    count(healthcare.turnedAway, 'turnedAway');
+    if (!Number.isFinite(healthcare.recentWaitTicks) || healthcare.recentWaitTicks < 0 || healthcare.recentWaitTicks > MAX_INTAKE_WAIT_TICKS)
+      throw new Error('healthcare recentWaitTicks must be within 0..240');
+  }
+
+  const waste = institutions.waste;
+  if (waste) {
+    const amount = (value: number, label: string, facilityId?: string): void => {
+      if (!Number.isFinite(value) || value < 0)
+        throw new Error(facilityId ? `waste ${label} must be a finite non-negative amount for facility ${facilityId}` : `waste ${label} must be a finite non-negative amount`);
+    };
+    const wasteFacilityIds = new Set<string>();
+    for (const record of waste.facilities) {
+      const facility = facilityById.get(record.facilityId);
+      if (!facility || facility.department !== 'garbage') throw new Error(`waste logistics references a non-waste facility: ${record.facilityId}`);
+      if (wasteFacilityIds.has(record.facilityId)) throw new Error(`duplicate waste record: ${record.facilityId}`);
+      wasteFacilityIds.add(record.facilityId);
+      amount(record.intake, 'intake', record.facilityId);
+      amount(record.residue, 'residue', record.facilityId);
+      amount(record.landfillUsed, 'landfillUsed', record.facilityId);
+      if (record.landfillUsed > LANDFILL_VOLUME)
+        throw new Error(`waste landfillUsed ${record.landfillUsed} exceeds landfill capacity ${LANDFILL_VOLUME} for facility ${record.facilityId}`);
+    }
+    amount(waste.recycled, 'recycled');
+    amount(waste.landfilled, 'landfilled');
+  }
+
+  const jobById = new Map<string, CivicInstitutionJobAssignment>();
+  for (const job of input.jobs) {
+    if (jobById.has(job.id)) throw new Error(`duplicate service job: ${job.id}`);
+    jobById.set(job.id, job);
+  }
+  const vehicleById = new Map<string, CivicInstitutionVehicleAssignment>();
+  for (const vehicle of input.vehicles) {
+    if (vehicleById.has(vehicle.id)) throw new Error(`duplicate service vehicle: ${vehicle.id}`);
+    vehicleById.set(vehicle.id, vehicle);
+  }
+  const claimedJobs = new Map<string, string>();
+  for (const vehicle of [...input.vehicles].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (!facilityById.has(vehicle.facilityId)) throw new Error(`service vehicle ${vehicle.id} references unknown facility: ${vehicle.facilityId}`);
+    if (vehicle.currentJobId !== null) {
+      if (!jobById.has(vehicle.currentJobId)) throw new Error(`service vehicle ${vehicle.id} references unknown job: ${vehicle.currentJobId}`);
+      if (claimedJobs.has(vehicle.currentJobId)) throw new Error(`service job ${vehicle.currentJobId} is assigned to multiple vehicles`);
+      claimedJobs.set(vehicle.currentJobId, vehicle.id);
+    }
+  }
+  for (const job of [...input.jobs].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (job.assignedFacilityId !== undefined && !facilityById.has(job.assignedFacilityId))
+      throw new Error(`service job ${job.id} references unknown facility: ${job.assignedFacilityId}`);
+  }
+  const activeVehicleByJob = new Map<string, string>();
+  for (const job of input.jobs) {
+    if (!ACTIVE_JOB_STATUSES.has(job.status) || job.assignedVehicleId === undefined) continue;
+    if (activeVehicleByJob.has(job.assignedVehicleId))
+      throw new Error(`service vehicle ${job.assignedVehicleId} is assigned to multiple active jobs`);
+    activeVehicleByJob.set(job.assignedVehicleId, job.id);
+  }
+  for (const job of [...input.jobs].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (!ACTIVE_JOB_STATUSES.has(job.status)) continue;
+    if (job.assignedVehicleId === undefined) throw new Error(`service job ${job.id} is ${job.status} without an assigned vehicle`);
+    const vehicle = vehicleById.get(job.assignedVehicleId);
+    if (!vehicle) throw new Error(`service job ${job.id} references unknown vehicle: ${job.assignedVehicleId}`);
+    if (vehicle.currentJobId !== job.id) throw new Error(`service vehicle ${vehicle.id} is not assigned to job ${job.id}`);
+  }
+
+  const enrollmentIds = new Set<string>();
+  for (const enrollment of input.schoolEnrollment) {
+    const facility = facilityById.get(enrollment.facilityId);
+    if (!facility || SERVICE_DEFINITIONS[facility.type].studentCapacity === 0)
+      throw new Error(`school enrollment references a non-school facility: ${enrollment.facilityId}`);
+    if (enrollmentIds.has(enrollment.facilityId)) throw new Error(`duplicate school enrollment: ${enrollment.facilityId}`);
+    enrollmentIds.add(enrollment.facilityId);
+    if (!Number.isFinite(enrollment.enrolled) || enrollment.enrolled < 0)
+      throw new Error(`school enrollment for facility ${enrollment.facilityId} must be a finite non-negative amount`);
   }
 }
