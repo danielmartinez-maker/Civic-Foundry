@@ -130,8 +130,8 @@ def main() -> None:
           };
         }
         """)
-        assert save_reload["saveVersion"] == 12
-        assert save_reload["gameVersion"] == "0.12.0-mobility-transit"
+        assert save_reload["saveVersion"] == 13
+        assert save_reload["gameVersion"] == "0.13.0-economy"
         assert save_reload["before"] == save_reload["after"]
 
         browser.close()

@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.12.0-mobility-transit",
+  "version": "0.13.0-economy",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",

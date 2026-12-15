@@ -70,7 +70,9 @@
 
 **Save V11** — Civic Institutions persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
 
-**Save V12** — current persistence envelope (`saveVersion: 12`, `gameVersion: 0.12.0-mobility-transit`): Save V11 plus `transitFleet` depots, vehicle units and timetabled runs.
+**Save V13** — current persistence envelope (`saveVersion: 13`, `gameVersion: 0.13.0-economy`): Save V12 plus `firmAccounts`, the 6R firm accounts and economic ledger.
+
+**Save V12** — Mobility & Transit envelope (`saveVersion: 12`, `gameVersion: 0.12.0-mobility-transit`): Save V11 plus `transitFleet` depots, vehicle units and timetabled runs.
 
 **Traveler segment** — a weighted slice of a trip's travelers (5R) with its own income band, car access and mobility needs; each segment picks its own mode, and their weights always add back to the trip.
 

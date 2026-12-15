@@ -1,11 +1,41 @@
-# Save Format — V12
+# Save Format — V13
 
 Current canonical persistence envelope:
 
-- `saveVersion: 12`
-- `gameVersion: "0.12.0-mobility-transit"`
+- `saveVersion: 13`
+- `gameVersion: "0.13.0-economy"`
 
-Save V12 is the Mobility & Transit (5R) format. It is the complete V11 envelope plus one authoritative `transitFleet` field. Save V11 remains the explicit Civic Institutions (4R) format.
+Save V13 is the Economy 2.0 (6R) format. It is the complete V12 envelope plus one authoritative `firmAccounts` field. Save V12 remains the explicit Mobility & Transit (5R) format, and Save V11 the Civic Institutions (4R) format.
+
+## Economy 2.0 V13 additions
+
+```ts
+firmAccounts: {
+  accounts: Array<{
+    firmId: string                              // an operating or distressed firm
+    sector: SectorId                            // one of the sectors its V7 archetype supports
+    cash: number                                // integer cents; may not stay negative after a settlement
+    debt: number                                // integer cents owed to lenders, >= 0
+    last: Record<'revenue'|'inputs'|'payroll'|'rent'|'utilities'|'logistics'|'taxes'|'interest'|'capex', number>  // last cycle, cents
+    cumulativeRevenue: number
+    cumulativeProfit: number
+    cycles: number                              // lifecycle cycles settled
+  }>
+  balances: Record<'households'|'landlords'|'utilities'|'lenders'|'municipal'|'region', number>  // integer cents
+  flows: Record<StatementLine, number>          // cumulative cents posted per statement line
+  writtenOff: number                            // debt written off when insolvent or closed firms were wound up
+  insolvencies: number
+}
+```
+
+- **Ledger.** Every posting moves integer cents between two accounts, so the named balances plus every firm's cash always sum to zero. A save whose ledger does not sum to zero fails the load.
+- **Settlement.** Each lifecycle cycle (250 ticks) a firm posts the cycle's accruals: revenue (scaled by its sector price multiplier, paid by households for retail and by the region otherwise), inputs, payroll to households (scaled by the sector wage multiplier), rent to landlords, utilities (scaled by energy intensity), logistics, business taxes to the municipality, 2% interest to lenders and capex. Negative cash is borrowed from lenders. Cash above one payroll cycle repays debt.
+- **Insolvency.** A firm is insolvent when its debt exceeds six payroll cycles plus the market value of the goods it holds. It closes with the reason `insolvent: debt above credit limit`. On closure, cash repays lenders, the unpaid debt is written off and any remaining cash returns to households.
+- **Validation.** Non-integer amounts, negative debt, duplicate firms, a sector that does not operate as firms or does not fit the firm's archetype, an account for a firm that is not active, or an unbalanced ledger fail the load.
+
+### V12 → V13 migration
+
+Loading V12 or older opens an account for every active firm in a sector its archetype supports. Each account starts with zero cash, zero debt and no cycles, so no financial history is invented.
 
 ## Mobility & Transit V12 additions
 

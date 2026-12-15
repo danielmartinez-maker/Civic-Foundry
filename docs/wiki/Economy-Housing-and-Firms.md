@@ -10,6 +10,18 @@ The current compatibility layer includes population, employment, taxation, treas
 
 Urban Fabric 2.0 already supplies canonical parcel/building/property foundations beneath this layer.
 
+## Economy 2.0, slice 1 (6R.1–6R.3)
+
+- **Sectors.** `SECTORS` in `src/data/economy.ts` catalogues the 16 sectors in the master design. For each it gives a skill mix, an input-output recipe (intermediate inputs, labor, energy, logistics, space), price and wage multipliers, rent, capex and energy intensity. Ten of them run as city firms on the V7 goods flows:
+  - retail firms become retail or hospitality;
+  - wholesale firms become wholesale or logistics;
+  - light industry becomes food processing or construction materials;
+  - assembly plants become steel, machinery or automotive.
+
+  Agriculture is gateway supply. Healthcare and education are civic institutions. Finance, professional services, software and culture are catalogued for the office-firm slice.
+- **Firm accounts.** `FirmAccountsSystem` gives each firm cash, debt and a profit-and-loss statement. Every lifecycle cycle it posts the firm's accruals as double-entry transfers in integer cents to households, landlords, utilities, lenders, the municipality and the region. The ledger therefore always sums to zero. Lenders finance negative cash. A firm whose debt passes its credit limit (six payroll cycles plus the value of its stock) is insolvent and closes.
+- **Compatibility.** Only the live core keeps firm accounts. The V7 oracle is unchanged. V12 saves migrate with zero balances.
+
 ## Economy 2.0 target
 
 The mature economy is intended to use configurable sectors linked by input-output production. Firms consume intermediate inputs, labor, capital, energy, and logistics rather than producing from disconnected global bonuses.
