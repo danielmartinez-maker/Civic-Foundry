@@ -702,13 +702,18 @@ export class PropertyMarkets {
         const price = Math.max(asking * rules.sellerReservationShare, offer);
         const pricePerUnit = Math.round(price * 100);
         const proceeds = pricePerUnit * sold;
-        if (input.ownerId && proceeds > 0) ledger.collectFromHouseholds(input.ownerId, proceeds);
-        this.comparables.push({ tick, buildingId: stock.buildingId, units: sold, pricePerUnit, appraisalPerUnit: Math.max(1, Math.round(appraisalPerUnit * 100)) });
-        if (this.comparables.length > rules.comparablesKept) this.comparables.splice(0, this.comparables.length - rules.comparablesKept);
-        listing.sales += sold;
-        this.homesSold += sold;
-        sales.push(Object.freeze({ buildingId: stock.buildingId, units: sold, pricePerUnit }));
-        this.saleVolume += proceeds;
+        // Only a sale whose proceeds actually move on the ledger is recorded:
+        // an ownerless building has no seller to collect (as with rent above),
+        // so it feeds no comparable, counter, listing sale or mortgage sale.
+        if (input.ownerId && proceeds > 0) {
+          ledger.collectFromHouseholds(input.ownerId, proceeds);
+          this.comparables.push({ tick, buildingId: stock.buildingId, units: sold, pricePerUnit, appraisalPerUnit: Math.max(1, Math.round(appraisalPerUnit * 100)) });
+          if (this.comparables.length > rules.comparablesKept) this.comparables.splice(0, this.comparables.length - rules.comparablesKept);
+          listing.sales += sold;
+          this.homesSold += sold;
+          sales.push(Object.freeze({ buildingId: stock.buildingId, units: sold, pricePerUnit }));
+          this.saleVolume += proceeds;
+        }
       }
       let nextPrice = pricePremium;
       if (listedShare > rules.saleListingCeiling) nextPrice *= 1 - rules.salePremiumStep;
@@ -1641,8 +1646,11 @@ export class RedevelopmentSafeguards {
    */
   settle(input: Readonly<{ tick: number; buildingId: string; awardId: string; developerId: string; displacedRenters: number; displacedOwners: number; postedRent: number; askingPrice: number }>, ledger: RealEstateRegistry, mortgages: MortgageBook): void {
     if (ledger.kindOf(input.developerId) === undefined) ledger.registerOwner(input.developerId, 'developer');
-    const assistance = Math.round(input.displacedRenters * input.postedRent * REDEVELOPMENT_RULES.assistanceMonths * 100);
-    const buyouts = Math.round(input.displacedOwners * input.askingPrice * (1 + REDEVELOPMENT_RULES.buyoutPremium) * 100);
+    // Record the clamped payment actually moved: payHouseholds clamps at zero
+    // cents, so a negative component records (and is paid) as zero, never as a
+    // negative case amount its own restore would reject.
+    const assistance = Math.max(0, Math.round(input.displacedRenters * input.postedRent * REDEVELOPMENT_RULES.assistanceMonths * 100));
+    const buyouts = Math.max(0, Math.round(input.displacedOwners * input.askingPrice * (1 + REDEVELOPMENT_RULES.buyoutPremium) * 100));
     if (assistance + buyouts > 0) ledger.payHouseholds(input.developerId, assistance + buyouts);
     const loansRepaid = input.displacedOwners > 0 ? mortgages.payOffBuilding(input.buildingId, ledger) : 0;
     this.cases.push({ tick: input.tick, buildingId: input.buildingId, awardId: input.awardId, displacedRenters: input.displacedRenters, displacedOwners: input.displacedOwners, assistance, buyouts, loansRepaid });

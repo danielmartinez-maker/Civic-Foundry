@@ -441,6 +441,30 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     market.clear([],300,registry); assert.equal(market.summary().listings,0);
   });
 
+  test('7R.4 ownerless sales move no proceeds and count no sale volume',()=>{
+    const market=new PropertyMarkets(); const registry=ledger();
+    market.clear([{...input(units(0,0,0,4)),ownerId:undefined}],0,registry);
+    const sales=market.clear([{...input(units(0,0,2,2)),ownerId:undefined}],1,registry);
+    // No owner collects, so no proceeds move and no sale is recorded anywhere:
+    // saleVolume must equal the ledger proceeds actually moved (zero).
+    assert.deepEqual(sales,[],'an ownerless sale is not returned for mortgage financing');
+    assert.equal(registry.ownerView('landlord:b1')!.cash,0);
+    const summary=market.summary();
+    assert.equal(summary.homesSold,0);
+    assert.equal(summary.saleVolume,registry.ownerView('landlord:b1')!.cash);
+    assert.equal(summary.comparables,0);
+    assert.equal(summary.priceIndex,1,'no comparable feeds the index');
+    assert.equal(market.listingView('b1',100_000)!.sales,0);
+    assert.equal(registry.ledgerTotalCents(),0);
+    // The same building with an owner counts its next sale, and the volume
+    // recorded is exactly the proceeds the ledger moved to that owner.
+    market.clear([input(units(0,0,4,0))],2,registry);
+    assert.equal(market.summary().homesSold,2);
+    assert.equal(market.summary().saleVolume,registry.ownerView('landlord:b1')!.cash);
+    assert.ok(market.summary().saleVolume>0);
+    assert.equal(registry.ledgerTotalCents(),0);
+  });
+
   test('7R.3/7R.4 market snapshots round-trip and reject forged values',()=>{
     const market=new PropertyMarkets(); const registry=ledger();
     market.clear([input(units(2,3,1,2))],0,registry); market.clear([input(units(4,1,2,1))],1,registry);
@@ -1538,6 +1562,23 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     assert.throws(()=>new PlanningPipeline().restore(counts as never),/counts/);
   });
 
+  test('7R.8 permits lapse on the registry cadence with no intervening awards',()=>{
+    const core=buildBoundaryConnectedMixedUseCity();
+    const filed=core.planning.file(application({lotId:'lot:lapsed'}));
+    assert.equal(core.planning.summary(core.clock.tick).expired,0);
+    // Jump the clock to the exact expiry tick and run only the registry pass
+    // (advanceRealEstate, the 50-tick kernel system): no legacy tick and no
+    // award admission runs, so nothing sweeps through that path.
+    core.clock.restore(filed.expiresTick,1);
+    core.advanceRealEstate();
+    assert.equal(core.planning.entitlement('lot:lapsed','residential_rowhouse',core.clock.tick),undefined,'the expired permit is gone');
+    assert.equal(core.planning.summary(core.clock.tick).expired,1,'expired increments on the cadence sweep');
+    // A second sweep in the same tick (e.g. at award admission) must not double-count.
+    core.planning.sweep(core.clock.tick);
+    core.advanceRealEstate();
+    assert.equal(core.planning.summary(core.clock.tick).expired,1,'sweeping twice in one tick counts the lapse once');
+  });
+
   test('7R.8 live awards wait for permits, then build; saves as V18 and V17 migrates with no applications',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(20);
     // The first awards file applications instead of building.
@@ -1650,6 +1691,31 @@ import { serializeCoreV18 } from '../src/save/save.ts';
     assert.throws(()=>new RedevelopmentSafeguards().restore(negative as never),/assistance/);
     const counts=structuredClone(safeguards.snapshot()) as unknown as {approved:number}; counts.approved=0;
     assert.throws(()=>new RedevelopmentSafeguards().restore(counts as never),/counts/);
+  });
+
+  test('7R.9 settle records the clamped payment actually moved',()=>{
+    const ledger=new RealEstateRegistry(); const mortgages=new MortgageBook();
+    const safeguards=new RedevelopmentSafeguards();
+    // A negative posted rent makes the raw assistance negative; the ledger
+    // payment clamps at zero, so the case record and totals must clamp too.
+    safeguards.settle({tick:10,buildingId:'b1',awardId:'award:clamped',developerId:'developer:a',displacedRenters:2,displacedOwners:0,postedRent:-900,askingPrice:0},ledger,mortgages);
+    const clamped=safeguards.caseFor('award:clamped')!;
+    assert.equal(clamped.assistance,0);
+    assert.equal(clamped.buyouts,0);
+    assert.equal(safeguards.summary().assistancePaid,0);
+    assert.equal(safeguards.summary().buyoutsPaid,0);
+    assert.equal(ledger.ledgerTotalCents(),0);
+    // Clamped assistance does not offset a buyout that is actually paid.
+    safeguards.settle({tick:11,buildingId:'b2',awardId:'award:mixed',developerId:'developer:a',displacedRenters:1,displacedOwners:1,postedRent:-900,askingPrice:100_000},ledger,mortgages);
+    const mixed=safeguards.caseFor('award:mixed')!;
+    const buyouts=Math.round(100_000*(1+REDEVELOPMENT_RULES.buyoutPremium)*100);
+    assert.equal(mixed.assistance,0);
+    assert.equal(mixed.buyouts,buyouts);
+    assert.equal(safeguards.summary().buyoutsPaid,buyouts/100);
+    assert.equal(ledger.ownerView('developer:a')!.debt,buyouts/100,'lenders financed exactly the recorded buyout');
+    assert.equal(ledger.ledgerTotalCents(),0);
+    const restored=new RedevelopmentSafeguards(); restored.restore(structuredClone(safeguards.snapshot()));
+    assert.deepEqual(restored.snapshot(),safeguards.snapshot());
   });
 
   test('7R.9 live displacement checks read unit stock; saves as V19 and V18 migrates with no cases',()=>{
