@@ -86,7 +86,7 @@ test('canonical authority snapshots and route results are byte-identical under s
   assert.equal(JSON.stringify(routeA), JSON.stringify(routeB));
 });
 
-test('10,000-road-cell legacy and compatibility projections stay bounded and reuse unchanged revisions', () => {
+test('10,000-road-cell legacy and compatibility projections stay within the recorded 3R performance budget and reuse unchanged revisions', () => {
   const size = 100;
   const roadCells: RoadCell[] = [];
   for (let y = 0; y < size; y++) {
@@ -120,6 +120,13 @@ test('10,000-road-cell legacy and compatibility projections stay bounded and reu
   assert.equal(directGraph.rebuildIfNeeded(roads), true);
   const directElapsedMs = performance.now() - directStarted;
 
+  // TransportationGraph exposes no work counter, so the budget observable is
+  // the no-op result: an unchanged road revision must not rebuild or advance
+  // the graph revision.
+  const directRevision = directGraph.revision;
+  assert.equal(directGraph.rebuildIfNeeded(roads), false);
+  assert.equal(directGraph.revision, directRevision);
+
   const compatibilitySource = new LegacyRoadNetworkAdapter();
   const compatibilityStarted = performance.now();
   const authorityProjection = compatibilitySource.projectAuthorityIfNeeded(roads);
@@ -149,6 +156,39 @@ test('10,000-road-cell legacy and compatibility projections stay bounded and reu
   assert.equal(compatibilitySource.diagnostics.roadCellsVisited, 10_000);
   assert.equal(compatibilitySource.diagnostics.adjacencyChecks, 40_000);
 
+  // Recorded Phase 3R performance budget (tests/kernel-performance-evidence.md).
+  // Ceilings are deterministic work/output counts, never wall-clock times:
+  // the exact counts pin this fixture's geometry, and the ceilings allow
+  // small legitimate growth while failing on superlinear blow-ups.
+  // MovementAwarePathfindingSystem exposes requests/cacheHits/cacheMisses
+  // but no expansion counter, so cache behaviour on an unchanged topology
+  // revision is the budgeted observable; expansions remain an unbudgeted gap.
+  const scaleSnapshot = { ...authorityProjection.authority, topologyRevision: 1, costEpoch: 0 };
+  const laneGroups = buildLaneGroups(scaleSnapshot);
+  const topology = buildRoutingTopology(scaleSnapshot, laneGroups);
+  const pathfinding = new MovementAwarePathfindingSystem();
+  const routeOptions = { permissions: VEHICLE_PERMISSION.privateCar, costEpoch: scaleSnapshot.costEpoch } as const;
+  const route = pathfinding.findRoute(topology, 'j:legacy:0,0', 'j:legacy:2,0', routeOptions);
+  const routeAgain = pathfinding.findRoute(topology, 'j:legacy:0,0', 'j:legacy:2,0', routeOptions);
+
+  assert.ok(
+    authorityProjection.authority.movements.length <= 120_000,
+    'turn movements exceed the 3R budget of 12 per road cell',
+  );
+  assert.equal(laneGroups.length, 39_600);
+  assert.ok(laneGroups.length <= 40_000, 'lane groups exceed the 3R budget of 4 per road cell');
+  assert.equal(topology.states.length, 49_600);
+  assert.ok(topology.states.length <= 50_000, 'routing states exceed the 3R budget of 5 per road cell');
+  assert.equal(topology.arcs.length, 157_208);
+  assert.ok(topology.arcs.length <= 160_000, 'routing arcs exceed the 3R budget of 16 per road cell');
+  assert.equal(route?.junctionIds.length, 3);
+  assert.equal(route?.junctionIds[0], 'j:legacy:0,0');
+  assert.equal(route?.junctionIds.at(-1), 'j:legacy:2,0');
+  assert.strictEqual(routeAgain, route);
+  assert.equal(pathfinding.diagnostics.requests, 2);
+  assert.equal(pathfinding.diagnostics.cacheMisses, 1);
+  assert.equal(pathfinding.diagnostics.cacheHits, 1);
+
   console.log('# TRANSPORT3R_NETWORK_SCALE', JSON.stringify({
     roadCells: 10_000,
     segments: first.physical.segments.length,
@@ -161,5 +201,11 @@ test('10,000-road-cell legacy and compatibility projections stay bounded and reu
     compatibilityToDirectRatio: directElapsedMs > 0
       ? Number((compatibilityElapsedMs / directElapsedMs).toFixed(2))
       : null,
+    laneGroups: laneGroups.length,
+    routingStates: topology.states.length,
+    routingArcs: topology.arcs.length,
+    pathfindingRequests: pathfinding.diagnostics.requests,
+    pathfindingCacheHits: pathfinding.diagnostics.cacheHits,
+    pathfindingCacheMisses: pathfinding.diagnostics.cacheMisses,
   }));
 });
