@@ -1,0 +1,128 @@
+# Prism Engine: a gated native migration program
+
+Status: proposal, 2026-12-15. This document does not transfer authority.
+
+## Present boundary
+
+Prism is the program for evolving the existing runtime through measured,
+domain-by-domain migration, not an authoritative runtime object. Today the
+accepted runtime is `SimulationKernel`, `SimulationCore`, the domain owners,
+and the read-only `GpuWorldRenderer` (`docs/wiki/Runtime-Architecture.md:13`,
+`docs/wiki/Runtime-Architecture.md:44`, `docs/wiki/Runtime-Architecture.md:66`).
+The kernel owns orchestration and deterministic infrastructure; world and
+cadastre have distinct TypeScript owners (`docs/cpp/MIGRATION_BASELINE.md:10`).
+The renderer does not create simulation or save facts
+(`docs/ENGINEERING_STANDARDS.md:71`). The desktop GPU ADR keeps that boundary
+(`docs/adr/0002-desktop-gpu-runtime.md:17`).
+
+The concrete substrate is C++ Stack 0: its ABI and Node bridge exchange
+commands, steps, snapshots, events, hashes and a normalized V9 copy
+(`docs/cpp/NATIVE_ENGINE.md:29`, `docs/cpp/NATIVE_ENGINE.md:35`). The shadow
+session is opt-in (`src/native/ShadowSimulationRunner.ts:70`,
+`docs/cpp/NATIVE_ENGINE.md:51`). Stack 0 is isolated and transitional; the
+registry calls its kernel native-authoritative, while all gameplay domains
+remain TypeScript-authoritative and native-unowned
+(`docs/cpp/NATIVE_AUTHORITY_STATE.json:3`, `docs/cpp/NATIVE_ENGINE.md:5`,
+`docs/cpp/NATIVE_ENGINE.md:59`). This kernel registry entry describes the
+native migration substrate, not a replacement for the live TypeScript kernel.
+The Stack 7 inventory is historical, including its Prism branch classification
+(`docs/repository/STACK_7_HEALTH_BASELINE.md:1`); branch names are not proof of merged
+runtime behavior.
+
+## Authority transfer
+
+Use the existing C006 state machine, one step at a time: TypeScript authority,
+shadow, parity accepted, native authority, then TypeScript removal. Shadow never
+commits accepted gameplay facts; rollback from an experimental shadow means
+disabling it and retaining the TypeScript path. The registry is monotonic, so
+an accepted-state reversal needs an explicit reviewed recovery procedure,
+not an undocumented backwards edit (`docs/cpp/NATIVE_AUTHORITY_GATES.md:9`).
+
+Gate A requires native implementation and focused tests without accepted native
+mutation. Gate B requires C005 evidence, accepted classification,
+deterministic repeats, invariants, persisted continuation, and stack budget.
+Gate C additionally requires native ownership, a single native command path,
+disabled TypeScript mutation and integration/continuation tests. Gate D requires
+no remaining runtime dependency on the old implementation, native replacement
+tests, ledger/count checks and a build (`docs/cpp/NATIVE_AUTHORITY_GATES.md:54`).
+Use `cpp:parity:evidence:verify`, `cpp:authority:verify`,
+`cpp:ts-ledger:verify`, and `cpp:ts-count:guard`; these complement focused
+native and integration tests and do not substitute for human review
+(`package.json:19`, `docs/cpp/NATIVE_AUTHORITY_GATES.md:122`). The ledger
+tracks files; its status alone cannot prove behavioral parity
+(`docs/cpp/TS_REWRITE_LEDGER.json:3`, `docs/cpp/PARITY_EVIDENCE_SCHEMA.md:169`).
+
+## Proposed order
+
+These are sequencing hypotheses, not promises of transfer dates. Each domain
+must independently clear the existing gates; split a domain further if its
+dependencies or evidence demand it.
+
+1. **World:** terrain, geography and hydrology provide the physical substrate;
+   bounded snapshots and seeded fixtures make initial comparison measurable.
+2. **Cadastre:** legal geometry and lineage depend on stable physical context;
+   topology, precision and mutation history raise the risk.
+3. **Buildings:** parcel references and lifecycle depend on cadastre; compare
+   normalized building state and references before considering cutover.
+4. **Transportation:** network topology and movement depend on physical and
+   built context; routing and tick-order differences need wider scenarios.
+5. **Population:** housing and movement connect buildings and transport; identity
+   and conservation increase continuation risk.
+6. **Economy:** firms, labor and freight couple population and transport; compare
+   inventories and flows, not aggregate totals alone.
+7. **Services:** facilities, staffing, dispatch and vehicles couple the preceding
+   systems and therefore have the broadest integration surface.
+
+The current ownership inventory and existing corpus supporting this ordering
+are in `docs/cpp/MIGRATION_BASELINE.md:14` and
+`docs/cpp/MIGRATION_BASELINE.md:40`; exact dependencies and sequence must be
+revalidated against current code at each stack boundary.
+
+## Next stack: world shadow
+
+Scope is a native, read-only semantic mirror of `WorldFoundation`: terrain,
+geography, hydrology and flood state. Start with deterministic initial-state
+snapshots, then add state transitions and events before claiming domain-wide
+parity. Do not claim cadastre, rendering, or gameplay ownership. TypeScript
+remains the accepted owner (`docs/cpp/MIGRATION_BASELINE.md:16`).
+
+First harden the existing C005 validator against parity records that label
+different recorded values as matches. This is control-plane work, not a world
+implementation or evidence of world parity. Follow with representative empty,
+generated, water/flood and saved-world fixtures, including boundary and invalid
+inputs; compare normalized world snapshots, drained events, versioned semantic
+hashes and invariants at multiple ticks. Repeat both runtimes from the same
+seed, input and command journal. Preserve mismatches and classify them; only
+`PARITY` or an accepted, regression-backed `CORRECTION` can reach Gate B
+(`docs/cpp/PARITY_EVIDENCE_SCHEMA.md:8`,
+`docs/cpp/NATIVE_AUTHORITY_GATES.md:69`). Passing the validator checks the
+artifact contract, not the truth or provenance of its measurements.
+
+Persistence: `serializeCore` currently emits V20 (`src/save/save.ts:54`); the
+native boundary explicitly remains a normalized V9 copy
+(`src/native/NativeEngineBridge.ts:176`, `docs/cpp/NATIVE_ENGINE.md:55`). Do
+not present it as a V20 save or use it for player saves. V9 fixtures can support
+shadow experiments only within their represented state; domain acceptance for
+current gameplay requires a separately reviewed V20-compatible boundary and
+round-trip, corruption, migration and continuation evidence. No save version
+changes in this first slice.
+
+Determinism budget: zero differences in canonical semantic output or repeat
+runs, with sorted stable identifiers, defined numeric behavior and no wall
+clock or unseeded randomness. Never hash object memory or unordered iteration
+(`docs/cpp/PARITY_EVIDENCE_SCHEMA.md:190`). Performance budget: establish
+paired TS/native baselines on fixed representative small and large scenarios,
+record hardware, build, warmup, sample count, median and p95 step time and peak
+memory. Before Gate B the maintainer must approve numeric ceilings and show no
+regression against them; no existing numeric budget is assumed here
+(`docs/ENGINEERING_STANDARDS.md:92`, `docs/cpp/NATIVE_AUTHORITY_GATES.md:78`).
+Keep profiling diagnostic and outside authoritative results.
+
+Rollback before cutover is to disable the opt-in shadow, retain fixtures and
+diagnostics, and leave TypeScript and player saves untouched. A future cutover
+must ship a rehearsed recovery path for the single owner and current saves,
+including checkpoint restoration and continuation checks, before Gate C.
+
+Open decisions: exact world semantic projection and numeric tolerances; V20
+boundary design; representative scenarios and approved performance ceilings;
+the reviewed recovery procedure after an accepted authority transition.
