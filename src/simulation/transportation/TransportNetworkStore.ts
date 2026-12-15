@@ -968,6 +968,21 @@ export class ParkingAuthoritySystem {
         throw new Error("parking snapshot reservations exceed occupancy");
       }
     }
+    // Validate the meter rate before swapping any state in (the setter
+    // throws on an out-of-range rate, and a failed restore must be atomic).
+    let meterRate = 1;
+    if (snapshot.meterRateMultiplier !== undefined) {
+      const multiplier = snapshot.meterRateMultiplier;
+      if (
+        !Number.isFinite(multiplier) ||
+        multiplier < PARKING_METER_RATE_RANGE.min ||
+        multiplier > PARKING_METER_RATE_RANGE.max
+      )
+        throw new Error(
+          `parking meter rate must be between ${PARKING_METER_RATE_RANGE.min} and ${PARKING_METER_RATE_RANGE.max}`,
+        );
+      meterRate = multiplier;
+    }
 
     this.facilities.clear();
     this.facilityCountByDestination.clear();
@@ -979,9 +994,7 @@ export class ParkingAuthoritySystem {
     this.releaseTickByVehicle.clear();
     for (const [vehicleId, releaseTick] of releaseTicks)
       this.releaseTickByVehicle.set(vehicleId, releaseTick);
-    this.meterRate = 1;
-    if (snapshot.meterRateMultiplier !== undefined)
-      this.setMeterRateMultiplier(snapshot.meterRateMultiplier);
+    this.meterRate = meterRate;
   }
 }
 
