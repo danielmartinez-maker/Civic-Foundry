@@ -249,14 +249,14 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(staff(), 6, 'commuters alone never exceed half the required staff (6 of 12)');
   });
 
-  test('4R: fleet condition 39 takes vehicles out of service, 40 does not — exact counts for fleets of two and three', () => {
+  test('4R: fleet condition 39 takes half (rounded down) out of service, 40 does not — exact counts for fleets of one, two and three', () => {
     const { core, stationId } = stationCity();
     const station = () => core.civicInstitutions.view(core.services.getFacility(stationId)!);
     withStaff(core, stationId, 12, 100, 40);
     assert.equal(station().fleetSize, 2);
     assert.equal(station().vehiclesInService, 2, 'at 40% the whole crewed fleet is in service');
     withStaff(core, stationId, 12, 100, 39);
-    assert.equal(station().vehiclesInService, 1, 'below 40% half of a two-vehicle fleet is out of service');
+    assert.equal(station().vehiclesInService, 1, 'below 40% floor(2/2) of a two-vehicle fleet is out of service');
 
     const hospitalCity = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 22 });
     hospitalCity.buildRoad(Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
@@ -267,8 +267,18 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(hospital().fleetSize, 3);
     assert.equal(hospital().vehiclesInService, 3, 'at 40% all three ambulances are in service');
     withStaff(hospitalCity, hospitalId, 40, 100, 39);
-    // The code removes ceil(3/2) = 2 vehicles, not a literal half of three.
-    assert.equal(hospital().vehiclesInService, 1, 'below 40% two of three ambulances are out of service');
+    assert.equal(hospital().vehiclesInService, 2, 'below 40% floor(3/2) of three ambulances is out of service, leaving two');
+
+    const clinicCity = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 22 });
+    clinicCity.buildRoad(Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
+    assert.equal(clinicCity.placeServiceFacility('clinic', 5, 7).ok, true);
+    const clinicId = clinicCity.services.listFacilities()[0]!.id;
+    const clinic = () => clinicCity.civicInstitutions.view(clinicCity.services.getFacility(clinicId)!);
+    withStaff(clinicCity, clinicId, 14, 100, 40);
+    assert.equal(clinic().fleetSize, 1);
+    assert.equal(clinic().vehiclesInService, 1, 'at 40% the single ambulance is in service');
+    withStaff(clinicCity, clinicId, 14, 100, 39);
+    assert.equal(clinic().vehiclesInService, 1, 'below 40% floor(1/2) is zero, so a single-vehicle clinic keeps its ambulance');
   });
 }
 

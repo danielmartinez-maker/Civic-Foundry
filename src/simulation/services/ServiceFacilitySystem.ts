@@ -469,7 +469,7 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
       // Each vehicle needs a crew; the remainder of the staff runs the building.
       const crew = Math.max(1, Math.floor(definition.staffingRequired / (fleetSize + 1)));
       const crewed = Math.floor(record.staff / crew);
-      const outOfService = record.fleetCondition < FLEET_OUT_OF_SERVICE_CONDITION ? Math.ceil(fleetSize / 2) : 0;
+      const outOfService = record.fleetCondition < FLEET_OUT_OF_SERVICE_CONDITION ? Math.floor(fleetSize / 2) : 0;
       vehiclesInService = clamp(Math.min(fleetSize - outOfService, crewed), 0, fleetSize);
     }
     let classrooms = 0;
