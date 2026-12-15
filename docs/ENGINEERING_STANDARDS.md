@@ -6,7 +6,7 @@ This document defines the repository-wide engineering baseline for Civic Foundry
 
 Keep production TypeScript under `src/`, tests under `tests/`, build/repository orchestration under `scripts/`, deterministic asset tooling under `tools/`, source-controlled asset contracts under `assets/source/`, generated output under `dist/`, and documentation under `docs/`.
 
-Production code remains grouped by domain (`app`, `data`, `rendering`, `save`, `simulation`, `ui`, `world`) rather than by generic file type. Add locally cohesive submodules as systems grow. Avoid repository-wide folder moves unless an approved architecture change requires them.
+Production code remains grouped by domain (`app`, `data`, `native`, `rendering`, `save`, `simulation`, `ui`, `world`) rather than by generic file type. Add locally cohesive submodules as systems grow. Avoid repository-wide folder moves unless an approved architecture change requires them.
 
 Generated/cache/evidence paths such as `dist/`, Rust `target/`, coverage, Playwright reports, `test-artifacts/`, Python caches, and temporary/cache roots must remain untracked. `.gitignore` prevents normal accidental additions and `npm run policy:check` rejects forbidden tracked paths.
 
@@ -64,10 +64,16 @@ The current authoritative map is intentionally explicit:
 
 - `WorldFoundation` owns physical/geographic state;
 - `CadastralGraph` owns legal parcels/topology;
-- `LotSystem` remains a derived compatibility facade;
-- The current persistence envelope is the `saveVersion` written by `serializeCore` in `src/save/save.ts` (Save V11 — Save V10 state plus `civicInstitutions` — is one carried layer in it);
+- `LotSystem` remains a derived compatibility facade, and `CadastralRuntimeMutationService` is the cross-domain land-transaction boundary;
+- parcel zoning, envelopes, massing, lifecycle, renovation, highest-and-best-use, property holdings, and site assembly are owned by the Urban Fabric systems on the live core (`BuildableEnvelopeSystem`, `ZoningComplianceSystem`, `BuildingMassingSystem`, `BuildingLifecycleSystem`, `RenovationSystem`, `HighestBestUseSystem`, `PropertyMarketSystem`, `SiteAssemblySystem`);
+- The current save version is defined by `serializeCore` in `src/save/save.ts` — read the number there rather than trusting prose. The envelope chains the `transportation3R`, `civicInstitutions`, `transitFleet`, `firmAccounts`, `realEstate`, `propertyMarkets`, `mortgages`, `developmentFinance`, `planning`, and `redevelopmentSafeguards` additions onto the Urban Fabric base;
 - `CivicInstitutionSystem` is the service-operations authority of the live core; the frozen V7 oracle keeps funding-only services;
 - `Transportation3RRuntime` is the transportation authority of the live core; the frozen V7 oracle keeps legacy transportation;
+- `TransitFleetSystem` owns live-core transit depots, owned vehicle units, and timetabled dispatch;
+- `FirmAccountsSystem` owns live-core firm accounts and the economic ledger they post to, alongside the live-only `SkilledLaborMarket`, `EntrepreneurshipSystem`, and `SupplierChoiceSystem` policies installed into the shared economy scheduler; the frozen V7 oracle is unchanged;
+- `RealEstateRegistry` and `PropertyMarkets` own live-core parcel-owner registration, the property ledger, posted rents, home listings, and the transaction-based price index; `MortgageBook` owns household mortgages on those sales;
+- `PlanningPipeline` and `DevelopmentFinanceBook` gate live-core development awards (permit before underwriting), and `RedevelopmentSafeguards` screens and settles displacement for residential redevelopment;
+- `HouseholdRegistry` owns the live-core household cohorts derived from the housing system's placements, settled as household income, living, and housing costs;
 - `GpuWorldRenderer` is presentation-only;
 - Prism remains a target/mirror program until a reviewed migration transfers authority.
 
@@ -106,7 +112,7 @@ Civic Foundry uses three verification tiers.
 npm run verify:fast
 ```
 
-Runs changed-file formatting, ESLint, repository policy, architecture policy, production typecheck, test typecheck, Node tests, and asset repository policy. CI runs this before installing Chromium so cheap deterministic failures surface early.
+Runs the C++ TypeScript-rewrite ledger, count, parity, and authority gates, changed-file formatting, ESLint, repository policy, architecture policy, production typecheck, test typecheck, Node tests, and asset repository policy. CI runs this before installing Chromium so cheap deterministic failures surface early.
 
 ### Compatibility core gate
 
@@ -185,7 +191,7 @@ Asset loading should remain asynchronous where I/O is involved. Large future wor
 
 ## Build and dependencies
 
-Node.js 22 is the supported JavaScript runtime for repository tooling. TypeScript, ESLint, Prettier, and TypeScript ESLint are exact local development dependencies recorded in `package-lock.json`. CI uses `npm ci`; do not depend on globally installed compilers or linters.
+Node.js 22 or newer is the supported JavaScript runtime for repository tooling. TypeScript, ESLint, Prettier, and TypeScript ESLint are exact local development dependencies recorded in `package-lock.json`. CI uses `npm ci`; do not depend on globally installed compilers or linters.
 
 Build orchestration is cross-platform Node ESM. Child processes run with `shell: false`; filesystem operations use Node APIs rather than Unix-only `rm`, `cp`, or `mkdir` commands. Python remains a supported deterministic asset/browser-test dependency.
 
