@@ -184,14 +184,18 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
-## Save V11
+## Save V12
 
 Current default persistence is:
 
 ```ts
-saveVersion: 11
-gameVersion: '0.11.0-civic-institutions'
+saveVersion: 12
+gameVersion: '0.12.0-mobility-transit'
 ```
+
+Save V12 is the complete Save V11 envelope plus `transitFleet`: transit depots, owned vehicle units, the timetable slot of every running vehicle, and per-line schedule adherence. `TransitFleetSystem` (in `src/simulation/transit/TransitOperationsSystem.ts`) is installed into `TransitOperationsSystem` with `setFleetPolicy`, in the live `SimulationCore` only. It replaces headway dispatch with timetabled dispatch from depot-stored units. It also supplies the stop hook that `TransitVehicleSystem` calls after boarding, for arrival lateness, bunching and holding. Depots occupy their cell through the `extraOccupantAt` hook on the legacy core, which the frozen V7 oracle leaves empty. The kernel transaction checkpoint captures the fleet. Loading V11 or older hands existing fleets to the contract operator. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
+
+## Save V11
 
 Save V11 is the complete Save V10 envelope plus `civicInstitutions`: the staff, building condition and fleet condition of every service facility, and the tick of the last shift. Loading V10 or older seeds every placed facility fully staffed. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
 

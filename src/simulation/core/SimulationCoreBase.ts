@@ -71,6 +71,11 @@ import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
 import type { RouteResult } from "../traffic/PathfindingSystem.ts";
 import type { MobilityPersonTrip } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
+import { TransitFleetSystem } from "../transit/TransitOperationsSystem.ts";
+import {
+  TRANSIT_DEPOT_DEFINITIONS,
+  type TransitDepotType,
+} from "../../data/transit.ts";
 
 export type SimulationCoreOptions = Readonly<{
   width?: number;
@@ -189,6 +194,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly cadastralMutations: CadastralRuntimeMutationService;
   readonly transportation3R: Transportation3RRuntime;
   readonly civicInstitutions: CivicInstitutionSystem;
+  /** 5R.3/5R.4: depots, owned vehicle units and timetabled transit runs. */
+  readonly transitFleet: TransitFleetSystem;
 
   constructor(options: SimulationCoreOptions = {}) {
     const hydration = activeHydrationOverride();
@@ -279,6 +286,8 @@ export class SimulationCore extends LegacySimulationCore {
         return facility ? this.civicInstitutions.recoveryTicks(facility) : 0;
       },
     });
+    this.transitFleet = new TransitFleetSystem();
+    this.mobility.operations.setFleetPolicy(this.transitFleet);
     this.world = world;
     this.parcelGeneration = new ParcelGenerationSystem();
     this.cadastre = new CadastralGraph();
@@ -535,6 +544,59 @@ export class SimulationCore extends LegacySimulationCore {
       this.clock.tick,
       this.serviceDispatch,
     );
+  }
+
+  /**
+   * 5R.4: a bus depot or rail yard stores the city's own vehicle units and
+   * maintains them, replacing contract-operator units (and their cost premium).
+   */
+  placeTransitDepot(
+    type: TransitDepotType,
+    x: number,
+    y: number,
+  ): { ok: boolean; cost: number; reason?: string; id?: string } {
+    const definition = TRANSIT_DEPOT_DEFINITIONS[type];
+    if (!definition) return { ok: false, cost: 0, reason: "unknown depot type" };
+    const cost = definition.constructionCost;
+    if (!this.terrain.isBuildable(x, y))
+      return { ok: false, cost, reason: "unbuildable terrain" };
+    if (this.roads.has(x, y))
+      return { ok: false, cost, reason: "road occupies cell" };
+    if (this.zoning.get(x, y))
+      return { ok: false, cost, reason: "clear the zone first" };
+    if (
+      this.buildings.getAt(x, y) ||
+      this.services.getAt(x, y) ||
+      this.transit.getStopAt(x, y) ||
+      this.transitFleet.getDepotAt(x, y) ||
+      this.utilities
+        .listFacilities()
+        .some((facility) => facility.x === x && facility.y === y)
+    )
+      return { ok: false, cost, reason: "cell occupied" };
+    const access = [
+      [0, -1],
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+    ].some(([dx, dy]) => this.roads.has(x + (dx ?? 0), y + (dy ?? 0)));
+    if (!access) return { ok: false, cost, reason: "road access required" };
+    if (!this.treasury.tryDebit(cost, `Build ${definition.label}`))
+      return { ok: false, cost, reason: "insufficient funds" };
+    const id = this.transitFleet.addDepot(type, x, y);
+    return { ok: true, cost, id };
+  }
+
+  protected override extraOccupantAt(x: number, y: number): boolean {
+    // Called from placement checks only; the fleet exists once construction ends.
+    return this.transitFleet?.getDepotAt(x, y) !== undefined;
+  }
+
+  protected override extraOccupantCells(): readonly CellCoord[] {
+    return (this.transitFleet?.listDepots() ?? []).map((depot) => ({
+      x: depot.x,
+      y: depot.y,
+    }));
   }
 
   /** 4R.1: one operations shift per CIVIC_SHIFT_TICKS (staffing, condition, maintenance). */

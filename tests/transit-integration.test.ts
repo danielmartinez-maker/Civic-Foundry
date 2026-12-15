@@ -8,3 +8,148 @@ test('crowding penalty can return marginal travelers to cars',()=>{const s=scena
 test('person accessibility changes demand only within existing bounded accessibility channel',()=>{const d=new DemandSystem();const base={population:100,housingCapacity:90,workforce:50,employed:45,totalJobs:60,powerRatio:1,waterRatio:1,garbageRatio:1,taxRates:{residential:.1,commercial:.1,industrial:.1},trafficJobAccessibility:.2,trafficCommercialAccessibility:.2,serviceQuality:.7,commercialServiceQuality:.7};const low=d.evaluate({...base,personAccessibility:.2}),high=d.evaluate({...base,personAccessibility:.9});assert.ok(high.residential>low.residential);assert.ok(high.residential-low.residential<=0.2);});
 test('transit fares and operating costs settle explicitly in municipal economy',()=>{const e=new EconomySystem();const treasury=new TreasurySystem(1000);const r=e.settle(treasury,{residential:0,commercial:0,industrial:0,total:100},0,0,80,30);assert.equal(r.transitOperatingCost,80);assert.equal(r.transitFareRevenue,30);assert.equal(r.netRecurringBalance,50);assert.equal(treasury.balance,1050);});
 test('mobility fiscal settlement consumes only new transit activity',()=>{const s=scenario(20,0,'brt'),m=new MobilityScheduler();for(let t=0;t<40;t++)m.tick({tick:t,roadGraph:s.graph,transit:s.transit,pathfinding:s.path,roadTravelTime:e=>e.freeFlowTicks,generateTrips:()=>[],submitCarTrip:()=>{}});const first=m.consumeFiscalDelta();const second=m.consumeFiscalDelta();assert.ok(first.operatingCost>0);assert.equal(second.operatingCost,0);assert.equal(second.fareRevenue,0);});
+
+// ---- 5R slice 1: depots, owned fleet units and timetabled operations.
+{
+  const { TransitFleetSystem, CONTRACT_DEPOT_ID } = await import('../src/simulation/transit/TransitOperationsSystem.ts');
+  const { SimulationCore } = await import('../src/simulation/core/SimulationCore.ts');
+  const { serializeCore, hydrateCore, serializeCoreV11 } = await import('../src/save/save.ts');
+  type Scenario = ReturnType<typeof scenario>;
+  function fleetScheduler(): { m: MobilityScheduler; fleet: InstanceType<typeof TransitFleetSystem> } {
+    const m = new MobilityScheduler(); const fleet = new TransitFleetSystem(); m.operations.setFleetPolicy(fleet);
+    return { m, fleet };
+  }
+  function run(s: Scenario, m: MobilityScheduler, ticks: number, trips: (t: number) => MobilityPersonTrip[] = () => [], onCar: (w: number) => void = () => {}, from = 0): void {
+    for (let t = from; t < from + ticks; t++) m.tick({ tick: t, roadGraph: s.graph, transit: s.transit, pathfinding: s.path, roadTravelTime: (e) => e.freeFlowTicks, generateTrips: () => trips(t), submitCarTrip: (_, w) => onCar(w) });
+  }
+
+  test('5R.4 owned units cap departures: short headways queue late, then miss, instead of conjuring vehicles', () => {
+    const s = scenario(20, 0, 'bus'); const { m, fleet } = fleetScheduler(); m.operations.setFleetLimit(s.line, 2);
+    let maxActive = 0;
+    for (let t = 0; t < 400; t++) { run(s, m, 1, () => [], () => {}, t); maxActive = Math.max(maxActive, m.vehicles.activeCount(s.line)); }
+    const view = fleet.lineView(s.line);
+    assert.equal(maxActive, 2);
+    assert.equal(view.units, 2);
+    assert.ok(view.lateDepartures > 0, 'a slot waited for a returning unit');
+    assert.ok(view.missedSlots > 0, 'slots older than one headway are dropped');
+    const roomier = scenario(20, 0, 'bus'); const wide = fleetScheduler(); wide.m.operations.setFleetLimit(roomier.line, 5);
+    run(roomier, wide.m, 400);
+    assert.ok(wide.m.operations.snapshotLine(roomier.line).dispatchedRuns > m.operations.snapshotLine(s.line).dispatchedRuns);
+  });
+
+  test('5R.4 the contract operator is finite; a depot adds storage and moves units off the premium', () => {
+    const s = scenario(40, 0, 'bus'); const { m, fleet } = fleetScheduler();
+    const extra = [s.line];
+    for (let i = 0; i < 3; i++) { const id = s.transit.createLine('bus'); const stops = s.transit.listStops().map((stop) => stop.id); s.transit.setLineStops(id, stops); s.transit.setEnabled(id, true); extra.push(id); }
+    for (const id of extra) m.operations.setFleetLimit(id, 2);
+    run(s, m, 1);
+    const short = extra.reduce((sum, id) => sum + fleet.lineView(id).shortfall, 0);
+    assert.equal(short, 2, 'eight units requested from a six-unit contract');
+    assert.ok(m.operations.snapshotLine(extra[0]!).operatingCost > 0);
+    fleet.addDepot('bus_depot', 0, 0);
+    run(s, m, 1, () => [], () => {}, 1);
+    assert.equal(extra.reduce((sum, id) => sum + fleet.lineView(id).shortfall, 0), 0);
+    const ready = fleet.listUnits().filter((unit) => unit.state === 'ready');
+    assert.ok(ready.every((unit) => unit.depotId !== CONTRACT_DEPOT_ID), 'idle contract units rehome to the city depot');
+    assert.ok(fleet.listUnits().filter((unit) => unit.depotId !== CONTRACT_DEPOT_ID).length <= 12);
+  });
+
+  test('5R.3 timetable lateness propagates deterministically through a single unit', () => {
+    const play = () => { const s = scenario(30, 0, 'bus'); const { m, fleet } = fleetScheduler(); m.operations.setFleetLimit(s.line, 1); run(s, m, 600); return { fleet, line: s.line }; };
+    const a = play(), b = play();
+    assert.deepEqual(a.fleet.snapshot(), b.fleet.snapshot());
+    const view = a.fleet.lineView(a.line);
+    assert.ok(view.lateDepartures >= 2 && view.meanDepartureLateness > 0);
+    assert.ok(view.onTimeShare < 1, 'late departures surface as late arrivals downstream');
+  });
+
+  test('5R.5 passenger weight is conserved through fleet-limited partial boarding', () => {
+    const s = scenario(20, 0, 'brt'); const { m } = fleetScheduler(); m.operations.setFleetLimit(s.line, 1);
+    let car = 0; let generated = 0;
+    const trips = (t: number): MobilityPersonTrip[] => { if (t % 20 !== 0 || t > 200) return []; generated += 300; return [{ ...trip, id: `p${t}`, sourceTripId: `t${t}`, departureTick: t, travelerWeight: 300 }]; };
+    run(s, m, 700, trips, (w) => { car += w; });
+    const ops = m.operations.snapshotLine(s.line);
+    const onboard = m.vehicles.listVehicles().reduce((sum, v) => sum + v.onboard.reduce((x, c) => x + c.travelerWeight, 0), 0);
+    const unmet = m.snapshotState().decisions.filter((d) => d.mode === 'unmet').reduce((sum, d) => sum + d.travelerWeight, 0);
+    assert.ok(Math.abs(generated - (car + unmet + ops.completedPassengerWeight + m.passengers.totalWaitingWeight() + onboard)) < 1e-6);
+  });
+
+  test('5R.4 wear sends units to maintenance bays and they return restored', () => {
+    const s = scenario(20, 0, 'bus'); const { m, fleet } = fleetScheduler(); m.operations.setFleetLimit(s.line, 2);
+    let sawMaintenance = false;
+    for (let t = 0; t < 6000; t++) { run(s, m, 1, () => [], () => {}, t); if (fleet.listUnits().some((unit) => unit.state === 'maintenance')) sawMaintenance = true; }
+    assert.ok(sawMaintenance);
+    assert.ok(fleet.listUnits().every((unit) => unit.condition >= 0 && unit.condition <= 100));
+  });
+
+  test('5R.3 headway holding: a bunched on-time vehicle is held, a late one is not', () => {
+    const fleet = new TransitFleetSystem(); const hook = fleet.stopHook();
+    const line = { id: 'line:1', name: '', mode: 'bus', stopIds: ['a', 'b'], headwayTicks: 40, fare: 0, enabled: true } as const;
+    const vehicle = (id: string, delayTicks: number) => ({ id, lineId: 'line:1', mode: 'bus', directionKey: 'forward', stopIndex: 1, state: 'dwell', capacity: 60, onboard: [], dwellRemainingTicks: 0, stopServiced: true, roadEdgeIds: [], currentRoadEdgeIndex: 0, edgeProgressTicks: 0, dedicatedRemainingTicks: 0, delayTicks, inServiceTicks: 0, runStartedTick: 0, hasDepartedOrigin: true }) as const;
+    assert.equal(hook(vehicle('v1', 0), line, 'b', 100, 0), 0);
+    assert.equal(hook(vehicle('v2', 0), line, 'b', 105, 0), 12, 'gap 5 < 20 holds, capped at 12');
+    assert.equal(hook(vehicle('v3', 30), line, 'b', 108, 0), 0, 'a late vehicle runs on');
+    assert.equal(fleet.lineView('line:1').bunchedArrivals, 2);
+  });
+
+  function liveTransitCore() {
+    const cells = Array.from({ length: 16 * 8 }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
+    const core = new SimulationCore({ terrain: new TerrainGrid(16, 8, cells), startingFunds: 1_000_000 });
+    assert.ok(core.buildRoad(Array.from({ length: 14 }, (_, i) => ({ x: i + 1, y: 3 })), 'collector').ok);
+    const a = core.transit.placeStop('surface_stop', 2, 2, core.treasury).id!; const b = core.transit.placeStop('surface_stop', 12, 2, core.treasury).id!;
+    const line = core.transit.createLine('bus', 'Crosstown'); core.transit.setLineStops(line, [a, b]); core.transit.setHeadway(line, 30); core.transit.setEnabled(line, true);
+    return { core, line };
+  }
+
+  test('5R.4 depots are placed with frontage, block other uses, and pay for themselves in the treasury', () => {
+    const { core } = liveTransitCore();
+    assert.equal(core.placeTransitDepot('bus_depot', 5, 0).reason, 'road access required');
+    assert.equal(core.placeTransitDepot('bus_depot', 5, 3).reason, 'road occupies cell');
+    assert.equal(core.placeTransitDepot('bus_depot', 2, 2).reason, 'cell occupied');
+    const before = core.treasury.balance;
+    const placed = core.placeTransitDepot('bus_depot', 5, 4);
+    assert.ok(placed.ok); assert.equal(before - core.treasury.balance, 12_000);
+    assert.equal(core.placeTransitDepot('rail_yard', 5, 4).reason, 'cell occupied');
+    assert.equal(core.transit.placeStop('surface_stop', 5, 4, core.treasury).ok, false);
+    assert.equal(core.placeServiceFacility('fire_station', 5, 4).ok, false);
+    assert.equal(core.buildRoad([{ x: 5, y: 4 }], 'local').ok, false);
+    assert.equal(core.paintZone([{ x: 5, y: 4 }], 'residential').painted, 0);
+    assert.equal(core.bulldozeAt(5, 3).reason, 'road is required frontage');
+    assert.equal(core.transitFleet.depotView(placed.id!)?.storage, 12);
+  });
+
+  test('5R Save V12 round-trips fleet authority and continues identically', () => {
+    const { core } = liveTransitCore(); core.placeTransitDepot('bus_depot', 5, 4); core.step(180);
+    const save = serializeCore(core);
+    assert.equal(save.saveVersion, 12); assert.ok(save.transitFleet.units.length > 0); assert.ok(save.transitFleet.runs.length > 0);
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored), save);
+    core.step(120); restored.step(120);
+    assert.deepEqual(serializeCore(restored), serializeCore(core));
+  });
+
+  test('5R V11 saves migrate existing lines to valid contract-operated service plans', () => {
+    const { core, line } = liveTransitCore(); core.mobility.operations.setFleetLimit(line, 7); core.step(90);
+    const legacy = structuredClone(serializeCoreV11(core)) as Record<string, unknown>;
+    const inFlight = core.mobility.vehicles.listVehicles().length;
+    assert.ok(inFlight > 0);
+    const migrated = hydrateCore(legacy);
+    assert.equal(migrated.transitFleet.contractUnitCapacity, 7, 'contract capacity covers every existing fleet');
+    assert.equal(migrated.transitFleet.listUnits().filter((unit) => unit.state === 'in_service').length, inFlight);
+    migrated.transitFleet.assertBoundTo(migrated.mobility.vehicles.listVehicles());
+    migrated.step(200);
+    const view = migrated.transitFleet.lineView(line);
+    assert.equal(view.shortfall, 0); assert.ok(view.scheduledRuns > 0);
+    assert.equal(serializeCore(migrated).saveVersion, 12);
+  });
+
+  test('5R Save V12 rejects forged fleet authority', () => {
+    const { core } = liveTransitCore(); core.step(60);
+    const save = structuredClone(serializeCore(core)) as unknown as { transitFleet: { units: { depotId: string }[]; runs: { vehicleId: string }[] } };
+    const badDepot = structuredClone(save); badDepot.transitFleet.units[0]!.depotId = 'transit-depot:99';
+    assert.throws(() => hydrateCore(badDepot), /missing depot/);
+    const ghost = structuredClone(save) as unknown as { transit: { mobility: { vehicles: { vehicles: unknown[] } } } };
+    ghost.transit.mobility.vehicles.vehicles = [];
+    assert.throws(() => hydrateCore(ghost), /missing vehicle|no fleet unit/);
+  });
+}

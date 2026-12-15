@@ -72,6 +72,7 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
       parking: core.transportation3R.parking.snapshot(),
     },
     civicInstitutions: core.civicInstitutions.snapshot(),
+    transitFleet: core.transitFleet.snapshot(),
   });
 }
 
@@ -131,6 +132,7 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.lastServiceGeneratedWaste = checkpoint.lastServiceGeneratedWaste;
   core.transit.restore(checkpoint.transit);
   core.mobility.restoreState(checkpoint.mobility);
+  core.transitFleet.restore(checkpoint.transitFleet);
   core.mobilitySnapshot = structuredClone(checkpoint.mobilitySnapshot);
   core.economyDomain.restoreState(checkpoint.economyDomain);
   core.economyDomain.restoreDerivedContext(core.buildings.occupied());

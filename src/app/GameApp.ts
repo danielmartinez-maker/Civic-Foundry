@@ -50,6 +50,8 @@ const ICON_PATHS: Readonly<Record<string, string>> = Object.freeze({
   'transit-stop': '<rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 10h16M8 17v3M16 17v3"/><circle cx="8" cy="13.5" r=".6"/><circle cx="16" cy="13.5" r=".6"/>',
   'traffic-signal': '<rect x="8" y="2" width="8" height="16" rx="2.5"/><circle cx="12" cy="6" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="12" cy="14" r="1.4"/><path d="M12 18v4M8 22h8"/>',
   'transit-metro-station': '<circle cx="12" cy="12" r="9"/><path d="M7.5 16V8l4.5 5 4.5-5v8"/>',
+  'transit-bus-depot': '<path d="M2.5 21V9.5L12 4l9.5 5.5V21"/><path d="M6.5 21v-7.5h11V21"/><path d="M6.5 17h11M9.5 13.5v7.5M14.5 13.5v7.5"/>',
+  'transit-rail-yard': '<path d="M2 18h20M2 13h20"/><path d="M5 11v9M10 11v9M15 11v9M20 11v9"/><path d="M6 8.5L12 4l6 4.5"/>',
   bulldoze: '<path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/>',
   city: '<path d="M3 21h18"/><path d="M5 21V10h4v11M10 21V4h5v17M16 21v-8h4v8"/>',
   transit: '<rect x="5" y="2.5" width="14" height="15" rx="3"/><path d="M5 10h14M8.5 21l1.5-3.5M15.5 21L14 17.5"/><circle cx="9" cy="14" r=".7"/><circle cx="15" cy="14" r=".7"/>',
@@ -90,6 +92,8 @@ const TOOLS: readonly ToolSpec[] = [
   ['service-recycling', 'Recycling center', '9', 'services', 'service-recycling', 'Diverts waste from the landfill.'],
   ['transit-stop', 'Transit stop', 'T', 'transit', 'transit-stop', 'Place a bus, BRT or tram stop on a road.'],
   ['transit-metro-station', 'Metro station', 'M', 'transit', 'transit-metro-station', 'Place a metro station.'],
+  ['transit-bus-depot', 'Bus depot', 'D', 'transit', 'transit-bus-depot', 'Stores and maintains 12 bus, BRT or tram units. Your own units cost a third less to run than the contract operator.'],
+  ['transit-rail-yard', 'Rail yard', 'Y', 'transit', 'transit-rail-yard', 'Stores and maintains 8 metro units, replacing contract-operator trains.'],
   ['bulldoze', 'Bulldoze', 'B', 'demolish', 'bulldoze', 'Click to clear a road, zone or building.'],
 ];
 const TOOL_GROUP_ORDER: readonly ToolGroup[] = ['inspect', 'roads', 'zones', 'utilities', 'services', 'transit', 'demolish'];
@@ -159,7 +163,7 @@ export class GameApp {
     const meter = (id: string, label: string, glyph: string) => `<div class="meter" data-meter="${id}" title="${label}">${icon(glyph)}<span class="meter-track"><span class="meter-fill"></span></span><strong data-hud="${id}">—</strong></div>`;
     return `<div class="game-shell">
       <header class="topbar">
-        <div class="brand-plate"><h1>Civic Foundry</h1><div class="eyebrow">Civic Institutions</div></div>
+        <div class="brand-plate"><h1>Civic Foundry</h1><div class="eyebrow">Mobility &amp; Transit</div></div>
         <div class="counters">
           <div class="counter counter-money"><span class="counter-label">Treasury</span><strong data-hud="treasury">—</strong><em data-hud="net" data-trend>—</em></div>
           <div class="counter"><span class="counter-label">Citizens</span><strong data-hud="population">—</strong><em data-hud="jobs">—</em></div>
@@ -405,12 +409,16 @@ export class GameApp {
     this.renderTransitStatus();
   }
 
+  private transitUnitShortfall(): number {
+    return this.core.transit.listLines().reduce((sum, line) => sum + this.core.transitFleet.lineView(line.id).shortfall, 0);
+  }
+
   private renderTransitStatus(): void {
     const state = collectTransitPanelState(this.core);
     const lineId = this.selectedTransitLineId();
     const line = state.lines.find((candidate) => candidate.id === lineId);
     const summary = this.required<HTMLElement>('[data-transit-summary]');
-    summary.innerHTML = line ? `<strong>${escapeHtml(line.name)}</strong><span>${line.mode} · ${line.stopIds.length} stops · ${line.activeVehicles}/${line.fleetLimit} vehicles</span><span>Ridership ${line.ridership.toFixed(0)} · reliability ${Math.round(line.reliability * 100)}% · recovery ${Math.round(line.costRecovery * 100)}%</span><span>City transit share ${Math.round(state.modeShare * 100)}% · access ${Math.round(state.personAccessibility * 100)}% · wait ${state.meanWaitTicks.toFixed(1)} ticks</span>` : `No transit lines · ${state.stops.length} stops placed.`;
+    summary.innerHTML = line ? `<strong>${escapeHtml(line.name)}</strong><span>${line.mode} · ${line.stopIds.length} stops · ${line.activeVehicles}/${line.fleetLimit} vehicles</span><span>Ridership ${line.ridership.toFixed(0)} · reliability ${Math.round(line.reliability * 100)}% · recovery ${Math.round(line.costRecovery * 100)}%</span><span>Fleet ${line.units} units${line.contractUnits > 0 ? ` (${line.contractUnits} contracted)` : ''}${line.unitsInMaintenance > 0 ? ` · ${line.unitsInMaintenance} in maintenance` : ''}${line.unitShortfall > 0 ? ` · ${line.unitShortfall} short: build a depot` : ''}</span><span>On time ${Math.round(line.onTimeShare * 100)}% · ${line.lateDepartures} late · ${line.missedSlots} missed · ${line.bunchedArrivals} bunched</span><span>City transit share ${Math.round(state.modeShare * 100)}% · access ${Math.round(state.personAccessibility * 100)}% · wait ${state.meanWaitTicks.toFixed(1)} ticks</span>` : `No transit lines · ${state.stops.length} stops placed.`;
     const vehicleSelect = this.required<HTMLSelectElement>('[data-transit-vehicle]');
     const priorVehicle = vehicleSelect.value;
     const vehicles = this.core.mobility.vehicles.listVehicles();
@@ -494,7 +502,7 @@ export class GameApp {
   private keydown(event: KeyboardEvent): void {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
     const key = event.key.toLowerCase();
-    const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', '0': 'service-hospital', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', b: 'bulldoze', s: 'traffic-signal' };
+    const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', '0': 'service-hospital', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', d: 'transit-bus-depot', y: 'transit-rail-yard', b: 'bulldoze', s: 'traffic-signal' };
     if (shortcut[key]) this.selectTool(shortcut[key]);
     if (key === 'q') this.renderer.rotate(-1);
     if (key === 'e') this.renderer.rotate(1);
@@ -587,6 +595,7 @@ export class GameApp {
       ['service-quality', this.core.neighborhoodSnapshot.citywideServiceQuality < 0.55, `Service quality is ${Math.round(this.core.neighborhoodSnapshot.citywideServiceQuality * 100)}%; inspect the service overlay for the weakest department.`],
       ['waste-backlog', this.core.garbageSnapshot.backlog > 25, `Waste backlog is ${this.core.garbageSnapshot.backlog.toFixed(0)}; add collection/processing capacity or improve access.`],
       ['transit-crowding', this.core.mobilitySnapshot.crowding > 0.9, `Transit crowding is ${Math.round(this.core.mobilitySnapshot.crowding * 100)}%; increase fleet or reduce headways.`],
+      ['transit-fleet-short', this.transitUnitShortfall() > 0, `Transit lines are ${this.transitUnitShortfall()} vehicles short: the contract operator is full, so build a bus depot or rail yard.`],
       ['transit-reliability', this.core.transit.listLines().length > 0 && this.core.mobilitySnapshot.reliability < 0.6, `Transit reliability is ${Math.round(this.core.mobilitySnapshot.reliability * 100)}%; inspect delayed lines and road congestion.`],
     ];
     for (const [key, active] of conditions) if (!active) this.activeAlertKeys.delete(key);

@@ -29,13 +29,13 @@ Current milestone status:
 - Desktop GPU runtime: **Implemented**
 - 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, dynamic routing, generalized cost, parking inventory, crashes, Save V10)
 - 4R — Civic Institutions: **Facility operations implemented** (staffing drawn from the labor pool, building and fleet condition, maintenance budgets, crewed vehicles, an emergency dispatch chain with triage, scene time and unit recovery, hospitals with bed intake and wait times, school classrooms and class sizes, linked waste logistics with finite landfills and recycling residue, Save V11); acceptance review pending
-- 5R — next major authority replacement
+- 5R — Mobility & Transit: **in progress**. Depots and an owned vehicle fleet are implemented, with bus depots, rail yards, maintenance bays and a contract operator. Timetabled runs are implemented too: they depart late when no unit is free, lateness carries between runs, and headway holding counters bunching. Save V12 is in place. Walking, cycling and income-based traveler choice are next.
 
 The default persistence envelope remains:
 
 ```text
-saveVersion: 11
-gameVersion: 0.11.0-civic-institutions
+saveVersion: 12
+gameVersion: 0.12.0-mobility-transit
 ```
 
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.

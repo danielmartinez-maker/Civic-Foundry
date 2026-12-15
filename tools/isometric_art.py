@@ -1972,9 +1972,63 @@ def civic_hospital(c: Canvas) -> None:
     c.shrub(-0.16, 0.4, 0.8, 172, '#e3c86a')
 
 
+def civic_bus_depot(c: Canvas) -> None:
+    _lot(c, PAL['paving'])
+    c.surface(-0.46, 0.06, 0.46, 0.46, PAL['asphalt'])                 # bus apron
+    c.stalls(-0.44, 0.28, 0.12, 0.44, 2, 'y')
+    col = '#2f6d8c'
+    c.shadow(-0.44, -0.44, 0.4, 0.0, 44)
+    c.box(-0.44, -0.44, 0.4, 0.0, 0, 34, col)                           # garage hall
+    _corrugate(c, 'L', 0.0, -0.44, 0.4, 0, 34, col, 22)
+    _corrugate(c, 'R', 0.4, -0.44, 0.0, 0, 34, col, 12)
+    for u in (-0.36, -0.14, 0.08):                                      # open bay doors
+        c.face_quad('L', 0.0, u, u + 0.16, 0, 24, '#1f2a30')
+        c.face_quad('L', 0.0, u, u + 0.16, 24, 26, '#e0b84a')
+    c.face_quad('L', 0.0, 0.26, 0.38, 0, 26, '#d9d6cc')                # wash bay
+    c.box(-0.45, -0.45, 0.41, 0.01, 34, 36, '#e0b84a')                 # signal-yellow fascia
+    c.gable_x(-0.44, -0.44, 0.4, 0.0, 36, 12, '#9aa8ad', col)
+    for k in range(4):                                                  # roof lights
+        x0 = -0.36 + k * 0.2
+        c.box(x0, -0.28, x0 + 0.08, -0.16, 46, 48, '#cfe3ea', outline=0.2)
+    c.box(0.3, 0.1, 0.44, 0.2, 12, 14, '#efece5', outline=0.25)        # fuel island canopy
+    c.line((0.31, 0.11, 0), (0.31, 0.11, 12), '#8f938f', 1.1)
+    c.line((0.43, 0.19, 0), (0.43, 0.19, 12), '#8f938f', 1.1)
+    c.box(0.35, 0.13, 0.39, 0.17, 0, 6, '#c94f45')
+    c.car(-0.08, 0.2, 0, '#e0b84a', 'bus')
+    c.car(-0.1, 0.36, 0, '#3a9a86', 'brt')
+    c.lamp(0.44, 0.44, 22)
+
+
+def civic_rail_yard(c: Canvas) -> None:
+    _lot(c, '#8a8473')
+    for y in (0.06, 0.24, 0.4):                                         # ballast beds and rails
+        c.ground(-0.47, y - 0.06, 0.47, y + 0.06, '#7b746a')
+        for k in range(12):
+            x = -0.44 + k * 0.08
+            c.line((x, y - 0.05, 0.2), (x, y + 0.05, 0.2), '#5a4a3c', 1.2, 1.0, 'butt')
+        c.line((-0.47, y - 0.025, 0.6), (0.47, y - 0.025, 0.6), '#c3c7c8', 0.9)
+        c.line((-0.47, y + 0.025, 0.6), (0.47, y + 0.025, 0.6), '#c3c7c8', 0.9)
+    col = '#6b4f8c'
+    c.shadow(-0.44, -0.46, 0.36, -0.06, 46)
+    c.box(-0.44, -0.46, 0.36, -0.06, 0, 38, col)                        # maintenance shed
+    _corrugate(c, 'R', 0.36, -0.46, -0.06, 0, 38, col, 13)
+    c.ribbons('L', -0.06, -0.44, 0.36, 22, 36, 10, '#3f5868', 0.5)
+    c.face_quad('L', -0.06, -0.06, 0.18, 0, 26, '#1f2a30')              # track portal
+    c.face_quad('L', -0.06, -0.08, 0.2, 26, 28, '#e8c64a')
+    c.box(-0.45, -0.47, 0.37, -0.05, 38, 40, '#d8d0c0')
+    c.gable_x(-0.44, -0.46, 0.36, -0.06, 40, 14, '#8f8aa0', col)
+    c.car(-0.04, 0.24, 0, '#b7c0c6', 'tram')                             # metro sets stabled on the roads
+    c.car(0.06, 0.4, 0, '#d17a3e', 'tram')
+    c.line((0.44, -0.02, 0), (0.44, -0.02, 30), '#4a5256', 1.4)         # signal mast
+    for z, colr in ((28, '#d94a3d'), (24, '#e8c64a'), (20, '#4fae6d')):
+        sx, sy = c.P(0.44, -0.02, z)
+        c.emit(f'<circle cx="{_f(sx + 2)}" cy="{_f(sy)}" r="1.4" fill="{colr}"/>')
+
+
 def civic() -> str:
     sh = Sheet('civic')
-    for i, draw in enumerate((civic_fire, civic_police, civic_clinic, civic_school, civic_landfill, civic_recycling, civic_hospital)):
+    for i, draw in enumerate((civic_fire, civic_police, civic_clinic, civic_school, civic_landfill, civic_recycling, civic_hospital,
+                              civic_bus_depot, civic_rail_yard)):
         _sprite_group(sh, i, 128, draw)
     return sh.svg()
 
