@@ -34,7 +34,7 @@ Current milestone status:
 - 7R — Real Estate Capitalism: **implemented, awaiting acceptance review**. Every parcel holder is a registered owner of one of six kinds. Property sales post to a balanced ledger with transfer tax and lender financing. Residential buildings hold weighted units, each in exactly one occupancy state. Landlords post rents that respond to vacancy, households pay rent into the ledger, and homes sell at negotiated prices that feed a price index built from comparable sales. Home buyers take mortgages underwritten on income, savings, debt service and loan-to-value, and repay them monthly. Every development award needs a contractor with free crews and a lender whose loan-to-cost, coverage and exposure limits it meets, and carries a full pro forma; construction booms raise costs and stretch schedules. Every project is permitted first, through concept, a zoning check or variance hearing, planning review and permit. Replacing an occupied home needs room elsewhere for every displaced household, affordable rentals for protected lower-income renters and no net loss of homes; developers pay relocation aid and buy owners out. Save V19 is in place, and 7R awaits its acceptance review.
 - 8 — Households & People: **in progress**. Residents live in weighted households of seven types, each with members by age, education and activity, cars, savings and debt. Households follow the housing system's placements exactly and settle income, living and housing costs every month. Each month people come of age, retire and leave home, and births and deaths change the population in whole people. Save V21 is in place.
 
-The default persistence envelope remains:
+The default persistence envelope written by `serializeCore` in `src/save/save.ts` remains (that function's `saveVersion` is the authority — update this block whenever a new save version lands):
 
 ```text
 saveVersion: 21
@@ -51,7 +51,7 @@ Civic Foundry uses one authoritative owner per fact.
 - `CadastralGraph` is the canonical legal-land authority for parcels, topology, frontage/access, easements, ownership identity, and lineage.
 - `LotSystem` is a derived compatibility facade for inherited cell-based consumers; it is not a second land authority.
 - Canonical Urban Fabric building state is represented by `BuildingV2`; inherited building records remain only where compatibility still requires them.
-- Save V11 is the current persistence envelope: Save V10 state (Urban Fabric plus the `transportation3R` authority) plus the `civicInstitutions` authority (staff, building condition and fleet condition per facility).
+- The current persistence envelope is the `saveVersion` written by `serializeCore` in `src/save/save.ts` (see the block above for today's number). Save V11 is a carried layer in that envelope: Save V10 state (Urban Fabric plus the `transportation3R` authority) plus the `civicInstitutions` authority (staff, building condition and fleet condition per facility).
 - `CivicInstitutionSystem` owns facility staffing, condition and fleet readiness for the live core; service capacity, vehicles in service and dispatch turnaround derive from it. The frozen V7 oracle keeps funding-only services.
 - `Transportation3RRuntime` owns routing, intersection control, parking and road incidents for the live core; the frozen V7 oracle keeps legacy transportation.
 - Current transportation, transit, economy, housing, services, utilities, tax, and treasury systems remain playable through compatibility seams where their deeper 2.0 replacements have not yet earned authority.
