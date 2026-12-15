@@ -205,7 +205,10 @@ Tests in `tests/service-core-integration.test.ts` cover the 4R acceptance criter
 - walk-in patients arrive in proportion to residents;
 - school seats need teachers, and crowded classes lower teaching quality;
 - with one free unit the most severe call is dispatched first;
-- time on scene scales with severity and crew strength, and a unit restocks at base for its recovery time before it can be booked again, including across a save.
+- time on scene scales with severity and crew strength, and a unit restocks at base for its recovery time before it can be booked again, including across a save;
+- each waste facility processes only its own intake at its staffed rate; recycling diverts 60% and hauls its residue to a landfill with room; a full landfill transfers its intake to another depot.
+
+`tests/compound-mutation-rollback.test.ts` forces a failure late in a staffing-shift tick and requires the whole V11 save, including `transportation3R` and `civicInstitutions`, to roll back.
 
 `tests/save-v9.test.ts` also runs a seeded live city in which an ambulance delivers a patient to a clinic, then checks the V11 intake round-trip, identical continuation, loading a V11 save without intake, and rejection of a stay at a non-healthcare facility.
 

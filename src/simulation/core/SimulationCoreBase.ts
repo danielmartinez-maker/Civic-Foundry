@@ -263,6 +263,11 @@ export class SimulationCore extends LegacySimulationCore {
     this.civicInstitutions = new CivicInstitutionSystem(this.services);
     this.services.setOperationsModel(this.civicInstitutions);
     this.serviceDispatch.setTriage(true);
+    this.wasteCollection.setLogisticsPolicy({
+      deliver: (facilityId, cargo) => this.civicInstitutions.deliverWaste(facilityId, cargo),
+      process: () => this.civicInstitutions.processWaste(),
+      queued: () => this.civicInstitutions.queuedWaste(),
+    });
     this.serviceVehicles.setOperationsPolicy({
       sceneServiceTicks: (vehicle, jobId) => {
         const facility = this.services.getFacility(vehicle.facilityId);

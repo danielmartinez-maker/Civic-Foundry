@@ -208,11 +208,38 @@ export type HealthcareIntakeSnapshot = Readonly<{
   recentWaitTicks: number;
 }>;
 
+/** One waste facility's logistics state (4R.5). */
+export type WasteFacilityRecord = Readonly<{
+  facilityId: string;
+  /** Waste unloaded by trucks or transfer hauls, waiting to be processed here. */
+  intake: number;
+  /** Recycling residue waiting to be hauled to a landfill. */
+  residue: number;
+  /** Landfill volume already filled (waste depots only). */
+  landfillUsed: number;
+}>;
+
+export type WasteLogisticsSnapshot = Readonly<{
+  facilities: readonly WasteFacilityRecord[];
+  recycled: number;
+  landfilled: number;
+}>;
+
+export type WasteFacilityView = Readonly<{
+  intake: number;
+  residue: number;
+  landfillUsed: number;
+  landfillVolume: number;
+  recycles: boolean;
+}>;
+
 export type CivicInstitutionsSnapshot = Readonly<{
   lastShiftTick: number;
   facilities: readonly FacilityOperationsRecord[];
   /** Absent in V11 saves written before healthcare intake; treated as empty. */
   healthcare?: HealthcareIntakeSnapshot;
+  /** Absent in V11 saves written before waste logistics; treated as empty. */
+  waste?: WasteLogisticsSnapshot;
 }>;
 
 export type CivicLaborPool = Readonly<{
@@ -266,6 +293,11 @@ const SCENE_SERVICE_BASE_TICKS: Readonly<Record<ServiceJobType, number>> = Objec
   medical_response: 12,
   garbage_collection: 10,
 });
+/** Waste logistics (4R.5). */
+export const LANDFILL_VOLUME = 150_000;
+const RECYCLING_RECOVERY_SHARE = 0.6;
+/** Haul capacity per source per tick for residue and overflow transfers. */
+const TRANSFER_HAUL_PER_TICK = 6;
 /** Healthcare intake. */
 const WALK_INS_PER_RESIDENT_PER_SHIFT = 0.003;
 const WALK_IN_STAY_TICKS = 50;
@@ -307,6 +339,9 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
   private admitted = 0;
   private turnedAway = 0;
   private recentWaitTicks = 0;
+  private wasteRecords = new Map<string, { intake: number; residue: number; landfillUsed: number }>();
+  private recycled = 0;
+  private landfilled = 0;
 
   constructor(facilities: ServiceFacilitySystem) {
     this.facilities = facilities;
@@ -345,6 +380,7 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
       }
     if (this.stays.some((stay) => !live.has(stay.facilityId))) this.stays = this.stays.filter((stay) => live.has(stay.facilityId));
     if (this.waiting.some((group) => !live.has(group.facilityId))) this.waiting = this.waiting.filter((group) => live.has(group.facilityId));
+    for (const id of [...this.wasteRecords.keys()]) if (!live.has(id)) this.wasteRecords.delete(id);
     if (changed) this.invalidate();
     else this.ensureFreshCache();
   }
@@ -534,6 +570,109 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
     return Math.round(definition.dispatchTurnaroundTicks / crew / fleet);
   }
 
+  /** A truck unloads at its own depot or recycling center (4R.5). */
+  deliverWaste(facilityId: string, cargo: number): boolean {
+    const facility = this.facilities.getFacility(facilityId);
+    if (!facility || facility.department !== "garbage" || !(cargo > 0)) return false;
+    this.wasteRecord(facilityId).intake += cargo;
+    return true;
+  }
+
+  private wasteRecord(facilityId: string): { intake: number; residue: number; landfillUsed: number } {
+    let record = this.wasteRecords.get(facilityId);
+    if (!record) {
+      record = { intake: 0, residue: 0, landfillUsed: 0 };
+      this.wasteRecords.set(facilityId, record);
+    }
+    return record;
+  }
+
+  /**
+   * One tick of linked waste operations. Each facility processes its own intake at
+   * its staffed rate: a depot fills its finite landfill, a recycling center
+   * diverts 60% and leaves residue. Residue, and the intake of a full depot, are
+   * hauled to the depot with the most room left. Returns the waste disposed of.
+   */
+  processWaste(): number {
+    if (this.wasteRecords.size === 0) return 0;
+    const facilities = this.facilities.listFacilities().filter((facility) => facility.department === "garbage");
+    let disposed = 0;
+    for (const facility of facilities) {
+      const record = this.wasteRecords.get(facility.id);
+      if (!record || record.intake <= 0) continue;
+      const definition = SERVICE_DEFINITIONS[facility.type];
+      const rate = this.view(facility).effectiveCapacity * definition.processingEfficiency;
+      if (facility.type === "recycling_center") {
+        const take = Math.min(record.intake, rate);
+        record.intake -= take;
+        record.residue += take * (1 - RECYCLING_RECOVERY_SHARE);
+        this.recycled += take * RECYCLING_RECOVERY_SHARE;
+        disposed += take * RECYCLING_RECOVERY_SHARE;
+      } else {
+        const take = Math.min(record.intake, rate, LANDFILL_VOLUME - record.landfillUsed);
+        if (take <= 0) continue;
+        record.intake -= take;
+        record.landfillUsed += take;
+        this.landfilled += take;
+        disposed += take;
+      }
+    }
+    for (const facility of facilities) {
+      const record = this.wasteRecords.get(facility.id);
+      if (!record) continue;
+      const landfillFull = facility.type !== "recycling_center" && record.landfillUsed >= LANDFILL_VOLUME;
+      const outbound = record.residue + (landfillFull ? record.intake : 0);
+      if (outbound <= 0) continue;
+      const destination = this.depotWithMostRoom(facilities, facility.id);
+      if (!destination) continue;
+      let haul = Math.min(TRANSFER_HAUL_PER_TICK, outbound);
+      const fromResidue = Math.min(haul, record.residue);
+      record.residue -= fromResidue;
+      haul -= fromResidue;
+      record.intake -= haul;
+      this.wasteRecord(destination).intake += fromResidue + haul;
+    }
+    return disposed;
+  }
+
+  private depotWithMostRoom(facilities: readonly ServiceFacility[], excludeId: string): string | null {
+    let best: string | null = null;
+    let bestRoom = 0;
+    for (const facility of facilities) {
+      if (facility.id === excludeId || facility.type === "recycling_center") continue;
+      const record = this.wasteRecords.get(facility.id);
+      const room = LANDFILL_VOLUME - (record?.landfillUsed ?? 0) - (record?.intake ?? 0);
+      if (room > bestRoom) {
+        best = facility.id;
+        bestRoom = room;
+      }
+    }
+    return best;
+  }
+
+  /** Waste unloaded or hauled but not yet disposed of. */
+  queuedWaste(): number {
+    let total = 0;
+    for (const record of this.wasteRecords.values()) total += record.intake + record.residue;
+    return total;
+  }
+
+  wasteView(facility: ServiceFacility): WasteFacilityView {
+    const record = this.wasteRecords.get(facility.id);
+    const recycles = facility.type === "recycling_center";
+    return Object.freeze({
+      intake: record?.intake ?? 0,
+      residue: record?.residue ?? 0,
+      landfillUsed: record?.landfillUsed ?? 0,
+      landfillVolume: facility.department === "garbage" && !recycles ? LANDFILL_VOLUME : 0,
+      recycles,
+    });
+  }
+
+  wasteTotals(): Readonly<{ recycled: number; landfilled: number; queued: number }> {
+    return Object.freeze({ recycled: this.recycled, landfilled: this.landfilled, queued: this.queuedWaste() });
+  }
+
   /** Ambulance intake (4R.2): a patient delivered to its healthcare facility waits for a staffed bed. */
   admitAmbulancePatient(facilityId: string, tick: number, severity: number): boolean {
     const facility = this.facilities.getFacility(facilityId);
@@ -639,6 +778,15 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
         turnedAway: this.turnedAway,
         recentWaitTicks: this.recentWaitTicks,
       }),
+      waste: Object.freeze({
+        facilities: Object.freeze(
+          [...this.wasteRecords.entries()]
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .map(([facilityId, record]) => Object.freeze({ facilityId, intake: record.intake, residue: record.residue, landfillUsed: record.landfillUsed })),
+        ),
+        recycled: this.recycled,
+        landfilled: this.landfilled,
+      }),
     });
   }
 
@@ -685,9 +833,31 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
       if (!Number.isFinite(healthcare.recentWaitTicks) || healthcare.recentWaitTicks < 0 || healthcare.recentWaitTicks > MAX_INTAKE_WAIT_TICKS)
         throw new Error("healthcare recentWaitTicks must be within 0..240");
     }
+    const wasteRecords = new Map<string, { intake: number; residue: number; landfillUsed: number }>();
+    const amount = (value: number, label: string, max = Number.MAX_VALUE): number => {
+      if (!Number.isFinite(value) || value < 0 || value > max) throw new Error(`waste ${label} must be a finite non-negative amount`);
+      return value;
+    };
+    if (snapshot.waste) {
+      for (const record of snapshot.waste.facilities) {
+        const facility = this.facilities.getFacility(record.facilityId);
+        if (!facility || facility.department !== "garbage") throw new Error(`waste logistics references a non-waste facility: ${record.facilityId}`);
+        if (wasteRecords.has(record.facilityId)) throw new Error(`duplicate waste record: ${record.facilityId}`);
+        wasteRecords.set(record.facilityId, {
+          intake: amount(record.intake, "intake"),
+          residue: amount(record.residue, "residue"),
+          landfillUsed: amount(record.landfillUsed, "landfillUsed", LANDFILL_VOLUME),
+        });
+      }
+      amount(snapshot.waste.recycled, "recycled");
+      amount(snapshot.waste.landfilled, "landfilled");
+    }
     this.records.clear();
     for (const [id, record] of next) this.records.set(id, record);
     this.lastShiftTick = snapshot.lastShiftTick;
+    this.wasteRecords = wasteRecords;
+    this.recycled = snapshot.waste?.recycled ?? 0;
+    this.landfilled = snapshot.waste?.landfilled ?? 0;
     this.stays = stays;
     this.waiting = waiting;
     this.admitted = healthcare?.admitted ?? 0;

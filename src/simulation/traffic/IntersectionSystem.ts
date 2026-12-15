@@ -768,7 +768,8 @@ export class IntersectionControlSystem {
         credit = 0;
         break;
       }
-      credit -= entry.travelerWeight;
+      // A vehicle within 1e-9 of the remaining credit is released; never leave a negative residue.
+      credit = Math.max(0, credit - entry.travelerWeight);
       queue.shift();
       released.push({ vehicleId: entry.vehicleId, movementId });
     }

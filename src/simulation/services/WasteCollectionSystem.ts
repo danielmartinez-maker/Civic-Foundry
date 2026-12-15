@@ -27,7 +27,24 @@ export type WasteCollectionSnapshot = Readonly<{
   jobAssignments: readonly (readonly [string, string])[];
 }>;
 
+/**
+ * 4R.5 linked waste logistics, installed by the live core only: trucks unload at
+ * their own facility, which processes its own queue. Without a policy all cargo
+ * joins one citywide processing queue (the V7 behavior).
+ */
+export type WasteLogisticsPolicy = Readonly<{
+  deliver(facilityId: string, cargo: number): boolean;
+  process(): number;
+  queued(): number;
+}>;
+
 export class WasteCollectionSystem {
+  private logistics: WasteLogisticsPolicy | null = null;
+
+  setLogisticsPolicy(policy: WasteLogisticsPolicy | null): void {
+    this.logistics = policy;
+  }
+
   readonly pickupThreshold = 6;
   readonly truckCapacity = 20;
   private readonly states = new Map<string, MutableWasteState>();
@@ -86,7 +103,8 @@ export class WasteCollectionSystem {
   applyJobs(jobs: readonly ServiceJob[], facilities: ServiceFacilitySystem, tick: number): void {
     for (const job of jobs.filter((item) => item.type === 'garbage_collection').sort((a, b) => a.id.localeCompare(b.id))) {
       if (job.status === 'completed' && this.cargoByJob.has(job.id)) {
-        this.processingQueue += this.cargoByJob.get(job.id) ?? 0;
+        const cargo = this.cargoByJob.get(job.id) ?? 0;
+        if (!(this.logistics && job.assignedFacilityId && this.logistics.deliver(job.assignedFacilityId, cargo))) this.processingQueue += cargo;
         this.cargoByJob.delete(job.id);
         this.jobByBuilding.delete(job.targetBuildingId);
       }
@@ -105,6 +123,12 @@ export class WasteCollectionSystem {
   }
 
   processQueue(facilities: ServiceFacilitySystem): number {
+    const disposed = this.logistics ? this.logistics.process() : 0;
+    this.processedTotal += disposed;
+    return disposed + this.processPooledQueue(facilities);
+  }
+
+  private processPooledQueue(facilities: ServiceFacilitySystem): number {
     if (this.processingQueue <= 0) return 0;
     let remainingCapacity = 0;
     for (const facility of facilities.listFacilities().filter((item) => item.department === 'garbage')) {
@@ -127,7 +151,7 @@ export class WasteCollectionSystem {
   }
 
   totalBacklog(): number {
-    return this.totalBuildingWaste() + this.processingQueue;
+    return this.totalBuildingWaste() + this.processingQueue + (this.logistics?.queued() ?? 0);
   }
 
   snapshot(): WasteCollectionSnapshot {

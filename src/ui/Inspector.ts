@@ -23,6 +23,13 @@ function institutionLines(
     const wait = Math.round(core.civicInstitutions.healthcareTotals().recentWaitTicks);
     return [`Beds: ${intake.occupiedBeds} of ${intake.beds} staffed beds in use`, `Intake: ${intake.waitingPatients} waiting · typical wait ${wait} ticks`];
   }
+  if (facility.department === 'garbage') {
+    const waste = core.civicInstitutions.wasteView(facility);
+    const queued = `Unloaded and waiting: ${Math.round(waste.intake)}`;
+    if (waste.recycles) return [queued, `Residue to haul to a landfill: ${Math.round(waste.residue)}`];
+    const fill = waste.landfillVolume > 0 ? Math.round((waste.landfillUsed / waste.landfillVolume) * 100) : 0;
+    return [queued, `Landfill: ${fill}% full${fill >= 100 ? ', hauling new waste to other depots' : ''}`];
+  }
   if (operations.classrooms > 0) {
     const pupils = Math.round(core.education.enrolledAt(facility.id));
     const classSize = operations.teachers > 0 ? Math.round(pupils / operations.teachers) : 0;
