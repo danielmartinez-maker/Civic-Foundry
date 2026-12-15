@@ -426,6 +426,239 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     restored.step(400);
     assert.deepEqual(serializeCore(restored), serializeCore(core));
   });
+
+  // Corruption tests for the persisted 3R payload (carried unchanged since V10
+  // into the current save version). hydrateCore builds a fresh core, so a
+  // rejected payload must throw without touching a pre-existing core, and the
+  // valid payload must still load afterwards (no leaked partial state).
+  type CurrentSave = ReturnType<typeof serializeCore>;
+
+  function jsonClone<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value)) as T;
+  }
+
+  function assertCorruptRejected(
+    core: SimulationCore,
+    payload: unknown,
+    valid: CurrentSave,
+    label = "corrupt payload",
+  ): void {
+    const before = JSON.stringify(serializeCore(core));
+    assert.throws(() => hydrateCore(payload), Error, label);
+    assert.equal(
+      JSON.stringify(serializeCore(core)),
+      before,
+      `${label}: failed hydration mutated the pre-existing core`,
+    );
+    assert.deepEqual(
+      serializeCore(hydrateCore(jsonClone(valid))),
+      valid,
+      `${label}: valid save must still load after a rejected payload`,
+    );
+  }
+
+  test("Save V21 rejects parking occupancy above capacity, negative, or fractional", () => {
+    const core = transportationCore();
+    const valid = serializeCore(core);
+    for (const occupied of [3, -1, 1.5]) {
+      const payload = jsonClone(valid);
+      const facility = payload.transportation3R.parking.facilities[0];
+      assert.ok(facility);
+      (facility as { occupied: unknown }).occupied = occupied;
+      assertCorruptRejected(core, payload, valid, `parking occupied=${occupied}`);
+    }
+  });
+
+  test("Save V21 rejects a parking reservation referencing a nonexistent facility", () => {
+    const core = transportationCore();
+    const valid = serializeCore(core);
+
+    const missingFacility = jsonClone(valid);
+    const reservations = missingFacility.transportation3R.parking
+      .reservations as unknown as Array<{ vehicleId: string; facilityId: string }>;
+    reservations.push({ vehicleId: "vehicle:corrupt", facilityId: "parking:missing" });
+    assertCorruptRejected(core, missingFacility, valid, "reservation references missing facility");
+
+    const emptyDestination = jsonClone(valid);
+    const facility = emptyDestination.transportation3R.parking.facilities[0];
+    assert.ok(facility);
+    (facility as { destinationId: unknown }).destinationId = "";
+    assertCorruptRejected(core, emptyDestination, valid, "facility with empty destinationId");
+  });
+
+  test("Save V21 rejects an incident referencing a nonexistent segment or lane", () => {
+    const core = transportationCore();
+    const valid = serializeCore(core);
+
+    const missingSegment = jsonClone(valid);
+    const segmentIncident = missingSegment.transportation3R.incidents.incidents[0];
+    assert.ok(segmentIncident);
+    (segmentIncident as { segmentId: unknown }).segmentId = "s:legacy:missing";
+    assertCorruptRejected(core, missingSegment, valid, "incident references missing segment");
+
+    const missingLane = jsonClone(valid);
+    const laneIncident = missingLane.transportation3R.incidents.incidents[0];
+    assert.ok(laneIncident);
+    (laneIncident as { laneIds: unknown }).laneIds = ["l:legacy:missing"];
+    assertCorruptRejected(core, missingLane, valid, "incident references missing lane");
+  });
+
+  test("Save V21 rejects a duplicate incident id", () => {
+    const core = transportationCore();
+    const valid = serializeCore(core);
+    const payload = jsonClone(valid);
+    const first = payload.transportation3R.incidents.incidents[0];
+    assert.ok(first);
+    const incidents = payload.transportation3R.incidents
+      .incidents as unknown as Array<Record<string, unknown>>;
+    incidents.push({ ...first });
+    assertCorruptRejected(core, payload, valid, "duplicate incident id");
+  });
+
+  test("Save V21 rejects an out-of-range signal control value", () => {
+    const core = transportationCore();
+    const junction = core.transportation3R.networkSnapshot().junctions[0];
+    assert.ok(junction);
+    core.transportation3R.intersections.setControlType(junction.id, "signal");
+    const valid = serializeCore(core);
+    assert.equal(valid.transportation3R.intersections.controls.length, 1);
+    for (const controlType of [99, "phase-99", null] as const) {
+      const payload = jsonClone(valid);
+      const control = payload.transportation3R.intersections.controls[0];
+      assert.ok(control);
+      (control as { controlType: unknown }).controlType = controlType;
+      assertCorruptRejected(core, payload, valid, `signal controlType=${String(controlType)}`);
+    }
+  });
+
+  test("Save V21 rejects a routing epoch that is not a safe integer", () => {
+    const core = transportationCore();
+    const valid = serializeCore(core);
+    for (const costEpoch of [1.5, 9007199254740992, "1", null] as const) {
+      const payload = jsonClone(valid);
+      (payload.transportation3R.dynamicRouting as { costEpoch: unknown }).costEpoch =
+        costEpoch;
+      assertCorruptRejected(core, payload, valid, `routing costEpoch=${String(costEpoch)}`);
+    }
+  });
+
+  test("Save V21 rejects string or null values in 3R numeric fields", () => {
+    const core = transportationCore();
+    const valid = serializeCore(core);
+    const movement = core.transportation3R.networkSnapshot().movements[0];
+    assert.ok(movement);
+    const junction = core.transportation3R.networkSnapshot().junctions[0];
+    assert.ok(junction);
+    const corruptions: ReadonlyArray<readonly [string, (payload: CurrentSave) => void]> = [
+      ["parking pricePerTrip string", (p) => {
+        const f = p.transportation3R.parking.facilities[0];
+        assert.ok(f);
+        (f as { pricePerTrip: unknown }).pricePerTrip = "3";
+      }],
+      ["parking capacity null", (p) => {
+        const f = p.transportation3R.parking.facilities[0];
+        assert.ok(f);
+        (f as { capacity: unknown }).capacity = null;
+      }],
+      ["incident capacityMultiplier string", (p) => {
+        const i = p.transportation3R.incidents.incidents[0];
+        assert.ok(i);
+        (i as { capacityMultiplier: unknown }).capacityMultiplier = "0.5";
+      }],
+      ["incident traversalPenaltyTicks null", (p) => {
+        const i = p.transportation3R.incidents.incidents[0];
+        assert.ok(i);
+        (i as { traversalPenaltyTicks: unknown }).traversalPenaltyTicks = null;
+      }],
+      ["incident startTick string", (p) => {
+        const i = p.transportation3R.incidents.incidents[0];
+        assert.ok(i);
+        (i as { startTick: unknown }).startTick = "0";
+      }],
+      ["routing travel time null", (p) => {
+        const record = p.transportation3R.dynamicRouting.state
+          .travelTimeTicksByCarriageway as Record<string, unknown>;
+        const key = Object.keys(record)[0];
+        assert.ok(key);
+        record[key] = null;
+      }],
+      ["routing congestion penalty null", (p) => {
+        const record = p.transportation3R.dynamicRouting.state
+          .congestionPenaltyTicksByCarriageway as Record<string, unknown>;
+        const key = Object.keys(record)[0];
+        assert.ok(key);
+        record[key] = null;
+      }],
+      ["routing travel time string", (p) => {
+        const record = p.transportation3R.dynamicRouting.state
+          .travelTimeTicksByCarriageway as Record<string, unknown>;
+        const key = Object.keys(record)[0];
+        assert.ok(key);
+        record[key] = "4";
+      }],
+      ["intersection service credit null", (p) => {
+        const credits = p.transportation3R.intersections
+          .serviceCredits as unknown as Array<{ movementId: string; credit: unknown }>;
+        credits.push({ movementId: movement.id, credit: null });
+      }],
+      ["intersection last stepped tick string", (p) => {
+        const ticks = p.transportation3R.intersections
+          .lastSteppedTicks as unknown as Array<{ junctionId: string; tick: unknown }>;
+        ticks.push({ junctionId: junction.id, tick: "5" });
+      }],
+    ];
+    for (const [label, corrupt] of corruptions) {
+      const payload = jsonClone(valid);
+      corrupt(payload);
+      assertCorruptRejected(core, payload, valid, label);
+    }
+  });
+
+  test("Save V21 rejects 1e400 (Infinity) numerics in the 3R payload", () => {
+    assert.equal(JSON.parse("1e400") as number, Infinity);
+    const core = transportationCore();
+    const valid = serializeCore(core);
+    const text = JSON.stringify(valid);
+    const carriagewayId = Object.keys(
+      valid.transportation3R.dynamicRouting.state.travelTimeTicksByCarriageway,
+    )[0];
+    assert.ok(carriagewayId);
+    assert.ok(text.includes(`"${carriagewayId}":4`), "travel-time JSON anchor must be present");
+    const parkingAnchor =
+      '"id":"parking:v10","destinationId":"building:destination","capacity":2,"occupied":1,"legal":true,"pricePerTrip":3';
+    assert.ok(text.includes(parkingAnchor), "parking JSON anchor must be present");
+    const corruptions: ReadonlyArray<readonly [string, string]> = [
+      [
+        "parking capacity 1e400",
+        text.replace(
+          parkingAnchor,
+          '"id":"parking:v10","destinationId":"building:destination","capacity":1e400,"occupied":1,"legal":true,"pricePerTrip":3',
+        ),
+      ],
+      [
+        "parking pricePerTrip 1e400",
+        text.replace(
+          parkingAnchor,
+          '"id":"parking:v10","destinationId":"building:destination","capacity":2,"occupied":1,"legal":true,"pricePerTrip":1e400',
+        ),
+      ],
+      [
+        "routing costEpoch 1e400",
+        text.replace(
+          '"dynamicRouting":{"costEpoch":1',
+          '"dynamicRouting":{"costEpoch":1e400',
+        ),
+      ],
+      [
+        "routing travel time 1e400",
+        text.replace(`"${carriagewayId}":4`, `"${carriagewayId}":1e400`),
+      ],
+    ];
+    for (const [label, corruptText] of corruptions) {
+      assert.ok(corruptText.includes("1e400"), `${label}: JSON anchor must be replaced`);
+      assertCorruptRejected(core, JSON.parse(corruptText) as unknown, valid, label);
+    }
+  });
 }
 
 // ---- V11 Civic Institutions persistence and migration.
