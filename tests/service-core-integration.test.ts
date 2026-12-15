@@ -287,6 +287,147 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     withStaff(clinicCity, clinicId, 14, 100, 39);
     assert.equal(clinic().vehiclesInService, 1, 'below 40% floor(1/2) is zero, so a single-vehicle clinic keeps its ambulance');
   });
+
+  test('4R performance budget: views are cached between shifts and recomputed at most once per facility per shift', () => {
+    const { core, stationId } = stationCity();
+    assert.equal(core.placeServiceFacility('police_station', 5, 7).ok, true);
+    assert.equal(core.placeServiceFacility('clinic', 7, 7).ok, true);
+    core.civicInstitutions.syncFacilities();
+    const institutions = core.civicInstitutions;
+    const facilities = core.services.listFacilities();
+    assert.equal(facilities.length, 3);
+    assert.equal(facilities[0]!.id, stationId);
+
+    // Recorded Phase 4R performance budget (tests/kernel-performance-evidence.md):
+    // deterministic work counts through the public view() API, never wall-clock.
+    // A counting wrapper on the public method observes every call, including
+    // internal callers (effectiveCapacity, departmentEffectiveness), because
+    // they dispatch through this.view. A new returned object is one view
+    // computation; a repeated identical object is a cache hit.
+    const started = performance.now();
+    const originalView = institutions.view.bind(institutions);
+    let viewCalls = 0;
+    let computations = 0;
+    const seenByFacility = new Map<string, Set<object>>();
+    institutions.view = (facility) => {
+      viewCalls++;
+      const view = originalView(facility);
+      let seen = seenByFacility.get(facility.id);
+      if (!seen) {
+        seen = new Set<object>();
+        seenByFacility.set(facility.id, seen);
+      }
+      if (!seen.has(view)) {
+        seen.add(view);
+        computations++;
+      }
+      return view;
+    };
+    const viewOf = (facilityId: string) => institutions.view(core.services.getFacility(facilityId)!);
+    const repeatViews = (ids: readonly string[], rounds: number) => {
+      const firstById = new Map<string, object>();
+      for (let round = 0; round < rounds; round++) {
+        for (const id of ids) {
+          const view = viewOf(id);
+          const first = firstById.get(id);
+          if (first === undefined) firstById.set(id, view);
+          else assert.strictEqual(view, first, `${id} view must be the cached object between shifts`);
+        }
+      }
+      return firstById;
+    };
+
+    // Epoch A (opening crews, before any shift): one computation per facility.
+    const idsA = facilities.map((facility) => facility.id);
+    const epochA = repeatViews(idsA, 10);
+    assert.equal(computations, 3, 'one view computation per facility before the first shift');
+    assert.ok(computations <= idsA.length, 'view computations exceed one per facility');
+    assert.equal(viewCalls, 30);
+    // Internal readers share the same cache: no new computations.
+    for (const id of idsA) {
+      assert.equal(core.services.effectiveCapacity(id), viewOf(id).effectiveCapacity);
+    }
+    assert.equal(core.services.fundingEffectiveness('fire'), institutions.departmentEffectiveness('fire'));
+    assert.equal(core.services.fundingEffectiveness('fire'), institutions.departmentEffectiveness('fire'));
+    assert.equal(computations, 3, 'internal capacity/department readers hit the cached views');
+    assert.equal(viewCalls, 37, 'internal readers plus the comparison views above: 30 + 3 + 3 + 1 department');
+    const callsBeforeShift = viewCalls;
+
+    // A due shift invalidates every cached view; the shift itself computes none.
+    assert.equal(institutions.advance(0, { unemployedResidents: 0 }), true);
+    assert.equal(viewCalls, callsBeforeShift, 'the shift advance computes no views');
+    const epochB = repeatViews(idsA, 10);
+    for (const id of idsA) assert.notStrictEqual(epochB.get(id), epochA.get(id), `${id} view must be recomputed after a shift`);
+    assert.equal(computations, 6, 'exactly one recomputation per facility after the shift');
+    assert.ok(computations - 3 <= idsA.length, 'view computations exceed one per facility per shift');
+
+    // A non-due advance is not a shift: cached objects survive it.
+    assert.equal(institutions.advance(10, { unemployedResidents: 0 }), false);
+    for (const id of idsA) assert.strictEqual(viewOf(id), epochB.get(id), `${id} view must survive a non-shift advance`);
+    assert.equal(computations, 6);
+
+    // The next due shift recomputes exactly once per facility again.
+    assert.equal(institutions.advance(25, { unemployedResidents: 0 }), true);
+    const epochC = repeatViews(idsA, 10);
+    for (const id of idsA) assert.notStrictEqual(epochC.get(id), epochB.get(id));
+    assert.equal(computations, 9);
+    assert.equal(viewCalls, 100);
+
+    // A facility change (placement bumps the facility revision) invalidates
+    // the cache even without a shift: the next view is a new object whose
+    // values are unchanged, because no record changed.
+    assert.equal(core.placeServiceFacility('elementary_school', 9, 7).ok, true);
+    const schoolId = core.services.listFacilities().map((facility) => facility.id).find((id) => id !== stationId && !idsA.includes(id))!;
+    const afterPlacement = viewOf(stationId);
+    assert.notStrictEqual(afterPlacement, epochC.get(stationId), 'placement must invalidate cached views');
+    assert.deepEqual(afterPlacement, epochC.get(stationId), 'placement alone changes no institution record');
+    // Placement synchronises the service fleet, which reads each existing
+    // facility once: three recomputations, then this view is a cache hit.
+    assert.equal(computations, 12, 'placement recomputes each existing facility exactly once');
+    assert.equal(viewCalls, 104);
+    // Documented exception: a facility placed since the last sync has no
+    // record yet, so its opening-crew view is computed per call, not cached.
+    assert.notStrictEqual(viewOf(schoolId), viewOf(schoolId), 'an unsynced facility view is not cached');
+    assert.equal(computations, 14);
+    assert.equal(viewCalls, 106);
+
+    // Syncing the new facility creates its record and invalidates once more;
+    // from then on the bound is again one computation per facility.
+    institutions.syncFacilities();
+    const idsD = core.services.listFacilities().map((facility) => facility.id);
+    assert.equal(idsD.length, 4);
+    const computationsBeforeD = computations;
+    const epochD = repeatViews(idsD, 10);
+    assert.notStrictEqual(epochD.get(stationId), afterPlacement, 'sync after placement must invalidate');
+    assert.equal(computations - computationsBeforeD, 4, 'one computation per facility after the facility change');
+    assert.ok(computations - computationsBeforeD <= idsD.length, 'view computations exceed one per facility');
+    assert.equal(computations, 18);
+    assert.equal(viewCalls, 146);
+
+    // Restoring records is the remaining invalidation path.
+    const snapshot = institutions.snapshot();
+    const staffBefore = epochD.get(stationId) as { staff: number };
+    institutions.restore({
+      ...snapshot,
+      facilities: snapshot.facilities.map((record) =>
+        record.facilityId === stationId ? { ...record, staff: record.staff - 1 } : record,
+      ),
+    });
+    const afterRestore = viewOf(stationId);
+    assert.notStrictEqual(afterRestore, epochD.get(stationId), 'restore must invalidate cached views');
+    assert.equal(afterRestore.staff, staffBefore.staff - 1);
+    assert.equal(computations, 19);
+    assert.equal(viewCalls, 147);
+    assert.strictEqual(viewOf(stationId), afterRestore, 'the restored view is cached again');
+
+    console.log('# CIVIC4R_VIEW_BUDGET', JSON.stringify({
+      seed: 21,
+      facilities: 4,
+      viewCalls,
+      viewComputations: computations,
+      elapsedMs: Number((performance.now() - started).toFixed(2)),
+    }));
+  });
 }
 
 // ---- 4R.2 healthcare intake and 4R.3 school classrooms.
