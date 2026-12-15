@@ -1412,6 +1412,76 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal(core.realEstate.ledgerTotalCents(),0,'the ledger stays zero-sum');
   });
 
+  test('7R.6 a V22 project without a live commitment is rejected, however its balances are forged',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const save=serializeCore(core);
+    type ForgeSave={developmentMarket:{commitments:{awardId:string}[]};developmentFinance:{projects:{awardId:string;developerId:string;postedDrawCents:number;postedInterestCents:number}[]};realEstate:{owners:{ownerId:string;constructionDebtCents:number}[]}};
+    const target=save.developmentFinance.projects.find((project)=>project.postedDrawCents+project.postedInterestCents>0)!;
+    assert.ok(target,'a mid-build project carries the balances to forge');
+    assert.ok(target.postedDrawCents>0,'the mid-build project has posted draws to lower');
+    const withoutCommitment=(forged:ForgeSave)=>{forged.developmentMarket.commitments=forged.developmentMarket.commitments.filter((commitment)=>commitment.awardId!==target.awardId);};
+    const forgedProject=(forged:ForgeSave)=>forged.developmentFinance.projects.find((project)=>project.awardId===target.awardId)!;
+    const adjustDebt=(forged:ForgeSave,delta:number)=>{
+      const owner=forged.realEstate.owners.find((item)=>item.ownerId===target.developerId)!;
+      owner.constructionDebtCents+=delta;
+    };
+    const noLiveCommitment=new RegExp(`project ${target.awardId.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')} has no live developer commitment`);
+    // Deleting the commitment alone: the balances still equal the progress targets and
+    // the debt still matches them, so only the missing commitment condemns the save.
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      withoutCommitment(forged);
+      assert.throws(()=>hydrateCore(forged),noLiveCommitment);
+    }
+    // Deleting the commitment and zeroing the project's posted balances and its share
+    // of construction debt, to hide the debt entirely.
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      withoutCommitment(forged);
+      const project=forgedProject(forged);
+      adjustDebt(forged,-(project.postedDrawCents+project.postedInterestCents));
+      project.postedDrawCents=0; project.postedInterestCents=0;
+      assert.throws(()=>hydrateCore(forged),noLiveCommitment);
+    }
+    // Deleting the commitment and lowering the posted balance by one cent, inside what
+    // the old bound for non-live projects allowed, with the debt adjusted to match.
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      withoutCommitment(forged);
+      forgedProject(forged).postedDrawCents-=1;
+      adjustDebt(forged,-1);
+      assert.throws(()=>hydrateCore(forged),noLiveCommitment);
+    }
+    // Deleting every commitment and zeroing every posted balance and construction debt.
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      forged.developmentMarket.commitments=[];
+      for(const project of forged.developmentFinance.projects){project.postedDrawCents=0;project.postedInterestCents=0;}
+      for(const owner of forged.realEstate.owners)owner.constructionDebtCents=0;
+      assert.throws(()=>hydrateCore(forged),/has no live developer commitment/);
+    }
+  });
+
+  test('7R.6 every tick of a bulldozing construction boom hydrates under the strict V22 rules',()=>{
+    const core=buildBoundaryConnectedMixedUseCity();
+    let bulldozed=0;
+    for(let stepped=0;stepped<400;stepped++){
+      core.step(1);
+      if(core.clock.tick===200){
+        const target=core.developmentFinance.snapshot().projects.find((project)=>project.postedDrawCents+project.postedInterestCents>0)!;
+        const commitment=core.developerMarket.listCommitments().find((item)=>item.awardId===target.awardId)!;
+        const building=core.buildings.list().find((item)=>core.buildings.getV2At(item.x,item.y)?.id===commitment.buildingId)!;
+        assert.deepEqual(core.bulldozeAt(building.x,building.y),{ok:true,kind:'building'});
+        bulldozed+=1;
+      }
+      const save=serializeCore(core);
+      const restored=hydrateCore(structuredClone(save));
+      assert.deepEqual(serializeCore(restored),save,`tick ${core.clock.tick}: the save hydrates and round-trips under the strict V22 rules`);
+    }
+    assert.equal(bulldozed,1,'the mid-build bulldoze happened inside the window');
+    assert.equal(core.clock.tick,400,'the old lingering window (ticks 337-399) was serialized at every tick');
+  });
+
 }
 
 // ---- 7R slice 5: planning and approval (7R.8).

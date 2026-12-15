@@ -967,22 +967,24 @@ export function serializeCoreV22(
  * A genuine V22 save carries, on every development finance project, the posted draw and
  * interest balances in integer cents, and on every ledger owner the construction debt
  * sub-account those postings accrued to. Every value must be a present, non-negative
- * safe integer; posted balances must not exceed their completion loan targets and, for
- * every live project (one whose award still has a developer-market commitment), must
+ * safe integer; posted balances must not exceed their completion loan targets and must
  * equal the targets at the most recent registry pass at or before the save tick that
  * the project's tick and progress allow. There is no wholly-unposted exemption: a V21
  * save migrates by posting that catch-up during hydration (see hydrateCoreV22), so
- * every genuine V22 save, migrated or native, already carries it. A project that is
- * no longer live carries the balances frozen at its last posted pass, so it must not
- * exceed the target at the most recent pass; and each owner's construction debt must
- * equal exactly the sum of its open projects' posted balances. Every live project is
- * also cross-checked against its developer-market commitment before any of that: its
- * start tick is the commitment's award tick, its developer is the commitment's
- * developer, its completion tick is the commitment's completion tick plus the pro
- * forma's boom delay ticks (the schedule a construction boom stretches), its pro forma
- * schedule spans start to completion, and a developer with posted balances exists as
- * a ledger owner. All of this is checked here against the raw input before any
- * candidate core state is built, so a forged save throws without committing anything.
+ * every genuine V22 save, migrated or native, already carries it. Every project must
+ * also have a live developer-market commitment: on the live core a commitment settles
+ * its project at release time, in the same tick, so no genuine save can contain a
+ * project whose commitment is gone, and a save that deletes the commitment (with or
+ * without zeroing the balances and construction debt to hide them) is rejected by
+ * name. Each owner's construction debt must equal exactly the sum of its open
+ * projects' posted balances. Every project is also cross-checked against its
+ * developer-market commitment before any of that: its start tick is the commitment's
+ * award tick, its developer is the commitment's developer, its completion tick is the
+ * commitment's completion tick plus the pro forma's boom delay ticks (the schedule a
+ * construction boom stretches), its pro forma schedule spans start to completion, and
+ * a developer with posted balances exists as a ledger owner. All of this is checked
+ * here against the raw input before any candidate core state is built, so a forged
+ * save throws without committing anything.
  */
 function validateV22PostedBalances(
   developmentFinance: unknown,
@@ -1112,19 +1114,20 @@ function validateV22PostedBalances(
       );
     constructionByOwner.set(raw.ownerId, value);
   }
-  // Cross-check every live project against its developer-market commitment, and
-  // against the ledger, before trusting any of its own fields: the posted targets
-  // above are derived from the project's pro forma and start tick, so a forged
-  // project that disagrees with the commitment the building is actually being built
-  // under must be rejected here, with the mismatched field named. A project whose
-  // commitment has already been released or cancelled is no longer live and is
-  // awaiting repayment of its frozen balances, so it has no commitment to check
-  // against. The completion check allows for a construction boom: underwrite sets the
-  // project completion to the commitment completion plus the pro forma delay ticks,
-  // and the schedule to the commitment duration plus those same delay ticks.
+  // Cross-check every project against its developer-market commitment, and against
+  // the ledger, before trusting any of its own fields: the posted targets above are
+  // derived from the project's pro forma and start tick, so a forged project that
+  // disagrees with the commitment the building is actually being built under must be
+  // rejected here, with the mismatched field named. A project with no live commitment
+  // cannot occur in a genuine save — release-time settlement removes the project in
+  // the tick its commitment leaves — so its absence is rejected by name rather than
+  // bound-checked. The completion check allows for a construction boom: underwrite
+  // sets the project completion to the commitment completion plus the pro forma delay
+  // ticks, and the schedule to the commitment duration plus those same delay ticks.
   for (const posting of projectPostings) {
     const commitment = commitmentsByAwardId.get(posting.awardId);
-    if (!commitment) continue;
+    if (!commitment)
+      throw new Error(`invalid development finance project ${posting.awardId} has no live developer commitment`);
     if (posting.startTick !== commitment.awardTick)
       throw new Error(`invalid development finance project ${posting.awardId} startTick ${posting.startTick} does not match commitment awardTick ${commitment.awardTick}`);
     if (posting.developerId !== commitment.developerId)
@@ -1139,21 +1142,15 @@ function validateV22PostedBalances(
     )
       throw new Error(`construction finance developer ${posting.developerId} for project ${posting.awardId} is not a real estate owner`);
   }
-  // No wholly-unposted exemption: a save that zeroes every posted balance and every
-  // construction debt while a live project is past its start is a forgery, not a
-  // migration, because the V21 -> V22 migration posts the catch-up at load. Every live
-  // project must therefore carry exactly the targets at the most recent registry
-  // pass; a project that is no longer live froze at an earlier pass and must carry no
-  // more than the most recent pass's targets.
+  // No wholly-unposted exemption and no bound-only tier: a save that zeroes every
+  // posted balance and every construction debt while a project is past its start is a
+  // forgery, not a migration, because the V21 -> V22 migration posts the catch-up at
+  // load. Every project — each now known to hold a live commitment — must therefore
+  // carry exactly the targets at the most recent registry pass.
   for (const posting of projectPostings) {
-    const live = commitmentsByAwardId.has(posting.awardId);
     if (
-      (live &&
-        (posting.postedDrawCents !== posting.progressDrawCents ||
-          posting.postedInterestCents !== posting.progressInterestCents)) ||
-      (!live &&
-        (posting.postedDrawCents > posting.progressDrawCents ||
-          posting.postedInterestCents > posting.progressInterestCents))
+      posting.postedDrawCents !== posting.progressDrawCents ||
+      posting.postedInterestCents !== posting.progressInterestCents
     )
       throw new Error(
         `invalid development finance posted balance inconsistent with project progress at tick ${tick}`,
@@ -1205,6 +1202,11 @@ export function hydrateCoreV22(input: unknown): SimulationCore {
       migrated.developerMarket.listCommitments().map((commitment) => commitment.awardId),
     );
     migrated.developmentFinance.advance(lastPassTick, migrated.realEstate, liveAwardIds);
+    // A V21 save taken under the old pass-only settlement can hold a project whose
+    // commitment already left, at zero posted balances: settle it now, at load, so the
+    // migrated core is the strict-valid state a native V22 run carries and re-saving
+    // it before the next registry pass cannot resurrect the orphan.
+    migrated.developmentFinance.reconcile(liveAwardIds, tick, migrated.realEstate);
     return migrated;
   }
   if (input.gameVersion !== "0.22.0-construction-ledger")
