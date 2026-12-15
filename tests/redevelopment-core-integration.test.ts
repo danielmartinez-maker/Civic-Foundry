@@ -79,6 +79,12 @@ test('SimulationCore sends safeguarded occupied residential redevelopment throug
   assert.ok(core.buildings.residentialCapacity() >= core.population.population, 'remaining occupied stock must absorb current population');
   const committedBuildingIds = new Set(core.developerMarket.listCommitments().map((commitment) => commitment.buildingId));
   assert.ok(replacements.every((replacement) => committedBuildingIds.has(replacement.id)), 'active redevelopment must retain its authoritative developer commitment');
+
+  // 7R.9: every redevelopment that started passed the unit safeguards and was settled.
+  const safeguards = core.redevelopmentSafeguards.summary();
+  assert.ok(safeguards.approved >= replacements.length, 'each started redevelopment is a settled displacement case');
+  for (const replacement of replacements) assert.ok(core.displacementCaseAt(replacement.x, replacement.y), 'the inspector can find the displacement case');
+  assert.equal(core.realEstate.ledgerTotalCents(), 0, 'relocation aid and buyouts keep the property ledger balanced');
 });
 
 test('SimulationCore redevelopment diagnostics block a building while its prior developer commitment is active', () => {

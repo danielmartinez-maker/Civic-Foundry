@@ -70,7 +70,9 @@
 
 **Save V11** — Civic Institutions persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
 
-**Save V18** — current persistence envelope (`saveVersion: 18`, `gameVersion: 0.18.0-planning`): Save V17 plus `planning`, the 7R planning applications, permits and approvals.
+**Save V19** — current persistence envelope (`saveVersion: 19`, `gameVersion: 0.19.0-redevelopment`): Save V18 plus `redevelopmentSafeguards`, the 7R displacement checks, relocation aid and buyouts.
+
+**Save V18** — Save V17 plus `planning`, the 7R planning applications, permits and approvals.
 
 **Save V17** — Save V16 plus `developmentFinance`, the 7R project pro formas, construction lenders and contractor crews.
 

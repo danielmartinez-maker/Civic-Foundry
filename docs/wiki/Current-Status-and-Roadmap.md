@@ -92,7 +92,7 @@ Still to come: taxi, trolleybus, tram and rail service variants, ferries, and st
 All six 6R slices are in place and awaiting the phase acceptance review.
 
 ### 7R — Real Estate Capitalism
-**In progress.** The first slice is implemented in the live core:
+**Implemented, awaiting the phase acceptance review.** All slices are in the live core:
 
 - Ownership (7R.1): every parcel holder is a registered owner: household, landlord, developer, firm, institutional investor or government. Property transfers post to a balanced ledger in integer cents: the buyer pays the price and a 1% transfer tax, lenders finance the shortfall, and sellers repay debt from the proceeds.
 - Housing units (7R.2): residential buildings hold weighted units by type and quality. Each unit is owner-occupied, rented, listed for rent, listed for sale, vacant or unavailable, and never more than one of these.
@@ -108,7 +108,10 @@ All six 6R slices are in place and awaiting the phase acceptance review.
 - Planning and approval (7R.8): every project passes concept, a zoning check or variance hearing, planning review and permit before financing closes and construction starts. Small by-right homes get administrative approval. The density bonus and the permitting reduction policies speed approvals up. Unused permits lapse.
 - Save V18 migrates with no applications.
 
-Still to come: generalized redevelopment safeguards (7R.9), plus posting construction finance to the property ledger. Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
+- Redevelopment safeguards (7R.9): replacing an occupied residential building needs room elsewhere for every displaced household, affordable rentals for the protected lower-income renters, and no net loss of homes. The developer pays renters three months of rent in relocation aid and buys owners out at 110% of asking, paying off their mortgages. The inspector shows each case.
+- Save V19 migrates with no cases.
+
+Still to come: posting construction finance to the property ledger. Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for signal timing and per-street curb regulation.
 

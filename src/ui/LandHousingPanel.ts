@@ -16,7 +16,10 @@ const titleCase = (value: string): string => value.split('-').map((part) => part
 const average = (values: readonly number[]): number => values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
 /** 7R: the city's housing units, owners and property transfers. */
-export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number; markets?: PropertyMarketsView; mortgages?: MortgagesView; development?: DevelopmentFinanceView; planning?: PlanningView }>;
+export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number; markets?: PropertyMarketsView; mortgages?: MortgagesView; development?: DevelopmentFinanceView; planning?: PlanningView; redevelopment?: RedevelopmentView }>;
+
+/** 7R.9: redevelopment safeguards and what displaced households were paid. */
+export type RedevelopmentView = Readonly<{ approved: number; blocked: Readonly<Record<'relocation-capacity' | 'lower-income-protection' | 'net-loss-of-homes', number>>; displacedRenters: number; displacedOwners: number; assistancePaid: number; buyoutsPaid: number }>;
 
 /** 7R.8: applications moving through the planning stages. */
 export type PlanningView = Readonly<{ applications: number; byStage: Readonly<Record<PlanningStage, number>>; variances: number; expired: number; started: number; financingFailed: number }>;
@@ -133,6 +136,12 @@ export class LandHousingPanel {
         const stages = PLANNING_STAGES.filter((stage) => planning.byStage[stage] > 0).map((stage) => `${planning.byStage[stage]} ${PLANNING_STAGE_LABELS[stage].toLowerCase()}`).join(' · ');
         rows.push(['Planning applications', `${planning.applications} open${stages ? ` · ${stages}` : ''}`]);
         rows.push(['Permits', `${planning.started} built · ${planning.variances} variances · ${planning.financingFailed} financing failures · ${planning.expired} lapsed`]);
+      }
+      const redevelopment = realEstate.redevelopment;
+      if (redevelopment) {
+        const blocked = redevelopment.blocked;
+        rows.push(['Redevelopment safeguards', `${redevelopment.approved} allowed · ${blocked['relocation-capacity']} no room to relocate · ${blocked['lower-income-protection']} too few affordable rentals · ${blocked['net-loss-of-homes']} fewer homes`]);
+        rows.push(['Displacement', `${redevelopment.displacedRenters} renters · ${redevelopment.displacedOwners} owners · ${money(redevelopment.assistancePaid)} relocation aid · ${money(redevelopment.buyoutsPaid)} buyouts`]);
       }
       const development = realEstate.development;
       if (development) {

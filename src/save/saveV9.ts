@@ -11,7 +11,7 @@ import type { TransportationIncidentSnapshot } from '../simulation/transportatio
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import { RealEstateRegistry, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { RealEstateRegistry, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -812,5 +812,46 @@ export function hydrateCoreV18(input: unknown): SimulationCore {
     gameVersion: "0.17.0-development-finance",
   });
   core.planning.restore(planning);
+  return core;
+}
+
+// ---- Save V19: 7R.9 redevelopment and displacement safeguards.
+export type SaveV19 = Omit<SaveV18, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 19;
+    gameVersion: "0.19.0-redevelopment";
+    redevelopmentSafeguards: RedevelopmentSnapshot;
+  }>;
+
+export function serializeCoreV19(
+  core: SimulationCore,
+  baseV18: SaveV18 = serializeCoreV18(core),
+): SaveV19 {
+  return Object.freeze({
+    ...baseV18,
+    saveVersion: 19,
+    gameVersion: "0.19.0-redevelopment",
+    redevelopmentSafeguards: core.redevelopmentSafeguards.snapshot(),
+  });
+}
+
+/**
+ * Loads V19, or migrates any older save with an empty redevelopment record: no past
+ * displacement is invented, and redevelopments from the migration on are screened and settled.
+ */
+export function hydrateCoreV19(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 19) return hydrateCoreV18(input);
+  if (input.gameVersion !== "0.19.0-redevelopment")
+    throw new Error("invalid V19 game version");
+  if (!isRecord(input.redevelopmentSafeguards))
+    throw new Error("redevelopmentSafeguards must be an object");
+  const save = input as unknown as SaveV19;
+  const { redevelopmentSafeguards, ...withoutSafeguards } = save;
+  const core = hydrateCoreV18({
+    ...withoutSafeguards,
+    saveVersion: 18,
+    gameVersion: "0.18.0-planning",
+  });
+  core.redevelopmentSafeguards.restore(redevelopmentSafeguards);
   return core;
 }

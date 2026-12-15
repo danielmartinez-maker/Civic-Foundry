@@ -434,6 +434,22 @@ export class RealEstateRegistry {
     }
   }
 
+  /**
+   * 7R.9: an owner pays households (relocation assistance or a buyout). Lenders finance any
+   * shortfall as the owner's debt, as they do for property purchases.
+   */
+  payHouseholds(ownerId: string, amount: number): void {
+    const owner = this.owners.get(ownerId);
+    if (!owner) throw new Error(`unknown property owner: ${ownerId}`);
+    const cents = Math.max(0, Math.round(amount));
+    const shortfall = Math.max(0, cents - owner.cash);
+    if (shortfall > 0) {
+      this.move('lenders', owner, shortfall);
+      owner.debt += shortfall;
+    }
+    this.move(owner, 'households', cents);
+  }
+
   /** 7R.5: lenders fund a household mortgage; households repay lenders. */
   lendToHouseholds(amount: number): void {
     this.move('lenders', 'households', Math.max(0, Math.round(amount)));
@@ -861,6 +877,18 @@ export class MortgageBook {
     const outstanding = this.loans.reduce((sum, loan) => sum + loan.balance, 0);
     const averageRate = outstanding === 0 ? 0 : this.loans.reduce((sum, loan) => sum + loan.rate * loan.balance, 0) / outstanding / RATE_SCALE;
     return Object.freeze({ activeLoans: this.loans.length, outstanding: outstanding / 100, averageRate, originated: this.originated, originatedVolume: this.originatedVolume / 100, cashPurchases: this.cashPurchases, rejectedApplications: Object.freeze({ ...this.rejected }), interestPaid: this.interestPaid / 100, principalRepaid: this.principalRepaid / 100, prepaid: this.prepaid });
+  }
+
+  /** 7R.9: owner-occupants bought out of a building repay every loan on it. Returns the loans repaid. */
+  payOffBuilding(buildingId: string, ledger: RealEstateRegistry): number {
+    const loans = this.loans.filter((loan) => loan.buildingId === buildingId);
+    for (const loan of loans) {
+      ledger.repayLenders(loan.balance);
+      this.principalRepaid += loan.balance;
+      this.prepaid += 1;
+    }
+    this.loans = this.loans.filter((loan) => loan.buildingId !== buildingId);
+    return loans.length;
   }
 
   /** Total outstanding household mortgage debt, in cents. */
@@ -1338,4 +1366,130 @@ function stageAt(entitlement: Entitlement, tick: number): PlanningStage {
   if (tick < entitlement.reviewTick) return 'planning-review';
   if (tick < entitlement.permitTick) return 'permit';
   return 'financing';
+}
+
+// ---- 7R.9 Redevelopment and displacement safeguards.
+import { REDEVELOPMENT_RULES } from '../../data/economy.ts';
+
+export type RedevelopmentBlock = 'relocation-capacity' | 'lower-income-protection' | 'net-loss-of-homes';
+/** What a redevelopment would displace, and what the rest of the city can absorb. */
+export type DisplacementCheck = Readonly<{
+  displacedRenters: number;
+  displacedOwners: number;
+  replacementUnits: number;
+  openHomesElsewhere: number;
+  affordableRentalsElsewhere: number;
+  lowerIncomeRenterShare: number;
+  lowerIncomeProtection: number;
+}>;
+type DisplacementCase = { tick: number; buildingId: string; awardId: string; displacedRenters: number; displacedOwners: number; assistance: number; buyouts: number; loansRepaid: number };
+export type RedevelopmentSnapshot = Readonly<{
+  cases: readonly Readonly<DisplacementCase>[];
+  approved: number;
+  blocked: Readonly<Record<RedevelopmentBlock, number>>;
+  displacedRenters: number;
+  displacedOwners: number;
+  assistancePaid: number;
+  buyoutsPaid: number;
+}>;
+const REDEVELOPMENT_BLOCKS: readonly RedevelopmentBlock[] = Object.freeze(['relocation-capacity', 'lower-income-protection', 'net-loss-of-homes']);
+
+/**
+ * The unit-level safeguard a redevelopment fails first, if any. Displaced households must fit in
+ * homes open elsewhere; the lower-income share of displaced renters, scaled by the protection
+ * policy, must fit in rentals they can afford; and a residential replacement may not hold fewer
+ * homes than it displaces.
+ */
+export function redevelopmentBlock(check: DisplacementCheck): RedevelopmentBlock | undefined {
+  const displaced = check.displacedRenters + check.displacedOwners;
+  if (displaced === 0) return undefined;
+  if (check.openHomesElsewhere < displaced * REDEVELOPMENT_RULES.relocationCoverage) return 'relocation-capacity';
+  const lowerIncomeRenters = Math.ceil(check.displacedRenters * check.lowerIncomeRenterShare * check.lowerIncomeProtection);
+  if (check.affordableRentalsElsewhere < lowerIncomeRenters) return 'lower-income-protection';
+  if (check.replacementUnits < displaced) return 'net-loss-of-homes';
+  return undefined;
+}
+
+/**
+ * 7R.9 redevelopment record. The live core checks every redevelopment award against the unit
+ * safeguards before planning; when one starts, the developer pays displaced renters' relocation
+ * assistance and buys owner-occupants out, their mortgages are repaid, and the case is recorded.
+ */
+export class RedevelopmentSafeguards {
+  private cases: DisplacementCase[] = [];
+  private approved = 0;
+  private blocked: Record<RedevelopmentBlock, number> = { 'relocation-capacity': 0, 'lower-income-protection': 0, 'net-loss-of-homes': 0 };
+  private displacedRenters = 0;
+  private displacedOwners = 0;
+  private assistancePaid = 0;
+  private buyoutsPaid = 0;
+
+  /** Checks one award; a blocked award is counted and must not proceed. */
+  screen(check: DisplacementCheck): RedevelopmentBlock | undefined {
+    const block = redevelopmentBlock(check);
+    if (block) this.blocked[block] += 1;
+    return block;
+  }
+
+  /**
+   * Settles a redevelopment that starts construction: assistance of months of posted rent per
+   * displaced renter, a buyout above asking per owner-occupied home, and payoff of the building's
+   * mortgages. All amounts move through the property ledger, which stays balanced.
+   */
+  settle(input: Readonly<{ tick: number; buildingId: string; awardId: string; developerId: string; displacedRenters: number; displacedOwners: number; postedRent: number; askingPrice: number }>, ledger: RealEstateRegistry, mortgages: MortgageBook): void {
+    if (ledger.kindOf(input.developerId) === undefined) ledger.registerOwner(input.developerId, 'developer');
+    const assistance = Math.round(input.displacedRenters * input.postedRent * REDEVELOPMENT_RULES.assistanceMonths * 100);
+    const buyouts = Math.round(input.displacedOwners * input.askingPrice * (1 + REDEVELOPMENT_RULES.buyoutPremium) * 100);
+    if (assistance + buyouts > 0) ledger.payHouseholds(input.developerId, assistance + buyouts);
+    const loansRepaid = input.displacedOwners > 0 ? mortgages.payOffBuilding(input.buildingId, ledger) : 0;
+    this.cases.push({ tick: input.tick, buildingId: input.buildingId, awardId: input.awardId, displacedRenters: input.displacedRenters, displacedOwners: input.displacedOwners, assistance, buyouts, loansRepaid });
+    if (this.cases.length > REDEVELOPMENT_RULES.casesKept) this.cases.splice(0, this.cases.length - REDEVELOPMENT_RULES.casesKept);
+    this.approved += 1;
+    this.displacedRenters += input.displacedRenters;
+    this.displacedOwners += input.displacedOwners;
+    this.assistancePaid += assistance;
+    this.buyoutsPaid += buyouts;
+  }
+
+  latestCase(): Readonly<DisplacementCase> | undefined {
+    const last = this.cases.at(-1);
+    return last ? Object.freeze({ ...last }) : undefined;
+  }
+
+  caseFor(awardId: string): Readonly<DisplacementCase> | undefined {
+    const found = this.cases.find((item) => item.awardId === awardId);
+    return found ? Object.freeze({ ...found }) : undefined;
+  }
+
+  summary(): Readonly<{ approved: number; blocked: Readonly<Record<RedevelopmentBlock, number>>; displacedRenters: number; displacedOwners: number; assistancePaid: number; buyoutsPaid: number }> {
+    return Object.freeze({ approved: this.approved, blocked: Object.freeze({ ...this.blocked }), displacedRenters: this.displacedRenters, displacedOwners: this.displacedOwners, assistancePaid: this.assistancePaid / 100, buyoutsPaid: this.buyoutsPaid / 100 });
+  }
+
+  snapshot(): RedevelopmentSnapshot {
+    return { cases: this.cases.map((item) => ({ ...item })), approved: this.approved, blocked: { ...this.blocked }, displacedRenters: this.displacedRenters, displacedOwners: this.displacedOwners, assistancePaid: this.assistancePaid, buyoutsPaid: this.buyoutsPaid };
+  }
+
+  restore(snapshot: RedevelopmentSnapshot): void {
+    const count = (value: unknown, label: string): number => {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`invalid redevelopment ${label}`);
+      return value;
+    };
+    if (!snapshot || !Array.isArray(snapshot.cases) || typeof snapshot.blocked !== 'object' || snapshot.blocked === null) throw new Error('invalid redevelopment snapshot');
+    if (snapshot.cases.length > REDEVELOPMENT_RULES.casesKept) throw new Error('invalid redevelopment cases');
+    const cases = (snapshot.cases as readonly Readonly<DisplacementCase>[]).map((raw) => {
+      if (typeof raw?.buildingId !== 'string' || typeof raw.awardId !== 'string') throw new Error('invalid redevelopment case');
+      return { tick: count(raw.tick, 'case tick'), buildingId: raw.buildingId, awardId: raw.awardId, displacedRenters: count(raw.displacedRenters, 'case renters'), displacedOwners: count(raw.displacedOwners, 'case owners'), assistance: count(raw.assistance, 'case assistance'), buyouts: count(raw.buyouts, 'case buyouts'), loansRepaid: count(raw.loansRepaid, 'case loans') };
+    });
+    const blocked = { 'relocation-capacity': 0, 'lower-income-protection': 0, 'net-loss-of-homes': 0 } as Record<RedevelopmentBlock, number>;
+    for (const block of REDEVELOPMENT_BLOCKS) blocked[block] = count(snapshot.blocked[block], `blocks ${block}`);
+    const approved = count(snapshot.approved, 'approved');
+    if (cases.length > approved) throw new Error('invalid redevelopment counts');
+    this.cases = cases;
+    this.approved = approved;
+    this.blocked = blocked;
+    this.displacedRenters = count(snapshot.displacedRenters, 'displaced renters');
+    this.displacedOwners = count(snapshot.displacedOwners, 'displaced owners');
+    this.assistancePaid = count(snapshot.assistancePaid, 'assistance');
+    this.buyoutsPaid = count(snapshot.buyoutsPaid, 'buyouts');
+  }
 }
