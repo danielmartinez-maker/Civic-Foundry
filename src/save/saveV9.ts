@@ -12,7 +12,8 @@ import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFa
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
 import type { HouseholdSnapshot, LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
-import { RealEstateRegistry, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { RealEstateRegistry, developmentPostedCentsAt, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { REAL_ESTATE_RULES } from '../data/economy.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -964,51 +965,161 @@ export function serializeCoreV22(
 
 /**
  * A genuine V22 save carries, on every development finance project, the posted draw and
- * interest balances in integer cents. They must be present, non-negative safe integers and
- * no greater than the completion targets their pro forma allows, and they are checked here
- * against the raw input before any candidate core state is built.
+ * interest balances in integer cents, and on every ledger owner the construction debt
+ * sub-account those postings accrued to. Every value must be a present, non-negative
+ * safe integer; posted balances must not exceed their completion loan targets and must
+ * equal the targets at the most recent registry pass at or before the save tick that
+ * the project's tick and progress allow (a wholly unposted save is the migrated V21
+ * state, where both restore at zero); and each owner's construction debt must equal
+ * exactly the sum of its open projects' posted balances. All of this is checked here
+ * against the raw input before any candidate core state is built, so a forged save
+ * throws without committing anything.
  */
-function validateV22PostedBalances(developmentFinance: unknown): void {
+function validateV22PostedBalances(
+  developmentFinance: unknown,
+  realEstate: unknown,
+  tick: unknown,
+): void {
   if (!isRecord(developmentFinance))
     throw new Error("developmentFinance must be an object");
   if (!Array.isArray(developmentFinance.projects))
     throw new Error("invalid development finance posted balance");
+  if (typeof tick !== "number" || !Number.isSafeInteger(tick) || tick < 0)
+    throw new Error("invalid development finance posted balance at save tick");
+  if (!isRecord(realEstate) || !Array.isArray(realEstate.owners))
+    throw new Error("invalid real estate construction debt");
+  const postedByDeveloper = new Map<string, number>();
+  const lastPassTick = tick - (tick % REAL_ESTATE_RULES.cadenceTicks);
+  const projectPostings: { developerId: string; postedDrawCents: number; postedInterestCents: number; progressDrawCents: number; progressInterestCents: number }[] = [];
   for (const raw of developmentFinance.projects) {
     if (!isRecord(raw) || !isRecord(raw.proForma))
       throw new Error("invalid development finance posted balance");
-    const { loan, interestCarry } = raw.proForma;
+    if (typeof raw.developerId !== "string" || raw.developerId.length === 0)
+      throw new Error("invalid development finance posted balance");
+    if (
+      typeof raw.startTick !== "number" ||
+      !Number.isSafeInteger(raw.startTick) ||
+      raw.startTick < 0
+    )
+      throw new Error("invalid development finance posted balance");
+    const { loan, interestCarry, scheduleTicks } = raw.proForma;
     if (
       typeof loan !== "number" ||
       !Number.isFinite(loan) ||
       typeof interestCarry !== "number" ||
-      !Number.isFinite(interestCarry)
+      !Number.isFinite(interestCarry) ||
+      typeof scheduleTicks !== "number" ||
+      !Number.isSafeInteger(scheduleTicks) ||
+      scheduleTicks < 0
     )
       throw new Error("invalid development finance posted balance");
+    const loanCents = Math.max(0, Math.round(loan * 100));
     const targets = developmentPostedTargetsCents({ loan, interestCarry });
-    const check = (value: unknown, target: number): void => {
-      if (
-        typeof value !== "number" ||
-        !Number.isSafeInteger(value) ||
-        value < 0 ||
-        value > target
-      )
+    const posted = (value: unknown): number => {
+      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
         throw new Error("invalid development finance posted balance");
+      return value;
     };
-    check(raw.postedDrawCents, targets.drawCents);
-    check(raw.postedInterestCents, targets.interestCents);
+    const postedDrawCents = posted(raw.postedDrawCents);
+    const postedInterestCents = posted(raw.postedInterestCents);
+    if (
+      postedDrawCents > targets.drawCents ||
+      postedInterestCents > targets.interestCents ||
+      postedDrawCents + postedInterestCents > loanCents
+    )
+      throw new Error(
+        "invalid development finance posted balance exceeds its completion loan target",
+      );
+    const progress = developmentPostedCentsAt(
+      { loan, interestCarry, scheduleTicks },
+      raw.startTick,
+      lastPassTick,
+    );
+    projectPostings.push({
+      developerId: raw.developerId,
+      postedDrawCents,
+      postedInterestCents,
+      progressDrawCents: progress.drawCents,
+      progressInterestCents: progress.interestCents,
+    });
   }
+  const constructionByOwner = new Map<string, number>();
+  for (const raw of realEstate.owners) {
+    if (!isRecord(raw) || typeof raw.ownerId !== "string" || raw.ownerId.length === 0)
+      throw new Error("invalid real estate construction debt");
+    const value = raw.constructionDebtCents;
+    if (
+      typeof value !== "number" ||
+      !Number.isSafeInteger(value) ||
+      value < 0 ||
+      constructionByOwner.has(raw.ownerId)
+    )
+      throw new Error(
+        `invalid real estate construction debt for ${raw.ownerId}`,
+      );
+    constructionByOwner.set(raw.ownerId, value);
+  }
+  // A wholly unposted save — every posted balance and every construction debt at
+  // zero — is a V21 migration saved before its first registry pass, where both
+  // legitimately restore at zero; every other save must carry exactly the targets
+  // posted at its most recent registry pass.
+  const unpostedMigration =
+    projectPostings.every(
+      (posting) =>
+        posting.postedDrawCents === 0 && posting.postedInterestCents === 0,
+    ) &&
+    [...constructionByOwner.values()].every((value) => value === 0);
+  for (const posting of projectPostings) {
+    if (
+      !unpostedMigration &&
+      (posting.postedDrawCents !== posting.progressDrawCents ||
+        posting.postedInterestCents !== posting.progressInterestCents)
+    )
+      throw new Error(
+        `invalid development finance posted balance inconsistent with project progress at tick ${tick}`,
+      );
+    postedByDeveloper.set(
+      posting.developerId,
+      (postedByDeveloper.get(posting.developerId) ?? 0) +
+        posting.postedDrawCents +
+        posting.postedInterestCents,
+    );
+  }
+  const constructionMismatch = (ownerId: string, constructionDebt: number, postedTotal: number): void => {
+    if (constructionDebt !== postedTotal)
+      throw new Error(
+        `construction debt for ${ownerId} of ${constructionDebt} cents does not equal posted construction balances of ${postedTotal} cents`,
+      );
+  };
+  for (const [ownerId, constructionDebt] of constructionByOwner)
+    constructionMismatch(
+      ownerId,
+      constructionDebt,
+      postedByDeveloper.get(ownerId) ?? 0,
+    );
+  for (const [developerId, postedTotal] of postedByDeveloper)
+    constructionMismatch(
+      developerId,
+      constructionByOwner.get(developerId) ?? 0,
+      postedTotal,
+    );
 }
 
 /**
- * Loads V22, validating every posted balance before delegating. V21 and older saves migrate
- * through hydrateCoreV21; their projects carry no posted balances and restore at zero, so
+ * Loads V22, validating every posted balance and construction debt balance before
+ * delegating. V21 and older saves migrate through hydrateCoreV21; their projects carry
+ * no posted balances and their owners no construction debt, both restoring at zero, so
  * the first registry pass after load posts the catch-up exactly once.
  */
 export function hydrateCoreV22(input: unknown): SimulationCore {
   if (!isRecord(input) || input.saveVersion !== 22) return hydrateCoreV21(input);
   if (input.gameVersion !== "0.22.0-construction-ledger")
     throw new Error("invalid V22 game version");
-  validateV22PostedBalances(input.developmentFinance);
+  validateV22PostedBalances(
+    input.developmentFinance,
+    input.realEstate,
+    isRecord(input.clock) ? input.clock.tick : undefined,
+  );
   return hydrateCoreV21({
     ...input,
     saveVersion: 21,

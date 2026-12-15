@@ -198,18 +198,22 @@ export class SimulationCore extends SimulationCoreBase {
       if (total !== stock.units || Object.values(stock.states).some((count) => !Number.isInteger(count) || count < 0)) throw new Error(`residential units of ${stock.buildingId} are not each in exactly one state`);
     }
     if (this.realEstate.ledgerTotalCents() !== 0) throw new Error('real estate ledger does not balance');
-    // Construction debt in the ledger must cover every posted finance-book balance. It is
-    // checked with >=, not equality: a developer's ledger debt can also carry property
-    // purchase shortfalls and financed redevelopment assistance, which are not construction
-    // loans. Falling below the posted sum would mean a repayment took construction debt the
-    // book still counts as outstanding.
+    // Construction debt is a separate persisted sub-account from general ledger debt
+    // (which also carries property purchase shortfalls and financed redevelopment
+    // assistance, and is what sale and rent proceeds repay). It must therefore equal,
+    // exactly and with no tolerance, the posted balances of the developer's open
+    // projects: draws and capitalized interest post to it alone, and only closing a
+    // project repays it, by exactly what was posted to that project.
     const postedByDeveloper = new Map<string, number>();
     for (const project of this.developmentFinance.snapshot().projects)
       postedByDeveloper.set(project.developerId, (postedByDeveloper.get(project.developerId) ?? 0) + project.postedDrawCents + project.postedInterestCents);
+    for (const owner of this.realEstate.snapshot().owners) {
+      const posted = postedByDeveloper.get(owner.ownerId) ?? 0;
+      if (owner.constructionDebtCents !== posted) throw new Error(`developer ${owner.ownerId} construction debt ${owner.constructionDebtCents} cents does not equal posted construction balances ${posted} cents`);
+    }
     for (const [developerId, posted] of postedByDeveloper) {
-      if (posted <= 0) continue;
-      const debt = Math.round((this.realEstate.ownerView(developerId)?.debt ?? 0) * 100);
-      if (debt < posted) throw new Error(`developer ${developerId} ledger debt ${debt} cents is below posted construction balances ${posted} cents`);
+      const constructionDebt = this.realEstate.ownerView(developerId)?.constructionDebtCents ?? 0;
+      if (constructionDebt !== posted) throw new Error(`developer ${developerId} construction debt ${constructionDebt} cents does not equal posted construction balances ${posted} cents`);
     }
   }
 
