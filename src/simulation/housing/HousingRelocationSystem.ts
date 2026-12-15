@@ -390,6 +390,11 @@ export class HousingRelocationSystem {
     return this.snapshot();
   }
 
+  /** The live placements, without copying. The array is replaced, never edited, whenever placements change. */
+  allocationsView(): readonly HousingCohortAllocation[] {
+    return this.allocations;
+  }
+
   snapshotState(): HousingRelocationState {
     return Object.freeze({
       allocations: Object.freeze(this.allocations.map((item) => Object.freeze({ ...item }))),

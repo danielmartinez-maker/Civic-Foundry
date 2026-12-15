@@ -1,5 +1,6 @@
 import { OWNER_KINDS, OWNER_KIND_LABELS, PLANNING_STAGES, PLANNING_STAGE_LABELS, type PlanningStage, UNIT_STATES, UNIT_STATE_LABELS, type OwnerKind, type UnitState } from '../data/economy.ts';
 import type { BuildingUnits } from '../simulation/development/PropertyMarketSystem.ts';
+import { HOUSEHOLD_TYPE_LABELS, type PeopleSummary } from '../simulation/population/PopulationSystem.ts';
 import type { LandHousingMarketSnapshot } from '../simulation/development/LandHousingMarketSystem.ts';
 import type { HousingChoiceSnapshot } from '../simulation/housing/HousingChoiceSystem.ts';
 import type { HousingTenureSnapshot } from '../simulation/housing/HousingTenureSystem.ts';
@@ -42,8 +43,27 @@ export class LandHousingPanel {
     pressure: RedevelopmentPressureSnapshot,
     execution: RedevelopmentExecutionSnapshot,
     realEstate?: RealEstateView,
+    people?: PeopleSummary,
   ): string {
     const rows: [string, string][] = [];
+    if (people) {
+      const decimal = (value: number): string => value.toFixed(1);
+      const share = (value: number): string => `${Math.round(people.people > 0 ? (value / people.people) * 100 : 0)}%`;
+      const leading = (Object.entries(people.byType) as [keyof typeof HOUSEHOLD_TYPE_LABELS, number][])
+        .filter(([, count]) => count > 0)
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 3)
+        .map(([type, count]) => `${decimal(count)} ${HOUSEHOLD_TYPE_LABELS[type]}`)
+        .join(' · ');
+      const grownUps = people.byEducation.basic + people.byEducation.secondary + people.byEducation.tertiary;
+      rows.push(
+        ['Households', `${decimal(people.households)} households · ${people.averageHouseholdSize.toFixed(2)} people each${leading ? ` · ${leading}` : ''}`],
+        ['People by age', `${decimal(people.byAge.child)} children · ${decimal(people.byAge.youth)} youth · ${decimal(people.byAge.adult)} adults · ${decimal(people.byAge.senior)} seniors`],
+        ['What people do', `${share(people.byStatus.employed)} working · ${share(people.byStatus.unemployed)} looking for work · ${share(people.byStatus.student)} in school · ${share(people.byStatus.retired)} retired`],
+        ['Education', `${Math.round(grownUps > 0 ? (people.byEducation.tertiary / grownUps) * 100 : 0)}% degree · ${Math.round(grownUps > 0 ? (people.byEducation.secondary / grownUps) * 100 : 0)}% secondary · ${Math.round(grownUps > 0 ? (people.byEducation.basic / grownUps) * 100 : 0)}% basic`],
+        ['Household money', `${money(people.averageSavings)} average savings · ${decimal(people.householdsInDebt)} households in debt owing ${money(people.totalDebt)} · ${decimal(people.vehicles)} cars`],
+      );
+    }
     for (const zone of ['residential', 'commercial', 'industrial'] as const) {
       const item = market.zones[zone];
       rows.push([

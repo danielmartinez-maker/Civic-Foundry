@@ -11,6 +11,7 @@ import type { TransportationIncidentSnapshot } from '../simulation/transportatio
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
+import type { HouseholdSnapshot } from '../simulation/population/PopulationSystem.ts';
 import { RealEstateRegistry, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
@@ -853,5 +854,50 @@ export function hydrateCoreV19(input: unknown): SimulationCore {
     gameVersion: "0.18.0-planning",
   });
   core.redevelopmentSafeguards.restore(redevelopmentSafeguards);
+  return core;
+}
+
+// ---- Save V20: 8.1 households and people.
+export type SaveV20 = Omit<SaveV19, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 20;
+    gameVersion: "0.20.0-households";
+    households: HouseholdSnapshot;
+  }>;
+
+export function serializeCoreV20(
+  core: SimulationCore,
+  baseV19: SaveV19 = serializeCoreV19(core),
+): SaveV20 {
+  return Object.freeze({
+    ...baseV19,
+    saveVersion: 20,
+    gameVersion: "0.20.0-households",
+    households: core.households.snapshot(),
+  });
+}
+
+/**
+ * Loads V20, or migrates any older save by forming households from the residents already
+ * placed in each building, as new arrivals of their income band.
+ */
+export function hydrateCoreV20(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 20) {
+    const migrated = hydrateCoreV19(input);
+    migrated.reconcileHouseholds();
+    return migrated;
+  }
+  if (input.gameVersion !== "0.20.0-households")
+    throw new Error("invalid V20 game version");
+  if (!isRecord(input.households))
+    throw new Error("households must be an object");
+  const save = input as unknown as SaveV20;
+  const { households, ...withoutHouseholds } = save;
+  const core = hydrateCoreV19({
+    ...withoutHouseholds,
+    saveVersion: 19,
+    gameVersion: "0.19.0-redevelopment",
+  });
+  core.households.restore(households);
   return core;
 }

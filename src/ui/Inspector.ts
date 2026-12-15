@@ -1,4 +1,6 @@
 import { ARCHETYPES, DEVELOPMENT_FINANCE_RULES, OCCUPATION_LABELS, OWNER_KIND_LABELS, UNIT_STATES, UNIT_STATE_LABELS } from '../data/economy.ts';
+import { HOUSEHOLD_TYPE_LABELS, householdSize } from '../simulation/population/PopulationSystem.ts';
+import type { HouseholdType } from '../data/economy.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
@@ -205,6 +207,16 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
           `Asking rent: $${Math.round(tenure.askingRent).toLocaleString()}`,
           `Owner monthly cost: $${Math.round(tenure.monthlyOwnerCost).toLocaleString()}`,
         );
+      }
+      const households = core.households.householdsIn(building.id);
+      if (households.length > 0) {
+        const byType = new Map<HouseholdType, number>();
+        for (const cohort of households) byType.set(cohort.type, (byType.get(cohort.type) ?? 0) + cohort.households);
+        const total = [...byType.values()].reduce((sum, count) => sum + count, 0);
+        const people = households.reduce((sum, cohort) => sum + cohort.households * householdSize(cohort.type), 0);
+        const mix = [...byType.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([type, count]) => `${count.toFixed(1)} ${HOUSEHOLD_TYPE_LABELS[type]}`).join(' · ');
+        const savings = households.reduce((sum, cohort) => sum + cohort.households * cohort.savings, 0) / total / 100;
+        housingLines.push(`Households: ${total.toFixed(1)} · ${people.toFixed(1)} people · ${mix}`, `Household savings: $${Math.round(savings).toLocaleString()} on average`);
       }
       const stock = core.residentialUnitStock().find((item) => item.buildingId === building.id);
       if (stock)

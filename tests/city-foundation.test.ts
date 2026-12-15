@@ -144,3 +144,71 @@ test('SimulationCore integrates roads, zoning, lots, development, and population
   assert.equal(core.buildings.occupied().length, 1, 'development materializes once per canonical parcel');
   assert.ok(core.population.population > 0);
 });
+
+import { HouseholdRegistry, householdIncome, householdSize, residentShares, startingSavings, type HouseholdAllocation } from '../src/simulation/population/PopulationSystem.ts';
+import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
+{
+  const allocation=(residents:number,overrides:Partial<HouseholdAllocation>={}):HouseholdAllocation=>({buildingId:'b1',band:'middle',tenure:'renter',residents,...overrides});
+  const near=(actual:number,expected:number,message?:string)=>assert.ok(Math.abs(actual-expected)<1e-9,`${message ?? ''} ${actual} != ${expected}`);
+
+  test('8.1 households form in the band mix and hold exactly the residents housing placed',()=>{
+    const registry=new HouseholdRegistry();
+    registry.reconcile([allocation(10),allocation(4,{buildingId:'b2',band:'lower',tenure:'owner'})]);
+    near(registry.people(),14,'members match residents');
+    const shares=residentShares('middle');
+    near(HOUSEHOLD_TYPES.reduce((sum,type)=>sum+shares[type],0),1);
+    for(const cohort of registry.householdsIn('b1')){
+      near(cohort.households*householdSize(cohort.type),10*shares[cohort.type],cohort.type);
+      assert.equal(cohort.savings,startingSavings('middle'));
+    }
+    const summary=registry.summary(0.8,{lower:0.5,middle:0.8,upper:1});
+    near(summary.people,14);
+    near(summary.byAge.child+summary.byAge.youth+summary.byAge.adult+summary.byAge.senior,14,'everyone has one age group');
+    near(summary.byStatus.student+summary.byStatus.employed+summary.byStatus.unemployed+summary.byStatus.retired,14,'everyone has one activity');
+    near(summary.byStatus.employed,summary.laborForce*0.8);
+    assert.ok(summary.byAge.child>0&&summary.byAge.senior>0);
+    assert.ok(summary.vehicles>0&&summary.vehicles<=summary.households*HOUSEHOLD_RULES.maxVehiclesPerHousehold);
+  });
+
+  test('8.1 leaving residents take a proportional share of every household, and arrivals blend savings',()=>{
+    const registry=new HouseholdRegistry();
+    registry.reconcile([allocation(10)]);
+    const before=registry.householdsIn('b1');
+    registry.reconcile([allocation(5)]);
+    near(registry.people(),5);
+    for(const [index,cohort] of registry.householdsIn('b1').entries())near(cohort.households,before[index]!.households/2,cohort.type);
+    // A month of finances, then new arrivals with fresh savings.
+    registry.settleMonth({tick:50,employmentRate:1,housingCost:()=>100});
+    const settled=registry.householdsIn('b1')[0]!;
+    assert.ok(settled.savings>startingSavings('middle'),'a working middle-income renter saves');
+    registry.reconcile([allocation(10)]);
+    const blended=registry.householdsIn('b1')[0]!;
+    assert.ok(blended.savings<settled.savings&&blended.savings>startingSavings('middle'));
+    registry.reconcile([allocation(3,{buildingId:'b3'})]);
+    assert.equal(registry.householdsIn('b1').length,0,'households leave a building housing has emptied');
+    near(registry.people(),3);
+  });
+
+  test('8.1 households short of money draw savings down, then borrow, then repay',()=>{
+    const registry=new HouseholdRegistry();
+    registry.reconcile([allocation(1,{band:'lower'})]);
+    const lowerIncome=householdIncome('lower','single',0);
+    assert.ok(Math.abs(lowerIncome-1_500*HOUSEHOLD_RULES.unemployedIncomeShare)<1e-9);
+    assert.equal(householdIncome('lower','senior_single',0),1_500*HOUSEHOLD_RULES.pensionShare);
+    for(let month=1;month<=20;month++)registry.settleMonth({tick:month*50,employmentRate:0,housingCost:()=>2_000});
+    const broke=registry.householdsIn('b1');
+    assert.ok(broke.every((cohort)=>cohort.savings===0&&cohort.debt>0),'savings run out, then debt grows');
+    const summary=registry.summary(0,{lower:0.5,middle:0.8,upper:1});
+    assert.ok(summary.householdsInDebt>0&&summary.totalDebt>0);
+    registry.settleMonth({tick:1050,employmentRate:1,housingCost:()=>0});
+    assert.ok(registry.householdsIn('b1').every((cohort,index)=>cohort.debt<broke[index]!.debt),'income repays debt first');
+    const restored=new HouseholdRegistry(); restored.restore(structuredClone(registry.snapshot()));
+    assert.deepEqual(restored.snapshot(),registry.snapshot());
+    const forged=structuredClone(registry.snapshot()) as unknown as {cohorts:{type:string}[]}; forged.cohorts[0]!.type='robot';
+    assert.throws(()=>new HouseholdRegistry().restore(forged as never),/household type/);
+    const negative=structuredClone(registry.snapshot()) as unknown as {cohorts:{savings:number}[]}; negative.cohorts[0]!.savings=-5;
+    assert.throws(()=>new HouseholdRegistry().restore(negative as never),/savings/);
+    const duplicate=structuredClone(registry.snapshot()) as unknown as {cohorts:unknown[]}; duplicate.cohorts.push(duplicate.cohorts[0]);
+    assert.throws(()=>new HouseholdRegistry().restore(duplicate as never),/duplicate/);
+  });
+}

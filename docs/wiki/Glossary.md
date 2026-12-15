@@ -70,7 +70,11 @@
 
 **Save V11** — Civic Institutions persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
 
-**Save V19** — current persistence envelope (`saveVersion: 19`, `gameVersion: 0.19.0-redevelopment`): Save V18 plus `redevelopmentSafeguards`, the 7R displacement checks, relocation aid and buyouts.
+**Save V20** — current persistence envelope (`saveVersion: 20`, `gameVersion: 0.20.0-households`): Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.
+
+**Household cohort** — a weight of identical households sharing a home building, income band, tenure and household type. Its people are derived from the type's membership by age group.
+
+**Save V19** — Save V18 plus `redevelopmentSafeguards`, the 7R displacement checks, relocation aid and buyouts.
 
 **Save V18** — Save V17 plus `planning`, the 7R planning applications, permits and approvals.
 

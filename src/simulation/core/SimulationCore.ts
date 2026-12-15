@@ -3,7 +3,7 @@ import type { Parcel } from '../../world/cadastre/CadastralTypes.ts';
 import { LegacyCadastreRebuildService } from '../land/LegacyCadastreRebuildService.ts';
 import type { CellCoord, ZoneType } from './types.ts';
 import type { RoadType } from '../../data/roads.ts';
-import { REAL_ESTATE_RULES } from '../../data/economy.ts';
+import { HOUSEHOLD_RULES, REAL_ESTATE_RULES } from '../../data/economy.ts';
 import {
   captureAuthoritativeTransactionCheckpoint,
   restoreAuthoritativeTransactionCheckpoint,
@@ -148,11 +148,39 @@ export class SimulationCore extends SimulationCoreBase {
       cadence: { every: REAL_ESTATE_RULES.cadenceTicks },
       check: () => this.assertRealEstate(),
     });
+    this.kernel.registerSystem({
+      id: 'households.registry',
+      reads: ['legacy-v7-city'],
+      writes: ['households'],
+      cadence: { every: 1 },
+      after: ['legacy-v7-city'],
+      execute: () => this.reconcileHouseholds(),
+    });
+    this.kernel.registerSystem({
+      id: 'households.finance',
+      reads: ['legacy-v7-city'],
+      writes: ['households'],
+      cadence: { every: HOUSEHOLD_RULES.cadenceTicks },
+      after: ['households.registry', 'real-estate.registry'],
+      execute: () => this.settleHouseholds(),
+    });
+    this.kernel.invariants.register({
+      id: 'households-match-housing',
+      cadence: { every: HOUSEHOLD_RULES.cadenceTicks },
+      check: () => this.assertHouseholds(),
+    });
     this.kernel.invariants.register({
       id: 'urban-fabric-live-references',
       cadence: { every: URBAN_FABRIC_LIFECYCLE_CADENCE },
       check: () => this.assertUrbanFabricReferences(),
     });
+  }
+
+  /** 8 acceptance: household members account for every resident the housing system has placed. */
+  private assertHouseholds(): void {
+    const housed = this.housingRelocation.allocationsView().reduce((sum, item) => sum + item.residents, 0);
+    const people = this.households.people();
+    if (Math.abs(people - housed) > 1e-6 * Math.max(1, housed)) throw new Error(`households hold ${people} people but housing placed ${housed}`);
   }
 
   /** 7R acceptance: every unit has exactly one state and the property ledger balances. */
