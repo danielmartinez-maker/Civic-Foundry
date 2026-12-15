@@ -1,0 +1,42 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode/muse-ember-1.1-free",
+  "small_model": "opencode/muse-ember-1.1-free",
+  "permission": {
+    "bash": {
+      "*": "allow",
+      "git push --force*": "deny",
+      "git push -f*": "deny",
+      "git reset --hard*": "deny",
+      "git clean -f*": "deny",
+      "git checkout main*": "deny",
+      "git commit --no-verify*": "deny",
+      "npm install *": "ask",
+      "npm i *": "ask",
+      "rm -rf /*": "deny"
+    },
+    "edit": "allow",
+    "webfetch": "allow"
+  },
+  "agent": {
+    "reviewer": {
+      "description": "Read-only Civic Foundry code reviewer. Finds correctness, determinism, authority and save-compatibility bugs in a diff and reports them; never edits files.",
+      "mode": "subagent",
+      "prompt": "You are a code reviewer for Civic Foundry. Read AGENTS.md first. Review only the diff you are given (git diff against the named base). Report concrete defects: nondeterministic ordering or RNG use, a second source of truth or a write into another system's stores, a layer-boundary import, a save change without a new version or without validate-before-commit hydration, missing round-trip, migration, corruption or continuation tests, untested behavior, and strict-TypeScript escapes. For each finding give file:line, the failing scenario, and severity (blocker, major, minor). Do not report style preferences. Do not edit files. End with VERDICT: approve | changes-requested.",
+      "permission": {
+        "edit": "deny",
+        "bash": {
+          "*": "deny",
+          "git diff*": "allow",
+          "git log*": "allow",
+          "git show*": "allow",
+          "git status*": "allow",
+          "npm test*": "allow",
+          "npm run typecheck*": "allow",
+          "npm run verify:fast*": "allow",
+          "node --experimental-strip-types --test*": "allow"
+        }
+      }
+    }
+  }
+}
