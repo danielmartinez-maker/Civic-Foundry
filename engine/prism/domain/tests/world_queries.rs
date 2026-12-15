@@ -507,3 +507,195 @@ fn read_only_world_and_cadastre_queries_match_the_frozen_typescript_cases() {
         assert_eq!(ids, fixture_strings(&cases, &format!("{prefix}/ids")));
     }
 }
+
+fn geography_grid(side: u32) -> WorldFoundationSnapshot {
+    let mut snapshot = world_fixture(false);
+    let extent = f64::from(side * 3);
+    let entities = &mut snapshot.geography.entities;
+    entities.retain(|entity| entity.kind != GeographyKind::Block);
+    for entity in entities.iter_mut() {
+        entity.boundary = polygon(0.0, 0.0, extent, extent);
+    }
+    for y in 0..side {
+        for x in 0..side {
+            let left = f64::from(x * 3);
+            let top = f64::from(y * 3);
+            entities.push(geography_entity(
+                &format!("block:{x:02}:{y:02}"),
+                GeographyKind::Block,
+                Some("neighborhood:0"),
+                &format!("block:{y:02}:{x:02}"),
+                polygon(left, top, left + 2.0, top + 2.0),
+            ));
+        }
+    }
+    snapshot
+}
+
+fn cadastre_grid(side: u32) -> CadastralSnapshot {
+    let mut snapshot = cadastre_fixture();
+    snapshot.nodes.clear();
+    snapshot.edges.clear();
+    snapshot.blocks.clear();
+    snapshot.parcels.clear();
+    for y in 0..side {
+        for x in 0..side {
+            let mut block = cadastre_fixture();
+            let rename = |id: &mut String| *id = format!("{x:02}:{y:02}:{id}");
+            let translate = |point: &mut WorldPoint| {
+                point.x += f64::from(x * 50);
+                point.y += f64::from(y * 30);
+            };
+            for node in &mut block.nodes {
+                rename(&mut node.id);
+                translate(&mut node.point);
+            }
+            for edge in &mut block.edges {
+                rename(&mut edge.id);
+                rename(&mut edge.from_node_id);
+                rename(&mut edge.to_node_id);
+                edge.left_parcel_id.iter_mut().for_each(rename);
+                edge.right_parcel_id.iter_mut().for_each(rename);
+            }
+            for urban_block in &mut block.blocks {
+                rename(&mut urban_block.id);
+                urban_block.boundary.iter_mut().for_each(translate);
+                urban_block.parcel_ids.iter_mut().for_each(rename);
+                urban_block.road_edge_ids.iter_mut().for_each(rename);
+            }
+            for parcel in &mut block.parcels {
+                rename(&mut parcel.id);
+                rename(&mut parcel.block_id);
+                translate(&mut parcel.centroid);
+                parcel.boundary_edge_ids.iter_mut().for_each(rename);
+                parcel.frontage_edge_ids.iter_mut().for_each(rename);
+                parcel.access_edge_ids.iter_mut().for_each(rename);
+            }
+            snapshot.nodes.extend(block.nodes);
+            snapshot.edges.extend(block.edges);
+            snapshot.blocks.extend(block.blocks);
+            snapshot.parcels.extend(block.parcels);
+        }
+    }
+    snapshot
+}
+
+#[test]
+fn geographic_queries_keep_inclusive_bounds_and_exact_polygon_picking() {
+    let mut snapshot = geography_grid(5);
+    snapshot.geography.entities.reverse();
+    let concave = snapshot
+        .geography
+        .entities
+        .iter_mut()
+        .find(|entity| entity.id == "block:00:00")
+        .unwrap();
+    concave.boundary.points = [(0., 0.), (2., 0.), (2., 1.), (1., 1.), (1., 2.), (0., 2.)]
+        .into_iter()
+        .map(|(x, y)| Vec2 { x, y })
+        .collect();
+    let world = WorldMirror::try_from(snapshot).unwrap();
+
+    assert_eq!(
+        world.geography_by_id("block:04:03").unwrap().sort_key,
+        "block:03:04"
+    );
+    assert!(world.geography_by_id("missing").is_none());
+    assert_eq!(
+        world.geography_at(point(-1.0e-10, 0.5), None).unwrap().id,
+        "block:00:00"
+    );
+    assert_eq!(
+        world.geography_at(point(1.75, 1.75), None).unwrap().id,
+        "neighborhood:0"
+    );
+    assert_eq!(
+        world.geography_ids_in_aabb(1.75, 1.75, 1.75, 1.75, Some(GeographyKind::Block)),
+        Ok(vec!["block:00:00".to_owned()])
+    );
+    assert_eq!(
+        world.geography_ids_in_aabb(2.0, 2.0, 3.0, 3.0, Some(GeographyKind::Block)),
+        Ok(vec![
+            "block:00:00".to_owned(),
+            "block:01:00".to_owned(),
+            "block:00:01".to_owned(),
+            "block:01:01".to_owned(),
+        ])
+    );
+    assert!(
+        world
+            .geography_ids_in_aabb(f64::NAN, 0.0, 1.0, 1.0, None)
+            .is_err()
+    );
+    assert!(
+        world
+            .geography_at(point(f64::INFINITY, 0.0), None)
+            .is_none()
+    );
+}
+
+#[test]
+fn parcel_queries_keep_ordinal_results_and_include_shared_boundaries() {
+    let mut snapshot = cadastre_grid(4);
+    snapshot.parcels.reverse();
+    let graph = CadastralGraph::try_from_snapshot(snapshot).unwrap();
+
+    assert_eq!(
+        graph.parcel_ids_in_aabb(20.0, 10.0, 20.0, 10.0),
+        Ok(vec!["00:00:pa".to_owned(), "00:00:pb".to_owned()])
+    );
+    assert_eq!(
+        graph.parcel_ids_in_aabb(40.1, 0.0, 49.9, 20.0),
+        Ok(Vec::new())
+    );
+    assert_eq!(
+        graph.parcel_ids_in_aabb(55.0, 34.0, 55.0, 34.0),
+        Ok(vec!["01:01:pa".to_owned()])
+    );
+    assert!(graph.parcel_ids_in_aabb(1.0, 0.0, 0.0, 1.0).is_err());
+}
+
+#[test]
+#[ignore = "diagnostic timings; run explicitly in release mode"]
+fn p2a_spatial_benchmark() {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    const SIDE: u32 = 16;
+    const QUERIES: u32 = 5_000;
+    let world_snapshot = geography_grid(SIDE);
+    let cadastre_snapshot = cadastre_grid(SIDE);
+    let import = Instant::now();
+    let world = WorldMirror::try_from(world_snapshot).unwrap();
+    let graph = CadastralGraph::try_from_snapshot(cadastre_snapshot).unwrap();
+    let import_ms = import.elapsed().as_secs_f64() * 1_000.0;
+
+    let geography_started = Instant::now();
+    for i in 0..QUERIES {
+        let x = f64::from(i % SIDE * 3) + 0.5;
+        let y = f64::from(i / SIDE % SIDE * 3) + 0.5;
+        let ids = world
+            .geography_ids_in_aabb(x, y, x, y, Some(GeographyKind::Block))
+            .unwrap();
+        assert_eq!(black_box(ids.len()), 1);
+        assert_eq!(
+            black_box(world.geography_at(point(x, y), None).unwrap().kind),
+            GeographyKind::Block
+        );
+    }
+    let geography_ms = geography_started.elapsed().as_secs_f64() * 1_000.0;
+    let parcel_started = Instant::now();
+    for i in 0..QUERIES {
+        let x = f64::from(i % SIDE * 50) + 10.0;
+        let y = f64::from(i / SIDE % SIDE * 30) + 10.0;
+        let ids = graph.parcel_ids_in_aabb(x, y, x, y).unwrap();
+        assert_eq!(black_box(ids.len()), 1);
+    }
+    let parcel_ms = parcel_started.elapsed().as_secs_f64() * 1_000.0;
+
+    println!(
+        "P2A_SPATIAL_BENCHMARK world_entities={} parcels={} queries_per_kind={QUERIES} import_ms={import_ms:.3} geography_point_plus_aabb_ms={geography_ms:.3} parcel_aabb_ms={parcel_ms:.3}",
+        world.snapshot().geography.entities.len(),
+        graph.list_parcels().len(),
+    );
+}

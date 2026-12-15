@@ -1,7 +1,6 @@
-use std::cmp::Ordering;
-
 use crate::cadastre::types::WorldPoint;
 use crate::error::P2AError;
+use crate::spatial::{Bounds, BoundsIndex};
 
 use super::import::WorldMirror;
 use super::types::{GeographyEntity, GeographyKind, TerrainPhysicalSample};
@@ -14,14 +13,46 @@ pub struct HydrologySample<'a> {
     pub flood_susceptibility: f64,
 }
 
+const EDGE_EPSILON: f64 = 1.0e-9;
+
 #[derive(Clone, Debug, PartialEq)]
-struct AabbEntry {
-    id: String,
-    entity_index: usize,
-    min_x: f64,
-    min_y: f64,
-    max_x: f64,
-    max_y: f64,
+pub(super) struct GeographyIndex {
+    by_id: Vec<usize>,
+    spatial: BoundsIndex<usize>,
+    point_margin: f64,
+}
+
+impl GeographyIndex {
+    pub(super) fn new(entities: &[GeographyEntity]) -> Self {
+        let mut by_id: Vec<_> = (0..entities.len()).collect();
+        by_id.sort_unstable_by(|left, right| entities[*left].id.cmp(&entities[*right].id));
+        let mut point_margin = 0.0_f64;
+        let entries = entities
+            .iter()
+            .enumerate()
+            .map(|(index, entity)| {
+                let points = &entity.boundary.points;
+                // The exact edge test allows epsilon in both cross and dot products.
+                // Keep that tolerance when filtering point queries by bounds.
+                for (start, end) in points
+                    .iter()
+                    .zip(points.iter().cycle().skip(1))
+                    .take(points.len())
+                {
+                    let length = (end.x - start.x).hypot(end.y - start.y);
+                    point_margin = point_margin.max(2.0 * EDGE_EPSILON / length);
+                }
+                let bounds = Bounds::from_points(points.iter().map(|point| (point.x, point.y)))
+                    .expect("validated geography contains polygon vertices");
+                (bounds, index)
+            })
+            .collect();
+        Self {
+            by_id,
+            spatial: BoundsIndex::new(entries),
+            point_margin,
+        }
+    }
 }
 
 impl WorldMirror {
@@ -59,11 +90,12 @@ impl WorldMirror {
 
     #[must_use]
     pub fn geography_by_id(&self, id: &str) -> Option<&GeographyEntity> {
-        self.snapshot()
-            .geography
-            .entities
-            .iter()
-            .find(|entity| entity.id == id)
+        let entities = &self.snapshot().geography.entities;
+        let order = &self.geography_index.by_id;
+        let slot = order
+            .binary_search_by(|index| entities[*index].id.as_str().cmp(id))
+            .ok()?;
+        Some(&entities[order[slot]])
     }
 
     #[must_use]
@@ -76,17 +108,28 @@ impl WorldMirror {
             return None;
         }
 
-        self.snapshot()
-            .geography
-            .entities
-            .iter()
-            .filter(|entity| kind.is_none_or(|kind| entity.kind == kind))
-            .filter(|entity| point_in_polygon(point, entity))
-            .min_by(|left, right| {
-                geography_depth(right.kind)
-                    .cmp(&geography_depth(left.kind))
-                    .then_with(|| left.id.cmp(&right.id))
-            })
+        let entities = &self.snapshot().geography.entities;
+        let margin = self.geography_index.point_margin;
+        let bounds = Bounds::new(
+            point.x - margin,
+            point.y - margin,
+            point.x + margin,
+            point.y + margin,
+        );
+        let mut best: Option<&GeographyEntity> = None;
+        self.geography_index.spatial.visit(bounds, |&index| {
+            let entity = &entities[index];
+            if kind.is_none_or(|kind| entity.kind == kind)
+                && point_in_polygon(point, entity)
+                && best.is_none_or(|other| {
+                    geography_depth(entity.kind) > geography_depth(other.kind)
+                        || (entity.kind == other.kind && entity.id < other.id)
+                })
+            {
+                best = Some(entity);
+            }
+        });
+        best
     }
 
     pub fn geography_ids_in_aabb(
@@ -99,31 +142,16 @@ impl WorldMirror {
     ) -> Result<Vec<String>, P2AError> {
         validate_aabb(min_x, min_y, max_x, max_y, "geography")?;
         let entities = &self.snapshot().geography.entities;
-        let mut index = entities
-            .iter()
-            .enumerate()
-            .map(|(entity_index, entity)| {
-                let (entity_min_x, entity_min_y, entity_max_x, entity_max_y) =
-                    polygon_bounds(entity);
-                AabbEntry {
-                    id: entity.id.clone(),
-                    entity_index,
-                    min_x: entity_min_x,
-                    min_y: entity_min_y,
-                    max_x: entity_max_x,
-                    max_y: entity_max_y,
+        let mut matches = Vec::new();
+        self.geography_index
+            .spatial
+            .visit(Bounds::new(min_x, min_y, max_x, max_y), |&index| {
+                let entity = &entities[index];
+                if kind.is_none_or(|kind| entity.kind == kind) {
+                    matches.push(entity);
                 }
-            })
-            .collect::<Vec<_>>();
-        index.sort_by(|left, right| left.id.cmp(&right.id));
-
-        let mut matches = index
-            .iter()
-            .filter(|entry| aabb_overlaps(entry, min_x, min_y, max_x, max_y))
-            .map(|entry| &entities[entry.entity_index])
-            .filter(|entity| kind.is_none_or(|kind| entity.kind == kind))
-            .collect::<Vec<_>>();
-        matches.sort_by(|left, right| {
+            });
+        matches.sort_unstable_by(|left, right| {
             geography_depth(right.kind)
                 .cmp(&geography_depth(left.kind))
                 .then_with(|| left.sort_key.cmp(&right.sort_key))
@@ -174,29 +202,6 @@ fn validate_aabb(
     Ok(())
 }
 
-fn polygon_bounds(entity: &GeographyEntity) -> (f64, f64, f64, f64) {
-    let first = entity
-        .boundary
-        .points
-        .first()
-        .expect("validated geography polygons are non-empty");
-    entity.boundary.points.iter().skip(1).fold(
-        (first.x, first.y, first.x, first.y),
-        |(min_x, min_y, max_x, max_y), point| {
-            (
-                min_x.min(point.x),
-                min_y.min(point.y),
-                max_x.max(point.x),
-                max_y.max(point.y),
-            )
-        },
-    )
-}
-
-fn aabb_overlaps(entry: &AabbEntry, min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> bool {
-    entry.min_x <= max_x && entry.max_x >= min_x && entry.min_y <= max_y && entry.max_y >= min_y
-}
-
 fn geography_depth(kind: GeographyKind) -> u8 {
     match kind {
         GeographyKind::Region => 0,
@@ -237,17 +242,16 @@ fn point_in_polygon(point: WorldPoint, entity: &GeographyEntity) -> bool {
 }
 
 fn point_on_segment(point: WorldPoint, start_x: f64, start_y: f64, end_x: f64, end_y: f64) -> bool {
-    const EPSILON: f64 = 1.0e-9;
     let cross = (point.y - start_y) * (end_x - start_x) - (point.x - start_x) * (end_y - start_y);
-    if cross.abs() > EPSILON {
+    if cross.abs() > EDGE_EPSILON {
         return false;
     }
     let dot = (point.x - start_x) * (end_x - start_x) + (point.y - start_y) * (end_y - start_y);
-    if dot < -EPSILON {
+    if dot < -EDGE_EPSILON {
         return false;
     }
     let length_squared = (end_x - start_x).mul_add(end_x - start_x, (end_y - start_y).powi(2));
-    dot <= length_squared + EPSILON
+    dot <= length_squared + EDGE_EPSILON
 }
 
 fn world_query_error(code: &'static str, field: impl Into<String>) -> P2AError {
@@ -255,9 +259,4 @@ fn world_query_error(code: &'static str, field: impl Into<String>) -> P2AError {
         code,
         field: field.into(),
     }
-}
-
-#[allow(dead_code)]
-fn total_order(left: f64, right: f64) -> Ordering {
-    left.total_cmp(&right)
 }

@@ -24,7 +24,7 @@
     "prism:p2a:fixtures": "node --experimental-strip-types scripts/prism-p2a-fixtures.ts --write",
     "prism:p2a:fixtures:check": "node --experimental-strip-types scripts/prism-p2a-fixtures.ts --check",
     "prism:verify": "node scripts/prism-verify.mjs",
-    "verify:all": "npm run verify:full && npm run prism:verify",
+    "verify:all": "npm run verify:full && npm run prism:p2a:fixtures && npm run prism:verify",
     "dev": "python -m http.server 5173 -d dist",
     "desktop": "npm run build && electron desktop/main.mjs",
     "test:smoke": "python tests/smoke/phase6_smoke.py",
@@ -38,7 +38,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "electron": "44.0.0",
+    "electron": "44.12.2",
     "eslint": "10.9.0",
     "prettier": "3.9.6",
     "typescript": "5.8.3",
