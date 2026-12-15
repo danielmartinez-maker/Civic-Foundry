@@ -429,6 +429,10 @@ export class IntersectionControlSystem {
   ): void {
     if (!this.junctionById.has(junctionId))
       throw new Error(`unknown junction ${junctionId}`);
+    if (controlType !== "stop" && controlType !== "signal")
+      throw new Error(
+        `invalid intersection control type: ${String(controlType)}`,
+      );
     this.controlOverrides.set(junctionId, controlType);
   }
 
