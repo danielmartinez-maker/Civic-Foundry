@@ -98,6 +98,7 @@ Invariant outcomes are either `pass` or `fail`.
 
 - TypeScript and native ownership must both be `owned` for every compared domain.
 - Every snapshot, event, domain-hash, and invariant comparison must be `match`.
+- Recorded snapshot and event digests, hash versions, and hash values must agree across runtimes; both invariant outcomes must be `pass`. This validates internal consistency, not the provenance of the measurements.
 - TypeScript and native deterministic repeat checks must both be `true`.
 - `correction` must be `null`.
 

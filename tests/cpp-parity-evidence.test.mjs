@@ -88,6 +88,31 @@ test("rejects parity with mismatch", () => {
   );
 });
 
+test("rejects world parity when recorded values contradict match labels", () => {
+  for (const [field, value] of [
+    ["snapshotSha256", "c".repeat(64)],
+    ["eventsSha256", "c".repeat(64)],
+    ["domainHash", "124"],
+    ["domainHashVersion", 2],
+    ["invariants", "fail"],
+  ]) {
+    const evidence = parityEvidence();
+    evidence.domains[0].domain = "world";
+    evidence.domains[0].native[field] = value;
+    assert.throws(() => validateEvidence(evidence), /world:.*PARITY/);
+  }
+});
+
+test("rejects parity when both runtimes fail invariants", () => {
+  const evidence = parityEvidence();
+  evidence.domains[0].typescript.invariants = "fail";
+  evidence.domains[0].native.invariants = "fail";
+  assert.throws(
+    () => validateEvidence(evidence),
+    /PARITY invariants must pass/,
+  );
+});
+
 test("accepts deferred unowned domain", () => {
   assert.equal(validateEvidence(deferredEvidence()), true);
 });
