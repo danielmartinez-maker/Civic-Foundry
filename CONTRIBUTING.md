@@ -4,7 +4,7 @@ Civic Foundry uses focused branches around `main`, strict TypeScript, determinis
 
 ## Setup
 
-Use Node.js 22 and Python 3.
+Use Node.js 22 or newer and Python 3.
 
 ```bash
 npm ci
@@ -61,7 +61,7 @@ npm run verify:full
 
 The canonical test and command ownership matrix is `docs/TEST_MATRIX.md`.
 
-- Tier 1 (`verify:fast`) covers changed-file formatting, ESLint, repository policy, architecture boundaries, production TypeScript, test TypeScript, Node tests, and asset repository policy.
+- Tier 1 (`verify:fast`) covers the C++ TypeScript-rewrite ledger, count, parity, and authority gates, changed-file formatting, ESLint, repository policy, architecture boundaries, production TypeScript, test TypeScript, Node tests, and asset repository policy.
 - `npm run verify` adds deterministic atlas/source validation and the production build for backward compatibility with existing plans.
 - Tier 2 (`verify:full`) adds all portable browser and visual smoke suites.
 - Tier 3 is reserved for genuinely platform/infrastructure-specific acceptance such as Windows packaging/launch, GitHub administrative policy, or future native/GPU checks that cannot run portably.
@@ -89,9 +89,12 @@ Source policy can document and test these expectations, but GitHub branch protec
 Respect the authority model documented in `docs/ARCHITECTURE.md`.
 
 - `WorldFoundation` is the sole physical/geographic authority.
-- `CadastralGraph` is the canonical legal-land authority.
-- Save V9 remains the current persistence envelope unless an approved migration deliberately changes it.
-- Current transportation remains transitional until Transportation Engine 2.0 earns authority.
+- `CadastralGraph` is the canonical legal-land authority; `LotSystem` is only its derived compatibility facade.
+- Save V20 is the current persistence envelope as of this writing (the complete prior envelope plus `households`). The current save version is defined by `serializeCore` in `src/save/save.ts` — read the number there rather than trusting prose, and never repurpose an existing version.
+- Parcel zoning, envelopes, massing, lifecycle, renovation, highest-and-best-use, property holdings, and site assembly are owned by the Urban Fabric systems on the live core (`BuildableEnvelopeSystem`, `ZoningComplianceSystem`, `BuildingMassingSystem`, `BuildingLifecycleSystem`, `RenovationSystem`, `HighestBestUseSystem`, `PropertyMarketSystem`, `SiteAssemblySystem`), with `CadastralRuntimeMutationService` as the cross-domain land-transaction boundary.
+- `Transportation3RRuntime` is the transportation authority of the live core; the frozen V7 oracle keeps legacy transportation.
+- `CivicInstitutionSystem` is the service-operations authority of the live core; the frozen V7 oracle keeps funding-only services.
+- `TransitFleetSystem`, the live-only economy policies (`FirmAccountsSystem`, `SkilledLaborMarket`, `EntrepreneurshipSystem`, `SupplierChoiceSystem`), `RealEstateRegistry`, `PropertyMarkets`, `MortgageBook`, `DevelopmentFinanceBook`, `PlanningPipeline`, `RedevelopmentSafeguards`, and `HouseholdRegistry` are live-core authorities installed only in `SimulationCore` (see `src/simulation/core/SimulationCoreBase.ts`); their persisted state is the later envelope additions (`transitFleet`, `firmAccounts`, `realEstate`, `propertyMarkets`, `mortgages`, `developmentFinance`, `planning`, `redevelopmentSafeguards`, `households`).
 - Rendering is a read-only presentation consumer and must not manufacture simulation outcomes.
 - Prism is a target/mirror program until a reviewed migration explicitly transfers authority.
 - Simulation/world/save/data code must not depend on application or UI implementation details.
