@@ -371,6 +371,31 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(healthcare.waiting[0]!.stayTicks, 300);
   });
 
+  test('4R.2: intake serves by arrivedTick even when a later-arriving group was admitted first', () => {
+    const { core, facilityId } = institutionCity('clinic', 1);
+    const clinic = core.services.getFacility(facilityId)!;
+    assert.equal(core.civicInstitutions.intakeView(clinic).beds, 1, 'one free bed for the two groups');
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 10, 1), true, 'the later-arriving group is admitted first');
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 0, 0), true, 'the earlier-arriving group is admitted second');
+    core.civicInstitutions.advanceIntake(10);
+    assert.deepEqual(core.civicInstitutions.intakeView(clinic), { beds: 1, occupiedBeds: 1, waitingPatients: 1 });
+    const healthcare = core.civicInstitutions.snapshot().healthcare!;
+    assert.equal(healthcare.admitted, 1);
+    assert.equal(healthcare.stays[0]!.releaseTick, 110, 'the earlier arrival took the bed (severity 0 stay of 100 ticks from tick 10)');
+    assert.equal(healthcare.waiting[0]!.arrivedTick, 10, 'the later arrival is still waiting');
+    assert.equal(healthcare.waiting[0]!.stayTicks, 300);
+
+    const tie = institutionCity('clinic', 1);
+    const tieClinic = tie.core.services.getFacility(tie.facilityId)!;
+    assert.equal(tie.core.civicInstitutions.admitAmbulancePatient(tie.facilityId, 5, 0), true, 'first of two same-tick arrivals');
+    assert.equal(tie.core.civicInstitutions.admitAmbulancePatient(tie.facilityId, 5, 1), true, 'second of two same-tick arrivals');
+    tie.core.civicInstitutions.advanceIntake(5);
+    assert.deepEqual(tie.core.civicInstitutions.intakeView(tieClinic), { beds: 1, occupiedBeds: 1, waitingPatients: 1 });
+    const tieHealthcare = tie.core.civicInstitutions.snapshot().healthcare!;
+    assert.equal(tieHealthcare.stays[0]!.releaseTick, 105, 'equal arrival ticks keep insertion order: the first admitted took the bed');
+    assert.equal(tieHealthcare.waiting[0]!.stayTicks, 300, 'the second same-tick arrival is still waiting');
+  });
+
   test('4R.2: a patient with no staffed bed leaves untreated at exactly 240 ticks of waiting, not at 239', () => {
     const { core, facilityId } = institutionCity('clinic', 0);
     const clinic = core.services.getFacility(facilityId)!;

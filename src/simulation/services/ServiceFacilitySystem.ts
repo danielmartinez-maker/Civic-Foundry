@@ -713,7 +713,12 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
     for (const stay of this.stays) occupied.set(stay.facilityId, (occupied.get(stay.facilityId) ?? 0) + stay.patients);
     const beds = new Map<string, number>();
     const stillWaiting: HealthcareWaiting[] = [];
-    for (const group of this.waiting) {
+    // First come first served by arrival tick; ties keep insertion order, which is
+    // the waiting array's own order (the persisted order after a restore).
+    const ordered = this.waiting
+      .map((group, sequence) => ({ group, sequence }))
+      .sort((a, b) => a.group.arrivedTick - b.group.arrivedTick || a.sequence - b.sequence);
+    for (const { group } of ordered) {
       const waited = tick - group.arrivedTick;
       if (!beds.has(group.facilityId)) {
         const facility = this.facilities.getFacility(group.facilityId);
