@@ -213,8 +213,8 @@ developmentFinance: {
   - Metro construction: 6 crews, 6% markup;
   - Heavy works: 8 crews, 7% markup.
 
-  Crews are busy until the project's completion tick. When no contractor has room, the award is deferred and the developer recovers its capital in full; the site stays open to a later bid.
-- **Construction booms.** Above 60% city-wide crew use, labor and material costs escalate by up to 30% and schedules stretch by up to half. Both rise with crew use, and the pro forma prices them in.
+  Crews are busy until the project's completion tick. When no contractor has room, the attempt is counted as deferred for contractors, the award is cancelled and the developer recovers its capital in full; the site stays open to a later bid.
+- **Construction booms.** Above 60% city-wide crew use, labor and material costs escalate by up to 30% and the pro forma schedule stretches by up to half. Both rise with crew use, and the pro forma prices them in. The stretch moves the project's completion tick, its crew booking and its draw progress, so a delayed project's finance completion can run past its commitment completion by its `delayTicks`; physical construction keeps the V7 schedule.
 - **Lenders (7R.7).** The cheapest lender that accepts makes the construction loan:
   - Pension fund: 75% loan-to-cost, 1.2× minimum coverage, 1.8% spread, $8M exposure;
   - Regional bank: 75%, 1.25×, 2.2%, $4M;
@@ -230,7 +230,7 @@ developmentFinance: {
   - net operating income, cap rate and stabilized value;
   - the debt and equity split, coverage, equity multiple and an IRR over the schedule plus the 100-tick lease-up.
 - **Closing.** Every 50 ticks, projects whose commitment has been released close as completed. Projects whose commitment went before the completion tick close as cancelled.
-- **Not yet modeled.** Construction finance is tracked in the book, not posted to the property ledger. Developer equity stays the V7 developer capital, and physical construction keeps the V7 schedule.
+- **Posted since V22.** Construction finance posts to the property ledger (see **Posted balances** above). Developer equity stays the V7 developer capital, and physical construction keeps the V7 schedule even though the finance schedule stretches in a boom.
 - **Validation.** Unknown lenders or contractors, more crews than the contractor fields, a loan above total cost, non-finite pro forma values, or closed and open projects that outnumber admitted ones fail the load.
 
 ### V16 → V17 migration
@@ -323,7 +323,7 @@ propertyMarkets: {
 
 ### V14 → V15 migration
 
-Loading V14 or older starts with no listings. The next market cycle sees each building for the first time: it records the occupancy in place without counting it as leases or sales, and posts rents at appraisal. No market history is invented.
+Loading V14 or older starts with no listings. The next market cycle sees each building for the first time: it records the occupancy in place without counting it as leases or sales and without collecting any rent. No market history is invented.
 
 ## Real Estate V14 additions
 
@@ -347,11 +347,13 @@ realEstate: {
 }
 ```
 
-- **Owners.** Every 50 ticks each parcel holder is registered, and its kind is fixed at first registration:
-  - developers stay developers;
-  - an original owner is a household when its building is mostly owner-occupied;
+- **Owners.** Every 50 ticks each parcel holder is registered, and its kind is fixed at first registration and persisted as recorded; loading never reclassifies an owner:
+  - developers stay developers (a seeded developer-market id, or a `developer:` id);
+  - an original owner (`owner:<parcel>`) is a household when its building is mostly owner-occupied, ties going to household;
   - it is a landlord when the building is mostly rented, or an institutional investor at 40 units or more;
-  - it is a firm for commercial and industrial buildings.
+  - it is a firm for commercial and industrial buildings;
+  - every other holder carries its kind in its id prefix: `firm:` is a firm, `landlord:` a landlord, `investor:` and `institutional:` institutional investors, `household:` a household, and `city`, `city:`, `municipal*` and `government:` ids are government;
+  - any other id prefix has no known kind and classification throws rather than guessing.
 - **Ledger.** Each committed property transaction newer than `lastPostedTransaction` posts once, in sequence:
   - the buyer pays the price to the seller and a 1% transfer tax to the municipality;
   - lenders finance any shortfall as debt;
