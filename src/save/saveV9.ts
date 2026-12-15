@@ -1492,6 +1492,19 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
       throw v23Invalid(`anchor node missing from rebuilt network for crash ${target.crashId}`);
   };
 
+  // Every incident counts toward its job's claim, targeted or not: an
+  // untargeted duplicate claiming a targeted job would otherwise slip
+  // past the targeted-only checks below and split the pair's ownership.
+  // (Incidents with a malformed job id are left for the delegated
+  // hydrator to reject; they cannot be counted.)
+  const incidentCountByJobId = new Map<string, number>();
+  for (const incident of input.services.incidents) {
+    if (!isRecord(incident) || typeof incident.serviceJobId !== "string" || incident.serviceJobId.length === 0) continue;
+    const count = (incidentCountByJobId.get(incident.serviceJobId) ?? 0) + 1;
+    if (count > 1) throw v23Invalid(`duplicate claim on job ${incident.serviceJobId}`);
+    incidentCountByJobId.set(incident.serviceJobId, count);
+  }
+
   const claimedByJob = new Map<string, V23RoadwayTarget>();
   for (const incident of input.services.incidents) {
     if (!isRecord(incident) || incident.roadwayTarget === undefined) continue;
@@ -1505,8 +1518,6 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
     const jobTarget = parseV23RoadwayTarget(job.roadwayTarget);
     if (!v23TargetsEqual(jobTarget, target))
       throw v23Invalid("incident and job disagree");
-    if (claimedByJob.has(incident.serviceJobId))
-      throw v23Invalid("duplicate claim on one job");
     claimedByJob.set(incident.serviceJobId, target);
     rejectTerminalJobActivelyServed(job);
     const activelyServed = servingVehicleByJobId.has(incident.serviceJobId);
@@ -1522,6 +1533,9 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
     const target = parseV23RoadwayTarget(job.roadwayTarget);
     const claimed = typeof job.id === "string" ? claimedByJob.get(job.id) : undefined;
     rejectTerminalJobActivelyServed(job);
+    const incidentCount = typeof job.id === "string" ? (incidentCountByJobId.get(job.id) ?? 0) : 0;
+    if (incidentCount !== 1)
+      throw v23Invalid(`job ${String(job.id)} must reference exactly one service incident (found ${incidentCount})`);
     if (!claimed)
       throw v23Invalid(`job ${String(job.id)} has no matching incident`);
     if (!v23TargetsEqual(claimed, target))

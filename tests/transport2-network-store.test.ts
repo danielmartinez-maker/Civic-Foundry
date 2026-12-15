@@ -1780,6 +1780,32 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
   });
 
+  test("Save V23 rejects a duplicate untargeted incident claiming a targeted job", () => {
+    const { core, incidentId } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    const save = serializeCore(core);
+    const forged = structuredClone(save);
+    const sourceIncident = forged.services.incidents.find(
+      (incident) => incident.id === incidentId,
+    )!;
+    // A second incident with no roadway target of its own, claiming the
+    // targeted job: counting only targeted incidents would let it pass
+    // V23 and split the pair's ownership.
+    const duplicateIncident = structuredClone(sourceIncident) as unknown as Record<string, unknown>;
+    delete duplicateIncident.roadwayTarget;
+    duplicateIncident.id = "incident:9999";
+    assert.equal(duplicateIncident.serviceJobId, jobId);
+    forged.services = {
+      ...forged.services,
+      incidents: [...forged.services.incidents, duplicateIncident as typeof sourceIncident],
+    };
+    assert.throws(
+      () => hydrateCore(forged),
+      /duplicate claim on job/,
+      "a duplicate untargeted incident claiming one job is rejected at load",
+    );
+  });
+
   test("Save V23 loads a returning crash response whose crash record was pruned", () => {
     const { core, incidentId, roadwayTarget } = crashTargetCity();
     const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
