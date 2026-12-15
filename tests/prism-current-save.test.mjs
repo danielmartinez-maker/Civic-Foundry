@@ -32,7 +32,7 @@ function inspectValid(save) {
   return JSON.parse(result.stdout);
 }
 
-function playableCity() {
+function playableCity(withSplit = true) {
   const terrain = new TerrainGrid(
     8,
     6,
@@ -70,17 +70,32 @@ function playableCity() {
   );
   core.rebuildCadastreFromLegacyState();
   core.step(12);
+  if (withSplit) splitCityParcel(core, splitCommand(core));
+  return core;
+}
+
+function splitCommand(core) {
   const [parcel] = core.cadastre.listParcels();
   const polygon = core.cadastre.parcelPolygon(parcel.id);
   const xs = polygon.map(({ x }) => x);
   const ys = polygon.map(({ y }) => y);
   const middle = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const split = core.cadastralMutations.splitParcel(parcel.id, [
-    { x: middle, y: Math.min(...ys) },
-    { x: middle, y: Math.max(...ys) },
-  ]);
+  return {
+    kind: "split",
+    parcelId: parcel.id,
+    cutLine: [
+      { x: middle, y: Math.min(...ys) },
+      { x: middle, y: Math.max(...ys) },
+    ],
+  };
+}
+
+function splitCityParcel(core, command) {
+  const split = core.cadastralMutations.splitParcel(
+    command.parcelId,
+    command.cutLine,
+  );
   assert.equal(split.committed, true, split.rejectionReasons.join(", "));
-  return core;
 }
 
 test("native imports of actual V9–V15 city saves preserve spatial state and lineage", () => {
@@ -151,6 +166,18 @@ test("the native CLI rejects version mismatches and incomplete projections", () 
     ],
     [noLand, "Decode"],
     [{ ...save, clock: { ...save.clock, tick: -1 } }, "Decode"],
+    [{ ...save, clock: { ...save.clock, tick: 2 ** 53 } }, "Decode"],
+    [{ ...save, world: { ...save.world, seed: 2 ** 53 } }, "invalid-seed"],
+    [
+      {
+        ...save,
+        urbanFabric: {
+          ...save.urbanFabric,
+          lineage: [{ ...save.urbanFabric.lineage[0], tick: 2 ** 53 }],
+        },
+      },
+      "invalid-lineage-tick",
+    ],
     [
       {
         ...save,
@@ -167,5 +194,52 @@ test("the native CLI rejects version mismatches and incomplete projections", () 
     assert.equal(result.status, 1, result.stderr);
     assert.equal(result.stdout, "");
     assert.match(result.stderr, new RegExp(category));
+  }
+});
+
+test("the native replay CLI executes the same land edit as the live game", () => {
+  const core = playableCity(false);
+  const initial = serializeCore(core);
+  const command = splitCommand(core);
+  const run = (args, input) =>
+    spawnSync(executable, args, {
+      input: JSON.stringify(input),
+      encoding: "utf8",
+    });
+  const successful = (result) => {
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const history = successful(run(["--checkpoint", "-"], initial));
+  assert.deepEqual(
+    successful(run(["--replay", "-"], history)),
+    inspectValid(initial),
+  );
+
+  const temp = mkdtempSync(join(tmpdir(), "prism-chrono-"));
+  try {
+    const file = join(temp, "checkpoint.json");
+    writeFileSync(file, JSON.stringify(history));
+    const edits = [
+      { sequence: { tick: initial.clock.tick, phase: 0, ordinal: 0 }, command },
+    ];
+    const applied = successful(run(["--append", file, "-"], edits));
+    assert.equal(applied.events.length, 1);
+    splitCityParcel(core, command);
+    assert.deepEqual(
+      successful(run(["--replay", "-"], applied)),
+      inspectValid(serializeCore(core)),
+    );
+
+    const corrupted = structuredClone(applied);
+    corrupted.events[0].cadastreHash = "invalid";
+    const rejected = run(["--replay", "-"], corrupted);
+    assert.ifError(rejected.error);
+    assert.equal(rejected.status, 1);
+    assert.equal(rejected.stdout, "");
+    assert.match(rejected.stderr, /EventHashMismatch/);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
   }
 });

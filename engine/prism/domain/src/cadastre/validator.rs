@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::error::P2AError;
 use crate::spatial::{Bounds, BoundsIndex};
 
@@ -241,6 +242,11 @@ pub(super) fn validate_with_bounds(snapshot: &CadastralSnapshot) -> CadastreVali
         }
     }
 
+    for event in &snapshot.lineage {
+        if event.tick > JS_MAX_SAFE_INTEGER_U64 {
+            push(&mut errors, "invalid-lineage-tick", Some(&event.id));
+        }
+    }
     if lineage_has_cycle(snapshot) {
         push(&mut errors, "lineage-cycle", None);
     }

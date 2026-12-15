@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::error::P2AError;
 
 use super::index::GeographyIndex;
@@ -28,6 +29,9 @@ impl TryFrom<WorldFoundationSnapshot> for WorldMirror {
     type Error = P2AError;
 
     fn try_from(mut snapshot: WorldFoundationSnapshot) -> Result<Self, Self::Error> {
+        if snapshot.seed.unsigned_abs() > JS_MAX_SAFE_INTEGER_U64 {
+            return Err(world_error("invalid-seed", "seed must be a safe integer"));
+        }
         validate_terrain(&snapshot.terrain)?;
         validate_hydrology(&snapshot.terrain, &snapshot.hydrology)?;
         validate_legacy_compatibility(snapshot.legacy_compatibility.as_ref())?;

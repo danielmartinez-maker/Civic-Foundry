@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use crate::cadastre::types::CadastralSnapshot;
+use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::error::P2AError;
 use crate::world::types::WorldFoundationSnapshot;
@@ -55,6 +56,11 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     }
 
     let save: CitySaveProjection = serde_json::from_slice(bytes).map_err(decode_error)?;
+    if save.clock.tick > JS_MAX_SAFE_INTEGER_U64 {
+        return Err(P2AError::Decode {
+            message: "clock.tick must be a safe integer".into(),
+        });
+    }
     let mirror = DecodedP2AEnvelope {
         world: save.world,
         cadastre: save.urban_fabric,

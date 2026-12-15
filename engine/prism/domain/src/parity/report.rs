@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::cadastre::commands::CadastralCommand as P2AMutationCommand;
 use crate::cadastre::mutation::CadastralMutationResult;
-use crate::cadastre::types::{EasementKind, ParcelLineageEvent, ParcelLineageKind, WorldPoint};
+use crate::cadastre::types::{ParcelLineageEvent, ParcelLineageKind};
 use crate::cadastre::validator::validate_cadastral_snapshot;
 use crate::canonical::hash::prism_canonical_hash_v1;
 use crate::compat::envelope::{P2AMirror, import_envelope_json};
@@ -16,34 +17,6 @@ pub struct P2AParityCase {
     pub envelope: serde_json::Value,
     #[serde(default)]
     pub commands: Vec<P2AMutationCommand>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase"
-)]
-pub enum P2AMutationCommand {
-    Split {
-        parcel_id: String,
-        cut_line: Vec<WorldPoint>,
-    },
-    Assemble {
-        parcel_ids: Vec<String>,
-    },
-    CreateEasement {
-        parcel_ids: Vec<String>,
-        easement_kind: EasementKind,
-        geometry: Vec<WorldPoint>,
-    },
-    RemoveEasement {
-        easement_id: String,
-    },
-    RightOfWay {
-        parcel_id: String,
-        geometry: Vec<WorldPoint>,
-    },
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -95,7 +68,7 @@ pub fn run_parity_case(case: P2AParityCase) -> Result<P2AParityReport, P2AError>
     let mut steps = Vec::with_capacity(case.commands.len());
 
     for (index, command) in case.commands.iter().enumerate() {
-        let result = apply_command(&mut mirror, command);
+        let result = command.apply(&mut mirror.cadastre);
         steps.push(step_report(index, &mirror, result));
     }
 
@@ -104,30 +77,6 @@ pub fn run_parity_case(case: P2AParityCase) -> Result<P2AParityReport, P2AError>
         initial_canonical_hash,
         steps,
     })
-}
-
-fn apply_command(mirror: &mut P2AMirror, command: &P2AMutationCommand) -> CadastralMutationResult {
-    match command {
-        P2AMutationCommand::Split {
-            parcel_id,
-            cut_line,
-        } => mirror.cadastre.split_parcel(parcel_id, cut_line),
-        P2AMutationCommand::Assemble { parcel_ids } => mirror.cadastre.assemble_parcels(parcel_ids),
-        P2AMutationCommand::CreateEasement {
-            parcel_ids,
-            easement_kind,
-            geometry,
-        } => mirror
-            .cadastre
-            .create_easement(parcel_ids, *easement_kind, geometry),
-        P2AMutationCommand::RemoveEasement { easement_id } => {
-            mirror.cadastre.remove_easement(easement_id)
-        }
-        P2AMutationCommand::RightOfWay {
-            parcel_id,
-            geometry,
-        } => mirror.cadastre.dedicate_right_of_way(parcel_id, geometry),
-    }
 }
 
 fn step_report(index: usize, mirror: &P2AMirror, result: CadastralMutationResult) -> P2AParityStep {
