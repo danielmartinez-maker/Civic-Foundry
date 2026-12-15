@@ -55,13 +55,16 @@ test("P2A fixture manifest covers the approved deterministic corpus", () => {
 
 test("TypeScript authority and native mirror agree on initial imports and mutation reports", () => {
   const manifest = buildP2AParityFixtureManifest();
+  const cases = [
+    ...manifest.staticCases.map((fixture) => ({ fixture, expected: [] })),
+    ...manifest.mutationCases.map((fixture) => ({
+      fixture,
+      expected: runTypeScriptCase(fixture),
+    })),
+  ];
   const directory = mkdtempSync(join(tmpdir(), "civic-foundry-p2a-"));
   try {
-    for (const fixture of [
-      ...manifest.staticCases,
-      ...manifest.mutationCases,
-    ]) {
-      const expected = "commands" in fixture ? runTypeScriptCase(fixture) : [];
+    for (const { fixture, expected } of cases) {
       const native = runNativeFixture(directory, fixture);
       assert.equal(
         native.status,
