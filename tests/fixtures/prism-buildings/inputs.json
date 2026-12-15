@@ -1,0 +1,118 @@
+{
+  "aged": [
+    {
+      "id": "building:parcel:1,1",
+      "parcelIds": ["parcel:1,1"],
+      "typologyId": "typology:residential_cottage",
+      "footprint": [
+        { "x": 23.68, "y": 23.68 },
+        { "x": 36.32, "y": 23.68 },
+        { "x": 36.32, "y": 36.32 },
+        { "x": 23.68, "y": 36.32 }
+      ],
+      "grossFloorAreaM2": 320,
+      "usableFloorAreaM2": 275.2,
+      "heightMeters": 6.4,
+      "stories": 2,
+      "realizedFAR": 0.26666666666666666,
+      "coverageRatio": 0.1331413333333333,
+      "floors": [
+        {
+          "level": 1,
+          "elevationMeters": 0,
+          "grossAreaM2": 160,
+          "usableAreaM2": 137.6,
+          "uses": [{ "use": "residential", "floorAreaM2": 137.6 }]
+        },
+        {
+          "level": 2,
+          "elevationMeters": 3.2,
+          "grossAreaM2": 160,
+          "usableAreaM2": 137.6,
+          "uses": [{ "use": "residential", "floorAreaM2": 137.6 }]
+        }
+      ],
+      "status": "occupied",
+      "yearBuilt": 0,
+      "projectCost": 0,
+      "entitlement": {
+        "approvalTick": 0,
+        "zoningDistrictId": "R2",
+        "approvedFAR": 0.26666666666666666,
+        "approvedHeightMeters": 6.4,
+        "approvedUses": ["residential"],
+        "legalNonconforming": true
+      },
+      "lifecycle": {
+        "ageTicks": 50,
+        "condition": 99.4880622125,
+        "structuralCondition": 99.72844375,
+        "systemsCondition": 99.454028,
+        "exteriorCondition": 99.15109964999999,
+        "maintenanceBacklog": 378,
+        "deferredMaintenanceTicks": 50,
+        "effectiveAge": 0.2,
+        "vacancyDurationTicks": 50,
+        "distressScore": 5.417401428250001
+      }
+    }
+  ],
+  "initial": [
+    {
+      "id": "building:parcel:1,1",
+      "parcelIds": ["parcel:1,1"],
+      "typologyId": "typology:residential_cottage",
+      "footprint": [
+        { "x": 23.68, "y": 23.68 },
+        { "x": 36.32, "y": 23.68 },
+        { "x": 36.32, "y": 36.32 },
+        { "x": 23.68, "y": 36.32 }
+      ],
+      "grossFloorAreaM2": 320,
+      "usableFloorAreaM2": 275.2,
+      "heightMeters": 6.4,
+      "stories": 2,
+      "realizedFAR": 0.26666666666666666,
+      "coverageRatio": 0.1331413333333333,
+      "floors": [
+        {
+          "level": 1,
+          "elevationMeters": 0,
+          "grossAreaM2": 160,
+          "usableAreaM2": 137.6,
+          "uses": [{ "use": "residential", "floorAreaM2": 137.6 }]
+        },
+        {
+          "level": 2,
+          "elevationMeters": 3.2,
+          "grossAreaM2": 160,
+          "usableAreaM2": 137.6,
+          "uses": [{ "use": "residential", "floorAreaM2": 137.6 }]
+        }
+      ],
+      "status": "occupied",
+      "yearBuilt": 0,
+      "projectCost": 0,
+      "entitlement": {
+        "approvalTick": 0,
+        "zoningDistrictId": "R2",
+        "approvedFAR": 0.26666666666666666,
+        "approvedHeightMeters": 6.4,
+        "approvedUses": ["residential"],
+        "legalNonconforming": true
+      },
+      "lifecycle": {
+        "ageTicks": 0,
+        "condition": 100,
+        "structuralCondition": 100,
+        "systemsCondition": 100,
+        "exteriorCondition": 100,
+        "maintenanceBacklog": 0,
+        "deferredMaintenanceTicks": 0,
+        "effectiveAge": 0,
+        "vacancyDurationTicks": 0,
+        "distressScore": 0
+      }
+    }
+  ]
+}
