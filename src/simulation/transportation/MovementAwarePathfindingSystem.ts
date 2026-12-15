@@ -481,8 +481,9 @@ export class DynamicRoutingSystem {
       );
     }
     const state = canonicalState(snapshot.state);
+    const signature = stateSignature(state);
     this.currentState = state;
-    this.signature = stateSignature(state);
+    this.signature = signature;
     this.epoch = snapshot.costEpoch;
     this.revision++;
     this.pathfinding.clearCache();

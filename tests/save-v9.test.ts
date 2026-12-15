@@ -659,6 +659,168 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       assertCorruptRejected(core, JSON.parse(corruptText) as unknown, valid, label);
     }
   });
+
+  // Direct live-system restore atomicity: AuthoritativeTransactionCheckpoint
+  // rolls these systems back with restore() on a live core, so a snapshot that
+  // throws part-way must leave the system's own snapshot unchanged.
+  test("live 3R intersection restore is atomic when a later entry is invalid", () => {
+    const core = transportationCore();
+    const intersections = core.transportation3R.intersections;
+    const movement = core.transportation3R
+      .networkSnapshot()
+      .movements.find((candidate) => candidate.allowed);
+    assert.ok(movement, "fixture network must have an allowed movement");
+    intersections.setControlType(movement.junctionId, "signal");
+    intersections.enqueue(movement.id, {
+      vehicleId: "vehicle:live",
+      travelerWeight: 1,
+      queuedTick: 0,
+    });
+    const before = intersections.snapshot();
+    assert.equal(before.queues.length, 1);
+    assert.throws(
+      () =>
+        intersections.restore({
+          controls: before.controls,
+          queues: [
+            {
+              movementId: movement.id,
+              entries: [
+                { vehicleId: "vehicle:forged", travelerWeight: 1, queuedTick: 1 },
+              ],
+            },
+            {
+              movementId: "movement:missing",
+              entries: [
+                { vehicleId: "vehicle:bad", travelerWeight: 1, queuedTick: 2 },
+              ],
+            },
+          ],
+          pendingReleased: before.pendingReleased,
+          serviceCredits: before.serviceCredits,
+          lastSteppedTicks: before.lastSteppedTicks,
+        }),
+      /unknown movement/,
+    );
+    assert.deepEqual(intersections.snapshot(), before);
+  });
+
+  test("live 3R dynamic routing restore is atomic when a later record is invalid", () => {
+    const core = transportationCore();
+    const routing = core.transportation3R.dynamicRouting;
+    const before = routing.snapshot();
+    const carriagewayId = Object.keys(
+      before.state.travelTimeTicksByCarriageway,
+    )[0];
+    assert.ok(carriagewayId, "fixture routing state must record travel times");
+    assert.throws(
+      () =>
+        routing.restore({
+          costEpoch: before.costEpoch + 1,
+          state: {
+            travelTimeTicksByCarriageway: {
+              ...before.state.travelTimeTicksByCarriageway,
+              [carriagewayId]:
+                before.state.travelTimeTicksByCarriageway[carriagewayId]! + 1,
+            },
+            congestionPenaltyTicksByCarriageway:
+              before.state.congestionPenaltyTicksByCarriageway,
+            incidentPenaltyTicksByCarriageway: {
+              ...before.state.incidentPenaltyTicksByCarriageway,
+              "zzzz:bad": -1,
+            },
+            blockedCarriagewayIds: before.state.blockedCarriagewayIds,
+            blockedMovementIds: before.state.blockedMovementIds,
+          },
+        }),
+      /non-negative/,
+    );
+    assert.deepEqual(routing.snapshot(), before);
+  });
+
+  test("live 3R parking restore is atomic when a later entry is invalid", () => {
+    const core = transportationCore();
+    const parking = core.transportation3R.parking;
+    parking.setMeterRateMultiplier(2);
+    const before = parking.snapshot();
+    assert.equal(before.meterRateMultiplier, 2);
+    const validFacility = {
+      id: "parking:forged-ok",
+      destinationId: "building:destination",
+      capacity: 1,
+      occupied: 0,
+      legal: true,
+      pricePerTrip: 1,
+      baseSearchTicks: 1,
+      curbRegulation: "none" as const,
+    };
+    assert.throws(
+      () =>
+        parking.restore({
+          facilities: [
+            ...before.facilities,
+            validFacility,
+            { ...validFacility, id: "parking:bad", capacity: 1.5 },
+          ],
+          reservations: [],
+          meterRateMultiplier: 2,
+        }),
+      /safe integer/,
+    );
+    assert.deepEqual(parking.snapshot(), before);
+    assert.throws(
+      () =>
+        parking.restore({
+          facilities: [...before.facilities, validFacility],
+          reservations: [
+            { vehicleId: "vehicle:live", facilityId: "parking:v10" },
+          ],
+          meterRateMultiplier: 9,
+        }),
+      /between/,
+    );
+    assert.deepEqual(parking.snapshot(), before);
+  });
+
+  test("live 3R incident restore is atomic when a later entry is invalid", () => {
+    const core = transportationCore();
+    const incidents = core.transportation3R.incidents;
+    const before = incidents.snapshot();
+    assert.equal(before.incidents.length, 1);
+    assert.throws(
+      () =>
+        incidents.restore({
+          currentTick: before.currentTick,
+          incidents: [
+            ...before.incidents,
+            {
+              id: "incident:ok",
+              kind: "breakdown",
+              segmentId: "segment:ok",
+              laneIds: [],
+              startTick: 0,
+              endTick: 50,
+              capacityMultiplier: 0.5,
+              traversalPenaltyTicks: 1,
+              requiredResponse: "none",
+            },
+            {
+              id: "incident:bad",
+              kind: "crash",
+              segmentId: "segment:bad",
+              laneIds: [],
+              startTick: 50,
+              endTick: 50,
+              capacityMultiplier: 0.5,
+              traversalPenaltyTicks: 1,
+              requiredResponse: "none",
+            },
+          ],
+        }),
+      /endTick/,
+    );
+    assert.deepEqual(incidents.snapshot(), before);
+  });
 }
 
 // ---- V11 Civic Institutions persistence and migration.
