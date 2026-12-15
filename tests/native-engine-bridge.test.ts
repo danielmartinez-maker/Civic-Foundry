@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { WorldFoundation } from "../src/world/foundation/WorldFoundation.ts";
+import type { CadastralSnapshot } from "../src/world/cadastre/CadastralTypes.ts";
 import {
   NativeEngineBridge,
   isNativeShadowEnabled,
@@ -520,7 +521,7 @@ test("cadastre projection canonicalizes boundary traversal and ordering", async 
   assert.deepEqual(hash(graph), hash(rotated));
 });
 
-function cadastreFixture(): import("../src/world/cadastre/CadastralTypes.ts").CadastralSnapshot {
+function cadastreFixture(): CadastralSnapshot {
   return {
     nodes: [
       { id: "n0", point: { x: 0, y: 0 } },
