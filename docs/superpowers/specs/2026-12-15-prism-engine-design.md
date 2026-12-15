@@ -268,3 +268,60 @@ FNV-1a and half-away-from-zero scaled integer contract as the world reference.
 
 Non-finite and unsafe scaled values are rejected. This reference does not claim
 native parity or transfer authority.
+
+### Economy reference projection v1
+
+The detached reference projects only the persisted `FirmAccountsSystem` snapshot,
+with separate firm accounts and economic ledger sections. Accounts sort by firm
+ID using JavaScript string order; object keys sort lexicographically. The ledger
+contains named balances, cumulative flows, write-offs and insolvencies. Firm cash
+and named balances together sum to zero. FNV-1a hashes and numeric handling follow
+the existing reference contract. IDs and sector identifiers in this snapshot are
+strings. There are no tick fields or real-valued quantities in this snapshot.
+
+| Field | Decimal places | Rationale |
+| --- | ---: | --- |
+| Cash, debt, statements, cumulative revenue and profit, ledger balances and flows, write-offs | integer | Persisted in cents; safe integers are required. |
+| Account cycles and insolvencies | integer | Discrete counts; safe integers are required. |
+
+A seeded live city with firm settlement was checked against the snapshot. No
+fractional-dollar money fields appear in this authority. `RealEstateRegistry`,
+`PropertyMarkets`, `MortgageBook` and `DevelopmentFinanceBook` are excluded:
+construction finance is being reworked and belongs to a later economy v2 scope.
+This reference does not claim native parity or transfer authority.
+
+### Services reference projection v1
+
+The detached projection covers persisted facilities, funding and fiscal ratio;
+institution staffing, condition, healthcare intake and waste logistics; service
+vehicles and dispatch jobs, including their next IDs. Each authority has its own
+section hash. Entity records sort by stable ID; healthcare stays sort by facility,
+release tick and patient count. Vehicle routes retain their path order. Healthcare
+waiting groups have no ID and retain persisted order: since #173 admission is first
+come, first served by arrival tick and insertion sequence. Object keys sort in
+JavaScript order and hashes use the existing UTF-8 FNV-1a contract. Derived views,
+caches and recomputed education enrollment are excluded.
+
+| Field family | Decimal places | Rationale |
+| --- | ---: | --- |
+| Coordinates, IDs/counters, staff, patients, tick timestamps, stay durations, vehicle edge index and accumulated delay | integer | Discrete values must be safe integers. IDs themselves are strings. |
+| Conditions, funding, fiscal ratio, severity, smoothed wait, waste quantities, speed and vehicle progress/service durations | 6 | Continuous values and durations, encoded as scaled integers. |
+
+The institution snapshot synchronizes newly placed facilities, creating opening
+records if necessary; projection therefore has an idempotent side effect. A
+seeded twin-core test checks the next tick's save remains identical. Vehicle edge
+progress can be fractional when set to travel time. Non-finite and unsafe scaled
+values are rejected. This is a TypeScript reference, with no native parity claim
+or authority transfer.
+
+### First-wave reference status
+
+| Domain | TypeScript reference |
+| --- | --- |
+| World | v2 |
+| Cadastre | v1 |
+| Buildings | v1 |
+| Transportation | v1 |
+| Population | v1 |
+| Economy | v1 |
+| Services | v1 |

@@ -428,6 +428,11 @@ export class IntersectionControlSystem {
       if (releases.size === 0 || !this.junctionById.has(junctionId))
         this.pendingReleased.delete(junctionId);
     }
+    const removedJunctionIds = [...this.lastSteppedTicks.keys()]
+      .filter((junctionId) => !this.junctionById.has(junctionId))
+      .sort((a, b) => a.localeCompare(b));
+    for (const junctionId of removedJunctionIds)
+      this.lastSteppedTicks.delete(junctionId);
   }
 
   setControlType(

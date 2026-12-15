@@ -5,12 +5,13 @@ import { ALL_VEHICLE_PERMISSIONS, type TransportNetworkAuthority, VEHICLE_PERMIS
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
 import { GeneralizedTravelCostSystem } from "../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
-import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
-import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, PARKING_METER_RATE_RANGE, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
-import { serializeCore } from "../src/save/save.ts";
+import { hydrateCore, serializeCore } from "../src/save/save.ts";
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
+import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
+import { seedOccupiedParcelSites } from './support/parcelTrafficFixture.ts';
 
 function baseAuthority(): TransportNetworkAuthority {
   return {
@@ -250,6 +251,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   function crossroads(type: "local" | "arterial"): {
     runtime: Transportation3RRuntime;
     graph: TransportationGraph;
+    roads: RoadSystem;
   } {
     const roads = new RoadSystem(grid(11, 11));
     const treasury = new TreasurySystem(1_000_000);
@@ -258,7 +260,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const graph = new TransportationGraph();
     const runtime = new Transportation3RRuntime();
     runtime.refreshNetwork(roads, graph);
-    return { runtime, graph };
+    return { runtime, graph, roads };
   }
 
   function loadedMetrics(graph: TransportationGraph, vehicles: number, onlyInto?: string) {
@@ -367,6 +369,92 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(carCost(full), null);
   });
 
+  // Live-core parking-price mode shift (3R audit F4 follow-up): the same seeded city
+  // at meter rate 1 vs the range maximum. Break this catches: the meter rate stops
+  // reaching the car generalized cost (e.g. the parking price term removed from
+  // SimulationCoreBase.generalizedTravelCost), leaving both cores' choices identical.
+  // Geometry matters: stops sit opposite the road from each building at the
+  // building's x, so each trip end's road node is a stop access node (the only
+  // origins/destinations the journey planner can reach by transit). Destinations
+  // are high-intensity commercial: their cheapest legal space is the metered curb
+  // at 3 currency at rate 1 (4x at the maximum), so the price term is live.
+  function parkingModeShiftCore(meterRate: number): SimulationCore {
+    const core = new SimulationCore({ terrain: grid(48, 12), startingFunds: 2_000_000, seed: 33 });
+    assert.ok(core.buildRoad(Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })), "collector").ok);
+    for (const x of [3, 6, 9]) core.paintZone([{ x, y: 5 }], "residential");
+    for (const x of [41, 44]) core.paintZone([{ x, y: 5 }], "commercial");
+    assert.ok(core.placeUtility("power", 13, 7).ok);
+    assert.ok(core.placeUtility("water", 20, 7).ok);
+    assert.ok(core.placeUtility("landfill", 30, 7).ok);
+    const stopIds = [3, 6, 9, 41, 44].map((x) => {
+      const stop = core.transit.placeStop("surface_stop", x, 7, core.treasury);
+      const stopId = stop.id;
+      if (!stop.ok || !stopId) throw new Error(`transit stop at ${x},7 failed: ${stop.reason ?? "no id"}`);
+      return stopId;
+    });
+    const line = core.transit.createLine("bus", "Crosstown");
+    core.transit.setLineStops(line, stopIds);
+    core.transit.setHeadway(line, 60);
+    core.transit.setFare(line, 0);
+    core.transit.setEnabled(line, true);
+    seedOccupiedParcelSites(core, [
+      { x: 3, y: 5, zone: "residential" },
+      { x: 6, y: 5, zone: "residential" },
+      { x: 9, y: 5, zone: "residential" },
+      { x: 41, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      { x: 44, y: 5, zone: "commercial", definitionId: "commercial_office" },
+    ], 24);
+    if (meterRate !== 1) core.setParkingMeterRate(meterRate);
+    return core;
+  }
+
+  function decisionWeight(core: SimulationCore, mode: "car" | "transit"): number {
+    let weight = 0;
+    for (const decision of core.mobility.snapshotState().decisions)
+      if (decision.mode === mode) weight += decision.travelerWeight;
+    return weight;
+  }
+
+  test("3R.6 raising the parking meter rate to its maximum shifts live-core trips from car to transit", () => {
+    const baseline = parkingModeShiftCore(1);
+    const repriced = parkingModeShiftCore(PARKING_METER_RATE_RANGE.max);
+    assert.equal(baseline.transportation3R.parking.meterRateMultiplier, 1);
+    assert.equal(repriced.transportation3R.parking.meterRateMultiplier, PARKING_METER_RATE_RANGE.max);
+
+    baseline.step(700);
+    repriced.step(700);
+
+    // Precondition: the commercial destinations really are priced, 3 at rate 1 and
+    // 12 (3 x maximum) once repriced, so any choice difference is attributable to price.
+    const destinationPrices = (core: SimulationCore) =>
+      core.buildings.occupied()
+        .filter((building) => building.zone === "commercial")
+        .map((building) => core.transportation3R.parking.destinationState(building.id).pricePerTrip)
+        .sort((a, b) => a - b);
+    assert.deepEqual(destinationPrices(baseline), [3, 3]);
+    assert.deepEqual(destinationPrices(repriced), [12, 12]);
+
+    // Exact decision weights and completed ridership for this seed (deterministic;
+    // re-derive only when a tuning change is intended to move mode choice).
+    const baselineCar = decisionWeight(baseline, "car");
+    const baselineTransit = decisionWeight(baseline, "transit");
+    const repricedCar = decisionWeight(repriced, "car");
+    const repricedTransit = decisionWeight(repriced, "transit");
+    assert.equal(baselineCar, 37.06319373333332);
+    assert.equal(baselineTransit, 14.936806266666672);
+    assert.equal(repricedCar, 9.750729200000002);
+    assert.equal(repricedTransit, 42.2492708);
+    assert.equal(baseline.mobilitySnapshot.ridership, 2.8245119999999995);
+    assert.equal(repriced.mobilitySnapshot.ridership, 9.9405);
+    assert.ok(repriced.mobilitySnapshot.carModeShare < baseline.mobilitySnapshot.carModeShare);
+
+    // Direction: trips move car -> transit; none appear or vanish.
+    assert.ok(repricedCar < baselineCar, `car weight ${repricedCar} should fall below ${baselineCar}`);
+    assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit}`);
+    assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
+    assert.ok(Math.abs(baselineCar + baselineTransit - (repricedCar + repricedTransit)) < 1e-9, "total trip weight is conserved");
+  });
+
   test("3R.7 crash generation is deterministic and responds to volume, speed and control", () => {
     assert.equal(crashCount("local", 4, 2000), crashCount("local", 4, 2000));
     const quiet = crashCount("local", 1, 4000);
@@ -424,6 +512,167 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(runtime.incidents.active().filter((incident) => incident.kind === "crash").length <= 6);
     runtime.generateCrashes({ seed: 4, tick: crash.endTick + 400, edgeMetrics: [] });
     assert.equal(runtime.incidents.snapshot().incidents.some((incident) => incident.id === crash.id), false);
+  });
+
+  test("3R.7 bulldozing a road under a generated crash ends the incident at the current tick but keeps its history", () => {
+    const { runtime, graph, roads } = crossroads("arterial");
+    const metrics = loadedMetrics(graph, 40);
+    let tick = 0;
+    while (runtime.incidents.active().length === 0 && tick < 2000) {
+      runtime.generateCrashes({ seed: 4, tick, edgeMetrics: metrics });
+      tick += 1;
+    }
+    const [crash] = runtime.incidents.active();
+    assert.ok(crash);
+    assert.equal(crash.kind, "crash");
+    // Advance past the start tick so the crash is active at a later current tick.
+    const currentTick = crash.startTick + 1;
+    runtime.generateCrashes({ seed: 4, tick: currentTick, edgeMetrics: [] });
+    assert.ok(runtime.incidents.active().some((incident) => incident.id === crash.id));
+
+    const segment = runtime.networkSnapshot().segments.find((item) => item.id === crash.segmentId);
+    assert.ok(segment);
+    const [cell] = segment.sourceLegacyCells ?? [];
+    assert.ok(cell);
+    const [xText, yText] = cell.split(",");
+    assert.ok(roads.remove(Number(xText), Number(yText)));
+
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    const ended = runtime.incidents.snapshot().incidents.find((incident) => incident.id === crash.id);
+    assert.ok(ended, "ended crash stays in incident history for statistics");
+    assert.equal(ended.endTick, currentTick);
+    assert.equal(runtime.incidents.active().some((incident) => incident.id === crash.id), false);
+    assert.equal(runtime.incidents.serviceRequests().some((request) => request.incidentId === crash.id), false);
+  });
+
+  test("3R.7 bulldozing a road under a scheduled future crash removes it instead of leaving a dangling incident", () => {
+    const { runtime, graph, roads } = crossroads("arterial");
+    const segment = runtime.networkSnapshot().segments[0];
+    assert.ok(segment);
+
+    runtime.incidents.advance(10);
+    runtime.incidents.upsert({
+      id: "incident:future-bulldozed",
+      kind: "crash",
+      segmentId: segment.id,
+      laneIds: [],
+      startTick: 100,
+      endTick: 200,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 5,
+      requiredResponse: "police",
+    });
+    assert.equal(
+      runtime.incidents.active().some((incident) => incident.id === "incident:future-bulldozed"),
+      false,
+      "future incident is scheduled, not yet active",
+    );
+
+    const [cell] = segment.sourceLegacyCells ?? [];
+    assert.ok(cell);
+    const [xText, yText] = cell.split(",");
+    assert.ok(roads.remove(Number(xText), Number(yText)));
+
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    assert.equal(
+      runtime.incidents.snapshot().incidents.some((incident) => incident.id === "incident:future-bulldozed"),
+      false,
+      "a future incident on a demolished road never happened, so it is removed rather than kept as history",
+    );
+
+    // Advancing past its start tick must not resurrect it as a dangling
+    // active incident that fails the 3R invariant.
+    runtime.incidents.advance(150);
+    assert.equal(
+      runtime.incidents.active().some((incident) => incident.id === "incident:future-bulldozed"),
+      false,
+    );
+    assert.doesNotThrow(() =>
+      validateTransportation3R({
+        tick: 150,
+        network: runtime.networkSnapshot(),
+        intersections: runtime.intersections.snapshot(),
+        dynamicRouting: runtime.dynamicRouting.snapshot(),
+        parking: runtime.parking.snapshot(),
+        incidents: runtime.incidents.snapshot(),
+      }),
+    );
+  });
+
+  test("IntersectionControlSystem purges lastSteppedTicks for a junction removed on refresh", () => {
+    const { runtime, graph, roads } = crossroads("local");
+    const junctionId = runtime.junctionIdForLegacyNode("n:5,5");
+    assert.ok(junctionId);
+    runtime.intersections.stepJunction(junctionId, 7);
+    assert.ok(
+      runtime.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === junctionId && entry.tick === 7),
+      "stepping the junction records its last stepped tick",
+    );
+
+    assert.ok(roads.remove(5, 5));
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    assert.equal(runtime.networkSnapshot().junctions.some((junction) => junction.id === junctionId), false);
+    assert.equal(
+      runtime.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === junctionId),
+      false,
+      "lastSteppedTicks must not keep the removed junction",
+    );
+  });
+
+  test("an equal-cost road swap between updateCosts calls replaces stale dynamic routing keys", () => {
+    const roads = new RoadSystem(grid(7, 5));
+    const treasury = new TreasurySystem(100_000);
+    assert.equal(roads.placePath([{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }], "local", treasury).ok, true);
+    const graph = new TransportationGraph();
+    const runtime = new Transportation3RRuntime();
+    runtime.refreshNetwork(roads, graph);
+    runtime.updateCosts(graph, [], 10);
+    const beforeKeys = Object.keys(runtime.dynamicRouting.snapshot().state.travelTimeTicksByCarriageway).sort();
+    assert.ok(beforeKeys.length > 0);
+    const routeBefore = runtime.findLegacyRoute(graph, "n:1,2", "n:3,2", {
+      permissions: VEHICLE_PERMISSION.privateCar,
+      destinationAccessible: true,
+    });
+    assert.ok(routeBefore);
+
+    // Demolish the road and rebuild an identical one elsewhere, so carriageway
+    // count and every cost value stay the same but carriageway ids change.
+    for (const cell of [{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }]) roads.remove(cell.x, cell.y);
+    assert.equal(roads.placePath([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }], "local", treasury).ok, true);
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    runtime.updateCosts(graph, [], 10);
+
+    const currentCarriagewayIds = new Set(runtime.networkSnapshot().carriageways.map((carriageway) => carriageway.id));
+    const currentMovementIds = new Set(runtime.networkSnapshot().movements.map((movement) => movement.id));
+    const state = runtime.dynamicRouting.snapshot().state;
+    for (const record of [
+      state.travelTimeTicksByCarriageway,
+      state.congestionPenaltyTicksByCarriageway,
+      state.incidentPenaltyTicksByCarriageway,
+    ]) {
+      for (const key of Object.keys(record))
+        assert.ok(currentCarriagewayIds.has(key), `dynamic routing key ${key} must exist in the rebuilt network`);
+    }
+    for (const key of beforeKeys)
+      assert.equal(currentCarriagewayIds.has(key), false, `removed carriageway ${key} must not survive the swap`);
+    assert.ok(state.blockedCarriagewayIds.every((id) => currentCarriagewayIds.has(id)));
+    assert.ok(state.blockedMovementIds.every((id) => currentMovementIds.has(id)));
+
+    const routeOptions = {
+      permissions: VEHICLE_PERMISSION.privateCar,
+      destinationAccessible: true,
+    };
+    const routeAfter = runtime.findLegacyRoute(graph, "n:1,1", "n:3,1", routeOptions);
+    assert.ok(routeAfter);
+    assert.deepEqual(routeAfter.nodeIds, ["n:1,1", "n:2,1", "n:3,1"]);
+
+    // An unchanged network must not rebuild routing state or change routes.
+    const snapshotBeforeRepeat = runtime.dynamicRouting.snapshot();
+    const epochBeforeRepeat = runtime.dynamicRouting.costEpoch;
+    runtime.updateCosts(graph, [], 11);
+    assert.equal(runtime.dynamicRouting.costEpoch, epochBeforeRepeat);
+    assert.deepEqual(runtime.dynamicRouting.snapshot(), snapshotBeforeRepeat);
+    assert.deepEqual(runtime.findLegacyRoute(graph, "n:1,1", "n:3,1", routeOptions), routeAfter);
   });
 }
 
@@ -641,6 +890,120 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       JSON.stringify(serializeCore(withInvariant)),
       JSON.stringify(serializeCore(withoutInvariant)),
     );
+  });
+
+  test("old-style save with a dangling active incident loads and is ended on restore", () => {
+    const core = transportationCity();
+    core.step(20);
+    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    const currentTick = forged.transportation3R.incidents.currentTick;
+    assert.ok(currentTick > 0, "incident snapshot tick is past the forged incident start");
+    forged.transportation3R.incidents.incidents.push({
+      id: "crash:old-save",
+      kind: "crash",
+      segmentId: "s:legacy:0,0>99,99",
+      laneIds: ["l:missing"],
+      startTick: 0,
+      endTick: currentTick + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 5,
+      requiredResponse: "police",
+    });
+    const restored = hydrateCore(forged);
+    const snapshot = restored.transportation3R.incidents.snapshot();
+    const ended = snapshot.incidents.find((incident) => incident.id === "crash:old-save");
+    assert.ok(ended, "dangling incident is kept as ended history, not dropped");
+    assert.equal(ended.endTick, snapshot.currentTick);
+    assert.equal(
+      restored.transportation3R.incidents.active().some((incident) => incident.id === "crash:old-save"),
+      false,
+    );
+  });
+
+  test("old-style save with a dangling future incident loads and the incident is removed on restore", () => {
+    const core = transportationCity();
+    core.step(20);
+    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    const currentTick = forged.transportation3R.incidents.currentTick;
+    const futureStart = currentTick + 50;
+    forged.transportation3R.incidents.incidents.push({
+      id: "crash:future-missing-segment",
+      kind: "crash",
+      segmentId: "s:legacy:0,0>99,99",
+      laneIds: [],
+      startTick: futureStart,
+      endTick: futureStart + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 5,
+      requiredResponse: "police",
+    });
+    const validSegmentId = core.transportation3R.networkSnapshot().segments[0]!.id;
+    forged.transportation3R.incidents.incidents.push({
+      id: "crash:future-missing-lane",
+      kind: "crash",
+      segmentId: validSegmentId,
+      laneIds: ["l:missing"],
+      startTick: futureStart,
+      endTick: futureStart + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 5,
+      requiredResponse: "police",
+    });
+    const restored = hydrateCore(forged);
+    const snapshot = restored.transportation3R.incidents.snapshot();
+    assert.equal(
+      snapshot.incidents.some((incident) => incident.id === "crash:future-missing-segment"),
+      false,
+      "future incident referencing a missing segment is removed on restore",
+    );
+    assert.equal(
+      snapshot.incidents.some((incident) => incident.id === "crash:future-missing-lane"),
+      false,
+      "future incident referencing a missing lane is removed on restore",
+    );
+
+    // Advancing past the scheduled start tick must not resurrect either
+    // incident as a dangling active incident that fails the invariant.
+    restored.transportation3R.incidents.advance(futureStart + 10);
+    assert.equal(
+      restored.transportation3R.incidents.active().some((incident) => incident.id.startsWith("crash:future-")),
+      false,
+    );
+    assert.doesNotThrow(() =>
+      validateTransportation3R({
+        ...consistencyInput(restored),
+        tick: futureStart + 10,
+        incidents: restored.transportation3R.incidents.snapshot(),
+      }),
+    );
+  });
+
+  test("old-style save with a stale last stepped tick loads and is purged on restore", () => {
+    const core = transportationCity();
+    core.step(20);
+    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    forged.transportation3R.intersections.lastSteppedTicks.push({ junctionId: "j:missing", tick: 0 });
+    const restored = hydrateCore(forged);
+    assert.equal(
+      restored.transportation3R.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === "j:missing"),
+      false,
+    );
+  });
+
+  test("old-style save with stale dynamic routing keys loads and is pruned on restore", () => {
+    const core = transportationCity();
+    core.step(20);
+    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    forged.transportation3R.dynamicRouting.state.travelTimeTicksByCarriageway["c:missing"] = 1;
+    forged.transportation3R.dynamicRouting.state.congestionPenaltyTicksByCarriageway["c:missing"] = 1;
+    forged.transportation3R.dynamicRouting.state.blockedCarriagewayIds.push("c:missing");
+    forged.transportation3R.dynamicRouting.state.blockedMovementIds.push("m:missing");
+    const restored = hydrateCore(forged);
+    const state = restored.transportation3R.dynamicRouting.snapshot().state;
+    assert.equal(Object.hasOwn(state.travelTimeTicksByCarriageway, "c:missing"), false);
+    assert.equal(Object.hasOwn(state.congestionPenaltyTicksByCarriageway, "c:missing"), false);
+    assert.equal(state.blockedCarriagewayIds.includes("c:missing"), false);
+    assert.equal(state.blockedMovementIds.includes("m:missing"), false);
   });
 
   test("3R validator: a duplicate lane id is rejected", () => {
@@ -974,6 +1337,99 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       new RegExp(
         `transportation 3R incident ${incident.id} laneIds contains duplicate references`,
       ),
+    );
+  });
+
+  test("3R validator: an active incident referencing a missing segment is rejected", () => {
+    const input = corruptedInput();
+    input.incidents.incidents.push({
+      id: "incident:clone-active-missing-segment",
+      kind: "crash",
+      segmentId: "s:missing",
+      laneIds: [],
+      startTick: 0,
+      endTick: input.tick + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 1,
+      requiredResponse: "none",
+    });
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R active incident incident:clone-active-missing-segment references missing segment: s:missing/,
+    );
+  });
+
+  test("3R validator: an active incident referencing a missing lane is rejected", () => {
+    const input = corruptedInput();
+    input.incidents.incidents.push({
+      id: "incident:clone-active-missing-lane",
+      kind: "crash",
+      segmentId: input.network.segments[0]!.id,
+      laneIds: ["l:missing"],
+      startTick: 0,
+      endTick: input.tick + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 1,
+      requiredResponse: "none",
+    });
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R active incident incident:clone-active-missing-lane references missing lane: l:missing/,
+    );
+  });
+
+  test("3R validator: an ended incident referencing a missing segment is kept as history", () => {
+    const input = corruptedInput();
+    input.incidents.incidents.push({
+      id: "incident:clone-ended-missing-segment",
+      kind: "crash",
+      segmentId: "s:missing",
+      laneIds: ["l:missing"],
+      startTick: 0,
+      endTick: 10,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 1,
+      requiredResponse: "none",
+    });
+    assert.doesNotThrow(() => validateTransportation3R(input));
+  });
+
+  test("3R validator: a last stepped tick referencing a missing junction is rejected", () => {
+    const input = corruptedInput();
+    input.intersections.lastSteppedTicks.push({
+      junctionId: "j:missing",
+      tick: input.tick,
+    });
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R last stepped tick references unknown junction: j:missing/,
+    );
+  });
+
+  test("3R validator: a dynamic-routing cost key referencing a missing carriageway is rejected", () => {
+    const input = corruptedInput();
+    input.dynamicRouting.state.travelTimeTicksByCarriageway["c:missing"] = 1;
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R travelTimeTicksByCarriageway\.c:missing references unknown carriageway/,
+    );
+  });
+
+  test("3R validator: a blocked carriageway referencing a missing carriageway is rejected", () => {
+    const input = corruptedInput();
+    input.dynamicRouting.state.blockedCarriagewayIds.push("c:missing");
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R blockedCarriagewayIds references unknown carriageway: c:missing/,
+    );
+  });
+
+  test("3R validator: a blocked movement referencing a missing movement is rejected", () => {
+    const input = corruptedInput();
+    input.dynamicRouting.state.blockedMovementIds.push("m:missing");
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R blockedMovementIds references unknown movement: m:missing/,
     );
   });
 }
