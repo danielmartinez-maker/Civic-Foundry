@@ -874,6 +874,7 @@ export class SimulationCore extends LegacySimulationCore {
     this.developmentFinance.advance(this.clock.tick, this.realEstate, liveAwards);
     this.developmentFinance.reconcile(liveAwards, this.clock.tick, this.realEstate);
     this.planning.reconcile(liveAwards);
+    this.planning.sweep(this.clock.tick);
     const sales = this.propertyMarkets.clear(this.marketBuildingInputs(), this.clock.tick, this.realEstate);
     const bands = this.housingRelocationSnapshot.byBand;
     this.mortgages.cycle({

@@ -1379,6 +1379,23 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     assert.throws(()=>new PlanningPipeline().restore(counts as never),/counts/);
   });
 
+  test('7R.8 permits lapse on the registry cadence with no intervening awards',()=>{
+    const core=buildBoundaryConnectedMixedUseCity();
+    const filed=core.planning.file(application({lotId:'lot:lapsed'}));
+    assert.equal(core.planning.summary(core.clock.tick).expired,0);
+    // Jump the clock to the exact expiry tick and run only the registry pass
+    // (advanceRealEstate, the 50-tick kernel system): no legacy tick and no
+    // award admission runs, so nothing sweeps through that path.
+    core.clock.restore(filed.expiresTick,1);
+    core.advanceRealEstate();
+    assert.equal(core.planning.entitlement('lot:lapsed','residential_rowhouse',core.clock.tick),undefined,'the expired permit is gone');
+    assert.equal(core.planning.summary(core.clock.tick).expired,1,'expired increments on the cadence sweep');
+    // A second sweep in the same tick (e.g. at award admission) must not double-count.
+    core.planning.sweep(core.clock.tick);
+    core.advanceRealEstate();
+    assert.equal(core.planning.summary(core.clock.tick).expired,1,'sweeping twice in one tick counts the lapse once');
+  });
+
   test('7R.8 live awards wait for permits, then build; saves as V18 and V17 migrates with no applications',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(20);
     // The first awards file applications instead of building.
