@@ -182,6 +182,22 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V21 and Phase 8 life cycle acceptance
+
+`tests/city-foundation.test.ts` covers the life cycle:
+
+- coming of age, retirement and children leaving home keep each home's headcount;
+- births and deaths happen in whole people, change household members by births less deaths, fit in their homes, and carry fractions;
+- housing takes births and deaths in place and rejects unknown placements or negative residents;
+- forged life-cycle snapshots are rejected.
+
+`tests/economy-integration.test.ts` runs a live city for 4,100 ticks:
+
+- whole births and deaths happen, and households still match housing;
+- the panel shows life events;
+- Save V21 round-trips and continues identically;
+- V20 migration invents no events.
+
 ## Save V20 and Phase 8 household acceptance
 
 `tests/city-foundation.test.ts` covers the household registry:
@@ -305,11 +321,11 @@ Four existing live tests now allow for planning time before construction:
 
 ## Save V12 and 5R acceptance
 
-Current default persistence is:
+Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
-saveVersion: 20
-gameVersion: 0.20.0-households
+saveVersion: 21
+gameVersion: 0.21.0-life-cycle
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

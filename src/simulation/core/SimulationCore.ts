@@ -3,7 +3,7 @@ import type { Parcel } from '../../world/cadastre/CadastralTypes.ts';
 import { LegacyCadastreRebuildService } from '../land/LegacyCadastreRebuildService.ts';
 import type { CellCoord, ZoneType } from './types.ts';
 import type { RoadType } from '../../data/roads.ts';
-import { HOUSEHOLD_RULES, REAL_ESTATE_RULES } from '../../data/economy.ts';
+import { HOUSEHOLD_RULES, LIFE_CYCLE_RULES, REAL_ESTATE_RULES } from '../../data/economy.ts';
 import {
   captureAuthoritativeTransactionCheckpoint,
   restoreAuthoritativeTransactionCheckpoint,
@@ -163,6 +163,14 @@ export class SimulationCore extends SimulationCoreBase {
       cadence: { every: HOUSEHOLD_RULES.cadenceTicks },
       after: ['households.registry', 'real-estate.registry'],
       execute: () => this.settleHouseholds(),
+    });
+    this.kernel.registerSystem({
+      id: 'households.life-cycle',
+      reads: ['legacy-v7-city'],
+      writes: ['households'],
+      cadence: { every: LIFE_CYCLE_RULES.cadenceTicks },
+      after: ['households.finance'],
+      execute: () => this.advanceLifeCycle(),
     });
     this.kernel.invariants.register({
       id: 'households-match-housing',

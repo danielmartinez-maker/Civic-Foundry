@@ -105,7 +105,7 @@ All six 6R slices are in place and awaiting the phase acceptance review.
 - Developer finance (7R.6): every award carries a pro forma. It covers land, demolition, hard and soft costs, fees, interest carry, schedule and lease-up, net operating income, cap rate and value, the debt and equity split, coverage, IRR and equity multiple.
 - Lenders and contractors (7R.7): three lenders underwrite construction loans on loan-to-cost, debt-service coverage and exposure. Three contractors supply crews. When crews run out, awards are deferred. Above 60% crew use, costs escalate and schedules stretch.
 - Save V17 migrates projects under way without inventing pro formas.
-- Planning and approval (7R.8): every project passes concept, a zoning check or variance hearing, planning review and permit before financing closes and construction starts. Small by-right homes get administrative approval. The density bonus and the permitting reduction policies speed approvals up. Unused permits lapse.
+- Planning and approval (7R.8): every project passes concept, a zoning check or variance hearing, planning review and permit before financing closes and construction starts. Small by-right homes get administrative approval. The density bonus and the permitting reduction policies speed approvals up. Unused permits lapse. An award with no matching opportunity or developer is cancelled with full recovery instead of being admitted past these gates.
 - Save V18 migrates with no applications.
 
 - Redevelopment safeguards (7R.9): replacing an occupied residential building needs room elsewhere for every displaced household, affordable rentals for the protected lower-income renters, and no net loss of homes. The developer pays renters three months of rent in relocation aid and buys owners out at 110% of asking, paying off their mortgages. The inspector shows each case.
@@ -118,10 +118,11 @@ Still to come: posting construction finance to the property ledger. Later tuning
 
 - Households (8.1): residents live in weighted household cohorts: young singles, singles, couples, families, single parents, single seniors and senior couples, in each income band's own mix. Households follow the housing system's placements every tick, so their members always equal the housed residents. People are derived by age group, education and activity (school, work, looking for work, retired), and households keep cars by income. Each month households earn, pay living and housing costs, and save or borrow.
 - Save V20 forms households from the placed residents when it migrates an older save.
+- Life cycle (8.2): each month young singles come of age, singles and couples retire, and grown children leave home to form young households. Couples and singles have children, and seniors die. Births and deaths happen in whole people and only where a home has room, and housing and the population change with them. Graduations are counted. The panel shows life events.
+- Save V21 migrates with no life events counted.
 
 Still to come, from the Phase 8 design:
 
-- life-cycle events: aging, birth, schooling and graduation, retirement and death;
 - household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
 - demographics driving housing, labor, service and travel demand.
 

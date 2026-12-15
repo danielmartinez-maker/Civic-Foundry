@@ -357,3 +357,29 @@ export const HOUSEHOLD_RULES = Object.freeze({
   /** Most cars a household keeps, before income-band car ownership. */
   maxVehiclesPerHousehold: 2,
 });
+
+/**
+ * 8.2 life cycle, as yearly rates applied each 50-tick month. Coming of age, retirement and
+ * grown children leaving home move people between household types without changing how many
+ * there are; births and senior deaths change the city's population.
+ */
+export const LIFE_CYCLE_RULES = Object.freeze({
+  cadenceTicks: 50,
+  monthsPerYear: 12,
+  /** Young singles who turn 25 each year. */
+  comingOfAge: 1 / 7,
+  /** Working-age singles and couples who reach 65 each year. */
+  retirement: 1 / 40,
+  /** Families and single parents whose children leave home each year. */
+  childrenLeaveHome: 1 / 18,
+  /** Couples who have children each year; each family has two. */
+  coupleBirths: 0.08,
+  /** Singles who have children each year, becoming single parents. */
+  singleBirths: 0.015,
+  /** Seniors who die each year. */
+  seniorDeaths: 0.04,
+  /** Years youth spend in further education before graduating. */
+  studyYears: 4,
+  /** Share of the band's starting savings that a child leaving home takes. */
+  leavingHomeSavingsShare: 0.25,
+});

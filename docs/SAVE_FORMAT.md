@@ -1,9 +1,45 @@
-# Save Format — V20
+# Save Format — V21
 
 Current canonical persistence envelope:
 
-- `saveVersion: 20`
-- `gameVersion: "0.20.0-households"`
+- `saveVersion: 21`
+- `gameVersion: "0.21.0-life-cycle"`
+
+Save V21 is the life cycle (Phase 8 slice 2) format. It is the complete V20 envelope plus one authoritative `householdLifeCycle` field. Save V20 remains the explicit households format.
+
+## Life cycle V21 additions
+
+```ts
+householdLifeCycle: {
+  carriedBirths: number                         // fraction of a birth accrued, 0..1
+  carriedDeaths: number                         // fraction of a death accrued, 0..1
+  totals: {                                     // weighted people since the city began
+    births: number
+    deaths: number
+    graduations: number
+    cameOfAge: number
+    retirements: number
+    leftHome: number
+  }
+  lastMonthTick: number                         // -1 before the first month
+}
+```
+
+- **Moves between household types (8.2).** Every 50 ticks is one month, and yearly rates are applied each month. These events keep every home's headcount:
+  - young singles come of age at 1/7 a year;
+  - working-age singles and couples retire at 1/40 a year;
+  - families and single parents see their children leave home at 1/18 a year. The parents stay as a couple or single, and the children form young single households with a quarter of their band's starting savings.
+
+  Youth in further education graduate after four years; graduations are counted.
+- **Births and deaths.** Couples have children at 8% a year (two children, becoming a family) and singles at 1.5% (becoming single parents). Seniors die at 4% a year: a single senior leaves, or a senior couple becomes a single senior.
+- **Whole people.** Births and deaths accrue citywide and happen in whole people, spread across homes by their rates. A birth also needs room in its building's units for that tenure; births without room do not happen. The rest are scaled down to a whole number, and the fraction carries to the next month. The residents placed in each home and the population change by the same whole number, so housing has no one to add or remove.
+- **Validation.** Negative totals, carried fractions outside 0..1, and a bad month tick fail the load.
+
+### V20 → V21 migration
+
+Loading V20 or older starts with no carried fractions and no life events counted. The life cycle starts at the next month.
+
+## Households V20 additions
 
 Save V20 is the households (Phase 8 slice 1) format. It is the complete V19 envelope plus one authoritative `households` field. Save V19 remains the explicit redevelopment format.
 
@@ -526,13 +562,13 @@ The migration boundary is intentionally compatibility-first:
 
 The supported current-load chain remains progressive:
 
-`V3/V4/V5/V6 → V7 → V8 → V9 → V10 → V11`
+`V3/V4/V5/V6 → V7 → V8 → V9 → V10 → V11 → …` — the chain continues to the head version `serializeCore` in `src/save/save.ts` writes today; that function's returned `saveVersion` is the authority, not this line.
 
 Older formats retain their explicit serializers/hydrators for migration tests and historical fixtures. A V7-or-earlier load receives the deterministic neutral World Foundation migration behavior established by V8, then the deterministic Urban Fabric migration required by V9, then the neutral Transportation 3R initialization required by V10, then the fully staffed Civic Institutions seeding required by V11.
 
 ## Derived and non-persisted state
 
-V11 still excludes state that can be deterministically reconstructed or is presentation-only, including:
+V11 — and every layer built on it — still excludes state that can be deterministically reconstructed or is presentation-only, including:
 
 - transportation and multimodal route caches, the 3R network projection, and routing topology;
 - render geometry, selected cells/parcels, overlay modes, and UI state;
@@ -541,7 +577,7 @@ V11 still excludes state that can be deterministically reconstructed or is prese
 
 ## Compatibility guarantees
 
-The public `serializeCore()` / `hydrateCore()` API uses V11 by default. Explicit V10 serialization (`serializeCoreV10`) remains available with `saveVersion: 10` and `gameVersion: "0.10.0-transportation-3r"`. Explicit V9 serialization (`serializeCoreV9`) remains available with `saveVersion: 9` and `gameVersion: "0.9.0-urban-fabric"`.
+The public `serializeCore()` / `hydrateCore()` API uses the current head version by default — the `saveVersion` of the object `serializeCore` in `src/save/save.ts` returns. V11 is one carried layer in its chain; check that function rather than this prose for today's head version. Explicit V10 serialization (`serializeCoreV10`) remains available with `saveVersion: 10` and `gameVersion: "0.10.0-transportation-3r"`. Explicit V9 serialization (`serializeCoreV9`) remains available with `saveVersion: 9` and `gameVersion: "0.9.0-urban-fabric"`.
 
 Explicit V8 serialization remains available and continues to use:
 

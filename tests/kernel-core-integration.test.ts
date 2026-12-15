@@ -10,6 +10,7 @@ test('SimulationCore exposes the Phase 0A compatibility system plus the live Urb
   assert.equal(core.kernel.clock, core.clock);
   assert.deepEqual(core.kernel.scheduler.listSystems().map((system) => system.id), [
     'households.finance',
+    'households.life-cycle',
     'households.registry',
     'legacy-v7-city',
     'real-estate.registry',

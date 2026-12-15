@@ -212,3 +212,61 @@ import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
     assert.throws(()=>new HouseholdRegistry().restore(duplicate as never),/duplicate/);
   });
 }
+
+import { LIFE_CYCLE_RULES } from '../src/data/economy.ts';
+import { HousingRelocationSystem } from '../src/simulation/housing/HousingRelocationSystem.ts';
+{
+  const home=(residents:number,overrides:Partial<HouseholdAllocation>={}):HouseholdAllocation=>({buildingId:'b1',band:'middle',tenure:'renter',residents,...overrides});
+  const weight=(registry:HouseholdRegistry,type:string)=>registry.householdsIn('b1').filter((cohort)=>cohort.type===type).reduce((sum,cohort)=>sum+cohort.households,0);
+
+  test('8.2 coming of age, retirement and children leaving home keep every home\'s headcount',()=>{
+    const registry=new HouseholdRegistry();
+    registry.reconcile([home(20)]);
+    const young=weight(registry,'young_single'); const seniors=weight(registry,'senior_single');
+    const changes=registry.lifeCycleMonth(50);
+    assert.deepEqual(changes,[],'a month in a small city accrues less than one birth or death');
+    assert.ok(Math.abs(registry.people()-20)<1e-9);
+    const totals=registry.lifeCycleTotals();
+    assert.ok(totals.cameOfAge>0&&totals.retirements>0&&totals.leftHome>0&&totals.graduations>0);
+    assert.equal(totals.births,0); assert.equal(totals.deaths,0);
+    assert.ok(Math.abs(totals.cameOfAge-young*LIFE_CYCLE_RULES.comingOfAge/12)<1e-9);
+    assert.ok(weight(registry,'senior_single')>seniors,'retiring singles become single seniors');
+    // Grown children leave with a share of starting savings.
+    const leaver=registry.householdsIn('b1').find((cohort)=>cohort.type==='young_single')!;
+    assert.ok(leaver.savings<startingSavings('middle'));
+  });
+
+  test('8.2 births and deaths happen in whole people, fit in their homes, and carry fractions',()=>{
+    const registry=new HouseholdRegistry();
+    registry.reconcile([home(3000),home(1000,{buildingId:'b2',band:'lower',tenure:'owner'})]);
+    const families=weight(registry,'family');
+    const changes=registry.lifeCycleMonth(50);
+    const totals=registry.lifeCycleTotals();
+    assert.ok(totals.births>=1&&Math.abs(totals.births-Math.round(totals.births))<1e-6,'whole births');
+    assert.ok(totals.deaths>=1&&Math.abs(totals.deaths-Math.round(totals.deaths))<1e-6,'whole deaths');
+    const net=changes.reduce((sum,change)=>sum+change.residents,0);
+    assert.ok(Math.abs(net-(totals.births-totals.deaths))<1e-6);
+    assert.ok(Math.abs(registry.people()-(4000+net))<1e-6,'household members change by births less deaths');
+    assert.ok(weight(registry,'family')>families*(1-LIFE_CYCLE_RULES.childrenLeaveHome/12),'couples become families');
+    // No room: no births, and the fraction carries up to one.
+    const full=new HouseholdRegistry(); full.reconcile([home(3000)]);
+    full.lifeCycleMonth(50,()=>0);
+    assert.equal(full.lifeCycleTotals().births,0);
+    assert.ok(full.lifeCycleSnapshot().carriedBirths<=1);
+    const restored=new HouseholdRegistry(); restored.restoreLifeCycle(structuredClone(full.lifeCycleSnapshot()));
+    assert.deepEqual(restored.lifeCycleSnapshot(),full.lifeCycleSnapshot());
+    const forged=structuredClone(full.lifeCycleSnapshot()) as unknown as {carriedDeaths:number}; forged.carriedDeaths=3;
+    assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(forged as never),/carried deaths/);
+    const negative=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{births:number}}; negative.totals.births=-1;
+    assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(negative as never),/births/);
+  });
+
+  test('8.2 housing takes births and deaths in place, without queueing anyone',()=>{
+    const housing=new HousingRelocationSystem();
+    housing.restoreState({allocations:[{buildingId:'b1',band:'middle',tenure:'renter',residents:4}],unplaced:[],totals:{movedResidents:0,displacedResidents:0,rehousedDisplacedResidents:0,failedSearchResidents:0}});
+    housing.adjustResidents([{buildingId:'b1',band:'middle',tenure:'renter',residents:1.5}]);
+    assert.equal(housing.allocationsView()[0]!.residents,5.5);
+    assert.throws(()=>housing.adjustResidents([{buildingId:'b9',band:'middle',tenure:'renter',residents:1}]),/unknown placement/);
+    assert.throws(()=>housing.adjustResidents([{buildingId:'b1',band:'middle',tenure:'renter',residents:-9}]),/below zero/);
+  });
+}
