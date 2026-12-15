@@ -1542,6 +1542,126 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
   });
 
+  test("3R.7 a pruned crash record cancels its live responder job at the next tick", () => {
+    const { core, incidentId, roadwayTarget } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => {
+        const job = core.serviceDispatch.getJob(jobId);
+        const vehicle = job?.assignedVehicleId
+          ? core.serviceVehicles.getVehicle(job.assignedVehicleId)
+          : undefined;
+        return vehicle?.currentNodeId === "n:4,8";
+      },
+      300,
+      "crash responder should be en route past (4,8)",
+    );
+    const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
+    // Prune as crash generation does once a crash ages out of history:
+    // the record vanishes while the job is still live and travelling.
+    core.transportation3R.incidents.prune(core.clock.tick + 1000);
+    assert.equal(
+      core.transportation3R.incidents
+        .snapshot()
+        .incidents.some((incident) => incident.id === roadwayTarget.crashId),
+      false,
+      "crash record is pruned before the tick",
+    );
+    core.step(1);
+    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "failed", "pruned crash cancels the job");
+    assert.equal(core.incidents.getIncident(incidentId)!.status, "resolved");
+    assert.equal(
+      core.serviceVehicles.getVehicle(vehicleId)!.currentJobId,
+      jobId,
+      "recalled vehicle still carries the cancelled job while returning",
+    );
+  });
+
+  test("3R.7 demolishing the crash roadway while servicing recalls the responder home", () => {
+    const { core, incidentId } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "servicing",
+      300,
+      "crash responder should be servicing the scene",
+    );
+    const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
+    assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.state, "servicing");
+    // A parallel street gives the servicing vehicle a route home once the
+    // crash segment is demolished out from under the single-row fixture.
+    assert.equal(
+      core.buildRoad(
+        Array.from({ length: 20 }, (_, i) => ({ x: i + 2, y: 9 })),
+        "collector",
+      ).ok,
+      true,
+    );
+    assert.equal(core.bulldozeAt(5, 8).kind, "road");
+    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "failed", "servicing job is cancelled by the road removal");
+    assert.equal(core.incidents.getIncident(incidentId)!.status, "resolved");
+    const recalled = core.serviceVehicles.getVehicle(vehicleId)!;
+    assert.equal(recalled.state, "returning", "servicing vehicle is recalled home, not left on scene");
+    assert.equal(recalled.currentJobId, jobId);
+    stepUntil(
+      core,
+      () => core.serviceVehicles.getVehicle(vehicleId)?.currentJobId === null,
+      300,
+      "recalled servicing vehicle should reach home",
+    );
+    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "failed", "home arrival does not resurrect the cancelled job");
+  });
+
+  test("3R.7 shortenIncident never extends a crash and clamps a zero-length window to start+1", () => {
+    const incidents = new Transportation3RRuntime().incidents;
+    incidents.upsert({
+      id: "crash:10:s:legacy:1,5>2,5:minor",
+      kind: "crash",
+      segmentId: "s:legacy:1,5>2,5",
+      laneIds: [],
+      startTick: 10,
+      endTick: 70,
+      capacityMultiplier: 0.6,
+      traversalPenaltyTicks: 4,
+      requiredResponse: "police",
+    });
+    const endTick = (): number =>
+      incidents.snapshot().incidents.find((incident) => incident.id === "crash:10:s:legacy:1,5>2,5:minor")!.endTick;
+    assert.equal(incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 70), false, "ending at the current end is not a shortening");
+    assert.equal(incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 80), false, "a later end never extends the crash");
+    assert.equal(endTick(), 70);
+    assert.equal(incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 5), true, "an end before the start shortens");
+    assert.equal(endTick(), 11, "zero-length window clamps to startTick + 1");
+    assert.equal(incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 50), false, "a later end never extends the clamped crash");
+    assert.equal(endTick(), 11);
+    assert.equal(incidents.shortenIncident("crash:404:s:legacy:1,5>2,5:minor", 20), false, "a missing crash is unchanged");
+  });
+
+  test("3R.7 a failed tick rolls back crash responder jobs and incidents including roadway targets", () => {
+    const { core, incidentId, roadwayTarget } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "responding",
+      300,
+      "crash responder should be dispatched",
+    );
+    const before = serializeCore(core);
+    const originalAdvance = core.incidents.advance.bind(core.incidents);
+    core.incidents.advance = () => {
+      throw new Error("forced late tick failure");
+    };
+    try {
+      assert.throws(() => core.step(1), /forced late tick failure/);
+    } finally {
+      core.incidents.advance = originalAdvance;
+    }
+    assert.deepEqual(serializeCore(core), before, "the failed tick leaves no partial authoritative state");
+    assert.deepEqual(core.incidents.getIncident(incidentId)!.roadwayTarget, roadwayTarget);
+    assert.deepEqual(core.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
+  });
+
   test("Save V23 carries the crash roadway target through load and a mid-response save continues identically", () => {
     const { core, incidentId, roadwayTarget } = crashTargetCity();
     const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
@@ -1649,10 +1769,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(destinationNodeId, "n:12,8");
   });
 
-  test("Save V23 rejects forged roadway targets and leaves the source core untouched", () => {
+  test("Save V23 rejects forged roadway targets", () => {
     const { core, incidentId } = crashTargetCity();
     const save = serializeCore(core);
-    const before = serializeCore(core);
     const jobId = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!.serviceJobId;
@@ -1664,6 +1783,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       missingCrash.transportation3R.incidents.incidents.filter(
         (incident) => incident.id !== roadwayTargetCrashId,
       );
+    const missingCrashBefore = structuredClone(missingCrash);
     assert.throws(
       () => hydrateCore(missingCrash),
       /roadway target.*missing|missing.*roadway target/,
@@ -1734,10 +1854,23 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "duplicate crash responder job",
     );
 
+    // hydrateCore never receives the source core — it builds a fresh
+    // candidate from its input — so asserting the source core is untouched
+    // after a failed load would prove nothing. What a failed hydrate must
+    // leave intact is its input (validation runs before any candidate
+    // state is committed) and the next load (no partial or leaked
+    // hydration state): the forged input is unchanged, and the pristine
+    // save still loads and round-trips exactly afterwards.
+    assert.deepEqual(missingCrash, missingCrashBefore, "a failed hydrate does not partially rewrite its input");
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored), save, "a pristine save still round-trips after the failed hydrates");
     assert.deepEqual(
-      serializeCore(core),
-      before,
-      "forged V23 saves leave the source core untouched",
+      restored.incidents.getIncident(incidentId)!.roadwayTarget,
+      save.services.incidents.find((incident) => incident.id === incidentId)!.roadwayTarget,
+    );
+    assert.deepEqual(
+      restored.serviceDispatch.getJob(jobId)!.roadwayTarget,
+      save.services.jobs.find((job) => job.id === jobId)!.roadwayTarget,
     );
   });
 
