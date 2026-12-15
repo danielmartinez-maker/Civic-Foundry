@@ -51,6 +51,7 @@ Node 22+ and Python 3. Run `npm ci` once per checkout or worktree.
 8. **No new dependencies, no new tooling, no Python formatter**, unless your task explicitly says so.
 9. **Do not touch** `package-lock.json` (except the version bump a slice requires), `dist/`, `test-artifacts/`, `assets/` binaries, `.github/workflows/` or `cpp/` unless your task names them.
 10. **Never commit generated output** (`dist/`, `coverage/`, `.tmp/` and so on; `npm run policy:check` enforces it) and never commit secrets.
+11. **No new TypeScript files.** `cpp:ts-count:guard` (part of `verify:fast`) requires the count of tracked `.ts` files to only fall during the C++ migration. Put new code and tests in existing `.ts` files; never weaken the guard or edit its ledger/baseline. Non-TS files (JSON fixtures, `.mjs` scripts, Markdown) are fine.
 
 ## How a feature slice lands
 
