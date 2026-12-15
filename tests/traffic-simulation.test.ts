@@ -90,6 +90,38 @@ test('road demolition invalidates a queued vehicle and removes its intersection 
   assert.equal(traffic.recentOutcomes.at(-1)?.success, false);
 });
 
+test('legacy intersection restore is atomic when a later entry is invalid', () => {
+  const intersections = new IntersectionSystem();
+  intersections.enqueue('n:1,1', 'e:n:0,1>n:1,1', {
+    vehicleId: 'vehicle:live',
+    travelerWeight: 1,
+    queuedTick: 0,
+  });
+  const before = intersections.snapshot();
+  assert.throws(
+    () =>
+      intersections.restore({
+        'n:1,1': [
+          {
+            incomingEdgeId: 'e:n:0,1>n:1,1',
+            entries: [
+              { vehicleId: 'vehicle:forged', travelerWeight: 1, queuedTick: 1 },
+            ],
+          },
+          {
+            incomingEdgeId: 'e:n:1,0>n:1,1',
+            entries: [
+              { vehicleId: 'vehicle:dup', travelerWeight: 0, queuedTick: 0, released: true },
+              { vehicleId: 'vehicle:dup', travelerWeight: 0, queuedTick: 0, released: true },
+            ],
+          },
+        ],
+      }),
+    /duplicate released/,
+  );
+  assert.deepEqual(intersections.snapshot(), before);
+});
+
 test('traffic analytics turn delays and failures into lower purpose accessibility', () => {
   const analytics = new TrafficAnalytics();
   const healthy = analytics.evaluate([], [
