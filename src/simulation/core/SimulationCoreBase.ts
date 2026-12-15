@@ -493,10 +493,7 @@ export class SimulationCore extends LegacySimulationCore {
   override buildRoad(cells: readonly CellCoord[], type: RoadType) {
     const result = super.buildRoad(cells, type);
     if (result.ok) {
-      this.transportation3R.refreshNetwork(
-        this.roads,
-        this.transportationGraph,
-      );
+      this.settleCrashResponsesAfterRoadChange();
       this.rebuildCadastreFromLegacyState();
     }
     return result;
@@ -521,6 +518,14 @@ export class SimulationCore extends LegacySimulationCore {
     // own building id below, settling its finance project in the same call.
     const commitment = this.commitmentAt(x, y);
     const result = super.bulldozeAt(x, y);
+    // A removed road settles any crash response anchored on it in this same
+    // call — refresh, cancel, recall, resolve — so a save taken between
+    // ticks can never hold an active targeted pair whose crash or anchor
+    // cell is gone. (The tick-start reconcile alone would leave that pair
+    // live until the next tick, while serializeCore's network refresh
+    // would already have ended the crash record underneath it.)
+    if (result.ok && result.kind === "road")
+      this.settleCrashResponsesAfterRoadChange();
     if (result.ok && (result.kind === "road" || result.kind === "zone"))
       this.rebuildCadastreFromLegacyState();
     if (result.ok && result.kind === "building" && commitment)
@@ -706,9 +711,12 @@ export class SimulationCore extends LegacySimulationCore {
    * whose recorded segment no longer matches the crash is cancelled cleanly
    * and its vehicle recalled home. Returning vehicles are left alone: they
    * already serviced the scene and are driving home. A crash that merely
-   * expired on schedule keeps its responder, as before.
+   * expired on schedule keeps its responder, as before. Returns the
+   * cancelled job ids in (sorted) job order; the tick-start caller leaves
+   * linked-incident resolution to advance() later that tick, while the
+   * synchronous road-change caller resolves them immediately.
    */
-  private reconcileCrashResponses(): void {
+  private reconcileCrashResponses(): readonly string[] {
     const tick = this.clock.tick;
     const crashesById = new Map(
       this.transportation3R.incidents
@@ -718,6 +726,7 @@ export class SimulationCore extends LegacySimulationCore {
     const segmentIds = new Set(
       this.transportation3R.networkSnapshot().segments.map((segment) => segment.id),
     );
+    const cancelledJobIds: string[] = [];
     for (const job of this.serviceDispatch.listJobs()) {
       const target = job.roadwayTarget;
       if (!target) continue;
@@ -738,8 +747,24 @@ export class SimulationCore extends LegacySimulationCore {
           this.intersections,
         );
       }
-      this.serviceDispatch.cancelJob(job.id, tick);
+      if (this.serviceDispatch.cancelJob(job.id, tick)) cancelledJobIds.push(job.id);
     }
+    return cancelledJobIds;
+  }
+
+  /**
+   * Synchronous settle after the roads change (a built or demolished road):
+   * refresh the rebuilt network first — which ends crashes on vanished
+   * segments — then run the same reconcile as the tick start and resolve
+   * each cancelled job's linked service incident as failed, in sorted job
+   * order, in this same call. No intervening tick (and no save) can observe
+   * an active targeted pair whose crash or anchor is gone.
+   */
+  private settleCrashResponsesAfterRoadChange(): void {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    const cancelledJobIds = this.reconcileCrashResponses();
+    for (const jobId of [...cancelledJobIds].sort((a, b) => a.localeCompare(b)))
+      this.incidents.resolveFailedJobIncident(jobId, this.clock.tick);
   }
 
   /**

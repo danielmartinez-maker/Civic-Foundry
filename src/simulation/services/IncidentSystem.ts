@@ -146,6 +146,22 @@ export class IncidentSystem {
     }
   }
 
+  /**
+   * 3R.7: resolves the active incident linked to a cancelled crash-response
+   * job as failed, in incident-id order. A road removal settles a crash
+   * response synchronously between ticks through this method; the
+   * tick-start reconcile instead leaves resolution to advance() later in
+   * that same tick. Returns true when an active incident was resolved.
+   */
+  resolveFailedJobIncident(serviceJobId: string, tick: number): boolean {
+    const linked = [...this.incidents.values()]
+      .filter((incident) => incident.serviceJobId === serviceJobId && incident.status === 'active')
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (linked.length === 0) return false;
+    for (const incident of linked) this.resolve(incident, undefined, tick, false);
+    return true;
+  }
+
   getIncident(id: string): ServiceIncident | undefined {
     const incident = this.incidents.get(id);
     return incident ? copyIncident(incident) : undefined;

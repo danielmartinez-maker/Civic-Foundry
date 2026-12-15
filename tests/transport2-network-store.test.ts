@@ -1386,6 +1386,53 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
   });
 
+  test("3R.7 bulldozing the crash anchor road settles the responder synchronously so the save reloads", () => {
+    const { core, incidentId, roadwayTarget } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => {
+        const job = core.serviceDispatch.getJob(jobId);
+        const vehicle = job?.assignedVehicleId
+          ? core.serviceVehicles.getVehicle(job.assignedVehicleId)
+          : undefined;
+        return vehicle?.currentNodeId === "n:4,8";
+      },
+      300,
+      "crash responder should be en route past (4,8)",
+    );
+    const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
+    // Demolish the anchor cell itself, then save without stepping a tick: the
+    // road removal must refresh the network and cancel/recall/resolve the
+    // crash response in the same call, so no tick boundary can leave an
+    // active targeted pair pointing at a demolished anchor in a save.
+    assert.equal(core.bulldozeAt(6, 8).kind, "road");
+    const settledJob = core.serviceDispatch.getJob(jobId)!;
+    assert.equal(settledJob.status, "failed", "job is cancelled by the road removal itself");
+    assert.equal(
+      core.incidents.getIncident(incidentId)!.status,
+      "resolved",
+      "linked service incident is resolved by the road removal itself",
+    );
+    const recalled = core.serviceVehicles.getVehicle(vehicleId)!;
+    assert.equal(recalled.state, "returning", "vehicle is recalled home by the road removal itself");
+    assert.equal(recalled.currentJobId, jobId);
+
+    const save = serializeCore(core);
+    const savedJob = save.services.jobs.find((job) => job.id === jobId)!;
+    assert.equal(savedJob.status, "failed", "no active targeted job reaches the save");
+    const savedIncident = save.services.incidents.find(
+      (incident) => incident.id === incidentId,
+    )!;
+    assert.equal(savedIncident.status, "resolved", "no active targeted incident reaches the save");
+
+    const restored = hydrateCore(structuredClone(save));
+    assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "failed");
+    assert.deepEqual(restored.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
+    assert.equal(restored.incidents.getIncident(incidentId)!.status, "resolved");
+    assert.deepEqual(restored.incidents.getIncident(incidentId)!.roadwayTarget, roadwayTarget);
+  });
+
   test("Save V23 carries the crash roadway target through load and a mid-response save continues identically", () => {
     const { core, incidentId, roadwayTarget } = crashTargetCity();
     const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
