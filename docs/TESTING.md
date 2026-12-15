@@ -182,13 +182,24 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V13 and 6R acceptance
+
+`tests/economy-integration.test.ts` covers the 6R slice:
+
+- the 16-sector catalog: recipes and skill mixes sum to one, and every V7 archetype maps stably to a sector it supports;
+- double-entry postings keep the ledger at exactly zero cents, and profit repays debt;
+- insolvency closes a firm and its debt is written off, while stock on hand secures working capital;
+- a live city keeps one balanced account per active firm, and the V7 oracle has no accounts;
+- Save V13 round-trips and continues identically, V12 migrates with zero balances, and unbalanced, mis-sectored or orphaned accounts are rejected;
+- the economy panel lists sectors and ledger totals.
+
 ## Save V12 and 5R acceptance
 
 Current default persistence is:
 
 ```text
-saveVersion: 12
-gameVersion: 0.12.0-mobility-transit
+saveVersion: 13
+gameVersion: 0.13.0-economy
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

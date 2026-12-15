@@ -30,12 +30,13 @@ Current milestone status:
 - 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, dynamic routing, generalized cost, parking inventory, crashes, Save V10)
 - 4R — Civic Institutions: **Facility operations implemented** (staffing drawn from the labor pool, building and fleet condition, maintenance budgets, crewed vehicles, an emergency dispatch chain with triage, scene time and unit recovery, hospitals with bed intake and wait times, school classrooms and class sizes, linked waste logistics with finite landfills and recycling residue, Save V11); acceptance review pending
 - 5R — Mobility & Transit: **in progress**. Depots and an owned vehicle fleet are implemented, with bus depots, rail yards, maintenance bays and a contract operator. Timetabled runs are implemented too: they depart late when no unit is free, lateness carries between runs, and headway holding counters bunching. Save V12 is in place. Each trip is split by the income bands housed at its origin, by car access and into a reduced-mobility share, and each slice picks the cheapest of car, transit, walking and cycling, so trip weight is conserved. Full vehicles leave riders on the platform without losing them. Taxi, trolleybus, tram, rail and ferry services remain to be built.
+- 6R — Economy 2.0: **in progress**. The 16-sector catalog with input-output recipes is in place, and city firms map onto the sectors their goods flows support. Firms keep cash, debt and a profit-and-loss statement, posted as double-entry transfers to a ledger that always balances. Insolvent firms close. Save V13 is in place. Labor by skill, entrepreneurship and supplier choice remain.
 
 The default persistence envelope remains:
 
 ```text
-saveVersion: 12
-gameVersion: 0.12.0-mobility-transit
+saveVersion: 13
+gameVersion: 0.13.0-economy
 ```
 
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.

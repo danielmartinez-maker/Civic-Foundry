@@ -40,3 +40,65 @@ export const ARCHETYPES: Readonly<Record<FirmArchetype, ArchetypeDefinition>> = 
   light_manufacturing: { zone: 'industrial', jobCapacity: 14, baseProductivity: 1, storageCapacity: 90, targetStock: { industrial_inputs: 30, manufactured_goods: 15 }, consumes: { commodity: 'industrial_inputs', units: 2 }, produces: { commodity: 'manufactured_goods', units: 2 }, freightIntensity: 1.5 },
   assembly_manufacturing: { zone: 'industrial', jobCapacity: 14, baseProductivity: 1.2, storageCapacity: 120, targetStock: { industrial_inputs: 40, manufactured_goods: 20 }, consumes: { commodity: 'industrial_inputs', units: 3 }, produces: { commodity: 'manufactured_goods', units: 3 }, freightIntensity: 2 },
 });
+
+// ---- 6R.1/6R.2 sectors. Data driven: each sector names the inputs its recipe
+// draws on and the cost structure its firm accounts post every lifecycle cycle.
+export type SectorId =
+  | 'agriculture_extractive' | 'food_processing' | 'construction_materials' | 'steel_metals' | 'machinery'
+  | 'automotive' | 'logistics_warehousing' | 'wholesale' | 'retail' | 'hospitality' | 'finance'
+  | 'professional_services' | 'software_technology' | 'healthcare' | 'education' | 'culture_entertainment';
+
+export type SkillMix = Readonly<{ low: number; mid: number; high: number }>;
+export type RecipeInput = Readonly<{ input: string; share: number }>;
+export type SectorDefinition = Readonly<{
+  id: SectorId;
+  label: string;
+  /** V7 archetypes whose physical goods flows this sector runs on, during the transition. */
+  archetypes: readonly FirmArchetype[];
+  /** Where the sector operates today: as city firms, as gateway supply, or as civic institutions. */
+  operatesAs: 'firm' | 'external_supply' | 'civic_institution' | 'catalogued';
+  skills: SkillMix;
+  recipe: readonly RecipeInput[];
+  /** Multiplies the transitional commodity price on sales. */
+  priceMultiplier: number;
+  /** Multiplies the transitional wage per filled job. */
+  wageMultiplier: number;
+  rentPerJob: number;
+  capexPerJob: number;
+  energyIntensity: number;
+}>;
+
+const sector = (definition: SectorDefinition): SectorDefinition => Object.freeze({ ...definition, archetypes: Object.freeze([...definition.archetypes]), recipe: Object.freeze(definition.recipe.map((input) => Object.freeze({ ...input }))) });
+
+export const SECTORS: Readonly<Record<SectorId, SectorDefinition>> = Object.freeze({
+  agriculture_extractive: sector({ id: 'agriculture_extractive', label: 'Agriculture & extraction', archetypes: [], operatesAs: 'external_supply', skills: { low: 0.7, mid: 0.25, high: 0.05 }, recipe: [{ input: 'land', share: 0.4 }, { input: 'labor', share: 0.3 }, { input: 'energy', share: 0.15 }, { input: 'machinery', share: 0.15 }], priceMultiplier: 1, wageMultiplier: 0.8, rentPerJob: 0.05, capexPerJob: 0.06, energyIntensity: 1.2 }),
+  food_processing: sector({ id: 'food_processing', label: 'Food processing', archetypes: ['light_manufacturing'], operatesAs: 'firm', skills: { low: 0.55, mid: 0.35, high: 0.1 }, recipe: [{ input: 'agriculture_extractive', share: 0.45 }, { input: 'labor', share: 0.25 }, { input: 'energy', share: 0.15 }, { input: 'logistics', share: 0.15 }], priceMultiplier: 0.95, wageMultiplier: 0.9, rentPerJob: 0.08, capexPerJob: 0.06, energyIntensity: 1.3 }),
+  construction_materials: sector({ id: 'construction_materials', label: 'Construction materials', archetypes: ['light_manufacturing'], operatesAs: 'firm', skills: { low: 0.5, mid: 0.4, high: 0.1 }, recipe: [{ input: 'agriculture_extractive', share: 0.4 }, { input: 'energy', share: 0.25 }, { input: 'labor', share: 0.2 }, { input: 'logistics', share: 0.15 }], priceMultiplier: 1.05, wageMultiplier: 1, rentPerJob: 0.07, capexPerJob: 0.09, energyIntensity: 1.6 }),
+  steel_metals: sector({ id: 'steel_metals', label: 'Steel & metals', archetypes: ['assembly_manufacturing'], operatesAs: 'firm', skills: { low: 0.4, mid: 0.45, high: 0.15 }, recipe: [{ input: 'agriculture_extractive', share: 0.35 }, { input: 'energy', share: 0.3 }, { input: 'labor', share: 0.2 }, { input: 'machinery', share: 0.15 }], priceMultiplier: 1.1, wageMultiplier: 1.1, rentPerJob: 0.08, capexPerJob: 0.14, energyIntensity: 2.2 }),
+  machinery: sector({ id: 'machinery', label: 'Machinery', archetypes: ['assembly_manufacturing'], operatesAs: 'firm', skills: { low: 0.25, mid: 0.5, high: 0.25 }, recipe: [{ input: 'steel_metals', share: 0.4 }, { input: 'labor', share: 0.35 }, { input: 'energy', share: 0.1 }, { input: 'logistics', share: 0.15 }], priceMultiplier: 1.25, wageMultiplier: 1.25, rentPerJob: 0.09, capexPerJob: 0.12, energyIntensity: 1.2 }),
+  automotive: sector({ id: 'automotive', label: 'Automotive manufacturing', archetypes: ['assembly_manufacturing'], operatesAs: 'firm', skills: { low: 0.3, mid: 0.45, high: 0.25 }, recipe: [{ input: 'steel_metals', share: 0.3 }, { input: 'machinery', share: 0.15 }, { input: 'labor', share: 0.3 }, { input: 'energy', share: 0.1 }, { input: 'logistics', share: 0.15 }], priceMultiplier: 1.35, wageMultiplier: 1.3, rentPerJob: 0.1, capexPerJob: 0.16, energyIntensity: 1.4 }),
+  logistics_warehousing: sector({ id: 'logistics_warehousing', label: 'Logistics & warehousing', archetypes: ['wholesale_logistics'], operatesAs: 'firm', skills: { low: 0.6, mid: 0.3, high: 0.1 }, recipe: [{ input: 'labor', share: 0.4 }, { input: 'energy', share: 0.2 }, { input: 'commercial_space', share: 0.25 }, { input: 'machinery', share: 0.15 }], priceMultiplier: 0.95, wageMultiplier: 0.9, rentPerJob: 0.12, capexPerJob: 0.07, energyIntensity: 1.1 }),
+  wholesale: sector({ id: 'wholesale', label: 'Wholesale', archetypes: ['wholesale_logistics'], operatesAs: 'firm', skills: { low: 0.4, mid: 0.45, high: 0.15 }, recipe: [{ input: 'manufactured_goods', share: 0.6 }, { input: 'labor', share: 0.2 }, { input: 'logistics', share: 0.15 }, { input: 'commercial_space', share: 0.05 }], priceMultiplier: 1, wageMultiplier: 1, rentPerJob: 0.1, capexPerJob: 0.04, energyIntensity: 0.8 }),
+  retail: sector({ id: 'retail', label: 'Retail', archetypes: ['retail_local'], operatesAs: 'firm', skills: { low: 0.65, mid: 0.3, high: 0.05 }, recipe: [{ input: 'consumer_goods', share: 0.55 }, { input: 'labor', share: 0.25 }, { input: 'commercial_space', share: 0.15 }, { input: 'energy', share: 0.05 }], priceMultiplier: 1, wageMultiplier: 0.85, rentPerJob: 0.14, capexPerJob: 0.03, energyIntensity: 0.7 }),
+  hospitality: sector({ id: 'hospitality', label: 'Hospitality', archetypes: ['retail_local'], operatesAs: 'firm', skills: { low: 0.7, mid: 0.25, high: 0.05 }, recipe: [{ input: 'food_processing', share: 0.4 }, { input: 'labor', share: 0.35 }, { input: 'commercial_space', share: 0.15 }, { input: 'energy', share: 0.1 }], priceMultiplier: 1.15, wageMultiplier: 0.85, rentPerJob: 0.15, capexPerJob: 0.04, energyIntensity: 1 }),
+  finance: sector({ id: 'finance', label: 'Finance', archetypes: [], operatesAs: 'catalogued', skills: { low: 0.1, mid: 0.4, high: 0.5 }, recipe: [{ input: 'labor', share: 0.55 }, { input: 'commercial_space', share: 0.25 }, { input: 'software_technology', share: 0.2 }], priceMultiplier: 1.5, wageMultiplier: 1.6, rentPerJob: 0.2, capexPerJob: 0.05, energyIntensity: 0.5 }),
+  professional_services: sector({ id: 'professional_services', label: 'Professional services', archetypes: [], operatesAs: 'catalogued', skills: { low: 0.1, mid: 0.45, high: 0.45 }, recipe: [{ input: 'labor', share: 0.6 }, { input: 'commercial_space', share: 0.25 }, { input: 'software_technology', share: 0.15 }], priceMultiplier: 1.35, wageMultiplier: 1.4, rentPerJob: 0.18, capexPerJob: 0.03, energyIntensity: 0.5 }),
+  software_technology: sector({ id: 'software_technology', label: 'Software & technology', archetypes: [], operatesAs: 'catalogued', skills: { low: 0.05, mid: 0.35, high: 0.6 }, recipe: [{ input: 'labor', share: 0.65 }, { input: 'commercial_space', share: 0.2 }, { input: 'energy', share: 0.15 }], priceMultiplier: 1.6, wageMultiplier: 1.7, rentPerJob: 0.18, capexPerJob: 0.06, energyIntensity: 0.9 }),
+  healthcare: sector({ id: 'healthcare', label: 'Healthcare', archetypes: [], operatesAs: 'civic_institution', skills: { low: 0.25, mid: 0.4, high: 0.35 }, recipe: [{ input: 'labor', share: 0.6 }, { input: 'machinery', share: 0.15 }, { input: 'energy', share: 0.1 }, { input: 'commercial_space', share: 0.15 }], priceMultiplier: 1.2, wageMultiplier: 1.3, rentPerJob: 0.12, capexPerJob: 0.08, energyIntensity: 1 }),
+  education: sector({ id: 'education', label: 'Education', archetypes: [], operatesAs: 'civic_institution', skills: { low: 0.15, mid: 0.4, high: 0.45 }, recipe: [{ input: 'labor', share: 0.7 }, { input: 'commercial_space', share: 0.2 }, { input: 'energy', share: 0.1 }], priceMultiplier: 1, wageMultiplier: 1.1, rentPerJob: 0.1, capexPerJob: 0.04, energyIntensity: 0.7 }),
+  culture_entertainment: sector({ id: 'culture_entertainment', label: 'Culture & entertainment', archetypes: [], operatesAs: 'catalogued', skills: { low: 0.45, mid: 0.4, high: 0.15 }, recipe: [{ input: 'labor', share: 0.5 }, { input: 'commercial_space', share: 0.3 }, { input: 'energy', share: 0.2 }], priceMultiplier: 1.1, wageMultiplier: 0.95, rentPerJob: 0.16, capexPerJob: 0.05, energyIntensity: 0.9 }),
+});
+
+export const SECTOR_IDS: readonly SectorId[] = Object.freeze(Object.keys(SECTORS) as SectorId[]);
+
+/** 6R.3 firm accounts: credit, interest and the account names the economic ledger posts between. */
+export const FIRM_ACCOUNT_RULES = Object.freeze({
+  interestRatePerCycle: 0.02,
+  /** Credit limit, in full-capacity payroll cycles of the firm. */
+  creditLimitPayrollCycles: 6,
+  /** Cash above this many payroll cycles repays debt. */
+  cashBufferPayrollCycles: 1,
+  productionCyclesPerLifecycle: 5,
+});
+export const LEDGER_ACCOUNTS = Object.freeze(['households', 'landlords', 'utilities', 'lenders', 'municipal', 'region'] as const);
+export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number] | `firm:${string}`;

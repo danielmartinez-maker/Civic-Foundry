@@ -154,6 +154,13 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Inventory inputs / manufactured / consumer: ${inventories.industrial_inputs.onHand.toFixed(1)} / ${inventories.manufactured_goods.onHand.toFixed(1)} / ${inventories.consumer_goods.onHand.toFixed(1)}`,
         `Active shipments in / out: ${vehicles.filter((v) => v.shipment.destinationId === firm.id).length} / ${vehicles.filter((v) => v.shipment.originId === firm.id).length}`,
       );
+      const account = core.firmAccounts.view(firm);
+      if (account)
+        firmLines.push(
+          `Sector: ${account.sectorLabel}`,
+          `Cash / debt: $${account.cash.toFixed(2)} / $${account.debt.toFixed(2)} of $${account.creditLimit.toFixed(2)} credit`,
+          `Last cycle: revenue $${account.lastCycle.revenue.toFixed(2)} · payroll $${account.lastCycle.payroll.toFixed(2)} · rent $${account.lastCycle.rent.toFixed(2)} · profit $${account.lastCycle.profit.toFixed(2)}`,
+        );
     }
     if (building.zone === 'residential' && building.status === 'occupied') {
       const allocation = core.housingChoiceSnapshot.byBuilding[building.id];

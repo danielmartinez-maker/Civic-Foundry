@@ -34,3 +34,108 @@ test('freight edge load participates in core traffic metrics',()=>{
   const freightLoads=core.economyDomain.freightVehicles.edgeLoads();
   if(Object.keys(freightLoads).length>0) assert.ok(core.traffic.edgeMetrics.some(m=>(freightLoads[m.edgeId]??0)>0 && m.weightedVehicles>0));
 });
+
+// ---- 6R Economy 2.0: sectors, firm accounts and the economic ledger.
+import { FIRM_ACCOUNT_RULES, SECTORS, SECTOR_IDS } from '../src/data/economy.ts';
+import { FirmAccountsSystem, sectorCandidates, sectorForFirm } from '../src/simulation/economy/EconomyScheduler.ts';
+import type { Firm } from '../src/simulation/economy/FirmSystem.ts';
+import type { FirmCycleFinancials } from '../src/simulation/economy/BusinessLifecycleSystem.ts';
+import { LegacySimulationCore } from '../src/simulation/core/LegacySimulationCore.ts';
+import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.ts';
+{
+  const firm6R=(p:Partial<Firm>={}):Firm=>({id:'firm:1',buildingId:'b1',zone:'commercial',archetype:'retail_local',status:'operating',jobCapacity:8,filledJobs:8,vacancies:0,productivity:1,cashHealth:0.7,consecutiveLossCycles:0,consecutiveRecoveryCycles:0,formationTick:0,lastOperatingMargin:0,...p} as Firm);
+  const cycle=(p:Partial<FirmCycleFinancials>={}):FirmCycleFinancials=>({revenue:0,inputCost:0,wageCost:14,utilityCost:3,taxCost:0,logisticsCost:1,shortagePenalty:0,operatingMargin:0,...p});
+  const context={taxRate:0.1,productionCycles:5,inventoryValue:0};
+
+  test('6R.1 sector catalog covers all 16 sectors with balanced recipes and a home for every V7 firm',()=>{
+    assert.equal(SECTOR_IDS.length,16);
+    for(const id of SECTOR_IDS){
+      const sector=SECTORS[id];
+      assert.ok(Math.abs(sector.recipe.reduce((s,input)=>s+input.share,0)-1)<1e-9,`${id} recipe shares sum to 1`);
+      assert.ok(Math.abs(sector.skills.low+sector.skills.mid+sector.skills.high-1)<1e-9,`${id} skill mix sums to 1`);
+      assert.equal(sector.archetypes.length>0,sector.operatesAs==='firm',`${id} runs on V7 goods flows exactly when it operates as firms`);
+    }
+    for(const archetype of ['retail_local','wholesale_logistics','light_manufacturing','assembly_manufacturing'] as const){
+      assert.ok(sectorCandidates(archetype).length>0);
+      for(let i=0;i<40;i++){const sector=sectorForFirm(`firm:${i}`,archetype);assert.ok(SECTORS[sector].archetypes.includes(archetype));assert.equal(sectorForFirm(`firm:${i}`,archetype),sector,'mapping is stable');}
+    }
+    assert.deepEqual(new Set(Array.from({length:40},(_,i)=>sectorForFirm(`firm:${i}`,'assembly_manufacturing'))),new Set(['steel_metals','machinery','automotive']));
+  });
+
+  test('6R.3 firm accounts post double-entry transfers that conserve money and repay debt from profit',()=>{
+    const accounts=new FirmAccountsSystem(); const firm=firm6R();
+    accounts.open(firm);
+    assert.equal(accounts.view(firm)!.cash,0); assert.equal(accounts.view(firm)!.debt,0);
+    accounts.settle(firm,cycle(),context);
+    const losing=accounts.view(firm)!;
+    assert.ok(losing.debt>0,'losses are financed by lenders'); assert.equal(losing.cash,0); assert.ok(losing.lastCycle.profit<0);
+    assert.equal(accounts.ledgerTotalCents(),0);
+    for(let i=0;i<4;i++) accounts.settle(firm,cycle({revenue:120}),context);
+    const earning=accounts.view(firm)!;
+    assert.equal(earning.debt,0,'profit repays debt'); assert.ok(earning.cash>0); assert.ok(earning.lastCycle.profit>0);
+    const ledger=accounts.ledger();
+    assert.equal(accounts.ledgerTotalCents(),0);
+    assert.ok(ledger.balances.households<0,'retail customers are households; they paid more than they earned in wages here');
+    assert.ok(ledger.balances.municipal>0 && ledger.balances.landlords>0 && ledger.balances.utilities>0);
+    assert.ok(Math.abs(ledger.flows.payroll-5*14*SECTORS[earning.sector].wageMultiplier)<0.05);
+    accounts.close(firm.id);
+    assert.equal(accounts.view(firm),undefined); assert.equal(accounts.ledgerTotalCents(),0);
+  });
+
+  test('6R.3 a firm whose debt passes its credit limit is insolvent; closure writes the debt off and still balances',()=>{
+    const accounts=new FirmAccountsSystem(); const firm=firm6R({archetype:'assembly_manufacturing',zone:'industrial'});
+    let insolvent=false; let cycles=0;
+    while(!insolvent&&cycles<60){insolvent=accounts.settle(firm,cycle({wageCost:30,inputCost:20}),context).insolvent;cycles++;}
+    assert.ok(insolvent && cycles>1,'insolvency takes several losing cycles');
+    const view=accounts.view(firm)!; assert.ok(view.debt>view.creditLimit);
+    assert.equal(FIRM_ACCOUNT_RULES.creditLimitPayrollCycles>0,true);
+    // Inventory on hand secures working-capital debt, so a stocked firm survives the same losses.
+    const stocked=new FirmAccountsSystem(); for(let i=0;i<cycles;i++) assert.equal(stocked.settle(firm,cycle({wageCost:30,inputCost:20}),{...context,inventoryValue:1e6}).insolvent,false);
+    accounts.close(firm.id);
+    assert.ok(accounts.ledger().writtenOff>0); assert.equal(accounts.ledgerTotalCents(),0);
+  });
+
+  test('6R live economy keeps one balanced account per active firm, closes insolvent firms, and leaves the V7 oracle untouched',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(3000);
+    assert.equal(core.firmAccounts.ledgerTotalCents(),0);
+    const active=core.economyDomain.firms.list().filter(f=>f.status==='operating'||f.status==='distressed');
+    for(const firm of active){const view=core.firmAccounts.view(firm);assert.ok(view,`${firm.id} has an account`);assert.ok(SECTORS[view.sector].archetypes.includes(firm.archetype));}
+    core.firmAccounts.assertBoundTo(core.economyDomain.firms.list());
+    assert.ok(core.firmAccounts.ledger().flows.inputs>0,'materials purchases post to the ledger');
+    const legacy=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}) as unknown as Record<string,unknown>;
+    assert.equal(legacy.firmAccounts,undefined,'the frozen V7 oracle keeps no firm accounts');
+  });
+
+  test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
+    const save=serializeCore(core);
+    assert.equal(save.saveVersion,13); assert.equal(save.gameVersion,'0.13.0-economy');
+    assert.ok(save.firmAccounts.accounts.length>0);
+    const restored=hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored),save);
+    core.step(600); restored.step(600);
+    assert.deepEqual(serializeCore(restored),serializeCore(core));
+
+    const migrated=hydrateCore(structuredClone(serializeCoreV12(core)));
+    const active=migrated.economyDomain.firms.list().filter(f=>f.status==='operating'||f.status==='distressed');
+    assert.equal(migrated.firmAccounts.snapshot().accounts.length,active.length);
+    for(const account of migrated.firmAccounts.snapshot().accounts){assert.equal(account.cash,0);assert.equal(account.debt,0);assert.equal(account.cycles,0);assert.equal(account.cumulativeRevenue,0);}
+    assert.equal(migrated.firmAccounts.ledgerTotalCents(),0);
+
+    const unbalanced=structuredClone(save) as unknown as {firmAccounts:{balances:{region:number}}}; unbalanced.firmAccounts.balances.region+=100;
+    assert.throws(()=>hydrateCore(unbalanced),/does not balance/);
+    const badSector=structuredClone(save) as unknown as {firmAccounts:{accounts:{sector:string}[]}}; badSector.firmAccounts.accounts[0]!.sector='finance';
+    assert.throws(()=>hydrateCore(badSector),/invalid firm accounts sector/);
+    const orphan=structuredClone(save) as unknown as {firmAccounts:{accounts:{firmId:string}[]}}; orphan.firmAccounts.accounts[0]!.firmId='firm:999';
+    assert.throws(()=>hydrateCore(orphan),/no active firm/);
+  });
+}
+
+import { EconomyPanel } from '../src/ui/EconomyPanel.ts';
+test('6R economy panel lists operating sectors and the ledger totals',()=>{
+  const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
+  const html=new EconomyPanel().render(core.economyDomain.snapshot(core.clock.tick),core.firmAccounts);
+  for(const sector of core.firmAccounts.sectorSummary()) assert.ok(html.includes(sector.label));
+  assert.ok(html.includes('Payroll paid')&&html.includes('Insolvencies'));
+  assert.ok(!new EconomyPanel().render(core.economyDomain.snapshot(core.clock.tick)).includes('Payroll paid'));
+});

@@ -75,6 +75,7 @@ import type {
 } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
 import { TransitFleetSystem } from "../transit/TransitOperationsSystem.ts";
+import { FirmAccountsSystem } from "../economy/EconomyScheduler.ts";
 
 /** 5R.2 traveler utility: income sets car ownership and how much money weighs against time. */
 export const TRAVELER_RULES = Object.freeze({
@@ -208,6 +209,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly civicInstitutions: CivicInstitutionSystem;
   /** 5R.3/5R.4: depots, owned vehicle units and timetabled transit runs. */
   readonly transitFleet: TransitFleetSystem;
+  /** 6R.3: sector firm accounts and the economic ledger they post to. */
+  readonly firmAccounts: FirmAccountsSystem;
 
   constructor(options: SimulationCoreOptions = {}) {
     const hydration = activeHydrationOverride();
@@ -300,6 +303,8 @@ export class SimulationCore extends LegacySimulationCore {
     });
     this.transitFleet = new TransitFleetSystem();
     this.mobility.operations.setFleetPolicy(this.transitFleet);
+    this.firmAccounts = new FirmAccountsSystem();
+    this.economyDomain.setAccountsPolicy(this.firmAccounts);
     this.world = world;
     this.parcelGeneration = new ParcelGenerationSystem();
     this.cadastre = new CadastralGraph();

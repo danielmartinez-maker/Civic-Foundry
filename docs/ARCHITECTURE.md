@@ -184,13 +184,17 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
+## Save V13
+
+Save V13 is the complete Save V12 envelope plus `firmAccounts`. `FirmAccountsSystem` (in `src/simulation/economy/EconomyScheduler.ts`) is installed into the shared `EconomyScheduler` with `setAccountsPolicy`, in the live `SimulationCore` only, so the frozen V7 oracle is unchanged. Each lifecycle cycle it settles a firm's accruals as double-entry transfers in integer cents, before the business lifecycle evaluates the firm, and it can force an insolvent firm to close. The kernel transaction checkpoint captures the accounts. Loading V12 or older opens zero-balance accounts in the sector catalogue of `src/data/economy.ts`. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
+
 ## Save V12
 
 Current default persistence is:
 
 ```ts
-saveVersion: 12
-gameVersion: '0.12.0-mobility-transit'
+saveVersion: 13
+gameVersion: '0.13.0-economy'
 ```
 
 Save V12 is the complete Save V11 envelope plus `transitFleet`: transit depots, owned vehicle units, the timetable slot of every running vehicle, and per-line schedule adherence. `TransitFleetSystem` (in `src/simulation/transit/TransitOperationsSystem.ts`) is installed into `TransitOperationsSystem` with `setFleetPolicy`, in the live `SimulationCore` only. It replaces headway dispatch with timetabled dispatch from depot-stored units. It also supplies the stop hook that `TransitVehicleSystem` calls after boarding, for arrival lateness, bunching and holding. Depots occupy their cell through the `extraOccupantAt` hook on the legacy core, which the frozen V7 oracle leaves empty. The kernel transaction checkpoint captures the fleet. Loading V11 or older hands existing fleets to the contract operator. See [SAVE_FORMAT.md](SAVE_FORMAT.md).

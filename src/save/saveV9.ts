@@ -10,6 +10,7 @@ import type { ParkingAuthoritySnapshot } from '../simulation/transportation/Tran
 import type { TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
+import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -549,5 +550,52 @@ export function hydrateCoreV12(input: unknown): SimulationCore {
       throw new Error(`V12 transit depot occupies an invalid cell: ${depot.id}`);
   }
   core.transitFleet.assertBoundTo(core.mobility.vehicles.listVehicles());
+  return core;
+}
+
+// ---- Save V13: 6R Economy 2.0 (sectors, firm accounts, economic ledger).
+export type SaveV13 = Omit<SaveV12, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 13;
+    gameVersion: "0.13.0-economy";
+    firmAccounts: FirmAccountsSnapshot;
+  }>;
+
+export function serializeCoreV13(
+  core: SimulationCore,
+  baseV12: SaveV12 = serializeCoreV12(core),
+): SaveV13 {
+  return Object.freeze({
+    ...baseV12,
+    saveVersion: 13,
+    gameVersion: "0.13.0-economy",
+    firmAccounts: core.firmAccounts.snapshot(),
+  });
+}
+
+/**
+ * Loads V13, or migrates any older save: every active V7 firm joins the
+ * transitional sector its goods flows support and opens an account with zero
+ * cash and zero debt. No financial history is invented for it.
+ */
+export function hydrateCoreV13(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 13) {
+    const migrated = hydrateCoreV12(input);
+    migrated.firmAccounts.reconcile(migrated.economyDomain.firms.list());
+    return migrated;
+  }
+  if (input.gameVersion !== "0.13.0-economy")
+    throw new Error("invalid V13 game version");
+  if (!isRecord(input.firmAccounts))
+    throw new Error("firmAccounts must be an object");
+  const save = input as unknown as SaveV13;
+  const { firmAccounts, ...withoutAccounts } = save;
+  const core = hydrateCoreV12({
+    ...withoutAccounts,
+    saveVersion: 12,
+    gameVersion: "0.12.0-mobility-transit",
+  });
+  core.firmAccounts.restore(firmAccounts);
+  core.firmAccounts.assertBoundTo(core.economyDomain.firms.list());
   return core;
 }

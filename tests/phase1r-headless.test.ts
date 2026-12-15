@@ -96,8 +96,8 @@ test('Phase 1R generates, plays, floods, saves, restores, and continues determin
   assert.ok(Math.abs(flood.balanceError) <= Math.max(1e-9, flood.rainfallVolume * 1e-9));
 
   const saved = serializeCore(core);
-  assert.equal(saved.saveVersion, 12);
-  assert.equal(saved.gameVersion, '0.12.0-mobility-transit');
+  assert.equal(saved.saveVersion, 13);
+  assert.equal(saved.gameVersion, '0.13.0-economy');
 
   const loaded = hydrateCore(structuredClone(saved));
   assert.deepEqual(loaded.world.snapshotAuthoritative(), core.world.snapshotAuthoritative());
