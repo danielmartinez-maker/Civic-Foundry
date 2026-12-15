@@ -5,7 +5,10 @@ import { ALL_VEHICLE_PERMISSIONS, type TransportNetworkAuthority, VEHICLE_PERMIS
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
 import { GeneralizedTravelCostSystem } from "../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
-import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, ParkingAuthoritySystem, Transportation3RRuntime, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness } from "../src/simulation/transportation/TransportNetworkStore.ts";
+import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
+import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
+import { serializeCore } from "../src/save/save.ts";
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 
@@ -421,5 +424,556 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(runtime.incidents.active().filter((incident) => incident.kind === "crash").length <= 6);
     runtime.generateCrashes({ seed: 4, tick: crash.endTick + 400, edgeMetrics: [] });
     assert.equal(runtime.incidents.snapshot().incidents.some((incident) => incident.id === crash.id), false);
+  });
+}
+
+// 3R kernel invariant: transportation-3r-consistent (live core only).
+{
+  type DeepMutable<T> = T extends readonly unknown[]
+    ? DeepMutable<T[number]>[]
+    : T extends object
+      ? { -readonly [K in keyof T]: DeepMutable<T[K]> }
+      : T;
+
+  function flatCity(width = 40, height = 24): TerrainGrid {
+    const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
+      elevation: 0.5,
+      water: false,
+      buildable: true,
+      biome: "grass",
+    }));
+    return new TerrainGrid(width, height, cells);
+  }
+
+  function transportationCity(): SimulationCore {
+    const core = new SimulationCore({
+      terrain: flatCity(),
+      startingFunds: 2_000_000,
+      seed: 77,
+    });
+    core.buildRoad(
+      Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })),
+      "collector",
+    );
+    core.buildRoad(
+      Array.from({ length: 24 }, (_, y) => ({ x: 18, y })),
+      "arterial",
+    );
+    for (let x = 4; x <= 14; x++) core.paintZone([{ x, y: 11 }], "residential");
+    for (let x = 20; x <= 27; x++) core.paintZone([{ x, y: 11 }], "commercial");
+    for (let x = 28; x <= 36; x++) core.paintZone([{ x, y: 11 }], "industrial");
+    for (const [x, y] of [
+      [6, 13],
+      [10, 13],
+      [14, 13],
+    ] as const)
+      core.placeUtility("power", x, y);
+    for (const [x, y] of [
+      [19, 13],
+      [22, 13],
+      [26, 13],
+    ] as const)
+      core.placeUtility("water", x, y);
+    for (const [x, y] of [
+      [30, 13],
+      [33, 13],
+      [36, 13],
+    ] as const)
+      core.placeUtility("landfill", x, y);
+    return core;
+  }
+
+  // Assembled only from Transportation3RRuntime public snapshot/read APIs.
+  function consistencyInput(
+    core: SimulationCore,
+  ): Transportation3RConsistencyInput {
+    return {
+      tick: core.clock.tick,
+      network: core.transportation3R.networkSnapshot(),
+      intersections: core.transportation3R.intersections.snapshot(),
+      dynamicRouting: core.transportation3R.dynamicRouting.snapshot(),
+      parking: core.transportation3R.parking.snapshot(),
+      incidents: core.transportation3R.incidents.snapshot(),
+    };
+  }
+
+  let live:
+    | { core: SimulationCore; input: Transportation3RConsistencyInput }
+    | undefined;
+  function operating(): {
+    core: SimulationCore;
+    input: Transportation3RConsistencyInput;
+  } {
+    live ??= (() => {
+      const core = transportationCity();
+      core.step(1200);
+      return { core, input: consistencyInput(core) };
+    })();
+    return live;
+  }
+
+  function corruptedInput(): DeepMutable<Transportation3RConsistencyInput> {
+    return structuredClone(
+      operating().input,
+    ) as DeepMutable<Transportation3RConsistencyInput>;
+  }
+
+  function ensureFacility(
+    input: DeepMutable<Transportation3RConsistencyInput>,
+  ) {
+    if (input.parking.facilities.length === 0) {
+      input.parking.facilities.push({
+        id: "parking:clone",
+        destinationId: "building:clone",
+        capacity: 4,
+        occupied: 1,
+        legal: true,
+        pricePerTrip: 1,
+        baseSearchTicks: 6,
+        curbRegulation: "none",
+      });
+    }
+    return input.parking.facilities[0]!;
+  }
+
+  function ensureReservation(
+    input: DeepMutable<Transportation3RConsistencyInput>,
+  ) {
+    const facility = ensureFacility(input);
+    facility.capacity = Math.max(facility.capacity, facility.occupied + 1);
+    facility.occupied += 1;
+    const reservation: {
+      vehicleId: string;
+      facilityId: string;
+      releaseTick?: number;
+    } = {
+      vehicleId: "trip:invariant-clone",
+      facilityId: facility.id,
+    };
+    input.parking.reservations.push(reservation);
+    return { facility, reservation };
+  }
+
+  function ensureIncident(
+    input: DeepMutable<Transportation3RConsistencyInput>,
+  ) {
+    if (input.incidents.incidents.length === 0) {
+      input.incidents.incidents.push({
+        id: "incident:clone",
+        kind: "crash",
+        segmentId: input.network.segments[0]!.id,
+        laneIds: [],
+        startTick: 0,
+        endTick: 100,
+        capacityMultiplier: 0.5,
+        traversalPenaltyTicks: 1,
+        requiredResponse: "none",
+      });
+    }
+    return input.incidents.incidents[0]!;
+  }
+
+  test("3R invariant: transportation-3r-consistent is registered on the live core only and passes while traffic operates", () => {
+    const { core, input } = operating();
+    const invariant = core.kernel.invariants
+      .list()
+      .find((item) => item.id === "transportation-3r-consistent");
+    assert.ok(invariant, "live core registers the 3R transportation invariant");
+    assert.equal(
+      invariant.cadence.every,
+      TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS,
+    );
+    assert.ok(
+      invariant.cadence.every >= 100,
+      "cadence is no tighter than the existing SimulationCoreBase invariant",
+    );
+    const legacy = new LegacySimulationCore({
+      terrain: flatCity(24, 16),
+      seed: 77,
+    });
+    assert.equal(
+      legacy.kernel.invariants
+        .list()
+        .some((item) => item.id === "transportation-3r-consistent"),
+      false,
+      "the frozen V7 oracle has no 3R runtime state and no 3R invariant",
+    );
+
+    // The 1200 ticks above already ran the invariant at every due tick; assert the
+    // snapshot it checked really exercised the network, parking and incidents.
+    assert.ok(input.network.movements.length > 0, "turn movements exist");
+    assert.ok(input.network.lanes.length > 0, "lanes exist");
+    assert.ok(input.parking.facilities.length > 0, "parking facilities exist");
+    assert.ok(
+      input.parking.reservations.length > 0,
+      "parking reservations exist",
+    );
+    assert.ok(input.incidents.incidents.length > 0, "incident history exists");
+    assert.doesNotThrow(() => validateTransportation3R(input));
+  });
+
+  test("3R invariant check has no side effects: identical saves with and without it after 250 ticks", () => {
+    const withInvariant = transportationCity();
+    const withoutInvariant = transportationCity();
+    assert.ok(
+      withInvariant.kernel.invariants
+        .list()
+        .some((item) => item.id === "transportation-3r-consistent"),
+    );
+    const registry = withoutInvariant.kernel.invariants as unknown as {
+      invariants: Map<string, unknown>;
+    };
+    assert.equal(
+      registry.invariants.delete("transportation-3r-consistent"),
+      true,
+      "test removes only this invariant",
+    );
+    assert.equal(
+      withoutInvariant.kernel.invariants
+        .list()
+        .some((item) => item.id === "transportation-3r-consistent"),
+      false,
+    );
+
+    withInvariant.step(250);
+    withoutInvariant.step(250);
+    assert.equal(
+      JSON.stringify(serializeCore(withInvariant)),
+      JSON.stringify(serializeCore(withoutInvariant)),
+    );
+  });
+
+  test("3R validator: a duplicate lane id is rejected", () => {
+    const input = corruptedInput();
+    input.network.lanes.push({ ...input.network.lanes[0]! });
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(`duplicate lane id: ${input.network.lanes[0]!.id}`),
+    );
+  });
+
+  test("3R validator: a lane referencing a missing carriageway is rejected", () => {
+    const input = corruptedInput();
+    const lane = input.network.lanes[0]!;
+    const carriageway = input.network.carriageways.find(
+      (item) => item.id === lane.carriagewayId,
+    )!;
+    lane.carriagewayId = "c:missing";
+    carriageway.laneIds = carriageway.laneIds.filter((id) => id !== lane.id);
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R lane ${lane.id} references invalid carriageway c:missing`,
+      ),
+    );
+  });
+
+  test("3R validator: a carriageway referencing a missing segment is rejected", () => {
+    const input = corruptedInput();
+    const carriageway = input.network.carriageways[0]!;
+    const segment = input.network.segments.find(
+      (item) => item.id === carriageway.segmentId,
+    )!;
+    carriageway.segmentId = "s:missing";
+    segment.carriagewayIds = segment.carriagewayIds.filter(
+      (id) => id !== carriageway.id,
+    );
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R carriageway ${carriageway.id} references missing segment s:missing`,
+      ),
+    );
+  });
+
+  test("3R validator: a segment referencing a missing junction is rejected", () => {
+    const input = corruptedInput();
+    const segment = input.network.segments[0]!;
+    segment.startJunctionId = "j:missing";
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R segment ${segment.id} references a missing junction: j:missing`,
+      ),
+    );
+  });
+
+  test("3R validator: a segment referencing a missing carriageway is rejected", () => {
+    const input = corruptedInput();
+    const segment = input.network.segments[0]!;
+    segment.carriagewayIds.push("c:missing");
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R segment ${segment.id} references invalid carriageway c:missing`,
+      ),
+    );
+  });
+
+  test("3R validator: a movement referencing a missing junction is rejected", () => {
+    const input = corruptedInput();
+    const movement = input.network.movements[0]!;
+    movement.junctionId = "j:missing";
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R movement ${movement.id} references missing junction j:missing`,
+      ),
+    );
+  });
+
+  test("3R validator: a movement lane on the wrong carriageway is rejected", () => {
+    const input = corruptedInput();
+    const movement = input.network.movements[0]!;
+    const outgoing = input.network.carriageways.find(
+      (item) => item.id === movement.toCarriagewayId,
+    )!;
+    movement.fromLaneIds = [outgoing.laneIds[0]!];
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R movement ${movement.id} incoming lane ${outgoing.laneIds[0]} belongs to the wrong carriageway`,
+      ),
+    );
+  });
+
+  test("3R validator: a movement without outgoing lanes is rejected", () => {
+    const input = corruptedInput();
+    const movement = input.network.movements[0]!;
+    movement.toLaneIds = [];
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R movement ${movement.id} must reference incoming and outgoing lanes`,
+      ),
+    );
+  });
+
+  test("3R validator: a negative lane ordinal is rejected", () => {
+    const input = corruptedInput();
+    const lane = input.network.lanes[0]!;
+    lane.ordinal = -1;
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R lane ${lane.id} ordinal must be a non-negative safe integer`,
+      ),
+    );
+  });
+
+  test("3R validator: a fractional topology revision is rejected", () => {
+    const input = corruptedInput();
+    input.network.topologyRevision = 1.5;
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R topologyRevision must be a non-negative safe integer/,
+    );
+  });
+
+  test("3R validator: a signal control referencing a missing junction is rejected", () => {
+    const input = corruptedInput();
+    input.intersections.controls.push({
+      junctionId: "j:missing",
+      controlType: "signal",
+    });
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R signal control references unknown junction: j:missing/,
+    );
+  });
+
+  test("3R validator: a queue referencing a missing movement is rejected", () => {
+    const input = corruptedInput();
+    input.intersections.queues.push({ movementId: "m:missing", entries: [] });
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R queue references unknown movement: m:missing/,
+    );
+  });
+
+  test("3R validator: one vehicle queued on two movements is rejected", () => {
+    const input = corruptedInput();
+    const [first, second] = input.network.movements;
+    assert.ok(
+      first && second,
+      "operating city must have two movements to clone",
+    );
+    for (const movement of [first, second]) {
+      input.intersections.queues.push({
+        movementId: movement.id,
+        entries: [
+          {
+            vehicleId: "vehicle:clone",
+            travelerWeight: 1,
+            queuedTick: 0,
+            priority: "normal",
+          },
+        ],
+      });
+    }
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R vehicle vehicle:clone is queued or released more than once/,
+    );
+  });
+
+  test("3R validator: a negative service credit is rejected", () => {
+    const input = corruptedInput();
+    const credited = new Set(
+      input.intersections.serviceCredits.map((credit) => credit.movementId),
+    );
+    const movement = input.network.movements.find(
+      (item) => !credited.has(item.id),
+    )!;
+    input.intersections.serviceCredits.push({
+      movementId: movement.id,
+      credit: -1,
+    });
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R service credit for movement ${movement.id} must be finite and non-negative`,
+      ),
+    );
+  });
+
+  test("3R validator: a negative dynamic-routing cost epoch is rejected", () => {
+    const input = corruptedInput();
+    input.dynamicRouting.costEpoch = -1;
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R dynamic routing costEpoch must be a non-negative safe integer/,
+    );
+  });
+
+  test("3R validator: a negative dynamic-routing cost value is rejected", () => {
+    const input = corruptedInput();
+    const key = Object.keys(
+      input.dynamicRouting.state.travelTimeTicksByCarriageway,
+    )[0];
+    assert.ok(key, "operating city must have dynamic-routing costs");
+    input.dynamicRouting.state.travelTimeTicksByCarriageway[key] = -1;
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R travelTimeTicksByCarriageway\\.${key} must be finite and non-negative`,
+      ),
+    );
+  });
+
+  test("3R validator: a duplicated blocked carriageway is rejected", () => {
+    const input = corruptedInput();
+    const carriagewayId = input.network.carriageways[0]!.id;
+    input.dynamicRouting.state.blockedCarriagewayIds.push(
+      carriagewayId,
+      carriagewayId,
+    );
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R blockedCarriagewayIds contains duplicate references/,
+    );
+  });
+
+  test("3R validator: parking occupied above capacity is rejected", () => {
+    const input = corruptedInput();
+    const facility = ensureFacility(input);
+    facility.occupied = facility.capacity + 1;
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R parking facility ${facility.id} occupied ${facility.occupied} exceeds capacity ${facility.capacity}`,
+      ),
+    );
+  });
+
+  test("3R validator: negative parking occupancy is rejected", () => {
+    const input = corruptedInput();
+    const facility = ensureFacility(input);
+    facility.occupied = -1;
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R parking facility ${facility.id} occupied must be a non-negative safe integer`,
+      ),
+    );
+  });
+
+  test("3R validator: a parking reservation referencing a missing facility is rejected", () => {
+    const input = corruptedInput();
+    input.parking.reservations.push({
+      vehicleId: "trip:invariant-ghost",
+      facilityId: "parking:missing",
+    });
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R parking reservation trip:invariant-ghost references unknown facility: parking:missing/,
+    );
+  });
+
+  test("3R validator: parking reservations exceeding occupancy are rejected", () => {
+    const input = corruptedInput();
+    const { facility } = ensureReservation(input);
+    facility.occupied = 0;
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R parking facility ${facility.id} has more reservations than occupied spaces`,
+      ),
+    );
+  });
+
+  test("3R validator: a parking release tick at or before now is rejected", () => {
+    const input = corruptedInput();
+    const { reservation } = ensureReservation(input);
+    reservation.releaseTick = input.tick;
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R parking reservation trip:invariant-clone releaseTick must be after the current tick/,
+    );
+  });
+
+  test("3R validator: an out-of-range parking meter rate is rejected", () => {
+    const input = corruptedInput();
+    input.parking.meterRateMultiplier = 9;
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R parking meterRateMultiplier 9 must be within 0\.\.4/,
+    );
+  });
+
+  test("3R validator: an incident ending at its start tick is rejected", () => {
+    const input = corruptedInput();
+    const incident = ensureIncident(input);
+    incident.endTick = incident.startTick;
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R incident ${incident.id} endTick must be greater than startTick`,
+      ),
+    );
+  });
+
+  test("3R validator: an incident capacity multiplier above one is rejected", () => {
+    const input = corruptedInput();
+    const incident = ensureIncident(input);
+    incident.capacityMultiplier = 1.5;
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R incident ${incident.id} capacityMultiplier must be within 0\\.\\.1`,
+      ),
+    );
+  });
+
+  test("3R validator: duplicated incident lane references are rejected", () => {
+    const input = corruptedInput();
+    const incident = ensureIncident(input);
+    incident.laneIds = ["lane:clone", "lane:clone"];
+    assert.throws(
+      () => validateTransportation3R(input),
+      new RegExp(
+        `transportation 3R incident ${incident.id} laneIds contains duplicate references`,
+      ),
+    );
   });
 }
