@@ -1602,3 +1602,152 @@ test("economy fixture records live seeded reference hashes", async () => {
   );
   assert.deepEqual(actual, expected);
 });
+
+test("services projection exposes detached persisted authorities", async () => {
+  const { projectServices } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await economyCity();
+  const projection = projectServices(core);
+  assert.deepEqual(Object.keys(projection), [
+    "dispatch",
+    "facilities",
+    "institutions",
+    "vehicles",
+  ]);
+  assert.deepEqual(projection.facilities.facilities, []);
+  core.serviceDispatch.createJob("fire_response", "building:1", 1, 0.5);
+  assert.equal(projection.dispatch.jobs.length, 0);
+});
+
+async function servicesCity() {
+  const core = await economyCity();
+  for (const [type, x] of [
+    ["fire_station", 1],
+    ["police_station", 2],
+    ["clinic", 3],
+    ["elementary_school", 5],
+    ["landfill", 7],
+  ] as const) {
+    assert.equal(core.placeServiceFacility(type, x, 13).ok, true);
+  }
+  return core;
+}
+
+test("services live projection is deterministic, survives hydration, and preserves next tick", async () => {
+  const { projectServices, hashServices } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
+  const a = await servicesCity(),
+    b = await servicesCity();
+  // The first projection synchronizes opening records; compare against an untouched twin.
+  projectServices(a);
+  a.step(1);
+  b.step(1);
+  assert.deepEqual(serializeCore(a), serializeCore(b));
+  a.step(299);
+  b.step(299);
+  assert.deepEqual(hashServices(a), hashServices(b));
+  assert.equal(a.services.listFacilities().length, 5);
+  assert.ok(
+    a.civicInstitutions.snapshot().facilities.every((item) => item.staff > 0),
+  );
+  assert.deepEqual(
+    hashServices(hydrateCore(structuredClone(serializeCore(a)))),
+    hashServices(a),
+  );
+});
+
+test("services sorts unordered records, preserves waiting order, and isolates sections", async () => {
+  const { projectServices, hashServices } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await servicesCity();
+  core.step(50);
+  const before = hashServices(core);
+  const facilities = core.services.listFacilities.bind(core.services);
+  Object.defineProperty(core.services, "listFacilities", {
+    configurable: true,
+    value: () => facilities().reverse(),
+  });
+  assert.deepEqual(hashServices(core), before);
+  delete (core.services as unknown as { listFacilities?: unknown })
+    .listFacilities;
+  core.serviceDispatch.createJob("fire_response", "building:1", 50, 0.4);
+  const changed = hashServices(core);
+  assert.notEqual(changed.sections.dispatch, before.sections.dispatch);
+  assert.equal(changed.sections.facilities, before.sections.facilities);
+  assert.equal(changed.sections.institutions, before.sections.institutions);
+  assert.equal(changed.sections.vehicles, before.sections.vehicles);
+  const original = core.civicInstitutions.snapshot();
+  assert.ok(original.healthcare);
+  const waiting = [
+    { facilityId: "service:3", patients: 1, arrivedTick: 50, stayTicks: 5 },
+    { facilityId: "service:3", patients: 2, arrivedTick: 50, stayTicks: 8 },
+  ];
+  core.civicInstitutions.restore({
+    ...original,
+    healthcare: { ...original.healthcare, waiting },
+  });
+  assert.deepEqual(
+    projectServices(core).institutions.healthcare?.waiting,
+    waiting,
+  );
+  const ordered = hashServices(core);
+  core.civicInstitutions.restore({
+    ...original,
+    healthcare: { ...original.healthcare, waiting: [...waiting].reverse() },
+  });
+  assert.notEqual(
+    hashServices(core).sections.institutions,
+    ordered.sections.institutions,
+  );
+});
+
+test("services reject fractional discrete values and quantize real values", async () => {
+  const { projectServices } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await servicesCity();
+  const snapshot = core.civicInstitutions.snapshot();
+  const record = snapshot.facilities[0];
+  assert.ok(record);
+  Object.defineProperty(core.civicInstitutions, "snapshot", {
+    configurable: true,
+    value: () => ({ ...snapshot, facilities: [{ ...record, staff: 1.5 }] }),
+  });
+  assert.throws(() => projectServices(core), /staff.*safe integer/);
+  Object.defineProperty(core.civicInstitutions, "snapshot", {
+    configurable: true,
+    value: () => ({
+      ...snapshot,
+      facilities: [{ ...record, condition: 1.2345678 }],
+    }),
+  });
+  assert.equal(
+    projectServices(core).institutions.facilities[0]?.condition,
+    1234568,
+  );
+});
+
+test("services fixture records seeded reference hashes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hashServices } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await servicesCity();
+  const flatten = () => {
+    const hash = hashServices(core);
+    return Object.fromEntries(
+      Object.entries({ value: hash.value, ...hash.sections }).map(
+        ([key, value]) => [key, value.toString()],
+      ),
+    );
+  };
+  const initial = flatten();
+  core.step(300);
+  const actual = { initial, after300: flatten() };
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-services/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(actual, expected);
+});
