@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-15T16:19:25.595Z",
-  "current": "Bring the verified Rust workspace onto current Civic Foundry and test it with Save V14.",
+  "updatedAt": "2026-12-15T16:21:39.538Z",
+  "current": "Test Prism against current Save V15 and legacy V9–V14 without changing the live game’s save ownership.",
   "milestones": [
     {
       "id": "p0",
@@ -72,6 +72,11 @@
     }
   ],
   "activity": [
+    {
+      "at": "2026-12-15T16:21:39.538Z",
+      "label": "Confirmed current save contract",
+      "detail": "Current main emits Save V15 and still hydrates the older formats. The integration will exercise saves produced by the live serializer."
+    },
     {
       "at": "2026-12-15T16:19:25.595Z",
       "label": "Started current-game integration",
