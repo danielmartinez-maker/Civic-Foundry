@@ -467,9 +467,9 @@ export class RealEstateRegistry {
    * consume construction debt mid-build.
    */
   drawDevelopmentLoan(developerId: string, amountCents: number): void {
-    const developer = this.developerRecord(developerId);
     const cents = Math.max(0, Math.round(amountCents));
     if (cents <= 0) return;
+    const developer = this.developerRecord(developerId);
     this.move('lenders', developer, cents);
     developer.constructionDebtCents += cents;
   }
@@ -482,9 +482,9 @@ export class RealEstateRegistry {
    * loan is repaid.
    */
   chargeDevelopmentInterest(developerId: string, amountCents: number): void {
-    const developer = this.developerRecord(developerId);
     const cents = Math.max(0, Math.round(amountCents));
     if (cents <= 0) return;
+    const developer = this.developerRecord(developerId);
     developer.constructionDebtCents += cents;
   }
 
@@ -495,8 +495,12 @@ export class RealEstateRegistry {
    * not a clamp: it throws and leaves every balance untouched.
    */
   repayDevelopmentLoan(developerId: string, amountCents: number): void {
-    const developer = this.developerRecord(developerId);
     const cents = Math.max(0, Math.round(amountCents));
+    if (cents <= 0) return;
+    // Look up an existing owner only: registering an unknown developer here would
+    // mutate the owner map before the validation below could reject the repayment.
+    const developer = this.owners.get(developerId);
+    if (!developer) throw new Error(`construction loan repayment of ${cents} cents exceeds ${developerId} construction debt of 0 cents`);
     if (cents > developer.constructionDebtCents) throw new Error(`construction loan repayment of ${cents} cents exceeds ${developerId} construction debt of ${developer.constructionDebtCents} cents`);
     this.move(developer, 'lenders', cents);
     developer.constructionDebtCents -= cents;

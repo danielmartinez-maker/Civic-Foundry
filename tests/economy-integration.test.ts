@@ -828,6 +828,30 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal(registry.ledgerTotalCents(),0);
   });
 
+  test('7R.6 a failed repayment, a zero draw and a zero interest charge register no developer',()=>{
+    const registry=new RealEstateRegistry();
+    registry.registerOwner('landlord:a','landlord');
+    const before=registry.snapshot();
+    assert.throws(()=>registry.repayDevelopmentLoan('developer:unknown',1),/construction debt/);
+    assert.deepEqual(registry.snapshot(),before,'a failed repayment for an unknown developer leaves the ledger snapshot unchanged');
+    assert.equal(registry.kindOf('developer:unknown'),undefined,'the failed repayment registered nobody');
+    registry.drawDevelopmentLoan('developer:unknown',0);
+    assert.deepEqual(registry.snapshot(),before,'a zero-cent draw leaves the ledger snapshot unchanged');
+    assert.equal(registry.kindOf('developer:unknown'),undefined,'the zero-cent draw registered nobody');
+    registry.chargeDevelopmentInterest('developer:unknown',0);
+    assert.deepEqual(registry.snapshot(),before,'a zero-cent interest charge leaves the ledger snapshot unchanged');
+    assert.equal(registry.kindOf('developer:unknown'),undefined,'the zero-cent interest charge registered nobody');
+    // A real positive posting still registers the developer, and a zero repayment of a
+    // project that posted nothing (so its developer was never registered) stays a no-op
+    // that the finance book's reconcile relies on when closing such a project.
+    registry.drawDevelopmentLoan('developer:unknown',250);
+    assert.equal(registry.kindOf('developer:unknown'),'developer','a positive draw registers the developer');
+    assert.equal(constructionDebtCentsOf(registry,'developer:unknown'),250);
+    registry.repayDevelopmentLoan('developer:never-drew',0);
+    assert.equal(registry.kindOf('developer:never-drew'),undefined,'a zero repayment registers nobody');
+    assert.equal(registry.ledgerTotalCents(),0);
+  });
+
   test('7R.6 ledger construction debt equals the posted book balances on every pass, deterministically',()=>{
     const run=()=>{
       const book=new DevelopmentFinanceBook(); const registry=new RealEstateRegistry();
