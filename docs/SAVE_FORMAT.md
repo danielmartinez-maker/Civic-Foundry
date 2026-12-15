@@ -1,13 +1,73 @@
-# Save Format — V16
+# Save Format — V17
 
 Current canonical persistence envelope:
 
-- `saveVersion: 16`
-- `gameVersion: "0.16.0-mortgages"`
+- `saveVersion: 17`
+- `gameVersion: "0.17.0-development-finance"`
 
-Save V16 is the mortgages (7R slice 3) format. It is the complete V15 envelope plus one authoritative `mortgages` field. Save V15 remains the explicit property-markets format.
+Save V17 is the development-finance (7R slice 4) format. It is the complete V16 envelope plus one authoritative `developmentFinance` field. Save V16 remains the explicit mortgages format.
+
+## Development finance V17 additions
+
+```ts
+developmentFinance: {
+  projects: Array<{
+    awardId: string                             // the developer award; its commitment keeps this id across saves
+    buildingId: string                          // the building id the award was made for
+    developerId: string
+    lenderId: 'lender:community_bank' | 'lender:regional_bank' | 'lender:pension_fund'
+    contractorId: 'contractor:corner_builders' | 'contractor:metro_construction' | 'contractor:heavy_works'
+    crews: number                               // 1..the contractor's crews
+    startTick: number
+    completionTick: number                      // start plus the schedule, delay included
+    escalation: number                          // boom cost escalation, 0..0.3
+    proForma: {                                 // dollars, finite
+      landAcquisition, demolition, hardCost, sitePreparation, softCost, fees, interestCarry, totalCost,
+      scheduleTicks, delayTicks, leaseUpTicks, netOperatingIncome, capRate, value,
+      loan, equity, rate, debtServiceCoverage, irr, equityMultiple
+    }
+  }>
+  admitted: number
+  completed: number
+  cancelled: number
+  deferredForContractors: number
+  refusedFinancing: number
+  refusedEquity: number
+}
+```
+
+- **Contractors (7R.7).** Each award needs crews. A project takes one crew per $100k of hard cost, up to 8 crews. It goes to the cheapest contractor with enough free crews:
+  - Corner builders: 4 crews, 8% markup;
+  - Metro construction: 6 crews, 6% markup;
+  - Heavy works: 8 crews, 7% markup.
+
+  Crews are busy until the project's completion tick. When no contractor has room, the award is deferred and the developer recovers its capital in full; the site stays open to a later bid.
+- **Construction booms.** Above 60% city-wide crew use, labor and material costs escalate by up to 30% and schedules stretch by up to half. Both rise with crew use, and the pro forma prices them in.
+- **Lenders (7R.7).** The cheapest lender that accepts makes the construction loan:
+  - Pension fund: 75% loan-to-cost, 1.2× minimum coverage, 1.8% spread, $8M exposure;
+  - Regional bank: 75%, 1.25×, 2.2%, $4M;
+  - Community bank: 65%, 1.3×, 3%, $1.5M.
+
+  The loan is the developer's leverage cut to the lender's loan-to-cost limit. Coverage is net operating income over 25-year amortizing debt service. Exposure counts open loans until the developer's commitment is released.
+- **Equity.** Any equity above what the developer set aside at award must fit within its free capital; if it does not, the project is refused.
+- **Pro forma (7R.6).** The pro forma covers:
+  - land acquisition and demolition (with relocation);
+  - escalated hard cost with the contractor's markup;
+  - site preparation, soft costs and 1.5% permit fees;
+  - interest carry on an average half-drawn loan over the schedule, itself financed;
+  - net operating income, cap rate and stabilized value;
+  - the debt and equity split, coverage, equity multiple and an IRR over the schedule plus the 100-tick lease-up.
+- **Closing.** Every 50 ticks, projects whose commitment has been released close as completed. Projects whose commitment went before the completion tick close as cancelled.
+- **Not yet modeled.** Construction finance is tracked in the book, not posted to the property ledger. Developer equity stays the V7 developer capital, and physical construction keeps the V7 schedule.
+- **Validation.** Unknown lenders or contractors, more crews than the contractor fields, a loan above total cost, non-finite pro forma values, or closed and open projects that outnumber admitted ones fail the load.
+
+### V16 → V17 migration
+
+Loading V16 or older starts with an empty book. Projects already under way keep their V7 commitments and finish without a pro forma. Only awards from the migration on are underwritten.
 
 ## Mortgages V16 additions
+
+Save V16 is the mortgages (7R slice 3) format. It is the complete V15 envelope plus one authoritative `mortgages` field. Save V15 remains the explicit property-markets format.
 
 ```ts
 mortgages: {

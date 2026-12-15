@@ -16,7 +16,10 @@ const titleCase = (value: string): string => value.split('-').map((part) => part
 const average = (values: readonly number[]): number => values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
 /** 7R: the city's housing units, owners and property transfers. */
-export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number; markets?: PropertyMarketsView; mortgages?: MortgagesView }>;
+export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number; markets?: PropertyMarketsView; mortgages?: MortgagesView; development?: DevelopmentFinanceView }>;
+
+/** 7R.6/7R.7: the development pipeline, its lenders and contractors. */
+export type DevelopmentFinanceView = Readonly<{ activeProjects: number; constructionLoans: number; crewsInUse: number; crewCapacity: number; escalation: number; completed: number; cancelled: number; deferredForContractors: number; refusedFinancing: number; refusedEquity: number }>;
 
 /** 7R.5: the household mortgage book. */
 export type MortgagesView = Readonly<{ activeLoans: number; outstanding: number; averageRate: number; originated: number; cashPurchases: number; rejectedApplications: Readonly<Record<'lower' | 'middle' | 'upper', number>> }>;
@@ -121,6 +124,11 @@ export class LandHousingPanel {
         const turnedDown = (['lower', 'middle', 'upper'] as const).filter((band) => rejected[band] > 0).map((band) => `${rejected[band]} ${band}-income`).join(' · ');
         rows.push(['Mortgages', `${mortgages.activeLoans} active · ${money(mortgages.outstanding)} owed · ${(mortgages.averageRate * 100).toFixed(2)}% average rate · ${mortgages.cashPurchases} cash buys`]);
         rows.push(['Loans turned down', turnedDown || 'None']);
+      }
+      const development = realEstate.development;
+      if (development) {
+        rows.push(['Development pipeline', `${development.activeProjects} projects · ${money(development.constructionLoans)} construction loans · ${development.crewsInUse}/${development.crewCapacity} crews${development.escalation > 0 ? ` · costs +${Math.round(development.escalation * 100)}%` : ''}`]);
+        rows.push(['Projects stopped', `${development.deferredForContractors} waiting for contractors · ${development.refusedFinancing} refused by lenders · ${development.refusedEquity} short of equity · ${development.completed} completed`]);
       }
       rows.push(['Property transfers', `${realEstate.transfers} · ${money(realEstate.transferVolume)} traded · ${money(realEstate.transferTaxes)} transfer tax`]);
     }

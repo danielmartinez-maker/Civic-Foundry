@@ -11,7 +11,7 @@ import type { TransportationIncidentSnapshot } from '../simulation/transportatio
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import { RealEstateRegistry, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { RealEstateRegistry, type DevelopmentFinanceSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -729,5 +729,47 @@ export function hydrateCoreV16(input: unknown): SimulationCore {
     gameVersion: "0.15.0-property-markets",
   });
   core.mortgages.restore(mortgages);
+  return core;
+}
+
+// ---- Save V17: 7R.6/7R.7 developer finance, lenders and contractors.
+export type SaveV17 = Omit<SaveV16, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 17;
+    gameVersion: "0.17.0-development-finance";
+    developmentFinance: DevelopmentFinanceSnapshot;
+  }>;
+
+export function serializeCoreV17(
+  core: SimulationCore,
+  baseV16: SaveV16 = serializeCoreV16(core),
+): SaveV17 {
+  return Object.freeze({
+    ...baseV16,
+    saveVersion: 17,
+    gameVersion: "0.17.0-development-finance",
+    developmentFinance: core.developmentFinance.snapshot(),
+  });
+}
+
+/**
+ * Loads V17, or migrates any older save with an empty finance book: projects already
+ * under way keep their V7 developer commitments and finish without a pro forma. Only
+ * awards from the migration on are underwritten.
+ */
+export function hydrateCoreV17(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 17) return hydrateCoreV16(input);
+  if (input.gameVersion !== "0.17.0-development-finance")
+    throw new Error("invalid V17 game version");
+  if (!isRecord(input.developmentFinance))
+    throw new Error("developmentFinance must be an object");
+  const save = input as unknown as SaveV17;
+  const { developmentFinance, ...withoutFinance } = save;
+  const core = hydrateCoreV16({
+    ...withoutFinance,
+    saveVersion: 16,
+    gameVersion: "0.16.0-mortgages",
+  });
+  core.developmentFinance.restore(developmentFinance);
   return core;
 }

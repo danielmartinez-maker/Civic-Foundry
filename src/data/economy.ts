@@ -232,3 +232,37 @@ export const MORTGAGE_RULES = Object.freeze({
   maintenanceRate: 0.004,
 });
 
+/** 7R.7 lenders that underwrite construction loans, cheapest first when several accept. */
+export type LenderProfile = Readonly<{ id: string; label: string; maxLoanToCost: number; minDebtServiceCoverage: number; spread: number; maxExposure: number }>;
+/** 7R.7 contractors that supply construction crews. */
+export type ContractorProfile = Readonly<{ id: string; label: string; crews: number; markup: number }>;
+
+/**
+ * 7R.6/7R.7 development finance. A crew builds this much hard cost at once; city-wide crew
+ * use above the boom threshold escalates labor and material costs and stretches schedules.
+ */
+export const DEVELOPMENT_FINANCE_RULES = Object.freeze({
+  lenders: Object.freeze([
+    Object.freeze({ id: 'lender:community_bank', label: 'Community bank', maxLoanToCost: 0.65, minDebtServiceCoverage: 1.3, spread: 0.03, maxExposure: 1_500_000 }),
+    Object.freeze({ id: 'lender:regional_bank', label: 'Regional bank', maxLoanToCost: 0.75, minDebtServiceCoverage: 1.25, spread: 0.022, maxExposure: 4_000_000 }),
+    Object.freeze({ id: 'lender:pension_fund', label: 'Pension fund', maxLoanToCost: 0.75, minDebtServiceCoverage: 1.2, spread: 0.018, maxExposure: 8_000_000 }),
+  ] as readonly LenderProfile[]),
+  contractors: Object.freeze([
+    Object.freeze({ id: 'contractor:corner_builders', label: 'Corner builders', crews: 4, markup: 0.08 }),
+    Object.freeze({ id: 'contractor:metro_construction', label: 'Metro construction', crews: 6, markup: 0.06 }),
+    Object.freeze({ id: 'contractor:heavy_works', label: 'Heavy works', crews: 8, markup: 0.07 }),
+  ] as readonly ContractorProfile[]),
+  crewValue: 100_000,
+  ticksPerYear: 250,
+  amortizationYears: 25,
+  permitFeeRate: 0.015,
+  /** Construction loans are drawn over the build; on average half is outstanding. */
+  averageDrawShare: 0.5,
+  boomThreshold: 0.6,
+  maxEscalation: 0.3,
+  /** Share of the base schedule added at full crew use. */
+  maxDelayShare: 0.5,
+  leaseUpTicks: 100,
+});
+
+
