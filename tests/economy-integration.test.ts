@@ -109,7 +109,7 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 21); assert.equal(save.gameVersion,'0.21.0-life-cycle');
+    assert.equal(save.saveVersion, 22); assert.equal(save.gameVersion,'0.22.0-construction-ledger');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -364,7 +364,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 21); assert.equal(save.realEstate.transfers,1);
+    assert.equal(save.saveVersion, 22); assert.equal(save.realEstate.transfers,1);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -469,7 +469,7 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.ok(html.includes('Rental market')&&html.includes('Home sales'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 21); assert.equal(save.gameVersion,'0.21.0-life-cycle');
+    assert.equal(save.saveVersion, 22); assert.equal(save.gameVersion,'0.22.0-construction-ledger');
     assert.deepEqual(save.propertyMarkets,core.propertyMarkets.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -579,7 +579,7 @@ import { serializeCoreV15 } from '../src/save/save.ts';
     assert.ok(html.includes('Mortgages')&&html.includes('Loans turned down'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 21); assert.equal(save.gameVersion,'0.21.0-life-cycle');
+    assert.equal(save.saveVersion, 22); assert.equal(save.gameVersion,'0.22.0-construction-ledger');
     assert.deepEqual(save.mortgages,core.mortgages.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -694,7 +694,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal('developmentFinance' in new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}),false);
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 21); assert.equal(save.gameVersion,'0.21.0-life-cycle');
+    assert.equal(save.saveVersion, 22); assert.equal(save.gameVersion,'0.22.0-construction-ledger');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);
@@ -709,7 +709,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
   });
 }
 
-// ---- 7R follow-up: construction finance posts to the property ledger (posted balances).
+// ---- 7R follow-up: construction finance posts to the property ledger (Save V22 posted balances).
 {
   const opportunity=(hard:number,noi:number)=>({lotId:'lot',definitionId:'def',landValue:100_000,hardConstructionCost:hard,softCosts:hard*0.15,sitePreparationCost:20_000,netOperatingIncome:noi,capRate:0.065,stabilizedValue:hard*4} as unknown as DevelopmentFeasibilityResult);
   let serial=1000;
@@ -869,7 +869,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal(core.realEstate.ledgerTotalCents(),0);
     const save=serializeCore(core);
     const restored=hydrateCore(structuredClone(save));
-    assert.deepEqual(serializeCore(restored),save,'the save round-trips deep-equal');
+    assert.deepEqual(serializeCore(restored),save,'Save V22 round-trips deep-equal');
     assert.deepEqual(restored.developmentFinance.snapshot(),core.developmentFinance.snapshot(),'posted balances survive save and load exactly');
     core.step(600); restored.step(600);
     assert.deepEqual(serializeCore(restored),serializeCore(core),'posting continues identically after load');
@@ -919,7 +919,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     }
   });
 
-  test('7R.6 forged posted balances are rejected and leave the live core untouched',()=>{
+  test('7R.6 Save V22 forged posted balances are rejected and leave the live core untouched',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
     const save=serializeCore(core);
     const target=save.developmentFinance.projects[0]!;
@@ -930,13 +930,15 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
       [(project)=>{project.postedDrawCents=1.5;},/posted/],
       [(project)=>{project.postedDrawCents=Number.MAX_SAFE_INTEGER;},/posted/],
       [(project)=>{project.postedInterestCents=-5;},/posted/],
+      [(project)=>{delete project.postedDrawCents;},/posted/],
+      [(project)=>{delete project.postedInterestCents;},/posted/],
     ];
     for(const [forge,pattern] of forgeries){
       const forged=structuredClone(save) as unknown as {developmentFinance:{projects:ForgedProject[]}};
       forge(forged.developmentFinance.projects.find((project)=>project.postedDrawCents!==undefined||project.postedInterestCents!==undefined)!);
       const liveBefore=serializeCore(core);
       assert.throws(()=>hydrateCore(forged),pattern);
-      assert.deepEqual(serializeCore(core),liveBefore,'a forged save leaves the live core untouched');
+      assert.deepEqual(serializeCore(core),liveBefore,'a forged V22 save leaves the live core untouched');
     }
   });
   test('7R.6 completion debt equals round(loan*100) exactly for seeded loan/carry pairs, with monotone posted targets',()=>{
@@ -1075,7 +1077,7 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     assert.ok(html.includes('Planning applications')&&html.includes('Permits'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 21); assert.equal(save.gameVersion,'0.21.0-life-cycle');
+    assert.equal(save.saveVersion, 22); assert.equal(save.gameVersion,'0.22.0-construction-ledger');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(400); restored.step(400);
@@ -1189,7 +1191,7 @@ import { serializeCoreV18 } from '../src/save/save.ts';
     assert.ok(html.includes('Redevelopment safeguards')&&html.includes('Displacement'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 21);
+    assert.equal(save.saveVersion, 22);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(200); restored.step(200);
@@ -1204,7 +1206,7 @@ import { serializeCoreV18 } from '../src/save/save.ts';
 
 import { serializeCoreV19 } from '../src/save/save.ts';
 {
-  test('8.1 live households follow housing every tick, show in the panel and inspector, and save as V20',()=>{
+  test('8.1 live households follow housing every tick, show in the panel and inspector, and save as V22',()=>{
     const core=buildBoundaryConnectedMixedUseCity();
     for(let ticks=0;ticks<600&&core.households.people()===0;ticks+=20)core.step(20);
     core.step(137);
@@ -1220,7 +1222,7 @@ import { serializeCoreV19 } from '../src/save/save.ts';
     assert.ok(html.includes('Households')&&html.includes('People by age')&&html.includes('Household money'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 21); assert.equal(save.gameVersion,'0.21.0-life-cycle');
+    assert.equal(save.saveVersion, 22); assert.equal(save.gameVersion,'0.22.0-construction-ledger');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -1236,7 +1238,7 @@ import { serializeCoreV19 } from '../src/save/save.ts';
 
 import { serializeCoreV20 } from '../src/save/save.ts';
 {
-  test('8.2 a live city has whole births and deaths, keeps households matched, and saves as V21',()=>{
+  test('8.2 a live city has whole births and deaths, keeps households matched, and saves as V22',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(4100);
     const totals=core.households.lifeCycleTotals();
     assert.ok(totals.deaths>=1,'seniors die');
@@ -1248,7 +1250,7 @@ import { serializeCoreV20 } from '../src/save/save.ts';
     assert.ok(html.includes('Life events'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,21); assert.equal(save.gameVersion,'0.21.0-life-cycle');
+    assert.equal(save.saveVersion,22); assert.equal(save.gameVersion,'0.22.0-construction-ledger');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);

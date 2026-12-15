@@ -259,15 +259,15 @@ test('Save V8 migrates deterministically into Save V9 Urban Fabric state', () =>
 test('default save API advances to V13 while explicit V8 remains available', () => {
   const core = urbanFabricCore();
   const current = serializeCore(core);
-  assert.equal(current.saveVersion, 21);
-  assert.equal(current.gameVersion, '0.21.0-life-cycle');
+  assert.equal(current.saveVersion, 22);
+  assert.equal(current.gameVersion, '0.22.0-construction-ledger');
   const restored = hydrateCore(structuredClone(current));
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
   assert.deepEqual(restored.propertyMarket.snapshot(), core.propertyMarket.snapshot());
   assert.equal(serializeCoreV8(core).saveVersion, 8);
 
   const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown };
-  assert.equal(packageJson.version, '0.21.0-life-cycle');
+  assert.equal(packageJson.version, '0.22.0-construction-ledger');
 });
 
 // Folded from save-v10-transportation.test.ts: block-scoped so its helpers stay local.
@@ -333,8 +333,8 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("default save carries V10 Transportation 3R authority and round-trips it exactly", () => {
     const core = transportationCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 21);
-    assert.equal(save.gameVersion, "0.21.0-life-cycle");
+    assert.equal(save.saveVersion, 22);
+    assert.equal(save.gameVersion, "0.22.0-construction-ledger");
     assert.equal(save.transportation3R.incidents.incidents.length, 1);
     assert.equal(save.transportation3R.parking.facilities.length, 1);
     assert.ok(save.transportation3R.dynamicRouting.costEpoch > 0);
@@ -369,7 +369,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.ok(
       restored.transportation3R.networkSnapshot().carriageways.length > 0,
     );
-    assert.equal(serializeCore(restored).saveVersion, 21);
+    assert.equal(serializeCore(restored).saveVersion, 22);
   });
   test("player street controls (signals, parking meter rate) persist through V10 and reprice parking", () => {
     const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
@@ -443,7 +443,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("Save V11 round-trips civic institution staffing and condition exactly", () => {
     const core = civicCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 21);
+    assert.equal(save.saveVersion, 22);
     assert.equal(save.civicInstitutions.facilities.length, 2);
     const hospital = save.civicInstitutions.facilities.find((record) => record.facilityId === core.services.listFacilities().find((f) => f.type === "hospital")!.id)!;
     assert.ok(hospital.staff < 40 && hospital.condition < 100, "underfunded hospital is short-staffed and wearing");
@@ -471,7 +471,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       assert.equal(view.condition, 100);
       assert.equal(view.vehiclesInService, view.fleetSize);
     }
-    assert.equal(serializeCore(restored).saveVersion, 21);
+    assert.equal(serializeCore(restored).saveVersion, 22);
   });
 }
 

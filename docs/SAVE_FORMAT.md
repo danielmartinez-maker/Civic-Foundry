@@ -1,11 +1,27 @@
-# Save Format — V21
+# Save Format — V22
 
 Current canonical persistence envelope:
 
-- `saveVersion: 21`
-- `gameVersion: "0.21.0-life-cycle"`
+- `saveVersion: 22`
+- `gameVersion: "0.22.0-construction-ledger"`
 
-Save V21 is the life cycle (Phase 8 slice 2) format. It is the complete V20 envelope plus one authoritative `householdLifeCycle` field. Save V20 remains the explicit households format.
+Save V22 is the construction-ledger format. It is the complete V21 envelope with each `developmentFinance` project carrying the construction finance balances actually posted to the property ledger. Save V21 remains the life cycle (Phase 8 slice 2) format.
+
+## Development finance V22 additions
+
+```ts
+developmentFinance: {
+  projects: Array<{
+    // ...every V17 field unchanged, plus:
+    postedDrawCents: number                      // cash principal draws posted to the ledger, integer cents
+    postedInterestCents: number                  // capitalized interest posted to the ledger, integer cents
+  }>
+}
+```
+
+- **Posted balances (7R).** Each registry pass advances a live project by posting its draw and interest targets at that tick less what was already posted, and records the result here. Cash draws fund only the pro forma loan net of its interest carry (the loan already finances the carry); the carry capitalizes into the developer's ledger debt reaching the carry at completion, so total debt at completion equals the pro forma loan exactly. The completion targets are snapped to integer cents — draws are the rounded loan net of the rounded carry — so that equality holds for every loan/carry pair, and each target curve stays non-negative and non-decreasing. Closing a project — completion or cancellation — repays exactly `postedDrawCents + postedInterestCents` in cash and clears exactly that debt, so the developer bears the carry itself.
+- **Validation.** A genuine V22 save must carry both balances on every project as non-negative safe integers no greater than their completion targets in integer cents (the rounded loan net of the rounded carry, and the rounded carry). Hydration checks them against the raw input before any candidate state is built, and the finance book's strict restore re-validates them before committing, so a forged balance fails the load and leaves nothing half-applied.
+- **Migration.** V21 and older saves carry no posted balances; their projects restore at zero. That is the truthful amount those ledgers were advanced, so the first registry pass after load posts the catch-up to that tick exactly once, and a project loaded mid-construction later repays only what was actually posted to it. Projects are not advanced once no longer live, so a cancellation between passes stops postings at the last posted balance.
 
 ## Life cycle V21 additions
 

@@ -184,6 +184,10 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
+## Save V22
+
+Save V22 is the complete Save V21 envelope with each `developmentFinance` project persisting `postedDrawCents` and `postedInterestCents`: the integer cents actually posted to the property ledger. The `DevelopmentFinanceBook.advance` pass posts, for each live project in award order, the draw and interest targets at the current tick less the posted balances, so a repeated or misaligned pass is idempotent and a project cancelled between passes stops posting. Cash draws fund the pro forma loan net of its interest carry — the carry is already inside the loan through total cost, so funding it in cash as well would double-count it — and the carry capitalizes into the developer's debt with no cash movement, reaching the carry at completion. The targets are snapped to integer cents (draws are the rounded loan net of the rounded carry) so completion debt equals `round(loan × 100)` exactly for every loan/carry pair, and each target curve stays non-negative and non-decreasing. Debt is not a ledger cash balance, so the cash ledger still sums to zero while interest accrues; the interest settles in cash at closing, when the project repays exactly its posted balances, which is how the developer bears the carry. Repaying more than the recorded debt throws rather than clamping. The `real-estate-units-and-ledger` invariant also checks that every developer's ledger debt covers the sum of its live projects' posted balances; it is a `>=` check because a developer's ledger debt may also carry property purchase shortfalls and financed redevelopment assistance. The transaction checkpoint already captures the finance snapshot, posted balances included. Loading V21 or older restores posted balances at zero — the amount those ledgers were actually advanced — so the first pass after load posts the catch-up exactly once. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
+
 ## Save V21
 
 Save V21 is the complete Save V20 envelope plus `householdLifeCycle`. The kernel system `households.life-cycle` runs every 50 ticks after `households.finance` and calls `advanceLifeCycle()`. That method:
@@ -213,7 +217,7 @@ Save V18 is the complete Save V17 envelope plus `planning`. `PlanningPipeline` (
 
 ## Save V17
 
-Save V17 is the complete Save V16 envelope plus `developmentFinance`. The legacy core passes each allocation's awards through the protected `admitDevelopmentAwards` hook before it starts construction. The frozen V7 oracle admits every award. The live core underwrites each award in `DevelopmentFinanceBook` (in `src/simulation/development/PropertyMarketSystem.ts`) with a contractor and a lender, and cancels the rest with full capital recovery. Projects are keyed by award id, because Save V7 re-projects commitment building ids onto legacy buildings. The `real-estate.registry` pass closes projects whose commitments are gone. The transaction checkpoint captures the book.
+Save V17 is the complete Save V16 envelope plus `developmentFinance`. The legacy core passes each allocation's awards through the protected `admitDevelopmentAwards` hook before it starts construction. The frozen V7 oracle admits every award. The live core underwrites each award in `DevelopmentFinanceBook` (in `src/simulation/development/PropertyMarketSystem.ts`) with a contractor and a lender, and cancels the rest with full capital recovery. Projects are keyed by award id, because Save V7 re-projects commitment building ids onto legacy buildings. The `real-estate.registry` pass closes projects whose commitments are gone. The transaction checkpoint captures the book. Each registry pass also advances the book into the ledger: cash draws move between the lenders account and the developer, interest capitalizes into the developer's debt, and a closing project repays exactly the balances posted to it, so ledger debt reconciles with the book's posted cents. Since Save V22 those posted balances are themselves persisted per project; see Save V22 above.
 
 ## Save V16
 
@@ -236,8 +240,8 @@ Save V13 is the complete Save V12 envelope plus `firmAccounts`. `FirmAccountsSys
 Current default persistence is the `saveVersion` written by `serializeCore` in `src/save/save.ts` — today:
 
 ```ts
-saveVersion: 21
-gameVersion: '0.21.0-life-cycle'
+saveVersion: 22
+gameVersion: '0.22.0-construction-ledger'
 ```
 
 Save V12 is the complete Save V11 envelope plus `transitFleet`: transit depots, owned vehicle units, the timetable slot of every running vehicle, and per-line schedule adherence. `TransitFleetSystem` (in `src/simulation/transit/TransitOperationsSystem.ts`) is installed into `TransitOperationsSystem` with `setFleetPolicy`, in the live `SimulationCore` only. It replaces headway dispatch with timetabled dispatch from depot-stored units. It also supplies the stop hook that `TransitVehicleSystem` calls after boarding, for arrival lateness, bunching and holding. Depots occupy their cell through the `extraOccupantAt` hook on the legacy core, which the frozen V7 oracle leaves empty. The kernel transaction checkpoint captures the fleet. Loading V11 or older hands existing fleets to the contract operator. See [SAVE_FORMAT.md](SAVE_FORMAT.md).

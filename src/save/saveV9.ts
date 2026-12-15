@@ -12,7 +12,7 @@ import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFa
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
 import type { HouseholdSnapshot, LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
-import { RealEstateRegistry, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { RealEstateRegistry, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -941,4 +941,77 @@ export function hydrateCoreV21(input: unknown): SimulationCore {
   });
   core.households.restoreLifeCycle(householdLifeCycle);
   return core;
+}
+
+// ---- Save V22: 7R construction finance posted balances.
+export type SaveV22 = Omit<SaveV21, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 22;
+    gameVersion: "0.22.0-construction-ledger";
+  }>;
+
+export function serializeCoreV22(
+  core: SimulationCore,
+  baseV21: SaveV21 = serializeCoreV21(core),
+): SaveV22 {
+  return Object.freeze({
+    ...baseV21,
+    saveVersion: 22,
+    gameVersion: "0.22.0-construction-ledger",
+    developmentFinance: core.developmentFinance.snapshot(),
+  });
+}
+
+/**
+ * A genuine V22 save carries, on every development finance project, the posted draw and
+ * interest balances in integer cents. They must be present, non-negative safe integers and
+ * no greater than the completion targets their pro forma allows, and they are checked here
+ * against the raw input before any candidate core state is built.
+ */
+function validateV22PostedBalances(developmentFinance: unknown): void {
+  if (!isRecord(developmentFinance))
+    throw new Error("developmentFinance must be an object");
+  if (!Array.isArray(developmentFinance.projects))
+    throw new Error("invalid development finance posted balance");
+  for (const raw of developmentFinance.projects) {
+    if (!isRecord(raw) || !isRecord(raw.proForma))
+      throw new Error("invalid development finance posted balance");
+    const { loan, interestCarry } = raw.proForma;
+    if (
+      typeof loan !== "number" ||
+      !Number.isFinite(loan) ||
+      typeof interestCarry !== "number" ||
+      !Number.isFinite(interestCarry)
+    )
+      throw new Error("invalid development finance posted balance");
+    const targets = developmentPostedTargetsCents({ loan, interestCarry });
+    const check = (value: unknown, target: number): void => {
+      if (
+        typeof value !== "number" ||
+        !Number.isSafeInteger(value) ||
+        value < 0 ||
+        value > target
+      )
+        throw new Error("invalid development finance posted balance");
+    };
+    check(raw.postedDrawCents, targets.drawCents);
+    check(raw.postedInterestCents, targets.interestCents);
+  }
+}
+
+/**
+ * Loads V22, validating every posted balance before delegating. V21 and older saves migrate
+ * through hydrateCoreV21; their projects carry no posted balances and restore at zero, so
+ * the first registry pass after load posts the catch-up exactly once.
+ */
+export function hydrateCoreV22(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 22) return hydrateCoreV21(input);
+  if (input.gameVersion !== "0.22.0-construction-ledger")
+    throw new Error("invalid V22 game version");
+  validateV22PostedBalances(input.developmentFinance);
+  return hydrateCoreV21({
+    ...input,
+    saveVersion: 21,
+    gameVersion: "0.21.0-life-cycle",
+  });
 }
