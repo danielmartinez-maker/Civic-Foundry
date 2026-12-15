@@ -458,6 +458,60 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(runtime.incidents.serviceRequests().some((request) => request.incidentId === crash.id), false);
   });
 
+  test("3R.7 bulldozing a road under a scheduled future crash removes it instead of leaving a dangling incident", () => {
+    const { runtime, graph, roads } = crossroads("arterial");
+    const segment = runtime.networkSnapshot().segments[0];
+    assert.ok(segment);
+
+    runtime.incidents.advance(10);
+    runtime.incidents.upsert({
+      id: "incident:future-bulldozed",
+      kind: "crash",
+      segmentId: segment.id,
+      laneIds: [],
+      startTick: 100,
+      endTick: 200,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 5,
+      requiredResponse: "police",
+    });
+    assert.equal(
+      runtime.incidents.active().some((incident) => incident.id === "incident:future-bulldozed"),
+      false,
+      "future incident is scheduled, not yet active",
+    );
+
+    const [cell] = segment.sourceLegacyCells ?? [];
+    assert.ok(cell);
+    const [xText, yText] = cell.split(",");
+    assert.ok(roads.remove(Number(xText), Number(yText)));
+
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    assert.equal(
+      runtime.incidents.snapshot().incidents.some((incident) => incident.id === "incident:future-bulldozed"),
+      false,
+      "a future incident on a demolished road never happened, so it is removed rather than kept as history",
+    );
+
+    // Advancing past its start tick must not resurrect it as a dangling
+    // active incident that fails the 3R invariant.
+    runtime.incidents.advance(150);
+    assert.equal(
+      runtime.incidents.active().some((incident) => incident.id === "incident:future-bulldozed"),
+      false,
+    );
+    assert.doesNotThrow(() =>
+      validateTransportation3R({
+        tick: 150,
+        network: runtime.networkSnapshot(),
+        intersections: runtime.intersections.snapshot(),
+        dynamicRouting: runtime.dynamicRouting.snapshot(),
+        parking: runtime.parking.snapshot(),
+        incidents: runtime.incidents.snapshot(),
+      }),
+    );
+  });
+
   test("IntersectionControlSystem purges lastSteppedTicks for a junction removed on refresh", () => {
     const { runtime, graph, roads } = crossroads("local");
     const junctionId = runtime.junctionIdForLegacyNode("n:5,5");
@@ -776,6 +830,64 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(
       restored.transportation3R.incidents.active().some((incident) => incident.id === "crash:old-save"),
       false,
+    );
+  });
+
+  test("old-style save with a dangling future incident loads and the incident is removed on restore", () => {
+    const core = transportationCity();
+    core.step(20);
+    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    const currentTick = forged.transportation3R.incidents.currentTick;
+    const futureStart = currentTick + 50;
+    forged.transportation3R.incidents.incidents.push({
+      id: "crash:future-missing-segment",
+      kind: "crash",
+      segmentId: "s:legacy:0,0>99,99",
+      laneIds: [],
+      startTick: futureStart,
+      endTick: futureStart + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 5,
+      requiredResponse: "police",
+    });
+    const validSegmentId = core.transportation3R.networkSnapshot().segments[0]!.id;
+    forged.transportation3R.incidents.incidents.push({
+      id: "crash:future-missing-lane",
+      kind: "crash",
+      segmentId: validSegmentId,
+      laneIds: ["l:missing"],
+      startTick: futureStart,
+      endTick: futureStart + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 5,
+      requiredResponse: "police",
+    });
+    const restored = hydrateCore(forged);
+    const snapshot = restored.transportation3R.incidents.snapshot();
+    assert.equal(
+      snapshot.incidents.some((incident) => incident.id === "crash:future-missing-segment"),
+      false,
+      "future incident referencing a missing segment is removed on restore",
+    );
+    assert.equal(
+      snapshot.incidents.some((incident) => incident.id === "crash:future-missing-lane"),
+      false,
+      "future incident referencing a missing lane is removed on restore",
+    );
+
+    // Advancing past the scheduled start tick must not resurrect either
+    // incident as a dangling active incident that fails the invariant.
+    restored.transportation3R.incidents.advance(futureStart + 10);
+    assert.equal(
+      restored.transportation3R.incidents.active().some((incident) => incident.id.startsWith("crash:future-")),
+      false,
+    );
+    assert.doesNotThrow(() =>
+      validateTransportation3R({
+        ...consistencyInput(restored),
+        tick: futureStart + 10,
+        incidents: restored.transportation3R.incidents.snapshot(),
+      }),
     );
   });
 

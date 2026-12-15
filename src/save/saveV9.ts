@@ -340,7 +340,10 @@ export function hydrateCoreV10(input: unknown): SimulationCore {
  * Cleans references that predate network-rebuild reconciliation out of an
  * old save instead of rejecting it as corrupt: active incidents whose
  * segment or lane has been demolished are ended at the snapshot tick (they
- * stay in history), while ended incidents are kept as-is even when the road
+ * stay in history), not-yet-started incidents whose segment or lane has
+ * been demolished are removed entirely (they never happened, so they do
+ * not belong in history and must not become active later with a dangling
+ * reference), while ended incidents are kept as-is even when the road
  * they named is gone, last stepped ticks for demolished junctions are
  * dropped, and dynamic routing record/blocked keys for carriageways and
  * movements that no longer exist are pruned (cost epoch preserved).
@@ -361,9 +364,11 @@ function pruneStaleTransportationSaveState(
     segmentIds,
     laneIds,
   );
-  const incidentsChanged = incidents.some(
-    (incident, index) => incident !== state.incidents.incidents[index],
-  );
+  const incidentsChanged =
+    incidents.length !== state.incidents.incidents.length ||
+    incidents.some(
+      (incident, index) => incident !== state.incidents.incidents[index],
+    );
   const lastSteppedTicks = state.intersections.lastSteppedTicks.filter((item) =>
     junctionIds.has(item.junctionId),
   );
@@ -513,7 +518,8 @@ function validateTransportationReferences(
 
   // Incident segment/lane references are deliberately not validated here:
   // pruneStaleTransportationSaveState has already ended active incidents
-  // whose segment or lane is gone, and ended incidents are retained as
+  // whose segment or lane is gone and removed not-yet-started incidents
+  // with a missing segment or lane, and ended incidents are retained as
   // history even when the road they named has been demolished. Old saves
   // therefore load and are cleaned up on restore instead of being rejected.
 }

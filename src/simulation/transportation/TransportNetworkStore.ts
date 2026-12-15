@@ -1079,12 +1079,15 @@ function canonicalIncident(
 }
 
 /**
- * Ends incidents that are active at `currentTick` but whose segment or lane
- * no longer exists, by moving their endTick to `currentTick`. Ended and
- * future incidents are returned unchanged: ended incidents stay in history
- * (they are only persisted and read for statistics, never for routing), and
- * a future incident is not active yet. The end is `startTick + 1` when the
- * incident starts at `currentTick`, because zero-length windows
+ * Reconciles incidents whose segment or lane no longer exists, in sorted
+ * incident id order. Incidents active at `currentTick` are ended by moving
+ * their endTick to `currentTick` (they stay in history). Incidents that have
+ * not started yet (`startTick > currentTick`) are removed entirely: they
+ * never happened, so they do not belong in history, and leaving them would
+ * let them become active later with a dangling reference. Ended incidents
+ * are returned unchanged and stay in history (they are only persisted and
+ * read for statistics, never for routing). The end is `startTick + 1` when
+ * the incident starts at `currentTick`, because zero-length windows
  * (endTick <= startTick) are not representable; such an incident becomes
  * inactive on the next tick advance, before the next invariant check.
  * Shared by the live runtime (on network rebuild) and save restore (old
@@ -1097,20 +1100,36 @@ export function endActiveIncidentsWithMissingReferences(
   validLaneIds: ReadonlySet<string>,
 ): readonly TransportationIncident[] {
   const tick = safeTick(currentTick, "incident currentTick");
-  return Object.freeze(
-    incidents.map((incident) => {
-      const isActive = incident.startTick <= tick && tick < incident.endTick;
-      if (!isActive) return incident;
-      const missing =
-        !validSegmentIds.has(incident.segmentId) ||
-        incident.laneIds.some((laneId) => !validLaneIds.has(laneId));
-      if (!missing) return incident;
-      return canonicalIncident({
-        ...incident,
-        endTick: Math.max(tick, incident.startTick + 1),
-      });
-    }),
-  );
+  const sorted = [...incidents].sort((a, b) => a.id.localeCompare(b.id));
+  const reconciled: TransportationIncident[] = [];
+  for (const incident of sorted) {
+    const missing =
+      !validSegmentIds.has(incident.segmentId) ||
+      incident.laneIds.some((laneId) => !validLaneIds.has(laneId));
+    if (!missing) {
+      reconciled.push(incident);
+      continue;
+    }
+    const isActive = incident.startTick <= tick && tick < incident.endTick;
+    if (isActive) {
+      reconciled.push(
+        canonicalIncident({
+          ...incident,
+          endTick: Math.max(tick, incident.startTick + 1),
+        }),
+      );
+      continue;
+    }
+    if (incident.startTick > tick) {
+      // Validate before dropping so a malformed scheduled incident is still
+      // rejected on restore instead of being silently forgiven.
+      canonicalIncident(incident);
+      continue;
+    }
+    // Ended incident: retained as history even though its road is gone.
+    reconciled.push(incident);
+  }
+  return Object.freeze(reconciled);
 }
 
 const NO_INCIDENT_EFFECTS: TransportationIncidentEffects = Object.freeze({
@@ -1198,8 +1217,10 @@ export class TransportationIncidentSystem {
 
   /**
    * Ends active incidents whose segment or lane no longer exists (network
-   * rebuild), keeping them in history to age out through prune(). Removals
-   * are applied in sorted incident id order. Returns the ended incident ids.
+   * rebuild), keeping them in history to age out through prune(), and removes
+   * not-yet-started incidents with a missing segment or lane entirely.
+   * Removals are applied in sorted incident id order. Returns the ids of the
+   * incidents that were ended or removed.
    */
   endActiveWithMissingReferences(
     validSegmentIds: ReadonlySet<string>,
@@ -1214,14 +1235,23 @@ export class TransportationIncidentSystem {
       validSegmentIds,
       validLaneIds,
     );
-    const endedIds: string[] = [];
-    for (const incident of reconciled) {
-      if (incident === this.incidents.get(incident.id)) continue;
-      this.incidents.set(incident.id, incident);
-      endedIds.push(incident.id);
+    const reconciledById = new Map(
+      reconciled.map((incident) => [incident.id, incident]),
+    );
+    const reconciledIds: string[] = [];
+    for (const incident of sorted) {
+      const next = reconciledById.get(incident.id);
+      if (!next) {
+        this.incidents.delete(incident.id);
+        reconciledIds.push(incident.id);
+        continue;
+      }
+      if (next === this.incidents.get(incident.id)) continue;
+      this.incidents.set(incident.id, next);
+      reconciledIds.push(incident.id);
     }
-    if (endedIds.length > 0) this.version++;
-    return Object.freeze(endedIds);
+    if (reconciledIds.length > 0) this.version++;
+    return Object.freeze(reconciledIds);
   }
 
   /** Forgets generated crashes that ended before `beforeTick` so saves stay bounded. */
@@ -2050,6 +2080,10 @@ function transportation3RUniqueReferences(
  * - incident startTick <= now: canonicalIncident does not bound startTick by
  *   the current tick and the active view treats future incidents as
  *   scheduled but inactive, so a future start is a representable state.
+ *   A future incident whose segment or lane has vanished is not checked
+ *   here either; the network-rebuild and save-restore reconciles remove
+ *   such incidents outright (they never happened) so they cannot become
+ *   active later with a dangling reference.
  * - parking destinationId -> existing building: syncManaged deliberately
  *   retires a vanished facility that still holds vehicles (legal=false) and
  *   deletes unoccupied facilities only at the next inventory sync.
