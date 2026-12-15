@@ -29,6 +29,7 @@ add_library(civic_engine STATIC
   engine/src/world/WorldProjection.cpp
   engine/src/cadastre/CadastreProjection.cpp
   engine/src/buildings/BuildingsProjection.cpp
+  engine/src/transportation/TransportationProjection.cpp
   engine/src/persistence/SaveV9.cpp
   engine/src/bridge/civic_engine.cpp
 )
@@ -51,10 +52,12 @@ if(CIVIC_BUILD_TESTS)
     tests/parity/WorldProjectionTests.cpp
     tests/parity/CadastreProjectionTests.cpp
     tests/parity/BuildingsProjectionTests.cpp
+    tests/parity/TransportationProjectionTests.cpp
   )
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-world")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_CADASTRE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-cadastre")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_BUILDINGS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-buildings")
+  target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_TRANSPORTATION_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-transportation")
   target_link_libraries(civic_engine_tests PRIVATE civic_engine GTest::gtest_main ${CIVIC_JSON_TARGET})
   civic_enable_warnings(civic_engine_tests)
   civic_enable_sanitizers(civic_engine_tests)
