@@ -26,7 +26,7 @@ remain TypeScript-authoritative and native-unowned
 `docs/cpp/NATIVE_ENGINE.md:59`). This kernel registry entry describes the
 native migration substrate, not a replacement for the live TypeScript kernel.
 The Stack 7 inventory is historical, including its Prism branch classification
-(`docs/repository/STACK_7_HEALTH_BASELINE.md:1`); branch names are not proof of merged
+(`docs/repository/STACK_7_HEALTH_BASELINE.md:73`); branch names are not proof of merged
 runtime behavior.
 
 ## Authority transfer

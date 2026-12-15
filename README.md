@@ -57,7 +57,7 @@ Civic Foundry uses one authoritative owner per fact.
 - Current transportation, transit, economy, housing, services, utilities, tax, and treasury systems remain playable through compatibility seams where their deeper 2.0 replacements have not yet earned authority.
 - `GpuWorldRenderer` is presentation-only. It reads authoritative state and cannot manufacture simulation outcomes or save facts.
 - Electron owns window/application hosting, not simulation state.
-- Prism is an architectural target/mirror program until a reviewed migration explicitly transfers authority; there is no current repository-level authoritative `PrismEngine` object on `main`.
+- Prism is a gated native migration and mirror program until a reviewed migration explicitly transfers authority; there is no current repository-level authoritative `PrismEngine` object on `main`. See the [Prism design](docs/superpowers/specs/2026-12-15-prism-engine-design.md).
 
 See `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, and the current roadmap/contributor documentation for the complete ownership model.
 

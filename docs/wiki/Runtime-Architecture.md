@@ -66,3 +66,5 @@ Identical authoritative inputs, seed, and ordered commands should produce the sa
 ## Prism Engine
 
 **Prism Engine is currently a target/conceptual umbrella architecture, not an integrated authoritative runtime object.** The accepted runtime remains `SimulationKernel` + `SimulationCore` + domain authorities + `GpuWorldRenderer`. Future Prism work must earn authority through the same implementation, determinism, persistence, migration, performance, and documentation gates as every other replacement.
+
+The [Prism design](../superpowers/specs/2026-12-15-prism-engine-design.md) makes this a staged native migration program built on the existing C++ Stack 0 and authority gates. It proposes world as the next shadow domain; this is a plan, not a completed native world or authority transfer. The parity evidence validator checks that recorded parity values agree, but cannot establish their provenance.
