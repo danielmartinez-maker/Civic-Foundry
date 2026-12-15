@@ -9,6 +9,7 @@ use prism_domain::cadastre::commands::CadastralCommand;
 use prism_domain::canonical::hash::prism_canonical_hash_v1;
 use prism_domain::chrono::{ChronoHistory, ChronoJournal, ChronoSequence, replay};
 use prism_domain::compat::city_save::{ImportedCity, import_city_save_json};
+use prism_domain::routing::route_batch;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -32,7 +33,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<Value, String> {
-    const USAGE: &str = "usage: prism-city-inspect <save.json|->\n       prism-city-inspect --checkpoint <save.json|->\n       prism-city-inspect --replay <history.json|->\n       prism-city-inspect --append <history.json> <edits.json|->";
+    const USAGE: &str = "usage: prism-city-inspect <save.json|->\n       prism-city-inspect --checkpoint <save.json|->\n       prism-city-inspect --replay <history.json|->\n       prism-city-inspect --append <history.json> <edits.json|->\n       prism-city-inspect --route-batch <routes.json|->";
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [source] => Ok(summarize(&read_city(source)?)),
@@ -50,6 +51,14 @@ fn run() -> Result<Value, String> {
                     .map_err(|error| format!("Chrono could not apply edit: {error:?}"))?;
             }
             write_history(journal)
+        }
+        [flag, source] if flag == "--route-batch" => {
+            let request = serde_json::from_slice(&read_input(source)?)
+                .map_err(|error| format!("invalid routing batch: {error}"))?;
+            let routes = route_batch(request)
+                .map_err(|error| format!("Prism could not route the batch: {error:?}"))?;
+            serde_json::to_value(routes)
+                .map_err(|error| format!("failed to serialize routes: {error}"))
         }
         _ => Err(USAGE.into()),
     }

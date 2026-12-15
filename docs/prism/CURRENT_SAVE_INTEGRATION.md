@@ -42,3 +42,9 @@ Place the built inspector on your path or use its full path. The edits file cont
 The checkpoint carries the world/cadastre hash. Each committed event carries its resulting cadastre hash. Replay validates the checkpoint and executes each edit in order before it returns a state. A journal can continue at the same simulation tick with a higher phase or ordinal. The tests compare a native split/replay with the actual live game’s cadastral mutation service.
 
 This spatial history is a first Chrono-Lattice slice. Complete-city checkpoints, typed deltas for other domains, crash-consistent segment storage, retention, and production Save migration are separate remaining gates.
+
+## Movement-aware routing
+
+The inspector accepts `--route-batch <routes.json|->`. A batch provides the reference `RoutingTopology` state and arc arrays in their existing sorted order, plus `queries` with `from`, `to`, and a vehicle `permissions` mask. Prism builds adjacency once per batch and uses a binary heap for pathfinding. Results include junctions, carriageways, turn movements, and cost. An unreachable destination yields `null`.
+
+The routing parity suite compares complete paths against the current game on a played grid and verifies equal-cost turn selection, vehicle permissions, and unreachable routes. This slice uses static traversal and turn costs. Native topology ownership, dynamic traffic costs, congestion, and multimodal routing are later transportation work.

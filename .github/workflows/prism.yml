@@ -45,7 +45,11 @@ jobs:
         run: cargo +1.98.0 build --locked -p prism-domain --bin prism-city-inspect
       - name: Compare real game saves on Linux
         if: runner.os == 'Linux'
-        run: node --experimental-strip-types tests/prism-current-save.test.mjs engine/prism/target/debug/prism-city-inspect
+        run: |
+          node --experimental-strip-types tests/prism-current-save.test.mjs engine/prism/target/debug/prism-city-inspect
+          node --experimental-strip-types tests/prism-routing.test.mjs engine/prism/target/debug/prism-city-inspect
       - name: Compare real game saves on Windows
         if: runner.os == 'Windows'
-        run: node --experimental-strip-types tests/prism-current-save.test.mjs engine/prism/target/debug/prism-city-inspect.exe
+        run: |
+          node --experimental-strip-types tests/prism-current-save.test.mjs engine/prism/target/debug/prism-city-inspect.exe
+          node --experimental-strip-types tests/prism-routing.test.mjs engine/prism/target/debug/prism-city-inspect.exe
