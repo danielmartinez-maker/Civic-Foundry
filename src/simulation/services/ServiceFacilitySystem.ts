@@ -469,7 +469,7 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
       // Each vehicle needs a crew; the remainder of the staff runs the building.
       const crew = Math.max(1, Math.floor(definition.staffingRequired / (fleetSize + 1)));
       const crewed = Math.floor(record.staff / crew);
-      const outOfService = record.fleetCondition < FLEET_OUT_OF_SERVICE_CONDITION ? Math.ceil(fleetSize / 2) : 0;
+      const outOfService = record.fleetCondition < FLEET_OUT_OF_SERVICE_CONDITION ? Math.floor(fleetSize / 2) : 0;
       vehiclesInService = clamp(Math.min(fleetSize - outOfService, crewed), 0, fleetSize);
     }
     let classrooms = 0;
@@ -713,7 +713,12 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
     for (const stay of this.stays) occupied.set(stay.facilityId, (occupied.get(stay.facilityId) ?? 0) + stay.patients);
     const beds = new Map<string, number>();
     const stillWaiting: HealthcareWaiting[] = [];
-    for (const group of this.waiting) {
+    // First come first served by arrival tick; ties keep insertion order, which is
+    // the waiting array's own order (the persisted order after a restore).
+    const ordered = this.waiting
+      .map((group, sequence) => ({ group, sequence }))
+      .sort((a, b) => a.group.arrivedTick - b.group.arrivedTick || a.sequence - b.sequence);
+    for (const { group } of ordered) {
       const waited = tick - group.arrivedTick;
       if (!beds.has(group.facilityId)) {
         const facility = this.facilities.getFacility(group.facilityId);

@@ -249,14 +249,14 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(staff(), 6, 'commuters alone never exceed half the required staff (6 of 12)');
   });
 
-  test('4R: fleet condition 39 takes vehicles out of service, 40 does not — exact counts for fleets of two and three', () => {
+  test('4R: fleet condition 39 takes half (rounded down) out of service, 40 does not — exact counts for fleets of one, two and three', () => {
     const { core, stationId } = stationCity();
     const station = () => core.civicInstitutions.view(core.services.getFacility(stationId)!);
     withStaff(core, stationId, 12, 100, 40);
     assert.equal(station().fleetSize, 2);
     assert.equal(station().vehiclesInService, 2, 'at 40% the whole crewed fleet is in service');
     withStaff(core, stationId, 12, 100, 39);
-    assert.equal(station().vehiclesInService, 1, 'below 40% half of a two-vehicle fleet is out of service');
+    assert.equal(station().vehiclesInService, 1, 'below 40% floor(2/2) of a two-vehicle fleet is out of service');
 
     const hospitalCity = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 22 });
     hospitalCity.buildRoad(Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
@@ -267,8 +267,18 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(hospital().fleetSize, 3);
     assert.equal(hospital().vehiclesInService, 3, 'at 40% all three ambulances are in service');
     withStaff(hospitalCity, hospitalId, 40, 100, 39);
-    // The code removes ceil(3/2) = 2 vehicles, not a literal half of three.
-    assert.equal(hospital().vehiclesInService, 1, 'below 40% two of three ambulances are out of service');
+    assert.equal(hospital().vehiclesInService, 2, 'below 40% floor(3/2) of three ambulances is out of service, leaving two');
+
+    const clinicCity = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 22 });
+    clinicCity.buildRoad(Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
+    assert.equal(clinicCity.placeServiceFacility('clinic', 5, 7).ok, true);
+    const clinicId = clinicCity.services.listFacilities()[0]!.id;
+    const clinic = () => clinicCity.civicInstitutions.view(clinicCity.services.getFacility(clinicId)!);
+    withStaff(clinicCity, clinicId, 14, 100, 40);
+    assert.equal(clinic().fleetSize, 1);
+    assert.equal(clinic().vehiclesInService, 1, 'at 40% the single ambulance is in service');
+    withStaff(clinicCity, clinicId, 14, 100, 39);
+    assert.equal(clinic().vehiclesInService, 1, 'below 40% floor(1/2) is zero, so a single-vehicle clinic keeps its ambulance');
   });
 }
 
@@ -359,6 +369,31 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(healthcare.stays[0]!.releaseTick, 110, 'the earlier group took the bed (severity 0 stay of 100 ticks from tick 10)');
     assert.equal(healthcare.waiting[0]!.arrivedTick, 10, 'the later group is still waiting');
     assert.equal(healthcare.waiting[0]!.stayTicks, 300);
+  });
+
+  test('4R.2: intake serves by arrivedTick even when a later-arriving group was admitted first', () => {
+    const { core, facilityId } = institutionCity('clinic', 1);
+    const clinic = core.services.getFacility(facilityId)!;
+    assert.equal(core.civicInstitutions.intakeView(clinic).beds, 1, 'one free bed for the two groups');
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 10, 1), true, 'the later-arriving group is admitted first');
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 0, 0), true, 'the earlier-arriving group is admitted second');
+    core.civicInstitutions.advanceIntake(10);
+    assert.deepEqual(core.civicInstitutions.intakeView(clinic), { beds: 1, occupiedBeds: 1, waitingPatients: 1 });
+    const healthcare = core.civicInstitutions.snapshot().healthcare!;
+    assert.equal(healthcare.admitted, 1);
+    assert.equal(healthcare.stays[0]!.releaseTick, 110, 'the earlier arrival took the bed (severity 0 stay of 100 ticks from tick 10)');
+    assert.equal(healthcare.waiting[0]!.arrivedTick, 10, 'the later arrival is still waiting');
+    assert.equal(healthcare.waiting[0]!.stayTicks, 300);
+
+    const tie = institutionCity('clinic', 1);
+    const tieClinic = tie.core.services.getFacility(tie.facilityId)!;
+    assert.equal(tie.core.civicInstitutions.admitAmbulancePatient(tie.facilityId, 5, 0), true, 'first of two same-tick arrivals');
+    assert.equal(tie.core.civicInstitutions.admitAmbulancePatient(tie.facilityId, 5, 1), true, 'second of two same-tick arrivals');
+    tie.core.civicInstitutions.advanceIntake(5);
+    assert.deepEqual(tie.core.civicInstitutions.intakeView(tieClinic), { beds: 1, occupiedBeds: 1, waitingPatients: 1 });
+    const tieHealthcare = tie.core.civicInstitutions.snapshot().healthcare!;
+    assert.equal(tieHealthcare.stays[0]!.releaseTick, 105, 'equal arrival ticks keep insertion order: the first admitted took the bed');
+    assert.equal(tieHealthcare.waiting[0]!.stayTicks, 300, 'the second same-tick arrival is still waiting');
   });
 
   test('4R.2: a patient with no staffed bed leaves untreated at exactly 240 ticks of waiting, not at 239', () => {
