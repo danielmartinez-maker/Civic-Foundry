@@ -1,0 +1,86 @@
+{
+  "updatedAt": "2026-12-15T16:19:25.595Z",
+  "current": "Bring the verified Rust workspace onto current Civic Foundry and test it with Save V14.",
+  "milestones": [
+    {
+      "id": "p0",
+      "label": "P0 · Native bootstrap",
+      "status": "passed",
+      "detail": "Rust host and workspace compile on Linux and Windows.",
+      "url": "https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/49584892012"
+    },
+    {
+      "id": "p1",
+      "label": "P1 · Deterministic ECS",
+      "status": "passed",
+      "detail": "Entity storage, job scheduling, and release invariants passed on the Prism branch."
+    },
+    {
+      "id": "p2a",
+      "label": "P2A · World and parcel mirror",
+      "status": "passed",
+      "detail": "Native spatial queries and TypeScript parity checks passed on the Prism branch.",
+      "url": "https://github.com/danielmartinez-maker/Civic-Foundry/pull/158"
+    },
+    {
+      "id": "p2b",
+      "label": "P2B · World and parcel authority",
+      "status": "active",
+      "detail": "Testing compatibility with the current game and defining the verified handoff."
+    },
+    {
+      "id": "p3",
+      "label": "P3 · Checkpoints and replay",
+      "status": "pending",
+      "detail": "Persist native checkpoints and prove deterministic continuation."
+    },
+    {
+      "id": "p4",
+      "label": "P4 · Transportation",
+      "status": "pending",
+      "detail": "Port routing, traffic, and accessibility."
+    },
+    {
+      "id": "p5",
+      "label": "P5 · Property and development",
+      "status": "pending",
+      "detail": "Port zoning, markets, and construction."
+    },
+    {
+      "id": "p6",
+      "label": "P6 · Households and firms",
+      "status": "pending",
+      "detail": "Port population, employment, and decisions."
+    },
+    {
+      "id": "p7",
+      "label": "P7 · Hydrology and physics",
+      "status": "pending",
+      "detail": "Port flooding, thermal, and infrastructure simulation."
+    },
+    {
+      "id": "p8",
+      "label": "P8 · Native rendering",
+      "status": "pending",
+      "detail": "Build and validate the Windows D3D12 renderer."
+    },
+    {
+      "id": "p9",
+      "label": "P9 · Native release",
+      "status": "pending",
+      "detail": "Pass long-run, Windows installation, and legacy retirement gates."
+    }
+  ],
+  "activity": [
+    {
+      "at": "2026-12-15T16:19:25.595Z",
+      "label": "Started current-game integration",
+      "detail": "The latest main uses Save V14. The verified Prism mirror was built against Save V9."
+    },
+    {
+      "at": "2026-12-15T16:10:00Z",
+      "label": "Prism spatial index CI passed",
+      "detail": "Linux, Windows, and browser acceptance passed for PR #158."
+    }
+  ]
+}
