@@ -341,13 +341,15 @@ export function hydrateCoreV10(input: unknown): SimulationCore {
  * old save instead of rejecting it as corrupt: active incidents whose
  * segment or lane has been demolished are ended at the snapshot tick (they
  * stay in history), while ended incidents are kept as-is even when the road
- * they named is gone.
+ * they named is gone, and last stepped ticks for demolished junctions are
+ * dropped.
  */
 function pruneStaleTransportationSaveState(
   core: SimulationCore,
   state: TransportationSaveStateV10,
 ): TransportationSaveStateV10 {
   const network = core.transportation3R.networkSnapshot();
+  const junctionIds = new Set(network.junctions.map((item) => item.id));
   const segmentIds = new Set(network.segments.map((item) => item.id));
   const laneIds = new Set(network.lanes.map((item) => item.id));
   const incidents = endActiveIncidentsWithMissingReferences(
@@ -359,8 +361,17 @@ function pruneStaleTransportationSaveState(
   const incidentsChanged = incidents.some(
     (incident, index) => incident !== state.incidents.incidents[index],
   );
+  const lastSteppedTicks = state.intersections.lastSteppedTicks.filter((item) =>
+    junctionIds.has(item.junctionId),
+  );
   return Object.freeze({
-    intersections: state.intersections,
+    intersections:
+      lastSteppedTicks.length === state.intersections.lastSteppedTicks.length
+        ? state.intersections
+        : Object.freeze({
+            ...state.intersections,
+            lastSteppedTicks: Object.freeze(lastSteppedTicks),
+          }),
     dynamicRouting: state.dynamicRouting,
     incidents: incidentsChanged
       ? Object.freeze({ currentTick: state.incidents.currentTick, incidents })

@@ -457,6 +457,26 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(runtime.incidents.active().some((incident) => incident.id === crash.id), false);
     assert.equal(runtime.incidents.serviceRequests().some((request) => request.incidentId === crash.id), false);
   });
+
+  test("IntersectionControlSystem purges lastSteppedTicks for a junction removed on refresh", () => {
+    const { runtime, graph, roads } = crossroads("local");
+    const junctionId = runtime.junctionIdForLegacyNode("n:5,5");
+    assert.ok(junctionId);
+    runtime.intersections.stepJunction(junctionId, 7);
+    assert.ok(
+      runtime.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === junctionId && entry.tick === 7),
+      "stepping the junction records its last stepped tick",
+    );
+
+    assert.ok(roads.remove(5, 5));
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    assert.equal(runtime.networkSnapshot().junctions.some((junction) => junction.id === junctionId), false);
+    assert.equal(
+      runtime.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === junctionId),
+      false,
+      "lastSteppedTicks must not keep the removed junction",
+    );
+  });
 }
 
 // 3R kernel invariant: transportation-3r-consistent (live core only).
@@ -699,6 +719,18 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(ended.endTick, snapshot.currentTick);
     assert.equal(
       restored.transportation3R.incidents.active().some((incident) => incident.id === "crash:old-save"),
+      false,
+    );
+  });
+
+  test("old-style save with a stale last stepped tick loads and is purged on restore", () => {
+    const core = transportationCity();
+    core.step(20);
+    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    forged.transportation3R.intersections.lastSteppedTicks.push({ junctionId: "j:missing", tick: 0 });
+    const restored = hydrateCore(forged);
+    assert.equal(
+      restored.transportation3R.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === "j:missing"),
       false,
     );
   });
