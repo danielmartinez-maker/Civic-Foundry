@@ -156,3 +156,28 @@ export const SUPPLIER_RULES = Object.freeze({
   /** Imports arrive at the regional price: the base price times this, plus gateway handling. */
   importPriceMultiplier: 1.15,
 });
+
+// ---- 7R Real Estate Capitalism 2.0: ownership, units and the property ledger.
+export type OwnerKind = 'household' | 'landlord' | 'developer' | 'firm' | 'institutional' | 'government';
+export const OWNER_KINDS: readonly OwnerKind[] = Object.freeze(['household', 'landlord', 'developer', 'firm', 'institutional', 'government']);
+export type UnitState = 'owner_occupied' | 'rented' | 'listed_for_rent' | 'listed_for_sale' | 'vacant' | 'unavailable';
+export const UNIT_STATES: readonly UnitState[] = Object.freeze(['owner_occupied', 'rented', 'listed_for_rent', 'listed_for_sale', 'vacant', 'unavailable']);
+export type UnitType = 'compact' | 'standard' | 'family';
+export type UnitQuality = 'basic' | 'standard' | 'premium';
+export const REAL_ESTATE_RULES = Object.freeze({
+  /** Residents per housing unit: a building's resident capacity becomes weighted units. */
+  residentsPerUnit: 2.5,
+  /** Unit type by building intensity: dense buildings hold smaller units. */
+  unitTypeByIntensity: Object.freeze({ low: 'family', medium: 'standard', high: 'compact' } as const),
+  /** Lifecycle condition below which units are basic, and at or above which they are premium. */
+  basicConditionBelow: 40,
+  premiumConditionFrom: 75,
+  /** A landlord holding at least this many units is an institutional investor. */
+  institutionalUnits: 40,
+  /** Share of every sale price the buyer pays the municipality as transfer tax. */
+  transferTaxRate: 0.01,
+  /** Kernel cadence (ticks) of owner registration and ledger posting. */
+  cadenceTicks: 50,
+});
+export const OWNER_KIND_LABELS: Readonly<Record<OwnerKind, string>> = Object.freeze({ household: 'Household', landlord: 'Landlord', developer: 'Developer', firm: 'Firm', institutional: 'Institutional investor', government: 'Government' });
+export const UNIT_STATE_LABELS: Readonly<Record<UnitState, string>> = Object.freeze({ owner_occupied: 'owner-occupied', rented: 'rented', listed_for_rent: 'for rent', listed_for_sale: 'for sale', vacant: 'vacant', unavailable: 'unavailable' });

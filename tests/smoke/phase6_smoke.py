@@ -117,8 +117,8 @@ def main() -> None:
         saved_raw = page.evaluate("() => localStorage.getItem('civic-foundry-save-v7')")
         assert saved_raw
         saved_obj = json.loads(saved_raw)
-        assert saved_obj["saveVersion"] == 13
-        assert saved_obj["gameVersion"] == "0.13.0-economy"
+        assert saved_obj["saveVersion"] == 14
+        assert saved_obj["gameVersion"] == "0.14.0-real-estate"
         assert len(saved_obj["economyDomain"]["firms"]["firms"]) > 0
         assert len(saved_obj["economyDomain"]["freightVehicles"]["vehicles"]) > 0
 
@@ -150,7 +150,7 @@ def main() -> None:
         assert restored["roads"] == setup["roads"]
         assert restored["activeFirms"] == setup["activeFirms"]
         assert restored["freight"] == setup["freight"]
-        assert restored["saveVersion"] == 13
+        assert restored["saveVersion"] == 14
 
         page.screenshot(path=str(SCREENSHOT), full_page=True)
         assert SCREENSHOT.is_file() and SCREENSHOT.stat().st_size > 20_000

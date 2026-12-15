@@ -1,4 +1,4 @@
-import { ARCHETYPES, OCCUPATION_LABELS } from '../data/economy.ts';
+import { ARCHETYPES, OCCUPATION_LABELS, OWNER_KIND_LABELS, UNIT_STATES, UNIT_STATE_LABELS } from '../data/economy.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
@@ -206,6 +206,16 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
           `Owner monthly cost: $${Math.round(tenure.monthlyOwnerCost).toLocaleString()}`,
         );
       }
+      const stock = core.residentialUnitStock().find((item) => item.buildingId === building.id);
+      if (stock)
+        housingLines.push(
+          `Units: ${stock.units} ${stock.unitType} · ${stock.quality} quality`,
+          `Unit states: ${UNIT_STATES.filter((state) => stock.states[state] > 0).map((state) => `${stock.states[state]} ${UNIT_STATE_LABELS[state]}`).join(' · ')}`,
+        );
+      const parcelId = core.buildings.getV2At(building.x, building.y)?.parcelIds[0];
+      const ownerId = parcelId ? core.propertyMarket.ownerOf(parcelId) : undefined;
+      const owner = ownerId ? core.realEstate.ownerView(ownerId) : undefined;
+      if (owner) housingLines.push(`Owner: ${OWNER_KIND_LABELS[owner.kind]} · ${owner.purchases} purchases · ${owner.sales} sales`);
       housingLines.push(
         `Redevelopment pressure: ${pressure ? pressure.pressure.toFixed(2) : 'n/a'}`,
         `Redevelopment status: ${decision ? decision.reason.replaceAll('-', ' ') : 'not evaluated'}`,

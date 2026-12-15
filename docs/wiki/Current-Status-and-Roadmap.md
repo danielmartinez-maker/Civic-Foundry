@@ -89,7 +89,16 @@ Still to come: taxi, trolleybus, tram and rail service variants, ferries, and st
 - Entrepreneurship (6R.5): founders weigh the market gap and the fit of idle local skills, and enter the sector their workers fit best. Profitable, fully staffed firms pay to expand, and half-empty firms contract, within half to twice their base capacity.
 - Supplier choice (6R.6): buyers pick the supplier with the lowest delivered price: seller price or import price, plus congested transport and a stock-risk premium.
 
-All six 6R slices are in place and awaiting the phase acceptance review. Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
+All six 6R slices are in place and awaiting the phase acceptance review.
+
+### 7R — Real Estate Capitalism
+**In progress.** The first slice is implemented in the live core:
+
+- Ownership (7R.1): every parcel holder is a registered owner: household, landlord, developer, firm, institutional investor or government. Property transfers post to a balanced ledger in integer cents: the buyer pays the price and a 1% transfer tax, lenders finance the shortfall, and sellers repay debt from the proceeds.
+- Housing units (7R.2): residential buildings hold weighted units by type and quality. Each unit is owner-occupied, rented, listed for rent, listed for sale, vacant or unavailable, and never more than one of these.
+- Save V14 registers existing holders with zero balances and adopts past transactions without replaying them.
+
+Still to come: the rental and for-sale markets with listings, bids and comparables (7R.3, 7R.4), mortgages (7R.5), developer finance, lenders and contractors (7R.6, 7R.7), and planning stages (7R.8). Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for signal timing and per-street curb regulation.
 

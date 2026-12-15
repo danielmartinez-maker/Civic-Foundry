@@ -109,7 +109,7 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,13); assert.equal(save.gameVersion,'0.13.0-economy');
+    assert.equal(save.saveVersion,14); assert.equal(save.gameVersion,'0.14.0-real-estate');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -290,5 +290,93 @@ import { ARCHETYPES, BUSINESS_DYNAMICS, ECONOMY_PRICES, SUPPLIER_RULES } from '.
     assert.deepEqual(serializeCore(restored),serializeCore(core));
     const legacy=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}) as unknown as Record<string,unknown>;
     assert.equal(legacy.supplierChoice,undefined);
+  });
+}
+
+// ---- 7R Real Estate slice 1: ownership, housing units and the property ledger.
+import { RealEstateRegistry, residentialUnits, type PropertyTransaction } from '../src/simulation/development/PropertyMarketSystem.ts';
+import { OWNER_KINDS, REAL_ESTATE_RULES, UNIT_STATES } from '../src/data/economy.ts';
+import { LandHousingPanel } from '../src/ui/LandHousingPanel.ts';
+import { serializeCoreV13 } from '../src/save/save.ts';
+{
+  const stockInput={buildingId:'b',intensity:'medium' as const,capacity:30,ownerResidents:0,renterResidents:0,rentalShare:0.6,available:true,marketable:true,condition:80};
+  const sumStates=(states:Readonly<Record<string,number>>)=>Object.values(states).reduce((a,b)=>a+b,0);
+  const tx=(n:number,buyerId:string,sellerId:string,price:number):PropertyTransaction=>({id:`property:tx:${n}`,tick:n,parcelIds:[`p${n}`],buyerId,sellerId,purpose:'sale',price,landValue:price/2,improvementValue:price/2});
+
+  test('7R.2 every residential unit is in exactly one occupancy state',()=>{
+    for(const [owner,renter] of [[0,0],[1,0],[4.9,7.6],[30,30],[2.5,0]] as const){
+      const stock=residentialUnits({...stockInput,ownerResidents:owner,renterResidents:renter});
+      assert.equal(stock.units,Math.round(30/REAL_ESTATE_RULES.residentsPerUnit));
+      assert.equal(sumStates(stock.states),stock.units);
+      for(const state of UNIT_STATES)assert.ok(Number.isInteger(stock.states[state])&&stock.states[state]>=0);
+      if(owner>0)assert.ok(stock.states.owner_occupied>0,'a unit with any owner resident is occupied');
+    }
+    const partly=residentialUnits({...stockInput,ownerResidents:2.5,renterResidents:5});
+    assert.deepEqual([partly.states.owner_occupied,partly.states.rented,partly.states.listed_for_rent+partly.states.listed_for_sale],[1,2,9]);
+    assert.equal(partly.states.listed_for_rent,Math.round(9*0.6));
+    assert.equal(residentialUnits({...stockInput,available:false,renterResidents:5}).states.unavailable,10);
+    assert.equal(residentialUnits({...stockInput,marketable:false}).states.vacant,12);
+    assert.equal(partly.unitType,'standard'); assert.equal(partly.quality,'premium');
+    assert.equal(residentialUnits({...stockInput,intensity:'high',condition:20}).quality,'basic');
+  });
+
+  test('7R.1 property transfers reconcile buyer, seller and ledger; history is never replayed',()=>{
+    const registry=new RealEstateRegistry();
+    registry.registerOwner('owner:a','landlord');
+    registry.adoptHistory(1);
+    assert.equal(registry.postTransactions([tx(1,'owner:b','owner:a',500)],()=> 'household'),0,'adopted history is not posted');
+    assert.equal(registry.postTransactions([tx(1,'owner:b','owner:a',500),tx(2,'investor:1','owner:a',1000)],()=>'institutional'),1);
+    const buyer=registry.ownerView('investor:1')!; const seller=registry.ownerView('owner:a')!;
+    assert.equal(buyer.kind,'institutional'); assert.equal(seller.kind,'landlord','a registered owner keeps its kind');
+    assert.equal(buyer.debt,1000*(1+REAL_ESTATE_RULES.transferTaxRate),'lenders finance the price and the transfer tax');
+    assert.equal(buyer.cash,0); assert.equal(seller.cash,1000);
+    assert.equal(registry.ledgerTotalCents(),0);
+    // The investor sells on: proceeds repay its debt first.
+    registry.postTransactions([tx(3,'owner:c','investor:1',1500)],()=>'household');
+    const resold=registry.ownerView('investor:1')!;
+    assert.equal(resold.debt,0); assert.equal(resold.cash,1500-1010);
+    assert.equal(registry.ledgerTotalCents(),0);
+    assert.equal(registry.summary().transfers,2); assert.equal(registry.summary().transferTaxes,25);
+    const restored=new RealEstateRegistry(); restored.restore(structuredClone(registry.snapshot()));
+    assert.deepEqual(restored.snapshot(),registry.snapshot());
+    const unbalanced=structuredClone(registry.snapshot()) as unknown as {balances:{municipal:number}}; unbalanced.balances.municipal+=1;
+    assert.throws(()=>new RealEstateRegistry().restore(unbalanced as never),/does not balance/);
+    const badKind=structuredClone(registry.snapshot()) as unknown as {owners:{kind:string}[]}; badKind.owners[0]!.kind='pirate';
+    assert.throws(()=>new RealEstateRegistry().restore(badKind as never),/owner kind/);
+    assert.throws(()=>registry.assertBoundTo([tx(1,'a','b',1)]),/does not hold/);
+  });
+
+  test('7R live city registers every holder, posts real sales, and saves as V14',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1000);
+    const holdings=core.propertyMarket.snapshot().holdings;
+    assert.ok(holdings.length>0);
+    for(const holding of holdings)assert.ok(OWNER_KINDS.includes(core.realEstate.kindOf(holding.ownerId)!),`${holding.ownerId} is a registered owner`);
+    for(const stock of core.residentialUnitStock())assert.equal(sumStates(stock.states),stock.units);
+    // A sale recorded in the property market posts to the ledger on the next registry pass.
+    const holding=[...holdings].sort((a,b)=>a.parcelId.localeCompare(b.parcelId))[0]!;
+    core.propertyMarket.transact({tick:core.clock.tick,parcelIds:[holding.parcelId],buyerId:'investor:test',sellerId:holding.ownerId,purpose:'sale',price:250_000,landValue:100_000,improvementValue:150_000});
+    core.step(REAL_ESTATE_RULES.cadenceTicks);
+    assert.equal(core.realEstate.summary().transfers,1);
+    assert.equal(core.realEstate.ownerView(holding.ownerId)!.cash,250_000);
+    assert.equal(core.realEstate.kindOf('investor:test'),'institutional');
+    assert.equal(core.realEstate.ledgerTotalCents(),0);
+    const html=new LandHousingPanel().render(core.landHousingMarketSnapshot,core.housingChoiceSnapshot,core.housingTenureSnapshot,core.housingRelocationSnapshot,core.redevelopmentPressureSnapshot,core.redevelopmentExecutionSnapshot,{...core.realEstate.summary(),units:core.residentialUnitStock(),owners:core.realEstate.kindCounts()});
+    assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
+
+    const save=serializeCore(core);
+    assert.equal(save.saveVersion,14); assert.equal(save.realEstate.transfers,1);
+    const restored=hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored),save);
+    core.step(300); restored.step(300);
+    assert.deepEqual(serializeCore(restored),serializeCore(core));
+
+    // V13 migration: holders become zero-balance owners; the recorded sale is adopted, not replayed.
+    const migrated=hydrateCore(structuredClone(serializeCoreV13(core)));
+    assert.equal(migrated.realEstate.summary().transfers,0);
+    assert.equal(migrated.realEstate.summary().lastPostedTransaction,1);
+    for(const owner of migrated.realEstate.snapshot().owners){assert.equal(owner.cash,0);assert.equal(owner.debt,0);}
+    for(const item of migrated.propertyMarket.snapshot().holdings)assert.ok(migrated.realEstate.kindOf(item.ownerId));
+    const ahead=structuredClone(save) as unknown as {realEstate:{lastPostedTransaction:number}}; ahead.realEstate.lastPostedTransaction=99;
+    assert.throws(()=>hydrateCore(ahead),/does not hold/);
   });
 }
