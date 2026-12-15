@@ -603,6 +603,8 @@ export class SimulationCore extends LegacySimulationCore {
             residentCapacity: definition.residentCapacity,
             jobCapacity: definition.jobCapacity,
             curbFrontageCells,
+            // Retail (shop) typologies meter their curb at every intensity.
+            retail: typologyForLegacyDefinition(definition.id).primaryUse === "retail",
           },
           this.transportation3R.parking.meterRateMultiplier,
         ),

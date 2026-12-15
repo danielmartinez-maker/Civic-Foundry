@@ -1681,6 +1681,251 @@ import { serializeCoreV18 } from '../src/save/save.ts';
   });
 }
 
+// ---- 7R performance budget: the 50-tick registry/markets/mortgage pass.
+import { BUILDING_DEFINITION_BY_ID } from '../src/data/buildings.ts';
+import type { Building } from '../src/simulation/buildings/BuildingSystem.ts';
+{
+  test('7R performance budget: one registry pass scans each holding and history entry once at hundreds scale', () => {
+    // Recorded Phase 7R performance budget (tests/kernel-performance-evidence.md).
+    // Deterministic work counts observed through the core's public API only:
+    // test-side wrappers on public methods count calls and argument sizes, and
+    // public summaries pin the posted results. No production counters, no
+    // wall-clock assertions (timings below are logged, never asserted).
+    const core = new SimulationCore({ terrain: flat(120, 40), startingFunds: 10_000_000, seed: 77 });
+    const roadRows = [6, 13, 20, 27, 34] as const;
+    for (const y of roadRows) {
+      core.buildRoad(Array.from({ length: 120 }, (_, x) => ({ x, y })), 'collector');
+    }
+    for (const y of roadRows) {
+      const cells: { x: number; y: number }[] = [];
+      for (let x = 2; x < 118; x++) cells.push({ x, y: y - 1 });
+      core.paintZone(cells, 'residential');
+      for (let x = 3; x < 118; x += 8) core.placeUtility('power', x, y + 1);
+      for (let x = 7; x < 118; x += 8) core.placeUtility('water', x, y + 1);
+    }
+    const lots = core.lots.list().filter((lot) => lot.zone === 'residential');
+    assert.equal(lots.length, 580, 'fixture scale: 580 residential lots on five collector rows');
+    const definitionIds = ['residential_cottage', 'residential_rowhouse', 'residential_apartment'] as const;
+    const homes: Building[] = lots.map((lot, index) => ({
+      id: `budget-home:${index}`,
+      lotId: lot.id,
+      x: lot.x,
+      y: lot.y,
+      zone: 'residential',
+      definitionId: definitionIds[index % definitionIds.length]!,
+      status: 'occupied',
+      constructionStartedTick: 0,
+      completionTick: 0,
+    }));
+    core.buildings.restore(homes);
+    // Seed the public tenure snapshot the same way the tick refresh does, so
+    // every restored home is a market input without stepping hundreds of
+    // buildings through the whole city simulation.
+    core.housingTenure.evaluate(
+      0.045,
+      homes.map((home) => {
+        const definition = BUILDING_DEFINITION_BY_ID[home.definitionId];
+        if (!definition) throw new Error(`unknown fixture definition: ${home.definitionId}`);
+        return {
+          buildingId: home.id,
+          intensity: definition.intensity,
+          capacity: definition.residentCapacity,
+          askingRent: definition.baseRent,
+          personAccessibility: 0.5,
+          serviceQuality: 0.5,
+          neighborhoodQuality: 0.5,
+          utilityRatio: 1,
+        };
+      }),
+    );
+
+    // 240 property-market parcels (one holding each, distinct owners) and 60
+    // committed sales of the first 60 parcels to distinct buyers.
+    const PARCELS = 240;
+    const SALES = 60;
+    for (let index = 0; index < PARCELS; index++) {
+      core.propertyMarket.registerHolding({
+        parcelId: `parcel:budget:${index}`,
+        ownerId: `owner:budget:${index}`,
+        reservationValue: 50_000 + index * 100,
+      });
+    }
+    for (let index = 0; index < SALES; index++) {
+      core.propertyMarket.transact({
+        tick: core.clock.tick,
+        parcelIds: [`parcel:budget:${index}`],
+        buyerId: `investor:budget:${index}`,
+        sellerId: `owner:budget:${index}`,
+        purpose: 'sale',
+        price: 100_000 + index * 1_000,
+        landValue: 40_000,
+        improvementValue: 60_000 + index * 1_000,
+      });
+    }
+
+    const holdings = core.propertyMarket.snapshot().holdings.length;
+    const history = core.propertyMarket.listTransactions().length;
+    const tenureBuildings = Object.keys(core.housingTenureSnapshot.byBuilding).length;
+    const stocks = core.residentialUnitStock().length;
+    assert.equal(holdings, PARCELS);
+    assert.equal(new Set(core.propertyMarket.snapshot().holdings.map((holding) => holding.ownerId)).size, PARCELS);
+    assert.equal(history, SALES);
+    assert.equal(tenureBuildings, 580);
+    assert.equal(stocks, 580);
+    const transfersBefore = core.realEstate.summary().transfers;
+    assert.equal(transfersBefore, 0);
+
+    type PassCounts = {
+      registerOwner: number;
+      kindOf: number;
+      classifyOwner: number;
+      postCalls: number;
+      transactionsScanned: number;
+      transactionsPosted: number;
+      clearCalls: number;
+      marketInputsEvaluated: number;
+      mortgageCalls: number;
+      mortgageSalesEvaluated: number;
+    };
+    const freshCounts = (): PassCounts => ({
+      registerOwner: 0,
+      kindOf: 0,
+      classifyOwner: 0,
+      postCalls: 0,
+      transactionsScanned: 0,
+      transactionsPosted: 0,
+      clearCalls: 0,
+      marketInputsEvaluated: 0,
+      mortgageCalls: 0,
+      mortgageSalesEvaluated: 0,
+    });
+    let counts = freshCounts();
+    const originalRegisterOwner = core.realEstate.registerOwner.bind(core.realEstate);
+    core.realEstate.registerOwner = (ownerId, kind) => {
+      counts.registerOwner++;
+      return originalRegisterOwner(ownerId, kind);
+    };
+    const originalKindOf = core.realEstate.kindOf.bind(core.realEstate);
+    core.realEstate.kindOf = (ownerId) => {
+      counts.kindOf++;
+      return originalKindOf(ownerId);
+    };
+    const originalClassifyOwner = core.classifyOwner.bind(core);
+    core.classifyOwner = (ownerId) => {
+      counts.classifyOwner++;
+      return originalClassifyOwner(ownerId);
+    };
+    const originalPostTransactions = core.realEstate.postTransactions.bind(core.realEstate);
+    core.realEstate.postTransactions = (transactions, classifyOwner) => {
+      counts.postCalls++;
+      counts.transactionsScanned += transactions.length;
+      const posted = originalPostTransactions(transactions, classifyOwner);
+      counts.transactionsPosted += posted;
+      return posted;
+    };
+    const originalClear = core.propertyMarkets.clear.bind(core.propertyMarkets);
+    core.propertyMarkets.clear = (inputs, tick, ledger) => {
+      counts.clearCalls++;
+      counts.marketInputsEvaluated += inputs.length;
+      return originalClear(inputs, tick, ledger);
+    };
+    const originalCycle = core.mortgages.cycle.bind(core.mortgages);
+    core.mortgages.cycle = (input) => {
+      counts.mortgageCalls++;
+      counts.mortgageSalesEvaluated += input.sales.length;
+      return originalCycle(input);
+    };
+
+    const runPass = () => {
+      counts = freshCounts();
+      const started = performance.now();
+      core.advanceRealEstate();
+      return { counts: { ...counts }, elapsedMs: performance.now() - started };
+    };
+    const assertPassCeilings = (pass: PassCounts, label: string) => {
+      assert.equal(pass.postCalls, 1, `${label}: exactly one ledger posting call`);
+      assert.equal(pass.clearCalls, 1, `${label}: exactly one market clear`);
+      assert.equal(pass.mortgageCalls, 1, `${label}: exactly one mortgage cycle`);
+      assert.ok(pass.kindOf <= holdings, `${label}: holding scans (${pass.kindOf}) exceed parcels (${holdings})`);
+      assert.ok(
+        pass.transactionsScanned <= history,
+        `${label}: scanned transactions (${pass.transactionsScanned}) exceed history (${history})`,
+      );
+      assert.ok(pass.transactionsPosted <= pass.transactionsScanned, `${label}: posted more transactions than scanned`);
+      assert.ok(
+        pass.registerOwner <= holdings + 2 * pass.transactionsScanned,
+        `${label}: owner registrations (${pass.registerOwner}) exceed holdings + 2 per scanned transaction`,
+      );
+      assert.ok(
+        pass.classifyOwner <= holdings + 2 * pass.transactionsScanned,
+        `${label}: owner classifications (${pass.classifyOwner}) exceed holdings + 2 per scanned transaction`,
+      );
+      assert.ok(
+        pass.marketInputsEvaluated <= tenureBuildings,
+        `${label}: market inputs (${pass.marketInputsEvaluated}) exceed tenure buildings (${tenureBuildings})`,
+      );
+      assert.ok(pass.mortgageSalesEvaluated <= pass.marketInputsEvaluated, `${label}: mortgage sales exceed market inputs`);
+    };
+
+    // First pass on the seeded state: every holding owner and every new
+    // transaction participant is classified and registered exactly as counted.
+    const first = runPass();
+    assert.deepEqual(first.counts, {
+      registerOwner: 360,
+      kindOf: 240,
+      classifyOwner: 360,
+      postCalls: 1,
+      transactionsScanned: 60,
+      transactionsPosted: 60,
+      clearCalls: 1,
+      marketInputsEvaluated: 580,
+      mortgageCalls: 1,
+      mortgageSalesEvaluated: 0,
+    });
+    assertPassCeilings(first.counts, 'first pass');
+    const summaryAfterFirst = core.realEstate.summary();
+    assert.equal(summaryAfterFirst.transfers - transfersBefore, first.counts.transactionsPosted);
+    assert.equal(summaryAfterFirst.owners, 300);
+    assert.equal(summaryAfterFirst.transferVolume, 7_770_000);
+    assert.equal(summaryAfterFirst.transferTaxes, 77_700);
+    assert.equal(summaryAfterFirst.lastPostedTransaction, 60);
+    assert.equal(core.propertyMarkets.summary().listings, 580, 'one listing per evaluated market input');
+    assert.equal(core.realEstate.ledgerTotalCents(), 0);
+
+    // Steady-state pass with nothing new: registrations and classifications
+    // drop to zero and nothing posts, but the scan work is unchanged — holding
+    // owners are still probed once each, the whole transaction history is
+    // still handed to the ledger, and every market input is still evaluated.
+    const second = runPass();
+    assert.deepEqual(second.counts, {
+      registerOwner: 0,
+      kindOf: 240,
+      classifyOwner: 0,
+      postCalls: 1,
+      transactionsScanned: 60,
+      transactionsPosted: 0,
+      clearCalls: 1,
+      marketInputsEvaluated: 580,
+      mortgageCalls: 1,
+      mortgageSalesEvaluated: 0,
+    });
+    assertPassCeilings(second.counts, 'steady-state pass');
+    assert.equal(core.realEstate.summary().transfers, 60, 'history is never replayed');
+    assert.equal(core.realEstate.ledgerTotalCents(), 0);
+
+    console.log('# REALESTATE7R_PASS_BUDGET', JSON.stringify({
+      seed: 77,
+      parcels: holdings,
+      transactionHistory: history,
+      tenureBuildings,
+      firstPass: first.counts,
+      firstPassMs: Number(first.elapsedMs.toFixed(2)),
+      steadyPass: second.counts,
+      steadyPassMs: Number(second.elapsedMs.toFixed(2)),
+    }));
+  });
+}
+
 import { serializeCoreV19 } from '../src/save/save.ts';
 {
   test('8.1 live households follow housing every tick, show in the panel and inspector, and save as V22',()=>{

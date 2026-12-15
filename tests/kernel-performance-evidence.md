@@ -94,3 +94,87 @@ Three isolated runs of the scale test file on 2026-12-15 (Windows workstation, N
 | Median | 350.47 | 197.23 | 835.92 | 4.24 |
 
 Accepted informational ceiling: a **median compatibility/direct ratio of 6.0×** over repeated runs. This is a target that triggers investigation (per the 3R-A plan: optimize if the compatibility path materially regresses the direct rebuild), not a test assertion — single-run ratios observed locally ranged 3.98×–5.84× because the direct-graph denominator is small and noisy.
+
+## Phase 4R — Civic Institutions performance budget
+
+Recorded 2026-12-15. Scenario: the seed-21 city in `tests/service-core-integration.test.ts` ("4R performance budget") — a fire station plus a police station and clinic on one road, later joined by an elementary school. A counting wrapper installed by the test on the public `CivicInstitutionSystem.view()` observes every call, including internal callers that dispatch through `view()` (`effectiveCapacity`, department effectiveness): each distinct returned object is one view computation, each repeated identical object (`strictEqual`) is a cache hit.
+
+As with 3R, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts. Exact counts pin the scripted sequence; ceilings allow small legitimate growth while failing on a recompute-per-read regression.
+
+### Asserted bounds
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| Repeated views between shifts (10 rounds × facilities) | identical cached object every round | `strictEqual` identity per facility |
+| View computations per facility per shift | 1 (epoch deltas 3, 3, 3 for 3 facilities) | exactly 1; ceiling ≤ 1 per facility |
+| View calls made by a due shift `advance()` itself | 0 | exactly 0 |
+| Non-due `advance()` (tick gap < 25) | 0 recomputations, same objects | exactly; cached identity survives |
+| Internal readers (`effectiveCapacity` ×3, `fundingEffectiveness('fire')` ×2) | 0 additional computations (epoch A: 37 calls incl. the test's own comparison views) | computations unchanged |
+| Placement of another facility (revision bump + fleet sync) | 3 recomputations (one per existing facility during placement), station view is a new object with deep-equal values | exactly 3 for the 3 existing facilities |
+| New facility before its first sync | 2 calls → 2 distinct objects (opening-crew fallback, not cached) | documented exception, pinned as-is |
+| After `syncFacilities()` (4 facilities) | epoch delta 4 computations, all views cached | exactly 1 per facility; ceiling ≤ 4 |
+| `restore()` with changed records | 1 recomputation on next view; restored staff visible | new object, then cached again |
+| Scripted sequence totals | 148 view calls, 19 computations (seed 21) | checkpoint call counts asserted exactly (30/37/100/104/106/146/147) |
+
+Checkout capture cost from audit follow-up F6's second half remains unbudgeted: no checkpoint-capture count or timing is asserted by this slice.
+
+Known gaps: the distinct-object count observes computations that return through `view()`; there is no production counter for `computeView` calls that never surface, and the pre-sync exception above means the ≤1-per-facility bound applies once a facility record exists (after a sync, shift, snapshot or restore).
+
+### Local timing baseline (informational only, not asserted)
+
+Three isolated runs of `tests/service-core-integration.test.ts` on 2026-12-15 (Windows workstation, Node v24.23.0), logging the whole scripted budget sequence (148 view calls, 19 computations, including the placements and restore inside the timed sequence):
+
+| Run | Sequence (ms) |
+| --- | --- |
+| 1 | 1.59 |
+| 2 | 1.50 |
+| 3 | 1.12 |
+| Median | 1.50 |
+
+## Phase 7R — Real Estate performance budget
+
+Recorded 2026-12-15. Scenario: the seed-77 fixture in `tests/economy-integration.test.ts` ("7R performance budget") — a 120×40 flat grid with five collector rows, 580 residential lots each carrying a restored occupied home and a seeded public tenure entry (580 tenure buildings / unit stocks), plus 240 property-market holdings (`parcel:budget:*`, one distinct owner each) and 60 committed sales of the first 60 parcels. `advanceRealEstate()` — the 50-tick registry/markets/mortgage pass — is then run twice under test-side wrappers on public methods only (`registerOwner`, `kindOf`, `classifyOwner`, `postTransactions`, `propertyMarkets.clear`, `mortgages.cycle`); no production counters were added, and `src/simulation/development/PropertyMarketSystem.ts` was not touched (the wrappers observe the pass through the core).
+
+Note on scale: the 240 registry parcels are property-market holdings. Cadastre block parcels in this fixture number only 5 (contiguous zoned rows merge), so "parcels" for the registry pass means holdings, which is what `advanceRealEstate` scans. Live-city holdings originate from cadastre parcels via the holdings sync; the pass work is a function of the holding count either way.
+
+As with 3R, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts. Exact counts pin this seed's fixture; ceilings are expressed as functions of parcels (holdings), transaction history and tenure buildings.
+
+### Asserted bounds
+
+First pass on the seeded state:
+
+| Counter (per pass) | Measured | Asserted bound |
+| --- | --- | --- |
+| `postTransactions` calls | 1 | exactly 1 |
+| Transactions scanned | 60 | exactly 60; ceiling ≤ history length |
+| Transactions posted | 60 (= transfers delta) | exactly 60; ceiling ≤ scanned |
+| Holding owner probes (`kindOf`) | 240 | exactly 240; ceiling ≤ parcels (240) |
+| `registerOwner` calls | 360 | exactly 360; ceiling ≤ parcels + 2×scanned (240 + 120) |
+| `classifyOwner` calls | 360 | exactly 360; ceiling ≤ parcels + 2×scanned |
+| Market `clear` calls / inputs evaluated | 1 / 580 | exactly 1 / 580; ceiling ≤ tenure buildings (580) |
+| Listings after the pass | 580 | exactly 580 (one per evaluated input in this fixture) |
+| Mortgage cycle calls / sales evaluated | 1 / 0 | exactly 1 / 0; ceiling ≤ market inputs |
+| Owners registered after / transfer volume / transfer taxes | 300 / 7,770,000 / 77,700 | exactly; ledger total 0 cents |
+
+Steady-state pass (nothing new committed):
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| `registerOwner` / `classifyOwner` calls | 0 / 0 | exactly 0 |
+| Transactions posted (history never replayed) | 0 | exactly 0; transfers stay 60 |
+| Holding owner probes (`kindOf`) | 240 | exactly parcels — the holdings scan repeats every pass |
+| Transactions scanned | 60 | exactly history length — the whole history is handed to the ledger again |
+| Market inputs evaluated | 580 | exactly tenure buildings |
+
+Known gaps (no production code added for these): the ledger exposes no per-move counter, so ledger moves are uncounted directly — the 7R acceptance audit (§2.1) enumerates 2–4 moves per posted transfer (lender shortfall financing, price, 1% tax, possible seller debt repayment), giving a derived ceiling of ≤240 moves for the 60 posted transfers. The scanned-equals-history pin above exposes the unbounded-history cost noted in audit §4: per-pass posting work grows linearly with lifetime history even when nothing new posted; this budget pins that relationship but does not cap history growth. `classifyOwner` call count is a proxy — the per-call building search cost inside classification is not counted. Mortgage sales evaluated is 0 in this fixture (the restored homes are ownerless — no canonical parcel owner — so `clear` evaluates listings but produces no sales); sales posting is covered by the live-city 7R tests, not by this budget.
+
+### Local timing baseline (informational only, not asserted)
+
+Three isolated runs of `tests/economy-integration.test.ts` on 2026-12-15 (Windows workstation, Node v24.23.0), logging each manual `advanceRealEstate()` pass at 240 parcels / 60 history / 580 market inputs. Fixture setup is excluded from these numbers (the whole budget test took ~0.75 s including setup):
+
+| Run | First pass (ms) | Steady-state pass (ms) |
+| --- | --- | --- |
+| 1 | 6.38 | 4.34 |
+| 2 | 4.04 | 2.44 |
+| 3 | 5.97 | 4.27 |
+| Median | 5.97 | 4.27 |
