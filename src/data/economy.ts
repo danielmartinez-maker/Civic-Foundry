@@ -181,3 +181,30 @@ export const REAL_ESTATE_RULES = Object.freeze({
 });
 export const OWNER_KIND_LABELS: Readonly<Record<OwnerKind, string>> = Object.freeze({ household: 'Household', landlord: 'Landlord', developer: 'Developer', firm: 'Firm', institutional: 'Institutional investor', government: 'Government' });
 export const UNIT_STATE_LABELS: Readonly<Record<UnitState, string>> = Object.freeze({ owner_occupied: 'owner-occupied', rented: 'rented', listed_for_rent: 'for rent', listed_for_sale: 'for sale', vacant: 'vacant', unavailable: 'unavailable' });
+
+// ---- 7R.3 rental market and 7R.4 for-sale market.
+export const PROPERTY_MARKET_RULES = Object.freeze({
+  /** Rental vacancy a landlord tolerates before cutting, and below which it raises, the posted rent. */
+  rentalVacancyCeiling: 0.08,
+  rentalVacancyFloor: 0.03,
+  /** Largest repricing step per market cycle. */
+  maxRepricingStep: 0.03,
+  /** Raise applied in a tight rental market. */
+  tightMarketRaise: 0.02,
+  /** Posted rents and asking prices stay within these multiples of the appraisal. */
+  minPremium: 0.6,
+  maxPremium: 1.8,
+  /** A buyer's offer falls short of the asking price by this much per unit of listed-for-sale share. */
+  offerDiscountPerListedShare: 0.25,
+  /** A seller accepts no less than this share of the asking price. */
+  sellerReservationShare: 0.9,
+  /** Listed-for-sale share above which sellers cut, and with none listed raise, the asking premium. */
+  saleListingCeiling: 0.1,
+  salePremiumStep: 0.01,
+  /** Recent sales kept for comparables; at least this many make the index fully transaction-based. */
+  comparablesKept: 48,
+  comparablesForFullWeight: 8,
+  /** Bounds of the transaction-based home price index. */
+  minPriceIndex: 0.6,
+  maxPriceIndex: 1.6,
+});

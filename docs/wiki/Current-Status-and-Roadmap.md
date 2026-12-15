@@ -66,7 +66,7 @@ Known gaps:
 ## Next major phase
 
 ### 5R — Mobility & Transit
-**In progress.** The first slice is implemented in the live core:
+**In progress.** Two slices are implemented in the live core:
 
 - Depots and fleet (5R.4): bus depots and rail yards store owned vehicle units and maintain them in bays. A finite regional contract operator covers early service at 1.5× operating cost.
 - Scheduled operations (5R.3): runs follow a timetable. A run without a free unit departs late, and one more than a headway late is missed, so lateness carries between runs. Arrival lateness, on-time share and bunching are tracked, and on-time vehicles hold to restore the headway.
@@ -97,8 +97,11 @@ All six 6R slices are in place and awaiting the phase acceptance review.
 - Ownership (7R.1): every parcel holder is a registered owner: household, landlord, developer, firm, institutional investor or government. Property transfers post to a balanced ledger in integer cents: the buyer pays the price and a 1% transfer tax, lenders finance the shortfall, and sellers repay debt from the proceeds.
 - Housing units (7R.2): residential buildings hold weighted units by type and quality. Each unit is owner-occupied, rented, listed for rent, listed for sale, vacant or unavailable, and never more than one of these.
 - Save V14 registers existing holders with zero balances and adopts past transactions without replaying them.
+- Rental market (7R.3): landlords post rents as a premium on the appraisal. They cut it when more than 8% of their rental units sit listed and raise it when fewer than 3% do. Households pay rent into the ledger every 50 ticks.
+- For-sale market (7R.4): homes that become owner-occupied sell between the buyer's offer and the seller's reservation price. Sales feed a ring of the last 48 comparables, and the city price index is their median sale-to-appraisal ratio.
+- Save V15 migrates older saves with no listings and invents no leases or sales.
 
-Still to come: the rental and for-sale markets with listings, bids and comparables (7R.3, 7R.4), mortgages (7R.5), developer finance, lenders and contractors (7R.6, 7R.7), and planning stages (7R.8). Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
+Still to come: mortgages (7R.5), developer finance, lenders and contractors (7R.6, 7R.7), and planning stages (7R.8). Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for signal timing and per-street curb regulation.
 

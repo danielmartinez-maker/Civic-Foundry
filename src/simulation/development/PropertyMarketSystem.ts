@@ -333,8 +333,8 @@ export function residentialUnits(input: ResidentialStockInput): BuildingUnits {
   return Object.freeze({ buildingId: input.buildingId, unitType: rules.unitTypeByIntensity[input.intensity], quality, units, states: Object.freeze(states) });
 }
 
-export type RealEstateNamedAccount = 'lenders' | 'municipal' | 'region';
-const NAMED_ACCOUNTS: readonly RealEstateNamedAccount[] = Object.freeze(['lenders', 'municipal', 'region']);
+export type RealEstateNamedAccount = 'lenders' | 'municipal' | 'region' | 'households';
+const NAMED_ACCOUNTS: readonly RealEstateNamedAccount[] = Object.freeze(['lenders', 'municipal', 'region', 'households']);
 type OwnerRecord = { ownerId: string; kind: OwnerKind; cash: number; debt: number; purchases: number; sales: number };
 export type RealEstateSnapshot = Readonly<{
   owners: readonly Readonly<OwnerRecord>[];
@@ -419,6 +419,21 @@ export class RealEstateRegistry {
     return posted;
   }
 
+  /**
+   * Households pay an owner: rent on leased units, or the price of homes bought.
+   * Proceeds repay the owner's debt first.
+   */
+  collectFromHouseholds(ownerId: string, amount: number): void {
+    const owner = this.owners.get(ownerId);
+    if (!owner) throw new Error(`unknown property owner: ${ownerId}`);
+    this.move('households', owner, Math.max(0, Math.round(amount)));
+    const repay = Math.min(owner.debt, Math.max(0, owner.cash));
+    if (repay > 0) {
+      this.move(owner, 'lenders', repay);
+      owner.debt -= repay;
+    }
+  }
+
   ownerView(ownerId: string): OwnerView | undefined {
     const owner = this.owners.get(ownerId);
     return owner ? Object.freeze({ ...owner, cash: owner.cash / 100, debt: owner.debt / 100 }) : undefined;
@@ -467,7 +482,8 @@ export class RealEstateRegistry {
       if (!OWNER_KINDS.includes(raw.kind)) throw new Error(`invalid real estate owner kind: ${String(raw.kind)}`);
       owners.set(raw.ownerId, { ownerId: raw.ownerId, kind: raw.kind, cash: integer(raw.cash, 'cash'), debt: integer(raw.debt, 'debt', 0), purchases: integer(raw.purchases, 'purchases', 0), sales: integer(raw.sales, 'sales', 0) });
     }
-    const balances = new Map<RealEstateNamedAccount, number>(NAMED_ACCOUNTS.map((name) => [name, integer(snapshot.balances[name], `balance ${name}`)]));
+    // The households account arrived with the 7R.3/7R.4 markets: a V14 ledger has none and reads as zero.
+    const balances = new Map<RealEstateNamedAccount, number>(NAMED_ACCOUNTS.map((name) => [name, integer(name === 'households' ? (snapshot.balances[name] ?? 0) : snapshot.balances[name], `balance ${name}`)]));
     let total = 0;
     for (const value of balances.values()) total += value;
     for (const owner of owners.values()) total += owner.cash;
@@ -495,3 +511,190 @@ export class RealEstateRegistry {
   }
 }
 
+
+// ---- 7R.3 rental market and 7R.4 for-sale market.
+// Each residential building has a listing. Its landlord posts a rent premium over the
+// appraised market rent, which households see when they rank homes, and reprices it
+// from realized vacancy. Owners list unsold homes at an asking price built from the
+// appraisal, the transaction-based price index and their own premium; buyers offer
+// less when many homes are listed, and sellers accept down to their reservation. New
+// renters are leases signed and new owner-occupiers are homes sold, so a unit can be
+// leased or sold only once. Rent and sale proceeds post to the property ledger.
+import { PROPERTY_MARKET_RULES } from '../../data/economy.ts';
+
+const PREMIUM_SCALE = 10_000;
+type Listing = { buildingId: string; rentPremium: number; pricePremium: number; rented: number; owned: number; leases: number; sales: number };
+type ComparableSale = { tick: number; buildingId: string; units: number; pricePerUnit: number; appraisalPerUnit: number };
+export type PropertyMarketsSnapshot = Readonly<{
+  listings: readonly Readonly<Listing>[];
+  comparables: readonly Readonly<ComparableSale>[];
+  /** Home price index × 10 000. */
+  priceIndex: number;
+  leasesSigned: number;
+  homesSold: number;
+  rentCollected: number;
+  saleVolume: number;
+}>;
+export type ListingView = Readonly<{
+  buildingId: string;
+  rentPremium: number;
+  pricePremium: number;
+  askingPricePerUnit: number;
+  leases: number;
+  sales: number;
+}>;
+export type MarketBuildingInput = Readonly<{
+  stock: BuildingUnits;
+  /** The rent households currently see: the appraisal times the landlord's premium. */
+  postedRent: number;
+  /** Purchase price per unit implied by the posted rent. */
+  impliedPricePerUnit: number;
+  /** The registered owner who collects rent and sale proceeds, if the building is held. */
+  ownerId: string | undefined;
+}>;
+
+export class PropertyMarkets {
+  private listings = new Map<string, Listing>();
+  private comparables: ComparableSale[] = [];
+  private priceIndex = PREMIUM_SCALE;
+  private leasesSigned = 0;
+  private homesSold = 0;
+  private rentCollected = 0;
+  private saleVolume = 0;
+
+  /** Rent premium a building's landlord posts; 1 for a building not yet listed. */
+  rentPremium(buildingId: string): number {
+    return (this.listings.get(buildingId)?.rentPremium ?? PREMIUM_SCALE) / PREMIUM_SCALE;
+  }
+
+  /** One market cycle over every residential building, in building order. */
+  clear(buildings: readonly MarketBuildingInput[], tick: number, ledger: RealEstateRegistry): void {
+    const rules = PROPERTY_MARKET_RULES;
+    const live = new Set<string>();
+    for (const input of [...buildings].sort((a, b) => a.stock.buildingId.localeCompare(b.stock.buildingId))) {
+      const { stock } = input;
+      live.add(stock.buildingId);
+      let listing = this.listings.get(stock.buildingId);
+      if (!listing) {
+        // First sight: occupancy already in place is not counted as new leases or sales.
+        listing = { buildingId: stock.buildingId, rentPremium: PREMIUM_SCALE, pricePremium: PREMIUM_SCALE, rented: stock.states.rented, owned: stock.states.owner_occupied, leases: 0, sales: 0 };
+        this.listings.set(stock.buildingId, listing);
+        continue;
+      }
+      const rentPremium = listing.rentPremium / PREMIUM_SCALE;
+      const appraisalPerUnit = input.impliedPricePerUnit / Math.max(1e-9, rentPremium);
+      // Rental market: realized leases, rent roll and repricing from vacancy.
+      const leases = Math.max(0, stock.states.rented - listing.rented);
+      listing.leases += leases;
+      this.leasesSigned += leases;
+      const rent = Math.round(stock.states.rented * input.postedRent * 100);
+      if (rent > 0 && input.ownerId) {
+        ledger.collectFromHouseholds(input.ownerId, rent);
+        this.rentCollected += rent;
+      }
+      const rentalStock = stock.states.rented + stock.states.listed_for_rent;
+      if (rentalStock > 0) {
+        const vacancy = stock.states.listed_for_rent / rentalStock;
+        let next = rentPremium;
+        if (vacancy > rules.rentalVacancyCeiling) next *= 1 - Math.min(rules.maxRepricingStep, (vacancy - rules.rentalVacancyCeiling) * 0.25 + 0.005);
+        else if (vacancy < rules.rentalVacancyFloor) next *= 1 + rules.tightMarketRaise;
+        listing.rentPremium = Math.round(Math.max(rules.minPremium, Math.min(rules.maxPremium, next)) * PREMIUM_SCALE);
+      }
+      // For-sale market: homes newly owner-occupied were sold at a negotiated price.
+      const sold = Math.max(0, stock.states.owner_occupied - listing.owned);
+      const saleStock = stock.states.owner_occupied + stock.states.listed_for_sale;
+      const listedShare = saleStock > 0 ? stock.states.listed_for_sale / saleStock : 0;
+      const pricePremium = listing.pricePremium / PREMIUM_SCALE;
+      const asking = appraisalPerUnit * (this.priceIndex / PREMIUM_SCALE) * pricePremium;
+      if (sold > 0) {
+        const offer = asking * (1 - rules.offerDiscountPerListedShare * listedShare);
+        const price = Math.max(asking * rules.sellerReservationShare, offer);
+        const pricePerUnit = Math.round(price * 100);
+        const proceeds = pricePerUnit * sold;
+        if (input.ownerId && proceeds > 0) ledger.collectFromHouseholds(input.ownerId, proceeds);
+        this.comparables.push({ tick, buildingId: stock.buildingId, units: sold, pricePerUnit, appraisalPerUnit: Math.max(1, Math.round(appraisalPerUnit * 100)) });
+        if (this.comparables.length > rules.comparablesKept) this.comparables.splice(0, this.comparables.length - rules.comparablesKept);
+        listing.sales += sold;
+        this.homesSold += sold;
+        this.saleVolume += proceeds;
+      }
+      let nextPrice = pricePremium;
+      if (listedShare > rules.saleListingCeiling) nextPrice *= 1 - rules.salePremiumStep;
+      else if (stock.states.listed_for_sale === 0 && sold > 0) nextPrice *= 1 + rules.salePremiumStep;
+      listing.pricePremium = Math.round(Math.max(rules.minPremium, Math.min(rules.maxPremium, nextPrice)) * PREMIUM_SCALE);
+      listing.rented = stock.states.rented;
+      listing.owned = stock.states.owner_occupied;
+    }
+    for (const buildingId of [...this.listings.keys()]) if (!live.has(buildingId)) this.listings.delete(buildingId);
+    this.priceIndex = this.computeIndex();
+  }
+
+  /**
+   * Median sale-to-appraisal ratio of recent comparables. With few sales the index
+   * leans on the appraisal (ratio 1), reaching full weight at the comparables threshold.
+   */
+  private computeIndex(): number {
+    const rules = PROPERTY_MARKET_RULES;
+    if (this.comparables.length === 0) return PREMIUM_SCALE;
+    const ratios = this.comparables.map((sale) => sale.pricePerUnit / sale.appraisalPerUnit).sort((a, b) => a - b);
+    const middle = Math.floor(ratios.length / 2);
+    const median = ratios.length % 2 === 1 ? ratios[middle]! : (ratios[middle - 1]! + ratios[middle]!) / 2;
+    const weight = Math.min(1, this.comparables.length / rules.comparablesForFullWeight);
+    const index = Math.max(rules.minPriceIndex, Math.min(rules.maxPriceIndex, weight * median + (1 - weight)));
+    return Math.round(index * PREMIUM_SCALE);
+  }
+
+  listingView(buildingId: string, impliedPricePerUnit: number): ListingView | undefined {
+    const listing = this.listings.get(buildingId);
+    if (!listing) return undefined;
+    const rentPremium = listing.rentPremium / PREMIUM_SCALE;
+    const pricePremium = listing.pricePremium / PREMIUM_SCALE;
+    return Object.freeze({ buildingId, rentPremium, pricePremium, askingPricePerUnit: (impliedPricePerUnit / rentPremium) * (this.priceIndex / PREMIUM_SCALE) * pricePremium, leases: listing.leases, sales: listing.sales });
+  }
+
+  summary(): Readonly<{ priceIndex: number; averageRentPremium: number; listings: number; comparables: number; leasesSigned: number; homesSold: number; rentCollected: number; saleVolume: number }> {
+    const listings = [...this.listings.values()];
+    const averageRentPremium = listings.length === 0 ? 1 : listings.reduce((sum, item) => sum + item.rentPremium, 0) / listings.length / PREMIUM_SCALE;
+    return Object.freeze({ priceIndex: this.priceIndex / PREMIUM_SCALE, averageRentPremium, listings: listings.length, comparables: this.comparables.length, leasesSigned: this.leasesSigned, homesSold: this.homesSold, rentCollected: this.rentCollected / 100, saleVolume: this.saleVolume / 100 });
+  }
+
+  snapshot(): PropertyMarketsSnapshot {
+    return {
+      listings: [...this.listings.values()].sort((a, b) => a.buildingId.localeCompare(b.buildingId)).map((listing) => ({ ...listing })),
+      comparables: this.comparables.map((sale) => ({ ...sale })),
+      priceIndex: this.priceIndex,
+      leasesSigned: this.leasesSigned,
+      homesSold: this.homesSold,
+      rentCollected: this.rentCollected,
+      saleVolume: this.saleVolume,
+    };
+  }
+
+  restore(snapshot: PropertyMarketsSnapshot): void {
+    const rules = PROPERTY_MARKET_RULES;
+    const integer = (value: unknown, label: string, min = 0, max = Number.MAX_SAFE_INTEGER): number => {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new Error(`invalid property markets ${label}`);
+      return value;
+    };
+    if (!snapshot || !Array.isArray(snapshot.listings) || !Array.isArray(snapshot.comparables)) throw new Error('invalid property markets snapshot');
+    const premiumMin = Math.round(rules.minPremium * PREMIUM_SCALE);
+    const premiumMax = Math.round(rules.maxPremium * PREMIUM_SCALE);
+    const listings = new Map<string, Listing>();
+    for (const raw of snapshot.listings as readonly Readonly<Listing>[]) {
+      if (typeof raw?.buildingId !== 'string' || raw.buildingId.length === 0 || listings.has(raw.buildingId)) throw new Error('invalid property markets listing building');
+      listings.set(raw.buildingId, { buildingId: raw.buildingId, rentPremium: integer(raw.rentPremium, 'rent premium', premiumMin, premiumMax), pricePremium: integer(raw.pricePremium, 'price premium', premiumMin, premiumMax), rented: integer(raw.rented, 'rented'), owned: integer(raw.owned, 'owned'), leases: integer(raw.leases, 'leases'), sales: integer(raw.sales, 'sales') });
+    }
+    if (snapshot.comparables.length > rules.comparablesKept) throw new Error('invalid property markets comparables');
+    const comparables = (snapshot.comparables as readonly Readonly<ComparableSale>[]).map((raw) => {
+      if (typeof raw?.buildingId !== 'string') throw new Error('invalid property markets comparable');
+      return { tick: integer(raw.tick, 'comparable tick'), buildingId: raw.buildingId, units: integer(raw.units, 'comparable units', 1), pricePerUnit: integer(raw.pricePerUnit, 'comparable price'), appraisalPerUnit: integer(raw.appraisalPerUnit, 'comparable appraisal', 1) };
+    });
+    this.listings = listings;
+    this.comparables = comparables;
+    this.priceIndex = integer(snapshot.priceIndex, 'price index', Math.round(rules.minPriceIndex * PREMIUM_SCALE), Math.round(rules.maxPriceIndex * PREMIUM_SCALE));
+    this.leasesSigned = integer(snapshot.leasesSigned, 'leases signed');
+    this.homesSold = integer(snapshot.homesSold, 'homes sold');
+    this.rentCollected = integer(snapshot.rentCollected, 'rent collected');
+    this.saleVolume = integer(snapshot.saleVolume, 'sale volume');
+  }
+}

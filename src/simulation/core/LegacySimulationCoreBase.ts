@@ -629,6 +629,11 @@ export class LegacySimulationCore {
   /** 4R hook: the V7 oracle keeps funding-only services. */
   protected advanceCivicInstitutions(): void {}
 
+  /** Asking rent a building's landlord posts over its appraised market rent. The V7 oracle posts the appraisal. */
+  protected postedAskingRent(_buildingId: string, appraisedRent: number): number {
+    return appraisedRent;
+  }
+
   /** 4R hook: completed service trips (e.g. ambulance hand-offs); none in the V7 oracle. */
   protected afterServiceVehicleEvents(_events: readonly ServiceVehicleEvent[]): void {}
 
@@ -1247,8 +1252,10 @@ export class LegacySimulationCore {
         buildingId: building.id,
         intensity: definition.intensity,
         capacity: definition.residentCapacity,
-        askingRent:
+        askingRent: this.postedAskingRent(
+          building.id,
           definition.baseRent * market.marketRentMultiplier * rentFactor,
+        ),
         personAccessibility: local.personAccessibility,
         serviceQuality: local.serviceQuality,
         neighborhoodQuality: local.neighborhoodQuality,

@@ -8,7 +8,7 @@ import type {
   PhysicalDevelopmentContext,
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
-import { PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits } from "../development/PropertyMarketSystem.ts";
+import { PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
 import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
@@ -217,6 +217,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly skilledLabor: SkilledLaborMarket;
   /** 7R.1: owners of every held parcel, and the ledger their property transfers post to. */
   readonly realEstate = new RealEstateRegistry();
+  /** 7R.3/7R.4: landlords' posted rents, home listings and the transaction-based price index. */
+  readonly propertyMarkets = new PropertyMarkets();
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -810,6 +812,33 @@ export class SimulationCore extends LegacySimulationCore {
     for (const holding of [...this.propertyMarket.snapshot().holdings].sort((a, b) => a.parcelId.localeCompare(b.parcelId)))
       if (this.realEstate.kindOf(holding.ownerId) === undefined) this.realEstate.registerOwner(holding.ownerId, this.classifyOwner(holding.ownerId));
     this.realEstate.postTransactions(this.propertyMarket.listTransactions(), (ownerId) => this.classifyOwner(ownerId));
+    this.propertyMarkets.clear(this.marketBuildingInputs(), this.clock.tick, this.realEstate);
+  }
+
+  /** The owner of a residential building's parcel, registered if it is not yet. */
+  buildingOwnerId(buildingId: string): string | undefined {
+    const building = this.buildings.getById(buildingId);
+    const parcelId = building ? this.buildings.getV2At(building.x, building.y)?.parcelIds[0] : undefined;
+    const ownerId = parcelId ? this.propertyMarket.ownerOf(parcelId) : undefined;
+    if (ownerId && this.realEstate.kindOf(ownerId) === undefined) this.realEstate.registerOwner(ownerId, this.classifyOwner(ownerId));
+    return ownerId;
+  }
+
+  private marketBuildingInputs(): MarketBuildingInput[] {
+    const tenure = this.housingTenureSnapshot.byBuilding;
+    const inputs: MarketBuildingInput[] = [];
+    for (const stock of this.residentialUnitStock()) {
+      const economics = tenure[stock.buildingId];
+      if (!economics) continue;
+      inputs.push({ stock, postedRent: economics.askingRent, impliedPricePerUnit: economics.impliedPurchasePrice, ownerId: this.buildingOwnerId(stock.buildingId) });
+    }
+    return inputs;
+  }
+
+  protected override postedAskingRent(buildingId: string, appraisedRent: number): number {
+    // Called from the legacy constructor too, before this field is initialized.
+    const markets = this.propertyMarkets as PropertyMarkets | undefined;
+    return appraisedRent * (markets ? markets.rentPremium(buildingId) : 1);
   }
 
   /** Residents housed in each building by income band, summed in canonical order. */

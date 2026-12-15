@@ -184,6 +184,10 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
+## Save V15
+
+Save V15 is the complete Save V14 envelope plus `propertyMarkets`. `PropertyMarkets` (in `src/simulation/development/PropertyMarketSystem.ts`) lives on the live core and clears in the `real-estate.registry` kernel pass, right after the registry posts transactions. The legacy core asks the protected `postedAskingRent` hook for each building's rent; the frozen V7 oracle returns the appraisal unchanged, and the live core applies the landlord's premium. Rent and home sales move cents from the ledger's `households` account to owners, so the ledger still balances. The transaction checkpoint captures the markets.
+
 ## Save V14
 
 Save V14 is the complete Save V13 envelope plus `realEstate`. `RealEstateRegistry` (in `src/simulation/development/PropertyMarketSystem.ts`) lives on the live core. The kernel system `real-estate.registry` runs every 50 ticks after the Urban Fabric market pass. It registers parcel holders through `classifyOwner` and posts newly committed property transactions. The kernel invariant `real-estate-units-and-ledger` checks that every residential unit has exactly one state and that the ledger balances. `residentialUnitStock()` derives weighted units from housing allocations and tenure economics, cached per tick. The transaction checkpoint captures the registry.
@@ -197,8 +201,8 @@ Save V13 is the complete Save V12 envelope plus `firmAccounts`. `FirmAccountsSys
 Current default persistence is:
 
 ```ts
-saveVersion: 14
-gameVersion: '0.14.0-real-estate'
+saveVersion: 15
+gameVersion: '0.15.0-property-markets'
 ```
 
 Save V12 is the complete Save V11 envelope plus `transitFleet`: transit depots, owned vehicle units, the timetable slot of every running vehicle, and per-line schedule adherence. `TransitFleetSystem` (in `src/simulation/transit/TransitOperationsSystem.ts`) is installed into `TransitOperationsSystem` with `setFleetPolicy`, in the live `SimulationCore` only. It replaces headway dispatch with timetabled dispatch from depot-stored units. It also supplies the stop hook that `TransitVehicleSystem` calls after boarding, for arrival lateness, bunching and holding. Depots occupy their cell through the `extraOccupantAt` hook on the legacy core, which the frozen V7 oracle leaves empty. The kernel transaction checkpoint captures the fleet. Loading V11 or older hands existing fleets to the contract operator. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
