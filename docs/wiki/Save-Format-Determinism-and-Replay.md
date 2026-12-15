@@ -4,7 +4,9 @@
 
 ## Current persistence
 
-The current default format is **Save V9**:
+The current default format is the `saveVersion` written by `serializeCore` in `src/save/save.ts` — that function's returned `saveVersion` is the authority, not this page.
+
+Save V9 is one carried layer in that envelope:
 
 ```text
 saveVersion: 9
