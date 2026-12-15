@@ -1,9 +1,52 @@
-# Save Format — V18
+# Save Format — V19
 
 Current canonical persistence envelope:
 
-- `saveVersion: 18`
-- `gameVersion: "0.18.0-planning"`
+- `saveVersion: 19`
+- `gameVersion: "0.19.0-redevelopment"`
+
+Save V19 is the redevelopment (7R slice 6) format. It is the complete V18 envelope plus one authoritative `redevelopmentSafeguards` field. Save V18 remains the explicit planning format.
+
+## Redevelopment V19 additions
+
+```ts
+redevelopmentSafeguards: {
+  cases: Array<{                                // the 24 most recent settled redevelopments
+    tick: number
+    buildingId: string                          // the residential building replaced
+    awardId: string                             // the developer award that replaced it
+    displacedRenters: number                    // weighted rented units
+    displacedOwners: number                     // weighted owner-occupied units
+    assistance: number                          // relocation aid paid, in cents
+    buyouts: number                             // owner buyouts paid, in cents
+    loansRepaid: number                         // household mortgages paid off
+  }>
+  approved: number                              // redevelopments settled
+  blocked: {                                    // award attempts stopped, by safeguard
+    'relocation-capacity': number
+    'lower-income-protection': number
+    'net-loss-of-homes': number
+  }
+  displacedRenters: number
+  displacedOwners: number
+  assistancePaid: number                        // cents
+  buyoutsPaid: number                           // cents
+}
+```
+
+- **Screening (7R.9).** Before planning, every award that would replace an occupied residential building is checked against the city's housing units, in this order:
+  - relocation capacity: the homes listed for rent, listed for sale or vacant elsewhere must hold every displaced renter and owner;
+  - lower-income protection: the lower-income share of displaced renters, scaled by the lower-income relocation protection policy, must fit in rentals listed elsewhere at rents lower-income households can afford;
+  - net loss of homes: the replacement must hold at least as many homes as it displaces (resident capacity / 2.5).
+  A blocked award is cancelled with full capital recovery and counted. These checks add to the V7 redevelopment safeguards; they do not replace them.
+- **Settlement.** When a redevelopment closes financing, the developer pays each displaced renter three months of the building's posted rent and buys each owner-occupied home at 110% of its asking price. The building's household mortgages are paid off. Payments move from the developer to the ledger's `households` account; lenders cover a developer's shortfall as debt, so the ledger still balances.
+- **Validation.** Negative or non-integer counts, more than 24 cases, and more cases than approvals fail the load.
+
+### V18 → V19 migration
+
+Loading V18 or older starts with no cases and zero counts. Redevelopments already under way keep going, and every award from the migration on is screened.
+
+## Planning V18 additions
 
 Save V18 is the planning (7R slice 5) format. It is the complete V17 envelope plus one authoritative `planning` field. Save V17 remains the explicit development-finance format.
 

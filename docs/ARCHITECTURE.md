@@ -184,6 +184,10 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
+## Save V19
+
+Save V19 is the complete Save V18 envelope plus `redevelopmentSafeguards`. `RedevelopmentSafeguards` (in `src/simulation/development/PropertyMarketSystem.ts`) runs inside the live `admitDevelopmentAwards` override, before planning. `displacementCheck` reads the replaced building's units, the open and affordable units elsewhere, the lower-income renter share and the protection policy from the live core. An award that fails a safeguard is cancelled with full recovery. When financing closes, `settle` pays relocation aid and buyouts through the property ledger and pays off the building's mortgages with `MortgageBook.payOffBuilding`. Cases are keyed by award id, like development projects. The transaction checkpoint captures the record.
+
 ## Save V18
 
 Save V18 is the complete Save V17 envelope plus `planning`. `PlanningPipeline` (in `src/simulation/development/PropertyMarketSystem.ts`) runs inside the live `admitDevelopmentAwards` override, before financing. An award with no issued permit for its lot and building type files an application, or finds it still in review, and is cancelled with full recovery. A permitted award goes to `DevelopmentFinanceBook`, and the permit is used when financing closes. The `real-estate.registry` pass forgets approvals whose commitments are gone. The transaction checkpoint captures the pipeline.
@@ -213,8 +217,8 @@ Save V13 is the complete Save V12 envelope plus `firmAccounts`. `FirmAccountsSys
 Current default persistence is:
 
 ```ts
-saveVersion: 18
-gameVersion: '0.18.0-planning'
+saveVersion: 19
+gameVersion: '0.19.0-redevelopment'
 ```
 
 Save V12 is the complete Save V11 envelope plus `transitFleet`: transit depots, owned vehicle units, the timetable slot of every running vehicle, and per-line schedule adherence. `TransitFleetSystem` (in `src/simulation/transit/TransitOperationsSystem.ts`) is installed into `TransitOperationsSystem` with `setFleetPolicy`, in the live `SimulationCore` only. It replaces headway dispatch with timetabled dispatch from depot-stored units. It also supplies the stop hook that `TransitVehicleSystem` calls after boarding, for arrival lateness, bunching and holding. Depots occupy their cell through the `extraOccupantAt` hook on the legacy core, which the frozen V7 oracle leaves empty. The kernel transaction checkpoint captures the fleet. Loading V11 or older hands existing fleets to the contract operator. See [SAVE_FORMAT.md](SAVE_FORMAT.md).

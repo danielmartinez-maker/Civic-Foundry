@@ -294,5 +294,20 @@ export const PLANNING_RULES = Object.freeze({
   byRightIntensity: Object.freeze({ residential: 'medium', commercial: 'medium', industrial: 'high' } as const),
 });
 
+/**
+ * 7R.9 redevelopment safeguards at the unit level, on top of the V7 resident-level checks.
+ * Displaced renters receive months of posted rent as relocation assistance; owner-occupants are
+ * bought out above the asking price and their mortgages are paid off. Recent cases are kept for
+ * the housing panel.
+ */
+export const REDEVELOPMENT_RULES = Object.freeze({
+  /** Open homes elsewhere must cover displaced households by at least this multiple. */
+  relocationCoverage: 1,
+  assistanceMonths: 3,
+  buyoutPremium: 0.1,
+  casesKept: 24,
+});
+
+
 
 

@@ -130,8 +130,8 @@ def main() -> None:
           };
         }
         """)
-        assert save_reload["saveVersion"] == 18
-        assert save_reload["gameVersion"] == "0.18.0-planning"
+        assert save_reload["saveVersion"] == 19
+        assert save_reload["gameVersion"] == "0.19.0-redevelopment"
         assert save_reload["before"] == save_reload["after"]
 
         browser.close()

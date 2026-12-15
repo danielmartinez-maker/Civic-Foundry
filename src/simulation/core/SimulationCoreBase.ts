@@ -9,8 +9,9 @@ import type {
   PhysicalDevelopmentFeasibilityResult,
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
-import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
+import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSafeguards, type DisplacementCheck, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
 import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
+import { HOUSING_BAND_PROFILES } from "../housing/HousingEconomics.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
 import { BuildableEnvelopeSystem } from "../zoning/BuildableEnvelopeSystem.ts";
@@ -228,6 +229,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly developmentFinance = new DevelopmentFinanceBook();
   /** 7R.8: entitlements moving through concept, zoning, review and permit. */
   readonly planning = new PlanningPipeline();
+  /** 7R.9: unit-level redevelopment safeguards, relocation assistance and buyouts. */
+  readonly redevelopmentSafeguards = new RedevelopmentSafeguards();
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -877,6 +880,49 @@ export class SimulationCore extends LegacySimulationCore {
     return commitment ? this.planning.approval(commitment.awardId) : undefined;
   }
 
+  /** 7R.9: the displacement case settled for a building under redevelopment. */
+  displacementCaseAt(x: number, y: number) {
+    const commitment = this.commitmentAt(x, y);
+    return commitment ? this.redevelopmentSafeguards.caseFor(commitment.awardId) : undefined;
+  }
+
+  /**
+   * 7R.9: what redeveloping the occupied residential building on an award's lot would displace,
+   * and what the rest of the city's housing units can absorb. Undefined for a vacant lot.
+   */
+  displacementCheck(award: Readonly<{ lotId: string; definitionId: string }>): Readonly<{ buildingId: string; check: DisplacementCheck }> | undefined {
+    const existing = this.buildings.occupied().find((building) => building.lotId === award.lotId);
+    if (!existing || existing.zone !== "residential") return undefined;
+    const stocks = this.residentialUnitStock();
+    const target = stocks.find((stock) => stock.buildingId === existing.id);
+    if (!target) return undefined;
+    const lower = HOUSING_BAND_PROFILES.lower;
+    const affordableRent = lower.monthlyIncome * lower.maxHousingBurden;
+    let openHomesElsewhere = 0;
+    let affordableRentalsElsewhere = 0;
+    for (const stock of stocks) {
+      if (stock.buildingId === existing.id) continue;
+      openHomesElsewhere += stock.states.listed_for_rent + stock.states.listed_for_sale + stock.states.vacant;
+      const rent = this.housingTenureSnapshot.byBuilding[stock.buildingId]?.askingRent;
+      if (rent !== undefined && rent <= affordableRent) affordableRentalsElsewhere += stock.states.listed_for_rent;
+    }
+    const bands = this.housingRelocationSnapshot.byBand;
+    const renters = (bands.lower?.renterResidents ?? 0) + (bands.middle?.renterResidents ?? 0) + (bands.upper?.renterResidents ?? 0);
+    const replacementCapacity = BUILDING_DEFINITION_BY_ID[award.definitionId]?.residentCapacity;
+    return Object.freeze({
+      buildingId: existing.id,
+      check: Object.freeze({
+        displacedRenters: target.states.rented,
+        displacedOwners: target.states.owner_occupied,
+        replacementUnits: replacementCapacity === undefined ? Number.POSITIVE_INFINITY : Math.max(1, Math.round(replacementCapacity / REAL_ESTATE_RULES.residentsPerUnit)),
+        openHomesElsewhere,
+        affordableRentalsElsewhere,
+        lowerIncomeRenterShare: renters > 0 ? (bands.lower?.renterResidents ?? 0) / renters : 0,
+        lowerIncomeProtection: this.developmentPolicy.snapshot().lowerIncomeRelocationProtection,
+      }),
+    });
+  }
+
   protected override admitDevelopmentAwards(awards: DevelopmentAward[], opportunities: readonly DevelopmentFeasibilityResult[], marketInterestRate: number): DevelopmentAward[] {
     const admitted: DevelopmentAward[] = [];
     const tick = this.clock.tick;
@@ -889,6 +935,12 @@ export class SimulationCore extends LegacySimulationCore {
       const developer = this.developerMarket.getDeveloperState(award.developerId);
       if (!opportunity || !developer) {
         admitted.push(award);
+        continue;
+      }
+      // 7R.9: a residential redevelopment must pass the unit-level displacement safeguards.
+      const displacement = this.displacementCheck(award);
+      if (displacement && this.redevelopmentSafeguards.screen(displacement.check)) {
+        this.developerMarket.cancelProject(award.buildingId, 1);
         continue;
       }
       // 7R.8: no construction without an issued permit for this lot and building type.
@@ -908,6 +960,24 @@ export class SimulationCore extends LegacySimulationCore {
       });
       if (decision.admitted) {
         this.planning.startConstruction(award.lotId, award.definitionId, award.awardId, tick);
+        if (displacement) {
+          const economics = this.housingTenureSnapshot.byBuilding[displacement.buildingId];
+          const impliedPrice = economics?.impliedPurchasePrice ?? 0;
+          this.redevelopmentSafeguards.settle(
+            {
+              tick,
+              buildingId: displacement.buildingId,
+              awardId: award.awardId,
+              developerId: award.developerId,
+              displacedRenters: displacement.check.displacedRenters,
+              displacedOwners: displacement.check.displacedOwners,
+              postedRent: economics?.askingRent ?? 0,
+              askingPrice: this.propertyMarkets.listingView(displacement.buildingId, impliedPrice)?.askingPricePerUnit ?? impliedPrice,
+            },
+            this.realEstate,
+            this.mortgages,
+          );
+        }
         admitted.push(award);
       } else {
         this.planning.recordFinancingFailure();

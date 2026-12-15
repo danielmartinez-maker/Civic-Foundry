@@ -182,6 +182,20 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V19 and 7R redevelopment acceptance
+
+`tests/economy-integration.test.ts` covers the sixth 7R slice:
+
+- each safeguard blocks in turn: relocation capacity, lower-income protection and net loss of homes, and the protection policy scales the affordable rentals reserved;
+- a vacant building displaces no one;
+- settlement pays relocation aid and buyouts, pays off the building's mortgages and keeps the ledger balanced;
+- only the 24 most recent cases are kept;
+- forged records are rejected;
+- a live displacement check matches the building's unit stock, and the housing panel shows the safeguards;
+- Save V19 round-trips and continues identically, and V18 migrates with no cases.
+
+`tests/redevelopment-core-integration.test.ts` checks that each live redevelopment that starts was settled, that the inspector can find its case, and that the ledger balances.
+
 ## Save V18 and 7R planning acceptance
 
 `tests/economy-integration.test.ts` covers the fifth 7R slice:
@@ -277,8 +291,8 @@ Four existing live tests now allow for planning time before construction:
 Current default persistence is:
 
 ```text
-saveVersion: 18
-gameVersion: 0.18.0-planning
+saveVersion: 19
+gameVersion: 0.19.0-redevelopment
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

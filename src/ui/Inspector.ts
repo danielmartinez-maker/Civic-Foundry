@@ -243,6 +243,11 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
       developmentLines.push(
         `Approval: ${approval.variance ? 'variance granted' : 'by right'} · filed tick ${approval.filedTick} · permit tick ${approval.permitTick} · ${approval.permitTick - approval.filedTick} ticks in planning`,
       );
+    const displacement = core.displacementCaseAt(building.x, building.y);
+    if (displacement && displacement.displacedRenters + displacement.displacedOwners > 0)
+      developmentLines.push(
+        `Displacement: ${displacement.displacedRenters} renters given $${Math.round(displacement.assistance / 100).toLocaleString()} relocation aid · ${displacement.displacedOwners} owners bought out for $${Math.round(displacement.buyouts / 100).toLocaleString()}${displacement.loansRepaid > 0 ? ` · ${displacement.loansRepaid} mortgages repaid` : ''}`,
+      );
     const project = core.developmentProjectAt(building.x, building.y);
     if (project) {
       const terms = project.proForma;

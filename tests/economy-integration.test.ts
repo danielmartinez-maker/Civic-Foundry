@@ -109,7 +109,7 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 18); assert.equal(save.gameVersion,'0.18.0-planning');
+    assert.equal(save.saveVersion, 19); assert.equal(save.gameVersion,'0.19.0-redevelopment');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -364,7 +364,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 18); assert.equal(save.realEstate.transfers,1);
+    assert.equal(save.saveVersion, 19); assert.equal(save.realEstate.transfers,1);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -469,7 +469,7 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.ok(html.includes('Rental market')&&html.includes('Home sales'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 18); assert.equal(save.gameVersion,'0.18.0-planning');
+    assert.equal(save.saveVersion, 19); assert.equal(save.gameVersion,'0.19.0-redevelopment');
     assert.deepEqual(save.propertyMarkets,core.propertyMarkets.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -579,7 +579,7 @@ import { serializeCoreV15 } from '../src/save/save.ts';
     assert.ok(html.includes('Mortgages')&&html.includes('Loans turned down'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 18); assert.equal(save.gameVersion,'0.18.0-planning');
+    assert.equal(save.saveVersion, 19); assert.equal(save.gameVersion,'0.19.0-redevelopment');
     assert.deepEqual(save.mortgages,core.mortgages.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -694,7 +694,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal('developmentFinance' in new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}),false);
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 18); assert.equal(save.gameVersion,'0.18.0-planning');
+    assert.equal(save.saveVersion, 19); assert.equal(save.gameVersion,'0.19.0-redevelopment');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);
@@ -779,7 +779,7 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     assert.ok(html.includes('Planning applications')&&html.includes('Permits'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,18); assert.equal(save.gameVersion,'0.18.0-planning');
+    assert.equal(save.saveVersion, 19); assert.equal(save.gameVersion,'0.19.0-redevelopment');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(400); restored.step(400);
@@ -789,5 +789,84 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     assert.equal(migrated.planning.summary(migrated.clock.tick).filed,0,'no applications are invented');
     const forged=structuredClone(save) as unknown as {planning:unknown}; forged.planning='approved';
     assert.throws(()=>hydrateCore(forged),/planning must be an object/);
+  });
+}
+
+import { RedevelopmentSafeguards, redevelopmentBlock, type DisplacementCheck } from '../src/simulation/development/PropertyMarketSystem.ts';
+import { REDEVELOPMENT_RULES } from '../src/data/economy.ts';
+import { serializeCoreV18 } from '../src/save/save.ts';
+{
+  const check=(overrides:Partial<DisplacementCheck>={}):DisplacementCheck=>({displacedRenters:4,displacedOwners:2,replacementUnits:12,openHomesElsewhere:10,affordableRentalsElsewhere:4,lowerIncomeRenterShare:0.5,lowerIncomeProtection:1,...overrides});
+
+  test('7R.9 redevelopment safeguards check relocation room, affordable rentals and net homes',()=>{
+    assert.equal(redevelopmentBlock(check()),undefined);
+    assert.equal(redevelopmentBlock(check({displacedRenters:0,displacedOwners:0,openHomesElsewhere:0,replacementUnits:0})),undefined,'a vacant building displaces no one');
+    assert.equal(redevelopmentBlock(check({openHomesElsewhere:5})),'relocation-capacity');
+    assert.equal(redevelopmentBlock(check({affordableRentalsElsewhere:1})),'lower-income-protection');
+    assert.equal(redevelopmentBlock(check({affordableRentalsElsewhere:1,lowerIncomeProtection:0})),undefined,'without the protection policy lower-income renters are not reserved rentals');
+    assert.equal(redevelopmentBlock(check({affordableRentalsElsewhere:1,lowerIncomeProtection:0.5})),undefined,'half protection reserves half as many');
+    assert.equal(redevelopmentBlock(check({replacementUnits:5})),'net-loss-of-homes');
+    const safeguards=new RedevelopmentSafeguards();
+    assert.equal(safeguards.screen(check({openHomesElsewhere:0})),'relocation-capacity');
+    assert.equal(safeguards.screen(check()),undefined);
+    assert.equal(safeguards.summary().blocked['relocation-capacity'],1);
+  });
+
+  test('7R.9 displaced renters get relocation aid, owners are bought out and their mortgages repaid',()=>{
+    const ledger=new RealEstateRegistry(); const mortgages=new MortgageBook();
+    mortgages.cycle({tick:0,marketRate:0.045,sales:[{buildingId:'b1',units:2,pricePerUnit:100_000*100}],ownedHomes:new Map([['b1',2]]),buyerMix:{lower:0,middle:1,upper:0},ledger});
+    assert.equal(mortgages.summary().activeLoans,2);
+    const safeguards=new RedevelopmentSafeguards();
+    safeguards.settle({tick:10,buildingId:'b1',awardId:'award:1',developerId:'developer:a',displacedRenters:3,displacedOwners:2,postedRent:900,askingPrice:100_000},ledger,mortgages);
+    const record=safeguards.caseFor('award:1')!;
+    assert.equal(record.assistance,3*900*REDEVELOPMENT_RULES.assistanceMonths*100);
+    assert.equal(record.buyouts,Math.round(2*100_000*(1+REDEVELOPMENT_RULES.buyoutPremium)*100));
+    assert.equal(record.loansRepaid,2);
+    assert.equal(mortgages.summary().activeLoans,0); assert.equal(mortgages.outstandingCents(),0);
+    assert.equal(ledger.ledgerTotalCents(),0,'the property ledger stays balanced');
+    assert.equal(ledger.kindOf('developer:a'),'developer');
+    const summary=safeguards.summary();
+    assert.deepEqual([summary.approved,summary.displacedRenters,summary.displacedOwners],[1,3,2]);
+    assert.equal(summary.assistancePaid,record.assistance/100); assert.equal(summary.buyoutsPaid,record.buyouts/100);
+    // Only the most recent cases are kept.
+    for(let index=0;index<REDEVELOPMENT_RULES.casesKept+3;index++)safeguards.settle({tick:20+index,buildingId:`b${index+2}`,awardId:`award:${index+2}`,developerId:'developer:a',displacedRenters:1,displacedOwners:0,postedRent:500,askingPrice:0},ledger,mortgages);
+    assert.equal(safeguards.caseFor('award:1'),undefined);
+    assert.equal(safeguards.latestCase()!.awardId,`award:${REDEVELOPMENT_RULES.casesKept+4}`);
+    assert.equal(safeguards.snapshot().cases.length,REDEVELOPMENT_RULES.casesKept);
+    assert.equal(ledger.ledgerTotalCents(),0);
+    const restored=new RedevelopmentSafeguards(); restored.restore(structuredClone(safeguards.snapshot()));
+    assert.deepEqual(restored.snapshot(),safeguards.snapshot());
+    const negative=structuredClone(safeguards.snapshot()) as unknown as {assistancePaid:number}; negative.assistancePaid=-1;
+    assert.throws(()=>new RedevelopmentSafeguards().restore(negative as never),/assistance/);
+    const counts=structuredClone(safeguards.snapshot()) as unknown as {approved:number}; counts.approved=0;
+    assert.throws(()=>new RedevelopmentSafeguards().restore(counts as never),/counts/);
+  });
+
+  test('7R.9 live displacement checks read unit stock; saves as V19 and V18 migrates with no cases',()=>{
+    const core=buildBoundaryConnectedMixedUseCity();
+    const occupiedHome=()=>core.buildings.occupied().find((building)=>building.zone==='residential'&&core.residentialUnitStock().some((stock)=>stock.buildingId===building.id));
+    for(let ticks=0;ticks<600&&!occupiedHome();ticks+=20)core.step(20);
+    const home=occupiedHome();
+    assert.ok(home,'the city has an occupied home');
+    const result=core.displacementCheck({lotId:home.lotId,definitionId:'residential_apartment'})!;
+    const stock=core.residentialUnitStock().find((item)=>item.buildingId===result.buildingId)!;
+    assert.equal(result.check.displacedRenters,stock.states.rented);
+    assert.equal(result.check.displacedOwners,stock.states.owner_occupied);
+    assert.ok(result.check.replacementUnits>0);
+    assert.equal(core.displacementCheck({lotId:'lot:nowhere',definitionId:'residential_apartment'}),undefined,'a vacant lot displaces no one');
+    const html=new LandHousingPanel().render(core.landHousingMarketSnapshot,core.housingChoiceSnapshot,core.housingTenureSnapshot,core.housingRelocationSnapshot,core.redevelopmentPressureSnapshot,core.redevelopmentExecutionSnapshot,{...core.realEstate.summary(),units:core.residentialUnitStock(),owners:core.realEstate.kindCounts(),redevelopment:core.redevelopmentSafeguards.summary()});
+    assert.ok(html.includes('Redevelopment safeguards')&&html.includes('Displacement'));
+
+    const save=serializeCore(core);
+    assert.equal(save.saveVersion,19);
+    const restored=hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored),save);
+    core.step(200); restored.step(200);
+    assert.deepEqual(serializeCore(restored),serializeCore(core));
+
+    const migrated=hydrateCore(structuredClone(serializeCoreV18(core)));
+    assert.equal(migrated.redevelopmentSafeguards.summary().approved,0,'no displacement cases are invented');
+    const forged=structuredClone(save) as unknown as {redevelopmentSafeguards:unknown}; forged.redevelopmentSafeguards=7;
+    assert.throws(()=>hydrateCore(forged),/redevelopmentSafeguards must be an object/);
   });
 }
