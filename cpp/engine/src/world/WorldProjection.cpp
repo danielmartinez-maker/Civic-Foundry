@@ -143,7 +143,7 @@ Result<void> appendValue(json_object* value, std::string_view key, std::string_v
         }
         case json_type_object: {
             std::vector<std::string> keys;
-            json_object_object_foreach(value, name, child) { (void)child; keys.emplace_back(name); }
+            json_object_object_foreach(value, raw_key, raw_child) { (void)raw_child; keys.emplace_back(raw_key); }
             std::sort(keys.begin(), keys.end(), keyLess);
             out.push_back('{');
             bool first = true;
