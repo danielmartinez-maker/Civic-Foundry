@@ -90,7 +90,7 @@ Respect the authority model documented in `docs/ARCHITECTURE.md`.
 
 - `WorldFoundation` is the sole physical/geographic authority.
 - `CadastralGraph` is the canonical legal-land authority; `LotSystem` is only its derived compatibility facade.
-- Save V20 is the current persistence envelope as of this writing (the complete prior envelope plus `households`). The current save version is defined by `serializeCore` in `src/save/save.ts` — read the number there rather than trusting prose, and never repurpose an existing version.
+- The current save version is defined by `serializeCore` in `src/save/save.ts` — read the number there rather than trusting prose, and never repurpose an existing version.
 - Parcel zoning, envelopes, massing, lifecycle, renovation, highest-and-best-use, property holdings, and site assembly are owned by the Urban Fabric systems on the live core (`BuildableEnvelopeSystem`, `ZoningComplianceSystem`, `BuildingMassingSystem`, `BuildingLifecycleSystem`, `RenovationSystem`, `HighestBestUseSystem`, `PropertyMarketSystem`, `SiteAssemblySystem`), with `CadastralRuntimeMutationService` as the cross-domain land-transaction boundary.
 - `Transportation3RRuntime` is the transportation authority of the live core; the frozen V7 oracle keeps legacy transportation.
 - `CivicInstitutionSystem` is the service-operations authority of the live core; the frozen V7 oracle keeps funding-only services.
