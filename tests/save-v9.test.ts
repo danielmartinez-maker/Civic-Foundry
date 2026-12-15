@@ -5,7 +5,7 @@ import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { hydrateCoreV9, serializeCoreV10, serializeCoreV9 } from '../src/save/saveV9.ts';
-import { deriveParkingFacilities } from '../src/simulation/transportation/TransportNetworkStore.ts';
+import { deriveParkingFacilities, validateTransportation3R } from '../src/simulation/transportation/TransportNetworkStore.ts';
 import { serializeCoreV8 } from '../src/save/saveV8.ts';
 import { CadastralGraph } from '../src/world/cadastre/CadastralGraph.ts';
 import { CadastralMutationSystem } from '../src/world/cadastre/CadastralMutationSystem.ts';
@@ -486,21 +486,68 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assertCorruptRejected(core, emptyDestination, valid, "facility with empty destinationId");
   });
 
-  test("Save V21 rejects an incident referencing a nonexistent segment or lane", () => {
+  // Maintainer ruling, superseding the original #177 expectation that
+  // these payloads throw: pre-fix saves legitimately contain active
+  // incidents whose road was demolished before network-rebuild
+  // reconciliation existed, so hydration ends such an incident and keeps
+  // it as history instead of rejecting the save. Genuinely corrupt
+  // payloads (duplicate incident ids, malformed numbers, bad control
+  // types, null routing values, parking errors, ...) still throw; see
+  // the tests below, which keep their atomicity assertions.
+  test("Save V21 cleans up an active incident referencing a nonexistent segment or lane instead of rejecting it", () => {
     const core = transportationCore();
     const valid = serializeCore(core);
+    const beforeCore = JSON.stringify(serializeCore(core));
+
+    const assertCleanedUp = (payload: unknown, label: string) => {
+      const restored = hydrateCore(payload);
+      const snapshot = restored.transportation3R.incidents.snapshot();
+      const incident = snapshot.incidents.find((item) => item.id === "incident:v10");
+      assert.ok(incident, `${label}: cleaned-up incident is kept as ended history`);
+      assert.equal(incident.endTick, snapshot.currentTick, `${label}: incident ends at the snapshot tick`);
+      assert.equal(
+        restored.transportation3R.incidents.active().some((item) => item.id === "incident:v10"),
+        false,
+        `${label}: incident is no longer active`,
+      );
+      assert.doesNotThrow(
+        () =>
+          validateTransportation3R({
+            tick: restored.clock.tick,
+            network: restored.transportation3R.networkSnapshot(),
+            intersections: restored.transportation3R.intersections.snapshot(),
+            dynamicRouting: restored.transportation3R.dynamicRouting.snapshot(),
+            parking: restored.transportation3R.parking.snapshot(),
+            incidents: restored.transportation3R.incidents.snapshot(),
+          }),
+        `${label}: restored core passes validateTransportation3R`,
+      );
+    };
 
     const missingSegment = jsonClone(valid);
     const segmentIncident = missingSegment.transportation3R.incidents.incidents[0];
     assert.ok(segmentIncident);
     (segmentIncident as { segmentId: unknown }).segmentId = "s:legacy:missing";
-    assertCorruptRejected(core, missingSegment, valid, "incident references missing segment");
+    assertCleanedUp(missingSegment, "incident references missing segment");
 
     const missingLane = jsonClone(valid);
     const laneIncident = missingLane.transportation3R.incidents.incidents[0];
     assert.ok(laneIncident);
     (laneIncident as { laneIds: unknown }).laneIds = ["l:legacy:missing"];
-    assertCorruptRejected(core, missingLane, valid, "incident references missing lane");
+    assertCleanedUp(missingLane, "incident references missing lane");
+
+    // Cleanup is not a rejection, but it must still be atomic: it does not
+    // mutate a pre-existing core, and the valid save still loads afterwards.
+    assert.equal(
+      JSON.stringify(serializeCore(core)),
+      beforeCore,
+      "cleanup hydration mutated the pre-existing core",
+    );
+    assert.deepEqual(
+      serializeCore(hydrateCore(jsonClone(valid))),
+      valid,
+      "valid save must still load after a cleanup hydration",
+    );
   });
 
   test("Save V21 rejects a duplicate incident id", () => {
