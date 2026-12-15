@@ -1,9 +1,40 @@
-# Save Format — V19
+# Save Format — V20
 
 Current canonical persistence envelope:
 
-- `saveVersion: 19`
-- `gameVersion: "0.19.0-redevelopment"`
+- `saveVersion: 20`
+- `gameVersion: "0.20.0-households"`
+
+Save V20 is the households (Phase 8 slice 1) format. It is the complete V19 envelope plus one authoritative `households` field. Save V19 remains the explicit redevelopment format.
+
+## Households V20 additions
+
+```ts
+households: {
+  cohorts: Array<{                              // sorted by building, band, tenure and type
+    buildingId: string                          // the home the housing system placed them in
+    band: 'lower' | 'middle' | 'upper'
+    tenure: 'renter' | 'owner'
+    type: 'young_single' | 'single' | 'couple' | 'family' | 'single_parent' | 'senior_single' | 'senior_couple'
+    households: number                          // weight: how many such households, > 0
+    savings: number                             // cents per household
+    debt: number                                // cents per household
+  }>
+  formedHouseholds: number                      // households that have arrived, weighted
+  lastSettledTick: number                       // last monthly settlement, -1 before the first
+}
+```
+
+- **Membership (8.1).** Each household type has a fixed membership by age group: children (0-17), youth (18-24), adults (25-64) and seniors (65+). A family has two adults and two children, a single parent one adult and one and a half children, and a senior couple two seniors. People are not stored. Their age, education (by income band) and activity (school, work, looking for work, retired) are derived from household membership and the city's employment rate.
+- **Following housing.** Every tick, each building's households are brought in line with the residents the housing system placed there, by income band and tenure. New residents arrive as their band's mix of household types, with savings of the band's savings months of income. Residents leaving take a proportional share of every household type there. Household members always equal the housed residents.
+- **Money.** Every 50 ticks is one month. Each household earns its band's income: working households earn 35% of it with nobody employed, rising to all of it at full employment, and senior households earn 60% as a pension. Living costs take a band share of that income, and the household pays the building's posted rent or its owner cost. A surplus repays debt first and then goes to savings. A shortfall draws savings down and then becomes debt.
+- **Validation.** Unknown bands, tenures or household types, non-positive weights, negative or non-integer money, and duplicate cohorts fail the load.
+
+### V19 → V20 migration
+
+Loading V19 or older forms households from the residents already placed in each building, as new arrivals of their income band with starting savings.
+
+## Redevelopment V19 additions
 
 Save V19 is the redevelopment (7R slice 6) format. It is the complete V18 envelope plus one authoritative `redevelopmentSafeguards` field. Save V18 remains the explicit planning format.
 

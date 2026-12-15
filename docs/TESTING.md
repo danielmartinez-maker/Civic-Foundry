@@ -182,6 +182,23 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V20 and Phase 8 household acceptance
+
+`tests/city-foundation.test.ts` covers the household registry:
+
+- households form in the band's mix of types and hold exactly the residents placed;
+- everyone has one age group and one activity;
+- leaving residents take a proportional share of every household, and arrivals blend savings;
+- households emptied by housing leave;
+- households short of money draw savings down, borrow, then repay;
+- snapshots round-trip and forged ones are rejected.
+
+`tests/economy-integration.test.ts` checks the live city:
+
+- households follow housing every tick, and the panel and inspector show them;
+- Save V20 round-trips and continues identically;
+- V19 migration forms households from the placed residents.
+
 ## Save V19 and 7R redevelopment acceptance
 
 `tests/economy-integration.test.ts` covers the sixth 7R slice:
@@ -291,8 +308,8 @@ Four existing live tests now allow for planning time before construction:
 Current default persistence is:
 
 ```text
-saveVersion: 19
-gameVersion: 0.19.0-redevelopment
+saveVersion: 20
+gameVersion: 0.20.0-households
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

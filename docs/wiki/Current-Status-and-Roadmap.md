@@ -113,6 +113,18 @@ All six 6R slices are in place and awaiting the phase acceptance review.
 
 Still to come: posting construction finance to the property ledger. Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
 
+### 8 — Households & People
+**In progress.** The first slice is implemented in the live core:
+
+- Households (8.1): residents live in weighted household cohorts: young singles, singles, couples, families, single parents, single seniors and senior couples, in each income band's own mix. Households follow the housing system's placements every tick, so their members always equal the housed residents. People are derived by age group, education and activity (school, work, looking for work, retired), and households keep cars by income. Each month households earn, pay living and housing costs, and save or borrow.
+- Save V20 forms households from the placed residents when it migrates an older save.
+
+Still to come, from the Phase 8 design:
+
+- life-cycle events: aging, birth, schooling and graduation, retirement and death;
+- household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
+- demographics driving housing, labor, service and travel demand.
+
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for signal timing and per-street curb regulation.
 
 ## Long-range sequence

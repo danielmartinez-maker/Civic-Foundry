@@ -308,6 +308,52 @@ export const REDEVELOPMENT_RULES = Object.freeze({
   casesKept: 24,
 });
 
+/** 8.1 household types, from a young single to a senior couple. */
+export const HOUSEHOLD_TYPES = Object.freeze(['young_single', 'single', 'couple', 'family', 'single_parent', 'senior_single', 'senior_couple'] as const);
+export type HouseholdType = (typeof HOUSEHOLD_TYPES)[number];
+/** 8.1 age groups: children (0-17), youth (18-24), adults (25-64) and seniors (65+). */
+export const AGE_GROUPS = Object.freeze(['child', 'youth', 'adult', 'senior'] as const);
+export type AgeGroup = (typeof AGE_GROUPS)[number];
+export const EDUCATION_LEVELS = Object.freeze(['basic', 'secondary', 'tertiary'] as const);
+export type EducationLevel = (typeof EDUCATION_LEVELS)[number];
+type ByBand<T> = Readonly<Record<'lower' | 'middle' | 'upper', T>>;
 
-
-
+/**
+ * 8.1 households and people. Each household type has a fixed membership by age group; each
+ * income band has its own mix of household types and adult education. Household finances
+ * settle every 50 ticks as one month.
+ */
+export const HOUSEHOLD_RULES = Object.freeze({
+  cadenceTicks: 50,
+  members: Object.freeze({
+    young_single: Object.freeze({ child: 0, youth: 1, adult: 0, senior: 0 }),
+    single: Object.freeze({ child: 0, youth: 0, adult: 1, senior: 0 }),
+    couple: Object.freeze({ child: 0, youth: 0, adult: 2, senior: 0 }),
+    family: Object.freeze({ child: 2, youth: 0, adult: 2, senior: 0 }),
+    single_parent: Object.freeze({ child: 1.5, youth: 0, adult: 1, senior: 0 }),
+    senior_single: Object.freeze({ child: 0, youth: 0, adult: 0, senior: 1 }),
+    senior_couple: Object.freeze({ child: 0, youth: 0, adult: 0, senior: 2 }),
+  }) as Readonly<Record<HouseholdType, Readonly<Record<AgeGroup, number>>>>,
+  /** Share of households of each type, by income band. */
+  typeMix: Object.freeze({
+    lower: Object.freeze({ young_single: 0.14, single: 0.18, couple: 0.1, family: 0.18, single_parent: 0.16, senior_single: 0.14, senior_couple: 0.1 }),
+    middle: Object.freeze({ young_single: 0.1, single: 0.16, couple: 0.18, family: 0.28, single_parent: 0.08, senior_single: 0.08, senior_couple: 0.12 }),
+    upper: Object.freeze({ young_single: 0.06, single: 0.14, couple: 0.22, family: 0.32, single_parent: 0.04, senior_single: 0.08, senior_couple: 0.14 }),
+  }) as ByBand<Readonly<Record<HouseholdType, number>>>,
+  /** Highest education of youth, adults and seniors, by income band. */
+  education: Object.freeze({
+    lower: Object.freeze({ basic: 0.5, secondary: 0.4, tertiary: 0.1 }),
+    middle: Object.freeze({ basic: 0.2, secondary: 0.5, tertiary: 0.3 }),
+    upper: Object.freeze({ basic: 0.05, secondary: 0.35, tertiary: 0.6 }),
+  }) as ByBand<Readonly<Record<EducationLevel, number>>>,
+  /** Share of youth still in education rather than the labor force. */
+  youthStudentShare: 0.35,
+  /** Share of income spent on everything but housing. */
+  livingCostShare: Object.freeze({ lower: 0.55, middle: 0.5, upper: 0.4 }) as ByBand<number>,
+  /** Working households earn this share of their band's income with nobody employed, rising to all of it at full employment. */
+  unemployedIncomeShare: 0.35,
+  /** Senior households live on this share of their band's income. */
+  pensionShare: 0.6,
+  /** Most cars a household keeps, before income-band car ownership. */
+  maxVehiclesPerHousehold: 2,
+});

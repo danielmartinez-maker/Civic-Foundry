@@ -12,6 +12,7 @@ import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
 import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSafeguards, type DisplacementCheck, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
 import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
 import { HOUSING_BAND_PROFILES } from "../housing/HousingEconomics.ts";
+import { HouseholdRegistry } from "../population/PopulationSystem.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
 import { BuildableEnvelopeSystem } from "../zoning/BuildableEnvelopeSystem.ts";
@@ -231,6 +232,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly planning = new PlanningPipeline();
   /** 7R.9: unit-level redevelopment safeguards, relocation assistance and buyouts. */
   readonly redevelopmentSafeguards = new RedevelopmentSafeguards();
+  /** 8.1: the city's residents as weighted household cohorts. */
+  readonly households = new HouseholdRegistry();
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -837,6 +840,36 @@ export class SimulationCore extends LegacySimulationCore {
       buyerMix: { lower: bands.lower?.ownerResidents ?? 0, middle: bands.middle?.ownerResidents ?? 0, upper: bands.upper?.ownerResidents ?? 0 },
       ledger: this.realEstate,
     });
+  }
+
+  /** 8.1: the share of the labor force in work, 1 before anyone is looking. */
+  employmentRate(): number {
+    const { employed, workforce } = this.employmentSnapshot;
+    return workforce > 0 ? Math.min(1, employed / workforce) : 1;
+  }
+
+  /** 8.1: households follow the residents the housing system has placed. */
+  reconcileHouseholds(): void {
+    this.households.reconcile(this.housingRelocation.allocationsView());
+  }
+
+  /** 8.1: one month of household income, living costs and housing costs. */
+  settleHouseholds(): void {
+    const tenure = this.housingTenureSnapshot.byBuilding;
+    this.households.settleMonth({
+      tick: this.clock.tick,
+      employmentRate: this.employmentRate(),
+      housingCost: (buildingId, kind) => {
+        const economics = tenure[buildingId];
+        if (!economics) return 0;
+        return kind === "renter" ? this.postedAskingRent(buildingId, economics.askingRent) : economics.monthlyOwnerCost;
+      },
+    });
+  }
+
+  /** 8.1: the city's people, derived from household membership. */
+  peopleSummary() {
+    return this.households.summary(this.employmentRate(), TRAVELER_RULES.carOwnership);
   }
 
   /** The owner of a residential building's parcel, registered if it is not yet. */
