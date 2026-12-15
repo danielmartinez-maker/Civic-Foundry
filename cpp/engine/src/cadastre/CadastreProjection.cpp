@@ -2,6 +2,7 @@
 #include <civic/core/Utf16Ordinal.hpp>
 #include <civic/world/WorldProjection.hpp>
 #include "../projection/CanonicalJson.hpp"
+#include "CadastreGeometry.hpp"
 #include <json-c/json.h>
 
 #include <algorithm>
@@ -183,6 +184,12 @@ Result<void> transform(json_object* item, std::string_view section) {
     return {};
 }
 } // namespace
+
+namespace civic::projection_detail {
+Result<void> canonicalCadastreRing(json_object* object, const char* name) {
+    return ring(object, name);
+}
+}
 
 namespace civic {
 Result<std::string> projectCadastre(json_object* snapshot) {
