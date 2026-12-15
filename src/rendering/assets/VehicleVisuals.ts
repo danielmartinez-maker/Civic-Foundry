@@ -1,6 +1,7 @@
 import type { AssetOrientation } from './AssetTypes.ts';
 import type { QuarterTurn } from '../isometric/IsometricProjection.ts';
-import { stableHash32 } from './VariantSelector.ts';
+import { artVariantKey, PASS_A_STYLE_COUNT } from './PassAAssetManifest.ts';
+import { stableHash32, visualHash32 } from './VariantSelector.ts';
 
 export function vehicleOrientationFromWorldDelta(dx: number, dy: number, cameraTurn: QuarterTurn): AssetOrientation {
   let base: AssetOrientation;
@@ -9,20 +10,27 @@ export function vehicleOrientationFromWorldDelta(dx: number, dy: number, cameraT
   return ((base + cameraTurn) % 4) as AssetOrientation;
 }
 
-export function privateVehicleVariantKey(vehicleId: string): 'vehicle_sedan_01' | 'vehicle_suv_01' {
-  return stableHash32(vehicleId) % 3 === 0 ? 'vehicle_suv_01' : 'vehicle_sedan_01';
+function vehicleLook(base: string, vehicleId?: string): string {
+  return artVariantKey(base, vehicleId === undefined ? 0 : visualHash32(`vehicle|${vehicleId}`) % PASS_A_STYLE_COUNT);
 }
 
-export function serviceVehicleVariantKey(type: string): string {
-  if (type === 'fire_engine') return 'vehicle_fire_engine_01';
-  if (type === 'ambulance') return 'vehicle_ambulance_01';
-  if (type === 'patrol_car') return 'vehicle_police_01';
-  return 'vehicle_garbage_truck_01';
+export function privateVehicleVariantKey(vehicleId: string): string {
+  return vehicleLook(stableHash32(vehicleId) % 3 === 0 ? 'vehicle_suv_01' : 'vehicle_sedan_01', vehicleId);
 }
 
-export function transitVehicleVariantKey(mode: string): string | null {
-  if (mode === 'bus') return 'vehicle_bus_01';
-  if (mode === 'brt') return 'vehicle_brt_01';
-  if (mode === 'tram') return 'vehicle_tram_01';
+export function serviceVehicleVariantKey(type: string, vehicleId?: string): string {
+  const base = type === 'fire_engine' ? 'vehicle_fire_engine_01' : type === 'ambulance' ? 'vehicle_ambulance_01'
+    : type === 'patrol_car' ? 'vehicle_police_01' : 'vehicle_garbage_truck_01';
+  return vehicleLook(base, vehicleId);
+}
+
+export function transitVehicleVariantKey(mode: string, vehicleId?: string): string | null {
+  if (mode === 'bus' || mode === 'brt' || mode === 'tram') return vehicleLook(`vehicle_${mode}_01`, vehicleId);
   return null;
+}
+
+export function freightVehicleVariantKey(vehicleId: string, vehicleWeight: number): string {
+  const base = vehicleWeight >= 4 ? 'vehicle_freight_truck_01'
+    : vehicleWeight >= 2 ? 'vehicle_box_truck_01' : 'vehicle_delivery_van_01';
+  return vehicleLook(base, vehicleId);
 }

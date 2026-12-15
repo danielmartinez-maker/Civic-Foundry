@@ -32,6 +32,9 @@ export function definitionForBuilding(building: Pick<Building, 'definitionId' | 
 export class BuildingSystem {
   private readonly buildings = new Map<string, Building>();
   private readonly buildingsV2 = new Map<string, BuildingV2>();
+  private legacyRevisionValue = 0;
+
+  get legacyRevision(): number { return this.legacyRevisionValue; }
 
   startDevelopment(tick: number, lot: Lot, award: DevelopmentAward): Building {
     if (!Number.isInteger(tick) || tick < 0) throw new Error('tick must be a non-negative integer');
@@ -40,6 +43,7 @@ export class BuildingSystem {
 
     const building = this.buildingFromAward(tick, lot, award, definition);
     this.buildings.set(lot.id, building);
+    this.legacyRevisionValue++;
     return { ...building };
   }
 
@@ -65,12 +69,16 @@ export class BuildingSystem {
     const replacement = this.buildingFromAward(tick, lot, award, definition);
     const removed = { ...existing };
     this.buildings.set(lot.id, replacement);
+    this.legacyRevisionValue++;
     return { removed, replacement: { ...replacement } };
   }
 
   tick(tick: number): void {
     for (const building of this.buildings.values()) {
-      if (building.status === 'construction' && tick >= building.completionTick) building.status = 'occupied';
+      if (building.status === 'construction' && tick >= building.completionTick) {
+        building.status = 'occupied';
+        this.legacyRevisionValue++;
+      }
     }
   }
 
@@ -88,6 +96,7 @@ export class BuildingSystem {
     for (const [lotId, building] of this.buildings.entries()) {
       if (building.x === x && building.y === y) {
         this.buildings.delete(lotId);
+        this.legacyRevisionValue++;
         return { ...building };
       }
     }
@@ -111,6 +120,7 @@ export class BuildingSystem {
   }
 
   restore(buildings: readonly Building[]): void {
+    this.legacyRevisionValue++;
     this.buildings.clear();
     for (const building of buildings) this.buildings.set(building.lotId, { ...building });
   }

@@ -81,6 +81,58 @@ def main() -> None:
         assert metrics["turn"] == 0
         assert metrics["diagnostics"] == []
 
+        # Direct edits on a paused city still invalidate the right retained layer.
+        cache = page.evaluate("""async () => {
+          const {core, renderer} = window.__civicApp;
+          const settle = () => new Promise(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          const before = renderer.debugSceneStats();
+          await settle();
+          const idle = renderer.debugSceneStats();
+          core.paintZone([{x:2,y:2}], 'industrial');
+          await settle();
+          const zoned = renderer.debugSceneStats();
+          core.zoning.clear(2, 2);
+          renderer.pan(-9000, 0);
+          await settle();
+          const offscreen = renderer.debugSceneStats();
+          renderer.pan(9000, 0);
+          await settle();
+          return {before, idle, zoned, offscreen, returned: renderer.debugSceneStats()};
+        }""")
+        assert cache["idle"]["renderedFrames"] == cache["before"]["renderedFrames"], cache
+        assert 0 < cache["before"]["visibleTerrainChunks"] <= cache["before"]["terrainChunks"], cache
+        assert cache["zoned"]["zoningRebuilds"] == cache["before"]["zoningRebuilds"] + 1, cache
+        assert cache["zoned"]["objectRebuilds"] == cache["before"]["objectRebuilds"], cache
+        assert cache["offscreen"]["visibleTerrainChunks"] == 0, cache
+        assert cache["returned"]["visibleTerrainChunks"] == cache["before"]["visibleTerrainChunks"], cache
+        assert cache["returned"]["terrainRebuilds"] == cache["before"]["terrainRebuilds"], cache
+
+        construction = page.evaluate("""async () => {
+          const {core, renderer} = window.__civicApp;
+          const settle = () => new Promise(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          core.buildings.restore([{
+            id: 'smoke:construction', lotId: 'smoke:lot', x: 2, y: 2,
+            definitionId: 'residential_apartment', zone: 'residential',
+            status: 'construction', constructionStartedTick: 0, completionTick: 100
+          }]);
+          await settle();
+          const count = () => renderer.debugSceneStats().objectRebuilds;
+          const site = count();
+          core.clock.restore(14, 0);
+          await settle();
+          const stillSite = count();
+          core.clock.restore(15, 0);
+          await settle();
+          const foundation = count();
+          core.buildings.restore([]);
+          core.clock.restore(0, 0);
+          return {site, stillSite, foundation};
+        }""")
+        assert construction["site"] == construction["stillSite"], construction
+        assert construction["foundation"] == construction["site"] + 1, construction
+
         page.locator('[data-testid="tool-zone-residential"]').click()
         x, y = page_point(page, 6, 6)
         page.mouse.click(x, y)

@@ -64,6 +64,9 @@ export class UtilitySystem {
   private readonly externallyOccupied: (x: number, y: number) => boolean;
   private readonly facilities: UtilityFacility[] = [];
   private nextId = 1;
+  private facilityRevisionValue = 0;
+
+  get facilityRevision(): number { return this.facilityRevisionValue; }
 
   constructor(terrain: TerrainGrid, roads: RoadSystem, externallyOccupied: (x: number, y: number) => boolean = () => false) {
     this.terrain = terrain;
@@ -79,6 +82,7 @@ export class UtilitySystem {
     const components = buildRoadComponentIndex(this.roads);
     if (components.adjacentComponents(x, y).length === 0) return { ok: false, cost: definition.constructionCost, reason: 'road access required' };
     if (!treasury.tryDebit(definition.constructionCost, `Build ${type}`)) return { ok: false, cost: definition.constructionCost, reason: 'insufficient funds' };
+    this.facilityRevisionValue++;
     this.facilities.push({ id: `utility:${this.nextId++}`, type, x, y });
     return { ok: true, cost: definition.constructionCost };
   }
@@ -96,6 +100,7 @@ export class UtilitySystem {
   }
 
   restore(facilities: readonly UtilityFacility[], nextId: number): void {
+    this.facilityRevisionValue++;
     this.facilities.length = 0;
     this.facilities.push(...facilities.map((facility) => ({ ...facility })));
     this.nextId = Math.max(1, Math.floor(nextId));

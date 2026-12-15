@@ -376,11 +376,17 @@ export class TransitFleetSystem {
   private contractCapacity: number = TRANSIT_FLEET_RULES.contractUnits;
   private nextDepotId = 1;
   private nextUnitId = 1;
+  private depotRevisionValue = 0;
   revision = 0;
+
+  get depotRevision(): number {
+    return this.depotRevisionValue;
+  }
 
   addDepot(type: TransitDepotType, x: number, y: number): string {
     const id = `transit-depot:${this.nextDepotId++}`;
     this.depots.set(id, Object.freeze({ id, type, x, y }));
+    this.depotRevisionValue++;
     this.revision++;
     return id;
   }
@@ -876,6 +882,7 @@ export class TransitFleetSystem {
         throw new Error("invalid transit arrival record");
       lastArrivals.set(entry.key, entry.tick);
     }
+    this.depotRevisionValue++;
     this.depots.clear();
     for (const [id, depot] of depots) this.depots.set(id, depot);
     this.units.clear();

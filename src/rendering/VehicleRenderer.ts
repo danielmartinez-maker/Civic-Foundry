@@ -6,6 +6,7 @@ import { SpritePainter } from './assets/SpritePainter.ts';
 import type { AssetOrientation } from './assets/AssetTypes.ts';
 import { resolveVariantEntry } from './assets/VariantSelector.ts';
 import {
+  freightVehicleVariantKey,
   privateVehicleVariantKey,
   serviceVehicleVariantKey,
   transitVehicleVariantKey,
@@ -90,7 +91,7 @@ export function vehicleCommands(core: SimulationCore, assets: AssetQuerySource, 
     const to = edge ? graph.getNode(edge.to) : undefined;
     push(
       `service:${vehicle.id}`,
-      serviceVehicleVariantKey(vehicle.vehicleType),
+      serviceVehicleVariantKey(vehicle.vehicleType, vehicle.id),
       location.x, location.y,
       from && to ? to.x - from.x : 1, from && to ? to.y - from.y : 0,
       { kind: 'vehicle', color: '#56cfe1', radius: 3.2 },
@@ -100,7 +101,7 @@ export function vehicleCommands(core: SimulationCore, assets: AssetQuerySource, 
 
   for (const vehicle of core.mobility.vehicles.listVehicles()) {
     if (vehicle.state === 'out_of_service' || vehicle.mode === 'metro') continue;
-    const variantKey = transitVehicleVariantKey(vehicle.mode);
+    const variantKey = transitVehicleVariantKey(vehicle.mode, vehicle.id);
     if (!variantKey) continue;
     const location = locateTransitVehicle(vehicle, core.transit, graph, travelTicks);
     if (!location) continue;
@@ -137,7 +138,7 @@ export function vehicleCommands(core: SimulationCore, assets: AssetQuerySource, 
     if (!from || !to) continue;
     push(
       `freight:${vehicle.id}`,
-      'vehicle_freight_truck_01',
+      freightVehicleVariantKey(vehicle.id, vehicle.shipment.vehicleWeight),
       location.x, location.y,
       to.x - from.x, to.y - from.y,
       { kind: 'vehicle', color: '#f0a35e', radius: 3.8 },

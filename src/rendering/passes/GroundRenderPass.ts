@@ -3,7 +3,8 @@ import { AssetRegistry } from '../assets/AssetRegistry.ts';
 import type { AssetManifestEntry } from '../assets/AssetTypes.ts';
 import { roadConnectivityMask, rotateRoadMask } from '../assets/RoadAutotile.ts';
 import { SpritePainter } from '../assets/SpritePainter.ts';
-import { selectCoordinateVariantEntry } from '../assets/VariantSelector.ts';
+import { artVariantKey, PASS_A_STYLE_COUNT } from '../assets/PassAAssetManifest.ts';
+import { selectCoordinateVariantEntry, visualHash32 } from '../assets/VariantSelector.ts';
 import { IsometricCamera } from '../isometric/IsometricCamera.ts';
 import { isProjectedDiamondVisible, type Viewport } from '../isometric/IsometricCulling.ts';
 import { fillCell, strokeCell } from '../isometric/IsometricOverlayPainter.ts';
@@ -53,7 +54,8 @@ export function roadCommands(core: SimulationCore, turn: QuarterTurn): SpriteCom
     const rotated = rotateWorldPoint(road.x, road.y, size, turn);
     return {
       key: `road:${road.x},${road.y}`,
-      assetId: `road_${road.type}_mask_${mask.toString().padStart(2, '0')}`,
+      assetId: artVariantKey(`road_${road.type}_mask_${String(mask).padStart(2, '0')}`,
+        visualHash32(`road|${road.x},${road.y}`) % PASS_A_STYLE_COUNT),
       x: road.x, y: road.y,
       depth: makeDepthKey('roads', rotated.x, rotated.y, 0, `road:${road.x},${road.y}`),
       fallback: { kind: 'road', roadType: road.type },

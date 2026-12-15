@@ -38,7 +38,7 @@ export class TransitVehicleRenderer {
   draw(ctx: CanvasRenderingContext2D, network: TransitNetworkSystem, graph: TransportationGraph, vehicles: TransitVehicleSystem, travelTicksByEdge: ReadonlyMap<string, number>, camera: IsometricCamera, worldSize: WorldSize): void {
     const sourceScale = 0.5 * camera.zoom;
     for (const vehicle of vehicles.listVehicles().filter((candidate) => candidate.state !== 'out_of_service' && candidate.mode !== 'metro')) {
-      const variantKey = transitVehicleVariantKey(vehicle.mode); if (!variantKey) continue;
+      const variantKey = transitVehicleVariantKey(vehicle.mode, vehicle.id); if (!variantKey) continue;
       const location = locateTransitVehicle(vehicle, network, graph, travelTicksByEdge); if (!location) continue;
       const edgeId = vehicle.roadEdgeIds[vehicle.currentRoadEdgeIndex]; const edge = edgeId ? graph.getEdge(edgeId) : undefined;
       const from = edge ? graph.getNode(edge.from) : undefined; const to = edge ? graph.getNode(edge.to) : undefined;

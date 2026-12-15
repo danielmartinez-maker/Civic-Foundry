@@ -2,7 +2,7 @@ import type { FreightVehicle, FreightVehicleSystem } from '../simulation/economy
 import type { TransportationGraph } from '../simulation/traffic/TransportationGraph.ts';
 import { AssetRegistry } from './assets/AssetRegistry.ts';
 import { SpritePainter } from './assets/SpritePainter.ts';
-import { vehicleOrientationFromWorldDelta } from './assets/VehicleVisuals.ts';
+import { freightVehicleVariantKey, vehicleOrientationFromWorldDelta } from './assets/VehicleVisuals.ts';
 import { IsometricCamera } from './isometric/IsometricCamera.ts';
 import type { WorldSize } from './isometric/IsometricProjection.ts';
 
@@ -28,7 +28,7 @@ export class FreightVehicleRenderer {
       const from = graph.getNode(edge.from); const to = graph.getNode(edge.to); if (!from || !to) continue;
       const orientation = vehicleOrientationFromWorldDelta(to.x - from.x, to.y - from.y, camera.quarterTurns);
       const point = camera.worldToCanvas(location.x, location.y, worldSize);
-      this.painter.draw(ctx, this.assets.resolveVariant('vehicle_freight_truck_01', orientation), point, sourceScale, { footprintWidth: 1, footprintHeight: 1, label: 'FR' });
+      this.painter.draw(ctx, this.assets.resolveVariant(freightVehicleVariantKey(vehicle.id, vehicle.shipment.vehicleWeight), orientation), point, sourceScale, { footprintWidth: 1, footprintHeight: 1, label: 'FR' });
     }
   }
 }

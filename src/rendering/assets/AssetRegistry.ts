@@ -57,13 +57,13 @@ export class AssetRegistry {
     });
     const cached = this.queryCache.get(key);
     if (cached) return cached;
-    const result = Object.freeze(this.manifest.entries.filter((entry) => {
+    const candidates = query.variantKey === undefined ? this.manifest.entries : this.entriesByVariant.get(query.variantKey) ?? [];
+    const result = Object.freeze(candidates.filter((entry) => {
       if (query.category !== undefined && entry.category !== query.category) return false;
       if (query.subcategory !== undefined && entry.subcategory !== query.subcategory) return false;
       if (query.zone !== undefined && entry.zone !== query.zone) return false;
       if (query.intensity !== undefined && entry.intensity !== query.intensity) return false;
       if (query.constructionStage !== undefined && entry.constructionStage !== query.constructionStage) return false;
-      if (query.variantKey !== undefined && entry.variantKey !== query.variantKey) return false;
       if (query.orientation !== undefined && entry.orientation !== query.orientation) return false;
       if (query.tags && !query.tags.every((tag) => entry.tags?.includes(tag))) return false;
       return true;

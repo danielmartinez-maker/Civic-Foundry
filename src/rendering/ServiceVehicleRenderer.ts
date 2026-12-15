@@ -39,7 +39,7 @@ export class ServiceVehicleRenderer {
       const from = edge ? graph.getNode(edge.from) : undefined; const to = edge ? graph.getNode(edge.to) : undefined;
       const orientation = from && to ? vehicleOrientationFromWorldDelta(to.x - from.x, to.y - from.y, camera.quarterTurns) : camera.quarterTurns;
       const point = camera.worldToCanvas(location.x, location.y, worldSize);
-      this.painter.draw(ctx, this.assets.resolveVariant(serviceVehicleVariantKey(vehicle.vehicleType), orientation), point, sourceScale, { footprintWidth: 1, footprintHeight: 1, label: vehicle.vehicleType.slice(0, 2) });
+      this.painter.draw(ctx, this.assets.resolveVariant(serviceVehicleVariantKey(vehicle.vehicleType, vehicle.id), orientation), point, sourceScale, { footprintWidth: 1, footprintHeight: 1, label: vehicle.vehicleType.slice(0, 2) });
     }
   }
 }
