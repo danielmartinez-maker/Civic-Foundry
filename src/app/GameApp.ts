@@ -7,7 +7,7 @@ import { mapServiceOverlay, type ServiceOverlayMode } from '../rendering/Service
 import { mapTransitOverlay, type TransitOverlayMode } from '../rendering/TransitOverlayLayer.ts';
 import type { ServiceDepartment } from '../data/services.ts';
 import type { TransitMode } from '../data/transit.ts';
-import { collectHudMetrics, HudView } from '../ui/Hud.ts';
+import { collectHudMetrics, formatLoadedMessage, formatSavedMessage, formatSaveTitle, HudView } from '../ui/Hud.ts';
 import { crashSeverityForIncident } from '../simulation/transportation/TransportNetworkStore.ts';
 import { inspectCell, inspectTransitLine, inspectTransitVehicle, type Inspection } from '../ui/Inspector.ts';
 import { ToolController, type ToolId } from '../ui/ToolController.ts';
@@ -175,7 +175,7 @@ export class GameApp {
           <div class="meters">${meter('power', 'Power supplied', 'power')}${meter('water', 'Water supplied', 'water')}${meter('garbage', 'Waste collected', 'service-recycling')}</div>
         </div>
         <div class="clock"><div class="speed-group" role="group" aria-label="Simulation speed">${speedButtons}</div><span class="tick-readout">Tick <strong data-hud="tick">0</strong></span></div>
-        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" title="Save city (Save V11 format)">${icon('save')}<span>Save</span></button><button class="plate-btn" data-action="load" data-testid="load" title="Load the last saved city">${icon('load')}<span>Load</span></button></div>
+        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" title="${formatSaveTitle(serializeCore(this.core).saveVersion)}">${icon('save')}<span>Save</span></button><button class="plate-btn" data-action="load" data-testid="load" title="Load the last saved city">${icon('load')}<span>Load</span></button></div>
       </header>
       <main class="stage">
         <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
@@ -610,10 +610,11 @@ export class GameApp {
   }
 
   private save(): void {
-    const json = JSON.stringify(serializeCore(this.core));
+    const saved = serializeCore(this.core);
+    const json = JSON.stringify(saved);
     this.fallbackSave = json;
     try { localStorage.setItem(STORAGE_KEY, json); } catch { /* fallback retained */ }
-    this.flash(`Saved V11 at tick ${this.core.clock.tick}.`, 'ok');
+    this.flash(formatSavedMessage(saved.saveVersion, this.core.clock.tick), 'ok');
   }
 
   private load(): void {
@@ -627,7 +628,11 @@ export class GameApp {
         else if (legacy !== null) { json = legacy; loadedLegacy = true; }
       } catch { /* use fallback */ }
       if (!json) throw new Error('No save exists');
-      this.core = hydrateCore(JSON.parse(json));
+      const parsed: unknown = JSON.parse(json);
+      this.core = hydrateCore(parsed);
+      const loadedSaveVersion = typeof parsed === 'object' && parsed !== null && 'saveVersion' in parsed && typeof parsed.saveVersion === 'number'
+        ? parsed.saveVersion
+        : serializeCore(this.core).saveVersion;
       if (loadedLegacy) {
         const migrated = JSON.stringify(serializeCore(this.core));
         this.fallbackSave = migrated;
@@ -636,7 +641,7 @@ export class GameApp {
       this.syncInputsFromCore();
       this.renderTransitPanel();
       this.renderEconomyPanel();
-      this.flash(`Loaded V11 at tick ${this.core.clock.tick}.`, 'ok');
+      this.flash(formatLoadedMessage(loadedSaveVersion, this.core.clock.tick), 'ok');
       this.renderInspector();
     } catch (error) {
       this.flash(error instanceof Error ? error.message : 'Load failed', 'error');

@@ -790,6 +790,41 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     const forged=structuredClone(save) as unknown as {planning:unknown}; forged.planning='approved';
     assert.throws(()=>hydrateCore(forged),/planning must be an object/);
   });
+
+  test('7R.8 live awards with no matching opportunity or developer are cancelled, never admitted past the gates',()=>{
+    const core=buildBoundaryConnectedMixedUseCity();
+    const admit=(awards:DevelopmentAward[],opportunities:readonly DevelopmentFeasibilityResult[])=>(
+      core as unknown as {admitDevelopmentAwards:(items:DevelopmentAward[],feasibility:readonly DevelopmentFeasibilityResult[],rate:number)=>DevelopmentAward[]}
+    ).admitDevelopmentAwards(awards,opportunities,0.05);
+    const lot=core.lots.list().sort((a,b)=>a.id.localeCompare(b.id))[0]!;
+    const feasibility={lotId:lot.id,definitionId:'residential_cottage',zone:'residential',legal:true,feasible:true,landValue:10_000,residualLandValue:50_000,preFinanceDevelopmentCost:100_000,stabilizedValue:400_000,riskScore:0.1} as unknown as DevelopmentFeasibilityResult;
+    const capitalBefore=new Map(core.developerMarket.listDevelopers().map((developer)=>[developer.id,developer.availableCapital] as const));
+    const allocate=()=>{
+      const [award]=core.developerMarket.allocate([feasibility],{tick:core.clock.tick,marketInterestRate:0.05});
+      assert.ok(award,'allocation produced an award to gate');
+      assert.ok(core.developerMarket.commitmentForBuilding(award.buildingId),'the award holds a developer commitment');
+      return award;
+    };
+    const assertCancelled=(awardId:string,buildingId:string,developerId:string)=>{
+      assert.equal(core.developerMarket.commitmentForBuilding(buildingId),undefined,'the unmatched award is cancelled');
+      const developer=core.developerMarket.getDeveloperState(developerId)!;
+      assert.ok(Math.abs(developer.availableCapital-capitalBefore.get(developerId)!)<1e-6,'capital is recovered in full');
+      assert.equal(developer.committedCapital,0);
+      assert.equal(core.planning.entitlement(lot.id,'residential_cottage',core.clock.tick),undefined,'no planning record was filed for the unmatched award');
+      assert.equal(core.planning.approval(awardId),undefined,'no planning approval was issued');
+      assert.equal(core.developmentFinance.project(awardId),undefined,'no finance project was underwritten');
+      assert.equal(core.redevelopmentSafeguards.caseFor(awardId),undefined,'no displacement case was settled');
+    };
+
+    const unmatchedOpportunity=allocate();
+    assert.deepEqual(admit([unmatchedOpportunity],[]),[],'an award whose opportunity lookup misses is not admitted');
+    assertCancelled(unmatchedOpportunity.awardId,unmatchedOpportunity.buildingId,unmatchedOpportunity.developerId);
+
+    const matched=allocate();
+    const unmatchedDeveloper={...matched,developerId:'developer:ghost'};
+    assert.deepEqual(admit([unmatchedDeveloper],[feasibility]),[],'an award whose developer lookup misses is not admitted');
+    assertCancelled(matched.awardId,matched.buildingId,matched.developerId);
+  });
 }
 
 import { RedevelopmentSafeguards, redevelopmentBlock, type DisplacementCheck } from '../src/simulation/development/PropertyMarketSystem.ts';
