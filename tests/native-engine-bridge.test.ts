@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import type { WorldFoundation } from "../src/world/foundation/WorldFoundation.ts";
+import type { CadastralSnapshot } from "../src/world/cadastre/CadastralTypes.ts";
 import {
   NativeEngineBridge,
   isNativeShadowEnabled,
@@ -216,4 +218,1164 @@ test("shadow feature flag constructs a dev/test session only when explicitly ena
     enabledAddon.calls.filter((call) => call === "destroy").length,
     1,
   );
+});
+
+test("world reference projection is deterministic and seed-sensitive", async () => {
+  const native = await import("../src/native/ShadowSimulationRunner.ts");
+  assert.equal(
+    typeof Reflect.get(native, "projectWorldFoundation"),
+    "function",
+  );
+  const project = Reflect.get(native, "projectWorldFoundation");
+  const hash = Reflect.get(native, "hashWorldFoundation");
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const a = new SimulationCore({ width: 12, height: 8, seed: 41 }).world;
+  const b = new SimulationCore({ width: 12, height: 8, seed: 41 }).world;
+  const c = new SimulationCore({ width: 12, height: 8, seed: 42 }).world;
+  assert.deepEqual(project(a), project(b));
+  assert.equal(hash(a).value, hash(b).value);
+  assert.notEqual(hash(a).value, hash(c).value);
+});
+
+test("world projection ignores list order and spatial-index rebuilds", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { WorldFoundation } =
+    await import("../src/world/foundation/WorldFoundation.ts");
+  const { projectWorldFoundation, hashWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const world = new SimulationCore({ width: 12, height: 8, seed: 43 }).world;
+  const snapshot = world.snapshotAuthoritative();
+  const reordered = WorldFoundation.restore({
+    ...snapshot,
+    geography: { entities: [...snapshot.geography.entities].reverse() },
+    hydrology: {
+      ...snapshot.hydrology,
+      watersheds: [...snapshot.hydrology.watersheds].reverse(),
+      channels: [...snapshot.hydrology.channels].reverse(),
+    },
+  });
+  world.spatialIndex.rebuild([], []);
+  assert.deepEqual(
+    projectWorldFoundation(world),
+    projectWorldFoundation(reordered),
+  );
+  assert.equal(
+    hashWorldFoundation(world).value,
+    hashWorldFoundation(reordered).value,
+  );
+});
+
+test("world projection quantizes boundaries and rejects non-finite state", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { WorldFoundation } =
+    await import("../src/world/foundation/WorldFoundation.ts");
+  const { projectWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const snapshot = new SimulationCore({
+    width: 12,
+    height: 8,
+    seed: 44,
+  }).world.snapshotAuthoritative();
+  const sample = snapshot.terrain.samples[0];
+  assert.ok(sample);
+  function at(elevationMeters: number) {
+    assert.ok(sample);
+    return WorldFoundation.restore({
+      ...snapshot,
+      terrain: {
+        ...snapshot.terrain,
+        samples: [
+          { ...sample, elevationMeters },
+          ...snapshot.terrain.samples.slice(1),
+        ],
+      },
+    });
+  }
+  assert.equal(
+    projectWorldFoundation(at(1.2345674)).terrain.samples[0]?.elevationMeters,
+    1234567,
+  );
+  assert.equal(
+    projectWorldFoundation(at(1.2345676)).terrain.samples[0]?.elevationMeters,
+    1234568,
+  );
+  const channel = snapshot.hydrology.channels[0];
+  assert.ok(channel);
+  const invalid = WorldFoundation.restore({
+    ...snapshot,
+    hydrology: {
+      ...snapshot.hydrology,
+      channels: [
+        { ...channel, capacityVolumeM3: Number.NaN },
+        ...snapshot.hydrology.channels.slice(1),
+      ],
+    },
+  });
+  assert.throws(() => projectWorldFoundation(invalid), /finite/);
+});
+
+test("flood projection survives V9 hydration and leaves physical world unchanged through ticks", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const { projectWorldFoundation, hashWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = new SimulationCore({ width: 12, height: 8, seed: 45 });
+  const before = projectWorldFoundation(core.world);
+  core.runDesignStorm({ id: "storm:80", rainfallMm: 80, durationHours: 2 });
+  core.step(5);
+  const after = projectWorldFoundation(core.world);
+  assert.deepEqual(after.terrain, before.terrain);
+  assert.deepEqual(after.geography, before.geography);
+  assert.deepEqual(after.hydrology, before.hydrology);
+  assert.notDeepEqual(after.lastFloodResult, before.lastFloodResult);
+  const loaded = hydrateCoreV9(structuredClone(serializeCoreV9(core)));
+  assert.deepEqual(projectWorldFoundation(loaded.world), after);
+  assert.deepEqual(
+    hashWorldFoundation(loaded.world).sections,
+    hashWorldFoundation(core.world).sections,
+  );
+  assert.equal(
+    hashWorldFoundation(loaded.world).value,
+    hashWorldFoundation(core.world).value,
+  );
+});
+
+test("seeded world fixtures match the version 2 semantic hashes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { TerrainGrid } = await import("../src/world/terrain/TerrainGrid.ts");
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const { hashWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const minimal = new SimulationCore({
+    terrain: new TerrainGrid(
+      2,
+      2,
+      Array.from({ length: 4 }, () => ({
+        elevation: 0.5,
+        water: false,
+        buildable: true,
+        biome: "grass" as const,
+      })),
+    ),
+    seed: 1,
+  });
+  const generated = new SimulationCore({ seed: 42 });
+  const flood = new SimulationCore({ width: 12, height: 8, seed: 45 });
+  flood.runDesignStorm({ id: "storm:80", rainfallMm: 80, durationHours: 2 });
+  flood.step(5);
+  const saved = hydrateCoreV9(structuredClone(serializeCoreV9(flood)));
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-world/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const actual = Object.fromEntries(
+    Object.entries({ minimal, generated, flood, saved }).map(([name, core]) => [
+      name,
+      Object.fromEntries(
+        Object.entries({
+          value: hashWorldFoundation(core.world).value,
+          ...hashWorldFoundation(core.world).sections,
+        }).map(([key, value]) => [key, value.toString()]),
+      ),
+    ]),
+  );
+  assert.deepEqual(actual, expected);
+  assert.equal(hashWorldFoundation(generated.world).version, 2);
+});
+
+test("world projection rounds signed ties away from zero and rejects unsafe magnitudes", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { projectWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const snapshot = new SimulationCore({
+    width: 12,
+    height: 8,
+    seed: 44,
+  }).world.snapshotAuthoritative();
+  const sample = snapshot.terrain.samples[0];
+  assert.ok(sample);
+  const project = (value: number) =>
+    projectWorldFoundation({
+      snapshotAuthoritative: () => ({
+        ...snapshot,
+        terrain: {
+          ...snapshot.terrain,
+          samples: [
+            {
+              ...sample,
+              slope: value / 1e8,
+              soilDepthMeters: value / 1e5,
+              elevationMeters: value / 1e6,
+            },
+            ...snapshot.terrain.samples.slice(1),
+          ],
+        },
+      }),
+    } as unknown as WorldFoundation).terrain.samples[0];
+  for (const [input, expected] of [
+    [2.5, 3],
+    [-2.5, -3],
+    [0, 0],
+    [-0, 0],
+  ] as const) {
+    const result = project(input);
+    assert.ok(result);
+    assert.equal(result.slope, expected);
+    assert.equal(result.soilDepthMeters, expected);
+    assert.equal(result.elevationMeters, expected);
+    assert.equal(Object.is(result.slope, -0), false);
+  }
+  assert.throws(
+    () => project(Number.MAX_SAFE_INTEGER * 2),
+    /range|safe|magnitude/i,
+  );
+});
+
+test("world section hashes isolate hydrology changes", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { WorldFoundation } =
+    await import("../src/world/foundation/WorldFoundation.ts");
+  const { hashWorldFoundation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const world = new SimulationCore({ width: 12, height: 8, seed: 43 }).world;
+  const snapshot = world.snapshotAuthoritative();
+  const channel = snapshot.hydrology.channels[0];
+  assert.ok(channel);
+  const changed = WorldFoundation.restore({
+    ...snapshot,
+    hydrology: {
+      ...snapshot.hydrology,
+      channels: [
+        { ...channel, capacityVolumeM3: channel.capacityVolumeM3 + 1 },
+        ...snapshot.hydrology.channels.slice(1),
+      ],
+    },
+  });
+  const before = hashWorldFoundation(world);
+  const after = hashWorldFoundation(changed);
+  assert.notEqual(before.value, after.value);
+  assert.notEqual(before.sections.hydrology, after.sections.hydrology);
+  for (const key of Object.keys(
+    before.sections,
+  ) as (keyof typeof before.sections)[]) {
+    if (key !== "hydrology")
+      assert.equal(before.sections[key], after.sections[key]);
+  }
+  assert.deepEqual(hashWorldFoundation(world), before);
+});
+
+test("cadastre projection canonicalizes boundary traversal and ordering", async () => {
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const native = await import("../src/native/ShadowSimulationRunner.ts");
+  const hash = Reflect.get(native, "hashCadastre");
+  assert.equal(typeof hash, "function");
+  const snapshot = cadastreFixture();
+  const graph = new CadastralGraph(snapshot);
+  const parcel = snapshot.parcels[0];
+  const block = snapshot.blocks[0];
+  assert.ok(parcel && block);
+  const reordered = new CadastralGraph({
+    ...snapshot,
+    nodes: [...snapshot.nodes].reverse(),
+    edges: [...snapshot.edges].reverse(),
+    parcels: [
+      { ...parcel, boundaryEdgeIds: [...parcel.boundaryEdgeIds].reverse() },
+    ],
+    blocks: [{ ...block, boundary: [...block.boundary].reverse() }],
+  });
+  assert.deepEqual(hash(graph), hash(reordered));
+  const rotated = new CadastralGraph({
+    ...snapshot,
+    parcels: [
+      {
+        ...parcel,
+        boundaryEdgeIds: [
+          ...parcel.boundaryEdgeIds.slice(1),
+          parcel.boundaryEdgeIds[0] as string,
+        ],
+      },
+    ],
+    blocks: [
+      {
+        ...block,
+        boundary: [
+          ...block.boundary.slice(1),
+          block.boundary[0] as { x: number; y: number },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(hash(graph), hash(rotated));
+});
+
+function cadastreFixture(): CadastralSnapshot {
+  return {
+    nodes: [
+      { id: "n0", point: { x: 0, y: 0 } },
+      { id: "n1", point: { x: 40, y: 0 } },
+      { id: "n2", point: { x: 40, y: 20 } },
+      { id: "n3", point: { x: 0, y: 20 } },
+    ],
+    edges: [
+      {
+        id: "e0",
+        fromNodeId: "n0",
+        toNodeId: "n1",
+        leftParcelId: "p0",
+        kind: "street-frontage",
+        roadRef: "south",
+      },
+      {
+        id: "e1",
+        fromNodeId: "n1",
+        toNodeId: "n2",
+        leftParcelId: "p0",
+        kind: "property-boundary",
+      },
+      {
+        id: "e2",
+        fromNodeId: "n2",
+        toNodeId: "n3",
+        leftParcelId: "p0",
+        kind: "property-boundary",
+      },
+      {
+        id: "e3",
+        fromNodeId: "n3",
+        toNodeId: "n0",
+        leftParcelId: "p0",
+        kind: "property-boundary",
+      },
+    ],
+    blocks: [
+      {
+        id: "block",
+        boundary: [
+          { x: 0, y: 0 },
+          { x: 40, y: 0 },
+          { x: 40, y: 20 },
+          { x: 0, y: 20 },
+        ],
+        parcelIds: ["p0"],
+        roadEdgeIds: ["e0"],
+      },
+    ],
+    parcels: [
+      {
+        id: "p0",
+        blockId: "block",
+        boundaryEdgeIds: ["e0", "e1", "e2", "e3"],
+        areaM2: 800,
+        centroid: { x: 20, y: 10 },
+        frontageEdgeIds: ["e0"],
+        accessEdgeIds: ["e0"],
+        zoningDistrictId: "R2",
+        ownerId: "owner:a",
+        historicalParentIds: [],
+      },
+    ],
+    easements: [],
+    lineage: [],
+  };
+}
+
+test("cadastre projection rejects non-finite and degenerate geometry", async () => {
+  const { projectCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const graph = new CadastralGraph(cadastreFixture());
+  const make = (ring: readonly { x: number; y: number }[]) =>
+    ({
+      snapshot: () => graph.snapshot(),
+      parcelPolygon: () => ring,
+    }) as unknown as InstanceType<typeof CadastralGraph>;
+  assert.throws(
+    () =>
+      projectCadastre(
+        make([
+          { x: NaN, y: 0 },
+          { x: 1, y: 0 },
+          { x: 0, y: 1 },
+        ]),
+      ),
+    /finite/,
+  );
+  assert.throws(
+    () =>
+      projectCadastre(
+        make([
+          { x: 0, y: 0 },
+          { x: 1, y: 0 },
+          { x: 2, y: 0 },
+        ]),
+      ),
+    /zero area/,
+  );
+  assert.throws(
+    () =>
+      projectCadastre(
+        make([
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+          { x: 1, y: 0 },
+        ]),
+      ),
+    /three distinct/,
+  );
+});
+
+test("cadastre hash retains split and assembly lineage and agrees for twin mutations", async () => {
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const { CadastralMutationSystem } =
+    await import("../src/world/cadastre/CadastralMutationSystem.ts");
+  const { hashCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const graphs = [
+    new CadastralGraph(cadastreFixture()),
+    new CadastralGraph(cadastreFixture()),
+  ];
+  const initial = hashCadastre(
+    graphs[0] as InstanceType<typeof CadastralGraph>,
+  );
+  for (const graph of graphs) {
+    const mutation = new CadastralMutationSystem(graph);
+    const split = mutation.splitParcel("p0", [
+      { x: 20, y: 0 },
+      { x: 20, y: 20 },
+    ]);
+    assert.equal(split.committed, true);
+    const assembly = mutation.assembleParcels(split.resultingParcelIds);
+    assert.equal(assembly.committed, true);
+    assert.deepEqual(
+      graph.snapshot().lineage.map((event) => event.kind),
+      ["split", "assembly"],
+    );
+  }
+  const a = graphs[0];
+  const b = graphs[1];
+  assert.ok(a && b);
+  assert.deepEqual(hashCadastre(a), hashCadastre(b));
+  assert.notEqual(hashCadastre(a).value, initial.value);
+  assert.notEqual(hashCadastre(a).sections.lineage, initial.sections.lineage);
+});
+
+test("cadastre reference hash survives Save V9 hydration", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const { hashCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = new SimulationCore({ width: 12, height: 8, seed: 45 });
+  const restored = hydrateCoreV9(structuredClone(serializeCoreV9(core)));
+  assert.deepEqual(
+    hashCadastre(core.cadastre),
+    hashCadastre(restored.cadastre),
+  );
+});
+
+test("seeded cadastre fixtures match reference hashes after twin core mutations", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { TerrainGrid } = await import("../src/world/terrain/TerrainGrid.ts");
+  const { hashCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const create = (seed: number) => {
+    const terrain = new TerrainGrid(
+      8,
+      6,
+      Array.from({ length: 48 }, () => ({
+        elevation: 0.5,
+        water: false,
+        buildable: true,
+        biome: "grass" as const,
+      })),
+    );
+    const core = new SimulationCore({ terrain, seed, startingFunds: 300000 });
+    assert.equal(
+      core.buildRoad(
+        [
+          { x: 0, y: 2 },
+          { x: 1, y: 2 },
+          { x: 2, y: 2 },
+          { x: 3, y: 2 },
+          { x: 4, y: 2 },
+        ],
+        "local",
+      ).ok,
+      true,
+    );
+    core.paintZone(
+      [
+        { x: 1, y: 1 },
+        { x: 2, y: 1 },
+        { x: 3, y: 1 },
+      ],
+      "residential",
+    );
+    core.rebuildCadastreFromLegacyState();
+    return core;
+  };
+  const a = create(37),
+    b = create(37),
+    c = create(38);
+  assert.ok(a.cadastre.listParcels().length > 0);
+  assert.deepEqual(hashCadastre(a.cadastre), hashCadastre(b.cadastre));
+  for (const core of [a, b]) {
+    const parcel = core.cadastre.listParcels()[0];
+    assert.ok(parcel);
+    const ring = core.cadastre.parcelPolygon(parcel.id);
+    const xs = ring.map((p) => p.x),
+      ys = ring.map((p) => p.y);
+    const x = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const result = core.cadastralMutations.splitParcel(parcel.id, [
+      { x, y: Math.min(...ys) },
+      { x, y: Math.max(...ys) },
+    ]);
+    assert.equal(result.committed, true);
+  }
+  assert.deepEqual(hashCadastre(a.cadastre), hashCadastre(b.cadastre));
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const restored = hydrateCoreV9(structuredClone(serializeCoreV9(a)));
+  assert.deepEqual(hashCadastre(restored.cadastre), hashCadastre(a.cadastre));
+  const actual = Object.fromEntries(
+    Object.entries({ mutated: a, baseline: c }).map(([name, core]) => {
+      const hash = hashCadastre(core.cadastre);
+      return [
+        name,
+        Object.fromEntries(
+          Object.entries({ value: hash.value, ...hash.sections }).map(
+            ([key, value]) => [key, value.toString()],
+          ),
+        ),
+      ];
+    }),
+  );
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-cadastre/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(actual, expected);
+  for (const core of [a, b]) {
+    const split = core.cadastre
+      .listLineage()
+      .find((event) => event.kind === "split");
+    assert.ok(split);
+    assert.equal(
+      core.cadastralMutations.assembleParcels(split.resultingParcelIds)
+        .committed,
+      true,
+    );
+  }
+  assert.deepEqual(hashCadastre(a.cadastre), hashCadastre(b.cadastre));
+});
+
+test("cadastre projection rejects non-finite lineage ticks", async () => {
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const { projectCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const graph = new CadastralGraph(cadastreFixture());
+  const invalid = {
+    ...graph.snapshot(),
+    lineage: [
+      {
+        id: "bad",
+        tick: NaN,
+        kind: "split" as const,
+        sourceParcelIds: [],
+        resultingParcelIds: [],
+      },
+    ],
+  };
+  const source = {
+    snapshot: () => invalid,
+    parcelPolygon: (id: string) => graph.parcelPolygon(id),
+  } as unknown as InstanceType<typeof CadastralGraph>;
+  assert.throws(() => projectCadastre(source), /finite/);
+});
+
+test("right-of-way and easement mutations change their authoritative sections", async () => {
+  const { CadastralGraph } =
+    await import("../src/world/cadastre/CadastralGraph.ts");
+  const { CadastralMutationSystem } =
+    await import("../src/world/cadastre/CadastralMutationSystem.ts");
+  const { hashCadastre } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const graph = new CadastralGraph(cadastreFixture());
+  const mutation = new CadastralMutationSystem(graph);
+  const before = hashCadastre(graph);
+  assert.equal(
+    mutation.createEasement(["p0"], "utility", [
+      { x: 8, y: 0 },
+      { x: 8, y: 20 },
+    ]).committed,
+    true,
+  );
+  const easement = hashCadastre(graph);
+  assert.notEqual(easement.sections.easements, before.sections.easements);
+  const id = graph.listEasements()[0]?.id;
+  assert.ok(id);
+  assert.equal(mutation.removeEasement(id).committed, true);
+  assert.equal(
+    mutation.dedicateRightOfWay("p0", [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 4 },
+      { x: 0, y: 4 },
+    ]).committed,
+    true,
+  );
+  const rightOfWay = hashCadastre(graph);
+  assert.notEqual(rightOfWay.sections.edges, before.sections.edges);
+  assert.notEqual(rightOfWay.sections.lineage, before.sections.lineage);
+});
+
+test("buildings projection isolates lifecycle and parcel reference changes", async () => {
+  const { BuildingSystem } =
+    await import("../src/simulation/buildings/BuildingSystem.ts");
+  const native = await import("../src/native/ShadowSimulationRunner.ts");
+  const hash = Reflect.get(native, "hashBuildings");
+  assert.equal(typeof hash, "function");
+  const buildings = new BuildingSystem();
+  buildings.restoreV2([
+    {
+      id: "building:a",
+      parcelIds: ["p2", "p1"],
+      typologyId: "house",
+      footprint: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 0, y: 10 },
+      ],
+      grossFloorAreaM2: 50,
+      usableFloorAreaM2: 45,
+      heightMeters: 3,
+      stories: 1,
+      realizedFAR: 0.5,
+      coverageRatio: 0.5,
+      floors: [],
+      status: "occupied",
+      yearBuilt: 2000,
+      projectCost: 100,
+      entitlement: {
+        approvalTick: 0,
+        zoningDistrictId: "R2",
+        approvedFAR: 1,
+        approvedHeightMeters: 3,
+        approvedUses: ["residential"],
+      },
+      lifecycle: {
+        ageTicks: 0,
+        condition: 100,
+        structuralCondition: 100,
+        systemsCondition: 100,
+        exteriorCondition: 100,
+        maintenanceBacklog: 0,
+        deferredMaintenanceTicks: 0,
+        effectiveAge: 0,
+        vacancyDurationTicks: 0,
+        distressScore: 0,
+      },
+    },
+  ]);
+  const initial = hash(buildings);
+  const building = buildings.listV2()[0];
+  assert.ok(building);
+  buildings.restoreV2([
+    { ...building, lifecycle: { ...building.lifecycle, ageTicks: 1 } },
+  ]);
+  const aged = hash(buildings);
+  assert.notEqual(aged.sections.lifecycle, initial.sections.lifecycle);
+  assert.equal(aged.sections.identity, initial.sections.identity);
+  assert.equal(aged.sections.massing, initial.sections.massing);
+  buildings.restoreV2([{ ...building, parcelIds: ["p3"] }]);
+  const changed = hash(buildings);
+  assert.notEqual(changed.sections.identity, initial.sections.identity);
+  assert.equal(changed.sections.massing, initial.sections.massing);
+  assert.equal(changed.sections.lifecycle, initial.sections.lifecycle);
+});
+
+async function buildingCity(seed: number) {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { TerrainGrid } = await import("../src/world/terrain/TerrainGrid.ts");
+  const terrain = new TerrainGrid(
+    8,
+    6,
+    Array.from({ length: 48 }, () => ({
+      elevation: 0.5,
+      water: false,
+      buildable: true,
+      biome: "grass" as const,
+    })),
+  );
+  const core = new SimulationCore({ terrain, seed, startingFunds: 300000 });
+  assert.equal(
+    core.buildRoad(
+      [
+        { x: 0, y: 2 },
+        { x: 1, y: 2 },
+        { x: 2, y: 2 },
+        { x: 3, y: 2 },
+        { x: 4, y: 2 },
+      ],
+      "local",
+    ).ok,
+    true,
+  );
+  core.paintZone(
+    [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+      { x: 3, y: 1 },
+    ],
+    "residential",
+  );
+  core.buildings.restore([
+    {
+      id: "building:lot:1,1",
+      lotId: "lot:1,1",
+      x: 1,
+      y: 1,
+      zone: "residential",
+      definitionId: "residential_cottage",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    },
+  ]);
+  core.rebuildCadastreFromLegacyState();
+  assert.ok(core.buildings.listV2().length);
+  return core;
+}
+
+test("building projection preserves identity across actual parcel split and assembly", async () => {
+  const { hashBuildings } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  const building = core.buildings.listV2()[0];
+  assert.ok(building);
+  const id = building.parcelIds[0];
+  assert.ok(id);
+  const ring = core.cadastre.parcelPolygon(id);
+  const maxX = Math.max(...ring.map((p) => p.x));
+  const buildingMaxX = Math.max(...building.footprint.map((p) => p.x));
+  const x = (maxX + buildingMaxX) / 2;
+  const before = hashBuildings(core.buildings);
+  const split = core.cadastralMutations.splitParcel(id, [
+    { x, y: Math.min(...ring.map((p) => p.y)) },
+    { x, y: Math.max(...ring.map((p) => p.y)) },
+  ]);
+  assert.equal(split.committed, true);
+  assert.equal(core.buildings.listV2()[0]?.id, building.id);
+  const after = hashBuildings(core.buildings);
+  assert.notEqual(after.sections.identity, before.sections.identity);
+  assert.equal(after.sections.massing, before.sections.massing);
+  assert.equal(after.sections.lifecycle, before.sections.lifecycle);
+  assert.equal(
+    core.cadastralMutations.assembleParcels(split.resultingParcelIds).committed,
+    true,
+  );
+  assert.equal(core.buildings.listV2()[0]?.id, building.id);
+  assert.notEqual(
+    hashBuildings(core.buildings).sections.identity,
+    after.sections.identity,
+  );
+});
+
+test("building projection sorts buildings and references and rejects invalid data", async () => {
+  const { hashBuildings, projectBuildings } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { BuildingSystem } =
+    await import("../src/simulation/buildings/BuildingSystem.ts");
+  const core = await buildingCity(37);
+  const original = core.buildings.listV2()[0];
+  assert.ok(original);
+  const second = {
+    ...original,
+    id: "building:second",
+    parcelIds: ["p2", "p1"],
+  };
+  const a = new BuildingSystem(),
+    b = new BuildingSystem();
+  a.restoreV2([original, second]);
+  b.restoreV2([{ ...second, parcelIds: ["p1", "p2"] }, original]);
+  assert.deepEqual(hashBuildings(a), hashBuildings(b));
+  b.restoreV2([{ ...original, heightMeters: NaN }]);
+  assert.throws(() => projectBuildings(b), /finite/);
+  b.restoreV2([
+    {
+      ...original,
+      entitlement: { ...original.entitlement, approvalTick: 1.5 },
+    },
+  ]);
+  assert.throws(() => projectBuildings(b), /integer/);
+  b.restoreV2([{ ...original, parcelIds: [] }]);
+  assert.throws(() => projectBuildings(b), /parcel/);
+});
+
+test("seeded buildings hashes survive V9 hydration and twin continuation", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hashBuildings } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { serializeCoreV9, hydrateCoreV9 } =
+    await import("../src/save/save.ts");
+  const a = await buildingCity(37),
+    twin = await buildingCity(37),
+    other = await buildingCity(38);
+  assert.deepEqual(
+    hashBuildings(a.buildings),
+    hashBuildings(hydrateCoreV9(structuredClone(serializeCoreV9(a))).buildings),
+  );
+  const before = hashBuildings(a.buildings);
+  a.step(50);
+  twin.step(50);
+  const after = hashBuildings(a.buildings);
+  assert.equal(after.sections.identity, before.sections.identity);
+  assert.equal(after.sections.massing, before.sections.massing);
+  assert.notEqual(after.sections.lifecycle, before.sections.lifecycle);
+  assert.deepEqual(hashBuildings(a.buildings), hashBuildings(twin.buildings));
+  const actual = Object.fromEntries(
+    Object.entries({ aged: a, initial: other }).map(([name, core]) => {
+      const hash = hashBuildings(core.buildings);
+      return [
+        name,
+        Object.fromEntries(
+          Object.entries({ value: hash.value, ...hash.sections }).map(
+            ([key, value]) => [key, value.toString()],
+          ),
+        ),
+      ];
+    }),
+  );
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-buildings/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(actual, expected);
+});
+
+test("building projection quantizes fractional tick durations", async () => {
+  const { projectBuildings } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  const building = core.buildings.listV2()[0];
+  assert.ok(building);
+  core.buildings.restoreV2([
+    {
+      ...building,
+      lifecycle: {
+        ...building.lifecycle,
+        ageTicks: 1.25,
+        deferredMaintenanceTicks: 2.5,
+        vacancyDurationTicks: 12.5000004,
+      },
+    },
+  ]);
+  const projected = projectBuildings(core.buildings);
+  assert.equal(projected.lifecycle[0]?.lifecycle.ageTicks, 1250000);
+  assert.equal(
+    projected.lifecycle[0]?.lifecycle.deferredMaintenanceTicks,
+    2500000,
+  );
+  assert.equal(
+    projected.lifecycle[0]?.lifecycle.vacancyDurationTicks,
+    12500000,
+  );
+});
+
+test("transport projection separates control, parking, and incident changes", async () => {
+  const { hashTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  const runtime = core.transportation3R;
+  runtime.refreshNetwork(core.roads, core.transportationGraph);
+  const junction = runtime.networkSnapshot().junctions[0];
+  const segment = runtime.networkSnapshot().segments[0];
+  assert.ok(junction);
+  assert.ok(segment);
+  runtime.parking.upsert({
+    id: "p",
+    destinationId: "d",
+    capacity: 3,
+    occupied: 0,
+    legal: true,
+    pricePerTrip: 2,
+    baseSearchTicks: 1.25,
+    curbRegulation: "metered",
+  });
+  const initial = hashTransportation(runtime);
+  runtime.intersections.setControlType(junction.id, "signal");
+  const control = hashTransportation(runtime);
+  assert.notEqual(control.sections.control, initial.sections.control);
+  for (const key of ["network", "routing", "parking", "incidents"] as const)
+    assert.equal(control.sections[key], initial.sections[key]);
+  assert.equal(runtime.parking.reserve("d", "vehicle"), "p");
+  const parking = hashTransportation(runtime);
+  assert.notEqual(parking.sections.parking, control.sections.parking);
+  for (const key of ["network", "control", "routing", "incidents"] as const)
+    assert.equal(parking.sections[key], control.sections[key]);
+  runtime.incidents.upsert({
+    id: "crash",
+    kind: "crash",
+    segmentId: segment.id,
+    laneIds: [],
+    startTick: 0,
+    endTick: 10,
+    capacityMultiplier: 0.5,
+    traversalPenaltyTicks: 1,
+    requiredResponse: "police",
+  });
+  const incident = hashTransportation(runtime);
+  assert.notEqual(incident.sections.incidents, parking.sections.incidents);
+  for (const key of ["network", "control", "routing", "parking"] as const)
+    assert.equal(incident.sections[key], parking.sections[key]);
+});
+
+test("transport hashes survive insertion order, save hydration, and cache rebuild", async () => {
+  const { hashTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
+  const a = await buildingCity(37),
+    b = await buildingCity(37);
+  const facility = {
+    destinationId: "building:lot:1,1",
+    capacity: 4,
+    occupied: 0,
+    legal: true,
+    pricePerTrip: 1,
+    baseSearchTicks: 2,
+    curbRegulation: "metered" as const,
+  };
+  a.transportation3R.parking.upsert({ ...facility, id: "a" });
+  a.transportation3R.parking.upsert({ ...facility, id: "b" });
+  b.transportation3R.parking.upsert({ ...facility, id: "b" });
+  b.transportation3R.parking.upsert({ ...facility, id: "a" });
+  assert.deepEqual(
+    hashTransportation(a.transportation3R),
+    hashTransportation(b.transportation3R),
+  );
+  const before = hashTransportation(a.transportation3R);
+  const restored = hydrateCore(structuredClone(serializeCore(a)));
+  assert.deepEqual(hashTransportation(restored.transportation3R), before);
+  restored.transportation3R.dynamicRouting.restore(
+    restored.transportation3R.dynamicRouting.snapshot(),
+  );
+  restored.transportation3R.refreshNetwork(
+    restored.roads,
+    restored.transportationGraph,
+  );
+  assert.deepEqual(hashTransportation(restored.transportation3R), before);
+});
+
+test("transport projection rejects non-finite network values", async () => {
+  const { projectTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  const junction = core.transportation3R.networkSnapshot().junctions[0];
+  assert.ok(junction);
+  const mutable = junction as { x: number };
+  const x = mutable.x;
+  mutable.x = NaN;
+  assert.throws(() => projectTransportation(core.transportation3R), /finite/);
+  mutable.x = x;
+});
+
+test("transport hashes match between seeded cores after traffic ticks", async () => {
+  const { hashTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const a = await buildingCity(37),
+    b = await buildingCity(37);
+  a.step(50);
+  b.step(50);
+  assert.deepEqual(
+    hashTransportation(a.transportation3R),
+    hashTransportation(b.transportation3R),
+  );
+});
+
+test("transport fixture records deterministic reference hashes with traffic", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hashTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const a = await buildingCity(37),
+    b = await buildingCity(37);
+  for (const core of [a, b]) {
+    const edge = core.transportationGraph.edges[0];
+    assert.ok(edge);
+    core.traffic.restoreState({
+      vehicles: [
+        {
+          id: "v1",
+          tripId: "t1",
+          purpose: "commute",
+          travelerWeight: 8,
+          originBuildingId: "a",
+          destinationBuildingId: "b",
+          edgeIds: [edge.id],
+          currentEdgeIndex: 0,
+          edgeProgressTicks: 0,
+          departureTick: 0,
+          accumulatedDelayTicks: 0,
+          freeFlowTicks: edge.freeFlowTicks,
+          status: "moving",
+        },
+      ],
+      outcomes: [],
+      nextVehicleId: 2,
+      completedTrips: 0,
+      failedTrips: 0,
+      congestionEpoch: 0,
+    });
+  }
+  const flatten = (core: typeof a) => {
+    const hash = hashTransportation(core.transportation3R);
+    return Object.fromEntries(
+      Object.entries({ value: hash.value, ...hash.sections }).map(
+        ([key, value]) => [key, value.toString()],
+      ),
+    );
+  };
+  const initial = flatten(a);
+  a.step(25);
+  b.step(25);
+  assert.deepEqual(flatten(a), flatten(b));
+  const actual = { initial, afterTraffic: flatten(a) };
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-transportation/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(actual, expected);
+});
+
+test("population projects fractional household weights deterministically and detaches snapshots", async () => {
+  const { hashPopulation, projectPopulation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const a = await buildingCity(37),
+    b = await buildingCity(37);
+  const homes = [
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle" as const,
+      tenure: "renter" as const,
+      residents: 10,
+    },
+    {
+      buildingId: "building:lot:1,1",
+      band: "lower" as const,
+      tenure: "owner" as const,
+      residents: 3,
+    },
+  ];
+  a.population.restore(13);
+  b.population.restore(13);
+  a.households.reconcile(homes);
+  b.households.reconcile([...homes].reverse());
+  a.households.lifeCycleMonth(50);
+  b.households.lifeCycleMonth(50);
+  assert.ok(
+    a.households
+      .snapshot()
+      .cohorts.some((c) => !Number.isInteger(c.households)),
+  );
+  assert.deepEqual(hashPopulation(a), hashPopulation(b));
+  const projection = projectPopulation(a);
+  assert.equal(
+    projection.households.cohorts[0]?.households,
+    Math.round(a.households.snapshot().cohorts[0]!.households * 1e6),
+  );
+  const before = hashPopulation(a);
+  const snapshot = a.households.snapshot();
+  a.households.restore({
+    ...snapshot,
+    cohorts: snapshot.cohorts.map((cohort, index) =>
+      index === 0 ? { ...cohort, savings: cohort.savings + 1 } : cohort,
+    ),
+  });
+  const changed = hashPopulation(a);
+  assert.notEqual(changed.sections.households, before.sections.households);
+  assert.equal(changed.sections.aggregate, before.sections.aggregate);
+  assert.equal(changed.sections.lifeCycle, before.sections.lifeCycle);
+  assert.notDeepEqual(projection, projectPopulation(a));
+});
+
+test("population projection survives current save hydration and rejects fractional timestamps", async () => {
+  const { hashPopulation, projectPopulation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
+  const core = await buildingCity(37);
+  core.population.restore(10);
+  core.households.reconcile([
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle",
+      tenure: "renter",
+      residents: 10,
+    },
+  ]);
+  core.households.lifeCycleMonth(50);
+  assert.deepEqual(
+    hashPopulation(hydrateCore(structuredClone(serializeCore(core)))),
+    hashPopulation(core),
+  );
+  core.households.lifeCycleMonth(50.5);
+  assert.throws(() => projectPopulation(core), /lastMonthTick.*safe integer/);
+});
+
+test("population fixture records weighted reference hashes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hashPopulation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  core.population.restore(10);
+  core.households.reconcile([
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle",
+      tenure: "renter",
+      residents: 10,
+    },
+  ]);
+  const flatten = () => {
+    const hash = hashPopulation(core);
+    return Object.fromEntries(
+      Object.entries({ value: hash.value, ...hash.sections }).map(
+        ([key, value]) => [key, value.toString()],
+      ),
+    );
+  };
+  const initial = flatten();
+  core.households.lifeCycleMonth(50);
+  const actual = { initial, afterLifeCycle: flatten() };
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-population/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(actual, expected);
 });

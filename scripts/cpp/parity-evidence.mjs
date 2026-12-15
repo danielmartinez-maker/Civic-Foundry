@@ -118,6 +118,22 @@ export function validateEvidence(evidence) {
           `${entry.domain}: PARITY comparison must match`,
         );
       }
+      for (const field of [
+        "snapshotSha256",
+        "eventsSha256",
+        "domainHashVersion",
+        "domainHash",
+      ]) {
+        assert(
+          entry.typescript[field] === entry.native[field],
+          `${entry.domain}: PARITY ${field} values must match`,
+        );
+      }
+      assert(
+        entry.typescript.invariants === "pass" &&
+          entry.native.invariants === "pass",
+        `${entry.domain}: PARITY invariants must pass`,
+      );
     }
 
     if (evidence.classification === "DEFERRED") {

@@ -216,9 +216,10 @@ export class IntersectionSystem {
   }
 
   restore(snapshot: IntersectionSnapshot): void {
-    this.queues.clear();
-    this.pendingReleased.clear();
-    this.lastSteppedTick.clear();
+    // Build the complete replacement state first: a duplicate released
+    // vehicle part-way through must leave this system exactly as it was.
+    const queues = new Map<string, ApproachQueue[]>();
+    const pendingReleased = new Map<string, Map<string, string>>();
     for (const nodeId of Object.keys(snapshot).sort()) {
       const approaches = snapshot[nodeId] ?? [];
       const queued: ApproachQueue[] = [];
@@ -237,9 +238,15 @@ export class IntersectionSystem {
         if (entries.length > 0)
           queued.push({ incomingEdgeId: approach.incomingEdgeId, entries });
       }
-      if (queued.length > 0) this.queues.set(nodeId, queued);
-      if (released.size > 0) this.pendingReleased.set(nodeId, released);
+      if (queued.length > 0) queues.set(nodeId, queued);
+      if (released.size > 0) pendingReleased.set(nodeId, released);
     }
+    this.queues.clear();
+    this.pendingReleased.clear();
+    this.lastSteppedTick.clear();
+    for (const [nodeId, queued] of queues) this.queues.set(nodeId, queued);
+    for (const [nodeId, released] of pendingReleased)
+      this.pendingReleased.set(nodeId, released);
   }
 
   private hasVehicle(vehicleId: string): boolean {
@@ -429,6 +436,10 @@ export class IntersectionControlSystem {
   ): void {
     if (!this.junctionById.has(junctionId))
       throw new Error(`unknown junction ${junctionId}`);
+    if (controlType !== "stop" && controlType !== "signal")
+      throw new Error(
+        `invalid intersection control type: ${String(controlType)}`,
+      );
     this.controlOverrides.set(junctionId, controlType);
   }
 
@@ -674,16 +685,49 @@ export class IntersectionControlSystem {
   }
 
   restore(snapshot: IntersectionControlSnapshot): void {
-    this.controlOverrides.clear();
-    this.queues.clear();
-    this.pendingReleased.clear();
-    this.serviceCredits.clear();
-    this.lastSteppedTicks.clear();
-
-    for (const item of snapshot.controls)
-      this.setControlType(item.junctionId, item.controlType);
+    // Validate and build the complete replacement state first, in the same
+    // order setControlType/enqueue used to apply it: a snapshot that throws
+    // part-way must leave this system exactly as it was, because live
+    // transaction rollback restores it directly.
+    const controls = new Map<JunctionId, IntersectionControlType>();
+    for (const item of snapshot.controls) {
+      if (!this.junctionById.has(item.junctionId))
+        throw new Error(`unknown junction ${item.junctionId}`);
+      if (item.controlType !== "stop" && item.controlType !== "signal")
+        throw new Error(
+          `invalid intersection control type: ${String(item.controlType)}`,
+        );
+      controls.set(item.junctionId, item.controlType);
+    }
+    const queues = new Map<TurnMovementId, MutableMovementQueueEntry[]>();
+    const pendingReleased = new Map<JunctionId, Map<string, TurnMovementId>>();
+    const hasVehicle = (vehicleId: string): boolean => {
+      for (const entries of queues.values())
+        if (entries.some((entry) => entry.vehicleId === vehicleId)) return true;
+      for (const releases of pendingReleased.values())
+        if (releases.has(vehicleId)) return true;
+      return false;
+    };
     for (const item of snapshot.queues) {
-      for (const entry of item.entries) this.enqueue(item.movementId, entry);
+      for (const entry of item.entries) {
+        const movement = this.requireMovement(item.movementId);
+        if (!movement.allowed)
+          throw new Error(`movement ${item.movementId} is not allowed`);
+        if (!entry.vehicleId) throw new Error("vehicleId must not be empty");
+        if (!Number.isFinite(entry.travelerWeight) || entry.travelerWeight <= 0)
+          throw new Error("invalid traveler weight");
+        requireFiniteNonNegative(entry.queuedTick, "queuedTick");
+        if (hasVehicle(entry.vehicleId)) continue;
+        const queue = queues.get(item.movementId) ?? [];
+        queue.push({
+          vehicleId: entry.vehicleId,
+          travelerWeight: entry.travelerWeight,
+          queuedTick: entry.queuedTick,
+          priority: entry.priority ?? "normal",
+        });
+        queue.sort(entryOrder);
+        queues.set(item.movementId, queue);
+      }
     }
     for (const item of snapshot.pendingReleased) {
       if (!this.junctionById.has(item.junctionId))
@@ -693,26 +737,44 @@ export class IntersectionControlSystem {
         const movement = this.requireMovement(release.movementId);
         if (movement.junctionId !== item.junctionId)
           throw new Error("released movement belongs to the wrong junction");
-        if (this.hasVehicle(release.vehicleId))
+        if (hasVehicle(release.vehicleId))
           throw new Error(
             `duplicate intersection vehicle ${release.vehicleId}`,
           );
         releases.set(release.vehicleId, release.movementId);
       }
-      if (releases.size > 0)
-        this.pendingReleased.set(item.junctionId, releases);
+      if (releases.size > 0) pendingReleased.set(item.junctionId, releases);
     }
+    const serviceCredits = new Map<TurnMovementId, number>();
     for (const item of snapshot.serviceCredits) {
       this.requireMovement(item.movementId);
       requireFiniteNonNegative(item.credit, "service credit");
-      this.serviceCredits.set(item.movementId, item.credit);
+      serviceCredits.set(item.movementId, item.credit);
     }
+    const lastSteppedTicks = new Map<JunctionId, number>();
     for (const item of snapshot.lastSteppedTicks) {
       if (!this.junctionById.has(item.junctionId))
         throw new Error(`unknown junction ${item.junctionId}`);
       requireFiniteNonNegative(item.tick, "last stepped tick");
-      this.lastSteppedTicks.set(item.junctionId, item.tick);
+      lastSteppedTicks.set(item.junctionId, item.tick);
     }
+
+    // Every entry has validated, so nothing in the swap can throw.
+    this.controlOverrides.clear();
+    this.queues.clear();
+    this.pendingReleased.clear();
+    this.serviceCredits.clear();
+    this.lastSteppedTicks.clear();
+    for (const [junctionId, controlType] of controls)
+      this.controlOverrides.set(junctionId, controlType);
+    for (const [movementId, queue] of queues)
+      this.queues.set(movementId, queue);
+    for (const [junctionId, releases] of pendingReleased)
+      this.pendingReleased.set(junctionId, releases);
+    for (const [movementId, credit] of serviceCredits)
+      this.serviceCredits.set(movementId, credit);
+    for (const [junctionId, tick] of lastSteppedTicks)
+      this.lastSteppedTicks.set(junctionId, tick);
   }
 
   private requireMovement(movementId: TurnMovementId): TurnMovement {

@@ -241,8 +241,8 @@ export type GeneralizedTravelCostResult = Readonly<{
   breakdown: GeneralizedTravelCostBreakdown;
 }>;
 
-function finiteNonNegative(value: number, label: string): number {
-  if (!Number.isFinite(value) || value < 0) {
+function finiteNonNegative(value: unknown, label: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     throw new Error(`${label} must be finite and non-negative`);
   }
   return value;
@@ -330,10 +330,16 @@ function canonicalRecord(
   input: Readonly<Record<string, number>> | undefined,
   label: string,
 ): Readonly<Record<string, number>> {
+  if (
+    input !== undefined &&
+    (input === null || typeof input !== "object" || Array.isArray(input))
+  ) {
+    throw new Error(`${label} must be an object`);
+  }
   const result: Record<string, number> = {};
   for (const key of Object.keys(input ?? {}).sort()) {
     if (key.length === 0) throw new Error(`${label} contains an empty id`);
-    result[key] = finiteNonNegative(input?.[key] ?? 0, `${label}.${key}`);
+    result[key] = finiteNonNegative(input?.[key], `${label}.${key}`);
   }
   return Object.freeze(result);
 }
@@ -342,6 +348,9 @@ function canonicalIds(
   input: readonly string[] | undefined,
   label: string,
 ): readonly string[] {
+  if (input !== undefined && !Array.isArray(input)) {
+    throw new Error(`${label} must be an array`);
+  }
   const ids = [...new Set(input ?? [])].sort();
   if (ids.some((id) => id.length === 0))
     throw new Error(`${label} contains an empty id`);
@@ -472,8 +481,9 @@ export class DynamicRoutingSystem {
       );
     }
     const state = canonicalState(snapshot.state);
+    const signature = stateSignature(state);
     this.currentState = state;
-    this.signature = stateSignature(state);
+    this.signature = signature;
     this.epoch = snapshot.costEpoch;
     this.revision++;
     this.pathfinding.clearCache();

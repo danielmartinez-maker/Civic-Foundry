@@ -61,14 +61,20 @@ import type {
 } from "../../world/foundation/WorldFoundationTypes.ts";
 import {
   MANAGED_PARKING_PREFIX,
+  TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS,
   Transportation3RRuntime,
   crashSeverityForIncident,
   deriveParkingFacilities,
+  validateTransportation3R,
   type ParkingFacility,
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
-import { CivicInstitutionSystem } from "../services/ServiceFacilitySystem.ts";
+import {
+  CivicInstitutionSystem,
+  CIVIC_SHIFT_TICKS,
+  validateCivicInstitutions,
+} from "../services/ServiceFacilitySystem.ts";
 import type { ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
 import type { TripPurpose } from "../traffic/TripGenerationSystem.ts";
 import { MovementAwareIntersectionAdapter } from "../traffic/IntersectionSystem.ts";
@@ -404,6 +410,43 @@ export class SimulationCore extends LegacySimulationCore {
         ) {
           throw new Error("world compatibility terrain dimensions diverged");
         }
+      },
+    });
+    this.kernel.invariants.register({
+      id: "transportation-3r-consistent",
+      cadence: { every: TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS },
+      check: ({ tick }) =>
+        validateTransportation3R({
+          tick,
+          network: this.transportation3R.networkSnapshot(),
+          intersections: this.transportation3R.intersections.snapshot(),
+          dynamicRouting: this.transportation3R.dynamicRouting.snapshot(),
+          parking: this.transportation3R.parking.snapshot(),
+          incidents: this.transportation3R.incidents.snapshot(),
+        }),
+    });
+    this.kernel.invariants.register({
+      id: "civic-institutions-consistent",
+      cadence: { every: CIVIC_SHIFT_TICKS },
+      check: () => {
+        const facilities = this.services.listFacilities();
+        // Snapshot first: it syncs one institution record per placed facility.
+        const institutions = this.civicInstitutions.snapshot();
+        validateCivicInstitutions({
+          facilities,
+          institutions,
+          views: facilities.map((facility) =>
+            this.civicInstitutions.view(facility),
+          ),
+          vehicles: this.serviceVehicles.listVehicles(),
+          jobs: this.serviceDispatch.listJobs(),
+          schoolEnrollment: facilities
+            .filter((facility) => facility.department === "education")
+            .map((facility) => ({
+              facilityId: facility.id,
+              enrolled: this.education.enrolledAt(facility.id),
+            })),
+        });
       },
     });
     if (generatedHere) {

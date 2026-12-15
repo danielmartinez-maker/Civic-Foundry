@@ -1,3 +1,8 @@
+import type {
+  HouseholdRegistry,
+  PopulationSystem,
+} from "../simulation/population/PopulationSystem.ts";
+import type { Transportation3RRuntime } from "../simulation/transportation/TransportNetworkStore.ts";
 import {
   NativeEngineBridge,
   nativeShadowEnabledFromGlobal,
@@ -83,4 +88,468 @@ export function createShadowSimulationSessionIfEnabled(
     runner,
     dispose: () => bridge.dispose(),
   });
+}
+
+// Version 2 uses the same sorted JSON / UTF-8 FNV-1a contract as the native
+// domain hashes. Quantization is a proposed reference policy, not parity proof.
+import type { WorldFoundation } from "../world/foundation/WorldFoundation.ts";
+import type { WorldFoundationSnapshot } from "../world/foundation/WorldFoundationTypes.ts";
+
+function worldPrecision(key: string): number {
+  if (["slope", "aspectRadians", "x", "y"].includes(key)) return 8;
+  if (
+    [
+      "soilDepthMeters",
+      "bearingCapacityKpa",
+      "bedrockDepthMeters",
+      "groundwaterDepthMeters",
+      "elevation",
+    ].includes(key)
+  )
+    return 5;
+  return 6;
+}
+
+function normalizeWorldValue(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    const integerKeys = [
+      "width",
+      "height",
+      "seed",
+      "outletIndex",
+      "memberCount",
+      "upstreamAreaCells",
+      "fromIndex",
+      "toIndex",
+      "receiver",
+      "flowAccumulation",
+      "accumulation",
+    ];
+    if (integerKeys.includes(key) && !Number.isInteger(value))
+      throw new Error("world " + key + " must be an integer");
+    return quantize(
+      value,
+      integerKeys.includes(key) ? 0 : worldPrecision(key),
+      "world " + key,
+    );
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeWorldValue(item, key));
+  if (value !== null && typeof value === "object") {
+    const input = value as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    for (const name of Object.keys(input).sort())
+      result[name] = normalizeWorldValue(input[name], name);
+    return result;
+  }
+  return value;
+}
+
+/** A detached canonical JSON projection; the source world remains authoritative. */
+export function projectWorldFoundation(
+  world: WorldFoundation,
+): WorldFoundationSnapshot {
+  const snapshot = world.snapshotAuthoritative();
+  const compareId = (a: { id: string }, b: { id: string }): number =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  return normalizeWorldValue({
+    ...snapshot,
+    geography: { entities: [...snapshot.geography.entities].sort(compareId) },
+    hydrology: {
+      ...snapshot.hydrology,
+      watersheds: [...snapshot.hydrology.watersheds].sort(compareId),
+      channels: [...snapshot.hydrology.channels].sort(compareId),
+    },
+  }) as WorldFoundationSnapshot;
+}
+
+/** Reference hash, independent of the native domain's ownership status. */
+export function hashWorldFoundation(world: WorldFoundation): Readonly<{
+  version: 2;
+  value: bigint;
+  sections: Readonly<Record<keyof WorldFoundationSnapshot, bigint>>;
+}> {
+  const projection = projectWorldFoundation(world);
+  const sections = Object.fromEntries(
+    (Object.keys(projection) as (keyof WorldFoundationSnapshot)[]).map(
+      (key) => [key, hashJson(projection[key])],
+    ),
+  ) as Record<keyof WorldFoundationSnapshot, bigint>;
+  return { version: 2, value: hashJson(projection), sections };
+}
+
+function hashJson(value: unknown): bigint {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let hash = 14_695_981_039_346_656_037n;
+  for (const byte of bytes)
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 1_099_511_628_211n);
+  return hash;
+}
+
+function quantize(value: number, precision: number, label: string): number {
+  if (!Number.isFinite(value)) throw new Error(label + " must be finite");
+  const scaled = value * 10 ** precision;
+  if (!Number.isFinite(scaled) || Math.abs(scaled) > 2 ** 53)
+    throw new Error(label + " exceeds the safe magnitude range");
+  const magnitude = Math.abs(scaled);
+  const whole = Math.floor(magnitude);
+  const rounded = whole + (magnitude - whole >= 0.5 ? 1 : 0);
+  return rounded === 0 ? 0 : scaled < 0 ? -rounded : rounded;
+}
+
+import type { CadastralGraph } from "../world/cadastre/CadastralGraph.ts";
+import type { WorldPoint } from "../world/cadastre/Geometry.ts";
+
+// Cadastre v1 precision: coordinates 6 decimals in metres; parcel areas 6
+// decimals in m?; ticks are integers. Area rounding is at most 0.0000005 m?,
+// well below the 0.05 m? cadastral conservation tolerance. Coordinate rounding
+// has a perimeter-dependent area effect and has no universal area bound.
+type ProjectedPoint = Readonly<{ x: number; y: number }>;
+function cadastrePoint(point: WorldPoint): ProjectedPoint {
+  return {
+    x: quantize(point.x, 6, "cadastre x"),
+    y: quantize(point.y, 6, "cadastre y"),
+  };
+}
+
+// V1 has one outer ring per parcel. Interior rings require a projection version bump.
+// Rings are unclosed, counterclockwise, and start at the smallest quantized vertex.
+function cadastreRing(ring: readonly WorldPoint[]): readonly ProjectedPoint[] {
+  const points = ring.map(cadastrePoint);
+  const equal = (a: ProjectedPoint, b: ProjectedPoint) =>
+    a.x === b.x && a.y === b.y;
+  const first = points[0];
+  const last = points.at(-1);
+  if (first && last && equal(first, last)) points.pop();
+  if (new Set(points.map((p) => p.x + "," + p.y)).size < 3)
+    throw new Error("cadastre ring has fewer than three distinct vertices");
+  let area = 0n;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    if (!a || !b) throw new Error("invalid cadastre ring");
+    area += BigInt(a.x) * BigInt(b.y) - BigInt(b.x) * BigInt(a.y);
+  }
+  if (area === 0n) throw new Error("cadastre ring has zero area");
+  if (area < 0n) points.reverse();
+  let min = 0;
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i];
+    const q = points[min];
+    if (p && q && (p.x < q.x || (p.x === q.x && p.y < q.y))) min = i;
+  }
+  return [...points.slice(min), ...points.slice(0, min)];
+}
+
+const compareId = (a: { id: string }, b: { id: string }): number =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+const sortedIds = (ids: readonly string[]): string[] => [...ids].sort();
+
+/** Detached reference state; topology and history remain authoritative in the graph. */
+export function projectCadastre(graph: CadastralGraph) {
+  const snapshot = graph.snapshot();
+  const projection = {
+    nodes: [...snapshot.nodes]
+      .sort(compareId)
+      .map((n) => ({ ...n, point: cadastrePoint(n.point) })),
+    edges: [...snapshot.edges].sort(compareId),
+    blocks: [...snapshot.blocks].sort(compareId).map((b) => ({
+      ...b,
+      boundary: cadastreRing(b.boundary),
+      parcelIds: sortedIds(b.parcelIds),
+      roadEdgeIds: sortedIds(b.roadEdgeIds),
+    })),
+    parcels: [...snapshot.parcels].sort(compareId).map((p) => ({
+      ...p,
+      boundary: cadastreRing(graph.parcelPolygon(p.id)),
+      boundaryEdgeIds: sortedIds(p.boundaryEdgeIds),
+      areaM2: quantize(p.areaM2, 6, "cadastre areaM2"),
+      centroid: cadastrePoint(p.centroid),
+      frontageEdgeIds: sortedIds(p.frontageEdgeIds),
+      accessEdgeIds: sortedIds(p.accessEdgeIds),
+      historicalParentIds: sortedIds(p.historicalParentIds),
+    })),
+    easements: [...snapshot.easements].sort(compareId).map((e) => ({
+      ...e,
+      parcelIds: sortedIds(e.parcelIds),
+      geometry: e.geometry.map(cadastrePoint),
+    })),
+    lineage: [...snapshot.lineage].sort(compareId).map((e) => ({
+      ...e,
+      tick: quantize(e.tick, 0, "cadastre tick"),
+      sourceParcelIds: sortedIds(e.sourceParcelIds),
+      resultingParcelIds: sortedIds(e.resultingParcelIds),
+    })),
+  };
+  return sortJsonKeys(projection) as typeof projection;
+}
+
+function sortJsonKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortJsonKeys);
+  if (value !== null && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(obj)
+        .sort()
+        .map((key) => [key, sortJsonKeys(obj[key])]),
+    );
+  }
+  return value;
+}
+
+export function hashCadastre(graph: CadastralGraph) {
+  const projection = projectCadastre(graph);
+  const sections = Object.fromEntries(
+    Object.keys(projection).map((key) => [
+      key,
+      hashJson(projection[key as keyof typeof projection]),
+    ]),
+  ) as Record<keyof typeof projection, bigint>;
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+import type { BuildingSystem } from "../simulation/buildings/BuildingSystem.ts";
+
+// Scaled integers: geometry, area, ratios, condition and costs use six
+// decimals; counts, years, floor levels and tick timestamps must be integral;
+// tick durations are quantized like other continuous values.
+function normalizeBuildingValue(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    const integer = [
+      "stories",
+      "yearBuilt",
+      "level",
+      "lastMajorRenovationTick",
+      "approvalTick",
+      "startedTick",
+      "completionTick",
+      "residentialUnits",
+      "jobs",
+      "hotelRooms",
+    ].includes(key);
+    if (integer && !Number.isSafeInteger(value))
+      throw new Error("building " + key + " must be a safe integer");
+    return quantize(value, integer ? 0 : 6, "building " + key);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeBuildingValue(item, key));
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, item]) => item !== undefined)
+        .map(([name, item]) => [name, normalizeBuildingValue(item, name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached projection of the canonical building store, excluding legacy state. */
+export function projectBuildings(store: BuildingSystem) {
+  const buildings = [...store.listV2()].sort(compareId);
+  const ids = new Set<string>();
+  for (const building of buildings) {
+    if (!building.id.trim() || ids.has(building.id))
+      throw new Error("invalid or duplicate building id");
+    ids.add(building.id);
+    if (
+      !building.parcelIds.length ||
+      building.parcelIds.some((id) => !id.trim()) ||
+      new Set(building.parcelIds).size !== building.parcelIds.length
+    )
+      throw new Error("invalid building parcel ids");
+  }
+  const projection = {
+    identity: buildings.map(
+      ({ id, parcelIds, typologyId, developerId, ownerId, yearBuilt }) => ({
+        id,
+        parcelIds: sortedIds(parcelIds),
+        typologyId,
+        developerId,
+        ownerId,
+        yearBuilt,
+      }),
+    ),
+    massing: buildings.map(
+      ({
+        id,
+        footprint,
+        grossFloorAreaM2,
+        usableFloorAreaM2,
+        heightMeters,
+        stories,
+        realizedFAR,
+        coverageRatio,
+        floors,
+        entitlement,
+        projectCost,
+      }) => ({
+        id,
+        footprint: cadastreRing(footprint),
+        grossFloorAreaM2,
+        usableFloorAreaM2,
+        heightMeters,
+        stories,
+        realizedFAR,
+        coverageRatio,
+        floors,
+        entitlement: {
+          ...entitlement,
+          approvedUses: [...entitlement.approvedUses].sort(),
+        },
+        projectCost,
+      }),
+    ),
+    lifecycle: buildings.map(({ id, status, lifecycle, project }) => ({
+      id,
+      status,
+      lifecycle,
+      project,
+    })),
+  };
+  // Footprints have already been quantized by cadastreRing.
+  const normalized = normalizeBuildingValue({
+    ...projection,
+    massing: projection.massing.map(({ footprint: _footprint, ...rest }) => ({
+      ...rest,
+      footprint: [],
+    })),
+  }) as typeof projection;
+  normalized.massing = normalized.massing.map((item, index) => ({
+    ...item,
+    footprint: projection.massing[index]?.footprint ?? [],
+  }));
+  return sortJsonKeys(normalized) as typeof projection;
+}
+
+export function hashBuildings(store: BuildingSystem) {
+  const projection = projectBuildings(store);
+  const sections = {
+    identity: hashJson(projection.identity),
+    massing: hashJson(projection.massing),
+    lifecycle: hashJson(projection.lifecycle),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+// Timestamps and discrete counters are integers; physical quantities, costs,
+// durations and credits use six decimal places.
+function normalizeTransportation(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    const integer = [
+      "tick",
+      "queuedTick",
+      "lastSteppedTick",
+      "startTick",
+      "endTick",
+      "currentTick",
+      "releaseTick",
+      "costEpoch",
+      "ordinal",
+      "permissions",
+      "capacity",
+      "occupied",
+    ].includes(key);
+    if (integer && !Number.isSafeInteger(value))
+      throw new Error("transportation " + key + " must be a safe integer");
+    return quantize(value, integer ? 0 : 6, "transportation " + key);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeTransportation(item, key));
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const name of Object.keys(value).sort())
+      result[name] = normalizeTransportation(
+        (value as Record<string, unknown>)[name],
+        name,
+      );
+    return result;
+  }
+  return value;
+}
+
+/** Detached reference projection of the 3R runtime; callers refresh roads first. */
+export function projectTransportation(runtime: Transportation3RRuntime) {
+  const { junctions, segments, carriageways, lanes, movements } =
+    runtime.networkSnapshot();
+  return normalizeTransportation({
+    network: { junctions, segments, carriageways, lanes, movements },
+    control: runtime.intersections.snapshot(),
+    routing: runtime.dynamicRouting.snapshot(),
+    parking: runtime.parking.snapshot(),
+    incidents: runtime.incidents.snapshot(),
+  }) as Record<
+    "network" | "control" | "routing" | "parking" | "incidents",
+    unknown
+  >;
+}
+
+export function hashTransportation(runtime: Transportation3RRuntime) {
+  const projection = projectTransportation(runtime);
+  const sections = {
+    network: hashJson(projection.network),
+    control: hashJson(projection.control),
+    routing: hashJson(projection.routing),
+    parking: hashJson(projection.parking),
+    incidents: hashJson(projection.incidents),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type PopulationReference = Readonly<{
+  population: PopulationSystem;
+  households: HouseholdRegistry;
+}>;
+
+function normalizePopulation(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    const integer = [
+      "population",
+      "lastSettledTick",
+      "lastMonthTick",
+      "savings",
+      "debt",
+    ].includes(key);
+    if (integer && !Number.isSafeInteger(value))
+      throw new Error("population " + key + " must be a safe integer");
+    return quantize(value, integer ? 0 : 6, "population " + key);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizePopulation(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((name) => [name, normalizePopulation(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached persisted aggregate, weighted cohorts, and life-cycle reference state. */
+export function projectPopulation(core: PopulationReference) {
+  const snapshot = core.households.snapshot();
+  const cohorts = [...snapshot.cohorts].sort((a, b) => {
+    for (const key of ["buildingId", "band", "tenure", "type"] as const) {
+      if (a[key] < b[key]) return -1;
+      if (a[key] > b[key]) return 1;
+    }
+    return 0;
+  });
+  const projection = {
+    aggregate: { population: core.population.population },
+    households: { ...snapshot, cohorts },
+    lifeCycle: core.households.lifeCycleSnapshot(),
+  };
+  return normalizePopulation(projection) as typeof projection;
+}
+
+export function hashPopulation(core: PopulationReference) {
+  const projection = projectPopulation(core);
+  const sections = {
+    aggregate: hashJson(projection.aggregate),
+    households: hashJson(projection.households),
+    lifeCycle: hashJson(projection.lifeCycle),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
 }
