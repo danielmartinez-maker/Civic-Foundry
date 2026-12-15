@@ -867,9 +867,25 @@ export class SimulationCore extends LegacySimulationCore {
     });
   }
 
+  /**
+   * 8.2: a month of the life cycle. Births and deaths change the residents placed in their
+   * homes and the population by the same whole number, so housing has no one to add or remove.
+   */
+  advanceLifeCycle(): void {
+    const assigned = new Map<string, number>();
+    for (const item of this.housingRelocation.allocationsView()) assigned.set(`${item.buildingId}|${item.tenure}`, (assigned.get(`${item.buildingId}|${item.tenure}`) ?? 0) + item.residents);
+    const capacity = new Map(this.housingTenureSnapshot.options.map((option) => [`${option.buildingId}|${option.tenure}`, option.capacity] as const));
+    const changes = this.households.lifeCycleMonth(this.clock.tick, (buildingId, tenure) => (capacity.get(`${buildingId}|${tenure}`) ?? 0) - (assigned.get(`${buildingId}|${tenure}`) ?? 0));
+    if (changes.length === 0) return;
+    const net = Math.round(changes.reduce((sum, change) => sum + change.residents, 0));
+    this.housingRelocation.adjustResidents(changes);
+    this.population.restore(Math.max(0, this.population.population + net));
+    this.households.reconcile(this.housingRelocation.allocationsView());
+  }
+
   /** 8.1: the city's people, derived from household membership. */
   peopleSummary() {
-    return this.households.summary(this.employmentRate(), TRAVELER_RULES.carOwnership);
+    return { ...this.households.summary(this.employmentRate(), TRAVELER_RULES.carOwnership), lifeCycle: this.households.lifeCycleTotals() };
   }
 
   /** The owner of a residential building's parcel, registered if it is not yet. */

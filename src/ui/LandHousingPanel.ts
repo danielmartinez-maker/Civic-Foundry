@@ -1,6 +1,6 @@
 import { OWNER_KINDS, OWNER_KIND_LABELS, PLANNING_STAGES, PLANNING_STAGE_LABELS, type PlanningStage, UNIT_STATES, UNIT_STATE_LABELS, type OwnerKind, type UnitState } from '../data/economy.ts';
 import type { BuildingUnits } from '../simulation/development/PropertyMarketSystem.ts';
-import { HOUSEHOLD_TYPE_LABELS, type PeopleSummary } from '../simulation/population/PopulationSystem.ts';
+import { HOUSEHOLD_TYPE_LABELS, type LifeCycleTotals, type PeopleSummary } from '../simulation/population/PopulationSystem.ts';
 import type { LandHousingMarketSnapshot } from '../simulation/development/LandHousingMarketSystem.ts';
 import type { HousingChoiceSnapshot } from '../simulation/housing/HousingChoiceSystem.ts';
 import type { HousingTenureSnapshot } from '../simulation/housing/HousingTenureSystem.ts';
@@ -43,7 +43,7 @@ export class LandHousingPanel {
     pressure: RedevelopmentPressureSnapshot,
     execution: RedevelopmentExecutionSnapshot,
     realEstate?: RealEstateView,
-    people?: PeopleSummary,
+    people?: PeopleSummary & { lifeCycle?: LifeCycleTotals },
   ): string {
     const rows: [string, string][] = [];
     if (people) {
@@ -61,6 +61,9 @@ export class LandHousingPanel {
         ['People by age', `${decimal(people.byAge.child)} children · ${decimal(people.byAge.youth)} youth · ${decimal(people.byAge.adult)} adults · ${decimal(people.byAge.senior)} seniors`],
         ['What people do', `${share(people.byStatus.employed)} working · ${share(people.byStatus.unemployed)} looking for work · ${share(people.byStatus.student)} in school · ${share(people.byStatus.retired)} retired`],
         ['Education', `${Math.round(grownUps > 0 ? (people.byEducation.tertiary / grownUps) * 100 : 0)}% degree · ${Math.round(grownUps > 0 ? (people.byEducation.secondary / grownUps) * 100 : 0)}% secondary · ${Math.round(grownUps > 0 ? (people.byEducation.basic / grownUps) * 100 : 0)}% basic`],
+        ...(people.lifeCycle
+          ? [['Life events', `${Math.round(people.lifeCycle.births)} born · ${Math.round(people.lifeCycle.deaths)} died · ${decimal(people.lifeCycle.graduations)} graduated · ${decimal(people.lifeCycle.retirements)} retired · ${decimal(people.lifeCycle.leftHome)} left home`] as [string, string]]
+          : []),
         ['Household money', `${money(people.averageSavings)} average savings · ${decimal(people.householdsInDebt)} households in debt owing ${money(people.totalDebt)} · ${decimal(people.vehicles)} cars`],
       );
     }

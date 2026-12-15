@@ -184,6 +184,16 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
+## Save V21
+
+Save V21 is the complete Save V20 envelope plus `householdLifeCycle`. The kernel system `households.life-cycle` runs every 50 ticks after `households.finance` and calls `advanceLifeCycle()`. That method:
+
+- runs `HouseholdRegistry.lifeCycleMonth`, telling it how much room each building has for each tenure;
+- applies the returned births and deaths to the matching housing placements with `HousingRelocationSystem.adjustResidents`;
+- changes the population by the same whole number.
+
+The frozen V7 oracle is untouched. Births beyond room are then left to the existing capacity clamp. The transaction checkpoint captures the life-cycle state.
+
 ## Save V20
 
 Save V20 is the complete Save V19 envelope plus `households`. `HouseholdRegistry` (in `src/simulation/population/PopulationSystem.ts`) lives on the live core. Two kernel systems drive it:
@@ -226,8 +236,8 @@ Save V13 is the complete Save V12 envelope plus `firmAccounts`. `FirmAccountsSys
 Current default persistence is:
 
 ```ts
-saveVersion: 20
-gameVersion: '0.20.0-households'
+saveVersion: 21
+gameVersion: '0.21.0-life-cycle'
 ```
 
 Save V12 is the complete Save V11 envelope plus `transitFleet`: transit depots, owned vehicle units, the timetable slot of every running vehicle, and per-line schedule adherence. `TransitFleetSystem` (in `src/simulation/transit/TransitOperationsSystem.ts`) is installed into `TransitOperationsSystem` with `setFleetPolicy`, in the live `SimulationCore` only. It replaces headway dispatch with timetabled dispatch from depot-stored units. It also supplies the stop hook that `TransitVehicleSystem` calls after boarding, for arrival lateness, bunching and holding. Depots occupy their cell through the `extraOccupantAt` hook on the legacy core, which the frozen V7 oracle leaves empty. The kernel transaction checkpoint captures the fleet. Loading V11 or older hands existing fleets to the contract operator. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
