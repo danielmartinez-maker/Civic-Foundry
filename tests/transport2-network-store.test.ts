@@ -5,12 +5,13 @@ import { ALL_VEHICLE_PERMISSIONS, type TransportNetworkAuthority, VEHICLE_PERMIS
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
 import { GeneralizedTravelCostSystem } from "../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
-import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
-import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, PARKING_METER_RATE_RANGE, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
 import { serializeCore } from "../src/save/save.ts";
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
+import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
+import { seedOccupiedParcelSites } from './support/parcelTrafficFixture.ts';
 
 function baseAuthority(): TransportNetworkAuthority {
   return {
@@ -365,6 +366,92 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       costs.evaluate({ mode: "car", available: state.available > 0, inVehicleTimeTicks: 30, waitTimeTicks: 0, accessEgressTicks: 0, transferCount: 0, transferPenaltyTicks: 0, reliabilityPenaltyTicks: 0, parkingSearchTicks: state.searchPenaltyTicks, moneyCost: state.pricePerTrip, moneyWeightTicksPerCurrency: 4 })?.totalTicks ?? null;
     assert.ok((carCost(half) ?? 0) > (carCost(empty) ?? 0));
     assert.equal(carCost(full), null);
+  });
+
+  // Live-core parking-price mode shift (3R audit F4 follow-up): the same seeded city
+  // at meter rate 1 vs the range maximum. Break this catches: the meter rate stops
+  // reaching the car generalized cost (e.g. the parking price term removed from
+  // SimulationCoreBase.generalizedTravelCost), leaving both cores' choices identical.
+  // Geometry matters: stops sit opposite the road from each building at the
+  // building's x, so each trip end's road node is a stop access node (the only
+  // origins/destinations the journey planner can reach by transit). Destinations
+  // are high-intensity commercial: their cheapest legal space is the metered curb
+  // at 3 currency at rate 1 (4x at the maximum), so the price term is live.
+  function parkingModeShiftCore(meterRate: number): SimulationCore {
+    const core = new SimulationCore({ terrain: grid(48, 12), startingFunds: 2_000_000, seed: 33 });
+    assert.ok(core.buildRoad(Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })), "collector").ok);
+    for (const x of [3, 6, 9]) core.paintZone([{ x, y: 5 }], "residential");
+    for (const x of [41, 44]) core.paintZone([{ x, y: 5 }], "commercial");
+    assert.ok(core.placeUtility("power", 13, 7).ok);
+    assert.ok(core.placeUtility("water", 20, 7).ok);
+    assert.ok(core.placeUtility("landfill", 30, 7).ok);
+    const stopIds = [3, 6, 9, 41, 44].map((x) => {
+      const stop = core.transit.placeStop("surface_stop", x, 7, core.treasury);
+      const stopId = stop.id;
+      if (!stop.ok || !stopId) throw new Error(`transit stop at ${x},7 failed: ${stop.reason ?? "no id"}`);
+      return stopId;
+    });
+    const line = core.transit.createLine("bus", "Crosstown");
+    core.transit.setLineStops(line, stopIds);
+    core.transit.setHeadway(line, 60);
+    core.transit.setFare(line, 0);
+    core.transit.setEnabled(line, true);
+    seedOccupiedParcelSites(core, [
+      { x: 3, y: 5, zone: "residential" },
+      { x: 6, y: 5, zone: "residential" },
+      { x: 9, y: 5, zone: "residential" },
+      { x: 41, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      { x: 44, y: 5, zone: "commercial", definitionId: "commercial_office" },
+    ], 24);
+    if (meterRate !== 1) core.setParkingMeterRate(meterRate);
+    return core;
+  }
+
+  function decisionWeight(core: SimulationCore, mode: "car" | "transit"): number {
+    let weight = 0;
+    for (const decision of core.mobility.snapshotState().decisions)
+      if (decision.mode === mode) weight += decision.travelerWeight;
+    return weight;
+  }
+
+  test("3R.6 raising the parking meter rate to its maximum shifts live-core trips from car to transit", () => {
+    const baseline = parkingModeShiftCore(1);
+    const repriced = parkingModeShiftCore(PARKING_METER_RATE_RANGE.max);
+    assert.equal(baseline.transportation3R.parking.meterRateMultiplier, 1);
+    assert.equal(repriced.transportation3R.parking.meterRateMultiplier, PARKING_METER_RATE_RANGE.max);
+
+    baseline.step(700);
+    repriced.step(700);
+
+    // Precondition: the commercial destinations really are priced, 3 at rate 1 and
+    // 12 (3 x maximum) once repriced, so any choice difference is attributable to price.
+    const destinationPrices = (core: SimulationCore) =>
+      core.buildings.occupied()
+        .filter((building) => building.zone === "commercial")
+        .map((building) => core.transportation3R.parking.destinationState(building.id).pricePerTrip)
+        .sort((a, b) => a - b);
+    assert.deepEqual(destinationPrices(baseline), [3, 3]);
+    assert.deepEqual(destinationPrices(repriced), [12, 12]);
+
+    // Exact decision weights and completed ridership for this seed (deterministic;
+    // re-derive only when a tuning change is intended to move mode choice).
+    const baselineCar = decisionWeight(baseline, "car");
+    const baselineTransit = decisionWeight(baseline, "transit");
+    const repricedCar = decisionWeight(repriced, "car");
+    const repricedTransit = decisionWeight(repriced, "transit");
+    assert.equal(baselineCar, 37.06319373333332);
+    assert.equal(baselineTransit, 14.936806266666672);
+    assert.equal(repricedCar, 9.750729200000002);
+    assert.equal(repricedTransit, 42.2492708);
+    assert.equal(baseline.mobilitySnapshot.ridership, 2.8245119999999995);
+    assert.equal(repriced.mobilitySnapshot.ridership, 9.9405);
+    assert.ok(repriced.mobilitySnapshot.carModeShare < baseline.mobilitySnapshot.carModeShare);
+
+    // Direction: trips move car -> transit; none appear or vanish.
+    assert.ok(repricedCar < baselineCar, `car weight ${repricedCar} should fall below ${baselineCar}`);
+    assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit}`);
+    assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
+    assert.ok(Math.abs(baselineCar + baselineTransit - (repricedCar + repricedTransit)) < 1e-9, "total trip weight is conserved");
   });
 
   test("3R.7 crash generation is deterministic and responds to volume, speed and control", () => {
