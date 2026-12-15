@@ -16,7 +16,10 @@ const titleCase = (value: string): string => value.split('-').map((part) => part
 const average = (values: readonly number[]): number => values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
 /** 7R: the city's housing units, owners and property transfers. */
-export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number; markets?: PropertyMarketsView }>;
+export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number; markets?: PropertyMarketsView; mortgages?: MortgagesView }>;
+
+/** 7R.5: the household mortgage book. */
+export type MortgagesView = Readonly<{ activeLoans: number; outstanding: number; averageRate: number; originated: number; cashPurchases: number; rejectedApplications: Readonly<Record<'lower' | 'middle' | 'upper', number>> }>;
 
 /** 7R.3/7R.4: the rental and for-sale markets. */
 export type PropertyMarketsView = Readonly<{ priceIndex: number; averageRentPremium: number; comparables: number; leasesSigned: number; homesSold: number; rentCollected: number; saleVolume: number }>;
@@ -111,6 +114,13 @@ export class LandHousingPanel {
       if (markets) {
         rows.push(['Rental market', `${markets.leasesSigned} leases signed · rents at ${Math.round(markets.averageRentPremium * 100)}% of appraisal · ${money(markets.rentCollected)} collected`]);
         rows.push(['Home sales', `${markets.homesSold} sold · ${money(markets.saleVolume)} volume · price index ${markets.priceIndex.toFixed(2)} from ${markets.comparables} comparables`]);
+      }
+      const mortgages = realEstate.mortgages;
+      if (mortgages) {
+        const rejected = mortgages.rejectedApplications;
+        const turnedDown = (['lower', 'middle', 'upper'] as const).filter((band) => rejected[band] > 0).map((band) => `${rejected[band]} ${band}-income`).join(' · ');
+        rows.push(['Mortgages', `${mortgages.activeLoans} active · ${money(mortgages.outstanding)} owed · ${(mortgages.averageRate * 100).toFixed(2)}% average rate · ${mortgages.cashPurchases} cash buys`]);
+        rows.push(['Loans turned down', turnedDown || 'None']);
       }
       rows.push(['Property transfers', `${realEstate.transfers} · ${money(realEstate.transferVolume)} traded · ${money(realEstate.transferTaxes)} transfer tax`]);
     }

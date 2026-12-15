@@ -5,7 +5,7 @@ import { hydrateCoreV6, serializeCoreV6 } from './saveV6.ts';
 import { hydrateCoreV7, serializeCoreV7, type SaveV7 } from './saveV7.ts';
 import { hydrateCoreV8, serializeCoreV8 } from './saveV8.ts';
 import { hydrateCoreV9, serializeCoreV9 } from './saveV9.ts';
-import { hydrateCoreV10, serializeCoreV10, hydrateCoreV11, serializeCoreV11, hydrateCoreV12, serializeCoreV12, hydrateCoreV13, serializeCoreV13, hydrateCoreV14, serializeCoreV14, hydrateCoreV15, serializeCoreV15, type SaveV15 } from './saveV9.ts';
+import { hydrateCoreV10, serializeCoreV10, hydrateCoreV11, serializeCoreV11, hydrateCoreV12, serializeCoreV12, hydrateCoreV13, serializeCoreV13, hydrateCoreV14, serializeCoreV14, hydrateCoreV15, serializeCoreV15, hydrateCoreV16, serializeCoreV16, type SaveV16 } from './saveV9.ts';
 
 export type { SaveTrafficVehicle, SaveV3, SaveV4 } from './saveLegacy.ts';
 export type { SaveV5 } from './saveV5.ts';
@@ -13,7 +13,7 @@ export type { SaveV6 } from './saveV6.ts';
 export type { SaveV7 } from './saveV7.ts';
 export type { SaveV8 } from './saveV8.ts';
 export type { SaveV9 } from './saveV9.ts';
-export type { SaveV10, SaveV11, SaveV12, SaveV13, SaveV14, SaveV15 } from './saveV9.ts';
+export type { SaveV10, SaveV11, SaveV12, SaveV13, SaveV14, SaveV15, SaveV16 } from './saveV9.ts';
 export {
   hydrateCoreV4,
   serializeCoreV4,
@@ -37,18 +37,20 @@ export {
   serializeCoreV13,
   hydrateCoreV14,
   hydrateCoreV15,
+  hydrateCoreV16,
   serializeCoreV14,
   serializeCoreV15,
+  serializeCoreV16,
 };
 
-export function serializeCore(core: SimulationCore): SaveV15 {
+export function serializeCore(core: SimulationCore): SaveV16 {
   const sanitizedV7 = sanitizePausedServiceState(serializeCoreV7(core), core);
   const v8 = serializeCoreV8(core, sanitizedV7);
   const v9 = serializeCoreV9(core, v8);
-  return serializeCoreV15(core, serializeCoreV14(core, serializeCoreV13(core, serializeCoreV12(core, serializeCoreV11(core, serializeCoreV10(core, v9))))));
+  return serializeCoreV16(core, serializeCoreV15(core, serializeCoreV14(core, serializeCoreV13(core, serializeCoreV12(core, serializeCoreV11(core, serializeCoreV10(core, v9)))))));
 }
 
-export function hydrateCore(input: unknown): SimulationCore { return hydrateCoreV15(input); }
+export function hydrateCore(input: unknown): SimulationCore { return hydrateCoreV16(input); }
 
 function sanitizePausedServiceState(save: SaveV7, core: SimulationCore): SaveV7 {
   const buildingIds = new Set(core.buildings.list().map((building) => building.id));

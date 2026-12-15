@@ -1,13 +1,56 @@
-# Save Format — V15
+# Save Format — V16
 
 Current canonical persistence envelope:
 
-- `saveVersion: 15`
-- `gameVersion: "0.15.0-property-markets"`
+- `saveVersion: 16`
+- `gameVersion: "0.16.0-mortgages"`
 
-Save V15 is the property-markets (7R slice 2) format. It is the complete V14 envelope plus one authoritative `propertyMarkets` field. Save V14 remains the explicit owners-and-ledger format.
+Save V16 is the mortgages (7R slice 3) format. It is the complete V15 envelope plus one authoritative `mortgages` field. Save V15 remains the explicit property-markets format.
+
+## Mortgages V16 additions
+
+```ts
+mortgages: {
+  loans: Array<{
+    loanId: string                              // mortgage:N, below nextLoan
+    buildingId: string                          // the building the financed home is in
+    band: 'lower' | 'middle' | 'upper'          // the borrowing household's income band
+    principal: number                           // cents, >= 1
+    balance: number                             // cents, 1..principal
+    rate: number                                // annual rate, integer x1,000,000
+    payment: number                             // level monthly payment, cents
+    originatedTick: number
+    monthsPaid: number
+  }>
+  nextLoan: number
+  originated: number
+  originatedVolume: number                      // cents
+  cashPurchases: number
+  rejectedApplications: Record<'lower' | 'middle' | 'upper', number>
+  interestPaid: number                          // cents
+  principalRepaid: number                       // cents
+  prepaid: number
+}
+```
+
+- **Underwriting (7R.5).** Each home sale is split across buyer income bands in proportion to the city's owner-occupiers.
+  - A buyer seeks its band's target loan-to-value: 96.5% for lower-income, 90% for middle-income and 80% for upper-income households.
+  - The housing payment, which is debt service plus property tax, insurance and maintenance, may not exceed 36% of the band's monthly income. When it would, the loan shrinks.
+  - The rest is the down payment, which must fit within savings of 4, 10 or 30 months of income.
+  - A buyer that does not qualify is counted as a rejected application, and the next higher band tries. A home that no band can finance is a cash purchase.
+- **Rates and terms.** Loans run 30 years at the market interest rate plus 0.5%. Loans above 80% loan-to-value pay a further 0.75%.
+- **Service.** One market cycle (50 ticks) is one month. Each loan pays its level payment from `households` to `lenders` in the property ledger, splitting it into interest and principal. The last scheduled payment settles any cent rounding. Lenders fund new loans the other way, so the ledger still balances.
+- **Exits.** A building keeps no more loans than owner-occupied homes. When owners leave, the newest loans are paid off at resale.
+- **Owner cost.** The inspector breaks a building's monthly owner cost into financing (the average payment of its loans), property tax (0.75%), insurance (0.35%) and maintenance (0.4%) a year. Together these three are the V7 1.5% carrying rate.
+- **Validation.** Duplicate or out-of-sequence loan ids, unknown bands, a balance above principal and non-integer amounts fail the load.
+
+### V15 → V16 migration
+
+Loading V15 or older starts with an empty mortgage book. Homes owned before then are owned outright, so no debt is invented. Only sales from the migration on are financed.
 
 ## Property markets V15 additions
+
+Save V15 is the property-markets (7R slice 2) format. It is the complete V14 envelope plus one authoritative `propertyMarkets` field. Save V14 remains the explicit owners-and-ledger format.
 
 ```ts
 propertyMarkets: {

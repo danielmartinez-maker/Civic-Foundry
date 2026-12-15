@@ -434,6 +434,15 @@ export class RealEstateRegistry {
     }
   }
 
+  /** 7R.5: lenders fund a household mortgage; households repay lenders. */
+  lendToHouseholds(amount: number): void {
+    this.move('lenders', 'households', Math.max(0, Math.round(amount)));
+  }
+
+  repayLenders(amount: number): void {
+    this.move('households', 'lenders', Math.max(0, Math.round(amount)));
+  }
+
   ownerView(ownerId: string): OwnerView | undefined {
     const owner = this.owners.get(ownerId);
     return owner ? Object.freeze({ ...owner, cash: owner.cash / 100, debt: owner.debt / 100 }) : undefined;
@@ -524,6 +533,8 @@ import { PROPERTY_MARKET_RULES } from '../../data/economy.ts';
 
 const PREMIUM_SCALE = 10_000;
 type Listing = { buildingId: string; rentPremium: number; pricePremium: number; rented: number; owned: number; leases: number; sales: number };
+/** A cycle's home sales in one building, at a price per home in cents. */
+export type HomeSale = Readonly<{ buildingId: string; units: number; pricePerUnit: number }>;
 type ComparableSale = { tick: number; buildingId: string; units: number; pricePerUnit: number; appraisalPerUnit: number };
 export type PropertyMarketsSnapshot = Readonly<{
   listings: readonly Readonly<Listing>[];
@@ -568,9 +579,10 @@ export class PropertyMarkets {
   }
 
   /** One market cycle over every residential building, in building order. */
-  clear(buildings: readonly MarketBuildingInput[], tick: number, ledger: RealEstateRegistry): void {
+  clear(buildings: readonly MarketBuildingInput[], tick: number, ledger: RealEstateRegistry): readonly HomeSale[] {
     const rules = PROPERTY_MARKET_RULES;
     const live = new Set<string>();
+    const sales: HomeSale[] = [];
     for (const input of [...buildings].sort((a, b) => a.stock.buildingId.localeCompare(b.stock.buildingId))) {
       const { stock } = input;
       live.add(stock.buildingId);
@@ -616,6 +628,7 @@ export class PropertyMarkets {
         if (this.comparables.length > rules.comparablesKept) this.comparables.splice(0, this.comparables.length - rules.comparablesKept);
         listing.sales += sold;
         this.homesSold += sold;
+        sales.push(Object.freeze({ buildingId: stock.buildingId, units: sold, pricePerUnit }));
         this.saleVolume += proceeds;
       }
       let nextPrice = pricePremium;
@@ -627,6 +640,7 @@ export class PropertyMarkets {
     }
     for (const buildingId of [...this.listings.keys()]) if (!live.has(buildingId)) this.listings.delete(buildingId);
     this.priceIndex = this.computeIndex();
+    return sales;
   }
 
   /**
@@ -697,4 +711,217 @@ export class PropertyMarkets {
     this.rentCollected = integer(snapshot.rentCollected, 'rent collected');
     this.saleVolume = integer(snapshot.saleVolume, 'sale volume');
   }
+}
+
+// ---- 7R.5 Mortgages and household finance.
+import { MORTGAGE_RULES } from '../../data/economy.ts';
+import { HOUSING_BANDS, HOUSING_BAND_PROFILES, type HousingIncomeBand } from '../housing/HousingEconomics.ts';
+
+const RATE_SCALE = 1_000_000;
+type Mortgage = { loanId: string; buildingId: string; band: HousingIncomeBand; principal: number; balance: number; rate: number; payment: number; originatedTick: number; monthsPaid: number };
+type BandCounts = Record<HousingIncomeBand, number>;
+export type MortgageSnapshot = Readonly<{
+  loans: readonly Readonly<Mortgage>[];
+  nextLoan: number;
+  originated: number;
+  originatedVolume: number;
+  cashPurchases: number;
+  rejectedApplications: Readonly<BandCounts>;
+  interestPaid: number;
+  principalRepaid: number;
+  prepaid: number;
+}>;
+export type MortgageUnderwriting = Readonly<{ qualified: boolean; loan: number; downPayment: number; rate: number; payment: number; carrying: number; debtToIncome: number }>;
+export type OwnerCostView = Readonly<{ loans: number; outstanding: number; averageRate: number; financing: number; propertyTax: number; insurance: number; maintenance: number; total: number }>;
+const zeroBands = (): BandCounts => ({ lower: 0, middle: 0, upper: 0 });
+
+/** Level monthly payment on a loan, in the loan's units. */
+export function amortizedPayment(principal: number, annualRate: number, months: number): number {
+  const monthly = annualRate / 12;
+  if (monthly === 0) return principal / months;
+  const growth = Math.pow(1 + monthly, months);
+  return (principal * monthly * growth) / (growth - 1);
+}
+
+/** Monthly tax, insurance and maintenance on a home of this price. */
+export function carryingCost(price: number): Readonly<{ propertyTax: number; insurance: number; maintenance: number }> {
+  return Object.freeze({ propertyTax: (price * MORTGAGE_RULES.propertyTaxRate) / 12, insurance: (price * MORTGAGE_RULES.insuranceRate) / 12, maintenance: (price * MORTGAGE_RULES.maintenanceRate) / 12 });
+}
+
+/**
+ * Underwrites one household of a band for a home at a price (both in dollars). The loan is the
+ * band's target loan-to-value, cut to what the debt-to-income limit allows; the household must
+ * cover the rest from savings.
+ */
+export function underwrite(band: HousingIncomeBand, price: number, marketRate: number): MortgageUnderwriting {
+  const rules = MORTGAGE_RULES;
+  const income = HOUSING_BAND_PROFILES[band].monthlyIncome;
+  const carry = carryingCost(price);
+  const carrying = carry.propertyTax + carry.insurance + carry.maintenance;
+  const targetLtv = Math.min(rules.maxLoanToValue, rules.targetLoanToValue[band]);
+  const rateFor = (ltv: number): number => marketRate + rules.baseSpread + (ltv > rules.highLoanToValue ? rules.highLoanToValueSpread : 0);
+  const affordablePayment = Math.max(0, income * rules.maxDebtToIncome - carrying);
+  let loan = price * targetLtv;
+  let rate = rateFor(targetLtv);
+  const unitPayment = amortizedPayment(1, rate, rules.termMonths);
+  if (loan * unitPayment > affordablePayment) loan = affordablePayment / unitPayment;
+  if (price > 0 && loan / price <= rules.highLoanToValue) rate = rateFor(loan / price);
+  loan = Math.max(0, Math.min(loan, affordablePayment / amortizedPayment(1, rate, rules.termMonths)));
+  const payment = amortizedPayment(loan, rate, rules.termMonths);
+  const downPayment = price - loan;
+  const qualified = downPayment <= income * rules.savingsMonths[band] + 1e-9;
+  return Object.freeze({ qualified, loan, downPayment, rate, payment, carrying, debtToIncome: (payment + carrying) / income });
+}
+
+/**
+ * 7R.5 household mortgage book. Each home sale is matched to buyer households by the city's
+ * owner mix; a buyer that does not qualify gives way to the next higher band, and a home no band
+ * can finance is bought with cash. Lenders fund loans and households repay them monthly through
+ * the property ledger, so it still balances. A building keeps no more loans than owner-occupied
+ * homes: when owners leave, the newest loans are paid off at resale.
+ */
+export class MortgageBook {
+  private loans: Mortgage[] = [];
+  private nextLoan = 1;
+  private originated = 0;
+  private originatedVolume = 0;
+  private cashPurchases = 0;
+  private rejected = zeroBands();
+  private interestPaid = 0;
+  private principalRepaid = 0;
+  private prepaid = 0;
+
+  /**
+   * One monthly cycle: service existing loans, pay off loans beyond each building's owner-occupied
+   * homes, then finance the cycle's sales.
+   */
+  cycle(input: Readonly<{ tick: number; marketRate: number; sales: readonly HomeSale[]; ownedHomes: ReadonlyMap<string, number>; buyerMix: Readonly<BandCounts>; ledger: RealEstateRegistry }>): void {
+    const { ledger } = input;
+    for (const loan of this.loans) {
+      const interest = Math.round((loan.balance * loan.rate) / RATE_SCALE / 12);
+      // The last scheduled payment settles whatever cent rounding left on the balance.
+      const payment = loan.monthsPaid + 1 >= MORTGAGE_RULES.termMonths ? loan.balance + interest : Math.min(loan.payment, loan.balance + interest);
+      const principal = payment - interest;
+      ledger.repayLenders(payment);
+      loan.balance -= principal;
+      loan.monthsPaid += 1;
+      this.interestPaid += interest;
+      this.principalRepaid += principal;
+    }
+    this.loans = this.loans.filter((loan) => loan.balance > 0);
+    const byBuilding = new Map<string, Mortgage[]>();
+    for (const loan of this.loans) byBuilding.set(loan.buildingId, [...(byBuilding.get(loan.buildingId) ?? []), loan]);
+    const payOff = new Set<Mortgage>();
+    for (const [buildingId, loans] of byBuilding) {
+      const excess = loans.length - (input.ownedHomes.get(buildingId) ?? 0);
+      if (excess > 0) for (const loan of loans.slice(loans.length - excess)) payOff.add(loan);
+    }
+    for (const loan of payOff) {
+      ledger.repayLenders(loan.balance);
+      this.principalRepaid += loan.balance;
+      this.prepaid += 1;
+    }
+    this.loans = this.loans.filter((loan) => !payOff.has(loan));
+    for (const sale of [...input.sales].sort((a, b) => a.buildingId.localeCompare(b.buildingId))) {
+      const buyers = apportionBands(sale.units, input.buyerMix);
+      for (const band of HOUSING_BANDS) for (let i = 0; i < buyers[band]; i++) this.finance(sale, band, input.tick, input.marketRate, ledger);
+    }
+  }
+
+  private finance(sale: HomeSale, firstBand: HousingIncomeBand, tick: number, marketRate: number, ledger: RealEstateRegistry): void {
+    const price = sale.pricePerUnit / 100;
+    for (const band of HOUSING_BANDS.slice(HOUSING_BANDS.indexOf(firstBand))) {
+      const terms = underwrite(band, price, marketRate);
+      if (!terms.qualified) {
+        this.rejected[band] += 1;
+        continue;
+      }
+      const principal = Math.round(terms.loan * 100);
+      if (principal <= 0) break;
+      ledger.lendToHouseholds(principal);
+      this.loans.push({ loanId: `mortgage:${this.nextLoan++}`, buildingId: sale.buildingId, band, principal, balance: principal, rate: Math.round(terms.rate * RATE_SCALE), payment: Math.max(1, Math.round(terms.payment * 100)), originatedTick: tick, monthsPaid: 0 });
+      this.originated += 1;
+      this.originatedVolume += principal;
+      return;
+    }
+    this.cashPurchases += 1;
+  }
+
+  /** Monthly owner cost of a building's financed homes, or of an unfinanced home at this price. */
+  ownerCost(buildingId: string, pricePerUnit: number): OwnerCostView {
+    const loans = this.loans.filter((loan) => loan.buildingId === buildingId);
+    const carry = carryingCost(pricePerUnit);
+    const financing = loans.length === 0 ? 0 : loans.reduce((sum, loan) => sum + loan.payment, 0) / loans.length / 100;
+    const outstanding = loans.reduce((sum, loan) => sum + loan.balance, 0) / 100;
+    const averageRate = loans.length === 0 ? 0 : loans.reduce((sum, loan) => sum + loan.rate, 0) / loans.length / RATE_SCALE;
+    return Object.freeze({ loans: loans.length, outstanding, averageRate, financing, ...carry, total: financing + carry.propertyTax + carry.insurance + carry.maintenance });
+  }
+
+  summary(): Readonly<{ activeLoans: number; outstanding: number; averageRate: number; originated: number; originatedVolume: number; cashPurchases: number; rejectedApplications: Readonly<BandCounts>; interestPaid: number; principalRepaid: number; prepaid: number }> {
+    const outstanding = this.loans.reduce((sum, loan) => sum + loan.balance, 0);
+    const averageRate = outstanding === 0 ? 0 : this.loans.reduce((sum, loan) => sum + loan.rate * loan.balance, 0) / outstanding / RATE_SCALE;
+    return Object.freeze({ activeLoans: this.loans.length, outstanding: outstanding / 100, averageRate, originated: this.originated, originatedVolume: this.originatedVolume / 100, cashPurchases: this.cashPurchases, rejectedApplications: Object.freeze({ ...this.rejected }), interestPaid: this.interestPaid / 100, principalRepaid: this.principalRepaid / 100, prepaid: this.prepaid });
+  }
+
+  /** Total outstanding household mortgage debt, in cents. */
+  outstandingCents(): number {
+    return this.loans.reduce((sum, loan) => sum + loan.balance, 0);
+  }
+
+  snapshot(): MortgageSnapshot {
+    return { loans: this.loans.map((loan) => ({ ...loan })), nextLoan: this.nextLoan, originated: this.originated, originatedVolume: this.originatedVolume, cashPurchases: this.cashPurchases, rejectedApplications: { ...this.rejected }, interestPaid: this.interestPaid, principalRepaid: this.principalRepaid, prepaid: this.prepaid };
+  }
+
+  restore(snapshot: MortgageSnapshot): void {
+    const integer = (value: unknown, label: string, min = 0, max = Number.MAX_SAFE_INTEGER): number => {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new Error(`invalid mortgage ${label}`);
+      return value;
+    };
+    if (!snapshot || !Array.isArray(snapshot.loans) || typeof snapshot.rejectedApplications !== 'object' || snapshot.rejectedApplications === null) throw new Error('invalid mortgage snapshot');
+    const nextLoan = integer(snapshot.nextLoan, 'next loan', 1);
+    const seen = new Set<string>();
+    const loans = (snapshot.loans as readonly Readonly<Mortgage>[]).map((raw) => {
+      const match = typeof raw?.loanId === 'string' ? /^mortgage:(\d+)$/.exec(raw.loanId) : null;
+      if (!match || seen.has(raw.loanId) || Number(match[1]) >= nextLoan) throw new Error('invalid mortgage loan id');
+      seen.add(raw.loanId);
+      if (typeof raw.buildingId !== 'string' || raw.buildingId.length === 0) throw new Error('invalid mortgage building');
+      if (!HOUSING_BANDS.includes(raw.band)) throw new Error('invalid mortgage band');
+      const principal = integer(raw.principal, 'principal', 1);
+      return { loanId: raw.loanId, buildingId: raw.buildingId, band: raw.band, principal, balance: integer(raw.balance, 'balance', 1, principal), rate: integer(raw.rate, 'rate', 0, RATE_SCALE), payment: integer(raw.payment, 'payment', 1), originatedTick: integer(raw.originatedTick, 'origination tick'), monthsPaid: integer(raw.monthsPaid, 'months paid', 0, MORTGAGE_RULES.termMonths * 2) };
+    });
+    const rejected = zeroBands();
+    for (const band of HOUSING_BANDS) rejected[band] = integer(snapshot.rejectedApplications[band], `rejections ${band}`);
+    this.loans = loans;
+    this.nextLoan = nextLoan;
+    this.originated = integer(snapshot.originated, 'originated');
+    this.originatedVolume = integer(snapshot.originatedVolume, 'originated volume');
+    this.cashPurchases = integer(snapshot.cashPurchases, 'cash purchases');
+    this.rejected = rejected;
+    this.interestPaid = integer(snapshot.interestPaid, 'interest paid');
+    this.principalRepaid = integer(snapshot.principalRepaid, 'principal repaid');
+    this.prepaid = integer(snapshot.prepaid, 'prepaid');
+  }
+}
+
+/** Splits buyers across income bands by the city's owner mix, by largest remainder. */
+function apportionBands(units: number, mix: Readonly<BandCounts>): BandCounts {
+  const result = zeroBands();
+  const total = HOUSING_BANDS.reduce((sum, band) => sum + Math.max(0, mix[band]), 0);
+  if (units <= 0) return result;
+  if (total <= 0) {
+    result.middle = units;
+    return result;
+  }
+  const shares = HOUSING_BANDS.map((band, index) => {
+    const exact = (Math.max(0, mix[band]) / total) * units;
+    return { band, index, floor: Math.floor(exact), rest: exact - Math.floor(exact) };
+  });
+  let left = units - shares.reduce((sum, item) => sum + item.floor, 0);
+  for (const item of shares) result[item.band] = item.floor;
+  for (const item of [...shares].sort((a, b) => b.rest - a.rest || a.index - b.index)) {
+    if (left <= 0) break;
+    result[item.band] += 1;
+    left -= 1;
+  }
+  return result;
 }

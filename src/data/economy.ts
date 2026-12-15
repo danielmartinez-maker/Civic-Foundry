@@ -208,3 +208,27 @@ export const PROPERTY_MARKET_RULES = Object.freeze({
   minPriceIndex: 0.6,
   maxPriceIndex: 1.6,
 });
+
+/**
+ * 7R.5 mortgage underwriting. One market cycle (50 ticks) is one month of debt service.
+ * Income, savings and target loan-to-value are per household of each income band.
+ */
+export const MORTGAGE_RULES = Object.freeze({
+  termMonths: 360,
+  /** Housing payment (debt service plus tax, insurance and maintenance) may not exceed this share of income. */
+  maxDebtToIncome: 0.36,
+  /** Loan-to-value each band seeks, and the cap no loan exceeds. */
+  targetLoanToValue: Object.freeze({ lower: 0.965, middle: 0.9, upper: 0.8 }),
+  maxLoanToValue: 0.965,
+  /** Down-payment savings, in months of income. */
+  savingsMonths: Object.freeze({ lower: 4, middle: 10, upper: 30 }),
+  /** Spread over the market rate, plus a premium above the high loan-to-value threshold. */
+  baseSpread: 0.005,
+  highLoanToValue: 0.8,
+  highLoanToValueSpread: 0.0075,
+  /** Annual owner carrying costs as shares of the home price; together the V7 1.5% carrying rate. */
+  propertyTaxRate: 0.0075,
+  insuranceRate: 0.0035,
+  maintenanceRate: 0.004,
+});
+

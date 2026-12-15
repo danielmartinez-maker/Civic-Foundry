@@ -109,7 +109,7 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 15); assert.equal(save.gameVersion,'0.15.0-property-markets');
+    assert.equal(save.saveVersion, 16); assert.equal(save.gameVersion,'0.16.0-mortgages');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -364,7 +364,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 15); assert.equal(save.realEstate.transfers,1);
+    assert.equal(save.saveVersion, 16); assert.equal(save.realEstate.transfers,1);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -454,7 +454,7 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.throws(()=>new PropertyMarkets().restore(fractional as never),/rent collected/);
   });
 
-  test('7R live markets post rents, sell homes, save as V15 and migrate V14 without inventing history',()=>{
+  test('7R live markets post rents, sell homes, save and migrate V14 without inventing history',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1500);
     const summary=core.propertyMarkets.summary();
     assert.ok(summary.listings>0);
@@ -469,7 +469,7 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.ok(html.includes('Rental market')&&html.includes('Home sales'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,15); assert.equal(save.gameVersion,'0.15.0-property-markets');
+    assert.equal(save.saveVersion, 16); assert.equal(save.gameVersion,'0.16.0-mortgages');
     assert.deepEqual(save.propertyMarkets,core.propertyMarkets.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -484,5 +484,113 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.equal(first.leasesSigned+first.homesSold,0,'occupancy found on migration is not counted as new leases or sales');
     const forged=structuredClone(save) as unknown as {propertyMarkets:unknown}; forged.propertyMarkets=7;
     assert.throws(()=>hydrateCore(forged),/propertyMarkets must be an object/);
+  });
+}
+
+// ---- 7R slice 3: mortgages and household finance (7R.5).
+import { MortgageBook, amortizedPayment, carryingCost, underwrite, type HomeSale } from '../src/simulation/development/PropertyMarketSystem.ts';
+import { MORTGAGE_RULES } from '../src/data/economy.ts';
+import { HOUSING_BAND_PROFILES } from '../src/simulation/housing/HousingEconomics.ts';
+import { serializeCoreV15 } from '../src/save/save.ts';
+{
+  const book=()=>({book:new MortgageBook(),ledger:new RealEstateRegistry()});
+  const sale=(price:number,units=1,buildingId='b1'):HomeSale=>({buildingId,units,pricePerUnit:price*100});
+  const cycle=(b:MortgageBook,ledger:RealEstateRegistry,sales:readonly HomeSale[],owned:number,mix={lower:0,middle:1,upper:0},tick=0)=>b.cycle({tick,marketRate:0.045,sales,ownedHomes:new Map([['b1',owned]]),buyerMix:mix,ledger});
+
+  test('7R.5 underwriting weighs down payment, income, debt service, rate and loan-to-value',()=>{
+    const upper=underwrite('upper',200_000,0.045);
+    assert.ok(upper.qualified);
+    assert.ok(Math.abs(upper.loan-160_000)<1e-6,'upper-income buyers borrow their 80% target');
+    assert.ok(Math.abs(upper.rate-(0.045+MORTGAGE_RULES.baseSpread))<1e-12,'no high loan-to-value premium at 80%');
+    const middle=underwrite('middle',100_000,0.045);
+    assert.ok(middle.qualified);
+    assert.ok(Math.abs(middle.rate-(0.045+MORTGAGE_RULES.baseSpread+MORTGAGE_RULES.highLoanToValueSpread))<1e-12,'a 90% loan pays the high loan-to-value premium');
+    // An expensive home: debt-to-income caps the loan, and the down payment outruns lower-income savings.
+    const lower=underwrite('lower',200_000,0.045);
+    assert.equal(lower.qualified,false);
+    assert.ok(lower.payment+lower.carrying<=HOUSING_BAND_PROFILES.lower.monthlyIncome*MORTGAGE_RULES.maxDebtToIncome+1e-6);
+    assert.ok(lower.downPayment>HOUSING_BAND_PROFILES.lower.monthlyIncome*MORTGAGE_RULES.savingsMonths.lower);
+    const starter=underwrite('lower',30_000,0.045);
+    assert.ok(starter.qualified); assert.ok(Math.abs(starter.loan/30_000-MORTGAGE_RULES.targetLoanToValue.lower)<1e-9);
+    // A higher rate shrinks what the same income can borrow.
+    assert.ok(underwrite('middle',400_000,0.09).loan<underwrite('middle',400_000,0.03).loan);
+    const carry=carryingCost(120_000);
+    assert.ok(Math.abs(carry.propertyTax+carry.insurance+carry.maintenance-120_000*0.015/12)<1e-9,'owner carrying costs match the V7 1.5% rate');
+    assert.ok(Math.abs(amortizedPayment(1200,0,12)-100)<1e-12);
+  });
+
+  test('7R.5 the mortgage book finances sales, falls back up the income bands, and balances the ledger',()=>{
+    const {book:b,ledger}=book();
+    cycle(b,ledger,[sale(200_000,3)],3,{lower:1,middle:1,upper:1});
+    const first=b.summary();
+    // The lower-income buyer cannot finance a $200k home and gives way to a middle-income buyer.
+    assert.equal(first.rejectedApplications.lower,1);
+    assert.equal(first.originated,3); assert.equal(first.activeLoans,3); assert.equal(first.cashPurchases,0);
+    assert.equal(ledger.ledgerTotalCents(),0);
+    assert.equal(b.outstandingCents(),Math.round(first.originatedVolume*100));
+    // A home no band can finance is bought with cash.
+    const {book:cash,ledger:cashLedger}=book();
+    cycle(cash,cashLedger,[sale(5_000_000)],1);
+    assert.equal(cash.summary().cashPurchases,1); assert.equal(cash.summary().activeLoans,0);
+    assert.deepEqual(cash.summary().rejectedApplications,{lower:0,middle:1,upper:1});
+    // Monthly service amortizes; owners leaving pay off the newest loans.
+    const before=b.outstandingCents();
+    cycle(b,ledger,[],3,{lower:1,middle:1,upper:1},1);
+    assert.ok(b.outstandingCents()<before); assert.ok(b.summary().interestPaid>0);
+    cycle(b,ledger,[],1,{lower:1,middle:1,upper:1},2);
+    assert.equal(b.summary().activeLoans,1); assert.equal(b.summary().prepaid,2);
+    assert.equal(ledger.ledgerTotalCents(),0);
+    // A loan is fully repaid at the end of its term.
+    const {book:small,ledger:smallLedger}=book();
+    cycle(small,smallLedger,[sale(20_000)],1);
+    for(let month=1;month<=MORTGAGE_RULES.termMonths;month++)cycle(small,smallLedger,[],1,undefined,month);
+    assert.equal(small.summary().activeLoans,0);
+    assert.ok(Math.abs(small.summary().principalRepaid-small.summary().originatedVolume)<1e-9);
+    assert.equal(smallLedger.ledgerTotalCents(),0);
+    // The owner cost view breaks out financing, tax, insurance and upkeep.
+    const cost=b.ownerCost('b1',200_000);
+    assert.equal(cost.loans,1); assert.ok(cost.financing>0);
+    assert.ok(Math.abs(cost.total-(cost.financing+cost.propertyTax+cost.insurance+cost.maintenance))<1e-9);
+  });
+
+  test('7R.5 mortgage snapshots round-trip and reject forged loans',()=>{
+    const {book:b,ledger}=book(); cycle(b,ledger,[sale(90_000,2)],2); cycle(b,ledger,[],2,undefined,1);
+    const restored=new MortgageBook(); restored.restore(structuredClone(b.snapshot()));
+    assert.deepEqual(restored.snapshot(),b.snapshot());
+    const over=structuredClone(b.snapshot()) as unknown as {loans:{balance:number;principal:number}[]}; over.loans[0]!.balance=over.loans[0]!.principal+1;
+    assert.throws(()=>new MortgageBook().restore(over as never),/balance/);
+    const dup=structuredClone(b.snapshot()) as unknown as {loans:{loanId:string}[]}; dup.loans[1]!.loanId=dup.loans[0]!.loanId;
+    assert.throws(()=>new MortgageBook().restore(dup as never),/loan id/);
+    const band=structuredClone(b.snapshot()) as unknown as {loans:{band:string}[]}; band.loans[0]!.band='royal';
+    assert.throws(()=>new MortgageBook().restore(band as never),/band/);
+  });
+
+  test('7R.5 live city finances home sales, saves as V16 and migrates owners as debt-free',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1500);
+    const summary=core.mortgages.summary();
+    assert.ok(summary.originated+summary.cashPurchases>0,'every live home sale is financed or paid in cash');
+    assert.equal(summary.originated+summary.cashPurchases,core.propertyMarkets.summary().homesSold);
+    assert.equal(core.realEstate.ledgerTotalCents(),0);
+    const owned=core.residentialUnitStock().find((stock)=>stock.states.owner_occupied>0)!;
+    const building=core.buildings.getById(owned.buildingId)!;
+    const lines=inspectCell(core,building.x,building.y).lines.join('\n');
+    assert.ok(lines.includes('Mortgages:')&&lines.includes('Owner cost per month'),lines);
+    const html=new LandHousingPanel().render(core.landHousingMarketSnapshot,core.housingChoiceSnapshot,core.housingTenureSnapshot,core.housingRelocationSnapshot,core.redevelopmentPressureSnapshot,core.redevelopmentExecutionSnapshot,{...core.realEstate.summary(),units:core.residentialUnitStock(),owners:core.realEstate.kindCounts(),mortgages:summary});
+    assert.ok(html.includes('Mortgages')&&html.includes('Loans turned down'));
+
+    const save=serializeCore(core);
+    assert.equal(save.saveVersion,16); assert.equal(save.gameVersion,'0.16.0-mortgages');
+    assert.deepEqual(save.mortgages,core.mortgages.snapshot());
+    const restored=hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored),save);
+    core.step(400); restored.step(400);
+    assert.deepEqual(serializeCore(restored),serializeCore(core));
+
+    const migrated=hydrateCore(structuredClone(serializeCoreV15(core)));
+    assert.equal(migrated.mortgages.summary().activeLoans,0,'homes owned before mortgages existed carry no invented debt');
+    migrated.step(REAL_ESTATE_RULES.cadenceTicks);
+    assert.equal(migrated.realEstate.ledgerTotalCents(),0);
+    const forged=structuredClone(save) as unknown as {mortgages:unknown}; forged.mortgages=[];
+    assert.throws(()=>hydrateCore(forged),/mortgage/);
   });
 }

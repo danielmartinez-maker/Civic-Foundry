@@ -11,7 +11,7 @@ import type { TransportationIncidentSnapshot } from '../simulation/transportatio
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import { RealEstateRegistry, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { RealEstateRegistry, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -688,5 +688,46 @@ export function hydrateCoreV15(input: unknown): SimulationCore {
     gameVersion: "0.14.0-real-estate",
   });
   core.propertyMarkets.restore(propertyMarkets);
+  return core;
+}
+
+// ---- Save V16: 7R.5 household mortgages.
+export type SaveV16 = Omit<SaveV15, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 16;
+    gameVersion: "0.16.0-mortgages";
+    mortgages: MortgageSnapshot;
+  }>;
+
+export function serializeCoreV16(
+  core: SimulationCore,
+  baseV15: SaveV15 = serializeCoreV15(core),
+): SaveV16 {
+  return Object.freeze({
+    ...baseV15,
+    saveVersion: 16,
+    gameVersion: "0.16.0-mortgages",
+    mortgages: core.mortgages.snapshot(),
+  });
+}
+
+/**
+ * Loads V16, or migrates any older save with an empty mortgage book: homes already owned
+ * are owned outright, so no debt is invented. Only sales from then on are financed.
+ */
+export function hydrateCoreV16(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 16) return hydrateCoreV15(input);
+  if (input.gameVersion !== "0.16.0-mortgages")
+    throw new Error("invalid V16 game version");
+  if (!isRecord(input.mortgages))
+    throw new Error("mortgages must be an object");
+  const save = input as unknown as SaveV16;
+  const { mortgages, ...withoutMortgages } = save;
+  const core = hydrateCoreV15({
+    ...withoutMortgages,
+    saveVersion: 15,
+    gameVersion: "0.15.0-property-markets",
+  });
+  core.mortgages.restore(mortgages);
   return core;
 }

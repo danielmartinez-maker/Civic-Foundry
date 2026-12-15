@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.15.0-property-markets",
+  "version": "0.16.0-mortgages",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",
