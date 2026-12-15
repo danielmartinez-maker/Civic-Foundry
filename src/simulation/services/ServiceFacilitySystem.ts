@@ -330,14 +330,23 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
    */
   syncFacilities(): void {
     const live = new Set<string>();
+    let changed = false;
     for (const facility of this.facilities.listFacilities()) {
       live.add(facility.id);
-      if (!this.records.has(facility.id)) this.records.set(facility.id, openingRecord(facility));
+      if (!this.records.has(facility.id)) {
+        this.records.set(facility.id, openingRecord(facility));
+        changed = true;
+      }
     }
-    for (const id of [...this.records.keys()]) if (!live.has(id)) this.records.delete(id);
+    for (const id of [...this.records.keys()])
+      if (!live.has(id)) {
+        this.records.delete(id);
+        changed = true;
+      }
     if (this.stays.some((stay) => !live.has(stay.facilityId))) this.stays = this.stays.filter((stay) => live.has(stay.facilityId));
     if (this.waiting.some((group) => !live.has(group.facilityId))) this.waiting = this.waiting.filter((group) => live.has(group.facilityId));
-    this.invalidate();
+    if (changed) this.invalidate();
+    else this.ensureFreshCache();
   }
 
   private invalidate(): void {
@@ -685,5 +694,6 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
     this.turnedAway = healthcare?.turnedAway ?? 0;
     this.recentWaitTicks = healthcare?.recentWaitTicks ?? 0;
     this.syncFacilities();
+    this.invalidate();
   }
 }
