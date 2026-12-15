@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-15T16:28:02.544Z",
-  "current": "Run current-save integration on Linux and Windows while testing native checkpoint and replay.",
+  "updatedAt": "2026-12-15T16:31:02.207Z",
+  "current": "Build native movement-aware routing against the game’s routing reference.",
   "milestones": [
     {
       "id": "p0",
@@ -32,8 +32,8 @@
     {
       "id": "p3",
       "label": "P3 · Checkpoints and replay",
-      "status": "pending",
-      "detail": "Persist native checkpoints and prove deterministic continuation."
+      "status": "active",
+      "detail": "Spatial checkpoints and ordered parcel-edit replay passed locally. Complete-city storage and crash recovery remain."
     },
     {
       "id": "p4",
@@ -73,6 +73,11 @@
     }
   ],
   "activity": [
+    {
+      "at": "2026-12-15T16:31:02.207Z",
+      "label": "Prism ran a live-city parcel edit in native replay",
+      "detail": "The checkpoint and replay CLI reproduced the current game’s parcel IDs, lineage, and canonical hash. The initial integration also passed native Linux and Windows CI."
+    },
     {
       "at": "2026-12-15T16:28:02.544Z",
       "label": "Current-main integration opened",
