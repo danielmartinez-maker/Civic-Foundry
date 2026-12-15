@@ -63,12 +63,15 @@ import {
   MANAGED_PARKING_PREFIX,
   TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS,
   Transportation3RRuntime,
+  crashServiceSeverity,
   crashSeverityForIncident,
   deriveParkingFacilities,
   validateTransportation3R,
   type ParkingFacility,
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
+import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
+import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
 import {
   CivicInstitutionSystem,
@@ -197,7 +200,8 @@ const PARKING_DWELL_TICKS: Readonly<Record<TripPurpose, number>> =
   });
 const PARKING_SWEEP_INTERVAL_TICKS = 100;
 const PARKING_INVENTORY_INTERVAL_TICKS = 20;
-const CRASH_RESPONSE_RADIUS_CELLS = 6;
+/** Cadence of the crash-responders-consistent kernel invariant. */
+const CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS = 10;
 const CARDINAL_OFFSETS = Object.freeze([
   [0, -1],
   [1, 0],
@@ -449,6 +453,17 @@ export class SimulationCore extends LegacySimulationCore {
         });
       },
     });
+    this.kernel.invariants.register({
+      id: "crash-responders-consistent",
+      cadence: { every: CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS },
+      check: ({ tick }) =>
+        validateCrashResponses({
+          tick,
+          jobs: this.serviceDispatch.listJobs(),
+          serviceIncidents: this.incidents.listIncidents(),
+          transportationIncidents: this.transportation3R.incidents.snapshot().incidents,
+        }),
+    });
     if (generatedHere) {
       const payload: WorldGeneratedPayload = {
         seed: this.world.seed,
@@ -519,12 +534,16 @@ export class SimulationCore extends LegacySimulationCore {
       ),
     );
     this.advanceParking();
-    for (const crash of this.transportation3R.generateCrashes({
+    const generatedCrashes = this.transportation3R.generateCrashes({
       seed: this.seed,
       tick: this.clock.tick,
       edgeMetrics: this.traffic.edgeMetrics,
-    }))
-      this.dispatchCrashResponse(crash);
+    });
+    // After generation, which advances and prunes crash records, so a job
+    // whose crash was just pruned or whose roadway was demolished is
+    // cancelled this tick rather than left travelling to a gone roadway.
+    this.reconcileCrashResponses();
+    for (const crash of generatedCrashes) this.dispatchCrashResponse(crash);
     this.transportation3R.updateCosts(
       this.transportationGraph,
       this.traffic.edgeMetrics,
@@ -619,7 +638,15 @@ export class SimulationCore extends LegacySimulationCore {
     parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
   }
 
-  /** 3R.7: crashes become service incidents at the nearest occupied building. */
+  /**
+   * 3R.7: crashes become service incidents anchored to the nearest occupied
+   * building, which only carries the incident record. The crash roadway
+   * target (crash id, segment, anchor node and lanes) is recorded explicitly
+   * on the incident and its job here, at creation; dispatch reads that field
+   * and never re-derives which crash an incident belongs to. When the segment
+   * has no anchor node in the current network no incident is created, rather
+   * than silently falling back to building dispatch.
+   */
   private dispatchCrashResponse(crash: TransportationIncident): void {
     if (
       crash.requiredResponse !== "police" &&
@@ -628,28 +655,72 @@ export class SimulationCore extends LegacySimulationCore {
       return;
     const anchor = this.transportation3R.segmentAnchorCell(crash.segmentId);
     if (!anchor) return;
-    let nearest: ReturnType<typeof this.buildings.occupied>[number] | undefined;
-    let nearestDistance = CRASH_RESPONSE_RADIUS_CELLS + 1;
-    for (const building of this.buildings.occupied()) {
-      const distance =
-        Math.abs(building.x - anchor.x) + Math.abs(building.y - anchor.y);
-      if (
-        distance < nearestDistance ||
-        (distance === nearestDistance && nearest && building.id < nearest.id)
-      ) {
-        nearest = building;
-        nearestDistance = distance;
-      }
-    }
+    const anchorNode = this.transportationGraph.findNodeAt(anchor.x, anchor.y);
+    if (!anchorNode) return;
+    const nearest = nearestOccupiedBuildingAt(
+      this.buildings.occupied(),
+      anchor.x,
+      anchor.y,
+    );
     if (!nearest) return;
     const severity = crashSeverityForIncident(crash);
     this.incidents.createIncident(
       crash.requiredResponse,
       nearest,
-      severity === "severe" ? 0.9 : severity === "major" ? 0.6 : 0.3,
+      severity ? crashServiceSeverity(severity) : 0.3,
       this.clock.tick,
       this.serviceDispatch,
+      {
+        crashId: crash.id,
+        segmentId: crash.segmentId,
+        anchorNodeId: anchorNode.id,
+        laneIds: [...crash.laneIds],
+      },
     );
+  }
+
+  /**
+   * 3R.7: reconciles crash-response jobs against the roadway network after
+   * the tick's crash generation (which prunes expired crash records). A job
+   * whose crash record is gone, whose segment vanished in a rebuild (for
+   * example a demolished road, whose incidents the rebuild has ended), or
+   * whose recorded segment no longer matches the crash is cancelled cleanly
+   * and its vehicle recalled home. Returning vehicles are left alone: they
+   * already serviced the scene and are driving home. A crash that merely
+   * expired on schedule keeps its responder, as before.
+   */
+  private reconcileCrashResponses(): void {
+    const tick = this.clock.tick;
+    const crashesById = new Map(
+      this.transportation3R.incidents
+        .snapshot()
+        .incidents.map((incident) => [incident.id, incident] as const),
+    );
+    const segmentIds = new Set(
+      this.transportation3R.networkSnapshot().segments.map((segment) => segment.id),
+    );
+    for (const job of this.serviceDispatch.listJobs()) {
+      const target = job.roadwayTarget;
+      if (!target) continue;
+      if (job.status === "returning" || job.status === "completed" || job.status === "failed") continue;
+      const crash = crashesById.get(target.crashId);
+      const roadwayGone =
+        !crash ||
+        crash.segmentId !== target.segmentId ||
+        !segmentIds.has(target.segmentId);
+      if (!roadwayGone) continue;
+      if (job.assignedVehicleId) {
+        this.serviceVehicles.recallToHome(
+          job.assignedVehicleId,
+          this.transportationGraph,
+          this.pathfinding,
+          (edge) => this.roadTravelTime(edge),
+          tick,
+          this.intersections,
+        );
+      }
+      this.serviceDispatch.cancelJob(job.id, tick);
+    }
   }
 
   /**
@@ -717,9 +788,25 @@ export class SimulationCore extends LegacySimulationCore {
   /** An ambulance back at its clinic or hospital hands its patient to intake. */
   protected override afterServiceVehicleEvents(events: readonly ServiceVehicleEvent[]): void {
     for (const event of events) {
-      if (event.type !== "completed") continue;
       const job = this.serviceDispatch.getJob(event.jobId);
-      if (!job || job.type !== "medical_response") continue;
+      if (!job) continue;
+      if (event.type === "arrived" && job.roadwayTarget) {
+        // 3R.7: the responder is on the crash roadway. Clearing the scene
+        // takes the same scene-service time the vehicle system just started,
+        // so the crash disruption ends at arrival plus that time (never
+        // later than its unstopped duration).
+        const vehicle = this.serviceVehicles.getVehicle(event.vehicleId);
+        const facility = vehicle ? this.services.getFacility(vehicle.facilityId) : undefined;
+        const sceneTicks = facility
+          ? Math.max(1, Math.round(this.civicInstitutions.sceneServiceTicks(facility, job.type, job.severity)))
+          : 10;
+        this.transportation3R.incidents.shortenIncident(
+          job.roadwayTarget.crashId,
+          this.clock.tick + sceneTicks,
+        );
+      }
+      if (event.type !== "completed") continue;
+      if (job.type !== "medical_response") continue;
       const vehicle = this.serviceVehicles.getVehicle(event.vehicleId);
       if (vehicle) this.civicInstitutions.admitAmbulancePatient(vehicle.facilityId, this.clock.tick, job.severity);
     }

@@ -1,7 +1,7 @@
 import { SeededRandom } from '../core/SeededRandom.ts';
 import type { Building } from '../buildings/BuildingSystem.ts';
 import type { ServiceDemandSnapshot } from './ServiceDemandSystem.ts';
-import type { ServiceDispatchSystem, ServiceJob, ServiceJobType } from './ServiceDispatchSystem.ts';
+import type { RoadwayTarget, ServiceDispatchSystem, ServiceJob, ServiceJobType } from './ServiceDispatchSystem.ts';
 
 export type IncidentKind = 'fire' | 'police' | 'medical';
 export type IncidentStatus = 'active' | 'resolved';
@@ -17,6 +17,8 @@ export type ServiceIncident = Readonly<{
   status: IncidentStatus;
   serviceJobId: string;
   spreadTriggered: boolean;
+  /** Crash roadway destination recorded at creation; absent for non-crash incidents. */
+  roadwayTarget?: RoadwayTarget;
 }>;
 
 type MutableIncident = {
@@ -30,7 +32,42 @@ type MutableIncident = {
   status: IncidentStatus;
   serviceJobId: string;
   spreadTriggered: boolean;
+  roadwayTarget?: RoadwayTarget;
 };
+
+function copyRoadwayTarget(target: RoadwayTarget): RoadwayTarget {
+  return Object.freeze({
+    crashId: target.crashId,
+    segmentId: target.segmentId,
+    anchorNodeId: target.anchorNodeId,
+    laneIds: Object.freeze([...target.laneIds]),
+  });
+}
+
+function copyIncident(incident: ServiceIncident): ServiceIncident {
+  return {
+    ...incident,
+    ...(incident.roadwayTarget ? { roadwayTarget: copyRoadwayTarget(incident.roadwayTarget) } : {}),
+  };
+}
+
+/** Manhattan radius within which a crash anchors its response incident to a building. */
+export const CRASH_RESPONSE_RADIUS_CELLS = 6;
+
+/** Nearest occupied building to a cell (Manhattan, ties by building id); undefined outside the radius. */
+export function nearestOccupiedBuildingAt(buildings: readonly Building[], x: number, y: number, radiusCells: number = CRASH_RESPONSE_RADIUS_CELLS): Building | undefined {
+  let nearest: Building | undefined;
+  let nearestDistance = radiusCells + 1;
+  for (const building of [...buildings].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (building.status !== 'occupied') continue;
+    const distance = Math.abs(building.x - x) + Math.abs(building.y - y);
+    if (distance < nearestDistance || (distance === nearestDistance && nearest && building.id < nearest.id)) {
+      nearest = building;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
 
 export type IncidentOutcome = Readonly<{ kind: IncidentKind; success: boolean; responseTicks: number }>;
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
@@ -60,14 +97,15 @@ export class IncidentSystem {
     }
   }
 
-  createIncident(kind: IncidentKind, building: Building, severity: number, tick: number, dispatch: ServiceDispatchSystem): string {
+  createIncident(kind: IncidentKind, building: Building, severity: number, tick: number, dispatch: ServiceDispatchSystem, roadwayTarget?: RoadwayTarget): string {
     const normalized = Math.max(0, Math.min(1, Number.isFinite(severity) ? severity : 0));
     const id = `incident:${this.nextIncidentId++}`;
-    const serviceJobId = dispatch.createJob(JOB_BY_KIND[kind], building.id, tick, normalized);
+    const serviceJobId = dispatch.createJob(JOB_BY_KIND[kind], building.id, tick, normalized, roadwayTarget);
     this.incidents.set(id, {
       id, kind, targetBuildingId: building.id, createdTick: tick, severity: normalized,
       intensity: kind === 'fire' ? 0.35 + normalized * 0.25 : normalized,
       damage: 0, status: 'active', serviceJobId, spreadTriggered: false,
+      ...(roadwayTarget ? { roadwayTarget: copyRoadwayTarget(roadwayTarget) } : {}),
     });
     return id;
   }
@@ -110,11 +148,11 @@ export class IncidentSystem {
 
   getIncident(id: string): ServiceIncident | undefined {
     const incident = this.incidents.get(id);
-    return incident ? { ...incident } : undefined;
+    return incident ? copyIncident(incident) : undefined;
   }
 
   listIncidents(): ServiceIncident[] {
-    return [...this.incidents.values()].map((incident) => ({ ...incident })).sort((a, b) => a.id.localeCompare(b.id));
+    return [...this.incidents.values()].map((incident) => copyIncident(incident)).sort((a, b) => a.id.localeCompare(b.id));
   }
 
   unresolvedLoad(kind: IncidentKind): number {
@@ -132,7 +170,7 @@ export class IncidentSystem {
 
   restore(incidents: readonly ServiceIncident[], outcomes: readonly IncidentOutcome[], rngState: number, nextIncidentId: number): void {
     this.incidents.clear();
-    for (const incident of incidents) this.incidents.set(incident.id, { ...incident });
+    for (const incident of incidents) this.incidents.set(incident.id, copyIncident(incident));
     this.outcomes.length = 0;
     this.outcomes.push(...outcomes.map((outcome) => ({ ...outcome })));
     this.random.setState(rngState);

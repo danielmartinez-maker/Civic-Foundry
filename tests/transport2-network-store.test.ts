@@ -8,6 +8,14 @@ import { GeneralizedTravelCostSystem } from "../src/simulation/transportation/Mo
 import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, PARKING_METER_RATE_RANGE, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
 import { hydrateCore, serializeCore } from "../src/save/save.ts";
+import { serializeCoreV22 } from "../src/save/saveV9.ts";
+import { IncidentSystem } from "../src/simulation/services/IncidentSystem.ts";
+import { ServiceDispatchSystem, validateCrashResponses } from "../src/simulation/services/ServiceDispatchSystem.ts";
+import { ServiceFacilitySystem } from "../src/simulation/services/ServiceFacilitySystem.ts";
+import { ServiceVehicleSystem } from "../src/simulation/services/ServiceVehicleSystem.ts";
+import { PathfindingSystem } from "../src/simulation/traffic/PathfindingSystem.ts";
+import { IntersectionSystem } from "../src/simulation/traffic/IntersectionSystem.ts";
+import type { Building } from "../src/simulation/buildings/BuildingSystem.ts";
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
@@ -596,6 +604,755 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
         parking: runtime.parking.snapshot(),
         incidents: runtime.incidents.snapshot(),
       }),
+    );
+  });
+
+  test("3R.7 crash responders travel to the crash segment anchor, not the nearest building", () => {
+    const { runtime, graph, roads } = crossroads("local");
+    const segment = runtime
+      .networkSnapshot()
+      .segments.find(
+        (candidate) =>
+          (candidate.startJunctionId === "j:legacy:1,5" &&
+            candidate.endJunctionId === "j:legacy:2,5") ||
+          (candidate.startJunctionId === "j:legacy:2,5" &&
+            candidate.endJunctionId === "j:legacy:1,5"),
+      );
+    assert.ok(segment, "fixture segment between (1,5) and (2,5)");
+    const anchor = runtime.segmentAnchorCell(segment.id);
+    assert.deepEqual(anchor, { x: 2, y: 5 });
+    runtime.incidents.upsert({
+      id: `crash:10:${segment.id}:minor`,
+      kind: "crash",
+      segmentId: segment.id,
+      laneIds: [],
+      startTick: 10,
+      endTick: 70,
+      capacityMultiplier: 0.6,
+      traversalPenaltyTicks: 4,
+      requiredResponse: "police",
+    });
+    const target: Building = {
+      id: "crash-home",
+      lotId: "lot:crash-home",
+      x: 4,
+      y: 4,
+      zone: "residential",
+      definitionId: "residential_fixture",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    };
+    const facilities = new ServiceFacilitySystem(grid(11, 11), roads);
+    facilities.restore(
+      [
+        {
+          id: "service:west",
+          type: "police_station",
+          department: "police",
+          x: 0,
+          y: 4,
+        },
+        {
+          id: "service:east",
+          type: "police_station",
+          department: "police",
+          x: 6,
+          y: 4,
+        },
+      ],
+      {},
+      3,
+    );
+    const vehicles = new ServiceVehicleSystem();
+    vehicles.syncFleet(facilities);
+    const dispatch = new ServiceDispatchSystem();
+    const incidents = new IncidentSystem(5);
+    // The creator records the crash roadway target explicitly on the incident
+    // and its job; dispatch must read that field, not re-derive the crash.
+    const roadwayTarget = {
+      crashId: `crash:10:${segment.id}:minor`,
+      segmentId: segment.id,
+      anchorNodeId: "n:2,5",
+      laneIds: [],
+    } as const;
+    const incidentId = incidents.createIncident(
+      "police",
+      target,
+      0.3,
+      10,
+      dispatch,
+      roadwayTarget,
+    );
+    const jobId = incidents.getIncident(incidentId)!.serviceJobId;
+    assert.deepEqual(
+      incidents.getIncident(incidentId)!.roadwayTarget,
+      roadwayTarget,
+    );
+    assert.deepEqual(dispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
+    assert.equal(
+      dispatch
+        .listJobs()
+        .filter((job) => job.roadwayTarget?.crashId === roadwayTarget.crashId)
+        .length,
+      1,
+      "exactly one job targets the crash roadway",
+    );
+
+    const pathfinding = new PathfindingSystem();
+    dispatch.assignWaiting(
+      [target],
+      facilities,
+      vehicles,
+      graph,
+      pathfinding,
+      (edge) => edge.freeFlowTicks,
+      10,
+    );
+    const job = dispatch.getJob(jobId)!;
+    assert.equal(job.status, "responding");
+    assert.deepEqual(job.roadwayTarget, roadwayTarget);
+
+    // An incident without a roadway target keeps building dispatch by rule:
+    // its responder travels to the anchored building's road access (4,5).
+    const buildingIncidentId = incidents.createIncident(
+      "police",
+      target,
+      0.3,
+      10,
+      dispatch,
+    );
+    dispatch.assignWaiting(
+      [target],
+      facilities,
+      vehicles,
+      graph,
+      pathfinding,
+      (edge) => edge.freeFlowTicks,
+      10,
+    );
+    const buildingJob = dispatch.getJob(
+      incidents.getIncident(buildingIncidentId)!.serviceJobId,
+    )!;
+    assert.equal(buildingJob.roadwayTarget, undefined);
+    assert.equal(buildingJob.status, "responding");
+    const buildingVehicle = vehicles
+      .listVehicles()
+      .find((candidate) => candidate.id === buildingJob.assignedVehicleId)!;
+    assert.equal(buildingVehicle.destinationNodeId, "n:4,5");
+    // The west station is closer to the crash anchor (2 edges) but farther from
+    // the building access (4 edges); selection by roadway distance picks west.
+    assert.equal(job.assignedFacilityId, "service:west");
+    const vehicle = vehicles
+      .listVehicles()
+      .find((candidate) => candidate.id === job.assignedVehicleId)!;
+    assert.equal(vehicle.destinationNodeId, "n:2,5");
+
+    const intersections = new IntersectionSystem();
+    for (
+      let tick = 11;
+      tick < 200 && dispatch.getJob(jobId)?.status !== "servicing";
+      tick++
+    ) {
+      const events = vehicles.step(
+        graph,
+        intersections,
+        pathfinding,
+        (edge) => edge.freeFlowTicks,
+        tick,
+      );
+      dispatch.applyVehicleEvents(events, tick);
+    }
+    const arrived = dispatch.getJob(jobId)!;
+    assert.equal(arrived.status, "servicing");
+    assert.ok(
+      arrived.arrivalTick !== undefined &&
+        arrived.responseStartTick !== undefined,
+    );
+    const route = pathfinding.findRoute(graph, "n:0,5", "n:2,5")!;
+    const expectedTicks = route.edgeIds.reduce(
+      (sum, edgeId) =>
+        sum + Math.ceil(graph.getEdge(edgeId)!.freeFlowTicks - 1e-9),
+      0,
+    );
+    assert.equal(
+      arrived.arrivalTick - arrived.responseStartTick,
+      expectedTicks,
+    );
+  });
+
+  test("3R.7 crash-response consistency invariant rejects missing and mismatched roadway targets", () => {
+    const roadwayTarget = {
+      crashId: "crash:10:s:legacy:1,5>2,5:minor",
+      segmentId: "s:legacy:1,5>2,5",
+      anchorNodeId: "n:2,5",
+      laneIds: ["lane:a"],
+    } as const;
+    const job = {
+      id: "service-job:1",
+      type: "police_response" as const,
+      department: "police" as const,
+      targetBuildingId: "crash-home",
+      createdTick: 10,
+      severity: 0.3,
+      status: "responding" as const,
+      assignedFacilityId: "service:west",
+      assignedVehicleId: "service-vehicle:service:west:1",
+      responseStartTick: 10,
+      accumulatedDelayTicks: 0,
+      roadwayTarget,
+    };
+    const serviceIncident = {
+      id: "incident:1",
+      kind: "police",
+      targetBuildingId: "crash-home",
+      createdTick: 10,
+      severity: 0.3,
+      intensity: 0.3,
+      damage: 0,
+      status: "active" as const,
+      serviceJobId: job.id,
+      spreadTriggered: false,
+      roadwayTarget,
+    };
+    const crash = {
+      id: roadwayTarget.crashId,
+      kind: "crash",
+      segmentId: roadwayTarget.segmentId,
+      laneIds: ["lane:a"],
+      startTick: 10,
+      endTick: 70,
+      capacityMultiplier: 0.6,
+      traversalPenaltyTicks: 4,
+      requiredResponse: "police",
+    };
+    const valid = {
+      tick: 20,
+      jobs: [job],
+      serviceIncidents: [serviceIncident],
+      transportationIncidents: [crash],
+    };
+    assert.doesNotThrow(() => validateCrashResponses(valid));
+    assert.throws(
+      () => validateCrashResponses({ ...valid, transportationIncidents: [] }),
+      /crash response job .* references missing/,
+    );
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          transportationIncidents: [
+            { ...crash, segmentId: "s:legacy:2,5>3,5" },
+          ],
+        }),
+      /roadway.*mismatch|does not match/,
+    );
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [job, { ...job, id: "service-job:2" }],
+        }),
+      /duplicate|exactly one/,
+    );
+    assert.throws(
+      () => validateCrashResponses({ ...valid, serviceIncidents: [] }),
+      /exactly one/,
+    );
+  });
+
+  function crashResponderCity(): SimulationCore {
+    const core = new SimulationCore({
+      terrain: grid(40, 24),
+      startingFunds: 2_000_000,
+      seed: 77,
+    });
+    core.buildRoad(
+      Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })),
+      "collector",
+    );
+    core.buildRoad(
+      Array.from({ length: 24 }, (_, y) => ({ x: 18, y })),
+      "arterial",
+    );
+    for (let x = 4; x <= 14; x++) core.paintZone([{ x, y: 11 }], "residential");
+    for (let x = 20; x <= 27; x++) core.paintZone([{ x, y: 11 }], "commercial");
+    for (let x = 28; x <= 36; x++) core.paintZone([{ x, y: 11 }], "industrial");
+    for (const [x, y] of [
+      [6, 13],
+      [10, 13],
+      [14, 13],
+    ] as const)
+      core.placeUtility("power", x, y);
+    for (const [x, y] of [
+      [19, 13],
+      [22, 13],
+      [26, 13],
+    ] as const)
+      core.placeUtility("water", x, y);
+    for (const [x, y] of [
+      [30, 13],
+      [33, 13],
+      [36, 13],
+    ] as const)
+      core.placeUtility("landfill", x, y);
+    assert.equal(core.placeServiceFacility("police_station", 19, 11).ok, true);
+    assert.equal(core.placeServiceFacility("clinic", 21, 13).ok, true);
+    return core;
+  }
+
+  test("3R.7 live core dispatches exactly one crash responder to the crash anchor", () => {
+    const core = crashResponderCity();
+    const seen = new Set<string>();
+    let found:
+      | {
+          destinationNodeId: string;
+          anchorNodeId: string;
+          buildingAccessNodeIds: readonly string[];
+        }
+      | undefined;
+    while (core.clock.tick < 2500 && !found) {
+      core.step(1);
+      const incidentByJob = new Map(
+        core.incidents
+          .listIncidents()
+          .map((incident) => [incident.serviceJobId, incident] as const),
+      );
+      for (const job of core.serviceDispatch.listJobs()) {
+        if (seen.has(job.id) || !job.assignedVehicleId) continue;
+        const incident = incidentByJob.get(job.id);
+        if (!incident?.roadwayTarget) continue;
+        seen.add(job.id);
+        assert.deepEqual(job.roadwayTarget, incident.roadwayTarget);
+        assert.equal(
+          core.serviceDispatch
+            .listJobs()
+            .filter(
+              (candidate) =>
+                candidate.roadwayTarget?.crashId ===
+                incident.roadwayTarget!.crashId,
+            ).length,
+          1,
+          "a crash spawns exactly one responder job",
+        );
+        const vehicle = core.serviceVehicles
+          .listVehicles()
+          .find((candidate) => candidate.id === job.assignedVehicleId);
+        if (!vehicle?.destinationNodeId) continue;
+        const building = core.buildings
+          .list()
+          .find((candidate) => candidate.id === incident.targetBuildingId);
+        const buildingAccessNodeIds = building
+          ? (
+              [
+                [0, -1],
+                [1, 0],
+                [0, 1],
+                [-1, 0],
+              ] as const
+            )
+              .map(
+                ([dx, dy]) =>
+                  core.transportationGraph.findNodeAt(
+                    building.x + dx,
+                    building.y + dy,
+                  )?.id,
+              )
+              .filter((id): id is string => id !== undefined)
+          : [];
+        found = {
+          destinationNodeId: vehicle.destinationNodeId,
+          anchorNodeId: incident.roadwayTarget.anchorNodeId,
+          buildingAccessNodeIds,
+        };
+      }
+    }
+    assert.ok(
+      found,
+      "seeded city should assign a crash responder by tick 2500",
+    );
+    assert.equal(found.destinationNodeId, found.anchorNodeId);
+    assert.equal(
+      found.buildingAccessNodeIds.includes(found.destinationNodeId),
+      false,
+    );
+  });
+
+  // Save V23 crash roadway target: a small city with a crash-response job
+  // already stamped with its explicit target. Home sits at (12,7) with
+  // building access (12,8); the crash anchor (6,8) is nearer the west station,
+  // so roadway dispatch and building dispatch choose different stations.
+  const roadwayTargetCrashId = "crash:0:s:legacy:5,8>6,8:minor";
+
+  function crashTargetCity(seed = 77) {
+    const core = new SimulationCore({
+      terrain: grid(24, 16),
+      startingFunds: 2_000_000,
+      seed,
+    });
+    core.buildRoad(
+      Array.from({ length: 20 }, (_, i) => ({ x: i + 2, y: 8 })),
+      "collector",
+    );
+    core.buildings.restore([
+      {
+        id: "home",
+        lotId: "lot:home",
+        x: 12,
+        y: 7,
+        zone: "residential",
+        definitionId: "residential_fixture",
+        status: "occupied",
+        constructionStartedTick: 0,
+        completionTick: 0,
+      },
+    ]);
+    assert.equal(core.placeServiceFacility("police_station", 3, 7).ok, true);
+    assert.equal(core.placeServiceFacility("police_station", 18, 7).ok, true);
+    const segment = core.transportation3R
+      .networkSnapshot()
+      .segments.find((candidate) => candidate.id === "s:legacy:5,8>6,8");
+    assert.ok(segment, "fixture segment between (5,8) and (6,8)");
+    const laneIds = segment.carriagewayIds.flatMap(
+      (carriagewayId) =>
+        core.transportation3R
+          .networkSnapshot()
+          .carriageways.find((candidate) => candidate.id === carriagewayId)
+          ?.laneIds ?? [],
+    );
+    core.transportation3R.incidents.upsert({
+      id: roadwayTargetCrashId,
+      kind: "crash",
+      segmentId: segment.id,
+      laneIds,
+      startTick: 0,
+      endTick: 60,
+      capacityMultiplier: 0.6,
+      traversalPenaltyTicks: 4,
+      requiredResponse: "police",
+    });
+    const roadwayTarget = {
+      crashId: roadwayTargetCrashId,
+      segmentId: segment.id,
+      anchorNodeId: "n:6,8",
+      laneIds: [...laneIds],
+    } as const;
+    const incidentId = core.incidents.createIncident(
+      "police",
+      core.buildings.getById("home")!,
+      0.3,
+      core.clock.tick,
+      core.serviceDispatch,
+      roadwayTarget,
+    );
+    return { core, incidentId, roadwayTarget };
+  }
+
+  function stepUntil(
+    core: SimulationCore,
+    done: () => boolean,
+    maxTicks: number,
+    label: string,
+  ): void {
+    for (let ticks = 0; ticks < maxTicks && !done(); ticks++) core.step(1);
+    assert.ok(done(), label);
+  }
+
+  test("3R.7 crash responder arrival shortens the crash incident by the scene service time", () => {
+    const { core, incidentId, roadwayTarget } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    let sceneTicks: number | undefined;
+    stepUntil(
+      core,
+      () => {
+        const job = core.serviceDispatch.getJob(jobId);
+        if (!job?.arrivalTick) return false;
+        const facility = job.assignedFacilityId
+          ? core.services.getFacility(job.assignedFacilityId)
+          : undefined;
+        sceneTicks = facility
+          ? core.civicInstitutions.sceneServiceTicks(
+              facility,
+              job.type,
+              job.severity,
+            )
+          : undefined;
+        return true;
+      },
+      300,
+      "crash responder should arrive at the roadway anchor",
+    );
+    const job = core.serviceDispatch.getJob(jobId)!;
+    assert.equal(job.status, "servicing");
+    assert.deepEqual(job.roadwayTarget, roadwayTarget);
+    assert.ok(job.arrivalTick !== undefined && sceneTicks !== undefined);
+    const crash = core.transportation3R.incidents
+      .snapshot()
+      .incidents.find((incident) => incident.id === roadwayTarget.crashId);
+    assert.ok(crash, "crash record remains after responder arrival");
+    // Exact seeded ticks: dispatched at tick 10, on scene at 27 after 17
+    // travel ticks, cleared after 17 scene ticks at tick 44.
+    assert.equal(job.responseStartTick, 10);
+    assert.equal(job.arrivalTick, 27);
+    assert.equal(sceneTicks, 17);
+    assert.equal(crash.endTick, 44);
+    assert.equal(
+      crash.endTick,
+      job.arrivalTick + Math.max(1, Math.round(sceneTicks!)),
+      "crash is shortened to arrival plus scene service",
+    );
+    assert.ok(
+      crash.endTick < 60,
+      "crash cleared sooner than its unstopped duration",
+    );
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "completed",
+      300,
+      "crash responder should finish the call",
+    );
+    assert.equal(core.serviceDispatch.getJob(jobId)!.completionTick, 59);
+    assert.equal(core.incidents.getIncident(incidentId)!.status, "resolved");
+  });
+
+  test("3R.7 demolishing the crash roadway cancels the responder job and returns its vehicle", () => {
+    const { core, incidentId, roadwayTarget } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => {
+        const job = core.serviceDispatch.getJob(jobId);
+        const vehicle = job?.assignedVehicleId
+          ? core.serviceVehicles.getVehicle(job.assignedVehicleId)
+          : undefined;
+        return vehicle?.currentNodeId === "n:4,8";
+      },
+      300,
+      "crash responder should be en route past (4,8)",
+    );
+    const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
+    assert.equal(core.bulldozeAt(5, 8).kind, "road");
+    core.step(1);
+    const cancelled = core.serviceDispatch.getJob(jobId)!;
+    assert.equal(
+      cancelled.status,
+      "failed",
+      "job is cancelled cleanly when its roadway is demolished",
+    );
+    assert.equal(core.incidents.getIncident(incidentId)!.status, "resolved");
+    assert.equal(
+      core.transportation3R.incidents
+        .active()
+        .some((incident) => incident.id === roadwayTarget.crashId),
+      false,
+    );
+    stepUntil(
+      core,
+      () => {
+        const vehicle = core.serviceVehicles.getVehicle(vehicleId);
+        return vehicle?.state === "idle" && vehicle.currentJobId === null;
+      },
+      300,
+      "recalled vehicle should return home and go idle",
+    );
+  });
+
+  test("Save V23 carries the crash roadway target through load and a mid-response save continues identically", () => {
+    const { core, incidentId, roadwayTarget } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "responding",
+      300,
+      "crash responder should be dispatched",
+    );
+    const save = serializeCore(core);
+    assert.equal(save.saveVersion, 23);
+    assert.equal(save.gameVersion, "0.23.0-crash-responders");
+    const savedIncident = save.services.incidents.find(
+      (incident) => incident.id === incidentId,
+    )!;
+    assert.deepEqual(savedIncident.roadwayTarget, roadwayTarget);
+    assert.deepEqual(
+      save.services.jobs.find((job) => job.id === savedIncident.serviceJobId)!
+        .roadwayTarget,
+      roadwayTarget,
+    );
+
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(
+      serializeCore(restored),
+      save,
+      "V23 save round-trips exactly",
+    );
+    assert.deepEqual(
+      restored.incidents.getIncident(incidentId)!.roadwayTarget,
+      roadwayTarget,
+    );
+    assert.deepEqual(
+      restored.serviceDispatch.getJob(jobId)!.roadwayTarget,
+      roadwayTarget,
+    );
+
+    core.step(120);
+    restored.step(120);
+    assert.deepEqual(
+      serializeCore(restored),
+      serializeCore(core),
+      "save -> load -> continue matches the unsaved run",
+    );
+    assert.equal(
+      restored.serviceDispatch.getJob(jobId)!.arrivalTick,
+      core.serviceDispatch.getJob(jobId)!.arrivalTick,
+    );
+  });
+
+  test("V22 saves migrate to V23 with no roadway target and keep building dispatch", () => {
+    const { core, incidentId } = crashTargetCity();
+    const v22 = serializeCoreV22(core);
+    assert.equal(v22.saveVersion, 22);
+    // A genuine V22 save predates the field; strip it as an old writer would
+    // never have emitted it.
+    const migrated = structuredClone(v22) as typeof v22 & {
+      services: typeof v22.services;
+    };
+    migrated.services = {
+      ...migrated.services,
+      incidents: migrated.services.incidents.map((incident) => {
+        const { roadwayTarget: _ignored, ...rest } =
+          incident as typeof incident & { roadwayTarget?: unknown };
+        return rest;
+      }),
+      jobs: migrated.services.jobs.map((job) => {
+        const { roadwayTarget: _ignored, ...rest } = job as typeof job & {
+          roadwayTarget?: unknown;
+        };
+        return rest;
+      }),
+    };
+    const restored = hydrateCore(migrated);
+    assert.equal(serializeCore(restored).saveVersion, 23);
+    const restoredIncident = restored.incidents.getIncident(incidentId)!;
+    assert.equal(restoredIncident.roadwayTarget, undefined);
+    assert.equal(
+      restored.serviceDispatch.getJob(restoredIncident.serviceJobId)!
+        .roadwayTarget,
+      undefined,
+    );
+    assert.equal(
+      restored.serviceDispatch.listJobs().filter((job) => job.roadwayTarget)
+        .length,
+      0,
+      "migration invents no crash responder job",
+    );
+    let destinationNodeId: string | undefined;
+    stepUntil(
+      restored,
+      () => {
+        const job = restored.serviceDispatch.getJob(
+          restoredIncident.serviceJobId,
+        );
+        const vehicle = job?.assignedVehicleId
+          ? restored.serviceVehicles.getVehicle(job.assignedVehicleId)
+          : undefined;
+        destinationNodeId = vehicle?.destinationNodeId ?? undefined;
+        return destinationNodeId !== undefined;
+      },
+      300,
+      "migrated job should dispatch to building access",
+    );
+    assert.equal(destinationNodeId, "n:12,8");
+  });
+
+  test("Save V23 rejects forged roadway targets and leaves the source core untouched", () => {
+    const { core, incidentId } = crashTargetCity();
+    const save = serializeCore(core);
+    const before = serializeCore(core);
+    const jobId = save.services.incidents.find(
+      (incident) => incident.id === incidentId,
+    )!.serviceJobId;
+
+    const missingCrash = structuredClone(save);
+    missingCrash.transportation3R = {
+      ...missingCrash.transportation3R,
+      incidents: {
+        ...missingCrash.transportation3R.incidents,
+        incidents: missingCrash.transportation3R.incidents.incidents.filter(
+          (incident) => incident.id !== roadwayTargetCrashId,
+        ),
+      },
+    };
+    assert.throws(
+      () => hydrateCore(missingCrash),
+      /roadway target.*missing|missing.*roadway target/,
+      "job targeting a missing crash incident",
+    );
+
+    const missingServiceIncident = structuredClone(save);
+    missingServiceIncident.services = {
+      ...missingServiceIncident.services,
+      incidents: missingServiceIncident.services.incidents.filter(
+        (incident) => incident.id !== incidentId,
+      ),
+    };
+    assert.throws(
+      () => hydrateCore(missingServiceIncident),
+      /roadway target/,
+      "job targeting a missing service incident",
+    );
+
+    const mismatchedRoadway = structuredClone(save);
+    const mismatchedJob = mismatchedRoadway.services.jobs.find(
+      (job) => job.id === jobId,
+    )!;
+    Object.assign(mismatchedJob, {
+      roadwayTarget: {
+        ...mismatchedJob.roadwayTarget,
+        segmentId: "s:legacy:6,8>7,8",
+      },
+    });
+    assert.throws(
+      () => hydrateCore(mismatchedRoadway),
+      /roadway target/,
+      "mismatched roadway on the job",
+    );
+
+    const duplicate = structuredClone(save);
+    const sourceJob = duplicate.services.jobs.find((job) => job.id === jobId)!;
+    const sourceIncident = duplicate.services.incidents.find(
+      (incident) => incident.id === incidentId,
+    )!;
+    duplicate.services = {
+      ...duplicate.services,
+      jobs: [
+        ...duplicate.services.jobs,
+        {
+          ...structuredClone(sourceJob),
+          id: "service-job:9999",
+          roadwayTarget: sourceJob.roadwayTarget
+            ? { ...sourceJob.roadwayTarget }
+            : undefined,
+        },
+      ],
+      incidents: [
+        ...duplicate.services.incidents,
+        {
+          ...structuredClone(sourceIncident),
+          id: "incident:9999",
+          serviceJobId: "service-job:9999",
+        },
+      ],
+    };
+    assert.throws(
+      () => hydrateCore(duplicate),
+      /roadway target/,
+      "duplicate crash responder job",
+    );
+
+    assert.deepEqual(
+      serializeCore(core),
+      before,
+      "forged V23 saves leave the source core untouched",
     );
   });
 

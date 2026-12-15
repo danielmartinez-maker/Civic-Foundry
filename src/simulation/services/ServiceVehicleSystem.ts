@@ -166,6 +166,55 @@ export class ServiceVehicleSystem {
       .sort();
   }
 
+  /**
+   * 3R.7 crash-response recall: sends a vehicle assigned to a cancelled job
+   * back to its home node from wherever it is now (outbound or on scene),
+   * rerouting on the current graph because the original return leg assumed
+   * the crash roadway still exists. A vehicle whose current node or home
+   * node has vanished from the graph (demolished roadway under it) is reset
+   * idle, exactly as a failed route is. Returns false when the vehicle has
+   * no active job to recall from.
+   */
+  recallToHome(
+    vehicleId: string,
+    graph: TransportationGraph,
+    pathfinding: PathfindingSystem,
+    edgeCost: (edge: TransportationEdge) => number,
+    tick: number,
+    intersections: IntersectionSystem,
+  ): boolean {
+    const vehicle = this.vehicles.get(vehicleId);
+    if (!vehicle || vehicle.currentJobId === null) return false;
+    if (vehicle.state !== "outbound" && vehicle.state !== "servicing") return false;
+    intersections.removeVehicle(vehicle.id);
+    delete vehicle.queuedNodeId;
+    const start = vehicle.currentNodeId ?? vehicle.destinationNodeId;
+    const home = vehicle.homeNodeId;
+    if (!start || !home || !graph.getNode(start) || !graph.getNode(home)) {
+      this.resetIdle(vehicle);
+      return true;
+    }
+    if (start === home) {
+      this.resetIdle(vehicle);
+      return true;
+    }
+    const reroute = pathfinding.findRoute(graph, start, home, {
+      edgeCost: (edge) => this.edgeTravelTicks(vehicle, edge, edgeCost),
+      costKey: `service-recall:${vehicle.vehicleType}:${Math.floor(tick / 10)}`,
+    });
+    if (!reroute || reroute.edgeIds.length === 0) {
+      this.resetIdle(vehicle);
+      return true;
+    }
+    vehicle.state = "returning";
+    vehicle.edgeIds = [];
+    vehicle.returnEdgeIds = [...reroute.edgeIds];
+    vehicle.currentEdgeIndex = 0;
+    vehicle.edgeProgressTicks = 0;
+    vehicle.serviceRemainingTicks = 0;
+    return true;
+  }
+
   dispatchVehicle(
     vehicleId: string,
     jobId: string,
