@@ -100,7 +100,9 @@ artifact contract, not the truth or provenance of its measurements.
 
 The TypeScript reference now projects the public authoritative world snapshot to
 sorted, detached JSON and hashes its canonical UTF-8 JSON using the existing
-version 1 FNV-1a 64-bit domain hash convention. The reference fixtures cover a
+version 2 FNV-1a 64-bit domain hash convention. It also returns a hash of
+each top-level snapshot value (including terrain, geography, hydrology,
+lastFloodResult, legacyCompatibility and metadata), using the same algorithm. The reference fixtures cover a
 minimal legacy world, generated world, flood and V9 reload. Spatial indexes and
 render data are excluded; cell arrays retain cell-index order and geography,
 watershed and channel records are sorted by ID. These are reference-side results
@@ -110,7 +112,7 @@ evidence only after a native world mirror exists.
 
 **Proposed, pending maintainer confirmation:** compare canonical values exactly,
 without epsilon comparisons. Reject non-finite numbers; normalize negative zero
-and round finite values with JavaScript `toFixed`, as follows:
+and encode continuous values as scaled integers, as follows:
 
 | Field family | Decimal places | Resolution basis |
 | --- | ---: | --- |
@@ -118,6 +120,24 @@ and round finite values with JavaScript `toFixed`, as follows:
 | Soil, bedrock and groundwater depths; bearing capacity; legacy elevation | 5 | Terrain generation and legacy terrain use 5 decimals. |
 | Other continuous world values, including elevation, hydrology, flood volumes and depth | 6 | Terrain elevation, hydrology susceptibility and channel capacity use 6 decimals; flood and other continuous fields use the same proposed precision. |
 | Dimensions, seed, cell indexes, counts and other integer fields | Exact | Integer values are preserved. |
+
+For each continuous field, multiply its binary64 value by binary64 10^p, with
+round-to-nearest, ties-to-even multiplication, then reject non-finite results or
+scaled magnitudes greater than 2^53. Take floor(abs(scaled)); increment it if
+the remaining fraction is at least 0.5, then apply the original sign. This rounds
+half away from zero, and either sign of zero becomes integer 0. The C++ mirror
+must use IEEE-754 binary64 arithmetic without excess precision or fast-math and
+must check the scaled bound before converting the rounded result to int64_t;
+2^53 is exactly representable and fits int64_t. Integer fields are checked as
+integers, kept unscaled, and subject to the same magnitude bound. They are
+width, height, seed, outletIndex, memberCount, upstreamAreaCells, fromIndex,
+toIndex, receiver, flowAccumulation and accumulation. JSON numbers are emitted
+as decimal integers; object keys follow JavaScript UTF-16 sort order, arrays
+retain their specified order, and JSON string escaping must match JSON.stringify.
+The hash is FNV-1a over the UTF-8 bytes of that JSON, starting at
+14695981039346656037, multiplying by 1099511628211 modulo 2^64 after each XOR.
+Each section hash covers only the JSON value of its named top-level key. Version
+1 has no consumers beyond the replaced reference tests and fixtures.
 
 The last two rows extend generator precision to values that may have finer
 intermediate resolution; their suitability for cross-runtime parity needs

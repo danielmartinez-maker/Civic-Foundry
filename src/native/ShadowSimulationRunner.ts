@@ -85,7 +85,7 @@ export function createShadowSimulationSessionIfEnabled(
   });
 }
 
-// Version 1 uses the same sorted JSON / UTF-8 FNV-1a contract as the native
+// Version 2 uses the same sorted JSON / UTF-8 FNV-1a contract as the native
 // domain hashes. Quantization is a proposed reference policy, not parity proof.
 import type { WorldFoundation } from "../world/foundation/WorldFoundation.ts";
 import type { WorldFoundationSnapshot } from "../world/foundation/WorldFoundationTypes.ts";
@@ -108,8 +108,30 @@ function worldPrecision(key: string): number {
 function normalizeWorldValue(value: unknown, key = ""): unknown {
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new Error(`world ${key} must be finite`);
-    const rounded = Number(value.toFixed(worldPrecision(key)));
-    return Object.is(rounded, -0) ? 0 : rounded;
+    const integerKeys = [
+      "width",
+      "height",
+      "seed",
+      "outletIndex",
+      "memberCount",
+      "upstreamAreaCells",
+      "fromIndex",
+      "toIndex",
+      "receiver",
+      "flowAccumulation",
+      "accumulation",
+    ];
+    if (integerKeys.includes(key) && !Number.isInteger(value))
+      throw new Error("world " + key + " must be an integer");
+    const scaled = integerKeys.includes(key)
+      ? value
+      : value * 10 ** worldPrecision(key);
+    if (!Number.isFinite(scaled) || Math.abs(scaled) > 2 ** 53)
+      throw new Error("world " + key + " exceeds the safe magnitude range");
+    const magnitude = Math.abs(scaled);
+    const whole = Math.floor(magnitude);
+    const rounded = whole + (magnitude - whole >= 0.5 ? 1 : 0);
+    return rounded === 0 ? 0 : scaled < 0 ? -rounded : rounded;
   }
   if (Array.isArray(value))
     return value.map((item) => normalizeWorldValue(item, key));
@@ -142,14 +164,23 @@ export function projectWorldFoundation(
 }
 
 /** Reference hash, independent of the native domain's ownership status. */
-export function hashWorldFoundation(
-  world: WorldFoundation,
-): Readonly<{ version: 1; value: bigint }> {
-  const bytes = new TextEncoder().encode(
-    JSON.stringify(projectWorldFoundation(world)),
-  );
-  let hash = 14_695_981_039_346_656_037n;
-  for (const byte of bytes)
-    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 1_099_511_628_211n);
-  return { version: 1, value: hash };
+export function hashWorldFoundation(world: WorldFoundation): Readonly<{
+  version: 2;
+  value: bigint;
+  sections: Readonly<Record<keyof WorldFoundationSnapshot, bigint>>;
+}> {
+  const projection = projectWorldFoundation(world);
+  const hashJson = (value: unknown): bigint => {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    let hash = 14_695_981_039_346_656_037n;
+    for (const byte of bytes)
+      hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 1_099_511_628_211n);
+    return hash;
+  };
+  const sections = Object.fromEntries(
+    (Object.keys(projection) as (keyof WorldFoundationSnapshot)[]).map(
+      (key) => [key, hashJson(projection[key])],
+    ),
+  ) as Record<keyof WorldFoundationSnapshot, bigint>;
+  return { version: 2, value: hashJson(projection), sections };
 }
