@@ -154,6 +154,19 @@ export class DeveloperMarketSystem {
   private readonly commitments = new Map<string, DeveloperCommitment>();
   private bids: DevelopmentBid[] = [];
   private awards: DevelopmentAward[] = [];
+  private commitmentsRemovedListener: ((awardIds: readonly string[]) => void) | undefined;
+
+  /**
+   * Registers the synchronous settlement hook for commitments leaving the market.
+   * The listener runs inside the same tick (or call) that released or cancelled the
+   * commitments, after their removal, with their award ids; the live core settles
+   * each award's development finance project there, so no saved state can carry a
+   * finance project without a live commitment. `restoreState` does not fire the
+   * listener: a wholesale restore is paired with the dependent systems' restores.
+   */
+  onCommitmentsRemoved(listener: ((awardIds: readonly string[]) => void) | undefined): void {
+    this.commitmentsRemovedListener = listener;
+  }
 
   constructor(options: DeveloperMarketOptions = {}) {
     const seeds = options.developers ?? DEFAULT_DEVELOPER_SEEDS;
@@ -301,6 +314,7 @@ export class DeveloperMarketSystem {
     const releasable = [...this.commitments.values()]
       .filter((item) => item.releaseTick <= tick)
       .sort((a, b) => a.releaseTick - b.releaseTick || a.buildingId.localeCompare(b.buildingId));
+    const releasedAwardIds: string[] = [];
     for (const commitment of releasable) {
       const developer = this.developers.get(commitment.developerId);
       if (!developer) throw new Error(`unknown developer for commitment: ${commitment.developerId}`);
@@ -308,7 +322,9 @@ export class DeveloperMarketSystem {
       developer.availableCapital += commitment.equity * (1 + realizedReturn);
       developer.committedCapital = Math.max(0, developer.committedCapital - commitment.equity);
       this.commitments.delete(commitment.buildingId);
+      releasedAwardIds.push(commitment.awardId);
     }
+    if (releasedAwardIds.length > 0) this.commitmentsRemovedListener?.(releasedAwardIds);
   }
 
   cancelProject(buildingId: string, recoveryRatio = 0.50): boolean {
@@ -321,6 +337,7 @@ export class DeveloperMarketSystem {
     developer.availableCapital += commitment.equity * recoveryRatio;
     developer.committedCapital = Math.max(0, developer.committedCapital - commitment.equity);
     this.commitments.delete(commitment.buildingId);
+    this.commitmentsRemovedListener?.([commitment.awardId]);
     return true;
   }
 
