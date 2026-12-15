@@ -12,7 +12,7 @@ These systems remain current until Transportation Engine 2.0 earns authority.
 
 ## Phase 3R — Transportation Engine 2.0
 
-**Status: Target / next major replacement.**
+**Status: Implemented; acceptance review pending.**
 
 ### Road hierarchy
 Target road classes include local streets, collectors, arterials, avenues, expressways, and highways. Segments may own lanes, direction, speed, vehicle permissions, turn restrictions, parking, bike facilities, transit priority, tolls, condition, and incidents.
@@ -30,7 +30,7 @@ Generalized travel cost can include predicted travel time, experienced congestio
 Trips should arise from real relationships: home→work, home→school, home→shopping, firm→supplier, warehouse→customer, incident→facility, and construction→supplier.
 
 ### Parking and incidents
-3R targets explicit parking inventory, pricing, occupancy, cruising penalties, and incident/crash effects on capacity and service demand.
+3R provides explicit parking inventory, pricing, occupancy, cruising penalties, and incident/crash effects on capacity and service demand. Off-street lots and garages are priced at every zone and intensity (scaled by the citywide meter rate) and retail shop curb parking is metered, so the meter rate reaches lot-only and mall destinations; low/medium residential and industrial curb parking stays free, and high-intensity residential curb parking is permit-priced.
 
 ## Later mobility/transit direction
 

@@ -118,7 +118,7 @@ Deterministic presentation scenes and interaction expectations. Visual checks re
 
 ### Performance
 
-Fixed deterministic scenarios that measure budgets separately from correctness assertions. Performance failures should not be disguised by weakening functional tests.
+Fixed deterministic scenarios that measure budgets separately from correctness assertions. Performance failures should not be disguised by weakening functional tests. The deterministic work-count budgets for 3R, 4R (the civic institution view cache) and 7R (the real-estate registry pass), with measured values and informational timing baselines, are recorded in `tests/kernel-performance-evidence.md`; none of them asserts wall-clock time.
 
 ### Architecture / repository policy
 
@@ -190,6 +190,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - completion debt equals `round(loan × 100)` exactly over seeded loan/carry pairs — fractional cents, zero and full carries, and carries above half the loan — with posted draw and interest targets non-negative and non-decreasing at every tick;
 - advance is idempotent at a repeated tick, catches up identically from misaligned ticks, and reaches exactly the loan on a schedule the registry cadence does not divide;
 - a cancellation between passes posts nothing further and repays exactly the posted balance with zero residual construction debt;
+- a released, cancelled or bulldozed commitment settles its project in that same tick (several releases in sorted award-id order), so no tick or save carries a project without a live commitment;
 - repaying beyond the recorded ledger debt throws and leaves every balance untouched;
 - on every pass, ledger debt equals the finance book's posted balances and the ledger sums to zero, deterministically across two identical runs;
 - a live core saves as V22, round-trips deep-equal with posted balances intact, and continues identically after load, matching a twin core exactly;
@@ -252,7 +253,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - variances follow the by-right intensities and the density bonus;
 - low-intensity by-right homes skip review;
 - the permitting reduction shortens the schedule;
-- unused permits lapse;
+- unused permits lapse 500 ticks after they issue, swept on the 50-tick registry pass even when no new award arrives;
 - forged pipelines are rejected;
 - a live city files applications before it builds and every project under way was approved, and the inspector and housing panel show approvals and applications;
 - Save V18 round-trips and continues identically, and V17 migrates with no applications.
@@ -273,8 +274,8 @@ Four existing live tests now allow for planning time before construction:
 - thin coverage is refused;
 - a developer short of the extra equity is refused;
 - a full lender sends later loans elsewhere, and no lender exceeds its exposure;
-- a boom escalates hard costs and stretches schedules, crews run out and later awards are deferred, and crews free up at completion;
-- projects close as completed or cancelled with their commitments;
+- a boom escalates hard costs and stretches only the finance schedule — the pro forma's `scheduleTicks` is `constructionTicks + delayTicks` and the finance project's completion is the commitment's completion tick plus `delayTicks`, while physical completion stays at the award's completion tick — crews run out and later awards are deferred, and crews free up at the finance completion tick;
+- projects settle as completed or cancelled in the tick their commitment is released or cancelled, repaying exactly their posted balances;
 - forged books are rejected;
 - every live award has a pro forma, and the inspector and housing panel show the pipeline;
 - Save V17 round-trips and continues identically, V16 migrates without inventing pro formas, and the V7 oracle has no finance book.
@@ -305,7 +306,7 @@ Four existing live tests now allow for planning time before construction:
 
 - landlords cut rents into vacancy and raise them in a tight market, within the premium bounds, and hold them in the healthy band;
 - first sight records occupancy without counting leases, sales or rent;
-- home sales settle between the offer and the seller's reservation, feed a bounded ring of comparables, and move the index with weight in proportion to the number of sales;
+- home sales settle between the offer and the seller's reservation; a sale is recorded only when its proceeds actually move to a registered owner — comparables, sale counters and the mortgage sale all sit inside that collection, as with rent, so an ownerless increase feeds none of them — and recorded sales move the index with weight in proportion to the number of sales;
 - the ledger stays at zero cents through rent and sales;
 - a live city posts rents and sells homes, the inspector and housing panel show both markets, Save V15 round-trips and continues identically, V14 migrates without inventing history, and forged markets are rejected.
 
@@ -377,7 +378,8 @@ Tests in `tests/service-core-integration.test.ts` cover the 4R acceptance criter
 - school seats need teachers, and crowded classes lower teaching quality;
 - with one free unit the most severe call is dispatched first;
 - time on scene scales with severity and crew strength, and a unit restocks at base for its recovery time before it can be booked again, including across a save;
-- each waste facility processes only its own intake at its staffed rate; recycling diverts 60% and hauls its residue to a landfill with room; a full landfill transfers its intake to another depot.
+- each waste facility processes only its own intake at its staffed rate; recycling diverts 60% and hauls its residue to a landfill with room; a full landfill transfers its intake to another depot;
+- the `civic-institutions-consistent` kernel invariant is registered on the live core only (every 25-tick shift) and passes while services operate, and forged `civicInstitutions` saves are rejected in the current head envelope with live restores atomic on failure.
 
 `tests/compound-mutation-rollback.test.ts` forces a failure late in a staffing-shift tick and requires the whole V11 save, including `transportation3R` and `civicInstitutions`, to roll back.
 
@@ -395,9 +397,12 @@ Tests in `tests/transport2-network-store.test.ts` cover:
 
 - parking inventory derivation;
 - managed sync and dwell release;
+- priced off-street lots and garages at every zone and density, metered retail curb parking, and the resulting meter-rate mode shift (residential low/medium curb and industrial curb stay free; high-intensity residential curb is permit-priced);
 - scarcity raising the generalized car cost;
 - deterministic crash generation, and its sensitivity to volume, speed and control type;
-- crash capacity effects, responders, the concurrency cap and pruning.
+- crash capacity effects, responders, the concurrency cap and pruning;
+- the `transportation-3r-consistent` kernel invariant registered on the live core only (every 100 ticks), passing on an operating city with identical saves with and without it;
+- corrupt 3R save payloads rejected at hydration, failed live 3R restores atomic, and stale references pruned on network rebuild and save load: active incidents on demolished segments or lanes end as history, not-yet-started dangling incidents are removed, and `lastSteppedTicks` and dynamic-routing keys for removed junctions, carriageways and movements are dropped with the cost epoch preserved.
 
 ## Save V9 acceptance (Urban Fabric layer)
 
