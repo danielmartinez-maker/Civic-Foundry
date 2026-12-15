@@ -709,6 +709,302 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
   });
 }
 
+// ---- 7R follow-up: construction finance posts to the property ledger (posted balances).
+{
+  const opportunity=(hard:number,noi:number)=>({lotId:'lot',definitionId:'def',landValue:100_000,hardConstructionCost:hard,softCosts:hard*0.15,sitePreparationCost:20_000,netOperatingIncome:noi,capRate:0.065,stabilizedValue:hard*4} as unknown as DevelopmentFeasibilityResult);
+  let serial=1000;
+  const input=(developerId:string,hard=300_000,noi=80_000,tick=0,options:{constructionTicks?:number;marketRate?:number}={}):DevelopmentFinanceInput=>{
+    serial+=1;
+    const award={awardId:`development:${serial}`,buildingId:`building:${serial}`,developerId,awardTick:tick,completionTick:tick+200,requiredEquity:hard} as unknown as DevelopmentAward;
+    return {award,opportunity:opportunity(hard,noi),constructionTicks:options.constructionTicks??200,marketRate:options.marketRate??0.045,developerLeverage:0.65,developerCapital:1_000_000};
+  };
+  const debtCents=(registry:RealEstateRegistry,developerId:string)=>Math.round((registry.ownerView(developerId)?.debt??0)*100);
+  const cashCents=(registry:RealEstateRegistry,developerId:string)=>Math.round((registry.ownerView(developerId)?.cash??0)*100);
+  const liveOf=(book:DevelopmentFinanceBook)=>new Set(book.snapshot().projects.map((project)=>project.awardId));
+  const postedOf=(book:DevelopmentFinanceBook,awardId:string)=>{
+    const project=book.snapshot().projects.find((item)=>item.awardId===awardId);
+    assert.ok(project,`${awardId} is tracked`);
+    return {draw:project.postedDrawCents,interest:project.postedInterestCents};
+  };
+
+  test('7R.6 completion debt equals the pro forma loan exactly and the developer bears the interest carry',()=>{
+    const run=(options:{marketRate?:number})=>{
+      const book=new DevelopmentFinanceBook(); const registry=new RealEstateRegistry();
+      const decision=book.underwrite(input('developer:a',300_000,80_000,0,options)); assert.ok(decision.admitted);
+      const terms=decision.proForma!; const awardId=book.snapshot().projects[0]!.awardId; const live=new Set([awardId]);
+      let previousDebt=0;
+      for(const tick of [50,100,150,200,250]){
+        book.advance(tick,registry,live);
+        const posted=postedOf(book,awardId);
+        assert.equal(registry.kindOf('developer:a'),'developer','the draw registers the developer');
+        assert.equal(debtCents(registry,'developer:a'),posted.draw+posted.interest,`tick ${tick}: ledger debt is exactly the posted book balances`);
+        assert.equal(cashCents(registry,'developer:a'),posted.draw,`tick ${tick}: lenders advanced cash only for the principal draws, interest is capitalized`);
+        assert.equal(registry.snapshot().balances.lenders,-posted.draw,`tick ${tick}: lenders funded only the draws in cash`);
+        assert.ok(debtCents(registry,'developer:a')>=previousDebt,`tick ${tick}: construction debt never falls while the build draws`);
+        previousDebt=debtCents(registry,'developer:a');
+        assert.equal(book.outstandingCents(),posted.draw+posted.interest,`tick ${tick}: book outstanding is the posted balances`);
+        assert.equal(registry.ledgerTotalCents(),0,`tick ${tick}: the ledger balances`);
+      }
+      assert.equal(debtCents(registry,'developer:a'),Math.round(terms.loan*100),'at completion the debt is the pro forma loan to the cent, not the loan plus the carry again');
+      assert.ok(Math.abs(debtCents(registry,'developer:a')/(terms.totalCost*100)-0.65)<1e-6,'completion debt is 65% loan-to-cost');
+      book.reconcile(new Set(),250,registry);
+      assert.equal(book.summary(250).completed,1);
+      assert.equal(debtCents(registry,'developer:a'),0,'repayment clears the construction debt exactly');
+      assert.equal(book.outstandingCents(),0);
+      assert.equal(registry.ledgerTotalCents(),0);
+      return {terms,cash:cashCents(registry,'developer:a'),lenders:registry.snapshot().balances.lenders};
+    };
+    const withInterest=run({});
+    const withoutInterest=run({marketRate:-0.018});
+    assert.equal(withoutInterest.terms.interestCarry,0,'the comparator project carries no interest');
+    assert.equal(withoutInterest.cash,0,'with no carry the drawn cash repays itself');
+    assert.equal(withoutInterest.lenders,0);
+    assert.equal(withInterest.cash,-Math.round(withInterest.terms.interestCarry*100),'the developer pays the whole carry out of its own cash at settlement');
+    assert.equal(withInterest.cash-withoutInterest.cash,-Math.round(withInterest.terms.interestCarry*100),'net developer cash is lower by exactly the interest carry');
+    assert.equal(withInterest.lenders,Math.round(withInterest.terms.interestCarry*100),'the lenders receive the carry in cash at settlement');
+  });
+
+  test('7R.6 advance is idempotent, tolerates misaligned ticks and a schedule the cadence does not divide',()=>{
+    const fixture=input('developer:a',300_000,80_000,0,{constructionTicks:170});
+    const run=(ticks:readonly number[])=>{
+      const book=new DevelopmentFinanceBook(); const registry=new RealEstateRegistry();
+      const decision=book.underwrite(structuredClone(fixture)); assert.ok(decision.admitted);
+      for(const tick of ticks)book.advance(tick,registry,liveOf(book));
+      return {book:book.snapshot(),registry:registry.snapshot(),terms:decision.proForma!};
+    };
+    const straight=run([50,100,150,200]);
+    const repeated=run([50,50,100,100,100,150,200,200]);
+    const misaligned=run([37,50,123,150,171,200]);
+    assert.deepEqual(repeated.book,straight.book,'repeating a pass posts nothing twice');
+    assert.deepEqual(repeated.registry,straight.registry);
+    assert.deepEqual(misaligned.book,straight.book,'misaligned passes catch up to the same posted balances');
+    assert.deepEqual(misaligned.registry,straight.registry);
+    const project=straight.book.projects[0]!;
+    const ownerDebt=straight.registry.owners.reduce((sum,owner)=>sum+owner.debt,0);
+    assert.equal(project.postedDrawCents+project.postedInterestCents,ownerDebt,'posted balances are the ledger debt');
+    assert.equal(ownerDebt,Math.round(straight.terms.loan*100),'completion inside a cadence gap still ends at exactly the pro forma loan');
+    assert.equal(straight.registry.balances.lenders,-project.postedDrawCents,'lenders advanced only the cash draws');
+    assert.equal(straight.registry.owners.reduce((sum,owner)=>sum+owner.cash,0)+Object.values(straight.registry.balances).reduce((sum,value)=>sum+value,0),0);
+  });
+
+  test('7R.6 a cancellation between passes stops postings and repays exactly the posted balance',()=>{
+    const book=new DevelopmentFinanceBook(); const registry=new RealEstateRegistry();
+    const decision=book.underwrite(input('developer:a')); assert.ok(decision.admitted);
+    const awardId=book.snapshot().projects[0]!.awardId; const live=new Set([awardId]);
+    book.advance(50,registry,live); book.advance(100,registry,live);
+    const before={book:book.snapshot(),registry:registry.snapshot()};
+    const posted=postedOf(book,awardId);
+    assert.ok(posted.draw>0&&posted.interest>0,'both draws and capitalized interest have posted by tick 100');
+    // The commitment is cancelled at tick 130, between registry passes: it is no longer live.
+    book.advance(130,registry,new Set()); book.advance(150,registry,new Set());
+    assert.deepEqual(book.snapshot(),before.book,'no posting lands after the cancellation tick');
+    assert.deepEqual(registry.snapshot(),before.registry);
+    assert.equal(debtCents(registry,'developer:a'),posted.draw+posted.interest);
+    book.reconcile(new Set(),150,registry);
+    assert.equal(book.summary(150).cancelled,1);
+    assert.equal(debtCents(registry,'developer:a'),0,'zero residual construction debt for the cancelled project');
+    assert.equal(cashCents(registry,'developer:a'),-posted.interest,'the developer pays out only the capitalized interest it posted, in cash');
+    assert.equal(registry.snapshot().balances.lenders,posted.interest);
+    assert.equal(book.outstandingCents(),0);
+    assert.equal(registry.ledgerTotalCents(),0);
+  });
+
+  test('7R.6 repayment beyond the ledger debt throws instead of clamping and inventing lender profit',()=>{
+    const registry=new RealEstateRegistry();
+    registry.drawDevelopmentLoan('developer:a',500);
+    assert.throws(()=>registry.repayDevelopmentLoan('developer:a',501),/debt/);
+    assert.equal(debtCents(registry,'developer:a'),500,'a rejected repayment leaves the debt untouched');
+    assert.equal(cashCents(registry,'developer:a'),500);
+    assert.equal(registry.snapshot().balances.lenders,-500);
+    registry.repayDevelopmentLoan('developer:a',500);
+    assert.equal(debtCents(registry,'developer:a'),0);
+    assert.equal(registry.snapshot().balances.lenders,0);
+    assert.equal(registry.ledgerTotalCents(),0);
+  });
+
+  test('7R.6 ledger construction debt equals the posted book balances on every pass, deterministically',()=>{
+    const run=()=>{
+      const book=new DevelopmentFinanceBook(); const registry=new RealEstateRegistry();
+      assert.ok(book.underwrite(input('developer:a')).admitted);
+      assert.ok(book.underwrite(input('developer:b',200_000,60_000,50)).admitted);
+      for(let tick=0;tick<=600;tick+=REAL_ESTATE_RULES.cadenceTicks){
+        book.advance(tick,registry,liveOf(book));
+        if(tick===300){
+          const live=liveOf(book); const cancelled=[...live].sort()[0]!; live.delete(cancelled);
+          book.reconcile(live,tick,registry);
+        }
+        assert.equal(registry.snapshot().owners.reduce((sum,owner)=>sum+owner.debt,0),book.outstandingCents(),`tick ${tick}: ledger debt equals posted book balances`);
+        for(const developerId of ['developer:a','developer:b']){
+          const posted=book.snapshot().projects.filter((project)=>project.developerId===developerId).reduce((sum,project)=>sum+project.postedDrawCents+project.postedInterestCents,0);
+          assert.equal(debtCents(registry,developerId),posted,`tick ${tick}: ${developerId} debt is its posted construction balances`);
+        }
+        assert.equal(registry.ledgerTotalCents(),0,`tick ${tick}`);
+        for(const owner of registry.snapshot().owners)assert.ok(Number.isInteger(owner.cash)&&Number.isInteger(owner.debt),'amounts stay in integer cents');
+      }
+      book.reconcile(new Set(),600,registry);
+      assert.equal(book.outstandingCents(),0);
+      for(const owner of registry.snapshot().owners)assert.equal(owner.debt,0,'no residual construction debt');
+      assert.equal(registry.ledgerTotalCents(),0);
+      return {book:book.snapshot(),registry:registry.snapshot()};
+    };
+    assert.deepEqual(run(),run(),'two books and ledgers with the same inputs stay identical');
+  });
+
+  test('7R.6 live construction finance reaches the ledger and continues identically after save/load',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const active=core.developmentFinance.snapshot().projects;
+    assert.ok(active.length>0,'live projects are under way');
+    const postedByDeveloper=new Map<string,number>();
+    for(const project of active){
+      assert.ok(Number.isSafeInteger(project.postedDrawCents)&&project.postedDrawCents>=0,`${project.awardId} posted draws are persisted cents`);
+      assert.ok(Number.isSafeInteger(project.postedInterestCents)&&project.postedInterestCents>=0,`${project.awardId} posted interest is persisted cents`);
+      assert.ok(project.postedDrawCents+project.postedInterestCents<=Math.round(project.proForma.loan*100)+1,`${project.awardId} posted no more than the pro forma loan`);
+      postedByDeveloper.set(project.developerId,(postedByDeveloper.get(project.developerId)??0)+project.postedDrawCents+project.postedInterestCents);
+    }
+    for(const [developerId,posted] of postedByDeveloper){
+      assert.ok(core.realEstate.kindOf(developerId)!==undefined,`${developerId} is registered`);
+      const debt=Math.round((core.realEstate.ownerView(developerId)?.debt??0)*100);
+      assert.ok(debt>=posted,`${developerId}: ledger debt covers its posted construction balances`);
+    }
+    assert.equal(core.realEstate.ledgerTotalCents(),0);
+    const save=serializeCore(core);
+    const restored=hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored),save,'the save round-trips deep-equal');
+    assert.deepEqual(restored.developmentFinance.snapshot(),core.developmentFinance.snapshot(),'posted balances survive save and load exactly');
+    core.step(600); restored.step(600);
+    assert.deepEqual(serializeCore(restored),serializeCore(core),'posting continues identically after load');
+    assert.equal(core.realEstate.ledgerTotalCents(),0);
+    assert.ok(core.developmentFinance.summary(core.clock.tick).completed>=1,'finished projects were repaid and closed');
+    const twin=buildBoundaryConnectedMixedUseCity(); twin.step(800);
+    assert.deepEqual(twin.realEstate.snapshot(),core.realEstate.snapshot(),'same seed, same ledger');
+    assert.deepEqual(twin.developmentFinance.snapshot(),core.developmentFinance.snapshot(),'same seed, same finance book');
+  });
+
+  test('7R.6 a V21 save with a mid-construction project and no postings finishes with no residual construction debt',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const save=serializeCore(core);
+    assert.ok(save.developmentFinance.projects.length>0,'a project is mid-construction');
+    // Reconstruct the pre-posting V21 world: the save carries no posted balances and its
+    // ledger never received the draws, so reverse exactly those postings from the snapshot.
+    type V21Project={developerId:string;postedDrawCents?:number;postedInterestCents?:number;[key:string]:unknown};
+    const v21=structuredClone(save) as unknown as {saveVersion:number;gameVersion:string;developmentFinance:{projects:V21Project[]};realEstate:{owners:{ownerId:string;cash:number;debt:number}[];balances:Record<string,number>}};
+    const originalAwardIds=new Set(v21.developmentFinance.projects.map((project)=>project.awardId as string));
+    const originalDevelopers=new Set<string>();
+    for(const project of v21.developmentFinance.projects){
+      const draw=project.postedDrawCents??0; const interest=project.postedInterestCents??0;
+      if(draw+interest>0){
+        const owner=v21.realEstate.owners.find((item)=>item.ownerId===project.developerId);
+        assert.ok(owner,`${project.developerId} has the draw postings to reverse`);
+        owner.cash-=draw; owner.debt-=(draw+interest);
+        v21.realEstate.balances.lenders=(v21.realEstate.balances.lenders??0)+draw;
+      }
+      originalDevelopers.add(project.developerId);
+      delete project.postedDrawCents; delete project.postedInterestCents;
+    }
+    assert.equal(v21.realEstate.owners.reduce((sum,owner)=>sum+owner.cash,0)+Object.values(v21.realEstate.balances).reduce((sum,value)=>sum+value,0),0,'the reversed V21 ledger still balances');
+    v21.saveVersion=21; v21.gameVersion='0.21.0-life-cycle';
+    const migrated=hydrateCore(v21);
+    for(const project of migrated.developmentFinance.snapshot().projects)
+      assert.equal(project.postedDrawCents+project.postedInterestCents,0,'migration invents no postings the old save never made');
+    assert.equal(migrated.realEstate.ledgerTotalCents(),0);
+    // Continue until every migrated project has closed; stepping throws if a repayment
+    // would drive any developer debt negative, and the kernel invariant guards each pass.
+    for(let waited=0;waited<3000&&migrated.developmentFinance.snapshot().projects.some((project)=>originalAwardIds.has(project.awardId));waited+=100)migrated.step(100);
+    assert.equal(migrated.developmentFinance.snapshot().projects.filter((project)=>originalAwardIds.has(project.awardId)).length,0,'every migrated project closed');
+    assert.equal(migrated.realEstate.ledgerTotalCents(),0);
+    for(const developerId of originalDevelopers){
+      const posted=migrated.developmentFinance.snapshot().projects.filter((project)=>project.developerId===developerId).reduce((sum,project)=>sum+project.postedDrawCents+project.postedInterestCents,0);
+      const debt=Math.round((migrated.realEstate.ownerView(developerId)?.debt??0)*100);
+      assert.ok(debt>=posted,`${developerId}: no debt was repaid below the posted construction balances`);
+    }
+  });
+
+  test('7R.6 forged posted balances are rejected and leave the live core untouched',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const save=serializeCore(core);
+    const target=save.developmentFinance.projects[0]!;
+    assert.ok(target,'a live project carries the balances to forge');
+    type ForgedProject={postedDrawCents?:number;postedInterestCents?:number};
+    const forgeries:ReadonlyArray<readonly[(project:ForgedProject)=>void,RegExp]>=[
+      [(project)=>{project.postedDrawCents=-1;},/posted/],
+      [(project)=>{project.postedDrawCents=1.5;},/posted/],
+      [(project)=>{project.postedDrawCents=Number.MAX_SAFE_INTEGER;},/posted/],
+      [(project)=>{project.postedInterestCents=-5;},/posted/],
+    ];
+    for(const [forge,pattern] of forgeries){
+      const forged=structuredClone(save) as unknown as {developmentFinance:{projects:ForgedProject[]}};
+      forge(forged.developmentFinance.projects.find((project)=>project.postedDrawCents!==undefined||project.postedInterestCents!==undefined)!);
+      const liveBefore=serializeCore(core);
+      assert.throws(()=>hydrateCore(forged),pattern);
+      assert.deepEqual(serializeCore(core),liveBefore,'a forged save leaves the live core untouched');
+    }
+  });
+  test('7R.6 completion debt equals round(loan*100) exactly for seeded loan/carry pairs, with monotone posted targets',()=>{
+    // A template project admitted through the real underwrite supplies every field the
+    // strict restore validates; each pair then replaces only loan, carry and schedule.
+    const templateBook=new DevelopmentFinanceBook();
+    assert.ok(templateBook.underwrite(input('developer:a')).admitted);
+    type MutableSnapshot={projects:{awardId:string;developerId:string;startTick:number;completionTick:number;postedDrawCents:number;postedInterestCents:number;proForma:Record<string,number>}[];admitted:number;completed:number;cancelled:number;deferredForContractors:number;refusedFinancing:number;refusedEquity:number};
+    const template=structuredClone(templateBook.snapshot()) as unknown as MutableSnapshot;
+    const schedules=[1,2,3,7,17,50,170,200,251] as const;
+    const pairs:{loan:number;carry:number;schedule:number}[]=[
+      {loan:0,carry:0,schedule:200},
+      {loan:0.01,carry:0,schedule:7},
+      {loan:0.01,carry:0.01,schedule:7},
+      {loan:1.005,carry:0.004,schedule:17},
+      {loan:10.004,carry:9.996,schedule:50},
+      {loan:100.005,carry:50.002,schedule:170},
+      {loan:123.456,carry:78.901,schedule:251},
+      {loan:500.575,carry:500.574,schedule:200},
+      {loan:999_999.995,carry:123_456.789,schedule:200},
+      {loan:250_000.005,carry:249_999.995,schedule:3},
+    ];
+    // Seeded LCG (never Math.random): fractional-cent loans and carries up to the loan
+    // itself, including carry shares well above half the loan.
+    let rngState=0x2545f491;
+    const nextRandom=()=>{rngState=(rngState*1103515245+12345)&0x7fffffff;return rngState/0x7fffffff;};
+    for(let index=0;index<200;index++){
+      const loan=(Math.floor(nextRandom()*10_000_000)+nextRandom())/100;
+      const carry=loan*nextRandom()*nextRandom();
+      pairs.push({loan,carry,schedule:schedules[Math.floor(nextRandom()*schedules.length)]!});
+    }
+    for(const {loan,carry,schedule} of pairs){
+      const snapshot=structuredClone(template);
+      const project=snapshot.projects[0]!;
+      project.startTick=0; project.completionTick=schedule;
+      project.postedDrawCents=0; project.postedInterestCents=0;
+      project.proForma.loan=loan; project.proForma.interestCarry=carry;
+      project.proForma.totalCost=loan; project.proForma.scheduleTicks=schedule;
+      const book=new DevelopmentFinanceBook(); book.restore(snapshot as never);
+      const registry=new RealEstateRegistry();
+      const live=new Set([project.awardId]);
+      const loanCents=Math.round(loan*100); const carryCents=Math.round(carry*100);
+      let previousDraw=0; let previousInterest=0;
+      for(let tick=0;tick<=schedule;tick++){
+        book.advance(tick,registry,live);
+        const posted=postedOf(book,project.awardId);
+        assert.ok(posted.draw>=previousDraw&&posted.interest>=previousInterest,`loan ${loan} carry ${carry} tick ${tick}: posted targets are non-decreasing`);
+        assert.ok(posted.draw>=0&&posted.interest>=0,`loan ${loan} carry ${carry} tick ${tick}: posted targets are non-negative`);
+        assert.ok(posted.draw+posted.interest<=loanCents,`loan ${loan} carry ${carry} tick ${tick}: posted no more than the completed loan`);
+        assert.equal(debtCents(registry,project.developerId),posted.draw+posted.interest,`loan ${loan} carry ${carry} tick ${tick}: ledger debt is the posted balances`);
+        assert.equal(registry.ledgerTotalCents(),0,`loan ${loan} carry ${carry} tick ${tick}: the ledger balances`);
+        previousDraw=posted.draw; previousInterest=posted.interest;
+      }
+      book.advance(schedule+100,registry,live);
+      const posted=postedOf(book,project.awardId);
+      assert.equal(posted.interest,carryCents,`loan ${loan} carry ${carry}: completion interest is the carry in cents`);
+      assert.equal(posted.draw,loanCents-carryCents,`loan ${loan} carry ${carry}: completion draws are the loan net of the carry in cents`);
+      assert.equal(posted.draw+posted.interest,loanCents,`loan ${loan} carry ${carry}: completion debt equals round(loan*100) exactly`);
+      assert.equal(debtCents(registry,project.developerId),loanCents);
+      book.reconcile(new Set(),schedule+100,registry);
+      assert.equal(debtCents(registry,project.developerId),0,`loan ${loan} carry ${carry}: repayment clears the debt exactly`);
+      assert.equal(cashCents(registry,project.developerId),0-carryCents,`loan ${loan} carry ${carry}: the developer bears exactly the carry in cash`);
+      assert.equal(registry.ledgerTotalCents(),0);
+    }
+  });
+
+}
+
 // ---- 7R slice 5: planning and approval (7R.8).
 import { PlanningPipeline, needsVariance } from '../src/simulation/development/PropertyMarketSystem.ts';
 import { PLANNING_RULES } from '../src/data/economy.ts';

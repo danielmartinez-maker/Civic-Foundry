@@ -459,6 +459,50 @@ export class RealEstateRegistry {
     this.move('households', 'lenders', Math.max(0, Math.round(amount)));
   }
 
+  /**
+   * 7R.6: a construction loan draw. Lenders advance the developer cash and the developer's
+   * ledger debt rises by the same cents, so the finance book and the ledger agree.
+   */
+  drawDevelopmentLoan(developerId: string, amountCents: number): void {
+    const developer = this.developerRecord(developerId);
+    const cents = Math.max(0, Math.round(amountCents));
+    if (cents <= 0) return;
+    this.move('lenders', developer, cents);
+    developer.debt += cents;
+  }
+
+  /**
+   * 7R.6: construction interest capitalized into the loan. No cash moves: the pro forma's
+   * loan already finances the carry, so funding it in cash now would count it twice. The
+   * charge raises only the developer's debt, which is not a ledger cash balance, so the
+   * cash ledger still sums to zero; the interest settles in cash when the loan is repaid.
+   */
+  chargeDevelopmentInterest(developerId: string, amountCents: number): void {
+    const developer = this.developerRecord(developerId);
+    const cents = Math.max(0, Math.round(amountCents));
+    if (cents <= 0) return;
+    developer.debt += cents;
+  }
+
+  /**
+   * 7R.6: the developer repays drawn principal and capitalized interest to the lenders in
+   * cash, drawn out of the cash the draws advanced plus the developer's own funds for the
+   * interest. Repaying more than the recorded debt is an accounting break, not a clamp:
+   * it throws and leaves every balance untouched.
+   */
+  repayDevelopmentLoan(developerId: string, amountCents: number): void {
+    const developer = this.developerRecord(developerId);
+    const cents = Math.max(0, Math.round(amountCents));
+    if (cents > developer.debt) throw new Error(`construction loan repayment of ${cents} cents exceeds ${developerId} debt of ${developer.debt} cents`);
+    this.move(developer, 'lenders', cents);
+    developer.debt -= cents;
+  }
+
+  private developerRecord(developerId: string): OwnerRecord {
+    if (this.kindOf(developerId) === undefined) this.registerOwner(developerId, 'developer');
+    return this.owners.get(developerId)!;
+  }
+
   ownerView(ownerId: string): OwnerView | undefined {
     const owner = this.owners.get(ownerId);
     return owner ? Object.freeze({ ...owner, cash: owner.cash / 100, debt: owner.debt / 100 }) : undefined;
@@ -982,7 +1026,7 @@ export type ProForma = Readonly<{
   equityMultiple: number;
 }>;
 export type FinancingDecision = Readonly<{ admitted: boolean; reason: 'financed' | 'no-contractor' | 'no-lender' | 'no-equity'; lenderId?: string; contractorId?: string; crews: number; escalation: number; proForma?: ProForma }>;
-type Project = { awardId: string; buildingId: string; developerId: string; lenderId: string; contractorId: string; crews: number; startTick: number; completionTick: number; escalation: number; proForma: Record<keyof ProForma, number> };
+type Project = { awardId: string; buildingId: string; developerId: string; lenderId: string; contractorId: string; crews: number; startTick: number; completionTick: number; escalation: number; proForma: Record<keyof ProForma, number>; postedDrawCents: number; postedInterestCents: number };
 export type DevelopmentFinanceSnapshot = Readonly<{
   projects: readonly Readonly<Project>[];
   admitted: number;
@@ -1049,6 +1093,53 @@ export function proForma(input: DevelopmentFinanceInput, contractor: ContractorP
   return Object.freeze({ landAcquisition, demolition, hardCost, sitePreparation, softCost, fees, interestCarry, totalCost, scheduleTicks, delayTicks, leaseUpTicks: rules.leaseUpTicks, netOperatingIncome: input.opportunity.netOperatingIncome, capRate: input.opportunity.capRate, value, loan, equity, rate, debtServiceCoverage: Math.min(debtServiceCoverage, 999), irr, equityMultiple });
 }
 
+/** Fraction of the build elapsed by a tick, clamped to the schedule. */
+function buildFractionAt(project: Project, tick: number): number {
+  const schedule = project.proForma.scheduleTicks;
+  if (schedule <= 0) return tick >= project.startTick ? 1 : 0;
+  return Math.max(0, Math.min(1, (tick - project.startTick) / schedule));
+}
+
+/**
+ * Completion targets in integer cents: the loan and its carry are each rounded to cents
+ * first, and the cash draws are the loan cents net of the carry cents. Splitting the
+ * already-rounded loan cents — rather than rounding each dollar curve separately — makes
+ * completion debt equal round(loan × 100) exactly for every loan/carry pair; rounding
+ * (loan − carry) and carry separately can be a cent out (loan 10.004, carry 9.996 would
+ * post 1 + 1000 = 1001 cents against a 1000-cent loan). Save hydration rejects any posted
+ * balance above its completion target.
+ */
+export function developmentPostedTargetsCents(proForma: Readonly<Pick<ProForma, 'loan' | 'interestCarry'>>): Readonly<{ drawCents: number; interestCents: number }> {
+  const loanCents = Math.max(0, Math.round(proForma.loan * 100));
+  const interestCents = Math.min(loanCents, Math.max(0, Math.round(proForma.interestCarry * 100)));
+  return Object.freeze({ drawCents: loanCents - interestCents, interestCents });
+}
+
+/**
+ * Cash principal drawn by a tick, in cents. The pro forma loan already includes the interest
+ * carry (loan = leverage × totalCost, and totalCost includes the carry), so the cash draws
+ * fund only the loan net of the carry, linearly over the build; the carry itself arrives as
+ * capitalized interest below and is settled in cash at repayment. The draw target is the
+ * rounded draw balance scaled by the elapsed fraction: a non-negative constant times a
+ * fraction that never falls, rounded — so it is non-negative and non-decreasing in the tick
+ * for every carry share, including carries above half the loan, where a total-minus-interest
+ * curve could turn down. Total debt at completion is therefore the pro forma loan exactly.
+ */
+function drawnCentsAt(project: Project, tick: number): number {
+  return Math.round(developmentPostedTargetsCents(project.proForma).drawCents * buildFractionAt(project, tick));
+}
+
+/**
+ * Interest accrued by a tick, in cents. Interest rides on the drawn balance, so it accrues
+ * with the square of the elapsed fraction and reaches the pro forma's interest carry exactly
+ * at completion, matching the half-drawn average the carry was priced on. Like the draw
+ * target it is a rounded non-negative constant times a non-decreasing fraction.
+ */
+function interestCentsAt(project: Project, tick: number): number {
+  const fraction = buildFractionAt(project, tick);
+  return Math.round(developmentPostedTargetsCents(project.proForma).interestCents * fraction * fraction);
+}
+
 /**
  * 7R.6/7R.7 development finance book. Every developer award needs a contractor with free crews
  * and a lender whose loan-to-cost, coverage and exposure limits it meets; the developer covers
@@ -1056,6 +1147,13 @@ export function proForma(input: DevelopmentFinanceInput, contractor: ContractorP
  * its capital in full. A construction boom raises hard costs and stretches schedules, which the
  * pro forma prices in. Crews free up at completion; loans are repaid when the developer's
  * commitment is released.
+ *
+ * On the live core every registry pass advances the book into the property ledger: cash
+ * draws move lenders-to-developer and interest capitalizes into the developer's debt with
+ * no cash movement. Each project persists the cents actually posted (`postedDrawCents`,
+ * `postedInterestCents`, Save V22); a pass posts only target less posted, so it is
+ * idempotent at any tick alignment, projects loaded mid-build from older saves catch up
+ * exactly once from zero, and closing a project repays exactly what was posted to it.
  */
 export class DevelopmentFinanceBook {
   private projects = new Map<string, Project>();
@@ -1108,7 +1206,7 @@ export class DevelopmentFinanceBook {
         refusedForEquity = true;
         continue;
       }
-      this.projects.set(input.award.awardId, { awardId: input.award.awardId, buildingId: input.award.buildingId, developerId: input.award.developerId, lenderId: lender.id, contractorId: contractor.id, crews, startTick: tick, completionTick: tick + terms.scheduleTicks, escalation: boom.escalation, proForma: { ...terms } });
+      this.projects.set(input.award.awardId, { awardId: input.award.awardId, buildingId: input.award.buildingId, developerId: input.award.developerId, lenderId: lender.id, contractorId: contractor.id, crews, startTick: tick, completionTick: tick + terms.scheduleTicks, escalation: boom.escalation, proForma: { ...terms }, postedDrawCents: 0, postedInterestCents: 0 });
       this.admitted += 1;
       return Object.freeze({ admitted: true, reason: 'financed', lenderId: lender.id, contractorId: contractor.id, crews, escalation: boom.escalation, proForma: terms });
     }
@@ -1118,13 +1216,49 @@ export class DevelopmentFinanceBook {
   }
 
   /**
+   * One registry pass of construction finance: for each live project, in award order, post
+   * the draw and interest targets at this tick less what was already posted, and record the
+   * new posted balances. Posting is the difference from persisted state, not from an assumed
+   * previous pass, so repeating a tick posts nothing and misaligned ticks simply catch up
+   * to their target. Projects that are no longer live — cancelled or released since the last
+   * pass — are not advanced; their postings stop where they were last posted.
+   */
+  advance(tick: number, ledger: RealEstateRegistry, liveAwardIds: ReadonlySet<string>): void {
+    for (const project of [...this.projects.values()].sort((a, b) => a.awardId.localeCompare(b.awardId))) {
+      if (!liveAwardIds.has(project.awardId)) continue;
+      const drawTarget = drawnCentsAt(project, tick);
+      const drawDelta = drawTarget - project.postedDrawCents;
+      if (drawDelta > 0) {
+        ledger.drawDevelopmentLoan(project.developerId, drawDelta);
+        project.postedDrawCents = drawTarget;
+      }
+      const interestTarget = interestCentsAt(project, tick);
+      const interestDelta = interestTarget - project.postedInterestCents;
+      if (interestDelta > 0) {
+        ledger.chargeDevelopmentInterest(project.developerId, interestDelta);
+        project.postedInterestCents = interestTarget;
+      }
+    }
+  }
+
+  /** Posted draws plus posted capitalized interest over every tracked project, in cents. */
+  outstandingCents(): number {
+    let total = 0;
+    for (const project of this.projects.values()) total += project.postedDrawCents + project.postedInterestCents;
+    return total;
+  }
+
+  /**
    * Closes projects whose developer commitment has been released or cancelled. Projects are
    * keyed by award id, which a commitment keeps across saves even when its building id is
-   * re-projected onto the legacy building.
+   * re-projected onto the legacy building. With a ledger, each closing project repays
+   * exactly the balances posted to it — never a recomputed cumulative figure — so a project
+   * loaded mid-build repays only what this ledger actually advanced it.
    */
-  reconcile(liveAwardIds: ReadonlySet<string>, tick: number): void {
+  reconcile(liveAwardIds: ReadonlySet<string>, tick: number, ledger?: RealEstateRegistry): void {
     for (const [awardId, project] of [...this.projects].sort(([a], [b]) => a.localeCompare(b))) {
       if (liveAwardIds.has(awardId)) continue;
+      if (ledger) ledger.repayDevelopmentLoan(project.developerId, project.postedDrawCents + project.postedInterestCents);
       if (tick >= project.completionTick) this.completed += 1;
       else this.cancelled += 1;
       this.projects.delete(awardId);
@@ -1183,17 +1317,35 @@ export class DevelopmentFinanceBook {
         if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`invalid development finance pro forma ${key}`);
         terms[key] = value;
       }
-      if (terms.loan < 0 || terms.loan > terms.totalCost) throw new Error('invalid development finance loan');
-      projects.set(raw.awardId, { awardId: raw.awardId, buildingId: raw.buildingId, developerId: raw.developerId, lenderId: raw.lenderId, contractorId: raw.contractorId, crews, startTick, completionTick, escalation: raw.escalation, proForma: terms });
+      if (terms.loan < 0 || terms.loan > terms.totalCost || terms.interestCarry < 0 || terms.interestCarry > terms.loan) throw new Error('invalid development finance loan');
+      // Posted balances (Save V22) are what the ledger was actually advanced. A snapshot
+      // without them predates the posting (V21 and older) and migrates at zero, so the
+      // first pass after load posts the catch-up exactly once. A present balance must be
+      // a non-negative safe integer no greater than its completion target.
+      const targets = developmentPostedTargetsCents(terms);
+      const postedBalance = (value: unknown, label: string, target: number): number => {
+        if (value === undefined) return 0;
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > target) throw new Error(`invalid development finance posted ${label}`);
+        return value;
+      };
+      const postedDrawCents = postedBalance((raw as unknown as Record<string, unknown>).postedDrawCents, 'draw balance', targets.drawCents);
+      const postedInterestCents = postedBalance((raw as unknown as Record<string, unknown>).postedInterestCents, 'interest balance', targets.interestCents);
+      projects.set(raw.awardId, { awardId: raw.awardId, buildingId: raw.buildingId, developerId: raw.developerId, lenderId: raw.lenderId, contractorId: raw.contractorId, crews, startTick, completionTick, escalation: raw.escalation, proForma: terms, postedDrawCents, postedInterestCents });
     }
+    const admitted = count(snapshot.admitted, 'admitted');
+    const completed = count(snapshot.completed, 'completed');
+    const cancelled = count(snapshot.cancelled, 'cancelled');
+    const deferredForContractors = count(snapshot.deferredForContractors, 'deferrals');
+    const refusedFinancing = count(snapshot.refusedFinancing, 'refusals');
+    const refusedEquity = count(snapshot.refusedEquity, 'equity refusals');
+    if (completed + cancelled + projects.size > admitted) throw new Error('invalid development finance counts');
     this.projects = projects;
-    this.admitted = count(snapshot.admitted, 'admitted');
-    this.completed = count(snapshot.completed, 'completed');
-    this.cancelled = count(snapshot.cancelled, 'cancelled');
-    this.deferredForContractors = count(snapshot.deferredForContractors, 'deferrals');
-    this.refusedFinancing = count(snapshot.refusedFinancing, 'refusals');
-    this.refusedEquity = count(snapshot.refusedEquity, 'equity refusals');
-    if (this.completed + this.cancelled + this.projects.size > this.admitted) throw new Error('invalid development finance counts');
+    this.admitted = admitted;
+    this.completed = completed;
+    this.cancelled = cancelled;
+    this.deferredForContractors = deferredForContractors;
+    this.refusedFinancing = refusedFinancing;
+    this.refusedEquity = refusedEquity;
   }
 
 }

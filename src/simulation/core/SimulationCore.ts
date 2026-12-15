@@ -198,6 +198,19 @@ export class SimulationCore extends SimulationCoreBase {
       if (total !== stock.units || Object.values(stock.states).some((count) => !Number.isInteger(count) || count < 0)) throw new Error(`residential units of ${stock.buildingId} are not each in exactly one state`);
     }
     if (this.realEstate.ledgerTotalCents() !== 0) throw new Error('real estate ledger does not balance');
+    // Construction debt in the ledger must cover every posted finance-book balance. It is
+    // checked with >=, not equality: a developer's ledger debt can also carry property
+    // purchase shortfalls and financed redevelopment assistance, which are not construction
+    // loans. Falling below the posted sum would mean a repayment took construction debt the
+    // book still counts as outstanding.
+    const postedByDeveloper = new Map<string, number>();
+    for (const project of this.developmentFinance.snapshot().projects)
+      postedByDeveloper.set(project.developerId, (postedByDeveloper.get(project.developerId) ?? 0) + project.postedDrawCents + project.postedInterestCents);
+    for (const [developerId, posted] of postedByDeveloper) {
+      if (posted <= 0) continue;
+      const debt = Math.round((this.realEstate.ownerView(developerId)?.debt ?? 0) * 100);
+      if (debt < posted) throw new Error(`developer ${developerId} ledger debt ${debt} cents is below posted construction balances ${posted} cents`);
+    }
   }
 
   private assertUrbanFabricReferences(): void {
