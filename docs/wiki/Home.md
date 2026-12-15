@@ -11,7 +11,7 @@ Civic Foundry is a systems-heavy city, metropolitan, and regional simulation bui
 | Phase 2R — Urban Fabric 2.0 | **Implemented** |
 | Desktop GPU Runtime — PixiJS/WebGL + Electron | **Implemented** |
 | Existing traffic, transit, economy, housing, services, utilities | **Transitional** |
-| Phase 3R — Transportation Engine 2.0 | **Target / next major replacement** |
+| Phase 3R — Transportation Engine 2.0 | **Implemented; acceptance review pending** |
 
 Current persistence is the `saveVersion` written by `serializeCore` in `src/save/save.ts` (that function's `saveVersion` is the authority — check it rather than this page for today's number).
 
