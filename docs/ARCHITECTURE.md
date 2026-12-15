@@ -233,7 +233,7 @@ Save V13 is the complete Save V12 envelope plus `firmAccounts`. `FirmAccountsSys
 
 ## Save V12
 
-Current default persistence is:
+Current default persistence is the `saveVersion` written by `serializeCore` in `src/save/save.ts` — today:
 
 ```ts
 saveVersion: 21

@@ -242,6 +242,41 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(view.fleetSize, 3);
     assert.ok(view.vehiclesInService >= 1);
   });
+
+  test('4R: from zero staff one shift hires exactly three commuters, and commuters alone stop at half the requirement', () => {
+    const { core, stationId } = stationCity();
+    withStaff(core, stationId, 0);
+    const staff = () => core.civicInstitutions.view(core.services.getFacility(stationId)!).staff;
+    assert.equal(staff(), 0);
+    assert.equal(core.civicInstitutions.advance(0, { unemployedResidents: 0 }), true);
+    assert.equal(staff(), 3, 'the regional commuter allowance alone hires the per-shift maximum of three');
+    assert.equal(core.civicInstitutions.advance(25, { unemployedResidents: 0 }), true);
+    assert.equal(staff(), 6);
+    assert.equal(core.civicInstitutions.advance(50, { unemployedResidents: 0 }), true);
+    assert.equal(staff(), 6, 'commuters alone never exceed half the required staff (6 of 12)');
+  });
+
+  test('4R: fleet condition 39 takes vehicles out of service, 40 does not — exact counts for fleets of two and three', () => {
+    const { core, stationId } = stationCity();
+    const station = () => core.civicInstitutions.view(core.services.getFacility(stationId)!);
+    withStaff(core, stationId, 12, 100, 40);
+    assert.equal(station().fleetSize, 2);
+    assert.equal(station().vehiclesInService, 2, 'at 40% the whole crewed fleet is in service');
+    withStaff(core, stationId, 12, 100, 39);
+    assert.equal(station().vehiclesInService, 1, 'below 40% half of a two-vehicle fleet is out of service');
+
+    const hospitalCity = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 22 });
+    hospitalCity.buildRoad(Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
+    assert.equal(hospitalCity.placeServiceFacility('hospital', 5, 7).ok, true);
+    const hospitalId = hospitalCity.services.listFacilities()[0]!.id;
+    const hospital = () => hospitalCity.civicInstitutions.view(hospitalCity.services.getFacility(hospitalId)!);
+    withStaff(hospitalCity, hospitalId, 40, 100, 40);
+    assert.equal(hospital().fleetSize, 3);
+    assert.equal(hospital().vehiclesInService, 3, 'at 40% all three ambulances are in service');
+    withStaff(hospitalCity, hospitalId, 40, 100, 39);
+    // The code removes ceil(3/2) = 2 vehicles, not a literal half of three.
+    assert.equal(hospital().vehiclesInService, 1, 'below 40% two of three ambulances are out of service');
+  });
 }
 
 // ---- 4R.2 healthcare intake and 4R.3 school classrooms.
@@ -302,6 +337,68 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(core.civicInstitutions.intakeView(clinic).waitingPatients, 6);
     core.civicInstitutions.advanceIntake(0);
     assert.equal(core.civicInstitutions.intakeView(clinic).occupiedBeds, 6);
+  });
+
+  test('4R.2: the healthcare outcome factor is exactly one half at a smoothed wait of 120 ticks', () => {
+    const { core } = institutionCity('clinic', 14);
+    const factorAt = (recentWaitTicks: number): number => {
+      const snapshot = core.civicInstitutions.snapshot();
+      core.civicInstitutions.restore({ ...snapshot, healthcare: { stays: [], waiting: [], admitted: 0, turnedAway: 0, recentWaitTicks } });
+      return core.civicInstitutions.healthcareOutcomeFactor();
+    };
+    assert.equal(factorAt(0), 1);
+    assert.equal(factorAt(60), 0.75);
+    assert.equal(factorAt(119), 0.504);
+    assert.equal(factorAt(120), 0.5, 'long waits cut the healthcare outcome score by up to half');
+    assert.equal(factorAt(240), 0.5, 'the cut is clamped at half however long the smoothed wait grows');
+  });
+
+  test('4R.2: intake is first come first served across waiting groups competing for one staffed bed', () => {
+    const { core, facilityId } = institutionCity('clinic', 1);
+    const clinic = core.services.getFacility(facilityId)!;
+    assert.equal(core.civicInstitutions.intakeView(clinic).beds, 1, 'one staff member staffs a single clinic bed here');
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 0, 0), true, 'the earlier group arrives at tick 0');
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 10, 1), true, 'the later group arrives at tick 10');
+    core.civicInstitutions.advanceIntake(10);
+    assert.deepEqual(core.civicInstitutions.intakeView(clinic), { beds: 1, occupiedBeds: 1, waitingPatients: 1 });
+    const healthcare = core.civicInstitutions.snapshot().healthcare!;
+    assert.equal(healthcare.admitted, 1);
+    assert.equal(healthcare.stays[0]!.releaseTick, 110, 'the earlier group took the bed (severity 0 stay of 100 ticks from tick 10)');
+    assert.equal(healthcare.waiting[0]!.arrivedTick, 10, 'the later group is still waiting');
+    assert.equal(healthcare.waiting[0]!.stayTicks, 300);
+  });
+
+  test('4R.2: a patient with no staffed bed leaves untreated at exactly 240 ticks of waiting, not at 239', () => {
+    const { core, facilityId } = institutionCity('clinic', 0);
+    const clinic = core.services.getFacility(facilityId)!;
+    assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 10, 0), true);
+    core.civicInstitutions.advanceIntake(249); // 239 ticks waited
+    assert.equal(core.civicInstitutions.intakeView(clinic).waitingPatients, 1, 'after 239 ticks the patient is still waiting');
+    assert.equal(core.civicInstitutions.healthcareTotals().turnedAway, 0);
+    core.civicInstitutions.advanceIntake(250); // 240 ticks waited
+    assert.equal(core.civicInstitutions.intakeView(clinic).waitingPatients, 0, 'at 240 ticks the patient leaves untreated');
+    assert.equal(core.civicInstitutions.healthcareTotals().turnedAway, 1);
+    assert.equal(core.civicInstitutions.healthcareTotals().admitted, 0);
+  });
+
+  test('4R.3: classrooms are one per 24 design seats, and crowding quality is clamped between 24 and 32 pupils per teacher', () => {
+    const seats = (staff: number) => {
+      const { core, facilityId } = institutionCity('elementary_school', staff);
+      const school = core.services.getFacility(facilityId)!;
+      return { view: core.civicInstitutions.view(school), quality: (enrolled: number) => core.civicInstitutions.schoolQuality(school, enrolled) };
+    };
+    const full = seats(12);
+    assert.equal(full.view.classrooms, 5, '120 design seats / 24 per classroom');
+    assert.equal(full.view.teachers, 5);
+    assert.equal(full.view.effectiveCapacity, 160, 'seats are teachers crowded to the 32 maximum (5 x 32), above the 120 design seats');
+    const eleven = seats(11);
+    assert.equal(eleven.view.teachers, 4, 'one staff short of full strength loses a classroom teacher');
+    assert.equal(eleven.view.effectiveCapacity, 128, '4 teachers x 32 maximum seats');
+    assert.equal(full.quality(119), 1, 'below design class size there is no penalty or bonus');
+    assert.equal(full.quality(120), 1, '24 pupils per teacher is the design class size');
+    assert.equal(full.quality(140), 0.875, '28 per teacher is halfway from 24 to the 32 maximum');
+    assert.equal(full.quality(160), 0.75, '32 per teacher is the crowded maximum');
+    assert.equal(full.quality(200), 0.75, 'beyond 32 per teacher the quality cut stays clamped at a quarter');
   });
 }
 

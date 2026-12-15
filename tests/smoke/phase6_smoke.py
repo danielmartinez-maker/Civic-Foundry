@@ -113,12 +113,14 @@ def main() -> None:
         assert "Freight routes" in legend
 
         page.locator('[data-testid="save"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Saved V11')")
+        page.wait_for_function(r"() => /Saved V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
         saved_raw = page.evaluate("() => localStorage.getItem('civic-foundry-save-v7')")
         assert saved_raw
         saved_obj = json.loads(saved_raw)
         assert saved_obj["saveVersion"] == 21
         assert saved_obj["gameVersion"] == "0.21.0-life-cycle"
+        saved_notification = page.locator('#notification').text_content()
+        assert saved_notification and saved_notification.startswith(f"Saved V{saved_obj['saveVersion']} at tick ")
         assert len(saved_obj["economyDomain"]["firms"]["firms"]) > 0
         assert len(saved_obj["economyDomain"]["freightVehicles"]["vehicles"]) > 0
 
@@ -136,7 +138,7 @@ def main() -> None:
         assert mutated["roads"] < setup["roads"]
 
         page.locator('[data-testid="load"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Loaded V11')")
+        page.wait_for_function(r"() => /Loaded V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
         restored = page.evaluate("""
         async () => {
           const { serializeCore } = await import('http://civic.test/src/save/save.js');
@@ -151,6 +153,8 @@ def main() -> None:
         assert restored["activeFirms"] == setup["activeFirms"]
         assert restored["freight"] == setup["freight"]
         assert restored["saveVersion"] == 21
+        loaded_notification = page.locator('#notification').text_content()
+        assert loaded_notification and loaded_notification.startswith(f"Loaded V{saved_obj['saveVersion']} at tick ")
 
         page.screenshot(path=str(SCREENSHOT), full_page=True)
         assert SCREENSHOT.is_file() and SCREENSHOT.stat().st_size > 20_000

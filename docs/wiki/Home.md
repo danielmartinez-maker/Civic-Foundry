@@ -13,7 +13,7 @@ Civic Foundry is a systems-heavy city, metropolitan, and regional simulation bui
 | Existing traffic, transit, economy, housing, services, utilities | **Transitional** |
 | Phase 3R — Transportation Engine 2.0 | **Target / next major replacement** |
 
-Current persistence is **Save V9** (`saveVersion: 9`, `gameVersion: 0.9.0-urban-fabric`).
+Current persistence is the `saveVersion` written by `serializeCore` in `src/save/save.ts` (that function's `saveVersion` is the authority — check it rather than this page for today's number).
 
 ## Start here
 

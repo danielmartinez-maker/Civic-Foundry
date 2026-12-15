@@ -1011,7 +1011,10 @@ export class SimulationCore extends LegacySimulationCore {
       );
       const developer = this.developerMarket.getDeveloperState(award.developerId);
       if (!opportunity || !developer) {
-        admitted.push(award);
+        // Without its opportunity or developer an award cannot pass the
+        // safeguards, planning or finance gates below, so cancel it with full
+        // recovery like every other failed gate instead of admitting it.
+        this.developerMarket.cancelProject(award.buildingId, 1);
         continue;
       }
       // 7R.9: a residential redevelopment must pass the unit-level displacement safeguards.
