@@ -185,7 +185,8 @@ export class ServiceVehicleSystem {
   ): boolean {
     const vehicle = this.vehicles.get(vehicleId);
     if (!vehicle || vehicle.currentJobId === null) return false;
-    if (vehicle.state !== "outbound" && vehicle.state !== "servicing") return false;
+    if (vehicle.state !== "outbound" && vehicle.state !== "servicing")
+      return false;
     intersections.removeVehicle(vehicle.id);
     delete vehicle.queuedNodeId;
     const start = vehicle.currentNodeId ?? vehicle.destinationNodeId;
