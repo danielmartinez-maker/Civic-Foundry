@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-15T16:21:39.538Z",
-  "current": "Test Prism against current Save V15 and legacy V9–V14 without changing the live game’s save ownership.",
+  "updatedAt": "2026-12-15T16:23:49.761Z",
+  "current": "Bring the save compatibility tests into CI, then build native checkpoint and replay support.",
   "milestones": [
     {
       "id": "p0",
@@ -26,7 +26,7 @@
       "id": "p2b",
       "label": "P2B · World and parcel authority",
       "status": "active",
-      "detail": "Testing compatibility with the current game and defining the verified handoff."
+      "detail": "Native Rust read real V9–V15 saves, including parcel split lineage. The live authority handoff still needs a typed bridge and parity tests."
     },
     {
       "id": "p3",
@@ -72,6 +72,11 @@
     }
   ],
   "activity": [
+    {
+      "at": "2026-12-15T16:23:49.761Z",
+      "label": "Save V9–V15 import passed locally",
+      "detail": "Rust imported real game saves, reproduced the same spatial hash across seven versions, and rejected malformed land and version data."
+    },
     {
       "at": "2026-12-15T16:21:39.538Z",
       "label": "Confirmed current save contract",
