@@ -372,6 +372,20 @@ test("seeded world fixtures match the version 2 semantic hashes", async () => {
   flood.runDesignStorm({ id: "storm:80", rainfallMm: 80, durationHours: 2 });
   flood.step(5);
   const saved = hydrateCoreV9(structuredClone(serializeCoreV9(flood)));
+  const fixtureInputs: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-world/inputs.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(
+    fixtureInputs,
+    Object.fromEntries(
+      Object.entries({ minimal, generated, flood, saved }).map(
+        ([name, core]) => [name, core.world.snapshotAuthoritative()],
+      ),
+    ),
+  );
   const expected: unknown = JSON.parse(
     readFileSync(
       new URL("./fixtures/prism-world/hashes.json", import.meta.url),
