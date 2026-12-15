@@ -54,3 +54,43 @@ Controlled median delta: **+1.75%**.
 The Phase 0A warning threshold is 5%. The controlled result is therefore inside the accepted envelope. No kernel optimization or semantic change is justified by the earlier noisy full-suite samples.
 
 Temporary control PRs #17 and #18 existed only to expose these isolated CI runs through the repository's normal Actions interface and must not be merged.
+
+## Phase 3R — Transportation Engine 2.0 performance budget
+
+Recorded 2026-12-15. Scenario: the 10,000-road-cell test in `tests/transport2-scale-determinism.test.ts` — a 100×100 flat buildable grid fully paved with `local` roads (road revision 31), projected by `LegacyRoadNetworkAdapter`, rebuilt directly as a V7 `TransportationGraph`, projected again through the authority/compatibility path (`projectAuthorityIfNeeded` + `LegacyTransportationGraphAdapter`), and routed via lane groups + routing topology + `MovementAwarePathfindingSystem`.
+
+Per the 3R-A plan (Task 9, Step 6), there are deliberately **no wall-clock assertions**: timings below are an informational local baseline only. The gate is deterministic work/output counts. Exact counts pin the fixture geometry; ceilings allow small legitimate growth while failing on superlinear blow-ups.
+
+### Asserted bounds
+
+| Counter (per 10,000 road cells) | Measured | Asserted bound |
+| --- | --- | --- |
+| Adapter builds, first projection | 1 | exactly 1; unchanged revision adds 0 |
+| `roadCellsVisited` | 10,000 | exactly 10,000 (1.00/cell); unchanged repeat adds 0 |
+| `adjacencyChecks` | 40,000 | exactly 40,000 (4.00/cell, cardinal neighbours) |
+| Junctions | 10,000 | exactly 10,000 (1.00/cell) |
+| Segments | 19,800 | exactly 19,800 (1.98/cell) |
+| Carriageways | 39,600 | exactly 39,600 (3.96/cell) |
+| Lanes | 39,600 | exactly 39,600 (3.96/cell) |
+| Turn movements | 117,608 | exactly 117,608 for this fixture; ceiling ≤ 120,000 (12/cell) |
+| Lane groups | 39,600 | exactly 39,600; ceiling ≤ 40,000 (4/cell) |
+| Routing states | 49,600 | exactly 49,600; ceiling ≤ 50,000 (5/cell) |
+| Routing arcs | 157,208 | exactly 157,208; ceiling ≤ 160,000 (16/cell) |
+| Direct V7 nodes / edges | 10,000 / 39,600 | exactly, and equal to the compatibility projection |
+| Direct rebuild on unchanged revision | 0 additional rebuilds | `rebuildIfNeeded` returns `false`, graph revision unchanged |
+| Pathfinding, route (0,0)→(2,0) requested twice | requests 2, misses 1, hits 1 | exactly; repeat returns the cached result object |
+
+Known gaps (no production code added for these): `MovementAwarePathfindingSystem` diagnostics expose requests/cache hits/cache misses but **no expansion counter**, so A\* expansions are unbudgeted — topology ceilings and cache counts are the proxy. `TransportationGraph` and `LegacyTransportationGraphAdapter` expose no work counters, so the direct budget uses the no-op boolean plus revision, and the compatibility budget uses authority counts plus exact node/edge parity with the direct graph. The lane-group and topology builders likewise have no counters; output-size ceilings stand in for work counts.
+
+### Local timing baseline (informational only, not asserted)
+
+Three isolated runs of the scale test file on 2026-12-15 (Windows workstation, Node v24.23.0). Absolute times varied several-fold between runs on this machine, and the acceptance audit's local run recorded 310 ms / 200 ms / 808 ms (ratio 4.03) — do not treat any single number as portable.
+
+| Run | Physical projection (ms) | Direct V7 graph (ms) | Compatibility path (ms) | Compatibility/direct ratio |
+| --- | --- | --- | --- | --- |
+| 1 | 759.14 | 297.54 | 1540.45 | 5.18 |
+| 2 | 350.47 | 197.23 | 835.92 | 4.24 |
+| 3 | 272.54 | 158.91 | 657.33 | 4.14 |
+| Median | 350.47 | 197.23 | 835.92 | 4.24 |
+
+Accepted informational ceiling: a **median compatibility/direct ratio of 6.0×** over repeated runs. This is a target that triggers investigation (per the 3R-A plan: optimize if the compatibility path materially regresses the direct rebuild), not a test assertion — single-run ratios observed locally ranged 3.98×–5.84× because the direct-graph denominator is small and noisy.
