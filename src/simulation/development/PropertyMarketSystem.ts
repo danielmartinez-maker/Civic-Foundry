@@ -925,3 +925,245 @@ function apportionBands(units: number, mix: Readonly<BandCounts>): BandCounts {
   }
   return result;
 }
+
+// ---- 7R.6/7R.7 Developer finance, lenders and contractors.
+import { DEVELOPMENT_FINANCE_RULES, type ContractorProfile, type LenderProfile } from '../../data/economy.ts';
+import type { DevelopmentAward, DevelopmentFeasibilityResult, PhysicalDevelopmentFeasibilityResult } from './DevelopmentTypes.ts';
+
+/** A development project's pro forma, in dollars. */
+export type ProForma = Readonly<{
+  landAcquisition: number;
+  demolition: number;
+  hardCost: number;
+  sitePreparation: number;
+  softCost: number;
+  fees: number;
+  interestCarry: number;
+  totalCost: number;
+  scheduleTicks: number;
+  delayTicks: number;
+  leaseUpTicks: number;
+  netOperatingIncome: number;
+  capRate: number;
+  value: number;
+  loan: number;
+  equity: number;
+  rate: number;
+  debtServiceCoverage: number;
+  irr: number;
+  equityMultiple: number;
+}>;
+export type FinancingDecision = Readonly<{ admitted: boolean; reason: 'financed' | 'no-contractor' | 'no-lender' | 'no-equity'; lenderId?: string; contractorId?: string; crews: number; escalation: number; proForma?: ProForma }>;
+type Project = { awardId: string; buildingId: string; developerId: string; lenderId: string; contractorId: string; crews: number; startTick: number; completionTick: number; escalation: number; proForma: Record<keyof ProForma, number> };
+export type DevelopmentFinanceSnapshot = Readonly<{
+  projects: readonly Readonly<Project>[];
+  admitted: number;
+  completed: number;
+  cancelled: number;
+  deferredForContractors: number;
+  refusedFinancing: number;
+  refusedEquity: number;
+}>;
+export type DevelopmentFinanceInput = Readonly<{
+  award: DevelopmentAward;
+  opportunity: DevelopmentFeasibilityResult;
+  constructionTicks: number;
+  marketRate: number;
+  developerLeverage: number;
+  developerCapital: number;
+}>;
+const PRO_FORMA_KEYS: readonly (keyof ProForma)[] = Object.freeze(['landAcquisition', 'demolition', 'hardCost', 'sitePreparation', 'softCost', 'fees', 'interestCarry', 'totalCost', 'scheduleTicks', 'delayTicks', 'leaseUpTicks', 'netOperatingIncome', 'capRate', 'value', 'loan', 'equity', 'rate', 'debtServiceCoverage', 'irr', 'equityMultiple']);
+
+/** Crews a project of this hard cost occupies, within what the largest contractor fields. */
+export function crewsFor(hardCost: number): number {
+  const largest = Math.max(...DEVELOPMENT_FINANCE_RULES.contractors.map((contractor) => contractor.crews));
+  return Math.max(1, Math.min(largest, Math.ceil(hardCost / DEVELOPMENT_FINANCE_RULES.crewValue)));
+}
+
+/** Labor and material escalation, and the share of schedule lost, at a city-wide crew use. */
+export function constructionBoom(utilization: number): Readonly<{ escalation: number; delayShare: number }> {
+  const rules = DEVELOPMENT_FINANCE_RULES;
+  const pressure = Math.max(0, Math.min(1, (utilization - rules.boomThreshold) / (1 - rules.boomThreshold)));
+  return Object.freeze({ escalation: rules.maxEscalation * pressure * pressure, delayShare: rules.maxDelayShare * pressure });
+}
+
+/**
+ * Builds a project's pro forma for a contractor bid and a lender's terms. The developer borrows
+ * its leverage on cost, cut to the lender's loan-to-cost limit.
+ */
+export function proForma(input: DevelopmentFinanceInput, contractor: ContractorProfile, escalation: number, delayShare: number, lender: LenderProfile): ProForma {
+  const rules = DEVELOPMENT_FINANCE_RULES;
+  const physical = input.opportunity as Partial<PhysicalDevelopmentFeasibilityResult>;
+  const hardCost = input.opportunity.hardConstructionCost * (1 + contractor.markup) * (1 + escalation);
+  const delayTicks = Math.round(input.constructionTicks * delayShare);
+  const scheduleTicks = input.constructionTicks + delayTicks;
+  const landAcquisition = input.opportunity.landValue;
+  const demolition = (physical.demolitionCost ?? 0) + (physical.relocationCost ?? 0);
+  const sitePreparation = input.opportunity.sitePreparationCost;
+  const softCost = input.opportunity.softCosts;
+  const fees = hardCost * rules.permitFeeRate;
+  const rate = input.marketRate + lender.spread;
+  const beforeCarry = landAcquisition + demolition + hardCost + sitePreparation + softCost + fees;
+  const leverage = Math.min(input.developerLeverage, lender.maxLoanToCost);
+  // Carry is itself financed: solve total = beforeCarry + loan * rate * years * draw, loan = leverage * total.
+  const carryFactor = rate * (scheduleTicks / rules.ticksPerYear) * rules.averageDrawShare;
+  const totalCost = beforeCarry / Math.max(1e-9, 1 - leverage * carryFactor);
+  const loan = totalCost * leverage;
+  const interestCarry = loan * carryFactor;
+  const equity = totalCost - loan;
+  const annualDebtService = amortizedPayment(loan, rate, rules.amortizationYears * 12) * 12;
+  const debtServiceCoverage = annualDebtService > 0 ? input.opportunity.netOperatingIncome / annualDebtService : Number.POSITIVE_INFINITY;
+  const value = input.opportunity.stabilizedValue;
+  const equityMultiple = equity > 0 ? Math.max(0, value - loan) / equity : 0;
+  const years = (scheduleTicks + rules.leaseUpTicks) / rules.ticksPerYear;
+  const irr = equityMultiple > 0 ? Math.pow(equityMultiple, 1 / Math.max(1e-9, years)) - 1 : -1;
+  return Object.freeze({ landAcquisition, demolition, hardCost, sitePreparation, softCost, fees, interestCarry, totalCost, scheduleTicks, delayTicks, leaseUpTicks: rules.leaseUpTicks, netOperatingIncome: input.opportunity.netOperatingIncome, capRate: input.opportunity.capRate, value, loan, equity, rate, debtServiceCoverage: Math.min(debtServiceCoverage, 999), irr, equityMultiple });
+}
+
+/**
+ * 7R.6/7R.7 development finance book. Every developer award needs a contractor with free crews
+ * and a lender whose loan-to-cost, coverage and exposure limits it meets; the developer covers
+ * the remaining equity. Projects that fail are deferred or refused, and the developer recovers
+ * its capital in full. A construction boom raises hard costs and stretches schedules, which the
+ * pro forma prices in. Crews free up at completion; loans are repaid when the developer's
+ * commitment is released.
+ */
+export class DevelopmentFinanceBook {
+  private projects = new Map<string, Project>();
+  private admitted = 0;
+  private completed = 0;
+  private cancelled = 0;
+  private deferredForContractors = 0;
+  private refusedFinancing = 0;
+  private refusedEquity = 0;
+
+  /** Crews building at this tick, per contractor. */
+  crewsInUse(tick: number): Map<string, number> {
+    const used = new Map<string, number>(DEVELOPMENT_FINANCE_RULES.contractors.map((contractor) => [contractor.id, 0]));
+    for (const project of this.projects.values()) if (project.completionTick > tick) used.set(project.contractorId, (used.get(project.contractorId) ?? 0) + project.crews);
+    return used;
+  }
+
+  /** Outstanding construction loans per lender, in dollars. */
+  lenderExposure(): Map<string, number> {
+    const exposure = new Map<string, number>(DEVELOPMENT_FINANCE_RULES.lenders.map((lender) => [lender.id, 0]));
+    for (const project of this.projects.values()) exposure.set(project.lenderId, (exposure.get(project.lenderId) ?? 0) + project.proForma.loan);
+    return exposure;
+  }
+
+  /** Underwrites one award at a tick; an admitted award becomes a tracked project. */
+  underwrite(input: DevelopmentFinanceInput): FinancingDecision {
+    const rules = DEVELOPMENT_FINANCE_RULES;
+    const tick = input.award.awardTick;
+    const used = this.crewsInUse(tick);
+    const capacity = rules.contractors.reduce((sum, contractor) => sum + contractor.crews, 0);
+    const busy = [...used.values()].reduce((sum, crews) => sum + crews, 0);
+    const crews = crewsFor(input.opportunity.hardConstructionCost);
+    const boom = constructionBoom((busy + crews) / capacity);
+    const contractor = [...rules.contractors]
+      .filter((item) => item.crews - (used.get(item.id) ?? 0) >= crews)
+      .sort((a, b) => a.markup - b.markup || a.id.localeCompare(b.id))[0];
+    if (!contractor) {
+      this.deferredForContractors += 1;
+      return Object.freeze({ admitted: false, reason: 'no-contractor', crews, escalation: boom.escalation });
+    }
+    const exposure = this.lenderExposure();
+    let refusedForEquity = false;
+    for (const lender of [...rules.lenders].sort((a, b) => a.spread - b.spread || a.id.localeCompare(b.id))) {
+      const terms = proForma(input, contractor, boom.escalation, boom.delayShare, lender);
+      if (terms.debtServiceCoverage < lender.minDebtServiceCoverage) continue;
+      if ((exposure.get(lender.id) ?? 0) + terms.loan > lender.maxExposure) continue;
+      // The developer already set aside the V7 equity; any more must come from free capital.
+      if (terms.equity - input.award.requiredEquity > input.developerCapital) {
+        refusedForEquity = true;
+        continue;
+      }
+      this.projects.set(input.award.awardId, { awardId: input.award.awardId, buildingId: input.award.buildingId, developerId: input.award.developerId, lenderId: lender.id, contractorId: contractor.id, crews, startTick: tick, completionTick: tick + terms.scheduleTicks, escalation: boom.escalation, proForma: { ...terms } });
+      this.admitted += 1;
+      return Object.freeze({ admitted: true, reason: 'financed', lenderId: lender.id, contractorId: contractor.id, crews, escalation: boom.escalation, proForma: terms });
+    }
+    if (refusedForEquity) this.refusedEquity += 1;
+    else this.refusedFinancing += 1;
+    return Object.freeze({ admitted: false, reason: refusedForEquity ? 'no-equity' : 'no-lender', contractorId: contractor.id, crews, escalation: boom.escalation });
+  }
+
+  /**
+   * Closes projects whose developer commitment has been released or cancelled. Projects are
+   * keyed by award id, which a commitment keeps across saves even when its building id is
+   * re-projected onto the legacy building.
+   */
+  reconcile(liveAwardIds: ReadonlySet<string>, tick: number): void {
+    for (const [awardId, project] of [...this.projects].sort(([a], [b]) => a.localeCompare(b))) {
+      if (liveAwardIds.has(awardId)) continue;
+      if (tick >= project.completionTick) this.completed += 1;
+      else this.cancelled += 1;
+      this.projects.delete(awardId);
+    }
+  }
+
+  project(awardId: string): Readonly<{ lenderId: string; contractorId: string; crews: number; escalation: number; completionTick: number; proForma: ProForma }> | undefined {
+    const project = this.projects.get(awardId);
+    return project ? Object.freeze({ lenderId: project.lenderId, contractorId: project.contractorId, crews: project.crews, escalation: project.escalation, completionTick: project.completionTick, proForma: Object.freeze({ ...project.proForma }) as ProForma }) : undefined;
+  }
+
+  summary(tick: number): Readonly<{ activeProjects: number; constructionLoans: number; crewsInUse: number; crewCapacity: number; escalation: number; admitted: number; completed: number; cancelled: number; deferredForContractors: number; refusedFinancing: number; refusedEquity: number }> {
+    const crewCapacity = DEVELOPMENT_FINANCE_RULES.contractors.reduce((sum, contractor) => sum + contractor.crews, 0);
+    const crewsInUse = [...this.crewsInUse(tick).values()].reduce((sum, crews) => sum + crews, 0);
+    const constructionLoans = [...this.lenderExposure().values()].reduce((sum, loan) => sum + loan, 0);
+    return Object.freeze({ activeProjects: this.projects.size, constructionLoans, crewsInUse, crewCapacity, escalation: constructionBoom(crewsInUse / crewCapacity).escalation, admitted: this.admitted, completed: this.completed, cancelled: this.cancelled, deferredForContractors: this.deferredForContractors, refusedFinancing: this.refusedFinancing, refusedEquity: this.refusedEquity });
+  }
+
+  snapshot(): DevelopmentFinanceSnapshot {
+    return {
+      projects: [...this.projects.values()].sort((a, b) => a.awardId.localeCompare(b.awardId)).map((project) => ({ ...project, proForma: { ...project.proForma } })),
+      admitted: this.admitted,
+      completed: this.completed,
+      cancelled: this.cancelled,
+      deferredForContractors: this.deferredForContractors,
+      refusedFinancing: this.refusedFinancing,
+      refusedEquity: this.refusedEquity,
+    };
+  }
+
+  restore(snapshot: DevelopmentFinanceSnapshot): void {
+    const rules = DEVELOPMENT_FINANCE_RULES;
+    const count = (value: unknown, label: string, min = 0): number => {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) throw new Error(`invalid development finance ${label}`);
+      return value;
+    };
+    if (!snapshot || !Array.isArray(snapshot.projects)) throw new Error('invalid development finance snapshot');
+    const lenders = new Set(rules.lenders.map((lender) => lender.id));
+    const contractors = new Map(rules.contractors.map((contractor) => [contractor.id, contractor] as const));
+    const projects = new Map<string, Project>();
+    for (const raw of snapshot.projects as readonly Readonly<Project>[]) {
+      if (typeof raw?.awardId !== 'string' || raw.awardId.length === 0 || projects.has(raw.awardId)) throw new Error('invalid development finance project award');
+      if (typeof raw.buildingId !== 'string' || typeof raw.developerId !== 'string') throw new Error('invalid development finance project building');
+      if (!lenders.has(raw.lenderId)) throw new Error('invalid development finance lender');
+      const contractor = contractors.get(raw.contractorId);
+      if (!contractor) throw new Error('invalid development finance contractor');
+      const crews = count(raw.crews, 'crews', 1);
+      if (crews > contractor.crews) throw new Error('invalid development finance crews');
+      const startTick = count(raw.startTick, 'start tick');
+      const completionTick = count(raw.completionTick, 'completion tick', startTick);
+      if (typeof raw.escalation !== 'number' || !(raw.escalation >= 0 && raw.escalation <= rules.maxEscalation)) throw new Error('invalid development finance escalation');
+      if (!raw.proForma || typeof raw.proForma !== 'object') throw new Error('invalid development finance pro forma');
+      const terms = {} as Record<keyof ProForma, number>;
+      for (const key of PRO_FORMA_KEYS) {
+        const value = (raw.proForma as Record<string, unknown>)[key];
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`invalid development finance pro forma ${key}`);
+        terms[key] = value;
+      }
+      if (terms.loan < 0 || terms.loan > terms.totalCost) throw new Error('invalid development finance loan');
+      projects.set(raw.awardId, { awardId: raw.awardId, buildingId: raw.buildingId, developerId: raw.developerId, lenderId: raw.lenderId, contractorId: raw.contractorId, crews, startTick, completionTick, escalation: raw.escalation, proForma: terms });
+    }
+    this.projects = projects;
+    this.admitted = count(snapshot.admitted, 'admitted');
+    this.completed = count(snapshot.completed, 'completed');
+    this.cancelled = count(snapshot.cancelled, 'cancelled');
+    this.deferredForContractors = count(snapshot.deferredForContractors, 'deferrals');
+    this.refusedFinancing = count(snapshot.refusedFinancing, 'refusals');
+    this.refusedEquity = count(snapshot.refusedEquity, 'equity refusals');
+    if (this.completed + this.cancelled + this.projects.size > this.admitted) throw new Error('invalid development finance counts');
+  }
+
+}

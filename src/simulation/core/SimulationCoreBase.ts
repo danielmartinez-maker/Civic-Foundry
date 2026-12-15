@@ -6,9 +6,10 @@ import type {
   DevelopmentAward,
   DevelopmentFeasibilityResult,
   PhysicalDevelopmentContext,
+  PhysicalDevelopmentFeasibilityResult,
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
-import { MortgageBook, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
+import { DevelopmentFinanceBook, MortgageBook, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
 import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
@@ -221,6 +222,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly propertyMarkets = new PropertyMarkets();
   /** 7R.5: household mortgages, underwritten on income, savings and debt service. */
   readonly mortgages = new MortgageBook();
+  /** 7R.6/7R.7: development pro formas, construction lenders and contractor crews. */
+  readonly developmentFinance = new DevelopmentFinanceBook();
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -814,6 +817,7 @@ export class SimulationCore extends LegacySimulationCore {
     for (const holding of [...this.propertyMarket.snapshot().holdings].sort((a, b) => a.parcelId.localeCompare(b.parcelId)))
       if (this.realEstate.kindOf(holding.ownerId) === undefined) this.realEstate.registerOwner(holding.ownerId, this.classifyOwner(holding.ownerId));
     this.realEstate.postTransactions(this.propertyMarket.listTransactions(), (ownerId) => this.classifyOwner(ownerId));
+    this.developmentFinance.reconcile(new Set(this.developerMarket.listCommitments().map((commitment) => commitment.awardId)), this.clock.tick);
     const sales = this.propertyMarkets.clear(this.marketBuildingInputs(), this.clock.tick, this.realEstate);
     const bands = this.housingRelocationSnapshot.byBand;
     this.mortgages.cycle({
@@ -844,6 +848,42 @@ export class SimulationCore extends LegacySimulationCore {
       inputs.push({ stock, postedRent: economics.askingRent, impliedPricePerUnit: economics.impliedPurchasePrice, ownerId: this.buildingOwnerId(stock.buildingId) });
     }
     return inputs;
+  }
+
+  /** The financed project behind a building under development, by its developer commitment. */
+  developmentProjectAt(x: number, y: number) {
+    const ids = [this.buildings.getV2At(x, y)?.id, this.buildings.getAt(x, y)?.id].filter((id): id is string => id !== undefined);
+    for (const id of ids) {
+      const commitment = this.developerMarket.commitmentForBuilding(id);
+      const project = commitment ? this.developmentFinance.project(commitment.awardId) : undefined;
+      if (project) return project;
+    }
+    return undefined;
+  }
+
+  protected override admitDevelopmentAwards(awards: DevelopmentAward[], opportunities: readonly DevelopmentFeasibilityResult[], marketInterestRate: number): DevelopmentAward[] {
+    const admitted: DevelopmentAward[] = [];
+    for (const award of awards) {
+      const opportunity = opportunities.find(
+        (item) => item.lotId === award.lotId && item.definitionId === award.definitionId && ((item as Partial<PhysicalDevelopmentFeasibilityResult>).candidateId ?? "") === (award.physicalCandidateId ?? ""),
+      );
+      const developer = this.developerMarket.getDeveloperState(award.developerId);
+      if (!opportunity || !developer) {
+        admitted.push(award);
+        continue;
+      }
+      const decision = this.developmentFinance.underwrite({
+        award,
+        opportunity,
+        constructionTicks: award.completionTick - award.awardTick,
+        marketRate: marketInterestRate,
+        developerLeverage: Math.min(developer.maxLeverage, 0.75),
+        developerCapital: developer.availableCapital,
+      });
+      if (decision.admitted) admitted.push(award);
+      else this.developerMarket.cancelProject(award.buildingId, 1);
+    }
+    return admitted;
   }
 
   protected override postedAskingRent(buildingId: string, appraisedRent: number): number {

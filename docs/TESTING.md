@@ -182,6 +182,21 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V17 and 7R development finance acceptance
+
+`tests/economy-integration.test.ts` covers the fourth 7R slice:
+
+- a financed project's line items sum to its total cost, and debt plus equity fund it;
+- the cheapest accepting lender lends, and the cheapest contractor with free crews builds;
+- thin coverage is refused;
+- a developer short of the extra equity is refused;
+- a full lender sends later loans elsewhere, and no lender exceeds its exposure;
+- a boom escalates hard costs and stretches schedules, crews run out and later awards are deferred, and crews free up at completion;
+- projects close as completed or cancelled with their commitments;
+- forged books are rejected;
+- every live award has a pro forma, and the inspector and housing panel show the pipeline;
+- Save V17 round-trips and continues identically, V16 migrates without inventing pro formas, and the V7 oracle has no finance book.
+
 ## Save V16 and 7R mortgages acceptance
 
 `tests/economy-integration.test.ts` covers the third 7R slice:
@@ -241,8 +256,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 Current default persistence is:
 
 ```text
-saveVersion: 16
-gameVersion: 0.16.0-mortgages
+saveVersion: 17
+gameVersion: 0.17.0-development-finance
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

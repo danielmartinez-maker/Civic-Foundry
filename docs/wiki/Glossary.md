@@ -70,7 +70,9 @@
 
 **Save V11** — Civic Institutions persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
 
-**Save V16** — current persistence envelope (`saveVersion: 16`, `gameVersion: 0.16.0-mortgages`): Save V15 plus `mortgages`, the 7R household mortgage book.
+**Save V17** — current persistence envelope (`saveVersion: 17`, `gameVersion: 0.17.0-development-finance`): Save V16 plus `developmentFinance`, the 7R project pro formas, construction lenders and contractor crews.
+
+**Save V16** — Save V15 plus `mortgages`, the 7R household mortgage book.
 
 **Save V15** — Save V14 plus `propertyMarkets`, the 7R listings, comparable sales and price index.
 

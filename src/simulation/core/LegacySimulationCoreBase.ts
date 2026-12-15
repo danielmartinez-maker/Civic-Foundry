@@ -630,6 +630,19 @@ export class LegacySimulationCore {
   protected advanceCivicInstitutions(): void {}
 
   /** Asking rent a building's landlord posts over its appraised market rent. The V7 oracle posts the appraisal. */
+  /**
+   * 7R.6/7R.7 hook: the awards that go ahead. The frozen V7 oracle admits every award;
+   * the live core underwrites each with a lender and a contractor and cancels the rest
+   * with full capital recovery.
+   */
+  protected admitDevelopmentAwards(
+    awards: DevelopmentAward[],
+    _opportunities: readonly DevelopmentFeasibilityResult[],
+    _marketInterestRate: number,
+  ): DevelopmentAward[] {
+    return awards;
+  }
+
   protected postedAskingRent(_buildingId: string, appraisedRent: number): number {
     return appraisedRent;
   }
@@ -1033,10 +1046,14 @@ export class LegacySimulationCore {
     opportunities.push(...redevelopment.opportunities);
 
     const marketInterestRate = this.currentDevelopmentInterestRate();
-    const awards = this.developerMarket.allocate(opportunities, {
-      tick: this.clock.tick,
+    const awards = this.admitDevelopmentAwards(
+      this.developerMarket.allocate(opportunities, {
+        tick: this.clock.tick,
+        marketInterestRate,
+      }),
+      opportunities,
       marketInterestRate,
-    });
+    );
     const lotsById = new Map(lots.map((lot) => [lot.id, lot] as const));
     const redevelopmentLotIds = new Set(
       redevelopment.opportunities.map((item) => item.lotId),

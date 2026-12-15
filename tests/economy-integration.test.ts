@@ -109,7 +109,7 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 16); assert.equal(save.gameVersion,'0.16.0-mortgages');
+    assert.equal(save.saveVersion, 17); assert.equal(save.gameVersion,'0.17.0-development-finance');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -364,7 +364,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 16); assert.equal(save.realEstate.transfers,1);
+    assert.equal(save.saveVersion, 17); assert.equal(save.realEstate.transfers,1);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -469,7 +469,7 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.ok(html.includes('Rental market')&&html.includes('Home sales'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 16); assert.equal(save.gameVersion,'0.16.0-mortgages');
+    assert.equal(save.saveVersion, 17); assert.equal(save.gameVersion,'0.17.0-development-finance');
     assert.deepEqual(save.propertyMarkets,core.propertyMarkets.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -579,7 +579,7 @@ import { serializeCoreV15 } from '../src/save/save.ts';
     assert.ok(html.includes('Mortgages')&&html.includes('Loans turned down'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,16); assert.equal(save.gameVersion,'0.16.0-mortgages');
+    assert.equal(save.saveVersion, 17); assert.equal(save.gameVersion,'0.17.0-development-finance');
     assert.deepEqual(save.mortgages,core.mortgages.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -592,5 +592,119 @@ import { serializeCoreV15 } from '../src/save/save.ts';
     assert.equal(migrated.realEstate.ledgerTotalCents(),0);
     const forged=structuredClone(save) as unknown as {mortgages:unknown}; forged.mortgages=[];
     assert.throws(()=>hydrateCore(forged),/mortgage/);
+  });
+}
+
+// ---- 7R slice 4: developer finance, lenders and contractors (7R.6, 7R.7).
+import { DevelopmentFinanceBook, constructionBoom, crewsFor, type DevelopmentFinanceInput } from '../src/simulation/development/PropertyMarketSystem.ts';
+import { DEVELOPMENT_FINANCE_RULES } from '../src/data/economy.ts';
+import { serializeCoreV16 } from '../src/save/save.ts';
+import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simulation/development/DevelopmentTypes.ts';
+{
+  const opportunity=(hard:number,noi:number,value=hard*4)=>({lotId:'lot',definitionId:'def',landValue:100_000,hardConstructionCost:hard,softCosts:hard*0.15,sitePreparationCost:20_000,netOperatingIncome:noi,capRate:0.065,stabilizedValue:value} as unknown as DevelopmentFeasibilityResult);
+  let serial=0;
+  const input=(hard:number,noi:number,options:{tick?:number;capital?:number;leverage?:number;requiredEquity?:number}={}):DevelopmentFinanceInput=>{
+    const tick=options.tick??0; serial+=1;
+    const award={awardId:`development:${serial}`,buildingId:`building:${serial}`,developerId:'local_builder',awardTick:tick,completionTick:tick+200,requiredEquity:options.requiredEquity??hard} as unknown as DevelopmentAward;
+    return {award,opportunity:opportunity(hard,noi),constructionTicks:200,marketRate:0.045,developerLeverage:options.leverage??0.65,developerCapital:options.capital??1_000_000};
+  };
+
+  test('7R.6 a financed project carries a complete pro forma',()=>{
+    const book=new DevelopmentFinanceBook();
+    const decision=book.underwrite(input(300_000,80_000));
+    assert.ok(decision.admitted); assert.equal(decision.reason,'financed');
+    const terms=decision.proForma!;
+    // The cheapest lender that accepts lends, and the cheapest contractor with free crews builds.
+    assert.equal(decision.lenderId,'lender:pension_fund');
+    assert.equal(decision.contractorId,'contractor:metro_construction');
+    assert.equal(decision.crews,3);
+    assert.ok(Math.abs(terms.hardCost-300_000*1.06)<1e-6,'hard cost carries the contractor markup');
+    assert.ok(Math.abs(terms.fees-terms.hardCost*DEVELOPMENT_FINANCE_RULES.permitFeeRate)<1e-6);
+    const parts=terms.landAcquisition+terms.demolition+terms.hardCost+terms.sitePreparation+terms.softCost+terms.fees+terms.interestCarry;
+    assert.ok(Math.abs(parts-terms.totalCost)<1e-6,'line items sum to the total cost');
+    assert.ok(Math.abs(terms.loan+terms.equity-terms.totalCost)<1e-6,'debt and equity fund the total cost');
+    assert.ok(Math.abs(terms.loan/terms.totalCost-0.65)<1e-9);
+    assert.ok(Math.abs(terms.rate-(0.045+0.018))<1e-12);
+    assert.ok(terms.debtServiceCoverage>=1.2&&terms.irr>0&&terms.equityMultiple>1);
+    assert.equal(terms.scheduleTicks,200); assert.equal(terms.delayTicks,0);
+  });
+
+  test('7R.7 lenders refuse thin coverage, cap exposure, and developers must bring the equity',()=>{
+    const book=new DevelopmentFinanceBook();
+    const thin=book.underwrite(input(300_000,5_000));
+    assert.equal(thin.admitted,false); assert.equal(thin.reason,'no-lender');
+    // A developer without the extra equity a lower loan-to-cost needs is refused.
+    const short=book.underwrite(input(300_000,80_000,{leverage:0.75,capital:0,requiredEquity:0}));
+    assert.equal(short.admitted,false); assert.equal(short.reason,'no-equity');
+    // Exposure limits move later loans to costlier lenders.
+    const large=new DevelopmentFinanceBook();
+    const lenders:string[]=[];
+    for(let i=0;i<4;i++){const decision=large.underwrite(input(3_000_000,1_500_000,{tick:i*300,capital:10_000_000}));assert.ok(decision.admitted);lenders.push(decision.lenderId!);}
+    assert.equal(lenders[0],'lender:pension_fund');
+    assert.notEqual(lenders.at(-1),'lender:pension_fund','a full lender sends the next project elsewhere');
+    for(const [id,loans] of large.lenderExposure())assert.ok(loans<=DEVELOPMENT_FINANCE_RULES.lenders.find((lender)=>lender.id===id)!.maxExposure);
+    const summary=book.summary(0);
+    assert.equal(summary.refusedFinancing,1); assert.equal(summary.refusedEquity,1); assert.equal(summary.activeProjects,0);
+  });
+
+  test('7R.7 a construction boom escalates costs, stretches schedules and runs out of crews',()=>{
+    assert.deepEqual(constructionBoom(0.5),{escalation:0,delayShare:0});
+    assert.deepEqual(constructionBoom(1),{escalation:DEVELOPMENT_FINANCE_RULES.maxEscalation,delayShare:DEVELOPMENT_FINANCE_RULES.maxDelayShare});
+    assert.equal(crewsFor(10_000),1); assert.equal(crewsFor(10_000_000),8);
+    const book=new DevelopmentFinanceBook();
+    const decisions=Array.from({length:8},()=>book.underwrite(input(300_000,80_000)));
+    const admitted=decisions.filter((decision)=>decision.admitted);
+    assert.equal(admitted.length,5,'crews of 4, 6 and 8 fit five three-crew projects');
+    assert.equal(decisions.at(-1)!.reason,'no-contractor');
+    assert.equal(book.summary(0).deferredForContractors,3);
+    assert.equal(admitted[0]!.escalation,0);
+    assert.ok(admitted.at(-1)!.escalation>0,'late projects pay boom prices');
+    assert.ok(admitted.at(-1)!.proForma!.hardCost>admitted[0]!.proForma!.hardCost);
+    assert.ok(admitted.at(-1)!.proForma!.delayTicks>0);
+    assert.equal(book.summary(0).crewsInUse,15);
+    // Crews free up at completion.
+    const after=book.underwrite(input(300_000,80_000,{tick:400}));
+    assert.ok(after.admitted); assert.equal(after.escalation,0);
+    // Projects close as completed or cancelled when the developer commitment goes.
+    const live=new Set(book.snapshot().projects.map((project)=>project.awardId));
+    const [first,second]=[...live];
+    live.delete(first!); book.reconcile(live,150);
+    live.delete(second!); book.reconcile(live,1000);
+    assert.equal(book.summary(1000).cancelled,1); assert.equal(book.summary(1000).completed,1);
+    const restored=new DevelopmentFinanceBook(); restored.restore(structuredClone(book.snapshot()));
+    assert.deepEqual(restored.snapshot(),book.snapshot());
+    const forged=structuredClone(book.snapshot()) as unknown as {projects:{lenderId:string}[]}; forged.projects[0]!.lenderId='lender:moon';
+    assert.throws(()=>new DevelopmentFinanceBook().restore(forged as never),/lender/);
+    const overLoan=structuredClone(book.snapshot()) as unknown as {projects:{proForma:{loan:number;totalCost:number}}[]}; overLoan.projects[0]!.proForma.loan=overLoan.projects[0]!.proForma.totalCost+1;
+    assert.throws(()=>new DevelopmentFinanceBook().restore(overLoan as never),/loan/);
+    const counts=structuredClone(book.snapshot()) as unknown as {admitted:number}; counts.admitted=0;
+    assert.throws(()=>new DevelopmentFinanceBook().restore(counts as never),/counts/);
+  });
+
+  test('7R.6/7R.7 live awards are underwritten, saved as V17, and the V7 oracle has no finance book',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(20);
+    const commitments=core.developerMarket.listCommitments();
+    assert.ok(commitments.length>0);
+    for(const commitment of commitments)assert.ok(core.developmentFinance.project(commitment.awardId),`${commitment.awardId} has a pro forma`);
+    const building=core.buildings.list().find((item)=>core.developmentProjectAt(item.x,item.y))!;
+    const lines=inspectCell(core,building.x,building.y).lines.join('\n');
+    assert.ok(lines.includes('Pro forma')&&lines.includes('Financing')&&lines.includes('Contractor'),lines);
+    const html=new LandHousingPanel().render(core.landHousingMarketSnapshot,core.housingChoiceSnapshot,core.housingTenureSnapshot,core.housingRelocationSnapshot,core.redevelopmentPressureSnapshot,core.redevelopmentExecutionSnapshot,{...core.realEstate.summary(),units:core.residentialUnitStock(),owners:core.realEstate.kindCounts(),development:core.developmentFinance.summary(core.clock.tick)});
+    assert.ok(html.includes('Development pipeline')&&html.includes('Projects stopped'));
+    assert.equal('developmentFinance' in new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}),false);
+
+    const save=serializeCore(core);
+    assert.equal(save.saveVersion,17); assert.equal(save.gameVersion,'0.17.0-development-finance');
+    const restored=hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored),save);
+    core.step(600); restored.step(600);
+    assert.deepEqual(serializeCore(restored),serializeCore(core));
+    assert.equal(core.developmentFinance.summary(core.clock.tick).completed,commitments.length,'released commitments close as completed');
+
+    const migrated=hydrateCore(structuredClone(serializeCoreV16(core)));
+    assert.equal(migrated.developmentFinance.summary(migrated.clock.tick).admitted,0,'no pro forma is invented for older projects');
+    migrated.step(REAL_ESTATE_RULES.cadenceTicks);
+    const forged=structuredClone(save) as unknown as {developmentFinance:unknown}; forged.developmentFinance=null;
+    assert.throws(()=>hydrateCore(forged),/developmentFinance must be an object/);
   });
 }

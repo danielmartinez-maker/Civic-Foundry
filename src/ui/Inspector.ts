@@ -1,4 +1,4 @@
-import { ARCHETYPES, OCCUPATION_LABELS, OWNER_KIND_LABELS, UNIT_STATES, UNIT_STATE_LABELS } from '../data/economy.ts';
+import { ARCHETYPES, DEVELOPMENT_FINANCE_RULES, OCCUPATION_LABELS, OWNER_KIND_LABELS, UNIT_STATES, UNIT_STATE_LABELS } from '../data/economy.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
@@ -237,11 +237,26 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Redevelopment status: ${decision ? decision.reason.replaceAll('-', ' ') : 'not evaluated'}`,
       );
     }
+    const developmentLines: string[] = [];
+    const project = core.developmentProjectAt(building.x, building.y);
+    if (project) {
+      const terms = project.proForma;
+      const lender = DEVELOPMENT_FINANCE_RULES.lenders.find((item) => item.id === project.lenderId)?.label ?? project.lenderId;
+      const contractor = DEVELOPMENT_FINANCE_RULES.contractors.find((item) => item.id === project.contractorId)?.label ?? project.contractorId;
+      const dollars = (value: number): string => `$${Math.round(value).toLocaleString()}`;
+      developmentLines.push(
+        `Pro forma: ${dollars(terms.totalCost)} cost · ${dollars(terms.value)} value · ${(terms.irr * 100).toFixed(1)}% IRR · ${terms.equityMultiple.toFixed(2)}x equity`,
+        `Costs: ${dollars(terms.landAcquisition)} land · ${dollars(terms.hardCost)} hard · ${dollars(terms.softCost + terms.fees)} soft and fees · ${dollars(terms.interestCarry)} interest`,
+        `Financing: ${lender} · ${dollars(terms.loan)} loan at ${(terms.rate * 100).toFixed(2)}% · ${dollars(terms.equity)} equity · ${terms.debtServiceCoverage.toFixed(2)}x coverage`,
+        `Contractor: ${contractor} · ${project.crews} crews · ${terms.scheduleTicks} ticks${terms.delayTicks > 0 ? ` (${terms.delayTicks} late)` : ''}${project.escalation > 0 ? ` · costs +${Math.round(project.escalation * 100)}%` : ''}`,
+      );
+    }
     return {
       kind: 'building',
       title: `${building.zone[0]?.toUpperCase() ?? ''}${building.zone.slice(1)} building`,
       lines: [
         `Status: ${building.status}`,
+        ...developmentLines,
         ...firmLines,
         ...housingLines,
         `Residents capacity: ${definition.residentCapacity}`,
