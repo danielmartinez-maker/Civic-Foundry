@@ -38,7 +38,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "electron": "44.0.0",
+    "electron": "44.12.2",
     "eslint": "10.9.0",
     "prettier": "3.9.6",
     "typescript": "5.8.3",
