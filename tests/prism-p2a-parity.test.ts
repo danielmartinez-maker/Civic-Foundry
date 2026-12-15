@@ -53,31 +53,16 @@ test("P2A fixture manifest covers the approved deterministic corpus", () => {
   assert.equal(once, twice);
 });
 
-test("TypeScript authority and native candidate produce identical P2A mutation reports", () => {
+test("TypeScript authority and native mirror agree on initial imports and mutation reports", () => {
   const manifest = buildP2AParityFixtureManifest();
   const directory = mkdtempSync(join(tmpdir(), "civic-foundry-p2a-"));
   try {
-    for (const fixture of manifest.mutationCases) {
-      const expected = runTypeScriptCase(fixture);
-      const fixturePath = join(directory, `${fixture.name}.json`);
-      writeFileSync(fixturePath, `${stableStringify(fixture)}\n`, "utf8");
-      const native = spawnSync(
-        "cargo",
-        [
-          "run",
-          "--manifest-path",
-          "engine/prism/Cargo.toml",
-          "-p",
-          "prism-domain",
-          "--bin",
-          "prism-p2a-parity",
-          "--locked",
-          "--quiet",
-          "--",
-          fixturePath,
-        ],
-        { encoding: "utf8" },
-      );
+    for (const fixture of [
+      ...manifest.staticCases,
+      ...manifest.mutationCases,
+    ]) {
+      const expected = "commands" in fixture ? runTypeScriptCase(fixture) : [];
+      const native = runNativeFixture(directory, fixture);
       assert.equal(
         native.status,
         0,
@@ -85,9 +70,15 @@ test("TypeScript authority and native candidate produce identical P2A mutation r
       );
       const actual = JSON.parse(native.stdout) as {
         readonly name: string;
+        readonly initialCanonicalHash: string;
         readonly steps: readonly ParityStep[];
       };
       assert.equal(actual.name, fixture.name);
+      assert.equal(
+        actual.initialCanonicalHash,
+        prismCanonicalHashV1(fixture.envelope),
+        `P2A initial import hash mismatch case=${fixture.name}`,
+      );
       assert.equal(actual.steps.length, expected.length);
       for (let index = 0; index < expected.length; index += 1) {
         assert.deepEqual(
@@ -102,12 +93,61 @@ test("TypeScript authority and native candidate produce identical P2A mutation r
   }
 });
 
-test("P2A parity fixture diagnostic capture", () => {
-  const fixture = `${stableStringify(buildP2AParityFixtureManifest())}\n`;
-  console.log(
-    `P2A_PARITY_FIXTURE_BASE64 ${Buffer.from(fixture, "utf8").toString("base64")}`,
-  );
+test("native parity rejects malformed imports with their declared category and code", () => {
+  const manifest = buildP2AParityFixtureManifest();
+  const category = {
+    schema: "UnsupportedSchema",
+    "source-version": "UnsupportedSourceVersion",
+    world: "WorldValidation",
+    cadastre: "CadastreValidation",
+  } as const;
+  const directory = mkdtempSync(join(tmpdir(), "civic-foundry-p2a-invalid-"));
+  try {
+    for (const fixture of manifest.malformedCases) {
+      const native = runNativeFixture(directory, fixture);
+      assert.equal(native.status, 1, fixture.name);
+      assert.equal(native.stdout.trim(), "", fixture.name);
+      assert.ok(
+        native.stderr.includes(category[fixture.expectedCategory]),
+        native.stderr,
+      );
+      // The version errors have dedicated variants. Other categories carry a stable code field.
+      if (
+        fixture.expectedCategory === "world" ||
+        fixture.expectedCategory === "cadastre"
+      ) {
+        assert.ok(
+          native.stderr.includes(`code: "${fixture.expectedCode}"`),
+          native.stderr,
+        );
+      }
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
+
+function runNativeFixture(directory: string, fixture: { name: string }) {
+  const path = join(directory, `${fixture.name}.json`);
+  writeFileSync(path, `${stableStringify(fixture)}\n`, "utf8");
+  return spawnSync(
+    "cargo",
+    [
+      "run",
+      "--manifest-path",
+      "engine/prism/Cargo.toml",
+      "-p",
+      "prism-domain",
+      "--bin",
+      "prism-p2a-parity",
+      "--locked",
+      "--quiet",
+      "--",
+      path,
+    ],
+    { encoding: "utf8" },
+  );
+}
 
 type ValidationPair = Readonly<{ code: string; entityId: string | null }>;
 type LineageView = Readonly<{

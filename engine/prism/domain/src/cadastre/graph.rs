@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::P2AError;
+use crate::spatial::{Bounds, BoundsIndex};
 
 use super::geometry::normalize_ring;
 use super::types::{
     CadastralSnapshot, Easement, Parcel, ParcelEdge, ParcelLineageEvent, ParcelNode, PolygonRing,
     UrbanBlock, WorldPoint,
 };
-use super::validator::validate_cadastral_snapshot;
+use super::validator::validate_with_bounds;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CadastralGraph {
@@ -17,28 +18,28 @@ pub struct CadastralGraph {
     parcels: BTreeMap<String, Parcel>,
     easements: BTreeMap<String, Easement>,
     lineage: Vec<ParcelLineageEvent>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct AabbEntry {
-    id: String,
-    min_x: f64,
-    min_y: f64,
-    max_x: f64,
-    max_y: f64,
+    parcel_index: BoundsIndex<String>,
 }
 
 impl CadastralGraph {
     pub fn try_from_snapshot(mut snapshot: CadastralSnapshot) -> Result<Self, P2AError> {
-        if let Some(issue) = validate_cadastral_snapshot(&snapshot).into_iter().next() {
+        let validation = validate_with_bounds(&snapshot);
+        if let Some(issue) = validation.issues.into_iter().next() {
             return Err(P2AError::CadastreValidation {
                 code: issue.code,
                 entity_id: issue.entity_id,
             });
         }
 
+        let mut indexed_parcels: Vec<_> = validation
+            .parcel_bounds
+            .into_iter()
+            .map(|(bounds, id)| (bounds, id.to_owned()))
+            .collect();
+        indexed_parcels.sort_unstable_by(|left, right| left.1.cmp(&right.1));
         canonicalize_snapshot(&mut snapshot);
         Ok(Self {
+            parcel_index: BoundsIndex::new(indexed_parcels),
             nodes: snapshot
                 .nodes
                 .into_iter()
@@ -176,30 +177,13 @@ impl CadastralGraph {
     ) -> Result<Vec<String>, P2AError> {
         validate_query_aabb(min_x, min_y, max_x, max_y)?;
 
-        let mut index = Vec::with_capacity(self.parcels.len());
-        for parcel_id in self.parcels.keys() {
-            let polygon = self.parcel_polygon(parcel_id)?;
-            let (parcel_min_x, parcel_min_y, parcel_max_x, parcel_max_y) = ring_bounds(&polygon);
-            index.push(AabbEntry {
-                id: parcel_id.clone(),
-                min_x: parcel_min_x,
-                min_y: parcel_min_y,
-                max_x: parcel_max_x,
-                max_y: parcel_max_y,
+        let mut ids = Vec::new();
+        self.parcel_index
+            .visit(Bounds::new(min_x, min_y, max_x, max_y), |id| {
+                ids.push(id.clone())
             });
-        }
-        index.sort_by(|left, right| left.id.cmp(&right.id));
-
-        Ok(index
-            .into_iter()
-            .filter(|entry| {
-                entry.min_x <= max_x
-                    && entry.max_x >= min_x
-                    && entry.min_y <= max_y
-                    && entry.max_y >= min_y
-            })
-            .map(|entry| entry.id)
-            .collect())
+        ids.sort_unstable();
+        Ok(ids)
     }
 }
 
@@ -302,23 +286,6 @@ fn walk_boundary(
     }
 
     (current_node_id == start_node_id).then_some(points)
-}
-
-fn ring_bounds(ring: &[WorldPoint]) -> (f64, f64, f64, f64) {
-    let first = ring
-        .first()
-        .expect("validated parcel polygons contain at least three points");
-    ring.iter().skip(1).fold(
-        (first.x, first.y, first.x, first.y),
-        |(min_x, min_y, max_x, max_y), point| {
-            (
-                min_x.min(point.x),
-                min_y.min(point.y),
-                max_x.max(point.x),
-                max_y.max(point.y),
-            )
-        },
-    )
 }
 
 fn validate_query_aabb(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> Result<(), P2AError> {

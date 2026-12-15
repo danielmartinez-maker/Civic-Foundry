@@ -14,6 +14,7 @@ use crate::error::P2AError;
 pub struct P2AParityCase {
     pub name: String,
     pub envelope: serde_json::Value,
+    #[serde(default)]
     pub commands: Vec<P2AMutationCommand>,
 }
 
@@ -49,6 +50,7 @@ pub enum P2AMutationCommand {
 #[serde(rename_all = "camelCase")]
 pub struct P2AParityReport {
     pub name: String,
+    pub initial_canonical_hash: String,
     pub steps: Vec<P2AParityStep>,
 }
 
@@ -89,6 +91,7 @@ pub fn run_parity_case(case: P2AParityCase) -> Result<P2AParityReport, P2AError>
         message: error.to_string(),
     })?;
     let mut mirror = import_envelope_json(&envelope_bytes)?;
+    let initial_canonical_hash = prism_canonical_hash_v1(&mirror);
     let mut steps = Vec::with_capacity(case.commands.len());
 
     for (index, command) in case.commands.iter().enumerate() {
@@ -98,6 +101,7 @@ pub fn run_parity_case(case: P2AParityCase) -> Result<P2AParityReport, P2AError>
 
     Ok(P2AParityReport {
         name: case.name,
+        initial_canonical_hash,
         steps,
     })
 }

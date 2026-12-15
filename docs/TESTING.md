@@ -130,6 +130,15 @@ Source policy, deterministic generation/validation, manifest/reference integrity
 
 ### Native Prism
 
+On the P2A branch, `npm run verify:all` runs the portable game checks, generates the
+parity corpus under `test-artifacts/prism-p2a/`, and runs the Rust verification gate.
+The spatial benchmark reports wall-clock times for importing the test region and
+performing 5,000 queries against 260 geography entities and 512 parcels.
+
+```bash
+cargo test --manifest-path engine/prism/Cargo.toml -p prism-domain --test world_queries --release --locked -- --ignored --nocapture
+```
+
 No Rust workspace is present on current `main`. Prism-native/Rust checks remain branch-specific while Prism is a non-authoritative mirror/target program. They become a permanent mainline contract only after an accepted native workspace is integrated.
 
 ## Current Urban Fabric acceptance

@@ -23,6 +23,15 @@ fn split_conserves_area_and_retires_source_with_lineage() {
     );
     assert_eq!(result.retired_parcel_ids, vec!["p0"]);
     assert!(graph.get_parcel("p0").is_none());
+    let left = graph.parcel_ids_in_aabb(10.0, 10.0, 10.0, 10.0).unwrap();
+    let right = graph.parcel_ids_in_aabb(30.0, 10.0, 30.0, 10.0).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(right.len(), 1);
+    assert_ne!(left, right);
+    assert_eq!(
+        graph.parcel_ids_in_aabb(20.0, 10.0, 20.0, 10.0).unwrap(),
+        result.resulting_parcel_ids
+    );
     let total_area: f64 = result
         .resulting_parcel_ids
         .iter()
@@ -48,6 +57,7 @@ fn invalid_split_is_atomic_and_preserves_hash() {
     let mut graph = CadastralGraph::try_from_snapshot(graph_40x20_fixture()).unwrap();
     let before = graph.snapshot();
     let before_hash = prism_cadastral_hash_v1(&graph);
+    let bounds = graph.parcel_ids_in_aabb(10.0, 10.0, 10.0, 10.0);
     let result = graph.split_parcel(
         "p0",
         &[
@@ -60,6 +70,7 @@ fn invalid_split_is_atomic_and_preserves_hash() {
     assert!(result.resulting_parcel_ids.is_empty());
     assert_eq!(graph.snapshot(), before);
     assert_eq!(prism_cadastral_hash_v1(&graph), before_hash);
+    assert_eq!(graph.parcel_ids_in_aabb(10.0, 10.0, 10.0, 10.0), bounds);
 }
 
 #[test]

@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::error::P2AError;
 
+use super::index::GeographyIndex;
 use super::types::{
     FloodResult, GeographyEntity, GeographyKind, GeographySnapshot, HydrologySnapshot,
     LegacyTerrainSnapshot, Polygon2, TerrainFieldSnapshot, TerrainPhysicalSample, Vec2,
@@ -13,6 +14,7 @@ const GEOMETRY_EPSILON: f64 = 1.0e-9;
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorldMirror {
     snapshot: WorldFoundationSnapshot,
+    pub(super) geography_index: GeographyIndex,
 }
 
 impl WorldMirror {
@@ -38,7 +40,11 @@ impl TryFrom<WorldFoundationSnapshot> for WorldMirror {
                 .then(left.id.cmp(&right.id))
         });
 
-        Ok(Self { snapshot })
+        let geography_index = GeographyIndex::new(&snapshot.geography.entities);
+        Ok(Self {
+            snapshot,
+            geography_index,
+        })
     }
 }
 

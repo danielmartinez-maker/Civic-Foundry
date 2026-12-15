@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import type { PrismP2AImportEnvelopeV1 } from "../src/prism/compat/P2AEnvelope.ts";
@@ -47,7 +47,7 @@ export type P2AParityFixtureManifest = Readonly<{
 }>;
 
 const OUTPUT_URL = new URL(
-  "../tests/fixtures/prism-p2a/parity-cases.json",
+  "../test-artifacts/prism-p2a/parity-cases.json",
   import.meta.url,
 );
 const HASH_VECTORS_URL = new URL(
@@ -450,6 +450,7 @@ function main(): void {
     );
   }
   if (write) {
+    mkdirSync(new URL(".", OUTPUT_URL), { recursive: true });
     writeFileSync(OUTPUT_URL, expected, "utf8");
     return;
   }

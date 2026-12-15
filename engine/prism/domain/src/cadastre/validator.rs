@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::error::P2AError;
+use crate::spatial::{Bounds, BoundsIndex};
 
 use super::geometry::{normalize_ring, polygon_area, polygon_intersection, ring_self_intersects};
 use super::types::{CadastralSnapshot, Parcel, ParcelEdge, ParcelNode, PolygonRing, WorldPoint};
@@ -15,6 +16,15 @@ pub struct CadastralValidationIssue {
 
 #[must_use]
 pub fn validate_cadastral_snapshot(snapshot: &CadastralSnapshot) -> Vec<CadastralValidationIssue> {
+    validate_with_bounds(snapshot).issues
+}
+
+pub(super) struct CadastreValidation<'a> {
+    pub issues: Vec<CadastralValidationIssue>,
+    pub parcel_bounds: Vec<(Bounds, &'a str)>,
+}
+
+pub(super) fn validate_with_bounds(snapshot: &CadastralSnapshot) -> CadastreValidation<'_> {
     let mut errors = Vec::new();
     check_duplicate_ids(snapshot, &mut errors);
 
@@ -99,7 +109,7 @@ pub fn validate_cadastral_snapshot(snapshot: &CadastralSnapshot) -> Vec<Cadastra
         }
     }
 
-    let mut parcel_polygons: Vec<(String, PolygonRing)> = Vec::new();
+    let mut parcel_polygons = Vec::new();
     for parcel in &snapshot.parcels {
         match blocks.get(parcel.block_id.as_str()).copied() {
             None => push(&mut errors, "missing-block", Some(&parcel.id)),
@@ -140,7 +150,6 @@ pub fn validate_cadastral_snapshot(snapshot: &CadastralSnapshot) -> Vec<Cadastra
 
         match polygon_from_snapshot(parcel, &edges, &nodes) {
             Ok(polygon) => {
-                parcel_polygons.push((parcel.id.clone(), polygon.clone()));
                 match ring_self_intersects(&polygon) {
                     Ok(true) => {
                         push(&mut errors, "parcel-self-intersection", Some(&parcel.id));
@@ -161,6 +170,9 @@ pub fn validate_cadastral_snapshot(snapshot: &CadastralSnapshot) -> Vec<Cadastra
                         push(&mut errors, "parcel-boundary-invalid", Some(&parcel.id));
                     }
                 }
+                let bounds = Bounds::from_points(polygon.iter().map(|point| (point.x, point.y)))
+                    .expect("normalized parcel polygons contain vertices");
+                parcel_polygons.push((parcel.id.as_str(), polygon, bounds));
             }
             Err(_) => push(&mut errors, "parcel-boundary-invalid", Some(&parcel.id)),
         }
@@ -183,9 +195,26 @@ pub fn validate_cadastral_snapshot(snapshot: &CadastralSnapshot) -> Vec<Cadastra
         }
     }
 
-    for left_index in 0..parcel_polygons.len() {
-        let (left_id, left_polygon) = &parcel_polygons[left_index];
-        for (right_id, right_polygon) in parcel_polygons.iter().skip(left_index + 1) {
+    let overlap_index = BoundsIndex::new(
+        parcel_polygons
+            .iter()
+            .enumerate()
+            .map(|(index, (_, _, bounds))| (*bounds, index))
+            .collect(),
+    );
+    let mut candidates = Vec::new();
+    for (left_index, (left_id, left_polygon, bounds)) in parcel_polygons.iter().enumerate() {
+        candidates.clear();
+        overlap_index.visit(*bounds, |&right_index| {
+            if right_index > left_index {
+                candidates.push(right_index);
+            }
+        });
+        // Keep the original issue ordering even when the tree visits rows in
+        // spatial order. The exact geometry test still decides material overlap.
+        candidates.sort_unstable();
+        for &right_index in &candidates {
+            let (right_id, right_polygon, _) = &parcel_polygons[right_index];
             let Ok(intersection) = polygon_intersection(left_polygon, right_polygon) else {
                 continue;
             };
@@ -216,7 +245,18 @@ pub fn validate_cadastral_snapshot(snapshot: &CadastralSnapshot) -> Vec<Cadastra
         push(&mut errors, "lineage-cycle", None);
     }
 
-    errors
+    let parcel_bounds = if errors.is_empty() {
+        parcel_polygons
+            .into_iter()
+            .map(|(id, _, bounds)| (bounds, id))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    CadastreValidation {
+        issues: errors,
+        parcel_bounds,
+    }
 }
 
 fn check_duplicate_ids(snapshot: &CadastralSnapshot, errors: &mut Vec<CadastralValidationIssue>) {

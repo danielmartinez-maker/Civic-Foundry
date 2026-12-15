@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   acceptance:
-    runs-on: ubuntu-latest
+    # Playwright 1.55 requires the browser dependencies on Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -72,7 +73,7 @@ jobs:
         uses: actions/upload-artifact@v6.0.0
         with:
           name: prism-p2a-parity-corpus-${{ github.sha }}
-          path: tests/fixtures/prism-p2a/parity-cases.json
+          path: test-artifacts/prism-p2a/parity-cases.json
           if-no-files-found: error
           retention-days: 1
       - name: Prism P2A fixture preflight

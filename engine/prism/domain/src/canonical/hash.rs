@@ -261,9 +261,12 @@ fn write_watershed(writer: &mut CanonicalByteWriter, watershed: &WatershedRecord
     writer.u32(watershed.outlet_index);
     writer.u32(watershed.member_count);
     writer.u32(watershed.upstream_area_cells);
-    writer.option(watershed.primary_channel_id.as_ref(), |writer, channel_id| {
-        writer.string(channel_id);
-    });
+    writer.option(
+        watershed.primary_channel_id.as_ref(),
+        |writer, channel_id| {
+            writer.string(channel_id);
+        },
+    );
 }
 
 fn write_channel(writer: &mut CanonicalByteWriter, channel: &ChannelSegment) {
@@ -433,7 +436,8 @@ fn write_world_point(writer: &mut CanonicalByteWriter, point: WorldPoint) {
 fn world_foundation_mode(value: WorldFoundationMode) -> &'static str {
     match value {
         WorldFoundationMode::LegacyFlat => "legacy-flat",
-        WorldFoundationMode::Generated1R => "generated-1r",
+        WorldFoundationMode::Generated1r => "generated-1r",
+        WorldFoundationMode::LegacyExplicit => "legacy-explicit",
     }
 }
 
@@ -450,14 +454,14 @@ fn world_form_preset(value: WorldFormPreset) -> &'static str {
 
 fn soil_class(value: SoilClass) -> &'static str {
     match value {
-        SoilClass::Bedrock => "bedrock",
+        SoilClass::Rock => "rock",
         SoilClass::Gravel => "gravel",
         SoilClass::Sand => "sand",
         SoilClass::Loam => "loam",
-        SoilClass::Silt => "silt",
+        SoilClass::Alluvium => "alluvium",
         SoilClass::Clay => "clay",
         SoilClass::Peat => "peat",
-        SoilClass::Fill => "fill",
+        SoilClass::FillDisturbed => "fill_disturbed",
     }
 }
 
@@ -465,7 +469,7 @@ fn vegetation_class(value: VegetationClass) -> &'static str {
     match value {
         VegetationClass::None => "none",
         VegetationClass::Grass => "grass",
-        VegetationClass::Shrub => "shrub",
+        VegetationClass::Scrub => "scrub",
         VegetationClass::Forest => "forest",
         VegetationClass::Wetland => "wetland",
     }
@@ -494,8 +498,8 @@ fn biome(value: Biome) -> &'static str {
     match value {
         Biome::Grass => "grass",
         Biome::Forest => "forest",
-        Biome::Desert => "desert",
-        Biome::Tundra => "tundra",
+        Biome::Rock => "rock",
+        Biome::Water => "water",
     }
 }
 
@@ -503,7 +507,8 @@ fn parcel_edge_kind(value: ParcelEdgeKind) -> &'static str {
     match value {
         ParcelEdgeKind::StreetFrontage => "street-frontage",
         ParcelEdgeKind::PropertyBoundary => "property-boundary",
-        ParcelEdgeKind::Easement => "easement",
+        ParcelEdgeKind::EasementBoundary => "easement-boundary",
+        ParcelEdgeKind::WaterBoundary => "water-boundary",
         ParcelEdgeKind::RightOfWay => "right-of-way",
     }
 }
@@ -513,7 +518,7 @@ fn easement_kind(value: EasementKind) -> &'static str {
         EasementKind::Utility => "utility",
         EasementKind::Drainage => "drainage",
         EasementKind::Access => "access",
-        EasementKind::Other => "other",
+        EasementKind::Pedestrian => "pedestrian",
     }
 }
 
