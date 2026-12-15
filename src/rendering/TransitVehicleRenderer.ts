@@ -1,10 +1,10 @@
 import type { TransitNetworkSystem } from '../simulation/transit/TransitNetworkSystem.ts';
 import type { TransitVehicle, TransitVehicleSystem } from '../simulation/transit/TransitVehicleSystem.ts';
 import type { TransportationGraph } from '../simulation/traffic/TransportationGraph.ts';
-import { AssetRegistry } from './assets/AssetRegistry.ts';
+import type { AssetRegistry } from './assets/AssetRegistry.ts';
 import { SpritePainter } from './assets/SpritePainter.ts';
 import { transitVehicleVariantKey, vehicleOrientationFromWorldDelta } from './assets/VehicleVisuals.ts';
-import { IsometricCamera } from './isometric/IsometricCamera.ts';
+import type { IsometricCamera } from './isometric/IsometricCamera.ts';
 import type { WorldSize } from './isometric/IsometricProjection.ts';
 
 export type TransitVehiclePosition = Readonly<{ x: number; y: number }>;

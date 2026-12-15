@@ -1,11 +1,11 @@
 import type { SimulationCore } from '../../simulation/core/SimulationCore.ts';
-import { AssetRegistry } from '../assets/AssetRegistry.ts';
+import type { AssetRegistry } from '../assets/AssetRegistry.ts';
 import type { AssetManifestEntry } from '../assets/AssetTypes.ts';
 import { roadConnectivityMask, rotateRoadMask } from '../assets/RoadAutotile.ts';
 import { SpritePainter } from '../assets/SpritePainter.ts';
 import { artVariantKey, PASS_A_STYLE_COUNT } from '../assets/PassAAssetManifest.ts';
 import { selectCoordinateVariantEntry, visualHash32 } from '../assets/VariantSelector.ts';
-import { IsometricCamera } from '../isometric/IsometricCamera.ts';
+import type { IsometricCamera } from '../isometric/IsometricCamera.ts';
 import { isProjectedDiamondVisible, type Viewport } from '../isometric/IsometricCulling.ts';
 import { fillCell, strokeCell } from '../isometric/IsometricOverlayPainter.ts';
 import { rotateWorldPoint, type QuarterTurn } from '../isometric/IsometricProjection.ts';

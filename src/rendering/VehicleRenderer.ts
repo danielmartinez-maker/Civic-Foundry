@@ -1,7 +1,7 @@
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { TrafficSystem } from '../simulation/traffic/TrafficSystem.ts';
 import type { TransportationGraph } from '../simulation/traffic/TransportationGraph.ts';
-import { AssetRegistry } from './assets/AssetRegistry.ts';
+import type { AssetRegistry } from './assets/AssetRegistry.ts';
 import { SpritePainter } from './assets/SpritePainter.ts';
 import type { AssetOrientation } from './assets/AssetTypes.ts';
 import { resolveVariantEntry } from './assets/VariantSelector.ts';
@@ -13,7 +13,7 @@ import {
   vehicleOrientationFromWorldDelta,
 } from './assets/VehicleVisuals.ts';
 import { locateFreightVehicle } from './FreightVehicleRenderer.ts';
-import { IsometricCamera } from './isometric/IsometricCamera.ts';
+import type { IsometricCamera } from './isometric/IsometricCamera.ts';
 import { rotateWorldPoint, type QuarterTurn, type WorldSize } from './isometric/IsometricProjection.ts';
 import type { AssetQuerySource } from './passes/GroundRenderPass.ts';
 import { makeDepthKey, sortSpriteCommands, type SpriteCommand, type SpriteFallback } from './passes/RenderOrder.ts';

@@ -1,6 +1,6 @@
 import type { WatershedId } from '../terrain/TerrainTypes.ts';
 import type { ChannelSegment, WatershedRecord } from './HydrologyTypes.ts';
-import { DrainageGraph } from './DrainageGraph.ts';
+import type { DrainageGraph } from './DrainageGraph.ts';
 
 export type WatershedComputation = Readonly<{
   flowAccumulation: readonly number[];

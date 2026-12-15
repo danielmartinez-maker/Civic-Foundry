@@ -1,4 +1,4 @@
-import { SimulationClock } from '../core/SimulationClock.ts';
+import type { SimulationClock } from '../core/SimulationClock.ts';
 import { CommandBus, type CommandBusSnapshot } from './CommandBus.ts';
 import { DomainEventJournal, type DomainEventJournalSnapshot } from './DomainEventJournal.ts';
 import { InvariantRunner } from './InvariantRunner.ts';

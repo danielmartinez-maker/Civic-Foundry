@@ -31,8 +31,8 @@ export function mapLandHousingOverlay(core: SimulationCore, mode: LandHousingOve
       const relocation = core.housingRelocationSnapshot.byBuilding[building.id];
       if (!allocation || !relocation) continue;
 
-      let rawValue = 0;
-      let detail = '';
+      let rawValue: number;
+      let detail: string;
       if (mode === 'affordability') {
         rawValue = allocation.affordabilityScore;
         detail = `${Math.round(clamp01(rawValue) * 100)}% affordability · ${Math.round(allocation.averageRentBurden * 100)}% average rent burden`;

@@ -1,6 +1,6 @@
 import type { SimulationCore } from '../../simulation/core/SimulationCore.ts';
 import type { CellSelection } from '../WorldRenderer.ts';
-import { IsometricCamera } from '../isometric/IsometricCamera.ts';
+import type { IsometricCamera } from '../isometric/IsometricCamera.ts';
 import { fillCell, strokeCell } from '../isometric/IsometricOverlayPainter.ts';
 
 export class SelectionRenderPass {

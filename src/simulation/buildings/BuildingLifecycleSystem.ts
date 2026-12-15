@@ -31,7 +31,6 @@ export class BuildingLifecycleSystem {
     const shortfall = Math.max(0, required - input.maintenanceSpend);
     const surplus = Math.max(0, input.maintenanceSpend - required);
     const shortfallRatio = required > EPSILON ? shortfall / required : 0;
-    const previousBacklogRatio = required > EPSILON ? previous.maintenanceBacklog / required : 0;
 
     const backlogRepayment = Math.min(previous.maintenanceBacklog, surplus * 0.75);
     const maintenanceBacklog = Math.max(

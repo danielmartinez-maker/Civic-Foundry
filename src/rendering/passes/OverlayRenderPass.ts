@@ -6,7 +6,7 @@ import { mapServiceOverlay, type ServiceOverlayMode } from '../ServiceOverlayLay
 import { mapTrafficOverlay, type TrafficOverlayMode } from '../TrafficOverlayLayer.ts';
 import { mapTransitOverlay, type TransitOverlayMode } from '../TransitOverlayLayer.ts';
 import { mapZoningEnvelope } from '../ZoningEnvelopeLayer.ts';
-import { IsometricCamera } from '../isometric/IsometricCamera.ts';
+import type { IsometricCamera } from '../isometric/IsometricCamera.ts';
 import { drawLabelAtCell, fillCell, strokeWorldSegment } from '../isometric/IsometricOverlayPainter.ts';
 
 export class OverlayRenderPass {

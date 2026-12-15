@@ -1,10 +1,10 @@
 import type { SimulationCore } from '../../simulation/core/SimulationCore.ts';
 import { definitionForBuilding } from '../../simulation/buildings/BuildingSystem.ts';
-import { AssetRegistry } from '../assets/AssetRegistry.ts';
+import type { AssetRegistry } from '../assets/AssetRegistry.ts';
 import { constructionStageFor } from '../assets/ConstructionVisuals.ts';
 import { SpritePainter } from '../assets/SpritePainter.ts';
 import { selectBuildingVariantEntry, selectCoordinateVariantEntry, selectStableVariantEntry, visualHash32 } from '../assets/VariantSelector.ts';
-import { IsometricCamera } from '../isometric/IsometricCamera.ts';
+import type { IsometricCamera } from '../isometric/IsometricCamera.ts';
 import { isProjectedSpriteVisible, type Viewport } from '../isometric/IsometricCulling.ts';
 import { rotateWorldPoint, type QuarterTurn } from '../isometric/IsometricProjection.ts';
 import type { AssetQuerySource } from './GroundRenderPass.ts';

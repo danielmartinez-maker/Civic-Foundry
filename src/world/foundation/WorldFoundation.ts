@@ -13,7 +13,7 @@ import type { DesignStormEvent, FloodExternalSurface, FloodResult } from '../hyd
 import { calculateLandPreparationMultiplier } from '../terrain/SoilModel.ts';
 import { TerrainField } from '../terrain/TerrainField.ts';
 import { generatedLegacyTerrain, materializeLegacyTerrain, physicalTerrainFromLegacy, snapshotLegacyTerrain } from '../terrain/LegacyTerrainAdapter.ts';
-import { TerrainGrid } from '../terrain/TerrainGrid.ts';
+import type { TerrainGrid } from '../terrain/TerrainGrid.ts';
 import type { TerrainSample } from '../terrain/TerrainTypes.ts';
 import type { LegacyTerrainSnapshot, WorldFoundationMode, WorldFoundationSnapshot } from './WorldFoundationTypes.ts';
 
