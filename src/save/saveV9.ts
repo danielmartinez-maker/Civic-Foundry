@@ -1301,3 +1301,239 @@ export function hydrateCoreV22(input: unknown): SimulationCore {
     gameVersion: "0.21.0-life-cycle",
   });
 }
+
+// ---- Save V23: explicit crash roadway targets on service incidents and jobs.
+// The target rides in the inherited services blob (incidents/jobs): a crash
+// incident and the job it spawned each carry `roadwayTarget`
+// ({ crashId, segmentId, anchorNodeId, laneIds }), recorded once when the
+// crash response was created. Dispatch reads the job field directly, so the
+// target survives the crash record itself being pruned after the call ends.
+// Pre-V23 saves carry no such field and their incidents keep building-access
+// dispatch; existing crashes are not retroactively given a responder job.
+export type SaveV23 = Omit<SaveV22, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 23;
+    gameVersion: "0.23.0-crash-responders";
+  }>;
+
+export function serializeCoreV23(
+  core: SimulationCore,
+  baseV22: SaveV22 = serializeCoreV22(core),
+): SaveV23 {
+  return Object.freeze({
+    ...baseV22,
+    saveVersion: 23,
+    gameVersion: "0.23.0-crash-responders",
+  });
+}
+
+const V23_CRASH_ID = /^crash:(\d+):(s:legacy:-?\d+,-?\d+>-?\d+,-?\d+):(minor|major|severe)$/;
+const V23_ANCHOR_NODE = /^n:(-?\d+),(-?\d+)$/;
+
+type V23RoadwayTarget = Readonly<{
+  crashId: string;
+  segmentId: string;
+  anchorNodeId: string;
+  laneIds: readonly string[];
+  tick: number;
+}>;
+
+function v23Invalid(reason: string): Error {
+  return new Error(`invalid V23 crash roadway target: ${reason}`);
+}
+
+/**
+ * Validates one raw roadway target before any candidate core is built: exact
+ * shape, crash id format (`crash:<tick>:s:legacy:<x>,<y>><x>,<y>:<severity>`),
+ * the target segment must be the segment embedded in the crash id, and the
+ * anchor must be one of that segment's endpoint cells.
+ */
+function parseV23RoadwayTarget(raw: unknown): V23RoadwayTarget {
+  if (!isRecord(raw)) throw v23Invalid("target must be an object");
+  const keys = Object.keys(raw).sort();
+  if (
+    keys.length !== 4 ||
+    keys[0] !== "anchorNodeId" ||
+    keys[1] !== "crashId" ||
+    keys[2] !== "laneIds" ||
+    keys[3] !== "segmentId"
+  )
+    throw v23Invalid("target must carry exactly crashId, segmentId, anchorNodeId and laneIds");
+  const { crashId, segmentId, anchorNodeId, laneIds } = raw;
+  if (
+    typeof crashId !== "string" || crashId.length === 0 ||
+    typeof segmentId !== "string" || segmentId.length === 0 ||
+    typeof anchorNodeId !== "string" || anchorNodeId.length === 0 ||
+    !Array.isArray(laneIds) ||
+    laneIds.some((laneId) => typeof laneId !== "string" || laneId.length === 0) ||
+    new Set(laneIds).size !== laneIds.length
+  )
+    throw v23Invalid("target fields are malformed");
+  const crash = V23_CRASH_ID.exec(crashId);
+  const anchor = V23_ANCHOR_NODE.exec(anchorNodeId);
+  if (!crash || !anchor) throw v23Invalid("crashId or anchorNodeId format");
+  const tick = Number(crash[1]);
+  if (!Number.isSafeInteger(tick) || tick < 0) throw v23Invalid("crash tick");
+  if (segmentId !== crash[2])
+    throw v23Invalid("segmentId does not match the crash segment");
+  const endpoints = crash[2].slice("s:legacy:".length).split(">");
+  if (`${anchor[1]},${anchor[2]}` !== endpoints[0] && `${anchor[1]},${anchor[2]}` !== endpoints[1])
+    throw v23Invalid("anchor is not on the crash segment");
+  return Object.freeze({ crashId, segmentId, anchorNodeId, laneIds: Object.freeze([...laneIds]), tick });
+}
+
+function v23TargetsEqual(left: V23RoadwayTarget, right: V23RoadwayTarget): boolean {
+  return left.crashId === right.crashId &&
+    left.segmentId === right.segmentId &&
+    left.anchorNodeId === right.anchorNodeId &&
+    [...left.laneIds].sort().join("\n") === [...right.laneIds].sort().join("\n");
+}
+
+const V23_JOB_TYPE_BY_INCIDENT_KIND: Readonly<Record<string, string>> = Object.freeze({
+  fire: "fire_response",
+  police: "police_response",
+  medical: "medical_response",
+});
+
+const V23_ACTIVE_JOB_STATUSES: ReadonlySet<string> = new Set([
+  "waiting", "assigned", "responding", "servicing", "returning",
+]);
+
+/**
+ * Checks every roadway target in a genuine V23 save against the raw input
+ * before delegating to the V22 hydrator. Every target must be well-formed
+ * (above) and its incident/job pair must agree exactly. An active pair —
+ * either side still live — must additionally reference a transportation crash
+ * that exists in the save with the same segment, lanes, start tick and
+ * required response, with its anchor cell present among the save's road
+ * cells, and no other active job may claim the same crash. Terminal pairs
+ * (calls already completed or cancelled) are shape- and agreement-checked
+ * only, because their crash record may legitimately have been pruned from
+ * history, or their roadway demolished, after the call ended.
+ */
+function validateV23RoadwayTargets(input: Record<string, unknown>): void {
+  if (!isRecord(input.services) || !Array.isArray(input.services.incidents) || !Array.isArray(input.services.jobs))
+    throw v23Invalid("services must carry incidents and jobs");
+  if (!isRecord(input.roads) || !Array.isArray(input.roads.cells))
+    throw v23Invalid("roads must carry cells");
+  if (!isRecord(input.transportation3R) || !isRecord(input.transportation3R.incidents) || !Array.isArray(input.transportation3R.incidents.incidents))
+    throw v23Invalid("transportation incidents must carry incidents");
+
+  const roadCellKeys = new Set<string>();
+  for (const cell of input.roads.cells) {
+    if (isRecord(cell) && Number.isSafeInteger(cell.x) && Number.isSafeInteger(cell.y))
+      roadCellKeys.add(`${cell.x},${cell.y}`);
+  }
+  const crashesById = new Map<string, Record<string, unknown>>();
+  for (const crash of input.transportation3R.incidents.incidents) {
+    if (isRecord(crash) && typeof crash.id === "string" && crash.id.length > 0) crashesById.set(crash.id, crash);
+  }
+  const jobsById = new Map<string, Record<string, unknown>>();
+  for (const job of input.services.jobs) {
+    if (isRecord(job) && typeof job.id === "string" && job.id.length > 0) jobsById.set(job.id, job);
+  }
+
+  const activeJobByCrash = new Map<string, string>();
+  const registerActiveCrash = (target: V23RoadwayTarget, jobId: string): void => {
+    const claimedBy = activeJobByCrash.get(target.crashId);
+    if (claimedBy !== undefined && claimedBy !== jobId)
+      throw v23Invalid(`duplicate crash responder job for ${target.crashId}`);
+    activeJobByCrash.set(target.crashId, jobId);
+  };
+  const validateActiveTarget = (target: V23RoadwayTarget, kind: string): void => {
+    const crash = crashesById.get(target.crashId);
+    if (!crash) throw v23Invalid(`missing incident ${target.crashId}`);
+    const crashLaneIds = Array.isArray(crash.laneIds) ? [...crash.laneIds].sort() : [];
+    if (
+      crash.kind !== "crash" ||
+      crash.segmentId !== target.segmentId ||
+      crashLaneIds.join("\n") !== [...target.laneIds].sort().join("\n") ||
+      crash.startTick !== target.tick ||
+      crash.requiredResponse !== kind
+    )
+      throw v23Invalid(`roadway mismatch with crash ${target.crashId}`);
+    const anchor = V23_ANCHOR_NODE.exec(target.anchorNodeId)!;
+    if (!roadCellKeys.has(`${anchor[1]},${anchor[2]}`))
+      throw v23Invalid(`anchor node missing from rebuilt network for crash ${target.crashId}`);
+  };
+
+  const claimedByJob = new Map<string, V23RoadwayTarget>();
+  for (const incident of input.services.incidents) {
+    if (!isRecord(incident) || incident.roadwayTarget === undefined) continue;
+    const target = parseV23RoadwayTarget(incident.roadwayTarget);
+    const expectedJobType = V23_JOB_TYPE_BY_INCIDENT_KIND[incident.kind as string];
+    if (!expectedJobType || typeof incident.serviceJobId !== "string" || incident.serviceJobId.length === 0)
+      throw v23Invalid("incident kind or linked job id");
+    const job = jobsById.get(incident.serviceJobId);
+    if (!job || job.type !== expectedJobType)
+      throw v23Invalid(`linked job for incident ${String(incident.id)}`);
+    const jobTarget = parseV23RoadwayTarget(job.roadwayTarget);
+    if (!v23TargetsEqual(jobTarget, target))
+      throw v23Invalid("incident and job disagree");
+    if (claimedByJob.has(incident.serviceJobId))
+      throw v23Invalid("duplicate claim on one job");
+    claimedByJob.set(incident.serviceJobId, target);
+    const active = incident.status === "active" || V23_ACTIVE_JOB_STATUSES.has(job.status as string);
+    if (active) {
+      validateActiveTarget(target, incident.kind as string);
+      registerActiveCrash(target, incident.serviceJobId);
+    }
+  }
+  for (const job of input.services.jobs) {
+    if (!isRecord(job) || job.roadwayTarget === undefined) continue;
+    const target = parseV23RoadwayTarget(job.roadwayTarget);
+    const claimed = typeof job.id === "string" ? claimedByJob.get(job.id) : undefined;
+    if (!claimed)
+      throw v23Invalid(`job ${String(job.id)} has no matching incident`);
+    if (!v23TargetsEqual(claimed, target))
+      throw v23Invalid("incident and job disagree");
+    if (V23_ACTIVE_JOB_STATUSES.has(job.status as string)) {
+      const kind = Object.keys(V23_JOB_TYPE_BY_INCIDENT_KIND).find(
+        (candidate) => V23_JOB_TYPE_BY_INCIDENT_KIND[candidate] === job.type,
+      );
+      if (!kind) throw v23Invalid("job type cannot carry a roadway target");
+      validateActiveTarget(target, kind);
+      registerActiveCrash(target, job.id as string);
+    }
+  }
+}
+
+/** Removes any roadwayTarget fields so pre-V23 saves migrate with none. */
+function stripRoadwayTargetsForMigration(input: unknown): unknown {
+  if (!isRecord(input) || !isRecord(input.services)) return input;
+  const { incidents, jobs } = input.services;
+  if (!Array.isArray(incidents) && !Array.isArray(jobs)) return input;
+  const strip = (record: unknown): unknown => {
+    if (!isRecord(record) || !("roadwayTarget" in record)) return record;
+    const { roadwayTarget: _roadwayTarget, ...rest } = record;
+    return rest;
+  };
+  return {
+    ...input,
+    services: {
+      ...input.services,
+      ...(Array.isArray(incidents) ? { incidents: incidents.map(strip) } : {}),
+      ...(Array.isArray(jobs) ? { jobs: jobs.map(strip) } : {}),
+    },
+  };
+}
+
+/**
+ * Loads V23, validating every roadway target before delegating. V22 and
+ * older saves migrate through hydrateCoreV22 with any roadwayTarget fields
+ * stripped: their incidents carry no roadway target and keep building-access
+ * dispatch, and no responder job is invented for a crash that is already
+ * open — that is the explicit migration rule, not an inference.
+ */
+export function hydrateCoreV23(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 23)
+    return hydrateCoreV22(stripRoadwayTargetsForMigration(input));
+  if (input.gameVersion !== "0.23.0-crash-responders")
+    throw new Error("invalid V23 game version");
+  validateV23RoadwayTargets(input);
+  return hydrateCoreV22({
+    ...input,
+    saveVersion: 22,
+    gameVersion: "0.22.0-construction-ledger",
+  });
+}

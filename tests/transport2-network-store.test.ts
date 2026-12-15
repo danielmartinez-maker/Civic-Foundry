@@ -1272,16 +1272,13 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       (incident) => incident.id === incidentId,
     )!.serviceJobId;
 
-    const missingCrash = structuredClone(save);
-    missingCrash.transportation3R = {
-      ...missingCrash.transportation3R,
-      incidents: {
-        ...missingCrash.transportation3R.incidents,
-        incidents: missingCrash.transportation3R.incidents.incidents.filter(
-          (incident) => incident.id !== roadwayTargetCrashId,
-        ),
-      },
+    const missingCrash = structuredClone(save) as unknown as {
+      transportation3R: { incidents: { incidents: { id: string }[] } };
     };
+    missingCrash.transportation3R.incidents.incidents =
+      missingCrash.transportation3R.incidents.incidents.filter(
+        (incident) => incident.id !== roadwayTargetCrashId,
+      );
     assert.throws(
       () => hydrateCore(missingCrash),
       /roadway target.*missing|missing.*roadway target/,
@@ -1322,6 +1319,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const sourceIncident = duplicate.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
+    const sourceTarget = sourceJob.roadwayTarget;
+    assert.ok(sourceTarget, "source job carries the roadway target to duplicate");
     duplicate.services = {
       ...duplicate.services,
       jobs: [
@@ -1329,9 +1328,10 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
         {
           ...structuredClone(sourceJob),
           id: "service-job:9999",
-          roadwayTarget: sourceJob.roadwayTarget
-            ? { ...sourceJob.roadwayTarget }
-            : undefined,
+          roadwayTarget: {
+            ...sourceTarget,
+            laneIds: [...sourceTarget.laneIds],
+          },
         },
       ],
       incidents: [
