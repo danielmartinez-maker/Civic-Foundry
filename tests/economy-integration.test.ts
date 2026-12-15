@@ -1323,6 +1323,95 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.throws(()=>core.step(REAL_ESTATE_RULES.cadenceTicks),/construction debt/);
   });
 
+  // ---- Release-time settlement: a finance project must not outlive its commitment.
+  // Pre-change, a released or cancelled commitment left its project (with frozen posted
+  // balances and construction debt) in the book until the next 50-tick registry pass
+  // reconciled it, so a save in that window carried a project with no live commitment.
+
+  test('7R.6 cancelling a mid-build commitment settles its finance project in the same tick',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const target=core.developmentFinance.snapshot().projects.find((project)=>project.postedDrawCents+project.postedInterestCents>0)!;
+    assert.ok(target,'a mid-build project carries posted balances to settle');
+    const commitment=core.developerMarket.listCommitments().find((item)=>item.awardId===target.awardId)!;
+    assert.ok(commitment,'the mid-build project has a live commitment');
+    assert.ok(core.planning.approval(target.awardId),'the mid-build project has a planning approval');
+    const posted=target.postedDrawCents+target.postedInterestCents;
+    const debtBefore=constructionDebtCentsOf(core.realEstate,target.developerId);
+    const cashBefore=cashCents(core.realEstate,target.developerId);
+    const cancelledBefore=core.developmentFinance.summary(core.clock.tick).cancelled;
+    const tickBefore=core.clock.tick;
+    assert.equal(core.developerMarket.cancelProject(commitment.buildingId,0.5),true);
+    assert.equal(core.clock.tick,tickBefore,'settlement happens in the same tick as the cancellation');
+    assert.equal(core.developmentFinance.project(target.awardId),undefined,'the cancelled project is removed immediately, not at the next registry pass');
+    assert.equal(core.developmentFinance.summary(tickBefore).cancelled,cancelledBefore+1,'the cancellation is counted at cancel time');
+    assert.equal(constructionDebtCentsOf(core.realEstate,target.developerId),debtBefore-posted,'construction debt drops by exactly the posted total');
+    assert.equal(cashCents(core.realEstate,target.developerId),cashBefore-posted,'the developer repays exactly the posted total in cash');
+    assert.equal(core.planning.approval(target.awardId),undefined,'the planning approval is forgotten with the commitment');
+    assert.equal(core.realEstate.ledgerTotalCents(),0,'the ledger stays zero-sum');
+    const save=serializeCore(core);
+    assert.deepEqual(serializeCore(hydrateCore(structuredClone(save))),save,'a save taken right after the cancellation hydrates and round-trips');
+  });
+
+  test('7R.6 bulldozing a mid-build building settles its finance project in the same tick',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const target=core.developmentFinance.snapshot().projects.find((project)=>project.postedDrawCents+project.postedInterestCents>0)!;
+    assert.ok(target,'a mid-build project carries posted balances to settle');
+    const commitment=core.developerMarket.listCommitments().find((item)=>item.awardId===target.awardId)!;
+    const building=core.buildings.list().find((item)=>core.buildings.getV2At(item.x,item.y)?.id===commitment.buildingId)!;
+    assert.ok(building,'the mid-build project has a building to bulldoze');
+    const posted=target.postedDrawCents+target.postedInterestCents;
+    const debtBefore=constructionDebtCentsOf(core.realEstate,target.developerId);
+    const tickBefore=core.clock.tick;
+    assert.deepEqual(core.bulldozeAt(building.x,building.y),{ok:true,kind:'building'});
+    assert.equal(core.clock.tick,tickBefore,'settlement happens in the same tick as the bulldoze');
+    assert.equal(core.developerMarket.commitmentForBuilding(commitment.buildingId),undefined,'bulldozing cancels the building commitment');
+    assert.equal(core.developmentFinance.project(target.awardId),undefined,'the bulldozed project is settled and removed immediately');
+    assert.equal(constructionDebtCentsOf(core.realEstate,target.developerId),debtBefore-posted,'construction debt drops by exactly the posted total');
+    assert.equal(core.realEstate.ledgerTotalCents(),0,'the ledger stays zero-sum');
+    const save=serializeCore(core);
+    assert.deepEqual(serializeCore(hydrateCore(structuredClone(save))),save,'a save taken right after the bulldoze hydrates and round-trips');
+  });
+
+  test('7R.6 released commitments settle in their release tick and no tick carries an orphan project',()=>{
+    const core=buildBoundaryConnectedMixedUseCity();
+    const previous=new Map<string,string>();
+    let releases=0;
+    for(let stepped=0;stepped<400;stepped++){
+      core.step(1);
+      const tick=core.clock.tick;
+      const commitments=new Map(core.developerMarket.listCommitments().map((commitment)=>[commitment.awardId,commitment] as const));
+      const projects=core.developmentFinance.snapshot().projects;
+      for(const project of projects)assert.ok(commitments.has(project.awardId),`tick ${tick}: project ${project.awardId} has a live commitment`);
+      for(const awardId of previous.keys()){
+        if(commitments.has(awardId))continue;
+        releases+=1;
+        assert.equal(projects.find((project)=>project.awardId===awardId),undefined,`tick ${tick}: released project ${awardId} is settled in its release tick`);
+      }
+      const postedByDeveloper=new Map<string,number>();
+      for(const project of projects)postedByDeveloper.set(project.developerId,(postedByDeveloper.get(project.developerId)??0)+project.postedDrawCents+project.postedInterestCents);
+      for(const owner of core.realEstate.snapshot().owners)assert.equal(owner.constructionDebtCents,postedByDeveloper.get(owner.ownerId)??0,`tick ${tick}: ${owner.ownerId} construction debt equals its open posted balances`);
+      previous.clear();
+      for(const project of projects)previous.set(project.awardId,project.developerId);
+    }
+    assert.ok(releases>=2,`both reference-city commitments were released and settled in their release ticks (saw ${releases})`);
+  });
+
+  test('7R.6 final cash and debt at completion match the pre-change run exactly',()=>{
+    // Baseline recorded from the run before release-time settlement (same seed and
+    // horizon): settlement only repays earlier, the amounts are the frozen posted
+    // balances either way, so at tick 1500 every cent must still land in the same place.
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1500);
+    const summary=core.developmentFinance.summary(core.clock.tick);
+    assert.equal(summary.admitted,2); assert.equal(summary.completed,2); assert.equal(summary.cancelled,0); assert.equal(summary.activeProjects,0);
+    const owners=new Map(core.realEstate.snapshot().owners.map((owner)=>[owner.ownerId,owner] as const));
+    assert.equal(owners.get('institutional_developer')?.cash,-2316676,'developer cash matches the pre-change final balance');
+    assert.equal(owners.get('institutional_developer')?.constructionDebtCents,0,'no residual construction debt');
+    assert.equal(owners.get('owner:legacy-parcel:0:8:parcel:4,11')?.cash,41349673,'landlord cash matches the pre-change final balance');
+    assert.equal(core.realEstate.snapshot().balances.lenders,-28658983,'lender balance matches the pre-change final balance');
+    assert.equal(core.realEstate.snapshot().balances.households,-10374014,'household balance matches the pre-change final balance');
+    assert.equal(core.realEstate.ledgerTotalCents(),0,'the ledger stays zero-sum');
+  });
+
 }
 
 // ---- 7R slice 5: planning and approval (7R.8).
