@@ -472,6 +472,7 @@ export class SimulationCore extends LegacySimulationCore {
           jobs: this.serviceDispatch.listJobs(),
           serviceIncidents: this.incidents.listIncidents(),
           transportationIncidents: this.transportation3R.incidents.snapshot().incidents,
+          vehicles: this.serviceVehicles.listVehicles(),
         }),
     });
     if (generatedHere) {

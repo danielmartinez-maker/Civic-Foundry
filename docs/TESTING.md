@@ -188,13 +188,13 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 
 - a crash-response incident and its job carry the recorded `{ crashId, segmentId, anchorNodeId, laneIds }`, exactly one job targets a crash, facility choice uses distance to the anchor (a station nearer the crash but farther from the anchored building wins), the responder's destination is the anchor node, and arrival ticks match the route to the anchor;
 - an incident without a roadway target keeps building-access dispatch;
-- the `crash-responders-consistent` validator rejects a job whose crash or service incident is missing, whose roadway disagrees with the crash record, or a duplicate active job for one crash;
+- the `crash-responders-consistent` validator rejects a job whose crash or service incident is missing, whose roadway disagrees with the crash record, a duplicate active job for one crash, or a terminal job still referenced by an outbound/servicing vehicle (a returning vehicle may still hold its cancelled job, and a returning pair keeps the missing-crash exemption only while no vehicle is actively serving it);
 - in the live core the first assigned crash responder's destination is the crash anchor, never a building access node;
 - a responder arriving at the roadway shortens the crash to arrival plus scene service time, with the exact seeded ticks pinned (dispatch 10, arrival 27, scene 17, crash end 44 against an unstopped 60, call completion 59);
 - demolishing the crash roadway after dispatch cancels the job, resolves its incident, ends the crash, and returns the vehicle home idle;
 - a mid-response V23 save round-trips deep-equal and continues identically to the unsaved run after load;
 - a genuine V22 save migrates to V23 with no roadway target and no invented responder job, keeping building-access dispatch;
-- forged V23 targets (missing crash incident, missing service incident, mismatched roadway segment, duplicate responder job) fail the load and leave the source core untouched.
+- forged V23 targets (missing crash incident, missing service incident, mismatched roadway segment, duplicate responder job, terminal job with a still-outbound vehicle) fail the load; a returning pair whose crash record was pruned still loads.
 
 ## Save V22 and construction finance in the ledger
 

@@ -1401,6 +1401,10 @@ const V23_ACTIVE_JOB_STATUSES: ReadonlySet<string> = new Set([
   "waiting", "assigned", "responding", "servicing", "returning",
 ]);
 
+const V23_TERMINAL_JOB_STATUSES: ReadonlySet<string> = new Set([
+  "failed", "cancelled", "completed",
+]);
+
 /**
  * Checks every roadway target in a genuine V23 save against the raw input
  * before delegating to the V22 hydrator. Every target must be well-formed
@@ -1411,7 +1415,14 @@ const V23_ACTIVE_JOB_STATUSES: ReadonlySet<string> = new Set([
  * cells, and no other active job may claim the same crash. Terminal pairs
  * (calls already completed or cancelled) are shape- and agreement-checked
  * only, because their crash record may legitimately have been pruned from
- * history, or their roadway demolished, after the call ended.
+ * history, or their roadway demolished, after the call ended — unless a
+ * vehicle is still outbound or servicing for the job: a terminal job may
+ * only be held by a returning vehicle (the recall keeps `currentJobId`
+ * while driving home) or an idle one, so a live vehicle exposes a forged
+ * terminal pair and is rejected by name. A returning pair with no vehicle
+ * actively serving it likewise keeps the returning exemption in the
+ * runtime invariant: its crash may have ended, been pruned, or lost its
+ * anchor road after the scene was serviced.
  */
 function validateV23RoadwayTargets(input: Record<string, unknown>): void {
   if (!isRecord(input.services) || !Array.isArray(input.services.incidents) || !Array.isArray(input.services.jobs))
@@ -1434,6 +1445,28 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
   for (const job of input.services.jobs) {
     if (isRecord(job) && typeof job.id === "string" && job.id.length > 0) jobsById.set(job.id, job);
   }
+  // Vehicles still actively serving a job, first by save order (genuine
+  // saves list vehicles in id order). A missing or malformed vehicles
+  // field is left for the delegated hydrator to reject; it cannot hide a
+  // serving vehicle in a save that otherwise loads.
+  const servingVehicleByJobId = new Map<string, Readonly<{ id: string; state: string }>>();
+  if (Array.isArray(input.services.vehicles)) {
+    for (const vehicle of input.services.vehicles) {
+      if (!isRecord(vehicle) || typeof vehicle.currentJobId !== "string" || vehicle.currentJobId.length === 0) continue;
+      if (vehicle.state !== "outbound" && vehicle.state !== "servicing") continue;
+      if (!servingVehicleByJobId.has(vehicle.currentJobId))
+        servingVehicleByJobId.set(vehicle.currentJobId, {
+          id: typeof vehicle.id === "string" && vehicle.id.length > 0 ? vehicle.id : "?",
+          state: vehicle.state,
+        });
+    }
+  }
+  const rejectTerminalJobActivelyServed = (job: Record<string, unknown>): void => {
+    if (typeof job.id !== "string" || !V23_TERMINAL_JOB_STATUSES.has(job.status as string)) return;
+    const vehicle = servingVehicleByJobId.get(job.id);
+    if (vehicle)
+      throw v23Invalid(`terminal job ${job.id} (${String(job.status)}) is still referenced by ${vehicle.state} vehicle ${vehicle.id}`);
+  };
 
   const activeJobByCrash = new Map<string, string>();
   const registerActiveCrash = (target: V23RoadwayTarget, jobId: string): void => {
@@ -1475,16 +1508,20 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
     if (claimedByJob.has(incident.serviceJobId))
       throw v23Invalid("duplicate claim on one job");
     claimedByJob.set(incident.serviceJobId, target);
-    const active = incident.status === "active" || V23_ACTIVE_JOB_STATUSES.has(job.status as string);
-    if (active) {
-      validateActiveTarget(target, incident.kind as string);
+    rejectTerminalJobActivelyServed(job);
+    const activelyServed = servingVehicleByJobId.has(incident.serviceJobId);
+    const returningExempt = job.status === "returning" && !activelyServed;
+    const active = !returningExempt
+      && (activelyServed || incident.status === "active" || V23_ACTIVE_JOB_STATUSES.has(job.status as string));
+    if (active) validateActiveTarget(target, incident.kind as string);
+    if (active || V23_ACTIVE_JOB_STATUSES.has(job.status as string))
       registerActiveCrash(target, incident.serviceJobId);
-    }
   }
   for (const job of input.services.jobs) {
     if (!isRecord(job) || job.roadwayTarget === undefined) continue;
     const target = parseV23RoadwayTarget(job.roadwayTarget);
     const claimed = typeof job.id === "string" ? claimedByJob.get(job.id) : undefined;
+    rejectTerminalJobActivelyServed(job);
     if (!claimed)
       throw v23Invalid(`job ${String(job.id)} has no matching incident`);
     if (!v23TargetsEqual(claimed, target))
@@ -1494,7 +1531,9 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
         (candidate) => V23_JOB_TYPE_BY_INCIDENT_KIND[candidate] === job.type,
       );
       if (!kind) throw v23Invalid("job type cannot carry a roadway target");
-      validateActiveTarget(target, kind);
+      const activelyServed = typeof job.id === "string" && servingVehicleByJobId.has(job.id);
+      if (!(job.status === "returning" && !activelyServed))
+        validateActiveTarget(target, kind);
       registerActiveCrash(target, job.id as string);
     }
   }

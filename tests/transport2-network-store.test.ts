@@ -1055,11 +1055,17 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       traversalPenaltyTicks: 4,
       requiredResponse: "police",
     };
+    const servingVehicle = {
+      id: "service-vehicle:service:west:1",
+      state: "outbound",
+      currentJobId: job.id,
+    };
     const valid = {
       tick: 20,
       jobs: [job],
       serviceIncidents: [serviceIncident],
       transportationIncidents: [crash],
+      vehicles: [servingVehicle],
     };
     assert.doesNotThrow(() => validateCrashResponses(valid));
     assert.throws(
@@ -1087,6 +1093,66 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.throws(
       () => validateCrashResponses({ ...valid, serviceIncidents: [] }),
       /exactly one/,
+    );
+    // A terminal job still referenced by a vehicle that is outbound or
+    // servicing is a forgery symptom, not a finished call: the vehicle
+    // would keep travelling to (and arriving at) a target its job no
+    // longer owns. Only a returning vehicle (recalled home after a
+    // cancellation, still carrying the dead job id) may hold a terminal
+    // job, exactly as recallToHome leaves currentJobId in place.
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "failed" as const }],
+          transportationIncidents: [],
+        }),
+      /terminal job .* outbound vehicle/,
+      "failed job with an outbound vehicle is rejected as terminal-and-serving",
+    );
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "completed" as const }],
+          vehicles: [{ ...servingVehicle, state: "servicing" }],
+        }),
+      /terminal job .* servicing vehicle/,
+      "completed job with a servicing vehicle is rejected as terminal-and-serving",
+    );
+    assert.doesNotThrow(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "failed" as const }],
+          serviceIncidents: [{ ...serviceIncident, status: "resolved" as const }],
+          transportationIncidents: [],
+          vehicles: [{ ...servingVehicle, state: "returning" }],
+        }),
+      "a recalled returning vehicle may still hold its cancelled job",
+    );
+    // A pair a vehicle is actively serving gets full target validation
+    // even when the job has already flipped to returning: with the vehicle
+    // outbound the returning/missing-crash exemption does not apply.
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "returning" as const }],
+          transportationIncidents: [],
+        }),
+      /references missing/,
+      "outbound vehicle makes a returning job fully validated",
+    );
+    assert.doesNotThrow(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "returning" as const }],
+          transportationIncidents: [],
+          vehicles: [{ ...servingVehicle, state: "returning" }],
+        }),
+      "a returning vehicle keeps the returning/missing-crash exemption",
     );
   });
 
@@ -1673,6 +1739,71 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       before,
       "forged V23 saves leave the source core untouched",
     );
+  });
+
+  test("Save V23 rejects a terminal targeted job whose vehicle is still outbound", () => {
+    const { core, incidentId } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "responding",
+      300,
+      "crash responder should be dispatched",
+    );
+    const save = serializeCore(core);
+    const savedVehicle = save.services.vehicles.find(
+      (vehicle) => vehicle.currentJobId === jobId,
+    )!;
+    assert.equal(savedVehicle.state, "outbound", "fixture vehicle is actively serving at save time");
+
+    // The forgery: mark the pair terminal and resolved and point both
+    // targets at a well-formed crash that does not exist, while the
+    // vehicle keeps serving the job. Shape and pair agreement still pass;
+    // only the vehicle state exposes it, so it is rejected by name.
+    const forged = structuredClone(save);
+    const forgedJob = forged.services.jobs.find((job) => job.id === jobId)!;
+    const forgedIncident = forged.services.incidents.find(
+      (incident) => incident.id === incidentId,
+    )!;
+    const missingTarget = {
+      crashId: "crash:999:s:legacy:5,8>6,8:minor",
+      segmentId: "s:legacy:5,8>6,8",
+      anchorNodeId: "n:6,8",
+      laneIds: [...forgedJob.roadwayTarget!.laneIds],
+    };
+    Object.assign(forgedJob, { status: "failed", roadwayTarget: missingTarget });
+    Object.assign(forgedIncident, { status: "resolved", roadwayTarget: missingTarget });
+    assert.throws(
+      () => hydrateCore(forged),
+      /terminal job .* outbound vehicle/,
+      "terminal targeted job with a live outbound vehicle is rejected specifically",
+    );
+  });
+
+  test("Save V23 loads a returning crash response whose crash record was pruned", () => {
+    const { core, incidentId, roadwayTarget } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "returning",
+      300,
+      "crash responder should have serviced the scene and be returning",
+    );
+    const save = serializeCore(core);
+    const pruned = structuredClone(save);
+    Object.assign(pruned.transportation3R.incidents, {
+      incidents: pruned.transportation3R.incidents.incidents.filter(
+        (incident) => incident.id !== roadwayTarget.crashId,
+      ),
+    });
+    // The vehicle already serviced the scene and is driving home, and no
+    // vehicle is outbound/servicing for the job, so the pair keeps the
+    // returning exemption (its crash record may have been pruned from
+    // history) instead of full active-target validation.
+    const restored = hydrateCore(pruned);
+    assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "returning");
+    assert.deepEqual(restored.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
+    assert.deepEqual(restored.incidents.getIncident(incidentId)!.roadwayTarget, roadwayTarget);
   });
 
   test("IntersectionControlSystem purges lastSteppedTicks for a junction removed on refresh", () => {

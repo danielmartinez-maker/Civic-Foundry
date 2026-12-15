@@ -246,6 +246,13 @@ export type CrashResponseServiceIncident = Readonly<{
   roadwayTarget?: RoadwayTarget;
 }>;
 
+/** Structural view of a service vehicle for the crash-response invariant. */
+export type CrashResponseServiceVehicle = Readonly<{
+  id: string;
+  state: string;
+  currentJobId: string | null;
+}>;
+
 /** Structural view of a transportation incident for the crash-response invariant. */
 export type CrashResponseTransportationIncident = Readonly<{
   id: string;
@@ -262,6 +269,7 @@ export type CrashResponseConsistencyInput = Readonly<{
   jobs: readonly ServiceJob[];
   serviceIncidents: readonly CrashResponseServiceIncident[];
   transportationIncidents: readonly CrashResponseTransportationIncident[];
+  vehicles: readonly CrashResponseServiceVehicle[];
 }>;
 
 const CRASH_JOB_TYPE_BY_INCIDENT_KIND: Readonly<Record<string, string>> = Object.freeze({
@@ -274,6 +282,21 @@ const ACTIVE_CRASH_JOB_STATUSES: ReadonlySet<string> = new Set([
   'waiting', 'assigned', 'responding', 'servicing', 'returning',
 ]);
 
+/** Terminal job statuses: a cancelled crash job is stored as failed. */
+const TERMINAL_CRASH_JOB_STATUSES: ReadonlySet<string> = new Set([
+  'failed', 'cancelled', 'completed',
+]);
+
+/**
+ * Vehicle states that are actively serving their job. A recalled vehicle
+ * keeps its (now terminal) job id while returning home, and a finished
+ * vehicle is reset idle with no job id, so only outbound/servicing may
+ * never reference a terminal job.
+ */
+const ACTIVELY_SERVING_VEHICLE_STATES: ReadonlySet<string> = new Set([
+  'outbound', 'servicing',
+]);
+
 /**
  * Pure snapshot validator behind the `crash-responders-consistent` kernel
  * invariant: every active crash-response job (one carrying a roadway target
@@ -282,7 +305,13 @@ const ACTIVE_CRASH_JOB_STATUSES: ReadonlySet<string> = new Set([
  * crash, and — except for a returning vehicle whose crash already ended and
  * may since have been pruned from history — the referenced transportation
  * crash still exists with a matching segment, lanes and required response.
- * It only reads the assembled snapshots and never re-derives a job's crash.
+ * Job status alone does not settle liveness: a terminal job still
+ * referenced by an outbound/servicing vehicle is rejected by name (only a
+ * returning or idle vehicle may hold a terminal job, matching the recall
+ * semantics that keep `currentJobId` while driving home), and any pair a
+ * vehicle is actively serving receives full target validation even if the
+ * job status has already flipped to returning. It only reads the assembled
+ * snapshots and never re-derives a job's crash.
  */
 export function validateCrashResponses(input: CrashResponseConsistencyInput): void {
   if (!Number.isSafeInteger(input.tick) || input.tick < 0)
@@ -303,11 +332,28 @@ export function validateCrashResponses(input: CrashResponseConsistencyInput): vo
     if (crashById.has(incident.id)) throw new Error(`duplicate transportation incident: ${incident.id}`);
     crashById.set(incident.id, incident);
   }
+  const vehiclesByJobId = new Map<string, CrashResponseServiceVehicle[]>();
+  for (const vehicle of input.vehicles) {
+    if (vehicle.currentJobId === null) continue;
+    const held = vehiclesByJobId.get(vehicle.currentJobId);
+    if (held) held.push(vehicle);
+    else vehiclesByJobId.set(vehicle.currentJobId, [vehicle]);
+  }
 
   const activeJobsByCrashId = new Map<string, string>();
   for (const job of [...input.jobs].sort((a, b) => a.id.localeCompare(b.id))) {
     const target = job.roadwayTarget;
-    if (!target || !ACTIVE_CRASH_JOB_STATUSES.has(job.status)) continue;
+    if (!target) continue;
+    const servingVehicles = [...(vehiclesByJobId.get(job.id) ?? [])]
+      .filter((vehicle) => ACTIVELY_SERVING_VEHICLE_STATES.has(vehicle.state))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (TERMINAL_CRASH_JOB_STATUSES.has(job.status)) {
+      const vehicle = servingVehicles[0];
+      if (vehicle)
+        throw new Error(`crash response job ${job.id} is a terminal job (${job.status}) still referenced by ${vehicle.state} vehicle ${vehicle.id}`);
+      continue;
+    }
+    if (!ACTIVE_CRASH_JOB_STATUSES.has(job.status)) continue;
     if (target.crashId.length === 0 || target.segmentId.length === 0 || target.anchorNodeId.length === 0
       || target.laneIds.some((laneId) => laneId.length === 0)
       || new Set(target.laneIds).size !== target.laneIds.length)
@@ -330,8 +376,10 @@ export function validateCrashResponses(input: CrashResponseConsistencyInput): vo
     const crash = crashById.get(target.crashId);
     if (!crash) {
       // A returning vehicle already serviced the scene; its crash may have
-      // ended and been pruned from history while it drives home.
-      if (job.status !== 'returning')
+      // ended and been pruned from history while it drives home. The
+      // exemption holds only while no vehicle is actively serving the job:
+      // an outbound/servicing vehicle makes the pair fully validated.
+      if (job.status !== 'returning' || servingVehicles.length > 0)
         throw new Error(`crash response job ${job.id} references missing incident ${target.crashId}`);
       continue;
     }
