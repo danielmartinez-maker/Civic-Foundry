@@ -2018,34 +2018,28 @@ function transportation3RUniqueReferences(
  * invariant: unique network ids and safe-integer revisions/counts, segment,
  * carriageway, lane and movement reference integrity in both directions,
  * signal-control, queue, pending-release and service-credit references to
- * existing junctions and movements with no vehicle queued twice, sane
- * dynamic-routing cost values, parking occupancy within capacity with
- * reservations against existing facilities not exceeding occupied spaces and
- * release ticks still in the future, and incident tick/capacity sanity with
- * endTick after startTick. It only reads the assembled snapshots, so it
- * cannot trigger rebuilds or mutate caches.
+ * existing junctions and movements with no vehicle queued twice, last
+ * stepped ticks for existing junctions, sane dynamic-routing cost values
+ * with record and blocked keys naming existing carriageways and movements,
+ * parking occupancy within capacity with reservations against existing
+ * facilities not exceeding occupied spaces and release ticks still in the
+ * future, incident tick/capacity sanity with endTick after startTick, and
+ * active incidents referencing existing segments and lanes. It only reads
+ * the assembled snapshots, so it cannot trigger rebuilds or mutate caches.
  *
  * Deliberately not checked, because the owning systems can legitimately
  * hold them at a tick boundary (each verified against the live systems):
- * - incident segment/lane existence: TransportationIncidentSystem never
- *   reconciles incidents on network rebuild, so removing the road under a
- *   crash leaves the incident referencing the vanished segment and lane
- *   until generateCrashes prunes it after its window plus history.
+ * - ended incident segment/lane existence: a network rebuild ends active
+ *   incidents whose segment or lane vanished, but ended incidents stay in
+ *   history until generateCrashes prunes them after their window plus
+ *   history, and history is only persisted and read for statistics, never
+ *   for routing or capacity effects (those use the active view).
  * - incident startTick <= now: canonicalIncident does not bound startTick by
  *   the current tick and the active view treats future incidents as
  *   scheduled but inactive, so a future start is a representable state.
  * - parking destinationId -> existing building: syncManaged deliberately
  *   retires a vanished facility that still holds vehicles (legal=false) and
  *   deletes unoccupied facilities only at the next inventory sync.
- * - dynamic-routing record/blocked keys -> existing carriageways/movements:
- *   updateCosts skips rebuilding derived state when the numeric cost
- *   fingerprint is unchanged, ignoring carriageway identity, so after an
- *   equal-cost topology swap the state legitimately keeps keys of removed
- *   carriageways until costs next change.
- * - lastSteppedTicks junction existence: IntersectionControlSystem.configure
- *   purges controls, queues, credits and pending releases for removed
- *   junctions but not lastSteppedTicks, which keeps a removed junction's
- *   last stepped tick. Only the tick value itself is checked.
  * - signal phase index: no phase is stored; movementPermission derives it
  *   from the tick modulo the signal cycle, so there is no persisted index
  *   to range-check.
@@ -2327,6 +2321,11 @@ export function validateTransportation3R(
       );
     }
     steppedJunctions.add(stepped.junctionId);
+    if (!junctions.has(stepped.junctionId)) {
+      throw new Error(
+        `transportation 3R last stepped tick references unknown junction: ${stepped.junctionId}`,
+      );
+    }
     transportation3RSafeCount(
       stepped.tick,
       `last stepped tick for junction ${stepped.junctionId}`,
@@ -2363,6 +2362,11 @@ export function validateTransportation3R(
           `transportation 3R ${label}.${key} must be finite and non-negative`,
         );
       }
+      if (!carriageways.has(key)) {
+        throw new Error(
+          `transportation 3R ${label}.${key} references unknown carriageway`,
+        );
+      }
     }
   }
   transportation3RUniqueReferences(
@@ -2373,6 +2377,20 @@ export function validateTransportation3R(
     dynamicRouting.state.blockedMovementIds,
     "blockedMovementIds",
   );
+  for (const id of dynamicRouting.state.blockedCarriagewayIds) {
+    if (!carriageways.has(id)) {
+      throw new Error(
+        `transportation 3R blockedCarriagewayIds references unknown carriageway: ${id}`,
+      );
+    }
+  }
+  for (const id of dynamicRouting.state.blockedMovementIds) {
+    if (!movements.has(id)) {
+      throw new Error(
+        `transportation 3R blockedMovementIds references unknown movement: ${id}`,
+      );
+    }
+  }
 
   const { parking } = input;
   const facilities = transportation3RIndex(
@@ -2509,5 +2527,26 @@ export function validateTransportation3R(
       incident.laneIds,
       `incident ${incident.id} laneIds`,
     );
+    // Only active incidents are checked: ended incidents are history and may
+    // keep referencing a segment or lane demolished after they ended. Active
+    // is the incident system's own definition (its currentTick), matching
+    // active() and the effects view.
+    const isActive =
+      incident.startTick <= incidents.currentTick &&
+      incidents.currentTick < incident.endTick;
+    if (isActive) {
+      if (!segments.has(incident.segmentId)) {
+        throw new Error(
+          `transportation 3R active incident ${incident.id} references missing segment: ${incident.segmentId}`,
+        );
+      }
+      for (const laneId of incident.laneIds) {
+        if (!lanes.has(laneId)) {
+          throw new Error(
+            `transportation 3R active incident ${incident.id} references missing lane: ${laneId}`,
+          );
+        }
+      }
+    }
   }
 }

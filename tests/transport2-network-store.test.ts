@@ -1140,4 +1140,97 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       ),
     );
   });
+
+  test("3R validator: an active incident referencing a missing segment is rejected", () => {
+    const input = corruptedInput();
+    input.incidents.incidents.push({
+      id: "incident:clone-active-missing-segment",
+      kind: "crash",
+      segmentId: "s:missing",
+      laneIds: [],
+      startTick: 0,
+      endTick: input.tick + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 1,
+      requiredResponse: "none",
+    });
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R active incident incident:clone-active-missing-segment references missing segment: s:missing/,
+    );
+  });
+
+  test("3R validator: an active incident referencing a missing lane is rejected", () => {
+    const input = corruptedInput();
+    input.incidents.incidents.push({
+      id: "incident:clone-active-missing-lane",
+      kind: "crash",
+      segmentId: input.network.segments[0]!.id,
+      laneIds: ["l:missing"],
+      startTick: 0,
+      endTick: input.tick + 100,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 1,
+      requiredResponse: "none",
+    });
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R active incident incident:clone-active-missing-lane references missing lane: l:missing/,
+    );
+  });
+
+  test("3R validator: an ended incident referencing a missing segment is kept as history", () => {
+    const input = corruptedInput();
+    input.incidents.incidents.push({
+      id: "incident:clone-ended-missing-segment",
+      kind: "crash",
+      segmentId: "s:missing",
+      laneIds: ["l:missing"],
+      startTick: 0,
+      endTick: 10,
+      capacityMultiplier: 0.5,
+      traversalPenaltyTicks: 1,
+      requiredResponse: "none",
+    });
+    assert.doesNotThrow(() => validateTransportation3R(input));
+  });
+
+  test("3R validator: a last stepped tick referencing a missing junction is rejected", () => {
+    const input = corruptedInput();
+    input.intersections.lastSteppedTicks.push({
+      junctionId: "j:missing",
+      tick: input.tick,
+    });
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R last stepped tick references unknown junction: j:missing/,
+    );
+  });
+
+  test("3R validator: a dynamic-routing cost key referencing a missing carriageway is rejected", () => {
+    const input = corruptedInput();
+    input.dynamicRouting.state.travelTimeTicksByCarriageway["c:missing"] = 1;
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R travelTimeTicksByCarriageway\.c:missing references unknown carriageway/,
+    );
+  });
+
+  test("3R validator: a blocked carriageway referencing a missing carriageway is rejected", () => {
+    const input = corruptedInput();
+    input.dynamicRouting.state.blockedCarriagewayIds.push("c:missing");
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R blockedCarriagewayIds references unknown carriageway: c:missing/,
+    );
+  });
+
+  test("3R validator: a blocked movement referencing a missing movement is rejected", () => {
+    const input = corruptedInput();
+    input.dynamicRouting.state.blockedMovementIds.push("m:missing");
+    assert.throws(
+      () => validateTransportation3R(input),
+      /transportation 3R blockedMovementIds references unknown movement: m:missing/,
+    );
+  });
 }
