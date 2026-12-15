@@ -70,7 +70,9 @@
 
 **Save V11** — Civic Institutions persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
 
-**Save V20** — current persistence envelope (`saveVersion: 20`, `gameVersion: 0.20.0-households`): Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.
+**Save V21** — current persistence envelope (`saveVersion: 21`, `gameVersion: 0.21.0-life-cycle`): Save V20 plus `householdLifeCycle`, the Phase 8 carried births and deaths and life-event totals.
+
+**Save V20** — Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.
 
 **Household cohort** — a weight of identical households sharing a home building, income band, tenure and household type. Its people are derived from the type's membership by age group.
 

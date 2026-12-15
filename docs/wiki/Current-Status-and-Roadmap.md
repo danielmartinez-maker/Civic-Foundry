@@ -118,10 +118,11 @@ Still to come: posting construction finance to the property ledger. Later tuning
 
 - Households (8.1): residents live in weighted household cohorts: young singles, singles, couples, families, single parents, single seniors and senior couples, in each income band's own mix. Households follow the housing system's placements every tick, so their members always equal the housed residents. People are derived by age group, education and activity (school, work, looking for work, retired), and households keep cars by income. Each month households earn, pay living and housing costs, and save or borrow.
 - Save V20 forms households from the placed residents when it migrates an older save.
+- Life cycle (8.2): each month young singles come of age, singles and couples retire, and grown children leave home to form young households. Couples and singles have children, and seniors die. Births and deaths happen in whole people and only where a home has room, and housing and the population change with them. Graduations are counted. The panel shows life events.
+- Save V21 migrates with no life events counted.
 
 Still to come, from the Phase 8 design:
 
-- life-cycle events: aging, birth, schooling and graduation, retirement and death;
 - household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
 - demographics driving housing, labor, service and travel demand.
 

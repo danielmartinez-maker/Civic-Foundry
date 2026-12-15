@@ -11,7 +11,7 @@ import type { TransportationIncidentSnapshot } from '../simulation/transportatio
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import type { HouseholdSnapshot } from '../simulation/population/PopulationSystem.ts';
+import type { HouseholdSnapshot, LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
 import { RealEstateRegistry, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
@@ -899,5 +899,46 @@ export function hydrateCoreV20(input: unknown): SimulationCore {
     gameVersion: "0.19.0-redevelopment",
   });
   core.households.restore(households);
+  return core;
+}
+
+// ---- Save V21: 8.2 life cycle.
+export type SaveV21 = Omit<SaveV20, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 21;
+    gameVersion: "0.21.0-life-cycle";
+    householdLifeCycle: LifeCycleSnapshot;
+  }>;
+
+export function serializeCoreV21(
+  core: SimulationCore,
+  baseV20: SaveV20 = serializeCoreV20(core),
+): SaveV21 {
+  return Object.freeze({
+    ...baseV20,
+    saveVersion: 21,
+    gameVersion: "0.21.0-life-cycle",
+    householdLifeCycle: core.households.lifeCycleSnapshot(),
+  });
+}
+
+/**
+ * Loads V21, or migrates any older save with no pending births or deaths and no life events
+ * counted; the life cycle starts at the next month.
+ */
+export function hydrateCoreV21(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 21) return hydrateCoreV20(input);
+  if (input.gameVersion !== "0.21.0-life-cycle")
+    throw new Error("invalid V21 game version");
+  if (!isRecord(input.householdLifeCycle))
+    throw new Error("householdLifeCycle must be an object");
+  const save = input as unknown as SaveV21;
+  const { householdLifeCycle, ...withoutLifeCycle } = save;
+  const core = hydrateCoreV20({
+    ...withoutLifeCycle,
+    saveVersion: 20,
+    gameVersion: "0.20.0-households",
+  });
+  core.households.restoreLifeCycle(householdLifeCycle);
   return core;
 }

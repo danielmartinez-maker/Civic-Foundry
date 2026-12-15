@@ -390,6 +390,28 @@ export class HousingRelocationSystem {
     return this.snapshot();
   }
 
+  /**
+   * 8.2: residents born into or dying in the homes they are placed in. Each change applies to
+   * an existing placement and the caller changes the population by the same total, so no one
+   * enters or leaves the queue.
+   */
+  adjustResidents(changes: readonly HousingCohortAllocation[]): void {
+    if (changes.length === 0) return;
+    const byKey = new Map<string, number>();
+    for (const change of changes) {
+      if (!Number.isFinite(change.residents)) throw new Error('housing adjustment residents must be finite');
+      byKey.set(allocationKey(change), (byKey.get(allocationKey(change)) ?? 0) + change.residents);
+    }
+    this.allocations = mergeAllocations(this.allocations.map((item) => {
+      const change = byKey.get(allocationKey(item));
+      if (change === undefined) return item;
+      byKey.delete(allocationKey(item));
+      if (item.residents + change < -1e-9) throw new Error(`housing adjustment empties ${allocationKey(item)} below zero`);
+      return Object.freeze({ ...item, residents: Math.max(0, item.residents + change) });
+    }));
+    if (byKey.size > 0) throw new Error(`housing adjustment for unknown placement ${[...byKey.keys()][0]}`);
+  }
+
   /** The live placements, without copying. The array is replaced, never edited, whenever placements change. */
   allocationsView(): readonly HousingCohortAllocation[] {
     return this.allocations;
