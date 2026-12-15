@@ -219,3 +219,32 @@ keys are sorted and UTF-8 FNV-1a hashes use the world reference contract.
 Values use half-away-from-zero rounding, with non-finite and unsafe scaled
 values rejected. This is a reference contract, not native parity or an authority
 transfer.
+
+### Transportation reference projection v1
+
+The reference hashes five sections: network, control, routing, parking and
+incidents. V10 persists control overrides, movement queues, released vehicles,
+service credits and last stepped ticks; routing cost state and its epoch;
+parking facilities and reservations; and incident state. Signal phase is
+calculated from the simulation tick, so there is no independent stored phase.
+The complete tick remains part of the enclosing simulation state.
+
+Roads reconstruct the network on load. The network section includes the current
+junctions, segments, carriageways, lanes and movements, including restrictions,
+as a separately identifiable deterministic derivation. It excludes store revision
+and cost counters, which reflect rebuild history rather than persisted network
+state. The routing section includes the distinct persisted dynamic-routing epoch
+and cost state. Routing and path caches, lane groups, indexes and rendering data
+are excluded. Callers refresh the network from roads before projecting it.
+Snapshots provide canonical entity ordering; ordered lane and queue lists retain
+their runtime order. JSON keys sort lexicographically, and UTF-8 FNV-1a and
+half-away-from-zero scaled integers follow the existing reference contract.
+
+| Field | Decimal places | Rationale |
+| --- | ---: | --- |
+| Tick timestamps (queued, last stepped, incident start/end/current and reservation release) | integer | Discrete safe integer timeline points. |
+| Routing epoch, lane ordinal and permissions, parking capacity and occupancy | integer | Discrete safe integers. |
+| Coordinates, lengths, speeds, conditions, capacities per minute, prices, rates, costs, tick durations, weights and service credits | 6 | Continuous values or accumulators. |
+
+Non-finite and unsafe scaled values are rejected. This is a TypeScript reference,
+not native parity or a transfer of authority.

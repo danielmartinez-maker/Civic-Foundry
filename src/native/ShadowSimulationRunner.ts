@@ -425,3 +425,69 @@ export function hashBuildings(store: BuildingSystem) {
   };
   return { version: 1 as const, value: hashJson(projection), sections };
 }
+
+import type { Transportation3RRuntime } from "../simulation/transportation/TransportNetworkStore.ts";
+
+// Timestamps and discrete counters are integers; physical quantities, costs,
+// durations and credits use six decimal places.
+function normalizeTransportation(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    const integer = [
+      "tick",
+      "queuedTick",
+      "lastSteppedTick",
+      "startTick",
+      "endTick",
+      "currentTick",
+      "releaseTick",
+      "costEpoch",
+      "ordinal",
+      "permissions",
+      "capacity",
+      "occupied",
+    ].includes(key);
+    if (integer && !Number.isSafeInteger(value))
+      throw new Error("transportation " + key + " must be a safe integer");
+    return quantize(value, integer ? 0 : 6, "transportation " + key);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeTransportation(item, key));
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const name of Object.keys(value).sort())
+      result[name] = normalizeTransportation(
+        (value as Record<string, unknown>)[name],
+        name,
+      );
+    return result;
+  }
+  return value;
+}
+
+/** Detached reference projection of the 3R runtime; callers refresh roads first. */
+export function projectTransportation(runtime: Transportation3RRuntime) {
+  const { junctions, segments, carriageways, lanes, movements } =
+    runtime.networkSnapshot();
+  return normalizeTransportation({
+    network: { junctions, segments, carriageways, lanes, movements },
+    control: runtime.intersections.snapshot(),
+    routing: runtime.dynamicRouting.snapshot(),
+    parking: runtime.parking.snapshot(),
+    incidents: runtime.incidents.snapshot(),
+  }) as Record<
+    "network" | "control" | "routing" | "parking" | "incidents",
+    unknown
+  >;
+}
+
+export function hashTransportation(runtime: Transportation3RRuntime) {
+  const projection = projectTransportation(runtime);
+  const sections = {
+    network: hashJson(projection.network),
+    control: hashJson(projection.control),
+    routing: hashJson(projection.routing),
+    parking: hashJson(projection.parking),
+    incidents: hashJson(projection.incidents),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}

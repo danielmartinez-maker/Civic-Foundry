@@ -1105,3 +1105,169 @@ test("building projection quantizes fractional tick durations", async () => {
     12500000,
   );
 });
+
+test("transport projection separates control, parking, and incident changes", async () => {
+  const { hashTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  const runtime = core.transportation3R;
+  runtime.refreshNetwork(core.roads, core.transportationGraph);
+  const junction = runtime.networkSnapshot().junctions[0];
+  const segment = runtime.networkSnapshot().segments[0];
+  assert.ok(junction);
+  assert.ok(segment);
+  runtime.parking.upsert({
+    id: "p",
+    destinationId: "d",
+    capacity: 3,
+    occupied: 0,
+    legal: true,
+    pricePerTrip: 2,
+    baseSearchTicks: 1.25,
+    curbRegulation: "metered",
+  });
+  const initial = hashTransportation(runtime);
+  runtime.intersections.setControlType(junction.id, "signal");
+  const control = hashTransportation(runtime);
+  assert.notEqual(control.sections.control, initial.sections.control);
+  for (const key of ["network", "routing", "parking", "incidents"] as const)
+    assert.equal(control.sections[key], initial.sections[key]);
+  assert.equal(runtime.parking.reserve("d", "vehicle"), "p");
+  const parking = hashTransportation(runtime);
+  assert.notEqual(parking.sections.parking, control.sections.parking);
+  for (const key of ["network", "control", "routing", "incidents"] as const)
+    assert.equal(parking.sections[key], control.sections[key]);
+  runtime.incidents.upsert({
+    id: "crash",
+    kind: "crash",
+    segmentId: segment.id,
+    laneIds: [],
+    startTick: 0,
+    endTick: 10,
+    capacityMultiplier: 0.5,
+    traversalPenaltyTicks: 1,
+    requiredResponse: "police",
+  });
+  const incident = hashTransportation(runtime);
+  assert.notEqual(incident.sections.incidents, parking.sections.incidents);
+  for (const key of ["network", "control", "routing", "parking"] as const)
+    assert.equal(incident.sections[key], parking.sections[key]);
+});
+
+test("transport hashes survive insertion order, save hydration, and cache rebuild", async () => {
+  const { hashTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
+  const a = await buildingCity(37),
+    b = await buildingCity(37);
+  const facility = {
+    destinationId: "building:lot:1,1",
+    capacity: 4,
+    occupied: 0,
+    legal: true,
+    pricePerTrip: 1,
+    baseSearchTicks: 2,
+    curbRegulation: "metered" as const,
+  };
+  a.transportation3R.parking.upsert({ ...facility, id: "a" });
+  a.transportation3R.parking.upsert({ ...facility, id: "b" });
+  b.transportation3R.parking.upsert({ ...facility, id: "b" });
+  b.transportation3R.parking.upsert({ ...facility, id: "a" });
+  assert.deepEqual(
+    hashTransportation(a.transportation3R),
+    hashTransportation(b.transportation3R),
+  );
+  const before = hashTransportation(a.transportation3R);
+  const restored = hydrateCore(structuredClone(serializeCore(a)));
+  assert.deepEqual(hashTransportation(restored.transportation3R), before);
+  restored.transportation3R.dynamicRouting.restore(
+    restored.transportation3R.dynamicRouting.snapshot(),
+  );
+  restored.transportation3R.refreshNetwork(
+    restored.roads,
+    restored.transportationGraph,
+  );
+  assert.deepEqual(hashTransportation(restored.transportation3R), before);
+});
+
+test("transport projection rejects non-finite network values", async () => {
+  const { projectTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  const junction = core.transportation3R.networkSnapshot().junctions[0];
+  assert.ok(junction);
+  const mutable = junction as { x: number };
+  const x = mutable.x;
+  mutable.x = NaN;
+  assert.throws(() => projectTransportation(core.transportation3R), /finite/);
+  mutable.x = x;
+});
+
+test("transport hashes match between seeded cores after traffic ticks", async () => {
+  const { hashTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const a = await buildingCity(37),
+    b = await buildingCity(37);
+  a.step(50);
+  b.step(50);
+  assert.deepEqual(
+    hashTransportation(a.transportation3R),
+    hashTransportation(b.transportation3R),
+  );
+});
+
+test("transport fixture records deterministic reference hashes with traffic", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hashTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const a = await buildingCity(37),
+    b = await buildingCity(37);
+  for (const core of [a, b]) {
+    const edge = core.transportationGraph.edges[0];
+    assert.ok(edge);
+    core.traffic.restoreState({
+      vehicles: [
+        {
+          id: "v1",
+          tripId: "t1",
+          purpose: "commute",
+          travelerWeight: 8,
+          originBuildingId: "a",
+          destinationBuildingId: "b",
+          edgeIds: [edge.id],
+          currentEdgeIndex: 0,
+          edgeProgressTicks: 0,
+          departureTick: 0,
+          accumulatedDelayTicks: 0,
+          freeFlowTicks: edge.freeFlowTicks,
+          status: "moving",
+        },
+      ],
+      outcomes: [],
+      nextVehicleId: 2,
+      completedTrips: 0,
+      failedTrips: 0,
+      congestionEpoch: 0,
+    });
+  }
+  const flatten = (core: typeof a) => {
+    const hash = hashTransportation(core.transportation3R);
+    return Object.fromEntries(
+      Object.entries({ value: hash.value, ...hash.sections }).map(
+        ([key, value]) => [key, value.toString()],
+      ),
+    );
+  };
+  const initial = flatten(a);
+  a.step(25);
+  b.step(25);
+  assert.deepEqual(flatten(a), flatten(b));
+  const actual = { initial, afterTraffic: flatten(a) };
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-transportation/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(actual, expected);
+});
