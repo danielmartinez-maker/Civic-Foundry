@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-15T16:23:49.761Z",
-  "current": "Bring the save compatibility tests into CI, then build native checkpoint and replay support.",
+  "updatedAt": "2026-12-15T16:28:02.544Z",
+  "current": "Run current-save integration on Linux and Windows while testing native checkpoint and replay.",
   "milestones": [
     {
       "id": "p0",
@@ -26,7 +26,8 @@
       "id": "p2b",
       "label": "P2B · World and parcel authority",
       "status": "active",
-      "detail": "Native Rust read real V9–V15 saves, including parcel split lineage. The live authority handoff still needs a typed bridge and parity tests."
+      "detail": "Native Rust read real V9–V15 saves, including parcel split lineage. The live authority handoff still needs a typed bridge and parity tests.",
+      "url": "https://github.com/danielmartinez-maker/Civic-Foundry/pull/159"
     },
     {
       "id": "p3",
@@ -72,6 +73,11 @@
     }
   ],
   "activity": [
+    {
+      "at": "2026-12-15T16:28:02.544Z",
+      "label": "Current-main integration opened",
+      "detail": "Draft PR #159 brings Prism into the current game’s test matrix while keeping the live runtime and C++ migration ledger intact."
+    },
     {
       "at": "2026-12-15T16:23:49.761Z",
       "label": "Save V9–V15 import passed locally",
