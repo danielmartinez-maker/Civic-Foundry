@@ -23,10 +23,14 @@ import type {
 } from "../traffic/TransportationGraph.ts";
 import {
   type DynamicRouteOptions,
+  type DynamicRoutingSnapshot,
   DynamicRoutingSystem,
   GeneralizedTravelCostSystem,
 } from "./MovementAwarePathfindingSystem.ts";
-import { IntersectionControlSystem } from "../traffic/IntersectionSystem.ts";
+import {
+  IntersectionControlSystem,
+  type IntersectionControlSnapshot,
+} from "../traffic/IntersectionSystem.ts";
 import { buildLaneGroups } from "./LaneGroupBuilder.ts";
 import {
   type LegacyAuthorityProjection,
@@ -1861,5 +1865,561 @@ export class Transportation3RRuntime {
         movement.id,
       );
     }
+  }
+}
+
+// ---- 3R kernel invariant: transportation-3r-consistent.
+
+/** Kernel cadence (ticks) of the transportation-3r-consistent invariant; matches the
+ * 100-tick world-foundation invariant registered beside it in SimulationCoreBase. */
+export const TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS = 100;
+
+/**
+ * Everything the transportation-3r-consistent invariant checks, assembled from
+ * Transportation3RRuntime's public snapshot APIs (network, intersections,
+ * dynamic routing, parking and incidents) plus the kernel tick.
+ */
+export type Transportation3RConsistencyInput = Readonly<{
+  tick: number;
+  network: TransportNetworkSnapshot;
+  intersections: IntersectionControlSnapshot;
+  dynamicRouting: DynamicRoutingSnapshot;
+  parking: ParkingAuthoritySnapshot;
+  incidents: TransportationIncidentSnapshot;
+}>;
+
+function transportation3RSafeCount(value: number, label: string): void {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(
+      `transportation 3R ${label} must be a non-negative safe integer`,
+    );
+  }
+}
+
+function transportation3RIndex<T extends { id: string }>(
+  items: readonly T[],
+  label: string,
+): Map<string, T> {
+  const result = new Map<string, T>();
+  for (const item of items) {
+    if (item.id.length === 0) {
+      throw new Error(`transportation 3R ${label} id must be non-empty`);
+    }
+    if (result.has(item.id)) {
+      throw new Error(`transportation 3R duplicate ${label} id: ${item.id}`);
+    }
+    result.set(item.id, item);
+  }
+  return result;
+}
+
+function transportation3RUniqueReferences(
+  values: readonly string[],
+  label: string,
+): void {
+  if (new Set(values).size !== values.length) {
+    throw new Error(`transportation 3R ${label} contains duplicate references`);
+  }
+  if (values.some((value) => value.length === 0)) {
+    throw new Error(`transportation 3R ${label} contains an empty id`);
+  }
+}
+
+/**
+ * Pure snapshot validator behind the `transportation-3r-consistent` kernel
+ * invariant: unique network ids and safe-integer revisions/counts, segment,
+ * carriageway, lane and movement reference integrity in both directions,
+ * signal-control, queue, pending-release and service-credit references to
+ * existing junctions and movements with no vehicle queued twice, sane
+ * dynamic-routing cost values, parking occupancy within capacity with
+ * reservations against existing facilities not exceeding occupied spaces and
+ * release ticks still in the future, and incident tick/capacity sanity with
+ * endTick after startTick. It only reads the assembled snapshots, so it
+ * cannot trigger rebuilds or mutate caches.
+ *
+ * Deliberately not checked, because the owning systems can legitimately
+ * hold them at a tick boundary (each verified against the live systems):
+ * - incident segment/lane existence: TransportationIncidentSystem never
+ *   reconciles incidents on network rebuild, so removing the road under a
+ *   crash leaves the incident referencing the vanished segment and lane
+ *   until generateCrashes prunes it after its window plus history.
+ * - incident startTick <= now: canonicalIncident does not bound startTick by
+ *   the current tick and the active view treats future incidents as
+ *   scheduled but inactive, so a future start is a representable state.
+ * - parking destinationId -> existing building: syncManaged deliberately
+ *   retires a vanished facility that still holds vehicles (legal=false) and
+ *   deletes unoccupied facilities only at the next inventory sync.
+ * - dynamic-routing record/blocked keys -> existing carriageways/movements:
+ *   updateCosts skips rebuilding derived state when the numeric cost
+ *   fingerprint is unchanged, ignoring carriageway identity, so after an
+ *   equal-cost topology swap the state legitimately keeps keys of removed
+ *   carriageways until costs next change.
+ * - lastSteppedTicks junction existence: IntersectionControlSystem.configure
+ *   purges controls, queues, credits and pending releases for removed
+ *   junctions but not lastSteppedTicks, which keeps a removed junction's
+ *   last stepped tick. Only the tick value itself is checked.
+ * - signal phase index: no phase is stored; movementPermission derives it
+ *   from the tick modulo the signal cycle, so there is no persisted index
+ *   to range-check.
+ */
+export function validateTransportation3R(
+  input: Transportation3RConsistencyInput,
+): void {
+  transportation3RSafeCount(input.tick, "tick");
+  const { network } = input;
+  transportation3RSafeCount(network.topologyRevision, "topologyRevision");
+  transportation3RSafeCount(network.costEpoch, "network costEpoch");
+
+  const junctions = transportation3RIndex(network.junctions, "junction");
+  const segments = transportation3RIndex(network.segments, "segment");
+  const carriageways = transportation3RIndex(
+    network.carriageways,
+    "carriageway",
+  );
+  const lanes = transportation3RIndex(network.lanes, "lane");
+  const movements = transportation3RIndex(network.movements, "movement");
+
+  for (const segment of network.segments) {
+    const missingJunction = !junctions.has(segment.startJunctionId)
+      ? segment.startJunctionId
+      : !junctions.has(segment.endJunctionId)
+        ? segment.endJunctionId
+        : undefined;
+    if (missingJunction !== undefined) {
+      throw new Error(
+        `transportation 3R segment ${segment.id} references a missing junction: ${missingJunction}`,
+      );
+    }
+    if (segment.startJunctionId === segment.endJunctionId) {
+      throw new Error(
+        `transportation 3R segment ${segment.id} endpoints must be distinct`,
+      );
+    }
+    if (!Number.isFinite(segment.lengthMeters) || segment.lengthMeters <= 0) {
+      throw new Error(
+        `transportation 3R segment ${segment.id} lengthMeters must be positive and finite`,
+      );
+    }
+    if (!Number.isFinite(segment.speedLimitKph) || segment.speedLimitKph < 0) {
+      throw new Error(
+        `transportation 3R segment ${segment.id} speedLimitKph must be finite and non-negative`,
+      );
+    }
+    if (!Number.isFinite(segment.condition)) {
+      throw new Error(
+        `transportation 3R segment ${segment.id} condition must be finite`,
+      );
+    }
+    transportation3RUniqueReferences(
+      segment.carriagewayIds,
+      `segment ${segment.id} carriagewayIds`,
+    );
+    for (const carriagewayId of segment.carriagewayIds) {
+      const carriageway = carriageways.get(carriagewayId);
+      if (!carriageway || carriageway.segmentId !== segment.id) {
+        throw new Error(
+          `transportation 3R segment ${segment.id} references invalid carriageway ${carriagewayId}`,
+        );
+      }
+    }
+  }
+
+  for (const carriageway of network.carriageways) {
+    const segment = segments.get(carriageway.segmentId);
+    if (!segment) {
+      throw new Error(
+        `transportation 3R carriageway ${carriageway.id} references missing segment ${carriageway.segmentId}`,
+      );
+    }
+    if (!segment.carriagewayIds.includes(carriageway.id)) {
+      throw new Error(
+        `transportation 3R carriageway ${carriageway.id} is not owned by segment ${segment.id}`,
+      );
+    }
+    const expectedFrom =
+      carriageway.direction === "forward"
+        ? segment.startJunctionId
+        : segment.endJunctionId;
+    const expectedTo =
+      carriageway.direction === "forward"
+        ? segment.endJunctionId
+        : segment.startJunctionId;
+    if (
+      carriageway.fromJunctionId !== expectedFrom ||
+      carriageway.toJunctionId !== expectedTo
+    ) {
+      throw new Error(
+        `transportation 3R carriageway ${carriageway.id} endpoints do not match its segment orientation`,
+      );
+    }
+    transportation3RUniqueReferences(
+      carriageway.laneIds,
+      `carriageway ${carriageway.id} laneIds`,
+    );
+    const ordinals = new Set<number>();
+    for (const laneId of carriageway.laneIds) {
+      const lane = lanes.get(laneId);
+      if (!lane || lane.carriagewayId !== carriageway.id) {
+        throw new Error(
+          `transportation 3R carriageway ${carriageway.id} references invalid lane ${laneId}`,
+        );
+      }
+      if (ordinals.has(lane.ordinal)) {
+        throw new Error(
+          `transportation 3R duplicate lane ordinal ${lane.ordinal} in carriageway ${carriageway.id}`,
+        );
+      }
+      ordinals.add(lane.ordinal);
+    }
+  }
+
+  for (const lane of network.lanes) {
+    const carriageway = carriageways.get(lane.carriagewayId);
+    if (!carriageway || !carriageway.laneIds.includes(lane.id)) {
+      throw new Error(
+        `transportation 3R lane ${lane.id} references invalid carriageway ${lane.carriagewayId}`,
+      );
+    }
+    transportation3RSafeCount(lane.ordinal, `lane ${lane.id} ordinal`);
+  }
+
+  for (const movement of network.movements) {
+    if (!junctions.has(movement.junctionId)) {
+      throw new Error(
+        `transportation 3R movement ${movement.id} references missing junction ${movement.junctionId}`,
+      );
+    }
+    const from = carriageways.get(movement.fromCarriagewayId);
+    const to = carriageways.get(movement.toCarriagewayId);
+    if (!from || !to) {
+      throw new Error(
+        `transportation 3R movement ${movement.id} references a missing carriageway`,
+      );
+    }
+    if (from.toJunctionId !== movement.junctionId) {
+      throw new Error(
+        `transportation 3R movement ${movement.id} incoming carriageway must terminate at junction ${movement.junctionId}`,
+      );
+    }
+    if (to.fromJunctionId !== movement.junctionId) {
+      throw new Error(
+        `transportation 3R movement ${movement.id} outgoing carriageway must originate at junction ${movement.junctionId}`,
+      );
+    }
+    if (movement.fromLaneIds.length === 0 || movement.toLaneIds.length === 0) {
+      throw new Error(
+        `transportation 3R movement ${movement.id} must reference incoming and outgoing lanes`,
+      );
+    }
+    transportation3RUniqueReferences(
+      movement.fromLaneIds,
+      `movement ${movement.id} incoming laneIds`,
+    );
+    transportation3RUniqueReferences(
+      movement.toLaneIds,
+      `movement ${movement.id} outgoing laneIds`,
+    );
+    for (const laneId of movement.fromLaneIds) {
+      if (!from.laneIds.includes(laneId)) {
+        throw new Error(
+          `transportation 3R movement ${movement.id} incoming lane ${laneId} belongs to the wrong carriageway`,
+        );
+      }
+    }
+    for (const laneId of movement.toLaneIds) {
+      if (!to.laneIds.includes(laneId)) {
+        throw new Error(
+          `transportation 3R movement ${movement.id} outgoing lane ${laneId} belongs to the wrong carriageway`,
+        );
+      }
+    }
+  }
+
+  const { intersections } = input;
+  const controlJunctions = new Set<string>();
+  for (const control of intersections.controls) {
+    if (!junctions.has(control.junctionId)) {
+      throw new Error(
+        `transportation 3R signal control references unknown junction: ${control.junctionId}`,
+      );
+    }
+    if (controlJunctions.has(control.junctionId)) {
+      throw new Error(
+        `transportation 3R duplicate signal control for junction: ${control.junctionId}`,
+      );
+    }
+    controlJunctions.add(control.junctionId);
+  }
+
+  const queuedOrReleasedVehicles = new Set<string>();
+  const queueMovements = new Set<string>();
+  for (const queue of intersections.queues) {
+    if (!movements.has(queue.movementId)) {
+      throw new Error(
+        `transportation 3R queue references unknown movement: ${queue.movementId}`,
+      );
+    }
+    if (queueMovements.has(queue.movementId)) {
+      throw new Error(
+        `transportation 3R duplicate queue for movement: ${queue.movementId}`,
+      );
+    }
+    queueMovements.add(queue.movementId);
+    for (const entry of queue.entries) {
+      if (queuedOrReleasedVehicles.has(entry.vehicleId)) {
+        throw new Error(
+          `transportation 3R vehicle ${entry.vehicleId} is queued or released more than once`,
+        );
+      }
+      queuedOrReleasedVehicles.add(entry.vehicleId);
+      transportation3RSafeCount(
+        entry.queuedTick,
+        `queue entry for vehicle ${entry.vehicleId} queuedTick`,
+      );
+      if (!Number.isFinite(entry.travelerWeight) || entry.travelerWeight <= 0) {
+        throw new Error(
+          `transportation 3R queue entry for vehicle ${entry.vehicleId} travelerWeight must be positive and finite`,
+        );
+      }
+    }
+  }
+
+  for (const pending of intersections.pendingReleased) {
+    if (!junctions.has(pending.junctionId)) {
+      throw new Error(
+        `transportation 3R pending release references unknown junction: ${pending.junctionId}`,
+      );
+    }
+    for (const release of pending.releases) {
+      const movement = movements.get(release.movementId);
+      if (!movement) {
+        throw new Error(
+          `transportation 3R pending release references unknown movement: ${release.movementId}`,
+        );
+      }
+      if (movement.junctionId !== pending.junctionId) {
+        throw new Error(
+          `transportation 3R pending release vehicle ${release.vehicleId} movement ${release.movementId} belongs to a different junction`,
+        );
+      }
+      if (queuedOrReleasedVehicles.has(release.vehicleId)) {
+        throw new Error(
+          `transportation 3R vehicle ${release.vehicleId} is queued or released more than once`,
+        );
+      }
+      queuedOrReleasedVehicles.add(release.vehicleId);
+    }
+  }
+
+  const creditMovements = new Set<string>();
+  for (const credit of intersections.serviceCredits) {
+    if (!movements.has(credit.movementId)) {
+      throw new Error(
+        `transportation 3R service credit references unknown movement: ${credit.movementId}`,
+      );
+    }
+    if (creditMovements.has(credit.movementId)) {
+      throw new Error(
+        `transportation 3R duplicate service credit for movement: ${credit.movementId}`,
+      );
+    }
+    creditMovements.add(credit.movementId);
+    if (!Number.isFinite(credit.credit) || credit.credit < 0) {
+      throw new Error(
+        `transportation 3R service credit for movement ${credit.movementId} must be finite and non-negative`,
+      );
+    }
+  }
+
+  const steppedJunctions = new Set<string>();
+  for (const stepped of intersections.lastSteppedTicks) {
+    if (steppedJunctions.has(stepped.junctionId)) {
+      throw new Error(
+        `transportation 3R duplicate last stepped tick for junction: ${stepped.junctionId}`,
+      );
+    }
+    steppedJunctions.add(stepped.junctionId);
+    transportation3RSafeCount(
+      stepped.tick,
+      `last stepped tick for junction ${stepped.junctionId}`,
+    );
+  }
+
+  const { dynamicRouting } = input;
+  transportation3RSafeCount(
+    dynamicRouting.costEpoch,
+    "dynamic routing costEpoch",
+  );
+  for (const [label, record] of [
+    [
+      "travelTimeTicksByCarriageway",
+      dynamicRouting.state.travelTimeTicksByCarriageway,
+    ],
+    [
+      "congestionPenaltyTicksByCarriageway",
+      dynamicRouting.state.congestionPenaltyTicksByCarriageway,
+    ],
+    [
+      "incidentPenaltyTicksByCarriageway",
+      dynamicRouting.state.incidentPenaltyTicksByCarriageway,
+    ],
+  ] as const) {
+    for (const [key, value] of Object.entries(record)) {
+      if (key.length === 0) {
+        throw new Error(
+          `transportation 3R ${label} contains an empty carriageway id`,
+        );
+      }
+      if (!Number.isFinite(value) || value < 0) {
+        throw new Error(
+          `transportation 3R ${label}.${key} must be finite and non-negative`,
+        );
+      }
+    }
+  }
+  transportation3RUniqueReferences(
+    dynamicRouting.state.blockedCarriagewayIds,
+    "blockedCarriagewayIds",
+  );
+  transportation3RUniqueReferences(
+    dynamicRouting.state.blockedMovementIds,
+    "blockedMovementIds",
+  );
+
+  const { parking } = input;
+  const facilities = transportation3RIndex(
+    parking.facilities,
+    "parking facility",
+  );
+  for (const facility of parking.facilities) {
+    if (facility.destinationId.length === 0) {
+      throw new Error(
+        `transportation 3R parking facility ${facility.id} destinationId must be non-empty`,
+      );
+    }
+    transportation3RSafeCount(
+      facility.capacity,
+      `parking facility ${facility.id} capacity`,
+    );
+    transportation3RSafeCount(
+      facility.occupied,
+      `parking facility ${facility.id} occupied`,
+    );
+    if (facility.occupied > facility.capacity) {
+      throw new Error(
+        `transportation 3R parking facility ${facility.id} occupied ${facility.occupied} exceeds capacity ${facility.capacity}`,
+      );
+    }
+    if (!Number.isFinite(facility.pricePerTrip) || facility.pricePerTrip < 0) {
+      throw new Error(
+        `transportation 3R parking facility ${facility.id} pricePerTrip must be finite and non-negative`,
+      );
+    }
+    if (
+      !Number.isFinite(facility.baseSearchTicks) ||
+      facility.baseSearchTicks < 0
+    ) {
+      throw new Error(
+        `transportation 3R parking facility ${facility.id} baseSearchTicks must be finite and non-negative`,
+      );
+    }
+  }
+  const reservedVehicles = new Set<string>();
+  const reservationsByFacility = new Map<string, number>();
+  for (const reservation of parking.reservations) {
+    if (reservation.vehicleId.length === 0) {
+      throw new Error(
+        "transportation 3R parking reservation vehicleId must be non-empty",
+      );
+    }
+    if (reservedVehicles.has(reservation.vehicleId)) {
+      throw new Error(
+        `transportation 3R duplicate parking reservation vehicle: ${reservation.vehicleId}`,
+      );
+    }
+    reservedVehicles.add(reservation.vehicleId);
+    if (!facilities.has(reservation.facilityId)) {
+      throw new Error(
+        `transportation 3R parking reservation ${reservation.vehicleId} references unknown facility: ${reservation.facilityId}`,
+      );
+    }
+    reservationsByFacility.set(
+      reservation.facilityId,
+      (reservationsByFacility.get(reservation.facilityId) ?? 0) + 1,
+    );
+    if (reservation.releaseTick !== undefined) {
+      transportation3RSafeCount(
+        reservation.releaseTick,
+        `parking reservation ${reservation.vehicleId} releaseTick`,
+      );
+      if (reservation.releaseTick <= input.tick) {
+        throw new Error(
+          `transportation 3R parking reservation ${reservation.vehicleId} releaseTick must be after the current tick`,
+        );
+      }
+    }
+  }
+  for (const facilityId of [...reservationsByFacility.keys()].sort()) {
+    const facility = facilities.get(facilityId)!;
+    if (reservationsByFacility.get(facilityId)! > facility.occupied) {
+      throw new Error(
+        `transportation 3R parking facility ${facilityId} has more reservations than occupied spaces`,
+      );
+    }
+  }
+  if (
+    parking.meterRateMultiplier !== undefined &&
+    (!Number.isFinite(parking.meterRateMultiplier) ||
+      parking.meterRateMultiplier < PARKING_METER_RATE_RANGE.min ||
+      parking.meterRateMultiplier > PARKING_METER_RATE_RANGE.max)
+  ) {
+    throw new Error(
+      `transportation 3R parking meterRateMultiplier ${parking.meterRateMultiplier} must be within ${PARKING_METER_RATE_RANGE.min}..${PARKING_METER_RATE_RANGE.max}`,
+    );
+  }
+
+  const { incidents } = input;
+  transportation3RSafeCount(incidents.currentTick, "incidents currentTick");
+  transportation3RIndex(incidents.incidents, "incident");
+  for (const incident of incidents.incidents) {
+    if (incident.segmentId.length === 0) {
+      throw new Error(
+        `transportation 3R incident ${incident.id} segmentId must be non-empty`,
+      );
+    }
+    transportation3RSafeCount(
+      incident.startTick,
+      `incident ${incident.id} startTick`,
+    );
+    transportation3RSafeCount(
+      incident.endTick,
+      `incident ${incident.id} endTick`,
+    );
+    if (incident.endTick <= incident.startTick) {
+      throw new Error(
+        `transportation 3R incident ${incident.id} endTick must be greater than startTick`,
+      );
+    }
+    if (
+      !Number.isFinite(incident.capacityMultiplier) ||
+      incident.capacityMultiplier < 0 ||
+      incident.capacityMultiplier > 1
+    ) {
+      throw new Error(
+        `transportation 3R incident ${incident.id} capacityMultiplier must be within 0..1`,
+      );
+    }
+    if (
+      !Number.isFinite(incident.traversalPenaltyTicks) ||
+      incident.traversalPenaltyTicks < 0
+    ) {
+      throw new Error(
+        `transportation 3R incident ${incident.id} traversalPenaltyTicks must be finite and non-negative`,
+      );
+    }
+    transportation3RUniqueReferences(
+      incident.laneIds,
+      `incident ${incident.id} laneIds`,
+    );
   }
 }

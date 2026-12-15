@@ -61,9 +61,11 @@ import type {
 } from "../../world/foundation/WorldFoundationTypes.ts";
 import {
   MANAGED_PARKING_PREFIX,
+  TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS,
   Transportation3RRuntime,
   crashSeverityForIncident,
   deriveParkingFacilities,
+  validateTransportation3R,
   type ParkingFacility,
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
@@ -405,6 +407,19 @@ export class SimulationCore extends LegacySimulationCore {
           throw new Error("world compatibility terrain dimensions diverged");
         }
       },
+    });
+    this.kernel.invariants.register({
+      id: "transportation-3r-consistent",
+      cadence: { every: TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS },
+      check: ({ tick }) =>
+        validateTransportation3R({
+          tick,
+          network: this.transportation3R.networkSnapshot(),
+          intersections: this.transportation3R.intersections.snapshot(),
+          dynamicRouting: this.transportation3R.dynamicRouting.snapshot(),
+          parking: this.transportation3R.parking.snapshot(),
+          incidents: this.transportation3R.incidents.snapshot(),
+        }),
     });
     if (generatedHere) {
       const payload: WorldGeneratedPayload = {
