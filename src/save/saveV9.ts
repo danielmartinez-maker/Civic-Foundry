@@ -975,9 +975,14 @@ export function serializeCoreV22(
  * every genuine V22 save, migrated or native, already carries it. A project that is
  * no longer live carries the balances frozen at its last posted pass, so it must not
  * exceed the target at the most recent pass; and each owner's construction debt must
- * equal exactly the sum of its open projects' posted balances. All of this is checked
- * here against the raw input before any candidate core state is built, so a forged
- * save throws without committing anything.
+ * equal exactly the sum of its open projects' posted balances. Every live project is
+ * also cross-checked against its developer-market commitment before any of that: its
+ * start tick is the commitment's award tick, its developer is the commitment's
+ * developer, its completion tick is the commitment's completion tick plus the pro
+ * forma's boom delay ticks (the schedule a construction boom stretches), its pro forma
+ * schedule spans start to completion, and a developer with posted balances exists as
+ * a ledger owner. All of this is checked here against the raw input before any
+ * candidate core state is built, so a forged save throws without committing anything.
  */
 function validateV22PostedBalances(
   developmentFinance: unknown,
@@ -995,14 +1000,31 @@ function validateV22PostedBalances(
     throw new Error("invalid real estate construction debt");
   const postedByDeveloper = new Map<string, number>();
   const lastPassTick = tick - (tick % REAL_ESTATE_RULES.cadenceTicks);
-  const liveAwardIds = new Set<string>();
+  const commitmentsByAwardId = new Map<string, { developerId: string; awardTick: number; completionTick: number }>();
   if (isRecord(developmentMarket) && Array.isArray(developmentMarket.commitments)) {
     for (const raw of developmentMarket.commitments) {
-      if (isRecord(raw) && typeof raw.awardId === "string" && raw.awardId.length > 0)
-        liveAwardIds.add(raw.awardId);
+      if (!isRecord(raw) || typeof raw.awardId !== "string" || raw.awardId.length === 0) continue;
+      if (
+        typeof raw.developerId !== "string" ||
+        raw.developerId.length === 0 ||
+        typeof raw.awardTick !== "number" ||
+        !Number.isSafeInteger(raw.awardTick) ||
+        raw.awardTick < 0 ||
+        typeof raw.completionTick !== "number" ||
+        !Number.isSafeInteger(raw.completionTick) ||
+        raw.completionTick < raw.awardTick
+      )
+        continue;
+      if (commitmentsByAwardId.has(raw.awardId))
+        throw new Error(`invalid development market commitment duplicate award ${raw.awardId}`);
+      commitmentsByAwardId.set(raw.awardId, {
+        developerId: raw.developerId,
+        awardTick: raw.awardTick,
+        completionTick: raw.completionTick,
+      });
     }
   }
-  const projectPostings: { awardId: string; developerId: string; postedDrawCents: number; postedInterestCents: number; progressDrawCents: number; progressInterestCents: number }[] = [];
+  const projectPostings: { awardId: string; developerId: string; startTick: number; completionTick: number; scheduleTicks: number; delayTicks: number; postedDrawCents: number; postedInterestCents: number; progressDrawCents: number; progressInterestCents: number }[] = [];
   for (const raw of developmentFinance.projects) {
     if (!isRecord(raw) || !isRecord(raw.proForma))
       throw new Error("invalid development finance posted balance");
@@ -1016,7 +1038,19 @@ function validateV22PostedBalances(
       raw.startTick < 0
     )
       throw new Error("invalid development finance posted balance");
-    const { loan, interestCarry, scheduleTicks } = raw.proForma;
+    if (
+      typeof raw.completionTick !== "number" ||
+      !Number.isSafeInteger(raw.completionTick) ||
+      raw.completionTick < raw.startTick
+    )
+      throw new Error("invalid development finance posted balance");
+    const { loan, interestCarry, scheduleTicks, delayTicks } = raw.proForma;
+    if (
+      typeof delayTicks !== "number" ||
+      !Number.isSafeInteger(delayTicks) ||
+      delayTicks < 0
+    )
+      throw new Error("invalid development finance posted balance");
     if (
       typeof loan !== "number" ||
       !Number.isFinite(loan) ||
@@ -1052,6 +1086,10 @@ function validateV22PostedBalances(
     projectPostings.push({
       awardId: raw.awardId,
       developerId: raw.developerId,
+      startTick: raw.startTick,
+      completionTick: raw.completionTick,
+      scheduleTicks,
+      delayTicks,
       postedDrawCents,
       postedInterestCents,
       progressDrawCents: progress.drawCents,
@@ -1074,6 +1112,33 @@ function validateV22PostedBalances(
       );
     constructionByOwner.set(raw.ownerId, value);
   }
+  // Cross-check every live project against its developer-market commitment, and
+  // against the ledger, before trusting any of its own fields: the posted targets
+  // above are derived from the project's pro forma and start tick, so a forged
+  // project that disagrees with the commitment the building is actually being built
+  // under must be rejected here, with the mismatched field named. A project whose
+  // commitment has already been released or cancelled is no longer live and is
+  // awaiting repayment of its frozen balances, so it has no commitment to check
+  // against. The completion check allows for a construction boom: underwrite sets the
+  // project completion to the commitment completion plus the pro forma delay ticks,
+  // and the schedule to the commitment duration plus those same delay ticks.
+  for (const posting of projectPostings) {
+    const commitment = commitmentsByAwardId.get(posting.awardId);
+    if (!commitment) continue;
+    if (posting.startTick !== commitment.awardTick)
+      throw new Error(`invalid development finance project ${posting.awardId} startTick ${posting.startTick} does not match commitment awardTick ${commitment.awardTick}`);
+    if (posting.developerId !== commitment.developerId)
+      throw new Error(`invalid development finance project ${posting.awardId} developerId ${posting.developerId} does not match commitment developerId ${commitment.developerId}`);
+    if (posting.completionTick !== commitment.completionTick + posting.delayTicks)
+      throw new Error(`invalid development finance project ${posting.awardId} completionTick ${posting.completionTick} does not match commitment completionTick ${commitment.completionTick} plus delayTicks ${posting.delayTicks}`);
+    if (posting.scheduleTicks !== posting.completionTick - posting.startTick)
+      throw new Error(`invalid development finance project ${posting.awardId} proForma.scheduleTicks ${posting.scheduleTicks} does not match completionTick - startTick ${posting.completionTick - posting.startTick}`);
+    if (
+      posting.postedDrawCents + posting.postedInterestCents > 0 &&
+      !constructionByOwner.has(posting.developerId)
+    )
+      throw new Error(`construction finance developer ${posting.developerId} for project ${posting.awardId} is not a real estate owner`);
+  }
   // No wholly-unposted exemption: a save that zeroes every posted balance and every
   // construction debt while a live project is past its start is a forgery, not a
   // migration, because the V21 -> V22 migration posts the catch-up at load. Every live
@@ -1081,7 +1146,7 @@ function validateV22PostedBalances(
   // pass; a project that is no longer live froze at an earlier pass and must carry no
   // more than the most recent pass's targets.
   for (const posting of projectPostings) {
-    const live = liveAwardIds.has(posting.awardId);
+    const live = commitmentsByAwardId.has(posting.awardId);
     if (
       (live &&
         (posting.postedDrawCents !== posting.progressDrawCents ||

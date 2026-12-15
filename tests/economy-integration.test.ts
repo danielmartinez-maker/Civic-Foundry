@@ -1209,6 +1209,86 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.throws(()=>hydrateCore(forged),/invalid development finance posted balance inconsistent with project progress at tick 200/);
   });
 
+  test('7R.6 V22 live projects must match their developer-market commitment and developer owner',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const save=serializeCore(core);
+    type ForgeProject={awardId:string;developerId:string;startTick:number;completionTick:number;postedDrawCents:number;postedInterestCents:number;proForma:{loan:number;interestCarry:number;scheduleTicks:number;delayTicks:number}};
+    type ForgeSave={clock:{tick:number};developmentMarket:{commitments:{awardId:string;developerId:string;awardTick:number;completionTick:number}[]};developmentFinance:{projects:ForgeProject[]};realEstate:{owners:{ownerId:string;cash:number;constructionDebtCents:number}[];balances:Record<string,number>}};
+    const completionTargets=(project:ForgeProject)=>{
+      const loanCents=Math.round(project.proForma.loan*100);
+      const interestCents=Math.min(loanCents,Math.max(0,Math.round(project.proForma.interestCarry*100)));
+      return {drawCents:loanCents-interestCents,interestCents};
+    };
+    const progressDrawTarget=(project:ForgeProject,tick:number)=>{
+      const schedule=project.proForma.scheduleTicks;
+      const fraction=schedule<=0?(tick>=project.startTick?1:0):Math.max(0,Math.min(1,(tick-project.startTick)/schedule));
+      return Math.round(completionTargets(project).drawCents*fraction);
+    };
+    const midBuild=save.developmentFinance.projects.find((project)=>completionTargets(project as unknown as ForgeProject).drawCents>progressDrawTarget(project as unknown as ForgeProject,save.clock.tick))!;
+    assert.ok(midBuild,'a live mid-build project carries the commitment fields to forge');
+    assert.ok(midBuild.postedDrawCents+midBuild.postedInterestCents>0,'the live project has posted balances');
+    const clonedProject=(forged:ForgeSave)=>forged.developmentFinance.projects.find((project)=>project.awardId===midBuild.awardId)!;
+    const assertCommitment=(forged:ForgeSave)=>forged.developmentMarket.commitments.find((commitment)=>commitment.awardId===midBuild.awardId)!;
+    assert.ok(assertCommitment(save as unknown as ForgeSave),'the project is live: its award has a developer-market commitment');
+    // The untouched save hydrates, so each rejection below is the named cross-check.
+    assert.doesNotThrow(()=>hydrateCore(structuredClone(save)));
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      clonedProject(forged).startTick+=1;
+      assert.throws(()=>hydrateCore(forged),/startTick .*does not match commitment awardTick/);
+    }
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      clonedProject(forged).completionTick+=1;
+      assert.throws(()=>hydrateCore(forged),/completionTick .*does not match commitment completionTick/);
+    }
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      clonedProject(forged).proForma.scheduleTicks+=1;
+      assert.throws(()=>hydrateCore(forged),/scheduleTicks .*does not match completionTick - startTick/);
+    }
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      clonedProject(forged).developerId='developer:forged';
+      assert.throws(()=>hydrateCore(forged),/developerId .*does not match commitment developerId/);
+    }
+    {
+      const forged=structuredClone(save) as unknown as ForgeSave;
+      forged.realEstate.owners=forged.realEstate.owners.filter((owner)=>owner.ownerId!==midBuild.developerId);
+      assert.throws(()=>hydrateCore(forged),/construction finance developer .* is not a real estate owner/);
+    }
+  });
+
+  test('7R.6 a boom-delayed live project whose completion runs past its commitment by delayTicks hydrates',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(200);
+    const save=serializeCore(core);
+    type ForgeProject={awardId:string;developerId:string;startTick:number;completionTick:number;postedDrawCents:number;postedInterestCents:number;proForma:{loan:number;interestCarry:number;scheduleTicks:number;delayTicks:number}};
+    type ForgeSave={developmentFinance:{projects:ForgeProject[]};realEstate:{owners:{ownerId:string;cash:number;constructionDebtCents:number}[];balances:Record<string,number>}};
+    const forged=structuredClone(save) as unknown as ForgeSave;
+    const project=forged.developmentFinance.projects.find((item)=>item.postedDrawCents+item.postedInterestCents>0)!;
+    assert.ok(project,'a posted live project can be re-based onto a delayed schedule');
+    // Re-base the project exactly as a boom underwrite would have: the pro forma schedule
+    // and the project completion stretch by delayTicks past the commitment completion,
+    // and the posted balances are the new schedule's targets at the most recent pass.
+    const loanCents=Math.round(project.proForma.loan*100);
+    const interestCents=Math.min(loanCents,Math.max(0,Math.round(project.proForma.interestCarry*100)));
+    const drawCents=loanCents-interestCents;
+    project.proForma.delayTicks+=17;
+    project.proForma.scheduleTicks+=17;
+    project.completionTick+=17;
+    const fraction=Math.max(0,Math.min(1,(200-project.startTick)/project.proForma.scheduleTicks));
+    const newDraw=Math.round(drawCents*fraction);
+    const newInterest=Math.round(interestCents*fraction*fraction);
+    const owner=forged.realEstate.owners.find((item)=>item.ownerId===project.developerId)!;
+    owner.cash+=newDraw-project.postedDrawCents;
+    owner.constructionDebtCents+=(newDraw-project.postedDrawCents)+(newInterest-project.postedInterestCents);
+    forged.realEstate.balances.lenders=(forged.realEstate.balances.lenders??0)-(newDraw-project.postedDrawCents);
+    project.postedDrawCents=newDraw; project.postedInterestCents=newInterest;
+    const restored=hydrateCore(forged);
+    assert.deepEqual(restored.developmentFinance.snapshot().projects.find((item)=>item.awardId===project.awardId),project,'the delayed project hydrates with its re-based schedule intact');
+    assert.equal(restored.realEstate.ownerView(project.developerId)?.constructionDebtCents,owner.constructionDebtCents);
+  });
+
   test('7R.6 failing ledger and book restores are atomic',()=>{
     const registry=new RealEstateRegistry();
     registry.drawDevelopmentLoan('developer:a',500);
