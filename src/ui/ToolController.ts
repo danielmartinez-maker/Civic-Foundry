@@ -11,7 +11,7 @@ export type ToolId =
   | 'zone-residential' | 'zone-commercial' | 'zone-industrial'
   | 'power' | 'water' | 'landfill'
   | 'service-fire' | 'service-police' | 'service-clinic' | 'service-hospital' | 'service-school' | 'service-landfill' | 'service-recycling'
-  | 'transit-stop' | 'transit-metro-station'
+  | 'transit-stop' | 'transit-metro-station' | 'transit-bus-depot' | 'transit-rail-yard'
   | 'traffic-signal'
   | 'bulldoze';
 
@@ -65,6 +65,10 @@ export class ToolController {
       const type = this.activeTool === 'transit-metro-station' ? 'metro_station' : 'surface_stop';
       const result = core.transit.placeStop(type, x, y, core.treasury);
       return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'transit stop placement failed' };
+    }
+    if (this.activeTool === 'transit-bus-depot' || this.activeTool === 'transit-rail-yard') {
+      const result = core.placeTransitDepot(this.activeTool === 'transit-rail-yard' ? 'rail_yard' : 'bus_depot', x, y);
+      return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'depot placement failed' };
     }
     const utility = utilityType(this.activeTool);
     if (utility) {

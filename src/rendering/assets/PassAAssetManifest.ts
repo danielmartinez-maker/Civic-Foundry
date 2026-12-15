@@ -65,7 +65,7 @@ const constructionEntries: AssetManifestEntry[] = intensities.flatMap((intensity
   }),
 );
 
-const civicTypes = ['fire_station', 'police_station', 'clinic', 'elementary_school', 'landfill', 'recycling_center', 'hospital'] as const;
+const civicTypes = ['fire_station', 'police_station', 'clinic', 'elementary_school', 'landfill', 'recycling_center', 'hospital', 'bus_depot', 'rail_yard'] as const;
 const civicEntries: AssetManifestEntry[] = civicTypes.map((type, index) => ({
   assetId: `civic_${type}_01_o0`, variantKey: `civic_${type}_01`, atlasId: 'civic',
   sourceRect: { x: index * 128, y: 0, width: 128, height: 192 },

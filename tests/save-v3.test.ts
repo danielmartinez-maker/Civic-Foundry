@@ -56,7 +56,7 @@ test('current Save V9 round-trips authoritative city and active traffic state', 
   const core = managedCore();
   assert.ok(core.traffic.activeVehicles.length > 0);
   const save = serializeCore(core);
-  assert.equal(save.saveVersion, 11);
+  assert.equal(save.saveVersion, 12);
   const hydrated = hydrateCore(JSON.parse(JSON.stringify(save)));
   assert.deepEqual(serializeCore(hydrated), save);
 });

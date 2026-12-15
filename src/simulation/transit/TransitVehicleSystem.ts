@@ -23,6 +23,8 @@ export type TransitVehicleEvent = Readonly<{
   type: 'boarded' | 'passenger_completed' | 'run_completed' | 'run_failed';
   vehicleId: string; lineId: string; weight?: number; fareRevenue?: number; delayTicks?: number;
 }>;
+/** 5R.3: called once a vehicle has boarded at a stop; returns extra holding ticks. */
+export type TransitStopHook = (vehicle: TransitVehicle, line: TransitLine, stopId: string, tick: number, leftBehindWeight: number) => number;
 const CARDINAL = [[0,-1],[1,0],[0,1],[-1,0]] as const;
 const SURFACE_LOAD: Readonly<Record<Exclude<TransitMode,'metro'>, number>> = Object.freeze({ bus: 2, brt: 3, tram: 4 });
 
@@ -62,7 +64,7 @@ export class TransitVehicleSystem {
     return result;
   }
 
-  step(tick: number, network: TransitNetworkSystem, queues: PassengerQueueSystem, graph: TransportationGraph, pathfinding: PathfindingSystem, roadTravelTime: (edge: TransportationEdge) => number): TransitVehicleEvent[] {
+  step(tick: number, network: TransitNetworkSystem, queues: PassengerQueueSystem, graph: TransportationGraph, pathfinding: PathfindingSystem, roadTravelTime: (edge: TransportationEdge) => number, stopHook?: TransitStopHook): TransitVehicleEvent[] {
     const events: TransitVehicleEvent[] = [];
     for (const v of [...this.vehicles.values()].sort((a,b)=>a.id.localeCompare(b.id))) {
       v.inServiceTicks++;
@@ -70,7 +72,7 @@ export class TransitVehicleSystem {
       if (!line || !line.enabled || line.stopIds.length < 2) { this.fail(v, line, queues, tick, events); continue; }
       if (v.state === 'dwell') {
         if (!v.stopServiced) {
-          const complete = this.serviceStop(v, line, queues, tick, events);
+          const complete = this.serviceStop(v, line, queues, tick, events, stopHook);
           if (complete) { this.vehicles.delete(v.id); continue; }
         }
         if (v.dwellRemainingTicks > 0) { v.dwellRemainingTicks--; continue; }
@@ -92,7 +94,7 @@ export class TransitVehicleSystem {
     return events;
   }
 
-  private serviceStop(v: MutableVehicle, line: TransitLine, queues: PassengerQueueSystem, tick: number, events: TransitVehicleEvent[]): boolean {
+  private serviceStop(v: MutableVehicle, line: TransitLine, queues: PassengerQueueSystem, tick: number, events: TransitVehicleEvent[], stopHook?: TransitStopHook): boolean {
     const currentStopId = line.stopIds[v.stopIndex]; if (!currentStopId) return true;
     const alight = queues.alight(v.onboard, currentStopId); v.onboard = alight.continuing;
     for (const cohort of alight.alighted) if (!queues.enqueueNextTransfer(cohort, tick)) events.push({ type:'passenger_completed', vehicleId:v.id, lineId:v.lineId, weight:cohort.travelerWeight });
@@ -103,7 +105,9 @@ export class TransitVehicleSystem {
     const remainingCapacity = Math.max(0, v.capacity - v.onboard.reduce((sum,c)=>sum+c.travelerWeight,0));
     const boarded = queues.board(currentStopId, line.id, v.directionKey, remainingCapacity); v.onboard.push(...boarded.boarded);
     if (boarded.boardedWeight > 0) events.push({ type:'boarded', vehicleId:v.id, lineId:v.lineId, weight:boarded.boardedWeight, fareRevenue:boarded.boardedWeight * line.fare });
-    v.stopServiced = true; v.dwellRemainingTicks = TRANSIT_MODE_DEFINITIONS[v.mode].dwellTicks; return false;
+    v.stopServiced = true; v.dwellRemainingTicks = TRANSIT_MODE_DEFINITIONS[v.mode].dwellTicks;
+    if (stopHook) { const hold = stopHook(this.copy(v), line, currentStopId, tick, boarded.leftBehindWeight); if (Number.isFinite(hold) && hold > 0) v.dwellRemainingTicks += Math.floor(hold); }
+    return false;
   }
 
   private prepareNextSegment(v: MutableVehicle, line: TransitLine, network: TransitNetworkSystem, graph: TransportationGraph, pathfinding: PathfindingSystem, roadTravelTime: (edge: TransportationEdge)=>number, tick: number): boolean {

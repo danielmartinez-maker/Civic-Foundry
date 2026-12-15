@@ -58,7 +58,7 @@ def main() -> None:
         page.wait_for_function("() => !!window.__civicApp")
 
         assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
-        assert page.locator(".eyebrow").inner_text() == "Civic Institutions"
+        assert page.locator(".eyebrow").inner_text() == "Mobility & Transit"
         assert page.locator('[data-testid="save"]').inner_text().strip().upper() == "SAVE"
         # Detail panels live in the HUD drawer; open Economy, check it, then close the drawer.
         assert not page.locator('[data-testid="economy-panel"]').is_visible()
@@ -117,8 +117,8 @@ def main() -> None:
         saved_raw = page.evaluate("() => localStorage.getItem('civic-foundry-save-v7')")
         assert saved_raw
         saved_obj = json.loads(saved_raw)
-        assert saved_obj["saveVersion"] == 11
-        assert saved_obj["gameVersion"] == "0.11.0-civic-institutions"
+        assert saved_obj["saveVersion"] == 12
+        assert saved_obj["gameVersion"] == "0.12.0-mobility-transit"
         assert len(saved_obj["economyDomain"]["firms"]["firms"]) > 0
         assert len(saved_obj["economyDomain"]["freightVehicles"]["vehicles"]) > 0
 
@@ -150,7 +150,7 @@ def main() -> None:
         assert restored["roads"] == setup["roads"]
         assert restored["activeFirms"] == setup["activeFirms"]
         assert restored["freight"] == setup["freight"]
-        assert restored["saveVersion"] == 11
+        assert restored["saveVersion"] == 12
 
         page.screenshot(path=str(SCREENSHOT), full_page=True)
         assert SCREENSHOT.is_file() and SCREENSHOT.stat().st_size > 20_000

@@ -1,11 +1,52 @@
-# Save Format — V11
+# Save Format — V12
 
 Current canonical persistence envelope:
 
-- `saveVersion: 11`
-- `gameVersion: "0.11.0-civic-institutions"`
+- `saveVersion: 12`
+- `gameVersion: "0.12.0-mobility-transit"`
 
-Save V11 is the Civic Institutions (4R) format. It is the complete V10 envelope plus one authoritative `civicInstitutions` field. Save V10 remains the explicit Transportation 3R format.
+Save V12 is the Mobility & Transit (5R) format. It is the complete V11 envelope plus one authoritative `transitFleet` field. Save V11 remains the explicit Civic Institutions (4R) format.
+
+## Mobility & Transit V12 additions
+
+```ts
+transitFleet: {
+  contractCapacity: number                      // units the regional contract operator lends (6, or more after migration)
+  nextDepotId: number
+  nextUnitId: number
+  depots: Array<{ id, type: 'bus_depot' | 'rail_yard', x, y }>
+  units: Array<{
+    id: string
+    depotId: string                             // a placed depot, or 'depot:regional' for a contract unit
+    lineId: string
+    mode: TransitMode
+    condition: number                           // 0..100; wears 0.02 per tick in service
+    state: 'ready' | 'in_service' | 'awaiting_bay' | 'maintenance'
+    remainingTicks: number                      // maintenance ticks left
+    vehicleId: string | null                    // the running vehicle, exactly when in service
+    serviceStartTick: number
+  }>
+  runs: Array<{ vehicleId, unitId, lineId, slotTick, departedTick }>  // the timetable slot each running vehicle serves
+  schedules: Array<{
+    lineId: string
+    pendingSlots: number[]                      // timetable slots still waiting for a free unit
+    scheduledRuns, missedSlots, lateDepartures, departureLatenessTicks, unitShortTicks: number
+    arrivals, onTimeArrivals, arrivalLatenessTicks, bunchedArrivals, holdTicks: number
+    leftBehindWeight: number                    // passengers a full vehicle could not board
+    unitShortfall: number                       // units the line wants but no depot or contract can store
+  }>
+  lastArrivals: Array<{ key: 'lineId|direction|stopIndex', tick }>  // headway reference for bunching and holding
+}
+```
+
+- **Dispatch.** A timetable slot departs only when a ready unit of the line with condition of at least 25 is free. Otherwise it waits and leaves late. A slot older than one headway is missed. Lateness therefore carries from run to run when a round trip outlasts the headway.
+- **Holding.** An on-time vehicle that reaches a stop less than half a headway after the previous one is held for up to 12 ticks. A late vehicle runs on.
+- **Fleet.** Units are procured into the first depot with free storage for the mode. A bus depot stores 12 bus, BRT or tram units and a rail yard 8 metro units, each with 2 maintenance bays. When no depot has room, the contract operator supplies a unit at 1.5× operating cost. Idle contract units move to a city depot once one has room. A unit below condition 60 waits for a free bay and spends 120 ticks in maintenance.
+- **Validation.** A unit at an unknown depot, a running unit without a run (or the reverse), a run whose vehicle does not exist, a running vehicle without a unit, or a depot on a road, building, service, stop or unbuildable cell fails the load.
+
+### V11 → V12 migration
+
+Loading V11 or older gives the contract operator enough capacity for every existing line's fleet limit (and at least its 6 units). Vehicles already on the road finish their runs as contract units. Existing transit lines therefore become valid timetabled service plans without losing a run.
 
 ## Civic Institutions V11 additions
 

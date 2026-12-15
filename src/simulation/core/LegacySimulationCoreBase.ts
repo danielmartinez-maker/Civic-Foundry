@@ -293,7 +293,8 @@ export class LegacySimulationCore {
         this.buildings.getAt(x, y) !== undefined ||
         this.utilities
           .listFacilities()
-          .some((facility) => facility.x === x && facility.y === y),
+          .some((facility) => facility.x === x && facility.y === y) ||
+        this.extraOccupantAt(x, y),
     );
     this.serviceDemand = new ServiceDemandSystem();
     this.serviceAccessibility = new ServiceAccessibilitySystem();
@@ -311,7 +312,8 @@ export class LegacySimulationCore {
         this.utilities
           .listFacilities()
           .some((facility) => facility.x === x && facility.y === y) ||
-        this.services.getAt(x, y) !== undefined,
+        this.services.getAt(x, y) !== undefined ||
+        this.extraOccupantAt(x, y),
     );
     this.personTrips = new PersonTripSystem(this.tripGeneration);
     this.mobility = new MobilityScheduler();
@@ -422,7 +424,8 @@ export class LegacySimulationCore {
     if (
       this.buildings.getAt(x, y) ||
       this.services.getAt(x, y) ||
-      this.transit.getStopAt(x, y)
+      this.transit.getStopAt(x, y) ||
+      this.extraOccupantAt(x, y)
     ) {
       return { ok: false, cost: 0, reason: "cell occupied" };
     }
@@ -1456,8 +1459,18 @@ export class LegacySimulationCore {
         .listFacilities()
         .some((facility) => facility.x === x && facility.y === y) ||
       this.services.getAt(x, y) !== undefined ||
-      this.transit.getStopAt(x, y) !== undefined
+      this.transit.getStopAt(x, y) !== undefined ||
+      this.extraOccupantAt(x, y)
     );
+  }
+
+  /** Live-core occupants (5R depots) the V7 oracle does not have. */
+  protected extraOccupantAt(_x: number, _y: number): boolean {
+    return false;
+  }
+
+  protected extraOccupantCells(): readonly CellCoord[] {
+    return [];
   }
 
   private roadRemovalWouldStrandOccupant(x: number, y: number): boolean {
@@ -1470,6 +1483,7 @@ export class LegacySimulationCore {
         .listFacilities()
         .map((item) => ({ x: item.x, y: item.y })),
       ...this.transit.listStops().map((item) => ({ x: item.x, y: item.y })),
+      ...this.extraOccupantCells(),
     ];
     for (const occupant of occupants) {
       const adjacent = CARDINAL.map(([dx, dy]) => ({

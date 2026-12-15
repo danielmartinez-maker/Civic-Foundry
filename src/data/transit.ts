@@ -36,3 +36,35 @@ export const TRANSIT_LIMITS = Object.freeze({
   minFare: 0,
   maxFare: 20,
 });
+
+// ---- 5R.4 depots and fleet. Depots store real vehicle units and own maintenance
+// bays; a regional contract operator covers early service at a cost premium.
+export type TransitDepotType = 'bus_depot' | 'rail_yard';
+
+export type TransitDepotDefinition = Readonly<{
+  id: TransitDepotType;
+  label: string;
+  modes: readonly TransitMode[];
+  storage: number;
+  maintenanceBays: number;
+  constructionCost: number;
+}>;
+
+export const TRANSIT_DEPOT_DEFINITIONS: Readonly<Record<TransitDepotType, TransitDepotDefinition>> = Object.freeze({
+  bus_depot: Object.freeze({ id: 'bus_depot', label: 'Bus Depot', modes: Object.freeze(['bus', 'brt', 'tram'] as const), storage: 12, maintenanceBays: 2, constructionCost: 12_000 }),
+  rail_yard: Object.freeze({ id: 'rail_yard', label: 'Rail Yard', modes: Object.freeze(['metro'] as const), storage: 8, maintenanceBays: 2, constructionCost: 40_000 }),
+});
+
+export const TRANSIT_FLEET_RULES = Object.freeze({
+  /** Units the regional contract operator lends a city with no depot of its own. */
+  contractUnits: 6,
+  contractMaintenanceBays: 2,
+  contractCostMultiplier: 1.5,
+  /** Condition lost per tick in service (a 200-tick round trip costs 4 points). */
+  wearPerServiceTick: 0.02,
+  maintenanceThreshold: 60,
+  minDispatchCondition: 25,
+  maintenanceTicks: 120,
+  onTimeToleranceTicks: 5,
+  maxHoldTicks: 12,
+});

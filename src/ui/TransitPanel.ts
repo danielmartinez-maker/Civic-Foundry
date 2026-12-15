@@ -19,6 +19,15 @@ export type TransitPanelLineState = Readonly<{
   operatingCost: number;
   fareRevenue: number;
   costRecovery: number;
+  /** 5R fleet and timetable status (owned units, contract units, lateness). */
+  units: number;
+  contractUnits: number;
+  unitsInMaintenance: number;
+  unitShortfall: number;
+  onTimeShare: number;
+  lateDepartures: number;
+  missedSlots: number;
+  bunchedArrivals: number;
 }>;
 
 export type TransitPanelState = Readonly<{
@@ -33,6 +42,7 @@ export type TransitPanelState = Readonly<{
 export function collectTransitPanelState(core: SimulationCore): TransitPanelState {
   const lines = core.transit.listLines().map((line): TransitPanelLineState => {
     const operations = core.mobility.operations.snapshotLineWithVehicles(line.id, core.mobility.vehicles);
+    const fleet = core.transitFleet.lineView(line.id);
     return Object.freeze({
       id: line.id,
       name: line.name,
@@ -48,6 +58,14 @@ export function collectTransitPanelState(core: SimulationCore): TransitPanelStat
       operatingCost: operations.operatingCost,
       fareRevenue: operations.fareRevenue,
       costRecovery: operations.costRecovery,
+      units: fleet.units,
+      contractUnits: fleet.contractUnits,
+      unitsInMaintenance: fleet.inMaintenance,
+      unitShortfall: fleet.shortfall,
+      onTimeShare: fleet.onTimeShare,
+      lateDepartures: fleet.lateDepartures,
+      missedSlots: fleet.missedSlots,
+      bunchedArrivals: fleet.bunchedArrivals,
     });
   });
   const queueSnapshot = core.mobility.passengers.snapshot();

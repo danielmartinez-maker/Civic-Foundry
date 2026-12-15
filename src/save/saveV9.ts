@@ -9,6 +9,7 @@ import type { IntersectionControlSnapshot } from '../simulation/traffic/Intersec
 import type { ParkingAuthoritySnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
+import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -485,5 +486,68 @@ export function hydrateCoreV11(input: unknown): SimulationCore {
     gameVersion: "0.10.0-transportation-3r",
   });
   core.civicInstitutions.restore(civicInstitutions);
+  return core;
+}
+
+// ---- Save V12: 5R Mobility & Transit 2.0 (depots, fleet units, timetables).
+export type SaveV12 = Omit<SaveV11, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 12;
+    gameVersion: "0.12.0-mobility-transit";
+    transitFleet: TransitFleetSnapshot;
+  }>;
+
+export function serializeCoreV12(
+  core: SimulationCore,
+  baseV11: SaveV11 = serializeCoreV11(core),
+): SaveV12 {
+  return Object.freeze({
+    ...baseV11,
+    saveVersion: 12,
+    gameVersion: "0.12.0-mobility-transit",
+    transitFleet: core.transitFleet.snapshot(),
+  });
+}
+
+/**
+ * Loads V12, or migrates any older save: the regional contract operator takes
+ * over every existing line's fleet (with capacity for all of it), and vehicles
+ * already on the road finish their runs as contract units, so V7 transit lines
+ * become valid timetabled service plans without losing a run.
+ */
+export function hydrateCoreV12(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 12) {
+    const migrated = hydrateCoreV11(input);
+    const operations = migrated.mobility.operations;
+    migrated.transitFleet.adoptLegacyFleet(
+      migrated.transit.listLines(),
+      (lineId) => operations.fleetLimit(lineId),
+      migrated.mobility.vehicles.listVehicles(),
+    );
+    return migrated;
+  }
+  if (input.gameVersion !== "0.12.0-mobility-transit")
+    throw new Error("invalid V12 game version");
+  if (!isRecord(input.transitFleet))
+    throw new Error("transitFleet must be an object");
+  const save = input as unknown as SaveV12;
+  const { transitFleet, ...withoutFleet } = save;
+  const core = hydrateCoreV11({
+    ...withoutFleet,
+    saveVersion: 11,
+    gameVersion: "0.11.0-civic-institutions",
+  });
+  core.transitFleet.restore(transitFleet);
+  for (const depot of core.transitFleet.listDepots()) {
+    if (
+      !core.terrain.isBuildable(depot.x, depot.y) ||
+      core.roads.has(depot.x, depot.y) ||
+      core.buildings.getAt(depot.x, depot.y) ||
+      core.services.getAt(depot.x, depot.y) ||
+      core.transit.getStopAt(depot.x, depot.y)
+    )
+      throw new Error(`V12 transit depot occupies an invalid cell: ${depot.id}`);
+  }
+  core.transitFleet.assertBoundTo(core.mobility.vehicles.listVehicles());
   return core;
 }

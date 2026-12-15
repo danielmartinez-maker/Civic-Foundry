@@ -61,7 +61,7 @@ export function renderFirmInspection(firm: FirmInspectionDto): string {
 }
 
 export type Inspection = Readonly<{
-  kind: 'road' | 'building' | 'utility' | 'service' | 'transit-stop' | 'transit-line' | 'transit-vehicle' | 'terrain';
+  kind: 'road' | 'building' | 'utility' | 'service' | 'transit-stop' | 'transit-depot' | 'transit-line' | 'transit-vehicle' | 'terrain';
   title: string;
   lines: readonly string[];
 }>;
@@ -88,6 +88,24 @@ function roadTransportLines(core: SimulationCore, x: number, y: number): string[
 }
 
 export function inspectCell(core: SimulationCore, x: number, y: number): Inspection {
+  const depot = core.transitFleet.getDepotAt(x, y);
+  const depotView = depot ? core.transitFleet.depotView(depot.id) : undefined;
+  if (depotView) {
+    const units = core.transitFleet.listUnits().filter((unit) => unit.depotId === depotView.id);
+    const lineNames = [...new Set(units.map((unit) => core.transit.getLine(unit.lineId)?.name ?? unit.lineId))].sort();
+    return {
+      kind: 'transit-depot',
+      title: depotView.label,
+      lines: [
+        `ID: ${depotView.id}`,
+        `Stored units: ${depotView.units}/${depotView.storage}`,
+        `In service: ${units.filter((unit) => unit.state === 'in_service').length} · ready: ${units.filter((unit) => unit.state === 'ready').length}`,
+        `Maintenance bays: ${depotView.inMaintenance}/${depotView.maintenanceBays} busy${depotView.awaitingBay > 0 ? ` · ${depotView.awaitingBay} waiting for a bay` : ''}`,
+        `Mean fleet condition: ${units.length > 0 ? Math.round(units.reduce((sum, unit) => sum + unit.condition, 0) / units.length) : 100}%`,
+        `Lines served: ${lineNames.length > 0 ? lineNames.join(', ') : 'none yet'}`,
+      ],
+    };
+  }
   const transitStop = core.transit.getStopAt(x, y);
   if (transitStop) {
     const servedLines = core.transit.listLines().filter((line) => line.stopIds.includes(transitStop.id));

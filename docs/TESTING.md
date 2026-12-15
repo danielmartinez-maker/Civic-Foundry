@@ -182,14 +182,29 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
-## Save V11 and 4R acceptance
+## Save V12 and 5R acceptance
 
 Current default persistence is:
 
 ```text
-saveVersion: 11
-gameVersion: 0.11.0-civic-institutions
+saveVersion: 12
+gameVersion: 0.12.0-mobility-transit
 ```
+
+The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:
+
+- owned units cap departures; a short headway queues slots late and then misses them, and does not create vehicles;
+- the contract operator is finite, and a depot adds storage and takes idle units off the contract premium;
+- timetable lateness carries from run to run through a single unit, and two runs of the same city are identical;
+- passenger weight is conserved through fleet-limited partial boarding;
+- wear sends units to maintenance bays, and they return restored;
+- headway holding holds a bunched on-time vehicle and lets a late one run on;
+- depots need road frontage, block other uses and are paid from the treasury;
+- Save V12 round-trips fleet state exactly and continues identically;
+- V11 saves migrate existing lines to contract-operated service plans;
+- forged fleet state is rejected.
+
+## Save V11 and 4R acceptance
 
 Tests in `tests/save-v9.test.ts` require an exact V11 round-trip of `civicInstitutions`, identical continuation after load, rejection of forged records, and V10 → V11 migration that keeps every facility and seeds it fully staffed.
 

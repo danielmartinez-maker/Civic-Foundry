@@ -25,6 +25,7 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
   const buildings = core.buildings.list();
   const services = core.services.listFacilities();
   const utilities = core.utilities.listFacilities();
+  const depots = core.transitFleet.listDepots();
   const roads = core.roads.list();
 
   for (const building of buildings) {
@@ -81,6 +82,19 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
     });
   }
 
+  for (const depot of depots) {
+    const rotated = rotateWorldPoint(depot.x, depot.y, size, turn);
+    const entry = selectStableVariantEntry(depot.id, assets.query({ category: 'civic', subcategory: depot.type }), turn);
+    commands.push({
+      key: `depot:${depot.id}`,
+      assetId: entry?.assetId ?? `civic_${depot.type}_01`,
+      x: depot.x, y: depot.y,
+      depth: makeDepthKey('objects', rotated.x, rotated.y, 0, depot.id),
+      fallback: { kind: 'block', style: 'civic', height: 28 },
+      label: depot.type === 'rail_yard' ? 'RY' : 'BD',
+    });
+  }
+
   // 3R road props: intersection control at junctions, crash scenes on blocked segments.
   const markers = core.transportation3R.transportMarkers();
   const crashCells = new Set(markers.crashes.map((crash) => `${crash.x},${crash.y}`));
@@ -109,7 +123,7 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
   }
 
   const occupied = new Set<string>();
-  for (const item of [...buildings, ...services, ...utilities, ...roads]) occupied.add(`${item.x},${item.y}`);
+  for (const item of [...buildings, ...services, ...utilities, ...depots, ...roads]) occupied.add(`${item.x},${item.y}`);
   const trees = assets.query({ category: 'vegetation', subcategory: 'large' });
   for (let y = 0; y < size.height; y += 1) {
     for (let x = 0; x < size.width; x += 1) {
@@ -145,6 +159,7 @@ export function staticSceneSignature(core: SimulationCore, turn: QuarterTurn): s
   }
   for (const facility of core.services.listFacilities()) parts.push(`s${facility.id},${facility.type},${facility.x},${facility.y}`);
   for (const facility of core.utilities.listFacilities()) parts.push(`u${facility.id},${facility.type},${facility.x},${facility.y}`);
+  for (const depot of core.transitFleet.listDepots()) parts.push(`d${depot.id},${depot.type},${depot.x},${depot.y}`);
   const markers = core.transportation3R.transportMarkers();
   for (const junction of markers.junctions) parts.push(`j${junction.x},${junction.y},${junction.control}`);
   for (const crash of markers.crashes) parts.push(`k${crash.id}`);

@@ -68,7 +68,11 @@
 
 **Save V8** — World Foundation persistence envelope.
 
-**Save V11** — current persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
+**Save V11** — Civic Institutions persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
+
+**Save V12** — current persistence envelope (`saveVersion: 12`, `gameVersion: 0.12.0-mobility-transit`): Save V11 plus `transitFleet` depots, vehicle units and timetabled runs.
+
+**Transit depot** — a bus depot or rail yard (5R) that stores a line's owned vehicle units and maintains them in bays; without one, a contract operator lends a few units at a cost premium.
 
 **Civic institution** — a service facility run as an operating institution (4R): its output depends on hired staff, building condition and fleet condition, not just funding.
 
