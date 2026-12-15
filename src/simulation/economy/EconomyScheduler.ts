@@ -45,6 +45,9 @@ export class EconomyScheduler{
   constructor(seed:number){this.firms=new FirmSystem(seed);this.employment=this.employmentSystem.evaluate(0,0);}
   /** 6R.3: live-only firm accounts. The frozen V7 oracle never installs one. */
   setAccountsPolicy(policy:FirmAccountsPolicy|null):void{this.accountsPolicy=policy;}
+  private laborPolicy:Pick<LaborMarketSystem,'allocateDetailed'>|null=null;
+  /** 6R.4: live-only skill-matched labor market. The frozen V7 oracle keeps the homogeneous pool. */
+  setLaborPolicy(policy:Pick<LaborMarketSystem,'allocateDetailed'>|null):void{this.laborPolicy=policy;}
 
   tick(input:EconomyTickInputs):EconomyDomainSnapshot{
     // Gateways rebuild when the network revision changes. Callers may key this to a persisted
@@ -92,7 +95,7 @@ export class EconomyScheduler{
       if(update.status==='closed'){this.accountsPolicy?.close(firm.id);this.cleanupClosedFirm(firm.id);this.businessClosures++;this.financials.delete(firm.id);}else this.financials.set(firm.id,this.blankFinancials());
     }
   }
-  private allocateLabor(input:EconomyTickInputs):void{const allocation=this.labor.allocateDetailed(this.firms.list(),input.population,{accessibility:input.personAccessibility,utilityRatio:input.utilityRatio});for(const firm of this.firms.list()){const filled=allocation.filledByFirm[firm.id]??0;if(firm.status==='operating'||firm.status==='distressed')this.firms.update(firm.id,{filledJobs:filled,vacancies:Math.max(0,firm.jobCapacity-filled)});}this.employment=allocation.snapshot;}
+  private allocateLabor(input:EconomyTickInputs):void{const allocation=(this.laborPolicy??this.labor).allocateDetailed(this.firms.list(),input.population,{accessibility:input.personAccessibility,utilityRatio:input.utilityRatio,tick:input.tick});for(const firm of this.firms.list()){const filled=allocation.filledByFirm[firm.id]??0;if(firm.status==='operating'||firm.status==='distressed')this.firms.update(firm.id,{filledJobs:filled,vacancies:Math.max(0,firm.jobCapacity-filled)});}this.employment=allocation.snapshot;}
   private runProduction(input:EconomyTickInputs):void{for(const firm of this.firms.list().filter(f=>f.status==='operating'||f.status==='distressed')){const result=this.production.runFirmCycle(firm,this.inventories,{utilityRatio:input.utilityRatio,serviceRatio:input.serviceRatio,localDemand:input.localDemand});const acc=this.accrual(firm.id);acc.wageCost+=firm.filledJobs*ECONOMY_PRICES.wagePerJob;acc.utilityCost+=firm.filledJobs*ECONOMY_PRICES.utilityPerJob*(2-Math.max(0,Math.min(1,input.utilityRatio)));acc.shortagePenalty+=result.lostOutputFromInputShortage*2;if(firm.archetype==='retail_local'){const revenue=result.soldConsumerGoods*ECONOMY_PRICES.consumer_goods;this.retailSales+=revenue;acc.revenue+=revenue;}else if(firm.archetype==='wholesale_logistics')this.wholesaleThroughput+=result.throughput;else this.industrialOutput+=result.throughput;this.financials.set(firm.id,acc);}}
   private createExportOrders(input:EconomyTickInputs):void{
     const gateways=this.trade.listGateways().filter(gateway=>gateway.exportCapacity>0);if(gateways.length===0)return;
@@ -268,6 +271,11 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     this.writtenOff += account.debt;
     if (account.cash > 0) this.transfer(account, 'households', account.cash);
     this.accounts.delete(firmId);
+  }
+
+  /** The sector a firm's account is in, or the stable transitional mapping before it has one. */
+  sectorOf(firm: Firm): SectorId {
+    return this.accounts.get(firm.id)?.sector ?? sectorForFirm(firm.id, firm.archetype);
   }
 
   /** Opens zero-balance accounts for active firms and winds up accounts of firms that are gone. */

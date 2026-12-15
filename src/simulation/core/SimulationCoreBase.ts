@@ -76,6 +76,7 @@ import type {
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
 import { TransitFleetSystem } from "../transit/TransitOperationsSystem.ts";
 import { FirmAccountsSystem } from "../economy/EconomyScheduler.ts";
+import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSystem.ts";
 
 /** 5R.2 traveler utility: income sets car ownership and how much money weighs against time. */
 export const TRAVELER_RULES = Object.freeze({
@@ -211,6 +212,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly transitFleet: TransitFleetSystem;
   /** 6R.3: sector firm accounts and the economic ledger they post to. */
   readonly firmAccounts: FirmAccountsSystem;
+  /** 6R.4: workers matched to jobs by skill, occupation and commuting range. */
+  readonly skilledLabor: SkilledLaborMarket;
 
   constructor(options: SimulationCoreOptions = {}) {
     const hydration = activeHydrationOverride();
@@ -305,6 +308,15 @@ export class SimulationCore extends LegacySimulationCore {
     this.mobility.operations.setFleetPolicy(this.transitFleet);
     this.firmAccounts = new FirmAccountsSystem();
     this.economyDomain.setAccountsPolicy(this.firmAccounts);
+    this.skilledLabor = new SkilledLaborMarket({
+      pools: () => this.residencePools(),
+      firmCell: (firm) => {
+        const building = this.buildings.getById(firm.buildingId);
+        return building ? { x: building.x, y: building.y } : undefined;
+      },
+      sectorOf: (firm) => this.firmAccounts.sectorOf(firm),
+    });
+    this.economyDomain.setLaborPolicy(this.skilledLabor);
     this.world = world;
     this.parcelGeneration = new ParcelGenerationSystem();
     this.cadastre = new CadastralGraph();
@@ -717,6 +729,22 @@ export class SimulationCore extends LegacySimulationCore {
     byBuilding: Map<string, Record<"lower" | "middle" | "upper", number>>;
     city: Record<"lower" | "middle" | "upper", number>;
   } | null = null;
+
+  /** Residents housed in each building by income band, summed in canonical order. */
+  private residencePools(): ResidencePool[] {
+    const pools = new Map<string, { id: string; x: number | null; y: number | null; lower: number; middle: number; upper: number }>();
+    const allocations = [...this.housingRelocation.snapshotState().allocations].sort(
+      (a, b) => a.buildingId.localeCompare(b.buildingId) || a.band.localeCompare(b.band) || a.tenure.localeCompare(b.tenure),
+    );
+    for (const allocation of allocations) {
+      const building = this.buildings.getById(allocation.buildingId);
+      if (!building || allocation.residents <= 0) continue;
+      const pool = pools.get(building.id) ?? { id: building.id, x: building.x, y: building.y, lower: 0, middle: 0, upper: 0 };
+      pool[allocation.band] += allocation.residents;
+      pools.set(building.id, pool);
+    }
+    return [...pools.values()];
+  }
 
   private originIncomeMix(
     buildingId: string,

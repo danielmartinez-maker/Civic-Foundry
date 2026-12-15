@@ -191,7 +191,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - insolvency closes a firm and its debt is written off, while stock on hand secures working capital;
 - a live city keeps one balanced account per active firm, and the V7 oracle has no accounts;
 - Save V13 round-trips and continues identically, V12 migrates with zero balances, and unbalanced, mis-sectored or orphaned accounts are rejected;
-- the economy panel lists sectors and ledger totals.
+- the economy panel lists sectors and ledger totals;
+- skilled labor never exceeds the workers of a skill or the jobs of a tier, overqualified workers fill jobs below their skill but never above it, workers beyond commuting range are not hired, and the V7 oracle keeps its single labor pool.
 
 ## Save V12 and 5R acceptance
 

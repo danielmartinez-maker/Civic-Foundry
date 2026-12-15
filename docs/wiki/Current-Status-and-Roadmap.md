@@ -84,7 +84,9 @@ Still to come: taxi, trolleybus, tram and rail service variants, ferries, and st
 - Firm accounts (6R.3): each firm keeps cash, debt and a profit-and-loss statement. Postings are double-entry transfers in integer cents to households, landlords, utilities, lenders, the municipality and the region, so money is conserved by construction. Lenders finance losses up to a credit limit of six payroll cycles plus the value of the firm's stock. Past that limit the firm is insolvent and closes.
 - Save V13 migrates existing firms with zero balances and no invented history.
 
-Still to come: labor by skill, occupation and location (6R.4), entrepreneurship (6R.5) and supplier choice by delivered cost (6R.6).
+- Labor market (6R.4): workers come from the homes of each income band as low-, mid- and high-skill labor. They fill jobs at or below their skill within a 40-cell commute, nearest homes first. Open jobs are reported as skill shortages or as out of commuting range.
+
+Still to come: entrepreneurship (6R.5) and supplier choice by delivered cost (6R.6).
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for signal timing and per-street curb regulation.
 

@@ -20,7 +20,14 @@ Urban Fabric 2.0 already supplies canonical parcel/building/property foundations
 
   Agriculture is gateway supply. Healthcare and education are civic institutions. Finance, professional services, software and culture are catalogued for the office-firm slice.
 - **Firm accounts.** `FirmAccountsSystem` gives each firm cash, debt and a profit-and-loss statement. Every lifecycle cycle it posts the firm's accruals as double-entry transfers in integer cents to households, landlords, utilities, lenders, the municipality and the region. The ledger therefore always sums to zero. Lenders finance negative cash. A firm whose debt passes its credit limit (six payroll cycles plus the value of its stock) is insolvent and closes.
-- **Compatibility.** Only the live core keeps firm accounts. The V7 oracle is unchanged. V12 saves migrate with zero balances.
+- **Labor by skill, occupation and location (6R.4).** `SkilledLaborMarket` replaces the single labor pool in the live core. The workforce, still half the population scaled by access and utilities, is split into pools by the buildings people live in. Lower, middle and upper income bands supply low-, mid- and high-skill workers.
+  - Each firm's jobs are split by its sector's skill mix.
+  - Workers fill jobs at or below their own skill, within 40 cells of home, nearest homes first.
+  - Allocation never exceeds a pool's workers or a firm's jobs.
+  - Open jobs are reported as skill shortages or as out of commuting range.
+  - Each sector belongs to an occupation group (sales & service, production, logistics, professional, care & education).
+  - Clearing is a pure function of saved state, so no save change is needed.
+- **Compatibility.** Only the live core keeps firm accounts and the skilled labor market. The V7 oracle is unchanged. V12 saves migrate with zero balances.
 
 ## Economy 2.0 target
 

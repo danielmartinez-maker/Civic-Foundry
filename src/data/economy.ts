@@ -102,3 +102,23 @@ export const FIRM_ACCOUNT_RULES = Object.freeze({
 });
 export const LEDGER_ACCOUNTS = Object.freeze(['households', 'landlords', 'utilities', 'lenders', 'municipal', 'region'] as const);
 export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number] | `firm:${string}`;
+
+// ---- 6R.4 labor market: skills, occupations and commuting.
+export type SkillTier = 'low' | 'mid' | 'high';
+export const SKILL_TIERS: readonly SkillTier[] = Object.freeze(['low', 'mid', 'high']);
+export type Occupation = 'sales_service' | 'production' | 'logistics' | 'professional' | 'care_education';
+export const OCCUPATIONS: readonly Occupation[] = Object.freeze(['sales_service', 'production', 'logistics', 'professional', 'care_education']);
+export const OCCUPATION_LABELS: Readonly<Record<Occupation, string>> = Object.freeze({ sales_service: 'Sales & service', production: 'Production', logistics: 'Logistics', professional: 'Professional', care_education: 'Care & education' });
+export const SECTOR_OCCUPATION: Readonly<Record<SectorId, Occupation>> = Object.freeze({
+  agriculture_extractive: 'production', food_processing: 'production', construction_materials: 'production', steel_metals: 'production', machinery: 'production', automotive: 'production',
+  logistics_warehousing: 'logistics', wholesale: 'logistics', retail: 'sales_service', hospitality: 'sales_service', culture_entertainment: 'sales_service',
+  finance: 'professional', professional_services: 'professional', software_technology: 'professional', healthcare: 'care_education', education: 'care_education',
+});
+export const LABOR_RULES = Object.freeze({
+  /** Workers commute at most this many cells (Manhattan) from home to a job. */
+  maxCommuteCells: 40,
+  /** Household income band → the skill tier its workers supply. */
+  skillByBand: Object.freeze({ lower: 'low', middle: 'mid', upper: 'high' } as const),
+  /** Job tier → the worker tiers qualified for it: a worker may take a job at or below their skill, never above it. */
+  substitution: Object.freeze({ low: ['low', 'mid', 'high'], mid: ['mid', 'high'], high: ['high'] }) as Readonly<Record<SkillTier, readonly SkillTier[]>>,
+});
