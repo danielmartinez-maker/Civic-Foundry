@@ -63,7 +63,7 @@ import {
 } from "../services/ServiceDemandSystem.ts";
 import { ServiceAccessibilitySystem } from "../services/ServiceAccessibilitySystem.ts";
 import { ServiceDispatchSystem } from "../services/ServiceDispatchSystem.ts";
-import { ServiceVehicleSystem } from "../services/ServiceVehicleSystem.ts";
+import { ServiceVehicleSystem, type ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
 import { IncidentSystem } from "../services/IncidentSystem.ts";
 import { WasteCollectionSystem } from "../services/WasteCollectionSystem.ts";
 import {
@@ -617,6 +617,19 @@ export class LegacySimulationCore {
   /** 4R hook: the V7 oracle keeps funding-only services. */
   protected advanceCivicInstitutions(): void {}
 
+  /** 4R hook: completed service trips (e.g. ambulance hand-offs); none in the V7 oracle. */
+  protected afterServiceVehicleEvents(_events: readonly ServiceVehicleEvent[]): void {}
+
+  /** 4R hook: the medical outcome score the neighborhood model reads. */
+  protected healthcareOutcomeScore(): number {
+    return this.incidents.recentOutcomeScore("medical");
+  }
+
+  /** 4R hook: per-school education quality from class size; the V7 oracle has none. */
+  protected schoolQualityModel(): ((schoolId: string, enrolled: number) => number) | undefined {
+    return undefined;
+  }
+
   private runLegacyV7Tick(): void {
     this.refreshTransportationGraph();
     this.prepareTransportationRouting();
@@ -631,6 +644,7 @@ export class LegacySimulationCore {
       this.clock.tick,
     );
     this.serviceDispatch.applyVehicleEvents(serviceEvents, this.clock.tick);
+    this.afterServiceVehicleEvents(serviceEvents);
     this.wasteCollection.applyJobs(
       this.serviceDispatch.listJobs(),
       this.services,
@@ -850,13 +864,14 @@ export class LegacySimulationCore {
       this.transportationGraph,
       this.pathfinding,
       (edge) => this.roadTravelTime(edge),
+      this.schoolQualityModel(),
     );
     this.neighborhoodSnapshot = this.neighborhoodQuality.evaluate(occupied, {
       accessByBuilding: this.serviceAccessByBuilding,
       incidentOutcome: {
         fire: this.incidents.recentOutcomeScore("fire"),
         police: this.incidents.recentOutcomeScore("police"),
-        healthcare: this.incidents.recentOutcomeScore("medical"),
+        healthcare: this.healthcareOutcomeScore(),
       },
       wasteByBuilding,
     });

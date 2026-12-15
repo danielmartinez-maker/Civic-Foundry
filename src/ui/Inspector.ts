@@ -13,6 +13,24 @@ const FACILITY_LIMIT_COPY = Object.freeze({
   fleet: 'vehicles off the road, raise funding or hire crews',
 });
 
+function institutionLines(
+  core: SimulationCore,
+  facility: NonNullable<ReturnType<SimulationCore['services']['getAt']>>,
+  operations: ReturnType<SimulationCore['civicInstitutions']['view']>,
+): string[] {
+  if (facility.department === 'healthcare') {
+    const intake = core.civicInstitutions.intakeView(facility);
+    const wait = Math.round(core.civicInstitutions.healthcareTotals().recentWaitTicks);
+    return [`Beds: ${intake.occupiedBeds} of ${intake.beds} staffed beds in use`, `Intake: ${intake.waitingPatients} waiting · typical wait ${wait} ticks`];
+  }
+  if (operations.classrooms > 0) {
+    const pupils = Math.round(core.education.enrolledAt(facility.id));
+    const classSize = operations.teachers > 0 ? Math.round(pupils / operations.teachers) : 0;
+    return [`Classrooms: ${operations.teachers} of ${operations.classrooms} have a teacher`, `Pupils: ${pupils} · average class ${classSize} (24 is ideal)`];
+  }
+  return [];
+}
+
 export type FirmInspectionDto = Readonly<{
   id: string; archetype: string; status: string; filledJobs: number; jobCapacity: number; vacancies: number; throughput?: number;
   inputShortage: number; logisticsCost: number; operatingMargin: number; cashHealth: number; distressReason?: string;
@@ -194,6 +212,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Active vehicles: ${operations.vehiclesInService} of ${operations.fleetSize} in service`,
         `Building condition: ${Math.round(operations.condition)}%${operations.fleetSize > 0 ? ` · fleet ${Math.round(operations.fleetCondition)}%` : ''}`,
         `Bottleneck: ${FACILITY_LIMIT_COPY[operations.limitingFactor]}`,
+        ...institutionLines(core, serviceFacility, operations),
         `Open jobs: ${openJobs}${waitingJobs > 0 ? ` · ${waitingJobs} waiting citywide` : ''}`,
         `Operating cost: $${Math.round(definition.monthlyOperatingCost * core.services.getFunding(serviceFacility.department) / 100).toLocaleString()}`,
       ],

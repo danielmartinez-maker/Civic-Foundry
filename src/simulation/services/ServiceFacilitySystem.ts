@@ -191,14 +191,40 @@ export type FacilityOperationsRecord = Readonly<{
   fleetCondition: number;
 }>;
 
+/** Patients occupying staffed beds until their release tick (4R.2). */
+export type HealthcareStay = Readonly<{ facilityId: string; patients: number; releaseTick: number }>;
+/** Patients waiting at intake for a free staffed bed, in arrival order. */
+export type HealthcareWaiting = Readonly<{ facilityId: string; patients: number; arrivedTick: number; stayTicks: number }>;
+
+export type HealthcareIntakeSnapshot = Readonly<{
+  stays: readonly HealthcareStay[];
+  waiting: readonly HealthcareWaiting[];
+  /** Patients admitted to a bed since the city began. */
+  admitted: number;
+  /** Patients who gave up after waiting the maximum intake time. */
+  turnedAway: number;
+  /** Moving average of intake wait, in ticks. */
+  recentWaitTicks: number;
+}>;
+
 export type CivicInstitutionsSnapshot = Readonly<{
   lastShiftTick: number;
   facilities: readonly FacilityOperationsRecord[];
+  /** Absent in V11 saves written before healthcare intake; treated as empty. */
+  healthcare?: HealthcareIntakeSnapshot;
 }>;
 
 export type CivicLaborPool = Readonly<{
   /** Unemployed residents the city could hire. */
   unemployedResidents: number;
+  /** Residents who generate walk-in patients; omitted means none. */
+  residents?: number;
+}>;
+
+export type HealthcareIntakeView = Readonly<{
+  beds: number;
+  occupiedBeds: number;
+  waitingPatients: number;
 }>;
 
 export type FacilityOperationsView = Readonly<{
@@ -214,6 +240,9 @@ export type FacilityOperationsView = Readonly<{
   physicalCapacity: number;
   effectiveness: number;
   limitingFactor: "staff" | "condition" | "fleet" | "none";
+  /** Schools only: classrooms in the building and teachers to staff them (0 elsewhere). */
+  classrooms: number;
+  teachers: number;
 }>;
 
 /** Operations advance once per shift; staffing and condition move gradually. */
@@ -226,6 +255,18 @@ const CONDITION_DECAY_PER_SHIFT = 0.6;
 const FLEET_DECAY_PER_SHIFT = 0.8;
 const MAINTENANCE_PER_SHIFT_AT_FULL_FUNDING = 0.75;
 const FLEET_OUT_OF_SERVICE_CONDITION = 40;
+/** Schools: a classroom is designed for 24 pupils and can be crowded up to 32. */
+export const DESIGN_CLASS_SIZE = 24;
+export const MAX_CLASS_SIZE = 32;
+/** Healthcare intake. */
+const WALK_INS_PER_RESIDENT_PER_SHIFT = 0.003;
+const WALK_IN_STAY_TICKS = 50;
+const AMBULANCE_STAY_BASE_TICKS = 100;
+const AMBULANCE_STAY_SEVERITY_TICKS = 200;
+export const MAX_INTAKE_WAIT_TICKS = 240;
+const INTAKE_WAIT_SMOOTHING = 0.1;
+/** Waits at or above this many ticks halve the healthcare outcome score. */
+const INTAKE_WAIT_OUTCOME_TICKS = 120;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -253,6 +294,11 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
   private readonly viewCache = new Map<string, FacilityOperationsView>();
   private readonly departmentCache = new Map<ServiceDepartment, number | null>();
   private cacheRevision = -1;
+  private stays: HealthcareStay[] = [];
+  private waiting: HealthcareWaiting[] = [];
+  private admitted = 0;
+  private turnedAway = 0;
+  private recentWaitTicks = 0;
 
   constructor(facilities: ServiceFacilitySystem) {
     this.facilities = facilities;
@@ -281,6 +327,8 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
       if (!this.records.has(facility.id)) this.records.set(facility.id, openingRecord(facility));
     }
     for (const id of [...this.records.keys()]) if (!live.has(id)) this.records.delete(id);
+    if (this.stays.some((stay) => !live.has(stay.facilityId))) this.stays = this.stays.filter((stay) => live.has(stay.facilityId));
+    if (this.waiting.some((group) => !live.has(group.facilityId))) this.waiting = this.waiting.filter((group) => live.has(group.facilityId));
     this.invalidate();
   }
 
@@ -342,6 +390,7 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
       this.records.set(facility.id, Object.freeze({ facilityId: facility.id, staff, condition, fleetCondition }));
     }
     this.invalidate();
+    this.arriveWalkIns(tick, labor.residents ?? 0);
     return true;
   }
 
@@ -370,6 +419,15 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
       const outOfService = record.fleetCondition < FLEET_OUT_OF_SERVICE_CONDITION ? Math.ceil(fleetSize / 2) : 0;
       vehiclesInService = clamp(Math.min(fleetSize - outOfService, crewed), 0, fleetSize);
     }
+    let classrooms = 0;
+    let teachers = 0;
+    let effectiveCapacity = definition.baseCapacity * effectiveness;
+    if (definition.studentCapacity > 0) {
+      // A classroom needs a teacher; seats are classrooms with teachers, crowded up to the maximum class size.
+      classrooms = Math.ceil(definition.studentCapacity / DESIGN_CLASS_SIZE);
+      teachers = Math.min(classrooms, Math.floor((record.staff * classrooms) / Math.max(1, definition.staffingRequired) + 1e-9));
+      effectiveCapacity = teachers * MAX_CLASS_SIZE * conditionFactor;
+    }
     const limits: Array<[FacilityOperationsView["limitingFactor"], number]> = [
       ["staff", staffingRatio],
       ["condition", conditionFactor],
@@ -386,9 +444,11 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
       vehiclesInService,
       fleetSize,
       physicalCapacity: definition.baseCapacity,
-      effectiveCapacity: round3(definition.baseCapacity * effectiveness),
+      effectiveCapacity: round3(effectiveCapacity),
       effectiveness,
       limitingFactor: worst[1] >= 0.999 ? "none" : worst[0],
+      classrooms,
+      teachers,
     });
   }
 
@@ -422,11 +482,123 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
     return clamp(views.reduce((sum, value) => sum + value, 0) / views.length, 0.35, MAX_STAFF_RATIO);
   }
 
+  /**
+   * Education quality for one school (4R.3): 1 at the design class size, falling
+   * to 0.75 when every teacher has a full class of the maximum size.
+   */
+  schoolQuality(facility: ServiceFacility, enrolled: number): number {
+    const view = this.view(facility);
+    if (view.teachers <= 0 || enrolled <= 0) return 1;
+    const classSize = enrolled / view.teachers;
+    const crowding = clamp((classSize - DESIGN_CLASS_SIZE) / (MAX_CLASS_SIZE - DESIGN_CLASS_SIZE), 0, 1);
+    return round3(1 - 0.25 * crowding);
+  }
+
+  /** Ambulance intake (4R.2): a patient delivered to its healthcare facility waits for a staffed bed. */
+  admitAmbulancePatient(facilityId: string, tick: number, severity: number): boolean {
+    const facility = this.facilities.getFacility(facilityId);
+    if (!facility || facility.department !== "healthcare") return false;
+    const stayTicks = Math.round(AMBULANCE_STAY_BASE_TICKS + AMBULANCE_STAY_SEVERITY_TICKS * clamp(severity, 0, 1));
+    this.waiting.push(Object.freeze({ facilityId, patients: 1, arrivedTick: tick, stayTicks }));
+    return true;
+  }
+
+  /** Walk-in patients arrive each shift in proportion to residents, shared by physical bed count. */
+  private arriveWalkIns(tick: number, residents: number): void {
+    const total = Math.floor(Math.max(0, residents) * WALK_INS_PER_RESIDENT_PER_SHIFT);
+    if (total <= 0) return;
+    const facilities = this.facilities.listFacilities().filter((facility) => facility.department === "healthcare");
+    const capacity = facilities.reduce((sum, facility) => sum + SERVICE_DEFINITIONS[facility.type].baseCapacity, 0);
+    if (capacity <= 0) return;
+    const shares = facilities.map((facility) => {
+      const raw = (total * SERVICE_DEFINITIONS[facility.type].baseCapacity) / capacity;
+      return { facility, base: Math.floor(raw), remainder: raw - Math.floor(raw) };
+    });
+    let left = total - shares.reduce((sum, share) => sum + share.base, 0);
+    for (const share of [...shares].sort((a, b) => b.remainder - a.remainder || a.facility.id.localeCompare(b.facility.id))) {
+      if (left <= 0) break;
+      share.base++;
+      left--;
+    }
+    for (const share of shares)
+      if (share.base > 0)
+        this.waiting.push(Object.freeze({ facilityId: share.facility.id, patients: share.base, arrivedTick: tick, stayTicks: WALK_IN_STAY_TICKS }));
+  }
+
+  /** Discharges finished stays and admits waiting patients, first come first served, into free staffed beds. */
+  advanceIntake(tick: number): void {
+    if (this.stays.length === 0 && this.waiting.length === 0) return;
+    if (this.stays.some((stay) => stay.releaseTick <= tick)) this.stays = this.stays.filter((stay) => stay.releaseTick > tick);
+    if (this.waiting.length === 0) return;
+    const occupied = new Map<string, number>();
+    for (const stay of this.stays) occupied.set(stay.facilityId, (occupied.get(stay.facilityId) ?? 0) + stay.patients);
+    const beds = new Map<string, number>();
+    const stillWaiting: HealthcareWaiting[] = [];
+    for (const group of this.waiting) {
+      const waited = tick - group.arrivedTick;
+      if (!beds.has(group.facilityId)) {
+        const facility = this.facilities.getFacility(group.facilityId);
+        beds.set(group.facilityId, facility ? Math.floor(this.view(facility).effectiveCapacity + 1e-9) : 0);
+      }
+      const free = beds.get(group.facilityId)! - (occupied.get(group.facilityId) ?? 0);
+      const admitNow = Math.min(group.patients, Math.max(0, free));
+      if (admitNow > 0) {
+        this.stays.push(Object.freeze({ facilityId: group.facilityId, patients: admitNow, releaseTick: tick + group.stayTicks }));
+        occupied.set(group.facilityId, (occupied.get(group.facilityId) ?? 0) + admitNow);
+        this.admitted += admitNow;
+        this.recordWait(waited);
+      }
+      const remaining = group.patients - admitNow;
+      if (remaining <= 0) continue;
+      if (waited >= MAX_INTAKE_WAIT_TICKS) {
+        this.turnedAway += remaining;
+        this.recordWait(MAX_INTAKE_WAIT_TICKS);
+        continue;
+      }
+      stillWaiting.push(admitNow > 0 ? Object.freeze({ ...group, patients: remaining }) : group);
+    }
+    this.waiting = stillWaiting;
+  }
+
+  private recordWait(ticks: number): void {
+    this.recentWaitTicks = round3(this.recentWaitTicks + (ticks - this.recentWaitTicks) * INTAKE_WAIT_SMOOTHING);
+  }
+
+  intakeView(facility: ServiceFacility): HealthcareIntakeView {
+    let occupiedBeds = 0;
+    let waitingPatients = 0;
+    for (const stay of this.stays) if (stay.facilityId === facility.id) occupiedBeds += stay.patients;
+    for (const group of this.waiting) if (group.facilityId === facility.id) waitingPatients += group.patients;
+    const beds = facility.department === "healthcare" ? Math.floor(this.view(facility).effectiveCapacity + 1e-9) : 0;
+    return Object.freeze({ beds, occupiedBeds, waitingPatients });
+  }
+
+  healthcareTotals(): Readonly<{ admitted: number; turnedAway: number; recentWaitTicks: number; waitingPatients: number }> {
+    return Object.freeze({
+      admitted: this.admitted,
+      turnedAway: this.turnedAway,
+      recentWaitTicks: this.recentWaitTicks,
+      waitingPatients: this.waiting.reduce((sum, group) => sum + group.patients, 0),
+    });
+  }
+
+  /** Multiplies the healthcare outcome score: long intake waits cut it by up to half. */
+  healthcareOutcomeFactor(): number {
+    return round3(1 - 0.5 * clamp(this.recentWaitTicks / INTAKE_WAIT_OUTCOME_TICKS, 0, 1));
+  }
+
   snapshot(): CivicInstitutionsSnapshot {
     this.syncFacilities();
     return Object.freeze({
       lastShiftTick: this.lastShiftTick,
       facilities: Object.freeze([...this.records.values()].sort((a, b) => a.facilityId.localeCompare(b.facilityId))),
+      healthcare: Object.freeze({
+        stays: Object.freeze([...this.stays]),
+        waiting: Object.freeze([...this.waiting]),
+        admitted: this.admitted,
+        turnedAway: this.turnedAway,
+        recentWaitTicks: this.recentWaitTicks,
+      }),
     });
   }
 
@@ -443,9 +615,44 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
         if (!Number.isFinite(value) || value < 0 || value > 100) throw new Error(`civic ${label} must be within 0..100`);
       next.set(record.facilityId, Object.freeze({ ...record }));
     }
+    const healthcare = snapshot.healthcare;
+    const healthcareFacility = (id: string): void => {
+      const facility = this.facilities.getFacility(id);
+      if (!facility || facility.department !== "healthcare") throw new Error(`healthcare intake references a non-healthcare facility: ${id}`);
+    };
+    const count = (value: number, label: string): number => {
+      if (!Number.isSafeInteger(value) || value < 0) throw new Error(`healthcare ${label} must be a non-negative integer`);
+      return value;
+    };
+    const stays: HealthcareStay[] = [];
+    const waiting: HealthcareWaiting[] = [];
+    if (healthcare) {
+      for (const stay of healthcare.stays) {
+        healthcareFacility(stay.facilityId);
+        if (count(stay.patients, "patients") === 0) throw new Error("healthcare stay must hold patients");
+        count(stay.releaseTick, "releaseTick");
+        stays.push(Object.freeze({ facilityId: stay.facilityId, patients: stay.patients, releaseTick: stay.releaseTick }));
+      }
+      for (const group of healthcare.waiting) {
+        healthcareFacility(group.facilityId);
+        if (count(group.patients, "patients") === 0) throw new Error("waiting group must hold patients");
+        count(group.arrivedTick, "arrivedTick");
+        count(group.stayTicks, "stayTicks");
+        waiting.push(Object.freeze({ facilityId: group.facilityId, patients: group.patients, arrivedTick: group.arrivedTick, stayTicks: group.stayTicks }));
+      }
+      count(healthcare.admitted, "admitted");
+      count(healthcare.turnedAway, "turnedAway");
+      if (!Number.isFinite(healthcare.recentWaitTicks) || healthcare.recentWaitTicks < 0 || healthcare.recentWaitTicks > MAX_INTAKE_WAIT_TICKS)
+        throw new Error("healthcare recentWaitTicks must be within 0..240");
+    }
     this.records.clear();
     for (const [id, record] of next) this.records.set(id, record);
     this.lastShiftTick = snapshot.lastShiftTick;
+    this.stays = stays;
+    this.waiting = waiting;
+    this.admitted = healthcare?.admitted ?? 0;
+    this.turnedAway = healthcare?.turnedAway ?? 0;
+    this.recentWaitTicks = healthcare?.recentWaitTicks ?? 0;
     this.syncFacilities();
   }
 }

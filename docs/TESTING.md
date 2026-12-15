@@ -200,7 +200,12 @@ Tests in `tests/service-core-integration.test.ts` cover the 4R acceptance criter
 - hiring is limited by the labor pool, the regional allowance and funding;
 - under-funded maintenance wears buildings and fleets and takes vehicles out of service;
 - one crewed unit answers one call, and no unit is assigned to two incidents;
-- hospitals are healthcare institutions with beds, staff and ambulances.
+- hospitals are healthcare institutions with beds, staff and ambulances;
+- patients wait for staffed beds, discharges free beds for the queue, long waits cut the healthcare outcome, and the queue is bounded by the maximum wait;
+- walk-in patients arrive in proportion to residents;
+- school seats need teachers, and crowded classes lower teaching quality.
+
+`tests/save-v9.test.ts` also runs a seeded live city in which an ambulance delivers a patient to a clinic, then checks the V11 intake round-trip, identical continuation, loading a V11 save without intake, and rejection of a stay at a non-healthcare facility.
 
 ## Save V10 acceptance
 

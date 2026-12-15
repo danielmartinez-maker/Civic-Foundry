@@ -234,3 +234,64 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.ok(view.vehiclesInService >= 1);
   });
 }
+
+// ---- 4R.2 healthcare intake and 4R.3 school classrooms.
+{
+  function institutionCity(type: 'clinic' | 'elementary_school', staff: number): { core: SimulationCore; facilityId: string } {
+    const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 23 });
+    core.buildRoad(Array.from({ length: 12 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
+    assert.equal(core.placeServiceFacility(type, 5, 7).ok, true);
+    const facilityId = core.services.listFacilities()[0]!.id;
+    core.civicInstitutions.restore({ lastShiftTick: -1, facilities: [{ facilityId, staff, condition: 100, fleetCondition: 100 }] });
+    return { core, facilityId };
+  }
+
+  test('4R.3: school seats need teachers, and crowded classes lower teaching quality', () => {
+    const seats = (staff: number) => {
+      const { core, facilityId } = institutionCity('elementary_school', staff);
+      const school = core.services.getFacility(facilityId)!;
+      return { view: core.civicInstitutions.view(school), quality: (enrolled: number) => core.civicInstitutions.schoolQuality(school, enrolled) };
+    };
+    assert.equal(seats(0).view.effectiveCapacity, 0, 'no teachers, no seats');
+    const half = seats(6);
+    assert.deepEqual([half.view.classrooms, half.view.teachers, half.view.effectiveCapacity], [5, 2, 64]);
+    const full = seats(12);
+    assert.deepEqual([full.view.teachers, full.view.effectiveCapacity], [5, 160]);
+    assert.equal(full.quality(120), 1, 'design class size of 24');
+    assert.equal(full.quality(160), 0.75, 'every class at the maximum of 32');
+    assert.ok(half.quality(64) < full.quality(64), 'fewer teachers means bigger classes for the same pupils');
+  });
+
+  test('4R.2: patients wait for staffed beds, long waits cut the healthcare outcome, and the queue is bounded', () => {
+    const { core, facilityId } = institutionCity('clinic', 14);
+    const clinic = core.services.getFacility(facilityId)!;
+    assert.equal(core.civicInstitutions.intakeView(clinic).beds, 20);
+    for (let i = 0; i < 25; i++) assert.equal(core.civicInstitutions.admitAmbulancePatient(facilityId, 0, 0), true);
+    core.civicInstitutions.advanceIntake(0);
+    assert.deepEqual(core.civicInstitutions.intakeView(clinic), { beds: 20, occupiedBeds: 20, waitingPatients: 5 });
+    assert.equal(core.civicInstitutions.healthcareOutcomeFactor(), 1);
+    core.civicInstitutions.advanceIntake(100);
+    assert.deepEqual(core.civicInstitutions.intakeView(clinic), { beds: 20, occupiedBeds: 5, waitingPatients: 0 }, 'discharges free beds for the queue');
+    assert.ok(core.civicInstitutions.healthcareTotals().recentWaitTicks > 0);
+    assert.ok(core.civicInstitutions.healthcareOutcomeFactor() < 1);
+
+    const unstaffed = institutionCity('clinic', 0);
+    const empty = unstaffed.core.services.getFacility(unstaffed.facilityId)!;
+    unstaffed.core.civicInstitutions.admitAmbulancePatient(unstaffed.facilityId, 0, 1);
+    unstaffed.core.civicInstitutions.advanceIntake(0);
+    assert.deepEqual(unstaffed.core.civicInstitutions.intakeView(empty), { beds: 0, occupiedBeds: 0, waitingPatients: 1 });
+    unstaffed.core.civicInstitutions.advanceIntake(240);
+    assert.equal(unstaffed.core.civicInstitutions.healthcareTotals().turnedAway, 1, 'patients give up after the maximum wait');
+    assert.equal(unstaffed.core.civicInstitutions.healthcareTotals().waitingPatients, 0);
+    assert.equal(unstaffed.core.civicInstitutions.admitAmbulancePatient('service:missing', 0, 1), false);
+  });
+
+  test('4R.2: walk-in patients arrive each shift in proportion to residents', () => {
+    const { core, facilityId } = institutionCity('clinic', 14);
+    core.civicInstitutions.advance(0, { unemployedResidents: 0, residents: 2000 });
+    const clinic = core.services.getFacility(facilityId)!;
+    assert.equal(core.civicInstitutions.intakeView(clinic).waitingPatients, 6);
+    core.civicInstitutions.advanceIntake(0);
+    assert.equal(core.civicInstitutions.intakeView(clinic).occupiedBeds, 6);
+  });
+}

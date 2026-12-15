@@ -63,6 +63,7 @@ import {
 } from "../transportation/TransportNetworkStore.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
 import { CivicInstitutionSystem } from "../services/ServiceFacilitySystem.ts";
+import type { ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
 import type { TripPurpose } from "../traffic/TripGenerationSystem.ts";
 import { MovementAwareIntersectionAdapter } from "../traffic/IntersectionSystem.ts";
 import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
@@ -523,7 +524,31 @@ export class SimulationCore extends LegacySimulationCore {
   protected override advanceCivicInstitutions(): void {
     this.civicInstitutions.advance(this.clock.tick, {
       unemployedResidents: this.employmentSnapshot.unemployed,
+      residents: this.population.population,
     });
+    this.civicInstitutions.advanceIntake(this.clock.tick);
+  }
+
+  /** An ambulance back at its clinic or hospital hands its patient to intake. */
+  protected override afterServiceVehicleEvents(events: readonly ServiceVehicleEvent[]): void {
+    for (const event of events) {
+      if (event.type !== "completed") continue;
+      const job = this.serviceDispatch.getJob(event.jobId);
+      if (!job || job.type !== "medical_response") continue;
+      const vehicle = this.serviceVehicles.getVehicle(event.vehicleId);
+      if (vehicle) this.civicInstitutions.admitAmbulancePatient(vehicle.facilityId, this.clock.tick, job.severity);
+    }
+  }
+
+  protected override healthcareOutcomeScore(): number {
+    return super.healthcareOutcomeScore() * this.civicInstitutions.healthcareOutcomeFactor();
+  }
+
+  protected override schoolQualityModel(): (schoolId: string, enrolled: number) => number {
+    return (schoolId, enrolled) => {
+      const school = this.services.getFacility(schoolId);
+      return school ? this.civicInstitutions.schoolQuality(school, enrolled) : 1;
+    };
   }
 
   /** The graph is a pure projection of roads, so the persisted road revision identifies it. */

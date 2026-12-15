@@ -475,3 +475,37 @@ test('default save API advances to V11 while explicit V8 remains available', () 
   });
 }
 
+
+// ---- V11 healthcare intake persistence (4R.2).
+test("Save V11 carries healthcare intake; a live ambulance hand-off continues identically after load", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(40, 24), startingFunds: 2_000_000, seed: 77 });
+  core.buildRoad(Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })), "collector");
+  core.buildRoad(Array.from({ length: 24 }, (_, y) => ({ x: 18, y })), "arterial");
+  for (let x = 4; x <= 14; x++) core.paintZone([{ x, y: 11 }], "residential");
+  for (let x = 20; x <= 27; x++) core.paintZone([{ x, y: 11 }], "commercial");
+  for (let x = 28; x <= 36; x++) core.paintZone([{ x, y: 11 }], "industrial");
+  for (const [x, y] of [[6, 13], [10, 13], [14, 13]] as const) core.placeUtility("power", x, y);
+  for (const [x, y] of [[19, 13], [22, 13], [26, 13]] as const) core.placeUtility("water", x, y);
+  for (const [x, y] of [[30, 13], [33, 13], [36, 13]] as const) core.placeUtility("landfill", x, y);
+  assert.equal(core.placeServiceFacility("clinic", 16, 13).ok, true);
+  assert.equal(core.placeServiceFacility("elementary_school", 12, 13).ok, true);
+  core.step(1500);
+  assert.ok(core.civicInstitutions.healthcareTotals().admitted >= 1, "an ambulance delivered a patient to the clinic");
+  const school = core.services.listFacilities().find((facility) => facility.type === "elementary_school")!;
+  assert.ok(core.education.enrolledAt(school.id) > 0);
+
+  const save = serializeCore(core);
+  assert.ok(save.civicInstitutions.healthcare!.stays.length >= 1);
+  const restored = hydrateCore(structuredClone(save));
+  assert.deepEqual(serializeCore(restored), save);
+  core.step(200);
+  restored.step(200);
+  assert.deepEqual(serializeCore(restored), serializeCore(core));
+
+  const legacyV11 = structuredClone(save) as { civicInstitutions: { healthcare?: unknown } };
+  delete legacyV11.civicInstitutions.healthcare;
+  assert.equal(hydrateCore(legacyV11 as typeof save).civicInstitutions.healthcareTotals().admitted, 0, "V11 saves from before intake load empty");
+  const forged = structuredClone(save);
+  (forged.civicInstitutions.healthcare!.stays as unknown as Array<{ facilityId: string }>)[0]!.facilityId = school.id;
+  assert.throws(() => hydrateCore(forged), /non-healthcare/);
+});

@@ -19,6 +19,13 @@ const MAX_SCHOOL_ACCESS_TICKS = 300;
 const clamp01 = (value: number): number => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
 
 export class EducationSystem {
+  private enrollment: ReadonlyMap<string, number> = new Map();
+
+  /** Students enrolled per school at the last evaluation (derived; empty until the first one). */
+  enrolledAt(schoolId: string): number {
+    return this.enrollment.get(schoolId) ?? 0;
+  }
+
   evaluate(
     buildings: readonly Building[],
     eligibleStudents: number,
@@ -26,7 +33,10 @@ export class EducationSystem {
     graph: TransportationGraph,
     pathfinding: PathfindingSystem,
     edgeCost: (edge: TransportationEdge) => number,
+    /** 4R.3: per-school quality from class size; omitted by the V7 oracle. */
+    schoolQuality?: (schoolId: string, enrolled: number) => number,
   ): EducationSnapshot {
+    this.enrollment = new Map();
     const homes = buildings.filter((building) => building.status === 'occupied' && building.zone === 'residential').sort((a, b) => a.id.localeCompare(b.id));
     const students = Math.max(0, Math.round(eligibleStudents));
     if (students === 0) return { eligibleStudents: 0, reachableStudents: 0, enrolledStudents: 0, effectiveSeats: 0, overcrowdedStudents: 0, averageSchoolAccessTicks: 0, educationServiceRatio: 1 };
@@ -76,8 +86,18 @@ export class EducationSystem {
     const averageSchoolAccessTicks = reachableStudents > 0 ? weightedTravel / reachableStudents : 0;
     const coverageRatio = clamp01(enrolledStudents / Math.max(1, students));
     const accessibilityRatio = reachableStudents > 0 ? clamp01(1 - averageSchoolAccessTicks / MAX_SCHOOL_ACCESS_TICKS) * (reachableStudents / students) : 0;
+    const enrollment = new Map<string, number>();
+    let qualityWeighted = 0;
+    for (const school of schools) {
+      const enrolled = Math.max(0, facilities.effectiveCapacity(school.id) - (remainingSeats.get(school.id) ?? 0));
+      if (enrolled <= 1e-9) continue;
+      enrollment.set(school.id, enrolled);
+      if (schoolQuality) qualityWeighted += schoolQuality(school.id, enrolled) * enrolled;
+    }
+    this.enrollment = enrollment;
+    const teachingQuality = schoolQuality && enrolledStudents > 1e-9 ? qualityWeighted / enrolledStudents : 1;
     const fundingEffectiveness = facilities.fundingEffectiveness('education');
-    const educationServiceRatio = clamp01(coverageRatio * accessibilityRatio * fundingEffectiveness);
+    const educationServiceRatio = clamp01(coverageRatio * accessibilityRatio * fundingEffectiveness * teachingQuality);
     return { eligibleStudents: students, reachableStudents, enrolledStudents, effectiveSeats, overcrowdedStudents, averageSchoolAccessTicks, educationServiceRatio };
   }
 

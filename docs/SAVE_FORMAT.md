@@ -18,10 +18,18 @@ civicInstitutions: {
     condition: number                           // building condition, 0..100
     fleetCondition: number                      // vehicle fleet condition, 0..100
   }>
+  healthcare?: {                                // 4R.2 intake; absent in the earliest V11 saves
+    stays: Array<{ facilityId, patients, releaseTick }>          // patients in staffed beds
+    waiting: Array<{ facilityId, patients, arrivedTick, stayTicks }> // intake queue, first come first served
+    admitted: number                            // patients admitted since the city began
+    turnedAway: number                          // patients who left after the 240-tick maximum wait
+    recentWaitTicks: number                     // moving average of intake wait, 0..240
+  }
 }
 ```
 
 - **What is derived, not stored.** Staffing ratio, effective capacity, vehicles in service, department effectiveness and the limiting factor are pure functions of the records and the facility definitions. Hydration rebuilds them.
+- **Healthcare intake.** Stays and waiting groups must name a clinic or hospital, hold at least one patient, and use non-negative integer ticks. A V11 save without `healthcare` loads with an empty intake.
 - **Validation.** A record for an unknown facility, a duplicate record, a negative or fractional headcount, or a condition outside 0..100 fails the load.
 - **Facilities placed since the last shift** have no record yet and run on their opening crew. Serialization writes their opening record, so a save made mid-shift round-trips exactly.
 
