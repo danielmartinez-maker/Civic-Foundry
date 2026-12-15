@@ -268,3 +268,24 @@ FNV-1a and half-away-from-zero scaled integer contract as the world reference.
 
 Non-finite and unsafe scaled values are rejected. This reference does not claim
 native parity or transfer authority.
+
+### Economy reference projection v1
+
+The detached reference projects only the persisted `FirmAccountsSystem` snapshot,
+with separate firm accounts and economic ledger sections. Accounts sort by firm
+ID using JavaScript string order; object keys sort lexicographically. The ledger
+contains named balances, cumulative flows, write-offs and insolvencies. Firm cash
+and named balances together sum to zero. FNV-1a hashes and numeric handling follow
+the existing reference contract. IDs and sector identifiers in this snapshot are
+strings. There are no tick fields or real-valued quantities in this snapshot.
+
+| Field | Decimal places | Rationale |
+| --- | ---: | --- |
+| Cash, debt, statements, cumulative revenue and profit, ledger balances and flows, write-offs | integer | Persisted in cents; safe integers are required. |
+| Account cycles and insolvencies | integer | Discrete counts; safe integers are required. |
+
+A seeded live city with firm settlement was checked against the snapshot. No
+fractional-dollar money fields appear in this authority. `RealEstateRegistry`,
+`PropertyMarkets`, `MortgageBook` and `DevelopmentFinanceBook` are excluded:
+construction finance is being reworked and belongs to a later economy v2 scope.
+This reference does not claim native parity or transfer authority.
