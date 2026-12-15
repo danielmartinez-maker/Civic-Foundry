@@ -628,11 +628,13 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.throws(() => validateCivicInstitutions(input), /landfillUsed .* exceeds landfill capacity 150000/);
   });
 
-  test('4R invariant validator: classroom occupancy above classrooms times the maximum class size is rejected', () => {
+  test('4R invariant validator: enrollment from an earlier evaluation may exceed the current classrooms', () => {
+    // Enrollment is derived at the last education evaluation; a later shift can
+    // remove a classroom before the next one, so this is not a violation.
     const input = corruptedInput();
     const enrollment = input.schoolEnrollment[0]!;
     const schoolView = input.views.find((view) => view.facilityId === enrollment.facilityId)!;
     enrollment.enrolled = schoolView.classrooms * MAX_CLASS_SIZE + 1;
-    assert.throws(() => validateCivicInstitutions(input), /exceeds classroom capacity/);
+    assert.doesNotThrow(() => validateCivicInstitutions(input));
   });
 }

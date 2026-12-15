@@ -906,10 +906,12 @@ const ACTIVE_JOB_STATUSES: ReadonlySet<ServiceJobStatus> = new Set(['assigned', 
  * Pure snapshot validator behind the `civic-institutions-consistent` kernel
  * invariant: one record and view per placed facility, sane staffing and
  * conditions, crews for the vehicles in service, healthcare and waste queue
- * references, no vehicle booked on two active jobs, landfill and classroom
- * bounds, and job/vehicle references to existing records. It deliberately does
- * not bound occupied beds by staffed beds: beds shrink when staffing drops
- * while admitted patients stay until their release tick.
+ * references, no vehicle booked on two active jobs, landfill bounds, school
+ * enrollment references, and job/vehicle references to existing records. It
+ * deliberately does not bound occupied beds by staffed beds (admitted patients
+ * stay until their release tick when staffing drops) nor enrollment by current
+ * classrooms (enrollment is from the last education evaluation, which can
+ * precede a shift that removes a classroom).
  */
 export function validateCivicInstitutions(input: CivicInstitutionsConsistencyInput): void {
   const facilityById = new Map<string, ServiceFacility>();
@@ -1054,8 +1056,5 @@ export function validateCivicInstitutions(input: CivicInstitutionsConsistencyInp
     enrollmentIds.add(enrollment.facilityId);
     if (!Number.isFinite(enrollment.enrolled) || enrollment.enrolled < 0)
       throw new Error(`school enrollment for facility ${enrollment.facilityId} must be a finite non-negative amount`);
-    const capacity = viewById.get(enrollment.facilityId)!.classrooms * MAX_CLASS_SIZE;
-    if (enrollment.enrolled > capacity + 1e-9)
-      throw new Error(`school enrollment ${enrollment.enrolled} exceeds classroom capacity ${capacity} for facility ${enrollment.facilityId}`);
   }
 }
