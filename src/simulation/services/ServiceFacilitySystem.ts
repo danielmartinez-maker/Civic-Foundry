@@ -1,5 +1,6 @@
 import type { TerrainGrid } from '../../world/terrain/TerrainGrid.ts';
 import type { RoadSystem } from '../../world/roads/RoadSystem.ts';
+import type { ServiceJobType } from './ServiceDispatchSystem.ts';
 import type { TreasurySystem } from '../treasury/TreasurySystem.ts';
 import {
   SERVICE_DEFINITIONS,
@@ -258,6 +259,13 @@ const FLEET_OUT_OF_SERVICE_CONDITION = 40;
 /** Schools: a classroom is designed for 24 pupils and can be crowded up to 32. */
 export const DESIGN_CLASS_SIZE = 24;
 export const MAX_CLASS_SIZE = 32;
+/** 4R.4 time on scene at average severity and full strength, by call type. */
+const SCENE_SERVICE_BASE_TICKS: Readonly<Record<ServiceJobType, number>> = Object.freeze({
+  fire_response: 16,
+  police_response: 10,
+  medical_response: 12,
+  garbage_collection: 10,
+});
 /** Healthcare intake. */
 const WALK_INS_PER_RESIDENT_PER_SHIFT = 0.003;
 const WALK_IN_STAY_TICKS = 50;
@@ -492,6 +500,29 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
     const classSize = enrolled / view.teachers;
     const crowding = clamp((classSize - DESIGN_CLASS_SIZE) / (MAX_CLASS_SIZE - DESIGN_CLASS_SIZE), 0, 1);
     return round3(1 - 0.25 * crowding);
+  }
+
+  /**
+   * 4R.4 scene service: time on scene grows with incident severity and shrinks
+   * with the crew's operating effectiveness (staffing and condition).
+   */
+  sceneServiceTicks(facility: ServiceFacility, jobType: ServiceJobType, severity: number): number {
+    // Waste collection keeps its own loading and unloading model (4R.5).
+    if (jobType === "garbage_collection") return SCENE_SERVICE_BASE_TICKS.garbage_collection;
+    const crew = clamp(this.view(facility).effectiveness, 0.5, MAX_STAFF_RATIO);
+    const base = SCENE_SERVICE_BASE_TICKS[jobType];
+    const severityFactor = 0.6 + 0.8 * clamp(severity, 0, 1);
+    return Math.max(3, Math.round((base * severityFactor) / crew));
+  }
+
+  /** 4R.4 resource recovery: restock, clean and refuel at base before the unit is available again. */
+  recoveryTicks(facility: ServiceFacility): number {
+    const definition = SERVICE_DEFINITIONS[facility.type];
+    if (facility.department === "garbage") return 0;
+    const view = this.view(facility);
+    const crew = clamp(view.effectiveness, 0.5, MAX_STAFF_RATIO);
+    const fleet = 0.5 + 0.5 * (view.fleetCondition / 100);
+    return Math.round(definition.dispatchTurnaroundTicks / crew / fleet);
   }
 
   /** Ambulance intake (4R.2): a patient delivered to its healthcare facility waits for a staffed bed. */

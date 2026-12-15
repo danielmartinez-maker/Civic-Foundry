@@ -29,6 +29,7 @@ civicInstitutions: {
 ```
 
 - **What is derived, not stored.** Staffing ratio, effective capacity, vehicles in service, department effectiveness and the limiting factor are pure functions of the records and the facility definitions. Hydration rebuilds them.
+- **Recovering units (4R.4).** A service vehicle restocking at base after a call is stored in the inherited `services.vehicles` list with state `recovering`; `serviceRemainingTicks` holds the ticks left. Older saves never contain it.
 - **Healthcare intake.** Stays and waiting groups must name a clinic or hospital, hold at least one patient, and use non-negative integer ticks. A V11 save without `healthcare` loads with an empty intake.
 - **Validation.** A record for an unknown facility, a duplicate record, a negative or fractional headcount, or a condition outside 0..100 fails the load.
 - **Facilities placed since the last shift** have no record yet and run on their opening crew. Serialization writes their opening record, so a save made mid-shift round-trips exactly.

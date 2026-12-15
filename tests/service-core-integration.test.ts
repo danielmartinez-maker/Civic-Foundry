@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { NeighborhoodQualitySystem } from '../src/simulation/services/NeighborhoodQualitySystem.ts';
@@ -293,5 +294,69 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(core.civicInstitutions.intakeView(clinic).waitingPatients, 6);
     core.civicInstitutions.advanceIntake(0);
     assert.equal(core.civicInstitutions.intakeView(clinic).occupiedBeds, 6);
+  });
+}
+
+// ---- 4R.4 dispatch chain: triage, scene service, transport, resource recovery.
+{
+  function oneEngineCity(staff: number): { core: SimulationCore; stationId: string } {
+    const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 2_000_000, seed: 41 });
+    core.buildRoad(Array.from({ length: 20 }, (_, i) => ({ x: i + 2, y: 8 })), 'local');
+    assert.equal(core.placeServiceFacility('fire_station', 3, 7).ok, true);
+    const stationId = core.services.listFacilities()[0]!.id;
+    core.civicInstitutions.restore({ lastShiftTick: -1, facilities: [{ facilityId: stationId, staff, condition: 100, fleetCondition: 100 }] });
+    core.serviceVehicles.syncFleet(core.services);
+    core.transportationGraph.rebuildIfNeeded(core.roads);
+    return { core, stationId };
+  }
+  const targets = [home('mild', 12, 9), home('severe', 18, 9)];
+  const dispatch = (core: SimulationCore, tick: number) =>
+    core.serviceDispatch.assignWaiting(targets, core.services, core.serviceVehicles, core.transportationGraph, core.pathfinding, (edge) => edge.freeFlowTicks, tick);
+  const runUntil = (core: SimulationCore, from: number, done: () => boolean, limit = 400): number => {
+    for (let tick = from; tick < from + limit; tick++) {
+      const events = core.serviceVehicles.step(core.transportationGraph, core.intersections, core.pathfinding, (edge) => edge.freeFlowTicks, tick);
+      core.serviceDispatch.applyVehicleEvents(events, tick);
+      if (done()) return tick;
+    }
+    throw new Error('chain did not finish');
+  };
+
+  test('4R.4: with one free engine the most severe call is dispatched first', () => {
+    const { core } = oneEngineCity(4);
+    core.serviceDispatch.createJob('fire_response', 'mild', 0, 0.2);
+    core.serviceDispatch.createJob('fire_response', 'severe', 0, 0.9);
+    dispatch(core, 0);
+    const assigned = core.serviceDispatch.listJobs().filter((job) => job.assignedVehicleId);
+    assert.equal(assigned.length, 1);
+    assert.equal(assigned[0]!.targetBuildingId, 'severe');
+  });
+
+  test('4R.4: scene time scales with severity and crew strength; units recover at base before the next call', () => {
+    const { core, stationId } = oneEngineCity(12);
+    const station = core.services.getFacility(stationId)!;
+    const scene = (severity: number) => core.civicInstitutions.sceneServiceTicks(station, 'fire_response', severity);
+    assert.ok(scene(0.9) > scene(0.2));
+    const thin = oneEngineCity(6);
+    assert.ok(thin.core.civicInstitutions.sceneServiceTicks(thin.core.services.getFacility(thin.stationId)!, 'fire_response', 0.9) > scene(0.9), 'a thin crew works a scene longer');
+    assert.ok(thin.core.civicInstitutions.recoveryTicks(thin.core.services.getFacility(thin.stationId)!) > core.civicInstitutions.recoveryTicks(station));
+
+    const jobId = core.serviceDispatch.createJob('fire_response', 'severe', 0, 0.9);
+    dispatch(core, 0);
+    const unit = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
+    let servicingTicks = 0;
+    const completedAt = runUntil(core, 1, () => {
+      if (core.serviceVehicles.getVehicle(unit)!.state === 'servicing') servicingTicks++;
+      return core.serviceDispatch.getJob(jobId)!.status === 'completed';
+    });
+    assert.equal(servicingTicks, scene(0.9));
+    assert.equal(core.serviceVehicles.getVehicle(unit)!.state, 'recovering');
+    assert.equal(core.serviceVehicles.availableVehicleIds(stationId).includes(unit), false, 'a recovering unit cannot be booked');
+    core.serviceVehicles.syncFleet(core.services);
+    assert.equal(core.serviceVehicles.getVehicle(unit)!.state, 'recovering', 'fleet sync does not cut recovery short');
+
+    const restored = hydrateCore(structuredClone(serializeCore(core)));
+    assert.equal(restored.serviceVehicles.getVehicle(unit)!.state, 'recovering', 'recovery persists through a save');
+    const readyAt = runUntil(core, completedAt + 1, () => core.serviceVehicles.getVehicle(unit)!.state === 'idle');
+    assert.equal(readyAt - completedAt, core.civicInstitutions.recoveryTicks(station));
   });
 }

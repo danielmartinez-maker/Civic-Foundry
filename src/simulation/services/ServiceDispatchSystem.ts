@@ -31,6 +31,13 @@ const DEPARTMENT_BY_JOB: Readonly<Record<ServiceJobType, ServiceDepartment>> = O
 });
 
 export class ServiceDispatchSystem {
+  private triage = false;
+
+  /** Severity-first dispatch (4R.4); the V7 oracle dispatches in job order. */
+  setTriage(enabled: boolean): void {
+    this.triage = enabled;
+  }
+
   private readonly jobs = new Map<string, MutableJob>();
   private nextJobId = 1;
 
@@ -70,7 +77,12 @@ export class ServiceDispatchSystem {
     tick: number,
   ): void {
     const byBuilding = new Map(buildings.map((building) => [building.id, building]));
-    for (const job of [...this.jobs.values()].filter((candidate) => candidate.status === 'waiting').sort((a, b) => a.id.localeCompare(b.id))) {
+    const waiting = [...this.jobs.values()].filter((candidate) => candidate.status === 'waiting');
+    // 4R.4 dispatch decision: with triage on, the most severe calls take the free units first.
+    waiting.sort(this.triage
+      ? (a, b) => b.severity - a.severity || a.createdTick - b.createdTick || a.id.localeCompare(b.id)
+      : (a, b) => a.id.localeCompare(b.id));
+    for (const job of waiting) {
       const target = byBuilding.get(job.targetBuildingId);
       if (!target) {
         job.status = 'failed';

@@ -28,7 +28,7 @@ Current milestone status:
 - 2R — Urban Fabric 2.0: **Implemented**
 - Desktop GPU runtime: **Implemented**
 - 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, dynamic routing, generalized cost, parking inventory, crashes, Save V10)
-- 4R — Civic Institutions: **Facility operations implemented** (staffing drawn from the labor pool, building and fleet condition, maintenance budgets, crewed vehicles, hospitals with bed intake and wait times, school classrooms and class sizes, Save V11); dispatch-chain refinements and waste logistics continue
+- 4R — Civic Institutions: **Facility operations implemented** (staffing drawn from the labor pool, building and fleet condition, maintenance budgets, crewed vehicles, an emergency dispatch chain with triage, scene time and unit recovery, hospitals with bed intake and wait times, school classrooms and class sizes, Save V11); waste logistics continue
 - 5R — next major authority replacement
 
 The default persistence envelope remains:

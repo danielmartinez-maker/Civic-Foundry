@@ -203,7 +203,9 @@ Tests in `tests/service-core-integration.test.ts` cover the 4R acceptance criter
 - hospitals are healthcare institutions with beds, staff and ambulances;
 - patients wait for staffed beds, discharges free beds for the queue, long waits cut the healthcare outcome, and the queue is bounded by the maximum wait;
 - walk-in patients arrive in proportion to residents;
-- school seats need teachers, and crowded classes lower teaching quality.
+- school seats need teachers, and crowded classes lower teaching quality;
+- with one free unit the most severe call is dispatched first;
+- time on scene scales with severity and crew strength, and a unit restocks at base for its recovery time before it can be booked again, including across a save.
 
 `tests/save-v9.test.ts` also runs a seeded live city in which an ambulance delivers a patient to a clinic, then checks the V11 intake round-trip, identical continuation, loading a V11 save without intake, and rejection of a stay at a non-healthcare facility.
 

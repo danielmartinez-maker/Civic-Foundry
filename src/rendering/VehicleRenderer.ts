@@ -81,7 +81,7 @@ export function vehicleCommands(core: SimulationCore, assets: AssetQuerySource, 
   }
 
   for (const vehicle of core.serviceVehicles.listVehicles()) {
-    if (vehicle.state === 'idle' || vehicle.state === 'unavailable') continue;
+    if (vehicle.state === 'idle' || vehicle.state === 'unavailable' || vehicle.state === 'recovering') continue;
     const location = locateServiceVehicle(vehicle, graph, travelTicks);
     if (!location) continue;
     const edgeId = vehicle.edgeIds[vehicle.currentEdgeIndex];

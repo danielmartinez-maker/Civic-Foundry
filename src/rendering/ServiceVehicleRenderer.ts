@@ -9,7 +9,7 @@ import type { WorldSize } from './isometric/IsometricProjection.ts';
 export type ServiceVehiclePosition = Readonly<{ x: number; y: number }>;
 
 export function locateServiceVehicle(vehicle: ServiceVehicle, graph: TransportationGraph, travelTicksByEdge: ReadonlyMap<string, number>): ServiceVehiclePosition | null {
-  if (vehicle.state === 'idle' || vehicle.state === 'unavailable') {
+  if (vehicle.state === 'idle' || vehicle.state === 'unavailable' || vehicle.state === 'recovering') {
     const node = vehicle.currentNodeId ? graph.getNode(vehicle.currentNodeId) : undefined;
     return node ? { x: node.x, y: node.y } : null;
   }
@@ -33,7 +33,7 @@ export class ServiceVehicleRenderer {
 
   draw(ctx: CanvasRenderingContext2D, graph: TransportationGraph, vehicles: ServiceVehicleSystem, travelTicksByEdge: ReadonlyMap<string, number>, camera: IsometricCamera, worldSize: WorldSize): void {
     const sourceScale = 0.5 * camera.zoom;
-    for (const vehicle of vehicles.listVehicles().filter((item) => item.state !== 'idle' && item.state !== 'unavailable')) {
+    for (const vehicle of vehicles.listVehicles().filter((item) => item.state !== 'idle' && item.state !== 'unavailable' && item.state !== 'recovering')) {
       const location = locateServiceVehicle(vehicle, graph, travelTicksByEdge); if (!location) continue;
       const edgeId = vehicle.edgeIds[vehicle.currentEdgeIndex]; const edge = edgeId ? graph.getEdge(edgeId) : undefined;
       const from = edge ? graph.getNode(edge.from) : undefined; const to = edge ? graph.getNode(edge.to) : undefined;

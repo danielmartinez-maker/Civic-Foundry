@@ -15,7 +15,17 @@ import type {
 } from "../traffic/TransportationGraph.ts";
 
 export type ServiceVehicleState =
-  "idle" | "outbound" | "servicing" | "returning" | "unavailable";
+  "idle" | "outbound" | "servicing" | "returning" | "recovering" | "unavailable";
+
+/**
+ * 4R.4 dispatch chain, installed by the live core only. Scene service time and
+ * post-call recovery (restock, clean, refuel) come from the incident and the
+ * crew's institution; without a policy the legacy fixed 10-tick scene applies.
+ */
+export type ServiceOperationsPolicy = Readonly<{
+  sceneServiceTicks(vehicle: ServiceVehicle, jobId: string): number;
+  recoveryTicks(vehicle: ServiceVehicle): number;
+}>;
 
 export type ServiceVehicle = Readonly<{
   id: string;
@@ -68,6 +78,11 @@ const isEmergency = (type: ServiceVehicleType): boolean =>
 
 export class ServiceVehicleSystem {
   private readonly vehicles = new Map<string, MutableVehicle>();
+  private operations: ServiceOperationsPolicy | null = null;
+
+  setOperationsPolicy(policy: ServiceOperationsPolicy | null): void {
+    this.operations = policy;
+  }
 
   syncFleet(facilities: ServiceFacilitySystem): void {
     const valid = new Set<string>();
@@ -99,7 +114,7 @@ export class ServiceVehicleSystem {
             homeNodeId: null,
             serviceRemainingTicks: 0,
           });
-        } else if (existing.currentJobId === null) {
+        } else if (existing.currentJobId === null && existing.state !== "recovering") {
           existing.state = shouldBeAvailable ? "idle" : "unavailable";
         }
       }
@@ -216,6 +231,14 @@ export class ServiceVehicleSystem {
     for (const vehicle of [...this.vehicles.values()].sort((a, b) =>
       a.id.localeCompare(b.id),
     )) {
+      if (vehicle.state === "recovering") {
+        vehicle.serviceRemainingTicks--;
+        if (vehicle.serviceRemainingTicks <= 0) {
+          vehicle.serviceRemainingTicks = 0;
+          vehicle.state = "idle";
+        }
+        continue;
+      }
       if (vehicle.state === "servicing") {
         vehicle.serviceRemainingTicks--;
         if (vehicle.serviceRemainingTicks <= 0 && vehicle.currentJobId) {
@@ -354,11 +377,18 @@ export class ServiceVehicleSystem {
       vehicle.currentEdgeIndex = 0;
       vehicle.edgeProgressTicks = 0;
       vehicle.currentNodeId = vehicle.destinationNodeId;
-      vehicle.serviceRemainingTicks = 10;
+      vehicle.serviceRemainingTicks = this.operations
+        ? Math.max(1, Math.round(this.operations.sceneServiceTicks(this.copy(vehicle), jobId)))
+        : 10;
       events.push({ type: "arrived", vehicleId: vehicle.id, jobId });
     } else if (vehicle.state === "returning") {
       events.push({ type: "completed", vehicleId: vehicle.id, jobId });
       this.resetIdle(vehicle);
+      const recovery = this.operations ? Math.max(0, Math.round(this.operations.recoveryTicks(this.copy(vehicle)))) : 0;
+      if (recovery > 0) {
+        vehicle.state = "recovering";
+        vehicle.serviceRemainingTicks = recovery;
+      }
     }
   }
 
