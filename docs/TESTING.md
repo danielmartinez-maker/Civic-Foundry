@@ -182,6 +182,26 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V16 and 7R mortgages acceptance
+
+`tests/economy-integration.test.ts` covers the third 7R slice:
+
+- underwriting:
+  - each band borrows its target loan-to-value;
+  - high loan-to-value loans pay a premium;
+  - debt-to-income caps the payment;
+  - a down payment beyond savings disqualifies the buyer;
+  - a higher rate shrinks the loan;
+  - carrying costs match the V7 1.5% rate;
+- the book:
+  - a buyer turned down gives way to the next band up;
+  - a home no band can finance is bought with cash;
+  - payments amortize the loan, and a loan is fully repaid at the end of its term;
+  - departing owners pay off the newest loans;
+  - the ledger stays at zero cents;
+- forged loans are rejected;
+- a live city finances or pays cash for every home sale, the inspector and housing panel show loans and owner costs, Save V16 round-trips and continues identically, and V15 migrates owners debt-free.
+
 ## Save V15 and 7R markets acceptance
 
 `tests/economy-integration.test.ts` covers the second 7R slice:
@@ -221,8 +241,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 Current default persistence is:
 
 ```text
-saveVersion: 15
-gameVersion: 0.15.0-property-markets
+saveVersion: 16
+gameVersion: 0.16.0-mortgages
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

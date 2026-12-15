@@ -223,6 +223,15 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
           `Posted rent: ${Math.round(listing.rentPremium * 100)}% of appraisal · ${listing.leases} leases signed`,
           `Asking price: $${Math.round(listing.askingPricePerUnit).toLocaleString()} per home · ${listing.sales} sold`,
         );
+      if (listing && stock && stock.states.owner_occupied > 0) {
+        const cost = core.mortgages.ownerCost(building.id, listing.askingPricePerUnit);
+        housingLines.push(
+          cost.loans > 0
+            ? `Mortgages: ${cost.loans} · $${Math.round(cost.outstanding).toLocaleString()} owed · ${(cost.averageRate * 100).toFixed(2)}% average rate`
+            : 'Mortgages: none · homes owned outright',
+          `Owner cost per month: $${Math.round(cost.financing).toLocaleString()} loan · $${Math.round(cost.propertyTax).toLocaleString()} tax · $${Math.round(cost.insurance).toLocaleString()} insurance · $${Math.round(cost.maintenance).toLocaleString()} upkeep`,
+        );
+      }
       housingLines.push(
         `Redevelopment pressure: ${pressure ? pressure.pressure.toFixed(2) : 'n/a'}`,
         `Redevelopment status: ${decision ? decision.reason.replaceAll('-', ' ') : 'not evaluated'}`,

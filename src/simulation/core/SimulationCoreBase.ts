@@ -8,7 +8,7 @@ import type {
   PhysicalDevelopmentContext,
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
-import { PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
+import { MortgageBook, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
 import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
@@ -219,6 +219,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly realEstate = new RealEstateRegistry();
   /** 7R.3/7R.4: landlords' posted rents, home listings and the transaction-based price index. */
   readonly propertyMarkets = new PropertyMarkets();
+  /** 7R.5: household mortgages, underwritten on income, savings and debt service. */
+  readonly mortgages = new MortgageBook();
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -812,7 +814,16 @@ export class SimulationCore extends LegacySimulationCore {
     for (const holding of [...this.propertyMarket.snapshot().holdings].sort((a, b) => a.parcelId.localeCompare(b.parcelId)))
       if (this.realEstate.kindOf(holding.ownerId) === undefined) this.realEstate.registerOwner(holding.ownerId, this.classifyOwner(holding.ownerId));
     this.realEstate.postTransactions(this.propertyMarket.listTransactions(), (ownerId) => this.classifyOwner(ownerId));
-    this.propertyMarkets.clear(this.marketBuildingInputs(), this.clock.tick, this.realEstate);
+    const sales = this.propertyMarkets.clear(this.marketBuildingInputs(), this.clock.tick, this.realEstate);
+    const bands = this.housingRelocationSnapshot.byBand;
+    this.mortgages.cycle({
+      tick: this.clock.tick,
+      marketRate: this.housingTenureSnapshot.marketInterestRate,
+      sales,
+      ownedHomes: new Map(this.residentialUnitStock().map((stock) => [stock.buildingId, stock.states.owner_occupied] as const)),
+      buyerMix: { lower: bands.lower?.ownerResidents ?? 0, middle: bands.middle?.ownerResidents ?? 0, upper: bands.upper?.ownerResidents ?? 0 },
+      ledger: this.realEstate,
+    });
   }
 
   /** The owner of a residential building's parcel, registered if it is not yet. */

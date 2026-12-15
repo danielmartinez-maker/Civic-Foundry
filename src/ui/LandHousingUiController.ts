@@ -80,7 +80,7 @@ export class LandHousingUiController {
       this.app.core.housingRelocationSnapshot,
       this.app.core.redevelopmentPressureSnapshot,
       this.app.core.redevelopmentExecutionSnapshot,
-      { ...this.app.core.realEstate.summary(), units: this.app.core.residentialUnitStock(), owners: this.app.core.realEstate.kindCounts(), markets: this.app.core.propertyMarkets.summary() },
+      { ...this.app.core.realEstate.summary(), units: this.app.core.residentialUnitStock(), owners: this.app.core.realEstate.kindCounts(), markets: this.app.core.propertyMarkets.summary(), mortgages: this.app.core.mortgages.summary() },
     );
   }
 

@@ -76,6 +76,7 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
     firmAccounts: core.firmAccounts.snapshot(),
     realEstate: core.realEstate.snapshot(),
     propertyMarkets: core.propertyMarkets.snapshot(),
+    mortgages: core.mortgages.snapshot(),
   });
 }
 
@@ -142,6 +143,7 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.firmAccounts.restore(checkpoint.firmAccounts);
   core.realEstate.restore(checkpoint.realEstate);
   core.propertyMarkets.restore(checkpoint.propertyMarkets);
+  core.mortgages.restore(checkpoint.mortgages);
   core.developerMarket.restoreState(checkpoint.developerMarket);
   core.setDevelopmentPolicy(checkpoint.developmentPolicy);
   core.restoreHousingState(checkpoint.housingRelocation);
