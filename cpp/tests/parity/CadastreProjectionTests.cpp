@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <memory>
+#include <limits>
 #include <string>
 
 namespace {
@@ -39,4 +40,59 @@ TEST(CadastreProjection, MatchesTypeScriptFixtureHashes) {
             EXPECT_EQ(std::to_string(hash), json_object_get_string(expected_section));
         }
     }
+}
+
+TEST(CadastreProjection, CanonicalizesRingOrientationRotationAndCollinearPoints) {
+    JsonPtr a{json_tokener_parse(R"({"nodes":[],"edges":[],"blocks":[{"id":"b","boundary":[{"x":0,"y":0},{"x":1,"y":0},{"x":2,"y":0},{"x":2,"y":1},{"x":0,"y":1}],"parcelIds":[],"roadEdgeIds":[]}],"parcels":[],"easements":[],"lineage":[]})"), &json_object_put};
+    JsonPtr b{json_tokener_parse(R"({"nodes":[],"edges":[],"blocks":[{"id":"b","boundary":[{"x":2,"y":1},{"x":2,"y":0},{"x":1,"y":0},{"x":0,"y":0},{"x":0,"y":1},{"x":2,"y":1}],"parcelIds":[],"roadEdgeIds":[]}],"parcels":[],"easements":[],"lineage":[]})"), &json_object_put};
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    const auto first = civic::projectCadastre(a.get());
+    const auto second = civic::projectCadastre(b.get());
+    ASSERT_TRUE(first.has_value());
+    ASSERT_TRUE(second.has_value());
+    EXPECT_EQ(*first, *second);
+    EXPECT_NE(first->find(R"({"x":1000000,"y":0})"), std::string::npos);
+}
+
+TEST(CadastreProjection, RejectsDegenerateAndUnsafeRings) {
+    for (const char* boundary : {
+        R"([{"x":0,"y":0},{"x":0,"y":0},{"x":1,"y":1}])",
+        R"([{"x":0,"y":0},{"x":1,"y":1},{"x":2,"y":2}])",
+        R"([{"x":0,"y":0},{"x":1,"y":0},{"x":9007199255,"y":1}])"}) {
+        const std::string snapshot = std::string{R"({"nodes":[],"edges":[],"blocks":[{"id":"b","boundary":)"} + boundary +
+            R"(,"parcelIds":[],"roadEdgeIds":[]}],"parcels":[],"easements":[],"lineage":[]})";
+        JsonPtr input{json_tokener_parse(snapshot.c_str()), &json_object_put};
+        ASSERT_NE(input, nullptr);
+        EXPECT_FALSE(civic::projectCadastre(input.get()).has_value());
+    }
+}
+
+TEST(CadastreProjection, RejectsNonfiniteTicksAndCoordinates) {
+    JsonPtr input{json_tokener_parse(R"({"nodes":[{"id":"n","point":{"x":0,"y":0}}],"edges":[],"blocks":[],"parcels":[],"easements":[],"lineage":[{"id":"e","tick":0,"sourceParcelIds":[],"resultingParcelIds":[]}]})"), &json_object_put};
+    ASSERT_NE(input, nullptr);
+    json_object* lineage = nullptr;
+    ASSERT_TRUE(json_object_object_get_ex(input.get(), "lineage", &lineage));
+    json_object_object_add(json_object_array_get_idx(lineage, 0), "tick", json_object_new_double(std::numeric_limits<double>::infinity()));
+    EXPECT_FALSE(civic::projectCadastre(input.get()).has_value());
+    json_object_object_add(json_object_array_get_idx(lineage, 0), "tick", json_object_new_int(0));
+    json_object* nodes = nullptr;
+    ASSERT_TRUE(json_object_object_get_ex(input.get(), "nodes", &nodes));
+    json_object* coordinates = nullptr;
+    ASSERT_TRUE(json_object_object_get_ex(json_object_array_get_idx(nodes, 0), "point", &coordinates));
+    json_object_object_add(coordinates, "x", json_object_new_double(std::numeric_limits<double>::quiet_NaN()));
+    EXPECT_FALSE(civic::projectCadastre(input.get()).has_value());
+}
+
+TEST(CadastreProjection, UsesFirstMinimumAndExactLargeArea) {
+    JsonPtr repeated{json_tokener_parse(R"({"nodes":[],"edges":[],"blocks":[{"id":"b","boundary":[{"x":0,"y":0},{"x":1,"y":0},{"x":0,"y":0},{"x":1,"y":0},{"x":0,"y":1}],"parcelIds":[],"roadEdgeIds":[]}],"parcels":[],"easements":[],"lineage":[]})"), &json_object_put};
+    ASSERT_NE(repeated, nullptr);
+    const auto repeated_projection = civic::projectCadastre(repeated.get());
+    ASSERT_TRUE(repeated_projection.has_value());
+    EXPECT_NE(repeated_projection->find(R"("boundary":[{"x":0,"y":0},{"x":1000000,"y":0},{"x":0,"y":0},{"x":1000000,"y":0},{"x":0,"y":1000000}])"), std::string::npos);
+    JsonPtr large{json_tokener_parse(R"({"nodes":[],"edges":[],"blocks":[{"id":"b","boundary":[{"x":0,"y":0},{"x":0,"y":8000000000},{"x":8000000000,"y":8000000000},{"x":8000000000,"y":0}],"parcelIds":[],"roadEdgeIds":[]}],"parcels":[],"easements":[],"lineage":[]})"), &json_object_put};
+    ASSERT_NE(large, nullptr);
+    const auto large_projection = civic::projectCadastre(large.get());
+    ASSERT_TRUE(large_projection.has_value());
+    EXPECT_NE(large_projection->find(R"("boundary":[{"x":0,"y":0},{"x":8000000000000000,"y":0})"), std::string::npos);
 }

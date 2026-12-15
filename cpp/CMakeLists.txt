@@ -25,6 +25,7 @@ add_library(civic_engine STATIC
   engine/src/core/NativeEngine.cpp
   engine/src/core/RandomStreamRegistry.cpp
   engine/src/core/SnapshotRegistry.cpp
+  engine/src/projection/CanonicalJson.cpp
   engine/src/world/WorldProjection.cpp
   engine/src/cadastre/CadastreProjection.cpp
   engine/src/persistence/SaveV9.cpp
