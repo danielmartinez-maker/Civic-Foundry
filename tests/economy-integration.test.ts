@@ -346,6 +346,29 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.throws(()=>registry.assertBoundTo([tx(1,'a','b',1)]),/does not hold/);
   });
 
+  test('7R.1 owner kinds come from the buyer id prefix and persist across save and load',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1000);
+    const holdings=[...core.propertyMarket.snapshot().holdings].sort((a,b)=>a.parcelId.localeCompare(b.parcelId));
+    assert.ok(holdings.length>0);
+    const buyers=[['firm:buyer','firm'],['investor:buyer','institutional'],['landlord:buyer','landlord'],['municipal:buyer','government']] as const;
+    let sellerId=holdings[0]!.ownerId;
+    for(const [buyerId] of buyers){
+      core.propertyMarket.transact({tick:core.clock.tick,parcelIds:[holdings[0]!.parcelId],buyerId,sellerId,purpose:'sale',price:10_000,landValue:4_000,improvementValue:6_000});
+      sellerId=buyerId;
+    }
+    core.step(REAL_ESTATE_RULES.cadenceTicks);
+    for(const [buyerId,kind] of buyers)assert.equal(core.realEstate.kindOf(buyerId),kind,`${buyerId} is a ${kind}`);
+    assert.equal(core.classifyOwner('city'),'government');
+    assert.equal(core.classifyOwner('developer:buyer'),'developer');
+    assert.equal(core.classifyOwner('household:buyer'),'household');
+    assert.equal(core.classifyOwner('industrial_specialist'),'developer','a seeded developer keeps its kind from the developer market');
+    assert.throws(()=>core.classifyOwner('pirate:buyer'),/unrecognized property owner id/);
+    const save=serializeCore(core);
+    const restored=hydrateCore(structuredClone(save));
+    for(const [buyerId,kind] of buyers)assert.equal(restored.realEstate.kindOf(buyerId),kind,`${buyerId} keeps its kind after save and load`);
+    assert.deepEqual(serializeCore(restored),save);
+  });
+
   test('7R live city registers every holder, posts real sales, and saves the ledger',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1000);
     const holdings=core.propertyMarket.snapshot().holdings;

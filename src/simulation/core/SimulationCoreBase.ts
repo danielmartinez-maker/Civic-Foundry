@@ -844,14 +844,23 @@ export class SimulationCore extends LegacySimulationCore {
 
   /**
    * 7R.1 owner kind at first registration. Developers are developers; an original parcel
-   * owner is a household when its building is mostly owner-occupied, a landlord (or an
-   * institutional investor, for large buildings) when mostly rented, and a firm for
-   * commercial and industrial buildings.
+   * owner (owner:<parcel>) is a household when its building is mostly owner-occupied, a
+   * landlord (or an institutional investor, for large buildings) when mostly rented, and
+   * a firm for commercial and industrial buildings. Every other holder carries its kind
+   * in its id prefix (firm:, investor: and institutional: buyers are firms and
+   * institutional investors respectively), and city/municipal* ids are government. No
+   * production minter issues any other prefix, so an unknown id throws here instead of
+   * being silently misclassified.
    */
   classifyOwner(ownerId: string): OwnerKind {
     if (this.developerMarket.getDeveloperState(ownerId)) return "developer";
-    if (ownerId === "city" || ownerId.startsWith("municipal")) return "government";
-    if (!ownerId.startsWith("owner:")) return "institutional";
+    if (ownerId === "city" || ownerId.startsWith("city:") || ownerId.startsWith("municipal") || ownerId.startsWith("government:")) return "government";
+    if (ownerId.startsWith("firm:")) return "firm";
+    if (ownerId.startsWith("landlord:")) return "landlord";
+    if (ownerId.startsWith("investor:") || ownerId.startsWith("institutional:")) return "institutional";
+    if (ownerId.startsWith("developer:")) return "developer";
+    if (ownerId.startsWith("household:")) return "household";
+    if (!ownerId.startsWith("owner:")) throw new Error(`unrecognized property owner id: ${ownerId}`);
     const parcelId = ownerId.slice("owner:".length);
     const canonical = this.buildings.listV2().find((item) => item.parcelIds.includes(parcelId));
     const building = canonical
