@@ -335,7 +335,7 @@ export function residentialUnits(input: ResidentialStockInput): BuildingUnits {
 
 export type RealEstateNamedAccount = 'lenders' | 'municipal' | 'region' | 'households';
 const NAMED_ACCOUNTS: readonly RealEstateNamedAccount[] = Object.freeze(['lenders', 'municipal', 'region', 'households']);
-type OwnerRecord = { ownerId: string; kind: OwnerKind; cash: number; debt: number; purchases: number; sales: number };
+type OwnerRecord = { ownerId: string; kind: OwnerKind; cash: number; debt: number; constructionDebtCents: number; purchases: number; sales: number };
 export type RealEstateSnapshot = Readonly<{
   owners: readonly Readonly<OwnerRecord>[];
   balances: Readonly<Record<RealEstateNamedAccount, number>>;
@@ -345,7 +345,7 @@ export type RealEstateSnapshot = Readonly<{
   transferVolume: number;
   transferTaxes: number;
 }>;
-export type OwnerView = Readonly<{ ownerId: string; kind: OwnerKind; cash: number; debt: number; purchases: number; sales: number }>;
+export type OwnerView = Readonly<{ ownerId: string; kind: OwnerKind; cash: number; debt: number; constructionDebtCents: number; purchases: number; sales: number }>;
 
 export function transactionSequence(id: string): number {
   const match = /^property:tx:(\d+)$/.exec(id);
@@ -365,7 +365,7 @@ export class RealEstateRegistry {
   registerOwner(ownerId: string, kind: OwnerKind): void {
     if (this.owners.has(ownerId)) return;
     if (!OWNER_KINDS.includes(kind)) throw new Error(`invalid owner kind: ${String(kind)}`);
-    this.owners.set(ownerId, { ownerId, kind, cash: 0, debt: 0, purchases: 0, sales: 0 });
+    this.owners.set(ownerId, { ownerId, kind, cash: 0, debt: 0, constructionDebtCents: 0, purchases: 0, sales: 0 });
   }
 
   /** The newest transaction sequence in a list, 0 when there is none. */
@@ -421,7 +421,7 @@ export class RealEstateRegistry {
 
   /**
    * Households pay an owner: rent on leased units, or the price of homes bought.
-   * Proceeds repay the owner's debt first.
+   * Proceeds repay the owner's general debt first; construction debt is never touched.
    */
   collectFromHouseholds(ownerId: string, amount: number): void {
     const owner = this.owners.get(ownerId);
@@ -457,6 +457,58 @@ export class RealEstateRegistry {
 
   repayLenders(amount: number): void {
     this.move('households', 'lenders', Math.max(0, Math.round(amount)));
+  }
+
+  /**
+   * 7R.6: a construction loan draw. Lenders advance the developer cash and the developer's
+   * construction debt rises by the same cents, so the finance book and the ledger agree.
+   * Construction debt is its own persisted sub-account, separate from general ledger
+   * `debt`: sale and rent auto-repayment repay only general debt and can therefore never
+   * consume construction debt mid-build.
+   */
+  drawDevelopmentLoan(developerId: string, amountCents: number): void {
+    const cents = Math.max(0, Math.round(amountCents));
+    if (cents <= 0) return;
+    const developer = this.developerRecord(developerId);
+    this.move('lenders', developer, cents);
+    developer.constructionDebtCents += cents;
+  }
+
+  /**
+   * 7R.6: construction interest capitalized into the loan. No cash moves: the pro forma's
+   * loan already finances the carry, so funding it in cash now would count it twice. The
+   * charge raises only the developer's construction debt, which is not a ledger cash
+   * balance, so the cash ledger still sums to zero; the interest settles in cash when the
+   * loan is repaid.
+   */
+  chargeDevelopmentInterest(developerId: string, amountCents: number): void {
+    const cents = Math.max(0, Math.round(amountCents));
+    if (cents <= 0) return;
+    const developer = this.developerRecord(developerId);
+    developer.constructionDebtCents += cents;
+  }
+
+  /**
+   * 7R.6: the developer repays drawn principal and capitalized interest to the lenders in
+   * cash, drawn out of the cash the draws advanced plus the developer's own funds for the
+   * interest. Repaying more than the recorded construction debt is an accounting break,
+   * not a clamp: it throws and leaves every balance untouched.
+   */
+  repayDevelopmentLoan(developerId: string, amountCents: number): void {
+    const cents = Math.max(0, Math.round(amountCents));
+    if (cents <= 0) return;
+    // Look up an existing owner only: registering an unknown developer here would
+    // mutate the owner map before the validation below could reject the repayment.
+    const developer = this.owners.get(developerId);
+    if (!developer) throw new Error(`construction loan repayment of ${cents} cents exceeds ${developerId} construction debt of 0 cents`);
+    if (cents > developer.constructionDebtCents) throw new Error(`construction loan repayment of ${cents} cents exceeds ${developerId} construction debt of ${developer.constructionDebtCents} cents`);
+    this.move(developer, 'lenders', cents);
+    developer.constructionDebtCents -= cents;
+  }
+
+  private developerRecord(developerId: string): OwnerRecord {
+    if (this.kindOf(developerId) === undefined) this.registerOwner(developerId, 'developer');
+    return this.owners.get(developerId)!;
   }
 
   ownerView(ownerId: string): OwnerView | undefined {
@@ -505,7 +557,12 @@ export class RealEstateRegistry {
     for (const raw of snapshot.owners as readonly Readonly<OwnerRecord>[]) {
       if (typeof raw?.ownerId !== 'string' || raw.ownerId.length === 0 || owners.has(raw.ownerId)) throw new Error('invalid real estate owner id');
       if (!OWNER_KINDS.includes(raw.kind)) throw new Error(`invalid real estate owner kind: ${String(raw.kind)}`);
-      owners.set(raw.ownerId, { ownerId: raw.ownerId, kind: raw.kind, cash: integer(raw.cash, 'cash'), debt: integer(raw.debt, 'debt', 0), purchases: integer(raw.purchases, 'purchases', 0), sales: integer(raw.sales, 'sales', 0) });
+      // Construction debt (Save V22) is persisted per owner; a snapshot without it
+      // predates the sub-account (V21 and older) and migrates at zero, alongside the
+      // zero posted balances its projects restore at. A present value must be a
+      // non-negative safe integer number of cents.
+      const constructionDebtCents = (raw as unknown as Record<string, unknown>).constructionDebtCents === undefined ? 0 : integer((raw as unknown as Record<string, unknown>).constructionDebtCents, 'construction debt', 0);
+      owners.set(raw.ownerId, { ownerId: raw.ownerId, kind: raw.kind, cash: integer(raw.cash, 'cash'), debt: integer(raw.debt, 'debt', 0), constructionDebtCents, purchases: integer(raw.purchases, 'purchases', 0), sales: integer(raw.sales, 'sales', 0) });
     }
     // The households account arrived with the 7R.3/7R.4 markets: a V14 ledger has none and reads as zero.
     const balances = new Map<RealEstateNamedAccount, number>(NAMED_ACCOUNTS.map((name) => [name, integer(name === 'households' ? (snapshot.balances[name] ?? 0) : snapshot.balances[name], `balance ${name}`)]));
@@ -513,12 +570,18 @@ export class RealEstateRegistry {
     for (const value of balances.values()) total += value;
     for (const owner of owners.values()) total += owner.cash;
     if (total !== 0) throw new Error('real estate ledger does not balance');
+    // Every candidate value is parsed before any live state is replaced, so a
+    // rejected snapshot leaves the ledger exactly as it was.
+    const lastPosted = integer(snapshot.lastPostedTransaction, 'lastPostedTransaction', 0);
+    const transfers = integer(snapshot.transfers, 'transfers', 0);
+    const transferVolume = integer(snapshot.transferVolume, 'transferVolume', 0);
+    const transferTaxes = integer(snapshot.transferTaxes, 'transferTaxes', 0);
     this.owners = owners;
     this.balances = balances;
-    this.lastPosted = integer(snapshot.lastPostedTransaction, 'lastPostedTransaction', 0);
-    this.transfers = integer(snapshot.transfers, 'transfers', 0);
-    this.transferVolume = integer(snapshot.transferVolume, 'transferVolume', 0);
-    this.transferTaxes = integer(snapshot.transferTaxes, 'transferTaxes', 0);
+    this.lastPosted = lastPosted;
+    this.transfers = transfers;
+    this.transferVolume = transferVolume;
+    this.transferTaxes = transferTaxes;
   }
 
   /** The ledger never claims a transaction the property market does not hold. */
@@ -982,7 +1045,7 @@ export type ProForma = Readonly<{
   equityMultiple: number;
 }>;
 export type FinancingDecision = Readonly<{ admitted: boolean; reason: 'financed' | 'no-contractor' | 'no-lender' | 'no-equity'; lenderId?: string; contractorId?: string; crews: number; escalation: number; proForma?: ProForma }>;
-type Project = { awardId: string; buildingId: string; developerId: string; lenderId: string; contractorId: string; crews: number; startTick: number; completionTick: number; escalation: number; proForma: Record<keyof ProForma, number> };
+type Project = { awardId: string; buildingId: string; developerId: string; lenderId: string; contractorId: string; crews: number; startTick: number; completionTick: number; escalation: number; proForma: Record<keyof ProForma, number>; postedDrawCents: number; postedInterestCents: number };
 export type DevelopmentFinanceSnapshot = Readonly<{
   projects: readonly Readonly<Project>[];
   admitted: number;
@@ -1050,12 +1113,73 @@ export function proForma(input: DevelopmentFinanceInput, contractor: ContractorP
 }
 
 /**
+ * Completion targets in integer cents: the loan and its carry are each rounded to cents
+ * first, and the cash draws are the loan cents net of the carry cents. Splitting the
+ * already-rounded loan cents — rather than rounding each dollar curve separately — makes
+ * completion debt equal round(loan × 100) exactly for every loan/carry pair; rounding
+ * (loan − carry) and carry separately can be a cent out (loan 10.004, carry 9.996 would
+ * post 1 + 1000 = 1001 cents against a 1000-cent loan). Save hydration rejects any posted
+ * balance above its completion target.
+ */
+export function developmentPostedTargetsCents(proForma: Readonly<Pick<ProForma, 'loan' | 'interestCarry'>>): Readonly<{ drawCents: number; interestCents: number }> {
+  const loanCents = Math.max(0, Math.round(proForma.loan * 100));
+  const interestCents = Math.min(loanCents, Math.max(0, Math.round(proForma.interestCarry * 100)));
+  return Object.freeze({ drawCents: loanCents - interestCents, interestCents });
+}
+
+/**
+ * Posted draw and interest targets at a tick, in integer cents: the completion targets
+ * scaled by the elapsed fraction (draws linearly, interest with its square). Targets
+ * never fall as the tick advances, so a genuine posted balance is never above the
+ * target at any later tick; Save V22 hydration checks balances against the target at
+ * the most recent registry pass.
+ */
+export function developmentPostedCentsAt(proForma: Readonly<Pick<ProForma, 'loan' | 'interestCarry' | 'scheduleTicks'>>, startTick: number, tick: number): Readonly<{ drawCents: number; interestCents: number }> {
+  const schedule = proForma.scheduleTicks;
+  const fraction = schedule <= 0 ? (tick >= startTick ? 1 : 0) : Math.max(0, Math.min(1, (tick - startTick) / schedule));
+  const targets = developmentPostedTargetsCents(proForma);
+  return Object.freeze({ drawCents: Math.round(targets.drawCents * fraction), interestCents: Math.round(targets.interestCents * fraction * fraction) });
+}
+
+/**
+ * Cash principal drawn by a tick, in cents. The pro forma loan already includes the interest
+ * carry (loan = leverage × totalCost, and totalCost includes the carry), so the cash draws
+ * fund only the loan net of the carry, linearly over the build; the carry itself arrives as
+ * capitalized interest below and is settled in cash at repayment. The draw target is the
+ * rounded draw balance scaled by the elapsed fraction: a non-negative constant times a
+ * fraction that never falls, rounded — so it is non-negative and non-decreasing in the tick
+ * for every carry share, including carries above half the loan, where a total-minus-interest
+ * curve could turn down. Total debt at completion is therefore the pro forma loan exactly.
+ */
+function drawnCentsAt(project: Project, tick: number): number {
+  return developmentPostedCentsAt(project.proForma, project.startTick, tick).drawCents;
+}
+
+/**
+ * Interest accrued by a tick, in cents. Interest rides on the drawn balance, so it accrues
+ * with the square of the elapsed fraction and reaches the pro forma's interest carry exactly
+ * at completion, matching the half-drawn average the carry was priced on. Like the draw
+ * target it is a rounded non-negative constant times a non-decreasing fraction.
+ */
+function interestCentsAt(project: Project, tick: number): number {
+  return developmentPostedCentsAt(project.proForma, project.startTick, tick).interestCents;
+}
+
+/**
  * 7R.6/7R.7 development finance book. Every developer award needs a contractor with free crews
  * and a lender whose loan-to-cost, coverage and exposure limits it meets; the developer covers
  * the remaining equity. Projects that fail are deferred or refused, and the developer recovers
  * its capital in full. A construction boom raises hard costs and stretches schedules, which the
  * pro forma prices in. Crews free up at completion; loans are repaid when the developer's
  * commitment is released.
+ *
+ * On the live core every registry pass advances the book into the property ledger: cash
+ * draws move lenders-to-developer and interest capitalizes into the developer's
+ * construction debt with no cash movement. Each project persists the cents actually
+ * posted (`postedDrawCents`,
+ * `postedInterestCents`, Save V22); a pass posts only target less posted, so it is
+ * idempotent at any tick alignment, projects loaded mid-build from older saves catch up
+ * exactly once from zero, and closing a project repays exactly what was posted to it.
  */
 export class DevelopmentFinanceBook {
   private projects = new Map<string, Project>();
@@ -1108,7 +1232,7 @@ export class DevelopmentFinanceBook {
         refusedForEquity = true;
         continue;
       }
-      this.projects.set(input.award.awardId, { awardId: input.award.awardId, buildingId: input.award.buildingId, developerId: input.award.developerId, lenderId: lender.id, contractorId: contractor.id, crews, startTick: tick, completionTick: tick + terms.scheduleTicks, escalation: boom.escalation, proForma: { ...terms } });
+      this.projects.set(input.award.awardId, { awardId: input.award.awardId, buildingId: input.award.buildingId, developerId: input.award.developerId, lenderId: lender.id, contractorId: contractor.id, crews, startTick: tick, completionTick: tick + terms.scheduleTicks, escalation: boom.escalation, proForma: { ...terms }, postedDrawCents: 0, postedInterestCents: 0 });
       this.admitted += 1;
       return Object.freeze({ admitted: true, reason: 'financed', lenderId: lender.id, contractorId: contractor.id, crews, escalation: boom.escalation, proForma: terms });
     }
@@ -1118,13 +1242,49 @@ export class DevelopmentFinanceBook {
   }
 
   /**
+   * One registry pass of construction finance: for each live project, in award order, post
+   * the draw and interest targets at this tick less what was already posted, and record the
+   * new posted balances. Posting is the difference from persisted state, not from an assumed
+   * previous pass, so repeating a tick posts nothing and misaligned ticks simply catch up
+   * to their target. Projects that are no longer live — cancelled or released since the last
+   * pass — are not advanced; their postings stop where they were last posted.
+   */
+  advance(tick: number, ledger: RealEstateRegistry, liveAwardIds: ReadonlySet<string>): void {
+    for (const project of [...this.projects.values()].sort((a, b) => a.awardId.localeCompare(b.awardId))) {
+      if (!liveAwardIds.has(project.awardId)) continue;
+      const drawTarget = drawnCentsAt(project, tick);
+      const drawDelta = drawTarget - project.postedDrawCents;
+      if (drawDelta > 0) {
+        ledger.drawDevelopmentLoan(project.developerId, drawDelta);
+        project.postedDrawCents = drawTarget;
+      }
+      const interestTarget = interestCentsAt(project, tick);
+      const interestDelta = interestTarget - project.postedInterestCents;
+      if (interestDelta > 0) {
+        ledger.chargeDevelopmentInterest(project.developerId, interestDelta);
+        project.postedInterestCents = interestTarget;
+      }
+    }
+  }
+
+  /** Posted draws plus posted capitalized interest over every tracked project, in cents. */
+  outstandingCents(): number {
+    let total = 0;
+    for (const project of this.projects.values()) total += project.postedDrawCents + project.postedInterestCents;
+    return total;
+  }
+
+  /**
    * Closes projects whose developer commitment has been released or cancelled. Projects are
    * keyed by award id, which a commitment keeps across saves even when its building id is
-   * re-projected onto the legacy building.
+   * re-projected onto the legacy building. With a ledger, each closing project repays
+   * exactly the balances posted to it — never a recomputed cumulative figure — so a project
+   * loaded mid-build repays only what this ledger actually advanced it.
    */
-  reconcile(liveAwardIds: ReadonlySet<string>, tick: number): void {
+  reconcile(liveAwardIds: ReadonlySet<string>, tick: number, ledger?: RealEstateRegistry): void {
     for (const [awardId, project] of [...this.projects].sort(([a], [b]) => a.localeCompare(b))) {
       if (liveAwardIds.has(awardId)) continue;
+      if (ledger) ledger.repayDevelopmentLoan(project.developerId, project.postedDrawCents + project.postedInterestCents);
       if (tick >= project.completionTick) this.completed += 1;
       else this.cancelled += 1;
       this.projects.delete(awardId);
@@ -1183,17 +1343,35 @@ export class DevelopmentFinanceBook {
         if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`invalid development finance pro forma ${key}`);
         terms[key] = value;
       }
-      if (terms.loan < 0 || terms.loan > terms.totalCost) throw new Error('invalid development finance loan');
-      projects.set(raw.awardId, { awardId: raw.awardId, buildingId: raw.buildingId, developerId: raw.developerId, lenderId: raw.lenderId, contractorId: raw.contractorId, crews, startTick, completionTick, escalation: raw.escalation, proForma: terms });
+      if (terms.loan < 0 || terms.loan > terms.totalCost || terms.interestCarry < 0 || terms.interestCarry > terms.loan) throw new Error('invalid development finance loan');
+      // Posted balances (Save V22) are what the ledger was actually advanced. A snapshot
+      // without them predates the posting (V21 and older) and migrates at zero, so the
+      // first pass after load posts the catch-up exactly once. A present balance must be
+      // a non-negative safe integer no greater than its completion target.
+      const targets = developmentPostedTargetsCents(terms);
+      const postedBalance = (value: unknown, label: string, target: number): number => {
+        if (value === undefined) return 0;
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > target) throw new Error(`invalid development finance posted ${label}`);
+        return value;
+      };
+      const postedDrawCents = postedBalance((raw as unknown as Record<string, unknown>).postedDrawCents, 'draw balance', targets.drawCents);
+      const postedInterestCents = postedBalance((raw as unknown as Record<string, unknown>).postedInterestCents, 'interest balance', targets.interestCents);
+      projects.set(raw.awardId, { awardId: raw.awardId, buildingId: raw.buildingId, developerId: raw.developerId, lenderId: raw.lenderId, contractorId: raw.contractorId, crews, startTick, completionTick, escalation: raw.escalation, proForma: terms, postedDrawCents, postedInterestCents });
     }
+    const admitted = count(snapshot.admitted, 'admitted');
+    const completed = count(snapshot.completed, 'completed');
+    const cancelled = count(snapshot.cancelled, 'cancelled');
+    const deferredForContractors = count(snapshot.deferredForContractors, 'deferrals');
+    const refusedFinancing = count(snapshot.refusedFinancing, 'refusals');
+    const refusedEquity = count(snapshot.refusedEquity, 'equity refusals');
+    if (completed + cancelled + projects.size > admitted) throw new Error('invalid development finance counts');
     this.projects = projects;
-    this.admitted = count(snapshot.admitted, 'admitted');
-    this.completed = count(snapshot.completed, 'completed');
-    this.cancelled = count(snapshot.cancelled, 'cancelled');
-    this.deferredForContractors = count(snapshot.deferredForContractors, 'deferrals');
-    this.refusedFinancing = count(snapshot.refusedFinancing, 'refusals');
-    this.refusedEquity = count(snapshot.refusedEquity, 'equity refusals');
-    if (this.completed + this.cancelled + this.projects.size > this.admitted) throw new Error('invalid development finance counts');
+    this.admitted = admitted;
+    this.completed = completed;
+    this.cancelled = cancelled;
+    this.deferredForContractors = deferredForContractors;
+    this.refusedFinancing = refusedFinancing;
+    this.refusedEquity = refusedEquity;
   }
 
 }

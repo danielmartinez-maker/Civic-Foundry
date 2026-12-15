@@ -198,6 +198,23 @@ export class SimulationCore extends SimulationCoreBase {
       if (total !== stock.units || Object.values(stock.states).some((count) => !Number.isInteger(count) || count < 0)) throw new Error(`residential units of ${stock.buildingId} are not each in exactly one state`);
     }
     if (this.realEstate.ledgerTotalCents() !== 0) throw new Error('real estate ledger does not balance');
+    // Construction debt is a separate persisted sub-account from general ledger debt
+    // (which also carries property purchase shortfalls and financed redevelopment
+    // assistance, and is what sale and rent proceeds repay). It must therefore equal,
+    // exactly and with no tolerance, the posted balances of the developer's open
+    // projects: draws and capitalized interest post to it alone, and only closing a
+    // project repays it, by exactly what was posted to that project.
+    const postedByDeveloper = new Map<string, number>();
+    for (const project of this.developmentFinance.snapshot().projects)
+      postedByDeveloper.set(project.developerId, (postedByDeveloper.get(project.developerId) ?? 0) + project.postedDrawCents + project.postedInterestCents);
+    for (const owner of this.realEstate.snapshot().owners) {
+      const posted = postedByDeveloper.get(owner.ownerId) ?? 0;
+      if (owner.constructionDebtCents !== posted) throw new Error(`developer ${owner.ownerId} construction debt ${owner.constructionDebtCents} cents does not equal posted construction balances ${posted} cents`);
+    }
+    for (const [developerId, posted] of postedByDeveloper) {
+      const constructionDebt = this.realEstate.ownerView(developerId)?.constructionDebtCents ?? 0;
+      if (constructionDebt !== posted) throw new Error(`developer ${developerId} construction debt ${constructionDebt} cents does not equal posted construction balances ${posted} cents`);
+    }
   }
 
   private assertUrbanFabricReferences(): void {

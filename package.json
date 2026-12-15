@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.21.0-life-cycle",
+  "version": "0.22.0-construction-ledger",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",
