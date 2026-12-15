@@ -71,6 +71,35 @@ The `tests/*.test.ts` collection contains multiple architectural classes even th
 - asset-pipeline contract tests;
 - performance contracts where a deterministic budget is part of acceptance.
 
+### Layout of the Node suite
+
+The Node suite is organised as one **home file per domain**, not one file per feature slice. Every former file is a named `describe` block inside its home file, so a failure still names the original area (`describe("save-v7", …)`), and fixtures are shared by the blocks of one home. Each file is a separate Node process, so file boundaries are also the unit of parallelism.
+
+| Home file | Covers |
+| --- | --- |
+| `repository_policy` | architecture, asset, build-script, desktop GPU runtime, naming and repository policy |
+| `presentation-contract` | view-model contracts and isometric projection, autotile, render order, assets |
+| `world-terrain` | `WorldFoundation`: terrain, geography, hydrology, flooding, spatial index, cost, performance budgets |
+| `kernel-simulation` | kernel scheduler, commands/events, snapshots, core city loop, seeded determinism hash |
+| `audit-regressions` | audit hardening, conservation, compound rollback, trip-demand conservation, Stack 0 recovery |
+| `save-v6`, `save-v9` | Save V3–V6 and V7–V11 envelopes, migrations, adversarial inputs, replay/continuation |
+| `economy-lifecycle` | firms, production, freight, economy presentation, Phase 6 headless diagnostics |
+| `development-integration` | developer market, feasibility, policy, housing, tenure/relocation, land market, redevelopment |
+| `service-core-integration` | public services, dispatch, incidents, accessibility, Phase 4 headless diagnostics |
+| `transit-integration` | transit network, routing, vehicles, passengers, mode choice, 5R operations |
+| `transport2-routing` | transportation graph and Transport 2.0 network, lanes, turns, routing, compatibility |
+| `traffic-simulation` | traffic simulation and the road-hierarchy / pathfinding-cache budgets |
+| `urban-fabric-integration` | cadastre, parcels, buildings, zoning, lifecycle, redevelopment, fuzz |
+| `urban-fabric-runtime-authority` | live runtime authority and mutation soak (long-running, kept apart for parallelism) |
+| `cpp-migration-baseline` | frozen TypeScript migration oracle and the V7 kernel parity baseline |
+| `native-engine-bridge` | native shadow adapter (CI runs this file by path) |
+
+Conventions that keep it this way:
+
+- Add tests to the home file of their domain; do not create a new `tests/*.test.ts` unless a new domain appears. The TypeScript-rewrite monotonicity guard also forbids new TypeScript paths.
+- Put fixtures needed by more than one home in `tests/support/`. Helpers used by one home live in that file; byte-identical helpers shared by several blocks are declared once at file top level.
+- Keep long-running simulations (thousands of ticks) spread across homes so no single file dominates wall-clock time. The slowest file is the floor for `npm test`.
+
 Browser and visual tests remain separate because they validate compiled/runtime integration that Node-only tests cannot prove. Native migration tests remain separate because they require a C++ toolchain and compiled addon.
 
 ## Local prerequisites for Tier 2

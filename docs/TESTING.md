@@ -149,7 +149,7 @@ Coverage includes:
 - rollback on rejected or injected-fault commits;
 - deterministic mutation sequences and fixed-seed fuzzing.
 
-`tests/urban-fabric-fuzz.test.ts` uses fixed seeds and repeated controlled mutation attempts to expose topology/reference drift. After each operation the graph must validate and remain reconstructable from its snapshot; controlled land accounting must remain conserved within the accepted tolerance.
+`tests/urban-fabric-integration.test.ts` (the `urban-fabric-fuzz` block) uses fixed seeds and repeated controlled mutation attempts to expose topology/reference drift. After each operation the graph must validate and remain reconstructable from its snapshot; controlled land accounting must remain conserved within the accepted tolerance.
 
 ### Live Urban Fabric loop
 
@@ -223,7 +223,7 @@ Tests in `tests/service-core-integration.test.ts` cover the 4R acceptance criter
 - time on scene scales with severity and crew strength, and a unit restocks at base for its recovery time before it can be booked again, including across a save;
 - each waste facility processes only its own intake at its staffed rate; recycling diverts 60% and hauls its residue to a landfill with room; a full landfill transfers its intake to another depot.
 
-`tests/compound-mutation-rollback.test.ts` forces a failure late in a staffing-shift tick and requires the whole V11 save, including `transportation3R` and `civicInstitutions`, to roll back.
+`tests/audit-regressions.test.ts` (the `compound-mutation-rollback` block) forces a failure late in a staffing-shift tick and requires the whole V11 save, including `transportation3R` and `civicInstitutions`, to roll back.
 
 `tests/save-v9.test.ts` also runs a seeded live city in which an ambulance delivers a patient to a clinic, then checks the V11 intake round-trip, identical continuation, loading a V11 save without intake, and rejection of a stay at a non-healthcare facility.
 
@@ -235,7 +235,7 @@ Tests in `tests/save-v9.test.ts` require:
 - neutral 3R initialization when loading V9;
 - that a seeded live city with generated crashes and a managed parking inventory continues identically after save, load and continue.
 
-Tests in `tests/transport2-network-store.test.ts` cover:
+Tests in `tests/transport2-routing.test.ts` (the `transport2-network-store` block) cover:
 
 - parking inventory derivation;
 - managed sync and dwell release;
