@@ -216,6 +216,13 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
       const ownerId = parcelId ? core.propertyMarket.ownerOf(parcelId) : undefined;
       const owner = ownerId ? core.realEstate.ownerView(ownerId) : undefined;
       if (owner) housingLines.push(`Owner: ${OWNER_KIND_LABELS[owner.kind]} · ${owner.purchases} purchases · ${owner.sales} sales`);
+      const economics = core.housingTenureSnapshot.byBuilding[building.id];
+      const listing = economics ? core.propertyMarkets.listingView(building.id, economics.impliedPurchasePrice) : undefined;
+      if (listing)
+        housingLines.push(
+          `Posted rent: ${Math.round(listing.rentPremium * 100)}% of appraisal · ${listing.leases} leases signed`,
+          `Asking price: $${Math.round(listing.askingPricePerUnit).toLocaleString()} per home · ${listing.sales} sold`,
+        );
       housingLines.push(
         `Redevelopment pressure: ${pressure ? pressure.pressure.toFixed(2) : 'n/a'}`,
         `Redevelopment status: ${decision ? decision.reason.replaceAll('-', ' ') : 'not evaluated'}`,

@@ -1,13 +1,58 @@
-# Save Format — V14
+# Save Format — V15
 
 Current canonical persistence envelope:
 
-- `saveVersion: 14`
-- `gameVersion: "0.14.0-real-estate"`
+- `saveVersion: 15`
+- `gameVersion: "0.15.0-property-markets"`
 
-Save V14 is the Real Estate Capitalism (7R) format. It is the complete V13 envelope plus one authoritative `realEstate` field. Save V13 remains the explicit Economy 2.0 (6R) format.
+Save V15 is the property-markets (7R slice 2) format. It is the complete V14 envelope plus one authoritative `propertyMarkets` field. Save V14 remains the explicit owners-and-ledger format.
+
+## Property markets V15 additions
+
+```ts
+propertyMarkets: {
+  listings: Array<{
+    buildingId: string                          // a residential building
+    rentPremium: number                         // integer, x10000; 6000..18000 (0.6..1.8 of appraised rent)
+    pricePremium: number                        // integer, x10000; same bounds, on the asking price
+    rented: number                              // rented units at the last market cycle
+    owned: number                               // owner-occupied units at the last market cycle
+    leases: number                              // leases signed since first listed
+    sales: number                               // homes sold since first listed
+  }>
+  comparables: Array<{                          // the last 48 home sales, oldest first
+    tick: number
+    buildingId: string
+    units: number
+    pricePerUnit: number                        // cents
+    appraisalPerUnit: number                    // cents
+  }>
+  priceIndex: number                            // integer, x10000; 6000..16000
+  leasesSigned: number
+  homesSold: number
+  rentCollected: number                         // cents
+  saleVolume: number                            // cents
+}
+```
+
+- **Rental market (7R.3).** Every 50 ticks each landlord reprices its building from rental vacancy (units listed for rent ÷ rental stock):
+  - above 8% vacancy the rent premium falls, by at most 3% a cycle;
+  - below 3% vacancy it rises by 2% a cycle;
+  - in between it holds.
+
+  The posted rent is the appraised rent times the premium, and it is what households see when choosing housing. Rented units pay one posted rent each cycle, from `households` to the owner in the ledger; the owner's debt is repaid first. New leases are the increase in rented units.
+- **For-sale market (7R.4).** Homes that become owner-occupied were sold. The asking price is the appraisal times the price index and the building's price premium. The buyer's offer is discounted by a quarter of the share of homes still listed, and never falls below 90% of asking, the seller's reservation price. Each sale pays the owner and joins the comparables.
+- **Price index.** The median sale-to-appraisal ratio of the comparables. With fewer than eight comparables it is blended toward 1 in proportion, and it is bounded to 0.6–1.6.
+- **Ledger.** `realEstate.balances` gains a `households` account. A V14 ledger without one reads it as zero.
+- **Validation.** Premiums and the index outside their bounds, duplicate listings, more than 48 comparables, or non-integer counts and amounts fail the load.
+
+### V14 → V15 migration
+
+Loading V14 or older starts with no listings. The next market cycle sees each building for the first time: it records the occupancy in place without counting it as leases or sales, and posts rents at appraisal. No market history is invented.
 
 ## Real Estate V14 additions
+
+Save V14 is the Real Estate Capitalism (7R) owners format. It is the complete V13 envelope plus one authoritative `realEstate` field. Save V13 remains the explicit Economy 2.0 (6R) format.
 
 ```ts
 realEstate: {
@@ -19,7 +64,7 @@ realEstate: {
     purchases: number
     sales: number
   }>
-  balances: Record<'lenders' | 'municipal' | 'region', number>  // integer cents
+  balances: Record<'lenders' | 'municipal' | 'region' | 'households', number>  // integer cents; households since V15
   lastPostedTransaction: number                 // sequence of the last property:tx:N posted to the ledger
   transfers: number
   transferVolume: number                        // cents

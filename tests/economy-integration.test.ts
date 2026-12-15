@@ -109,7 +109,7 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,14); assert.equal(save.gameVersion,'0.14.0-real-estate');
+    assert.equal(save.saveVersion, 15); assert.equal(save.gameVersion,'0.15.0-property-markets');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -346,7 +346,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.throws(()=>registry.assertBoundTo([tx(1,'a','b',1)]),/does not hold/);
   });
 
-  test('7R live city registers every holder, posts real sales, and saves as V14',()=>{
+  test('7R live city registers every holder, posts real sales, and saves the ledger',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1000);
     const holdings=core.propertyMarket.snapshot().holdings;
     assert.ok(holdings.length>0);
@@ -364,7 +364,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,14); assert.equal(save.realEstate.transfers,1);
+    assert.equal(save.saveVersion, 15); assert.equal(save.realEstate.transfers,1);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -378,5 +378,111 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     for(const item of migrated.propertyMarket.snapshot().holdings)assert.ok(migrated.realEstate.kindOf(item.ownerId));
     const ahead=structuredClone(save) as unknown as {realEstate:{lastPostedTransaction:number}}; ahead.realEstate.lastPostedTransaction=99;
     assert.throws(()=>hydrateCore(ahead),/does not hold/);
+  });
+}
+
+// ---- 7R Real Estate slice 2: rental market (7R.3) and for-sale market (7R.4).
+import { PropertyMarkets, type BuildingUnits, type MarketBuildingInput } from '../src/simulation/development/PropertyMarketSystem.ts';
+import { PROPERTY_MARKET_RULES } from '../src/data/economy.ts';
+import { serializeCoreV14 } from '../src/save/save.ts';
+import { inspectCell } from '../src/ui/Inspector.ts';
+{
+  const units=(rented:number,forRent:number,owned:number,forSale:number):BuildingUnits=>({buildingId:'b1',unitType:'standard',quality:'standard',units:rented+forRent+owned+forSale,states:{owner_occupied:owned,rented,listed_for_rent:forRent,listed_for_sale:forSale,vacant:0,unavailable:0}});
+  const input=(stock:BuildingUnits,postedRent=1000,impliedPricePerUnit=100_000):MarketBuildingInput=>({stock,postedRent,impliedPricePerUnit,ownerId:'landlord:b1'});
+  const ledger=()=>{const registry=new RealEstateRegistry();registry.registerOwner('landlord:b1','landlord');return registry;};
+
+  test('7R.3 landlords cut rents into vacancy, raise them in a tight market, within bounds',()=>{
+    const slack=new PropertyMarkets(); const registry=ledger();
+    slack.clear([input(units(4,6,0,0))],0,registry);
+    assert.equal(slack.rentPremium('b1'),1,'first sight lists at appraisal');
+    assert.equal(registry.ownerView('landlord:b1')!.cash,0,'first sight collects nothing and signs no leases');
+    let previous=1;
+    for(let cycle=1;cycle<=40;cycle++){slack.clear([input(units(4,6,0,0))],cycle,registry);const premium=slack.rentPremium('b1');assert.ok(premium<=previous);previous=premium;}
+    assert.equal(previous,PROPERTY_MARKET_RULES.minPremium);
+    assert.equal(registry.ownerView('landlord:b1')!.cash,40*4*1000,'rent roll is rented units times posted rent');
+    assert.equal(slack.summary().leasesSigned,0);
+
+    const tight=new PropertyMarkets(); const second=ledger();
+    tight.clear([input(units(5,5,0,0))],0,second);
+    tight.clear([input(units(10,0,0,0))],1,second);
+    assert.equal(tight.rentPremium('b1'),1+PROPERTY_MARKET_RULES.tightMarketRaise);
+    assert.equal(tight.summary().leasesSigned,5);
+    for(let cycle=2;cycle<80;cycle++)tight.clear([input(units(10,0,0,0))],cycle,second);
+    assert.equal(tight.rentPremium('b1'),PROPERTY_MARKET_RULES.maxPremium);
+    // Inside the healthy vacancy band the posted rent holds.
+    const steady=new PropertyMarkets(); steady.clear([input(units(19,1,0,0))],0,ledger()); steady.clear([input(units(19,1,0,0))],1,ledger());
+    assert.equal(steady.rentPremium('b1'),1);
+    assert.equal(second.ledgerTotalCents(),0);
+  });
+
+  test('7R.4 home sales settle between offer and reservation, feed comparables and the index',()=>{
+    const market=new PropertyMarkets(); const registry=ledger();
+    market.clear([input(units(0,0,0,4))],0,registry);
+    market.clear([input(units(0,0,2,2))],1,registry);
+    // Half the for-sale stock is still listed: the offer (87.5%) is under the seller's 90% reservation.
+    const summary=market.summary();
+    assert.equal(summary.homesSold,2);
+    assert.equal(summary.saleVolume,2*0.9*100_000);
+    assert.equal(registry.ownerView('landlord:b1')!.cash,180_000);
+    assert.equal(registry.ledgerTotalCents(),0);
+    // One comparable carries 1/8 weight; the rest leans on appraisal.
+    const weight=1/PROPERTY_MARKET_RULES.comparablesForFullWeight;
+    assert.equal(summary.priceIndex,Math.round((weight*0.9+(1-weight))*10_000)/10_000);
+    assert.equal(summary.comparables,1);
+    const view=market.listingView('b1',100_000)!;
+    assert.equal(view.sales,2);
+    assert.ok(view.pricePremium<1,'a building with half its homes unsold trims its asking price');
+    // Comparables are a bounded ring; the index stays within its bounds.
+    for(let cycle=2;cycle<200;cycle++)market.clear([input(units(0,0,cycle,1))],cycle,registry);
+    assert.equal(market.summary().comparables,PROPERTY_MARKET_RULES.comparablesKept);
+    assert.ok(market.summary().priceIndex>=PROPERTY_MARKET_RULES.minPriceIndex&&market.summary().priceIndex<=PROPERTY_MARKET_RULES.maxPriceIndex);
+    assert.equal(registry.ledgerTotalCents(),0);
+    // A demolished building's listing is dropped.
+    market.clear([],300,registry); assert.equal(market.summary().listings,0);
+  });
+
+  test('7R.3/7R.4 market snapshots round-trip and reject forged values',()=>{
+    const market=new PropertyMarkets(); const registry=ledger();
+    market.clear([input(units(2,3,1,2))],0,registry); market.clear([input(units(4,1,2,1))],1,registry);
+    const restored=new PropertyMarkets(); restored.restore(structuredClone(market.snapshot()));
+    assert.deepEqual(restored.snapshot(),market.snapshot());
+    const forged=structuredClone(market.snapshot()) as unknown as {listings:{rentPremium:number}[]}; forged.listings[0]!.rentPremium=99_999;
+    assert.throws(()=>new PropertyMarkets().restore(forged as never),/rent premium/);
+    const index=structuredClone(market.snapshot()) as unknown as {priceIndex:number}; index.priceIndex=0;
+    assert.throws(()=>new PropertyMarkets().restore(index as never),/price index/);
+    const fractional=structuredClone(market.snapshot()) as unknown as {rentCollected:number}; fractional.rentCollected=0.5;
+    assert.throws(()=>new PropertyMarkets().restore(fractional as never),/rent collected/);
+  });
+
+  test('7R live markets post rents, sell homes, save as V15 and migrate V14 without inventing history',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1500);
+    const summary=core.propertyMarkets.summary();
+    assert.ok(summary.listings>0);
+    assert.ok(summary.leasesSigned+summary.homesSold>0,'the growing city signs leases or sells homes');
+    assert.equal(core.realEstate.ledgerTotalCents(),0);
+    // The inspector shows the building's listing; the housing panel shows both markets.
+    const stock=core.residentialUnitStock()[0]!;
+    const building=core.buildings.getById(stock.buildingId)!;
+    const lines=inspectCell(core,building.x,building.y).lines.join('\n');
+    assert.ok(lines.includes('Posted rent')&&lines.includes('Asking price'),lines);
+    const html=new LandHousingPanel().render(core.landHousingMarketSnapshot,core.housingChoiceSnapshot,core.housingTenureSnapshot,core.housingRelocationSnapshot,core.redevelopmentPressureSnapshot,core.redevelopmentExecutionSnapshot,{...core.realEstate.summary(),units:core.residentialUnitStock(),owners:core.realEstate.kindCounts(),markets:summary});
+    assert.ok(html.includes('Rental market')&&html.includes('Home sales'));
+
+    const save=serializeCore(core);
+    assert.equal(save.saveVersion,15); assert.equal(save.gameVersion,'0.15.0-property-markets');
+    assert.deepEqual(save.propertyMarkets,core.propertyMarkets.snapshot());
+    const restored=hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored),save);
+    core.step(400); restored.step(400);
+    assert.deepEqual(serializeCore(restored),serializeCore(core));
+
+    const migrated=hydrateCore(structuredClone(serializeCoreV14(core)));
+    assert.equal(migrated.propertyMarkets.summary().listings,0);
+    migrated.step(REAL_ESTATE_RULES.cadenceTicks);
+    const first=migrated.propertyMarkets.summary();
+    assert.ok(first.listings>0);
+    assert.equal(first.leasesSigned+first.homesSold,0,'occupancy found on migration is not counted as new leases or sales');
+    const forged=structuredClone(save) as unknown as {propertyMarkets:unknown}; forged.propertyMarkets=7;
+    assert.throws(()=>hydrateCore(forged),/propertyMarkets must be an object/);
   });
 }

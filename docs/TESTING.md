@@ -182,6 +182,16 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V15 and 7R markets acceptance
+
+`tests/economy-integration.test.ts` covers the second 7R slice:
+
+- landlords cut rents into vacancy and raise them in a tight market, within the premium bounds, and hold them in the healthy band;
+- first sight records occupancy without counting leases, sales or rent;
+- home sales settle between the offer and the seller's reservation, feed a bounded ring of comparables, and move the index with weight in proportion to the number of sales;
+- the ledger stays at zero cents through rent and sales;
+- a live city posts rents and sells homes, the inspector and housing panel show both markets, Save V15 round-trips and continues identically, V14 migrates without inventing history, and forged markets are rejected.
+
 ## Save V14 and 7R acceptance
 
 `tests/economy-integration.test.ts` covers the first 7R slice:
@@ -211,8 +221,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 Current default persistence is:
 
 ```text
-saveVersion: 14
-gameVersion: 0.14.0-real-estate
+saveVersion: 15
+gameVersion: 0.15.0-property-markets
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

@@ -11,7 +11,7 @@ import type { TransportationIncidentSnapshot } from '../simulation/transportatio
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import { RealEstateRegistry, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
+import { RealEstateRegistry, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -646,5 +646,47 @@ export function hydrateCoreV14(input: unknown): SimulationCore {
   });
   core.realEstate.restore(realEstate);
   core.realEstate.assertBoundTo(core.propertyMarket.listTransactions());
+  return core;
+}
+
+// ---- Save V15: 7R rental and for-sale markets (listings, comparables, price index).
+export type SaveV15 = Omit<SaveV14, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 15;
+    gameVersion: "0.15.0-property-markets";
+    propertyMarkets: PropertyMarketsSnapshot;
+  }>;
+
+export function serializeCoreV15(
+  core: SimulationCore,
+  baseV14: SaveV14 = serializeCoreV14(core),
+): SaveV15 {
+  return Object.freeze({
+    ...baseV14,
+    saveVersion: 15,
+    gameVersion: "0.15.0-property-markets",
+    propertyMarkets: core.propertyMarkets.snapshot(),
+  });
+}
+
+/**
+ * Loads V15, or migrates any older save with no listings: the next market cycle
+ * sees each building for the first time and records its occupancy without
+ * counting it as leases or sales, so no market history is invented.
+ */
+export function hydrateCoreV15(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 15) return hydrateCoreV14(input);
+  if (input.gameVersion !== "0.15.0-property-markets")
+    throw new Error("invalid V15 game version");
+  if (!isRecord(input.propertyMarkets))
+    throw new Error("propertyMarkets must be an object");
+  const save = input as unknown as SaveV15;
+  const { propertyMarkets, ...withoutMarkets } = save;
+  const core = hydrateCoreV14({
+    ...withoutMarkets,
+    saveVersion: 14,
+    gameVersion: "0.14.0-real-estate",
+  });
+  core.propertyMarkets.restore(propertyMarkets);
   return core;
 }

@@ -70,7 +70,9 @@
 
 **Save V11** — Civic Institutions persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
 
-**Save V14** — current persistence envelope (`saveVersion: 14`, `gameVersion: 0.14.0-real-estate`): Save V13 plus `realEstate`, the 7R owner registry and property ledger.
+**Save V15** — current persistence envelope (`saveVersion: 15`, `gameVersion: 0.15.0-property-markets`): Save V14 plus `propertyMarkets`, the 7R listings, comparable sales and price index.
+
+**Save V14** — Save V13 plus `realEstate`, the 7R owner registry and property ledger.
 
 **Save V13** — Economy 2.0 envelope (`saveVersion: 13`, `gameVersion: 0.13.0-economy`): Save V12 plus `firmAccounts`, the 6R firm accounts and economic ledger.
 
