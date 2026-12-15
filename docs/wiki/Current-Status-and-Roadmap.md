@@ -105,13 +105,14 @@ All six 6R slices are in place and awaiting the phase acceptance review.
 - Developer finance (7R.6): every award carries a pro forma. It covers land, demolition, hard and soft costs, fees, interest carry, schedule and lease-up, net operating income, cap rate and value, the debt and equity split, coverage, IRR and equity multiple.
 - Lenders and contractors (7R.7): three lenders underwrite construction loans on loan-to-cost, debt-service coverage and exposure. Three contractors supply crews. When crews run out, awards are deferred. Above 60% crew use, costs escalate and schedules stretch.
 - Save V17 migrates projects under way without inventing pro formas.
+- Construction finance in the ledger: each registry pass posts cash draws for the loan net of its interest carry and capitalizes the carry into developer debt, and closing a project repays exactly the balances posted to it in integer cents, so completion debt equals the pro forma loan and the developer bears the carry. Save V22 persists the posted balances per project; a V21 save migrates them at zero and catches up once.
 - Planning and approval (7R.8): every project passes concept, a zoning check or variance hearing, planning review and permit before financing closes and construction starts. Small by-right homes get administrative approval. The density bonus and the permitting reduction policies speed approvals up. Unused permits lapse. An award with no matching opportunity or developer is cancelled with full recovery instead of being admitted past these gates.
 - Save V18 migrates with no applications.
 
 - Redevelopment safeguards (7R.9): replacing an occupied residential building needs room elsewhere for every displaced household, affordable rentals for the protected lower-income renters, and no net loss of homes. The developer pays renters three months of rent in relocation aid and buys owners out at 110% of asking, paying off their mortgages. The inspector shows each case.
 - Save V19 migrates with no cases.
 
-Still to come: posting construction finance to the property ledger. Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
+Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
 
 ### 8 — Households & People
 **In progress.** The first slice is implemented in the live core:

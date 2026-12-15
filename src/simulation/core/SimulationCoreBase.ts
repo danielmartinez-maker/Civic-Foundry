@@ -871,7 +871,8 @@ export class SimulationCore extends LegacySimulationCore {
       if (this.realEstate.kindOf(holding.ownerId) === undefined) this.realEstate.registerOwner(holding.ownerId, this.classifyOwner(holding.ownerId));
     this.realEstate.postTransactions(this.propertyMarket.listTransactions(), (ownerId) => this.classifyOwner(ownerId));
     const liveAwards = new Set(this.developerMarket.listCommitments().map((commitment) => commitment.awardId));
-    this.developmentFinance.reconcile(liveAwards, this.clock.tick);
+    this.developmentFinance.advance(this.clock.tick, this.realEstate, liveAwards);
+    this.developmentFinance.reconcile(liveAwards, this.clock.tick, this.realEstate);
     this.planning.reconcile(liveAwards);
     const sales = this.propertyMarkets.clear(this.marketBuildingInputs(), this.clock.tick, this.realEstate);
     const bands = this.housingRelocationSnapshot.byBand;

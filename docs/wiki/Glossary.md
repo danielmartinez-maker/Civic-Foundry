@@ -70,7 +70,9 @@
 
 **Save V11** — Civic Institutions persistence envelope (`saveVersion: 11`, `gameVersion: 0.11.0-civic-institutions`): Save V10 plus `civicInstitutions` staff and condition per service facility.
 
-**Save V21** — current persistence envelope (`saveVersion: 21`, `gameVersion: 0.21.0-life-cycle`): Save V20 plus `householdLifeCycle`, the Phase 8 carried births and deaths and life-event totals.
+**Save V21** — persistence envelope (`saveVersion: 21`, `gameVersion: 0.21.0-life-cycle`): Save V20 plus `householdLifeCycle`, the Phase 8 carried births and deaths and life-event totals.
+
+**Save V22** — current persistence envelope (`saveVersion: 22`, `gameVersion: 0.22.0-construction-ledger`): Save V21 plus each development finance project's posted draw and capitalized interest balances in integer cents.
 
 **Save V20** — Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.
 
