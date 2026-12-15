@@ -8,7 +8,8 @@ import type {
   PhysicalDevelopmentContext,
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
-import { PropertyMarketSystem } from "../development/PropertyMarketSystem.ts";
+import { PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits } from "../development/PropertyMarketSystem.ts";
+import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
 import { BuildableEnvelopeSystem } from "../zoning/BuildableEnvelopeSystem.ts";
@@ -214,6 +215,9 @@ export class SimulationCore extends LegacySimulationCore {
   readonly firmAccounts: FirmAccountsSystem;
   /** 6R.4: workers matched to jobs by skill, occupation and commuting range. */
   readonly skilledLabor: SkilledLaborMarket;
+  /** 7R.1: owners of every held parcel, and the ledger their property transfers post to. */
+  readonly realEstate = new RealEstateRegistry();
+  private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
 
@@ -742,6 +746,71 @@ export class SimulationCore extends LegacySimulationCore {
     byBuilding: Map<string, Record<"lower" | "middle" | "upper", number>>;
     city: Record<"lower" | "middle" | "upper", number>;
   } | null = null;
+
+  /**
+   * 7R.2: weighted housing units of every residential building, each unit in exactly one
+   * occupancy state. Derived from housing allocations and tenure economics, cached per tick.
+   */
+  residentialUnitStock(): readonly BuildingUnits[] {
+    if (this.unitStockCache?.tick === this.clock.tick) return this.unitStockCache.units;
+    const tenure = this.housingTenureSnapshot.byBuilding;
+    const relocation = this.housingRelocationSnapshot.byBuilding;
+    const units: BuildingUnits[] = [];
+    for (const building of this.buildings.list().filter((item) => item.zone === "residential").sort((a, b) => a.id.localeCompare(b.id))) {
+      const definition = definitionForBuilding(building);
+      const canonical = this.buildings.getV2At(building.x, building.y);
+      const economics = tenure[building.id];
+      const housed = relocation[building.id];
+      const canonicalAvailable = !canonical || canonical.status === "occupied" || canonical.status === "vacant";
+      units.push(
+        residentialUnits({
+          buildingId: building.id,
+          intensity: definition.intensity,
+          capacity: definition.residentCapacity,
+          ownerResidents: housed?.ownerResidents ?? 0,
+          renterResidents: housed?.renterResidents ?? 0,
+          rentalShare: economics && economics.totalCapacity > 0 ? economics.rentalCapacity / economics.totalCapacity : 1,
+          available: building.status === "occupied" && canonicalAvailable,
+          marketable: economics !== undefined,
+          condition: canonical?.lifecycle.condition ?? 100,
+        }),
+      );
+    }
+    this.unitStockCache = { tick: this.clock.tick, units: Object.freeze(units) };
+    return this.unitStockCache.units;
+  }
+
+  /**
+   * 7R.1 owner kind at first registration. Developers are developers; an original parcel
+   * owner is a household when its building is mostly owner-occupied, a landlord (or an
+   * institutional investor, for large buildings) when mostly rented, and a firm for
+   * commercial and industrial buildings.
+   */
+  classifyOwner(ownerId: string): OwnerKind {
+    if (this.developerMarket.getDeveloperState(ownerId)) return "developer";
+    if (ownerId === "city" || ownerId.startsWith("municipal")) return "government";
+    if (!ownerId.startsWith("owner:")) return "institutional";
+    const parcelId = ownerId.slice("owner:".length);
+    const canonical = this.buildings.listV2().find((item) => item.parcelIds.includes(parcelId));
+    const building = canonical
+      ? this.buildings.list().find((item) => this.buildings.getV2At(item.x, item.y)?.id === canonical.id)
+      : undefined;
+    if (!building) return "household";
+    if (building.zone === "commercial" || building.zone === "industrial") return "firm";
+    const stock = this.residentialUnitStock().find((item) => item.buildingId === building.id);
+    if (!stock) return "household";
+    const owned = stock.states.owner_occupied + stock.states.listed_for_sale;
+    const rented = stock.states.rented + stock.states.listed_for_rent;
+    if (owned >= rented) return "household";
+    return stock.units >= REAL_ESTATE_RULES.institutionalUnits ? "institutional" : "landlord";
+  }
+
+  /** Registers every current holder and posts committed property transfers to the ledger. */
+  advanceRealEstate(): void {
+    for (const holding of [...this.propertyMarket.snapshot().holdings].sort((a, b) => a.parcelId.localeCompare(b.parcelId)))
+      if (this.realEstate.kindOf(holding.ownerId) === undefined) this.realEstate.registerOwner(holding.ownerId, this.classifyOwner(holding.ownerId));
+    this.realEstate.postTransactions(this.propertyMarket.listTransactions(), (ownerId) => this.classifyOwner(ownerId));
+  }
 
   /** Residents housed in each building by income band, summed in canonical order. */
   private residencePools(): ResidencePool[] {

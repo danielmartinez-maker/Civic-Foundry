@@ -3,6 +3,7 @@ import type { Parcel } from '../../world/cadastre/CadastralTypes.ts';
 import { LegacyCadastreRebuildService } from '../land/LegacyCadastreRebuildService.ts';
 import type { CellCoord, ZoneType } from './types.ts';
 import type { RoadType } from '../../data/roads.ts';
+import { REAL_ESTATE_RULES } from '../../data/economy.ts';
 import {
   captureAuthoritativeTransactionCheckpoint,
   restoreAuthoritativeTransactionCheckpoint,
@@ -134,11 +135,33 @@ export class SimulationCore extends SimulationCoreBase {
       after: ['urban-fabric.lifecycle'],
       execute: ({ tick }) => this.urbanFabricLoop.advanceMarket(tick),
     });
+    this.kernel.registerSystem({
+      id: 'real-estate.registry',
+      reads: ['legacy-v7-city', 'urban-fabric.property'],
+      writes: ['real-estate.ledger'],
+      cadence: { every: REAL_ESTATE_RULES.cadenceTicks },
+      after: ['urban-fabric.market'],
+      execute: () => this.advanceRealEstate(),
+    });
+    this.kernel.invariants.register({
+      id: 'real-estate-units-and-ledger',
+      cadence: { every: REAL_ESTATE_RULES.cadenceTicks },
+      check: () => this.assertRealEstate(),
+    });
     this.kernel.invariants.register({
       id: 'urban-fabric-live-references',
       cadence: { every: URBAN_FABRIC_LIFECYCLE_CADENCE },
       check: () => this.assertUrbanFabricReferences(),
     });
+  }
+
+  /** 7R acceptance: every unit has exactly one state and the property ledger balances. */
+  private assertRealEstate(): void {
+    for (const stock of this.residentialUnitStock()) {
+      const total = Object.values(stock.states).reduce((sum, count) => sum + count, 0);
+      if (total !== stock.units || Object.values(stock.states).some((count) => !Number.isInteger(count) || count < 0)) throw new Error(`residential units of ${stock.buildingId} are not each in exactly one state`);
+    }
+    if (this.realEstate.ledgerTotalCents() !== 0) throw new Error('real estate ledger does not balance');
   }
 
   private assertUrbanFabricReferences(): void {

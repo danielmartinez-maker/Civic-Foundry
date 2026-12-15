@@ -4,12 +4,13 @@ import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { SimulationKernel } from '../src/simulation/kernel/SimulationKernel.ts';
 import { serializeCoreV7, hydrateCoreV7 } from '../src/save/saveV7.ts';
 
-test('SimulationCore exposes the Phase 0A compatibility system plus the live Urban Fabric systems', () => {
+test('SimulationCore exposes the Phase 0A compatibility system plus the live Urban Fabric and real estate systems', () => {
   const core = new SimulationCore({ width: 12, height: 8, seed: 41 });
   assert.ok(core.kernel instanceof SimulationKernel);
   assert.equal(core.kernel.clock, core.clock);
   assert.deepEqual(core.kernel.scheduler.listSystems().map((system) => system.id), [
     'legacy-v7-city',
+    'real-estate.registry',
     'urban-fabric.lifecycle',
     'urban-fabric.market',
     'urban-fabric.renovation',

@@ -1,3 +1,5 @@
+import { OWNER_KINDS, OWNER_KIND_LABELS, UNIT_STATES, UNIT_STATE_LABELS, type OwnerKind, type UnitState } from '../data/economy.ts';
+import type { BuildingUnits } from '../simulation/development/PropertyMarketSystem.ts';
 import type { LandHousingMarketSnapshot } from '../simulation/development/LandHousingMarketSystem.ts';
 import type { HousingChoiceSnapshot } from '../simulation/housing/HousingChoiceSystem.ts';
 import type { HousingTenureSnapshot } from '../simulation/housing/HousingTenureSystem.ts';
@@ -13,6 +15,9 @@ const money = (value: number): string => `$${Math.round(Number.isFinite(value) ?
 const titleCase = (value: string): string => value.split('-').map((part) => part.length > 0 ? part[0]!.toUpperCase() + part.slice(1) : part).join(' ');
 const average = (values: readonly number[]): number => values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
+/** 7R: the city's housing units, owners and property transfers. */
+export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number }>;
+
 export class LandHousingPanel {
   render(
     market: LandHousingMarketSnapshot,
@@ -21,6 +26,7 @@ export class LandHousingPanel {
     relocation: HousingRelocationSnapshot,
     pressure: RedevelopmentPressureSnapshot,
     execution: RedevelopmentExecutionSnapshot,
+    realEstate?: RealEstateView,
   ): string {
     const rows: [string, string][] = [];
     for (const zone of ['residential', 'commercial', 'industrial'] as const) {
@@ -88,6 +94,18 @@ export class LandHousingPanel {
       ['Redevelopment ready', `${admitted}`],
       ['Redevelopment blockers', blockerSummary || 'None'],
     );
+
+    if (realEstate) {
+      const totals = Object.fromEntries(UNIT_STATES.map((state) => [state, 0])) as Record<UnitState, number>;
+      let units = 0;
+      for (const stock of realEstate.units) {
+        units += stock.units;
+        for (const state of UNIT_STATES) totals[state] += stock.states[state];
+      }
+      rows.push(['Housing units', `${units} units · ${UNIT_STATES.filter((state) => totals[state] > 0).map((state) => `${totals[state]} ${UNIT_STATE_LABELS[state]}`).join(' · ') || 'none built'}`]);
+      rows.push(['Property owners', OWNER_KINDS.filter((kind) => realEstate.owners[kind] > 0).map((kind) => `${realEstate.owners[kind]} ${OWNER_KIND_LABELS[kind].toLowerCase()}`).join(' · ') || 'None registered']);
+      rows.push(['Property transfers', `${realEstate.transfers} · ${money(realEstate.transferVolume)} traded · ${money(realEstate.transferTaxes)} transfer tax`]);
+    }
 
     return `<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>`;
   }

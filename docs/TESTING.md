@@ -182,6 +182,15 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V14 and 7R acceptance
+
+`tests/economy-integration.test.ts` covers the first 7R slice:
+
+- residential units always sum to the building's units, each in exactly one state, and a unit with any resident is occupied;
+- transfers reconcile buyer, seller and ledger, lenders finance shortfalls, sellers repay debt from proceeds, and adopted history is never replayed;
+- a live city registers every holder, and a recorded sale posts on the next registry pass;
+- Save V14 round-trips and continues identically, V13 migrates holders with zero balances, and forged ledgers are rejected.
+
 ## Save V13 and 6R acceptance
 
 `tests/economy-integration.test.ts` covers the 6R slice:
@@ -202,8 +211,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 Current default persistence is:
 
 ```text
-saveVersion: 13
-gameVersion: 0.13.0-economy
+saveVersion: 14
+gameVersion: 0.14.0-real-estate
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

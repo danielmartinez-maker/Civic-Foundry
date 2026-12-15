@@ -11,6 +11,7 @@ import type { TransportationIncidentSnapshot } from '../simulation/transportatio
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
+import { RealEstateRegistry, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -597,5 +598,53 @@ export function hydrateCoreV13(input: unknown): SimulationCore {
   });
   core.firmAccounts.restore(firmAccounts);
   core.firmAccounts.assertBoundTo(core.economyDomain.firms.list());
+  return core;
+}
+
+// ---- Save V14: 7R Real Estate Capitalism (owners, property ledger).
+export type SaveV14 = Omit<SaveV13, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 14;
+    gameVersion: "0.14.0-real-estate";
+    realEstate: RealEstateSnapshot;
+  }>;
+
+export function serializeCoreV14(
+  core: SimulationCore,
+  baseV13: SaveV13 = serializeCoreV13(core),
+): SaveV14 {
+  return Object.freeze({
+    ...baseV13,
+    saveVersion: 14,
+    gameVersion: "0.14.0-real-estate",
+    realEstate: core.realEstate.snapshot(),
+  });
+}
+
+/**
+ * Loads V14, or migrates any older save: every current parcel holder is registered
+ * as an owner of the kind its property implies, with zero cash and zero debt. Past
+ * property transactions are adopted as already posted, so no history is invented.
+ */
+export function hydrateCoreV14(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 14) {
+    const migrated = hydrateCoreV13(input);
+    migrated.realEstate.adoptHistory(RealEstateRegistry.latestSequence(migrated.propertyMarket.listTransactions()));
+    migrated.advanceRealEstate();
+    return migrated;
+  }
+  if (input.gameVersion !== "0.14.0-real-estate")
+    throw new Error("invalid V14 game version");
+  if (!isRecord(input.realEstate))
+    throw new Error("realEstate must be an object");
+  const save = input as unknown as SaveV14;
+  const { realEstate, ...withoutRealEstate } = save;
+  const core = hydrateCoreV13({
+    ...withoutRealEstate,
+    saveVersion: 13,
+    gameVersion: "0.13.0-economy",
+  });
+  core.realEstate.restore(realEstate);
+  core.realEstate.assertBoundTo(core.propertyMarket.listTransactions());
   return core;
 }

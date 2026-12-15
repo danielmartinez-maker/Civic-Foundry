@@ -184,6 +184,10 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
+## Save V14
+
+Save V14 is the complete Save V13 envelope plus `realEstate`. `RealEstateRegistry` (in `src/simulation/development/PropertyMarketSystem.ts`) lives on the live core. The kernel system `real-estate.registry` runs every 50 ticks after the Urban Fabric market pass. It registers parcel holders through `classifyOwner` and posts newly committed property transactions. The kernel invariant `real-estate-units-and-ledger` checks that every residential unit has exactly one state and that the ledger balances. `residentialUnitStock()` derives weighted units from housing allocations and tenure economics, cached per tick. The transaction checkpoint captures the registry.
+
 ## Save V13
 
 Save V13 is the complete Save V12 envelope plus `firmAccounts`. `FirmAccountsSystem` (in `src/simulation/economy/EconomyScheduler.ts`) is installed into the shared `EconomyScheduler` with `setAccountsPolicy`, in the live `SimulationCore` only, so the frozen V7 oracle is unchanged. Each lifecycle cycle it settles a firm's accruals as double-entry transfers in integer cents, before the business lifecycle evaluates the firm, and it can force an insolvent firm to close. The kernel transaction checkpoint captures the accounts. `SkilledLaborMarket` (in `src/simulation/economy/LaborMarketSystem.ts`) is installed with `setLaborPolicy`, also in the live core only. It clears labor by skill tier and commuting range from housing allocations and building positions, so it keeps no saved state. `EntrepreneurshipSystem` (`setEntrepreneurshipPolicy`) scores forming firms and picks their sector. `SupplierChoiceSystem` (`setSupplierPolicy`) ranks suppliers by delivered cost. Firm accounts return the new job capacity when a firm expands or contracts. All of these are live only. Loading V12 or older opens zero-balance accounts in the sector catalogue of `src/data/economy.ts`. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
@@ -193,8 +197,8 @@ Save V13 is the complete Save V12 envelope plus `firmAccounts`. `FirmAccountsSys
 Current default persistence is:
 
 ```ts
-saveVersion: 13
-gameVersion: '0.13.0-economy'
+saveVersion: 14
+gameVersion: '0.14.0-real-estate'
 ```
 
 Save V12 is the complete Save V11 envelope plus `transitFleet`: transit depots, owned vehicle units, the timetable slot of every running vehicle, and per-line schedule adherence. `TransitFleetSystem` (in `src/simulation/transit/TransitOperationsSystem.ts`) is installed into `TransitOperationsSystem` with `setFleetPolicy`, in the live `SimulationCore` only. It replaces headway dispatch with timetabled dispatch from depot-stored units. It also supplies the stop hook that `TransitVehicleSystem` calls after boarding, for arrival lateness, bunching and holding. Depots occupy their cell through the `extraOccupantAt` hook on the legacy core, which the frozen V7 oracle leaves empty. The kernel transaction checkpoint captures the fleet. Loading V11 or older hands existing fleets to the contract operator. See [SAVE_FORMAT.md](SAVE_FORMAT.md).

@@ -1,9 +1,53 @@
-# Save Format — V13
+# Save Format — V14
 
 Current canonical persistence envelope:
 
-- `saveVersion: 13`
-- `gameVersion: "0.13.0-economy"`
+- `saveVersion: 14`
+- `gameVersion: "0.14.0-real-estate"`
+
+Save V14 is the Real Estate Capitalism (7R) format. It is the complete V13 envelope plus one authoritative `realEstate` field. Save V13 remains the explicit Economy 2.0 (6R) format.
+
+## Real Estate V14 additions
+
+```ts
+realEstate: {
+  owners: Array<{
+    ownerId: string                             // a parcel holder or a party to a property transaction
+    kind: 'household' | 'landlord' | 'developer' | 'firm' | 'institutional' | 'government'
+    cash: number                                // integer cents
+    debt: number                                // integer cents owed to lenders, >= 0
+    purchases: number
+    sales: number
+  }>
+  balances: Record<'lenders' | 'municipal' | 'region', number>  // integer cents
+  lastPostedTransaction: number                 // sequence of the last property:tx:N posted to the ledger
+  transfers: number
+  transferVolume: number                        // cents
+  transferTaxes: number                         // cents
+}
+```
+
+- **Owners.** Every 50 ticks each parcel holder is registered, and its kind is fixed at first registration:
+  - developers stay developers;
+  - an original owner is a household when its building is mostly owner-occupied;
+  - it is a landlord when the building is mostly rented, or an institutional investor at 40 units or more;
+  - it is a firm for commercial and industrial buildings.
+- **Ledger.** Each committed property transaction newer than `lastPostedTransaction` posts once, in sequence:
+  - the buyer pays the price to the seller and a 1% transfer tax to the municipality;
+  - lenders finance any shortfall as debt;
+  - the seller repays its debt from the proceeds.
+
+  Amounts are integer cents, and owner cash plus the named balances always sum to zero. A transaction rolled back by a rejected mutation never posts.
+- **Units.** Housing units are derived and not saved. A building holds its resident capacity ÷ 2.5 units. Each unit is in exactly one state:
+  - owner-occupied or rented, if it houses anyone;
+  - listed for rent or for sale, by the building's tenure mix;
+  - vacant, when there is no market to list at;
+  - unavailable, while the building is out of use.
+- **Validation.** Unknown owner kinds, duplicate owners, non-integer amounts, an unbalanced ledger, or a `lastPostedTransaction` beyond the property market's history fail the load.
+
+### V13 → V14 migration
+
+Loading V13 or older registers every current holder with zero cash and zero debt. Existing property transactions are adopted as already posted, so no past transaction is replayed or invented.
 
 Save V13 is the Economy 2.0 (6R) format. It is the complete V12 envelope plus one authoritative `firmAccounts` field. Save V12 remains the explicit Mobility & Transit (5R) format, and Save V11 the Civic Institutions (4R) format.
 
