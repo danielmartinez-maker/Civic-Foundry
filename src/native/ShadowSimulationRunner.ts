@@ -1,3 +1,8 @@
+import type { FirmAccountsSystem } from "../simulation/economy/EconomyScheduler.ts";
+import type {
+  HouseholdRegistry,
+  PopulationSystem,
+} from "../simulation/population/PopulationSystem.ts";
 import type { Transportation3RRuntime } from "../simulation/transportation/TransportNetworkStore.ts";
 import {
   NativeEngineBridge,
@@ -487,6 +492,113 @@ export function hashTransportation(runtime: Transportation3RRuntime) {
     routing: hashJson(projection.routing),
     parking: hashJson(projection.parking),
     incidents: hashJson(projection.incidents),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type PopulationReference = Readonly<{
+  population: PopulationSystem;
+  households: HouseholdRegistry;
+}>;
+
+function normalizePopulation(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    const integer = [
+      "population",
+      "lastSettledTick",
+      "lastMonthTick",
+      "savings",
+      "debt",
+    ].includes(key);
+    if (integer && !Number.isSafeInteger(value))
+      throw new Error("population " + key + " must be a safe integer");
+    return quantize(value, integer ? 0 : 6, "population " + key);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizePopulation(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((name) => [name, normalizePopulation(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached persisted aggregate, weighted cohorts, and life-cycle reference state. */
+export function projectPopulation(core: PopulationReference) {
+  const snapshot = core.households.snapshot();
+  const cohorts = [...snapshot.cohorts].sort((a, b) => {
+    for (const key of ["buildingId", "band", "tenure", "type"] as const) {
+      if (a[key] < b[key]) return -1;
+      if (a[key] > b[key]) return 1;
+    }
+    return 0;
+  });
+  const projection = {
+    aggregate: { population: core.population.population },
+    households: { ...snapshot, cohorts },
+    lifeCycle: core.households.lifeCycleSnapshot(),
+  };
+  return normalizePopulation(projection) as typeof projection;
+}
+
+export function hashPopulation(core: PopulationReference) {
+  const projection = projectPopulation(core);
+  const sections = {
+    aggregate: hashJson(projection.aggregate),
+    households: hashJson(projection.households),
+    lifeCycle: hashJson(projection.lifeCycle),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type EconomyReference = Readonly<{ firmAccounts: FirmAccountsSystem }>;
+
+function normalizeEconomy(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value))
+      throw new Error("economy " + key + " must be a safe integer");
+    return quantize(value, 0, "economy " + key);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeEconomy(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((name) => [name, normalizeEconomy(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached reference for the persisted firm accounts and their ledger. */
+export function projectEconomy(core: EconomyReference) {
+  const snapshot = core.firmAccounts.snapshot();
+  const accounts = [...snapshot.accounts].sort((a, b) =>
+    a.firmId < b.firmId ? -1 : a.firmId > b.firmId ? 1 : 0,
+  );
+  const projection = {
+    accounts: { accounts },
+    ledger: {
+      balances: snapshot.balances,
+      flows: snapshot.flows,
+      writtenOff: snapshot.writtenOff,
+      insolvencies: snapshot.insolvencies,
+    },
+  };
+  return normalizeEconomy(projection) as typeof projection;
+}
+
+export function hashEconomy(core: EconomyReference) {
+  const projection = projectEconomy(core);
+  const sections = {
+    accounts: hashJson(projection.accounts),
+    ledger: hashJson(projection.ledger),
   };
   return { version: 1 as const, value: hashJson(projection), sections };
 }
