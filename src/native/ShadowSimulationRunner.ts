@@ -1,3 +1,4 @@
+import type { FirmAccountsSystem } from "../simulation/economy/EconomyScheduler.ts";
 import type {
   HouseholdRegistry,
   PopulationSystem,
@@ -550,6 +551,54 @@ export function hashPopulation(core: PopulationReference) {
     aggregate: hashJson(projection.aggregate),
     households: hashJson(projection.households),
     lifeCycle: hashJson(projection.lifeCycle),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type EconomyReference = Readonly<{ firmAccounts: FirmAccountsSystem }>;
+
+function normalizeEconomy(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value))
+      throw new Error("economy " + key + " must be a safe integer");
+    return quantize(value, 0, "economy " + key);
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeEconomy(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((name) => [name, normalizeEconomy(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached reference for the persisted firm accounts and their ledger. */
+export function projectEconomy(core: EconomyReference) {
+  const snapshot = core.firmAccounts.snapshot();
+  const accounts = [...snapshot.accounts].sort((a, b) =>
+    a.firmId < b.firmId ? -1 : a.firmId > b.firmId ? 1 : 0,
+  );
+  const projection = {
+    accounts: { accounts },
+    ledger: {
+      balances: snapshot.balances,
+      flows: snapshot.flows,
+      writtenOff: snapshot.writtenOff,
+      insolvencies: snapshot.insolvencies,
+    },
+  };
+  return normalizeEconomy(projection) as typeof projection;
+}
+
+export function hashEconomy(core: EconomyReference) {
+  const projection = projectEconomy(core);
+  const sections = {
+    accounts: hashJson(projection.accounts),
+    ledger: hashJson(projection.ledger),
   };
   return { version: 1 as const, value: hashJson(projection), sections };
 }
