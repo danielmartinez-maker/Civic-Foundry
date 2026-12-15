@@ -1,4 +1,4 @@
-import type { AssetManifest } from './AssetTypes.ts';
+import type { AssetManifest, AssetManifestEntry, AtlasDescriptor } from './AssetTypes.ts';
 
 export function validateAssetManifest(manifest: AssetManifest): string[] {
   const errors: string[] = [];
@@ -56,4 +56,53 @@ export function validateAssetManifest(manifest: AssetManifest): string[] {
   }
 
   return errors;
+}
+
+// ---- Texture frame planning (shared by raster/GPU atlas loaders) ----
+
+export type SpriteFrame = Readonly<{ x: number; y: number; width: number; height: number }>;
+export type SpriteAnchor = Readonly<{ x: number; y: number }>;
+
+export type FramePlan = Readonly<{
+  frames: ReadonlyMap<string, Readonly<{ atlasId: string; frame: SpriteFrame; anchor: SpriteAnchor }>>;
+  errors: readonly string[];
+}>;
+
+/**
+ * Sub-rectangle of the atlas a manifest entry occupies, or an error string when
+ * the rectangle is degenerate or falls outside the atlas bounds.
+ */
+export function atlasFrameForEntry(entry: AssetManifestEntry, atlas: Pick<AtlasDescriptor, 'atlasId' | 'width' | 'height'>): SpriteFrame | string {
+  const { x, y, width, height } = entry.sourceRect;
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || x < 0 || y < 0) {
+    return `${entry.assetId}: invalid source rect`;
+  }
+  if (x + width > atlas.width || y + height > atlas.height) {
+    return `${entry.assetId}: source rect exceeds atlas ${atlas.atlasId} (${atlas.width}x${atlas.height})`;
+  }
+  return Object.freeze({ x, y, width, height });
+}
+
+/** Normalised sprite anchor so the manifest anchor pixel lands on the cell-diamond centre. */
+export function normalizedSpriteAnchor(entry: AssetManifestEntry): SpriteAnchor {
+  return Object.freeze({
+    x: entry.anchor.x / entry.sourceRect.width,
+    y: entry.anchor.y / entry.sourceRect.height,
+  });
+}
+
+/** Deterministic per-entry frame plan for the whole manifest (one texture per entry). */
+export function planManifestFrames(manifest: AssetManifest): FramePlan {
+  const atlases = new Map(manifest.atlases.map((atlas) => [atlas.atlasId, atlas] as const));
+  const frames = new Map<string, Readonly<{ atlasId: string; frame: SpriteFrame; anchor: SpriteAnchor }>>();
+  const errors: string[] = [];
+  for (const entry of manifest.entries) {
+    if (frames.has(entry.assetId)) { errors.push(`${entry.assetId}: duplicate asset id`); continue; }
+    const atlas = atlases.get(entry.atlasId);
+    if (!atlas) { errors.push(`${entry.assetId}: unknown atlas ${entry.atlasId}`); continue; }
+    const frame = atlasFrameForEntry(entry, atlas);
+    if (typeof frame === 'string') { errors.push(frame); continue; }
+    frames.set(entry.assetId, Object.freeze({ atlasId: entry.atlasId, frame, anchor: normalizedSpriteAnchor(entry) }));
+  }
+  return Object.freeze({ frames, errors: Object.freeze(errors.sort()) });
 }

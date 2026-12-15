@@ -8,6 +8,7 @@ import { mapTransitOverlay, type TransitOverlayMode } from '../rendering/Transit
 import type { ServiceDepartment } from '../data/services.ts';
 import type { TransitMode } from '../data/transit.ts';
 import { collectHudMetrics, HudView } from '../ui/Hud.ts';
+import { crashSeverityForIncident } from '../simulation/transportation/TransportNetworkStore.ts';
 import { inspectCell, inspectTransitLine, inspectTransitVehicle, type Inspection } from '../ui/Inspector.ts';
 import { ToolController, type ToolId } from '../ui/ToolController.ts';
 import { collectTransitPanelState, TransitPanelController } from '../ui/TransitPanel.ts';
@@ -24,15 +25,79 @@ const SERVICE_DEPARTMENT_LABELS: Readonly<Record<ServiceDepartment, string>> = O
   education: 'Education',
   garbage: 'Waste',
 });
-const TOOLS: readonly [ToolId, string, string][] = [
-  ['inspect', 'Inspect', 'I'], ['road-local', 'Local', 'R'], ['road-collector', 'Collector', 'C'], ['road-arterial', 'Arterial', 'A'],
-  ['zone-residential', 'Residential', '1'], ['zone-commercial', 'Commercial', '2'], ['zone-industrial', 'Industrial', '3'],
-  ['power', 'Power', 'P'], ['water', 'Water', 'W'], ['landfill', 'Legacy landfill', 'G'],
-  ['service-fire', 'Fire Station', '4'], ['service-police', 'Police Station', '5'], ['service-clinic', 'Clinic', '6'],
-  ['service-school', 'Elementary School', '7'], ['service-landfill', 'Service Landfill', '8'], ['service-recycling', 'Recycling Center', '9'],
-  ['transit-stop', 'Transit Stop', 'T'], ['transit-metro-station', 'Metro Station', 'M'],
-  ['bulldoze', 'Bulldoze', 'B'],
+type ToolGroup = 'inspect' | 'roads' | 'zones' | 'utilities' | 'services' | 'transit' | 'demolish';
+type ToolSpec = readonly [id: ToolId, label: string, key: string, group: ToolGroup, icon: string, hint: string];
+
+/** HUD glyphs: 24-unit stroke icons drawn in currentColor so tiles can recolour them. */
+const ICON_PATHS: Readonly<Record<string, string>> = Object.freeze({
+  inspect: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/>',
+  'road-local': '<path d="M7 3L4 21M17 3l3 18"/><path d="M12 4v3M12 10.5v3M12 17v3"/>',
+  'road-collector': '<path d="M5 3L2 21M19 3l3 18"/><path d="M9.5 4v3M9.5 11v3M9.5 18v2M14.5 4v3M14.5 11v3M14.5 18v2"/>',
+  'road-arterial': '<path d="M4 3L1.5 21M20 3l2.5 18"/><path d="M11 3v18M13 3v18"/><path d="M7 5v2.5M7 11v2.5M7 17v2.5M17 5v2.5M17 11v2.5M17 17v2.5"/>',
+  'zone-residential': '<path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5.5h4V20"/>',
+  'zone-commercial': '<path d="M3 9l2-5h14l2 5"/><path d="M3 9c0 1.7 1.3 2.6 3 2.6S9 10.7 9 9c0 1.7 1.3 2.6 3 2.6s3-.9 3-2.6c0 1.7 1.3 2.6 3 2.6S21 10.7 21 9"/><path d="M5 12v8h14v-8M10 20v-5h4v5"/>',
+  'zone-industrial': '<path d="M3 20V10l5 3V10l5 3V5h3v-2h3v17z"/><path d="M7 17h2M12 17h2"/>',
+  power: '<path d="M13.5 2.5L5 13.5h6l-1.5 8 9-11.5h-6z"/>',
+  water: '<path d="M12 3s6.5 7.2 6.5 11.5a6.5 6.5 0 01-13 0C5.5 10.2 12 3 12 3z"/><path d="M9 15a3 3 0 003 3"/>',
+  landfill: '<path d="M2 20c2.5-6 5-9 8-9 2.2 0 3.3 2.2 5 2.2 2.4 0 3.6-3.2 5-3.2.9 0 1.5 1.1 2 2.2V20z"/><path d="M8 7l1.5-2M12 6V3.5M15.5 7.5l1.6-1.8"/>',
+  'service-fire': '<path d="M12 21.5c-4 0-6.8-2.7-6.8-6.4 0-4.6 4.4-6.7 4.9-11.6 3 1.8 4.5 4.6 4.3 7.4 1-.6 1.8-1.7 2.1-3 1.5 1.6 2.3 4.4 2.3 7.2 0 3.7-2.8 6.4-6.8 6.4z"/><path d="M12 21.5c-1.7 0-2.9-1.2-2.9-2.8 0-2 1.7-2.9 2.9-4.7 1.2 1.8 2.9 2.7 2.9 4.7 0 1.6-1.2 2.8-2.9 2.8z"/>',
+  'service-police': '<path d="M12 2.5l7.5 3v6c0 5-3.3 8.4-7.5 10-4.2-1.6-7.5-5-7.5-10v-6z"/><path d="M12 8l1.3 2.7 3 .4-2.2 2.1.5 3-2.6-1.4-2.6 1.4.5-3-2.2-2.1 3-.4z"/>',
+  'service-clinic': '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 7v10M7 12h10"/>',
+  'service-hospital': '<path d="M4 21V9h5V3h6v6h5v12z"/><path d="M12 6v5M9.5 8.5h5M9 21v-4h6v4"/>',
+  'service-school': '<path d="M2.5 9L12 4.5 21.5 9 12 13.5z"/><path d="M6.5 11v5c1.5 1.6 3.5 2.4 5.5 2.4s4-.8 5.5-2.4v-5"/><path d="M21.5 9v6"/>',
+  'service-landfill': '<path d="M2 16V8h11v8"/><path d="M13 11h4.5l3 3v2H13"/><circle cx="6" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/><path d="M5 5.5h5"/>',
+  'service-recycling': '<path d="M7.5 9.5L10 5h4l2 3.5"/><path d="M14.5 7.3l2 1.2 1.2-2"/><path d="M18.5 12.5l2 3.6-2 3.4H14"/><path d="M15.6 21l-1.6-1.5 1.6-1.6"/><path d="M9.5 19.5H5.6l-2-3.5 2.2-4"/><path d="M3.8 13.3l2-1.3 1.3 2"/>',
+  'transit-stop': '<rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 10h16M8 17v3M16 17v3"/><circle cx="8" cy="13.5" r=".6"/><circle cx="16" cy="13.5" r=".6"/>',
+  'traffic-signal': '<rect x="8" y="2" width="8" height="16" rx="2.5"/><circle cx="12" cy="6" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="12" cy="14" r="1.4"/><path d="M12 18v4M8 22h8"/>',
+  'transit-metro-station': '<circle cx="12" cy="12" r="9"/><path d="M7.5 16V8l4.5 5 4.5-5v8"/>',
+  bulldoze: '<path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/>',
+  city: '<path d="M3 21h18"/><path d="M5 21V10h4v11M10 21V4h5v17M16 21v-8h4v8"/>',
+  transit: '<rect x="5" y="2.5" width="14" height="15" rx="3"/><path d="M5 10h14M8.5 21l1.5-3.5M15.5 21L14 17.5"/><circle cx="9" cy="14" r=".7"/><circle cx="15" cy="14" r=".7"/>',
+  economy: '<path d="M3 8.5L12 4l9 4.5v10L12 23l-9-4.5z" transform="translate(0 -1.5)"/><path d="M3 7l9 4.5L21 7M12 11.5V21"/>',
+  housing: '<circle cx="8" cy="15" r="4.5"/><path d="M11.3 12l8.2-8.2M16.5 6.8l2.3 2.3M14 9.3l1.8 1.8"/>',
+  budget: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="7" cy="18" r="2.2"/>',
+  layers: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  play: '<path d="M7 4.5l12 7.5-12 7.5z"/>',
+  fast: '<path d="M3 5l9 7-9 7zM12 5l9 7-9 7z"/>',
+  faster: '<path d="M2 6l6.5 6L2 18zM8.5 6L15 12l-6.5 6zM15 6l6.5 6-6.5 6z"/>',
+  save: '<path d="M4 4h12.5L20 7.5V20H4z"/><path d="M8 4v5h7V4M7.5 20v-6h9v6"/>',
+  load: '<path d="M3 19V5h6l2 2.5h10V19z"/><path d="M12 10.5v6M9.2 13.5L12 10.5l2.8 3"/>',
+});
+
+function icon(name: string): string {
+  return `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICON_PATHS[name] ?? ''}</svg>`;
+}
+
+const TOOLS: readonly ToolSpec[] = [
+  ['inspect', 'Inspect', 'I', 'inspect', 'inspect', 'Click any cell or parcel to read it.'],
+  ['road-local', 'Local road', 'R', 'roads', 'road-local', 'Drag across the map to lay a two-lane street.'],
+  ['road-collector', 'Collector road', 'C', 'roads', 'road-collector', 'Drag to build a four-lane collector.'],
+  ['road-arterial', 'Arterial road', 'A', 'roads', 'road-arterial', 'Drag to build a divided arterial.'],
+  ['traffic-signal', 'Traffic signal', 'S', 'roads', 'traffic-signal', 'Click an intersection to switch between stop signs and signals.'],
+  ['zone-residential', 'Residential zone', '1', 'zones', 'zone-residential', 'Click cells next to roads for homes.'],
+  ['zone-commercial', 'Commercial zone', '2', 'zones', 'zone-commercial', 'Click cells next to roads for shops and offices.'],
+  ['zone-industrial', 'Industrial zone', '3', 'zones', 'zone-industrial', 'Click cells next to roads for workshops and plants.'],
+  ['power', 'Power plant', 'P', 'utilities', 'power', 'Place on a road-connected cell to supply power.'],
+  ['water', 'Water works', 'W', 'utilities', 'water', 'Place on a road-connected cell to supply water.'],
+  ['landfill', 'Landfill', 'G', 'utilities', 'landfill', 'Place a legacy landfill for waste capacity.'],
+  ['service-fire', 'Fire station', '4', 'services', 'service-fire', 'Covers nearby blocks against fire.'],
+  ['service-police', 'Police station', '5', 'services', 'service-police', 'Covers nearby blocks for safety.'],
+  ['service-clinic', 'Clinic', '6', 'services', 'service-clinic', 'Brings healthcare to nearby residents.'],
+  ['service-hospital', 'Hospital', '0', 'services', 'service-hospital', 'Big healthcare campus: 80 beds and three ambulances, once it hires its 40 staff.'],
+  ['service-school', 'Elementary school', '7', 'services', 'service-school', 'Adds school seats for nearby children.'],
+  ['service-landfill', 'Waste depot', '8', 'services', 'service-landfill', 'Sends trucks to collect waste.'],
+  ['service-recycling', 'Recycling center', '9', 'services', 'service-recycling', 'Diverts waste from the landfill.'],
+  ['transit-stop', 'Transit stop', 'T', 'transit', 'transit-stop', 'Place a bus, BRT or tram stop on a road.'],
+  ['transit-metro-station', 'Metro station', 'M', 'transit', 'transit-metro-station', 'Place a metro station.'],
+  ['bulldoze', 'Bulldoze', 'B', 'demolish', 'bulldoze', 'Click to clear a road, zone or building.'],
 ];
+const TOOL_GROUP_ORDER: readonly ToolGroup[] = ['inspect', 'roads', 'zones', 'utilities', 'services', 'transit', 'demolish'];
+const TOOL_GROUP_LABELS: Readonly<Record<ToolGroup, string>> = Object.freeze({
+  inspect: 'Look', roads: 'Roads', zones: 'Zones', utilities: 'Utilities', services: 'Services', transit: 'Transit', demolish: 'Clear',
+});
+type DockTab = 'city' | 'transit' | 'economy' | 'housing' | 'budget';
+const DOCK_TABS: readonly [DockTab, string][] = [['city', 'City'], ['transit', 'Transit'], ['economy', 'Economy'], ['housing', 'Housing'], ['budget', 'Budget']];
 
 export class GameApp {
   core: SimulationCore;
@@ -56,6 +121,9 @@ export class GameApp {
   private tickAccumulator = 0;
   private fallbackSave: string | null = null;
   private lastTransitStatusTick = -1;
+  private openDockTab: DockTab | null = null;
+  private notificationTimer = 0;
+  private lastAnnouncedCrashTick = -1;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -63,11 +131,12 @@ export class GameApp {
     root.innerHTML = this.layoutHtml();
     const canvas = this.required<HTMLCanvasElement>('#world');
     this.renderer = new GpuWorldRenderer(canvas);
-    this.hud = new HudView(this.required('#hud'));
+    this.hud = new HudView(root, this.required('#hud'));
     this.inspector = this.required('#inspector-content');
     this.notification = this.required('#notification');
     this.overlayLegend = this.required('#overlay-legend');
     this.bindTools();
+    this.bindDock();
     this.bindControls();
     this.bindCanvas(canvas);
     this.selectTool('inspect');
@@ -78,44 +147,105 @@ export class GameApp {
   }
 
   private layoutHtml(): string {
-    const toolButtons = TOOLS.map(([id, label, key]) => `<button class="tool-btn" data-tool="${id}" data-testid="tool-${id}"><span>${label}</span><kbd>${key}</kbd></button>`).join('');
-    const speedButtons = [0, 1, 2, 4].map((speed) => `<button data-speed="${speed}" data-testid="speed-${speed}">${speed === 0 ? 'Pause' : `${speed}×`}</button>`).join('');
-    const taxRows = (['residential', 'commercial', 'industrial'] as ZoneType[]).map((zone) => `<label class="tax-row"><span>${zone[0]!.toUpperCase()}</span><input data-tax="${zone}" type="number" min="0" max="25" step="0.5" value="10"><b>%</b></label>`).join('');
+    const toolGroups = TOOL_GROUP_ORDER.map((group) => {
+      const buttons = TOOLS.filter((tool) => tool[3] === group).map(([id, label, key, , glyph]) => `<button class="tool-tile" data-tool="${id}" data-group="${group}" data-testid="tool-${id}" aria-label="${label} (${key})" title="${label} (${key})">${icon(glyph)}<kbd>${key}</kbd></button>`).join('');
+      return `<div class="tool-group" data-group="${group}"><div class="tool-group-tiles">${buttons}</div><span class="tool-group-label">${TOOL_GROUP_LABELS[group]}</span></div>`;
+    }).join('');
+    const speedIcons = ['pause', 'play', 'fast', 'faster'];
+    const speedButtons = [0, 1, 2, 4].map((speed, index) => `<button class="speed-btn" data-speed="${speed}" data-testid="speed-${speed}" aria-label="${speed === 0 ? 'Pause' : `Speed ${speed}×`}" title="${speed === 0 ? 'Pause (Space)' : `Speed ${speed}×`}">${icon(speedIcons[index]!)}</button>`).join('');
+    const taxRows = (['residential', 'commercial', 'industrial'] as ZoneType[]).map((zone) => `<label class="tax-row" data-zone="${zone}"><span>${zone[0]!.toUpperCase()}${zone.slice(1)}</span><input data-tax="${zone}" type="number" min="0" max="25" step="0.5" value="10"><b>%</b></label>`).join('');
     const serviceBudgetRows = (['fire', 'police', 'healthcare', 'education', 'garbage'] as ServiceDepartment[]).map((department) => `<label class="tax-row"><span>${SERVICE_DEPARTMENT_LABELS[department]}</span><input data-service-budget="${department}" data-testid="budget-${department}" type="number" min="50" max="150" step="5" value="100"><b>%</b></label>`).join('');
+    const tabs = DOCK_TABS.map(([id, label]) => `<button class="rail-tab" data-dock-tab="${id}" data-testid="tab-${id}" aria-controls="dock-${id}" aria-expanded="false">${icon(id)}<span>${label}</span></button>`).join('');
+    const meter = (id: string, label: string, glyph: string) => `<div class="meter" data-meter="${id}" title="${label}">${icon(glyph)}<span class="meter-track"><span class="meter-fill"></span></span><strong data-hud="${id}">—</strong></div>`;
     return `<div class="game-shell">
-      <header class="topbar"><div><div class="eyebrow">URBAN FABRIC 2.0 · DESKTOP GPU RUNTIME</div><h1>CIVIC FOUNDRY</h1></div>
-        <div class="top-actions"><button data-action="save" data-testid="save">Save V9</button><button data-action="load" data-testid="load">Load</button></div></header>
-      <section id="hud" class="hud"></section>
-      <main class="workspace">
-        <aside class="toolbox"><h2>Build</h2>${toolButtons}
-          <div class="panel-section"><h3>Speed</h3><div class="segmented">${speedButtons}</div></div>
-          <div class="panel-section"><h3>Traffic</h3><select id="overlay" data-testid="traffic-overlay"><option value="none">Off</option><option value="congestion">Congestion</option><option value="speed">Speed</option><option value="volume">Volume</option><option value="bottlenecks">Bottlenecks</option></select></div>
-          <div class="panel-section"><h3>Services</h3><select id="service-overlay" data-testid="service-overlay"><option value="none">Off</option><option value="quality">Combined quality</option><option value="fire">Fire</option><option value="police">Police</option><option value="healthcare">Healthcare</option><option value="education">Education</option><option value="garbage">Waste</option></select></div>
-          <div class="panel-section"><h3>Transit overlay</h3><select id="transit-overlay" data-testid="transit-overlay"><option value="none">Off</option><option value="routes">Routes / modes</option><option value="access">Stop access</option><option value="ridership">Ridership</option><option value="crowding">Crowding</option><option value="wait">Average wait</option><option value="reliability">Reliability</option><option value="mode-share">Mode share</option><option value="accessibility">Person accessibility</option></select></div>
-          <div class="panel-section"><h3>Economy / freight</h3><select id="economy-overlay" data-testid="economy-overlay"><option value="none">Off</option><option value="firm-health">Firm health</option><option value="jobs">Jobs</option><option value="production">Production stock</option><option value="shortages">Shortages</option><option value="freight-volume">Freight volume</option><option value="freight-routes">Freight routes</option><option value="logistics-delay">Logistics delay</option><option value="gateways">Gateways</option><option value="trade-flow">Trade flow</option></select><p id="overlay-legend" class="legend"></p><div data-economy-summary data-testid="economy-panel" class="economy-summary"></div></div>
-          <div class="panel-section transit-panel" data-testid="transit-panel"><h3>Transit lines</h3>
-            <label class="field-row"><span>Mode</span><select data-transit-mode data-testid="transit-mode"><option value="bus">Bus</option><option value="brt">BRT</option><option value="tram">Tram</option><option value="metro">Metro</option></select></label>
-            <label class="field-row"><span>Name</span><input data-transit-name data-testid="transit-name" value="Crosstown"></label>
-            <button data-action="create-transit-line" data-testid="create-transit-line">Create line</button>
-            <label class="field-row"><span>Line</span><select data-transit-line data-testid="transit-line"></select></label>
-            <div class="route-editor"><label><span>From</span><select data-transit-origin data-testid="transit-origin"></select></label><label><span>To</span><select data-transit-destination data-testid="transit-destination"></select></label></div>
-            <button data-action="set-transit-route" data-testid="set-transit-route">Set initial route</button>
-            <label class="field-row"><span>Add stop</span><select data-transit-append-stop data-testid="transit-append-stop"></select></label><button data-action="append-transit-stop" data-testid="append-transit-stop">Append stop</button>
-            <label class="field-row"><span>Remove</span><select data-transit-remove-stop data-testid="transit-remove-stop"></select></label><button data-action="remove-transit-stop" data-testid="remove-transit-stop">Remove stop</button>
-            <div class="transit-config"><label><span>Headway</span><input data-transit-headway data-testid="transit-headway" type="number" min="20" max="600" step="5"></label><label><span>Fare</span><input data-transit-fare data-testid="transit-fare" type="number" min="0" max="20" step="0.25"></label><label><span>Fleet</span><input data-transit-fleet data-testid="transit-fleet" type="number" min="0" max="50" step="1"></label></div>
-            <label class="toggle-row"><input data-transit-enabled data-testid="transit-enabled" type="checkbox"><span>Line enabled</span></label>
-            <button data-action="apply-transit-config" data-testid="apply-transit-config">Apply service settings</button>
-            <div class="transit-inspect-actions"><button data-action="inspect-transit-line" data-testid="inspect-transit-line">Inspect line</button><select data-transit-vehicle data-testid="transit-vehicle"></select><button data-action="inspect-transit-vehicle" data-testid="inspect-transit-vehicle">Inspect vehicle</button></div>
-            <div class="transit-summary" data-transit-summary data-testid="transit-summary">No transit lines.</div>
+      <header class="topbar">
+        <div class="brand-plate"><h1>Civic Foundry</h1><div class="eyebrow">Civic Institutions</div></div>
+        <div class="counters">
+          <div class="counter counter-money"><span class="counter-label">Treasury</span><strong data-hud="treasury">—</strong><em data-hud="net" data-trend>—</em></div>
+          <div class="counter"><span class="counter-label">Citizens</span><strong data-hud="population">—</strong><em data-hud="jobs">—</em></div>
+          <div class="rci" title="Zone demand: residential, commercial, industrial" data-hud-demand>
+            <div class="rci-bar" data-zone="residential"><span class="rci-fill" data-demand="residential"></span><b>R</b></div>
+            <div class="rci-bar" data-zone="commercial"><span class="rci-fill" data-demand="commercial"></span><b>C</b></div>
+            <div class="rci-bar" data-zone="industrial"><span class="rci-fill" data-demand="industrial"></span><b>I</b></div>
           </div>
-          <div class="panel-section"><h3>Service budgets</h3>${serviceBudgetRows}</div>
-          <div class="panel-section"><h3>Tax rates</h3>${taxRows}</div>
+          <div class="meters">${meter('power', 'Power supplied', 'power')}${meter('water', 'Water supplied', 'water')}${meter('garbage', 'Waste collected', 'service-recycling')}</div>
+        </div>
+        <div class="clock"><div class="speed-group" role="group" aria-label="Simulation speed">${speedButtons}</div><span class="tick-readout">Tick <strong data-hud="tick">0</strong></span></div>
+        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" title="Save city (Save V11 format)">${icon('save')}<span>Save</span></button><button class="plate-btn" data-action="load" data-testid="load" title="Load the last saved city">${icon('load')}<span>Load</span></button></div>
+      </header>
+      <main class="stage">
+        <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
+        <nav class="rail" aria-label="City panels">${tabs}</nav>
+        <aside class="drawer plate" data-drawer hidden>
+          <section class="dock-page" id="dock-city" data-dock="city" hidden><h2>City</h2><div id="hud" class="stat-board"></div>
+            <div class="street-policy" data-testid="street-policy"><h3>Street policy</h3>
+              <label class="field-row"><span>Parking meter rate</span><select data-parking-rate data-testid="parking-meter-rate"><option value="0">Free</option><option value="0.5">Half</option><option value="1" selected>Standard</option><option value="2">Double</option><option value="3">Triple</option></select></label>
+              <p class="legend" data-parking-status>Pricier parking pushes trips to transit and frees curb space downtown.</p></div>
+            <div class="debug"><h3>Traffic engine</h3><div data-debug="pathfinding"></div><div data-debug="traffic"></div></div></section>
+          <section class="dock-page" id="dock-transit" data-dock="transit" hidden><h2>Transit</h2>
+            <div class="transit-panel" data-testid="transit-panel">
+              <h3>New line</h3>
+              <label class="field-row"><span>Mode</span><select data-transit-mode data-testid="transit-mode"><option value="bus">Bus</option><option value="brt">BRT</option><option value="tram">Tram</option><option value="metro">Metro</option></select></label>
+              <label class="field-row"><span>Name</span><input data-transit-name data-testid="transit-name" value="Crosstown"></label>
+              <button class="action-btn" data-action="create-transit-line" data-testid="create-transit-line">Create line</button>
+              <h3>Route</h3>
+              <label class="field-row"><span>Line</span><select data-transit-line data-testid="transit-line"></select></label>
+              <div class="route-editor"><label><span>From</span><select data-transit-origin data-testid="transit-origin"></select></label><label><span>To</span><select data-transit-destination data-testid="transit-destination"></select></label></div>
+              <button class="action-btn" data-action="set-transit-route" data-testid="set-transit-route">Set initial route</button>
+              <label class="field-row"><span>Add stop</span><select data-transit-append-stop data-testid="transit-append-stop"></select></label><button class="action-btn" data-action="append-transit-stop" data-testid="append-transit-stop">Append stop</button>
+              <label class="field-row"><span>Remove</span><select data-transit-remove-stop data-testid="transit-remove-stop"></select></label><button class="action-btn ghost" data-action="remove-transit-stop" data-testid="remove-transit-stop">Remove stop</button>
+              <h3>Service</h3>
+              <div class="transit-config"><label><span>Headway</span><input data-transit-headway data-testid="transit-headway" type="number" min="20" max="600" step="5"></label><label><span>Fare</span><input data-transit-fare data-testid="transit-fare" type="number" min="0" max="20" step="0.25"></label><label><span>Fleet</span><input data-transit-fleet data-testid="transit-fleet" type="number" min="0" max="50" step="1"></label></div>
+              <label class="toggle-row"><input data-transit-enabled data-testid="transit-enabled" type="checkbox"><span>Line running</span></label>
+              <button class="action-btn" data-action="apply-transit-config" data-testid="apply-transit-config">Apply service settings</button>
+              <div class="transit-inspect-actions"><button class="action-btn ghost" data-action="inspect-transit-line" data-testid="inspect-transit-line">Inspect line</button><select data-transit-vehicle data-testid="transit-vehicle"></select><button class="action-btn ghost" data-action="inspect-transit-vehicle" data-testid="inspect-transit-vehicle">Inspect vehicle</button></div>
+              <div class="transit-summary" data-transit-summary data-testid="transit-summary">No transit lines.</div>
+            </div></section>
+          <section class="dock-page" id="dock-economy" data-dock="economy" hidden><h2>Economy</h2><div data-economy-summary data-testid="economy-panel" class="economy-summary"></div></section>
+          <section class="dock-page" id="dock-housing" data-dock="housing" hidden><h2>Housing</h2><div data-dock-host="housing"></div></section>
+          <section class="dock-page" id="dock-budget" data-dock="budget" hidden><h2>Budget</h2>
+            <div class="panel-section"><h3>Tax rates</h3>${taxRows}</div>
+            <div class="panel-section"><h3>Service funding</h3>${serviceBudgetRows}</div></section>
         </aside>
-        <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint">Drag roads · wheel zoom · right/middle drag pan · Q/E rotate</div></section>
-        <aside class="inspector"><h2>Inspector</h2><div id="inspector-content">Select a cell.</div><div class="debug"><h3>Traffic diagnostics</h3><div data-debug="pathfinding"></div><div data-debug="traffic"></div></div></aside>
+        <aside class="sidecar">
+          <section class="inspector permit"><header class="permit-head"><h2>Inspector</h2></header><div id="inspector-content">Pick Inspect (I), then click a cell.</div></section>
+          <section class="layers plate"><h2>${icon('layers')}Map layers</h2>
+            <label class="layer-row"><span>Traffic</span><select id="overlay" data-testid="traffic-overlay"><option value="none">Off</option><option value="congestion">Congestion</option><option value="speed">Speed</option><option value="volume">Volume</option><option value="bottlenecks">Bottlenecks</option></select></label>
+            <label class="layer-row"><span>Services</span><select id="service-overlay" data-testid="service-overlay"><option value="none">Off</option><option value="quality">Combined quality</option><option value="fire">Fire</option><option value="police">Police</option><option value="healthcare">Healthcare</option><option value="education">Education</option><option value="garbage">Waste</option></select></label>
+            <label class="layer-row"><span>Transit</span><select id="transit-overlay" data-testid="transit-overlay"><option value="none">Off</option><option value="routes">Routes / modes</option><option value="access">Stop access</option><option value="ridership">Ridership</option><option value="crowding">Crowding</option><option value="wait">Average wait</option><option value="reliability">Reliability</option><option value="mode-share">Mode share</option><option value="accessibility">Person accessibility</option></select></label>
+            <label class="layer-row"><span>Economy</span><select id="economy-overlay" data-testid="economy-overlay"><option value="none">Off</option><option value="firm-health">Firm health</option><option value="jobs">Jobs</option><option value="production">Production stock</option><option value="shortages">Shortages</option><option value="freight-volume">Freight volume</option><option value="freight-routes">Freight routes</option><option value="logistics-delay">Logistics delay</option><option value="gateways">Gateways</option><option value="trade-flow">Trade flow</option></select></label>
+            <div data-dock-host="layers"></div>
+            <p id="overlay-legend" class="legend"></p>
+          </section>
+        </aside>
+        <div class="build-dock">
+          <div class="tool-caption" aria-live="polite"><strong data-tool-name>Inspect</strong><span data-tool-hint></span></div>
+          <div class="build-bar plate">${toolGroups}</div>
+        </div>
+        <div id="notification" class="notification" role="status"></div>
       </main>
-      <div id="notification" class="notification" role="status"></div>
     </div>`;
+  }
+
+  private bindDock(): void {
+    const drawer = this.required<HTMLElement>('[data-drawer]');
+    this.root.querySelectorAll<HTMLButtonElement>('[data-dock-tab]').forEach((tab) => tab.addEventListener('click', () => {
+      const target = tab.dataset.dockTab as DockTab;
+      this.openDock(drawer.hidden || this.openDockTab !== target ? target : null);
+    }));
+  }
+
+  /** Opens one drawer page, or closes the drawer when given null. */
+  openDock(tab: DockTab | null): void {
+    this.openDockTab = tab;
+    const drawer = this.required<HTMLElement>('[data-drawer]');
+    drawer.hidden = tab === null;
+    this.root.querySelectorAll<HTMLElement>('[data-dock]').forEach((page) => { page.hidden = page.dataset.dock !== tab; });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-dock-tab]').forEach((button) => {
+      const active = button.dataset.dockTab === tab;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-expanded', String(active));
+    });
   }
 
   private bindTools(): void {
@@ -164,6 +294,20 @@ export class GameApp {
     this.bindTransitControls();
     window.addEventListener('keydown', (event) => this.keydown(event));
     this.updateSpeedButtons();
+    this.bindStreetPolicy();
+  }
+
+  private bindStreetPolicy(): void {
+    const select = this.required<HTMLSelectElement>('[data-parking-rate]');
+    select.addEventListener('change', () => {
+      const rate = Number(select.value);
+      try {
+        this.core.setParkingMeterRate(rate);
+        this.flash(rate === 0 ? 'Parking is now free citywide.' : `Parking meters set to ${rate}× the standard rate.`, 'ok');
+      } catch (error) {
+        this.flash(error instanceof Error ? error.message : 'Parking rate rejected', 'error');
+      }
+    });
   }
 
   private bindTransitControls(): void {
@@ -341,7 +485,8 @@ export class GameApp {
       return;
     }
     const result = this.tools.applyCell(this.core, cell.x, cell.y);
-    this.flash(result.ok ? `${this.tools.activeTool} applied.` : result.reason ?? 'Action failed.', result.ok ? 'ok' : 'error');
+    const toolName = TOOLS.find(([id]) => id === this.tools.activeTool)?.[1] ?? this.tools.activeTool;
+    this.flash(result.ok ? `${toolName} placed.` : result.reason ?? 'Action failed.', result.ok ? 'ok' : 'error');
     if (this.tools.activeTool === 'transit-stop' || this.tools.activeTool === 'transit-metro-station') this.renderTransitPanel();
     this.renderInspector();
   }
@@ -349,7 +494,7 @@ export class GameApp {
   private keydown(event: KeyboardEvent): void {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
     const key = event.key.toLowerCase();
-    const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', b: 'bulldoze' };
+    const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', '0': 'service-hospital', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', b: 'bulldoze', s: 'traffic-signal' };
     if (shortcut[key]) this.selectTool(shortcut[key]);
     if (key === 'q') this.renderer.rotate(-1);
     if (key === 'e') this.renderer.rotate(1);
@@ -367,7 +512,17 @@ export class GameApp {
 
   private selectTool(tool: ToolId): void {
     this.tools.setTool(tool);
-    this.root.querySelectorAll<HTMLElement>('[data-tool]').forEach((button) => button.classList.toggle('active', button.dataset.tool === tool));
+    this.root.querySelectorAll<HTMLElement>('[data-tool]').forEach((button) => {
+      const active = button.dataset.tool === tool;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    const spec = TOOLS.find(([id]) => id === tool);
+    const name = this.root.querySelector<HTMLElement>('[data-tool-name]');
+    const hint = this.root.querySelector<HTMLElement>('[data-tool-hint]');
+    if (name) name.textContent = spec?.[1] ?? tool;
+    if (hint) hint.textContent = spec?.[5] ?? '';
+    this.root.querySelector<HTMLElement>('.build-dock')?.setAttribute('data-active-group', spec?.[3] ?? 'inspect');
   }
 
   private frame(time: number): void {
@@ -379,6 +534,7 @@ export class GameApp {
       if (ticks > 0) {
         this.tickAccumulator -= ticks;
         this.core.step(ticks);
+        this.announceCrashes();
       }
     }
     this.hud.update(collectHudMetrics(this.core));
@@ -395,7 +551,7 @@ export class GameApp {
 
   private renderInspector(): void {
     if (!this.selected) {
-      this.inspector.textContent = 'Select a cell.';
+      this.inspector.textContent = 'Pick Inspect (I), then click a cell.';
       return;
     }
     this.renderInspection(inspectCell(this.core, this.selected.x, this.selected.y));
@@ -404,7 +560,8 @@ export class GameApp {
   private renderDebug(): void {
     const pathfinding = this.root.querySelector<HTMLElement>('[data-debug="pathfinding"]');
     const traffic = this.root.querySelector<HTMLElement>('[data-debug="traffic"]');
-    if (pathfinding) pathfinding.textContent = `Routes: ${this.core.pathfinding.diagnostics.requests} · cache ${this.core.pathfinding.diagnostics.cacheHits}/${this.core.pathfinding.diagnostics.requests}`;
+    const routing = this.core.transportation3R.dynamicRouting.diagnostics;
+    if (pathfinding) pathfinding.textContent = `Routes: ${routing.requests} · cache ${routing.cacheHits}/${routing.requests} · cost epoch ${this.core.transportation3R.dynamicRouting.costEpoch}`;
     if (traffic) traffic.textContent = `Edges ${this.core.transportationGraph.edges.length} · active ${this.core.traffic.activeVehicles.length} · completed ${this.core.traffic.completedTrips} · failed ${this.core.traffic.failedTrips}`;
   }
 
@@ -447,7 +604,7 @@ export class GameApp {
     const json = JSON.stringify(serializeCore(this.core));
     this.fallbackSave = json;
     try { localStorage.setItem(STORAGE_KEY, json); } catch { /* fallback retained */ }
-    this.flash(`Saved V9 at tick ${this.core.clock.tick}.`, 'ok');
+    this.flash(`Saved V11 at tick ${this.core.clock.tick}.`, 'ok');
   }
 
   private load(): void {
@@ -470,7 +627,7 @@ export class GameApp {
       this.syncInputsFromCore();
       this.renderTransitPanel();
       this.renderEconomyPanel();
-      this.flash(`Loaded V9 at tick ${this.core.clock.tick}.`, 'ok');
+      this.flash(`Loaded V11 at tick ${this.core.clock.tick}.`, 'ok');
       this.renderInspector();
     } catch (error) {
       this.flash(error instanceof Error ? error.message : 'Load failed', 'error');
@@ -478,6 +635,8 @@ export class GameApp {
   }
 
   private syncInputsFromCore(): void {
+    const parkingRate = this.root.querySelector<HTMLSelectElement>('[data-parking-rate]');
+    if (parkingRate) parkingRate.value = String(this.core.transportation3R.parking.meterRateMultiplier);
     this.root.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((input) => {
       input.value = String(this.core.taxes.getRate(input.dataset.tax as ZoneType) * 100);
     });
@@ -488,11 +647,27 @@ export class GameApp {
     this.renderTransitPanel();
   }
 
+  /** Major and severe crashes close lanes and pull responders, so tell the player. */
+  private announceCrashes(): void {
+    const fresh = this.core.transportation3R.incidents.active().filter((incident) => {
+      const severity = crashSeverityForIncident(incident);
+      return incident.startTick > this.lastAnnouncedCrashTick && (severity === 'major' || severity === 'severe');
+    });
+    const latest = fresh.at(-1);
+    if (!latest) return;
+    this.lastAnnouncedCrashTick = Math.max(...fresh.map((incident) => incident.startTick));
+    const severity = crashSeverityForIncident(latest);
+    this.flash(severity === 'severe' ? 'Severe crash: road closed, responders dispatched' : 'Crash: lanes blocked, responders dispatched', 'error');
+  }
+
   private flash(message: string, kind: 'ok' | 'error'): void {
     this.notification.textContent = message;
     this.notification.dataset.kind = kind;
-    this.notification.classList.add('visible');
-    window.setTimeout(() => this.notification.classList.remove('visible'), 2500);
+    this.notification.classList.toggle('visible', false);
+    void this.notification.offsetWidth; // restart the slide-in for back-to-back messages
+    this.notification.classList.toggle('visible', true);
+    window.clearTimeout(this.notificationTimer);
+    this.notificationTimer = window.setTimeout(() => this.notification.classList.toggle('visible', false), 2800);
   }
 
   private required<T extends Element = HTMLElement>(selector: string): T {

@@ -13,6 +13,25 @@
 ### Phase 2R — Urban Fabric 2.0
 **Implemented.** Adds canonical cadastral parcels, dimensional zoning, buildable envelopes, `BuildingV2`, mixed-use massing, lifecycle, renovation/adaptive reuse, highest-and-best-use analysis, property market, site assembly, parcel mutation, cross-domain mutation coordination, and Save V9.
 
+### Phase 3R — Transportation Engine 2.0
+**Implemented; acceptance review pending.** The 3R runtime is the routing authority for the live 3R core. It covers:
+
+- lane-level network authority projected from roads;
+- turn movements, and stop or signal intersection control with movement-aware queues;
+- dynamic routing with a cost epoch that invalidates on topology or cost change;
+- generalized travel cost for car versus transit;
+- an explicit parking inventory (3R.6): curb, lot and garage spaces with regulation, price, occupancy, dwell and cruising penalty, where scarcity removes the car option or raises its cost;
+- live crash generation (3R.7): crash odds respond to volume, speed, junction geometry, control type, pavement condition and wet weather; crashes cut capacity, close segments when severe, and dispatch police or medical responders;
+- Save V10 (now carried forward inside Save V11).
+
+The frozen V7 compatibility oracle keeps the legacy behavior.
+
+Known gaps:
+
+- Weather is a deterministic synthetic wet/dry window, not a climate system.
+- Players can switch any intersection of three or more roads between stop and signal control (Traffic signal tool, `S`) and set a citywide parking meter rate (City drawer). An all-way stop serves about half of one lane's saturation flow, shared across its queued approaches, so busy junctions need signals. Signal timing (cycle, offsets) and per-street curb regulation are not yet player-editable.
+- Crash responders are dispatched to the nearest occupied building rather than to the roadway itself.
+
 ### Desktop GPU Runtime
 **Implemented.** PixiJS 8/WebGL is the production world-rendering path, hosted locally by Electron for Windows desktop. Browser remains a development and smoke-test target.
 
@@ -22,12 +41,30 @@ The current playable baseline still includes road graphs, traffic, transit, taxa
 
 These systems are real and playable but several remain **Transitional** because later 2.0 phases will deepen or replace their authority.
 
+### Phase 4R — Civic Institutions
+**Facility operations (4R.1), healthcare intake (4R.2) and school classrooms (4R.3) implemented; dispatch-chain refinements (4R.4) and waste logistics (4R.5) in progress.** `CivicInstitutionSystem` turns each service facility into an operating institution in the live core:
+
+- every facility has a real headcount, a building condition and a fleet condition;
+- staff are hired once per 25-tick shift toward a target set by department funding and the city's ability to pay, at most 3 per shift, from unemployed residents plus a regional commuter allowance of half the required staff;
+- capacity, vehicles in service and dispatch turnaround all come from staffing and condition, so a facility with no staff serves no one and sends no vehicles;
+- each vehicle needs a crew, and a fleet worn below 40% condition takes half its vehicles off the road;
+- maintenance spending follows department funding, so under-funding wears buildings and fleets down over time;
+- dispatch assigns only idle, crewed vehicles, so one unit is never booked for two incidents;
+- hospitals (80 beds, 40 staff, three ambulances) join clinics in healthcare;
+- an ambulance that returns to its clinic or hospital hands its patient to intake; walk-ins arrive each shift in proportion to residents; patients take a staffed bed when one is free, wait first come first served when none is, and leave untreated after 240 ticks; long waits cut the healthcare outcome score by up to half;
+- a school has one classroom per 24 design seats, each classroom needs a teacher, and classes can be crowded up to 32; crowded classes lower teaching quality, which scales the education score;
+- the facility inspector shows staff, condition, vehicles in service, the current bottleneck and the job queue;
+- Save V11, which seeds pre-4R facilities fully staffed.
+
+Known gaps:
+
+- Civic staff are drawn from the unemployed pool but are not yet counted in the employment statistics.
+- Graduation and attainment are not tracked yet, and waste routing is still on the legacy formulas.
+
 ## Next major phase
 
-### 3R — Transportation Engine 2.0
-**Target / next major authority replacement.** Planned scope includes road hierarchy, lane authority, turns, intersection movement groups, signal phases, parking, incidents/crashes, dynamic routing, generalized travel cost, trip causality, and migration of current road state.
-
-Existing transportation remains available until 3R passes acceptance gates.
+### 5R — Mobility & Transit
+**Target.** 3R (Transportation Engine 2.0) is implemented and awaiting its acceptance review. Its remaining player-facing work is controls for signal timing and per-street curb regulation. 4R continues with the dispatch chain and waste logistics.
 
 ## Long-range sequence
 

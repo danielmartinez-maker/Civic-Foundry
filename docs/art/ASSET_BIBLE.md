@@ -158,6 +158,42 @@ The checked-in SVG files define sheet dimensions/contracts. Original vector geom
 
 Runtime atlas images are generated build outputs and are not authoritative source art.
 
+To rasterize with a specific Chromium binary (for example a preinstalled browser in CI or a cloud container), set `CIVIC_FOUNDRY_CHROMIUM` to its path before running `npm run assets:build` or `npm run build`.
+
+### Sprite cells
+
+| Family | Slot size | Anchor (cell-diamond centre) |
+|---|---|---|
+| Terrain / road tiles | 128×64 | 64,32 |
+| Buildings, construction, civic, utilities | 128×192 | 64,160 |
+| Vegetation | 96×160 | 48,144 |
+| Vehicles | 80×64 | 40,43 |
+
+Construction, civic and utility sprites share the building cell so their lots sit exactly on the gameplay diamond. Every sprite is clipped to its slot so cast shadows never bleed into a neighbouring atlas region.
+
+### Generator toolkit
+
+`tools/isometric_art.py` draws every sprite from shared, lit 3D primitives projected into the 2:1 contract (world +x → screen down-right, +y → down-left):
+
+- `Canvas.box` — tops brightest, +y (south-west) faces lit, +x (south-east) faces shaded;
+- `gable_x`, `gable_y`, `hip`, `flat_roof` — roof forms;
+- `cylinder` — tanks, silos, stacks and towers with banding;
+- `windows`, `ribbons`, `curtain`, `awning`, `door` — grouped facade rhythms;
+- `shadow` — soft south-east cast shadows;
+- `draw_tree`, `draw_shrub`, `draw_vehicle` — shared site furniture reused inside building lots.
+
+Detail is added once in the shared primitives so every sprite picks it up consistently:
+
+- facade materials inferred from wall colour (`MATERIALS`): brick courses, lap siding with corner boards, coursed stone/block, precast panel joints, stucco, plus light weathering streaks;
+- base ambient occlusion and a lit rim on top edges of every box;
+- framed windows with glass gradients, mullions, transoms, sills, a sky reflection and a few lit rooms;
+- shingle/seam courses on pitched roofs, membrane seams, vents and skylights on flat roofs;
+- textured ground (`SURFACES`): mown lawn stripes and tufts, paving joints, oil-stained cracked asphalt, gravel and dirt;
+- street furniture (`_dress`): mailboxes, AC units, hedges, hydrants, benches, planters, bike racks, bollards, dumpsters, barrels and pallets;
+- head/tail lights on vehicles, leaf texture on trees, and patches, manholes and storm drains on roads.
+
+Building variants differ by massing, roof form, materials and site treatment (lawns, parking, yards, plazas), not only by colour. All randomness is seeded, so builds are byte-for-byte reproducible.
+
 ## Manifest contract
 
 `src/rendering/assets/PassAAssetManifest.ts` is authoritative for presentation metadata only.

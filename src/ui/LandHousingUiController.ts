@@ -21,13 +21,11 @@ export class LandHousingUiController {
   private lastCore: GameApp['core'] | null = null;
 
   constructor(private readonly app: GameApp, private readonly root: HTMLElement) {
-    const economySection = this.required<HTMLElement>('[data-testid="economy-panel"]').closest<HTMLElement>('.panel-section');
-    if (!economySection) throw new Error('Missing economy panel section');
-
-    const section = document.createElement('div');
-    section.className = 'panel-section';
-    section.dataset.landHousingSection = '';
-    section.innerHTML = `<h3>Land / housing</h3>
+    const layersHost = this.required<HTMLElement>('[data-dock-host="layers"]');
+    const row = document.createElement('label');
+    row.className = 'layer-row';
+    row.dataset.landHousingSection = '';
+    row.innerHTML = `<span>Housing</span>
       <select data-testid="land-housing-overlay" aria-label="Land and housing overlay">
         <option value="none">Off</option>
         <option value="affordability">Housing affordability</option>
@@ -35,10 +33,11 @@ export class LandHousingUiController {
         <option value="tenure">Owner / renter tenure</option>
         <option value="relocation-pressure">Relocation pressure</option>
         <option value="redevelopment-pressure">Redevelopment pressure</option>
-      </select>
-      <div data-testid="land-housing-panel" class="economy-summary"></div>
+      </select>`;
+    layersHost.append(row);
+    const housingHost = this.required<HTMLElement>('[data-dock-host="housing"]');
+    housingHost.innerHTML = `<div data-testid="land-housing-panel" class="economy-summary"></div>
       <div data-policy-host></div>`;
-    economySection.insertAdjacentElement('afterend', section);
     this.panel = this.required('[data-testid="land-housing-panel"]');
     this.policyHost = this.required('[data-policy-host]');
     this.select = this.required<HTMLSelectElement>('[data-testid="land-housing-overlay"]');

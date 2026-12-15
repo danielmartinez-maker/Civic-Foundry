@@ -1,6 +1,9 @@
 {
   "name": "civic-foundry",
-  "version": "0.9.0-urban-fabric",
+  "version": "0.11.0-civic-institutions",
+  "description": "Systems-heavy city, metropolitan and regional simulation.",
+  "author": "Civic Foundry contributors",
+  "main": "desktop/main.mjs",
   "private": true,
   "type": "module",
   "scripts": {
@@ -36,7 +39,11 @@
     "test:smoke": "python tests/smoke/phase6_smoke.py",
     "test:smoke:phase7": "python tests/smoke/phase7_land_housing_smoke.py",
     "test:smoke:urban-fabric": "python tests/smoke/urban_fabric_smoke.py",
-    "test:smoke:isometric": "python tests/smoke/isometric_pass_a_smoke.py"
+    "test:smoke:isometric": "python tests/smoke/isometric_pass_a_smoke.py",
+    "desktop:icon": "python tools/render_app_icon.py",
+    "desktop:dir": "npm run desktop:icon && electron-builder --win --x64 --dir",
+    "desktop:dist": "npm run desktop:icon && electron-builder --win --x64",
+    "test:desktop:smoke": "node scripts/desktop-smoke.mjs"
   },
   "dependencies": {
     "clipper2-ts": "2.0.1-18",
@@ -44,10 +51,16 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "electron": "44.0.0",
+    "@fontsource-variable/atkinson-hyperlegible-next": "5.3.1",
+    "@fontsource-variable/big-shoulders-display": "5.3.1",
+    "electron": "44.12.2",
+    "electron-builder": "26.18.0",
     "eslint": "10.9.0",
     "prettier": "3.9.6",
     "typescript": "5.8.3",
     "typescript-eslint": "8.67.0"
+  },
+  "overrides": {
+    "tar": "^8.1.8"
   }
 }

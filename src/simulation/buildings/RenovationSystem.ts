@@ -40,29 +40,36 @@ export type RenovationEvaluation = RenovationProposal & Readonly<{
   destinationUse: UseType;
 }>;
 
+/**
+ * Renovation scope economics. Cost is expressed as a share of the typology's
+ * replacement construction cost per gross m² (`BuildingTypology.costPerM2`), the
+ * same cost basis used by the physical development pro forma, so renovation and
+ * redevelopment economics stay on one scale. The shares preserve the original
+ * calibration of 180 / 520 / 900 per m² against a 2,100 per m² replacement cost.
+ */
 export const RENOVATION_SCOPES: Readonly<Record<RenovationScope, Readonly<{
-  costPerM2: number;
+  replacementCostShare: number;
   durationTicks: number;
   targetCondition: number;
   effectiveAgeMultiplier: number;
   requiresVacancy: boolean;
 }>>> = Object.freeze({
   light: Object.freeze({
-    costPerM2: 180,
+    replacementCostShare: 180 / 2_100,
     durationTicks: 20,
     targetCondition: 68,
     effectiveAgeMultiplier: 0.90,
     requiresVacancy: false,
   }),
   major: Object.freeze({
-    costPerM2: 520,
+    replacementCostShare: 520 / 2_100,
     durationTicks: 55,
     targetCondition: 82,
     effectiveAgeMultiplier: 0.55,
     requiresVacancy: true,
   }),
   gut: Object.freeze({
-    costPerM2: 900,
+    replacementCostShare: 900 / 2_100,
     durationTicks: 90,
     targetCondition: 94,
     effectiveAgeMultiplier: 0.25,
@@ -82,7 +89,7 @@ export class RenovationSystem {
     const definition = RENOVATION_SCOPES[scope];
     if (!definition) throw new Error(`unknown renovation scope: ${scope}`);
 
-    const cost = building.grossFloorAreaM2 * definition.costPerM2;
+    const cost = building.grossFloorAreaM2 * typology.costPerM2 * definition.replacementCostShare;
     const financingCost = cost * market.financingRate * (definition.durationTicks / TICKS_PER_YEAR);
     const totalInvestment = cost + financingCost;
     const valueGain = market.projectedPropertyValue - market.currentPropertyValue;
@@ -307,6 +314,9 @@ function validateBuilding(building: BuildingV2, typology: BuildingTypology): voi
   }
   if (!Number.isFinite(building.lifecycle.effectiveAge) || building.lifecycle.effectiveAge < 0) {
     throw new Error('building lifecycle effectiveAge must be finite and non-negative');
+  }
+  if (!Number.isFinite(typology.costPerM2) || typology.costPerM2 < 0) {
+    throw new Error('typology costPerM2 must be finite and non-negative');
   }
 }
 

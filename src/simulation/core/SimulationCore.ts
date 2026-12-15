@@ -7,6 +7,23 @@ import {
   captureAuthoritativeTransactionCheckpoint,
   restoreAuthoritativeTransactionCheckpoint,
 } from './AuthoritativeTransactionCheckpoint.ts';
+import type { Building } from '../buildings/BuildingSystem.ts';
+import type { BuildingTypology, BuildingV2, BuildingV2Status } from '../buildings/BuildingTypes.ts';
+import { conditionRentFactor, requiredMaintenanceCost } from '../buildings/BuildingLifecycleSystem.ts';
+import { RENOVATION_SCOPES, type RenovationEvaluation, type RenovationMarketContext, type RenovationProposal, type RenovationScope } from '../buildings/RenovationSystem.ts';
+import { ZONE_BASE_LAND_VALUE } from '../development/DevelopmentFeasibilitySystem.ts';
+import type { DevelopmentParcelContext } from '../development/DevelopmentTypes.ts';
+import type { HighestBestUseResult } from '../development/HighestBestUseSystem.ts';
+import type { SiteAssemblyCandidate, SiteAssemblyEnvelopeResolution } from '../development/SiteAssemblySystem.ts';
+import type { CadastralRuntimeMutationResult } from '../land/CadastralRuntimeMutationService.ts';
+import { districtForLegacyZone } from '../zoning/ZoningDistrictCatalog.ts';
+import type { UseType } from '../zoning/ZoningTypes.ts';
+import { BUILDING_TYPOLOGIES, BUILDING_TYPOLOGY_BY_ID, getBuildingTypology } from '../../data/buildingTypologies.ts';
+import { getBuildingDefinition } from '../../data/buildings.ts';
+import { CadastralGraph } from '../../world/cadastre/CadastralGraph.ts';
+import { CadastralMutationSystem } from '../../world/cadastre/CadastralMutationSystem.ts';
+import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../../world/cadastre/Geometry.ts';
+import type { Lot } from '../../world/lots/LotSystem.ts';
 
 export { withSimulationCoreHydrationOverride } from './SimulationCoreBase.ts';
 export type { SimulationCoreOptions } from './SimulationCoreBase.ts';
@@ -49,6 +66,8 @@ function reconcileCanonicalBuildingProjection(core: SimulationCoreBase): void {
 }
 
 export class SimulationCore extends SimulationCoreBase {
+  private readonly urbanFabricLoop: UrbanFabricLiveLoop;
+
   constructor(...args: ConstructorParameters<typeof SimulationCoreBase>) {
     super(...args);
     this.tripGeneration.setDemandWeightMode('exact');
@@ -57,6 +76,85 @@ export class SimulationCore extends SimulationCoreBase {
       snapshot: () => captureAuthoritativeTransactionCheckpoint(this),
       restore: (snapshot) => restoreAuthoritativeTransactionCheckpoint(this, snapshot),
     });
+    this.urbanFabricLoop = new UrbanFabricLiveLoop({
+      core: this,
+      reconcile: () => reconcileCanonicalBuildingProjection(this),
+      marketContextForLot: (lot) => this.developmentContextForLot(lot),
+    });
+    this.registerUrbanFabricSystems();
+  }
+
+  /** Non-persisted diagnostics of the live Urban Fabric passes (see `UrbanFabricLiveSnapshot`). */
+  get urbanFabricLive(): UrbanFabricLiveSnapshot {
+    return this.urbanFabricLoop.snapshot();
+  }
+
+  /** Live site-assembly candidates for a held seed parcel, ranked by net assembly uplift. */
+  siteAssemblyCandidates(seedParcelId: string): readonly SiteAssemblyCandidate[] {
+    return this.urbanFabricLoop.siteAssemblyCandidates(seedParcelId);
+  }
+
+  /**
+   * Executes a site-assembly candidate through property acquisition plus the cadastral
+   * runtime mutation boundary. The live tick evaluates assembly but does not call this
+   * automatically; see docs/wiki/Known-Issues-and-Technical-Debt.md.
+   */
+  executeSiteAssembly(candidate: SiteAssemblyCandidate): UrbanFabricSiteAssemblyResult {
+    const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
+    try {
+      return this.urbanFabricLoop.executeSiteAssembly(candidate, this.clock.tick);
+    } catch (error) {
+      restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
+      throw error;
+    }
+  }
+
+  private registerUrbanFabricSystems(): void {
+    this.kernel.registerSystem({
+      id: 'urban-fabric.renovation',
+      reads: ['legacy-v7-city'],
+      writes: ['urban-fabric.buildings'],
+      cadence: { every: URBAN_FABRIC_RENOVATION_CADENCE },
+      after: ['legacy-v7-city'],
+      execute: ({ tick }) => this.urbanFabricLoop.advanceRenovations(tick),
+    });
+    this.kernel.registerSystem({
+      id: 'urban-fabric.lifecycle',
+      reads: ['legacy-v7-city'],
+      writes: ['urban-fabric.buildings'],
+      cadence: { every: URBAN_FABRIC_LIFECYCLE_CADENCE },
+      after: ['urban-fabric.renovation'],
+      execute: ({ tick }) => this.urbanFabricLoop.advanceLifecycle(tick),
+    });
+    this.kernel.registerSystem({
+      id: 'urban-fabric.market',
+      reads: ['legacy-v7-city'],
+      writes: ['urban-fabric.buildings', 'urban-fabric.property'],
+      cadence: { every: URBAN_FABRIC_MARKET_CADENCE },
+      after: ['urban-fabric.lifecycle'],
+      execute: ({ tick }) => this.urbanFabricLoop.advanceMarket(tick),
+    });
+    this.kernel.invariants.register({
+      id: 'urban-fabric-live-references',
+      cadence: { every: URBAN_FABRIC_LIFECYCLE_CADENCE },
+      check: () => this.assertUrbanFabricReferences(),
+    });
+  }
+
+  private assertUrbanFabricReferences(): void {
+    for (const building of this.buildings.listV2()) {
+      for (const parcelId of building.parcelIds) {
+        if (!this.cadastre.getParcel(parcelId)) throw new Error(`canonical building ${building.id} references missing parcel ${parcelId}`);
+      }
+      const lifecycle = building.lifecycle;
+      for (const value of [lifecycle.condition, lifecycle.structuralCondition, lifecycle.systemsCondition, lifecycle.exteriorCondition, lifecycle.distressScore]) {
+        if (!Number.isFinite(value) || value < 0 || value > 100) throw new Error(`canonical building ${building.id} has an out-of-range lifecycle score`);
+      }
+      if (!Number.isFinite(lifecycle.maintenanceBacklog) || lifecycle.maintenanceBacklog < 0) throw new Error(`canonical building ${building.id} has an invalid maintenance backlog`);
+    }
+    for (const holding of this.propertyMarket.snapshot().holdings) {
+      if (!this.cadastre.getParcel(holding.parcelId)) throw new Error(`property holding references missing parcel ${holding.parcelId}`);
+    }
   }
 
   override buildRoad(cells: readonly CellCoord[], type: RoadType) {
@@ -86,7 +184,9 @@ export class SimulationCore extends SimulationCoreBase {
   override bulldozeAt(x: number, y: number): { ok: boolean; kind?: 'road' | 'building' | 'zone'; reason?: string } {
     const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
     try {
-      return super.bulldozeAt(x, y);
+      const result = super.bulldozeAt(x, y);
+      if (result.ok && result.kind === 'building') this.urbanFabricLoop.releaseOrphanedHoldings();
+      return result;
     } catch (error) {
       restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
       if (error instanceof ProtectedCanonicalParcelMutationError) return { ok: false, reason: error.message };
@@ -100,4 +200,641 @@ export class SimulationCore extends SimulationCoreBase {
     if (!result.committed) throw new ProtectedCanonicalParcelMutationError();
     reconcileCanonicalBuildingProjection(this);
   }
+}
+
+/** Kernel cadence (ticks) of the Urban Fabric renovation/adaptive-reuse project advance. */
+export const URBAN_FABRIC_RENOVATION_CADENCE = 10;
+/** Kernel cadence (ticks) of canonical building aging, maintenance, vacancy, and distress. */
+export const URBAN_FABRIC_LIFECYCLE_CADENCE = 50;
+/** Kernel cadence (ticks, one simulated year) of property, highest-and-best-use, and assembly analysis. */
+export const URBAN_FABRIC_MARKET_CADENCE = 250;
+
+const URBAN_FABRIC_HURDLE_RATE = 0.10;
+const URBAN_FABRIC_SOFT_COST_RATIO = 0.15;
+const URBAN_FABRIC_DEMOLITION_COST_SHARE = 0.08;
+const LEGACY_CELL_AREA_M2 = LEGACY_CELL_SIZE_METERS * LEGACY_CELL_SIZE_METERS;
+const AGING_STATUSES: ReadonlySet<BuildingV2Status> = new Set(['occupied', 'vacant', 'abandoned']);
+const RENOVATION_ORDER: readonly RenovationScope[] = Object.freeze(['light', 'major', 'gut']);
+const RENOVATION_RISK: Readonly<Record<RenovationScope, number>> = Object.freeze({ light: 0.10, major: 0.18, gut: 0.25 });
+
+export type UrbanFabricHighestBestUse = HighestBestUseResult & Readonly<{ buildingId: string }>;
+
+/**
+ * Non-persisted diagnostics of the live Urban Fabric loop. Every decision these
+ * passes make is committed to Save V9 state (`buildingsV2` lifecycle/project,
+ * `propertyMarket` holdings); this snapshot only explains the latest passes and is
+ * empty again after hydration until the next pass runs.
+ */
+export type UrbanFabricLiveSnapshot = Readonly<{
+  lastRenovationTick: number | null;
+  lastLifecycleTick: number | null;
+  lastMarketTick: number | null;
+  agedBuildings: number;
+  renovationsStarted: number;
+  conversionsStarted: number;
+  renovationsCompleted: number;
+  holdingsRegistered: number;
+  holdingsReleased: number;
+  holdingsRevalued: number;
+  assemblyCandidates: number;
+  highestBestUse: readonly UrbanFabricHighestBestUse[];
+}>;
+
+export type UrbanFabricSiteAssemblyResult = Readonly<{
+  committed: boolean;
+  rejectionReasons: readonly string[];
+  mutation?: CadastralRuntimeMutationResult;
+}>;
+
+type MarketContext = Pick<DevelopmentParcelContext, 'marketRentMultiplier' | 'marketVacancyRate' | 'landValueMultiplier' | 'marketInterestRate' | 'constructionCostIndex'>;
+
+type CanonicalOccupancy = Readonly<{
+  occupancyRatio: number;
+  relocationComplete: boolean;
+  lot?: Lot;
+}>;
+
+type UrbanFabricLiveLoopDependencies = Readonly<{
+  core: SimulationCore;
+  reconcile: () => void;
+  marketContextForLot: (lot: Lot) => DevelopmentParcelContext;
+}>;
+
+type MutableLiveSnapshot = { -readonly [K in keyof UrbanFabricLiveSnapshot]: UrbanFabricLiveSnapshot[K] };
+
+/**
+ * Drives the Urban Fabric lifecycle, renovation/adaptive reuse, property-market,
+ * highest-and-best-use, and site-assembly systems from the deterministic kernel tick.
+ *
+ * Determinism: every pass iterates canonical IDs in ordinal order and is a pure
+ * function of authoritative state, so no random stream is drawn. Kernel random
+ * streams are not part of Save V9; drawing from one here would make save → load →
+ * continue diverge.
+ *
+ * Authority: canonical buildings are written through `BuildingSystem.restoreV2`,
+ * holdings through `PropertyMarketSystem`, and any legal-land change through
+ * `CadastralRuntimeMutationService`. The passes execute inside kernel systems, so
+ * the kernel's authoritative transaction checkpoint rolls them back on failure.
+ */
+class UrbanFabricLiveLoop {
+  private readonly deps: UrbanFabricLiveLoopDependencies;
+  private readonly state: MutableLiveSnapshot = {
+    lastRenovationTick: null,
+    lastLifecycleTick: null,
+    lastMarketTick: null,
+    agedBuildings: 0,
+    renovationsStarted: 0,
+    conversionsStarted: 0,
+    renovationsCompleted: 0,
+    holdingsRegistered: 0,
+    holdingsReleased: 0,
+    holdingsRevalued: 0,
+    assemblyCandidates: 0,
+    highestBestUse: Object.freeze([]),
+  };
+
+  constructor(deps: UrbanFabricLiveLoopDependencies) {
+    this.deps = deps;
+  }
+
+  snapshot(): UrbanFabricLiveSnapshot {
+    return Object.freeze({ ...this.state });
+  }
+
+  /** Advances active renovation / adaptive-reuse projects to progress or completion. */
+  advanceRenovations(tick: number): void {
+    const { buildings, renovation } = this.deps.core;
+    const current = buildings.listV2();
+    let changed = false;
+    const next = current.map((building) => {
+      if (building.status !== 'renovation') return building;
+      const advanced = renovation.tick(building, tick);
+      if (advanced === building) return building;
+      changed = true;
+      if (advanced.status !== 'renovation') this.state.renovationsCompleted += 1;
+      return advanced;
+    });
+    if (changed) buildings.restoreV2(next);
+    this.state.lastRenovationTick = tick;
+  }
+
+  /** Ages every standing canonical building by one lifecycle cadence. */
+  advanceLifecycle(tick: number): void {
+    this.deps.reconcile();
+    const { buildings, buildingLifecycle } = this.deps.core;
+    const current = buildings.listV2();
+    const occupancy = this.occupancyByCanonicalBuilding(current);
+    const serviceStress = this.serviceStress();
+    let aged = 0;
+    const next = current.map((building) => {
+      if (!AGING_STATUSES.has(building.status) || building.grossFloorAreaM2 <= 0) return building;
+      const typology = getBuildingTypology(building.typologyId);
+      const occupancyRatio = occupancy.get(building.id)?.occupancyRatio ?? 0;
+      const fundingRatio = clamp(0.4 + 0.6 * occupancyRatio, 0, 1);
+      const lifecycle = buildingLifecycle.tick(building, typology, {
+        maintenanceSpend: requiredMaintenanceCost(building, typology) * fundingRatio,
+        occupancyRatio,
+        utilizationRatio: occupancyRatio,
+        environmentalStress: this.environmentalStress(building),
+        serviceStress,
+        cadenceTicks: URBAN_FABRIC_LIFECYCLE_CADENCE,
+      });
+      aged += 1;
+      return Object.freeze({ ...building, lifecycle });
+    });
+    if (aged > 0) buildings.restoreV2(next);
+    this.state.agedBuildings = aged;
+    this.state.lastLifecycleTick = tick;
+  }
+
+  /**
+   * Annual market pass: establish/release/revalue property holdings, evaluate
+   * highest-and-best-use for every stabilized canonical building, start feasible
+   * renovations or adaptive reuse, and search site-assembly candidates.
+   */
+  advanceMarket(tick: number): void {
+    this.deps.reconcile();
+    const core = this.deps.core;
+    const current = core.buildings.listV2();
+    const occupancy = this.occupancyByCanonicalBuilding(current);
+    this.syncHoldings(current, occupancy);
+
+    const results: UrbanFabricHighestBestUse[] = [];
+    let assemblyCandidates = 0;
+    const next = current.map((building) => {
+      if (building.status !== 'occupied' || (building.project && building.project.phase !== 'none')) return building;
+      const tenancy = occupancy.get(building.id);
+      const context = this.marketContextForBuilding(building, tenancy);
+      if (!context) return building;
+      const typology = getBuildingTypology(building.typologyId);
+      const holdValue = assetValue(building, typology, context, building.lifecycle.condition, building.lifecycle.maintenanceBacklog);
+
+      const renovation = this.bestRenovation(building, typology, context, holdValue, tenancy?.relocationComplete ?? false);
+      const conversion = this.bestConversion(building, typology, context, holdValue, tenancy?.relocationComplete ?? false);
+      const redevelopment = this.bestRedevelopment(tenancy?.lot);
+      const assembly = this.bestAssembly(building, typology, context);
+      if (assembly) assemblyCandidates += 1;
+
+      const result = core.highestBestUse.evaluate({
+        parcelIds: building.parcelIds,
+        holdValue,
+        buildingCondition: building.lifecycle.condition,
+        developerHurdleRate: URBAN_FABRIC_HURDLE_RATE,
+        renovationNetValue: renovation?.netValue ?? 0,
+        renovationExpectedReturn: renovation ? unit(renovation.proposal.expectedReturn) : 0,
+        renovationRiskScore: renovation?.risk ?? 1,
+        conversionNetValue: conversion?.netValue ?? 0,
+        conversionExpectedReturn: conversion ? unit(conversion.proposal.expectedReturn) : 0,
+        conversionRiskScore: conversion?.risk ?? 1,
+        redevelopmentNetValue: redevelopment?.netValue ?? 0,
+        redevelopmentExpectedReturn: redevelopment?.expectedReturn ?? 0,
+        redevelopmentRiskScore: redevelopment?.risk ?? 1,
+        ...(assembly ? {
+          assemblyNetValue: holdValue + assembly.netAssemblyUplift,
+          assemblyExpectedReturn: unit(assembly.expectedReturn),
+          assemblyRiskScore: unit(0.15 + 0.05 * assembly.addedParcelIds.length + typology.riskWeight * 0.2),
+        } : {}),
+      });
+      results.push(Object.freeze({ ...result, buildingId: building.id }));
+
+      if (result.bestStrategy === 'renovate' && renovation) {
+        this.state.renovationsStarted += 1;
+        return core.renovation.start(building, renovation.proposal, tick, tenancy?.relocationComplete ?? false);
+      }
+      if (result.bestStrategy === 'convert' && conversion) {
+        this.state.conversionsStarted += 1;
+        return core.renovation.start(building, conversion.proposal, tick, tenancy?.relocationComplete ?? false);
+      }
+      // 'redevelop' remains owned by the inherited redevelopment execution pipeline, and
+      // an 'assemble' verdict is reported but not executed automatically (see
+      // executeSiteAssembly) so legacy land edits are never locked out implicitly.
+      return building;
+    });
+    core.buildings.restoreV2(next);
+    this.state.highestBestUse = Object.freeze(results);
+    this.state.assemblyCandidates = assemblyCandidates;
+    this.state.lastMarketTick = tick;
+  }
+
+  /**
+   * Releases deterministic original-owner holdings whose parcel no longer carries a
+   * canonical building and has no transaction history. Called after demolition so a
+   * cleared parcel does not stay protected against legacy re-zoning.
+   */
+  releaseOrphanedHoldings(): void {
+    const { buildings, propertyMarket } = this.deps.core;
+    const builtParcelIds = new Set(buildings.listV2().flatMap((building) => building.parcelIds));
+    for (const holding of propertyMarket.snapshot().holdings) {
+      if (holding.ownerId !== originalOwnerId(holding.parcelId)) continue;
+      if (builtParcelIds.has(holding.parcelId) || propertyMarket.hasTransactionHistory(holding.parcelId)) continue;
+      propertyMarket.releaseHolding(holding.parcelId);
+      this.state.holdingsReleased += 1;
+    }
+  }
+
+  /** Site-assembly candidates for a held seed parcel, using the live envelope economics. */
+  siteAssemblyCandidates(seedParcelId: string): readonly SiteAssemblyCandidate[] {
+    const core = this.deps.core;
+    const seed = core.cadastre.getParcel(seedParcelId);
+    if (!seed || core.propertyMarket.ownerOf(seedParcelId) === undefined) return Object.freeze([]);
+    const seedBuilding = core.buildings.listV2().find((building) => building.parcelIds.includes(seedParcelId));
+    const context = this.marketContextForParcel(seedParcelId);
+    if (!context) return Object.freeze([]);
+    const typology = seedBuilding ? getBuildingTypology(seedBuilding.typologyId) : undefined;
+    return core.siteAssembly.candidates(seedParcelId, core.cadastre, core.propertyMarket, this.envelopeResolver(seedParcelId, typology, context));
+  }
+
+  /**
+   * Executes a site-assembly candidate atomically: the seed owner acquires every added
+   * parcel it does not already own (`assembly` property transactions at reservation
+   * value), then the parcels are merged through `CadastralRuntimeMutationService`.
+   * A rejected mutation restores the property market; a thrown failure inside a kernel
+   * tick is additionally rolled back by the kernel transaction checkpoint.
+   */
+  executeSiteAssembly(candidate: SiteAssemblyCandidate, tick: number): UrbanFabricSiteAssemblyResult {
+    const core = this.deps.core;
+    const buyerId = core.propertyMarket.ownerOf(candidate.seedParcelId);
+    if (!buyerId) return Object.freeze({ committed: false, rejectionReasons: Object.freeze(['seed-parcel-not-held']) });
+    const before = core.propertyMarket.snapshot();
+    const restoreProperty = (): void => {
+      const historical = new Set(core.cadastre.listLineage().flatMap((event) => event.sourceParcelIds));
+      core.propertyMarket.restore(before, { isHistoricalParcelId: (parcelId) => historical.has(parcelId) });
+    };
+    try {
+      for (const parcelId of [...candidate.addedParcelIds].sort(ordinalCompare)) {
+        const sellerId = core.propertyMarket.ownerOf(parcelId);
+        const price = core.propertyMarket.reservationValue(parcelId);
+        if (!sellerId || price === undefined) {
+          restoreProperty();
+          return Object.freeze({ committed: false, rejectionReasons: Object.freeze([`parcel-not-held:${parcelId}`]) });
+        }
+        if (sellerId === buyerId) continue;
+        const landValue = Math.min(price, this.parcelLandValue(parcelId));
+        core.propertyMarket.transact({
+          tick,
+          parcelIds: [parcelId],
+          buyerId,
+          sellerId,
+          purpose: 'assembly',
+          price,
+          landValue,
+          improvementValue: price - landValue,
+        });
+      }
+      const mutation = core.cadastralMutations.assembleParcels(candidate.parcelIds);
+      if (!mutation.committed) {
+        restoreProperty();
+        return Object.freeze({ committed: false, rejectionReasons: mutation.rejectionReasons, mutation });
+      }
+      this.deps.reconcile();
+      return Object.freeze({ committed: true, rejectionReasons: Object.freeze([]), mutation });
+    } catch (error) {
+      restoreProperty();
+      throw error;
+    }
+  }
+
+  private syncHoldings(current: readonly BuildingV2[], occupancy: ReadonlyMap<string, CanonicalOccupancy>): void {
+    const { cadastre, propertyMarket } = this.deps.core;
+    const improvementByParcel = new Map<string, number>();
+    for (const building of current) {
+      const context = this.marketContextForBuilding(building, occupancy.get(building.id));
+      if (!context || building.parcelIds.length === 0) continue;
+      const typology = getBuildingTypology(building.typologyId);
+      const value = building.status === 'construction' || building.grossFloorAreaM2 <= 0
+        ? 0
+        : assetValue(building, typology, context, building.lifecycle.condition, building.lifecycle.maintenanceBacklog);
+      const share = value / building.parcelIds.length;
+      for (const parcelId of building.parcelIds) improvementByParcel.set(parcelId, (improvementByParcel.get(parcelId) ?? 0) + share);
+    }
+
+    for (const parcelId of [...new Set(current.flatMap((building) => building.parcelIds))].sort(ordinalCompare)) {
+      if (!cadastre.getParcel(parcelId) || propertyMarket.ownerOf(parcelId) !== undefined) continue;
+      propertyMarket.registerHolding({ parcelId, ownerId: originalOwnerId(parcelId), reservationValue: 0 });
+      this.state.holdingsRegistered += 1;
+    }
+    this.releaseOrphanedHoldings();
+
+    let revalued = 0;
+    for (const holding of propertyMarket.snapshot().holdings) {
+      if (!cadastre.getParcel(holding.parcelId)) continue;
+      const value = cents(this.parcelLandValue(holding.parcelId) + (improvementByParcel.get(holding.parcelId) ?? 0));
+      if (value !== holding.reservationValue) {
+        propertyMarket.revalue(holding.parcelId, value);
+        revalued += 1;
+      }
+    }
+    this.state.holdingsRevalued = revalued;
+  }
+
+  private bestRenovation(
+    building: BuildingV2,
+    typology: BuildingTypology,
+    context: MarketContext,
+    holdValue: number,
+    relocationComplete: boolean,
+  ): { proposal: RenovationProposal; netValue: number; risk: number } | undefined {
+    let best: { proposal: RenovationProposal; netValue: number; risk: number } | undefined;
+    for (const scope of RENOVATION_ORDER) {
+      const targetCondition = Math.max(building.lifecycle.condition, RENOVATION_SCOPES[scope].targetCondition);
+      const projected = assetValue(building, typology, context, targetCondition, residualBacklog(building, typology, scope));
+      const proposal = this.deps.core.renovation.propose(building, typology, renovationMarket(holdValue, projected, context), scope);
+      if (!proposal.feasible || (proposal.requiresVacancy && !relocationComplete)) continue;
+      const netValue = Math.max(0, projected - proposal.totalInvestment);
+      if (!best || netValue > best.netValue) {
+        best = { proposal, netValue, risk: unit(RENOVATION_RISK[scope] + typology.riskWeight * 0.2) };
+      }
+    }
+    return best;
+  }
+
+  private bestConversion(
+    building: BuildingV2,
+    typology: BuildingTypology,
+    context: MarketContext,
+    holdValue: number,
+    relocationComplete: boolean,
+  ): { proposal: RenovationEvaluation; netValue: number; risk: number } | undefined {
+    if (!relocationComplete) return undefined;
+    const parcelId = building.parcelIds[0];
+    const parcel = parcelId ? this.deps.core.cadastre.getParcel(parcelId) : undefined;
+    const zone = parcel ? legacyZoneForParcel(parcel) : undefined;
+    if (!parcel || !zone) return undefined;
+    const envelope = this.deps.core.buildableEnvelopes.evaluate(parcel.id, this.deps.core.cadastre, districtForLegacyZone(zone));
+    const currentUses = new Set(building.floors.flatMap((floor) => floor.uses.map((allocation) => allocation.use)));
+    const currentRent = rentPerGrossM2(typology);
+    if (currentRent <= 0) return undefined;
+    const gutTarget = Math.max(building.lifecycle.condition, RENOVATION_SCOPES.gut.targetCondition);
+    const renovated = assetValue(building, typology, context, gutTarget, residualBacklog(building, typology, 'gut'));
+    let best: { proposal: RenovationEvaluation; netValue: number; risk: number } | undefined;
+    for (const use of [...envelope.permittedUses].sort(ordinalCompare)) {
+      if (currentUses.has(use) || building.entitlement.approvedUses.includes(use)) continue;
+      const destinationRent = USE_RENT_INDEX.get(use);
+      if (destinationRent === undefined) continue;
+      const suitability = typology.conversionSuitability ?? 0;
+      const projected = renovated * Math.max(0, 1 + suitability * (destinationRent / currentRent - 1));
+      const proposal = this.deps.core.renovation.evaluateAdaptiveReuse(building, use, envelope, renovationMarket(holdValue, projected, context));
+      if (!proposal.feasible) continue;
+      const netValue = Math.max(0, projected - proposal.totalInvestment);
+      if (!best || netValue > best.netValue) {
+        best = { proposal, netValue, risk: unit(RENOVATION_RISK.gut + 0.10 + typology.riskWeight * 0.2) };
+      }
+    }
+    return best;
+  }
+
+  private bestRedevelopment(lot: Lot | undefined): { netValue: number; expectedReturn: number; risk: number } | undefined {
+    if (!lot) return undefined;
+    const opportunities = this.deps.core.redevelopmentExecutionSnapshot.opportunities
+      .filter((opportunity) => opportunity.lotId === lot.id && opportunity.feasible && opportunity.residualLandValue > 0)
+      .sort((left, right) => right.residualLandValue - left.residualLandValue || ordinalCompare(left.definitionId, right.definitionId));
+    const best = opportunities[0];
+    if (!best) return undefined;
+    return { netValue: best.residualLandValue, expectedReturn: unit(best.returnOnCost), risk: unit(best.riskScore) };
+  }
+
+  private bestAssembly(building: BuildingV2, typology: BuildingTypology, context: MarketContext): SiteAssemblyCandidate | undefined {
+    if (building.parcelIds.length !== 1) return undefined;
+    const seedParcelId = building.parcelIds[0]!;
+    const core = this.deps.core;
+    if (core.propertyMarket.ownerOf(seedParcelId) === undefined) return undefined;
+    return core.siteAssembly.candidates(seedParcelId, core.cadastre, core.propertyMarket, this.envelopeResolver(seedParcelId, typology, context))[0];
+  }
+
+  private envelopeResolver(seedParcelId: string, typology: BuildingTypology | undefined, context: MarketContext) {
+    const core = this.deps.core;
+    const cache = new Map<string, SiteAssemblyEnvelopeResolution>();
+    return (parcelIds: readonly string[]): SiteAssemblyEnvelopeResolution => {
+      const key = [...parcelIds].sort(ordinalCompare).join('|');
+      const cached = cache.get(key);
+      if (cached) return cached;
+      let graph: CadastralGraph = core.cadastre;
+      let parcelId = parcelIds[0];
+      if (parcelIds.length > 1) {
+        const staged = new CadastralGraph(core.cadastre.snapshot());
+        const assembled = new CadastralMutationSystem(staged).assembleParcels(parcelIds);
+        graph = staged;
+        parcelId = assembled.committed ? assembled.resultingParcelIds[0] : undefined;
+      }
+      const parcel = parcelId ? graph.getParcel(parcelId) : undefined;
+      const zone = parcel ? legacyZoneForParcel(parcel) : undefined;
+      const effectiveTypology = typology ?? (zone ? BUILDING_TYPOLOGIES.find((item) => item.primaryUse === districtForLegacyZone(zone).permittedUses[0]) : undefined);
+      let resolution: SiteAssemblyEnvelopeResolution = Object.freeze({
+        bestFeasibleHbuValue: 0,
+        expectedReturn: 0,
+        developerHurdleRate: URBAN_FABRIC_HURDLE_RATE,
+        incrementalDemolitionCost: 0,
+      });
+      if (parcel && zone && effectiveTypology) {
+        const envelope = core.buildableEnvelopes.evaluate(parcel.id, graph, districtForLegacyZone(zone));
+        const valuePerM2 = stabilizedValuePerGrossM2(effectiveTypology, context, 100);
+        const costPerM2 = effectiveTypology.costPerM2 * context.constructionCostIndex * (1 + URBAN_FABRIC_SOFT_COST_RATIO);
+        const marginPerM2 = Math.max(0, valuePerM2 - costPerM2);
+        const demolition = core.buildings.listV2()
+          .filter((building) => building.parcelIds.some((id) => id !== seedParcelId && parcelIds.includes(id)))
+          .reduce((sum, building) => sum + building.grossFloorAreaM2 * getBuildingTypology(building.typologyId).costPerM2 * URBAN_FABRIC_DEMOLITION_COST_SHARE, 0);
+        resolution = Object.freeze({
+          bestFeasibleHbuValue: envelope.maxGrossFloorAreaM2 * marginPerM2,
+          expectedReturn: costPerM2 > 0 ? marginPerM2 / costPerM2 : 0,
+          developerHurdleRate: URBAN_FABRIC_HURDLE_RATE,
+          incrementalDemolitionCost: parcelIds.length > 1 ? demolition : 0,
+        });
+      }
+      cache.set(key, resolution);
+      return resolution;
+    };
+  }
+
+  private occupancyByCanonicalBuilding(current: readonly BuildingV2[]): Map<string, CanonicalOccupancy> {
+    const core = this.deps.core;
+    const lotsById = new Map(core.lots.list().map((lot) => [lot.id, lot] as const));
+    const residents = new Map<string, number>();
+    for (const allocation of core.housingRelocation.snapshotState().allocations) {
+      residents.set(allocation.buildingId, (residents.get(allocation.buildingId) ?? 0) + allocation.residents);
+    }
+    const mapped = new Map<string, Building[]>();
+    const legacy = core.buildings.list().sort((left, right) => ordinalCompare(left.id, right.id));
+    for (const building of legacy) {
+      const center = { x: (building.x + 0.5) * LEGACY_CELL_SIZE_METERS, y: (building.y + 0.5) * LEGACY_CELL_SIZE_METERS };
+      const typologyId = `typology:${building.definitionId}`;
+      if (!BUILDING_TYPOLOGY_BY_ID[typologyId]) continue;
+      const canonical = current.find((item) => item.typologyId === typologyId && pointInPolygon(center, item.footprint))
+        ?? current.find((item) => item.typologyId === typologyId && item.parcelIds.some((parcelId) => {
+          const parcel = core.cadastre.getParcel(parcelId);
+          return parcel !== undefined && pointInPolygon(center, core.cadastre.parcelPolygon(parcelId));
+        }));
+      if (!canonical) continue;
+      const list = mapped.get(canonical.id) ?? [];
+      list.push(building);
+      mapped.set(canonical.id, list);
+    }
+
+    const housingCapacity = core.buildings.residentialCapacity();
+    const citywideResidential = housingCapacity > 0 ? unit(core.population.population / housingCapacity) : 0;
+    const employment = core.employmentSnapshot;
+    const citywideJobs = employment.totalJobs > 0 ? unit(employment.employed / employment.totalJobs) : 0;
+
+    const result = new Map<string, CanonicalOccupancy>();
+    for (const building of current) {
+      const legacyBuildings = mapped.get(building.id) ?? [];
+      const lot = legacyBuildings.map((item) => lotsById.get(item.lotId)).find((item) => item !== undefined);
+      const residential = getBuildingTypology(building.typologyId).primaryUse === 'residential';
+      if (legacyBuildings.length === 0) {
+        result.set(building.id, Object.freeze({ occupancyRatio: residential ? citywideResidential : citywideJobs, relocationComplete: false }));
+        continue;
+      }
+      let capacity = 0;
+      let occupied = 0;
+      let tenantPresent = false;
+      for (const item of legacyBuildings) {
+        const definition = getBuildingDefinition(item.definitionId);
+        if (item.status !== 'occupied') continue;
+        if (residential) {
+          capacity += definition.residentCapacity;
+          const count = residents.get(item.id) ?? 0;
+          occupied += count;
+          tenantPresent ||= count > 0;
+        } else {
+          capacity += definition.jobCapacity;
+          const firm = core.economyDomain.getFirmAtBuilding(item.id);
+          occupied += firm?.filledJobs ?? 0;
+          tenantPresent ||= firm !== undefined;
+        }
+      }
+      result.set(building.id, Object.freeze({
+        occupancyRatio: capacity > 0 ? unit(occupied / capacity) : 0,
+        relocationComplete: !tenantPresent,
+        ...(lot ? { lot } : {}),
+      }));
+    }
+    return result;
+  }
+
+  private marketContextForBuilding(building: BuildingV2, tenancy: CanonicalOccupancy | undefined): MarketContext | undefined {
+    if (tenancy?.lot) return this.deps.marketContextForLot(tenancy.lot);
+    const parcelId = building.parcelIds[0];
+    return parcelId ? this.marketContextForParcel(parcelId) : undefined;
+  }
+
+  private marketContextForParcel(parcelId: string): MarketContext | undefined {
+    const core = this.deps.core;
+    if (!core.cadastre.getParcel(parcelId)) return undefined;
+    const polygon = core.cadastre.parcelPolygon(parcelId);
+    const lot = core.lots.list()
+      .filter((item) => pointInPolygon({ x: (item.x + 0.5) * LEGACY_CELL_SIZE_METERS, y: (item.y + 0.5) * LEGACY_CELL_SIZE_METERS }, polygon))
+      .sort((left, right) => ordinalCompare(left.id, right.id))[0];
+    return lot ? this.deps.marketContextForLot(lot) : undefined;
+  }
+
+  private parcelLandValue(parcelId: string): number {
+    const parcel = this.deps.core.cadastre.getParcel(parcelId);
+    const zone = parcel ? legacyZoneForParcel(parcel) : undefined;
+    const context = parcel ? this.marketContextForParcel(parcelId) : undefined;
+    if (!parcel || !zone || !context) return 0;
+    return ZONE_BASE_LAND_VALUE[zone] * clamp(context.landValueMultiplier, 0.40, 2.00) * parcel.areaM2 / LEGACY_CELL_AREA_M2;
+  }
+
+  private serviceStress(): number {
+    const core = this.deps.core;
+    const utility = core.utilities.listFacilities().length > 0
+      ? Math.min(core.utilitySnapshot.power.serviceRatio, core.utilitySnapshot.water.serviceRatio)
+      : 0;
+    const quality = core.services.listFacilities().length > 0 ? core.neighborhoodSnapshot.citywideServiceQuality : 0.7;
+    return unit(1 - (0.6 * unit(utility) + 0.4 * unit(quality)));
+  }
+
+  private environmentalStress(building: BuildingV2): number {
+    const core = this.deps.core;
+    const parcelId = building.parcelIds[0];
+    const parcel = parcelId ? core.cadastre.getParcel(parcelId) : undefined;
+    if (!parcel) return 0.05;
+    const x = clamp(Math.floor(parcel.centroid.x / LEGACY_CELL_SIZE_METERS), 0, core.terrain.width - 1);
+    const y = clamp(Math.floor(parcel.centroid.y / LEGACY_CELL_SIZE_METERS), 0, core.terrain.height - 1);
+    const sample = core.world.terrainSampleAt(x, y);
+    return unit(0.05 + 0.5 * unit(sample.floodSusceptibility) + 0.25 * Math.min(1, core.world.floodDepthAt(x, y)));
+  }
+}
+
+const USE_RENT_INDEX: ReadonlyMap<UseType, number> = (() => {
+  const totals = new Map<UseType, { sum: number; count: number }>();
+  for (const typology of BUILDING_TYPOLOGIES) {
+    if (!typology.legacyDefinitionId) continue;
+    const rent = rentPerGrossM2(typology);
+    const entry = totals.get(typology.primaryUse) ?? { sum: 0, count: 0 };
+    entry.sum += rent;
+    entry.count += 1;
+    totals.set(typology.primaryUse, entry);
+  }
+  return new Map([...totals.entries()].map(([use, entry]) => [use, entry.sum / entry.count] as const));
+})();
+
+/**
+ * Annual gross rent per gross m² on the legacy pro-forma scale: the legacy definition's
+ * per-capacity rent spread over the typology's reference floor area. Typologies without
+ * a legacy definition fall back to a replacement-cost-anchored stabilized rent.
+ */
+function rentPerGrossM2(typology: BuildingTypology): number {
+  if (typology.legacyDefinitionId) {
+    const definition = getBuildingDefinition(typology.legacyDefinitionId);
+    const referenceAreaM2 = typology.costPerM2 > 0 ? definition.baseConstructionCost / typology.costPerM2 : 0;
+    const capacity = definition.residentCapacity + definition.jobCapacity;
+    return referenceAreaM2 > 0 ? definition.baseRent * capacity / referenceAreaM2 : 0;
+  }
+  const netShare = (1 - typology.baseVacancy) * (1 - typology.operatingExpenseRatio);
+  return netShare > 0 ? typology.costPerM2 * typology.baseCapRate * 1.75 / netShare : 0;
+}
+
+function stabilizedValuePerGrossM2(typology: BuildingTypology, context: MarketContext, condition: number): number {
+  const vacancy = clamp(context.marketVacancyRate + (typology.baseVacancy - 0.10), 0.03, 0.35);
+  const capRate = clamp(typology.baseCapRate + typology.riskWeight * 0.015, 0.045, 0.11);
+  const netOperatingIncome = rentPerGrossM2(typology)
+    * context.marketRentMultiplier
+    * conditionRentFactor(condition)
+    * (1 - vacancy)
+    * (1 - typology.operatingExpenseRatio);
+  return Math.max(0, netOperatingIncome) / capRate;
+}
+
+/** Stabilized asset value net of the deferred-maintenance backlog. */
+function assetValue(building: BuildingV2, typology: BuildingTypology, context: MarketContext, condition: number, backlog: number): number {
+  return Math.max(0, stabilizedValuePerGrossM2(typology, context, condition) * building.grossFloorAreaM2 - backlog);
+}
+
+/**
+ * Deferred maintenance a renovation scope does not pay for. Scope spending retires the
+ * backlog only up to its own cost, so clearing deferred maintenance is never valued as
+ * free uplift; the renovation must earn its return from restored condition.
+ */
+function residualBacklog(building: BuildingV2, typology: BuildingTypology, scope: RenovationScope): number {
+  const scopeCost = building.grossFloorAreaM2 * typology.costPerM2 * RENOVATION_SCOPES[scope].replacementCostShare;
+  return Math.max(0, building.lifecycle.maintenanceBacklog - scopeCost);
+}
+
+function renovationMarket(currentValue: number, projectedValue: number, context: MarketContext): RenovationMarketContext {
+  return {
+    currentPropertyValue: currentValue,
+    projectedPropertyValue: projectedValue,
+    hurdleRate: URBAN_FABRIC_HURDLE_RATE,
+    financingRate: clamp(context.marketInterestRate, 0, 1),
+  };
+}
+
+function originalOwnerId(parcelId: string): string {
+  return `owner:${parcelId}`;
+}
+
+function cents(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function unit(value: number): number {
+  return Number.isFinite(value) ? clamp(value, 0, 1) : 0;
+}
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.max(minimum, Math.min(maximum, value));
+}
+
+function ordinalCompare(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

@@ -81,6 +81,8 @@ Physical lifecycle state models condition, effective age, maintenance needs/back
 
 Adequate maintenance slows deterioration. Persistent vacancy increases distress. Major renovation/adaptive reuse must clear economic and zoning constraints, and relocation-dependent work cannot bypass displacement safeguards.
 
+These systems are live. The kernel runs `urban-fabric.renovation` every 10 ticks, `urban-fabric.lifecycle` every 50 ticks, and `urban-fabric.market` every 250 ticks, all after the inherited city tick. Lifecycle aging funds maintenance from building occupancy (residents for housing, filled firm jobs otherwise) and applies utility/service and flood stress. The annual market pass maintains property holdings, evaluates highest-and-best-use, and starts renovation or adaptive reuse when it is the best risk-adjusted strategy; vacancy-requiring scopes start only when the building has no residents or firm. Renovation cost uses the typology replacement-cost basis shared with the development pro forma, and only retires the deferred-maintenance backlog up to its own spend. Site assembly candidates are evaluated live but not executed automatically.
+
 ## Redevelopment and relocation safeguards
 
 Physical redevelopment pressure is an explainable derived signal. Drivers can include:

@@ -146,6 +146,22 @@ Renovation/adaptive reuse and redevelopment are constrained by zoning, project e
 
 Site assembly is evaluated only when the geometric/economic uplift exceeds acquisition friction and remains bounded to deterministic parcel sets.
 
+### Live kernel scheduling
+
+`SimulationCore` registers three kernel systems after the inherited `legacy-v7-city` system, so they read freshly refreshed city snapshots in the same tick:
+
+```text
+legacy-v7-city            every tick
+  → urban-fabric.renovation  every 10 ticks   advance renovation / adaptive-reuse projects
+  → urban-fabric.lifecycle   every 50 ticks   age standing BuildingV2 (BuildingLifecycleSystem)
+  → urban-fabric.market      every 250 ticks  property holdings → highest-and-best-use →
+                                              renovation / adaptive-reuse starts → assembly search
+```
+
+Each lifecycle and market pass first re-runs the canonical building projection so the `BuildingV2` store is current regardless of how `step()` calls are chunked. Passes iterate canonical IDs in ordinal order and are pure functions of authoritative state; they draw no random stream because kernel RNG state is not part of Save V9. Writes go only through `BuildingSystem.restoreV2`, `PropertyMarketSystem`, and — for legal-land changes — `CadastralRuntimeMutationService`. Because the passes run inside the kernel tick, the registered authoritative transaction checkpoint rolls back the entire tick on failure.
+
+Property holdings are established for parcels carrying a canonical building (deterministic original owner `owner:<parcelId>`), revalued annually from land plus stabilized improvement value net of maintenance backlog, and released again when the parcel no longer carries a building and has no transaction history, so a cleared parcel is not left protected against legacy re-zoning. Highest-and-best-use compares hold, renovation, adaptive reuse, the inherited redevelopment opportunity's residual land value, and site assembly. Renovation and adaptive reuse are started by the market pass; redevelopment remains owned by the inherited redevelopment execution pipeline; site assembly is evaluated but executed only through the explicit `SimulationCore.executeSiteAssembly()` path (see the wiki known-issues page for why it is not automatic).
+
 ## Property market
 
 `PropertyMarketSystem` owns canonical current parcel holdings and recorded property transactions for the Urban Fabric layer. Transactions validate ownership and commit atomically across multi-parcel transfers.
@@ -168,14 +184,26 @@ Urban Fabric 2.0 does not transfer transportation authority. Existing road/traff
 
 Right-of-way dedication in 2R changes legal land topology only. It does not create or mutate 3R lane, carriageway, intersection, routing, parking, signal, or crash authority.
 
-## Save V9
+## Save V11
 
 Current default persistence is:
 
 ```ts
-saveVersion: 9
-gameVersion: '0.9.0-urban-fabric'
+saveVersion: 11
+gameVersion: '0.11.0-civic-institutions'
 ```
+
+Save V11 is the complete Save V10 envelope plus `civicInstitutions`: the staff, building condition and fleet condition of every service facility, and the tick of the last shift. Loading V10 or older seeds every placed facility fully staffed. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
+
+`CivicInstitutionSystem` (in `src/simulation/services/ServiceFacilitySystem.ts`) is installed into `ServiceFacilitySystem` as its operations model, in the live `SimulationCore` only. Effective staffing, capacity, vehicles in service and department effectiveness (which sets dispatch turnaround) then come from institutional state instead of the funding formula. It advances once per 25-tick shift, after transportation routing is prepared. Derived views are cached until a shift, a restore or a facility placement changes them. `LegacySimulationCore`, the frozen V7 oracle, keeps funding-only services.
+
+## Save V10 (Transportation 3R layer)
+
+Save V10 is the complete Save V9 envelope plus `transportation3R`, which holds intersection control, dynamic-routing state, road incidents (including generated crashes) and parking facilities and reservations. The 3R network itself is rebuilt from the persisted roads on load, and every persisted 3R reference is validated against that projection. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
+
+`Transportation3RRuntime` (in `src/simulation/transportation/TransportNetworkStore.ts`) is the transportation authority of the live `SimulationCore`. It refreshes the lane-level network, runs the parking lifecycle and crash generation before routing each tick, and serves routes through movement-aware dynamic routing. `LegacySimulationCore`, the frozen V7 oracle, keeps the legacy transportation path.
+
+## Save V9 (Urban Fabric layer)
 
 Save V9 extends the complete V8 World Foundation envelope with:
 

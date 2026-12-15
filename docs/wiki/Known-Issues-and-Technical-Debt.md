@@ -17,9 +17,29 @@ The Stack 0 stabilization pass closes the P0 cross-system invariant findings tha
 
 Regression coverage includes cadastral identity/history preservation and protected-change rejection, exact trip/freight conservation, forced compound rollback, transit passenger recovery, adversarial Save V9 hydration, deterministic continuation, and the frozen V7 compatibility oracle.
 
-## Major integration gaps
+The earlier standalone fix PRs for these findings — #110 (`fix/trip-demand-conservation`), #109 (`fix/conservation-state-loss`), and #104 (`fix/cadastral-integrity-tranche-1`) — are fully superseded by Stack 0: their behavior and their regression tests (`tests/trip-demand-conservation.test.ts`, `tests/conservation-regressions.test.ts`, `tests/cadastral-legacy-rebuild.test.ts`) are already on `main`, and Stack 0's protected-parcel rebuild reconciliation is a strict superset of #104's no-op fingerprint check.
 
-Urban Fabric still contains substantial systems that are not fully driven in the live loop, including lifecycle, renovation, highest-and-best-use, site assembly, and property-market advancement.
+## Urban Fabric live loop — now driven by the kernel tick
+
+Lifecycle, renovation/adaptive reuse, property-market advancement, highest-and-best-use, and site-assembly evaluation now run inside the deterministic `SimulationKernel` tick as three systems ordered after `legacy-v7-city`:
+
+| Kernel system | Cadence | Work |
+|---|---|---|
+| `urban-fabric.renovation` | every 10 ticks | advance active renovation / adaptive-reuse projects to progress or completion |
+| `urban-fabric.lifecycle` | every 50 ticks | age every standing `BuildingV2` (maintenance funding from occupancy, vacancy, utility/service stress, flood exposure) |
+| `urban-fabric.market` | every 250 ticks | establish/release/revalue property holdings, evaluate highest-and-best-use per stabilized building, start feasible renovation or adaptive reuse, search site-assembly candidates |
+
+Decisions are pure functions of authoritative state iterated in canonical-ID order, so the passes draw no random stream. All results persist through existing Save V9 fields (`buildingsV2` lifecycle/project/entitlement and `propertyMarket` holdings); highest-and-best-use verdicts and pass counters are non-persisted diagnostics (`SimulationCore.urbanFabricLive`). A failing pass faults the kernel and the authoritative checkpoint rolls back the whole tick. Coverage lives in `tests/urban-fabric-runtime-authority.test.ts` (seeded-city advancement, twin-run determinism, save → load → continue equivalence, injected-failure rollback, 4,000-tick invariant soak).
+
+Remaining Urban Fabric live-loop gaps:
+
+- **Site assembly is evaluated live but not executed automatically.** `SimulationCore.executeSiteAssembly()` acquires the added parcels (`assembly` property transactions) and merges them through `CadastralRuntimeMutationService` atomically, but the tick does not call it: `LegacyCadastreRebuildService` rejects every later legacy road/zoning edit that changes the parcel projection anywhere on the map whenever a protected parcel carries canonical-only topology (an assembly or split result). Automatic assembly would therefore silently lock the player out of zoning. Lifting this needs local (per-block) reconciliation of canonical-only topology in the rebuild service.
+- **Lifecycle does not yet feed back into inherited gameplay.** Condition, distress, and renovation status shape Urban Fabric valuation and decisions but do not change legacy rents, housing quality, tax base, or redevelopment pressure.
+- **Non-residential relocation is coarse.** A commercial/industrial building counts as relocation-complete only when no firm occupies it, so vacancy-requiring renovation scopes and adaptive reuse apply to vacant non-residential stock only.
+- **Kernel random streams are not persisted.** Save V9 excludes `SimulationKernel.random`; any future live Urban Fabric behavior that needs randomness requires either a new persisted stream state (a schema change) or stateless derivation from authoritative state.
+- **Ownership is synthetic.** Built parcels receive deterministic original-owner holdings (`owner:<parcelId>`); there is no investor/household owner population or voluntary sale market yet.
+
+## Major integration gaps
 
 Transportation still has correctness and integration work beyond Stack 0, including congestion dimensionality, broader transit fallback/capacity/reliability behavior, mixed road-direction behavior, and future Transportation 3R scope.
 

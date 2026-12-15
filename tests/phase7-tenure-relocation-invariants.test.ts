@@ -123,7 +123,7 @@ test('Phase 7 tenure and relocation remain conserved and bounded through long-ru
   assert.equal(displaced, true);
 
   const save = serializeCore(core);
-  assert.equal(save.saveVersion, 9);
+  assert.equal(save.saveVersion, 11);
   assert.deepEqual(save.housingState, core.housingRelocation.snapshotState());
   const loaded = hydrateCore(structuredClone(save));
   assertHousingInvariants(loaded);

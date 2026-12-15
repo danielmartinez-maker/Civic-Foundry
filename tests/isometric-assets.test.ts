@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateAssetManifest } from '../src/rendering/assets/AssetManifestValidation.ts';
+import { atlasFrameForEntry, normalizedSpriteAnchor, planManifestFrames, validateAssetManifest } from '../src/rendering/assets/AssetManifestValidation.ts';
 import { AssetRegistry } from '../src/rendering/assets/AssetRegistry.ts';
-import { PASS_A_ASSET_MANIFEST, PASS_A_BUILDING_VARIANTS, PASS_A_VEHICLE_FAMILIES } from '../src/rendering/assets/PassAAssetManifest.ts';
+import { PASS_A_ASSET_MANIFEST, PASS_A_BUILDING_VARIANTS, PASS_A_VEHICLE_FAMILIES, TRANSPORT_MARKER_TYPES } from '../src/rendering/assets/PassAAssetManifest.ts';
+import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
+import { objectCommands, staticSceneSignature } from '../src/rendering/passes/ObjectRenderPass.ts';
 import type { AssetManifest } from '../src/rendering/assets/AssetTypes.ts';
 
 function validManifest(): AssetManifest {
@@ -36,7 +38,7 @@ test('Pass A manifest validates and contains complete Tier 1 coverage', () => {
   assert.equal(new Set(entries.filter((e) => e.category === 'building').map((e) => e.variantKey)).size, 27);
   assert.equal(PASS_A_BUILDING_VARIANTS.length, 27);
   assert.equal(entries.filter((e) => e.category === 'construction').length, 12);
-  assert.equal(entries.filter((e) => e.category === 'civic').length, 6);
+  assert.equal(entries.filter((e) => e.category === 'civic').length, 7);
   assert.equal(entries.filter((e) => e.category === 'utility').length, 3);
   assert.equal(entries.filter((e) => e.category === 'vegetation').length, 9);
   assert.equal(entries.filter((e) => e.category === 'vehicle').length, PASS_A_VEHICLE_FAMILIES.length * 4);
@@ -60,10 +62,54 @@ test('all 16 road masks exist exactly once for each current class', () => {
 });
 
 test('required civic, utility, and vehicle families resolve in the manifest', () => {
-  for (const type of ['fire_station','police_station','clinic','elementary_school','landfill','recycling_center']) assert.ok(PASS_A_ASSET_MANIFEST.entries.some((e) => e.category === 'civic' && e.subcategory === type));
+  for (const type of ['fire_station','police_station','clinic','elementary_school','landfill','recycling_center','hospital']) assert.ok(PASS_A_ASSET_MANIFEST.entries.some((e) => e.category === 'civic' && e.subcategory === type));
   for (const type of ['power','water','landfill']) assert.ok(PASS_A_ASSET_MANIFEST.entries.some((e) => e.category === 'utility' && e.subcategory === type));
   for (const variantKey of PASS_A_VEHICLE_FAMILIES) {
     const orientations = PASS_A_ASSET_MANIFEST.entries.filter((e) => e.variantKey === variantKey).map((e) => e.orientation).sort();
     assert.deepEqual(orientations, [0,1,2,3]);
   }
+});
+
+test('atlas frame planning maps every Pass A entry to an in-bounds sub-rectangle with its anchor', () => {
+  const plan = planManifestFrames(PASS_A_ASSET_MANIFEST);
+  assert.deepEqual(plan.errors, []);
+  assert.equal(plan.frames.size, PASS_A_ASSET_MANIFEST.entries.length);
+  const road = plan.frames.get('road_collector_mask_05');
+  assert.deepEqual(road, { atlasId: 'roads', frame: { x: 5 * 128, y: 64, width: 128, height: 64 }, anchor: { x: 0.5, y: 0.5 } });
+  const vehicle = plan.frames.get('vehicle_suv_01_o3');
+  assert.deepEqual(vehicle?.frame, { x: (1 * 4 + 3) * 80, y: 0, width: 80, height: 64 });
+  assert.deepEqual(vehicle?.anchor, { x: 40 / 80, y: 43 / 64 });
+  const building = PASS_A_ASSET_MANIFEST.entries.find((entry) => entry.category === 'building')!;
+  assert.deepEqual(normalizedSpriteAnchor(building), { x: 64 / 128, y: 160 / 192 });
+});
+
+test('atlas frame planning reports out-of-bounds, degenerate and orphaned frames', () => {
+  const base = validManifest();
+  const entry = base.entries[0]!;
+  assert.match(String(atlasFrameForEntry({ ...entry, sourceRect: { x: 64, y: 0, width: 128, height: 64 } }, base.atlases[0]!)), /exceeds atlas a/);
+  assert.match(String(atlasFrameForEntry({ ...entry, sourceRect: { x: 0, y: 0, width: 0, height: 64 } }, base.atlases[0]!)), /invalid source rect/);
+  const plan = planManifestFrames({ ...base, entries: [entry, { ...entry, assetId: 'orphan', atlasId: 'missing' }] });
+  assert.deepEqual(plan.errors, ['orphan: unknown atlas missing']);
+  assert.equal(plan.frames.size, 1);
+});
+
+test('3R transport props live in free utilities-atlas slots and mark junctions and crashes', () => {
+  const utilities = PASS_A_ASSET_MANIFEST.atlases.find((atlas) => atlas.atlasId === 'utilities')!;
+  const transport = PASS_A_ASSET_MANIFEST.entries.filter((e) => e.category === 'transport');
+  assert.deepEqual(transport.map((e) => e.subcategory), [...TRANSPORT_MARKER_TYPES]);
+  const utilityRects = PASS_A_ASSET_MANIFEST.entries.filter((e) => e.atlasId === 'utilities').map((e) => e.sourceRect.x);
+  assert.equal(new Set(utilityRects).size, utilityRects.length, 'utilities atlas slots must not overlap');
+  for (const entry of transport) assert.ok(entry.sourceRect.x + entry.sourceRect.width <= utilities.width);
+
+  const core = new SimulationCore({ width: 12, height: 12, seed: 3, startingFunds: 1_000_000 });
+  core.buildRoad(Array.from({ length: 12 }, (_, x) => ({ x, y: 6 })), 'collector');
+  core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 6, y })), 'collector');
+  const assets = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+  const before = staticSceneSignature(core, 0);
+  const stop = objectCommands(core, assets, 0).find((command) => command.key === 'junction:6,6');
+  assert.equal(stop?.assetId, 'transport_stop_01_o0');
+  assert.deepEqual(core.setIntersectionControl(6, 6, 'signal'), { ok: true });
+  assert.equal(objectCommands(core, assets, 0).find((command) => command.key === 'junction:6,6')?.assetId, 'transport_signal_01_o0');
+  assert.notEqual(staticSceneSignature(core, 0), before, 'control changes must rebuild the retained object layer');
+  assert.equal(core.setIntersectionControl(2, 6, 'signal').ok, false, 'mid-block cells are not intersections');
 });

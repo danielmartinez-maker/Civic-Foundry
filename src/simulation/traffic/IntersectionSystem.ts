@@ -1,21 +1,40 @@
-import type { TransportationGraph } from './TransportationGraph.ts';
+import type { TransportationGraph } from "./TransportationGraph.ts";
+import {
+  type Carriageway,
+  type Junction,
+  type JunctionId,
+  roadClassRank,
+  type RoadSegment,
+  type TransportNetworkAuthority,
+  type TurnMovement,
+  type TurnMovementId,
+} from "../transportation/TransportNetworkTypes.ts";
+import type { Transportation3RRuntime } from "../transportation/TransportNetworkStore.ts";
 
 export type IntersectionQueueEntry = Readonly<{
   vehicleId: string;
   travelerWeight: number;
   queuedTick: number;
-  priority?: 'normal' | 'emergency';
+  priority?: "normal" | "emergency";
   /** Snapshot-only marker for a traveler that cleared capacity but has not yet been acknowledged by its owning system. */
   released?: boolean;
 }>;
 
-export type IntersectionSnapshot = Readonly<Record<string, readonly Readonly<{ incomingEdgeId: string; entries: readonly IntersectionQueueEntry[] }>[]>>;
+export type IntersectionSnapshot = Readonly<
+  Record<
+    string,
+    readonly Readonly<{
+      incomingEdgeId: string;
+      entries: readonly IntersectionQueueEntry[];
+    }>[]
+  >
+>;
 
 type MutableIntersectionQueueEntry = {
   vehicleId: string;
   travelerWeight: number;
   queuedTick: number;
-  priority: 'normal' | 'emergency';
+  priority: "normal" | "emergency";
 };
 
 type ApproachQueue = {
@@ -30,37 +49,70 @@ export class IntersectionSystem {
   /** Prevents multiple consumers from spending the same node capacity more than once in a simulation tick. */
   private readonly lastSteppedTick = new Map<string, number>();
 
-  enqueue(nodeId: string, incomingEdgeId: string, entry: IntersectionQueueEntry): void {
-    if (entry.released) throw new Error('released intersection entries are snapshot-only');
-    if (entry.travelerWeight <= 0 || !Number.isFinite(entry.travelerWeight)) throw new Error('invalid traveler weight');
+  enqueue(
+    nodeId: string,
+    incomingEdgeId: string,
+    entry: IntersectionQueueEntry,
+    _outgoingEdgeId?: string,
+  ): void {
+    if (entry.released)
+      throw new Error("released intersection entries are snapshot-only");
+    if (entry.travelerWeight <= 0 || !Number.isFinite(entry.travelerWeight))
+      throw new Error("invalid traveler weight");
     const approaches = this.queues.get(nodeId) ?? [];
-    let approach = approaches.find((candidate) => candidate.incomingEdgeId === incomingEdgeId);
+    let approach = approaches.find(
+      (candidate) => candidate.incomingEdgeId === incomingEdgeId,
+    );
     if (!approach) {
       approach = { incomingEdgeId, entries: [] };
       approaches.push(approach);
-      approaches.sort((a, b) => a.incomingEdgeId.localeCompare(b.incomingEdgeId));
+      approaches.sort((a, b) =>
+        a.incomingEdgeId.localeCompare(b.incomingEdgeId),
+      );
       this.queues.set(nodeId, approaches);
     }
     if (this.hasVehicle(entry.vehicleId)) return;
-    approach.entries.push({ ...entry, priority: entry.priority ?? 'normal' });
-    approach.entries.sort((a, b) => (a.priority === 'emergency' ? 0 : 1) - (b.priority === 'emergency' ? 0 : 1) || a.queuedTick - b.queuedTick || a.vehicleId.localeCompare(b.vehicleId));
+    approach.entries.push({ ...entry, priority: entry.priority ?? "normal" });
+    approach.entries.sort(
+      (a, b) =>
+        (a.priority === "emergency" ? 0 : 1) -
+          (b.priority === "emergency" ? 0 : 1) ||
+        a.queuedTick - b.queuedTick ||
+        a.vehicleId.localeCompare(b.vehicleId),
+    );
   }
 
-  stepNode(graph: TransportationGraph, nodeId: string, tick?: number): string[] {
+  stepNode(
+    graph: TransportationGraph,
+    nodeId: string,
+    tick?: number,
+  ): string[] {
     const pending = this.pendingReleased.get(nodeId);
     if (pending && pending.size > 0) return [...pending.keys()].sort();
-    if (tick !== undefined && this.lastSteppedTick.get(nodeId) === tick) return [];
+    if (tick !== undefined && this.lastSteppedTick.get(nodeId) === tick)
+      return [];
     if (tick !== undefined) this.lastSteppedTick.set(nodeId, tick);
 
     const approaches = this.queues.get(nodeId);
     if (!approaches || approaches.length === 0) return [];
     const outgoing = graph.outgoingEdges(nodeId);
-    const capacity = outgoing.length === 0 ? 0 : Math.max(...outgoing.map((edge) => edge.intersectionServiceRate));
+    const capacity =
+      outgoing.length === 0
+        ? 0
+        : Math.max(...outgoing.map((edge) => edge.intersectionServiceRate));
     if (capacity <= 0) return [];
 
     const candidates = approaches
-      .flatMap((approach) => approach.entries.map((entry) => ({ approach, entry })))
-      .sort((a, b) => (a.entry.priority === 'emergency' ? 0 : 1) - (b.entry.priority === 'emergency' ? 0 : 1) || a.entry.queuedTick - b.entry.queuedTick || a.entry.vehicleId.localeCompare(b.entry.vehicleId));
+      .flatMap((approach) =>
+        approach.entries.map((entry) => ({ approach, entry })),
+      )
+      .sort(
+        (a, b) =>
+          (a.entry.priority === "emergency" ? 0 : 1) -
+            (b.entry.priority === "emergency" ? 0 : 1) ||
+          a.entry.queuedTick - b.entry.queuedTick ||
+          a.entry.vehicleId.localeCompare(b.entry.vehicleId),
+      );
 
     let remaining = capacity;
     const released: Array<{ vehicleId: string; incomingEdgeId: string }> = [];
@@ -72,19 +124,30 @@ export class IntersectionSystem {
         break;
       }
       remaining -= candidate.entry.travelerWeight;
-      released.push({ vehicleId: candidate.entry.vehicleId, incomingEdgeId: candidate.approach.incomingEdgeId });
-      const index = candidate.approach.entries.findIndex((entry) => entry.vehicleId === candidate.entry.vehicleId);
+      released.push({
+        vehicleId: candidate.entry.vehicleId,
+        incomingEdgeId: candidate.approach.incomingEdgeId,
+      });
+      const index = candidate.approach.entries.findIndex(
+        (entry) => entry.vehicleId === candidate.entry.vehicleId,
+      );
       if (index >= 0) candidate.approach.entries.splice(index, 1);
     }
     this.pruneEmpty(nodeId);
-    if (released.length > 0) this.pendingReleased.set(nodeId, new Map(released.map((item) => [item.vehicleId, item.incomingEdgeId])));
+    if (released.length > 0)
+      this.pendingReleased.set(
+        nodeId,
+        new Map(released.map((item) => [item.vehicleId, item.incomingEdgeId])),
+      );
     return released.map((item) => item.vehicleId);
   }
 
   removeVehicle(vehicleId: string): void {
     for (const [nodeId, approaches] of [...this.queues.entries()]) {
       for (const approach of approaches) {
-        const index = approach.entries.findIndex((entry) => entry.vehicleId === vehicleId);
+        const index = approach.entries.findIndex(
+          (entry) => entry.vehicleId === vehicleId,
+        );
         if (index >= 0) approach.entries.splice(index, 1);
       }
       this.pruneEmpty(nodeId);
@@ -96,25 +159,55 @@ export class IntersectionSystem {
   }
 
   queueLength(nodeId?: string): number {
-    if (nodeId !== undefined) return (this.queues.get(nodeId) ?? []).reduce((sum, approach) => sum + approach.entries.length, 0);
+    if (nodeId !== undefined)
+      return (this.queues.get(nodeId) ?? []).reduce(
+        (sum, approach) => sum + approach.entries.length,
+        0,
+      );
     let total = 0;
-    for (const approaches of this.queues.values()) total += approaches.reduce((sum, approach) => sum + approach.entries.length, 0);
+    for (const approaches of this.queues.values())
+      total += approaches.reduce(
+        (sum, approach) => sum + approach.entries.length,
+        0,
+      );
     return total;
   }
 
   snapshot(): IntersectionSnapshot {
-    const result: Record<string, Array<{ incomingEdgeId: string; entries: IntersectionQueueEntry[] }>> = {};
-    const nodeIds = new Set([...this.queues.keys(), ...this.pendingReleased.keys()]);
+    const result: Record<
+      string,
+      Array<{ incomingEdgeId: string; entries: IntersectionQueueEntry[] }>
+    > = {};
+    const nodeIds = new Set([
+      ...this.queues.keys(),
+      ...this.pendingReleased.keys(),
+    ]);
     for (const nodeId of [...nodeIds].sort()) {
       const approaches = this.queues.get(nodeId) ?? [];
-      const pending = this.pendingReleased.get(nodeId) ?? new Map<string, string>();
-      const edgeIds = new Set([...approaches.map((approach) => approach.incomingEdgeId), ...pending.values()]);
+      const pending =
+        this.pendingReleased.get(nodeId) ?? new Map<string, string>();
+      const edgeIds = new Set([
+        ...approaches.map((approach) => approach.incomingEdgeId),
+        ...pending.values(),
+      ]);
       result[nodeId] = [...edgeIds].sort().map((incomingEdgeId) => {
-        const approach = approaches.find((candidate) => candidate.incomingEdgeId === incomingEdgeId);
-        const entries: IntersectionQueueEntry[] = (approach?.entries ?? []).map((entry) => ({ ...entry }));
-        for (const [vehicleId, edgeId] of [...pending.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+        const approach = approaches.find(
+          (candidate) => candidate.incomingEdgeId === incomingEdgeId,
+        );
+        const entries: IntersectionQueueEntry[] = (approach?.entries ?? []).map(
+          (entry) => ({ ...entry }),
+        );
+        for (const [vehicleId, edgeId] of [...pending.entries()].sort(
+          ([a], [b]) => a.localeCompare(b),
+        )) {
           if (edgeId !== incomingEdgeId) continue;
-          entries.push({ vehicleId, travelerWeight: 0, queuedTick: 0, priority: 'normal', released: true });
+          entries.push({
+            vehicleId,
+            travelerWeight: 0,
+            queuedTick: 0,
+            priority: "normal",
+            released: true,
+          });
         }
         return { incomingEdgeId, entries };
       });
@@ -134,13 +227,15 @@ export class IntersectionSystem {
         const entries: MutableIntersectionQueueEntry[] = [];
         for (const entry of approach.entries) {
           if (entry.released) {
-            if (released.has(entry.vehicleId)) throw new Error('duplicate released intersection vehicle');
+            if (released.has(entry.vehicleId))
+              throw new Error("duplicate released intersection vehicle");
             released.set(entry.vehicleId, approach.incomingEdgeId);
             continue;
           }
-          entries.push({ ...entry, priority: entry.priority ?? 'normal' });
+          entries.push({ ...entry, priority: entry.priority ?? "normal" });
         }
-        if (entries.length > 0) queued.push({ incomingEdgeId: approach.incomingEdgeId, entries });
+        if (entries.length > 0)
+          queued.push({ incomingEdgeId: approach.incomingEdgeId, entries });
       }
       if (queued.length > 0) this.queues.set(nodeId, queued);
       if (released.size > 0) this.pendingReleased.set(nodeId, released);
@@ -149,17 +244,830 @@ export class IntersectionSystem {
 
   private hasVehicle(vehicleId: string): boolean {
     for (const approaches of this.queues.values()) {
-      if (approaches.some((approach) => approach.entries.some((entry) => entry.vehicleId === vehicleId))) return true;
+      if (
+        approaches.some((approach) =>
+          approach.entries.some((entry) => entry.vehicleId === vehicleId),
+        )
+      )
+        return true;
     }
-    for (const released of this.pendingReleased.values()) if (released.has(vehicleId)) return true;
+    for (const released of this.pendingReleased.values())
+      if (released.has(vehicleId)) return true;
     return false;
   }
 
   private pruneEmpty(nodeId: string): void {
     const approaches = this.queues.get(nodeId);
     if (!approaches) return;
-    const remaining = approaches.filter((approach) => approach.entries.length > 0);
+    const remaining = approaches.filter(
+      (approach) => approach.entries.length > 0,
+    );
     if (remaining.length === 0) this.queues.delete(nodeId);
     else this.queues.set(nodeId, remaining);
+  }
+}
+
+// ---- Folded from IntersectionControlSystem.ts (TypeScript file count is frozen during the C++ migration).
+export type IntersectionControlType = "stop" | "signal";
+export type MovementPermission =
+  "protected" | "permissive" | "stop" | "prohibited";
+export type MovementQueuePriority = "normal" | "emergency";
+
+export type MovementQueueEntry = Readonly<{
+  vehicleId: string;
+  travelerWeight: number;
+  queuedTick: number;
+  priority?: MovementQueuePriority;
+}>;
+
+type MutableMovementQueueEntry = {
+  vehicleId: string;
+  travelerWeight: number;
+  queuedTick: number;
+  priority: MovementQueuePriority;
+};
+
+export type IntersectionCapacityContext = Readonly<{
+  capacityMultiplierBySegment?: Readonly<Record<string, number>>;
+}>;
+
+export type IntersectionControlSnapshot = Readonly<{
+  controls: readonly Readonly<{
+    junctionId: JunctionId;
+    controlType: IntersectionControlType;
+  }>[];
+  queues: readonly Readonly<{
+    movementId: TurnMovementId;
+    entries: readonly MovementQueueEntry[];
+  }>[];
+  pendingReleased: readonly Readonly<{
+    junctionId: JunctionId;
+    releases: readonly Readonly<{
+      vehicleId: string;
+      movementId: TurnMovementId;
+    }>[];
+  }>[];
+  serviceCredits: readonly Readonly<{
+    movementId: TurnMovementId;
+    credit: number;
+  }>[];
+  lastSteppedTicks: readonly Readonly<{
+    junctionId: JunctionId;
+    tick: number;
+  }>[];
+}>;
+
+const SIGNAL_CYCLE_TICKS = 80;
+const ALL_WAY_STOP_LANE_SHARE = 0.5;
+const HORIZONTAL_THROUGH_END = 30;
+const HORIZONTAL_LEFT_END = 40;
+const VERTICAL_THROUGH_END = 70;
+const SIMULATION_TICKS_PER_MINUTE = 600;
+
+function requireFiniteNonNegative(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0)
+    throw new Error(`${label} must be finite and non-negative`);
+}
+
+function entryOrder(
+  a: MutableMovementQueueEntry,
+  b: MutableMovementQueueEntry,
+): number {
+  const priority =
+    (a.priority === "emergency" ? 0 : 1) - (b.priority === "emergency" ? 0 : 1);
+  return (
+    priority ||
+    a.queuedTick - b.queuedTick ||
+    a.vehicleId.localeCompare(b.vehicleId)
+  );
+}
+
+function axisForApproach(
+  movement: TurnMovement,
+  junctionById: ReadonlyMap<JunctionId, Junction>,
+  carriagewayById: ReadonlyMap<string, Carriageway>,
+): "horizontal" | "vertical" {
+  const incoming = carriagewayById.get(movement.fromCarriagewayId);
+  const junction = junctionById.get(movement.junctionId);
+  const origin = incoming
+    ? junctionById.get(incoming.fromJunctionId)
+    : undefined;
+  if (!incoming || !junction || !origin) return "horizontal";
+  return Math.abs(origin.x - junction.x) >= Math.abs(origin.y - junction.y)
+    ? "horizontal"
+    : "vertical";
+}
+
+export class IntersectionControlSystem {
+  private authority: TransportNetworkAuthority = {
+    junctions: [],
+    segments: [],
+    carriageways: [],
+    lanes: [],
+    movements: [],
+  };
+  private junctionById = new Map<JunctionId, Junction>();
+  private carriagewayById = new Map<string, Carriageway>();
+  private segmentById = new Map<string, RoadSegment>();
+  private movementById = new Map<TurnMovementId, TurnMovement>();
+  private readonly controlOverrides = new Map<
+    JunctionId,
+    IntersectionControlType
+  >();
+  private readonly queues = new Map<
+    TurnMovementId,
+    MutableMovementQueueEntry[]
+  >();
+  private readonly pendingReleased = new Map<
+    JunctionId,
+    Map<string, TurnMovementId>
+  >();
+  private readonly serviceCredits = new Map<TurnMovementId, number>();
+  private readonly lastSteppedTicks = new Map<JunctionId, number>();
+
+  configure(authority: TransportNetworkAuthority): void {
+    this.authority = authority;
+    this.junctionById = new Map(
+      authority.junctions.map((junction) => [junction.id, junction]),
+    );
+    this.carriagewayById = new Map(
+      authority.carriageways.map((carriageway) => [
+        carriageway.id,
+        carriageway,
+      ]),
+    );
+    this.segmentById = new Map(
+      authority.segments.map((segment) => [segment.id, segment]),
+    );
+    this.movementById = new Map(
+      authority.movements.map((movement) => [movement.id, movement]),
+    );
+
+    for (const movementId of [...this.queues.keys()]) {
+      if (!this.movementById.has(movementId)) this.queues.delete(movementId);
+    }
+    for (const movementId of [...this.serviceCredits.keys()]) {
+      if (!this.movementById.has(movementId))
+        this.serviceCredits.delete(movementId);
+    }
+    for (const junctionId of [...this.controlOverrides.keys()]) {
+      if (!this.junctionById.has(junctionId))
+        this.controlOverrides.delete(junctionId);
+    }
+    for (const [junctionId, releases] of [...this.pendingReleased.entries()]) {
+      for (const [vehicleId, movementId] of [...releases.entries()]) {
+        if (!this.movementById.has(movementId)) releases.delete(vehicleId);
+      }
+      if (releases.size === 0 || !this.junctionById.has(junctionId))
+        this.pendingReleased.delete(junctionId);
+    }
+  }
+
+  setControlType(
+    junctionId: JunctionId,
+    controlType: IntersectionControlType,
+  ): void {
+    if (!this.junctionById.has(junctionId))
+      throw new Error(`unknown junction ${junctionId}`);
+    this.controlOverrides.set(junctionId, controlType);
+  }
+
+  controlType(junctionId: JunctionId): IntersectionControlType {
+    const override = this.controlOverrides.get(junctionId);
+    if (override) return override;
+    const incoming = this.authority.carriageways.filter(
+      (carriageway) => carriageway.toJunctionId === junctionId,
+    );
+    const signalWarrant = incoming.some(
+      (carriageway) =>
+        roadClassRank(carriageway.operatingClass) >= roadClassRank("arterial"),
+    );
+    return signalWarrant ? "signal" : "stop";
+  }
+
+  movementPermission(
+    movementId: TurnMovementId,
+    tick: number,
+  ): MovementPermission {
+    const movement = this.requireMovement(movementId);
+    if (!movement.allowed) return "prohibited";
+    if (this.controlType(movement.junctionId) === "stop") return "stop";
+
+    const phase =
+      ((Math.floor(tick) % SIGNAL_CYCLE_TICKS) + SIGNAL_CYCLE_TICKS) %
+      SIGNAL_CYCLE_TICKS;
+    const axis = axisForApproach(
+      movement,
+      this.junctionById,
+      this.carriagewayById,
+    );
+    const throughGreen =
+      axis === "horizontal"
+        ? phase < HORIZONTAL_THROUGH_END
+        : phase >= HORIZONTAL_LEFT_END && phase < VERTICAL_THROUGH_END;
+    const protectedLeft =
+      axis === "horizontal"
+        ? phase >= HORIZONTAL_THROUGH_END && phase < HORIZONTAL_LEFT_END
+        : phase >= VERTICAL_THROUGH_END;
+
+    if (movement.turnKind === "u-turn") return "prohibited";
+    if (movement.turnKind === "left")
+      return protectedLeft ? "protected" : "prohibited";
+    if (movement.turnKind === "right")
+      return throughGreen ? "protected" : "permissive";
+    return throughGreen ? "protected" : "prohibited";
+  }
+
+  enqueue(movementId: TurnMovementId, entry: MovementQueueEntry): void {
+    const movement = this.requireMovement(movementId);
+    if (!movement.allowed)
+      throw new Error(`movement ${movementId} is not allowed`);
+    if (!entry.vehicleId) throw new Error("vehicleId must not be empty");
+    if (!Number.isFinite(entry.travelerWeight) || entry.travelerWeight <= 0)
+      throw new Error("invalid traveler weight");
+    requireFiniteNonNegative(entry.queuedTick, "queuedTick");
+    if (this.hasVehicle(entry.vehicleId)) return;
+
+    const queue = this.queues.get(movementId) ?? [];
+    queue.push({
+      vehicleId: entry.vehicleId,
+      travelerWeight: entry.travelerWeight,
+      queuedTick: entry.queuedTick,
+      priority: entry.priority ?? "normal",
+    });
+    queue.sort(entryOrder);
+    this.queues.set(movementId, queue);
+  }
+
+  queueDemand(movementId: TurnMovementId): number {
+    return (this.queues.get(movementId) ?? []).reduce(
+      (sum, entry) => sum + entry.travelerWeight,
+      0,
+    );
+  }
+
+  queueLength(junctionId?: JunctionId): number {
+    let total = 0;
+    for (const [movementId, entries] of this.queues) {
+      if (
+        junctionId !== undefined &&
+        this.movementById.get(movementId)?.junctionId !== junctionId
+      )
+        continue;
+      total += entries.length;
+    }
+    return total;
+  }
+
+  stepJunction(
+    junctionId: JunctionId,
+    tick: number,
+    context: IntersectionCapacityContext = {},
+  ): string[] {
+    requireFiniteNonNegative(tick, "tick");
+    const pending = this.pendingReleased.get(junctionId);
+    if (pending && pending.size > 0)
+      return [...pending.keys()].sort((a, b) => a.localeCompare(b));
+    const previousTick = this.lastSteppedTicks.get(junctionId);
+    if (previousTick === tick) return [];
+    const elapsedTicks =
+      previousTick === undefined ? 1 : Math.max(1, tick - previousTick);
+    this.lastSteppedTicks.set(junctionId, tick);
+
+    const movementIds = this.authority.movements
+      .filter(
+        (movement) =>
+          movement.junctionId === junctionId &&
+          movement.allowed &&
+          (this.queues.get(movement.id)?.length ?? 0) > 0,
+      )
+      .map((movement) => movement.id)
+      .sort((a, b) => a.localeCompare(b));
+    if (movementIds.length === 0) return [];
+
+    const control = this.controlType(junctionId);
+    // An all-way stop serves one vehicle at a time across the whole junction:
+    // roughly half of one lane's saturation flow, shared by the approaches that
+    // currently have queues, however many lanes they have. Signals keep full lane
+    // capacity during green, so they out-serve stops once demand is heavy.
+    const stopApproaches =
+      control === "stop"
+        ? new Set(
+            movementIds.map(
+              (movementId) =>
+                this.requireMovement(movementId).fromCarriagewayId,
+            ),
+          ).size
+        : 0;
+    for (const movementId of movementIds) {
+      const permission = this.movementPermission(movementId, tick);
+      if (permission === "prohibited") continue;
+      const perTick =
+        control === "stop"
+          ? (this.serviceCapacityPerTick(movementId, context, true) *
+              ALL_WAY_STOP_LANE_SHARE) /
+            Math.max(1, stopApproaches)
+          : this.serviceCapacityPerTick(movementId, context);
+      const credit = this.serviceCredits.get(movementId) ?? 0;
+      const cap = Math.max(1, perTick * 10);
+      this.serviceCredits.set(
+        movementId,
+        Math.min(cap, credit + perTick * elapsedTicks),
+      );
+    }
+
+    const protectedIds = movementIds.filter(
+      (movementId) => this.movementPermission(movementId, tick) === "protected",
+    );
+    const permissiveIds = movementIds.filter(
+      (movementId) =>
+        this.movementPermission(movementId, tick) === "permissive",
+    );
+    const stopIds = movementIds.filter(
+      (movementId) => this.movementPermission(movementId, tick) === "stop",
+    );
+    let releases: Array<{ vehicleId: string; movementId: TurnMovementId }> = [];
+
+    if (control === "stop") {
+      const movementId = this.selectHeadMovement(stopIds);
+      if (movementId) releases = this.dischargeMovement(movementId);
+    } else {
+      for (const movementId of protectedIds)
+        releases.push(...this.dischargeMovement(movementId));
+      if (releases.length === 0) {
+        const movementId = this.selectHeadMovement(permissiveIds);
+        if (movementId) releases = this.dischargeMovement(movementId);
+      }
+    }
+
+    if (releases.length === 0) return [];
+    releases.sort((a, b) => a.vehicleId.localeCompare(b.vehicleId));
+    this.pendingReleased.set(
+      junctionId,
+      new Map(
+        releases.map((release) => [release.vehicleId, release.movementId]),
+      ),
+    );
+    return releases.map((release) => release.vehicleId);
+  }
+
+  removeVehicle(vehicleId: string): void {
+    for (const [movementId, queue] of [...this.queues.entries()]) {
+      const next = queue.filter((entry) => entry.vehicleId !== vehicleId);
+      if (next.length === 0) this.queues.delete(movementId);
+      else if (next.length !== queue.length) this.queues.set(movementId, next);
+    }
+    for (const [junctionId, releases] of [...this.pendingReleased.entries()]) {
+      releases.delete(vehicleId);
+      if (releases.size === 0) this.pendingReleased.delete(junctionId);
+    }
+  }
+
+  snapshot(): IntersectionControlSnapshot {
+    return Object.freeze({
+      controls: Object.freeze(
+        [...this.controlOverrides.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([junctionId, controlType]) =>
+            Object.freeze({ junctionId, controlType }),
+          ),
+      ),
+      queues: Object.freeze(
+        [...this.queues.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([movementId, entries]) =>
+            Object.freeze({
+              movementId,
+              entries: Object.freeze(
+                entries.map((entry) => Object.freeze({ ...entry })),
+              ),
+            }),
+          ),
+      ),
+      pendingReleased: Object.freeze(
+        [...this.pendingReleased.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([junctionId, releases]) =>
+            Object.freeze({
+              junctionId,
+              releases: Object.freeze(
+                [...releases.entries()]
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([vehicleId, movementId]) =>
+                    Object.freeze({ vehicleId, movementId }),
+                  ),
+              ),
+            }),
+          ),
+      ),
+      serviceCredits: Object.freeze(
+        [...this.serviceCredits.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([movementId, credit]) => Object.freeze({ movementId, credit })),
+      ),
+      lastSteppedTicks: Object.freeze(
+        [...this.lastSteppedTicks.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([junctionId, tick]) => Object.freeze({ junctionId, tick })),
+      ),
+    });
+  }
+
+  restore(snapshot: IntersectionControlSnapshot): void {
+    this.controlOverrides.clear();
+    this.queues.clear();
+    this.pendingReleased.clear();
+    this.serviceCredits.clear();
+    this.lastSteppedTicks.clear();
+
+    for (const item of snapshot.controls)
+      this.setControlType(item.junctionId, item.controlType);
+    for (const item of snapshot.queues) {
+      for (const entry of item.entries) this.enqueue(item.movementId, entry);
+    }
+    for (const item of snapshot.pendingReleased) {
+      if (!this.junctionById.has(item.junctionId))
+        throw new Error(`unknown junction ${item.junctionId}`);
+      const releases = new Map<string, TurnMovementId>();
+      for (const release of item.releases) {
+        const movement = this.requireMovement(release.movementId);
+        if (movement.junctionId !== item.junctionId)
+          throw new Error("released movement belongs to the wrong junction");
+        if (this.hasVehicle(release.vehicleId))
+          throw new Error(
+            `duplicate intersection vehicle ${release.vehicleId}`,
+          );
+        releases.set(release.vehicleId, release.movementId);
+      }
+      if (releases.size > 0)
+        this.pendingReleased.set(item.junctionId, releases);
+    }
+    for (const item of snapshot.serviceCredits) {
+      this.requireMovement(item.movementId);
+      requireFiniteNonNegative(item.credit, "service credit");
+      this.serviceCredits.set(item.movementId, item.credit);
+    }
+    for (const item of snapshot.lastSteppedTicks) {
+      if (!this.junctionById.has(item.junctionId))
+        throw new Error(`unknown junction ${item.junctionId}`);
+      requireFiniteNonNegative(item.tick, "last stepped tick");
+      this.lastSteppedTicks.set(item.junctionId, item.tick);
+    }
+  }
+
+  private requireMovement(movementId: TurnMovementId): TurnMovement {
+    const movement = this.movementById.get(movementId);
+    if (!movement) throw new Error(`unknown movement ${movementId}`);
+    return movement;
+  }
+
+  private hasVehicle(vehicleId: string): boolean {
+    for (const entries of this.queues.values())
+      if (entries.some((entry) => entry.vehicleId === vehicleId)) return true;
+    for (const releases of this.pendingReleased.values())
+      if (releases.has(vehicleId)) return true;
+    return false;
+  }
+
+  private selectHeadMovement(
+    movementIds: readonly TurnMovementId[],
+  ): TurnMovementId | undefined {
+    return movementIds
+      .map((movementId) => ({
+        movementId,
+        entry: this.queues.get(movementId)?.[0],
+      }))
+      .filter(
+        (
+          candidate,
+        ): candidate is {
+          movementId: TurnMovementId;
+          entry: MutableMovementQueueEntry;
+        } => candidate.entry !== undefined,
+      )
+      .sort(
+        (a, b) =>
+          entryOrder(a.entry, b.entry) ||
+          a.movementId.localeCompare(b.movementId),
+      )[0]?.movementId;
+  }
+
+  private dischargeMovement(
+    movementId: TurnMovementId,
+  ): Array<{ vehicleId: string; movementId: TurnMovementId }> {
+    const queue = this.queues.get(movementId);
+    if (!queue || queue.length === 0) return [];
+    let credit = this.serviceCredits.get(movementId) ?? 0;
+    const released: Array<{ vehicleId: string; movementId: TurnMovementId }> =
+      [];
+    while (queue.length > 0 && credit > 1e-9) {
+      const entry = queue[0];
+      if (!entry) break;
+      if (entry.travelerWeight > credit + 1e-9) {
+        entry.travelerWeight -= credit;
+        credit = 0;
+        break;
+      }
+      credit -= entry.travelerWeight;
+      queue.shift();
+      released.push({ vehicleId: entry.vehicleId, movementId });
+    }
+    this.serviceCredits.set(movementId, credit);
+    if (queue.length === 0) this.queues.delete(movementId);
+    return released;
+  }
+
+  private serviceCapacityPerTick(
+    movementId: TurnMovementId,
+    context: IntersectionCapacityContext,
+    singleLane = false,
+  ): number {
+    const movement = this.requireMovement(movementId);
+    const incoming = this.carriagewayById.get(movement.fromCarriagewayId);
+    if (!incoming) return 0;
+    const segment = this.segmentById.get(incoming.segmentId);
+    const multiplierRaw = segment
+      ? (context.capacityMultiplierBySegment?.[segment.id] ?? 1)
+      : 1;
+    const multiplier = Number.isFinite(multiplierRaw)
+      ? Math.max(0, Math.min(1, multiplierRaw))
+      : 0;
+    const lanes = new Set(movement.fromLaneIds);
+    const open = this.authority.lanes.filter(
+      (lane) => lanes.has(lane.id) && lane.operatingState === "open",
+    );
+    const capacityPerMinute = singleLane
+      ? Math.max(0, ...open.map((lane) => lane.baseCapacityPerMinute))
+      : open.reduce((sum, lane) => sum + lane.baseCapacityPerMinute, 0);
+    return (capacityPerMinute * multiplier) / SIMULATION_TICKS_PER_MINUTE;
+  }
+}
+
+// ---- Folded from MovementAwareIntersectionAdapter.ts (TypeScript file count is frozen during the C++ migration).
+export type QueuedOutgoingEdgeResolver = (
+  vehicleId: string,
+  nodeId: string,
+  incomingEdgeId: string,
+) => string | undefined;
+
+export class MovementAwareIntersectionAdapter extends IntersectionSystem {
+  private refreshNetwork: (() => void) | undefined;
+  private resolveQueuedOutgoingEdge: QueuedOutgoingEdgeResolver | undefined;
+  private readonly runtime: Transportation3RRuntime;
+
+  constructor(runtime: Transportation3RRuntime) {
+    super();
+    this.runtime = runtime;
+  }
+
+  setNetworkRefresher(refreshNetwork: () => void): void {
+    this.refreshNetwork = refreshNetwork;
+  }
+
+  setQueuedOutgoingEdgeResolver(resolver: QueuedOutgoingEdgeResolver): void {
+    this.resolveQueuedOutgoingEdge = resolver;
+  }
+
+  override enqueue(
+    nodeId: string,
+    incomingEdgeId: string,
+    entry: IntersectionQueueEntry,
+    outgoingEdgeId?: string,
+  ): void {
+    if (entry.released)
+      throw new Error("released intersection entries are snapshot-only");
+    this.refreshNetwork?.();
+    const movementId = this.resolveMovement(
+      nodeId,
+      incomingEdgeId,
+      outgoingEdgeId ??
+        this.resolveQueuedOutgoingEdge?.(
+          entry.vehicleId,
+          nodeId,
+          incomingEdgeId,
+        ),
+    );
+    this.runtime.intersections.enqueue(movementId, this.toMovementEntry(entry));
+  }
+
+  override stepNode(
+    _graph: TransportationGraph,
+    nodeId: string,
+    tick = 0,
+  ): string[] {
+    this.refreshNetwork?.();
+    const junctionId = this.runtime.junctionIdForLegacyNode(nodeId);
+    if (!junctionId) return [];
+    return this.runtime.intersections.stepJunction(junctionId, tick, {
+      capacityMultiplierBySegment: this.runtime.incidentCapacityMultipliers(),
+    });
+  }
+
+  override removeVehicle(vehicleId: string): void {
+    this.runtime.intersections.removeVehicle(vehicleId);
+  }
+
+  override queueLength(nodeId?: string): number {
+    if (nodeId === undefined) return this.runtime.intersections.queueLength();
+    this.refreshNetwork?.();
+    const junctionId = this.runtime.junctionIdForLegacyNode(nodeId);
+    return junctionId ? this.runtime.intersections.queueLength(junctionId) : 0;
+  }
+
+  override snapshot(): IntersectionSnapshot {
+    this.refreshNetwork?.();
+    const snapshot = this.runtime.intersections.snapshot();
+    const result = new Map<string, Map<string, IntersectionQueueEntry[]>>();
+    const append = (
+      junctionId: JunctionId,
+      movementId: TurnMovementId,
+      entry: IntersectionQueueEntry,
+    ): void => {
+      const movement = this.runtime
+        .networkSnapshot()
+        .movements.find((candidate) => candidate.id === movementId);
+      if (!movement || movement.junctionId !== junctionId) return;
+      const nodeId = this.runtime.legacyNodeIdForJunction(junctionId);
+      const incomingEdgeId = this.runtime.legacyEdgeIdForCarriageway(
+        movement.fromCarriagewayId,
+      );
+      if (!nodeId || !incomingEdgeId) return;
+      const approaches =
+        result.get(nodeId) ?? new Map<string, IntersectionQueueEntry[]>();
+      const entries = approaches.get(incomingEdgeId) ?? [];
+      entries.push(Object.freeze({ ...entry }));
+      approaches.set(incomingEdgeId, entries);
+      result.set(nodeId, approaches);
+    };
+
+    for (const queue of snapshot.queues) {
+      const movement = this.runtime
+        .networkSnapshot()
+        .movements.find((candidate) => candidate.id === queue.movementId);
+      if (!movement) continue;
+      for (const entry of queue.entries)
+        append(movement.junctionId, queue.movementId, entry);
+    }
+    for (const pending of snapshot.pendingReleased) {
+      for (const release of pending.releases) {
+        append(pending.junctionId, release.movementId, {
+          vehicleId: release.vehicleId,
+          travelerWeight: 0,
+          queuedTick: 0,
+          priority: "normal",
+          released: true,
+        });
+      }
+    }
+
+    return Object.freeze(
+      Object.fromEntries(
+        [...result.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([nodeId, approaches]) => [
+            nodeId,
+            Object.freeze(
+              [...approaches.entries()]
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([incomingEdgeId, entries]) =>
+                  Object.freeze({
+                    incomingEdgeId,
+                    entries: Object.freeze(
+                      [...entries].sort(
+                        (a, b) =>
+                          Number(Boolean(a.released)) -
+                            Number(Boolean(b.released)) ||
+                          (a.priority === "emergency" ? 0 : 1) -
+                            (b.priority === "emergency" ? 0 : 1) ||
+                          a.queuedTick - b.queuedTick ||
+                          a.vehicleId.localeCompare(b.vehicleId),
+                      ),
+                    ),
+                  }),
+                ),
+            ),
+          ]),
+      ),
+    );
+  }
+
+  override restore(snapshot: IntersectionSnapshot): void {
+    this.refreshNetwork?.();
+    const queues = new Map<TurnMovementId, MovementQueueEntry[]>();
+    const pendingReleased = new Map<
+      JunctionId,
+      Array<{ vehicleId: string; movementId: TurnMovementId }>
+    >();
+    const seenVehicles = new Set<string>();
+
+    for (const nodeId of Object.keys(snapshot).sort()) {
+      for (const approach of snapshot[nodeId] ?? []) {
+        for (const entry of approach.entries) {
+          if (seenVehicles.has(entry.vehicleId)) {
+            throw new Error(
+              `duplicate intersection vehicle ${entry.vehicleId}`,
+            );
+          }
+          seenVehicles.add(entry.vehicleId);
+          const outgoingEdgeId = this.resolveQueuedOutgoingEdge?.(
+            entry.vehicleId,
+            nodeId,
+            approach.incomingEdgeId,
+          );
+          const movementId = this.resolveMovement(
+            nodeId,
+            approach.incomingEdgeId,
+            outgoingEdgeId,
+          );
+          const movement = this.runtime
+            .networkSnapshot()
+            .movements.find((candidate) => candidate.id === movementId);
+          if (!movement) throw new Error(`missing movement ${movementId}`);
+          if (entry.released) {
+            const releases = pendingReleased.get(movement.junctionId) ?? [];
+            releases.push({ vehicleId: entry.vehicleId, movementId });
+            pendingReleased.set(movement.junctionId, releases);
+          } else {
+            const entries = queues.get(movementId) ?? [];
+            entries.push(this.toMovementEntry(entry));
+            queues.set(movementId, entries);
+          }
+        }
+      }
+    }
+
+    const converted: IntersectionControlSnapshot = Object.freeze({
+      controls: Object.freeze([]),
+      queues: Object.freeze(
+        [...queues.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([movementId, entries]) =>
+            Object.freeze({ movementId, entries: Object.freeze(entries) }),
+          ),
+      ),
+      pendingReleased: Object.freeze(
+        [...pendingReleased.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([junctionId, releases]) =>
+            Object.freeze({
+              junctionId,
+              releases: Object.freeze(
+                releases.sort((a, b) => a.vehicleId.localeCompare(b.vehicleId)),
+              ),
+            }),
+          ),
+      ),
+      serviceCredits: Object.freeze([]),
+      lastSteppedTicks: Object.freeze([]),
+    });
+    this.runtime.intersections.restore(converted);
+  }
+
+  private resolveMovement(
+    nodeId: string,
+    incomingEdgeId: string,
+    outgoingEdgeId?: string,
+  ): TurnMovementId {
+    const explicit = outgoingEdgeId
+      ? this.runtime.movementIdForLegacyTurn(
+          nodeId,
+          incomingEdgeId,
+          outgoingEdgeId,
+        )
+      : undefined;
+    if (explicit) return explicit;
+
+    const junctionId = this.runtime.junctionIdForLegacyNode(nodeId);
+    const incomingCarriagewayId =
+      this.runtime.carriagewayIdForLegacyEdge(incomingEdgeId);
+    if (!junctionId || !incomingCarriagewayId) {
+      throw new Error(
+        `cannot map legacy intersection approach ${nodeId}/${incomingEdgeId}`,
+      );
+    }
+    const candidates = this.runtime
+      .networkSnapshot()
+      .movements.filter(
+        (movement) =>
+          movement.allowed &&
+          movement.junctionId === junctionId &&
+          movement.fromCarriagewayId === incomingCarriagewayId,
+      )
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (candidates.length !== 1) {
+      throw new Error(
+        `queued vehicle requires an outgoing edge at ${nodeId}/${incomingEdgeId}`,
+      );
+    }
+    return candidates[0]!.id;
+  }
+
+  private toMovementEntry(entry: IntersectionQueueEntry): MovementQueueEntry {
+    return Object.freeze({
+      vehicleId: entry.vehicleId,
+      travelerWeight: entry.travelerWeight,
+      queuedTick: entry.queuedTick,
+      priority: entry.priority ?? "normal",
+    });
   }
 }

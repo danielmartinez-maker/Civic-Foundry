@@ -1,16 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
+import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { LegacyRoadNetworkAdapter } from '../src/simulation/transportation/LegacyRoadNetworkAdapter.ts';
-import {
-  buildTurnMovements,
-  movementEffectivePermissions,
-} from '../src/simulation/transportation/TurnMovementBuilder.ts';
-import {
-  VEHICLE_PERMISSION,
-  type TransportNetworkAuthority,
-} from '../src/simulation/transportation/TransportNetworkTypes.ts';
+import { buildTurnMovements, movementEffectivePermissions } from '../src/simulation/transportation/TurnMovementBuilder.ts';
+import { type TransportNetworkAuthority, VEHICLE_PERMISSION } from '../src/simulation/transportation/TransportNetworkTypes.ts';
+import { IntersectionControlSystem } from '../src/simulation/traffic/IntersectionSystem.ts';
 
 function flatTerrain(width = 10, height = 10): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
@@ -104,3 +99,247 @@ test('movement generation is deterministic and independent of physical array ord
   };
   assert.equal(JSON.stringify(buildTurnMovements(physical)), JSON.stringify(authority.movements));
 });
+
+// Folded from transport3r-intersection-control.test.ts: block-scoped so its helpers stay local.
+{
+  const NETWORK: TransportNetworkAuthority = {
+    junctions: [
+      { id: "j:center", x: 0, y: 0 },
+      { id: "j:west", x: -1, y: 0 },
+      { id: "j:east", x: 1, y: 0 },
+      { id: "j:north", x: 0, y: -1 },
+      { id: "j:south", x: 0, y: 1 },
+    ],
+    segments: [],
+    carriageways: [
+      {
+        id: "c:west-in",
+        segmentId: "s:west",
+        direction: "forward",
+        fromJunctionId: "j:west",
+        toJunctionId: "j:center",
+        operatingClass: "local",
+        laneIds: ["l:west-in"],
+      },
+      {
+        id: "c:east-out",
+        segmentId: "s:east",
+        direction: "forward",
+        fromJunctionId: "j:center",
+        toJunctionId: "j:east",
+        operatingClass: "local",
+        laneIds: ["l:east-out"],
+      },
+      {
+        id: "c:north-in",
+        segmentId: "s:north",
+        direction: "forward",
+        fromJunctionId: "j:north",
+        toJunctionId: "j:center",
+        operatingClass: "local",
+        laneIds: ["l:north-in"],
+      },
+      {
+        id: "c:south-out",
+        segmentId: "s:south",
+        direction: "forward",
+        fromJunctionId: "j:center",
+        toJunctionId: "j:south",
+        operatingClass: "local",
+        laneIds: ["l:south-out"],
+      },
+    ],
+    lanes: [
+      {
+        id: "l:west-in",
+        carriagewayId: "c:west-in",
+        ordinal: 0,
+        kind: "through",
+        permissions: 127,
+        operatingState: "open",
+        baseCapacityPerMinute: 600,
+        freeFlowSpeedKph: 30,
+      },
+      {
+        id: "l:east-out",
+        carriagewayId: "c:east-out",
+        ordinal: 0,
+        kind: "through",
+        permissions: 127,
+        operatingState: "open",
+        baseCapacityPerMinute: 600,
+        freeFlowSpeedKph: 30,
+      },
+      {
+        id: "l:north-in",
+        carriagewayId: "c:north-in",
+        ordinal: 0,
+        kind: "through",
+        permissions: 127,
+        operatingState: "open",
+        baseCapacityPerMinute: 600,
+        freeFlowSpeedKph: 30,
+      },
+      {
+        id: "l:south-out",
+        carriagewayId: "c:south-out",
+        ordinal: 0,
+        kind: "through",
+        permissions: 127,
+        operatingState: "open",
+        baseCapacityPerMinute: 600,
+        freeFlowSpeedKph: 30,
+      },
+    ],
+    movements: [
+      {
+        id: "m:west-through",
+        junctionId: "j:center",
+        fromCarriagewayId: "c:west-in",
+        toCarriagewayId: "c:east-out",
+        fromLaneIds: ["l:west-in"],
+        toLaneIds: ["l:east-out"],
+        turnKind: "through",
+        permissions: 127,
+        allowed: true,
+        basePenaltyTicks: 0,
+      },
+      {
+        id: "m:north-right",
+        junctionId: "j:center",
+        fromCarriagewayId: "c:north-in",
+        toCarriagewayId: "c:east-out",
+        fromLaneIds: ["l:north-in"],
+        toLaneIds: ["l:east-out"],
+        turnKind: "right",
+        permissions: 127,
+        allowed: true,
+        basePenaltyTicks: 0,
+      },
+      {
+        id: "m:north-through",
+        junctionId: "j:center",
+        fromCarriagewayId: "c:north-in",
+        toCarriagewayId: "c:south-out",
+        fromLaneIds: ["l:north-in"],
+        toLaneIds: ["l:south-out"],
+        turnKind: "through",
+        permissions: 127,
+        allowed: true,
+        basePenaltyTicks: 0,
+      },
+    ],
+  };
+
+  test("stop control owns deterministic per-movement queues and discharges one eligible movement at a time", () => {
+    const control = new IntersectionControlSystem();
+    control.configure(NETWORK);
+    control.setControlType("j:center", "stop");
+    control.enqueue("m:west-through", {
+      vehicleId: "vehicle:b",
+      travelerWeight: 1,
+      queuedTick: 1,
+      priority: "normal",
+    });
+    control.enqueue("m:north-through", {
+      vehicleId: "vehicle:a",
+      travelerWeight: 1,
+      queuedTick: 1,
+      priority: "normal",
+    });
+
+    assert.equal(control.queueDemand("m:west-through"), 1);
+    assert.equal(control.queueDemand("m:north-through"), 1);
+    // All-way stops discharge slowly (shared single-lane headway), so step until
+    // the next release; the order and one-movement-at-a-time rule are what matter.
+    let tick = 1;
+    const nextRelease = (): string[] => {
+      for (let guard = 0; guard < 200; guard++) {
+        const released = control.stepJunction("j:center", ++tick);
+        if (released.length > 0) return released;
+      }
+      return [];
+    };
+    assert.deepEqual(nextRelease(), ["vehicle:a"]);
+    control.removeVehicle("vehicle:a");
+    assert.deepEqual(nextRelease(), ["vehicle:b"]);
+  });
+
+  test("signal control exposes protected and permissive movement permissions and deterministic phase service", () => {
+    const control = new IntersectionControlSystem();
+    control.configure(NETWORK);
+    control.setControlType("j:center", "signal");
+
+    assert.equal(control.movementPermission("m:west-through", 5), "protected");
+    assert.equal(control.movementPermission("m:north-through", 5), "prohibited");
+    assert.equal(control.movementPermission("m:north-right", 5), "permissive");
+
+    control.enqueue("m:west-through", {
+      vehicleId: "vehicle:h",
+      travelerWeight: 1,
+      queuedTick: 1,
+      priority: "normal",
+    });
+    control.enqueue("m:north-through", {
+      vehicleId: "vehicle:v",
+      travelerWeight: 1,
+      queuedTick: 1,
+      priority: "normal",
+    });
+    assert.deepEqual(control.stepJunction("j:center", 5), ["vehicle:h"]);
+    control.removeVehicle("vehicle:h");
+    assert.deepEqual(control.stepJunction("j:center", 45), ["vehicle:v"]);
+  });
+
+  test("3R acceptance: heavy two-approach demand clears faster under signals than all-way stop", () => {
+    const served = (controlType: "stop" | "signal"): number => {
+      const control = new IntersectionControlSystem();
+      control.configure(NETWORK);
+      control.setControlType("j:center", controlType);
+      for (let i = 0; i < 40; i++) {
+        for (const movement of ["m:west-through", "m:north-through"]) {
+          control.enqueue(movement, {
+            vehicleId: `${movement}:${i}`,
+            travelerWeight: 1,
+            queuedTick: 0,
+            priority: "normal",
+          });
+        }
+      }
+      let released = 0;
+      for (let tick = 1; tick <= 120; tick++) {
+        for (const vehicleId of control.stepJunction("j:center", tick)) {
+          control.removeVehicle(vehicleId);
+          released++;
+        }
+      }
+      return released;
+    };
+    const stop = served("stop");
+    const signal = served("signal");
+    console.log(`3R intersection throughput stop=${stop} signal=${signal}`);
+    assert.ok(signal > stop, `signal ${signal} should out-serve stop ${stop}`);
+  });
+
+  test("intersection state round-trips deterministically with pending releases intact", () => {
+    const control = new IntersectionControlSystem();
+    control.configure(NETWORK);
+    control.setControlType("j:center", "signal");
+    control.enqueue("m:west-through", {
+      vehicleId: "vehicle:1",
+      travelerWeight: 1,
+      queuedTick: 1,
+      priority: "emergency",
+    });
+    assert.deepEqual(control.stepJunction("j:center", 5), ["vehicle:1"]);
+    const snapshot = control.snapshot();
+
+    const restored = new IntersectionControlSystem();
+    restored.configure(NETWORK);
+    restored.restore(snapshot);
+    assert.deepEqual(restored.snapshot(), snapshot);
+    assert.deepEqual(restored.stepJunction("j:center", 6), ["vehicle:1"]);
+    restored.removeVehicle("vehicle:1");
+    assert.equal(restored.queueLength(), 0);
+  });
+}

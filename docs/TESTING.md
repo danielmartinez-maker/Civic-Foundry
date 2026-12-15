@@ -151,6 +151,10 @@ Coverage includes:
 
 `tests/urban-fabric-fuzz.test.ts` uses fixed seeds and repeated controlled mutation attempts to expose topology/reference drift. After each operation the graph must validate and remain reconstructable from its snapshot; controlled land accounting must remain conserved within the accepted tolerance.
 
+### Live Urban Fabric loop
+
+`tests/urban-fabric-runtime-authority.test.ts` proves the lifecycle, renovation/adaptive-reuse, property-market, and highest-and-best-use passes advance from the kernel tick in a seeded city; that twin runs are byte-identical; that save → load → continue equals uninterrupted simulation; that an injected failure rolls back the whole tick; that site assembly executes atomically through the cadastral mutation boundary; and that a 4,000-tick soak preserves cadastral, canonical-building, and property invariants.
+
 ### Zoning, massing, development, and lifecycle
 
 Coverage includes:
@@ -178,14 +182,48 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
-## Save V9 acceptance
+## Save V11 and 4R acceptance
 
-Current default persistence remains:
+Current default persistence is:
 
 ```text
-saveVersion: 9
-gameVersion: 0.9.0-urban-fabric
+saveVersion: 11
+gameVersion: 0.11.0-civic-institutions
 ```
+
+Tests in `tests/save-v9.test.ts` require an exact V11 round-trip of `civicInstitutions`, identical continuation after load, rejection of forged records, and V10 → V11 migration that keeps every facility and seeds it fully staffed.
+
+Tests in `tests/service-core-integration.test.ts` cover the 4R acceptance criteria:
+
+- a facility with no staff has no capacity and no vehicles;
+- capacity, vehicles in service and dispatch turnaround rise with staffing;
+- hiring is limited by the labor pool, the regional allowance and funding;
+- under-funded maintenance wears buildings and fleets and takes vehicles out of service;
+- one crewed unit answers one call, and no unit is assigned to two incidents;
+- hospitals are healthcare institutions with beds, staff and ambulances;
+- patients wait for staffed beds, discharges free beds for the queue, long waits cut the healthcare outcome, and the queue is bounded by the maximum wait;
+- walk-in patients arrive in proportion to residents;
+- school seats need teachers, and crowded classes lower teaching quality.
+
+`tests/save-v9.test.ts` also runs a seeded live city in which an ambulance delivers a patient to a clinic, then checks the V11 intake round-trip, identical continuation, loading a V11 save without intake, and rejection of a stay at a non-healthcare facility.
+
+## Save V10 acceptance
+
+Tests in `tests/save-v9.test.ts` require:
+
+- exact V10 round-trip of `transportation3R`;
+- neutral 3R initialization when loading V9;
+- that a seeded live city with generated crashes and a managed parking inventory continues identically after save, load and continue.
+
+Tests in `tests/transport2-network-store.test.ts` cover:
+
+- parking inventory derivation;
+- managed sync and dwell release;
+- scarcity raising the generalized car cost;
+- deterministic crash generation, and its sensitivity to volume, speed and control type;
+- crash capacity effects, responders, the concurrency cap and pruning.
+
+## Save V9 acceptance (Urban Fabric layer)
 
 Tests require:
 

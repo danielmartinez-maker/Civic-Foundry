@@ -6,6 +6,31 @@ import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geome
 import { ParcelInspector } from './ParcelInspector.ts';
 
 
+const FACILITY_LIMIT_COPY = Object.freeze({
+  none: 'none, running at full strength',
+  staff: 'short of staff, hiring each shift',
+  condition: 'building wear, raise department funding',
+  fleet: 'vehicles off the road, raise funding or hire crews',
+});
+
+function institutionLines(
+  core: SimulationCore,
+  facility: NonNullable<ReturnType<SimulationCore['services']['getAt']>>,
+  operations: ReturnType<SimulationCore['civicInstitutions']['view']>,
+): string[] {
+  if (facility.department === 'healthcare') {
+    const intake = core.civicInstitutions.intakeView(facility);
+    const wait = Math.round(core.civicInstitutions.healthcareTotals().recentWaitTicks);
+    return [`Beds: ${intake.occupiedBeds} of ${intake.beds} staffed beds in use`, `Intake: ${intake.waitingPatients} waiting · typical wait ${wait} ticks`];
+  }
+  if (operations.classrooms > 0) {
+    const pupils = Math.round(core.education.enrolledAt(facility.id));
+    const classSize = operations.teachers > 0 ? Math.round(pupils / operations.teachers) : 0;
+    return [`Classrooms: ${operations.teachers} of ${operations.classrooms} have a teacher`, `Pupils: ${pupils} · average class ${classSize} (24 is ideal)`];
+  }
+  return [];
+}
+
 export type FirmInspectionDto = Readonly<{
   id: string; archetype: string; status: string; filledJobs: number; jobCapacity: number; vacancies: number; throughput?: number;
   inputShortage: number; logisticsCost: number; operatingMargin: number; cashHealth: number; distressReason?: string;
@@ -43,6 +68,16 @@ export function inspectParcelAt(core: SimulationCore, x: number, y: number): str
     .filter((candidate) => pointInPolygon(point, core.cadastre.parcelPolygon(candidate.id)))
     .sort((a, b) => a.id.localeCompare(b.id))[0];
   return parcel ? new ParcelInspector().render(parcel.id, core) : null;
+}
+
+/** 3R facts for a road cell: intersection control and any crash scene on it. */
+function roadTransportLines(core: SimulationCore, x: number, y: number): string[] {
+  const lines: string[] = [];
+  const control = core.intersectionControlAt(x, y);
+  if (control) lines.push(`Intersection: ${control === 'signal' ? 'traffic signals' : 'all-way stop'} (Traffic signal tool toggles)`);
+  const crash = core.transportation3R.transportMarkers().crashes.find((marker) => marker.x === x && marker.y === y);
+  if (crash) lines.push(`Crash scene: ${crash.severity}${crash.severity === 'severe' ? ', road closed' : ', lanes blocked'}`);
+  return lines;
 }
 
 export function inspectCell(core: SimulationCore, x: number, y: number): Inspection {
@@ -160,7 +195,10 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
   const serviceFacility = core.services.getAt(x, y);
   if (serviceFacility) {
     const definition = SERVICE_DEFINITIONS[serviceFacility.type];
-    const openJobs = core.serviceDispatch.listJobs().filter((job) => job.assignedFacilityId === serviceFacility.id && !['completed', 'failed'].includes(job.status)).length;
+    const jobs = core.serviceDispatch.listJobs();
+    const openJobs = jobs.filter((job) => job.assignedFacilityId === serviceFacility.id && !['completed', 'failed'].includes(job.status)).length;
+    const waitingJobs = jobs.filter((job) => job.department === serviceFacility.department && job.status === 'waiting').length;
+    const operations = core.civicInstitutions.view(serviceFacility);
     return {
       kind: 'service',
       title: definition.label,
@@ -169,10 +207,13 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Department: ${serviceFacility.department}`,
         `Funding: ${core.services.getFunding(serviceFacility.department)}%`,
         `Fiscal payment: ${Math.round(core.services.getFiscalPaymentRatio() * 100)}%`,
-        `Effective staffing: ${core.services.effectiveStaffing(serviceFacility.id).toFixed(1)}`,
-        `Effective capacity: ${core.services.effectiveCapacity(serviceFacility.id).toFixed(1)}`,
-        `Active vehicles: ${core.services.activeVehicleCount(serviceFacility.id)}`,
-        `Open jobs: ${openJobs}`,
+        `Effective staffing: ${operations.staff} of ${operations.staffingRequired} staff (${Math.round(operations.staffingRatio * 100)}%)`,
+        `Effective capacity: ${operations.effectiveCapacity.toFixed(1)} of ${operations.physicalCapacity}`,
+        `Active vehicles: ${operations.vehiclesInService} of ${operations.fleetSize} in service`,
+        `Building condition: ${Math.round(operations.condition)}%${operations.fleetSize > 0 ? ` · fleet ${Math.round(operations.fleetCondition)}%` : ''}`,
+        `Bottleneck: ${FACILITY_LIMIT_COPY[operations.limitingFactor]}`,
+        ...institutionLines(core, serviceFacility, operations),
+        `Open jobs: ${openJobs}${waitingJobs > 0 ? ` · ${waitingJobs} waiting citywide` : ''}`,
         `Operating cost: $${Math.round(definition.monthlyOperatingCost * core.services.getFunding(serviceFacility.department) / 100).toLocaleString()}`,
       ],
     };
@@ -206,6 +247,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Traffic volume: ${avg((metric) => metric.weightedVehicles).toFixed(1)}`,
         `Congestion: ${Math.round(avg((metric) => metric.congestion) * 100)}%`,
         `Average speed: ${avg((metric) => metric.averageSpeedCellsPerSecond).toFixed(2)} cells/s`,
+        ...roadTransportLines(core, x, y),
       ],
     };
   }

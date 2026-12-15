@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -46,7 +47,8 @@ def render() -> None:
 
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
+        executable = os.environ.get('CIVIC_FOUNDRY_CHROMIUM')
+        browser = playwright.chromium.launch(headless=True, **({'executable_path': executable} if executable else {}))
         try:
             page = browser.new_page()
             for name, (width, height) in SHEETS.items():

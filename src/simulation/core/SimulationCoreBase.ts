@@ -1,35 +1,76 @@
-import { LegacySimulationCore } from './LegacySimulationCore.ts';
-import type { CellCoord, ZoneType } from './types.ts';
-import { RandomStreamRegistry } from '../kernel/RandomStreamRegistry.ts';
-import { DevelopmentFeasibilitySystem } from '../development/DevelopmentFeasibilitySystem.ts';
-import type { DevelopmentAward, DevelopmentFeasibilityResult, PhysicalDevelopmentContext } from '../development/DevelopmentTypes.ts';
-import { HighestBestUseSystem } from '../development/HighestBestUseSystem.ts';
-import { PropertyMarketSystem } from '../development/PropertyMarketSystem.ts';
-import { SiteAssemblySystem } from '../development/SiteAssemblySystem.ts';
-import { CadastralRuntimeMutationService } from '../land/CadastralRuntimeMutationService.ts';
-import { BuildableEnvelopeSystem } from '../zoning/BuildableEnvelopeSystem.ts';
-import { ZoningComplianceSystem } from '../zoning/ZoningComplianceSystem.ts';
-import { districtForLegacyZone } from '../zoning/ZoningDistrictCatalog.ts';
-import { BuildingMassingSystem } from '../buildings/BuildingMassingSystem.ts';
-import { projectLegacyBuildingCandidate } from '../buildings/LegacyBuildingProjection.ts';
-import { BuildingLifecycleSystem } from '../buildings/BuildingLifecycleSystem.ts';
-import { RenovationSystem } from '../buildings/RenovationSystem.ts';
-import { NEW_BUILDING_LIFECYCLE, type BuildingV2 } from '../buildings/BuildingTypes.ts';
-import { BUILDING_VARIANTS, getBuildingDefinition } from '../../data/buildings.ts';
-import { typologyForLegacyDefinition } from '../../data/buildingTypologies.ts';
-import type { Lot } from '../../world/lots/LotSystem.ts';
-import { WorldFoundation } from '../../world/foundation/WorldFoundation.ts';
-import { CadastralGraph } from '../../world/cadastre/CadastralGraph.ts';
-import { ParcelGenerationSystem } from '../../world/cadastre/ParcelGenerationSystem.ts';
-import { LEGACY_CELL_SIZE_METERS, pointInPolygon, polygonArea, polygonIntersection } from '../../world/cadastre/Geometry.ts';
-import type { Parcel } from '../../world/cadastre/CadastralTypes.ts';
-import type { WorldGenerationConfig } from '../../world/generation/WorldGenerationConfig.ts';
-import { resolveWorldGenerationConfig } from '../../world/generation/WorldGenerationConfig.ts';
-import type { ScenarioWorldDefinition } from '../../world/generation/ScenarioWorldDefinition.ts';
-import type { TerrainGrid } from '../../world/terrain/TerrainGrid.ts';
-import type { RoadType } from '../../data/roads.ts';
-import type { DesignStormEvent, FloodResult } from '../../world/hydrology/HydrologyTypes.ts';
-import type { FloodEventResolvedPayload, FloodEventStartedPayload, WorldGeneratedPayload, WorldMigratedTo1RPayload } from '../../world/foundation/WorldFoundationTypes.ts';
+import { LegacySimulationCore } from "./LegacySimulationCore.ts";
+import type { CellCoord, ZoneType } from "./types.ts";
+import { RandomStreamRegistry } from "../kernel/RandomStreamRegistry.ts";
+import { DevelopmentFeasibilitySystem } from "../development/DevelopmentFeasibilitySystem.ts";
+import type {
+  DevelopmentAward,
+  DevelopmentFeasibilityResult,
+  PhysicalDevelopmentContext,
+} from "../development/DevelopmentTypes.ts";
+import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
+import { PropertyMarketSystem } from "../development/PropertyMarketSystem.ts";
+import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
+import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
+import { BuildableEnvelopeSystem } from "../zoning/BuildableEnvelopeSystem.ts";
+import { ZoningComplianceSystem } from "../zoning/ZoningComplianceSystem.ts";
+import { districtForLegacyZone } from "../zoning/ZoningDistrictCatalog.ts";
+import { BuildingMassingSystem } from "../buildings/BuildingMassingSystem.ts";
+import { projectLegacyBuildingCandidate } from "../buildings/LegacyBuildingProjection.ts";
+import { BuildingLifecycleSystem } from "../buildings/BuildingLifecycleSystem.ts";
+import { RenovationSystem } from "../buildings/RenovationSystem.ts";
+import {
+  NEW_BUILDING_LIFECYCLE,
+  type BuildingV2,
+} from "../buildings/BuildingTypes.ts";
+import {
+  BUILDING_VARIANTS,
+  getBuildingDefinition,
+} from "../../data/buildings.ts";
+import { typologyForLegacyDefinition } from "../../data/buildingTypologies.ts";
+import type { Lot } from "../../world/lots/LotSystem.ts";
+import { WorldFoundation } from "../../world/foundation/WorldFoundation.ts";
+import { CadastralGraph } from "../../world/cadastre/CadastralGraph.ts";
+import { ParcelGenerationSystem } from "../../world/cadastre/ParcelGenerationSystem.ts";
+import {
+  LEGACY_CELL_SIZE_METERS,
+  pointInPolygon,
+  polygonArea,
+  polygonIntersection,
+} from "../../world/cadastre/Geometry.ts";
+import type { Parcel } from "../../world/cadastre/CadastralTypes.ts";
+import type { WorldGenerationConfig } from "../../world/generation/WorldGenerationConfig.ts";
+import { resolveWorldGenerationConfig } from "../../world/generation/WorldGenerationConfig.ts";
+import type { ScenarioWorldDefinition } from "../../world/generation/ScenarioWorldDefinition.ts";
+import type { TerrainGrid } from "../../world/terrain/TerrainGrid.ts";
+import type { RoadType } from "../../data/roads.ts";
+import type {
+  DesignStormEvent,
+  FloodResult,
+} from "../../world/hydrology/HydrologyTypes.ts";
+import type {
+  FloodEventResolvedPayload,
+  FloodEventStartedPayload,
+  WorldGeneratedPayload,
+  WorldMigratedTo1RPayload,
+} from "../../world/foundation/WorldFoundationTypes.ts";
+import {
+  MANAGED_PARKING_PREFIX,
+  Transportation3RRuntime,
+  crashSeverityForIncident,
+  deriveParkingFacilities,
+  type ParkingFacility,
+  type TransportationIncident,
+} from "../transportation/TransportNetworkStore.ts";
+import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
+import { CivicInstitutionSystem } from "../services/ServiceFacilitySystem.ts";
+import type { ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
+import type { TripPurpose } from "../traffic/TripGenerationSystem.ts";
+import { MovementAwareIntersectionAdapter } from "../traffic/IntersectionSystem.ts";
+import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
+import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
+import type { RouteResult } from "../traffic/PathfindingSystem.ts";
+import type { MobilityPersonTrip } from "../mobility/MobilityScheduler.ts";
+import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
 
 export type SimulationCoreOptions = Readonly<{
   width?: number;
@@ -40,19 +81,22 @@ export type SimulationCoreOptions = Readonly<{
   world?: WorldFoundation;
   worldConfig?: Partial<WorldGenerationConfig>;
   scenarioWorld?: ScenarioWorldDefinition;
-  terrainMode?: 'legacy-flat' | 'legacy-explicit';
+  terrainMode?: "legacy-flat" | "legacy-explicit";
 }>;
 
 type HydrationOverride = Readonly<{
   world?: WorldFoundation;
-  terrainMode?: 'legacy-flat' | 'legacy-explicit';
+  terrainMode?: "legacy-flat" | "legacy-explicit";
 }>;
 
 const hydrationOverrides: HydrationOverride[] = [];
 const LEGACY_CELL_AREA_M2 = LEGACY_CELL_SIZE_METERS * LEGACY_CELL_SIZE_METERS;
 const CANONICAL_BUILDING_FOOTPRINT_TOLERANCE_M2 = 0.01;
 
-export function withSimulationCoreHydrationOverride<T>(override: HydrationOverride, operation: () => T): T {
+export function withSimulationCoreHydrationOverride<T>(
+  override: HydrationOverride,
+  operation: () => T,
+): T {
   hydrationOverrides.push(override);
   try {
     return operation();
@@ -66,7 +110,7 @@ function activeHydrationOverride(): HydrationOverride | undefined {
 }
 
 function clampConstructionCostIndex(value: number): number {
-  return Math.max(0.85, Math.min(1.50, value));
+  return Math.max(0.85, Math.min(1.5, value));
 }
 
 function installTerrainDevelopmentCosts(
@@ -76,29 +120,59 @@ function installTerrainDevelopmentCosts(
   const evaluateLot = system.evaluateLot.bind(system);
   system.evaluateLot = (lot, definitions, context) => {
     const multiplier = preparationMultiplierAt(lot.x, lot.y);
-    if (!Number.isFinite(multiplier) || multiplier <= 0) throw new Error(`invalid development terrain cost multiplier at ${lot.x},${lot.y}`);
+    if (!Number.isFinite(multiplier) || multiplier <= 0)
+      throw new Error(
+        `invalid development terrain cost multiplier at ${lot.x},${lot.y}`,
+      );
     return evaluateLot(lot, definitions, {
       ...context,
-      constructionCostIndex: clampConstructionCostIndex(context.constructionCostIndex * multiplier),
+      constructionCostIndex: clampConstructionCostIndex(
+        context.constructionCostIndex * multiplier,
+      ),
     });
   };
 }
 
 function legacyZoneForParcel(parcel: Parcel): ZoneType | undefined {
   const zone = parcel.zoningDistrictId;
-  return zone === 'residential' || zone === 'commercial' || zone === 'industrial' ? zone : undefined;
+  return zone === "residential" ||
+    zone === "commercial" ||
+    zone === "industrial"
+    ? zone
+    : undefined;
 }
 
 function footprintsMatchWithinTolerance(
-  left: BuildingV2['footprint'],
-  right: BuildingV2['footprint'],
+  left: BuildingV2["footprint"],
+  right: BuildingV2["footprint"],
 ): boolean {
   const leftArea = polygonArea(left);
   const rightArea = polygonArea(right);
-  const overlapArea = polygonIntersection(left, right).reduce((sum, ring) => sum + polygonArea(ring), 0);
+  const overlapArea = polygonIntersection(left, right).reduce(
+    (sum, ring) => sum + polygonArea(ring),
+    0,
+  );
   const symmetricDifferenceArea = leftArea + rightArea - 2 * overlapArea;
-  return Math.abs(symmetricDifferenceArea) <= CANONICAL_BUILDING_FOOTPRINT_TOLERANCE_M2;
+  return (
+    Math.abs(symmetricDifferenceArea) <=
+    CANONICAL_BUILDING_FOOTPRINT_TOLERANCE_M2
+  );
 }
+
+const PARKING_DWELL_TICKS: Readonly<Record<TripPurpose, number>> =
+  Object.freeze({
+    commute: 480,
+    shopping: 120,
+  });
+const PARKING_SWEEP_INTERVAL_TICKS = 100;
+const PARKING_INVENTORY_INTERVAL_TICKS = 20;
+const CRASH_RESPONSE_RADIUS_CELLS = 6;
+const CARDINAL_OFFSETS = Object.freeze([
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+] as const);
 
 export class SimulationCore extends LegacySimulationCore {
   readonly world: WorldFoundation;
@@ -113,27 +187,41 @@ export class SimulationCore extends LegacySimulationCore {
   readonly propertyMarket: PropertyMarketSystem;
   readonly siteAssembly: SiteAssemblySystem;
   readonly cadastralMutations: CadastralRuntimeMutationService;
+  readonly transportation3R: Transportation3RRuntime;
+  readonly civicInstitutions: CivicInstitutionSystem;
 
   constructor(options: SimulationCoreOptions = {}) {
     const hydration = activeHydrationOverride();
-    if (options.world && hydration?.world && options.world !== hydration.world) throw new Error('conflicting world hydration override');
+    if (options.world && hydration?.world && options.world !== hydration.world)
+      throw new Error("conflicting world hydration override");
     const injectedWorld = options.world ?? hydration?.world;
     const seed = options.seed ?? injectedWorld?.seed ?? 1;
-    if (injectedWorld && injectedWorld.seed !== seed) throw new Error('world seed does not match simulation seed');
+    if (injectedWorld && injectedWorld.seed !== seed)
+      throw new Error("world seed does not match simulation seed");
 
     let world: WorldFoundation;
     let generationRegistry: RandomStreamRegistry | null = null;
-    const generatedHere = injectedWorld === undefined && options.terrain === undefined;
+    const generatedHere =
+      injectedWorld === undefined && options.terrain === undefined;
     if (injectedWorld) {
       if (options.terrain) {
         const compatibility = injectedWorld.legacyTerrain();
-        if (compatibility.width !== options.terrain.width || compatibility.height !== options.terrain.height) {
-          throw new Error('hydrated world dimensions do not match compatibility terrain');
+        if (
+          compatibility.width !== options.terrain.width ||
+          compatibility.height !== options.terrain.height
+        ) {
+          throw new Error(
+            "hydrated world dimensions do not match compatibility terrain",
+          );
         }
       }
       world = injectedWorld;
     } else if (options.terrain) {
-      world = WorldFoundation.fromLegacyTerrain(options.terrain, seed, options.terrainMode ?? hydration?.terrainMode ?? 'legacy-explicit');
+      world = WorldFoundation.fromLegacyTerrain(
+        options.terrain,
+        seed,
+        options.terrainMode ?? hydration?.terrainMode ?? "legacy-explicit",
+      );
     } else {
       const config = resolveWorldGenerationConfig({
         ...options.worldConfig,
@@ -149,7 +237,31 @@ export class SimulationCore extends LegacySimulationCore {
       });
     }
 
-    super({ seed, terrain: world.legacyTerrain(), ...(options.startingFunds !== undefined ? { startingFunds: options.startingFunds } : {}) });
+    const transportation3R = new Transportation3RRuntime();
+    const movementIntersections = new MovementAwareIntersectionAdapter(
+      transportation3R,
+    );
+    super({
+      seed,
+      terrain: world.legacyTerrain(),
+      ...(options.startingFunds !== undefined
+        ? { startingFunds: options.startingFunds }
+        : {}),
+      intersectionSystem: movementIntersections,
+    });
+    this.transportation3R = transportation3R;
+    movementIntersections.setNetworkRefresher(() => {
+      this.transportation3R.refreshNetwork(
+        this.roads,
+        this.transportationGraph,
+      );
+    });
+    movementIntersections.setQueuedOutgoingEdgeResolver((vehicleId) =>
+      this.queuedOutgoingEdge(vehicleId),
+    );
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    this.civicInstitutions = new CivicInstitutionSystem(this.services);
+    this.services.setOperationsModel(this.civicInstitutions);
     this.world = world;
     this.parcelGeneration = new ParcelGenerationSystem();
     this.cadastre = new CadastralGraph();
@@ -171,20 +283,37 @@ export class SimulationCore extends LegacySimulationCore {
     });
     this.rebuildCadastreFromLegacyState();
 
-    const preparationMultiplierAt = (x: number, y: number): number => this.world.preparationMultiplierAt(x, y);
+    const preparationMultiplierAt = (x: number, y: number): number =>
+      this.world.preparationMultiplierAt(x, y);
     this.roads.setCostMultiplierProvider(preparationMultiplierAt);
-    installTerrainDevelopmentCosts(this.developmentFeasibility, preparationMultiplierAt);
-    const redevelopmentFeasibility = (this as unknown as { redevelopmentFeasibility: DevelopmentFeasibilitySystem }).redevelopmentFeasibility;
-    installTerrainDevelopmentCosts(redevelopmentFeasibility, preparationMultiplierAt);
+    installTerrainDevelopmentCosts(
+      this.developmentFeasibility,
+      preparationMultiplierAt,
+    );
+    const redevelopmentFeasibility = (
+      this as unknown as {
+        redevelopmentFeasibility: DevelopmentFeasibilitySystem;
+      }
+    ).redevelopmentFeasibility;
+    installTerrainDevelopmentCosts(
+      redevelopmentFeasibility,
+      preparationMultiplierAt,
+    );
 
-    if (generationRegistry) this.kernel.random.restore(generationRegistry.snapshot());
-    this.kernel.snapshots.register('world', () => this.world.diagnosticSnapshot());
+    if (generationRegistry)
+      this.kernel.random.restore(generationRegistry.snapshot());
+    this.kernel.snapshots.register("world", () =>
+      this.world.diagnosticSnapshot(),
+    );
     this.kernel.invariants.register({
-      id: 'world-foundation-dimensions',
+      id: "world-foundation-dimensions",
       cadence: { every: 100 },
       check: () => {
-        if (this.world.terrain.width !== this.terrain.width || this.world.terrain.height !== this.terrain.height) {
-          throw new Error('world compatibility terrain dimensions diverged');
+        if (
+          this.world.terrain.width !== this.terrain.width ||
+          this.world.terrain.height !== this.terrain.height
+        ) {
+          throw new Error("world compatibility terrain dimensions diverged");
         }
       },
     });
@@ -196,25 +325,42 @@ export class SimulationCore extends LegacySimulationCore {
         height: this.world.config.height,
         scenarioId: this.world.scenarioId,
       };
-      this.kernel.events.append(this.clock.tick, { type: 'WorldGenerated', source: 'world', payload });
+      this.kernel.events.append(this.clock.tick, {
+        type: "WorldGenerated",
+        source: "world",
+        payload,
+      });
     }
   }
 
   override buildRoad(cells: readonly CellCoord[], type: RoadType) {
     const result = super.buildRoad(cells, type);
-    if (result.ok) this.rebuildCadastreFromLegacyState();
+    if (result.ok) {
+      this.transportation3R.refreshNetwork(
+        this.roads,
+        this.transportationGraph,
+      );
+      this.rebuildCadastreFromLegacyState();
+    }
     return result;
   }
 
-  override paintZone(cells: readonly CellCoord[], zone: ZoneType): { painted: number } {
+  override paintZone(
+    cells: readonly CellCoord[],
+    zone: ZoneType,
+  ): { painted: number } {
     const result = super.paintZone(cells, zone);
     if (result.painted > 0) this.rebuildCadastreFromLegacyState();
     return result;
   }
 
-  override bulldozeAt(x: number, y: number): { ok: boolean; kind?: 'road' | 'building' | 'zone'; reason?: string } {
+  override bulldozeAt(
+    x: number,
+    y: number,
+  ): { ok: boolean; kind?: "road" | "building" | "zone"; reason?: string } {
     const result = super.bulldozeAt(x, y);
-    if (result.ok && (result.kind === 'road' || result.kind === 'zone')) this.rebuildCadastreFromLegacyState();
+    if (result.ok && (result.kind === "road" || result.kind === "zone"))
+      this.rebuildCadastreFromLegacyState();
     if (result.ok) this.reconcileCanonicalBuildingProjection();
     return result;
   }
@@ -224,24 +370,330 @@ export class SimulationCore extends LegacySimulationCore {
     this.reconcileCanonicalBuildingProjection();
   }
 
+  protected override refreshTransportationGraph(): void {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+  }
+
+  protected override prepareTransportationRouting(): void {
+    // Edge metrics cached by the previous traffic step are mid-tick values that saves do
+    // not persist. Recompute them from the current (persisted) vehicle state exactly as
+    // hydration does, so routing costs match after save -> load -> continue.
+    this.traffic.refreshMetrics(
+      this.transportationGraph,
+      this.mergeEdgeLoads(
+        this.serviceVehicles.edgeLoads(),
+        this.mobility.vehicles.edgeLoads(),
+        this.economyDomain.freightVehicles.edgeLoads(),
+      ),
+    );
+    this.advanceParking();
+    for (const crash of this.transportation3R.generateCrashes({
+      seed: this.seed,
+      tick: this.clock.tick,
+      edgeMetrics: this.traffic.edgeMetrics,
+    }))
+      this.dispatchCrashResponse(crash);
+    this.transportation3R.updateCosts(
+      this.transportationGraph,
+      this.traffic.edgeMetrics,
+      this.clock.tick,
+    );
+  }
+
+  /**
+   * 3R.6 parking lifecycle: arriving cars park for a purpose-specific dwell,
+   * failed trips free their space at once, dwell expiries vacate spaces, and
+   * the explicit inventory follows the built city.
+   */
+  private advanceParking(): void {
+    const parking = this.transportation3R.parking;
+    const tick = this.clock.tick;
+    for (const outcome of this.traffic.recentOutcomes) {
+      const vehicleId = `trip:${outcome.tripId}`;
+      if (parking.isParked(vehicleId)) continue;
+      if (outcome.success)
+        parking.scheduleRelease(
+          vehicleId,
+          tick + PARKING_DWELL_TICKS[outcome.purpose],
+        );
+      else parking.release(vehicleId);
+    }
+    parking.releaseDue(tick);
+    if (tick % PARKING_SWEEP_INTERVAL_TICKS === 0) {
+      const enRoute = new Set(
+        this.traffic.activeVehicles.map((vehicle) => `trip:${vehicle.tripId}`),
+      );
+      for (const vehicleId of parking.reservedVehicleIds()) {
+        if (
+          vehicleId.startsWith("trip:") &&
+          !parking.isParked(vehicleId) &&
+          !enRoute.has(vehicleId)
+        )
+          parking.release(vehicleId);
+      }
+    }
+    if (tick % PARKING_INVENTORY_INTERVAL_TICKS === 0)
+      parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+  }
+
+  private parkingInventory(): ParkingFacility[] {
+    const facilities: ParkingFacility[] = [];
+    for (const building of this.buildings.occupied()) {
+      const definition = definitionForBuilding(building);
+      let curbFrontageCells = 0;
+      for (const [dx, dy] of CARDINAL_OFFSETS) {
+        const road = this.roads.get(building.x + dx, building.y + dy);
+        if (road && road.type !== "arterial") curbFrontageCells++;
+      }
+      facilities.push(
+        ...deriveParkingFacilities(
+          {
+            id: building.id,
+            zone: building.zone as "residential" | "commercial" | "industrial",
+            intensity: definition.intensity,
+            residentCapacity: definition.residentCapacity,
+            jobCapacity: definition.jobCapacity,
+            curbFrontageCells,
+          },
+          this.transportation3R.parking.meterRateMultiplier,
+        ),
+      );
+    }
+    return facilities;
+  }
+
+  /** Player control: stop or signal control at the road intersection on cell (x, y). */
+  setIntersectionControl(
+    x: number,
+    y: number,
+    controlType: "stop" | "signal",
+  ): { ok: boolean; reason?: string } {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.setJunctionControl(`n:${x},${y}`, controlType);
+  }
+
+  intersectionControlAt(x: number, y: number): "stop" | "signal" | null {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.junctionControlAt(`n:${x},${y}`);
+  }
+
+  /**
+   * Player policy: citywide multiplier on priced parking (meters, lots, garages).
+   * Takes effect immediately on the managed inventory; persisted in Save V10.
+   */
+  setParkingMeterRate(multiplier: number): void {
+    const parking = this.transportation3R.parking;
+    parking.setMeterRateMultiplier(multiplier);
+    parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+  }
+
+  /** 3R.7: crashes become service incidents at the nearest occupied building. */
+  private dispatchCrashResponse(crash: TransportationIncident): void {
+    if (
+      crash.requiredResponse !== "police" &&
+      crash.requiredResponse !== "medical"
+    )
+      return;
+    const anchor = this.transportation3R.segmentAnchorCell(crash.segmentId);
+    if (!anchor) return;
+    let nearest: ReturnType<typeof this.buildings.occupied>[number] | undefined;
+    let nearestDistance = CRASH_RESPONSE_RADIUS_CELLS + 1;
+    for (const building of this.buildings.occupied()) {
+      const distance =
+        Math.abs(building.x - anchor.x) + Math.abs(building.y - anchor.y);
+      if (
+        distance < nearestDistance ||
+        (distance === nearestDistance && nearest && building.id < nearest.id)
+      ) {
+        nearest = building;
+        nearestDistance = distance;
+      }
+    }
+    if (!nearest) return;
+    const severity = crashSeverityForIncident(crash);
+    this.incidents.createIncident(
+      crash.requiredResponse,
+      nearest,
+      severity === "severe" ? 0.9 : severity === "major" ? 0.6 : 0.3,
+      this.clock.tick,
+      this.serviceDispatch,
+    );
+  }
+
+  /** 4R.1: one operations shift per CIVIC_SHIFT_TICKS (staffing, condition, maintenance). */
+  protected override advanceCivicInstitutions(): void {
+    this.civicInstitutions.advance(this.clock.tick, {
+      unemployedResidents: this.employmentSnapshot.unemployed,
+      residents: this.population.population,
+    });
+    this.civicInstitutions.advanceIntake(this.clock.tick);
+  }
+
+  /** An ambulance back at its clinic or hospital hands its patient to intake. */
+  protected override afterServiceVehicleEvents(events: readonly ServiceVehicleEvent[]): void {
+    for (const event of events) {
+      if (event.type !== "completed") continue;
+      const job = this.serviceDispatch.getJob(event.jobId);
+      if (!job || job.type !== "medical_response") continue;
+      const vehicle = this.serviceVehicles.getVehicle(event.vehicleId);
+      if (vehicle) this.civicInstitutions.admitAmbulancePatient(vehicle.facilityId, this.clock.tick, job.severity);
+    }
+  }
+
+  protected override healthcareOutcomeScore(): number {
+    return super.healthcareOutcomeScore() * this.civicInstitutions.healthcareOutcomeFactor();
+  }
+
+  protected override schoolQualityModel(): (schoolId: string, enrolled: number) => number {
+    return (schoolId, enrolled) => {
+      const school = this.services.getFacility(schoolId);
+      return school ? this.civicInstitutions.schoolQuality(school, enrolled) : 1;
+    };
+  }
+
+  /** The graph is a pure projection of roads, so the persisted road revision identifies it. */
+  protected override economyGraphRevision(): number {
+    return this.transportationGraph.sourceRoadRevision;
+  }
+
+  protected override roadTravelTime(edge: TransportationEdge): number {
+    return this.transportation3R.incidentAdjustedEdgeCost(
+      edge,
+      this.traffic.getEdgeTravelTime(edge),
+    );
+  }
+
+  protected override transportationCostEpoch(): number {
+    return this.transportation3R.dynamicRouting.costEpoch;
+  }
+
+  protected override routeCarTrip(
+    trip: MobilityPersonTrip,
+    startNodeId: string,
+    endNodeId: string,
+  ): RouteResult | null {
+    return this.transportation3R.findLegacyRoute(
+      this.transportationGraph,
+      startNodeId,
+      endNodeId,
+      {
+        permissions: VEHICLE_PERMISSION.privateCar,
+        destinationAccessible: this.carDestinationAvailable(
+          trip.destinationBuildingId,
+        ),
+      },
+    );
+  }
+
+  protected override generalizedTravelCost(
+    mode: "car" | "transit",
+    trip: MobilityPersonTrip,
+    plan: JourneyPlan,
+  ): number | null {
+    const reliabilityPenaltyTicks =
+      mode === "car"
+        ? this.trafficSnapshot.congestionIndex * 20
+        : (1 - this.mobilitySnapshot.reliability) * 20;
+    if (mode === "car") {
+      const parking = this.parkingState(trip.destinationBuildingId);
+      return (
+        this.transportation3R.generalizedCosts.evaluate({
+          mode,
+          available: parking === null || parking.available > 0,
+          inVehicleTimeTicks: plan.inVehicleTicks,
+          waitTimeTicks: 0,
+          accessEgressTicks: 0,
+          transferCount: 0,
+          transferPenaltyTicks: 0,
+          reliabilityPenaltyTicks,
+          parkingSearchTicks: parking?.searchPenaltyTicks ?? 0,
+          moneyCost: parking?.pricePerTrip ?? 0,
+          moneyWeightTicksPerCurrency: 4,
+        })?.totalTicks ?? null
+      );
+    }
+    return (
+      this.transportation3R.generalizedCosts.evaluate({
+        mode,
+        available: true,
+        inVehicleTimeTicks: plan.inVehicleTicks,
+        waitTimeTicks: plan.expectedWaitTicks,
+        accessEgressTicks: plan.walkingTicks,
+        transferCount: plan.transfers,
+        transferPenaltyTicks:
+          plan.transfers > 0 ? plan.transferPenaltyTicks / plan.transfers : 0,
+        reliabilityPenaltyTicks,
+        parkingSearchTicks: 0,
+        moneyCost: plan.fare,
+        moneyWeightTicksPerCurrency: 4,
+      })?.totalTicks ?? null
+    );
+  }
+
+  protected override reserveCarTrip(trip: MobilityPersonTrip): boolean {
+    const parking = this.parkingState(trip.destinationBuildingId);
+    if (parking === null) return true;
+    return (
+      this.transportation3R.parking.reserve(
+        trip.destinationBuildingId,
+        `trip:${trip.sourceTripId}`,
+      ) !== null
+    );
+  }
+
+  private parkingState(destinationBuildingId: string) {
+    return this.transportation3R.parking.hasDestination(destinationBuildingId)
+      ? this.transportation3R.parking.destinationState(destinationBuildingId)
+      : null;
+  }
+
+  private carDestinationAvailable(destinationBuildingId: string): boolean {
+    const parking = this.parkingState(destinationBuildingId);
+    return parking === null || parking.available > 0;
+  }
+
+  private queuedOutgoingEdge(vehicleId: string): string | undefined {
+    const trafficVehicle = this.traffic.getVehicle(vehicleId);
+    if (trafficVehicle)
+      return trafficVehicle.edgeIds[trafficVehicle.currentEdgeIndex + 1];
+    const serviceVehicle = this.serviceVehicles.getVehicle(vehicleId);
+    if (!serviceVehicle) return undefined;
+    const route =
+      serviceVehicle.state === "returning"
+        ? serviceVehicle.returnEdgeIds
+        : serviceVehicle.edgeIds;
+    return route[serviceVehicle.currentEdgeIndex + 1];
+  }
+
   protected override collectVacantDevelopmentOpportunities(
     lots: readonly Lot[],
     occupiedLots: ReadonlySet<string>,
   ): DevelopmentFeasibilityResult[] {
     const opportunities: DevelopmentFeasibilityResult[] = [];
-    const parcels = [...this.cadastre.listParcels()].sort((left, right) => left.id.localeCompare(right.id));
+    const parcels = [...this.cadastre.listParcels()].sort((left, right) =>
+      left.id.localeCompare(right.id),
+    );
 
     for (const parcel of parcels) {
       const zone = legacyZoneForParcel(parcel);
       if (!zone || this.demandSnapshot[zone] <= 0.05) continue;
       const parcelLots = this.compatibilityLotsForParcel(parcel, lots);
-      if (parcelLots.length === 0 || parcelLots.some((lot) => occupiedLots.has(lot.id))) continue;
+      if (
+        parcelLots.length === 0 ||
+        parcelLots.some((lot) => occupiedLots.has(lot.id))
+      )
+        continue;
       const compatibilityLot = parcelLots[0]!;
-      const legacyEvaluations = super.collectVacantDevelopmentOpportunities([compatibilityLot], occupiedLots);
+      const legacyEvaluations = super.collectVacantDevelopmentOpportunities(
+        [compatibilityLot],
+        occupiedLots,
+      );
       if (legacyEvaluations.length === 0) continue;
 
       const legalDefinitionIds = new Set(
-        legacyEvaluations.filter((evaluation) => evaluation.legal).map((evaluation) => evaluation.definitionId),
+        legacyEvaluations
+          .filter((evaluation) => evaluation.legal)
+          .map((evaluation) => evaluation.definitionId),
       );
       const typologies = BUILDING_VARIANTS[zone]
         .filter((definition) => legalDefinitionIds.has(definition.id))
@@ -249,30 +701,55 @@ export class SimulationCore extends LegacySimulationCore {
       if (typologies.length === 0) continue;
 
       const district = districtForLegacyZone(zone);
-      const envelope = this.buildableEnvelopes.evaluate(parcel.id, this.cadastre, district);
-      const candidates = this.buildingMassing.generate(parcel, envelope, typologies);
-      const legacyByDefinitionId = new Map(legacyEvaluations.map((evaluation) => [evaluation.definitionId, evaluation] as const));
+      const envelope = this.buildableEnvelopes.evaluate(
+        parcel.id,
+        this.cadastre,
+        district,
+      );
+      const candidates = this.buildingMassing.generate(
+        parcel,
+        envelope,
+        typologies,
+      );
+      const legacyByDefinitionId = new Map(
+        legacyEvaluations.map(
+          (evaluation) => [evaluation.definitionId, evaluation] as const,
+        ),
+      );
       const marketContext = this.developmentContextForLot(compatibilityLot);
       const siteScale = parcel.areaM2 / LEGACY_CELL_AREA_M2;
 
       for (const candidate of candidates) {
-        const typology = typologies.find((item) => item.id === candidate.typologyId);
+        const typology = typologies.find(
+          (item) => item.id === candidate.typologyId,
+        );
         const legacyDefinitionId = typology?.legacyDefinitionId;
         if (!typology || !legacyDefinitionId) continue;
         const legacyEvaluation = legacyByDefinitionId.get(legacyDefinitionId);
         if (!legacyEvaluation) continue;
         const definition = getBuildingDefinition(legacyDefinitionId);
-        const rentableCapacity = Math.max(1, definition.residentCapacity + definition.jobCapacity);
-        const prePolicyGrossPotentialRent = definition.baseRent
-          * marketContext.marketRentMultiplier
-          * rentableCapacity
-          * siteScale;
-        const averageMarketRentPerM2 = prePolicyGrossPotentialRent / candidate.usableFloorAreaM2;
-        const marketRentPerM2ByUse = Object.freeze(Object.fromEntries(
-          candidate.uses.map((use) => [use, averageMarketRentPerM2]),
-        )) as PhysicalDevelopmentContext['marketRentPerM2ByUse'];
-        const constructionCostIndex = legacyEvaluation.hardConstructionCost
-          / Math.max(1, definition.baseConstructionCost * definition.complexityFactor);
+        const rentableCapacity = Math.max(
+          1,
+          definition.residentCapacity + definition.jobCapacity,
+        );
+        const prePolicyGrossPotentialRent =
+          definition.baseRent *
+          marketContext.marketRentMultiplier *
+          rentableCapacity *
+          siteScale;
+        const averageMarketRentPerM2 =
+          prePolicyGrossPotentialRent / candidate.usableFloorAreaM2;
+        const marketRentPerM2ByUse = Object.freeze(
+          Object.fromEntries(
+            candidate.uses.map((use) => [use, averageMarketRentPerM2]),
+          ),
+        ) as PhysicalDevelopmentContext["marketRentPerM2ByUse"];
+        const constructionCostIndex =
+          legacyEvaluation.hardConstructionCost /
+          Math.max(
+            1,
+            definition.baseConstructionCost * definition.complexityFactor,
+          );
         const physicalContext: PhysicalDevelopmentContext = {
           taxRate: marketContext.taxRate,
           personAccessibility: marketContext.personAccessibility,
@@ -290,11 +767,19 @@ export class SimulationCore extends LegacySimulationCore {
           sitePreparationCost: legacyEvaluation.sitePreparationCost * siteScale,
           developerLeverage: 0.55,
           financingSpread: 0,
-          policyAffordableHousingShare: marketContext.policyAffordableHousingShare,
+          policyAffordableHousingShare:
+            marketContext.policyAffordableHousingShare,
           policyDevelopmentFeeRate: marketContext.policyDevelopmentFeeRate,
-          policyPermittingCostReduction: marketContext.policyPermittingCostReduction,
+          policyPermittingCostReduction:
+            marketContext.policyPermittingCostReduction,
         };
-        opportunities.push(this.developmentFeasibility.evaluateCandidate(candidate, parcel, physicalContext));
+        opportunities.push(
+          this.developmentFeasibility.evaluateCandidate(
+            candidate,
+            parcel,
+            physicalContext,
+          ),
+        );
       }
     }
 
@@ -313,11 +798,18 @@ export class SimulationCore extends LegacySimulationCore {
     return this.compatibilityLotsForParcel(parcel, [...lotsById.values()])[0];
   }
 
-  protected override compatibilityAwardForLot(award: DevelopmentAward, lot: Lot): DevelopmentAward {
+  protected override compatibilityAwardForLot(
+    award: DevelopmentAward,
+    lot: Lot,
+  ): DevelopmentAward {
     if (award.lotId === lot.id) return award;
-    if (!award.physicalCandidateId || !this.cadastre.getParcel(award.lotId)) return award;
+    if (!award.physicalCandidateId || !this.cadastre.getParcel(award.lotId))
+      return award;
     const definition = getBuildingDefinition(award.definitionId);
-    if (definition.zone !== lot.zone) throw new Error(`canonical award zone does not match compatibility lot: ${award.lotId}`);
+    if (definition.zone !== lot.zone)
+      throw new Error(
+        `canonical award zone does not match compatibility lot: ${award.lotId}`,
+      );
     const completionTick = this.clock.tick + definition.constructionTicks;
     return Object.freeze({
       ...award,
@@ -329,51 +821,94 @@ export class SimulationCore extends LegacySimulationCore {
   }
 
   runDesignStorm(event: DesignStormEvent): FloodResult {
-    const started: FloodEventStartedPayload = { eventId: event.id, rainfallMm: event.rainfallMm, durationHours: event.durationHours };
-    this.kernel.events.append(this.clock.tick, { type: 'FloodEventStarted', source: 'world', payload: started });
+    const started: FloodEventStartedPayload = {
+      eventId: event.id,
+      rainfallMm: event.rainfallMm,
+      durationHours: event.durationHours,
+    };
+    this.kernel.events.append(this.clock.tick, {
+      type: "FloodEventStarted",
+      source: "world",
+      payload: started,
+    });
     const result = this.world.runDesignStorm(event);
     const resolved: FloodEventResolvedPayload = {
       eventId: result.eventId,
       floodedCells: result.depthMeters.filter((depth) => depth > 0).length,
       balanceError: result.balanceError,
     };
-    this.kernel.events.append(this.clock.tick, { type: 'FloodEventResolved', source: 'world', payload: resolved });
+    this.kernel.events.append(this.clock.tick, {
+      type: "FloodEventResolved",
+      source: "world",
+      payload: resolved,
+    });
     return result;
   }
 
   recordWorldMigrationDiagnostic(fromSaveVersion: number): void {
-    if (!Number.isInteger(fromSaveVersion) || fromSaveVersion < 0) throw new Error('migration source save version must be a non-negative integer');
-    const payload: WorldMigratedTo1RPayload = { fromSaveVersion, mode: 'legacy-flat' };
-    this.kernel.events.append(this.clock.tick, { type: 'WorldMigratedTo1R', source: 'world', payload });
+    if (!Number.isInteger(fromSaveVersion) || fromSaveVersion < 0)
+      throw new Error(
+        "migration source save version must be a non-negative integer",
+      );
+    const payload: WorldMigratedTo1RPayload = {
+      fromSaveVersion,
+      mode: "legacy-flat",
+    };
+    this.kernel.events.append(this.clock.tick, {
+      type: "WorldMigratedTo1R",
+      source: "world",
+      payload,
+    });
   }
 
   rebuildCadastreFromLegacyState(): void {
-    this.cadastre.replaceSnapshot(this.parcelGeneration.rebuild(this.terrain, this.roads, this.zoning));
+    this.cadastre.replaceSnapshot(
+      this.parcelGeneration.rebuild(this.terrain, this.roads, this.zoning),
+    );
     this.lots.rebuildFromCadastre(this.cadastre, legacyZoneForParcel);
     this.reconcileCanonicalBuildingProjection();
   }
 
-  private compatibilityLotsForParcel(parcel: Parcel, lots: readonly Lot[]): Lot[] {
+  private compatibilityLotsForParcel(
+    parcel: Parcel,
+    lots: readonly Lot[],
+  ): Lot[] {
     const polygon = this.cadastre.parcelPolygon(parcel.id);
     return lots
-      .filter((lot) => pointInPolygon({
-        x: (lot.x + 0.5) * LEGACY_CELL_SIZE_METERS,
-        y: (lot.y + 0.5) * LEGACY_CELL_SIZE_METERS,
-      }, polygon))
+      .filter((lot) =>
+        pointInPolygon(
+          {
+            x: (lot.x + 0.5) * LEGACY_CELL_SIZE_METERS,
+            y: (lot.y + 0.5) * LEGACY_CELL_SIZE_METERS,
+          },
+          polygon,
+        ),
+      )
       .sort((left, right) => left.id.localeCompare(right.id));
   }
 
   private reconcileCanonicalBuildingProjection(): void {
     const canonical: BuildingV2[] = [];
-    const existingBuildings = this.buildings.listV2().sort((left, right) => left.id.localeCompare(right.id));
-    const existingById = new Map(existingBuildings.map((building) => [building.id, building] as const));
+    const existingBuildings = this.buildings
+      .listV2()
+      .sort((left, right) => left.id.localeCompare(right.id));
+    const existingById = new Map(
+      existingBuildings.map((building) => [building.id, building] as const),
+    );
     const consumedExistingIds = new Set<string>();
-    const parcels = [...this.cadastre.listParcels()].sort((left, right) => left.id.localeCompare(right.id));
-    const legacyBuildings = this.buildings.list().sort((left, right) => left.id.localeCompare(right.id));
+    const parcels = [...this.cadastre.listParcels()].sort((left, right) =>
+      left.id.localeCompare(right.id),
+    );
+    const legacyBuildings = this.buildings
+      .list()
+      .sort((left, right) => left.id.localeCompare(right.id));
     const compatibilityLots = this.lots.list();
     const primaryLotIdByParcel = new Map<string, string>();
     for (const parcel of parcels) {
-      const primaryLot = this.compatibilityLotsForParcel(parcel, compatibilityLots)[0];
+      const primaryLot = this.compatibilityLotsForParcel(
+        parcel,
+        compatibilityLots,
+      )[0];
       if (primaryLot) primaryLotIdByParcel.set(parcel.id, primaryLot.id);
     }
     const primaryAssignedParcels = new Set<string>();
@@ -383,70 +918,98 @@ export class SimulationCore extends LegacySimulationCore {
         x: (building.x + 0.5) * LEGACY_CELL_SIZE_METERS,
         y: (building.y + 0.5) * LEGACY_CELL_SIZE_METERS,
       };
-      const parcel = parcels.find((candidate) => pointInPolygon(center, this.cadastre.parcelPolygon(candidate.id)));
+      const parcel = parcels.find((candidate) =>
+        pointInPolygon(center, this.cadastre.parcelPolygon(candidate.id)),
+      );
       if (!parcel) continue;
       const zone = legacyZoneForParcel(parcel);
       if (!zone) continue;
       const typology = typologyForLegacyDefinition(building.definitionId);
       const district = districtForLegacyZone(zone);
-      const envelope = this.buildableEnvelopes.evaluate(parcel.id, this.cadastre, district);
-      const projection = projectLegacyBuildingCandidate(building, parcel, typology);
+      const envelope = this.buildableEnvelopes.evaluate(
+        parcel.id,
+        this.cadastre,
+        district,
+      );
+      const projection = projectLegacyBuildingCandidate(
+        building,
+        parcel,
+        typology,
+      );
       const compliance = this.zoningCompliance.evaluate(projection, envelope);
       const preferredPrimary = primaryLotIdByParcel.get(parcel.id);
-      const isPrimary = !primaryAssignedParcels.has(parcel.id)
-        && (building.lotId === preferredPrimary || preferredPrimary === undefined);
+      const isPrimary =
+        !primaryAssignedParcels.has(parcel.id) &&
+        (building.lotId === preferredPrimary || preferredPrimary === undefined);
       const proposedCanonicalBuildingId = isPrimary
         ? `building:${parcel.id}`
         : `building:${parcel.id}:legacy:${building.lotId}`;
       if (isPrimary) primaryAssignedParcels.add(parcel.id);
 
       let existing = existingById.get(proposedCanonicalBuildingId);
-      if (existing && consumedExistingIds.has(existing.id)) existing = undefined;
+      if (existing && consumedExistingIds.has(existing.id))
+        existing = undefined;
       if (!existing) {
-        existing = existingBuildings.find((candidate) => (
-          !consumedExistingIds.has(candidate.id)
-          && candidate.parcelIds.includes(parcel.id)
-          && candidate.typologyId === typology.id
-          && footprintsMatchWithinTolerance(candidate.footprint, projection.footprint)
-        ));
+        existing = existingBuildings.find(
+          (candidate) =>
+            !consumedExistingIds.has(candidate.id) &&
+            candidate.parcelIds.includes(parcel.id) &&
+            candidate.typologyId === typology.id &&
+            footprintsMatchWithinTolerance(
+              candidate.footprint,
+              projection.footprint,
+            ),
+        );
       }
 
       if (existing) {
         consumedExistingIds.add(existing.id);
-        const legacyStatus = building.status === 'occupied' ? 'occupied' : 'construction';
-        const status = existing.status === 'construction' && legacyStatus === 'occupied'
-          ? 'occupied'
-          : existing.status;
+        const legacyStatus =
+          building.status === "occupied" ? "occupied" : "construction";
+        const status =
+          existing.status === "construction" && legacyStatus === "occupied"
+            ? "occupied"
+            : existing.status;
         canonical.push(Object.freeze({ ...existing, status }));
         continue;
       }
 
-      canonical.push(Object.freeze({
-        id: proposedCanonicalBuildingId,
-        parcelIds: Object.freeze([parcel.id]),
-        typologyId: typology.id,
-        footprint: projection.footprint,
-        grossFloorAreaM2: projection.grossFloorAreaM2,
-        usableFloorAreaM2: projection.usableFloorAreaM2,
-        heightMeters: projection.heightMeters,
-        stories: projection.stories,
-        realizedFAR: projection.realizedFAR,
-        coverageRatio: projection.coverageRatio,
-        floors: projection.floors,
-        status: building.status === 'occupied' ? 'occupied' : 'construction',
-        yearBuilt: building.constructionStartedTick,
-        ...(building.developerId ? { developerId: building.developerId } : {}),
-        projectCost: building.projectCost ?? 0,
-        entitlement: Object.freeze({
-          approvalTick: building.constructionStartedTick,
-          zoningDistrictId: district.id,
-          approvedFAR: compliance.legal ? envelope.effectiveFAR : projection.realizedFAR,
-          approvedHeightMeters: compliance.legal ? envelope.maxHeightMeters : projection.heightMeters,
-          approvedUses: Object.freeze([...(compliance.legal ? envelope.permittedUses : projection.uses)]),
-          ...(compliance.legal ? {} : { legalNonconforming: true }),
+      canonical.push(
+        Object.freeze({
+          id: proposedCanonicalBuildingId,
+          parcelIds: Object.freeze([parcel.id]),
+          typologyId: typology.id,
+          footprint: projection.footprint,
+          grossFloorAreaM2: projection.grossFloorAreaM2,
+          usableFloorAreaM2: projection.usableFloorAreaM2,
+          heightMeters: projection.heightMeters,
+          stories: projection.stories,
+          realizedFAR: projection.realizedFAR,
+          coverageRatio: projection.coverageRatio,
+          floors: projection.floors,
+          status: building.status === "occupied" ? "occupied" : "construction",
+          yearBuilt: building.constructionStartedTick,
+          ...(building.developerId
+            ? { developerId: building.developerId }
+            : {}),
+          projectCost: building.projectCost ?? 0,
+          entitlement: Object.freeze({
+            approvalTick: building.constructionStartedTick,
+            zoningDistrictId: district.id,
+            approvedFAR: compliance.legal
+              ? envelope.effectiveFAR
+              : projection.realizedFAR,
+            approvedHeightMeters: compliance.legal
+              ? envelope.maxHeightMeters
+              : projection.heightMeters,
+            approvedUses: Object.freeze([
+              ...(compliance.legal ? envelope.permittedUses : projection.uses),
+            ]),
+            ...(compliance.legal ? {} : { legalNonconforming: true }),
+          }),
+          lifecycle: NEW_BUILDING_LIFECYCLE,
         }),
-        lifecycle: NEW_BUILDING_LIFECYCLE,
-      }));
+      );
     }
 
     this.buildings.restoreV2(canonical);

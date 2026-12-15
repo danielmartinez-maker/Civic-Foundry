@@ -27,13 +27,15 @@ Current milestone status:
 - 1R — World Foundation 2.0: **Implemented**
 - 2R — Urban Fabric 2.0: **Implemented**
 - Desktop GPU runtime: **Implemented**
-- 3R — Transportation Engine 2.0: **Target / next major authority replacement**
+- 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, dynamic routing, generalized cost, parking inventory, crashes, Save V10)
+- 4R — Civic Institutions: **Facility operations implemented** (staffing drawn from the labor pool, building and fleet condition, maintenance budgets, crewed vehicles, hospitals with bed intake and wait times, school classrooms and class sizes, Save V11); dispatch-chain refinements and waste logistics continue
+- 5R — next major authority replacement
 
 The default persistence envelope remains:
 
 ```text
-saveVersion: 9
-gameVersion: 0.9.0-urban-fabric
+saveVersion: 11
+gameVersion: 0.11.0-civic-institutions
 ```
 
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.
@@ -46,7 +48,9 @@ Civic Foundry uses one authoritative owner per fact.
 - `CadastralGraph` is the canonical legal-land authority for parcels, topology, frontage/access, easements, ownership identity, and lineage.
 - `LotSystem` is a derived compatibility facade for inherited cell-based consumers; it is not a second land authority.
 - Canonical Urban Fabric building state is represented by `BuildingV2`; inherited building records remain only where compatibility still requires them.
-- Save V9 is the current accepted Urban Fabric persistence envelope.
+- Save V11 is the current persistence envelope: Save V10 state (Urban Fabric plus the `transportation3R` authority) plus the `civicInstitutions` authority (staff, building condition and fleet condition per facility).
+- `CivicInstitutionSystem` owns facility staffing, condition and fleet readiness for the live core; service capacity, vehicles in service and dispatch turnaround derive from it. The frozen V7 oracle keeps funding-only services.
+- `Transportation3RRuntime` owns routing, intersection control, parking and road incidents for the live core; the frozen V7 oracle keeps legacy transportation.
 - Current transportation, transit, economy, housing, services, utilities, tax, and treasury systems remain playable through compatibility seams where their deeper 2.0 replacements have not yet earned authority.
 - `GpuWorldRenderer` is presentation-only. It reads authoritative state and cannot manufacture simulation outcomes or save facts.
 - Electron owns window/application hosting, not simulation state.
@@ -89,7 +93,7 @@ The repository baseline uses:
 - deterministic Markdown whitespace/final-newline formatting without audit-table reflow;
 - `clipper2-ts` behind controlled cadastral geometry boundaries;
 - PixiJS 8.20.1;
-- Electron 44;
+- Electron 44 (patched 44.x) and electron-builder 26 for Windows x64 packaging;
 - Python Playwright 1.55.0 + Chromium for browser smoke testing;
 - Pillow 11.3.0 for deterministic visual/asset tooling.
 
@@ -162,6 +166,8 @@ npm run test:smoke:isometric
 npm run test:smoke:portable
 npm run dev
 npm run desktop
+npm run test:desktop:smoke
+npm run desktop:dist
 ```
 
 The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
@@ -169,6 +175,10 @@ The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
 ## Build and run
 
 `npm run build` compiles the application into `dist/`, copies pinned local browser runtime dependencies, and generates deterministic atlases. `npm run dev` serves the compiled browser build on port 5173. `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
+
+### Windows x64 app
+
+`npm run desktop:dist` (after `npm run build`) packages the game as a 64-bit Windows installer and a portable executable in `release/`; `npm run desktop:dir` produces the unpacked app only. `npm run test:desktop:smoke` launches the desktop host in smoke mode and fails unless the game loads without renderer errors; pass a packaged `CivicFoundry.exe` path to smoke-test a build. The `Desktop Windows x64` workflow builds, smoke-tests and uploads both executables on every pull request and push to `main`. See ADR 0003.
 
 Generated output belongs outside version control. Repository policy and `.gitignore` cover `dist/`, Rust `target/`, coverage, Playwright reports, test artifacts, common caches, and temporary outputs. The existing asset policy remains stricter for source/runtime asset binaries.
 

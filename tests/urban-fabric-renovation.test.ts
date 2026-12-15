@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  RENOVATION_SCOPES,
   RenovationSystem,
   type RenovationMarketContext,
 } from '../src/simulation/buildings/RenovationSystem.ts';
@@ -142,3 +143,13 @@ function buildingFixture(overrides: Partial<BuildingV2> = {}): BuildingV2 {
     ...overrides,
   };
 }
+test('renovation cost uses the typology replacement-cost basis shared with the development pro forma', () => {
+  const building = buildingFixture({ lifecycle: lifecycleFixture({ condition: 40, effectiveAge: 30 }) });
+  for (const scope of ['light', 'major', 'gut'] as const) {
+    const proposal = renovation.propose(building, typology, marketFixture(), scope);
+    const expected = building.grossFloorAreaM2 * typology.costPerM2 * RENOVATION_SCOPES[scope].replacementCostShare;
+    assert.ok(Math.abs(proposal.cost - expected) < 1e-6, `${scope} cost must follow the replacement-cost share`);
+  }
+  assert.ok(RENOVATION_SCOPES.light.replacementCostShare < RENOVATION_SCOPES.major.replacementCostShare);
+  assert.ok(RENOVATION_SCOPES.major.replacementCostShare < RENOVATION_SCOPES.gut.replacementCostShare);
+});
