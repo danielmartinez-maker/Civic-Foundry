@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-15T16:31:02.207Z",
-  "current": "Build native movement-aware routing against the game’s routing reference.",
+  "updatedAt": "2026-12-15T16:41:50.961Z",
+  "current": "Port property settlement while native checkpoints, routing, and storms enter the cross-platform verification run.",
   "milestones": [
     {
       "id": "p0",
@@ -33,19 +33,19 @@
       "id": "p3",
       "label": "P3 · Checkpoints and replay",
       "status": "active",
-      "detail": "Spatial checkpoints and ordered parcel-edit replay passed locally. Complete-city storage and crash recovery remain."
+      "detail": "Spatial checkpoint replay and atomic journal publication work locally. Complete-city history and segment retention remain."
     },
     {
       "id": "p4",
       "label": "P4 · Transportation",
-      "status": "pending",
-      "detail": "Port routing, traffic, and accessibility."
+      "status": "active",
+      "detail": "Native route parity covers 120 queries, vehicle permissions, incident costs, and closures. Traffic simulation and ownership remain."
     },
     {
       "id": "p5",
       "label": "P5 · Property and development",
-      "status": "pending",
-      "detail": "Port zoning, markets, and construction."
+      "status": "active",
+      "detail": "Porting the financial ledger for property transfers, mortgages, rent, and tax."
     },
     {
       "id": "p6",
@@ -56,8 +56,8 @@
     {
       "id": "p7",
       "label": "P7 · Hydrology and physics",
-      "status": "pending",
-      "detail": "Port flooding, thermal, and infrastructure simulation."
+      "status": "active",
+      "detail": "Native storms matched generated cities exactly. The live engine still computes storms and other coupled physics."
     },
     {
       "id": "p8",
@@ -73,6 +73,11 @@
     }
   ],
   "activity": [
+    {
+      "at": "2026-12-15T16:41:50.961Z",
+      "label": "Native routing and storm parity passed locally",
+      "detail": "Prism matched movement-aware paths and incident rerouting, and reproduced flood depth and water balance on three generated cities. Concurrent journal writers preserved one valid committed history."
+    },
     {
       "at": "2026-12-15T16:31:02.207Z",
       "label": "Prism ran a live-city parcel edit in native replay",
@@ -96,7 +101,7 @@
     {
       "at": "2026-12-15T16:19:25.595Z",
       "label": "Started current-game integration",
-      "detail": "The latest main uses Save V14. The verified Prism mirror was built against Save V9."
+      "detail": "Began bringing the verified Save V9-era Rust workspace onto the current main branch."
     },
     {
       "at": "2026-12-15T16:10:00Z",
