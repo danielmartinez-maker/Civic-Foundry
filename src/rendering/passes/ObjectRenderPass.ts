@@ -3,7 +3,7 @@ import { definitionForBuilding } from '../../simulation/buildings/BuildingSystem
 import { AssetRegistry } from '../assets/AssetRegistry.ts';
 import { constructionStageFor } from '../assets/ConstructionVisuals.ts';
 import { SpritePainter } from '../assets/SpritePainter.ts';
-import { selectBuildingVariantEntry, selectCoordinateVariantEntry, selectStableVariantEntry } from '../assets/VariantSelector.ts';
+import { selectBuildingVariantEntry, selectCoordinateVariantEntry, selectStableVariantEntry, visualHash32 } from '../assets/VariantSelector.ts';
 import { IsometricCamera } from '../isometric/IsometricCamera.ts';
 import { isProjectedSpriteVisible, type Viewport } from '../isometric/IsometricCulling.ts';
 import { rotateWorldPoint, type QuarterTurn } from '../isometric/IsometricProjection.ts';
@@ -34,7 +34,7 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
     if (building.status === 'construction') {
       const stage = constructionStageFor(building, core.clock.tick);
       const candidates = assets.query({ category: 'construction', intensity, constructionStage: stage });
-      const entry = selectStableVariantEntry(`${building.id}|construction|${stage}`, candidates, turn);
+      const entry = selectStableVariantEntry(`${building.id}|construction`, candidates, turn);
       commands.push({
         key: `building:${building.id}`,
         assetId: entry?.assetId ?? `construction_${intensity}_${stage}`,
@@ -101,9 +101,11 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
   for (const junction of markers.junctions) {
     if (crashCells.has(`${junction.x},${junction.y}`)) continue;
     const rotated = rotateWorldPoint(junction.x, junction.y, size, turn);
+    const key = `junction:${junction.x},${junction.y}`;
+    const entry = selectStableVariantEntry(key, assets.query({ category: 'transport', subcategory: junction.control }), turn);
     commands.push({
-      key: `junction:${junction.x},${junction.y}`,
-      assetId: `transport_${junction.control}_01_o0`,
+      key,
+      assetId: entry?.assetId ?? `transport_${junction.control}_01_o0`,
       x: junction.x, y: junction.y,
       depth: makeDepthKey('objects', rotated.x, rotated.y, 0, `junction:${junction.x},${junction.y}`),
       fallback: NO_FALLBACK,
@@ -112,9 +114,11 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
   }
   for (const crash of markers.crashes) {
     const rotated = rotateWorldPoint(crash.x, crash.y, size, turn);
+    const type = crash.severity === 'minor' ? 'crash_minor' : 'crash_severe';
+    const entry = selectStableVariantEntry(crash.id, assets.query({ category: 'transport', subcategory: type }), turn);
     commands.push({
       key: `crash:${crash.id}`,
-      assetId: `transport_crash_${crash.severity === 'minor' ? 'minor' : 'severe'}_01_o0`,
+      assetId: entry?.assetId ?? `transport_${type}_01_o0`,
       x: crash.x, y: crash.y,
       depth: makeDepthKey('objects', rotated.x, rotated.y, 0, crash.id),
       fallback: NO_FALLBACK,
@@ -124,15 +128,31 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
 
   const occupied = new Set<string>();
   for (const item of [...buildings, ...services, ...utilities, ...depots, ...roads]) occupied.add(`${item.x},${item.y}`);
+  const roadVerge = new Set<number>();
+  for (const road of roads) {
+    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
+      const x = road.x + dx, y = road.y + dy;
+      if (core.terrain.inBounds(x, y)) roadVerge.add(y * size.width + x);
+    }
+  }
   const trees = assets.query({ category: 'vegetation', subcategory: 'large' });
+  const vergeStyles = (['young', 'mature', 'shrub'] as const)
+    .map((subcategory) => assets.query({ category: 'vegetation', subcategory }));
   for (let y = 0; y < size.height; y += 1) {
     for (let x = 0; x < size.width; x += 1) {
-      if (core.terrain.get(x, y).biome !== 'forest' || occupied.has(`${x},${y}`)) continue;
-      const entry = selectCoordinateVariantEntry('forest-tree', x, y, trees);
+      const cell = core.terrain.get(x, y);
+      if (cell.biome !== 'forest' && (cell.biome !== 'grass' || !cell.buildable || !roadVerge.has(y * size.width + x))) continue;
+      if (occupied.has(`${x},${y}`)) continue;
+      const verge = cell.biome !== 'forest';
+      const placement = verge ? visualHash32(`verge|${x},${y}`) % 15 : 0;
+      if (placement >= vergeStyles.length) continue;
+      const candidates = verge ? vergeStyles[placement]! : trees;
+      const entry = selectCoordinateVariantEntry(verge ? 'street-planting' : 'forest-tree', x, y, candidates);
+      if (!entry) continue;
       const rotated = rotateWorldPoint(x, y, size, turn);
       commands.push({
         key: `tree:${x},${y}`,
-        assetId: entry?.assetId ?? 'tree_large_missing',
+        assetId: entry.assetId,
         x, y,
         depth: makeDepthKey('objects', rotated.x, rotated.y, 0, `tree:${x},${y}`),
         fallback: NO_FALLBACK,

@@ -87,8 +87,8 @@ test('camera rotation changes road masks and draw order but never the building v
   const core = sceneCore();
   const end0 = roadCommands(core, 0).find((command) => command.key === 'road:1,4')!;
   const end1 = roadCommands(core, 1).find((command) => command.key === 'road:1,4')!;
-  assert.equal(end0.assetId, 'road_local_mask_02');
-  assert.equal(end1.assetId, 'road_local_mask_04');
+  assert.match(end0.assetId, /^road_local_mask_02(?:_v\d{2})?$/);
+  assert.equal(end1.assetId, end0.assetId.replace('_mask_02', '_mask_04'));
   const family = (turn: 0 | 1 | 2 | 3) => objectCommands(core, catalog, turn).find((command) => command.key === 'building:b:occupied')!.assetId.replace(/_o\d$/, '');
   assert.equal(family(0), family(1));
   assert.equal(family(0), family(3));

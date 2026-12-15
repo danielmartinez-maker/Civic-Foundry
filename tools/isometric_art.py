@@ -18,11 +18,29 @@ import math
 import random
 from typing import Callable, Iterable, Sequence
 
-DIMS = {
-    'terrain': (1024, 64), 'roads': (2048, 192), 'buildings': (4096, 2048),
-    'construction': (2048, 768), 'civic': (2048, 768), 'utilities': (1024, 512),
-    'vegetation': (1024, 512), 'vehicles': (4096, 768),
+STYLE_COUNT = 10
+# Columns, frame width, frame height, and frames in one pass. Keep this layout
+# in sync with PassAAssetManifest.ts. Pass zero retains the original art slots.
+ATLAS_LAYOUT = {
+    'terrain': (8, 128, 64, 8),
+    'roads': (16, 128, 64, 64),
+    'buildings': (32, 128, 192, 27),
+    'construction': (16, 128, 192, 12),
+    'civic': (16, 128, 192, 9),
+    'utilities': (8, 128, 192, 7),
+    'vegetation': (10, 96, 160, 9),
+    'vehicles': (48, 80, 64, 48),
 }
+DIMS = {
+    name: (columns * width, math.ceil(frames * STYLE_COUNT / columns) * height)
+    for name, (columns, width, height, frames) in ATLAS_LAYOUT.items()
+}
+
+
+def slot_origin(name: str, slot: int) -> tuple[int, int]:
+    columns, width, height, _ = ATLAS_LAYOUT[name]
+    return (slot % columns) * width, (slot // columns) * height
+
 
 TILE_W = 128
 TILE_H = 64
@@ -160,11 +178,12 @@ class Canvas:
         self.sheet = sheet
         self.ox = ox
         self.oy = oy
+        self.height_scale = 1.0
         self.rnd = random.Random(int(ox * 31 + oy * 17))
 
     # projection ---------------------------------------------------------
     def P(self, x: float, y: float, z: float = 0.0) -> Point:
-        return (self.ox + (x - y) * HALF_W, self.oy + (x + y) * HALF_H - z)
+        return (self.ox + (x - y) * HALF_W, self.oy + (x + y) * HALF_H - z * self.height_scale)
 
     def emit(self, markup: str) -> None:
         self.sheet.body.append(markup)
@@ -785,9 +804,26 @@ def _vehicle_parts(kind: str, color: str) -> tuple[list[VehiclePart], list[tuple
 _ORIENT = {0: ((1, 0), (0, 1)), 1: ((0, 1), (-1, 0)), 2: ((-1, 0), (0, -1)), 3: ((0, -1), (1, 0))}
 
 
-def draw_vehicle(c: Canvas, x: float, y: float, orientation: int, kind: str, color: str, shadow: bool = True) -> None:
+def draw_vehicle(c: Canvas, x: float, y: float, orientation: int, kind: str, color: str,
+                 shadow: bool = True, style: int = 0) -> None:
     (fx, fy), (lx, ly) = _ORIENT[orientation % 4]
     parts, deco = _vehicle_parts(kind, color)
+    if style:
+        # Compact, long-wheelbase and high-roof bodies keep the same
+        # orientation and subtype markers, including sirens and tram doors.
+        length = .82 + .055 * (style % 5)
+        width = .90 + .045 * (style % 4)
+        height = .85 + .04 * ((style + 1) % 6)
+        if kind in ('delivery_van', 'box_truck', 'freight_truck', 'bus', 'brt', 'tram', 'garbage_truck'):
+            span = max(part[3] for part in parts)
+            near, far = (-.23, .06) if style % 2 else (-.14, .13)
+            stripe = shade(color, 1.6) if style % 3 else '#d4b16c'
+            deco.append((near, far, span, span + .004, 5.4, 7.5 + style % 3, stripe))
+        def resize(part: VehiclePart) -> VehiclePart:
+            a0, a1, b0, b1, z0, z1, col = part
+            return a0 * length, a1 * length, b0 * width, b1 * width, z0 * height, z1 * height, col
+        parts = [resize(part) for part in parts]
+        deco = [resize(part) for part in deco]
 
     def rect(a0: float, a1: float, b0: float, b1: float) -> tuple[float, float, float, float]:
         xs = [x + a * fx + b * lx for a in (a0, a1) for b in (b0, b1)]
@@ -847,62 +883,75 @@ def terrain() -> str:
     diamond = '64,0 128,32 64,64 0,32'
     clip = sh.clip('tile', diamond)
     biomes = ['grass', 'grass', 'forest', 'forest', 'rock', 'rock', 'water', 'water']
-    for i, kind in enumerate(biomes):
-        rnd = random.Random(1000 + i)
-        sh.body.append(f'<g transform="translate({i * 128},0)"><g clip-path="{clip}">')
-        base = {'grass': PAL['grass'], 'forest': PAL['forest'], 'rock': PAL['rock'], 'water': PAL['water']}[kind]
-        sh.body.append(f'<polygon points="{diamond}" fill="{base}"/>')
-        if kind == 'water':
-            # Leave the shoreline and depth contrast to world-space lighting.
-            sh.body.append(f'<polygon points="{diamond}" fill="{sh.linear(shade(base, 1.015), shade(base, 0.98))}"/>')
-            for _ in range(5 if i % 2 else 4):
-                x, y = rnd.uniform(14, 100), rnd.uniform(14, 52)
-                w = rnd.uniform(10, 22)
-                sh.body.append(f'<path d="M{_f(x)},{_f(y)}q{_f(w / 4)},-2.2 {_f(w / 2)},0t{_f(w / 2)},0" fill="none" stroke="#8fb3c8" stroke-width="1.1" opacity=".34"/>')
-            for _ in range(5):
-                x, y = rnd.uniform(20, 108), rnd.uniform(12, 52)
-                sh.body.append(f'<path d="M{_f(x)},{_f(y)}h{_f(rnd.uniform(3, 6))}" stroke="#d6e6ee" stroke-width="1" opacity=".55"/>')
-        else:
-            light, dark = shade(base, 1.07), shade(base, 0.9)
-            for _ in range(16):
-                x, y = rnd.uniform(0, 128), rnd.uniform(0, 64)
-                col = light if rnd.random() < 0.5 else dark
-                sh.body.append(f'<ellipse cx="{_f(x)}" cy="{_f(y)}" rx="{_f(rnd.uniform(6, 16))}" ry="{_f(rnd.uniform(3, 7))}" fill="{col}" opacity=".45"/>')
-            if kind == 'grass':
-                for _ in range(26):
-                    x, y = rnd.uniform(8, 120), rnd.uniform(6, 58)
-                    h = rnd.uniform(2, 3.6)
-                    col = '#6c8560' if rnd.random() < 0.6 else '#93a97f'
-                    sh.body.append(f'<path d="M{_f(x)},{_f(y)}l-1,-{_f(h)}M{_f(x)},{_f(y)}l1.3,-{_f(h * 0.85)}" stroke="{col}" stroke-width=".9" opacity=".8"/>')
-                for _ in range(3 if i == 0 else 5):
-                    x, y = rnd.uniform(20, 108), rnd.uniform(14, 50)
-                    col = '#e4dcb0' if rnd.random() < 0.6 else '#d6c3d8'
-                    sh.body.append(f'<circle cx="{_f(x)}" cy="{_f(y)}" r=".9" fill="{col}" opacity=".85"/>')
-            elif kind == 'forest':
-                for _ in range(30):
-                    x, y = rnd.uniform(6, 122), rnd.uniform(4, 60)
-                    col = rnd.choice(['#7c7148', '#5b6f4b', '#86774c', '#4f6444'])
-                    sh.body.append(f'<ellipse cx="{_f(x)}" cy="{_f(y)}" rx="{_f(rnd.uniform(1.2, 2.6))}" ry="{_f(rnd.uniform(0.8, 1.4))}" fill="{col}" opacity=".75"/>')
-                for _ in range(4):
-                    x, y = rnd.uniform(20, 108), rnd.uniform(14, 50)
-                    sh.body.append(f'<ellipse cx="{_f(x)}" cy="{_f(y)}" rx="5" ry="3" fill="#56714c"/><ellipse cx="{_f(x - 1.5)}" cy="{_f(y - 1)}" rx="2.6" ry="1.6" fill="#6f8c61"/>')
-            else:  # rock
-                for _ in range(9 if i == 4 else 12):
-                    x, y = rnd.uniform(14, 114), rnd.uniform(10, 54)
-                    r = rnd.uniform(2.2, 6.5)
-                    sh.body.append(f'<ellipse cx="{_f(x + 1)}" cy="{_f(y + 1)}" rx="{_f(r)}" ry="{_f(r * 0.6)}" fill="#5a5c5c" opacity=".55"/>'
-                                   f'<ellipse cx="{_f(x)}" cy="{_f(y)}" rx="{_f(r)}" ry="{_f(r * 0.58)}" fill="#8e8f8b"/>'
-                                   f'<ellipse cx="{_f(x - r * 0.3)}" cy="{_f(y - r * 0.22)}" rx="{_f(r * 0.5)}" ry="{_f(r * 0.28)}" fill="#a8a9a3"/>')
-                for _ in range(8):
-                    x, y = rnd.uniform(14, 114), rnd.uniform(10, 54)
-                    sh.body.append(f'<path d="M{_f(x)},{_f(y)}l2,-2.5l1.5,2.5" stroke="#7a8c66" stroke-width=".9" fill="none"/>')
-        sh.body.append('</g></g>')
+    for style in range(STYLE_COUNT):
+        for i, kind in enumerate(biomes):
+            rnd = random.Random(1000 + i + style * 401)
+            x0, y0 = slot_origin(sh.name, style * len(biomes) + i)
+            sh.body.append(f'<g transform="translate({x0},{y0})"><g clip-path="{clip}">')
+            base = {'grass': PAL['grass'], 'forest': PAL['forest'], 'rock': PAL['rock'], 'water': PAL['water']}[kind]
+            if style:
+                targets = {'water': '#6397a8', 'grass': '#a1a768', 'forest': '#496b52', 'rock': '#a19580'}
+                base = mix(base, targets[kind], (style - 4) * 0.075)
+            sh.body.append(f'<polygon points="{diamond}" fill="{base}"/>')
+            if kind == 'water':
+                # Leave the shoreline and depth contrast to world-space lighting.
+                sh.body.append(f'<polygon points="{diamond}" fill="{sh.linear(shade(base, 1.015), shade(base, 0.98))}"/>')
+                for _ in range((5 if i % 2 else 4) if not style else 2 + style % 6):
+                    x, y = rnd.uniform(14, 100), rnd.uniform(14, 52)
+                    w = rnd.uniform(10, 22) if not style else rnd.uniform(7 + style, 15 + style * 2)
+                    sh.body.append(f'<path d="M{_f(x)},{_f(y)}q{_f(w / 4)},-2.2 {_f(w / 2)},0t{_f(w / 2)},0" fill="none" stroke="#8fb3c8" stroke-width="1.1" opacity=".34"/>')
+                for _ in range(5):
+                    x, y = rnd.uniform(20, 108), rnd.uniform(12, 52)
+                    sh.body.append(f'<path d="M{_f(x)},{_f(y)}h{_f(rnd.uniform(3, 6))}" stroke="#d6e6ee" stroke-width="1" opacity=".55"/>')
+            else:
+                light, dark = shade(base, 1.07), shade(base, 0.9)
+                for _ in range(16):
+                    x, y = rnd.uniform(0, 128), rnd.uniform(0, 64)
+                    col = light if rnd.random() < 0.5 else dark
+                    sh.body.append(f'<ellipse cx="{_f(x)}" cy="{_f(y)}" rx="{_f(rnd.uniform(6, 16))}" ry="{_f(rnd.uniform(3, 7))}" fill="{col}" opacity=".45"/>')
+                if kind == 'grass':
+                    for _ in range(26 if not style else 11 + style * 3):
+                        x, y = rnd.uniform(8, 120), rnd.uniform(6, 58)
+                        h = rnd.uniform(2, 3.6)
+                        col = '#6c8560' if rnd.random() < 0.6 else '#93a97f'
+                        sh.body.append(f'<path d="M{_f(x)},{_f(y)}l-1,-{_f(h)}M{_f(x)},{_f(y)}l1.3,-{_f(h * 0.85)}" stroke="{col}" stroke-width=".9" opacity=".8"/>')
+                    for _ in range(3 if i == 0 else 5):
+                        x, y = rnd.uniform(20, 108), rnd.uniform(14, 50)
+                        col = ('#e4dcb0', '#d6c3d8', '#f4d186', '#e2e4ca', '#a7bec0')[style % 5] if style else ('#e4dcb0' if rnd.random() < 0.6 else '#d6c3d8')
+                        sh.body.append(f'<circle cx="{_f(x)}" cy="{_f(y)}" r=".9" fill="{col}" opacity=".85"/>')
+                elif kind == 'forest':
+                    for _ in range(30):
+                        x, y = rnd.uniform(6, 122), rnd.uniform(4, 60)
+                        col = rnd.choice(['#7c7148', '#5b6f4b', '#86774c', '#4f6444'])
+                        sh.body.append(f'<ellipse cx="{_f(x)}" cy="{_f(y)}" rx="{_f(rnd.uniform(1.2, 2.6))}" ry="{_f(rnd.uniform(0.8, 1.4))}" fill="{col}" opacity=".75"/>')
+                    for _ in range(4):
+                        x, y = rnd.uniform(20, 108), rnd.uniform(14, 50)
+                        sh.body.append(f'<ellipse cx="{_f(x)}" cy="{_f(y)}" rx="5" ry="3" fill="#56714c"/><ellipse cx="{_f(x - 1.5)}" cy="{_f(y - 1)}" rx="2.6" ry="1.6" fill="#6f8c61"/>')
+                else:  # rock
+                    for _ in range((9 if i == 4 else 12) if not style else 5 + style):
+                        x, y = rnd.uniform(14, 114), rnd.uniform(10, 54)
+                        r = rnd.uniform(2.2, 6.5)
+                        sh.body.append(f'<ellipse cx="{_f(x + 1)}" cy="{_f(y + 1)}" rx="{_f(r)}" ry="{_f(r * 0.6)}" fill="#5a5c5c" opacity=".55"/>'
+                                       f'<ellipse cx="{_f(x)}" cy="{_f(y)}" rx="{_f(r)}" ry="{_f(r * 0.58)}" fill="#8e8f8b"/>'
+                                       f'<ellipse cx="{_f(x - r * 0.3)}" cy="{_f(y - r * 0.22)}" rx="{_f(r * 0.5)}" ry="{_f(r * 0.28)}" fill="#a8a9a3"/>')
+                    for _ in range(8):
+                        x, y = rnd.uniform(14, 114), rnd.uniform(10, 54)
+                        sh.body.append(f'<path d="M{_f(x)},{_f(y)}l2,-2.5l1.5,2.5" stroke="#7a8c66" stroke-width=".9" fill="none"/>')
+            sh.body.append('</g></g>')
     return sh.svg()
 
 
 # ------------------------------------------------------------------- roads --
 
-ROAD_HALF = {'local': 0.275, 'collector': 0.34, 'arterial': 0.41}
+ROAD_HALF = {'local': 0.275, 'collector': 0.34, 'arterial': 0.41, 'highway': 0.45}
+ROAD_MATERIALS = (
+    ('#3f454a', '#b9b1a5', '#d4cdc1'), ('#383e44', '#c5bcad', '#ddd6c5'),
+    ('#58585a', '#b2a28f', '#cfc0ad'), ('#44474a', '#959e7e', '#c8c6b1'),
+    ('#52606a', '#b7b8b1', '#dedfda'), ('#4a4644', '#ab8f79', '#c9b5a1'),
+    ('#545957', '#a5a99a', '#cdd4c6'), ('#343b42', '#a19f98', '#cac7bb'),
+    ('#514d48', '#c4ac92', '#dccebd'), ('#424b4d', '#a6ada1', '#cdd0c5'),
+)
+
 
 
 def _dash_segments(start: float, end: float, dash: float = 0.09, gap: float = 0.07) -> list[tuple[float, float]]:
@@ -924,111 +973,125 @@ def _dash_segments(start: float, end: float, dash: float = 0.09, gap: float = 0.
 def roads() -> str:
     sh = Sheet('roads')
     arms = {1: (0, -1), 2: (1, 0), 4: (0, 1), 8: (-1, 0)}
-    for row, cls in enumerate(('local', 'collector', 'arterial')):
-        h = ROAD_HALF[cls]
-        for mask in range(16):
-            c = Canvas(sh, mask * 128 + 64, row * 64 + 32)
-            sh.body.append(sh.slot(mask * 128, row * 64, 128, 64))
-            # sidewalk / verge
-            c.ground(-0.5, -0.5, 0.5, 0.5, PAL['sidewalk'])
-            for k in range(1, 4):
-                u = -0.5 + k * 0.25
-                c.line((u, -0.5, 0), (u, 0.5, 0), '#a59d91', 0.6, 0.55)
-                c.line((-0.5, u, 0), (0.5, u, 0), '#a59d91', 0.6, 0.55)
-            present = [b for b in (1, 2, 4, 8) if mask & b]
-            degree = len(present)
-            # asphalt
-            c.ground(-h, -h, h, h, PAL['asphalt'])
-            for b in present:
-                dx, dy = arms[b]
-                if dx:
-                    x0, x1 = (h, 0.5) if dx > 0 else (-0.5, -h)
-                    c.ground(x0, -h, x1, h, PAL['asphalt'])
-                else:
-                    y0, y1 = (h, 0.5) if dy > 0 else (-0.5, -h)
-                    c.ground(-h, y0, h, y1, PAL['asphalt'])
-            # subtle asphalt wear in the wheel paths
-            c.ground(-h * 0.85, -h * 0.85, h * 0.85, h * 0.85, '#474d52', 0.35)
-            # curbs: every asphalt boundary that is not a tile-edge cut
-            curb = '#d4cdc1'
-            segs: list[tuple[tuple[float, float], tuple[float, float]]] = []
-            # north side of centre square / north arm sides
-            if 1 in present:
-                segs += [((-h, -h), (-h, -0.5)), ((h, -h), (h, -0.5))]
-            else:
-                segs += [((-h, -h), (h, -h))]
-            if 4 in present:
-                segs += [((-h, h), (-h, 0.5)), ((h, h), (h, 0.5))]
-            else:
-                segs += [((-h, h), (h, h))]
-            if 2 in present:
-                segs += [((h, -h), (0.5, -h)), ((h, h), (0.5, h))]
-            else:
-                segs += [((h, -h), (h, h))]
-            if 8 in present:
-                segs += [((-h, -h), (-0.5, -h)), ((-h, h), (-0.5, h))]
-            else:
-                segs += [((-h, -h), (-h, h))]
-            for (ax, ay), (bx, by) in segs:
-                if (ax, ay) == (bx, by):
-                    continue
-                c.line((ax, ay, 0), (bx, by, 0), curb, 1.6, 0.95, 'butt')
-            # markings
-            intersection = degree >= 3
-            straight = mask in (5, 10)
-            if cls != 'local' or intersection:
+    for style in range(STYLE_COUNT):
+        for row, cls in enumerate(ROAD_HALF):
+            asphalt, sidewalk, curb = ROAD_MATERIALS[style]
+            h = ROAD_HALF[cls]
+            for mask in range(16):
+                x0, y0 = slot_origin(sh.name, (style * len(ROAD_HALF) + row) * 16 + mask)
+                c = Canvas(sh, x0 + 64, y0 + 32)
+                sh.body.append(sh.slot(x0, y0, 128, 64))
+                # sidewalk / verge
+                c.ground(-0.5, -0.5, 0.5, 0.5, sidewalk)
+                for k in range(1, 4):
+                    u = -0.5 + k * 0.25
+                    c.line((u, -0.5, 0), (u, 0.5, 0), '#a59d91', 0.6, 0.55)
+                    c.line((-0.5, u, 0), (0.5, u, 0), '#a59d91', 0.6, 0.55)
+                present = [b for b in (1, 2, 4, 8) if mask & b]
+                degree = len(present)
+                # asphalt
+                c.ground(-h, -h, h, h, asphalt)
                 for b in present:
                     dx, dy = arms[b]
-                    inner = h + 0.02 if intersection else 0.0
-                    if cls != 'local':
-                        if cls == 'collector':
-                            for s0, s1 in _dash_segments(0.5, inner):
-                                c.line((dx * s0, dy * s0, 0), (dx * s1, dy * s1, 0), PAL['lane_white'], 1.3, 0.85, 'butt')
-                        else:
-                            off = 0.018
-                            for sgn in (-1, 1):
-                                ox, oy = (0, sgn * off) if dx else (sgn * off, 0)
-                                c.line((dx * 0.5 + ox, dy * 0.5 + oy, 0), (dx * inner + ox, dy * inner + oy, 0), PAL['lane_yellow'], 1.1, 0.95, 'butt')
-                            lane_start = max(inner, h + 0.02) if not straight else inner
-                            for sgn in (-1, 1):
-                                ox, oy = (0, sgn * h / 2) if dx else (sgn * h / 2, 0)
-                                for s0, s1 in _dash_segments(0.5, lane_start):
-                                    c.line((dx * s0 + ox, dy * s0 + oy, 0), (dx * s1 + ox, dy * s1 + oy, 0), PAL['lane_white'], 1.0, 0.8, 'butt')
-                    if intersection:
-                        # crosswalk stripes just outside the junction box
-                        n = 7 if cls == 'local' else 9 if cls == 'collector' else 11
-                        for k in range(n):
-                            t0 = -h + 0.03 + (2 * h - 0.06) * k / n
-                            t1 = t0 + (2 * h - 0.06) / n * 0.55
-                            a0, a1 = h + 0.025, h + 0.095
-                            if dx:
-                                c.ground(dx * a0 if dx > 0 else dx * a1, t0, dx * a1 if dx > 0 else dx * a0, t1, '#e6e2d6', 0.85)
-                            else:
-                                c.ground(t0, dy * a0 if dy > 0 else dy * a1, t1, dy * a1 if dy > 0 else dy * a0, '#e6e2d6', 0.85)
-            # surface wear: patches, a manhole and curbside storm drains
-            rnd = random.Random(row * 97 + mask * 13)
-            for _ in range(2):
-                px, py = rnd.uniform(-h * 0.7, h * 0.7), rnd.uniform(-h * 0.7, h * 0.7)
-                c.ground(px - 0.05, py - 0.03, px + 0.03, py + 0.04, '#363b3f', 0.55)
-            mx, my = (h * 0.45, -h * 0.35) if mask % 2 else (-h * 0.35, h * 0.45)
-            sx, sy = c.P(mx, my)
-            c.emit(f'<ellipse cx="{_f(sx)}" cy="{_f(sy)}" rx="3.4" ry="1.7" fill="#2d3236" stroke="#575d61" stroke-width=".6"/>')
-            if degree:
-                b = present[0]
-                dx, dy = arms[b]
-                if dx:
-                    gx0, gx1 = sorted((dx * (h + 0.12), dx * (h + 0.18)))
-                    c.ground(gx0, h - 0.035, gx1, h - 0.005, '#24292c')
+                    if dx:
+                        x0, x1 = (h, 0.5) if dx > 0 else (-0.5, -h)
+                        c.ground(x0, -h, x1, h, asphalt)
+                    else:
+                        y0, y1 = (h, 0.5) if dy > 0 else (-0.5, -h)
+                        c.ground(-h, y0, h, y1, asphalt)
+                # subtle asphalt wear in the wheel paths
+                c.ground(-h * 0.85, -h * 0.85, h * 0.85, h * 0.85, '#474d52', 0.35)
+                if style:
+                    # Surface patches, inspection covers and utility cuts never
+                    # extend to the map-cell join or replace the lane markings.
+                    for patch in range(1 + style % 3):
+                        x, y = c.rnd.uniform(-h * .65, h * .38), c.rnd.uniform(-h * .65, h * .38)
+                        w = c.rnd.uniform(.06, .14)
+                        c.ground(x, y, x + w, y + .07, shade(asphalt, .77 + .025 * style), opacity=.72)
+                    if style in (2, 5, 8):
+                        c.line((-h * .8, h * .55, 0), (h * .8, h * .55, 0), '#a9a39a', .8, .5, dash='3 1')
+                    if style in (3, 6, 9):
+                        cx, cy = c.P(h * .63, -h * .55)
+                        c.emit(f'<ellipse cx="{_f(cx)}" cy="{_f(cy)}" rx="3.6" ry="1.8" fill="#333d40" stroke="#9fa6a4" stroke-width=".6"/>')
+                # curbs: every asphalt boundary that is not a tile-edge cut
+                segs: list[tuple[tuple[float, float], tuple[float, float]]] = []
+                # north side of centre square / north arm sides
+                if 1 in present:
+                    segs += [((-h, -h), (-h, -0.5)), ((h, -h), (h, -0.5))]
                 else:
-                    gy0, gy1 = sorted((dy * (h + 0.12), dy * (h + 0.18)))
-                    c.ground(h - 0.035, gy0, h - 0.005, gy1, '#24292c')
-            for _ in range(3):
-                px, py = rnd.uniform(-h, h), rnd.uniform(-h, h)
-                c.polyline([(px, py, 0), (px + rnd.uniform(-0.06, 0.06), py + rnd.uniform(-0.06, 0.06), 0),
-                            (px + rnd.uniform(-0.08, 0.08), py + rnd.uniform(-0.08, 0.08), 0)], '#2a2f33', 0.5, 0.5)
-            if degree == 0:
-                c.ground(-h * 0.4, -h * 0.4, h * 0.4, h * 0.4, '#4a5055')
-            sh.body.append('</g>')
+                    segs += [((-h, -h), (h, -h))]
+                if 4 in present:
+                    segs += [((-h, h), (-h, 0.5)), ((h, h), (h, 0.5))]
+                else:
+                    segs += [((-h, h), (h, h))]
+                if 2 in present:
+                    segs += [((h, -h), (0.5, -h)), ((h, h), (0.5, h))]
+                else:
+                    segs += [((h, -h), (h, h))]
+                if 8 in present:
+                    segs += [((-h, -h), (-0.5, -h)), ((-h, h), (-0.5, h))]
+                else:
+                    segs += [((-h, -h), (-h, h))]
+                for (ax, ay), (bx, by) in segs:
+                    if (ax, ay) == (bx, by):
+                        continue
+                    c.line((ax, ay, 0), (bx, by, 0), curb, 1.6, 0.95, 'butt')
+                # markings
+                intersection = degree >= 3
+                straight = mask in (5, 10)
+                if cls != 'local' or intersection:
+                    for b in present:
+                        dx, dy = arms[b]
+                        inner = h + 0.02 if intersection else 0.0
+                        if cls != 'local':
+                            if cls == 'collector':
+                                for s0, s1 in _dash_segments(0.5, inner):
+                                    c.line((dx * s0, dy * s0, 0), (dx * s1, dy * s1, 0), PAL['lane_white'], 1.3, 0.85, 'butt')
+                            else:
+                                off = 0.018
+                                for sgn in (-1, 1):
+                                    ox, oy = (0, sgn * off) if dx else (sgn * off, 0)
+                                    c.line((dx * 0.5 + ox, dy * 0.5 + oy, 0), (dx * inner + ox, dy * inner + oy, 0), PAL['lane_yellow'], 1.1, 0.95, 'butt')
+                                lane_start = max(inner, h + 0.02) if not straight else inner
+                                for sgn in (-1, 1):
+                                    ox, oy = (0, sgn * h / 2) if dx else (sgn * h / 2, 0)
+                                    for s0, s1 in _dash_segments(0.5, lane_start):
+                                        c.line((dx * s0 + ox, dy * s0 + oy, 0), (dx * s1 + ox, dy * s1 + oy, 0), PAL['lane_white'], 1.0, 0.8, 'butt')
+                        if intersection:
+                            # crosswalk stripes just outside the junction box
+                            n = 7 if cls == 'local' else 9 if cls == 'collector' else 11
+                            for k in range(n):
+                                t0 = -h + 0.03 + (2 * h - 0.06) * k / n
+                                t1 = t0 + (2 * h - 0.06) / n * 0.55
+                                a0, a1 = h + 0.025, h + 0.095
+                                if dx:
+                                    c.ground(dx * a0 if dx > 0 else dx * a1, t0, dx * a1 if dx > 0 else dx * a0, t1, '#e6e2d6', 0.85)
+                                else:
+                                    c.ground(t0, dy * a0 if dy > 0 else dy * a1, t1, dy * a1 if dy > 0 else dy * a0, '#e6e2d6', 0.85)
+                # surface wear: patches, a manhole and curbside storm drains
+                rnd = random.Random(row * 97 + mask * 13)
+                for _ in range(2):
+                    px, py = rnd.uniform(-h * 0.7, h * 0.7), rnd.uniform(-h * 0.7, h * 0.7)
+                    c.ground(px - 0.05, py - 0.03, px + 0.03, py + 0.04, '#363b3f', 0.55)
+                mx, my = (h * 0.45, -h * 0.35) if mask % 2 else (-h * 0.35, h * 0.45)
+                sx, sy = c.P(mx, my)
+                c.emit(f'<ellipse cx="{_f(sx)}" cy="{_f(sy)}" rx="3.4" ry="1.7" fill="#2d3236" stroke="#575d61" stroke-width=".6"/>')
+                if degree:
+                    b = present[0]
+                    dx, dy = arms[b]
+                    if dx:
+                        gx0, gx1 = sorted((dx * (h + 0.12), dx * (h + 0.18)))
+                        c.ground(gx0, h - 0.035, gx1, h - 0.005, '#24292c')
+                    else:
+                        gy0, gy1 = sorted((dy * (h + 0.12), dy * (h + 0.18)))
+                        c.ground(h - 0.035, gy0, h - 0.005, gy1, '#24292c')
+                for _ in range(3):
+                    px, py = rnd.uniform(-h, h), rnd.uniform(-h, h)
+                    c.polyline([(px, py, 0), (px + rnd.uniform(-0.06, 0.06), py + rnd.uniform(-0.06, 0.06), 0),
+                                (px + rnd.uniform(-0.08, 0.08), py + rnd.uniform(-0.08, 0.08), 0)], '#2a2f33', 0.5, 0.5)
+                if degree == 0:
+                    c.ground(-h * 0.4, -h * 0.4, h * 0.4, h * 0.4, '#4a5055')
+                sh.body.append('</g>')
     return sh.svg()
 
 
@@ -1674,30 +1737,223 @@ BUILDING_DRAWERS: dict[str, Callable[[Canvas], None]] = {
 STRUCTURE_ANCHOR = (64, 160)
 
 
-def _sprite_group(sh: Sheet, slot: int, width: int, draw: Callable[[Canvas], None], anchor: tuple[int, int] = STRUCTURE_ANCHOR,
-                  row_y: int = 0) -> None:
-    x = slot * width
-    sh.body.append(sh.slot(x, row_y, width, 192))
-    draw(Canvas(sh, x + anchor[0], row_y + anchor[1]))
+def _sprite_group(sh: Sheet, slot: int, draw: Callable[[Canvas], None]) -> None:
+    x, y = slot_origin(sh.name, slot)
+    sh.body.append(sh.slot(x, y, 128, 192))
+    draw(Canvas(sh, x + STRUCTURE_ANCHOR[0], y + STRUCTURE_ANCHOR[1]))
     sh.body.append('</g>')
+
+
+# Each recipe changes the massing, roof or facade rhythm in addition to materials.
+# All dimensions stay within the existing one-cell lots and height tiers.
+ARCHITECTURAL_PALETTES = (
+    ('#c78e73', '#6b5350', '#668293', '#eee1cd'),
+    ('#c7c5ad', '#596a62', '#66888d', '#f2e5ca'),
+    ('#b9afa1', '#4e6370', '#5686a0', '#b5d1cf'),
+    ('#a88067', '#704b42', '#485f6f', '#ecc298'),
+    ('#d3c7b7', '#756455', '#547987', '#8f5146'),
+    ('#8d9ba0', '#626870', '#608698', '#cee0e6'),
+    ('#d8ba88', '#706a57', '#637b84', '#8a694b'),
+    ('#b9a2a0', '#575364', '#68809b', '#e1c2b2'),
+    ('#92a796', '#576c68', '#65898b', '#dcd3ae'),
+)
+
+
+def _front_entry(c: Canvas, x: float, y: float, width: float, height: float,
+                 color: str, canopy: bool) -> None:
+    c.face_quad('L', y, x - width / 2, x + width / 2, 1, height, color)
+    c.ground(x - width * .55, y, x + width * .55, min(.47, y + .09), '#b5ac9b')
+    if canopy:
+        c.awning('L', y, x - width * .72, x + width * .72, height + 4, color, depth=.075)
+
+
+def _new_home(c: Canvas, intensity: str, family: int, style: int, walls: str,
+              roof: str, glass: str, trim: str) -> None:
+    c.surface(-.47, -.47, .47, .47, '#8b9e72' if intensity == 'low' else PAL['paving'])
+    if intensity == 'low':
+        # Cottage, long ranch and two-storey streetfront families, with
+        # alternating cross-gables, courtyard wings and covered porches.
+        x0, y0 = -.28 - .045 * family, -.35 + .035 * (style % 3)
+        x1, y1 = .22 + .025 * (style % 3), .18 + .05 * (family == 1)
+        h = 24 + 8 * family + 3 * (style % 3)
+        c.shadow(x0, y0, x1, y1, h)
+        c.box(x0, y0, x1, y1, 0, h, walls, material='siding' if style % 3 else 'brick')
+        c.windows('L', y1, x0, x1, 4, h, min(h - 4, 17), 3 + (family == 1), glass, .50, .56)
+        c.windows('R', x1, y0, y1, 5, h, 18, 2, glass)
+        pitch = (13, 24, 8)[style % 3] + family
+        if style in (3, 7):
+            c.hip(x0, y0, x1, y1, h, pitch, roof)
+        else:
+            (c.gable_x if style % 2 else c.gable_y)(x0, y0, x1, y1, h, pitch, roof, walls)
+        if style in (1, 4, 7):
+            c.box(x0 + .04, y0 + .06, x0 + .10, y0 + .12, h + pitch * .43, h + pitch + 5, trim, material='brick')
+        if style in (2, 5, 8):
+            c.box(-.21, y1, .09, y1 + .14, 0, h * .63, trim, material='siding')
+            c.gable_y(-.21, y1, .09, y1 + .14, h * .63, 8, roof, trim, eave=.012)
+            _front_entry(c, -.075, y1 + .14, .13, 13, glass, False)
+        else:
+            _front_entry(c, 0, y1, .105, 15, glass, True)
+        if style & 1:
+            c.tree(-.36, .36, .71 + family * .06, 'young', style * 7 + family)
+            c.hedge(.39, .15, .44, .44)
+        else:
+            c.mailbox(.38, .38)
+            c.shrub(.36, .25, .92, style, '#e7c483')
+        return
+
+    # Setback towers, rowhouse terraces and garden apartments share the lot,
+    # with different slab widths, window bays and placement of balconies.
+    x0, y0, x1, y1 = -.42, -.37, .40, .31
+    podium = 18 + 4 * family
+    h = (53 if intensity == 'medium' else 91) + 8 * family + 5 * (style % 4)
+    c.shadow(x0, y0, x1, y1, h)
+    c.box(x0, y0, x1, y1, 0, podium, shade(walls, .87), material='brick')
+    _front_entry(c, 0, y1, .16 + .03 * family, 16, glass, True)
+    inset = (.055, .11, .145)[(family + style) % 3]
+    x0, y0, x1, y1 = x0 + inset, y0 + .05, x1 - inset, y1 - (.06 if style % 2 else .12)
+    if intensity == 'high' and style in (3, 6, 9):
+        # Three podium-and-point-tower designs with a planted setback.
+        c.flat_roof(x0, y0, x1, y1, podium, '#7b916b')
+        x0, y0, x1, y1 = x0 + .075, y0 + .025, x1 - .13 + family * .035, y1 - .08
+        c.planter(.35, .35)
+    step = h - 17 if intensity == 'high' and style in (2, 5, 8) else h
+    c.box(x0, y0, x1, y1, podium, step, walls, material='brick' if style % 2 else 'panel')
+    bays = 3 + family + style % 2
+    c.windows('L', y1, x0, x1, podium, step, 14, bays, glass, .62, .58)
+    c.windows('R', x1, y0, y1, podium, step, 14, 3 + style % 3, glass)
+    if style in (1, 4, 7):
+        for z in range(podium + 6, h - 5, 14):
+            c.box(x0 + .035, y1, x1 - .035, y1 + .065, z, z + 1.9, trim, outline=.12)
+            c.line((x0 + .035, y1 + .065, z + 5), (x1 - .035, y1 + .065, z + 5), '#788d95', .8)
+    if step < h:
+        c.flat_roof(x0, y0, x1, y1, step, '#758c6a')
+        c.box(x0 + .04, y0 + .03, x1 - .10, y1 - .11, step, h, trim, material='panel')
+        c.windows('L', y1 - .11, x0 + .04, x1 - .10, step, h, 15, max(2, bays - 2), glass)
+    elif style in (3, 6, 9) and intensity == 'medium':
+        c.gable_x(x0, y0, x1, y1, h, 13, roof, walls)
+    else:
+        c.flat_roof(x0, y0, x1, y1, h, roof)
+        if style % 2:
+            c.box(x0 + .06, y0 + .05, x0 + .19, y0 + .19, h, h + 6, trim, material='panel')
+    c.planter(.39, .34)
+
+
+def _new_commercial(c: Canvas, intensity: str, family: int, style: int,
+                    walls: str, roof: str, glass: str, trim: str) -> None:
+    c.surface(-.47, -.47, .47, .47, PAL['paving'])
+    x0, y0, x1, y1 = -.42, -.40, .38, .28 + .04 * (style % 3)
+    podium = 19 + family * 5 + style % 3 * 3
+    h = {'low': podium, 'medium': 57 + family * 10, 'high': 91 + family * 12}[intensity]
+    h += 0 if intensity == 'low' else style % 4 * 4
+    c.shadow(x0, y0, x1, y1, h)
+    c.box(x0, y0, x1, y1, 0, podium, shade(walls, .91), material='stone')
+    c.windows('L', y1, x0, x1, 2, podium - 3, podium - 5, 3 + family, glass, .78, .65)
+    c.face_quad('L', y1, x0 + .04, x1 - .04, podium - 6, podium - 2, trim)
+    c.awning('L', y1, x0 + .04, x1 - .04, podium - 8, roof, depth=.065)
+    if intensity == 'low':
+        # Deep retail strip, corner café and small office share distinct
+        # frontage depths and either a parapet, pitched roof or monitor.
+        if style in (1, 5, 8):
+            c.gable_x(x0, y0, x1, y1, podium, 7 + family * 3, roof, walls)
+        else:
+            c.flat_roof(x0, y0, x1, y1, podium, roof)
+            c.box(x0 + .1, y0 + .07, x0 + .31, y0 + .16, podium, podium + 4, trim)
+    elif intensity == 'high' and style in (1, 7):
+        # Rounded curtain-wall towers frame a rooftop terrace.
+        c.flat_roof(x0, y0, x1, y1, podium, '#899876')
+        radius = .18 + .018 * family
+        tower_x = .035 if style == 1 else -.065
+        c.cylinder(tower_x, -.06, radius, podium, h, shade(glass, 1.05), top=trim,
+                   bands=[(z, z + 2.3, shade(glass, .63)) for z in range(5, h - podium - 3, 8)])
+        c.cylinder(tower_x, -.06, radius * .71, h, h + 5, walls, top=roof)
+    else:
+        inset = (.018, .082, .128)[(style + family) % 3]
+        x0, y0, x1, y1 = x0 + inset, y0 + .04, x1 - inset, y1 - .065
+        step = h - (19 if intensity == 'high' and style in (2, 5, 8) else 0)
+        c.box(x0, y0, x1, y1, podium, step, walls, material='panel')
+        c.windows('L', y1, x0, x1, podium, step, 12, 4 + style % 3, glass, .80, .72)
+        c.windows('R', x1, y0, y1, podium, step, 12, 3 + family, glass, .72, .68)
+        c.flat_roof(x0, y0, x1, y1, step, roof)
+        if step < h:
+            c.box(x0 + .065, y0 + .06, x1 - .09, y1 - .13, step, h, shade(walls, 1.10))
+            c.windows('L', y1 - .13, x0 + .065, x1 - .09, step, h, 17, 4, glass, .8, .6)
+        elif style in (4, 7, 9):
+            c.box(x0 + .055, y0 + .045, x0 + .22, y0 + .13, h, h + 5, trim)
+    c.lamp(.43, .38, 22)
+    c.planter(-.31, .42)
+
+
+def _new_industrial(c: Canvas, intensity: str, family: int, style: int,
+                    walls: str, roof: str, glass: str, trim: str) -> None:
+    c.surface(-.47, -.47, .47, .47, '#a3a095')
+    x0, y0, x1, y1 = -.41, -.40, .34 - .025 * (style % 3), .19 + .04 * family
+    h = {'low': 19, 'medium': 36, 'high': 60}[intensity] + family * 6 + style % 3 * 3
+    c.shadow(x0, y0, x1, y1, h)
+    c.box(x0, y0, x1, y1, 0, h, walls, material='panel')
+    _corrugate(c, 'R', x1, y0, y1, 0, h, walls, 12 + style)
+    pitch = 8 + style % 3 * 4
+    if style in (1, 5, 9):
+        c.gable_x(x0, y0, x1, y1, h, pitch, roof, walls)
+    elif style in (2, 4, 8):
+        middle = (x0 + x1) / 2
+        for left, right in ((x0, middle), (middle, x1)):
+            c.gable_y(left, y0, right, y1, h, pitch, roof, walls, eave=.012)
+    else:
+        c.flat_roof(x0, y0, x1, y1, h, roof)
+        for k in range(2 + family):
+            x = x0 + .08 + k * .13
+            c.box(x, -.25, x + .08, -.13, h, h + 4, glass, top=shade(glass, 1.25))
+    doors = 2 + family
+    for k in range(doors):
+        x = x0 + (x1 - x0) * (k + .55) / doors
+        _front_entry(c, x, y1, .105, min(21, h - 2), '#4a5358', False)
+        c.face_line('L', y1, x - .055, x + .055, 9, 9, '#a4abad', .9)
+    if intensity == 'high' and style % 2:
+        top = h + 22 + style % 3 * 4
+        c.cylinder(.34, -.34, .055, 0, top, walls, bands=[(top - 7, top - 4, '#ab5549')])
+        c.cylinder(.36, -.13, .08, 0, h * .70, trim)
+    elif intensity == 'high' and style in (2, 6, 8):
+        c.cylinder(.32, -.30, .065, 0, h * .87, trim, bands=[(9, 11, roof), (29, 31, roof)])
+        c.cylinder(.36, -.09, .09, 0, h * .56, walls, top=roof)
+        c.line((.32, -.30, h * .60), (.36, -.09, h * .56), '#717d7e', 2.3)
+    elif intensity != 'low':
+        c.box(.22, -.17, .43, .04, 0, 17 + style % 4 * 3, trim, material='panel')
+    if style % 3 == 0:
+        c.car(.03, .38, 0, trim, 'box_truck')
+    else:
+        c.pallets(-.31 + .12 * (style % 4), .39, 2 + family)
+
+
+def _new_building(c: Canvas, zone: str, intensity: str, family: int, style: int) -> None:
+    palette = ARCHITECTURAL_PALETTES[(style - 1 + family * 2) % len(ARCHITECTURAL_PALETTES)]
+    drawer = {'residential': _new_home, 'commercial': _new_commercial, 'industrial': _new_industrial}[zone]
+    drawer(c, intensity, family, style, *palette)
 
 
 def buildings() -> str:
     sh = Sheet('buildings')
-    for i, (key, _, _) in enumerate(BUILDINGS):
-        _sprite_group(sh, i, 128, lambda c, k=key: (BUILDING_DRAWERS[k](c), _dress(k, c)))
+    for style in range(STYLE_COUNT):
+        for i, (key, zone, intensity) in enumerate(BUILDINGS):
+            def draw(c: Canvas) -> None:
+                if style:
+                    _new_building(c, zone, intensity, i % 3, style)
+                else:
+                    BUILDING_DRAWERS[key](c)
+                    _dress(key, c)
+            _sprite_group(sh, style * len(BUILDINGS) + i, draw)
     return sh.svg()
 
 
 # ------------------------------------------------------------ construction --
 
-def _construction(c: Canvas, intensity: str, stage: str) -> None:
+def _construction(c: Canvas, intensity: str, stage: str, style: int) -> None:
     height = {'low': 40, 'medium': 76, 'high': 124}[intensity]
     floor_h = {'low': 20, 'medium': 19, 'high': 15.5}[intensity]
-    ext = {'low': 0.26, 'medium': 0.34, 'high': 0.3}[intensity]
+    ext = {'low': 0.26, 'medium': 0.34, 'high': 0.3}[intensity] + (style % 3) * .018
     x0, y0, x1, y1 = -ext, -ext, ext, ext
-    _lot(c, PAL['dirt'])
-    rnd = random.Random(len(intensity) * 13 + len(stage))
+    soil = PAL['dirt'] if style == 0 else mix(PAL['dirt'], '#80685b', style * .075)
+    _lot(c, soil)
+    rnd = random.Random(len(intensity) * 13 + len(stage) + style * 643)
     for _ in range(18):
         px, py = rnd.uniform(-0.44, 0.44), rnd.uniform(-0.44, 0.44)
         cx, cy = c.P(px, py)
@@ -1707,8 +1963,8 @@ def _construction(c: Canvas, intensity: str, stage: str) -> None:
     c.fence(fence_back, 7, '#6f777a', 0.06)
     crane = intensity != 'low' and stage in ('structure', 'facade')
     if crane:
-        mx, my = 0.42, -0.42
-        top = min(height + 22, 136)
+        mx, my = 0.42 - .018 * (style % 3), -0.42 + .04 * (style // 3)
+        top = min(height + 22, 136) - 5 * (style % 3)
         c.box(mx - 0.025, my - 0.025, mx + 0.025, my + 0.025, 0, top, PAL['safety_yellow'], outline=0.3)
         for k in range(int(top // 8)):
             c.line((mx + 0.025, my - 0.025, k * 8), (mx + 0.025, my + 0.025, k * 8 + 8), '#8f6f24', 0.6)
@@ -1773,15 +2029,25 @@ def _construction(c: Canvas, intensity: str, stage: str) -> None:
                     u = -ext + 2 * ext * k / 5
                     c.face_line(face, plane, u, u, 0, zt, '#8a8f8f', 0.8, 0.85)
             c.box(x0 + 0.05, y0 + 0.05, x0 + 0.15, y0 + 0.15, 4 + floors * floor_h, 4 + floors * floor_h + 6, '#a7aba9')
+    if style:
+        # Show different staging layouts as the same site advances.
+        side = -.38 + (style % 3) * .14
+        if style in (1, 4, 7):
+            c.pallets(side, .38, 2 + style % 3)
+        elif style in (2, 5, 8):
+            c.barrels(side, .39, 2 + style % 4)
+        else:
+            c.box(side, .34, side + .13, .46, 0, 14, '#96a7a0', top='#ccd2c5')
     c.fence(fence_front, 7, '#6f777a', 0.06)
 
 
 def construction() -> str:
     sh = Sheet('construction')
     stages = ['site', 'foundation', 'structure', 'facade']
-    for li, intensity in enumerate(('low', 'medium', 'high')):
-        for si, stage in enumerate(stages):
-            _sprite_group(sh, li * 4 + si, 128, lambda c, i=intensity, s=stage: _construction(c, i, s))
+    for style in range(STYLE_COUNT):
+        for li, intensity in enumerate(('low', 'medium', 'high')):
+            for si, stage in enumerate(stages):
+                _sprite_group(sh, style * 12 + li * 4 + si, lambda c: _construction(c, intensity, stage, style))
     return sh.svg()
 
 
@@ -2026,11 +2292,53 @@ def civic_rail_yard(c: Canvas) -> None:
         c.emit(f'<circle cx="{_f(sx + 2)}" cy="{_f(sy)}" r="1.4" fill="{colr}"/>')
 
 
+def _civic_variant(c: Canvas, draw: Callable[[Canvas], None], role: int, style: int) -> None:
+    c.height_scale = 1.0 if not style else .86 + .035 * ((style + role) % 5)
+    draw(c)
+    c.height_scale = 1.0
+    if not style:
+        return
+    x = -.39 + (style % 3) * .23
+    accent = ARCHITECTURAL_PALETTES[style - 1][3]
+    if role in (0, 1, 2, 6):
+        # Public-safety campuses vary their parking courts and small service
+        # bays while the apparatus, hose towers and medical crosses stay clear.
+        c.surface(x, .34, x + .18, .46, '#a7aaa1')
+        if style % 3 == 0:
+            c.box(x, .35, x + .135, .45, 0, 14 + 3 * (style // 3), accent, material='panel')
+        elif style % 3 == 1:
+            c.car(x + .05, .39, 0, accent, 'sedan')
+        else:
+            c.bollards(x, .44, x + .21, .44, 4)
+            c.lamp(x + .16, .37, 17 + style)
+    elif role == 3:
+        if style % 2:
+            c.tree(x, .40, .8 + .04 * style, 'round', 45 + style)
+            c.bench(x + .10, .43)
+        else:
+            c.fence([(x, .32), (x + .25, .32), (x + .25, .45)], 8, '#718175')
+            c.planter(x + .12, .41)
+    elif role in (4, 5):
+        if style % 2:
+            c.pallets(x, .42, 2 + style % 3)
+        else:
+            c.dumpster(x, .41, accent)
+            c.barrels(x + .15, .38, 2)
+    else:
+        if style % 2:
+            c.box(x, .34, x + .19, .45, 0, 15 + style, '#919f9f', top=accent)
+        else:
+            c.car(x, .38, 0, accent, 'delivery_van')
+            c.lamp(x + .18, .41, 18)
+
+
 def civic() -> str:
     sh = Sheet('civic')
-    for i, draw in enumerate((civic_fire, civic_police, civic_clinic, civic_school, civic_landfill, civic_recycling, civic_hospital,
-                              civic_bus_depot, civic_rail_yard)):
-        _sprite_group(sh, i, 128, draw)
+    drawers = (civic_fire, civic_police, civic_clinic, civic_school, civic_landfill, civic_recycling, civic_hospital,
+               civic_bus_depot, civic_rail_yard)
+    for style in range(STYLE_COUNT):
+        for i, draw in enumerate(drawers):
+            _sprite_group(sh, style * len(drawers) + i, lambda c: _civic_variant(c, draw, i, style))
     return sh.svg()
 
 
@@ -2197,10 +2505,42 @@ def transport_crash_severe(c: Canvas) -> None:
 TRANSPORT_SPRITES = (transport_signal, transport_stop, transport_crash_minor, transport_crash_severe)
 
 
+def _utility_variant(c: Canvas, draw: Callable[[Canvas], None], role: int, style: int) -> None:
+    c.height_scale = 1.0 if not style else .80 + .035 * (style % 6)
+    draw(c)
+    c.height_scale = 1.0
+    if not style:
+        return
+    x = -.32 + (style % 3) * .23
+    if role < 3:
+        # Distinguish tanks, service equipment and transfer yards at lot scale.
+        if role == 1:
+            for i in range(1 + style % 3):
+                c.cylinder(x + .09 * i, .35 - .045 * i, .043, 0, 9 + style * 2, '#9db8be')
+        elif role == 0:
+            tint = ('#9c9a86', '#a68b73', '#718b91')[style % 3]
+            c.box(x, .30, x + .13, .43, 0, 10 + style, tint)
+            c.fence([(x - .05, .31), (x - .05, .46), (x + .18, .46)], 6, '#8e9189')
+        else:
+            c.pallets(x, .40, 1 + style % 4)
+            c.dumpster(x + .16, .33, '#a79770' if style & 1 else '#72896e')
+    elif role < 5:
+        # Small roadside accessories preserve the control's silhouette.
+        if style % 3 == 0:
+            c.box(.27, .28, .42, .38, 0, 7 + style % 5, '#7a8888')
+        else:
+            c.bollards(.29, -.10 + style * .055, .44, -.10 + style * .055, 1 + style % 3)
+    else:
+        for i in range(1 + style % 3):
+            _cone(c, x + i * .11, .32 + i * .045, 7 + style % 4)
+
+
 def utilities() -> str:
     sh = Sheet('utilities')
-    for i, draw in enumerate((utility_power, utility_water, utility_landfill, *TRANSPORT_SPRITES)):
-        _sprite_group(sh, i, 128, draw)
+    drawers = (utility_power, utility_water, utility_landfill, *TRANSPORT_SPRITES)
+    for style in range(STYLE_COUNT):
+        for i, draw in enumerate(drawers):
+            _sprite_group(sh, style * len(drawers) + i, lambda c: _utility_variant(c, draw, i, style))
     return sh.svg()
 
 
@@ -2210,18 +2550,32 @@ def vegetation() -> str:
     sh = Sheet('vegetation')
     specs = [('young', 0.9, 1), ('young', 1.0, 2), ('round', 1.2, 3), ('autumn', 1.2, 4),
              ('oak', 1.55, 5), ('conifer', 1.45, 6), ('oak', 1.7, 7), (None, 1.5, 8), ('flower', 1.4, 9)]
-    for i, (kind, size, seed) in enumerate(specs):
-        c = Canvas(sh, i * 96 + 48, 144)
-        sh.body.append(sh.slot(i * 96, 0, 96, 160))
-        if kind is None:
-            c.shrub(-0.02, 0.0, size, seed)
-            c.shrub(0.1, -0.04, size * 0.7, seed + 10)
-        elif kind == 'flower':
-            c.shrub(0.0, 0.0, size, seed, '#e3c86a')
-            c.shrub(-0.1, 0.03, size * 0.65, seed + 3, '#d78ea0')
-        else:
-            c.tree(0, 0, size, kind, seed)
-        sh.body.append('</g>')
+    for style in range(STYLE_COUNT):
+        for i, (kind, size, seed) in enumerate(specs):
+            x, y = slot_origin(sh.name, style * len(specs) + i)
+            c = Canvas(sh, x + 48, y + 144)
+            sh.body.append(sh.slot(x, y, 96, 160))
+            seed += 13 * style
+            if style:
+                size *= .84 + .065 * (style % 5)
+            if kind is None or kind == 'flower':
+                blossom = (None, '#e3c86a', '#d78ea0', '#f0d3a6', '#aab4d0')[style % 5]
+                if not style and kind == 'flower':
+                    blossom = '#e3c86a'
+                c.shrub(-.02, 0, size, seed, blossom)
+                c.shrub(.1 - .04 * (style % 3), -.04, size * .65, seed + 10, '#d78ea0' if kind == 'flower' else blossom)
+                if style in (3, 6, 9):
+                    c.shrub(-.22, .08, size * .48, seed + 30, '#e7d8ae')
+            else:
+                if style and kind != 'young':
+                    species = ('oak', 'conifer', 'autumn', 'round') if kind in ('oak', 'conifer') else ('round', 'autumn', 'oak')
+                    kind = species[(i + style) % len(species)]
+                c.tree(0, 0, size, kind, seed)
+                if style in (1, 4, 7):
+                    c.shrub(.16, .13, size * .43, seed + 12)
+                if style in (3, 6, 9) and kind in ('oak', 'conifer'):
+                    c.tree(-.16, -.10, size * .52, 'young', seed + 2)
+            sh.body.append('</g>')
     return sh.svg()
 
 
@@ -2232,15 +2586,24 @@ VEHICLE_FAMILIES = [('sedan', '#d8d8d5'), ('suv', '#6f8a6b'), ('delivery_van', '
                     ('fire_engine', '#b23f37'), ('police', '#273a57'), ('ambulance', '#eceae4'), ('garbage_truck', '#5f8a5e')]
 
 
+VEHICLE_PAINT = ('#e4e1d8', '#617c90', '#546b5e', '#954f49', '#637178',
+                 '#b29166', '#b9c0c2', '#6e626f', '#414b53', '#a5855f')
+
+
 def vehicles() -> str:
     sh = Sheet('vehicles')
-    for fi, (family, color) in enumerate(VEHICLE_FAMILIES):
-        for orientation in range(4):
-            slot = fi * 4 + orientation
-            c = Canvas(sh, slot * 80 + 40, 43)
-            sh.body.append(sh.slot(slot * 80, 0, 80, 64))
-            draw_vehicle(c, 0.0, 0.0, orientation, family, color)
-            sh.body.append('</g>')
+    for style in range(STYLE_COUNT):
+        for fi, (family, color) in enumerate(VEHICLE_FAMILIES):
+            if style:
+                paint = VEHICLE_PAINT[(style + fi * 3) % len(VEHICLE_PAINT)]
+                color = paint if fi < 5 else mix(color, paint, .18 + .06 * (style % 4))
+            for orientation in range(4):
+                slot = (style * len(VEHICLE_FAMILIES) + fi) * 4 + orientation
+                x, y = slot_origin(sh.name, slot)
+                c = Canvas(sh, x + 40, y + 43)
+                sh.body.append(sh.slot(x, y, 80, 64))
+                draw_vehicle(c, 0.0, 0.0, orientation, family, color, style=style)
+                sh.body.append('</g>')
     return sh.svg()
 
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import mimetypes
+from collections import defaultdict
 import pathlib
 from io import BytesIO
 from urllib.parse import urlparse
@@ -50,6 +52,38 @@ def assert_screenshot_has_variance(png: bytes, scene: str) -> None:
     assert len(colors) > 20, (scene, "insufficient color variation", len(colors))
 
 
+def assert_atlases_match_catalog(page) -> None:
+    manifest = page.evaluate("""async () => {
+      const { PASS_A_ASSET_MANIFEST } = await import('http://civic.test/src/rendering/assets/PassAAssetManifest.js');
+      return PASS_A_ASSET_MANIFEST;
+    }""")
+    entries_by_atlas = defaultdict(list)
+    for entry in manifest["entries"]:
+        entries_by_atlas[entry["atlasId"]].append(entry)
+
+    for atlas in manifest["atlases"]:
+        name = atlas["atlasId"]
+        with Image.open(DIST / "assets" / "atlases" / f"{name}.png") as source:
+            image = source.convert("RGBA")
+        assert image.size == (atlas["width"], atlas["height"]), (name, image.size)
+        looks = {}
+        for entry in entries_by_atlas[name]:
+            rect = entry["sourceRect"]
+            x, y, width, height = (rect[key] for key in ("x", "y", "width", "height"))
+            tile = image.crop((x, y, x + width, y + height))
+            assert tile.getchannel("A").getbbox(), (name, entry["assetId"], "transparent sprite")
+            if entry["orientation"] != 0:
+                continue
+            # Compare canonical views at world zoom 1, composited against the
+            # same ground so transparent RGB padding cannot distinguish looks.
+            tile = tile.resize((width // 2, height // 2), Image.Resampling.LANCZOS)
+            proof = Image.new("RGBA", tile.size, "#778766")
+            proof.alpha_composite(tile)
+            digest = hashlib.sha256(proof.tobytes()).digest()
+            assert digest not in looks, (name, entry["assetId"], looks.get(digest), "duplicate appearance")
+            looks[digest] = entry["assetId"]
+
+
 def center_on(page, x: int, y: int) -> None:
     page.evaluate(
         """([x,y]) => {
@@ -86,6 +120,7 @@ def main() -> None:
         page.route("http://civic.test/**", route_asset)
         page.set_content(html, wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
+        assert_atlases_match_catalog(page)
 
         page.evaluate("""
         async () => {
