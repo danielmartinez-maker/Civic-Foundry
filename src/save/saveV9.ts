@@ -341,8 +341,9 @@ export function hydrateCoreV10(input: unknown): SimulationCore {
  * old save instead of rejecting it as corrupt: active incidents whose
  * segment or lane has been demolished are ended at the snapshot tick (they
  * stay in history), while ended incidents are kept as-is even when the road
- * they named is gone, and last stepped ticks for demolished junctions are
- * dropped.
+ * they named is gone, last stepped ticks for demolished junctions are
+ * dropped, and dynamic routing record/blocked keys for carriageways and
+ * movements that no longer exist are pruned (cost epoch preserved).
  */
 function pruneStaleTransportationSaveState(
   core: SimulationCore,
@@ -350,6 +351,8 @@ function pruneStaleTransportationSaveState(
 ): TransportationSaveStateV10 {
   const network = core.transportation3R.networkSnapshot();
   const junctionIds = new Set(network.junctions.map((item) => item.id));
+  const carriagewayIds = new Set(network.carriageways.map((item) => item.id));
+  const movementIds = new Set(network.movements.map((item) => item.id));
   const segmentIds = new Set(network.segments.map((item) => item.id));
   const laneIds = new Set(network.lanes.map((item) => item.id));
   const incidents = endActiveIncidentsWithMissingReferences(
@@ -364,6 +367,28 @@ function pruneStaleTransportationSaveState(
   const lastSteppedTicks = state.intersections.lastSteppedTicks.filter((item) =>
     junctionIds.has(item.junctionId),
   );
+  const filterRoutingRecord = (record: Readonly<Record<string, number>>) => {
+    const entries = Object.entries(record).filter(([id]) => carriagewayIds.has(id));
+    return {
+      record: Object.freeze(Object.fromEntries(entries)),
+      changed: entries.length !== Object.keys(record).length,
+    };
+  };
+  const travel = filterRoutingRecord(state.dynamicRouting.state.travelTimeTicksByCarriageway);
+  const congestion = filterRoutingRecord(state.dynamicRouting.state.congestionPenaltyTicksByCarriageway);
+  const incidentPenalty = filterRoutingRecord(state.dynamicRouting.state.incidentPenaltyTicksByCarriageway);
+  const blockedCarriagewayIds = state.dynamicRouting.state.blockedCarriagewayIds.filter((id) =>
+    carriagewayIds.has(id),
+  );
+  const blockedMovementIds = state.dynamicRouting.state.blockedMovementIds.filter((id) =>
+    movementIds.has(id),
+  );
+  const dynamicRoutingChanged =
+    travel.changed ||
+    congestion.changed ||
+    incidentPenalty.changed ||
+    blockedCarriagewayIds.length !== state.dynamicRouting.state.blockedCarriagewayIds.length ||
+    blockedMovementIds.length !== state.dynamicRouting.state.blockedMovementIds.length;
   return Object.freeze({
     intersections:
       lastSteppedTicks.length === state.intersections.lastSteppedTicks.length
@@ -372,7 +397,19 @@ function pruneStaleTransportationSaveState(
             ...state.intersections,
             lastSteppedTicks: Object.freeze(lastSteppedTicks),
           }),
-    dynamicRouting: state.dynamicRouting,
+    dynamicRouting: dynamicRoutingChanged
+      ? Object.freeze({
+          costEpoch: state.dynamicRouting.costEpoch,
+          state: Object.freeze({
+            ...state.dynamicRouting.state,
+            travelTimeTicksByCarriageway: travel.record,
+            congestionPenaltyTicksByCarriageway: congestion.record,
+            incidentPenaltyTicksByCarriageway: incidentPenalty.record,
+            blockedCarriagewayIds: Object.freeze(blockedCarriagewayIds),
+            blockedMovementIds: Object.freeze(blockedMovementIds),
+          }),
+        })
+      : state.dynamicRouting,
     incidents: incidentsChanged
       ? Object.freeze({ currentTick: state.incidents.currentTick, incidents })
       : state.incidents,

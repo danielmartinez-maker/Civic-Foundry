@@ -1429,6 +1429,7 @@ export class Transportation3RRuntime {
     | { topologyRevision: number; junctions: readonly JunctionMarker[] }
     | undefined;
   private costBlockedKey = "";
+  private costCarriagewayKey = "";
   private costFingerprintRevision = -1;
   private topology: RoutingTopology | undefined;
   private currentSnapshot: TransportNetworkSnapshot | undefined;
@@ -1527,11 +1528,20 @@ export class Transportation3RRuntime {
     }
 
     const blockedKey = blockedCarriagewayIds.join(",");
+    // Carriageway identity is part of the fingerprint: an equal-cost topology
+    // swap (same count and values, different ids) must rebuild routing state
+    // instead of keeping keys for carriageways that no longer exist. An
+    // unchanged network produces the same key and still hits the fast path,
+    // leaving routing state and routes bit-identical.
+    const carriagewayKey = carriageways
+      .map((carriageway) => carriageway.id)
+      .join(",");
     const previous = this.costValues;
     if (
       previous !== undefined &&
       previous.length === values.length &&
       blockedKey === this.costBlockedKey &&
+      carriagewayKey === this.costCarriagewayKey &&
       this.dynamicRouting.stateRevision === this.costFingerprintRevision &&
       previous.every((value, index) => value === values[index])
     )
@@ -1555,6 +1565,7 @@ export class Transportation3RRuntime {
     });
     this.costValues = values;
     this.costBlockedKey = blockedKey;
+    this.costCarriagewayKey = carriagewayKey;
     this.costFingerprintRevision = this.dynamicRouting.stateRevision;
     return epoch;
   }

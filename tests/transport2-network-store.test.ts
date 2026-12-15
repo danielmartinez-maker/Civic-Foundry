@@ -477,6 +477,62 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "lastSteppedTicks must not keep the removed junction",
     );
   });
+
+  test("an equal-cost road swap between updateCosts calls replaces stale dynamic routing keys", () => {
+    const roads = new RoadSystem(grid(7, 5));
+    const treasury = new TreasurySystem(100_000);
+    assert.equal(roads.placePath([{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }], "local", treasury).ok, true);
+    const graph = new TransportationGraph();
+    const runtime = new Transportation3RRuntime();
+    runtime.refreshNetwork(roads, graph);
+    runtime.updateCosts(graph, [], 10);
+    const beforeKeys = Object.keys(runtime.dynamicRouting.snapshot().state.travelTimeTicksByCarriageway).sort();
+    assert.ok(beforeKeys.length > 0);
+    const routeBefore = runtime.findLegacyRoute(graph, "n:1,2", "n:3,2", {
+      permissions: VEHICLE_PERMISSION.privateCar,
+      destinationAccessible: true,
+    });
+    assert.ok(routeBefore);
+
+    // Demolish the road and rebuild an identical one elsewhere, so carriageway
+    // count and every cost value stay the same but carriageway ids change.
+    for (const cell of [{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }]) roads.remove(cell.x, cell.y);
+    assert.equal(roads.placePath([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }], "local", treasury).ok, true);
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    runtime.updateCosts(graph, [], 10);
+
+    const currentCarriagewayIds = new Set(runtime.networkSnapshot().carriageways.map((carriageway) => carriageway.id));
+    const currentMovementIds = new Set(runtime.networkSnapshot().movements.map((movement) => movement.id));
+    const state = runtime.dynamicRouting.snapshot().state;
+    for (const record of [
+      state.travelTimeTicksByCarriageway,
+      state.congestionPenaltyTicksByCarriageway,
+      state.incidentPenaltyTicksByCarriageway,
+    ]) {
+      for (const key of Object.keys(record))
+        assert.ok(currentCarriagewayIds.has(key), `dynamic routing key ${key} must exist in the rebuilt network`);
+    }
+    for (const key of beforeKeys)
+      assert.equal(currentCarriagewayIds.has(key), false, `removed carriageway ${key} must not survive the swap`);
+    assert.ok(state.blockedCarriagewayIds.every((id) => currentCarriagewayIds.has(id)));
+    assert.ok(state.blockedMovementIds.every((id) => currentMovementIds.has(id)));
+
+    const routeOptions = {
+      permissions: VEHICLE_PERMISSION.privateCar,
+      destinationAccessible: true,
+    };
+    const routeAfter = runtime.findLegacyRoute(graph, "n:1,1", "n:3,1", routeOptions);
+    assert.ok(routeAfter);
+    assert.deepEqual(routeAfter.nodeIds, ["n:1,1", "n:2,1", "n:3,1"]);
+
+    // An unchanged network must not rebuild routing state or change routes.
+    const snapshotBeforeRepeat = runtime.dynamicRouting.snapshot();
+    const epochBeforeRepeat = runtime.dynamicRouting.costEpoch;
+    runtime.updateCosts(graph, [], 11);
+    assert.equal(runtime.dynamicRouting.costEpoch, epochBeforeRepeat);
+    assert.deepEqual(runtime.dynamicRouting.snapshot(), snapshotBeforeRepeat);
+    assert.deepEqual(runtime.findLegacyRoute(graph, "n:1,1", "n:3,1", routeOptions), routeAfter);
+  });
 }
 
 // 3R kernel invariant: transportation-3r-consistent (live core only).
@@ -733,6 +789,22 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       restored.transportation3R.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === "j:missing"),
       false,
     );
+  });
+
+  test("old-style save with stale dynamic routing keys loads and is pruned on restore", () => {
+    const core = transportationCity();
+    core.step(20);
+    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    forged.transportation3R.dynamicRouting.state.travelTimeTicksByCarriageway["c:missing"] = 1;
+    forged.transportation3R.dynamicRouting.state.congestionPenaltyTicksByCarriageway["c:missing"] = 1;
+    forged.transportation3R.dynamicRouting.state.blockedCarriagewayIds.push("c:missing");
+    forged.transportation3R.dynamicRouting.state.blockedMovementIds.push("m:missing");
+    const restored = hydrateCore(forged);
+    const state = restored.transportation3R.dynamicRouting.snapshot().state;
+    assert.equal(Object.hasOwn(state.travelTimeTicksByCarriageway, "c:missing"), false);
+    assert.equal(Object.hasOwn(state.congestionPenaltyTicksByCarriageway, "c:missing"), false);
+    assert.equal(state.blockedCarriagewayIds.includes("c:missing"), false);
+    assert.equal(state.blockedMovementIds.includes("m:missing"), false);
   });
 
   test("3R validator: a duplicate lane id is rejected", () => {
