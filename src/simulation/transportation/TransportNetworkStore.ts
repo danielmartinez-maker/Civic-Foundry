@@ -590,12 +590,21 @@ export type ParkingInventoryBuilding = Readonly<{
   jobCapacity: number;
   /** Adjacent road cells that allow curbside parking (local/collector). */
   curbFrontageCells: number;
+  /**
+   * True for retail destinations (the shop typology): their curb is metered
+   * even at low intensity. Absent, low-intensity commercial counts as retail
+   * (the only low commercial definition); the live core passes the typology
+   * answer explicitly.
+   */
+  retail?: boolean;
 }>;
 
 export const MANAGED_PARKING_PREFIX = "inv:";
 
 const OFF_STREET_RATIO = Object.freeze({ low: 0.6, medium: 0.3, high: 0.12 });
-const OFF_STREET_PRICE = Object.freeze({ low: 0, medium: 1, high: 4 });
+// Maintainer decision (3R parking): no off-street lot is free. Low lots charge
+// the medium lot's base rate per trip; medium and garage rates are unchanged.
+const OFF_STREET_PRICE = Object.freeze({ low: 1, medium: 1, high: 4 });
 const OFF_STREET_SEARCH = Object.freeze({ low: 1, medium: 2, high: 1 });
 
 /**
@@ -612,8 +621,12 @@ export function deriveParkingFacilities(
   const curbCapacity = Math.max(0, Math.floor(building.curbFrontageCells)) * 2;
   if (curbCapacity > 0) {
     const commercial = building.zone === "commercial";
+    // Retail (shop) destinations meter their curb at every intensity, so a
+    // mall shopper always pays; other low commercial curb stays unregulated.
+    const retail =
+      building.retail ?? (commercial && building.intensity === "low");
     const regulation: CurbRegulation =
-      commercial && building.intensity !== "low"
+      commercial && (building.intensity !== "low" || retail)
         ? "metered"
         : building.zone === "industrial"
           ? "time-limited"

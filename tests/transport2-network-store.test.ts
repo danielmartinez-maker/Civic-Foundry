@@ -7,7 +7,7 @@ import { TransportationGraph } from '../src/simulation/traffic/TransportationGra
 import { GeneralizedTravelCostSystem } from "../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
 import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, PARKING_METER_RATE_RANGE, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
-import { serializeCore } from "../src/save/save.ts";
+import { hydrateCore, serializeCore } from "../src/save/save.ts";
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
@@ -313,7 +313,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(spaces(high) < spaces(low));
     assert.equal(high.find((facility) => facility.id.startsWith("inv:curb:"))?.curbRegulation, "metered");
     assert.ok(high.some((facility) => facility.id.startsWith("inv:garage:") && facility.pricePerTrip > 0));
-    assert.equal(low.find((facility) => facility.id.startsWith("inv:curb:"))?.curbRegulation, "none");
+    // Low-intensity commercial is the retail shop definition: its curb is metered
+    // (maintainer decision, see the priced-lots tests below), not free.
+    assert.equal(low.find((facility) => facility.id.startsWith("inv:curb:"))?.curbRegulation, "metered");
     assert.equal(arterialOnly.some((facility) => facility.id.startsWith("inv:curb:")), false);
   });
 
@@ -407,7 +409,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     return core;
   }
 
-  function decisionWeight(core: SimulationCore, mode: "car" | "transit"): number {
+  function decisionWeight(core: SimulationCore, mode: "car" | "transit" | "cycle"): number {
     let weight = 0;
     for (const decision of core.mobility.snapshotState().decisions)
       if (decision.mode === mode) weight += decision.travelerWeight;
@@ -452,6 +454,233 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit}`);
     assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
     assert.ok(Math.abs(baselineCar + baselineTransit - (repricedCar + repricedTransit)) < 1e-9, "total trip weight is conserved");
+  });
+
+  // Maintainer decision: parking prices apply in parking lots and in shopping
+  // malls. Every off-street lot/garage charges a positive base price scaled by
+  // the meter rate, and retail (shop) destinations meter their curb too, so a
+  // free legal space no longer makes those destinations ignore the meter rate.
+  // Residential and industrial curb parking stays free (see the third test).
+  test("3R.6 off-street lots and garages are priced at every zone and density", () => {
+    const zones = ["residential", "commercial", "industrial"] as const;
+    const expectedLotPrice = { low: 1, medium: 1, high: 4 } as const;
+    for (const zone of zones) {
+      for (const intensity of ["low", "medium", "high"] as const) {
+        const building = {
+          id: "b:x", zone, intensity, residentCapacity: 20, jobCapacity: 20, curbFrontageCells: 0,
+        } as const;
+        const atOne = deriveParkingFacilities(building);
+        assert.equal(atOne.length, 1, `${zone}/${intensity} with no curb frontage has only its off-street facility`);
+        const lot = atOne[0]!;
+        assert.ok(lot.id.startsWith("inv:lot:") || lot.id.startsWith("inv:garage:"), `${zone}/${intensity} facility is off-street`);
+        assert.equal(lot.pricePerTrip, expectedLotPrice[intensity], `${zone}/${intensity} off-street base price`);
+        const atFour = deriveParkingFacilities(building, PARKING_METER_RATE_RANGE.max);
+        assert.equal(atFour[0]?.pricePerTrip, expectedLotPrice[intensity] * PARKING_METER_RATE_RANGE.max, `${zone}/${intensity} off-street price scales with the meter rate`);
+      }
+    }
+  });
+
+  test("3R.6 retail destinations have no free legal parking", () => {
+    const shop = (meterRate: number, retail?: boolean) => deriveParkingFacilities({
+      id: "b:shop", zone: "commercial", intensity: "low", residentCapacity: 0, jobCapacity: 8, curbFrontageCells: 2,
+      ...(retail === undefined ? {} : { retail }),
+    }, meterRate);
+    const curbOf = (facilities: ReturnType<typeof shop>) => facilities.find((facility) => facility.id.startsWith("inv:curb:"));
+
+    // Explicit retail flag (the live core passes it from the shop typology) and
+    // the intensity fallback both meter the shop curb at the medium metered rate.
+    for (const facilities of [shop(1, true), shop(1)]) {
+      const curb = curbOf(facilities);
+      assert.ok(curb);
+      assert.equal(curb.curbRegulation, "metered");
+      assert.equal(curb.pricePerTrip, 1.5);
+      assert.ok(facilities.length > 0 && facilities.every((facility) => facility.pricePerTrip > 0), "no free legal facility at a retail destination");
+    }
+    // An explicitly non-retail low commercial building keeps free curb parking.
+    const nonRetailCurb = curbOf(shop(1, false));
+    assert.equal(nonRetailCurb?.curbRegulation, "none");
+    assert.equal(nonRetailCurb?.pricePerTrip, 0);
+
+    // The cheapest legal space (the lot at base 1) scales with the meter rate.
+    assert.equal(Math.min(...shop(1, true).map((facility) => facility.pricePerTrip)), 1);
+    assert.equal(Math.min(...shop(PARKING_METER_RATE_RANGE.max, true).map((facility) => facility.pricePerTrip)), PARKING_METER_RATE_RANGE.max);
+    const parking = new ParkingAuthoritySystem();
+    parking.syncManaged(MANAGED_PARKING_PREFIX, shop(PARKING_METER_RATE_RANGE.max, true));
+    assert.equal(parking.destinationState("b:shop").pricePerTrip, PARKING_METER_RATE_RANGE.max);
+  });
+
+  test("3R.6 residential and industrial curb parking stays as it was", () => {
+    const curbAt = (building: Parameters<typeof deriveParkingFacilities>[0], meterRate = 1) => {
+      const curb = deriveParkingFacilities(building, meterRate).find((facility) => facility.id.startsWith("inv:curb:"));
+      assert.ok(curb, `${building.zone}/${building.intensity} has curb facilities`);
+      return curb;
+    };
+    const home = (intensity: "low" | "medium" | "high") => ({
+      id: "b:home", zone: "residential" as const, intensity, residentCapacity: 20, jobCapacity: 0, curbFrontageCells: 2,
+    });
+    assert.equal(curbAt(home("low")).curbRegulation, "none");
+    assert.equal(curbAt(home("low")).pricePerTrip, 0);
+    assert.equal(curbAt(home("medium")).pricePerTrip, 0);
+    assert.equal(curbAt(home("high")).curbRegulation, "permit");
+    assert.equal(curbAt(home("high")).pricePerTrip, 0.5);
+    assert.equal(curbAt(home("high"), PARKING_METER_RATE_RANGE.max).pricePerTrip, 2);
+    // A residential destination still has a free legal curb space, so its
+    // cheapest legal price stays zero even though its lot is now priced.
+    const homeFacilities = deriveParkingFacilities(home("low"));
+    assert.equal(Math.min(...homeFacilities.map((facility) => facility.pricePerTrip)), 0);
+
+    for (const intensity of ["low", "medium", "high"] as const) {
+      const works = { id: "b:works", zone: "industrial" as const, intensity, residentCapacity: 0, jobCapacity: 20, curbFrontageCells: 2 };
+      assert.equal(curbAt(works).curbRegulation, "time-limited");
+      assert.equal(curbAt(works).pricePerTrip, 0);
+      assert.equal(curbAt(works, PARKING_METER_RATE_RANGE.max).pricePerTrip, 0);
+    }
+  });
+
+  // Organic-city meter effect: no hand-placed buildings. Homes and a far-away
+  // plant develop first; their long commute drops city accessibility enough
+  // that later arterial parcels can only pencil out as low workshops. Those
+  // parcels front only the arterial, so they have no curb spaces at all: their
+  // lot is the only parking a workshop trip end can use. Before the priced-lot
+  // decision that lot was free, so both meter rates produced identical choices.
+  function organicParkingCity(meterRate: number): SimulationCore {
+    const core = new SimulationCore({ terrain: grid(56, 24), startingFunds: 3_000_000, seed: 77 });
+    assert.ok(core.buildRoad(Array.from({ length: 56 }, (_, x) => ({ x, y: 12 })), "collector").ok);
+    core.buildRoad(Array.from({ length: 24 }, (_, y) => ({ x: 28, y })), "arterial");
+    for (let x = 4; x <= 11; x++) core.paintZone([{ x, y: 11 }], "residential");
+    for (let x = 42; x <= 49; x++) core.paintZone([{ x, y: 11 }], "industrial");
+    for (const x of [6, 12]) assert.ok(core.placeUtility("power", x, 13).ok);
+    assert.ok(core.placeUtility("water", 18, 13).ok);
+    for (const x of [44, 50]) assert.ok(core.placeUtility("landfill", x, 13).ok);
+    for (const [type, x] of [["fire_station", 4], ["police_station", 8], ["clinic", 14], ["elementary_school", 17], ["recycling_center", 26]] as const)
+      assert.ok(core.placeServiceFacility(type, x, 13).ok);
+    core.step(1200);
+    const homes = core.buildings.occupied().filter((building) => building.zone === "residential");
+    assert.ok(homes.length > 0, "phase-1 homes developed organically");
+
+    // An industrial tax holiday and fast permitting let low workshops pencil
+    // out on the arterial parcels; two cells per parcel meet the industrial
+    // district's minimum parcel area.
+    core.taxes.setRate("industrial", 0);
+    core.setDevelopmentPolicy({ permittingCostReduction: 0.5 });
+    if (meterRate !== 1) core.setParkingMeterRate(meterRate);
+    const parcelYs = [4, 7, 14, 17, 20];
+    for (const y of parcelYs) {
+      core.paintZone([{ x: 27, y }], "industrial");
+      core.paintZone([{ x: 27, y: y + 1 }], "industrial");
+    }
+    const stopIds: string[] = [];
+    for (const home of homes) {
+      const stop = core.transit.placeStop("surface_stop", home.x, 13, core.treasury);
+      assert.ok(stop.ok && stop.id, `home stop at ${home.x},13: ${stop.reason ?? "no id"}`);
+      stopIds.push(stop.id);
+    }
+    for (const y of parcelYs) {
+      const stop = core.transit.placeStop("surface_stop", 29, y, core.treasury);
+      assert.ok(stop.ok && stop.id, `arterial stop at 29,${y}: ${stop.reason ?? "no id"}`);
+      stopIds.push(stop.id);
+    }
+    const line = core.transit.createLine("bus", "Arterial");
+    assert.ok(core.transit.setLineStops(line, stopIds).ok);
+    // Frequent service keeps transit close enough to car that the lot price
+    // (1 -> 4 currency) tips the marginal income segments.
+    core.transit.setHeadway(line, 20);
+    core.transit.setFare(line, 0);
+    core.transit.setEnabled(line, true);
+    core.step(1500);
+    return core;
+  }
+
+  test("3R.6 meter rate shifts trips in an organic city with lot-only workshops", () => {
+    const baseline = organicParkingCity(1);
+    const repriced = organicParkingCity(PARKING_METER_RATE_RANGE.max);
+
+    const workshopsOf = (core: SimulationCore) =>
+      core.buildings.occupied().filter((building) => building.definitionId === "industrial_workshop");
+    const plantOf = (core: SimulationCore) =>
+      core.buildings.occupied().find((building) => building.definitionId === "industrial_plant");
+    assert.equal(workshopsOf(baseline).length, 5, "five arterial workshops developed organically");
+    assert.equal(workshopsOf(repriced).length, 5, "five arterial workshops developed organically at the maximum rate");
+    const plant = plantOf(baseline);
+    assert.ok(plant);
+    assert.ok(plantOf(repriced));
+
+    // Workshop trip ends have only their lot: priced 1 at rate 1, 4 at the
+    // maximum. The plant keeps its free time-limited curb at both rates.
+    const workshopPrices = (core: SimulationCore) =>
+      workshopsOf(core).map((building) => core.transportation3R.parking.destinationState(building.id).pricePerTrip).sort((a, b) => a - b);
+    assert.deepEqual(workshopPrices(baseline), [1, 1, 1, 1, 1]);
+    assert.deepEqual(workshopPrices(repriced), [4, 4, 4, 4, 4]);
+    assert.equal(baseline.transportation3R.parking.destinationState(plant.id).pricePerTrip, 0);
+    assert.equal(repriced.transportation3R.parking.destinationState(plant.id).pricePerTrip, 0);
+
+    const baselineCar = decisionWeight(baseline, "car");
+    const baselineTransit = decisionWeight(baseline, "transit");
+    const repricedCar = decisionWeight(repriced, "car");
+    const repricedTransit = decisionWeight(repriced, "transit");
+    assert.ok(baselineCar > 0 && baselineTransit > 0, "both modes carry organic-city trips at rate 1");
+
+    // Exact decision weights and completed ridership for this seed (deterministic;
+    // re-derive only when a tuning change is intended to move mode choice).
+    // Before the priced-lot decision both rates produced the baseline numbers.
+    assert.equal(baselineCar, 61.18840000000003);
+    assert.equal(baselineTransit, 16.497);
+    assert.equal(repricedCar, 56.20625000000002);
+    assert.equal(repricedTransit, 19.47915);
+    assert.equal(decisionWeight(baseline, "cycle"), 4.3145999999999995);
+    assert.equal(decisionWeight(repriced, "cycle"), 4.3145999999999995);
+    assert.equal(baseline.mobilitySnapshot.ridership, 11.9286);
+    assert.equal(repriced.mobilitySnapshot.ridership, 13.514850000000001);
+    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7462000000000004);
+    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.7025781250000003);
+    assert.ok(repricedCar < baselineCar, `car weight ${repricedCar} should fall below ${baselineCar} at the maximum meter rate`);
+    assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit} at the maximum meter rate`);
+    assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
+    assert.ok(repriced.mobilitySnapshot.carModeShare < baseline.mobilitySnapshot.carModeShare);
+  });
+
+  test("3R.6 a pre-change save loads and picks up priced lots at the next inventory sync", () => {
+    const core = new SimulationCore({ terrain: grid(48, 12), startingFunds: 2_000_000, seed: 33 });
+    assert.ok(core.buildRoad(Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })), "collector").ok);
+    for (const x of [41, 44]) core.paintZone([{ x, y: 5 }], "commercial");
+    assert.ok(core.placeUtility("power", 13, 7).ok);
+    assert.ok(core.placeUtility("water", 20, 7).ok);
+    assert.ok(core.placeUtility("landfill", 30, 7).ok);
+    seedOccupiedParcelSites(core, [
+      { x: 41, y: 5, zone: "commercial", definitionId: "commercial_shop" },
+      { x: 44, y: 5, zone: "commercial", definitionId: "commercial_shop" },
+    ], 24);
+    core.step(100);
+    const shops = core.buildings.occupied().filter((building) => building.definitionId === "commercial_shop");
+    assert.equal(shops.length, 2);
+    const shop = shops[0]!;
+    assert.equal(core.transportation3R.parking.destinationState(shop.id).pricePerTrip, 1);
+
+    // Rewrite the facilities to their pre-change values (free lot, unregulated
+    // free curb) as an older save would carry them. Values only: the save
+    // version and field meanings are unchanged by this decision.
+    const save = serializeCore(core);
+    const tampered = structuredClone(save) as unknown as {
+      transportation3R: { parking: { facilities: { id: string; pricePerTrip: number; curbRegulation: string }[] } };
+    };
+    for (const facility of tampered.transportation3R.parking.facilities) {
+      facility.pricePerTrip = 0;
+      if (facility.id.startsWith("inv:curb:")) facility.curbRegulation = "none";
+    }
+    const restored = hydrateCore(tampered);
+    assert.equal(serializeCore(restored).saveVersion, save.saveVersion);
+    assert.equal(restored.transportation3R.parking.destinationState(shop.id).pricePerTrip, 0, "the old free prices load verbatim");
+
+    const toNextSync = 20 - (restored.clock.tick % 20) || 20;
+    restored.step(toNextSync + 20);
+    const synced = restored.transportation3R.parking.snapshot().facilities;
+    const curb = synced.find((facility) => facility.id === `inv:curb:${shop.id}`);
+    const lot = synced.find((facility) => facility.id === `inv:lot:${shop.id}`);
+    assert.ok(curb && lot);
+    assert.equal(curb.curbRegulation, "metered");
+    assert.equal(curb.pricePerTrip, 1.5);
+    assert.equal(lot.pricePerTrip, 1);
+    assert.equal(restored.transportation3R.parking.destinationState(shop.id).pricePerTrip, 1);
   });
 
   test("3R.7 crash generation is deterministic and responds to volume, speed and control", () => {
