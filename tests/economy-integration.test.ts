@@ -139,3 +139,66 @@ test('6R economy panel lists operating sectors and the ledger totals',()=>{
   assert.ok(html.includes('Payroll paid')&&html.includes('Insolvencies'));
   assert.ok(!new EconomyPanel().render(core.economyDomain.snapshot(core.clock.tick)).includes('Payroll paid'));
 });
+
+// ---- 6R.4 skill-matched labor market.
+import { SkilledLaborMarket, apportion, type ResidencePool } from '../src/simulation/economy/LaborMarketSystem.ts';
+import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
+{
+  const firmAt=(id:string,x:number,p:Partial<Firm>={}):Firm=>({id,buildingId:`b:${id}`,zone:'industrial',archetype:'assembly_manufacturing',status:'operating',jobCapacity:10,filledJobs:0,vacancies:10,productivity:1,cashHealth:0.5,consecutiveLossCycles:0,consecutiveRecoveryCycles:0,formationTick:0,lastOperatingMargin:0,...p,x} as unknown as Firm);
+  const market=(pools:ResidencePool[],sectors:Record<string,SectorId>)=>new SkilledLaborMarket({pools:()=>pools,firmCell:(firm)=>({x:(firm as unknown as {x:number}).x,y:0}),sectorOf:(firm)=>sectors[firm.id]!});
+  const inputs={accessibility:1,utilityRatio:1,tick:50};
+
+  test('6R.4 apportion yields integers that sum exactly to the total',()=>{
+    const split=apportion(10,[['a',1],['b',1],['c',1]]);
+    assert.deepEqual([...split.values()],[4,3,3]);
+    assert.equal([...apportion(7,[['x',0.35],['y',0.45],['z',0.2]]).values()].reduce((a,b)=>a+b,0),7);
+    assert.deepEqual([...apportion(5,[['x',0],['y',0]]).values()],[0,0]);
+  });
+
+  test('6R.4 labor clears by skill: never above supply or demand, overqualified fill down, never up',()=>{
+    // 40 workers, all upper income (high skill), next to a retail firm (mostly low-skill jobs).
+    const pools=[{id:'home',x:0,y:0,lower:0,middle:0,upper:10}];
+    const firm=firmAt('firm:1',2,{archetype:'retail_local',zone:'commercial'});
+    const result=market(pools,{'firm:1':'retail'}).allocateDetailed([firm],80,inputs);
+    assert.equal(result.filledByFirm['firm:1'],10,'high-skill workers can take any job');
+    // Only low-skill workers, at a firm with high-skill jobs: they cannot fill them.
+    const lowOnly=market([{id:'home',x:0,y:0,lower:10,middle:0,upper:0}],{'firm:2':'automotive'});
+    const firm2=firmAt('firm:2',2);
+    const low=lowOnly.allocateDetailed([firm2],80,inputs);
+    const view=lowOnly.firmView('firm:2')!;
+    assert.equal(view.filled.high,0); assert.equal(view.filled.mid,0); assert.equal(view.filled.low,view.jobs.low);
+    assert.equal(low.filledByFirm['firm:2'],view.jobs.low);
+    const latest=lowOnly.latest()!;
+    assert.equal(latest.skillShortageVacancies.high,view.jobs.high); assert.equal(latest.skillShortageVacancies.mid,view.jobs.mid);
+    for(const tier of ['low','mid','high'] as const){assert.ok(latest.employed[tier]<=latest.supply[tier]);assert.ok(latest.employed[tier]<=latest.jobs[tier]);}
+    assert.equal(low.snapshot.employed+low.snapshot.unemployed,low.snapshot.workforce);
+  });
+
+  test('6R.4 commuting range: workers beyond it are not hired, nearer homes are hired first',()=>{
+    const far=LABOR_RULES.maxCommuteCells+5;
+    const pools=[{id:'far',x:far,y:0,lower:5,middle:5,upper:5},{id:'near',x:3,y:0,lower:1,middle:1,upper:1}];
+    const labor=market(pools,{'firm:1':'machinery'});
+    const result=labor.allocateDetailed([firmAt('firm:1',0)],60,inputs);
+    const latest=labor.latest()!;
+    assert.ok(result.filledByFirm['firm:1']!<=10);
+    assert.ok(latest.outOfReachVacancies>0,'idle workers beyond commuting range leave jobs open');
+    assert.equal(labor.firmView('firm:1')!.averageCommuteCells,3);
+    // Deterministic: the same inputs clear the same way.
+    assert.deepEqual(market(pools,{'firm:1':'machinery'}).allocateDetailed([firmAt('firm:1',0)],60,inputs),result);
+  });
+
+  test('6R.4 live city clears labor by skill and location; the V7 oracle keeps its homogeneous pool',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1500);
+    const latest=core.skilledLabor.latest();
+    assert.ok(latest,'the live core clears skilled labor');
+    for(const tier of ['low','mid','high'] as const){assert.ok(latest.employed[tier]<=latest.supply[tier]);assert.ok(latest.employed[tier]<=latest.jobs[tier]);}
+    const active=core.economyDomain.firms.list().filter(f=>f.status==='operating'||f.status==='distressed');
+    assert.equal(core.employmentSnapshot.employed,active.reduce((s,f)=>s+f.filledJobs,0));
+    assert.equal(latest.employed.low+latest.employed.mid+latest.employed.high,core.employmentSnapshot.employed);
+    for(const firm of active){const view=core.skilledLabor.firmView(firm.id)!;assert.equal(view.filled.low+view.filled.mid+view.filled.high,firm.filledJobs);assert.ok(view.averageCommuteCells<=LABOR_RULES.maxCommuteCells);}
+    const html=new EconomyPanel().render(core.economyDomain.snapshot(core.clock.tick),core.firmAccounts,latest);
+    assert.ok(html.includes('High-skill labor')&&html.includes('Out of commuting range'));
+    const legacy=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}) as unknown as Record<string,unknown>;
+    assert.equal(legacy.skilledLabor,undefined);
+  });
+}

@@ -428,7 +428,7 @@ export class GameApp {
 
   private renderEconomyPanel(): void {
     const panel = this.root.querySelector<HTMLElement>('[data-economy-summary]');
-    if (panel) panel.innerHTML = new EconomyPanel().render(this.core.economyDomain.snapshot(this.core.clock.tick), this.core.firmAccounts);
+    if (panel) panel.innerHTML = new EconomyPanel().render(this.core.economyDomain.snapshot(this.core.clock.tick), this.core.firmAccounts, this.core.skilledLabor.latest());
   }
 
   private renderInspection(inspection: Inspection): void {

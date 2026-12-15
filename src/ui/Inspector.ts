@@ -1,3 +1,4 @@
+import { OCCUPATION_LABELS } from '../data/economy.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
@@ -160,6 +161,12 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
           `Sector: ${account.sectorLabel}`,
           `Cash / debt: $${account.cash.toFixed(2)} / $${account.debt.toFixed(2)} of $${account.creditLimit.toFixed(2)} credit`,
           `Last cycle: revenue $${account.lastCycle.revenue.toFixed(2)} · payroll $${account.lastCycle.payroll.toFixed(2)} · rent $${account.lastCycle.rent.toFixed(2)} · profit $${account.lastCycle.profit.toFixed(2)}`,
+        );
+      const labor = core.skilledLabor.firmView(firm.id);
+      if (labor)
+        firmLines.push(
+          `Staff by skill (low / mid / high): ${labor.filled.low}/${labor.jobs.low} · ${labor.filled.mid}/${labor.jobs.mid} · ${labor.filled.high}/${labor.jobs.high}`,
+          `Occupation: ${OCCUPATION_LABELS[labor.occupation]} · ${labor.overqualified} overqualified · ${labor.averageCommuteCells.toFixed(1)}-cell commute`,
         );
     }
     if (building.zone === 'residential' && building.status === 'occupied') {
