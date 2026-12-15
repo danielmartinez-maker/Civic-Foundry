@@ -1606,6 +1606,10 @@ export class Transportation3RRuntime {
    * control type (uncontrolled conflicts > stop > signal), pavement condition
    * and wet weather. Crashes cut segment capacity, add delay and request an
    * emergency response; severe crashes close the segment for routing.
+   *
+   * Pavement condition is supported by the network model, but every segment
+   * produced by the live legacy projection currently has condition 1 until
+   * persisted road wear exists, so the condition factor is inert live.
    */
   generateCrashes(
     input: CrashGenerationInput,
