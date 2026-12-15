@@ -702,13 +702,18 @@ export class PropertyMarkets {
         const price = Math.max(asking * rules.sellerReservationShare, offer);
         const pricePerUnit = Math.round(price * 100);
         const proceeds = pricePerUnit * sold;
-        if (input.ownerId && proceeds > 0) ledger.collectFromHouseholds(input.ownerId, proceeds);
-        this.comparables.push({ tick, buildingId: stock.buildingId, units: sold, pricePerUnit, appraisalPerUnit: Math.max(1, Math.round(appraisalPerUnit * 100)) });
-        if (this.comparables.length > rules.comparablesKept) this.comparables.splice(0, this.comparables.length - rules.comparablesKept);
-        listing.sales += sold;
-        this.homesSold += sold;
-        sales.push(Object.freeze({ buildingId: stock.buildingId, units: sold, pricePerUnit }));
-        this.saleVolume += proceeds;
+        // Only a sale whose proceeds actually move on the ledger is recorded:
+        // an ownerless building has no seller to collect (as with rent above),
+        // so it feeds no comparable, counter, listing sale or mortgage sale.
+        if (input.ownerId && proceeds > 0) {
+          ledger.collectFromHouseholds(input.ownerId, proceeds);
+          this.comparables.push({ tick, buildingId: stock.buildingId, units: sold, pricePerUnit, appraisalPerUnit: Math.max(1, Math.round(appraisalPerUnit * 100)) });
+          if (this.comparables.length > rules.comparablesKept) this.comparables.splice(0, this.comparables.length - rules.comparablesKept);
+          listing.sales += sold;
+          this.homesSold += sold;
+          sales.push(Object.freeze({ buildingId: stock.buildingId, units: sold, pricePerUnit }));
+          this.saleVolume += proceeds;
+        }
       }
       let nextPrice = pricePremium;
       if (listedShare > rules.saleListingCeiling) nextPrice *= 1 - rules.salePremiumStep;
@@ -1246,8 +1251,9 @@ export class DevelopmentFinanceBook {
    * the draw and interest targets at this tick less what was already posted, and record the
    * new posted balances. Posting is the difference from persisted state, not from an assumed
    * previous pass, so repeating a tick posts nothing and misaligned ticks simply catch up
-   * to their target. Projects that are no longer live — cancelled or released since the last
-   * pass — are not advanced; their postings stop where they were last posted.
+   * to their target. Projects that are no longer live are not advanced; on the live core
+   * they have already been settled and removed when their commitment left the market, so
+   * no posting can land on a released project.
    */
   advance(tick: number, ledger: RealEstateRegistry, liveAwardIds: ReadonlySet<string>): void {
     for (const project of [...this.projects.values()].sort((a, b) => a.awardId.localeCompare(b.awardId))) {
@@ -1275,19 +1281,43 @@ export class DevelopmentFinanceBook {
   }
 
   /**
+   * Settles one project at the moment its developer commitment is released or cancelled:
+   * repays exactly the balances posted to it through the ledger — never a recomputed
+   * cumulative figure, so a project loaded mid-build repays only what this ledger
+   * actually advanced it — then removes the project and counts it completed when the
+   * settlement tick reaches its completion tick, cancelled otherwise. The repayment
+   * runs first, so a repayment the ledger rejects leaves the project tracked. Returns
+   * false when no project is tracked for the award (a commitment cancelled before
+   * financing closed has nothing to settle).
+   */
+  settleProject(awardId: string, tick: number, ledger: RealEstateRegistry): boolean {
+    const project = this.projects.get(awardId);
+    if (!project) return false;
+    ledger.repayDevelopmentLoan(project.developerId, project.postedDrawCents + project.postedInterestCents);
+    if (tick >= project.completionTick) this.completed += 1;
+    else this.cancelled += 1;
+    this.projects.delete(awardId);
+    return true;
+  }
+
+  /**
    * Closes projects whose developer commitment has been released or cancelled. Projects are
    * keyed by award id, which a commitment keeps across saves even when its building id is
    * re-projected onto the legacy building. With a ledger, each closing project repays
    * exactly the balances posted to it — never a recomputed cumulative figure — so a project
-   * loaded mid-build repays only what this ledger actually advanced it.
+   * loaded mid-build repays only what this ledger actually advanced it. On the live core
+   * commitments settle their projects at release time (see `settleProject`), so this
+   * registry-pass sweep normally finds nothing left to close.
    */
   reconcile(liveAwardIds: ReadonlySet<string>, tick: number, ledger?: RealEstateRegistry): void {
     for (const [awardId, project] of [...this.projects].sort(([a], [b]) => a.localeCompare(b))) {
       if (liveAwardIds.has(awardId)) continue;
-      if (ledger) ledger.repayDevelopmentLoan(project.developerId, project.postedDrawCents + project.postedInterestCents);
-      if (tick >= project.completionTick) this.completed += 1;
-      else this.cancelled += 1;
-      this.projects.delete(awardId);
+      if (ledger) this.settleProject(awardId, tick, ledger);
+      else {
+        if (tick >= project.completionTick) this.completed += 1;
+        else this.cancelled += 1;
+        this.projects.delete(awardId);
+      }
     }
   }
 
@@ -1616,8 +1646,11 @@ export class RedevelopmentSafeguards {
    */
   settle(input: Readonly<{ tick: number; buildingId: string; awardId: string; developerId: string; displacedRenters: number; displacedOwners: number; postedRent: number; askingPrice: number }>, ledger: RealEstateRegistry, mortgages: MortgageBook): void {
     if (ledger.kindOf(input.developerId) === undefined) ledger.registerOwner(input.developerId, 'developer');
-    const assistance = Math.round(input.displacedRenters * input.postedRent * REDEVELOPMENT_RULES.assistanceMonths * 100);
-    const buyouts = Math.round(input.displacedOwners * input.askingPrice * (1 + REDEVELOPMENT_RULES.buyoutPremium) * 100);
+    // Record the clamped payment actually moved: payHouseholds clamps at zero
+    // cents, so a negative component records (and is paid) as zero, never as a
+    // negative case amount its own restore would reject.
+    const assistance = Math.max(0, Math.round(input.displacedRenters * input.postedRent * REDEVELOPMENT_RULES.assistanceMonths * 100));
+    const buyouts = Math.max(0, Math.round(input.displacedOwners * input.askingPrice * (1 + REDEVELOPMENT_RULES.buyoutPremium) * 100));
     if (assistance + buyouts > 0) ledger.payHouseholds(input.developerId, assistance + buyouts);
     const loansRepaid = input.displacedOwners > 0 ? mortgages.payOffBuilding(input.buildingId, ledger) : 0;
     this.cases.push({ tick: input.tick, buildingId: input.buildingId, awardId: input.awardId, displacedRenters: input.displacedRenters, displacedOwners: input.displacedOwners, assistance, buyouts, loansRepaid });

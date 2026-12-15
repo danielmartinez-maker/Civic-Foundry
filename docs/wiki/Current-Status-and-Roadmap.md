@@ -20,7 +20,7 @@
 - turn movements, and stop or signal intersection control with movement-aware queues;
 - dynamic routing with a cost epoch that invalidates on topology or cost change;
 - generalized travel cost for car versus transit;
-- an explicit parking inventory (3R.6): curb, lot and garage spaces with regulation, price, occupancy, dwell and cruising penalty, where scarcity removes the car option or raises its cost;
+- an explicit parking inventory (3R.6): curb, lot and garage spaces with regulation, price, occupancy, dwell and cruising penalty, where scarcity removes the car option or raises its cost; off-street lots and garages always charge at least the low base rate and retail shop curb parking is metered, so the meter rate reaches lot-only and mall destinations, while residential and industrial curb parking stays unpriced;
 - live crash generation (3R.7): crash odds respond to volume, speed, junction geometry, control type, pavement condition and wet weather; crashes cut capacity, close segments when severe, and dispatch exactly one police or medical responder to the crash roadway itself — the incident and its job carry the explicit target (crash id, segment, anchor node, lanes) recorded at creation (Save V23) — shortening the disruption by the responder's scene time on arrival, and cancelling cleanly with the vehicle recalled home if the roadway is demolished;
 - Save V10 (now carried forward inside Save V11).
 

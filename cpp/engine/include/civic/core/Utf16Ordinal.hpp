@@ -64,7 +64,7 @@ inline std::u16string toUnits(std::string_view input) {
             // Native public string inputs are validated before storage. This fallback
             // keeps the comparator deterministic for defensive internal use.
             output.clear();
-            for (const unsigned char byte : input) output.push_back(static_cast<char16_t>(byte));
+            for (const char byte : input) output.push_back(static_cast<char16_t>(static_cast<unsigned char>(byte)));
             return output;
         }
         if (code_point <= 0xffffU) {

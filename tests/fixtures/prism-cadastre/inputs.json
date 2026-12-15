@@ -1,0 +1,340 @@
+{
+  "mutated": {
+    "nodes": [
+      { "id": "node:2000,2000", "point": { "x": 20, "y": 20 } },
+      { "id": "node:2000,4000", "point": { "x": 20, "y": 40 } },
+      { "id": "node:4000,2000", "point": { "x": 40, "y": 20 } },
+      { "id": "node:4000,4000", "point": { "x": 40, "y": 40 } },
+      { "id": "node:50,20", "point": { "x": 50, "y": 20 } },
+      { "id": "node:50,40", "point": { "x": 50, "y": 40 } },
+      { "id": "node:6000,2000", "point": { "x": 60, "y": 20 } },
+      { "id": "node:6000,4000", "point": { "x": 60, "y": 40 } },
+      { "id": "node:8000,2000", "point": { "x": 80, "y": 20 } },
+      { "id": "node:8000,4000", "point": { "x": 80, "y": 40 } }
+    ],
+    "edges": [
+      {
+        "id": "edge:40,20|50,20",
+        "fromNodeId": "node:4000,2000",
+        "toNodeId": "node:50,20",
+        "leftParcelId": "parcel:parcel:1,1:split:1:0",
+        "kind": "property-boundary"
+      },
+      {
+        "id": "edge:40,40|50,40",
+        "fromNodeId": "node:50,40",
+        "toNodeId": "node:4000,4000",
+        "leftParcelId": "parcel:parcel:1,1:split:1:0",
+        "kind": "street-frontage",
+        "roadRef": "2,2"
+      },
+      {
+        "id": "edge:50,20|50,40",
+        "fromNodeId": "node:50,20",
+        "toNodeId": "node:50,40",
+        "leftParcelId": "parcel:parcel:1,1:split:1:0",
+        "rightParcelId": "parcel:parcel:1,1:split:1:1",
+        "kind": "property-boundary"
+      },
+      {
+        "id": "edge:50,20|60,20",
+        "fromNodeId": "node:50,20",
+        "toNodeId": "node:6000,2000",
+        "leftParcelId": "parcel:parcel:1,1:split:1:1",
+        "kind": "property-boundary"
+      },
+      {
+        "id": "edge:50,40|60,40",
+        "fromNodeId": "node:6000,4000",
+        "toNodeId": "node:50,40",
+        "leftParcelId": "parcel:parcel:1,1:split:1:1",
+        "kind": "street-frontage",
+        "roadRef": "2,2"
+      },
+      {
+        "id": "edge:node:2000,2000|node:2000,4000",
+        "fromNodeId": "node:2000,4000",
+        "toNodeId": "node:2000,2000",
+        "leftParcelId": "parcel:parcel:1,1:split:1:0",
+        "kind": "property-boundary"
+      },
+      {
+        "id": "edge:node:2000,2000|node:4000,2000",
+        "fromNodeId": "node:2000,2000",
+        "toNodeId": "node:4000,2000",
+        "leftParcelId": "parcel:parcel:1,1:split:1:0",
+        "kind": "property-boundary"
+      },
+      {
+        "id": "edge:node:2000,4000|node:4000,4000",
+        "fromNodeId": "node:4000,4000",
+        "toNodeId": "node:2000,4000",
+        "leftParcelId": "parcel:parcel:1,1:split:1:0",
+        "kind": "street-frontage",
+        "roadRef": "1,2"
+      },
+      {
+        "id": "edge:node:6000,2000|node:8000,2000",
+        "fromNodeId": "node:6000,2000",
+        "toNodeId": "node:8000,2000",
+        "leftParcelId": "parcel:parcel:1,1:split:1:1",
+        "kind": "property-boundary"
+      },
+      {
+        "id": "edge:node:6000,4000|node:8000,4000",
+        "fromNodeId": "node:8000,4000",
+        "toNodeId": "node:6000,4000",
+        "leftParcelId": "parcel:parcel:1,1:split:1:1",
+        "kind": "street-frontage",
+        "roadRef": "3,2"
+      },
+      {
+        "id": "edge:node:8000,2000|node:8000,4000",
+        "fromNodeId": "node:8000,2000",
+        "toNodeId": "node:8000,4000",
+        "leftParcelId": "parcel:parcel:1,1:split:1:1",
+        "kind": "property-boundary"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "block:1,1",
+        "boundary": [
+          { "x": 20, "y": 20 },
+          { "x": 40, "y": 20 },
+          { "x": 60, "y": 20 },
+          { "x": 80, "y": 20 },
+          { "x": 80, "y": 40 },
+          { "x": 60, "y": 40 },
+          { "x": 40, "y": 40 },
+          { "x": 20, "y": 40 }
+        ],
+        "parcelIds": [
+          "parcel:parcel:1,1:split:1:0",
+          "parcel:parcel:1,1:split:1:1"
+        ],
+        "roadEdgeIds": [
+          "edge:40,40|50,40",
+          "edge:50,40|60,40",
+          "edge:node:2000,4000|node:4000,4000",
+          "edge:node:6000,4000|node:8000,4000"
+        ]
+      }
+    ],
+    "parcels": [
+      {
+        "id": "parcel:parcel:1,1:split:1:0",
+        "blockId": "block:1,1",
+        "zoningDistrictId": "residential",
+        "historicalParentIds": ["parcel:1,1"],
+        "boundaryEdgeIds": [
+          "edge:40,20|50,20",
+          "edge:50,20|50,40",
+          "edge:40,40|50,40",
+          "edge:node:2000,4000|node:4000,4000",
+          "edge:node:2000,2000|node:2000,4000",
+          "edge:node:2000,2000|node:4000,2000"
+        ],
+        "areaM2": 600,
+        "centroid": { "x": 35, "y": 30 },
+        "frontageEdgeIds": [
+          "edge:40,40|50,40",
+          "edge:node:2000,4000|node:4000,4000"
+        ],
+        "accessEdgeIds": [
+          "edge:40,40|50,40",
+          "edge:node:2000,4000|node:4000,4000"
+        ],
+        "boundary": [
+          { "x": 40, "y": 20 },
+          { "x": 50, "y": 20 },
+          { "x": 50, "y": 40 },
+          { "x": 40, "y": 40 },
+          { "x": 20, "y": 40 },
+          { "x": 20, "y": 20 }
+        ]
+      },
+      {
+        "id": "parcel:parcel:1,1:split:1:1",
+        "blockId": "block:1,1",
+        "zoningDistrictId": "residential",
+        "historicalParentIds": ["parcel:1,1"],
+        "boundaryEdgeIds": [
+          "edge:50,20|60,20",
+          "edge:node:6000,2000|node:8000,2000",
+          "edge:node:8000,2000|node:8000,4000",
+          "edge:node:6000,4000|node:8000,4000",
+          "edge:50,40|60,40",
+          "edge:50,20|50,40"
+        ],
+        "areaM2": 600,
+        "centroid": { "x": 65, "y": 30 },
+        "frontageEdgeIds": [
+          "edge:node:6000,4000|node:8000,4000",
+          "edge:50,40|60,40"
+        ],
+        "accessEdgeIds": [
+          "edge:node:6000,4000|node:8000,4000",
+          "edge:50,40|60,40"
+        ],
+        "boundary": [
+          { "x": 50, "y": 20 },
+          { "x": 60, "y": 20 },
+          { "x": 80, "y": 20 },
+          { "x": 80, "y": 40 },
+          { "x": 60, "y": 40 },
+          { "x": 50, "y": 40 }
+        ]
+      }
+    ],
+    "easements": [],
+    "lineage": [
+      {
+        "id": "lineage:1:split",
+        "tick": 1,
+        "kind": "split",
+        "sourceParcelIds": ["parcel:1,1"],
+        "resultingParcelIds": [
+          "parcel:parcel:1,1:split:1:0",
+          "parcel:parcel:1,1:split:1:1"
+        ]
+      }
+    ]
+  },
+  "baseline": {
+    "nodes": [
+      { "id": "node:2000,2000", "point": { "x": 20, "y": 20 } },
+      { "id": "node:2000,4000", "point": { "x": 20, "y": 40 } },
+      { "id": "node:4000,2000", "point": { "x": 40, "y": 20 } },
+      { "id": "node:4000,4000", "point": { "x": 40, "y": 40 } },
+      { "id": "node:6000,2000", "point": { "x": 60, "y": 20 } },
+      { "id": "node:6000,4000", "point": { "x": 60, "y": 40 } },
+      { "id": "node:8000,2000", "point": { "x": 80, "y": 20 } },
+      { "id": "node:8000,4000", "point": { "x": 80, "y": 40 } }
+    ],
+    "edges": [
+      {
+        "id": "edge:node:2000,2000|node:2000,4000",
+        "fromNodeId": "node:2000,4000",
+        "toNodeId": "node:2000,2000",
+        "kind": "property-boundary",
+        "leftParcelId": "parcel:1,1"
+      },
+      {
+        "id": "edge:node:2000,2000|node:4000,2000",
+        "fromNodeId": "node:2000,2000",
+        "toNodeId": "node:4000,2000",
+        "kind": "property-boundary",
+        "leftParcelId": "parcel:1,1"
+      },
+      {
+        "id": "edge:node:2000,4000|node:4000,4000",
+        "fromNodeId": "node:4000,4000",
+        "toNodeId": "node:2000,4000",
+        "kind": "street-frontage",
+        "leftParcelId": "parcel:1,1",
+        "roadRef": "1,2"
+      },
+      {
+        "id": "edge:node:4000,2000|node:6000,2000",
+        "fromNodeId": "node:4000,2000",
+        "toNodeId": "node:6000,2000",
+        "kind": "property-boundary",
+        "leftParcelId": "parcel:1,1"
+      },
+      {
+        "id": "edge:node:4000,4000|node:6000,4000",
+        "fromNodeId": "node:6000,4000",
+        "toNodeId": "node:4000,4000",
+        "kind": "street-frontage",
+        "leftParcelId": "parcel:1,1",
+        "roadRef": "2,2"
+      },
+      {
+        "id": "edge:node:6000,2000|node:8000,2000",
+        "fromNodeId": "node:6000,2000",
+        "toNodeId": "node:8000,2000",
+        "kind": "property-boundary",
+        "leftParcelId": "parcel:1,1"
+      },
+      {
+        "id": "edge:node:6000,4000|node:8000,4000",
+        "fromNodeId": "node:8000,4000",
+        "toNodeId": "node:6000,4000",
+        "kind": "street-frontage",
+        "leftParcelId": "parcel:1,1",
+        "roadRef": "3,2"
+      },
+      {
+        "id": "edge:node:8000,2000|node:8000,4000",
+        "fromNodeId": "node:8000,2000",
+        "toNodeId": "node:8000,4000",
+        "kind": "property-boundary",
+        "leftParcelId": "parcel:1,1"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "block:1,1",
+        "boundary": [
+          { "x": 20, "y": 20 },
+          { "x": 40, "y": 20 },
+          { "x": 60, "y": 20 },
+          { "x": 80, "y": 20 },
+          { "x": 80, "y": 40 },
+          { "x": 60, "y": 40 },
+          { "x": 40, "y": 40 },
+          { "x": 20, "y": 40 }
+        ],
+        "parcelIds": ["parcel:1,1"],
+        "roadEdgeIds": [
+          "edge:node:2000,4000|node:4000,4000",
+          "edge:node:4000,4000|node:6000,4000",
+          "edge:node:6000,4000|node:8000,4000"
+        ]
+      }
+    ],
+    "parcels": [
+      {
+        "id": "parcel:1,1",
+        "blockId": "block:1,1",
+        "boundaryEdgeIds": [
+          "edge:node:2000,2000|node:4000,2000",
+          "edge:node:4000,2000|node:6000,2000",
+          "edge:node:6000,2000|node:8000,2000",
+          "edge:node:8000,2000|node:8000,4000",
+          "edge:node:6000,4000|node:8000,4000",
+          "edge:node:4000,4000|node:6000,4000",
+          "edge:node:2000,4000|node:4000,4000",
+          "edge:node:2000,2000|node:2000,4000"
+        ],
+        "areaM2": 1200,
+        "centroid": { "x": 50, "y": 30 },
+        "frontageEdgeIds": [
+          "edge:node:6000,4000|node:8000,4000",
+          "edge:node:4000,4000|node:6000,4000",
+          "edge:node:2000,4000|node:4000,4000"
+        ],
+        "accessEdgeIds": [
+          "edge:node:6000,4000|node:8000,4000",
+          "edge:node:4000,4000|node:6000,4000",
+          "edge:node:2000,4000|node:4000,4000"
+        ],
+        "zoningDistrictId": "residential",
+        "historicalParentIds": [],
+        "boundary": [
+          { "x": 20, "y": 20 },
+          { "x": 40, "y": 20 },
+          { "x": 60, "y": 20 },
+          { "x": 80, "y": 20 },
+          { "x": 80, "y": 40 },
+          { "x": 60, "y": 40 },
+          { "x": 40, "y": 40 },
+          { "x": 20, "y": 40 }
+        ]
+      }
+    ],
+    "easements": [],
+    "lineage": []
+  }
+}
