@@ -1,0 +1,105 @@
+# AGENTS.md — Civic Foundry
+
+Instructions for every coding agent working in this repository (OpenCode, Codex, Claude Code and others). Read this file in full before you change anything.
+
+## What this project is
+
+Civic Foundry is a systems-heavy city, metropolitan and regional simulation. It is written in strict TypeScript, with a PixiJS 8/WebGL renderer, an Electron Windows host, Python smoke tests, and a transitional C++ "native engine" mirror under `cpp/`. The simulation is **deterministic**: the same input must always produce the same future.
+
+## Layout
+
+| Path                       | What lives there                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `src/simulation/`          | Authoritative simulation systems; `core/SimulationCore.ts` composes them               |
+| `src/world/`               | Physical world: terrain, hydrology, geography                                          |
+| `src/save/`                | Save envelopes and migrations (`save.ts` chains every version; `saveV9.ts` holds V10+) |
+| `src/data/`                | Static data and tuning tables                                                          |
+| `src/rendering/`           | Presentation only; it reads simulation state                                           |
+| `src/ui/`, `src/app/`      | HUD, panels, inspector, tools, app wiring                                              |
+| `tests/*.test.ts`          | Node test suite (`node --test`)                                                        |
+| `tests/smoke/*.py`         | Browser and visual smoke tests (Chromium)                                              |
+| `scripts/`                 | Build, policy and verification scripts                                                 |
+| `docs/`                    | Canonical docs; `docs/wiki/` holds the roadmap and glossary                            |
+| `docs/superpowers/`        | Historical specs and plans (never treat them as proof of what is implemented)          |
+| `cpp/`, `scripts/cpp/`     | Native engine shadow; TypeScript stays authoritative                                   |
+| `.opencode/skills/`        | Workflow skills for agents (see "Skills" below)                                        |
+
+## Commands
+
+Node 22+ and Python 3. Run `npm ci` once per checkout or worktree.
+
+| Command                                         | Use                                                                    |
+| ----------------------------------------------- | ---------------------------------------------------------------------- |
+| `node --experimental-strip-types --test tests/<file>.test.ts` | Run one test file (your inner loop)                      |
+| `npm test`                                      | The whole Node suite                                                   |
+| `npm run typecheck && npm run typecheck:tests`  | Production and test typecheck                                          |
+| `npm run lint`                                  | ESLint on `src` and `tests`                                            |
+| `npm run format`                                | Format the files your branch changed. **Only on a feature branch**: on `main` it reformats the whole previous PR |
+| `npm run verify:fast`                           | **Required gate before you report a task as done**                     |
+| `npm run verify`                                | `verify:fast` + asset check + production build                         |
+| `npm run verify:full`                           | Adds the browser smokes; needs Chromium (see `docs/TEST_MATRIX.md`)    |
+
+## Rules you must not break
+
+1. **Determinism.** Iterate in a stable, defined order (sorted IDs, never `Object.keys` order on data that came from user input, never `Math.random`, never wall-clock time). Use the kernel's seeded RNG streams.
+2. **One authority per piece of state.** `docs/ARCHITECTURE.md` names the system that owns each kind of state. Never create a second source of truth. Never write to another system's internal stores; go through its typed API.
+3. **Layer boundaries (`npm run architecture:check` enforces them).** `simulation` and `world` never import `app`, `ui` or `rendering`. `save` and `data` never import `app` or `ui`. `rendering` never imports `app` or `ui`. Rendering and UI are presentation only: they never create authoritative outcomes.
+4. **Saves.** Never change what an existing save version means. A change to persisted state adds a **new** save version: a `SaveVN` type with serialize and hydrate in `src/save/saveV9.ts`, chained in `src/save/save.ts`, a migration from the previous version, and round-trip, corruption and continuation tests. Validate IDs and references during hydration **before** you commit candidate state; a failed hydration must leave no partial state. Read the current version from `src/save/save.ts` (`serializeCore`), not from prose docs, some of which are stale.
+5. **Strict TypeScript.** `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` are on. No `any`, no `@ts-ignore`, no non-null assertions to silence an error you have not understood.
+6. **Composition over inheritance.** No new mutable globals or singletons. Pass dependencies explicitly. Export only intentional public APIs.
+7. **Test first.** For a behavior change, write the failing test, run it and see it fail for the right reason, then write the minimal code to pass, then run the broader gate. Tests assert observable behavior and invariants, not implementation details.
+8. **No new dependencies, no new tooling, no Python formatter**, unless your task explicitly says so.
+9. **Do not touch** `package-lock.json` (except the version bump a slice requires), `dist/`, `test-artifacts/`, `assets/` binaries, `.github/workflows/` or `cpp/` unless your task names them.
+10. **Never commit generated output** (`dist/`, `coverage/`, `.tmp/` and so on; `npm run policy:check` enforces it) and never commit secrets.
+
+## How a feature slice lands
+
+Recent slices (for example `git show 1bc1a6b9 --stat`) follow the same shape. Load the `civic-foundry-slice` skill for the full checklist. In short:
+
+1. Simulation change in the owning system, wired through `SimulationCore` / `SimulationCoreBase`.
+2. A kernel invariant when the slice adds a conservation or matching rule.
+3. Transaction checkpoint capture (`AuthoritativeTransactionCheckpoint.ts`) for any new authoritative state.
+4. A new save version with migration from the previous one; bump the version expectations in the older save tests and the Python smokes.
+5. UI exposure (panel or inspector) that only reads state.
+6. Docs: `README.md`, `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, `docs/TESTING.md`, `docs/wiki/Current-Status-and-Roadmap.md`, and the glossary when new terms appear.
+7. `package.json` version bump (`0.<save>.0-<slug>`), with the matching `package-lock.json` version fields.
+
+## Git
+
+- Work on a focused branch: `feature/…`, `fix/…`, `docs/…`, `chore/…`. Never commit to `main` directly.
+- Commit messages: a short imperative subject (≤ 72 characters), a blank line, then a body that says what changed for the player or the system and why.
+- Never force-push, never rewrite shared history, never skip hooks.
+- Do not open or merge pull requests unless your task says to.
+
+## When you are a delegated worker
+
+An orchestrator agent may have given you a narrow task. Then:
+
+- **Stay inside the scope you were given.** If the task needs a change outside it, stop and report instead of widening it.
+- **Do not guess.** If the brief is ambiguous, or the code contradicts the brief, say so in your report rather than inventing behavior.
+- **Prove it.** Run the test file you touched, then `npm run verify:fast`. Paste the real pass and fail counts. Never claim a pass you did not see.
+- **Finish with this report:**
+
+```text
+STATUS: done | blocked | partial
+CHANGED: <file paths, one per line>
+TESTS: <command> -> <N passed, M failed>
+VERIFY: npm run verify:fast -> <pass | fail: first failing step>
+NOTES: <decisions, open questions, anything the reviewer must check>
+```
+
+## Skills
+
+Skills live in `.opencode/skills/<name>/SKILL.md`. Load one with the skill tool when its trigger applies. A reference such as `superpowers:test-driven-development` means the skill `test-driven-development`.
+
+| Skill                            | Load it when                                                    |
+| -------------------------------- | --------------------------------------------------------------- |
+| `civic-foundry-slice`            | You add or change simulation behavior, saved state or a slice   |
+| `test-driven-development`        | You write any production code                                   |
+| `systematic-debugging`           | A test fails or behavior is wrong, before you propose a fix     |
+| `verification-before-completion` | You are about to say the work is done                           |
+| `receiving-code-review`          | You are given review findings to address                        |
+
+## Where to read more
+
+`docs/ARCHITECTURE.md` (authority map), `docs/SAVE_FORMAT.md`, `docs/SIMULATION.md`, `docs/TESTING.md`, `docs/TEST_MATRIX.md`, `docs/ENGINEERING_STANDARDS.md`, `CONTRIBUTING.md`. When documents disagree, trust current code and fresh test evidence first.
