@@ -1271,3 +1271,111 @@ test("transport fixture records deterministic reference hashes with traffic", as
   );
   assert.deepEqual(actual, expected);
 });
+
+test("population projects fractional household weights deterministically and detaches snapshots", async () => {
+  const { hashPopulation, projectPopulation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const a = await buildingCity(37),
+    b = await buildingCity(37);
+  const homes = [
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle" as const,
+      tenure: "renter" as const,
+      residents: 10,
+    },
+    {
+      buildingId: "building:lot:1,1",
+      band: "lower" as const,
+      tenure: "owner" as const,
+      residents: 3,
+    },
+  ];
+  a.population.restore(13);
+  b.population.restore(13);
+  a.households.reconcile(homes);
+  b.households.reconcile([...homes].reverse());
+  a.households.lifeCycleMonth(50);
+  b.households.lifeCycleMonth(50);
+  assert.ok(
+    a.households
+      .snapshot()
+      .cohorts.some((c) => !Number.isInteger(c.households)),
+  );
+  assert.deepEqual(hashPopulation(a), hashPopulation(b));
+  const projection = projectPopulation(a);
+  assert.equal(
+    projection.households.cohorts[0]?.households,
+    Math.round(a.households.snapshot().cohorts[0]!.households * 1e6),
+  );
+  const before = hashPopulation(a);
+  const snapshot = a.households.snapshot();
+  a.households.restore({
+    ...snapshot,
+    cohorts: snapshot.cohorts.map((cohort, index) =>
+      index === 0 ? { ...cohort, savings: cohort.savings + 1 } : cohort,
+    ),
+  });
+  const changed = hashPopulation(a);
+  assert.notEqual(changed.sections.households, before.sections.households);
+  assert.equal(changed.sections.aggregate, before.sections.aggregate);
+  assert.equal(changed.sections.lifeCycle, before.sections.lifeCycle);
+  assert.notDeepEqual(projection, projectPopulation(a));
+});
+
+test("population projection survives current save hydration and rejects fractional timestamps", async () => {
+  const { hashPopulation, projectPopulation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
+  const core = await buildingCity(37);
+  core.population.restore(10);
+  core.households.reconcile([
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle",
+      tenure: "renter",
+      residents: 10,
+    },
+  ]);
+  core.households.lifeCycleMonth(50);
+  assert.deepEqual(
+    hashPopulation(hydrateCore(structuredClone(serializeCore(core)))),
+    hashPopulation(core),
+  );
+  core.households.lifeCycleMonth(50.5);
+  assert.throws(() => projectPopulation(core), /lastMonthTick.*safe integer/);
+});
+
+test("population fixture records weighted reference hashes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hashPopulation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  core.population.restore(10);
+  core.households.reconcile([
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle",
+      tenure: "renter",
+      residents: 10,
+    },
+  ]);
+  const flatten = () => {
+    const hash = hashPopulation(core);
+    return Object.fromEntries(
+      Object.entries({ value: hash.value, ...hash.sections }).map(
+        ([key, value]) => [key, value.toString()],
+      ),
+    );
+  };
+  const initial = flatten();
+  core.households.lifeCycleMonth(50);
+  const actual = { initial, afterLifeCycle: flatten() };
+  const expected: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-population/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(actual, expected);
+});
