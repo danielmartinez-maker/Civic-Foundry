@@ -1114,6 +1114,21 @@ test("seeded buildings hashes survive V9 hydration and twin continuation", async
     ),
   );
   assert.deepEqual(actual, expected);
+  const fixtureInputs: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-buildings/inputs.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(
+    fixtureInputs,
+    Object.fromEntries(
+      Object.entries({ aged: a, initial: other }).map(([name, core]) => [
+        name,
+        core.buildings.listV2(),
+      ]),
+    ),
+  );
 });
 
 test("building projection quantizes fractional tick durations", async () => {
