@@ -44,8 +44,11 @@ def _parse_svg(name: str, svg: str, kind: str) -> tuple[ElementTree.Element | No
             errors.append(f'{kind} {name} contains forbidden SVG element {tag}')
         for key, value in element.attrib.items():
             attr = key.rsplit('}', 1)[-1]
-            if attr in ('href', 'src') or value.strip().lower().startswith(
-                    ('http:', 'https:', 'data:', 'javascript:', '//')):
+            normal = ''.join(value.lower().split())
+            if (attr in ('href', 'src')
+                    or normal.startswith(('http:', 'https:', 'data:', 'javascript:', '//'))
+                    or 'http://' in normal or 'https://' in normal
+                    or any(f'url({scheme}' in normal for scheme in ('data:', 'javascript:', '//'))):
                 errors.append(f'{kind} {name} contains external or linked SVG content')
     return root, errors
 
