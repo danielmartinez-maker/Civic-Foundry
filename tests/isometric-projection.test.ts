@@ -6,6 +6,8 @@ import {
   inverseRotateWorldPoint,
   projectRotatedPoint,
   rotateWorldPoint,
+  sameCellSelection,
+  sameCellPath,
 } from '../src/rendering/isometric/IsometricProjection.ts';
 import { IsometricCamera } from '../src/rendering/isometric/IsometricCamera.ts';
 
@@ -70,4 +72,17 @@ test('zoom remains clamped and cursor anchored', () => {
   assert.equal(camera.zoom, 2.5);
   camera.zoomBy(0.0001, anchor.x, anchor.y);
   assert.equal(camera.zoom, 0.45);
+});
+
+test('selection geometry ignores equivalent pointer updates but detects visible changes', () => {
+  const start = { x: 4, y: 2 };
+  const end = { x: 5, y: 2 };
+  assert.equal(sameCellSelection(start, { ...start }), true);
+  assert.equal(sameCellSelection(start, end), false);
+  assert.equal(sameCellSelection(start, null), false);
+  assert.equal(sameCellSelection(null, null), true);
+  assert.equal(sameCellPath([start, end], [{ ...start }, { ...end }]), true);
+  assert.equal(sameCellPath([start, end], [end, start]), false);
+  assert.equal(sameCellPath([start, end], [start]), false);
+  assert.equal(sameCellPath([], []), true);
 });

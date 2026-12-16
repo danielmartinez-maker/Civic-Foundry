@@ -47,3 +47,14 @@ export function inverseProjectPoint(x: number, y: number, metrics: IsoMetrics = 
 export function diamondContains(localX: number, localY: number, metrics: IsoMetrics = DEFAULT_ISO_METRICS): boolean {
   return Math.abs(localX) / (metrics.tileWidth / 2) + Math.abs(localY) / (metrics.tileHeight / 2) <= 1 + 1e-9;
 }
+
+export function sameCellSelection(a: Point | null, b: Point | null): boolean {
+  return a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y);
+}
+
+export function sameCellPath(a: readonly Point[], b: readonly Point[]): boolean {
+  return a === b || (a.length === b.length && a.every((point, index) => {
+    const other = b[index];
+    return other !== undefined && point.x === other.x && point.y === other.y;
+  }));
+}

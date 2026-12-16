@@ -1,4 +1,5 @@
 ﻿#include <civic/realestate/RealEstateProjection.hpp>
+#include <civic/realestate/PostedSaleReplay.hpp>
 #include <gtest/gtest.h>
 #include <json-c/json.h>
 
@@ -63,4 +64,57 @@ TEST(RealEstateProjection, RejectsFractionalAndUnsafeLedgerAmounts) {
         json_object_object_add(input.get(), "transferVolume", json_object_new_double(amount));
         EXPECT_FALSE(civic::projectRealEstate(input.get()).has_value());
     }
+}
+
+TEST(RealEstateProjection, ReplaysPostedSaleWithoutLoadingPostSaleState) {
+    const std::string directory{CIVIC_PRISM_REALESTATE_FIXTURE_DIR};
+    JsonPtr inputs{json_object_from_file((directory + "/inputs.json").c_str()), &json_object_put};
+    ASSERT_NE(inputs, nullptr);
+    const auto readCents = [](json_object* object, const char* field) -> std::int64_t {
+        json_object* value = nullptr;
+        if (!object || !json_object_object_get_ex(object, field, &value) ||
+            !json_object_is_type(value, json_type_int)) {
+            ADD_FAILURE() << "Missing integer fixture field: " << field;
+            return 0;
+        }
+        return json_object_get_int64(value);
+    };
+    const auto readState = [&](const char* name) {
+        const auto snapshot = json_object_object_get(inputs.get(), name);
+        const auto owners = json_object_object_get(snapshot, "owners");
+        const auto balances = json_object_object_get(snapshot, "balances");
+        const auto readAccount = [&](std::size_t index, const char* id) {
+            auto* owner = json_object_array_get_idx(owners, index);
+            auto* ownerId = json_object_object_get(owner, "ownerId");
+            EXPECT_STREQ(json_object_get_string(ownerId), id);
+            return civic::SalePostingAccount{readCents(owner, "cash"), readCents(owner, "debt"),
+                readCents(owner, "purchases"), readCents(owner, "sales")};
+        };
+        return civic::SalePostingState{readAccount(0, "owner:a"), readAccount(1, "owner:z"),
+            readCents(balances, "lenders"), readCents(balances, "municipal"),
+            readCents(snapshot, "lastPostedTransaction"), readCents(snapshot, "transfers"),
+            readCents(snapshot, "transferVolume"), readCents(snapshot, "transferTaxes")};
+    };
+    const auto initial = readState("initial");
+    const auto actual = civic::replayPostedSale(initial, 1, 100000);
+    ASSERT_TRUE(actual.has_value());
+    EXPECT_EQ(*actual, readState("afterSale"));
+    EXPECT_EQ(civic::replayPostedSale(*actual, 1, 100000), actual);
+    EXPECT_EQ(civic::replayPostedSale(initial, 1, 100000), actual);
+}
+
+TEST(RealEstateProjection, SaleReplayRepaysSellerDebtAndConservesCash) {
+    civic::SalePostingState initial{};
+    initial.buyer.cash = 150;
+    initial.seller.debt = 30;
+    const auto actual = civic::replayPostedSale(initial, 1, 150);
+    ASSERT_TRUE(actual.has_value());
+    EXPECT_EQ(actual->taxes, 2);
+    EXPECT_EQ(actual->buyer.cash, 0);
+    EXPECT_EQ(actual->buyer.debt, 2);
+    EXPECT_EQ(actual->seller.debt, 0);
+    EXPECT_EQ(actual->lenders, 28);
+    EXPECT_EQ(actual->seller.cash + actual->municipal + actual->lenders, 150);
+    EXPECT_FALSE(civic::replayPostedSale(initial, 2, -1).has_value());
+    EXPECT_FALSE(civic::replayPostedSale(initial, 2, 9007199254740991LL).has_value());
 }
