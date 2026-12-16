@@ -331,6 +331,19 @@ export class LegacySimulationCore {
         this.clock.tick + 1,
       );
     });
+    // A stop deleted outright settles queues, vehicles and fleet schedules
+    // in the removal call, so a save taken between ticks never holds a
+    // cohort or vehicle naming the removed stop (the transit-consistent
+    // invariant would fail it loudly). Restore never fires this listener.
+    this.transit.onStopRemoved((removal) => {
+      this.mobility.operations.settleAfterStopRemoval(
+        this.transit,
+        removal,
+        this.mobility.vehicles,
+        this.mobility.passengers,
+        this.clock.tick + 1,
+      );
+    });
     this.economyDomain = new EconomyScheduler(this.seed);
     this.developmentFeasibility = new DevelopmentFeasibilitySystem();
     this.redevelopmentFeasibility = new DevelopmentFeasibilitySystem();

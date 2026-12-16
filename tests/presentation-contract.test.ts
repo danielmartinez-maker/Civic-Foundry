@@ -107,6 +107,40 @@ test('cell inspector labels water flows pending before the first pass and mutate
   assert.ok(afterLoad.lines.some((line) => /pending next pass/i.test(line)), afterLoad.lines.join('\n'));
 });
 
+test('cell inspector shows wastewater pending and flows on the water facility read-only', () => {
+  const core = managedCore();
+  const before = serializeCore(core);
+  const water = inspectCell(core, 9, 8);
+  assert.equal(water.kind, 'utility');
+  assert.ok(water.lines.some((line) => /wastewater pending/i.test(line) && line.includes('/ 150 units')), water.lines.join('\n'));
+  assert.ok(water.lines.some((line) => /wastewater collected/i.test(line) && /treated/i.test(line)), water.lines.join('\n'));
+  assert.ok(water.lines.some((line) => /zone wastewater inflow/i.test(line)), water.lines.join('\n'));
+
+  const power = inspectCell(core, 4, 8);
+  assert.equal(power.kind, 'utility');
+  assert.ok(!power.lines.some((line) => /wastewater/i.test(line)), power.lines.join('\n'));
+
+  assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
+});
+
+test('cell inspector shows empty wastewater queue before the first pass and mutates nothing on read', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 300_000, seed: 73 });
+  core.buildRoad(Array.from({ length: 18 }, (_, i) => ({ x: i + 2, y: 7 })), 'collector');
+  assert.equal(core.placeUtility('water', 9, 8).ok, true);
+
+  const before = serializeCore(core);
+  const inspected = inspectCell(core, 9, 8);
+  assert.equal(inspected.kind, 'utility');
+  assert.ok(inspected.lines.some((line) => /wastewater pending/i.test(line) && line.includes('0 / 150 units')), inspected.lines.join('\n'));
+  assert.ok(!inspected.lines.some((line) => /wastewater collected/i.test(line)), inspected.lines.join('\n'));
+  assert.deepEqual(serializeCore(core), before, 'inspection derives the empty queue without creating a record');
+  assert.deepEqual(core.wastewater.snapshot().facilities, [{ facilityId: core.utilities.listFacilities()[0]!.id, pendingUnits: 0 }]);
+
+  const restored = hydrateCore(structuredClone(serializeCore(core)));
+  const afterLoad = inspectCell(restored, 9, 8);
+  assert.ok(afterLoad.lines.some((line) => /wastewater pending/i.test(line)), afterLoad.lines.join('\n'));
+});
+
 test('cell inspector shows effective signal timing without mutating', () => {
   const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
   core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
