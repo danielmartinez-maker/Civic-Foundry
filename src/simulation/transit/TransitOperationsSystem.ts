@@ -32,7 +32,6 @@ import {
 export type TransitLineOperationsSnapshot = Readonly<{
   lineId: string;
   fleetLimit: number;
-  activeVehicles: number;
   dispatchedRuns: number;
   missedRuns: number;
   failedRuns: number;
@@ -45,6 +44,13 @@ export type TransitLineOperationsSnapshot = Readonly<{
   costRecovery: number;
   reliability: number;
 }>;
+/**
+ * The vehicle-aware variant: the base snapshot deliberately carries no
+ * active-vehicle count (it used to hard-code 0); only this snapshot, which is
+ * handed the live vehicle system, reports how many vehicles are running.
+ */
+export type TransitLineOperationsWithVehiclesSnapshot =
+  TransitLineOperationsSnapshot & Readonly<{ activeVehicles: number }>;
 type PersistedLineState = {
   fleetLimit: number;
   nextDispatchTick: number;
@@ -242,7 +248,6 @@ export class TransitOperationsSystem {
   }
   snapshotLine(lineId: string): TransitLineOperationsSnapshot {
     const s = this.ensure(lineId);
-    const active = 0;
     const costRecovery =
       s.operatingCost <= 0
         ? s.fareRevenue > 0
@@ -259,7 +264,6 @@ export class TransitOperationsSystem {
     return {
       lineId,
       fleetLimit: s.fleetLimit,
-      activeVehicles: active,
       dispatchedRuns: s.dispatchedRuns,
       missedRuns: s.missedRuns,
       failedRuns: s.failedRuns,
@@ -276,7 +280,7 @@ export class TransitOperationsSystem {
   snapshotLineWithVehicles(
     lineId: string,
     vehicles: TransitVehicleSystem,
-  ): TransitLineOperationsSnapshot {
+  ): TransitLineOperationsWithVehiclesSnapshot {
     return {
       ...this.snapshotLine(lineId),
       activeVehicles: vehicles.activeCount(lineId),
