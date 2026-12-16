@@ -339,3 +339,11 @@ Detailed approved design:
 Implementation plan:
 
 `docs/superpowers/plans/2026-08-24-isometric-tier1-asset-pass-a.md`
+
+### ART-01 municipal fleet authored in Blender
+
+Zonko modeled the fictional ambulance, patrol sedan and refuse truck for Civic Foundry. The editable Field Realism source uses original meshes and procedural materials, without stock models, external textures, dealership marks or asset downloads. The full-scale perspective renders are review material. The game consumes only the orthographic projection of the actual source meshes; authoritative simulation, picking and saves do not change.
+
+The three vehicle families use baked source for styles 0, 4 and 8; all remaining vehicle looks keep their existing art. Four heading views retain existing slots, anchors and alpha clipping. Stylings 4 and 8 adjust proportions and tone around the fixed pivot. The runtime heading order east/south/west/north maps to Blender quarter-turns 0/3/2/1. The Blender sprite origin (64,70) maps to (40,43) in the 80×64 art slot. Meshes and PNGs are not tracked or loaded in the game; `tools/blender_fleet_paths.json` holds the checked local path coverage and source-frame SHA-256 values. The atlas builder uses only those paths and the existing slot layout.
+
+To regenerate, set `CF_FLEET_OUT` to the same writable scratch folder in both Blender calls. `CF_BUILD_ONLY=1 blender -b --python tools/blender_municipal_fleet.py` builds the complete editable source and exports. `blender -b --python tools/blender_fleet_sprites.py` writes the twelve transparent frames there. Run `python3 tools/blender_fleet_projection.py <scratch>/sprite_candidates tools/blender_fleet_paths.json`, then `npm run format`, `npm run assets:check`, `npm run build` and the visual smokes. Blender and Pillow are only needed to rebake source art, not to read the checked-in projection.
