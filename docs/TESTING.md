@@ -238,7 +238,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - coming of age, retirement and children leaving home keep each home's headcount;
 - births and deaths happen in whole people, change household members by births less deaths, fit in their homes, and carry fractions;
 - housing takes births and deaths in place and rejects unknown placements or negative residents;
-- forged life-cycle snapshots are rejected, including life-event totals (such as 10^15) beyond what the elapsed months could accrue.
+- forged life-cycle snapshots are rejected, including life-event totals (such as 10^15) beyond what the elapsed months could accrue, with the month tick inflated to loosen the bound, and per-household savings beyond what the settled months could accrue.
 
 `tests/economy-integration.test.ts` runs a live city for 4,100 ticks:
 
@@ -246,7 +246,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - the panel shows life events;
 - Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
 - V20 migration invents no events;
-- forged household saves (a cohort in a nonexistent building, tripled cohort weight, empty cohorts over housed residents, 10^15 births) are rejected through `hydrateCore` with the live core untouched, while a genuine save taken after months of life cycle round-trips and continues identically.
+- forged household saves (a cohort in a nonexistent building, tripled cohort weight, empty cohorts over housed residents, 10^15 births, and the same totals with the last month tick — and the clock tick too — inflated to loosen the bound) are rejected through `hydrateCore` with the live core untouched, while a genuine save taken after months of life cycle round-trips and continues identically.
 
 ## Save V20 and Phase 8 household acceptance
 
