@@ -2,7 +2,7 @@ import { ARCHETYPES, DEVELOPMENT_FINANCE_RULES, OCCUPATION_LABELS, OWNER_KIND_LA
 import { HOUSEHOLD_TYPE_LABELS, ageYearsOf, householdSize } from '../simulation/population/PopulationSystem.ts';
 import type { HouseholdType } from '../data/economy.ts';
 import type { ProForma } from '../simulation/development/PropertyMarketSystem.ts';
-import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
+import type { ServiceRenewalQuote, SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { CurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
@@ -79,6 +79,7 @@ export type Inspection = Readonly<{
   kind: 'road' | 'building' | 'utility' | 'service' | 'transit-stop' | 'transit-depot' | 'transit-line' | 'transit-vehicle' | 'terrain' | 'person';
   title: string;
   lines: readonly string[];
+  renewals?: readonly ServiceRenewalQuote[];
 }>;
 
 /** Personhood P1 person card: read-only derived person detail; unknown ids report instead of throwing. */
@@ -605,6 +606,10 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
     return {
       kind: 'service',
       title: definition.label,
+      renewals: (['building', 'fleet'] as const).flatMap((asset) => {
+        const quote = core.facilityRenewalQuote(serviceFacility.id, asset);
+        return quote ? [quote] : [];
+      }),
       lines: [
         `ID: ${serviceFacility.id}`,
         `Department: ${serviceFacility.department}`,
