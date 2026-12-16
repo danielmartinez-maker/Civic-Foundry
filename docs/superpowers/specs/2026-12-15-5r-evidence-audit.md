@@ -380,6 +380,17 @@ F2 (disable-line fleet reset) was deliberately not touched here — its enable/d
 logic is owned by a parallel worker. All other findings (F5, F7–F12) remain open as
 written.
 
+Update (later, branch `fix/transit-disable-keeps-fleet`): F2 resolved as specified
+above. `prepare` no longer treats `!line.enabled` as orphaning: a disabled line's
+units stay parked (identity and condition preserved, procurement/retirement already
+skipped for disabled lines), deleting only for a missing line, a mode change, or a
+missing depot; a save taken while disabled carries and restores the parked units
+under the existing V12 envelope, so no save version changed. Test: probe A3 in
+`tests/transit-integration.test.ts` (worn units survive disable → save/load →
+re-enable with no recreated condition-100 units, and a unit released from a failed
+run on the disabled line returns to the fleet). Status in §3.3/§5 above is
+superseded by this note.
+
 Update (same day): this branch merged `origin/main` (PR #216/#218) and then
 `origin/fix/transit-enable-save-divergence` (PR #220 pending). That branch removes the
 hidden `wasEnabled` ledger flag and re-anchors dispatch synchronously at the toggle

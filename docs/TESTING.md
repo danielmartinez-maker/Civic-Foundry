@@ -417,6 +417,7 @@ The 5R tests are in `tests/transit-integration.test.ts`. They cover these accept
 - a save taken immediately after enabling, disabling or re-enabling a transit line round-trips and continues identically for 60 ticks, at every step of a toggle matrix (including toggles between the same ticks), in `tests/audit-hardening.test.ts`;
 - live toggles separated by ticks keep the dispatch ledger (dispatched and missed runs, `nextDispatchTick`, scheduled and missed fleet slots, running slot ticks) recorded from the unfixed build — the toggle-time reset changes no live outcome;
 - a legacy save whose transit ledger still names a stale dispatch tick loads unchanged, round-trips deep-equal, and continues materialising backlog slots exactly as restore did before the fix;
+- disabling a line pauses its fleet (audit F2): worn units keep their identity and condition across the disabled ticks, a save taken while disabled round-trips with them parked, re-enabling recreates no fresh condition-100 units, and a unit released when its run fails on the disabled line returns to the fleet instead of being deleted;
 - the whole-city soak in `tests/audit-hardening.test.ts` saves and continues after every scripted mutation (including enabling the transit line, with no step before the checkpoint) and requires byte-identical saves across two seeded runs.
 
 ## Save V11 and 4R acceptance
