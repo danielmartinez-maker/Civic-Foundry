@@ -2948,3 +2948,39 @@ import { hydrateCoreV21, serializeCoreV21 } from '../src/save/save.ts';
     }));
   });
 }
+
+// ---- Personhood P1 (spec 2026-12-15-personhood-design §3/§6.2, plan Task 1):
+// characterization pins for today's derived people numbers on the seed-77
+// fixture. Values observed from the pre-P1 code at tick 1,000 (probe recorded
+// in the P1 reconciliation notes); P1 must preserve people == housed as exact
+// integer equality and keep every byAge total within the §6.2 bound.
+{
+  test('Personhood P1 characterization: seed-77 derived people numbers at tick 1,000', () => {
+    const core = buildBoundaryConnectedMixedUseCity();
+    core.step(1000);
+    assert.equal(core.clock.tick, 1000);
+    assert.equal(core.population.population, 18);
+    assert.equal(core.households.snapshot().cohorts.length, 42);
+    const housed = core.housingRelocation.allocationsView().reduce((sum, item) => sum + item.residents, 0);
+    assert.ok(Math.abs(housed - 18) < 1e-6, 'housed residents equal the population (nothing unplaced)');
+    const near = (actual: number, expected: number, label: string) =>
+      assert.ok(Math.abs(actual - expected) < 1e-9, `${label}: ${actual} != ${expected}`);
+    const summary = core.peopleSummary();
+    near(summary.people, 18, 'people');
+    near(summary.households, 8.643230889849425, 'households');
+    near(summary.byAge.child, 5.183007473557082, 'byAge.child');
+    near(summary.byAge.youth, 1.0748430810214193, 'byAge.youth');
+    near(summary.byAge.adult, 8.843612795060533, 'byAge.adult');
+    near(summary.byAge.senior, 2.8985366503609646, 'byAge.senior');
+    near(summary.byStatus.student, 5.559202551914579, 'byStatus.student');
+    near(summary.byStatus.employed, 4.771130398862228, 'byStatus.employed');
+    near(summary.byStatus.unemployed, 4.771130398862228, 'byStatus.unemployed');
+    near(summary.byStatus.retired, 2.8985366503609646, 'byStatus.retired');
+    near(summary.laborForce, 9.542260797724456, 'laborForce');
+    near(summary.byEducation.basic, 3.997600716579709, 'byEducation.basic');
+    near(summary.byEducation.secondary, 5.542447003920852, 'byEducation.secondary');
+    near(summary.byEducation.tertiary, 3.2769448059423567, 'byEducation.tertiary');
+    near(summary.vehicles, 9.363245972301133, 'vehicles');
+    assert.equal(core.employmentRate(), 0.5, 'fixture employment rate at tick 1,000');
+  });
+}
