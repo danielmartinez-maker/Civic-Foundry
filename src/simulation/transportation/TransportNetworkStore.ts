@@ -29,6 +29,7 @@ import {
 } from "./MovementAwarePathfindingSystem.ts";
 import {
   IntersectionControlSystem,
+  validateSignalTiming,
   type IntersectionControlSnapshot,
   type SignalTiming,
 } from "../traffic/IntersectionSystem.ts";
@@ -2137,8 +2138,9 @@ function transportation3RUniqueReferences(
  * Pure snapshot validator behind the `transportation-3r-consistent` kernel
  * invariant: unique network ids and safe-integer revisions/counts, segment,
  * carriageway, lane and movement reference integrity in both directions,
- * signal-control, queue, pending-release and service-credit references to
- * existing junctions and movements with no vehicle queued twice, last
+ * signal-control and signal-timing entries, queue, pending-release and
+ * service-credit references to existing junctions and movements with no
+ * vehicle queued twice, last
  * stepped ticks for existing junctions, sane dynamic-routing cost values
  * with record and blocked keys naming existing carriageways and movements,
  * parking occupancy within capacity with reservations against existing
@@ -2165,8 +2167,10 @@ function transportation3RUniqueReferences(
  *   retires a vanished facility that still holds vehicles (legal=false) and
  *   deletes unoccupied facilities only at the next inventory sync.
  * - signal phase index: no phase is stored; movementPermission derives it
- *   from the tick modulo the signal cycle, so there is no persisted index
- *   to range-check.
+ *   from the tick, the junction's effective timing and its phase offset, so
+ *   there is no persisted index to range-check. The persisted timing config
+ *   itself (durations summing to the cycle, offset in range) is checked in
+ *   the intersections section below.
  */
 export function validateTransportation3R(
   input: Transportation3RConsistencyInput,
@@ -2355,6 +2359,30 @@ export function validateTransportation3R(
       );
     }
     controlJunctions.add(control.junctionId);
+  }
+
+  const signalTimingJunctions = new Set<string>();
+  for (const entry of intersections.signalTimings ?? []) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new Error(
+        "transportation 3R signal timing entry must be an object",
+      );
+    }
+    if (!junctions.has(entry.junctionId)) {
+      throw new Error(
+        `transportation 3R signal timing references unknown junction: ${entry.junctionId}`,
+      );
+    }
+    if (signalTimingJunctions.has(entry.junctionId)) {
+      throw new Error(
+        `transportation 3R duplicate signal timing for junction: ${entry.junctionId}`,
+      );
+    }
+    signalTimingJunctions.add(entry.junctionId);
+    validateSignalTiming(
+      entry.timing,
+      `transportation 3R signal timing for junction ${entry.junctionId}`,
+    );
   }
 
   const queuedOrReleasedVehicles = new Set<string>();

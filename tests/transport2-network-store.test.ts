@@ -2714,6 +2714,60 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
   });
 
+  test("3R validator: corrupt signal timings are rejected and valid ones pass", () => {
+    const timing = {
+      cycleTicks: 40,
+      horizontalThroughTicks: 15,
+      horizontalLeftTicks: 5,
+      verticalThroughTicks: 15,
+      verticalLeftTicks: 5,
+      phaseOffsetTicks: 3,
+    };
+    const withTiming = (mutate: (input: DeepMutable<Transportation3RConsistencyInput>) => void) => {
+      const input = corruptedInput();
+      const junctionId = input.network.junctions[0]!.id;
+      input.intersections.signalTimings = [{ junctionId, timing: { ...timing } }];
+      mutate(input);
+      return input;
+    };
+    assert.doesNotThrow(() => validateTransportation3R(withTiming(() => {})));
+    assert.throws(
+      () => validateTransportation3R(withTiming((input) => {
+        input.intersections.signalTimings![0]!.junctionId = "j:missing";
+      })),
+      /signal timing references unknown junction: j:missing/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withTiming((input) => {
+        input.intersections.signalTimings!.push({ ...input.intersections.signalTimings![0]! });
+      })),
+      /duplicate signal timing/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withTiming((input) => {
+        input.intersections.signalTimings![0]!.timing.verticalLeftTicks = 4;
+      })),
+      /sum/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withTiming((input) => {
+        input.intersections.signalTimings![0]!.timing.phaseOffsetTicks = 40;
+      })),
+      /phaseOffsetTicks/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withTiming((input) => {
+        input.intersections.signalTimings![0]!.timing.cycleTicks = 40.5;
+      })),
+      /safe integer/,
+    );
+
+    const core = transportationCity();
+    assert.deepEqual(core.setIntersectionSignalTiming(18, 12, timing), { ok: true });
+    core.step(150);
+    assert.doesNotThrow(() => validateTransportation3R(consistencyInput(core)));
+  });
+
   test("old-style save with a dangling active incident loads and is ended on restore", () => {
     const core = transportationCity();
     core.step(20);
