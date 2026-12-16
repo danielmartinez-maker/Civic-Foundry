@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { RandomStreamRegistry } from "../src/simulation/kernel/RandomStreamRegistry.ts";
+import { resolveWorldGenerationConfig } from "../src/world/generation/WorldGenerationConfig.ts";
+import { HydrologyModel } from "../src/world/hydrology/HydrologyModel.ts";
+import { generatedLegacyTerrain } from "../src/world/terrain/LegacyTerrainAdapter.ts";
+import { generatePhysicalTerrain } from "../src/world/terrain/TerrainGenerator.ts";
 
 import {
   assessLandSuitability,
@@ -29,6 +34,39 @@ function sample(
     ...patch,
   };
 }
+
+test("terrain generation handles fields larger than the argument limit", () => {
+  const registry = new RandomStreamRegistry(42);
+  const field = generatePhysicalTerrain(
+    resolveWorldGenerationConfig({ width: 360, height: 360 }),
+    {
+      topography: registry.stream("world.topography"),
+      soils: registry.stream("world.soils"),
+      groundwater: registry.stream("world.groundwater"),
+      vegetation: registry.stream("world.vegetation"),
+    },
+  );
+  assert.ok(Number.isFinite(field.getPhysical(359, 359).elevationMeters));
+});
+
+test("legacy projection normalizes large physical fields", () => {
+  const width = 360,
+    height = 360;
+  const samples = Array.from({ length: width * height }, (_, i) =>
+    sample({
+      elevationMeters: i === 0 ? 10 : i === width * height - 1 ? 30 : 20,
+    }),
+  );
+  const field = TerrainField.fromSamples(width, height, 30, samples);
+  const hydrology = HydrologyModel.build(
+    field,
+    Float64Array.from(samples, (s) => s.elevationMeters),
+  );
+  const legacy = generatedLegacyTerrain(field, hydrology);
+  assert.equal(legacy.get(0, 0).elevation, 0);
+  assert.equal(legacy.get(1, 0).elevation, 0.5);
+  assert.equal(legacy.get(359, 359).elevation, 1);
+});
 
 test("soil model exposes exactly eight locked engineering property sets", () => {
   assert.deepEqual(Object.keys(SOIL_PROPERTIES).sort(), [
