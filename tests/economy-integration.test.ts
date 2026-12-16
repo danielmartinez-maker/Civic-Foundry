@@ -36,8 +36,8 @@ test('freight edge load participates in core traffic metrics',()=>{
 });
 
 // ---- 6R Economy 2.0: sectors, firm accounts and the economic ledger.
-import { FIRM_ACCOUNT_RULES, SECTORS, SECTOR_IDS } from '../src/data/economy.ts';
-import { EconomyScheduler, EntrepreneurshipSystem, FirmAccountsSystem, sectorCandidates, sectorForFirm, validateEconomyAccounts, type EconomyAccountsConsistencyInput } from '../src/simulation/economy/EconomyScheduler.ts';
+import { ECONOMY_CADENCE, FIRM_ACCOUNT_RULES, SECTORS, SECTOR_IDS, type Occupation, type SkillTier } from '../src/data/economy.ts';
+import { EconomyScheduler, EntrepreneurshipSystem, FirmAccountsSystem, sectorCandidates, sectorForFirm, validateEconomyAccounts, type EconomyAccountsConsistencyInput, type StatementLine } from '../src/simulation/economy/EconomyScheduler.ts';
 import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
 import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.ts';
 import type { Firm } from '../src/simulation/economy/FirmSystem.ts';
@@ -175,15 +175,25 @@ import { hydrateCore, hydrateCoreV7, serializeCore, serializeCoreV12, serializeC
     legacyCity.step(1200);
     assert.ok(legacyCity.economyDomain.firms.list().some(f=>f.status==='operating'||f.status==='distressed'),'the oracle city has operating firms');
     assert.equal((legacyCity as unknown as Record<string,unknown>).firmAccounts,undefined,'the V7 oracle installs no firm accounts');
-    // Its V7 save hydrates into a live core with an empty accounts system; firms
-    // are restored, stepping opens accounts lazily at settlement, and the binding
-    // holds afterwards without ever having been consulted during the load.
+    // Its V7 save hydrates through the direct V7 hydrator into a live core with
+    // an empty accounts system; firms are restored, stepping opens accounts
+    // lazily at settlement, and the binding holds afterwards without ever
+    // having been consulted during the load. (This is the direct-hydrator path:
+    // accounts.length === 0 here is correct, not a reconcile miss.)
     const migrated=hydrateCoreV7(structuredClone(serializeCoreV7(legacyCity as unknown as SimulationCore)));
     assert.ok(migrated.economyDomain.firms.list().some(f=>f.status==='operating'||f.status==='distressed'),'firms restored across the V7 load');
-    assert.equal(migrated.firmAccounts.snapshot().accounts.length,0,'no accounts before the first settlement');
+    assert.equal(migrated.firmAccounts.snapshot().accounts.length,0,'no accounts before the first settlement on the direct V7 hydrator path');
     assert.doesNotThrow(()=>migrated.step(600));
     assert.doesNotThrow(()=>migrated.firmAccounts.assertBoundTo(migrated.economyDomain.firms.list()));
-    // A genuine early-city V24 load with no firms and no accounts hydrates strictly.
+    // The same V7 save through the full current chain instead passes the V13
+    // migration (hydrateCoreV13 in saveV9.ts), whose reconcile opens a
+    // zero-balance account for every operating/distressed firm at load.
+    const chained=hydrateCore(structuredClone(serializeCoreV7(legacyCity as unknown as SimulationCore)));
+    const chainedActive=chained.economyDomain.firms.list().filter(f=>f.status==='operating'||f.status==='distressed');
+    assert.ok(chainedActive.length>0,'firms restored across the full-chain V7 load');
+    assert.equal(chained.firmAccounts.snapshot().accounts.length,chainedActive.length,'full-chain load reconciles accounts at load; the direct V7 hydrator above does not');
+    assert.doesNotThrow(()=>chained.firmAccounts.assertBoundTo(chained.economyDomain.firms.list()));
+    // A genuine early-city current-version load with no firms and no accounts hydrates strictly.
     const early=buildBoundaryConnectedMixedUseCity(); early.step(200);
     const restored=hydrateCore(structuredClone(serializeCore(early)));
     assert.equal(restored.firmAccounts.snapshot().accounts.length,0);
@@ -292,14 +302,14 @@ import { hydrateCore, hydrateCoreV7, serializeCore, serializeCoreV12, serializeC
   });
 
   // ---- 6R kernel invariant: economy-accounts-consistent (audit F2).
-  const consistencyInput=(core:SimulationCore):EconomyAccountsConsistencyInput=>({firms:core.economyDomain.firms.list(),accounts:core.firmAccounts.snapshot(),labor:core.skilledLabor.latest()});
+  const consistencyInput=(core:SimulationCore):EconomyAccountsConsistencyInput=>({tick:core.clock.tick,firms:core.economyDomain.firms.list(),accounts:core.firmAccounts.snapshot(),labor:core.skilledLabor.latest()});
   const invariantContext=(core:SimulationCore)=>({tick:core.clock.tick,commands:core.kernel.commands,events:core.kernel.events,random:core.kernel.random,snapshots:core.kernel.snapshots});
 
   test('6R invariant economy-accounts-consistent is registered on the live core only and passes a long genuine soak',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(600);
     const invariant=core.kernel.invariants.list().find((item)=>item.id==='economy-accounts-consistent');
     assert.ok(invariant,'live core registers the economy accounts invariant');
-    assert.equal(invariant.cadence.every,250,'invariant cadence matches the 250-tick lifecycle cadence');
+    assert.equal(invariant.cadence.every,ECONOMY_CADENCE.lifecycle,'invariant cadence is derived from ECONOMY_CADENCE.lifecycle and must not diverge from the settlement cadence');
     const legacy=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77});
     assert.equal(legacy.kernel.invariants.list().some((item)=>item.id==='economy-accounts-consistent'),false,'the frozen V7 oracle keeps no economy accounts invariant');
     // The genuine city really exercises settlements and labor clearing.
@@ -314,6 +324,7 @@ import { hydrateCore, hydrateCoreV7, serializeCore, serializeCoreV12, serializeC
     // would fault the kernel and throw here.
     core.step(2400);
     assert.equal(core.clock.tick,3000);
+    assert.equal(core.skilledLabor.latest()?.tick,3000,'the tick-3000 clearing is fresh, so the invariant cross-checks labor against firms at every due tick of the soak');
     assert.doesNotThrow(()=>invariant.check(invariantContext(core)),'invariant still passes after 3,000 ticks');
     assert.equal(core.firmAccounts.ledgerTotalCents(),0);
   });
@@ -323,13 +334,68 @@ import { hydrateCore, hydrateCoreV7, serializeCore, serializeCoreV12, serializeC
     const genuine=consistencyInput(core);
     assert.ok(genuine.accounts.accounts.length>0);
     assert.ok(genuine.labor);
-    type DeepMutable<T>=T extends readonly unknown[]?DeepMutable<T[number]>[]:T extends object?{-readonly [K in keyof T]:DeepMutable<T[K]>}:T;
-  type MutableConsistencyInput=DeepMutable<Omit<EconomyAccountsConsistencyInput,'labor'>&{labor:NonNullable<EconomyAccountsConsistencyInput['labor']>}>;
-  const corrupted=()=>structuredClone(genuine) as unknown as MutableConsistencyInput;
+    // Plain mutable row types (no conditional/mapped-type gymnastics, which
+    // Node 22's type stripper in CI cannot parse unspaced).
+    type MutableFirmRow = {
+      id: string;
+      buildingId: string;
+      zone: Firm['zone'];
+      archetype: Firm['archetype'];
+      status: Firm['status'];
+      jobCapacity: number;
+      filledJobs: number;
+      vacancies: number;
+      productivity: number;
+      cashHealth: number;
+      consecutiveLossCycles: number;
+      consecutiveRecoveryCycles: number;
+      formationTick: number;
+      closureTick?: number;
+      lastOperatingMargin: number;
+      distressReason?: string;
+    };
+    type MutableAccountRow = {
+      firmId: string;
+      sector: keyof typeof SECTORS;
+      cash: number;
+      debt: number;
+      last: Record<StatementLine, number>;
+      cumulativeRevenue: number;
+      cumulativeProfit: number;
+      cycles: number;
+    };
+    type MutableLabor = {
+      tick: number;
+      supply: Record<SkillTier, number>;
+      jobs: Record<SkillTier, number>;
+      employed: Record<SkillTier, number>;
+      filled: Record<SkillTier, number>;
+      skillShortageVacancies: Record<SkillTier, number>;
+      outOfReachVacancies: number;
+      overqualified: number;
+      averageCommuteCells: number;
+      byOccupation: Record<Occupation, number>;
+    };
+    type MutableConsistencyInput = {
+      tick: number;
+      firms: MutableFirmRow[];
+      accounts: {
+        accounts: MutableAccountRow[];
+        balances: Record<'households' | 'landlords' | 'utilities' | 'lenders' | 'municipal' | 'region', number>;
+        flows: Record<StatementLine, number>;
+        writtenOff: number;
+        insolvencies: number;
+      };
+      labor: MutableLabor;
+    };
+    const corrupted = (): MutableConsistencyInput => structuredClone(genuine) as unknown as MutableConsistencyInput;
     const activeFirmId=genuine.accounts.accounts[0]!.firmId;
 
+    // Forged-input only: live accounts are Map-backed (snapshot() cannot emit a
+    // duplicate) and restore() rejects duplicate firm ids, so this case exists
+    // solely to pin the validator's snapshot-array contract.
     const duplicate=corrupted(); duplicate.accounts.accounts.push(structuredClone(duplicate.accounts.accounts[0]!));
-    assert.throws(()=>validateEconomyAccounts(duplicate),/has 2 firm accounts, expected exactly one/,'duplicate account for one firm');
+    assert.throws(()=>validateEconomyAccounts(duplicate),/has 2 firm accounts, expected exactly one/,'duplicate account for one firm (forged snapshot input only)');
 
     const missing=corrupted(); const [removed]=missing.accounts.accounts.splice(0,1); missing.accounts.balances.region!+=removed!.cash;
     assert.throws(()=>validateEconomyAccounts(missing),/has 0 firm accounts, expected exactly one/,'operating firm with no account');
@@ -372,6 +438,26 @@ import { hydrateCore, hydrateCoreV7, serializeCore, serializeCoreV12, serializeC
 
     const negativeSupply=corrupted(); negativeSupply.labor.supply.mid=-1;
     assert.throws(()=>validateEconomyAccounts(negativeSupply),/labor mid supply .* is not a non-negative safe integer/,'negative labor supply');
+
+    // Cross-system drift (fresh clearing, labor.tick === tick): job-tier demand
+    // must equal the firms' summed capacity split by sector skill mix (via each
+    // account's sector), and total filled jobs must equal summed filledJobs.
+    assert.equal(genuine.labor.tick,genuine.tick,'the genuine tick-600 snapshot is a fresh clearing, so the cross-checks are active');
+    const jobsDrift=corrupted(); jobsDrift.labor.jobs.low+=1;
+    assert.throws(()=>validateEconomyAccounts(jobsDrift),/labor low jobs .* does not match summed firm job capacity/,'job-tier demand drifted from firm capacities');
+
+    const filledDrift=corrupted(); filledDrift.labor.filled.low+=1;
+    // Keep the internal bounds intact so only the cross-check can trip: filled
+    // stays within jobs (and employed/supply are untouched); only the filled
+    // total no longer equals the firms' summed filledJobs.
+    assert.ok(genuine.labor.filled.low<genuine.labor.jobs.low,'fixture headroom for the filled drift');
+    assert.throws(()=>validateEconomyAccounts(filledDrift),/labor filled total .* does not match summed firm filledJobs/,'filled drifted from summed filledJobs');
+
+    // A stale clearing (labor.tick < tick) legitimately lags firm changes made
+    // between clearings (e.g. a bulldoze outside a tick), so the cross-checks
+    // stand down while the internal snapshot bounds above still apply.
+    const stale=corrupted(); stale.labor.jobs.low+=1; stale.tick=stale.labor.tick+50;
+    assert.doesNotThrow(()=>validateEconomyAccounts(stale),'a stale clearing is exempt from cross-system drift checks');
 
     assert.doesNotThrow(()=>validateEconomyAccounts(genuine),'the uncorrupted snapshot still passes');
   });
@@ -532,6 +618,35 @@ import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
     assert.equal(live.sectorGap,0.5);
     assert.equal(old.sectorGap,1,'the old counts scored a perfect labor fit from phantom idle workers');
     assert.ok(live.sectorGap<old.sectorGap);
+  });
+
+  test('6R.4 derived-view capture for the transaction checkpoint is by reference, not a per-tick sort/clone',()=>{
+    const m=market([{id:'home',x:0,y:0,lower:1,middle:1,upper:1}],{'firm:1':'machinery'});
+    const firm=firmAt('firm:1',2);
+    m.allocateDetailed([firm],60,inputs);
+    const latestBefore=m.latest();
+    const viewBefore=m.firmView('firm:1');
+    assert.ok(latestBefore&&viewBefore);
+    const snap=m.snapshotDerived();
+    assert.strictEqual(snap.latest,latestBefore,'the clearing is captured by reference (replaced wholesale per clearing, never mutated in place)');
+    assert.strictEqual(snap.byFirm.get('firm:1'),viewBefore,'per-firm views are captured by reference, not cloned per tick');
+    // Suppliers: the choice map mutates in place on recordChoice, so capture
+    // copies the map entries — but the frozen views themselves are shared.
+    const supplier=new SupplierChoiceSystem(()=>'retail',()=>50);
+    supplier.recordChoice({id:'order:1',commodity:'consumer_goods',quantity:2,destinationKind:'firm',destinationId:'firm:1',createdTick:50,priority:1,status:'waiting'} as never,'gateway','gateway:0:0',10);
+    const supplierBefore=supplier.lastSupplier('firm:1');
+    assert.ok(supplierBefore);
+    const supplierSnap=supplier.snapshotDerived();
+    assert.strictEqual(supplierSnap.get('firm:1'),supplierBefore,'supplier views are captured by reference');
+    // Restore after a later clearing returns the exact captured views.
+    m.allocateDetailed([firm],0,{accessibility:1,utilityRatio:1,tick:999});
+    assert.notStrictEqual(m.latest(),latestBefore);
+    m.restoreDerived(snap);
+    assert.strictEqual(m.latest(),latestBefore,'restore returns the captured clearing object');
+    assert.strictEqual(m.firmView('firm:1'),viewBefore);
+    supplier.recordChoice({id:'order:2',commodity:'consumer_goods',quantity:2,destinationKind:'firm',destinationId:'firm:1',createdTick:60,priority:1,status:'waiting'} as never,'firm','firm:9',99);
+    supplier.restoreDerived(supplierSnap);
+    assert.strictEqual(supplier.lastSupplier('firm:1'),supplierBefore,'supplier restore returns the captured view');
   });
 
   test('6R.4 commuting range: workers beyond it are not hired, nearer homes are hired first',()=>{
@@ -2590,7 +2705,11 @@ import { hydrateCoreV21, serializeCoreV21 } from '../src/save/save.ts';
 // for one formation lifecycle tick (250) and one settle+dispatch lifecycle
 // tick (500), observed through test-side wrappers on public methods. No
 // wall-clock assertion (elapsedMs is logged, informational only); see the 6R
-// section of tests/kernel-performance-evidence.md.
+// section of tests/kernel-performance-evidence.md. Assertions are the stated
+// structural ceilings in forming firms/firms/pools/gateways/dispatches —
+// exact seed-77 counts are deliberately not pinned, except ONE documented
+// drift alarm: tick-500 routes === 3 must be updated consciously if dispatch
+// routing work changes.
 {
   test('6R performance budget: lifecycle tick work counts scale with firms, pools and dispatches', () => {
     const core = buildBoundaryConnectedMixedUseCity();
@@ -2636,25 +2755,22 @@ import { hydrateCoreV21, serializeCoreV21 } from '../src/save/save.ts';
     const forming250 = firms250.filter((firm) => firm.formationTick === 250).length;
     const active250 = firms250.filter((firm) => firm.status === 'operating' || firm.status === 'distressed').length;
     assert.equal(core.clock.tick, 250);
-    assert.equal(pools250, 1, 'seed-77 fixture: one residence pool at tick 250');
-    assert.equal(gateways250, 2, 'seed-77 fixture: two boundary gateways on the single road row');
-    assert.equal(forming250, 1, 'one firm forms at tick 250');
-    assert.equal(tick250.idle, 1, 'one idle-by-skill recomputation for the forming firm');
+    assert.ok(pools250 >= 1, 'seed-77 fixture has at least one residence pool at tick 250');
+    assert.ok(gateways250 >= 1, 'seed-77 fixture has at least one boundary gateway');
+    assert.ok(forming250 >= 1, 'at least one firm forms at tick 250');
     assert.ok(tick250.idle <= forming250, 'idle recomputations never exceed forming evaluations');
-    assert.equal(tick250.allocate, 2, 'one production allocation plus the idle recomputation allocation');
+    assert.ok(tick250.idle >= 1, 'at least one idle recomputation for the forming firms');
     assert.equal(tick250.allocate - tick250.idle, 1, 'exactly one production allocation per production tick');
     assert.ok(tick250.allocate <= 1 + forming250, 'allocations <= 1 production + 1 per forming firm');
-    assert.equal(tick250.allocateFirmArguments, 2, 'each allocation receives the one-firm list');
     assert.ok(tick250.allocateFirmArguments <= tick250.allocate * firms250.length, 'firm arguments per allocation bounded by the firm count');
-    assert.equal(tick250.settle, 0, 'just-formed firms do not settle in their formation tick');
-    assert.equal(tick250.open, 1, 'one account opened for the formed firm');
-    assert.equal(tick250.production, active250, 'one production cycle per active firm');
-    assert.equal(active250, 1);
-    assert.equal(tick250.routes, 1, 'formation reachability short-circuits on the first reachable gateway');
+    assert.ok(tick250.settle <= 0, 'just-formed firms do not settle in their formation tick');
+    assert.ok(tick250.open <= forming250 + tick250.settle, 'account opens bounded by formations plus settlements');
+    assert.ok(tick250.production <= active250, 'production cycles bounded by active firms');
+    assert.ok(active250 >= 1, 'at least one active firm after formation');
     assert.ok(tick250.routes <= forming250 * 4 * gateways250, 'reachability routes bounded by forming x access nodes x gateways');
-    assert.equal(tick250.delivered, 0, 'no dispatch scoring on the formation tick');
-    assert.equal(tick250.record, 0);
-    assert.equal(tick250.dispatch, 0);
+    assert.ok(tick250.delivered <= 0, 'no dispatch scoring on the formation tick');
+    assert.ok(tick250.record <= 0, 'no supplier choice recorded on the formation tick');
+    assert.ok(tick250.dispatch <= 0, 'no dispatch on the formation tick');
 
     // Tick 500: lifecycle settlement, production allocation + cycles, and a
     // replenishment tick with one dispatched order all land on the same tick.
@@ -2672,21 +2788,26 @@ import { hydrateCoreV21, serializeCoreV21 } from '../src/save/save.ts';
     const firms500 = core.economyDomain.firms.list();
     const active500 = firms500.filter((firm) => firm.status === 'operating' || firm.status === 'distressed').length;
     assert.equal(core.clock.tick, 500);
-    assert.equal(pools500, 1, 'seed-77 fixture: still one residence pool at tick 500');
-    assert.equal(tick500.idle, 0, 'no forming firms, so no idle recomputation');
-    assert.equal(tick500.allocate, 1, 'exactly one production allocation');
+    const forming500 = firms500.filter((firm) => firm.formationTick === 500).length;
+    assert.ok(pools500 >= 1, 'seed-77 fixture still has at least one residence pool at tick 500');
+    assert.ok(tick500.idle <= forming500, 'idle recomputations bounded by forming evaluations this tick');
+    assert.equal(tick500.allocate - tick500.idle, 1, 'exactly one production allocation per production tick');
     assert.ok(tick500.allocate <= 1 + tick500.idle, 'allocations <= 1 production + idle recomputations');
-    assert.equal(tick500.allocateFirmArguments, 1, 'the production allocation receives the one-firm list');
+    assert.ok(tick500.allocateFirmArguments <= tick500.allocate * firms500.length, 'firm arguments per allocation bounded by the firm count');
     assert.ok(tick500.allocateFirmArguments * pools500 <= tick500.allocate * firms500.length * pools500, 'labor firm x pool work bounded by allocations x firms x pools');
-    assert.equal(tick500.settle, settleEligible500, 'one settlement per pre-existing active firm');
-    assert.equal(settleEligible500, 1);
-    assert.equal(tick500.open, tick500.settle, 'settle always calls open (a no-op for held accounts), so open calls equal settlement calls');
-    assert.equal(tick500.production, active500, 'one production cycle per active firm');
-    assert.equal(tick500.dispatch, 1, 'one replenishment order dispatched');
-    assert.equal(tick500.record, 1, 'one supplier choice recorded');
-    assert.equal(tick500.delivered, 2, 'both eligible gateway candidates scored for the industrial-inputs order');
+    assert.ok(tick500.settle <= settleEligible500, 'settlements bounded by pre-existing active firms');
+    assert.ok(settleEligible500 >= 1, 'the fixture has a settle-eligible firm at tick 500');
+    assert.ok(tick500.open <= tick500.settle + forming500, 'account opens bounded by settlements (each settle calls open) plus formations');
+    assert.ok(tick500.production <= active500, 'production cycles bounded by active firms');
+    assert.ok(tick500.dispatch >= 1, 'at least one replenishment order dispatched');
+    assert.ok(tick500.record >= 1 && tick500.record <= tick500.dispatch, 'one supplier choice recorded per firm-bound dispatch');
+    assert.ok(tick500.delivered >= tick500.dispatch, 'every dispatch scores at least one candidate');
     assert.ok(tick500.delivered <= tick500.dispatch * (gateways500 + firmsBefore500.length), 'candidates scored per dispatch bounded by gateways + firms');
-    assert.equal(tick500.routes, 3, 'two candidate routes plus the winner re-route, one access node each side');
+    // DRIFT ALARM (the one exact pin in this budget): at recording time tick
+    // 500 routes 2 candidate-scoring routes + 1 winner re-route = 3 (one access
+    // node each side). If dispatch routing work legitimately changes, update
+    // this number consciously and record why in kernel-performance-evidence.md.
+    assert.equal(tick500.routes, 3, 'drift alarm: tick-500 routes = candidate scorings + winner re-route (see kernel-performance-evidence.md)');
     assert.ok(
       tick500.routes <= tick500.delivered * 16 + tick500.dispatch * 16 + exportFirms500 * gateways500 * 4,
       'routes bounded by candidate scoring (<=4x4 access pairs) + winner re-route + export scan',

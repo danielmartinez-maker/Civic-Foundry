@@ -5,7 +5,7 @@ import { EmploymentSystem } from '../employment/EmploymentSystem.ts';
 import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
 import { FirmSystem, type Firm } from './FirmSystem.ts';
-import { LaborMarketSystem, type SkilledLaborSnapshot } from './LaborMarketSystem.ts';
+import { LaborMarketSystem, apportion, type SkilledLaborSnapshot } from './LaborMarketSystem.ts';
 import { InventorySystem, type InventoryStateSnapshot } from './InventorySystem.ts';
 import { ProductionSystem } from './ProductionSystem.ts';
 import { TradeSystem, type TradeStateSnapshot } from './TradeSystem.ts';
@@ -482,6 +482,7 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
 // clearing snapshot, so a clearing from the last production tick stays valid
 // between production ticks even if firms changed since.
 export type EconomyAccountsConsistencyInput = Readonly<{
+  tick: number;
   firms: readonly Firm[];
   accounts: FirmAccountsSnapshot;
   labor: SkilledLaborSnapshot | null;
@@ -494,6 +495,7 @@ export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput):
   };
   const firmsById = new Map(input.firms.map((firm) => [firm.id, firm]));
   const accountCounts = new Map<string, number>();
+  const sectorByFirm = new Map<string, SectorId>();
   let ledgerTotal = 0;
   for (const name of LEDGER_ACCOUNTS) {
     const balance = input.accounts.balances[name];
@@ -509,6 +511,7 @@ export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput):
     if (!firm || (firm.status !== 'operating' && firm.status !== 'distressed')) throw new Error(`economy accounts inconsistent: firm account ${account.firmId} has no operating or distressed firm`);
     const sector = SECTORS[account.sector];
     if (!sector || sector.operatesAs !== 'firm' || !sector.archetypes.includes(firm.archetype)) fail(`firm account ${account.firmId} sector ${account.sector} does not fit archetype ${firm.archetype}`);
+    sectorByFirm.set(account.firmId, account.sector);
   }
   if (ledgerTotal !== 0) fail(`ledger total ${ledgerTotal} cents does not balance to zero`);
   for (const firm of input.firms) {
@@ -533,6 +536,32 @@ export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput):
       if (labor.employed[tier] > labor.supply[tier]) fail(`labor ${tier} employed ${labor.employed[tier]} exceeds supply ${labor.supply[tier]}`);
       if (labor.filled[tier] > labor.jobs[tier]) fail(`labor ${tier} filled ${labor.filled[tier]} exceeds jobs ${labor.jobs[tier]}`);
     }
+    // Cross-system drift, only against a clearing made this very tick: at the
+    // lifecycle cadence the production allocation runs after formation,
+    // settlement/resize and sync closures in the same tick, so a fresh
+    // clearing's job tiers equal the active firms' capacities split by each
+    // account sector's skill mix, and its filled total equals summed
+    // filledJobs. Between clearings firms can legitimately change outside a
+    // tick (a bulldoze winds a firm up synchronously), so a stale clearing
+    // (labor.tick !== input.tick) is exempt here and bounded only by the
+    // internal checks above. Every operating/distressed firm holds an account
+    // at this point (checked above), so its sector is known.
+    if (labor.tick === input.tick) {
+      const expectedJobs: Record<SkillTier, number> = { low: 0, mid: 0, high: 0 };
+      let expectedFilled = 0;
+      for (const firm of input.firms) {
+        if (firm.status !== 'operating' && firm.status !== 'distressed') continue;
+        const sector = SECTORS[sectorByFirm.get(firm.id)!];
+        const split = apportion(firm.jobCapacity, SKILL_TIERS.map((tier) => [tier, sector.skills[tier]] as const));
+        for (const tier of SKILL_TIERS) expectedJobs[tier] += split.get(tier) ?? 0;
+        expectedFilled += firm.filledJobs;
+      }
+      for (const tier of SKILL_TIERS) {
+        if (labor.jobs[tier] !== expectedJobs[tier]) fail(`labor ${tier} jobs ${labor.jobs[tier]} does not match summed firm job capacity ${expectedJobs[tier]} at tick ${input.tick}`);
+      }
+      const filledTotal = SKILL_TIERS.reduce((sum, tier) => sum + labor.filled[tier], 0);
+      if (filledTotal !== expectedFilled) fail(`labor filled total ${filledTotal} does not match summed firm filledJobs ${expectedFilled} at tick ${input.tick}`);
+    }
   }
 }
 
@@ -546,7 +575,7 @@ export type SupplierCostPolicy = {
   recordChoice(order: FreightOrder, originKind: 'firm' | 'gateway', originId: string, deliveredCost: number): void;
 };
 export type SupplierChoiceView = Readonly<{ originKind: 'firm' | 'gateway'; originId: string; unitDeliveredCost: number; tick: number }>;
-export type SupplierChoiceDerivedSnapshot = readonly Readonly<{ firmId: string; view: SupplierChoiceView }>[];
+export type SupplierChoiceDerivedSnapshot = ReadonlyMap<string, SupplierChoiceView>;
 
 export class SupplierChoiceSystem implements SupplierCostPolicy {
   private readonly sectorOfFirm: (firmId: string) => SectorId | undefined;
@@ -587,12 +616,14 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
 
   /** Derived views for the transaction checkpoint: a failed tick must restore
    * the choices recorded before the tick, not the failed tick's dispatch.
-   * Never persisted in a save. */
+   * Never persisted in a save. The choice map mutates in place on recordChoice,
+   * so capture copies the map (O(firms) references, no sort); the views are
+   * frozen scalars, shared by reference. Restore copies again. */
   snapshotDerived(): SupplierChoiceDerivedSnapshot {
-    return Object.freeze([...this.lastChoice.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([firmId, view]) => Object.freeze({ firmId, view: Object.freeze({ ...view }) })));
+    return new Map(this.lastChoice);
   }
   restoreDerived(snapshot: SupplierChoiceDerivedSnapshot): void {
-    this.lastChoice = new Map(snapshot.map((entry) => [entry.firmId, Object.freeze({ ...entry.view })]));
+    this.lastChoice = new Map(snapshot);
   }
 }
 
