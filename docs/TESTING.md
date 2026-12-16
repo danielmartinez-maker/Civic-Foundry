@@ -182,6 +182,15 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Transit operations panel
+
+`tests/presentation-contract.test.ts` covers the read-only Transit Operations board in the Transit dock:
+
+- `collectTransitOperations` mirrors the authoritative getters: per line, mode/enabled/stops from the network, fleet in service/ready/maintenance and mean condition, dispatched/missed/failed runs and boardings and fare revenue/operating cost (with derived net) from operations, on-time share and bunching from the fleet view, and waiting weight grouped from the passenger-queue snapshot (the line's three busiest stops, ties by stop id);
+- the network summary sums fare revenue and operating cost and names the worst (lowest-net) line, breaking ties by line id;
+- building the view-model and rendering `TransitOperationsPanel` never change the serialized core, including for a line that has never ticked — which is why the panel reads through the non-creating `peekLineWithVehicles`/`peekLineView` getters instead of the ensuring snapshot getters;
+- the health hint names the most urgent problem first (too few stops, switched off, missed slots, failed runs, all units in maintenance, riders left behind, bunching, late arrivals, operating at a loss) and falls back to "running well", and a zero-fleet stepped line surfaces the missed-slots hint end to end.
+
 ## Save V25 and curb regulation
 
 `tests/transport2-network-store.test.ts`, `tests/save-v9.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover per-segment curb regulation:
