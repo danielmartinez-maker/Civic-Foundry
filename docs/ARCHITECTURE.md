@@ -196,7 +196,7 @@ Save V21 is the complete Save V20 envelope plus `householdLifeCycle`. The kernel
 - applies the returned births and deaths to the matching housing placements with `HousingRelocationSystem.adjustResidents`;
 - changes the population by the same whole number.
 
-The frozen V7 oracle is untouched. Births beyond room are then left to the existing capacity clamp. The transaction checkpoint captures the life-cycle state. Life-cycle shifts keep money per household inside the registry — children leaving home arrive with a share of their band's starting savings, created the same way — so, like every household balance, this is registry-local shadow money that posts nothing to the ledger (see Save V20).
+The frozen V7 oracle is untouched. Births are scaled to fit the room each building has for that tenure and down to a whole number of people, so no birth places a resident where there is no room. The transaction checkpoint captures the life-cycle state. Life-cycle shifts keep money per household inside the registry — children leaving home arrive with a share of their band's starting savings, created the same way — so, like every household balance, this is registry-local shadow money that posts nothing to the ledger (see Save V20).
 
 ## Save V20
 
