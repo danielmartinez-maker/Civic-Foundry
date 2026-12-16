@@ -142,6 +142,24 @@ export class TransitOperationsSystem {
     this.apply(events);
     this.fleet?.release(events, tick);
   }
+  /**
+   * Synchronous road-change settle for transit runs: repairs every vehicle
+   * naming a demolished road edge (see TransitVehicleSystem) and applies
+   * the resulting events exactly as step() does — failed-run counters and
+   * fleet-unit release — so a save taken between ticks never names a
+   * demolished road edge and the fleet binding stays valid.
+   */
+  repairRoutesAfterRoadChange(
+    network: TransitNetworkSystem,
+    vehicles: TransitVehicleSystem,
+    queues: PassengerQueueSystem,
+    graph: TransportationGraph,
+    tick: number,
+  ): void {
+    const events = vehicles.repairRoutesAfterRoadChange(graph, network, queues, tick);
+    this.apply(events);
+    this.fleet?.release(events, tick);
+  }
   /** 5R: installs (or removes) depot-backed fleet and timetable operations. Absent, dispatch is the V7 model. */
   setFleetPolicy(fleet: TransitFleetSystem | null): void {
     this.fleet = fleet;

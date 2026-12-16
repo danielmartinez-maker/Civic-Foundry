@@ -841,6 +841,17 @@ export class SimulationCore extends LegacySimulationCore {
       this.intersections,
       this.clock.tick + 1,
     );
+    // Surface transit runs naming a demolished road edge fail (or prune a
+    // traversed prefix) in this same call, through the operations settle
+    // that counts the failed run and releases its fleet unit — again at the
+    // next tick's number, matching the step that would have failed it.
+    this.mobility.operations.repairRoutesAfterRoadChange(
+      this.transit,
+      this.mobility.vehicles,
+      this.mobility.passengers,
+      this.transportationGraph,
+      this.clock.tick + 1,
+    );
     // On a removal, settle dynamic routing costs for the rebuilt topology
     // now, instead of leaving stale carriageway keys for the next tick's
     // updateCosts: hydration prunes those keys from a save and preserves
