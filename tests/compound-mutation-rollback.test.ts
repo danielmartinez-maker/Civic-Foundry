@@ -145,6 +145,47 @@ test('transaction checkpoint captures and restores signal timing exactly', () =>
   assert.deepEqual(core.signalTimingAt(7, 6), custom, 'changed timing rolls back to the captured timing');
 });
 
+function waterDeficitCore(): SimulationCore {
+  const core = new SimulationCore({ terrain: flatTerrain(48, 12), startingFunds: 500_000, seed: 23 });
+  assert.equal(core.buildRoad(Array.from({ length: 44 }, (_, i) => ({ x: i + 2, y: 6 })), 'local').ok, true);
+  assert.equal(core.paintZone(Array.from({ length: 40 }, (_, i) => ({ x: 3 + i, y: 5 })), 'residential').painted, 40);
+  assert.equal(core.placeUtility('water', 10, 7).ok, true);
+  const lots = core.lots.list().filter((lot) => lot.zone === 'residential');
+  assert.equal(lots.length, 40);
+  core.buildings.restore(lots.map((lot) => ({
+    id: `building:${lot.id}`, lotId: lot.id, x: lot.x, y: lot.y, zone: 'residential' as const,
+    definitionId: 'residential_cottage', status: 'occupied' as const,
+    constructionStartedTick: 0, completionTick: 0,
+  })));
+  return core;
+}
+
+test('transaction checkpoint captures and restores water storage and ratios exactly', () => {
+  const core = waterDeficitCore();
+  core.step(11);
+  const capturedWater = core.waterSupply.snapshot();
+  const capturedStorage = capturedWater.facilities[0]!.storageUnits;
+  assert.ok(capturedStorage < 150 && capturedStorage > 0, 'storage partly drained before capture');
+  const capturedUtilitySnapshot = structuredClone(core.utilitySnapshot);
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+
+  core.step(60);
+  assert.notDeepEqual(core.waterSupply.snapshot(), capturedWater, 'storage changed after capture');
+
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.deepEqual(core.waterSupply.snapshot(), capturedWater);
+  assert.deepEqual(core.utilitySnapshot, capturedUtilitySnapshot);
+
+  let pass = core.waterSupply.lastPass();
+  for (let i = 0; i < 20 && pass === null; i++) {
+    core.step(1);
+    pass = core.waterSupply.lastPass();
+  }
+  assert.ok(pass, 'water pass runs after rollback');
+  const row = pass.facilities[0]!;
+  assert.equal(capturedStorage + row.productionUnits, row.deliveredUnits + row.storageUnits + row.spilledUnits);
+});
+
 function populatedCoreJustBeforeLifeCycleCadence(): SimulationCore {
   const core = servicedVacantCore();
   for (let ticks = 0; ticks < 600 && core.households.people() === 0; ticks += 20) core.step(20);
