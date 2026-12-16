@@ -1268,7 +1268,9 @@ export function validateTransitConsistency(
       line.fare < 0 ||
       line.fare > TRANSIT_LIMITS.maxFare
     )
-      fail(`transit line ${line.id} fare must be within 0..${TRANSIT_LIMITS.maxFare}`);
+      fail(
+        `transit line ${line.id} fare must be within 0..${TRANSIT_LIMITS.maxFare}`,
+      );
     const seenStops = new Set<string>();
     for (const stopId of line.stopIds) {
       if (!stopIds.has(stopId))
@@ -1288,8 +1290,7 @@ export function validateTransitConsistency(
     if (!(depot.type in TRANSIT_DEPOT_DEFINITIONS))
       fail(`transit depot ${depot.id} has unknown type: ${depot.type}`);
     const cell = `${depot.x},${depot.y}`;
-    if (depotCells.has(cell))
-      fail(`duplicate transit depot cell: ${cell}`);
+    if (depotCells.has(cell)) fail(`duplicate transit depot cell: ${cell}`);
     depotCells.add(cell);
     maxDepotSuffix = Math.max(maxDepotSuffix, trailingIdNumber(depot.id));
     depotById.set(depot.id, depot);
@@ -1304,13 +1305,19 @@ export function validateTransitConsistency(
     if (unitById.has(unit.id)) fail(`duplicate transit fleet unit: ${unit.id}`);
     const line = lineById.get(unit.lineId);
     if (!line)
-      fail(`transit fleet unit ${unit.id} references unknown line: ${unit.lineId}`);
+      fail(
+        `transit fleet unit ${unit.id} references unknown line: ${unit.lineId}`,
+      );
     if (!(unit.mode in TRANSIT_MODE_DEFINITIONS))
       fail(`transit fleet unit ${unit.id} has unknown mode: ${unit.mode}`);
     if (unit.mode !== line.mode)
-      fail(`transit fleet unit ${unit.id} mode ${unit.mode} does not match line ${line.id} mode ${line.mode}`);
+      fail(
+        `transit fleet unit ${unit.id} mode ${unit.mode} does not match line ${line.id} mode ${line.mode}`,
+      );
     if (unit.depotId !== CONTRACT_DEPOT_ID && !depotById.has(unit.depotId))
-      fail(`transit fleet unit ${unit.id} references unknown depot: ${unit.depotId}`);
+      fail(
+        `transit fleet unit ${unit.id} references unknown depot: ${unit.depotId}`,
+      );
     if (
       !Number.isFinite(unit.condition) ||
       unit.condition < 0 ||
@@ -1323,12 +1330,16 @@ export function validateTransitConsistency(
       unit.state === "ready" &&
       unit.condition < TRANSIT_FLEET_RULES.minDispatchCondition
     )
-      fail(`transit fleet unit ${unit.id} is ready below the dispatch condition ${TRANSIT_FLEET_RULES.minDispatchCondition}`);
+      fail(
+        `transit fleet unit ${unit.id} is ready below the dispatch condition ${TRANSIT_FLEET_RULES.minDispatchCondition}`,
+      );
     if ((unit.state === "in_service") !== (unit.vehicleId !== null))
       fail(`transit fleet unit ${unit.id} service binding is inconsistent`);
     if (unit.vehicleId !== null) {
       if (claimedVehicles.has(unit.vehicleId))
-        fail(`transit vehicle ${unit.vehicleId} is claimed by multiple fleet units`);
+        fail(
+          `transit vehicle ${unit.vehicleId} is claimed by multiple fleet units`,
+        );
       claimedVehicles.set(unit.vehicleId, unit.id);
     }
     unitCountByDepot.set(
@@ -1347,17 +1358,25 @@ export function validateTransitConsistency(
     const definition = TRANSIT_DEPOT_DEFINITIONS[depot.type];
     const stored = unitCountByDepot.get(depot.id) ?? 0;
     if (stored > definition.storage)
-      fail(`transit depot ${depot.id} stores ${stored} units exceeding storage ${definition.storage}`);
+      fail(
+        `transit depot ${depot.id} stores ${stored} units exceeding storage ${definition.storage}`,
+      );
     const inBays = maintenanceCountByDepot.get(depot.id) ?? 0;
     if (inBays > definition.maintenanceBays)
-      fail(`transit depot ${depot.id} has ${inBays} units in maintenance bays exceeding ${definition.maintenanceBays}`);
+      fail(
+        `transit depot ${depot.id} has ${inBays} units in maintenance bays exceeding ${definition.maintenanceBays}`,
+      );
   }
   const contractUnits = unitCountByDepot.get(CONTRACT_DEPOT_ID) ?? 0;
   if (contractUnits > input.fleet.contractCapacity)
-    fail(`contract depot stores ${contractUnits} units exceeding contract capacity ${input.fleet.contractCapacity}`);
+    fail(
+      `contract depot stores ${contractUnits} units exceeding contract capacity ${input.fleet.contractCapacity}`,
+    );
   const contractInBays = maintenanceCountByDepot.get(CONTRACT_DEPOT_ID) ?? 0;
   if (contractInBays > TRANSIT_FLEET_RULES.contractMaintenanceBays)
-    fail(`contract depot has ${contractInBays} units in maintenance bays exceeding ${TRANSIT_FLEET_RULES.contractMaintenanceBays}`);
+    fail(
+      `contract depot has ${contractInBays} units in maintenance bays exceeding ${TRANSIT_FLEET_RULES.contractMaintenanceBays}`,
+    );
 
   const cohortIds = new Set<string>();
   const checkCohort = (cohort: TransitPassengerCohort, where: string): void => {
@@ -1365,20 +1384,32 @@ export function validateTransitConsistency(
       fail(`duplicate passenger cohort: ${cohort.id}`);
     cohortIds.add(cohort.id);
     if (!lineById.has(cohort.lineId))
-      fail(`${where} cohort ${cohort.id} references unknown line: ${cohort.lineId}`);
+      fail(
+        `${where} cohort ${cohort.id} references unknown line: ${cohort.lineId}`,
+      );
     if (!stopIds.has(cohort.boardingStopId))
-      fail(`${where} cohort ${cohort.id} references unknown stop: ${cohort.boardingStopId}`);
+      fail(
+        `${where} cohort ${cohort.id} references unknown stop: ${cohort.boardingStopId}`,
+      );
     if (!stopIds.has(cohort.alightingStopId))
-      fail(`${where} cohort ${cohort.id} references unknown stop: ${cohort.alightingStopId}`);
+      fail(
+        `${where} cohort ${cohort.id} references unknown stop: ${cohort.alightingStopId}`,
+      );
     if (!Number.isFinite(cohort.travelerWeight) || cohort.travelerWeight <= 0)
       fail(`${where} cohort ${cohort.id} traveler weight must be positive`);
     for (const leg of cohort.transferLegs) {
       if (!lineById.has(leg.lineId))
-        fail(`${where} cohort ${cohort.id} transfer leg references unknown line: ${leg.lineId}`);
+        fail(
+          `${where} cohort ${cohort.id} transfer leg references unknown line: ${leg.lineId}`,
+        );
       if (!stopIds.has(leg.boardingStopId))
-        fail(`${where} cohort ${cohort.id} transfer leg references unknown stop: ${leg.boardingStopId}`);
+        fail(
+          `${where} cohort ${cohort.id} transfer leg references unknown stop: ${leg.boardingStopId}`,
+        );
       if (!stopIds.has(leg.alightingStopId))
-        fail(`${where} cohort ${cohort.id} transfer leg references unknown stop: ${leg.alightingStopId}`);
+        fail(
+          `${where} cohort ${cohort.id} transfer leg references unknown stop: ${leg.alightingStopId}`,
+        );
     }
   };
 
@@ -1389,20 +1420,28 @@ export function validateTransitConsistency(
       fail(`duplicate transit vehicle: ${vehicle.id}`);
     const line = lineById.get(vehicle.lineId);
     if (!line)
-      fail(`transit vehicle ${vehicle.id} references unknown line: ${vehicle.lineId}`);
+      fail(
+        `transit vehicle ${vehicle.id} references unknown line: ${vehicle.lineId}`,
+      );
     if (!(vehicle.mode in TRANSIT_MODE_DEFINITIONS))
       fail(`transit vehicle ${vehicle.id} has unknown mode: ${vehicle.mode}`);
     if (vehicle.mode !== line.mode)
-      fail(`transit vehicle ${vehicle.id} mode ${vehicle.mode} does not match line ${line.id} mode ${line.mode}`);
+      fail(
+        `transit vehicle ${vehicle.id} mode ${vehicle.mode} does not match line ${line.id} mode ${line.mode}`,
+      );
     if (
       !Number.isInteger(vehicle.stopIndex) ||
       vehicle.stopIndex < 0 ||
       vehicle.stopIndex >= line.stopIds.length
     )
-      fail(`transit vehicle ${vehicle.id} stop index ${vehicle.stopIndex} is outside line ${line.id} stops`);
+      fail(
+        `transit vehicle ${vehicle.id} stop index ${vehicle.stopIndex} is outside line ${line.id} stops`,
+      );
     for (const cohort of vehicle.onboard) {
       if (cohort.lineId !== vehicle.lineId)
-        fail(`onboard cohort ${cohort.id} does not belong to transit vehicle ${vehicle.id}`);
+        fail(
+          `onboard cohort ${cohort.id} does not belong to transit vehicle ${vehicle.id}`,
+        );
       checkCohort(cohort, "onboard");
     }
     maxVehicleSuffix = Math.max(maxVehicleSuffix, trailingIdNumber(vehicle.id));
@@ -1415,21 +1454,33 @@ export function validateTransitConsistency(
       fail(`duplicate transit scheduled run for vehicle: ${run.vehicleId}`);
     const unit = unitById.get(run.unitId);
     if (!unit)
-      fail(`transit scheduled run for vehicle ${run.vehicleId} references unknown unit: ${run.unitId}`);
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} references unknown unit: ${run.unitId}`,
+      );
     if (!lineById.has(run.lineId))
-      fail(`transit scheduled run for vehicle ${run.vehicleId} references unknown line: ${run.lineId}`);
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} references unknown line: ${run.lineId}`,
+      );
     if (run.lineId !== unit.lineId)
-      fail(`transit scheduled run for vehicle ${run.vehicleId} line ${run.lineId} does not match its transit fleet unit ${unit.id}`);
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} line ${run.lineId} does not match its transit fleet unit ${unit.id}`,
+      );
     if (unit.vehicleId !== run.vehicleId)
-      fail(`transit scheduled run for vehicle ${run.vehicleId} is not bound to transit fleet unit ${unit.id}`);
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} is not bound to transit fleet unit ${unit.id}`,
+      );
     if (!vehicleById.has(run.vehicleId))
-      fail(`transit scheduled run references unknown vehicle: ${run.vehicleId}`);
+      fail(
+        `transit scheduled run references unknown vehicle: ${run.vehicleId}`,
+      );
     if (
       !integerNonNegative(run.slotTick) ||
       !integerNonNegative(run.departedTick) ||
       run.departedTick < run.slotTick
     )
-      fail(`transit scheduled run for vehicle ${run.vehicleId} has invalid slot ticks`);
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} has invalid slot ticks`,
+      );
     runByVehicle.set(run.vehicleId, run);
   }
   for (const unit of input.fleet.units)
@@ -1467,11 +1518,17 @@ export function validateTransitConsistency(
     )
       fail(`invalid transit schedule counters for line: ${schedule.lineId}`);
     if (schedule.onTimeArrivals > schedule.arrivals)
-      fail(`transit schedule for line ${schedule.lineId} has on-time arrivals exceeding arrivals`);
+      fail(
+        `transit schedule for line ${schedule.lineId} has on-time arrivals exceeding arrivals`,
+      );
     if (schedule.missedSlots > schedule.scheduledRuns)
-      fail(`transit schedule for line ${schedule.lineId} has missed slots exceeding scheduled runs`);
+      fail(
+        `transit schedule for line ${schedule.lineId} has missed slots exceeding scheduled runs`,
+      );
     if (schedule.bunchedArrivals > schedule.arrivals)
-      fail(`transit schedule for line ${schedule.lineId} has bunched arrivals exceeding arrivals`);
+      fail(
+        `transit schedule for line ${schedule.lineId} has bunched arrivals exceeding arrivals`,
+      );
   }
 
   const arrivalKeys = new Set<string>();
@@ -1542,7 +1599,9 @@ export function validateTransitConsistency(
     if (!integerCounters.every(integerNonNegative))
       fail(`invalid transit operations counters for line: ${line.lineId}`);
     if (!finiteNonNegative(line.fareRevenue))
-      fail(`transit line ${line.lineId} fare ledger must be finite and never negative`);
+      fail(
+        `transit line ${line.lineId} fare ledger must be finite and never negative`,
+      );
     const amounts = [
       line.boardings,
       line.completedPassengerWeight,
@@ -1560,12 +1619,20 @@ export function validateTransitConsistency(
         fareRevenue: 0,
       } as const);
     const expectedFareRevenue =
-      baseline.fareRevenue + (line.boardings - baseline.boardings) * baseline.fare;
+      baseline.fareRevenue +
+      (line.boardings - baseline.boardings) * baseline.fare;
     if (!approxWithin(line.fareRevenue, expectedFareRevenue))
-      fail(`transit line ${line.lineId} fare ledger ${line.fareRevenue} does not match boardings x fare ${expectedFareRevenue}`);
+      fail(
+        `transit line ${line.lineId} fare ledger ${line.fareRevenue} does not match boardings x fare ${expectedFareRevenue}`,
+      );
     const onboard = onboardByLine.get(line.lineId) ?? 0;
-    if (!approxWithin(line.boardings, line.completedPassengerWeight + onboard) && line.completedPassengerWeight + onboard > line.boardings)
-      fail(`transit line ${line.lineId} completed ${line.completedPassengerWeight} plus onboard ${onboard} exceeds boarded ${line.boardings}`);
+    if (
+      !approxWithin(line.boardings, line.completedPassengerWeight + onboard) &&
+      line.completedPassengerWeight + onboard > line.boardings
+    )
+      fail(
+        `transit line ${line.lineId} completed ${line.completedPassengerWeight} plus onboard ${onboard} exceeds boarded ${line.boardings}`,
+      );
   }
 
   if (
@@ -1573,17 +1640,23 @@ export function validateTransitConsistency(
     input.fleet.nextUnitId < 1 ||
     input.fleet.nextUnitId <= maxUnitSuffix
   )
-    fail(`transit fleet nextUnitId ${input.fleet.nextUnitId} would reuse a live unit id`);
+    fail(
+      `transit fleet nextUnitId ${input.fleet.nextUnitId} would reuse a live unit id`,
+    );
   if (
     !Number.isInteger(input.fleet.nextDepotId) ||
     input.fleet.nextDepotId < 1 ||
     input.fleet.nextDepotId <= maxDepotSuffix
   )
-    fail(`transit fleet nextDepotId ${input.fleet.nextDepotId} would reuse a live depot id`);
+    fail(
+      `transit fleet nextDepotId ${input.fleet.nextDepotId} would reuse a live depot id`,
+    );
   if (
     !Number.isInteger(input.vehicles.nextVehicleId) ||
     input.vehicles.nextVehicleId < 1 ||
     input.vehicles.nextVehicleId <= maxVehicleSuffix
   )
-    fail(`transit vehicle nextVehicleId ${input.vehicles.nextVehicleId} would reuse a live vehicle id`);
+    fail(
+      `transit vehicle nextVehicleId ${input.vehicles.nextVehicleId} would reuse a live vehicle id`,
+    );
 }
