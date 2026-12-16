@@ -19,7 +19,7 @@ Civic Foundry is a systems-heavy city, metropolitan and regional simulation. It 
 | `tests/*.test.ts`          | Node test suite (`node --test`)                                                        |
 | `tests/smoke/*.py`         | Browser and visual smoke tests (Chromium)                                              |
 | `scripts/`                 | Build, policy and verification scripts                                                 |
-| `docs/`                    | Canonical docs; `docs/wiki/` holds the roadmap and glossary                            |
+| `docs/`                    | Canonical docs; master specification holds the roadmap and claim register                            |
 | `docs/superpowers/`        | Historical specs and plans (never treat them as proof of what is implemented)          |
 | `cpp/`, `scripts/cpp/`     | Native engine shadow; TypeScript stays authoritative                                   |
 | `.opencode/skills/`        | Workflow skills for agents (see "Skills" below)                                        |
@@ -53,6 +53,10 @@ Node 22+ and Python 3. Run `npm ci` once per checkout or worktree.
 10. **Never commit generated output** (`dist/`, `coverage/`, `.tmp/` and so on; `npm run policy:check` enforces it) and never commit secrets.
 11. **No new TypeScript files.** `cpp:ts-count:guard` (part of `verify:fast`) requires the count of tracked `.ts` files to only fall during the C++ migration. Put new code and tests in existing `.ts` files; never weaken the guard or edit its ledger/baseline. Non-TS files (JSON fixtures, `.mjs` scripts, Markdown) are fine.
 
+## Mandatory roadmap claim
+
+Before changing any roadmap implementation item, follow the five-digit claim protocol in [the canonical specification](docs/MASTER_SPEC_AND_ROADMAP.md#3-mandatory-five-digit-claim-protocol). Select exactly one AVAILABLE task, generate a unique public PIN from 10000–99999, publish a claim-only PR, and wait for an authorized integrator to merge it. Verify the exact task/PIN on main before creating an implementation branch. Include the task ID and PIN in every implementation PR and report, maintain the heartbeat, coordinate file overlap and save version reservations, and record evidence before requesting completion. The integrator serializes claim merges and rejects stale or duplicate claims. Read-only research is exempt. Claim-only PRs are authorized as part of the claim workflow; this does not authorize self-merging or bypassing repository protection. Use [the reusable agent prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md).
+
 ## How a feature slice lands
 
 Recent slices (for example `git show 1bc1a6b9 --stat`) follow the same shape. Load the `civic-foundry-slice` skill for the full checklist. In short:
@@ -62,7 +66,7 @@ Recent slices (for example `git show 1bc1a6b9 --stat`) follow the same shape. Lo
 3. Transaction checkpoint capture (`AuthoritativeTransactionCheckpoint.ts`) for any new authoritative state.
 4. A new save version with migration from the previous one; bump the version expectations in the older save tests and the Python smokes.
 5. UI exposure (panel or inspector) that only reads state.
-6. Docs: `README.md`, `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, `docs/TESTING.md`, `docs/wiki/Current-Status-and-Roadmap.md`, and the glossary when new terms appear.
+6. Docs: `README.md`, `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, `docs/TESTING.md`, `docs/MASTER_SPEC_AND_ROADMAP.md`, and the glossary when new terms appear.
 7. `package.json` version bump (`0.<save>.0-<slug>`), with the matching `package-lock.json` version fields.
 
 ## Git
