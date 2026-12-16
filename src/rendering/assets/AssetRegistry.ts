@@ -1,4 +1,4 @@
-import { validateAssetManifest } from './AssetManifestValidation.ts';
+import { isLocalAtlasUrl, validateAssetManifest } from './AssetManifestValidation.ts';
 import type { AssetManifest, AssetManifestEntry, AssetOrientation, AssetQuery, AssetResolution } from './AssetTypes.ts';
 import { resolveVariantEntry } from './VariantSelector.ts';
 
@@ -22,7 +22,15 @@ export class AssetRegistry {
       this.diagnosticSet.add(error);
       for (const entry of manifest.entries) if (error.includes(`asset ${entry.assetId}`)) this.invalidAssetIds.add(entry.assetId);
     }
-    for (const atlas of manifest.atlases) this.atlasUrls.set(atlas.atlasId, atlas.url);
+    for (const atlas of manifest.atlases) {
+      if (isLocalAtlasUrl(atlas.url)
+        && Number.isSafeInteger(atlas.width) && atlas.width > 0
+        && Number.isSafeInteger(atlas.height) && atlas.height > 0) {
+        this.atlasUrls.set(atlas.atlasId, atlas.url);
+      } else {
+        this.failedAtlases.add(atlas.atlasId);
+      }
+    }
     for (const entry of manifest.entries) {
       this.entryById.set(entry.assetId, entry);
       const family = this.entriesByVariant.get(entry.variantKey) ?? [];

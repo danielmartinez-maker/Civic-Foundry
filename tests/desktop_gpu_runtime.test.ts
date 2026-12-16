@@ -75,3 +75,22 @@ test("GPU retained object and road layers use per-drawable culling with camera z
     "only visual decorations use a zoom cutoff",
   );
 });
+
+test('UX-06 primary build tools expose focusable guidance instead of title-only help', async () => {
+  const source = await text('src/app/GameApp.ts');
+  assert.match(source, /aria-describedby="tool-help-\$\{id\}"/);
+  assert.match(source, /data-tooltip="\$\{escapeHtml\(tooltip\)\}"/);
+  assert.match(source, /<span id="tool-help-\$\{id\}" class="sr-only"/);
+  assert.match(source, /event\.target instanceof Element/);
+  assert.match(source, /\.closest\('button, input, select, textarea,/);
+});
+
+test('UX-06 reduced motion respects system preference across GPU and CSS', async () => {
+  const css = await text('src/styles.css');
+  const renderer = await text('src/rendering/gpu/GpuWorldRenderer.ts');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /scroll-behavior:\s*auto\s*!important/);
+  assert.match(css, /\.tool-tile:hover,/);
+  assert.match(renderer, /!this\.reduceMotion\.matches/);
+  assert.match(renderer, /this\.reduceMotion\.matches/);
+});
