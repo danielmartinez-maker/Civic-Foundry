@@ -343,3 +343,55 @@ unreachable sync-closure path. Prism economy fixtures did not change.
   the debt written off, the ledger still zero and `assertBoundTo` passing.
 
 F2 (6R kernel invariant) and the remaining §3 follow-ups were not part of this fix.
+
+## Resolution addendum (F2, F6, F7)
+
+Landed on branch `feature/6r-invariants-budget` (from `fix/6r-labor-and-accounts`,
+PR #222), again with no save-version change — no persisted state changed, so no new
+save version was introduced.
+
+- **F2.** The live core registers the `economy-accounts-consistent` kernel invariant
+  every 50 ticks (the production cadence) in `SimulationCoreBase.ts`; the frozen V7
+  oracle registers nothing. Its pure check `validateEconomyAccounts` in
+  `EconomyScheduler.ts` is assembled from the firms list, the firm-accounts snapshot
+  and the latest skilled-labor clearing, and throws when the ledger does not balance
+  to zero, an operating/distressed firm does not hold exactly one account in a sector
+  fitting its archetype (or an account has no operating/distressed firm), cash or debt
+  is not a non-negative integer cent amount, a firm's job capacity leaves its
+  0.5×–2× archetype band or its filled jobs exceed its capacity, or the labor clearing
+  has worker-tier employed above supply (idle = supply − employed would be negative)
+  or job-tier filled above jobs in any tier. The labor checks are internal to the
+  clearing snapshot, so a clearing from the last production tick remains valid between
+  production ticks. Tests corrupt every rule in the validator input, corrupt live
+  account state and watch the next due tick fault with rollback, and step a genuine
+  city 3,000 ticks without a trip.
+- **F7.** `SkilledLaborMarket` and `SupplierChoiceSystem` now expose
+  `snapshotDerived`/`restoreDerived`, and the authoritative transaction checkpoint
+  captures both derived views beside the firm accounts (they remain unpersisted in
+  saves). A rollback test injects a failure into the first production cycle of the
+  tick-500 lifecycle tick — after settlement posted and the tick-500 labor clearing
+  allocated — and proves the full current save, firm accounts, economy scheduler
+  state, derived labor/supplier views, kernel RNG streams and the legacy RNG stream
+  all roll back byte-identically, then continue identically to an uninterrupted twin.
+  Before this fix the labor clearing survived the rollback (tick-500 clearing in
+  place of the tick-450 one); the accounts, economy state and RNG streams already
+  rolled back. A direct checkpoint capture/restore test pins the derived views.
+- **F6.** `tests/kernel-performance-evidence.md` gains a 6R section and
+  `tests/economy-integration.test.ts` a deterministic work-count budget for the
+  tick-250 formation and tick-500 settlement+dispatch lifecycle ticks (seed-77
+  fixture: 1 firm, 1 residence pool, 2 gateways), observed through wrappers on
+  public methods only. Exact counts are pinned with structural ceilings: allocations
+  ≤ 1 production + 1 idle recomputation per forming firm (at tick 250: 2 allocations,
+  1 idle recomputation), settlements and production cycles per active firm, and
+  candidate scorings plus the winner re-route per dispatch (tick 500: 2 scorings,
+  3 pathfinds, 1 dispatch). No wall-clock assertion; the local timing baseline is
+  informational (medians 8.46 ms / 6.62 ms for the two whole wrapped ticks). Known
+  gaps recorded there: the entrepreneurship idle cache still never hits live (a fresh
+  firms list is passed per forming firm), so idle recomputes once per forming firm —
+  pinned, not fixed, because hoisting one list would change the idle counts later
+  forming firms see; labor firms × pools work is proxied by allocation firm-arguments
+  × pools; and pathfind counts cover the whole measured tick, corroborated as
+  economy routes by the dispatch counters.
+
+The remaining §3 follow-ups (F5 recipes/supplier-price decision, F8 exact-number
+tests, F9 docs wording, F10 build/smoke) were not part of this pass.
