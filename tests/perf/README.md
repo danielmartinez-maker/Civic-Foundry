@@ -24,3 +24,14 @@ The default forces Chromium's SwiftShader software adapter. Use
 adapter before claiming a hardware measurement. A browser frame interval is not
 GPU execution time, and no browser result establishes native Electron
 performance. The fixture does not model active simulation load or cold start.
+
+## PRF-01 reproducible profiling
+
+For the complementary seeded simulation benchmark use:
+
+```sh
+node --experimental-strip-types scripts/benchmark-simulation.mjs --fixture baseline --seed 42 --runs 5 --warmup 50 --ticks 500
+node --experimental-strip-types scripts/benchmark-simulation.mjs --fixture roads --seed 42 --runs 5 --warmup 50 --ticks 500
+```
+
+Camera replay now reports callback frame intervals, separate CPU camera-call time, and optional WebGL2 timer-query GPU elapsed time. Hardware GPU timer availability and disjoint results are explicit; omitted GPU samples are not zeros. A callback interval is not GPU command duration, and GPU command duration is not full presentation latency. See `docs/PERFORMANCE_BENCHMARKS.md` for fixture dimensions, provenance, correctness checks, comparison rules and limitations.

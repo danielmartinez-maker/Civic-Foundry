@@ -44,20 +44,44 @@ SETUP = """async seed => {
   app.renderer.pan(c.width/2-p.x,c.height/2-p.y);
   return {width,height,buildings:app.core.buildings.list().length};
 }"""
-REPLAY = """async frames => {
+REPLAY = """async ({frames, measureGpu}) => {
   const r = window.__civicApp.renderer;
   const next = () => new Promise(requestAnimationFrame);
+  const canvas = document.querySelector('#world');
+  const gl = measureGpu ? canvas?.getContext('webgl2') : null;
+  const timer = gl?.getExtension('EXT_disjoint_timer_query_webgl2') ?? null;
   for(let i=0;i<8;i++) await next();
   let previous = await next();
-  const intervals = [];
+  const intervals = [], cameraCpuMs = [], queries = [];
   for(let i=0;i<frames;i++){
     const angle = 2*Math.PI*i/frames;
+    const query = timer ? gl.createQuery() : null;
+    if(query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
+    const start = performance.now();
     r.pan(7*Math.cos(angle), 5*Math.sin(angle));
+    cameraCpuMs.push(performance.now()-start);
     const timestamp = await next();
+    if(query) {
+      gl.endQuery(timer.TIME_ELAPSED_EXT);
+      queries.push(query);
+    }
     intervals.push(timestamp-previous);
     previous=timestamp;
   }
-  return intervals;
+  // Never block the GPU to fetch query results; unavailable samples stay missing.
+  for(let i=0;i<8;i++) await next();
+  const disjoint = timer ? Boolean(gl.getParameter(timer.GPU_DISJOINT_EXT)) : false;
+  const gpuMs = [];
+  for(const query of queries) {
+    if(!disjoint && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
+      const nanoseconds = gl.getQueryParameter(query, gl.QUERY_RESULT);
+      if(Number.isFinite(nanoseconds) && nanoseconds>=0) gpuMs.push(nanoseconds/1e6);
+    }
+    gl.deleteQuery(query);
+  }
+  return {intervals, cameraCpuMs, gpuMs,
+    gpuTimerAvailable:Boolean(timer), gpuTimerDisjoint:disjoint,
+    gpuQueriesIssued:queries.length};
 }"""
 
 
@@ -74,7 +98,26 @@ def summarize(samples):
     return {
         "median_ms": round(statistics.median(samples), 3),
         "p95_ms": round(sorted_samples[math.ceil(len(samples)*0.95)-1], 3),
+        "min_ms": round(sorted_samples[0], 3),
+        "max_ms": round(sorted_samples[-1], 3),
     }
+
+
+def summarize_frames(result):
+    intervals = result["intervals"]
+    cpu = result["cameraCpuMs"]
+    measured = {
+        **summarize(intervals),
+        "camera_cpu_ms": summarize(cpu),
+        "slow_frames_over_50ms": sum(value > 50 for value in intervals),
+        "slow_frame_fraction": round(sum(value > 50 for value in intervals) / len(intervals), 4),
+        "gpu_timer_available": result["gpuTimerAvailable"],
+        "gpu_timer_disjoint": result["gpuTimerDisjoint"],
+        "gpu_samples_received": len(result["gpuMs"]),
+        "gpu_queries_issued": result["gpuQueriesIssued"],
+        "gpu_elapsed_ms": summarize(result["gpuMs"]) if result["gpuMs"] else None,
+    }
+    return measured
 
 
 def main():
@@ -103,7 +146,7 @@ def main():
             "os":platform.platform(), "chromium":browser.version,
             "adapter":gpu.get("auxAttributes", {}).get("glRenderer"),
             "gpu_devices":gpu.get("devices"), "frames_per_run":opts.frames,
-            "measurement":"requestAnimationFrame intervals; not GPU execution time",
+            "measurement":"rAF frame intervals and CPU camera work; optional EXT_disjoint_timer_query_webgl2 GPU command elapsed time when available (not end-to-end frame latency)",
             "cases":{"none":[], "volume":[]},
         }
         for run in range(opts.runs):
@@ -122,11 +165,15 @@ def main():
                     if report.setdefault("fixture", fixture) != fixture:
                         raise AssertionError("fixture differs between runs")
                     page.get_by_test_id("traffic-overlay").select_option(overlay)
-                    page.evaluate(REPLAY, min(24, opts.frames))  # Warm caches outside timing.
-                    samples = page.evaluate(REPLAY, opts.frames)
-                    if errors or len(samples) != opts.frames or any(t<=0 for t in samples):
+                    page.evaluate(REPLAY, {"frames": min(24, opts.frames), "measureGpu": False})  # Warm caches outside timing.
+                    samples = page.evaluate(REPLAY, {"frames": opts.frames, "measureGpu": True})
+                    intervals = samples["intervals"]
+                    cpu = samples["cameraCpuMs"]
+                    if errors or len(intervals) != opts.frames or len(cpu) != opts.frames or any(t<=0 or not math.isfinite(t) for t in intervals):
                         raise RuntimeError(f"invalid camera replay: {errors}")
-                    report["cases"][overlay].append({"run":run+1, **summarize(samples)})
+                    if any(t<0 or not math.isfinite(t) for t in cpu):
+                        raise RuntimeError("invalid camera CPU samples")
+                    report["cases"][overlay].append({"run":run+1, **summarize_frames(samples)})
                 finally:
                     page.close()
         browser.close()
