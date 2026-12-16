@@ -280,6 +280,36 @@ test("shadow runner loads the stepped real estate registry snapshot", async () =
   }
 });
 
+test("shadow runner loads stepped property holdings and listings", async () => {
+  const core = await buildingCity(37);
+  let input: unknown;
+  const addon = {
+    ...fakeAddon(),
+    loadProjectionInput: (
+      _handle: NativeEngineHandle,
+      _domain: string,
+      json: string,
+    ) => {
+      input = JSON.parse(json);
+    },
+  };
+  const bridge = new NativeEngineBridge(addon);
+  const runner = new ShadowSimulationRunner(
+    { submit: () => {}, step: (ticks) => core.step(ticks) },
+    bridge,
+  );
+  try {
+    runner.step(1);
+    runner.loadReferenceProjections(core, ["propertymarkets"]);
+    assert.deepEqual(input, {
+      property: core.propertyMarket.snapshot(),
+      markets: core.propertyMarkets.snapshot(),
+    });
+  } finally {
+    bridge.dispose();
+  }
+});
+
 test(
   "native addon compares all stepped core projection hashes",
   { skip: !process.env.CIVIC_NATIVE_ADDON_PATH },
@@ -301,6 +331,7 @@ test(
       "population",
       "economy",
       "realestate",
+      "propertymarkets",
       "services",
     ] as const;
     const referenceHashes = () => ({
@@ -312,6 +343,7 @@ test(
       population: hashes.hashPopulation(core).value,
       economy: hashes.hashEconomy(core).value,
       realestate: hashes.hashRealEstate(core).value,
+      propertymarkets: hashes.hashPropertyMarkets(core).value,
       services: hashes.hashServices(core).value,
     });
     const runner = new ShadowSimulationRunner(
@@ -328,6 +360,41 @@ test(
     );
     try {
       runner.step(3);
+      const parcelId = core.buildings.listV2()[0]?.parcelIds[0];
+      assert.ok(parcelId);
+      if (!core.propertyMarket.ownerOf(parcelId))
+        core.propertyMarket.registerHolding({
+          parcelId,
+          ownerId: "owner:market",
+          reservationValue: 1250.5,
+        });
+      core.propertyMarkets.clear(
+        [
+          {
+            stock: {
+              buildingId: "building:lot:1,1",
+              unitType: "standard",
+              quality: "standard",
+              units: 4,
+              states: {
+                owner_occupied: 0,
+                rented: 0,
+                listed_for_rent: 0,
+                listed_for_sale: 4,
+                vacant: 0,
+                unavailable: 0,
+              },
+            },
+            postedRent: 1000,
+            impliedPricePerUnit: 100000,
+            ownerId: "owner:market",
+          },
+        ],
+        3,
+        core.realEstate,
+      );
+      assert.ok(core.propertyMarket.snapshot().holdings.length > 0);
+      assert.ok(core.propertyMarkets.snapshot().listings.length > 0);
       core.realEstate.postTransactions(
         [
           {
@@ -2210,4 +2277,109 @@ test("real estate projection rejects fractional and unsafe ledger cents", async 
     realEstate.snapshot = () => ({ ...snapshot, transferVolume });
     assert.throws(() => projectRealEstate({ realEstate }), /safe integer/);
   }
+});
+
+test("property market projection sorts holdings and converts dollar values to cents", async () => {
+  const { PropertyMarketSystem, PropertyMarkets } =
+    await import("../src/simulation/development/PropertyMarketSystem.ts");
+  const { projectPropertyMarkets } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const propertyMarket = new PropertyMarketSystem([
+    { parcelId: "z", ownerId: "seller", reservationValue: 12.345 },
+    { parcelId: "a", ownerId: "seller", reservationValue: 7.5 },
+  ]);
+  const propertyMarkets = new PropertyMarkets();
+  propertyMarket.transact({
+    tick: 1,
+    parcelIds: ["z", "a"],
+    buyerId: "buyer",
+    sellerId: "seller",
+    purpose: "sale",
+    price: 21.25,
+    landValue: 20.25,
+    improvementValue: 1,
+  });
+  const projection = projectPropertyMarkets({
+    propertyMarket,
+    propertyMarkets,
+  });
+  assert.deepEqual(
+    projection.property.holdings.map((holding) => holding.parcelId),
+    ["a", "z"],
+  );
+  assert.equal(projection.property.holdings[1]?.reservationValue, 1235);
+  assert.equal(projection.property.transactions[0]?.price, 2125);
+  assert.equal(projection.markets.priceIndex, 10000);
+});
+
+test("property market fixture reproduces reference hashes before and after a sale", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { PropertyMarketSystem, PropertyMarkets } =
+    await import("../src/simulation/development/PropertyMarketSystem.ts");
+  const { hashPropertyMarkets, projectPropertyMarkets } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const propertyMarket = new PropertyMarketSystem();
+  const propertyMarkets = new PropertyMarkets();
+  const inputs = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-propertymarkets/inputs.json", import.meta.url),
+      "utf8",
+    ),
+  ) as Record<
+    string,
+    {
+      property: ReturnType<typeof propertyMarket.snapshot>;
+      markets: ReturnType<typeof propertyMarkets.snapshot>;
+    }
+  >;
+  const hashes = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-propertymarkets/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  for (const name of ["initial", "afterSale"]) {
+    const input = inputs[name];
+    assert.ok(input);
+    propertyMarket.restore(input.property);
+    propertyMarkets.restore(input.markets);
+    const hash = hashPropertyMarkets({ propertyMarket, propertyMarkets });
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries({ value: hash.value, ...hash.sections }).map(
+          ([key, value]) => [key, value.toString()],
+        ),
+      ),
+      hashes[name],
+    );
+  }
+  assert.equal(
+    projectPropertyMarkets({ propertyMarket, propertyMarkets }).markets
+      .comparables.length,
+    1,
+  );
+  const snapshot = propertyMarkets.snapshot();
+  propertyMarkets.snapshot = () => ({ ...snapshot, saleVolume: 1.5 });
+  assert.throws(
+    () => projectPropertyMarkets({ propertyMarket, propertyMarkets }),
+    /safe integer/,
+  );
+});
+
+test("property market projection rejects cents outside the safe integer range", async () => {
+  const { PropertyMarketSystem, PropertyMarkets } =
+    await import("../src/simulation/development/PropertyMarketSystem.ts");
+  const { projectPropertyMarkets } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const propertyMarket = new PropertyMarketSystem([
+    { parcelId: "p", ownerId: "seller", reservationValue: 90071992547409.92 },
+  ]);
+  assert.throws(
+    () =>
+      projectPropertyMarkets({
+        propertyMarket,
+        propertyMarkets: new PropertyMarkets(),
+      }),
+    /safe integer/,
+  );
 });

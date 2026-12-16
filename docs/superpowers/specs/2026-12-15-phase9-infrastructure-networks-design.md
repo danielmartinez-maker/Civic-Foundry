@@ -7,6 +7,9 @@ Design proposal, docs only. Written 2026-12-15 against `origin/main` HEAD
 `docs/phase9-spec-and-plan`. No production code or tests are changed by this
 document. The first-slice implementation plan is
 `docs/superpowers/plans/2026-12-15-phase9-1-water-supply.md`.
+Slice 9.1 (water supply) was subsequently implemented and ships as Save V26
+(`0.26.0-water-supply`, migrating from V25); slices 9.2–9.5 remain design
+only.
 
 Sources, all verified against the base HEAD:
 
@@ -612,6 +615,25 @@ Per slice (consolidated; the 9.1 plan expands this into tasks):
 
 These are decisions the spec deliberately does **not** make. Q1–Q4 block
 or shape the 9.1 plan's first tasks; the rest gate their own slices.
+
+**Product-owner decisions recorded 2026-12-15** (for 9.1 unless noted):
+
+- **Q1:** Water first — confirmed.
+- **Q2:** Solid waste stays wholly in 4R.5; no Phase 9 solid-waste slice.
+- **Q3:** No placeable pipes in 9.1; distribution is implicit in road corridors.
+- **Q4:** Keep pro-rata rationing, conservation-exact in integers (§5.4).
+- **Q5:** 9.1 uses fixed catalogue source capacity; terrain-derived yield is later.
+- **Q6:** Storage is 150 units per facility; migrated/placed facilities start full.
+- **Q7:** Keep legacy `waterDemand` as the 9.1 demand driver.
+- **Q8:** No tariffs or water bills in 9.1.
+- **Q14:** Deferred (no regional boundary flows before Phase 15).
+- Q9–Q13 remain open for their own slices.
+
+**Save-version reservation:** V25 is reserved by the curb-regulation branch
+(`feature/3r-curb-regulation-controls`, in progress). Phase 9.1 therefore
+ships **Save V26** (`0.26.0-water-supply`) and must not merge before V25.
+Its save tasks land last, migrating from V25, so a V25 shape change only
+adjusts the save layer.
 
 - **Q1 — Slice order.** The master lists electricity first (`:862-863`);
   this spec/plan lead with water (wastewater/stormwater depend on it; 1R
