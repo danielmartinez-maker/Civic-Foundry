@@ -446,16 +446,19 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     // Exact decision weights and completed ridership for this seed (deterministic;
     // re-derive only when a tuning change is intended to move mode choice).
+    // Re-derived for Phase 8 household travel demand: as life-cycle drift moves
+    // homes away from the legacy household mix, trip weights and traveler
+    // segments follow the cohorts, so decision weights shift slightly.
     const baselineCar = decisionWeight(baseline, "car");
     const baselineTransit = decisionWeight(baseline, "transit");
     const repricedCar = decisionWeight(repriced, "car");
     const repricedTransit = decisionWeight(repriced, "transit");
-    assert.equal(baselineCar, 37.06319373333332);
-    assert.equal(baselineTransit, 14.936806266666672);
-    assert.equal(repricedCar, 9.750729200000002);
-    assert.equal(repricedTransit, 42.2492708);
-    assert.equal(baseline.mobilitySnapshot.ridership, 2.8245119999999995);
-    assert.equal(repriced.mobilitySnapshot.ridership, 9.9405);
+    assert.equal(baselineCar, 36.61456581284273);
+    assert.equal(baselineTransit, 14.84900085382393);
+    assert.equal(repricedCar, 9.676654535738932);
+    assert.equal(repricedTransit, 41.78691213092774);
+    assert.equal(baseline.mobilitySnapshot.ridership, 2.8157782840290393);
+    assert.equal(repriced.mobilitySnapshot.ridership, 9.869178470351423);
     assert.ok(repriced.mobilitySnapshot.carModeShare < baseline.mobilitySnapshot.carModeShare);
 
     // Direction: trips move car -> transit; none appear or vanish.
@@ -631,17 +634,20 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     // Exact decision weights and completed ridership for this seed (deterministic;
     // re-derive only when a tuning change is intended to move mode choice).
+    // Re-derived for Phase 8 household travel demand: as life-cycle drift moves
+    // homes away from the legacy household mix, trip weights and traveler
+    // segments follow the cohorts, so decision weights shift slightly.
     // Before the priced-lot decision both rates produced the baseline numbers.
-    assert.equal(baselineCar, 61.18840000000003);
-    assert.equal(baselineTransit, 16.497);
-    assert.equal(repricedCar, 56.20625000000002);
-    assert.equal(repricedTransit, 19.47915);
-    assert.equal(decisionWeight(baseline, "cycle"), 4.3145999999999995);
-    assert.equal(decisionWeight(repriced, "cycle"), 4.3145999999999995);
-    assert.equal(baseline.mobilitySnapshot.ridership, 11.9286);
-    assert.equal(repriced.mobilitySnapshot.ridership, 13.514850000000001);
-    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7462000000000004);
-    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.7025781250000003);
+    assert.equal(baselineCar, 60.803211088392516);
+    assert.equal(baselineTransit, 16.849190331997278);
+    assert.equal(repricedCar, 55.90164209639087);
+    assert.equal(repricedTransit, 19.750759323998928);
+    assert.equal(decisionWeight(baseline, "cycle"), 4.347598579610193);
+    assert.equal(decisionWeight(repriced, "cycle"), 4.347598579610193);
+    assert.equal(baseline.mobilitySnapshot.ridership, 12.155988923408444);
+    assert.equal(repriced.mobilitySnapshot.ridership, 13.698976500367664);
+    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7415025742486895);
+    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.6987705262048859);
     assert.ok(repricedCar < baselineCar, `car weight ${repricedCar} should fall below ${baselineCar} at the maximum meter rate`);
     assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit} at the maximum meter rate`);
     assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
