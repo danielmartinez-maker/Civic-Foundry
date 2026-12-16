@@ -761,10 +761,14 @@ export class SimulationCore extends LegacySimulationCore {
    * order, in this same call. No intervening tick (and no save) can observe
    * an active targeted pair whose crash or anchor is gone. Finally every
    * service vehicle whose routes name a demolished edge is repaired in
-   * sorted vehicle order (rerouted, or cleared to a valid leg) without
-   * cancelling its job — this covers returning responders the reconcile
-   * deliberately leaves alone, and garbage/fire vehicles alike, so no
-   * save can name a demolished edge either. A road removal also settles
+   * sorted vehicle order (rerouted, or cleared to a valid leg) — this
+   * covers returning responders the reconcile deliberately leaves alone,
+   * and garbage/fire vehicles alike, so no save can name a demolished
+   * edge either. An outbound vehicle whose destination is now unreachable
+   * has its leg failed by the repair (vehicle reset home); its job is
+   * then dispositioned here in sorted job order — a targeted crash job is
+   * cancelled and its incident resolved as failed, any other job takes
+   * the normal failed-event path back to waiting for redispatch. A road removal also settles
    * dynamic routing costs (`settleDynamicRouting`): built roads only grow
    * the topology, where source and restored cores rebuild identically on
    * the next tick, but a removal leaves stale carriageway keys that
@@ -775,13 +779,32 @@ export class SimulationCore extends LegacySimulationCore {
     const cancelledJobIds = this.reconcileCrashResponses();
     for (const jobId of [...cancelledJobIds].sort((a, b) => a.localeCompare(b)))
       this.incidents.resolveFailedJobIncident(jobId, this.clock.tick);
-    this.serviceVehicles.repairRoutesAfterRoadChange(
+    const failedOutboundJobIds = this.serviceVehicles.repairRoutesAfterRoadChange(
       this.transportationGraph,
       this.pathfinding,
       (edge) => this.roadTravelTime(edge),
       this.clock.tick,
       this.intersections,
     );
+    for (const jobId of [...failedOutboundJobIds].sort((a, b) => a.localeCompare(b))) {
+      const job = this.serviceDispatch.getJob(jobId);
+      if (!job) continue;
+      if (job.roadwayTarget) {
+        // The responder can never reach the crash roadway: cancel the
+        // targeted job and resolve its incident as failed, exactly like
+        // a reconcile cancellation — never a teleport arrival that
+        // shortens the crash or admits a patient.
+        if (this.serviceDispatch.cancelJob(jobId, this.clock.tick))
+          this.incidents.resolveFailedJobIncident(jobId, this.clock.tick);
+      } else {
+        // Untargeted jobs keep the normal failed-route path: the failed
+        // vehicle event returns the job to waiting for redispatch.
+        this.serviceDispatch.applyVehicleEvents(
+          [{ type: "failed", vehicleId: job.assignedVehicleId ?? "", jobId }],
+          this.clock.tick,
+        );
+      }
+    }
     // On a removal, settle dynamic routing costs for the rebuilt topology
     // now, instead of leaving stale carriageway keys for the next tick's
     // updateCosts: hydration prunes those keys from a save and preserves

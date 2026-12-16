@@ -223,9 +223,12 @@ export class ServiceVehicleSystem {
    * route slice ahead of the current edge index), while a save validates
    * every edge a vehicle names. Repairs run in sorted vehicle order and
    * never touch dispatch/job state: no job is cancelled, completed, or
-   * reassigned here. Outbound vehicles reroute to their destination (or
-   * their outbound leg clears, and the next step's finishLeg services the
-   * scene at the destination); servicing vehicles keep their scene work
+   * reassigned here. Outbound vehicles reroute to their destination; one
+   * whose destination is unreachable from its current node fails its leg
+   * exactly as step()'s ensureValidRoute failure does (vehicle reset home
+   * idle, naming no edges — an empty leg would read as arrived and
+   * teleport it to the scene), and its job id is returned for the caller
+   * to disposition. Servicing vehicles keep their scene work
    * with a cleared outbound leg and a rerouted return leg; returning
    * vehicles reroute home (or clear the return leg standing at their home
    * node, so the next step's finishLeg completes the call); idle,
@@ -238,7 +241,8 @@ export class ServiceVehicleSystem {
     edgeCost: (edge: TransportationEdge) => number,
     tick: number,
     intersections: IntersectionSystem,
-  ): void {
+  ): readonly string[] {
+    const failedOutboundJobIds: string[] = [];
     for (const vehicle of [...this.vehicles.values()].sort((a, b) =>
       a.id.localeCompare(b.id),
     )) {
@@ -267,7 +271,7 @@ export class ServiceVehicleSystem {
       }
       if (vehicle.state === "outbound") {
         const start = vehicle.currentNodeId ?? vehicle.homeNodeId;
-        vehicle.edgeIds = this.findRouteOrEmpty(
+        const outboundRoute = this.findRouteOrEmpty(
           vehicle,
           graph,
           pathfinding,
@@ -276,6 +280,17 @@ export class ServiceVehicleSystem {
           start,
           vehicle.destinationNodeId,
         );
+        if (outboundRoute.length === 0) {
+          // Destination unreachable: fail the leg (vehicle reset home,
+          // naming no edges) instead of clearing it — step() reads an
+          // empty route at the current index as arrival and would
+          // teleport the vehicle to the scene it never reached.
+          const jobId = vehicle.currentJobId;
+          this.resetIdle(vehicle);
+          if (jobId !== null) failedOutboundJobIds.push(jobId);
+          continue;
+        }
+        vehicle.edgeIds = outboundRoute;
         vehicle.returnEdgeIds = this.findRouteOrEmpty(
           vehicle,
           graph,
@@ -314,6 +329,7 @@ export class ServiceVehicleSystem {
       vehicle.currentEdgeIndex = 0;
       vehicle.edgeProgressTicks = 0;
     }
+    return failedOutboundJobIds;
   }
 
   private findRouteOrEmpty(
