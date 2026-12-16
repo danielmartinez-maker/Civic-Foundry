@@ -11,7 +11,7 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
 
 // ---- 5R slice 1: depots, owned fleet units and timetabled operations.
 {
-  const { TransitFleetSystem, CONTRACT_DEPOT_ID } = await import('../src/simulation/transit/TransitOperationsSystem.ts');
+  const { TransitFleetSystem, CONTRACT_DEPOT_ID, validateTransitConsistency } = await import('../src/simulation/transit/TransitOperationsSystem.ts');
   const { SimulationCore } = await import('../src/simulation/core/SimulationCore.ts');
   const { serializeCore, hydrateCore, serializeCoreV11 } = await import('../src/save/save.ts');
   type Scenario = ReturnType<typeof scenario>;
@@ -311,6 +311,143 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     const elapsed = performance.now() - start;
     assert.equal(fleet.listUnits().length, 480, 'fixture: every prepare kept the full fleet');
     assert.ok(elapsed < 1000, `20 prepare() calls at 480 units took ${elapsed.toFixed(1)}ms; budget is 1000ms with generous headroom over the code-unit comparator`);
+  });
+
+  // ---- 5R audit F5: the `transit-consistent` kernel invariant.
+  type CohortDraft = { id: string; lineId: string; directionKey: string; boardingStopId: string; alightingStopId: string; travelerWeight: number; transferLegs: { lineId: string; directionKey: string; boardingStopId: string; alightingStopId: string }[] };
+  type MutableTransitInput = {
+    network: { stops: { id: string }[]; lines: { id: string; mode: string; fare: number; stopIds: string[] }[] };
+    fleet: {
+      contractCapacity: number; nextDepotId: number; nextUnitId: number;
+      depots: { id: string; type: string; x: number; y: number }[];
+      units: { id: string; depotId: string; lineId: string; mode: string; condition: number; state: string; remainingTicks: number; vehicleId: string | null; serviceStartTick: number }[];
+      runs: { vehicleId: string; unitId: string; lineId: string }[];
+      schedules: { lineId: string; scheduledRuns: number; missedSlots: number; arrivals: number; onTimeArrivals: number; bunchedArrivals: number }[];
+      lastArrivals: { key: string; tick: number }[];
+    };
+    operations: { lines: { lineId: string; boardings: number; completedPassengerWeight: number; fareRevenue: number }[] };
+    vehicles: { nextVehicleId: number; vehicles: { id: string; lineId: string; mode: string; stopIndex: number; onboard: CohortDraft[] }[] };
+    passengers: { nextSplitId: number; queues: { stopId: string; lineId: string; directionKey: string; cohorts: CohortDraft[] }[] };
+    fareBaselines?: { lineId: string; fare: number; boardings: number; fareRevenue: number }[];
+  };
+  function transitConsistencyInput(core: InstanceType<typeof SimulationCore>) {
+    return {
+      network: core.transit.snapshot(),
+      fleet: core.transitFleet.snapshot(),
+      operations: core.mobility.operations.snapshotState(),
+      vehicles: core.mobility.vehicles.snapshotState(),
+      passengers: core.mobility.passengers.snapshot(),
+      fareBaselines: core.mobility.operations.fareBaselinesSnapshot(),
+    };
+  }
+  function busyTransitCore() {
+    const { core, line } = liveTransitCore();
+    assert.ok(core.placeTransitDepot('bus_depot', 5, 4).ok, 'fixture: depot placed');
+    core.mobility.operations.setFleetLimit(line, 3);
+    const stops = core.transit.listStops();
+    const cohort = (id: string, weight: number, from: string, to: string, directionKey: string) => ({
+      id, personTripId: id, travelerWeight: weight, lineId: line, directionKey,
+      boardingStopId: from, alightingStopId: to, destinationRoadNodeId: 'n:12,3',
+      enqueuedTick: core.clock.tick, transferLegs: [],
+    });
+    assert.equal(core.mobility.passengers.enqueue(stops[0]!.id, line, 'forward', cohort('transit-passenger:f5a', 150, stops[0]!.id, stops[1]!.id, 'forward')), true, 'fixture: forward cohort queued');
+    assert.equal(core.mobility.passengers.enqueue(stops[1]!.id, line, 'reverse', cohort('transit-passenger:f5b', 40, stops[1]!.id, stops[0]!.id, 'reverse')), true, 'fixture: reverse cohort queued');
+    let busy = false;
+    for (let waited = 0; waited < 600 && !busy; waited++) {
+      core.step(1);
+      busy = core.mobility.vehicles.listVehicles().some((v) => v.state === 'moving' && v.onboard.length > 0)
+        && core.transitFleet.listUnits().some((u) => u.state === 'in_service');
+    }
+    assert.ok(busy, 'fixture: a vehicle is moving with riders aboard and its unit in service');
+    return { core, line };
+  }
+
+  test('5R audit F5: the live core registers transit-consistent and a genuine busy city passes it', () => {
+    const { core, line } = busyTransitCore();
+    assert.ok(core.kernel.invariants.list().some((invariant) => invariant.id === 'transit-consistent'), 'the live core registers the transit invariant');
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), 'genuine busy state passes the pure validator');
+    const ops = core.mobility.operations.snapshotLine(line);
+    assert.ok(ops.boardings > 0 && ops.fareRevenue > 0, 'fixture: boardings and fares have actually accrued');
+    assert.ok(Math.abs(ops.fareRevenue - ops.boardings * 2) <= 1e-6 * Math.max(1, ops.fareRevenue), 'at the constant $2 fare the ledger matches boardings x fare');
+  });
+
+  test('5R audit F5: transit-consistent rejects each forged relation', () => {
+    const { core } = busyTransitCore();
+    // busyTransitCore stops at the first moving vehicle, so the other procured units are still ready.
+    assert.ok(core.transitFleet.listUnits().some((u) => u.state === 'ready'), 'fixture: a ready unit exists');
+    assert.ok(core.mobility.vehicles.listVehicles().some((v) => v.onboard.length > 0), 'fixture: a vehicle carries riders');
+    // A waiting cohort must exist for the queue forgeries (the 150-weight cohort leaves a remainder queued).
+    if (core.mobility.passengers.snapshot().queues.length === 0) {
+      const stops = core.transit.listStops();
+      const line = core.transit.listLines()[0]!.id;
+      assert.equal(core.mobility.passengers.enqueue(stops[0]!.id, line, 'forward', {
+        id: 'transit-passenger:f5wait', personTripId: 'transit-passenger:f5wait', travelerWeight: 5, lineId: line, directionKey: 'forward',
+        boardingStopId: stops[0]!.id, alightingStopId: stops[1]!.id, destinationRoadNodeId: 'n:12,3', enqueuedTick: core.clock.tick, transferLegs: [],
+      }), true, 'fixture: a cohort is waiting');
+    }
+    const genuine = transitConsistencyInput(core);
+    assert.doesNotThrow(() => validateTransitConsistency(genuine));
+    const draft = (): MutableTransitInput => structuredClone(genuine) as unknown as MutableTransitInput;
+    const readyIndex = genuine.fleet.units.findIndex((u) => u.state === 'ready');
+    const depotId = genuine.fleet.depots[0]!.id;
+    const forgedCases: [string, (d: MutableTransitInput) => void, RegExp][] = [
+      ['unit naming a missing line', (d) => { d.fleet.units[0]!.lineId = 'transit-line:999'; }, /unit .*unknown line/],
+      ['unit at a missing depot', (d) => { d.fleet.units[0]!.depotId = 'transit-depot:999'; }, /unit .*unknown depot/],
+      ['run bound to a missing vehicle', (d) => {
+        const run = d.fleet.runs[0]!;
+        run.vehicleId = 'transit-vehicle:999';
+        d.fleet.units.find((u) => u.vehicleId !== null)!.vehicleId = 'transit-vehicle:999';
+      }, /run .*unknown vehicle/],
+      ['vehicle naming a missing line', (d) => { d.vehicles.vehicles[0]!.lineId = 'transit-line:999'; }, /vehicle .*unknown line/],
+      ['onboard cohort alighting at a missing stop', (d) => {
+        const vehicle = d.vehicles.vehicles.find((v) => v.onboard.length > 0)!;
+        vehicle.onboard[0]!.alightingStopId = 'transit-stop:999';
+      }, /onboard cohort .*unknown stop/],
+      ['queue at a missing stop', (d) => {
+        const queue = d.passengers.queues[0]!;
+        queue.stopId = 'transit-stop:999';
+        queue.cohorts.forEach((c) => { c.boardingStopId = 'transit-stop:999'; });
+      }, /queue .*unknown stop/],
+      ['duplicate passenger cohort (queued twice)', (d) => {
+        const queue = d.passengers.queues[0]!;
+        queue.cohorts.push({ ...queue.cohorts[0]!, transferLegs: [] });
+      }, /duplicate passenger cohort/],
+      ['fare ledger above boardings x fare', (d) => { d.operations.lines[0]!.fareRevenue += 100; }, /fare/],
+      ['negative fare ledger', (d) => { d.operations.lines[0]!.fareRevenue = -1; }, /fare/],
+      ['completed weight exceeding boarded weight', (d) => { d.operations.lines[0]!.completedPassengerWeight = d.operations.lines[0]!.boardings + 500; }, /boarded|completed/],
+      ['depot storing more units than its storage', (d) => {
+        for (let i = 0; i < 13; i++) {
+          d.fleet.units.push({ id: `transit-unit:${900 + i}`, depotId, lineId: d.fleet.units[0]!.lineId, mode: 'bus', condition: 100, state: 'ready', remainingTicks: 0, vehicleId: null, serviceStartTick: 0 });
+        }
+        d.fleet.nextUnitId = 1000;
+      }, /storage/],
+      ['unit id counter reset onto live units', (d) => { d.fleet.nextUnitId = 1; }, /nextUnitId/],
+      ['depot id counter reset onto a live depot', (d) => { d.fleet.nextDepotId = 1; }, /nextDepotId/],
+      ['vehicle id counter reset onto a live vehicle', (d) => { d.vehicles.nextVehicleId = 1; }, /nextVehicleId/],
+      ['ready unit below the dispatch condition', (d) => { d.fleet.units[readyIndex]!.condition = 10; }, /dispatch condition/],
+      ['on-time arrivals exceeding arrivals', (d) => { d.fleet.schedules[0]!.arrivals = 1; d.fleet.schedules[0]!.onTimeArrivals = 999; }, /on-time|schedule/],
+    ];
+    for (const [name, forge, pattern] of forgedCases) {
+      const corrupted = draft();
+      forge(corrupted);
+      assert.throws(() => validateTransitConsistency(corrupted as never), pattern, `${name} must be rejected`);
+    }
+    assert.doesNotThrow(() => validateTransitConsistency(genuine), 'forging clones never touched the genuine input');
+  });
+
+  test('5R audit F5: a long genuine soak never trips transit-consistent, including across a fare change and a reload', () => {
+    const { core, line } = busyTransitCore();
+    core.step(600);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), 'clean after 600 busy ticks');
+    const beforeFareChange = core.mobility.operations.snapshotLine(line);
+    assert.ok(beforeFareChange.boardings > 0, 'fixture: the $2 fare has charged boardings');
+    core.transit.setFare(line, 3.5);
+    core.step(400);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), 'past boardings keep the fare they were charged; only new boardings match $3.50');
+    const restored = hydrateCore(structuredClone(serializeCore(core)));
+    restored.step(300);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(restored)), 'fare baselines re-establish after reload, so the invariant still holds');
+    assert.ok(core.mobility.operations.snapshotLine(line).boardings > 0);
   });
 }
 
