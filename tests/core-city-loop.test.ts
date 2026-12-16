@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EmploymentSystem } from '../src/simulation/employment/EmploymentSystem.ts';
 import { TaxSystem } from '../src/simulation/tax/TaxSystem.ts';
 import { DemandSystem } from '../src/simulation/demand/DemandSystem.ts';
-import { UtilitySystem } from '../src/simulation/utilities/UtilitySystem.ts';
+import { UtilitySystem, WaterSupplySystem, apportionWaterUnits } from '../src/simulation/utilities/UtilitySystem.ts';
 import { GarbageSystem } from '../src/simulation/garbage/GarbageSystem.ts';
 import { EconomySystem } from '../src/simulation/economy/EconomySystem.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
@@ -82,6 +82,168 @@ test('legacy water evaluation pins pro-rata shortfall, orphan facility, and unco
   const orphaned = utilities.evaluate(buildings);
   assert.equal(orphaned.water.production, 0);
   for (const b of buildings) assert.equal(orphaned.perBuilding[b.id]?.water, 0);
+});
+
+function buildingWithDefinition(id: string, x: number, y: number, zone: Building['zone'], definitionId: string): Building {
+  return { ...building(id, x, y, zone), definitionId };
+}
+
+function waterFixture(waterCount = 1) {
+  const terrain = flatTerrain(40, 10);
+  const treasury = new TreasurySystem(1_000_000);
+  const roads = new RoadSystem(terrain);
+  roads.placePath(Array.from({ length: 36 }, (_, i) => ({ x: i + 2, y: 5 })), 'local', treasury);
+  const utilities = new UtilitySystem(terrain, roads);
+  for (let i = 0; i < waterCount; i++) assert.equal(utilities.placeFacility('water', 6 + i * 3, 6, treasury).ok, true);
+  return { terrain, treasury, roads, utilities, system: new WaterSupplySystem(roads, utilities) };
+}
+
+function assertWaterConservation(pass: ReturnType<WaterSupplySystem['advance']>, storageBefore: ReadonlyMap<string, number>) {
+  for (const row of pass.facilities) {
+    const before = storageBefore.get(row.facilityId) ?? 0;
+    assert.equal(before + row.productionUnits, row.deliveredUnits + row.storageUnits + row.spilledUnits, `conservation for ${row.facilityId}`);
+  }
+  assert.equal(pass.productionUnits, pass.facilities.reduce((s, r) => s + r.productionUnits, 0));
+  assert.equal(pass.deliveredUnits, pass.facilities.reduce((s, r) => s + r.deliveredUnits, 0));
+  assert.equal(pass.spilledUnits, pass.facilities.reduce((s, r) => s + r.spilledUnits, 0));
+}
+
+test('water pass surplus delivers all demand, keeps storage full, and spills the excess', () => {
+  const { system, utilities } = waterFixture();
+  const buildings = [building('r', 4, 4, 'residential'), building('c', 5, 4, 'commercial')]; // 5 + 7
+  const pass = system.advance(10, buildings);
+  assert.equal(pass.deliveredUnits, 12);
+  assert.equal(pass.unservedUnits, 0);
+  assert.equal(pass.productionUnits, 150);
+  assert.equal(pass.spilledUnits, 138);
+  assert.equal(pass.perBuilding['r']?.ratio, 1);
+  assert.equal(pass.perBuilding['c']?.ratio, 1);
+  assert.equal(pass.facilities[0]?.storageUnits, 150);
+  assert.equal(utilities.listFacilities()[0]?.id, pass.facilities[0]?.facilityId);
+  assertWaterConservation(pass, new Map([[pass.facilities[0]!.facilityId, 150]]));
+});
+
+test('water pass deficit drains storage, then settles at production per pass', () => {
+  const { system } = waterFixture();
+  // 70 residential cottages (5 each) = 350 demand in one zone.
+  const buildings = Array.from({ length: 70 }, (_, i) => building(`r${i}`, 2 + (i % 36), 4, 'residential'));
+  const facilityId = system.snapshot().facilities[0]!.facilityId;
+  let before = new Map([[facilityId, 150]]);
+  const first = system.advance(10, buildings);
+  assert.equal(first.deliveredUnits, 300); // 150 storage + 150 production
+  assert.ok(Object.values(first.perBuilding).some((row) => row.ratio < 1));
+  assert.ok(Object.values(first.perBuilding).every((row) => row.deliveredUnits <= row.demandUnits));
+  assert.equal(first.facilities[0]?.storageUnits, 0);
+  assertWaterConservation(first, before);
+  before = new Map([[facilityId, 0]]);
+  const second = system.advance(20, buildings);
+  assert.equal(second.deliveredUnits, 150);
+  assert.equal(second.facilities[0]?.storageUnits, 0);
+  assertWaterConservation(second, before);
+  const third = system.advance(30, buildings);
+  assert.equal(third.deliveredUnits, 150);
+  assert.equal(third.unservedUnits, 350 - 150);
+});
+
+test('apportionment is largest-remainder exact in integers', () => {
+  const delivered = apportionWaterUnits([
+    { buildingId: 'a', demandUnits: 5 },
+    { buildingId: 'b', demandUnits: 14 },
+    { buildingId: 'c', demandUnits: 34 },
+  ], 30);
+  // floors 2,7,19 (remainders 44,49,13 over 53); leftover 2 to b then a.
+  assert.deepEqual([...delivered.entries()].sort(), [['a', 3], ['b', 8], ['c', 19]]);
+  assert.throws(() => apportionWaterUnits([{ buildingId: 'a', demandUnits: 1.5 }], 1));
+  assert.throws(() => apportionWaterUnits([{ buildingId: 'a', demandUnits: -1 }], 0));
+  assert.throws(() => apportionWaterUnits([{ buildingId: 'a', demandUnits: 5 }], 0.5));
+  assert.throws(() => apportionWaterUnits([{ buildingId: 'a', demandUnits: 5 }], 6));
+  assert.throws(() => apportionWaterUnits([{ buildingId: 'a', demandUnits: 5 }, { buildingId: 'a', demandUnits: 5 }], 5));
+  assert.deepEqual([...apportionWaterUnits([], 0).entries()], []);
+});
+
+test('water pass draws zone delivery from facilities in id order', () => {
+  const { system } = waterFixture(2);
+  const buildings = Array.from({ length: 70 }, (_, i) => building(`r${i}`, 2 + (i % 36), 4, 'residential')); // 350
+  const pass = system.advance(10, buildings);
+  assert.equal(pass.deliveredUnits, 350);
+  assert.equal(pass.facilities.length, 2);
+  assert.equal(pass.facilities[0]?.deliveredUnits, 300);
+  assert.equal(pass.facilities[0]?.storageUnits, 0);
+  assert.equal(pass.facilities[1]?.deliveredUnits, 50);
+  assert.equal(pass.facilities[1]?.storageUnits, 150);
+  assert.equal(pass.facilities[1]?.spilledUnits, 100);
+});
+
+test('orphan water facility freezes storage and produces nothing', () => {
+  const { system, roads } = waterFixture();
+  // Drain a little first so frozen storage is observable below capacity.
+  const big = Array.from({ length: 40 }, (_, i) => building(`r${i}`, 2 + (i % 36), 4, 'residential')); // 200
+  system.advance(10, big);
+  const frozen = system.snapshot().facilities[0]!.storageUnits;
+  assert.ok(frozen < 150);
+  assert.ok(roads.remove(6, 5));
+  const pass = system.advance(20, big);
+  assert.equal(pass.productionUnits, 0);
+  assert.equal(pass.deliveredUnits, 0);
+  assert.equal(pass.facilities[0]?.storageUnits, frozen);
+  assert.equal(pass.facilities[0]?.spilledUnits, 0);
+  for (const b of big) assert.equal(pass.perBuilding[b.id]?.ratio, 0);
+});
+
+test('new water facility syncs full in snapshot before any pass', () => {
+  const { system, utilities } = waterFixture();
+  const snapshot = system.snapshot();
+  assert.equal(snapshot.facilities.length, 1);
+  assert.equal(snapshot.facilities[0]?.facilityId, utilities.listFacilities()[0]?.id);
+  assert.equal(snapshot.facilities[0]?.storageUnits, 150);
+  assert.equal(system.facilityView(snapshot.facilities[0]!.facilityId)?.storageUnits, 150);
+  assert.equal(system.facilityView('utility:999'), null);
+  assert.equal(system.lastPass(), null);
+});
+
+test('water snapshot restore round-trips and rejects corrupt input atomically', () => {
+  const { system, utilities } = waterFixture();
+  assert.equal(utilities.placeFacility('power', 12, 6, new TreasurySystem(100_000)).ok, true);
+  const buildings = Array.from({ length: 40 }, (_, i) => building(`r${i}`, 2 + (i % 36), 4, 'residential'));
+  system.advance(10, buildings);
+  const saved = system.snapshot();
+  assert.ok((saved.facilities[0]?.storageUnits ?? 150) < 150);
+  system.restore(saved, utilities.listFacilities());
+  assert.deepEqual(system.snapshot(), saved);
+
+  const waterId = saved.facilities[0]!.facilityId;
+  const powerId = utilities.listFacilities().find((f) => f.type === 'power')!.id;
+  const corrupt: unknown[] = [
+    { facilities: [{ facilityId: 'utility:999', storageUnits: 10 }] },
+    { facilities: [{ facilityId: waterId, storageUnits: 10 }, { facilityId: waterId, storageUnits: 20 }] },
+    { facilities: [{ facilityId: powerId, storageUnits: 10 }] },
+    { facilities: [{ facilityId: waterId, storageUnits: 1.5 }] },
+    { facilities: [{ facilityId: waterId, storageUnits: -1 }] },
+    { facilities: [{ facilityId: waterId, storageUnits: 151 }] },
+    { facilities: 'none' },
+    { facilities: [42] },
+    null,
+  ];
+  for (const bad of corrupt) {
+    const before = system.snapshot();
+    assert.throws(() => system.restore(bad as never, utilities.listFacilities()));
+    assert.deepEqual(system.snapshot(), before);
+  }
+});
+
+test('water component index caches by revision and rebuilds once after road change', () => {
+  const { system, roads, treasury } = waterFixture();
+  const buildings = [building('r', 4, 4, 'residential')];
+  system.advance(10, buildings);
+  system.advance(20, buildings);
+  assert.equal(system.diagnostics().componentIndexBuilds, 1);
+  assert.equal(system.diagnostics().passes, 2);
+  assert.equal(system.diagnostics().lastPassTick, 20);
+  assert.equal(roads.placePath([{ x: 38, y: 5 }], 'local', treasury).ok, true);
+  system.advance(30, buildings);
+  assert.equal(system.diagnostics().componentIndexBuilds, 2);
+  system.snapshot();
+  assert.equal(system.diagnostics().componentIndexBuilds, 2);
 });
 
 test('garbage backlog grows without landfill and clears with connected processing capacity', () => {
