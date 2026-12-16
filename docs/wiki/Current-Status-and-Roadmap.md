@@ -92,6 +92,7 @@ Still to come: taxi, trolleybus, tram and rail service variants, ferries, and st
 - Supplier choice (6R.6): buyers pick the supplier with the lowest delivered price: seller price or import price, plus congested transport and a stock-risk premium.
 
 <- Acceptance-audit fixes (F1/F3/F4): idle-by-skill counts workers in their own tier, so substitution hires reduce the right supply tier and idle never goes negative; firm-account restore is atomic and rejects negative cash and missing accounts; every firm closure path winds the account up. No save-version change — stricter hydration only rejects states settlement can never produce.
+- <- Acceptance-audit follow-ups (F2/F6/F7): the live core registers the `economy-accounts-consistent` kernel invariant every 250 ticks (balanced ledger, exactly one fitting account per active firm, non-negative cash/debt, capacity in its band, labor employed within supply and filled within jobs); the transaction checkpoint also restores the derived labor-clearing and supplier-choice views, so a failure late in a lifecycle tick rolls back byte-identically; and a deterministic performance budget counts lifecycle-tick economy/labor work. No save-version change.
 
 All six 6R slices are in place and awaiting the phase acceptance review. Evidence audit: [Phase 6R Acceptance Audit](../superpowers/specs/2026-12-15-6r-acceptance-audit.md).
 
