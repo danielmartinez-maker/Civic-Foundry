@@ -3,7 +3,7 @@ import type { RoadSystem } from '../../world/roads/RoadSystem.ts';
 import type { TreasurySystem } from '../treasury/TreasurySystem.ts';
 import type { Building } from '../buildings/BuildingSystem.ts';
 import { definitionForBuilding } from '../buildings/BuildingSystem.ts';
-import { UTILITY_DEFINITIONS, type UtilityFacilityType } from '../../data/utilities.ts';
+import { UTILITY_DEFINITIONS, WATER_SUPPLY_RULES, type UtilityFacilityType } from '../../data/utilities.ts';
 import { cellKey } from '../core/types.ts';
 
 export type UtilityFacility = Readonly<{ id: string; type: UtilityFacilityType; x: number; y: number }>;
@@ -180,5 +180,431 @@ export class UtilitySystem {
 
   private bestComponent(candidates: readonly number[], capacity: ReadonlyMap<number, number>): number | undefined {
     return [...candidates].sort((a, b) => (capacity.get(b) ?? 0) - (capacity.get(a) ?? 0) || a - b)[0];
+  }
+}
+
+export type WaterFacilityState = Readonly<{ facilityId: string; storageUnits: number }>;
+export type WaterSupplySnapshot = Readonly<{ facilities: readonly WaterFacilityState[] }>;
+export type WaterFacilityPassRow = Readonly<{
+  facilityId: string;
+  productionUnits: number;
+  deliveredUnits: number;
+  spilledUnits: number;
+  storageUnits: number;
+  zoneDemandUnits: number;
+  zoneDeliveredUnits: number;
+}>;
+export type WaterSupplyPass = Readonly<{
+  tick: number;
+  perBuilding: Readonly<Record<string, Readonly<{ demandUnits: number; deliveredUnits: number; ratio: number }>>>;
+  facilities: readonly WaterFacilityPassRow[];
+  productionUnits: number;
+  deliveredUnits: number;
+  unservedUnits: number;
+  spilledUnits: number;
+}>;
+export type WaterSupplyDiagnostics = Readonly<{ passes: number; componentIndexBuilds: number; lastPassTick: number | null }>;
+
+function compareIds(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function assertSafeUnitCount(value: number, label: string): void {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${label} must be a non-negative safe integer: ${String(value)}`);
+}
+
+/** Largest-remainder apportionment in integers; sums exactly to totalUnits. */
+export function apportionWaterUnits(
+  entries: readonly Readonly<{ buildingId: string; demandUnits: number }>[],
+  totalUnits: number,
+): ReadonlyMap<string, number> {
+  assertSafeUnitCount(totalUnits, 'water apportionment total');
+  const seen = new Set<string>();
+  let totalDemand = 0;
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || typeof entry.buildingId !== 'string' || entry.buildingId.length === 0) {
+      throw new Error('water apportionment entry must name a building');
+    }
+    if (seen.has(entry.buildingId)) throw new Error(`duplicate building in water apportionment: ${entry.buildingId}`);
+    seen.add(entry.buildingId);
+    assertSafeUnitCount(entry.demandUnits, `water demand for ${entry.buildingId}`);
+    totalDemand += entry.demandUnits;
+    if (!Number.isSafeInteger(totalDemand)) throw new Error('water apportionment demand total is not a safe integer');
+  }
+  if (totalUnits > totalDemand) throw new Error(`water apportionment total ${totalUnits} exceeds demand ${totalDemand}`);
+  const result = new Map<string, number>(entries.map((entry) => [entry.buildingId, 0]));
+  if (entries.length === 0 || totalDemand === 0) return result;
+  const demandBig = BigInt(totalDemand);
+  const remainders: Array<{ buildingId: string; remainder: bigint }> = [];
+  let floorSum = 0;
+  for (const entry of entries) {
+    const numerator = BigInt(entry.demandUnits) * BigInt(totalUnits);
+    const floor = Number(numerator / demandBig);
+    result.set(entry.buildingId, floor);
+    floorSum += floor;
+    remainders.push({ buildingId: entry.buildingId, remainder: numerator % demandBig });
+  }
+  remainders.sort((a, b) => (a.remainder === b.remainder ? compareIds(a.buildingId, b.buildingId) : a.remainder > b.remainder ? -1 : 1));
+  const leftover = totalUnits - floorSum;
+  for (let i = 0; i < leftover; i++) {
+    const target = remainders[i];
+    if (!target) break;
+    result.set(target.buildingId, (result.get(target.buildingId) ?? 0) + 1);
+  }
+  return result;
+}
+
+export class WaterSupplySystem {
+  private readonly roads: RoadSystem;
+  private readonly utilities: UtilitySystem;
+  private storage = new Map<string, number>();
+  private cacheKey: string | null = null;
+  private cachedIndex: RoadComponentIndex | null = null;
+  private componentIndexBuildsValue = 0;
+  private passesValue = 0;
+  private lastPassValue: WaterSupplyPass | null = null;
+  private lastPassTickValue: number | null = null;
+
+  constructor(roads: RoadSystem, utilities: UtilitySystem) {
+    this.roads = roads;
+    this.utilities = utilities;
+  }
+
+  private waterFacilities(): UtilityFacility[] {
+    return this.utilities.listFacilities()
+      .filter((facility) => facility.type === 'water')
+      .sort((a, b) => compareIds(a.id, b.id));
+  }
+
+  private syncFacilities(): UtilityFacility[] {
+    const facilities = this.waterFacilities();
+    const ids = new Set(facilities.map((facility) => facility.id));
+    for (const id of [...this.storage.keys()]) if (!ids.has(id)) this.storage.delete(id);
+    for (const facility of facilities) {
+      if (!this.storage.has(facility.id)) this.storage.set(facility.id, WATER_SUPPLY_RULES.storageCapacityPerFacility);
+    }
+    return facilities;
+  }
+
+  private componentIndex(): RoadComponentIndex {
+    const key = `${this.roads.geometryRevision}:${this.utilities.facilityRevision}`;
+    if (this.cachedIndex === null || this.cacheKey !== key) {
+      this.cachedIndex = buildRoadComponentIndex(this.roads);
+      this.cacheKey = key;
+      this.componentIndexBuildsValue++;
+    }
+    return this.cachedIndex;
+  }
+
+  advance(tick: number, buildings: readonly Building[]): WaterSupplyPass {
+    assertSafeUnitCount(tick, 'water supply tick');
+    const facilities = this.syncFacilities();
+    const index = this.componentIndex();
+    const capacity = UTILITY_DEFINITIONS.water.capacity;
+    const storageCapacity = WATER_SUPPLY_RULES.storageCapacityPerFacility;
+
+    const occupied = buildings.filter((building) => building.status === 'occupied')
+      .sort((a, b) => compareIds(a.id, b.id));
+    const seenBuildings = new Set<string>();
+    for (const building of occupied) {
+      if (seenBuildings.has(building.id)) throw new Error(`duplicate occupied building in water pass: ${building.id}`);
+      seenBuildings.add(building.id);
+      assertSafeUnitCount(definitionForBuilding(building).waterDemand, `water demand for ${building.id}`);
+    }
+
+    const facilityZone = new Map<string, number | undefined>();
+    const componentProduction = new Map<number, number>();
+    for (const facility of facilities) {
+      const component = index.adjacentComponent(facility.x, facility.y);
+      facilityZone.set(facility.id, component);
+      if (component !== undefined) componentProduction.set(component, (componentProduction.get(component) ?? 0) + capacity);
+    }
+
+    const assignment = new Map<string, number | undefined>();
+    const zoneEntries = new Map<number, Array<{ buildingId: string; demandUnits: number }>>();
+    const zoneDemandTotals = new Map<number, number>();
+    let totalDemand = 0;
+    for (const building of occupied) {
+      const demand = definitionForBuilding(building).waterDemand;
+      totalDemand += demand;
+      const candidates = index.adjacentComponents(building.x, building.y);
+      const best = candidates.length === 0
+        ? undefined
+        : [...candidates].sort((a, b) => (componentProduction.get(b) ?? 0) - (componentProduction.get(a) ?? 0) || a - b)[0];
+      assignment.set(building.id, best);
+      if (best !== undefined) {
+        const entries = zoneEntries.get(best) ?? [];
+        entries.push({ buildingId: building.id, demandUnits: demand });
+        zoneEntries.set(best, entries);
+        zoneDemandTotals.set(best, (zoneDemandTotals.get(best) ?? 0) + demand);
+      }
+    }
+
+    const deliveredByBuilding = new Map<string, number>();
+    const zoneDelivered = new Map<number, number>();
+    for (const component of [...zoneEntries.keys()].sort((a, b) => a - b)) {
+      const entries = zoneEntries.get(component) ?? [];
+      const zoneDemand = zoneDemandTotals.get(component) ?? 0;
+      let available = 0;
+      for (const facility of facilities) {
+        if (facilityZone.get(facility.id) === component) available += (this.storage.get(facility.id) ?? 0) + capacity;
+      }
+      const deliveredTotal = Math.min(zoneDemand, available);
+      zoneDelivered.set(component, deliveredTotal);
+      for (const [buildingId, units] of apportionWaterUnits(entries, deliveredTotal)) deliveredByBuilding.set(buildingId, units);
+    }
+
+    const remainingByZone = new Map(zoneDelivered);
+    const rows: WaterFacilityPassRow[] = [];
+    for (const facility of facilities) {
+      const storageBefore = this.storage.get(facility.id) ?? storageCapacity;
+      const component = facilityZone.get(facility.id);
+      if (component === undefined) {
+        rows.push(Object.freeze({
+          facilityId: facility.id, productionUnits: 0, deliveredUnits: 0, spilledUnits: 0,
+          storageUnits: storageBefore, zoneDemandUnits: 0, zoneDeliveredUnits: 0,
+        }));
+        continue;
+      }
+      const available = storageBefore + capacity;
+      const remaining = remainingByZone.get(component) ?? 0;
+      const drawn = Math.min(available, remaining);
+      remainingByZone.set(component, remaining - drawn);
+      const beforeCap = available - drawn;
+      const storageAfter = Math.min(storageCapacity, beforeCap);
+      const spilled = beforeCap - storageAfter;
+      this.storage.set(facility.id, storageAfter);
+      rows.push(Object.freeze({
+        facilityId: facility.id, productionUnits: capacity, deliveredUnits: drawn, spilledUnits: spilled,
+        storageUnits: storageAfter, zoneDemandUnits: zoneDemandTotals.get(component) ?? 0,
+        zoneDeliveredUnits: zoneDelivered.get(component) ?? 0,
+      }));
+    }
+
+    const perBuilding: Record<string, Readonly<{ demandUnits: number; deliveredUnits: number; ratio: number }>> = {};
+    let deliveredTotal = 0;
+    for (const building of occupied) {
+      const demand = definitionForBuilding(building).waterDemand;
+      const delivered = deliveredByBuilding.get(building.id) ?? 0;
+      deliveredTotal += delivered;
+      const assigned = assignment.get(building.id) !== undefined;
+      perBuilding[building.id] = Object.freeze({
+        demandUnits: demand,
+        deliveredUnits: delivered,
+        ratio: assigned ? (demand === 0 ? 1 : delivered / demand) : 0,
+      });
+    }
+
+    const pass: WaterSupplyPass = Object.freeze({
+      tick,
+      perBuilding: Object.freeze(perBuilding),
+      facilities: Object.freeze(rows),
+      productionUnits: rows.reduce((sum, row) => sum + row.productionUnits, 0),
+      deliveredUnits: deliveredTotal,
+      unservedUnits: Math.max(0, totalDemand - deliveredTotal),
+      spilledUnits: rows.reduce((sum, row) => sum + row.spilledUnits, 0),
+    });
+    this.lastPassValue = pass;
+    this.lastPassTickValue = tick;
+    this.passesValue++;
+    return pass;
+  }
+
+  /** Stored level, or the full starting level for a facility no pass has synced yet. Pure read: never writes the map. */
+  private storageOf(facilityId: string): number {
+    return this.storage.get(facilityId) ?? WATER_SUPPLY_RULES.storageCapacityPerFacility;
+  }
+
+  /**
+   * Pure read: derives records from the current facility list without
+   * seeding or pruning the authoritative map. Seeding/pruning happens only
+   * in `advance` (and by wholesale replacement in `restore`), so reads on
+   * the Inspector/invariant/serialize paths cannot mutate stored levels.
+   */
+  snapshot(): WaterSupplySnapshot {
+    const facilities = this.waterFacilities();
+    return Object.freeze({
+      facilities: Object.freeze(facilities.map((facility) => Object.freeze({
+        facilityId: facility.id,
+        storageUnits: this.storageOf(facility.id),
+      }))),
+    });
+  }
+
+  restore(snapshot: WaterSupplySnapshot, facilities: readonly UtilityFacility[]): void {
+    const input = snapshot as unknown;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('invalid water supply snapshot');
+    const rawFacilities = (input as { facilities?: unknown }).facilities;
+    if (!Array.isArray(rawFacilities)) throw new Error('invalid water supply snapshot: facilities must be an array');
+    const waterIds = new Set(facilities.filter((facility) => facility.type === 'water').map((facility) => facility.id));
+    const replacement = new Map<string, number>();
+    for (const entry of rawFacilities as unknown[]) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('invalid water supply facility record');
+      const record = entry as { facilityId?: unknown; storageUnits?: unknown };
+      if (typeof record.facilityId !== 'string' || !waterIds.has(record.facilityId)) {
+        throw new Error(`water supply record references unknown water facility: ${String(record.facilityId)}`);
+      }
+      if (replacement.has(record.facilityId)) throw new Error(`duplicate water supply record for facility: ${record.facilityId}`);
+      if (typeof record.storageUnits !== 'number' || !Number.isSafeInteger(record.storageUnits)
+        || record.storageUnits < 0 || record.storageUnits > WATER_SUPPLY_RULES.storageCapacityPerFacility) {
+        throw new Error(`invalid water storage for facility ${record.facilityId}: ${String(record.storageUnits)}`);
+      }
+      replacement.set(record.facilityId, record.storageUnits);
+    }
+    // Coverage must be exact: a payload that omits a placed water facility
+    // would otherwise reseed it full on the next sync and silently forgive
+    // a drained reservoir. Migration seeds full storage by not calling
+    // restore at all (pre-V26 envelopes), never by omitting records here.
+    for (const facilityId of [...waterIds].sort(compareIds)) {
+      if (!replacement.has(facilityId)) throw new Error(`water supply missing record for facility: ${facilityId}`);
+    }
+    this.storage = replacement;
+    this.lastPassValue = null;
+    this.lastPassTickValue = null;
+  }
+
+  facilityView(facilityId: string): WaterFacilityPassRow | null {
+    const facilities = this.waterFacilities();
+    if (!facilities.some((facility) => facility.id === facilityId)) return null;
+    const storageUnits = this.storageOf(facilityId);
+    const row = this.lastPassValue?.facilities.find((candidate) => candidate.facilityId === facilityId);
+    if (row) return Object.freeze({ ...row, storageUnits });
+    return Object.freeze({
+      facilityId, productionUnits: 0, deliveredUnits: 0, spilledUnits: 0,
+      storageUnits, zoneDemandUnits: 0, zoneDeliveredUnits: 0,
+    });
+  }
+
+  lastPass(): WaterSupplyPass | null {
+    return this.lastPassValue;
+  }
+
+  diagnostics(): WaterSupplyDiagnostics {
+    return Object.freeze({
+      passes: this.passesValue,
+      componentIndexBuilds: this.componentIndexBuildsValue,
+      lastPassTick: this.lastPassTickValue,
+    });
+  }
+}
+
+/**
+ * Pure kernel-invariant check over public snapshots only; throws on any
+ * conservation or coverage violation. Rows for facilities placed after the
+ * last pass are absent from `lastPass` by construction and are not required;
+ * snapshot records, by contrast, must exactly cover placed water facilities.
+ *
+ * Same-tick assumption: each row's `storageUnits` is pinned to the snapshot
+ * record for that facility. That is sound only because the registration
+ * check runs in the same tick immediately after the `water-supply` system
+ * (kernel invariants run after systems each tick at the aligned 10-tick
+ * cadence), so the pass is the last writer of storage. Facilities placed
+ * between the pass and the check have no row (allowed subset above) and
+ * derive a full snapshot record; a row naming a facility removed since the
+ * pass is reported as a missing facility instead of pinning stale storage.
+ */
+export function validateWaterSupply(input: Readonly<{
+  facilities: readonly UtilityFacility[];
+  snapshot: WaterSupplySnapshot;
+  lastPass: WaterSupplyPass | null;
+}>): void {
+  const storageCapacity = WATER_SUPPLY_RULES.storageCapacityPerFacility;
+  const productionCapacity = UTILITY_DEFINITIONS.water.capacity;
+  const waterIds = new Set(input.facilities.filter((facility) => facility.type === 'water').map((facility) => facility.id));
+
+  const storageByFacility = new Map<string, number>();
+  for (const record of input.snapshot.facilities) {
+    if (!waterIds.has(record.facilityId)) throw new Error(`water supply record references missing facility: ${record.facilityId}`);
+    if (storageByFacility.has(record.facilityId)) throw new Error(`duplicate water supply record for facility: ${record.facilityId}`);
+    if (!Number.isSafeInteger(record.storageUnits) || record.storageUnits < 0 || record.storageUnits > storageCapacity) {
+      throw new Error(`water supply storage out of bounds for facility ${record.facilityId}: ${String(record.storageUnits)}`);
+    }
+    storageByFacility.set(record.facilityId, record.storageUnits);
+  }
+  for (const facilityId of waterIds) {
+    if (!storageByFacility.has(facilityId)) throw new Error(`water supply missing record for facility: ${facilityId}`);
+  }
+
+  const pass = input.lastPass;
+  if (pass === null) return;
+  assertSafeUnitCount(pass.tick, 'water pass tick');
+  assertSafeUnitCount(pass.productionUnits, 'water pass production');
+  assertSafeUnitCount(pass.deliveredUnits, 'water pass delivered');
+  assertSafeUnitCount(pass.unservedUnits, 'water pass unserved');
+  assertSafeUnitCount(pass.spilledUnits, 'water pass spilled');
+
+  let demandTotal = 0;
+  let buildingDeliveredTotal = 0;
+  for (const [buildingId, row] of Object.entries(pass.perBuilding)) {
+    assertSafeUnitCount(row.demandUnits, `water pass demand for ${buildingId}`);
+    assertSafeUnitCount(row.deliveredUnits, `water pass delivered for ${buildingId}`);
+    if (row.deliveredUnits > row.demandUnits) throw new Error(`water delivered exceeds demand for building ${buildingId}`);
+    if (row.demandUnits === 0 && row.deliveredUnits !== 0) throw new Error(`water delivered to zero-demand building ${buildingId}`);
+    const expectedRatio = row.demandUnits === 0 ? 1 : row.deliveredUnits / row.demandUnits;
+    if (!Number.isFinite(row.ratio) || Math.abs(row.ratio - expectedRatio) > 1e-9) {
+      // A zero-demand building may legitimately carry ratio 0 when unconnected.
+      if (!(row.demandUnits === 0 && row.ratio === 0)) throw new Error(`water ratio inconsistent for building ${buildingId}`);
+    }
+    demandTotal += row.demandUnits;
+    buildingDeliveredTotal += row.deliveredUnits;
+  }
+  if (buildingDeliveredTotal !== pass.deliveredUnits) {
+    throw new Error(`water pass building delivered ${buildingDeliveredTotal} does not match pass total ${pass.deliveredUnits}`);
+  }
+  if (demandTotal - buildingDeliveredTotal !== pass.unservedUnits) {
+    throw new Error('water pass unserved does not reconcile with building demand and delivery');
+  }
+
+  const seenRows = new Set<string>();
+  let rowProduction = 0;
+  let rowDelivered = 0;
+  let rowSpilled = 0;
+  let derivedStorageBefore = 0;
+  let storageAfterTotal = 0;
+  let anyZoneDelivered = false;
+  for (const row of pass.facilities) {
+    if (!waterIds.has(row.facilityId)) throw new Error(`water pass row references missing facility: ${row.facilityId}`);
+    if (seenRows.has(row.facilityId)) throw new Error(`duplicate water pass row for facility: ${row.facilityId}`);
+    seenRows.add(row.facilityId);
+    for (const [label, value] of [
+      ['production', row.productionUnits], ['delivered', row.deliveredUnits], ['spilled', row.spilledUnits],
+      ['storage', row.storageUnits], ['zone demand', row.zoneDemandUnits], ['zone delivered', row.zoneDeliveredUnits],
+    ] as const) {
+      assertSafeUnitCount(value, `water pass ${label} for ${row.facilityId}`);
+    }
+    if (row.productionUnits !== 0 && row.productionUnits !== productionCapacity) {
+      throw new Error(`water pass production for ${row.facilityId} is neither zero nor catalogue capacity`);
+    }
+    if (row.storageUnits > storageCapacity) throw new Error(`water pass storage above capacity for ${row.facilityId}`);
+    if (storageByFacility.get(row.facilityId) !== row.storageUnits) {
+      throw new Error(`water pass storage does not match snapshot for facility ${row.facilityId}`);
+    }
+    if (row.zoneDeliveredUnits > row.zoneDemandUnits) throw new Error(`water zone delivered exceeds zone demand for ${row.facilityId}`);
+    if (row.zoneDeliveredUnits > 0) {
+      anyZoneDelivered = true;
+      if (row.productionUnits === 0) throw new Error(`water zone delivered from non-producing facility ${row.facilityId}`);
+    }
+    const before = row.deliveredUnits + row.storageUnits + row.spilledUnits - row.productionUnits;
+    if (!Number.isSafeInteger(before) || before < 0 || before > storageCapacity) {
+      throw new Error(`water pass does not conserve for facility ${row.facilityId}`);
+    }
+    if (row.spilledUnits > 0 && row.storageUnits !== storageCapacity) {
+      throw new Error(`water pass spilled with non-full storage for facility ${row.facilityId}`);
+    }
+    derivedStorageBefore += before;
+    storageAfterTotal += row.storageUnits;
+    rowProduction += row.productionUnits;
+    rowDelivered += row.deliveredUnits;
+    rowSpilled += row.spilledUnits;
+  }
+  if (buildingDeliveredTotal > 0 && !anyZoneDelivered) {
+    throw new Error('water delivered to a building with no supplying zone');
+  }
+  if (rowProduction !== pass.productionUnits || rowDelivered !== pass.deliveredUnits || rowSpilled !== pass.spilledUnits) {
+    throw new Error('water pass totals do not match facility rows');
+  }
+  const deltaStorage = storageAfterTotal - derivedStorageBefore;
+  if (pass.productionUnits !== pass.deliveredUnits + deltaStorage + pass.spilledUnits) {
+    throw new Error('water pass totals do not conserve');
   }
 }

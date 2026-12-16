@@ -294,12 +294,16 @@ export class MobilityScheduler {
       0,
       snapshot.transitOperatingCost - this.fiscalOperatingCursor,
     );
-    const fareRevenue = Math.max(
-      0,
-      snapshot.transitFareRevenue - this.fiscalFareCursor,
-    );
     this.fiscalOperatingCursor = snapshot.transitOperatingCost;
-    this.fiscalFareCursor = snapshot.transitFareRevenue;
+    // Fare refunds (F1) can lower cumulative fare revenue below the cursor
+    // after the treasury was already credited. Leave the cursor above
+    // cumulative revenue in that case: the pending refund (cursor minus
+    // cumulative revenue, both persisted in saves) nets against future fare
+    // credits, so the same trip is never credited to the treasury twice.
+    // No negative delta is returned, so settlement never debits mid-flight.
+    const fareDue = snapshot.transitFareRevenue - this.fiscalFareCursor;
+    const fareRevenue = fareDue > 0 ? fareDue : 0;
+    if (fareDue > 0) this.fiscalFareCursor = snapshot.transitFareRevenue;
     return Object.freeze({ operatingCost, fareRevenue });
   }
 
@@ -327,36 +331,72 @@ export class MobilityScheduler {
   }
 
   restoreState(state: MobilitySchedulerStateSnapshot): void {
-    if (
-      !Number.isFinite(state.crowdingPenaltyTicks) ||
-      state.crowdingPenaltyTicks < 0 ||
-      !Number.isFinite(state.fiscalOperatingCursor) ||
-      state.fiscalOperatingCursor < 0 ||
-      !Number.isFinite(state.fiscalFareCursor) ||
-      state.fiscalFareCursor < 0
-    ) {
-      throw new Error("invalid mobility scheduler state");
+    // Atomic across the owned subsystems: snapshot the live state first and
+    // roll every part back if any subsystem rejects the candidate, so a
+    // failed restore commits nothing observable.
+    const backup = {
+      decisions: [...this.decisions],
+      crowdingPenaltyTicks: this.crowdingPenaltyTicks,
+      fiscalOperatingCursor: this.fiscalOperatingCursor,
+      fiscalFareCursor: this.fiscalFareCursor,
+      passengers: this.passengers.snapshot(),
+      vehicles: this.vehicles.snapshotState(),
+      operations: this.operations.snapshotState(),
+    };
+    try {
+      if (
+        !state ||
+        typeof state !== "object" ||
+        !Array.isArray(state.decisions) ||
+        !Number.isFinite(state.crowdingPenaltyTicks) ||
+        state.crowdingPenaltyTicks < 0 ||
+        !Number.isFinite(state.fiscalOperatingCursor) ||
+        state.fiscalOperatingCursor < 0 ||
+        !Number.isFinite(state.fiscalFareCursor) ||
+        state.fiscalFareCursor < 0
+      ) {
+        throw new Error("invalid mobility scheduler state");
+      }
+      this.decisions.length = 0;
+      this.decisions.push(
+        ...state.decisions.map((decision) =>
+          Object.freeze({
+            ...decision,
+            chosenCost:
+              decision.chosenCost === UNMET_COST_SENTINEL ||
+              decision.chosenCost === null ||
+              !Number.isFinite(decision.chosenCost)
+                ? Number.POSITIVE_INFINITY
+                : decision.chosenCost,
+          }),
+        ),
+      );
+      this.crowdingPenaltyTicks = state.crowdingPenaltyTicks;
+      this.fiscalOperatingCursor = state.fiscalOperatingCursor;
+      this.fiscalFareCursor = state.fiscalFareCursor;
+      this.passengers.restore(state.passengers);
+      this.vehicles.restoreState(state.vehicles);
+      this.operations.restoreState(state.operations);
+    } catch (error) {
+      // Direct assignment of the captured snapshots, deliberately without
+      // re-validation: replaying through the strict restore validators could
+      // throw a second error (live state need not satisfy candidate-input
+      // rules), replacing the original rejection and leaving the rollback
+      // half-applied.
+      this.decisions.length = 0;
+      this.decisions.push(...backup.decisions);
+      this.crowdingPenaltyTicks = backup.crowdingPenaltyTicks;
+      this.fiscalOperatingCursor = backup.fiscalOperatingCursor;
+      this.fiscalFareCursor = backup.fiscalFareCursor;
+      this.passengers.restoreCaptured(backup.passengers);
+      this.vehicles.restoreCaptured(backup.vehicles);
+      this.operations.restoreCaptured(backup.operations);
+      this.journeyPlanner.clearCache();
+      this.multimodalGraph.sourceRoadRevision = -1;
+      this.multimodalGraph.sourceTransitRevision = -1;
+      this.multimodalGraph.sourceCostEpoch = -1;
+      throw error;
     }
-    this.decisions.length = 0;
-    this.decisions.push(
-      ...state.decisions.map((decision) =>
-        Object.freeze({
-          ...decision,
-          chosenCost:
-            decision.chosenCost === UNMET_COST_SENTINEL ||
-            decision.chosenCost === null ||
-            !Number.isFinite(decision.chosenCost)
-              ? Number.POSITIVE_INFINITY
-              : decision.chosenCost,
-        }),
-      ),
-    );
-    this.crowdingPenaltyTicks = state.crowdingPenaltyTicks;
-    this.fiscalOperatingCursor = state.fiscalOperatingCursor;
-    this.fiscalFareCursor = state.fiscalFareCursor;
-    this.passengers.restore(state.passengers);
-    this.vehicles.restoreState(state.vehicles);
-    this.operations.restoreState(state.operations);
     this.journeyPlanner.clearCache();
     this.multimodalGraph.sourceRoadRevision = -1;
     this.multimodalGraph.sourceTransitRevision = -1;

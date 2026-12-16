@@ -8,6 +8,29 @@ test('crowding penalty can return marginal travelers to cars',()=>{const s=scena
 test('person accessibility changes demand only within existing bounded accessibility channel',()=>{const d=new DemandSystem();const base={population:100,housingCapacity:90,workforce:50,employed:45,totalJobs:60,powerRatio:1,waterRatio:1,garbageRatio:1,taxRates:{residential:.1,commercial:.1,industrial:.1},trafficJobAccessibility:.2,trafficCommercialAccessibility:.2,serviceQuality:.7,commercialServiceQuality:.7};const low=d.evaluate({...base,personAccessibility:.2}),high=d.evaluate({...base,personAccessibility:.9});assert.ok(high.residential>low.residential);assert.ok(high.residential-low.residential<=0.2);});
 test('transit fares and operating costs settle explicitly in municipal economy',()=>{const e=new EconomySystem();const treasury=new TreasurySystem(1000);const r=e.settle(treasury,{residential:0,commercial:0,industrial:0,total:100},0,0,80,30);assert.equal(r.transitOperatingCost,80);assert.equal(r.transitFareRevenue,30);assert.equal(r.netRecurringBalance,50);assert.equal(treasury.balance,1050);});
 test('mobility fiscal settlement consumes only new transit activity',()=>{const s=scenario(20,0,'brt'),m=new MobilityScheduler();for(let t=0;t<40;t++)m.tick({tick:t,roadGraph:s.graph,transit:s.transit,pathfinding:s.path,roadTravelTime:e=>e.freeFlowTicks,generateTrips:()=>[],submitCarTrip:()=>{}});const first=m.consumeFiscalDelta();const second=m.consumeFiscalDelta();assert.ok(first.operatingCost>0);assert.equal(second.operatingCost,0);assert.equal(second.fareRevenue,0);});
+test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal cursor, never credited twice',()=>{
+  const s=scenario(20,2,'bus'), m=new MobilityScheduler(), treasury=new TreasurySystem(100000), economy=new EconomySystem();
+  const stops=s.transit.listStops(); const tax={residential:0,commercial:0,industrial:0,total:0};
+  let creditedFares=0;
+  const settleStep=()=>{const d=m.consumeFiscalDelta(); creditedFares+=d.fareRevenue; economy.settle(treasury,tax,0,0,d.operatingCost,d.fareRevenue);};
+  const tick=(t:number)=>m.tick({tick:t,roadGraph:s.graph,transit:s.transit,pathfinding:s.path,roadTravelTime:e=>e.freeFlowTicks,generateTrips:()=>[],submitCarTrip:()=>{}});
+  assert.equal(m.passengers.enqueue(stops[0]!.id,s.line,'forward',{id:'transit-passenger:trip:1',personTripId:'trip:1',travelerWeight:10,lineId:s.line,directionKey:'forward',boardingStopId:stops[0]!.id,alightingStopId:stops[1]!.id,destinationRoadNodeId:'n:13,2',enqueuedTick:0,transferLegs:[]}),true);
+  tick(0);
+  assert.equal(m.operations.snapshotLine(s.line).fareRevenue,20,'fixture: the cohort pays $20 at boarding');
+  settleStep();
+  assert.equal(creditedFares,20,'fixture: the economy step credits the fare before the failure');
+  s.transit.setEnabled(s.line,false); tick(1);
+  assert.equal(m.operations.snapshotLine(s.line).fareRevenue,0,'the failed run refunds the fare in the statistics');
+  settleStep();
+  s.transit.setEnabled(s.line,true);
+  let completed=false;
+  for(let t=2;t<600&&!completed;t++){tick(t); completed=m.operations.snapshotLine(s.line).completedPassengerWeight>=10;}
+  assert.ok(completed,'fixture: the requeued cohort completes after re-enable');
+  settleStep();
+  assert.equal(m.operations.snapshotLine(s.line).fareRevenue,20);
+  assert.equal(creditedFares,20,'the treasury is credited exactly one $20 fare for the one completed trip');
+  assert.ok(treasury.balance>0,'fixture: settle ran against the real treasury throughout');
+});
 
 // ---- 5R slice 1: depots, owned fleet units and timetabled operations.
 {
@@ -32,6 +55,7 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     assert.equal(view.units, 2);
     assert.ok(view.lateDepartures > 0, 'a slot waited for a returning unit');
     assert.ok(view.missedSlots > 0, 'slots older than one headway are dropped');
+    assert.ok(view.missedSlots <= view.scheduledRuns, 'genuine producer invariant: a slot can be missed at most once');
     const roomier = scenario(20, 0, 'bus'); const wide = fleetScheduler(); wide.m.operations.setFleetLimit(roomier.line, 5);
     run(roomier, wide.m, 400);
     assert.ok(wide.m.operations.snapshotLine(roomier.line).dispatchedRuns > m.operations.snapshotLine(s.line).dispatchedRuns);
@@ -121,7 +145,7 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
   test('5R Save V12 round-trips fleet authority and continues identically', () => {
     const { core } = liveTransitCore(); core.placeTransitDepot('bus_depot', 5, 4); core.step(180);
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 25); assert.ok(save.transitFleet.units.length > 0); assert.ok(save.transitFleet.runs.length > 0);
+    assert.equal(save.saveVersion, 26); assert.ok(save.transitFleet.units.length > 0); assert.ok(save.transitFleet.runs.length > 0);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(120); restored.step(120);
@@ -173,7 +197,7 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     migrated.step(200);
     const view = migrated.transitFleet.lineView(line);
     assert.equal(view.shortfall, 0); assert.ok(view.scheduledRuns > 0);
-    assert.equal(serializeCore(migrated).saveVersion, 25);
+    assert.equal(serializeCore(migrated).saveVersion, 26);
   });
 
   test('5R Save V12 rejects forged fleet authority', () => {
@@ -184,6 +208,191 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     const ghost = structuredClone(save) as unknown as { transit: { mobility: { vehicles: { vehicles: unknown[] } } } };
     ghost.transit.mobility.vehicles.vehicles = [];
     assert.throws(() => hydrateCore(ghost), /missing vehicle|no fleet unit/);
+  });
+
+  test('5R audit F3: a genuine busy-city save still round-trips and continues identically', () => {
+    const { core, line } = liveTransitCore();
+    core.placeTransitDepot('bus_depot', 5, 4);
+    core.mobility.operations.setFleetLimit(line, 3);
+    const stops = core.transit.listStops();
+    assert.equal(core.mobility.passengers.enqueue(stops[0]!.id, line, 'forward', {
+      id: 'transit-passenger:busy1', personTripId: 'busy1', travelerWeight: 25, lineId: line, directionKey: 'forward',
+      boardingStopId: stops[0]!.id, alightingStopId: stops[1]!.id, destinationRoadNodeId: 'n:12,3',
+      enqueuedTick: core.clock.tick, transferLegs: [],
+    }), true);
+    let busy = false;
+    for (let waited = 0; waited < 300 && !busy; waited++) {
+      core.step(1);
+      busy = core.mobility.vehicles.listVehicles().some((v) => v.state === 'moving' && v.onboard.length > 0);
+    }
+    assert.ok(busy, 'fixture: a vehicle is moving with the manual cohort aboard');
+    assert.ok(core.transitFleet.listUnits().length >= 3, 'fixture: depot fleet is provisioned');
+    assert.ok(core.transitFleet.snapshot().schedules.some((s) => s.arrivals > 0), 'fixture: schedule counters have recorded arrivals');
+    const save = serializeCore(core);
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored), save);
+    core.step(240); restored.step(240);
+    assert.deepEqual(serializeCore(restored), serializeCore(core));
+  });
+
+  test('5R audit F3: forged fleet saves are rejected at hydration and leave the live core untouched', () => {
+    const { core } = liveTransitCore();
+    assert.equal(core.paintZone([{ x: 5, y: 5 }], 'residential').painted, 1, 'fixture: a zoned cell to forge onto');
+    assert.ok(core.utilities.placeFacility('power', 7, 4, core.treasury).ok, 'fixture: a utility cell to forge onto');
+    core.placeTransitDepot('bus_depot', 5, 4);
+    core.step(180);
+    for (let waited = 0; waited < 300 && !core.transitFleet.listUnits().some((u) => u.state === 'ready'); waited++) core.step(1);
+    const pristine = serializeCore(core);
+    type MutableSave = {
+      transitFleet: {
+        nextDepotId: number; nextUnitId: number;
+        depots: { id: string; x: number; y: number }[];
+        units: { id: string; mode: string; lineId: string; condition: number; state: string }[];
+        runs: { lineId: string; slotTick: number; departedTick: number }[];
+        schedules: { scheduledRuns: number; missedSlots: number; arrivals: number; onTimeArrivals: number }[];
+        lastArrivals: { key: string; tick: number }[];
+      };
+      transit: { mobility: { operations: { lines: { fleetLimit: number; dispatchedRuns: number }[] } } };
+    };
+    const fixture = pristine.transitFleet;
+    assert.ok(fixture.depots.length > 0 && fixture.units.length > 0 && fixture.runs.length > 0 && fixture.schedules.length > 0 && fixture.lastArrivals.length > 0, 'fixture: depots, units, runs, schedules and arrivals all exist to forge');
+    assert.ok(pristine.transitFleet.units.some((u) => u.state === 'ready'), 'fixture: a ready unit exists for the condition forgery');
+    const readyIndex = pristine.transitFleet.units.findIndex((u) => u.state === 'ready');
+    const forgedCases: [string, (draft: MutableSave) => void][] = [
+      ['two depots on one cell', (d) => { d.transitFleet.depots.push({ ...d.transitFleet.depots[0]!, id: 'transit-depot:99' }); d.transitFleet.nextDepotId = 100; }],
+      ['depot on a zoned cell', (d) => { d.transitFleet.depots[0]!.x = 5; d.transitFleet.depots[0]!.y = 5; }],
+      ['depot on a utility facility cell', (d) => { d.transitFleet.depots[0]!.x = 7; d.transitFleet.depots[0]!.y = 4; }],
+      ['unit with a forged mode', (d) => { d.transitFleet.units[0]!.mode = 'hovercraft'; }],
+      ['run naming a different line than its unit', (d) => { d.transitFleet.runs[0]!.lineId = 'transit-line:999'; }],
+      ['unit naming a missing line', (d) => { d.transitFleet.units[0]!.lineId = 'transit-line:999'; }],
+      ['on-time arrivals exceeding arrivals', (d) => { d.transitFleet.schedules[0]!.arrivals = 1; d.transitFleet.schedules[0]!.onTimeArrivals = 999; }],
+      ['fractional schedule counter', (d) => { d.transitFleet.schedules[0]!.scheduledRuns += 0.5; }],
+      ['missed slots exceeding scheduled runs', (d) => { d.transitFleet.schedules[0]!.missedSlots = d.transitFleet.schedules[0]!.scheduledRuns + 5; }],
+      ['duplicate arrival-history keys', (d) => { d.transitFleet.lastArrivals.push({ ...d.transitFleet.lastArrivals[0]! }); }],
+      ['fractional run slot tick', (d) => { d.transitFleet.runs[0]!.slotTick += 0.5; d.transitFleet.runs[0]!.departedTick += 0.5; }],
+      ['unit id counter reset onto live units', (d) => { d.transitFleet.nextUnitId = 1; }],
+      ['depot id counter reset onto a live depot', (d) => { d.transitFleet.nextDepotId = 1; }],
+      ['ready unit below dispatch condition', (d) => { d.transitFleet.units[readyIndex]!.condition = 10; }],
+      ['negative operations fleet limit', (d) => { d.transit.mobility.operations.lines[0]!.fleetLimit = -3; }],
+      ['fractional operations dispatch counter', (d) => { d.transit.mobility.operations.lines[0]!.dispatchedRuns += 0.5; }],
+    ];
+    for (const [name, forge] of forgedCases) {
+      const draft = structuredClone(pristine) as unknown as MutableSave;
+      forge(draft);
+      assert.throws(() => hydrateCore(draft), `${name} must be rejected`);
+    }
+    assert.deepEqual(serializeCore(core), pristine, 'rejected forgeries leave the live core exactly as it was');
+  });
+
+  test('5R audit F3: fleet restore rejects a forged mode without committing candidate state', () => {
+    const fleet = new TransitFleetSystem();
+    fleet.addDepot('bus_depot', 0, 0);
+    const before = fleet.snapshot();
+    const draft = structuredClone(before) as unknown as { nextUnitId: number; units: { id: string; depotId: string; lineId: string; mode: string; condition: number; state: string; remainingTicks: number; vehicleId: string | null; serviceStartTick: number }[] };
+    draft.units.push({ id: 'transit-unit:1', depotId: 'transit-depot:1', lineId: 'transit-line:1', mode: 'hovercraft', condition: 100, state: 'ready', remainingTicks: 0, vehicleId: null, serviceStartTick: 0 });
+    draft.nextUnitId = 2;
+    assert.throws(() => fleet.restore(draft as never), 'a hovercraft unit must be rejected');
+    assert.deepEqual(fleet.snapshot(), before);
+  });
+
+  test('5R audit: unit and depot listings use numeric id order', () => {
+    const fleet = new TransitFleetSystem();
+    fleet.restore({
+      contractCapacity: 6, nextDepotId: 11, nextUnitId: 12,
+      depots: [
+        { id: 'transit-depot:10', type: 'bus_depot', x: 2, y: 0 },
+        { id: 'transit-depot:2', type: 'bus_depot', x: 1, y: 0 },
+        { id: 'transit-depot:1', type: 'bus_depot', x: 0, y: 0 },
+      ],
+      units: [10, 2, 1, 11].map((n) => ({
+        id: `transit-unit:${n}`, depotId: CONTRACT_DEPOT_ID, lineId: 'transit-line:1', mode: 'bus' as const,
+        condition: 100, state: 'ready' as const, remainingTicks: 0, vehicleId: null, serviceStartTick: 0,
+      })),
+      runs: [],
+      schedules: [{
+        lineId: 'transit-line:1', pendingSlots: [], scheduledRuns: 3, missedSlots: 3, lateDepartures: 0,
+        departureLatenessTicks: 0, unitShortTicks: 0, arrivals: 0, onTimeArrivals: 0, arrivalLatenessTicks: 0,
+        bunchedArrivals: 0, holdTicks: 0, leftBehindWeight: 0, unitShortfall: 0,
+      }],
+      lastArrivals: [],
+    });
+    assert.deepEqual(fleet.listUnits().map((u) => u.id), ['transit-unit:1', 'transit-unit:2', 'transit-unit:10', 'transit-unit:11']);
+    assert.deepEqual(fleet.listDepots().map((d) => d.id), ['transit-depot:1', 'transit-depot:2', 'transit-depot:10']);
+  });
+
+  test('5R audit: a schedule with missedSlots equal to scheduledRuns restores (genuine boundary)', () => {
+    const fleet = new TransitFleetSystem();
+    fleet.restore({
+      contractCapacity: 6, nextDepotId: 1, nextUnitId: 1, depots: [], units: [], runs: [],
+      schedules: [{
+        lineId: 'transit-line:1', pendingSlots: [], scheduledRuns: 3, missedSlots: 3, lateDepartures: 0,
+        departureLatenessTicks: 0, unitShortTicks: 0, arrivals: 0, onTimeArrivals: 0, arrivalLatenessTicks: 0,
+        bunchedArrivals: 0, holdTicks: 0, leftBehindWeight: 0, unitShortfall: 0,
+      }],
+      lastArrivals: [],
+    });
+    assert.equal(fleet.lineView('transit-line:1').missedSlots, 3);
+  });
+
+  test('5R audit: fleet restore accepts an omitted vehicleId as null, but not on an in-service unit', () => {
+    const unit = {
+      id: 'transit-unit:1', depotId: CONTRACT_DEPOT_ID, lineId: 'transit-line:1', mode: 'bus' as const,
+      condition: 100, state: 'ready' as const, remainingTicks: 0, vehicleId: null as string | null, serviceStartTick: 0,
+    };
+    const omitted = structuredClone(unit);
+    delete (omitted as { vehicleId?: string | null }).vehicleId;
+    const fleet = new TransitFleetSystem();
+    fleet.restore({ contractCapacity: 6, nextDepotId: 1, nextUnitId: 2, depots: [], units: [omitted] as never, runs: [], schedules: [], lastArrivals: [] });
+    assert.equal(fleet.listUnits()[0]!.vehicleId, null, 'absent vehicleId normalizes to null (JSON round trips drop undefined)');
+    const omittedService = structuredClone({ ...unit, state: 'in_service' as const, vehicleId: 'transit-vehicle:1' });
+    delete (omittedService as { vehicleId?: string | null }).vehicleId;
+    assert.throws(() => new TransitFleetSystem().restore({
+      contractCapacity: 6, nextDepotId: 1, nextUnitId: 2, depots: [], units: [omittedService] as never,
+      runs: [{ vehicleId: 'transit-vehicle:1', unitId: 'transit-unit:1', lineId: 'transit-line:1', slotTick: 0, departedTick: 0 }],
+      schedules: [], lastArrivals: [],
+    }), 'an in-service unit without a vehicle binding is still rejected');
+  });
+
+  test('5R audit F6: fleet retirement follows numeric unit order, not plain string order', () => {
+    const fleet = new TransitFleetSystem();
+    const units = Array.from({ length: 12 }, (_, i) => ({
+      id: `transit-unit:${i + 1}`, depotId: CONTRACT_DEPOT_ID, lineId: 'transit-line:1', mode: 'bus' as const,
+      condition: 100, state: 'ready' as const, remainingTicks: 0, vehicleId: null, serviceStartTick: 0,
+    }));
+    fleet.restore({
+      contractCapacity: 12, nextDepotId: 1, nextUnitId: 13, depots: [], units, runs: [],
+      schedules: [{
+        lineId: 'transit-line:1', pendingSlots: [], scheduledRuns: 0, missedSlots: 0, lateDepartures: 0,
+        departureLatenessTicks: 0, unitShortTicks: 0, arrivals: 0, onTimeArrivals: 0, arrivalLatenessTicks: 0,
+        bunchedArrivals: 0, holdTicks: 0, leftBehindWeight: 0, unitShortfall: 0,
+      }],
+      lastArrivals: [],
+    });
+    const line = { id: 'transit-line:1', name: '', mode: 'bus', stopIds: ['a', 'b'], headwayTicks: 20, fare: 0, enabled: true } as const;
+    fleet.prepare(0, [line], () => 10);
+    const remaining = fleet.listUnits().map((u) => Number(u.id.split(':').pop())).sort((a, b) => a - b);
+    assert.deepEqual(remaining, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'surplus retirement removes the highest numeric ids first');
+  });
+
+  test('5R audit F6: prepare stays within a generous budget at 480 units', () => {
+    const fleet = new TransitFleetSystem();
+    const units: { id: string; depotId: string; lineId: string; mode: string; condition: number; state: string; remainingTicks: number; vehicleId: string | null; serviceStartTick: number }[] = [];
+    const schedules: { lineId: string; pendingSlots: number[]; scheduledRuns: number; missedSlots: number; lateDepartures: number; departureLatenessTicks: number; unitShortTicks: number; arrivals: number; onTimeArrivals: number; arrivalLatenessTicks: number; bunchedArrivals: number; holdTicks: number; leftBehindWeight: number; unitShortfall: number }[] = [];
+    const lines: { id: string; name: string; mode: 'bus'; stopIds: string[]; headwayTicks: number; fare: number; enabled: boolean }[] = [];
+    let serial = 0;
+    for (let l = 1; l <= 40; l++) {
+      const lineId = `transit-line:${l}`;
+      lines.push({ id: lineId, name: '', mode: 'bus', stopIds: ['a', 'b'], headwayTicks: 20, fare: 0, enabled: true });
+      schedules.push({ lineId, pendingSlots: [], scheduledRuns: 0, missedSlots: 0, lateDepartures: 0, departureLatenessTicks: 0, unitShortTicks: 0, arrivals: 0, onTimeArrivals: 0, arrivalLatenessTicks: 0, bunchedArrivals: 0, holdTicks: 0, leftBehindWeight: 0, unitShortfall: 0 });
+      for (let u = 0; u < 12; u++) units.push({ id: `transit-unit:${++serial}`, depotId: CONTRACT_DEPOT_ID, lineId, mode: 'bus', condition: 100, state: 'ready', remainingTicks: 0, vehicleId: null, serviceStartTick: 0 });
+    }
+    fleet.restore({ contractCapacity: 6, nextDepotId: 1, nextUnitId: serial + 1, depots: [], units: units as never, runs: [], schedules: schedules as never, lastArrivals: [] });
+    fleet.prepare(0, lines, () => 12);
+    const start = performance.now();
+    for (let i = 0; i < 20; i++) fleet.prepare(i + 1, lines, () => 12);
+    const elapsed = performance.now() - start;
+    assert.equal(fleet.listUnits().length, 480, 'fixture: every prepare kept the full fleet');
+    assert.ok(elapsed < 1000, `20 prepare() calls at 480 units took ${elapsed.toFixed(1)}ms; budget is 1000ms with generous headroom over the code-unit comparator`);
   });
 }
 

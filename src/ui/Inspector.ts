@@ -5,6 +5,7 @@ import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { CurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
+import { WATER_SUPPLY_RULES } from '../data/utilities.ts';
 import { SERVICE_DEFINITIONS } from '../data/services.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geometry.ts';
 import { ParcelInspector } from './ParcelInspector.ts';
@@ -478,10 +479,30 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
 
   const facility = core.utilities.listFacilities().find((item) => item.x === x && item.y === y);
   if (facility) {
+    const lines = [`ID: ${facility.id}`, `Operating cost is included in recurring city expenses.`];
+    if (facility.type === 'water') {
+      const water = core.waterSupplyFacilityAt(x, y);
+      if (water) {
+        lines.push(`Storage: ${water.storageUnits} / ${WATER_SUPPLY_RULES.storageCapacityPerFacility} units`);
+        // Flow lines describe the last pass; before the first pass after
+        // placement, save load or rollback there is none for this facility,
+        // and zero flows would falsely read as an outage next to the
+        // pass-derived service ratios shown elsewhere.
+        const passRow = core.waterSupply.lastPass()?.facilities.some((row) => row.facilityId === facility.id);
+        if (passRow) {
+          lines.push(
+            `Production: ${water.productionUnits} units/pass · Delivered: ${water.deliveredUnits} · Spilled: ${water.spilledUnits}`,
+            `Zone demand: ${water.zoneDemandUnits} units · Zone delivered: ${water.zoneDeliveredUnits} units`,
+          );
+        } else {
+          lines.push(`Water flows: pending next pass`);
+        }
+      }
+    }
     return {
       kind: 'utility',
       title: `${facility.type[0]?.toUpperCase() ?? ''}${facility.type.slice(1)} facility`,
-      lines: [`ID: ${facility.id}`, `Operating cost is included in recurring city expenses.`],
+      lines,
     };
   }
 

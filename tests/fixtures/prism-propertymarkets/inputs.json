@@ -1,0 +1,86 @@
+{
+  "initial": {
+    "property": {
+      "holdings": [
+        {
+          "parcelId": "parcel:a",
+          "ownerId": "seller",
+          "reservationValue": 700.5
+        },
+        {
+          "parcelId": "parcel:z",
+          "ownerId": "seller",
+          "reservationValue": 1200.125
+        }
+      ],
+      "transactions": [],
+      "nextTransactionId": 1
+    },
+    "markets": {
+      "listings": [],
+      "comparables": [],
+      "priceIndex": 10000,
+      "leasesSigned": 0,
+      "homesSold": 0,
+      "rentCollected": 0,
+      "saleVolume": 0
+    }
+  },
+  "afterSale": {
+    "property": {
+      "holdings": [
+        {
+          "parcelId": "parcel:a",
+          "ownerId": "buyer",
+          "reservationValue": 700.5
+        },
+        {
+          "parcelId": "parcel:z",
+          "ownerId": "buyer",
+          "reservationValue": 1200.125
+        }
+      ],
+      "transactions": [
+        {
+          "id": "property:tx:1",
+          "tick": 5,
+          "parcelIds": ["parcel:a", "parcel:z"],
+          "buyerId": "buyer",
+          "sellerId": "seller",
+          "purpose": "sale",
+          "price": 2000.25,
+          "landValue": 1500.25,
+          "improvementValue": 500
+        }
+      ],
+      "nextTransactionId": 2
+    },
+    "markets": {
+      "listings": [
+        {
+          "buildingId": "building:1",
+          "rentPremium": 10000,
+          "pricePremium": 9900,
+          "rented": 0,
+          "owned": 2,
+          "leases": 0,
+          "sales": 2
+        }
+      ],
+      "comparables": [
+        {
+          "tick": 1,
+          "buildingId": "building:1",
+          "units": 2,
+          "pricePerUnit": 9000000,
+          "appraisalPerUnit": 10000000
+        }
+      ],
+      "priceIndex": 9875,
+      "leasesSigned": 0,
+      "homesSold": 2,
+      "rentCollected": 0,
+      "saleVolume": 18000000
+    }
+  }
+}
