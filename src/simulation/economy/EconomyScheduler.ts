@@ -67,6 +67,15 @@ export class EconomyScheduler{
     return this.snapshot(input.tick);
   }
 
+  /**
+   * Synchronous road-change settle for freight vehicles: repairs every
+   * vehicle naming a demolished edge (see FreightVehicleSystem) and applies
+   * the resulting events exactly as tick() applies step events — cargo
+   * cancelled and the order returned to waiting — so a save taken between
+   * ticks never names a demolished freight edge.
+   */
+  repairRoutesAfterRoadChange(graph:TransportationGraph):void{const events=this.freightVehicles.repairRoutesAfterRoadChange(graph);this.applyFreightEvents(events);}
+
   snapshot(tick=0):EconomyDomainSnapshot{
     const list=this.firms.list();const active=list.filter(f=>f.status==='operating'||f.status==='distressed');
     const shortage=active.length===0?0:active.reduce((s,f)=>s+this.inventories.shortageRatio(f.id),0)/active.length;
