@@ -230,8 +230,9 @@ export class ServiceVehicleSystem {
    * teleport it to the scene), and its job id is returned for the caller
    * to disposition. Servicing vehicles keep their scene work
    * with a cleared outbound leg and a rerouted return leg; returning
-   * vehicles reroute home (or clear the return leg standing at their home
-   * node, so the next step's finishLeg completes the call); idle,
+   * vehicles reroute home (or, when no route home exists, clear the
+   * return leg and snap `currentNodeId` to the home node, so the next
+   * step's finishLeg completes the call); idle,
    * recovering, and unavailable vehicles simply clear stale edge lists.
    * Vehicles naming only live edges are untouched.
    */
