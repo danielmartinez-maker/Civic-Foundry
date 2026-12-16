@@ -423,7 +423,7 @@ Four existing live tests now allow for planning time before construction:
 - thin coverage is refused;
 - a developer short of the extra equity is refused;
 - a full lender sends later loans elsewhere, and no lender exceeds its exposure;
-- a boom escalates hard costs and stretches only the finance schedule — the pro forma's `scheduleTicks` is `constructionTicks + delayTicks` and the finance project's completion is the commitment's completion tick plus `delayTicks`, while physical completion stays at the award's completion tick — crews run out and later awards are deferred, and crews free up at the finance completion tick;
+- a boom escalates hard costs, stretches the pro forma's `scheduleTicks` by `delayTicks`, and keeps lender and prefab baselines distinct. Crews run out, later awards are deferred, and crews free up at the finance completion tick. The REA-01 integration fixture checks occupancy and availability, the delayed commitment release and ledger, cancellation between lender and occupancy dates, and continuation of both new and pre-existing schedules across save/load. The Phase 7 Chromium smoke checks the resulting dates and transition in the Housing board;
 - projects settle as completed or cancelled in the tick their commitment is released or cancelled, repaying exactly their posted balances;
 - forged books are rejected, including a snapshot whose overlapping projects exceed a contractor's crews at a start tick or whose summed loans exceed a lender's exposure limit, while disjoint projects admitted after earlier ones complete restore fine;
 - every live award has a pro forma, and the inspector and housing panel show the pipeline;

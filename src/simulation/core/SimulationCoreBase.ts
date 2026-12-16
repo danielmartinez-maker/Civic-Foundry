@@ -4,6 +4,7 @@ import { RandomStreamRegistry } from "../kernel/RandomStreamRegistry.ts";
 import type { DevelopmentFeasibilitySystem } from "../development/DevelopmentFeasibilitySystem.ts";
 import type {
   DevelopmentAward,
+  DeveloperCommitment,
   DevelopmentFeasibilityResult,
   PhysicalDevelopmentContext,
   PhysicalDevelopmentFeasibilityResult,
@@ -508,7 +509,7 @@ export class SimulationCore extends LegacySimulationCore {
     // in the same tick — before the next registry posting pass and before any save can
     // be taken — instead of lingering with frozen balances until the next pass. Award
     // ids settle in sorted order, so several releases in one tick are deterministic.
-    this.developerMarket.onCommitmentsRemoved((awardIds) => {
+    this.developerMarket.onCommitmentsRemoved((awardIds, cancellation) => {
       for (const awardId of [...new Set(awardIds)].sort((a, b) =>
         a.localeCompare(b),
       ))
@@ -516,6 +517,7 @@ export class SimulationCore extends LegacySimulationCore {
           awardId,
           this.clock.tick,
           this.realEstate,
+          cancellation?.incompleteConstruction,
         );
       this.planning.reconcile(
         new Set(
@@ -790,6 +792,9 @@ export class SimulationCore extends LegacySimulationCore {
     // commitment keyed by the canonical building id, so the live core cancels it by its
     // own building id below, settling its finance project in the same call.
     const commitment = this.commitmentAt(x, y);
+    const incompleteConstruction =
+      commitment !== undefined &&
+      this.buildings.getAt(x, y)?.status === "construction";
     const result = super.bulldozeAt(x, y);
     // A removed road settles any crash response anchored on it in this same
     // call — refresh, cancel, recall, resolve — so a save taken between
@@ -802,7 +807,9 @@ export class SimulationCore extends LegacySimulationCore {
     if (result.ok && (result.kind === "road" || result.kind === "zone"))
       this.rebuildCadastreFromLegacyState();
     if (result.ok && result.kind === "building" && commitment)
-      this.developerMarket.cancelProject(commitment.buildingId, 0.5);
+      this.developerMarket.cancelProject(commitment.buildingId, 0.5, {
+        incompleteConstruction,
+      });
     // Bulldozing a residential building displaced its residents from housing in
     // the same call; households must leave with them now, not on the next tick,
     // or a save taken between ticks holds cohorts for a building housing no
@@ -2129,6 +2136,36 @@ export class SimulationCore extends LegacySimulationCore {
       : undefined;
   }
 
+  /**
+   * Resolve the operating calendar for a tracked award, using its legacy lot
+   * or the same primary lot that a canonical award uses to start construction.
+   */
+  developmentConstructionForCommitment(commitment: DeveloperCommitment) {
+    const legacy = this.buildings.getById(commitment.buildingId);
+    const parcel = legacy
+      ? undefined
+      : this.cadastre.getParcel(commitment.lotId);
+    const lot = parcel
+      ? this.compatibilityLotsForParcel(parcel, this.lots.list())[0]
+      : undefined;
+    const building =
+      legacy ?? (lot ? this.buildings.getAt(lot.x, lot.y) : undefined);
+    if (
+      !building ||
+      building.constructionStartedTick !== commitment.awardTick ||
+      building.developerId !== commitment.developerId ||
+      building.definitionId !== commitment.definitionId
+    )
+      return undefined;
+    return Object.freeze({
+      x: building.x,
+      y: building.y,
+      definitionId: building.definitionId,
+      completionTick: building.completionTick,
+      status: building.status,
+    });
+  }
+
   /** The planning approval behind a building under development. */
   developmentApprovalAt(x: number, y: number) {
     const commitment = this.commitmentAt(x, y);
@@ -2300,6 +2337,30 @@ export class SimulationCore extends LegacySimulationCore {
       }
     }
     return admitted;
+  }
+
+  protected override scheduleAdmittedDevelopment(
+    award: DevelopmentAward,
+    compatibilityAward: DevelopmentAward,
+  ): number {
+    const project = this.developmentFinance.project(award.awardId);
+    if (!project)
+      throw new Error(
+        `missing financing for admitted construction: ${award.awardId}`,
+      );
+    const { delayTicks, leaseUpTicks } = project.proForma;
+    if (delayTicks === 0) return compatibilityAward.completionTick;
+    // Canonical bids may finance a different square footage than the legacy
+    // operating prefab represents. Share the delay, not the two baselines.
+    const completionTick = compatibilityAward.completionTick + delayTicks;
+    this.developerMarket.deferCommitmentRelease(
+      award,
+      Math.max(
+        award.releaseTick,
+        Math.max(project.completionTick, completionTick) + leaseUpTicks,
+      ),
+    );
+    return completionTick;
   }
 
   protected override postedAskingRent(

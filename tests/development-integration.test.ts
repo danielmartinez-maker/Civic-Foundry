@@ -6,6 +6,8 @@ import { UtilitySystem } from '../src/simulation/utilities/UtilitySystem.ts';
 import { GarbageSystem } from '../src/simulation/garbage/GarbageSystem.ts';
 import { WasteCollectionSystem } from '../src/simulation/services/WasteCollectionSystem.ts';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
+import { RealEstateFinancePanel, collectRealEstateFinance } from '../src/ui/LandHousingPanel.ts';
 import { DemandSystem } from '../src/simulation/demand/DemandSystem.ts';
 import { HousingChoiceSystem } from '../src/simulation/housing/HousingChoiceSystem.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
@@ -268,4 +270,184 @@ test('city development is blocked when every developer hurdle is above expected 
   core.step(300);
   assert.equal(core.buildings.list().length, 0);
   assert.equal(core.developerMarket.lastAwards().length, 0);
+});
+
+
+// A fully admitted mixed-use district reaches the contractor boom without
+// bypassing development bids, permits, or lender underwriting.
+function buildConstructionBoomCore(): SimulationCore {
+  const width = 68;
+  const core = new SimulationCore({ terrain: flatTerrain(width, 30), startingFunds: 8_000_000, seed: 77 });
+  core.setDevelopmentPolicy({ densityBonus: 1, permittingCostReduction: 0.5 });
+  assert.equal(core.buildRoad(Array.from({ length: width }, (_, x) => ({ x, y: 12 })), 'arterial').ok, true);
+  for (const x of [4, 10, 16, 22, 28, 34, 40, 46, 52, 58, 64]) {
+    assert.equal(core.placeUtility(x % 4 === 0 ? 'water' : 'power', x, 13).ok, true);
+    assert.equal(core.placeUtility('landfill', x + 1, 13).ok, true);
+  }
+  for (let x = 3; x < width - 3; x += 1) {
+    core.paintZone([{ x, y: 11 }], x % 4 !== 1 ? 'residential' : x % 8 === 1 ? 'industrial' : 'commercial');
+  }
+  const initial = core.developerMarket.snapshotState();
+  core.developerMarket.restoreState({
+    commitments: initial.commitments,
+    developers: initial.developers.map((developer) => ({
+      ...developer, availableCapital: 20_000_000, maxConcurrentProjects: 30, hurdleRate: 0.01,
+    })),
+  });
+  core.step(50);
+  return core;
+}
+
+function delayedRowhouse(core: SimulationCore) {
+  const building = core.buildings.getAt(62, 11);
+  const canonical = core.buildings.getV2At(62, 11);
+  const project = core.developmentProjectAt(62, 11);
+  assert.ok(building && canonical && project, 'real approved and financed rowhouse');
+  const commitment = core.developerMarket.listCommitments().find((item) =>
+    item.buildingId === canonical.id || item.buildingId === building.id,
+  );
+  assert.ok(commitment, 'the award retains its commitment under either saved alias');
+  return { building, commitment, project };
+}
+
+test('REA-01 a signed crew delay gates physical capacity and the developer release', () => {
+  const core = buildConstructionBoomCore();
+  const { building, commitment, project } = delayedRowhouse(core);
+  assert.equal(building.definitionId, 'residential_rowhouse');
+  assert.equal(building.constructionStartedTick, 50);
+  assert.equal(commitment.completionTick, 103, 'the original financing baseline stays immutable');
+  assert.equal(project.completionTick, 122, 'lender and prefab clocks legitimately differ');
+  assert.equal(project.proForma.delayTicks, 19);
+  assert.equal(building.completionTick, 139, '70 prefab ticks plus the 19 underwritten delay ticks');
+  assert.equal(commitment.releaseTick, 239, '100 stabilization ticks beyond the later of the two clocks');
+  const onTime = core.buildings.list().find((item) =>
+    core.developmentProjectAt(item.x, item.y)?.proForma.delayTicks === 0,
+  );
+  assert.ok(onTime, 'unaffected builds still exist in a boom');
+  assert.equal(onTime.completionTick, onTime.constructionStartedTick + 70);
+
+  core.step(88);
+  assert.equal(core.clock.tick, 138);
+  assert.equal(core.buildings.getById(building.id)?.status, 'construction');
+  assert.ok(!core.buildings.occupied().some((item) => item.id === building.id));
+  const pendingStock = core.residentialUnitStock().find((item) => item.buildingId === building.id);
+  assert.ok(pendingStock);
+  assert.equal(pendingStock.states.unavailable, pendingStock.units, 'not available for rent or sale during construction');
+
+  const saved = serializeCore(core);
+  const reloaded = hydrateCore(structuredClone(saved));
+  assert.deepEqual(serializeCore(reloaded), saved, 'the new schedule persists without changing the save envelope');
+  core.step(1);
+  reloaded.step(1);
+  assert.equal(core.buildings.getById(building.id)?.status, 'occupied');
+  assert.ok(core.buildings.occupied().some((item) => item.id === building.id));
+  assert.deepEqual(serializeCore(reloaded), serializeCore(core), 'opening happens on the same tick after reloading');
+  core.step(11);
+  reloaded.step(11);
+  const opened = core.residentialUnitStock().find((item) => item.buildingId === building.id);
+  assert.ok(opened);
+  assert.equal(opened.states.unavailable, 0, 'the regular housing pass makes the completed units marketable');
+  core.step(88);
+  reloaded.step(88);
+  assert.ok(core.developmentFinance.project(commitment.awardId), 'equity remains reserved at tick 238');
+  core.step(1);
+  reloaded.step(1);
+  assert.equal(core.developmentFinance.project(commitment.awardId), undefined);
+  assert.ok(!core.developerMarket.listCommitments().some((item) => item.awardId === commitment.awardId));
+  assert.equal(core.realEstate.ledgerTotalCents(), 0);
+  assert.deepEqual(serializeCore(reloaded), serializeCore(core), 'finance closure continues identically after load');
+});
+
+test('REA-01 a delayed building bulldozed after the lender finish is still an incomplete build', () => {
+  const core = buildConstructionBoomCore();
+  const { building, commitment } = delayedRowhouse(core);
+  core.step(80);
+  assert.equal(core.buildings.getById(building.id)?.status, 'construction');
+  const reloaded = hydrateCore(structuredClone(serializeCore(core)));
+  const before = core.developmentFinance.summary(core.clock.tick);
+  assert.deepEqual(core.bulldozeAt(62, 11), { ok: true, kind: 'building' });
+  assert.deepEqual(reloaded.bulldozeAt(62, 11), { ok: true, kind: 'building' });
+  assert.deepEqual(serializeCore(reloaded), serializeCore(core), 'cancelling after load settles the same accounts and counters');
+  const after = core.developmentFinance.summary(core.clock.tick);
+  assert.equal(after.cancelled, before.cancelled + 1, 'a demolition before occupancy is a construction cancellation');
+  assert.equal(after.completed, before.completed);
+  assert.equal(core.developmentFinance.project(commitment.awardId), undefined);
+  assert.equal(core.realEstate.ledgerTotalCents(), 0);
+  const saved = serializeCore(core);
+  assert.deepEqual(serializeCore(hydrateCore(structuredClone(saved))), saved);
+});
+
+test('REA-01 a previously recorded in-flight schedule is not rewritten when loading it', () => {
+  const core = buildConstructionBoomCore();
+  const { building, commitment } = delayedRowhouse(core);
+  const saved = structuredClone(serializeCore(core));
+  const previous = {
+    ...saved,
+    buildings: {
+      ...saved.buildings,
+      items: saved.buildings.items.map((item) => item.id === building.id ? { ...item, completionTick: 120 } : item),
+    },
+    developmentMarket: {
+      ...saved.developmentMarket,
+      commitments: saved.developmentMarket.commitments.map((item) =>
+        item.awardId === commitment.awardId ? { ...item, releaseTick: 203 } : item,
+      ),
+    },
+  };
+  const reloaded = hydrateCore(previous);
+  const recovered = delayedRowhouse(reloaded);
+  assert.equal(recovered.building.completionTick, 120);
+  assert.equal(recovered.commitment.releaseTick, 203);
+  reloaded.step(70);
+  assert.equal(reloaded.buildings.getById(building.id)?.status, 'occupied', 'in-flight old saves retain the written operational date');
+});
+
+test('REA-01 repeated and stale holds never shorten or extend the recorded release again', () => {
+  const core = buildConstructionBoomCore();
+  const { commitment } = delayedRowhouse(core);
+  const original = core.developerMarket.snapshotState();
+  core.developerMarket.deferCommitmentRelease(commitment, 239);
+  core.developerMarket.deferCommitmentRelease(commitment, 239);
+  core.developerMarket.deferCommitmentRelease(commitment, 203);
+  assert.deepEqual(core.developerMarket.snapshotState(), original);
+});
+
+test('REA-01 an older extended hold does not change whether demolished construction finished', () => {
+  const old = buildConstructionBoomCore();
+  const { building, commitment } = delayedRowhouse(old);
+  const envelope = structuredClone(serializeCore(old));
+  const reloaded = hydrateCore({
+    ...envelope,
+    buildings: {
+      ...envelope.buildings,
+      items: envelope.buildings.items.map((item) => item.id === building.id ? { ...item, completionTick: 120 } : item),
+    },
+    developmentMarket: {
+      ...envelope.developmentMarket,
+      commitments: envelope.developmentMarket.commitments.map((item) =>
+        item.awardId === commitment.awardId ? { ...item, releaseTick: 400 } : item,
+      ),
+    },
+  });
+  reloaded.step(80);
+  assert.equal(reloaded.buildings.getById(building.id)?.status, 'occupied');
+  assert.equal(delayedRowhouse(reloaded).commitment.releaseTick, 400);
+  const before = reloaded.developmentFinance.summary(reloaded.clock.tick);
+  assert.deepEqual(reloaded.bulldozeAt(62, 11), { ok: true, kind: 'building' });
+  const after = reloaded.developmentFinance.summary(reloaded.clock.tick);
+  assert.equal(after.completed, before.completed + 1, 'physical and lender construction finished despite the unrelated hold');
+  assert.equal(after.cancelled, before.cancelled);
+  assert.equal(reloaded.realEstate.ledgerTotalCents(), 0);
+});
+
+test('REA-01 the finance board explains both dates without changing a live save', () => {
+  const core = buildConstructionBoomCore();
+  const saved = serializeCore(core);
+  const html = new RealEstateFinancePanel().render(collectRealEstateFinance(core));
+  assert.match(html, /Construction calendar/);
+  assert.match(html, /62, 11/);
+  assert.match(html, /Occupancy ETA tick 139/);
+  assert.match(html, /Lender schedule tick 122/);
+  assert.match(html, /19 crew-delay ticks/);
+  assert.deepEqual(serializeCore(core), saved);
 });

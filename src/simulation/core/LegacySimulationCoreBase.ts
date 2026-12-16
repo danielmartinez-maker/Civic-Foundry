@@ -582,7 +582,9 @@ export class LegacySimulationCore {
     const building = this.buildings.removeAt(x, y);
     if (building) {
       this.economyDomain.removeBuilding(building.id, this.clock.tick);
-      this.developerMarket.cancelProject(building.id, 0.5);
+      this.developerMarket.cancelProject(building.id, 0.5, {
+        incompleteConstruction: building.status === "construction",
+      });
       if (building.zone === "residential") {
         this.refreshLandHousingMarket();
         this.refreshHousingTenure();
@@ -1134,6 +1136,7 @@ export class LegacySimulationCore {
       const compatibilityAward = this.compatibilityAwardForLot(award, lot);
       const housingBeforeAward = this.housingRelocation.snapshotState();
       try {
+        const completionTick = this.scheduleAdmittedDevelopment(award, compatibilityAward);
         if (redevelopmentLotIds.has(award.lotId)) {
           const existing = this.buildings
             .occupied()
@@ -1144,6 +1147,7 @@ export class LegacySimulationCore {
             this.clock.tick,
             lot,
             compatibilityAward,
+            completionTick,
           );
           this.economyDomain.removeBuilding(removed.id, this.clock.tick);
           if (removed.zone === "residential") {
@@ -1161,6 +1165,7 @@ export class LegacySimulationCore {
             this.clock.tick,
             lot,
             compatibilityAward,
+            completionTick,
           );
         }
       } catch (error) {
@@ -1219,6 +1224,14 @@ export class LegacySimulationCore {
     _lot: Lot,
   ): DevelopmentAward {
     return award;
+  }
+
+  /** The frozen V7 oracle keeps the compatibility prefab's original timeline. */
+  protected scheduleAdmittedDevelopment(
+    _award: DevelopmentAward,
+    compatibilityAward: DevelopmentAward,
+  ): number {
+    return compatibilityAward.completionTick;
   }
 
   private localParcelContextForLot(lot: Lot): LocalParcelContext {
