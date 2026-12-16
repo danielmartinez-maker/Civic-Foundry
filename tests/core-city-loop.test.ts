@@ -613,7 +613,9 @@ test('wastewater restore rejects out-of-order records and extra keys atomically'
   const { wastewater, utilities } = wastewaterFixture(2);
   const valid = wastewater.snapshot();
   assert.equal(valid.facilities.length, 2);
-  const [first, second] = valid.facilities as Array<{ facilityId: string; pendingUnits: number }>;
+  const facilityRecords = valid.facilities as Array<{ facilityId: string; pendingUnits: number }>;
+  const first = facilityRecords[0]!;
+  const second = facilityRecords[1]!;
 
   const reversed = { facilities: [second, first] };
   const beforeReversed = wastewater.snapshot();
