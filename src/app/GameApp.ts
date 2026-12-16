@@ -166,7 +166,7 @@ export class GameApp {
     const toolGroups = TOOL_GROUP_ORDER.map((group) => {
       const buttons = TOOLS.filter((tool) => tool[3] === group).map(([id, label, key, , glyph, hint]) => {
         const tooltip = `${label} (${key}). ${hint}`;
-        return `<button class="tool-tile" data-tool="${id}" data-group="${group}" data-testid="tool-${id}" aria-label="${escapeHtml(`${label} (${key})`)}" aria-describedby="tool-help-${id}" data-tooltip="${escapeHtml(tooltip)}">${icon(glyph)}<kbd>${key}</kbd><span id="tool-help-${id}" class="sr-only">${escapeHtml(hint)}</span></button>`;
+        return `<button class="tool-tile" data-tool="${id}" data-group="${group}" data-testid="tool-${id}" aria-label="${escapeHtml(`${label} (${key})`)}" aria-describedby="tool-help-${id}" data-tooltip="${escapeHtml(tooltip)}">${icon(glyph)}<kbd>${key}</kbd></button><span id="tool-help-${id}" class="sr-only">${escapeHtml(hint)}</span>`;
       }).join('');
       return `<div class="tool-group" data-group="${group}"><div class="tool-group-tiles">${buttons}</div><span class="tool-group-label">${TOOL_GROUP_LABELS[group]}</span></div>`;
     }).join('');
@@ -174,13 +174,13 @@ export class GameApp {
     const speedButtons = [0, 1, 2, 4].map((speed, index) => {
       const label = speed === 0 ? 'Pause' : `Speed ${speed}×`;
       const help = speed === 0 ? 'Pause the simulation. Space toggles playback when no control has focus.' : `Run the simulation at ${speed}× speed.`;
-      return `<button class="speed-btn" data-speed="${speed}" data-testid="speed-${speed}" aria-label="${label}" aria-describedby="speed-help-${speed}" data-tooltip="${escapeHtml(`${label}. ${help}`)}" data-tooltip-placement="below">${icon(speedIcons[index]!)}<span id="speed-help-${speed}" class="sr-only">${escapeHtml(help)}</span></button>`;
+      return `<button class="speed-btn" data-speed="${speed}" data-testid="speed-${speed}" aria-label="${label}" aria-describedby="speed-help-${speed}" data-tooltip="${escapeHtml(`${label}. ${help}`)}" data-tooltip-placement="below">${icon(speedIcons[index]!)}</button><span id="speed-help-${speed}" class="sr-only">${escapeHtml(help)}</span>`;
     }).join('');
     const taxRows = (['residential', 'commercial', 'industrial'] as ZoneType[]).map((zone) => `<label class="tax-row" data-zone="${zone}"><span>${zone[0]!.toUpperCase()}${zone.slice(1)}</span><input data-tax="${zone}" type="number" min="0" max="25" step="0.5" value="10"><b>%</b></label>`).join('');
     const serviceBudgetRows = (['fire', 'police', 'healthcare', 'education', 'garbage'] as ServiceDepartment[]).map((department) => `<label class="tax-row"><span>${SERVICE_DEPARTMENT_LABELS[department]}</span><input data-service-budget="${department}" data-testid="budget-${department}" type="number" min="50" max="150" step="5" value="100"><b>%</b></label>`).join('');
     const tabs = DOCK_TABS.map(([id, label]) => {
       const help = `Open the ${label} panel. Activate again to close it.`;
-      return `<button class="rail-tab" data-dock-tab="${id}" data-testid="tab-${id}" aria-controls="dock-${id}" aria-expanded="false" aria-describedby="tab-help-${id}" data-tooltip="${escapeHtml(help)}" data-tooltip-placement="right">${icon(id)}<span>${label}</span><span id="tab-help-${id}" class="sr-only">${escapeHtml(help)}</span></button>`;
+      return `<button class="rail-tab" data-dock-tab="${id}" data-testid="tab-${id}" aria-controls="dock-${id}" aria-expanded="false" aria-describedby="tab-help-${id}" data-tooltip="${escapeHtml(help)}" data-tooltip-placement="right">${icon(id)}<span>${label}</span></button><span id="tab-help-${id}" class="sr-only">${escapeHtml(help)}</span>`;
     }).join('');
     const saveTitle = formatSaveTitle(serializeCore(this.core).saveVersion);
     const meter = (id: string, label: string, glyph: string) => `<div class="meter" data-meter="${id}" title="${label}">${icon(glyph)}<span class="meter-track"><span class="meter-fill"></span></span><strong data-hud="${id}">—</strong></div>`;
@@ -198,7 +198,7 @@ export class GameApp {
           <div class="meters">${meter('power', 'Power supplied', 'power')}${meter('water', 'Water supplied', 'water')}${meter('garbage', 'Waste collected', 'service-recycling')}</div>
         </div>
         <div class="clock"><div class="speed-group" role="group" aria-label="Simulation speed">${speedButtons}</div><span class="tick-readout">Tick <strong data-hud="tick">0</strong></span></div>
-        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="${escapeHtml(saveTitle)}" data-tooltip-placement="below">${icon('save')}<span>Save</span><span id="save-help" class="sr-only">${escapeHtml(saveTitle)}</span></button><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span><span id="load-help" class="sr-only">Load the last saved city.</span></button></div>
+        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="${escapeHtml(saveTitle)}" data-tooltip-placement="below">${icon('save')}<span>Save</span></button><span id="save-help" class="sr-only">${escapeHtml(saveTitle)}</span><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span></button><span id="load-help" class="sr-only">Load the last saved city.</span></div>
       </header>
       <main class="stage">
         <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
