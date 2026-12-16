@@ -164,7 +164,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ANA-03 | AVAILABLE | - | - | - | - | sensitivity analysis; project appraisal | - |
 | ANA-04 | AVAILABLE | - | - | - | - | distribution maps; comparison snapshots | - |
 | ANA-05 | AVAILABLE | - | - | - | - | alerts; accessibility analysis | - |
-| ANA-06 | AVAILABLE | - | - | - | - | reproducible exports; performance diagnostics | - |
+| ANA-06 | CLAIMED | 38260 | ChatGPT-GPT-6 | 2026-12-16T16:37:27.736Z | feature/ana-06-38260-analytics-export-diagnostics | Read-only reproducible economy exports and diagnostics; src/ui/EconomyPanel.ts, tests/economy-presentation.test.ts, scripts/repository/economy-export-diagnostics.mjs, docs/TESTING.md, docs/MASTER_SPEC_AND_ROADMAP.md; no save or simulation changes | - |
 | MOD-01 | AVAILABLE | - | - | - | - | Map and scenario editor; terrain/import tools | - |
 | MOD-02 | AVAILABLE | - | - | - | - | scripted objectives; historical starts | - |
 | MOD-03 | AVAILABLE | - | - | - | - | replay timeline; sandbox and challenge modes | - |
