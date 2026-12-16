@@ -426,3 +426,41 @@ toward it leaves dangling stop references (the requeued cohort's alighting
 stop), which `transit-consistent` now fails loudly on — the
 road-demolition-style synchronous settle for stop removal does not exist yet,
 and neither does queue invalidation on stop deletion in the live core.
+
+Update (later, branch `fix/transit-stop-removal-settle`): that follow-up is
+resolved. `TransitNetworkSystem.removeStop` now fires `onStopRemoved`
+synchronously after updating every line (the enabled-change listeners fire
+first, during the update; restore never fires it), and the core's listener
+runs `TransitOperationsSystem.settleAfterStopRemoval` in the same call, in
+the road-change-settle shape: `TransitVehicleSystem.settleAfterStopRemoval`
+re-targets onboard cohorts (a vanished alighting stop becomes the next
+remaining stop in the direction of travel; a vanished boarding stop becomes
+the stop that took its place; transfer legs re-target to the nearest
+remaining stop on their line or truncate), re-bases `stopIndex` on the
+post-deletion list (a vehicle moving toward the removed stop settles
+dwelling at the following stop), and fails vehicles dwelling at the removed
+stop and every vehicle on a line dropping below two stops (which
+auto-disables through the existing enabled path) through the existing
+requeue/refund path — riders whose re-targeted alighting stop is the
+recovery stop alight there instead of requeueing onto a degenerate same-stop
+leg. `PassengerQueueSystem.settleAfterStopRemoval` drops cohorts queued at
+the removed stop as stranded (no fare charged yet, so no refund) and
+re-targets or strands cohorts queued elsewhere by the same nearest-stop
+rule; all stranded weight (waiting and dropped onboard) is accounted in the
+fleet schedule's existing `leftBehindWeight` counter, and the affected
+lines' index-keyed arrival history is dropped. Only existing persisted
+shapes are mutated, so no save version changed (V26 stands; V27 remains
+reserved for Phase 9.2 wastewater), and the transaction checkpoint already
+captures the network, queues, vehicles, operations and fleet, so a settle
+that throws rolls back byte-identically. Tests in
+`tests/transit-integration.test.ts` (queued + onboard cohorts through a
+removal with 40 invariant-active ticks and exact conservation, dwelling-
+vehicle failure, below-two-stops auto-disable, transfer-leg re-target and
+truncation inputs, moving-toward and departed-origin vehicles, save/load
+right after removal with twin-core continuation equality, checkpoint
+rollback of a failing removal) and `tests/transit-passengers.test.ts`
+(queue settle contract) pass with the invariant live. Standalone systems
+with no listener wired keep the previous next-tick behaviour (the PR #228
+dwelling-terminus failure still applies there); the settle is a live-core
+wiring of the same owning systems, exactly like the enabled-change
+re-anchor.

@@ -40,6 +40,21 @@ export type TransitTopologyResult = Readonly<{ ok: boolean; reason?: string }>;
 /** Synchronous notification of an actual enabled-flag transition on a line. */
 export type TransitLineEnabledListener = (lineId: string, enabled: boolean) => void;
 
+/**
+ * What a stop deletion hands to stop-removal listeners, after every line
+ * has been updated: the removed stop, and per affected line its index
+ * before deletion and its remaining stops. `stopIdsAfter` is the line's
+ * post-deletion stop list (also readable from the network itself).
+ */
+export type TransitStopRemoval = Readonly<{
+  stopId: string;
+  stop: TransitStop;
+  affectedLines: readonly Readonly<{ lineId: string; removedIndex: number; stopIdsAfter: readonly string[] }>[];
+}>;
+
+/** Synchronous notification that a stop was deleted outright. */
+export type TransitStopRemovedListener = (removal: TransitStopRemoval) => void;
+
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, Number.isFinite(value) ? value : min));
 
@@ -52,6 +67,7 @@ export class TransitNetworkSystem {
   private nextStopId = 1;
   private nextLineId = 1;
   private readonly enabledListeners = new Set<TransitLineEnabledListener>();
+  private readonly stopRemovedListeners = new Set<TransitStopRemovedListener>();
   revision = 0;
 
   /**
@@ -67,6 +83,27 @@ export class TransitNetworkSystem {
 
   private notifyEnabledChange(lineId: string, enabled: boolean): void {
     for (const listener of this.enabledListeners) listener(lineId, enabled);
+  }
+
+  /**
+   * Registers a listener fired synchronously, in registration order, after
+   * a stop is deleted and every line updated (enabled-change listeners for
+   * lines dropping below two stops fire first, during the update). The
+   * core's listener settles passenger queues, vehicles and fleet schedules
+   * in the same call, so a save taken between ticks never references the
+   * removed stop. Restore never fires: loading a save must not re-settle.
+   * A throwing listener propagates out of removeStop with the deletion
+   * already applied — wrapping the call in the transaction checkpoint and
+   * restoring it is the caller's rollback path. Returns an unsubscribe
+   * function.
+   */
+  onStopRemoved(listener: TransitStopRemovedListener): () => void {
+    this.stopRemovedListeners.add(listener);
+    return () => { this.stopRemovedListeners.delete(listener); };
+  }
+
+  private notifyStopRemoved(removal: TransitStopRemoval): void {
+    for (const listener of this.stopRemovedListeners) listener(removal);
   }
 
   constructor(terrain: TerrainGrid, roads: RoadSystem, externallyOccupied: (x: number, y: number) => boolean = () => false) {
@@ -90,15 +127,21 @@ export class TransitNetworkSystem {
   }
 
   removeStop(id: string): boolean {
-    if (!this.stops.delete(id)) return false;
+    const stop = this.stops.get(id);
+    if (!stop) return false;
+    this.stops.delete(id);
+    const affectedLines: { lineId: string; removedIndex: number; stopIdsAfter: readonly string[] }[] = [];
     for (const [lineId, line] of this.lines.entries()) {
-      if (!line.stopIds.includes(id)) continue;
+      const removedIndex = line.stopIds.indexOf(id);
+      if (removedIndex < 0) continue;
       const stopIds = line.stopIds.filter((stopId) => stopId !== id);
       const enabled = line.enabled && stopIds.length >= 2;
       this.lines.set(lineId, Object.freeze({ ...line, stopIds: Object.freeze(stopIds), enabled }));
+      affectedLines.push(Object.freeze({ lineId, removedIndex, stopIdsAfter: Object.freeze([...stopIds]) }));
       if (enabled !== line.enabled) this.notifyEnabledChange(lineId, enabled);
     }
     this.revision++;
+    this.notifyStopRemoved(Object.freeze({ stopId: id, stop, affectedLines: Object.freeze(affectedLines) }));
     return true;
   }
 
