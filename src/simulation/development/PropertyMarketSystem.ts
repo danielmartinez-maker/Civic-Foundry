@@ -983,7 +983,13 @@ export class MortgageBook {
       if (typeof raw.buildingId !== 'string' || raw.buildingId.length === 0) throw new Error('invalid mortgage building');
       if (!HOUSING_BANDS.includes(raw.band)) throw new Error('invalid mortgage band');
       const principal = integer(raw.principal, 'principal', 1);
-      return { loanId: raw.loanId, buildingId: raw.buildingId, band: raw.band, principal, balance: integer(raw.balance, 'balance', 1, principal), rate: integer(raw.rate, 'rate', 0, RATE_SCALE), payment: integer(raw.payment, 'payment', 1), originatedTick: integer(raw.originatedTick, 'origination tick'), monthsPaid: integer(raw.monthsPaid, 'months paid', 0, MORTGAGE_RULES.termMonths * 2) };
+      const rate = integer(raw.rate, 'rate', 0, RATE_SCALE);
+      const payment = integer(raw.payment, 'payment', 1);
+      // The level payment underwritten at origination always covers the first month's
+      // interest on the principal; a smaller payment would negative-amortize in service
+      // (balance grows past principal), so such a loan can only be forged.
+      if (payment < Math.round((principal * rate) / RATE_SCALE / 12)) throw new Error('invalid mortgage payment below first-month interest');
+      return { loanId: raw.loanId, buildingId: raw.buildingId, band: raw.band, principal, balance: integer(raw.balance, 'balance', 1, principal), rate, payment, originatedTick: integer(raw.originatedTick, 'origination tick'), monthsPaid: integer(raw.monthsPaid, 'months paid', 0, MORTGAGE_RULES.termMonths * 2) };
     });
     const rejected = zeroBands();
     for (const band of HOUSING_BANDS) rejected[band] = integer(snapshot.rejectedApplications[band], `rejections ${band}`);
@@ -1388,6 +1394,22 @@ export class DevelopmentFinanceBook {
       const postedInterestCents = postedBalance((raw as unknown as Record<string, unknown>).postedInterestCents, 'interest balance', targets.interestCents);
       projects.set(raw.awardId, { awardId: raw.awardId, buildingId: raw.buildingId, developerId: raw.developerId, lenderId: raw.lenderId, contractorId: raw.contractorId, crews, startTick, completionTick, escalation: raw.escalation, proForma: terms, postedDrawCents, postedInterestCents });
     }
+    // Aggregate caps no live admission sequence can exceed. Crews are checked per start
+    // tick over the projects then under way, because underwrite admits only with free
+    // crews; projects whose intervals do not overlap may sum past a cap while coexisting
+    // in one snapshot. Exposure sums every project, as underwrite checks it. The limit
+    // carries a sub-cent tolerance for float summation order.
+    for (const [contractorId, contractor] of contractors) {
+      const own = [...projects.values()].filter((project) => project.contractorId === contractorId);
+      const starts = [...new Set(own.map((project) => project.startTick))].sort((a, b) => a - b);
+      for (const tick of starts) {
+        const inUse = own.reduce((sum, project) => sum + (project.startTick <= tick && tick < project.completionTick ? project.crews : 0), 0);
+        if (inUse > contractor.crews) throw new Error('invalid development finance crews exceed contractor capacity');
+      }
+    }
+    const exposure = new Map<string, number>(rules.lenders.map((lender) => [lender.id, 0]));
+    for (const project of projects.values()) exposure.set(project.lenderId, (exposure.get(project.lenderId) ?? 0) + project.proForma.loan);
+    for (const lender of rules.lenders) if ((exposure.get(lender.id) ?? 0) > lender.maxExposure + 1e-6) throw new Error('invalid development finance lender exposure exceeds limit');
     const admitted = count(snapshot.admitted, 'admitted');
     const completed = count(snapshot.completed, 'completed');
     const cancelled = count(snapshot.cancelled, 'cancelled');

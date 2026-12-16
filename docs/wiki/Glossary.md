@@ -78,6 +78,14 @@
 
 **Save V24** — persistence envelope (`saveVersion: 24`, `gameVersion: 0.24.0-signal-timing`): Save V23 plus per-junction signal-timing overrides stored inside `transportation3R.intersections.signalTimings` (omitted entirely when no junction carries one); older saves use the default 80-tick timing at every junction and continue unchanged.
 
+**Save V25** — persistence envelope (`saveVersion: 25`, `gameVersion: 0.25.0-curb-regulation`): Save V24 plus per-segment curb-regulation overrides stored inside `transportation3R.parking.curbRegulationOverrides` (omitted entirely when no segment carries one); older saves use each building's derived curb regulation at every segment and continue unchanged.
+
+**Save V26** — persistence envelope (`saveVersion: 26`, `gameVersion: 0.26.0-water-supply`): Save V25 plus the top-level `waterSupply` field with each placed water facility's storage level (always emitted, empty when none is placed); older saves migrate with every water facility full and continue unchanged on a surplus city.
+
+**Water supply** — the Phase 9.1 live-core integer water pass owned by `WaterSupplySystem`: each water facility produces its catalogue capacity per 10-tick pass into bounded storage (150 units), road-component zones deliver pro-rata by largest-remainder integer apportionment conserving exactly (excess over capacity spills), and per-building ratios ride `utilitySnapshot` as derived floats. The frozen V7 oracle keeps the legacy lumped model.
+
+**Curb regulation** — the rule governing a street segment's curb spaces (free, metered, permit, no parking, time-limited or loading), owned by `ParkingAuthoritySystem`. By default it is derived per building (retail and non-low commercial metered, high residential permit-priced, industrial time-limited, other residential/commercial free); a player override replaces it for the spaces on that one segment only, priced through the existing metered/permit table, and clearing the override restores the derived regulation.
+
 **Signal timing** — a junction's cycle length, its four phase durations (horizontal/vertical through and left) and its phase offset, all in integer ticks and owned by `IntersectionControlSystem`. The default timing (80 ticks, splits 30/10/30/10, offset 0) reproduces the original fixed cycle; the current phase is derived from the tick and the effective timing, never stored.
 
 **Roadway target** — the crash id, segment id, anchor node and lane ids recorded on a crash-response incident and its job when the response is created. Dispatch reads it directly instead of inferring which crash an incident belongs to, so it survives save/load and the crash record being pruned after the call.
@@ -85,6 +93,10 @@
 **Save V20** — Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.
 
 **Household cohort** — a weight of identical households sharing a home building, income band, tenure and household type. Its people are derived from the type's membership by age group.
+
+**Personhood** — the programme making every detailed-city resident one persistent person (`person:N`, dense sequence, never reused) with exact age derived from `birthTick`, one household membership, a residence or unplaced status, and eventually employment assignment and a daily activity plan. It lands in slices P1–P5: P1 is a derived integer read model over today's fractional cohorts (largest-remainder per building/band/tenure, no save change); P2 makes persons the authority for household membership and life-cycle events (save version V28 or later — V27 is reserved by Phase 9.2 wastewater); P3 owns employment/commute assignment; P4 drives trips from activity plans; P5 adds needs, health and education. Design: `2026-12-15-personhood-design.md`.
+
+**Person (read model)** — P1's derived view of one resident: integer person apportioned from cohort weights by largest remainder, grouped into a derived household, with exact age, sex, education and status drawn by stateless hash of `(seed, sequence)` so any building materialises identically on demand. Derived, never persisted; cohort households (±1 child rounding on the 1.5-child `single_parent` template) retire when P2 makes persons authoritative.
 
 **Save V19** — Save V18 plus `redevelopmentSafeguards`, the 7R displacement checks, relocation aid and buyouts.
 

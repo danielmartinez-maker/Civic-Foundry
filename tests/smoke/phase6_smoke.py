@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import pathlib
+import re
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
@@ -112,13 +113,24 @@ def main() -> None:
         legend = page.locator('#overlay-legend').inner_text()
         assert "Freight routes" in legend
 
+        # 7R surface: the housing panel totals (units, owners, markets) after stepping.
+        page.locator('[data-testid="tab-housing"]').click()
+        assert page.locator('[data-testid="land-housing-panel"]').is_visible()
+        page.wait_for_function(
+            "() => { const text = document.querySelector('[data-testid=\"land-housing-panel\"]')?.textContent ?? ''; return text.includes('Housing units') && /\\d+ units/.test(text) && text.includes('Property transfers'); }"
+        )
+        housing_panel = page.locator('[data-testid="land-housing-panel"]').text_content()
+        assert housing_panel and re.search(r"Housing units\s*\d+ units", housing_panel)
+        assert "Property transfers" in housing_panel
+        page.locator('[data-testid="tab-economy"]').click()
+
         page.locator('[data-testid="save"]').click()
         page.wait_for_function(r"() => /Saved V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
         saved_raw = page.evaluate("() => localStorage.getItem('civic-foundry-save-v7')")
         assert saved_raw
         saved_obj = json.loads(saved_raw)
-        assert saved_obj["saveVersion"] == 24
-        assert saved_obj["gameVersion"] == "0.24.0-signal-timing"
+        assert saved_obj["saveVersion"] == 26
+        assert saved_obj["gameVersion"] == "0.26.0-water-supply"
         saved_notification = page.locator('#notification').text_content()
         assert saved_notification and saved_notification.startswith(f"Saved V{saved_obj['saveVersion']} at tick ")
         assert len(saved_obj["economyDomain"]["firms"]["firms"]) > 0
@@ -152,7 +164,7 @@ def main() -> None:
         assert restored["roads"] == setup["roads"]
         assert restored["activeFirms"] == setup["activeFirms"]
         assert restored["freight"] == setup["freight"]
-        assert restored["saveVersion"] == 24
+        assert restored["saveVersion"] == 26
         loaded_notification = page.locator('#notification').text_content()
         assert loaded_notification and loaded_notification.startswith(f"Loaded V{saved_obj['saveVersion']} at tick ")
 

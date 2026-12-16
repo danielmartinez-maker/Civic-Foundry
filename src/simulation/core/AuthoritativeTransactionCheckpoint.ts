@@ -74,12 +74,15 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
     civicInstitutions: core.civicInstitutions.snapshot(),
     transitFleet: core.transitFleet.snapshot(),
     firmAccounts: core.firmAccounts.snapshot(),
+    skilledLabor: core.skilledLabor.snapshotDerived(),
+    supplierChoice: core.supplierChoice.snapshotDerived(),
     realEstate: core.realEstate.snapshot(),
     propertyMarkets: core.propertyMarkets.snapshot(),
     mortgages: core.mortgages.snapshot(),
     developmentFinance: core.developmentFinance.snapshot(),
     planning: core.planning.snapshot(),
     redevelopmentSafeguards: core.redevelopmentSafeguards.snapshot(),
+    waterSupply: core.waterSupply.snapshot(),
     households: core.households.snapshot(),
     householdLifeCycle: core.households.lifeCycleSnapshot(),
   });
@@ -109,6 +112,7 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.economy.restore(checkpoint.economy);
   core.employmentSnapshot = { ...checkpoint.employmentSnapshot };
   core.utilitySnapshot = structuredClone(checkpoint.utilitySnapshot);
+  core.waterSupply.restore(checkpoint.waterSupply, core.utilities.listFacilities());
   core.garbageSnapshot = { ...checkpoint.garbageSnapshot };
   core.demandSnapshot = { ...checkpoint.demandSnapshot };
   core.taxRevenue = { ...checkpoint.taxRevenue };
@@ -146,17 +150,22 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.economyDomain.restoreState(checkpoint.economyDomain);
   core.economyDomain.restoreDerivedContext(core.buildings.occupied());
   core.firmAccounts.restore(checkpoint.firmAccounts);
+  core.skilledLabor.restoreDerived(checkpoint.skilledLabor);
+  core.supplierChoice.restoreDerived(checkpoint.supplierChoice);
   core.realEstate.restore(checkpoint.realEstate);
   core.propertyMarkets.restore(checkpoint.propertyMarkets);
   core.mortgages.restore(checkpoint.mortgages);
   core.developmentFinance.restore(checkpoint.developmentFinance);
   core.planning.restore(checkpoint.planning);
   core.redevelopmentSafeguards.restore(checkpoint.redevelopmentSafeguards);
-  core.households.restore(checkpoint.households);
-  core.households.restoreLifeCycle(checkpoint.householdLifeCycle);
   core.developerMarket.restoreState(checkpoint.developerMarket);
   core.setDevelopmentPolicy(checkpoint.developmentPolicy);
   core.restoreHousingState(checkpoint.housingRelocation);
+  // Restored last, after the policy and housing restores above: those live-core
+  // entry points reconcile households to the placements they restore as a side
+  // effect, and this restore must land the captured cohorts exactly.
+  core.households.restore(checkpoint.households);
+  core.households.restoreLifeCycle(checkpoint.householdLifeCycle);
 
   const loads: Record<string, number> = { ...core.serviceVehicles.edgeLoads() };
   for (const [edgeId, load] of Object.entries(core.mobility.vehicles.edgeLoads())) loads[edgeId] = (loads[edgeId] ?? 0) + load;

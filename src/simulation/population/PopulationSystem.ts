@@ -44,6 +44,20 @@ export type LifeCycleTotals = Readonly<{ births: number; deaths: number; graduat
 export type LifeCycleSnapshot = Readonly<{ carriedBirths: number; carriedDeaths: number; totals: LifeCycleTotals; lastMonthTick: number }>;
 type Home = Readonly<{ buildingId: string; band: HousingIncomeBand; tenure: HousingTenure }>;
 const LIFE_CYCLE_TOTALS = Object.freeze(['births', 'deaths', 'graduations', 'cameOfAge', 'retirements', 'leftHome'] as const);
+/**
+ * Most weighted life events any one month can accrue. The fastest flow, coming of age,
+ * moves 1/84 of young singles a month and every other flow is slower per resident, so
+ * 10^7 events in a month would need over 8×10^8 residents in the affected groups alone:
+ * orders of magnitude beyond any city the supported worlds can hold, at any month count.
+ */
+const MAX_LIFE_CYCLE_EVENTS_PER_MONTH = 10_000_000;
+/**
+ * Absolute ceiling on any one life-event total, on top of the per-month bound: even at
+ * the fastest flow (1/84 of residents a month) a city of 10^8 — far beyond any supported
+ * world — needs over 10^5 months to accrue 10^12 events, so no genuine save reaches it,
+ * and inflating the month tick (or the save clock) cannot loosen the bound past it.
+ */
+const MAX_LIFE_CYCLE_TOTAL = 1e12;
 /** The weighted people of the city, derived from household membership. */
 export type PeopleSummary = Readonly<{
   households: number;
@@ -139,6 +153,17 @@ export function householdIncome(band: HousingIncomeBand, type: HouseholdType, em
  */
 export class HouseholdRegistry {
   private cohorts = new Map<string, { -readonly [K in keyof HouseholdCohort]: HouseholdCohort[K] }>();
+  /**
+   * Monotonically increasing count of changes to cohort types or weights:
+   * bumped by reconcile when it actually changes cohorts, by every life-cycle
+   * month, and by restore/restoreLifeCycle. Money settling does not bump it
+   * (weights and types are untouched). Derived-state caches (travel demand)
+   * key on it so no cohort change can be missed, whatever path produced it.
+   * Deliberately NOT persisted: it is not part of HouseholdSnapshot or any
+   * save version, and a restored registry starts its own count from the
+   * restore bump, so a restored core always recomputes derived state.
+   */
+  private cohortRevision = 0;
   private formedHouseholds = 0;
   private lastSettledTick = -1;
   private reconciledWith: readonly HouseholdAllocation[] | null = null;
@@ -160,30 +185,37 @@ export class HouseholdRegistry {
       targets.set(key, existing ? { ...allocation, residents: existing.residents + allocation.residents } : allocation);
     }
     const byAllocation = new Map<string, string[]>();
+    let changed = false;
     // Sorted, so sums and scaling round the same way after a save is reloaded.
     for (const key of [...this.cohorts.keys()].sort()) {
       const cohort = this.cohorts.get(key)!;
       const allocationKey = cohortKey({ buildingId: cohort.buildingId, band: cohort.band, tenure: cohort.tenure });
-      if (!targets.has(allocationKey)) this.cohorts.delete(key);
-      else byAllocation.set(allocationKey, [...(byAllocation.get(allocationKey) ?? []), key]);
+      if (!targets.has(allocationKey)) {
+        this.cohorts.delete(key);
+        changed = true;
+      } else byAllocation.set(allocationKey, [...(byAllocation.get(allocationKey) ?? []), key]);
     }
     for (const key of [...targets.keys()].sort()) {
       const target = targets.get(key)!;
       const keys = byAllocation.get(key) ?? [];
       const current = keys.reduce((sum, item) => sum + this.cohorts.get(item)!.households * householdSize(this.cohorts.get(item)!.type), 0);
       if (target.residents <= EPSILON) {
+        if (keys.length > 0) changed = true;
         for (const item of keys) this.cohorts.delete(item);
       } else if (current > target.residents + EPSILON) {
         const factor = target.residents / current;
         for (const item of keys) this.cohorts.get(item)!.households *= factor;
+        changed = true;
       } else if (target.residents > current + EPSILON) {
         this.arrive(target, target.residents - current);
+        changed = true;
       }
     }
     // Recorded only once the placements have been validated and followed, so a
     // reconcile that throws can be retried with the same array instead of being
     // silently identity-skipped.
     this.reconciledWith = allocations;
+    if (changed) this.cohortRevision++;
   }
 
   /** Moves households of one type in a home to other types, keeping their money per household. */
@@ -335,6 +367,9 @@ export class HouseholdRegistry {
       this.totals.leftHome += familiesMoved * familyChildren + singleParentsMoved * parentChildren;
     }
     this.lastMonthTick = tick;
+    // Every month may shift cohort types/weights (coming of age, retirement,
+    // children leaving, births, deaths), even when no home's headcount moves.
+    this.cohortRevision++;
     return changes;
   }
 
@@ -368,13 +403,18 @@ export class HouseholdRegistry {
       return value;
     };
     if (!snapshot || typeof snapshot.totals !== 'object' || snapshot.totals === null) throw new Error('invalid life cycle snapshot');
-    const totals = { births: 0, deaths: 0, graduations: 0, cameOfAge: 0, retirements: 0, leftHome: 0 };
-    for (const name of LIFE_CYCLE_TOTALS) totals[name] = amount(snapshot.totals[name], name);
-    const carried = { births: amount(snapshot.carriedBirths, 'carried births', 1), deaths: amount(snapshot.carriedDeaths, 'carried deaths', 1) };
     if (!Number.isSafeInteger(snapshot.lastMonthTick) || snapshot.lastMonthTick < -1) throw new Error('invalid life cycle month');
+    // A total can only have accrued over the months that have actually run, at the
+    // per-month bound above; one extra month of slack covers cadence alignment.
+    const monthsRun = snapshot.lastMonthTick < 0 ? 0 : Math.floor(snapshot.lastMonthTick / LIFE_CYCLE_RULES.cadenceTicks) + 1;
+    const maxTotal = Math.min((monthsRun + 1) * MAX_LIFE_CYCLE_EVENTS_PER_MONTH, MAX_LIFE_CYCLE_TOTAL);
+    const totals = { births: 0, deaths: 0, graduations: 0, cameOfAge: 0, retirements: 0, leftHome: 0 };
+    for (const name of LIFE_CYCLE_TOTALS) totals[name] = amount(snapshot.totals[name], name, maxTotal);
+    const carried = { births: amount(snapshot.carriedBirths, 'carried births', 1), deaths: amount(snapshot.carriedDeaths, 'carried deaths', 1) };
     this.carried = carried;
     this.totals = totals;
     this.lastMonthTick = snapshot.lastMonthTick;
+    this.cohortRevision++;
   }
 
   private arrive(target: HouseholdAllocation, residents: number): void {
@@ -419,6 +459,15 @@ export class HouseholdRegistry {
       }
     }
     this.lastSettledTick = input.tick;
+  }
+
+  /**
+   * Cohort change counter for derived-state caches: increases whenever cohort
+   * types or weights change by any path (reconcile, life-cycle month, restore).
+   * Not persisted — see cohortRevision. Reading it never changes anything.
+   */
+  revision(): number {
+    return this.cohortRevision;
   }
 
   /** Weighted people living in registered households. */
@@ -492,10 +541,21 @@ export class HouseholdRegistry {
 
   restore(snapshot: HouseholdSnapshot): void {
     if (!snapshot || !Array.isArray(snapshot.cohorts)) throw new Error('invalid household snapshot');
+    if (!Number.isSafeInteger(snapshot.lastSettledTick) || snapshot.lastSettledTick < -1) throw new Error('invalid household settlement tick');
     const cents = (value: unknown, label: string): number => {
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`invalid household ${label}`);
       return value;
     };
+    // Per-household savings cannot exceed starting savings plus the largest
+    // monthly surplus (full band income after living costs, before any housing
+    // cost) for every month actually settled, plus one slack month: arrivals
+    // blend starting savings in and every later blend averages member savings,
+    // so no genuine cohort exceeds this at any run length. Debt has no such
+    // income-only bound (it also accrues housing costs), so it keeps only the
+    // finite non-negative check above.
+    const settledMonths = snapshot.lastSettledTick < 0 ? 0 : Math.floor(snapshot.lastSettledTick / HOUSEHOLD_RULES.cadenceTicks) + 1;
+    const maxSavings = (band: HousingIncomeBand): number =>
+      startingSavings(band) + (settledMonths + 1) * Math.round(HOUSING_BAND_PROFILES[band].monthlyIncome * (1 - HOUSEHOLD_RULES.livingCostShare[band]) * 100);
     const cohorts = new Map<string, { -readonly [K in keyof HouseholdCohort]: HouseholdCohort[K] }>();
     for (const raw of snapshot.cohorts as readonly HouseholdCohort[]) {
       if (typeof raw?.buildingId !== 'string' || raw.buildingId.length === 0) throw new Error('invalid household building');
@@ -503,15 +563,81 @@ export class HouseholdRegistry {
       if (!TENURES.includes(raw.tenure)) throw new Error('invalid household tenure');
       if (!HOUSEHOLD_TYPES.includes(raw.type)) throw new Error('invalid household type');
       if (typeof raw.households !== 'number' || !Number.isFinite(raw.households) || raw.households <= 0) throw new Error('invalid household weight');
+      const savings = cents(raw.savings, 'savings');
+      if (savings > maxSavings(raw.band)) throw new Error('invalid household savings');
       const key = cohortKey(raw);
       if (cohorts.has(key)) throw new Error(`duplicate household cohort ${key}`);
-      cohorts.set(key, { buildingId: raw.buildingId, band: raw.band, tenure: raw.tenure, type: raw.type, households: raw.households, savings: cents(raw.savings, 'savings'), debt: cents(raw.debt, 'debt') });
+      cohorts.set(key, { buildingId: raw.buildingId, band: raw.band, tenure: raw.tenure, type: raw.type, households: raw.households, savings, debt: cents(raw.debt, 'debt') });
     }
     if (typeof snapshot.formedHouseholds !== 'number' || !Number.isFinite(snapshot.formedHouseholds) || snapshot.formedHouseholds < 0) throw new Error('invalid formed households');
-    if (!Number.isSafeInteger(snapshot.lastSettledTick) || snapshot.lastSettledTick < -1) throw new Error('invalid household settlement tick');
     this.cohorts = cohorts;
     this.reconciledWith = null;
     this.formedHouseholds = snapshot.formedHouseholds;
     this.lastSettledTick = snapshot.lastSettledTick;
+    this.cohortRevision++;
   }
+}
+
+/** Inputs to the pure household–housing consistency check behind the `households-match-housing` invariant. */
+export type HouseholdsHousingConsistencyInput = Readonly<{
+  allocations: readonly HouseholdAllocation[];
+  cohorts: readonly HouseholdCohort[];
+  population: number;
+  unplacedResidents: number;
+}>;
+
+/** Relative tolerance for household people against placed residents, per allocation and in total. */
+const HOUSEHOLD_CONSISTENCY_TOLERANCE = 1e-6;
+const byKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Pure per-allocation validator modelled on `validateCivicInstitutions`: every cohort must
+ * reference a housing allocation, cohort membership and money must be intrinsically sound,
+ * the weighted people of each allocation's cohorts must equal the residents housing placed
+ * there (within tolerance), and housed plus unplaced residents must account for the city's
+ * population. Unlike a single citywide sum, offsetting errors across buildings fail.
+ */
+export function validateHouseholdsAgainstHousing(input: HouseholdsHousingConsistencyInput): void {
+  if (!input || !Array.isArray(input.allocations) || !Array.isArray(input.cohorts)) throw new Error('invalid household housing consistency input');
+  if (typeof input.population !== 'number' || !Number.isFinite(input.population) || input.population < 0) throw new Error('invalid household housing population');
+  if (typeof input.unplacedResidents !== 'number' || !Number.isFinite(input.unplacedResidents) || input.unplacedResidents < 0) throw new Error('invalid household housing unplaced residents');
+  const cents = (value: unknown, label: string): void => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`invalid household ${label}`);
+  };
+  const allocationByKey = new Map<string, HouseholdAllocation>();
+  for (const allocation of input.allocations) {
+    if (typeof allocation?.buildingId !== 'string' || allocation.buildingId.length === 0) throw new Error('invalid housing allocation building');
+    if (!BANDS.includes(allocation.band)) throw new Error('invalid housing allocation band');
+    if (!TENURES.includes(allocation.tenure)) throw new Error('invalid housing allocation tenure');
+    if (typeof allocation.residents !== 'number' || !Number.isFinite(allocation.residents) || allocation.residents < 0) throw new Error(`invalid residents for ${allocation.buildingId}`);
+    const key = cohortKey(allocation);
+    if (allocationByKey.has(key)) throw new Error(`duplicate housing allocation: ${key}`);
+    allocationByKey.set(key, allocation);
+  }
+  const peopleByAllocation = new Map<string, number>([...allocationByKey.keys()].map((key) => [key, 0]));
+  const cohortKeys = new Set<string>();
+  for (const cohort of [...input.cohorts].sort((a, b) => byKey(cohortKey(a), cohortKey(b)))) {
+    if (typeof cohort?.buildingId !== 'string' || cohort.buildingId.length === 0) throw new Error('invalid household building');
+    if (!BANDS.includes(cohort.band)) throw new Error('invalid household band');
+    if (!TENURES.includes(cohort.tenure)) throw new Error('invalid household tenure');
+    if (!HOUSEHOLD_TYPES.includes(cohort.type)) throw new Error('invalid household type');
+    if (typeof cohort.households !== 'number' || !Number.isFinite(cohort.households) || cohort.households <= 0) throw new Error('invalid household weight');
+    cents(cohort.savings, 'savings');
+    cents(cohort.debt, 'debt');
+    const key = cohortKey(cohort);
+    if (cohortKeys.has(key)) throw new Error(`duplicate household cohort ${key}`);
+    cohortKeys.add(key);
+    const allocationKey = cohortKey({ buildingId: cohort.buildingId, band: cohort.band, tenure: cohort.tenure });
+    if (!allocationByKey.has(allocationKey)) throw new Error(`household cohort ${key} references unknown housing allocation ${allocationKey}`);
+    peopleByAllocation.set(allocationKey, (peopleByAllocation.get(allocationKey) ?? 0) + cohort.households * householdSize(cohort.type));
+  }
+  let housed = 0;
+  for (const key of [...allocationByKey.keys()].sort(byKey)) {
+    const residents = allocationByKey.get(key)!.residents;
+    housed += residents;
+    const people = peopleByAllocation.get(key) ?? 0;
+    if (Math.abs(people - residents) > HOUSEHOLD_CONSISTENCY_TOLERANCE * Math.max(1, residents)) throw new Error(`household cohorts in ${key} hold ${people} people but housing placed ${residents} residents`);
+  }
+  const represented = housed + input.unplacedResidents;
+  if (Math.abs(represented - input.population) > HOUSEHOLD_CONSISTENCY_TOLERANCE * Math.max(1, input.population)) throw new Error(`housed ${housed} plus unplaced ${input.unplacedResidents} residents does not equal population ${input.population}`);
 }

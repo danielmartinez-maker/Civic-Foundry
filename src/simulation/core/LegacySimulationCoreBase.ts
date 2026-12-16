@@ -34,6 +34,7 @@ import {
 } from "../economy/EconomySystem.ts";
 import type { CellCoord, ZoneType } from "./types.ts";
 import { clamp, clamp01 } from "./types.ts";
+import { ECONOMY_CADENCE } from "../../data/economy.ts";
 import type { RoadType } from "../../data/roads.ts";
 import type { UtilityFacilityType } from "../../data/utilities.ts";
 import {
@@ -48,7 +49,7 @@ import {
   PathfindingSystem,
   type RouteResult,
 } from "../traffic/PathfindingSystem.ts";
-import { TripGenerationSystem } from "../traffic/TripGenerationSystem.ts";
+import { TripGenerationSystem, type BuildingTravelDemand } from "../traffic/TripGenerationSystem.ts";
 import { IntersectionSystem } from "../traffic/IntersectionSystem.ts";
 import { TrafficSystem } from "../traffic/TrafficSystem.ts";
 import {
@@ -318,6 +319,18 @@ export class LegacySimulationCore {
     );
     this.personTrips = new PersonTripSystem(this.tripGeneration);
     this.mobility = new MobilityScheduler();
+    // A transit toggle between ticks re-anchors the dispatch ledger in the
+    // same call, so a save taken right after enabling or disabling a line
+    // persists a self-consistent ledger and continues identically after
+    // load. Restore never fires this listener, so loaded ledgers (including
+    // stale ticks from pre-fix saves) keep their saved continuation.
+    this.transit.onEnabledChange((lineId, enabled) => {
+      this.mobility.operations.applyEnabledTransition(
+        lineId,
+        enabled,
+        this.clock.tick + 1,
+      );
+    });
     this.economyDomain = new EconomyScheduler(this.seed);
     this.developmentFeasibility = new DevelopmentFeasibilitySystem();
     this.redevelopmentFeasibility = new DevelopmentFeasibilitySystem();
@@ -622,6 +635,14 @@ export class LegacySimulationCore {
     return [];
   }
 
+  /**
+   * Phase 8 hook: per-home household-derived travel demand, fed to trip
+   * generation. The V7 oracle returns none and keeps aggregate demand.
+   */
+  protected tripTravelDemand(): ReadonlyMap<string, BuildingTravelDemand> | undefined {
+    return undefined;
+  }
+
   protected reserveCarTrip(_trip: MobilityPersonTrip): boolean {
     return true;
   }
@@ -689,7 +710,7 @@ export class LegacySimulationCore {
 
     const economyDomainSnapshot = this.economyDomain.tick({
       tick: this.clock.tick,
-      ...(this.clock.tick % 250 === 0
+      ...(this.clock.tick % ECONOMY_CADENCE.lifecycle === 0
         ? { buildings: this.buildings.occupied() }
         : {}),
       population: this.population.population,
@@ -739,6 +760,7 @@ export class LegacySimulationCore {
               this.population.population,
               this.employmentSnapshot.employed,
               this.transportationGraph,
+              this.tripTravelDemand(),
             )
           : [],
       submitCarTrip: (trip, travelerWeight, route) => {

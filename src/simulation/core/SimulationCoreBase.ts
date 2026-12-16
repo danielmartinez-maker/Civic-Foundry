@@ -10,9 +10,11 @@ import type {
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
 import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSafeguards, type DisplacementCheck, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
-import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
+import { ECONOMY_CADENCE, REAL_ESTATE_RULES, TRAVEL_DEMAND_RULES, type OwnerKind } from "../../data/economy.ts";
 import { HOUSING_BAND_PROFILES } from "../housing/HousingEconomics.ts";
 import { HouseholdRegistry } from "../population/PopulationSystem.ts";
+import type { DevelopmentPolicyPatch, DevelopmentPolicyState } from "../development/DevelopmentPolicySystem.ts";
+import type { HousingRelocationState } from "../housing/HousingRelocationSystem.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
 import { BuildableEnvelopeSystem } from "../zoning/BuildableEnvelopeSystem.ts";
@@ -67,19 +69,22 @@ import {
   crashSeverityForIncident,
   deriveParkingFacilities,
   validateTransportation3R,
+  type CurbRegulation,
   type ParkingFacility,
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
+import { WaterSupplySystem, validateWaterSupply, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
+import { WATER_SUPPLY_RULES } from "../../data/utilities.ts";
 import {
   CivicInstitutionSystem,
   CIVIC_SHIFT_TICKS,
   validateCivicInstitutions,
 } from "../services/ServiceFacilitySystem.ts";
 import type { ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
-import type { TripPurpose } from "../traffic/TripGenerationSystem.ts";
+import { buildTravelerSegments, deriveTravelDemand, type BuildingTravelDemand, type TripPurpose } from "../traffic/TripGenerationSystem.ts";
 import { MovementAwareIntersectionAdapter, type SignalTiming } from "../traffic/IntersectionSystem.ts";
 import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
 import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
@@ -89,18 +94,45 @@ import type {
   TravelerSegment,
 } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
-import { TransitFleetSystem } from "../transit/TransitOperationsSystem.ts";
-import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem } from "../economy/EconomyScheduler.ts";
+import {
+  TRANSIT_INVARIANT_INTERVAL_TICKS,
+  TransitFleetSystem,
+  validateTransitConsistency,
+} from "../transit/TransitOperationsSystem.ts";
+import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem, validateEconomyAccounts } from "../economy/EconomyScheduler.ts";
 import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSystem.ts";
 
-/** 5R.2 traveler utility: income sets car ownership and how much money weighs against time. */
+/**
+ * 5R.2 traveler utility: income sets car ownership and how much money weighs
+ * against time. The band constants are the legacy averages the Phase 8
+ * household-type table in TRAVEL_DEMAND_RULES reproduces; they live with that
+ * table so the calibration and its fallback share one source.
+ */
 export const TRAVELER_RULES = Object.freeze({
-  carOwnership: Object.freeze({ lower: 0.55, middle: 0.85, upper: 0.95 }),
-  moneyWeightTicksPerCurrency: Object.freeze({ lower: 8, middle: 4, upper: 2 }),
-  reducedMobilityShare: 0.06,
+  carOwnership: TRAVEL_DEMAND_RULES.legacyCarOwnershipByBand,
+  moneyWeightTicksPerCurrency: TRAVEL_DEMAND_RULES.legacyMoneyWeightTicksPerCurrencyByBand,
+  reducedMobilityShare: TRAVEL_DEMAND_RULES.legacyReducedMobilityShare,
   fuelCostPerCell: 0.05,
   defaultIncomeMix: Object.freeze({ lower: 0.35, middle: 0.45, upper: 0.2 }),
 });
+
+/**
+ * Phase 8: per-building household-derived travel demand (multipliers against
+ * the legacy weights, people-weighted car availability including the
+ * reduced-mobility segment, reduced-mobility share), plus citywide totals.
+ * Purely derived from the household registry; reads never mutate the city.
+ */
+export type TravelDemandSnapshot = Readonly<{
+  buildings: readonly Readonly<{
+    buildingId: string;
+    people: number;
+    commuteMultiplier: number;
+    shoppingMultiplier: number;
+    carAvailableShare: number;
+    reducedMobilityShare: number;
+  }>[];
+  citywide: Readonly<{ people: number; carAvailableShare: number; reducedMobilityShare: number }>;
+}>;
 import {
   TRANSIT_DEPOT_DEFINITIONS,
   type TransitDepotType,
@@ -202,6 +234,8 @@ const PARKING_SWEEP_INTERVAL_TICKS = 100;
 const PARKING_INVENTORY_INTERVAL_TICKS = 20;
 /** Cadence of the crash-responders-consistent kernel invariant. */
 const CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS = 10;
+/** Cadence of the economy-accounts-consistent kernel invariant: the lifecycle cadence, derived from ECONOMY_CADENCE.lifecycle so it cannot diverge from settlement (after which accounts and the production clearing of the same tick have refreshed). */
+const ECONOMY_ACCOUNTS_INVARIANT_INTERVAL_TICKS = ECONOMY_CADENCE.lifecycle;
 const CARDINAL_OFFSETS = Object.freeze([
   [0, -1],
   [1, 0],
@@ -244,6 +278,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly redevelopmentSafeguards = new RedevelopmentSafeguards();
   /** 8.1: the city's residents as weighted household cohorts. */
   readonly households = new HouseholdRegistry();
+  /** 9.1: per-facility water storage and the conserved integer supply pass (live core only). */
+  readonly waterSupply: WaterSupplySystem;
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -318,6 +354,7 @@ export class SimulationCore extends LegacySimulationCore {
       this.queuedOutgoingEdge(vehicleId),
     );
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    this.waterSupply = new WaterSupplySystem(this.roads, this.utilities);
     this.civicInstitutions = new CivicInstitutionSystem(this.services);
     this.services.setOperationsModel(this.civicInstitutions);
     this.serviceDispatch.setTriage(true);
@@ -464,6 +501,45 @@ export class SimulationCore extends LegacySimulationCore {
       },
     });
     this.kernel.invariants.register({
+      id: "transit-consistent",
+      cadence: { every: TRANSIT_INVARIANT_INTERVAL_TICKS },
+      check: () =>
+        validateTransitConsistency({
+          network: this.transit.snapshot(),
+          fleet: this.transitFleet.snapshot(),
+          operations: this.mobility.operations.snapshotState(),
+          vehicles: this.mobility.vehicles.snapshotState(),
+          passengers: this.mobility.passengers.snapshot(),
+          fareBaselines: this.mobility.operations.fareBaselinesSnapshot(),
+          passengerBaselines:
+            this.mobility.operations.passengerBaselinesSnapshot(),
+        }),
+    });
+    this.kernel.invariants.register({
+      id: "economy-accounts-consistent",
+      cadence: { every: ECONOMY_ACCOUNTS_INVARIANT_INTERVAL_TICKS },
+      check: ({ tick }) =>
+        validateEconomyAccounts({
+          tick,
+          firms: this.economyDomain.firms.list(),
+          accounts: this.firmAccounts.snapshot(),
+          labor: this.skilledLabor.latest(),
+        }),
+    });
+    this.kernel.invariants.register({
+      id: "water-supply-consistent",
+      cadence: { every: WATER_SUPPLY_RULES.passIntervalTicks },
+      check: () => {
+        // The snapshot is a pure derivation (one record per placed facility,
+        // full for facilities no pass has synced yet); it never writes state.
+        validateWaterSupply({
+          facilities: this.utilities.listFacilities(),
+          snapshot: this.waterSupply.snapshot(),
+          lastPass: this.waterSupply.lastPass(),
+        });
+      },
+    });
+    this.kernel.invariants.register({
       id: "crash-responders-consistent",
       cadence: { every: CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS },
       check: ({ tick }) =>
@@ -496,6 +572,9 @@ export class SimulationCore extends LegacySimulationCore {
     if (result.ok) {
       this.settleCrashResponsesAfterRoadChange();
       this.rebuildCadastreFromLegacyState();
+      // Land edits run between ticks, so households follow any placement change
+      // in the same call: a save taken now must never hold stale cohorts.
+      this.reconcileHouseholds();
     }
     return result;
   }
@@ -505,7 +584,26 @@ export class SimulationCore extends LegacySimulationCore {
     zone: ZoneType,
   ): { painted: number } {
     const result = super.paintZone(cells, zone);
-    if (result.painted > 0) this.rebuildCadastreFromLegacyState();
+    if (result.painted > 0) {
+      this.rebuildCadastreFromLegacyState();
+      this.reconcileHouseholds();
+    }
+    return result;
+  }
+
+  override setDevelopmentPolicy(patch: DevelopmentPolicyPatch): DevelopmentPolicyState {
+    const result = super.setDevelopmentPolicy(patch);
+    // The policy sync may re-place residents under the new tenure options;
+    // households follow in the same call (see buildRoad). Checkpoint restore
+    // re-restores the household snapshot after this, so its mid-restore sync
+    // here is overwritten with the captured cohorts.
+    this.reconcileHouseholds();
+    return result;
+  }
+
+  override restoreHousingState(state?: HousingRelocationState): HousingRelocationState {
+    const result = super.restoreHousingState(state);
+    this.reconcileHouseholds();
     return result;
   }
 
@@ -531,6 +629,12 @@ export class SimulationCore extends LegacySimulationCore {
       this.rebuildCadastreFromLegacyState();
     if (result.ok && result.kind === "building" && commitment)
       this.developerMarket.cancelProject(commitment.buildingId, 0.5);
+    // Bulldozing a residential building displaced its residents from housing in
+    // the same call; households must leave with them now, not on the next tick,
+    // or a save taken between ticks holds cohorts for a building housing no
+    // longer places anyone in. The live core wraps this call in its transaction
+    // checkpoint, so a failure here rolls the whole bulldoze back.
+    if (result.ok) this.reconcileHouseholds();
     if (result.ok) this.reconcileCanonicalBuildingProjection();
     return result;
   }
@@ -614,10 +718,11 @@ export class SimulationCore extends LegacySimulationCore {
     const facilities: ParkingFacility[] = [];
     for (const building of this.buildings.occupied()) {
       const definition = definitionForBuilding(building);
-      let curbFrontageCells = 0;
+      const frontageCells: { x: number; y: number }[] = [];
       for (const [dx, dy] of CARDINAL_OFFSETS) {
         const road = this.roads.get(building.x + dx, building.y + dy);
-        if (road && road.type !== "arterial") curbFrontageCells++;
+        if (road && road.type !== "arterial")
+          frontageCells.push({ x: building.x + dx, y: building.y + dy });
       }
       facilities.push(
         ...deriveParkingFacilities(
@@ -627,7 +732,11 @@ export class SimulationCore extends LegacySimulationCore {
             intensity: definition.intensity,
             residentCapacity: definition.residentCapacity,
             jobCapacity: definition.jobCapacity,
-            curbFrontageCells,
+            curbFrontageCells: frontageCells.length,
+            // Player curb overrides for the segment each frontage cell lies on.
+            curbFrontageRegulations: frontageCells.map((cell) =>
+              this.transportation3R.parking.curbRegulationOverride(`${cell.x},${cell.y}`),
+            ),
             // Retail (shop) typologies meter their curb at every intensity.
             retail: typologyForLegacyDefinition(definition.id).primaryUse === "retail",
           },
@@ -683,30 +792,76 @@ export class SimulationCore extends LegacySimulationCore {
   }
 
   /**
+   * Player control: set (or with `null`, clear) the curb parking regulation
+   * of the street segment on cell (x, y). The override is owned by the
+   * parking system and synced into the managed inventory immediately, so
+   * destination prices and reservations reflect it through the existing
+   * parking model; clearing restores each fronting building's derived
+   * regulation. Unknown segments, arterials and unknown regulations are
+   * rejected with `{ ok: false }` and change nothing.
+   */
+  setCurbRegulationAt(
+    x: number,
+    y: number,
+    regulation: CurbRegulation | null,
+  ): { ok: boolean; reason?: string } {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    const result = this.transportation3R.setCurbRegulationAt(`n:${x},${y}`, regulation);
+    if (result.ok)
+      this.transportation3R.parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+    return result;
+  }
+
+  /** The player curb override on cell (x, y), or null when none is set. */
+  curbRegulationOverrideAt(x: number, y: number): CurbRegulation | null {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.curbRegulationOverrideAt(`n:${x},${y}`);
+  }
+
+  /**
    * 3R.7: crashes become service incidents anchored to the nearest occupied
    * building, which only carries the incident record. The crash roadway
    * target (crash id, segment, anchor node and lanes) is recorded explicitly
    * on the incident and its job here, at creation; dispatch reads that field
-   * and never re-derives which crash an incident belongs to. When the segment
-   * has no anchor node in the current network no incident is created, rather
-   * than silently falling back to building dispatch.
+   * and never re-derives which crash an incident belongs to. The carrier
+   * building is chosen at any distance (audit F1): the responder travels to
+   * the roadway anchor, not the building, so proximity must not drop the
+   * crash. A crash is therefore never silently dropped — when no occupied
+   * building exists anywhere or the segment has no anchor in the current
+   * network, the unanswered response is recorded as a failed incident
+   * outcome; and when no station, vehicle or route can take the job,
+   * `ServiceDispatchSystem.assignWaiting` leaves it waiting, retried on the
+   * 10-tick service-loop cadence (`evaluateServiceLoop`), bounded by the
+   * crash record's life: at most `min(6, 1 + floor(segments / 40))` crashes
+   * are active at once, and a waiting job is cancelled and its incident
+   * resolved as failed when its crash record is pruned (its duration plus
+   * the 300-tick crash history). Crash generation only ever requires police
+   * or medical response (the severity profiles); a hypothetical fire crash
+   * is recorded unanswered below, a `none` crash needs no response by
+   * design, and `road-service` has no incident kind in the services model
+   * (outcomes are fire/police/medical) to record against.
    */
   private dispatchCrashResponse(crash: TransportationIncident): void {
+    if (crash.requiredResponse === "none") return;
     if (
       crash.requiredResponse !== "police" &&
       crash.requiredResponse !== "medical"
-    )
+    ) {
+      if (crash.requiredResponse === "fire")
+        this.incidents.recordUnansweredCrashResponse("fire");
       return;
+    }
     const anchor = this.transportation3R.segmentAnchorCell(crash.segmentId);
-    if (!anchor) return;
-    const anchorNode = this.transportationGraph.findNodeAt(anchor.x, anchor.y);
-    if (!anchorNode) return;
-    const nearest = nearestOccupiedBuildingAt(
-      this.buildings.occupied(),
-      anchor.x,
-      anchor.y,
-    );
-    if (!nearest) return;
+    const anchorNode = anchor
+      ? this.transportationGraph.findNodeAt(anchor.x, anchor.y)
+      : undefined;
+    const nearest = anchor
+      ? nearestOccupiedBuildingAt(this.buildings.occupied(), anchor.x, anchor.y)
+      : undefined;
+    if (!anchor || !anchorNode || !nearest) {
+      this.incidents.recordUnansweredCrashResponse(crash.requiredResponse);
+      return;
+    }
     const severity = crashSeverityForIncident(crash);
     this.incidents.createIncident(
       crash.requiredResponse,
@@ -783,9 +938,20 @@ export class SimulationCore extends LegacySimulationCore {
    * sorted vehicle order (rerouted, or cleared to a valid leg) — this
    * covers returning responders the reconcile deliberately leaves alone,
    * and garbage/fire vehicles alike, so no service-vehicle save can name
-   * a demolished edge either (legacy TrafficSystem vehicles are not
-   * repaired here: they keep dead edge ids until the next tick's traffic
-   * step fails them, a pre-existing limitation outside this settle). An
+   * a demolished edge either. Legacy traffic vehicles, surface transit
+   * runs and freight vehicles are settled the same way
+   * (`TrafficSystem.repairRoutesAfterRoadChange`,
+   * `TransitOperationsSystem.repairRoutesAfterRoadChange` and
+   * `EconomyScheduler.repairRoutesAfterRoadChange`, each in sorted vehicle
+   * order): a vehicle whose remaining route names a demolished edge fails
+   * with the outcome/event the next tick's step would produce (traffic and
+   * transit outcomes are recorded at that tick; freight emits the
+   * needs-replan/failed its economy step emits on reaching the edge), and
+   * one naming only traversed edges keeps its trip or shipment with the
+   * prefix pruned — so no vehicle save can name a demolished edge. The
+   * traffic and transit repairs pass `clock.tick + 1` because the road
+   * change happens between ticks, and `+1` is the tick the next step would
+   * have run at. An
    * outbound vehicle whose destination is now unreachable
    * has its leg failed by the repair (vehicle reset home); its job is
    * then dispositioned here in sorted job order — a targeted crash job is
@@ -827,6 +993,31 @@ export class SimulationCore extends LegacySimulationCore {
         );
       }
     }
+    // Legacy traffic vehicles naming a demolished edge fail (or prune a
+    // traversed prefix) in this same call, with the outcome the next tick's
+    // traffic step would record — the road change happens between ticks, so
+    // the repair runs at the next tick's number.
+    this.traffic.repairRoutesAfterRoadChange(
+      this.transportationGraph,
+      this.intersections,
+      this.clock.tick + 1,
+    );
+    // Surface transit runs naming a demolished road edge fail (or prune a
+    // traversed prefix) in this same call, through the operations settle
+    // that counts the failed run and releases its fleet unit — again at the
+    // next tick's number, matching the step that would have failed it.
+    this.mobility.operations.repairRoutesAfterRoadChange(
+      this.transit,
+      this.mobility.vehicles,
+      this.mobility.passengers,
+      this.transportationGraph,
+      this.clock.tick + 1,
+    );
+    // Freight vehicles naming a demolished edge emit the needs-replan /
+    // failed event their next economy step would produce on reaching it,
+    // applied by the economy domain (cargo cancelled, order waiting) in
+    // this same call; a vehicle naming only traversed edges prunes them.
+    this.economyDomain.repairRoutesAfterRoadChange(this.transportationGraph);
     // On a removal, settle dynamic routing costs for the rebuilt topology
     // now, instead of leaving stale carriageway keys for the next tick's
     // updateCosts: hydration prunes those keys from a save and preserves
@@ -986,34 +1177,23 @@ export class SimulationCore extends LegacySimulationCore {
   }
 
   /**
-   * 5R.2: a trip's travelers split by the income bands housed at its origin,
-   * by car access within each band, and a reduced-mobility share. Lower
-   * incomes weigh money more and own fewer cars.
+   * 5R.2 + Phase 8: a trip's travelers split by the household cohorts housed
+   * at its origin — income band, household type, car access within the band
+   * and reduced mobility by age. With no households at the origin, or at a
+   * legacy-mix home, buildTravelerSegments returns the exact 5R.2 split:
+   * lower incomes weigh money more and own fewer cars.
    */
   protected override travelerSegments(
     trip: MobilityPersonTrip,
   ): readonly TravelerSegment[] {
-    const mix = this.originIncomeMix(trip.originBuildingId);
-    const rules = TRAVELER_RULES;
-    const segments: TravelerSegment[] = [];
-    for (const band of ["lower", "middle", "upper"] as const) {
-      const share = mix[band] * (1 - rules.reducedMobilityShare);
-      if (share <= 0) continue;
-      const own = rules.carOwnership[band];
-      const moneyWeight = rules.moneyWeightTicksPerCurrency[band];
-      if (own > 0)
-        segments.push({ key: `${band}|car`, share: share * own, moneyWeightTicksPerCurrency: moneyWeight, carAvailable: true, reducedMobility: false });
-      if (own < 1)
-        segments.push({ key: `${band}|no-car`, share: share * (1 - own), moneyWeightTicksPerCurrency: moneyWeight, carAvailable: false, reducedMobility: false });
-    }
-    segments.push({
-      key: "reduced-mobility",
-      share: rules.reducedMobilityShare,
-      moneyWeightTicksPerCurrency: rules.moneyWeightTicksPerCurrency.middle,
-      carAvailable: true,
-      reducedMobility: true,
-    });
-    return segments;
+    const demand = this.cachedTravelDemand().map.get(trip.originBuildingId);
+    return buildTravelerSegments(demand, this.originIncomeMix(trip.originBuildingId));
+  }
+
+  /** Phase 8: household-derived per-home demand for trip generation; none before anyone is housed. */
+  protected override tripTravelDemand(): ReadonlyMap<string, BuildingTravelDemand> | undefined {
+    const { map } = this.cachedTravelDemand();
+    return map.size > 0 ? map : undefined;
   }
 
   private incomeMixCache: {
@@ -1021,6 +1201,61 @@ export class SimulationCore extends LegacySimulationCore {
     byBuilding: Map<string, Record<"lower" | "middle" | "upper", number>>;
     city: Record<"lower" | "middle" | "upper", number>;
   } | null = null;
+
+  /**
+   * Phase 8: cached household-derived travel demand, recomputed only when the
+   * registry actually changes. The key is the registry's cohort revision
+   * (bumped by every reconcile that changes cohorts, every life-cycle month,
+   * and every restore — see HouseholdRegistry.revision) paired with the
+   * housing placements array identity (replaced, never edited, whenever
+   * placements change). Neither alone covers every path: placements can be
+   * replaced before the registry reconciles them, and households can be
+   * restored or reconciled alone with placements untouched. Household money
+   * settling moves neither key and does not invalidate. The cache is derived
+   * state only: it is never checkpointed or saved (the revision is not
+   * persisted either), and a restored core recomputes it from the restored
+   * cohorts on first use — the restore itself bumps the revision, so no
+   * stale entry can survive a load or a checkpoint rollback.
+   */
+  private travelDemandCache: {
+    allocations: readonly unknown[];
+    revision: number;
+    map: ReadonlyMap<string, BuildingTravelDemand>;
+    snapshot: TravelDemandSnapshot;
+  } | null = null;
+
+  private cachedTravelDemand(): { map: ReadonlyMap<string, BuildingTravelDemand>; snapshot: TravelDemandSnapshot } {
+    const allocations = this.housingRelocation.allocationsView();
+    const revision = this.households.revision();
+    const cache = this.travelDemandCache;
+    if (cache && cache.allocations === allocations && cache.revision === revision) return cache;
+    const map = deriveTravelDemand(this.households.snapshot().cohorts);
+    const buildings: { buildingId: string; people: number; commuteMultiplier: number; shoppingMultiplier: number; carAvailableShare: number; reducedMobilityShare: number }[] = [];
+    let cityPeople = 0;
+    let cityCar = 0;
+    let cityReduced = 0;
+    for (const [buildingId, demand] of map) {
+      const reducedMobilityShare = demand.cohorts.reduce((sum, cohort) => sum + cohort.people * cohort.reducedMobilityShare, 0) / demand.people;
+      const carAvailableShare = demand.cohorts.reduce(
+        (sum, cohort) => sum + cohort.people * ((1 - cohort.reducedMobilityShare) * cohort.carOwnership + cohort.reducedMobilityShare),
+        0,
+      ) / demand.people;
+      buildings.push({ buildingId, people: demand.people, commuteMultiplier: demand.commuteMultiplier, shoppingMultiplier: demand.shoppingMultiplier, carAvailableShare, reducedMobilityShare });
+      cityPeople += demand.people;
+      cityCar += demand.people * carAvailableShare;
+      cityReduced += demand.people * reducedMobilityShare;
+    }
+    const snapshot: TravelDemandSnapshot = Object.freeze({
+      buildings: Object.freeze(buildings),
+      citywide: Object.freeze({
+        people: cityPeople,
+        carAvailableShare: cityPeople > 0 ? cityCar / cityPeople : 0,
+        reducedMobilityShare: cityPeople > 0 ? cityReduced / cityPeople : 0,
+      }),
+    });
+    this.travelDemandCache = { allocations, revision, map, snapshot };
+    return this.travelDemandCache;
+  }
 
   /**
    * 7R.2: weighted housing units of every residential building, each unit in exactly one
@@ -1119,6 +1354,44 @@ export class SimulationCore extends LegacySimulationCore {
     return workforce > 0 ? Math.min(1, employed / workforce) : 1;
   }
 
+  /**
+   * 9.1: run the conserved integer water pass and write its totals into the
+   * water half of `utilitySnapshot`, keeping the legacy tick's power ratios.
+   * Runs after `legacy-v7-city` in the same tick, so end-of-tick readers see
+   * the pass values; consumers inside the legacy tick see the previous pass.
+   */
+  advanceWaterSupply(tick: number): void {
+    const occupied = this.buildings.occupied();
+    const pass = this.waterSupply.advance(tick, occupied);
+    const demand = occupied.reduce((sum, building) => sum + definitionForBuilding(building).waterDemand, 0);
+    const served = pass.deliveredUnits;
+    const perBuilding: Record<string, { power: number; water: number }> = {};
+    for (const building of occupied) {
+      perBuilding[building.id] = {
+        power: this.utilitySnapshot.perBuilding[building.id]?.power ?? 0,
+        water: pass.perBuilding[building.id]?.ratio ?? 0,
+      };
+    }
+    this.utilitySnapshot = {
+      power: this.utilitySnapshot.power,
+      water: {
+        production: pass.productionUnits,
+        demand,
+        served,
+        unserved: Math.max(0, demand - served),
+        serviceRatio: demand === 0 ? 1 : served / demand,
+      },
+      perBuilding,
+    };
+  }
+
+  /** 9.1: read-only water state for the facility at a cell, or null when none. */
+  waterSupplyFacilityAt(x: number, y: number): WaterFacilityPassRow | null {
+    const facility = this.utilities.listFacilities().find((candidate) => candidate.x === x && candidate.y === y);
+    if (!facility || facility.type !== "water") return null;
+    return this.waterSupply.facilityView(facility.id);
+  }
+
   /** 8.1: households follow the residents the housing system has placed. */
   reconcileHouseholds(): void {
     this.households.reconcile(this.housingRelocation.allocationsView());
@@ -1157,6 +1430,11 @@ export class SimulationCore extends LegacySimulationCore {
   /** 8.1: the city's people, derived from household membership. */
   peopleSummary() {
     return { ...this.households.summary(this.employmentRate(), TRAVELER_RULES.carOwnership), lifeCycle: this.households.lifeCycleTotals() };
+  }
+
+  /** Phase 8: household-derived travel demand per home and citywide; cached until the registry changes. */
+  travelDemandSnapshot(): TravelDemandSnapshot {
+    return this.cachedTravelDemand().snapshot;
   }
 
   /** The owner of a residential building's parcel, registered if it is not yet. */

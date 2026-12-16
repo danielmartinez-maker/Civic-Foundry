@@ -128,6 +128,22 @@ napi_value textOperation(napi_env env, napi_callback_info info, cf_error_code (*
 napi_value submitCommands(napi_env env, napi_callback_info info) { return textOperation(env, info, cf_engine_submit_commands); }
 napi_value loadV9(napi_env env, napi_callback_info info) { return textOperation(env, info, cf_engine_load_v9); }
 
+napi_value loadProjectionInput(napi_env env, napi_callback_info info) {
+    size_t argc = 3; napi_value argv[3]{}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    auto* holder = argc > 0 ? holderFrom(env, argv[0]) : nullptr; if (!holder) return undefined(env);
+    napi_valuetype domain_type{}, json_type{};
+    if (argc < 3 || napi_typeof(env, argv[1], &domain_type) != napi_ok || domain_type != napi_string ||
+        napi_typeof(env, argv[2], &json_type) != napi_ok || json_type != napi_string) {
+        napi_throw_type_error(env, nullptr, "domain and projection JSON strings required"); return undefined(env);
+    }
+    const auto domain = stringArgument(env, argv[1]);
+    const auto json = stringArgument(env, argv[2]);
+    if (domain.find('\0') != std::string::npos) { napi_throw_type_error(env, nullptr, "domain contains NUL"); return undefined(env); }
+    const auto code = cf_engine_load_projection_input(holder->engine, domain.c_str(), json.data(), json.size());
+    if (code != CF_ERROR_NONE) throwNative(env, holder, code);
+    return undefined(env);
+}
+
 napi_value outputOperation(napi_env env, napi_callback_info info, cf_error_code (*operation)(cf_engine*, cf_buffer*)) {
     size_t argc = 1; napi_value argv[1]{}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     auto* holder = argc > 0 ? holderFrom(env, argv[0]) : nullptr; if (!holder) return undefined(env);
@@ -156,6 +172,7 @@ napi_value init(napi_env env, napi_value exports) {
         {"submitCommands", nullptr, submitCommands, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"step", nullptr, step, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"loadV9", nullptr, loadV9, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"loadProjectionInput", nullptr, loadProjectionInput, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"saveV9", nullptr, saveV9, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getSnapshot", nullptr, getSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getEvents", nullptr, getEvents, nullptr, nullptr, nullptr, napi_default, nullptr},

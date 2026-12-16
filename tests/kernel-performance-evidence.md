@@ -116,7 +116,9 @@ As with 3R, there are deliberately **no wall-clock assertions**: the gate is det
 | `restore()` with changed records | 1 recomputation on next view; restored staff visible | new object, then cached again |
 | Scripted sequence totals | 148 view calls, 19 computations (seed 21) | checkpoint call counts asserted exactly (30/37/100/104/106/146/147) |
 
-Checkout capture cost from audit follow-up F6's second half remains unbudgeted: no checkpoint-capture count or timing is asserted by this slice.
+| Checkpoint capture (`captureAuthoritativeTransactionCheckpoint`, 100 captures, 2 facilities) | 0 view computations; civic records copied exactly (one per facility); checkpoint restore returns the civic snapshot exactly | exactly 0 new computations; record count = facility count |
+
+Checkpoint capture timing (informational only, not asserted): three isolated runs of `tests/service-core-integration.test.ts` on 2026-12-15 (Windows workstation, Node v24.23.0), logging capture of the whole authoritative checkpoint 100 times on the 2-facility seed-21 city: 2.40 ms, 2.21 ms, 2.27 ms; median **2.27 ms per 100 whole-checkpoint captures**. The civic slice of that cost is the record copy asserted above; the rest is the other checkpointed systems, budgeted by their own slices.
 
 Known gaps: the distinct-object count observes computations that return through `view()`; there is no production counter for `computeView` calls that never surface, and the pre-sync exception above means the ≤1-per-facility bound applies once a facility record exists (after a sync, shift, snapshot or restore).
 
@@ -178,3 +180,160 @@ Three isolated runs of `tests/economy-integration.test.ts` on 2026-12-15 (Window
 | 2 | 4.04 | 2.44 |
 | 3 | 5.97 | 4.27 |
 | Median | 5.97 | 4.27 |
+
+## Phase 8 — Households & People performance budget
+
+Recorded 2026-12-15. Scenario: the seed-77 boundary-connected fixture in `tests/economy-integration.test.ts` ("Phase 8 household performance budget") — a freshly built city (one residential building materializes from the painted rows) with test-side wrappers installed on the public `HouseholdRegistry` methods (`reconcile`, `settleMonth`, `lifeCycleMonth`, `people`, `summary`) before the first tick, then `core.step(1000)`. No production counters were added, and `src/simulation/population/PopulationSystem.ts` was not touched (the wrappers observe the registry through the core).
+
+The identity skip is observed by reference: `HousingRelocationSystem.allocationsView()` returns the live placements array, which is replaced — never edited — whenever placements change, and the registry skips a reconcile handed the identical array it last reconciled with. A wrapper call whose array reference repeats the previous call's is therefore exactly a pass through that skip; a new reference is an effective reconcile. Placement keys are the distinct `buildingId|band|tenure` entries in `allocationsView()` at tick 1,000; buildings are the distinct `buildingId`s among them.
+
+As with 3R, 4R and 7R, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts. Exact counts pin this seed's fixture and window (ticks 0–1,000, including construction and lease-up, so cohorts are 0 until the building is occupied); ceilings are expressed as functions of placement keys and buildings so they keep their meaning if the fixture grows.
+
+### Asserted bounds
+
+Per 1,000 ticks on the freshly built fixture city:
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| `reconcile` calls | 1,000 | exactly 1,000 (1 per tick; no life-cycle write-back reconcile fired in this window) |
+| Reconciles passing the identity skip | 979 | exactly 979 for this seed/window |
+| Effective reconciles (new placements array) | 21 | exactly 21; ceiling ≤ ticks + life-cycle write-backs |
+| `settleMonth` calls (`households.finance`) | 20 | exactly 20 (cadence 50) |
+| `lifeCycleMonth` calls / with placement changes | 20 / 0 | exactly 20 / 0 |
+| `people` calls (`households-match-housing` invariant) | 20 | exactly 20 (cadence 50) |
+| `summary` calls inside the tick loop | 0 | exactly 0; one explicit `peopleSummary()` afterwards sorts the live cohorts |
+| Placement keys / buildings at tick 1,000 | 6 / 1 | exactly, for this fixture |
+| Cohorts at tick 1,000 | 42 | exactly 42; ceiling ≤ 7 × placement keys (one cohort per household type per key) and ≤ 42 × buildings |
+| Sort input, cohort keys (`reconcile`, `settleMonth`, `lifeCycleMonth`, `people`, `summary` entry maxima) | 42 each | exactly 42 observed; ceiling ≤ 7 × placement keys |
+| Sort input, placement keys (largest `reconcile` argument) | 6 | ≤ placement keys |
+
+Known gaps (no production code added for these): there is no production sort counter, so sort input sizes are the cohort/placement counts observed at the wrapped entry points — every pass that sorts cohort keys (`reconcile`, `settleMonth`, `people`, `summary`, and `lifeCycleMonth`'s home derivation) is wrapped, but sorts inside `snapshot()` and `householdsIn()` are not separately counted. `householdsIn` (inspector/UI only, never in the tick loop) scans all cohorts and sorts the matching building's subset per call; the cohort ceiling above bounds that scan at ≤ 42 × buildings. The wrappers' own cohort-count probe (`snapshot().cohorts.length`) adds test-side sorts that are not production work and do not affect the wrapped-call counts. A life-cycle month that produces births/deaths would add one effective reconcile (the `advanceLifeCycle` write-back); none fired in ticks 0–1,000 of this seed, so that path's cost rides on the ≤ ticks + write-backs ceiling rather than an exact count.
+
+### Local timing baseline (informational only, not asserted)
+
+Three isolated runs of the budget test on 2026-12-15 (Windows workstation, Node v24.23.0), logging the wrapped `core.step(1000)` only (fixture construction and wrapper installation excluded; the wrappers add one snapshot sort per wrapped call):
+
+| Run | 1,000 wrapped ticks (ms) |
+| --- | --- |
+| 1 | 289.42 |
+| 2 | 335.64 |
+| 3 | 317.17 |
+| Median | 317.17 |
+
+<## Phase 6R — Economy & Labor performance budget
+
+Recorded 2026-12-15. Scenario: the seed-77 boundary-connected fixture in `tests/economy-integration.test.ts` ("6R performance budget") — one collector road row, residential/commercial/industrial zones, power/water/landfill utilities. Test-side wrappers on public methods only (`SkilledLaborMarket.allocateDetailed`/`idleBySkill`, `FirmAccountsSystem.settle`/`open`, `ProductionSystem.runFirmCycle`, `PathfindingSystem.findRoute`, `SupplierChoiceSystem.deliveredCost`/`recordChoice`, `FreightVehicleSystem.dispatch`) count work during two measured ticks: tick 250 (first lifecycle tick: eligible-building sync creates a forming firm, entrepreneurship evaluates it, it forms, opens its account, and production allocates labor and runs its first cycle) and tick 500 (lifecycle settlement + production + replenishment dispatch on one tick). No production counters were added.
+
+As with 3R, 4R, 7R and 8, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts. The test asserts the structural ceilings below (functions of forming firms, firms, pools, gateways and dispatches), not exact seed-77 counts — the Measured column records this fixture's values at recording time (1 firm, 1 residence pool, 2 boundary gateways) — plus exactly one documented drift alarm: tick-500 `findRoute` calls === 3, which must be updated consciously if dispatch routing work changes.
+
+### Asserted bounds
+
+Tick 250 (formation tick; no firms existed before it):
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| Residence pools / gateways | 1 / 2 | ≥ 1 / ≥ 1 (fixture witnesses) |
+| Forming firms evaluated | 1 | ≥ 1 (fixture witness) |
+| `idleBySkill` recomputations | 1 | ceiling ≤ forming evaluations; ≥ 1 |
+| `allocateDetailed` calls | 2 | ceiling ≤ 1 + forming; exactly 1 production (allocations − idle recomputations = 1) |
+| Firm arguments summed over allocation calls | 2 | ceiling ≤ allocations × firms |
+| `settle` calls | 0 | ceiling ≤ 0 (just-formed firms settle next cycle) |
+| `open` calls | 1 | ceiling ≤ forming + settlements |
+| Production cycles | 1 | ceiling ≤ active firms |
+| `findRoute` calls | 1 | ceiling ≤ forming × 4 access nodes × gateways |
+| `deliveredCost` / `recordChoice` / dispatches | 0 / 0 / 0 | ceilings ≤ 0 / 0 / 0 |
+
+Tick 500 (settlement + production + dispatch tick):
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| Residence pools | 1 | ≥ 1 (fixture witness) |
+| `idleBySkill` recomputations | 0 | ceiling ≤ forming evaluations this tick |
+| `allocateDetailed` calls | 1 | ceiling ≤ 1 + idle recomputations; exactly 1 production (allocations − idle recomputations = 1) |
+| Firm arguments summed over allocation calls | 1 | ceiling ≤ allocations × firms; firms × pools work ≤ allocations × firms × pools |
+| `settle` calls | 1 | ceiling ≤ settle-eligible pre-existing active firms |
+| `open` calls | 1 | ceiling ≤ settlements + formations (`settle` always calls `open`, a no-op for held accounts) |
+| Production cycles | 1 | ceiling ≤ active firms |
+| Dispatches / `recordChoice` calls | 1 / 1 | dispatches ≥ 1 (fixture witness); recordChoice between 1 and dispatches |
+| `deliveredCost` calls | 2 | between dispatches and dispatches × (gateways + firms) |
+| `findRoute` calls | 3 | **drift alarm: exactly 3** in this test = candidate-scoring routes + 1 winner re-route; ceiling ≤ delivered × 16 + dispatches × 16 + export firms × gateways × 4 |
+
+Known gaps (no production code added for these): the labor market exposes no production counter for its internal firms × pools loops, so that work is proxied by the firm-argument sums over `allocateDetailed` calls times the pool count derived from housing allocations by the same derivation `SimulationCoreBase.residencePools()` uses. The entrepreneurship idle cache never hits on the live path — `runLifecycle` passes a fresh `firms.list()` array to each forming firm's evaluation while `EntrepreneurshipSystem` keys its cache on array identity — so idle is recomputed once per forming firm per lifecycle tick; the budget pins that relationship (≤ forming evaluations) rather than the cache hit. Hoisting one list for the whole formation loop was not taken here because it would change the idle counts later forming firms see after earlier ones form. `findRoute` counts every pathfinding call during the measured tick (all legacy systems, not economy alone); at these two ticks the delivered/dispatch counters corroborate that the totals are the economy routes (1 reachability route at 250; 2 scoring + 1 re-route at 500), and the winner-re-route double routing in `dispatchWaitingOrders` is pinned by the exact 3. The export-order creation scan routes 0 times in this fixture (the firm has no surplus stock), so that term appears only in the ceiling.
+
+### Local timing baseline (informational only, not asserted)
+
+Three isolated runs of the budget test on 2026-12-15 (Windows workstation, Node v24.23.0), logging the wrapped `core.step(1)` at tick 250 and tick 500 only (fixture construction and wrapper installation excluded; the wrappers add per-call counting to the measured ticks, and each measured tick is a whole kernel tick including non-economy legacy systems):
+
+| Run | Tick 250 (ms) | Tick 500 (ms) |
+| --- | --- | --- |
+| 1 | 11.18 | 6.62 |
+| 2 | 8.30 | 5.61 |
+| 3 | 8.46 | 7.93 |
+| Median | 8.46 | 6.62 |
+
+### Per-tick checkpoint capture cost (derived labor/supplier views)
+
+The kernel captures the authoritative transaction checkpoint every tick, including the derived-view snapshots added for the 6R rollback guarantee. The first implementation sorted each firm's map with `localeCompare` and cloned every per-firm view (plus its two inner records) on every capture — O(F log F) sorts and ~3F cloned objects per tick for labor, plus an O(F log F) sort and F clones for supplier choices, even on idle ticks. Measured at review time (2026-12-15, Windows workstation, Node v24.23.0 — note CI runs Node v22.23.5) with a 600-firm unit-level probe (2,000 captures per run, warm-up excluded):
+
+| Capture | Before (ms/call) | After (ms/call) |
+| --- | --- | --- |
+| `SkilledLaborMarket.snapshotDerived` | 0.119 / 0.132 (2 runs) | 0.0001 (3 runs; O(1) by reference) |
+| `SupplierChoiceSystem.snapshotDerived` | 0.105 / 0.138 (2 runs) | 0.018 / 0.019 / 0.019 (3 runs; O(F) map copy) |
+
+At 600 firms the two captures cost ~0.25 ms per tick before (≈500 ms over a 2,000-tick run, plus GC pressure from ~2,400 cloned objects per tick) and ~0.019 ms per tick after. The fix captures by reference where safe: `allocateDetailed` replaces the labor clearing and per-firm map wholesale with fresh frozen views and never mutates a published map/view (`idleBySkill` only swaps and restores references), so the labor capture is O(1); supplier views are frozen scalars captured by reference inside an O(F) map copy (the choice map itself mutates in place on `recordChoice`). Restore copies the map (rollback path only). A test pins the by-reference identity, and the lifecycle rollback test pins byte-identical restoration. Timing is informational only; the work-count claim is the identity/no-sort property asserted in the test.
+
+## Phase 8 — household travel demand performance budget
+
+Recorded 2026-12-15. Scenario: the seed-9 city in `tests/city-foundation.test.ts` ("8.x live travel demand derives from households…") — roads, two residential lots, utilities, stepped until households form. A counting wrapper on the public `HouseholdRegistry.snapshot()` observes derivations: the live core's cache (keyed on the registry cohort revision plus placements identity — see ARCHITECTURE.md) recomputes by taking exactly one registry snapshot, so snapshot calls made through `travelDemandSnapshot()` count recomputes one-for-one, and the key read itself is a plain counter read with no snapshot copy. As with 3R/4R/7R, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts.
+
+### Asserted bounds
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| Derivations on repeated `travelDemandSnapshot()` reads with no tick between | 0 (identical cached object, `strictEqual`) | exactly 0 |
+| Derivations to refresh after ticks that changed the registry (placements and/or life-cycle month) | at most 1 around the refreshing read, then 0 on cached reads | ≤ 1 per registry change |
+| Empty city (no households) | 1 registry snapshot, empty demand, no per-building work | exactly the empty snapshot |
+
+One recompute is one registry snapshot (cohorts in sorted order) plus one accumulation pass over those cohorts in `deriveTravelDemand`, so recompute cost is O(cohorts) and happens at most once per placements change or life-cycle month — never per tick, and never per trip (segment lookups are map gets on the cached derivation). Known gap: the wrapper counts derivations that surface through `snapshot()`; a recompute triggered inside a tick (trip generation every 100 ticks) is bounded by the same ≤1-per-change rule but is not separately counted, exactly as the 4R budget notes for its pre-sync exception.
+
+### Local timing baseline (informational only, not asserted)
+
+Isolated runs on 2026-12-15 (Windows workstation, Node v24.23.0) of `deriveTravelDemand` over the fixture city's 42 cohorts, and of cached `travelDemandSnapshot()` reads:
+
+| Run | Derivation ×1000 (ms) | Cached reads ×1000 (ms) |
+| --- | --- | --- |
+| 1 | 110.14 | 0.96 |
+| 2 | 133.13 | 0.19 |
+| 3 | 112.79 | 0.16 |
+
+That is ~0.11 ms per recompute at 42 cohorts (scaling linearly in cohorts) against ~0.0002 ms per cached read; recomputes are bounded by registry changes, not by ticks or trips.
+
+## Phase 9.1 — Water Supply performance budget
+
+Recorded 2026-12-15. Scenario: the budget fixture in `tests/core-city-loop.test.ts` ("water pass performance budget") — a 100×100 flat grid with one 100-cell road row, 80 occupied residential cottages (400 units of demand) on the row's frontage, and 3 placed water facilities on the same road component (450 units of production per pass, so the fixture is in steady surplus and every pass delivers exactly 400 units). Direct `WaterSupplySystem.advance` calls are timed/measured, so fixture setup is off the budget.
+
+As with 3R, 4R, 7R and 8, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts (`diagnostics()` passes and component-index builds). The road-component index is cached by `(roads.geometryRevision, utilities.facilityRevision)`, both monotonic across restores, so steady-state passes rebuild zero times. The test pins this for two pass counts (10 and 100) on fresh systems, and was verified able to fail by smashing the cache key in a scratch run (10 builds over 10 passes instead of 1), then restoring it.
+
+### Asserted bounds
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| `componentIndexBuilds` over 10 steady passes (snapshot after each) | 1 | exactly 1 |
+| `componentIndexBuilds` over 100 steady passes (snapshot after each) | 1 | exactly 1, independent of pass count |
+| `passes` | 10 / 100 | exactly the pass count |
+| `componentIndexBuilds` after one road extension + 1 pass | 2 | exactly 2 (one rebuild) |
+| Delivered per pass | 400 | exactly zone demand (closed-form surplus expectation) |
+| `snapshot()` between passes | 0 builds added | exactly 0; cost is O(facilities) |
+
+Known gaps: per-pass building/facility scans are O(buildings + facilities) by construction but carry no separate counter — the delivered-total and pass-count assertions pin the work that ran, and the index-build counter pins the topology work that did not. Checkpoint capture cost for water storage is one record per facility (the snapshot), budgeted by the same O(facilities) row as 4R.
+
+### Local timing baseline (informational only, not asserted)
+
+Three isolated runs of the 100-pass loop (advance + snapshot per pass on the fixture above) on 2026-12-15 (Windows workstation, Node v24.23.0):
+
+| Run | 100 passes (ms) |
+| --- | --- |
+| 1 | 11.49 |
+| 2 | 12.83 |
+| 3 | 11.42 |
+| Median | 11.49 |

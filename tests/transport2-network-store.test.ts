@@ -446,16 +446,19 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     // Exact decision weights and completed ridership for this seed (deterministic;
     // re-derive only when a tuning change is intended to move mode choice).
+    // Re-derived for Phase 8 household travel demand: as life-cycle drift moves
+    // homes away from the legacy household mix, trip weights and traveler
+    // segments follow the cohorts, so decision weights shift slightly.
     const baselineCar = decisionWeight(baseline, "car");
     const baselineTransit = decisionWeight(baseline, "transit");
     const repricedCar = decisionWeight(repriced, "car");
     const repricedTransit = decisionWeight(repriced, "transit");
-    assert.equal(baselineCar, 37.06319373333332);
-    assert.equal(baselineTransit, 14.936806266666672);
-    assert.equal(repricedCar, 9.750729200000002);
-    assert.equal(repricedTransit, 42.2492708);
-    assert.equal(baseline.mobilitySnapshot.ridership, 2.8245119999999995);
-    assert.equal(repriced.mobilitySnapshot.ridership, 9.9405);
+    assert.equal(baselineCar, 36.61456581284273);
+    assert.equal(baselineTransit, 14.84900085382393);
+    assert.equal(repricedCar, 9.676654535738932);
+    assert.equal(repricedTransit, 41.78691213092774);
+    assert.equal(baseline.mobilitySnapshot.ridership, 2.8157782840290393);
+    assert.equal(repriced.mobilitySnapshot.ridership, 9.869178470351423);
     assert.ok(repriced.mobilitySnapshot.carModeShare < baseline.mobilitySnapshot.carModeShare);
 
     // Direction: trips move car -> transit; none appear or vanish.
@@ -546,6 +549,106 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     }
   });
 
+  test("3R.6 a per-segment curb override reprices only its own frontage spaces", () => {
+    const home = {
+      id: "b:home", zone: "residential" as const, intensity: "low" as const,
+      residentCapacity: 20, jobCapacity: 0, curbFrontageCells: 2,
+    };
+    // One frontage cell metered by the player, the other left at the derived
+    // default (free for low residential): two curb groups, same total spaces.
+    const mixed = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["metered", undefined] });
+    const curbGroups = mixed.filter((facility) => facility.id.startsWith("inv:curb:")).sort((a, b) => a.id.localeCompare(b.id));
+    assert.equal(curbGroups.length, 2, "mixed frontage regulation splits the curb inventory");
+    assert.deepEqual(
+      curbGroups.map((facility) => [facility.id, facility.capacity, facility.curbRegulation, facility.pricePerTrip]),
+      [
+        ["inv:curb:b:home#metered", 2, "metered", 1.5],
+        ["inv:curb:b:home#none", 2, "none", 0],
+      ],
+    );
+    // A uniform override keeps the single aggregate facility (and its id), so
+    // snapshots without mixed frontage stay byte-identical to the old shape.
+    const uniform = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["metered", "metered"] });
+    const uniformCurb = uniform.filter((facility) => facility.id.startsWith("inv:curb:"));
+    assert.equal(uniformCurb.length, 1);
+    assert.equal(uniformCurb[0]?.id, "inv:curb:b:home");
+    assert.equal(uniformCurb[0]?.capacity, 4);
+    assert.equal(uniformCurb[0]?.curbRegulation, "metered");
+    assert.equal(uniformCurb[0]?.pricePerTrip, 1.5);
+    // No-parking on every frontage cell removes the curb from legal parking;
+    // the priced lot is then the destination's only legal price.
+    const banned = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["no-parking", "no-parking"] });
+    const parking = new ParkingAuthoritySystem();
+    parking.syncManaged(MANAGED_PARKING_PREFIX, banned);
+    const state = parking.destinationState("b:home");
+    assert.equal(state.curbRegulations.includes("no-parking"), false, "no-parking curb is not legal parking");
+    assert.equal(state.pricePerTrip, 1, "destination falls back to the priced lot");
+    assert.equal(parking.reserve("b:home", "trip:curb"), "inv:lot:b:home");
+    // Permit pricing follows the meter rate like the derived permit curb.
+    const permitted = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["permit", "permit"] }, PARKING_METER_RATE_RANGE.max);
+    assert.equal(permitted.find((facility) => facility.id.startsWith("inv:curb:"))?.pricePerTrip, 0.5 * PARKING_METER_RATE_RANGE.max);
+  });
+
+  test("3R.6 ParkingAuthoritySystem owns curb overrides: snapshot, atomic restore, purge", () => {
+    const parking = new ParkingAuthoritySystem();
+    assert.equal(parking.snapshot().curbRegulationOverrides, undefined, "no overrides stay out of the snapshot");
+    parking.setCurbRegulationOverride("9,6", "metered");
+    parking.setCurbRegulationOverride("3,6", "no-parking");
+    assert.equal(parking.curbRegulationOverride("3,6"), "no-parking");
+    assert.equal(parking.curbRegulationOverride("4,6"), undefined);
+    assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "3,6", regulation: "no-parking" },
+      { segmentId: "9,6", regulation: "metered" },
+    ]);
+
+    const restored = new ParkingAuthoritySystem();
+    restored.restore(structuredClone(parking.snapshot()));
+    assert.deepEqual(restored.snapshot(), parking.snapshot(), "overrides round-trip through snapshot/restore");
+
+    // Clearing with null removes the override entirely.
+    parking.setCurbRegulationOverride("9,6", null);
+    assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "3,6", regulation: "no-parking" },
+    ]);
+
+    // An unknown regulation is rejected and changes nothing.
+    const before = parking.snapshot();
+    assert.throws(
+      () => parking.setCurbRegulationOverride("3,6", "free-form" as never),
+      /unknown curb regulation/,
+    );
+    assert.throws(() => parking.setCurbRegulationOverride("", "metered"), /segmentId/);
+    assert.deepEqual(parking.snapshot(), before, "rejected overrides change nothing");
+
+    // Corrupt snapshots fail whole: the previous state survives untouched.
+    const corrupt: ReadonlyArray<readonly [string, unknown]> = [
+      ["not an array", { segmentId: "3,6", regulation: "metered" }],
+      ["null field", null],
+      ["unknown regulation", [{ segmentId: "3,6", regulation: "sometimes" }]],
+      ["duplicate segment", [
+        { segmentId: "3,6", regulation: "metered" },
+        { segmentId: "3,6", regulation: "permit" },
+      ]],
+      ["empty segmentId", [{ segmentId: "", regulation: "metered" }]],
+      ["entry not an object", ["3,6"]],
+    ];
+    const restoredBefore = restored.snapshot();
+    for (const [label, overrides] of corrupt) {
+      const payload = structuredClone(parking.snapshot()) as unknown as Record<string, unknown>;
+      payload["curbRegulationOverrides"] = overrides;
+      assert.throws(() => restored.restore(payload as never), Error, label);
+      assert.deepEqual(restored.snapshot(), restoredBefore, `${label}: failed restore keeps prior overrides`);
+    }
+
+    // Purging against the surviving segments drops vanished streets only.
+    parking.setCurbRegulationOverride("9,6", "permit");
+    assert.equal(parking.purgeCurbRegulationOverrides(new Set(["9,6"])), 1);
+    assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "9,6", regulation: "permit" },
+    ]);
+    assert.equal(parking.purgeCurbRegulationOverrides(new Set(["9,6"])), 0, "a second purge drops nothing");
+  });
+
   // Organic-city meter effect: no hand-placed buildings. Homes and a far-away
   // plant develop first; their long commute drops city accessibility enough
   // that later arterial parcels can only pencil out as low workshops. Those
@@ -631,17 +734,20 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     // Exact decision weights and completed ridership for this seed (deterministic;
     // re-derive only when a tuning change is intended to move mode choice).
+    // Re-derived for Phase 8 household travel demand: as life-cycle drift moves
+    // homes away from the legacy household mix, trip weights and traveler
+    // segments follow the cohorts, so decision weights shift slightly.
     // Before the priced-lot decision both rates produced the baseline numbers.
-    assert.equal(baselineCar, 61.18840000000003);
-    assert.equal(baselineTransit, 16.497);
-    assert.equal(repricedCar, 56.20625000000002);
-    assert.equal(repricedTransit, 19.47915);
-    assert.equal(decisionWeight(baseline, "cycle"), 4.3145999999999995);
-    assert.equal(decisionWeight(repriced, "cycle"), 4.3145999999999995);
-    assert.equal(baseline.mobilitySnapshot.ridership, 11.9286);
-    assert.equal(repriced.mobilitySnapshot.ridership, 13.514850000000001);
-    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7462000000000004);
-    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.7025781250000003);
+    assert.equal(baselineCar, 60.803211088392516);
+    assert.equal(baselineTransit, 16.849190331997278);
+    assert.equal(repricedCar, 55.90164209639087);
+    assert.equal(repricedTransit, 19.750759323998928);
+    assert.equal(decisionWeight(baseline, "cycle"), 4.347598579610193);
+    assert.equal(decisionWeight(repriced, "cycle"), 4.347598579610193);
+    assert.equal(baseline.mobilitySnapshot.ridership, 12.155988923408444);
+    assert.equal(repriced.mobilitySnapshot.ridership, 13.698976500367664);
+    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7415025742486895);
+    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.6987705262048859);
     assert.ok(repricedCar < baselineCar, `car weight ${repricedCar} should fall below ${baselineCar} at the maximum meter rate`);
     assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit} at the maximum meter rate`);
     assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
@@ -1331,6 +1437,164 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
   });
 
+  // F1 (3R audit): the nearest occupied building only carries the crash
+  // incident record — the responder travels to the roadway anchor — so a
+  // crash far from every occupied building must still dispatch. Seeded homes
+  // at the west end and offices at the east end of one arterial put every
+  // anchor between x=18 and x=30 (the stop-controlled cross streets) more
+  // than 6 cells from any occupied building; seed 33 generates such a crash
+  // at tick 2095 (anchor 30,6, nearest occupied building 7 cells away).
+  function farCrashCity(): SimulationCore {
+    const core = new SimulationCore({ terrain: grid(48, 12), startingFunds: 2_000_000, seed: 33 });
+    assert.ok(core.buildRoad(Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })), "arterial").ok);
+    for (const x of [18, 24, 30]) {
+      assert.ok(core.buildRoad([{ x, y: 4 }, { x, y: 5 }, { x, y: 6 }, { x, y: 7 }, { x, y: 8 }], "local").ok);
+      assert.equal(core.setIntersectionControl(x, 6, "stop").ok, true);
+    }
+    for (const x of [3, 6, 9, 12]) core.paintZone([{ x, y: 5 }], "residential");
+    for (const x of [36, 39, 42, 45]) core.paintZone([{ x, y: 5 }], "commercial");
+    assert.ok(core.placeUtility("power", 13, 7).ok);
+    assert.ok(core.placeUtility("water", 20, 7).ok);
+    assert.ok(core.placeUtility("landfill", 32, 7).ok);
+    assert.equal(core.placeServiceFacility("police_station", 2, 5).ok, true);
+    assert.equal(core.placeServiceFacility("clinic", 46, 5).ok, true);
+    seedOccupiedParcelSites(core, [
+      { x: 3, y: 5, zone: "residential" },
+      { x: 6, y: 5, zone: "residential" },
+      { x: 9, y: 5, zone: "residential" },
+      { x: 12, y: 5, zone: "residential" },
+      { x: 36, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      { x: 39, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      { x: 42, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      { x: 45, y: 5, zone: "commercial", definitionId: "commercial_office" },
+    ], 300);
+    return core;
+  }
+
+  test("3R.7 live core dispatches a crash responder when no occupied building is within 6 cells of the anchor", () => {
+    const core = farCrashCity();
+    let found:
+      | {
+          crashId: string;
+          anchor: Readonly<{ x: number; y: number }>;
+          nearestDistance: number;
+          incidentId: string;
+          targetBuildingId: string;
+          jobId: string;
+        }
+      | undefined;
+    while (core.clock.tick < 6000 && !found) {
+      core.step(1);
+      const occupied = core.buildings.occupied();
+      for (const crash of core.transportation3R.incidents.active()) {
+        if (crash.requiredResponse !== "police" && crash.requiredResponse !== "medical") continue;
+        const anchor = core.transportation3R.segmentAnchorCell(crash.segmentId);
+        if (!anchor) continue;
+        const nearest = occupied.reduce(
+          (min, building) => Math.min(min, Math.abs(building.x - anchor.x) + Math.abs(building.y - anchor.y)),
+          Number.POSITIVE_INFINITY,
+        );
+        if (nearest <= 6) continue;
+        const incident = core.incidents
+          .listIncidents()
+          .find((candidate) => candidate.roadwayTarget?.crashId === crash.id);
+        found = {
+          crashId: crash.id,
+          anchor,
+          nearestDistance: nearest,
+          incidentId: incident?.id ?? "",
+          targetBuildingId: incident?.targetBuildingId ?? "",
+          jobId: incident?.serviceJobId ?? "",
+        };
+        break;
+      }
+    }
+    assert.ok(found, "seeded city should generate a far-from-buildings crash by tick 6000");
+    assert.ok(found.nearestDistance > 6, "the crash anchor is beyond the old 6-cell radius");
+    assert.ok(found.incidentId, `crash ${found.crashId} must never be silently dropped: a service incident exists`);
+    const incident = core.incidents.getIncident(found.incidentId)!;
+    assert.equal(incident.roadwayTarget?.crashId, found.crashId);
+    assert.equal(incident.roadwayTarget?.anchorNodeId, `n:${found.anchor.x},${found.anchor.y}`);
+    const job = core.serviceDispatch.getJob(found.jobId);
+    assert.ok(job, "the crash incident carries a dispatch job");
+    assert.deepEqual(job.roadwayTarget, incident.roadwayTarget);
+    assert.equal(
+      core.incidents.listIncidents().filter((candidate) => candidate.roadwayTarget?.crashId === found.crashId).length,
+      1,
+      "exactly one service incident targets the far crash",
+    );
+    assert.equal(
+      core.serviceDispatch.listJobs().filter((candidate) => candidate.roadwayTarget?.crashId === found.crashId).length,
+      1,
+      "exactly one dispatch job targets the far crash",
+    );
+    const carrier = core.buildings.getById(found.targetBuildingId);
+    assert.ok(carrier, "the incident is anchored to an occupied building record");
+    assert.ok(
+      Math.abs(carrier.x - found.anchor.x) + Math.abs(carrier.y - found.anchor.y) > 6,
+      "the carrier building is beyond 6 cells — the roadway target, not the building, is the destination",
+    );
+
+    const save = serializeCore(core);
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored), save, "far-crash dispatch round-trips exactly");
+    core.step(120);
+    restored.step(120);
+    assert.deepEqual(
+      serializeCore(restored),
+      serializeCore(core),
+      "save -> load -> continue matches the unsaved run",
+    );
+  });
+
+  test("3R.7 live core records an unanswered outcome when a crash generates with no occupied building anywhere", () => {
+    const core = farCrashCity();
+    // Seed 33 generates the anchor-(22,6) police crash at tick 1035 from
+    // vehicles already en route; clearing every building the tick before
+    // leaves the generation untouched but no occupied carrier building.
+    // Re-pinned from tick 2095 (anchor 30,6) when Phase 8 household travel
+    // demand merged. Evidence on this fixture, both trees: multipliers are
+    // exactly 1 until the first life-cycle month (tick 50), decision weight
+    // first differs at tick 100 (9.984 merged vs 10.000 main), the en-route
+    // vehicle count first differs at tick 500 (10 vs 11), and each tree
+    // generates exactly one police crash by tick 2400 — generation is seeded
+    // from the en-route fleet, so it lands at 1035 here vs 2095 on main. The
+    // mechanism and the unanswered-outcome assertion are unchanged.
+    core.step(1034);
+    assert.equal(core.buildings.occupied().length, 8);
+    const unansweredBefore = core.incidents
+      .snapshotOutcomes()
+      .filter((outcome) => outcome.kind === "police" && !outcome.success && outcome.responseTicks === 1).length;
+    core.buildings.restore([]);
+    core.rebuildCadastreFromLegacyState();
+    assert.equal(core.buildings.occupied().length, 0);
+    core.step(1);
+    assert.equal(core.clock.tick, 1035);
+    const crash = core.transportation3R.incidents
+      .active()
+      .find((incident) => incident.id === "crash:1035:s:legacy:21,6>22,6:minor");
+    assert.ok(crash, "the seeded crash still generates at tick 1035 with no occupied buildings");
+    assert.equal(crash.requiredResponse, "police");
+    assert.equal(
+      core.incidents.listIncidents().some((incident) => incident.roadwayTarget?.crashId === crash.id),
+      false,
+      "no incident can be anchored without an occupied building",
+    );
+    assert.equal(
+      core.serviceDispatch.listJobs().some((job) => job.roadwayTarget?.crashId === crash.id),
+      false,
+      "no dispatch job targets the unanswerable crash",
+    );
+    const unansweredAfter = core.incidents
+      .snapshotOutcomes()
+      .filter((outcome) => outcome.kind === "police" && !outcome.success && outcome.responseTicks === 1);
+    assert.equal(
+      unansweredAfter.length,
+      unansweredBefore + 1,
+      "the crash is recorded exactly once as an unanswered (failed) police outcome, never silently dropped",
+    );
+  });
+
   // Save V23 crash roadway target: a small city with a crash-response job
   // already stamped with its explicit target. Home sits at (12,7) with
   // building access (12,8); the crash anchor (6,8) is nearer the west station,
@@ -1735,8 +1999,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "crash responder should be dispatched",
     );
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 24);
-    assert.equal(save.gameVersion, "0.24.0-signal-timing");
+    assert.equal(save.saveVersion, 26);
+    assert.equal(save.gameVersion, "0.26.0-water-supply");
     const savedIncident = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
@@ -1799,7 +2063,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       }),
     };
     const restored = hydrateCore(migrated);
-    assert.equal(serializeCore(restored).saveVersion, 24);
+    assert.equal(serializeCore(restored).saveVersion, 26);
     const restoredIncident = restored.incidents.getIncident(incidentId)!;
     assert.equal(restoredIncident.roadwayTarget, undefined);
     assert.equal(
@@ -2439,6 +2703,95 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       twin.step(120);
     }
     assert.deepEqual(serializeCore(a), serializeCore(b), "twin seeded cores with the same timing stay identical");
+  });
+
+  test("3R.6 live core curb regulation command reprices one segment and rejects invalid input", () => {
+    const core = parkingModeShiftCore(1);
+    const commercial = core.buildings.occupied().filter((building) => building.zone === "commercial");
+    assert.deepEqual(commercial.map((building) => building.x).sort((a, b) => a - b), [41, 44]);
+    const office41 = commercial.find((building) => building.x === 41)!;
+    const office44 = commercial.find((building) => building.x === 44)!;
+    core.setParkingMeterRate(1); // syncs the managed inventory now, before any tick cadence would
+    assert.equal(core.transportation3R.parking.destinationState(office41.id).pricePerTrip, 3, "metered curb at rate 1 before the override");
+    assert.equal(core.curbRegulationOverrideAt(41, 6), null, "no override is set initially");
+
+    // Free curb on the segment in front of one office only: its destination
+    // price drops through the existing parking model; the other office is
+    // untouched, and a parked trip reserves the now-free curb spaces.
+    assert.deepEqual(core.setCurbRegulationAt(41, 6, "none"), { ok: true });
+    assert.equal(core.curbRegulationOverrideAt(41, 6), "none");
+    assert.equal(core.transportation3R.parking.destinationState(office41.id).pricePerTrip, 0, "free segment makes the trip end free");
+    assert.equal(core.transportation3R.parking.destinationState(office44.id).pricePerTrip, 3, "the neighbouring segment keeps its derived price");
+    assert.equal(core.transportation3R.parking.reserve(office41.id, "trip:curb-test"), `inv:curb:${office41.id}`);
+
+    // Metered curb in front of a home reverses the outcome: free becomes priced.
+    const home = core.buildings.occupied().find((building) => building.zone === "residential" && building.x === 3)!;
+    const homePriceBefore = core.transportation3R.parking.destinationState(home.id).pricePerTrip;
+    assert.deepEqual(core.setCurbRegulationAt(3, 6, "metered"), { ok: true });
+    assert.ok(
+      core.transportation3R.parking.destinationState(home.id).pricePerTrip > homePriceBefore,
+      `metered segment raises the home trip-end price above ${homePriceBefore}`,
+    );
+
+    // Rejections carry a reason and change nothing.
+    const before = serializeCore(core);
+    const unknownRegulation = core.setCurbRegulationAt(44, 6, "sometimes" as never);
+    assert.equal(unknownRegulation.ok, false);
+    assert.match(unknownRegulation.reason ?? "", /unknown curb regulation/);
+    const nonRoad = core.setCurbRegulationAt(41, 5, "metered");
+    assert.equal(nonRoad.ok, false, "a building cell is not a street segment");
+    assert.match(nonRoad.reason ?? "", /not a road segment/);
+    const offRoad = core.setCurbRegulationAt(1, 1, "metered");
+    assert.equal(offRoad.ok, false);
+    assert.match(offRoad.reason ?? "", /not a road segment/);
+    assert.deepEqual(serializeCore(core), before, "rejected curb commands change nothing");
+
+    // Clearing restores the derived regulation and price.
+    assert.deepEqual(core.setCurbRegulationAt(41, 6, null), { ok: true });
+    assert.equal(core.curbRegulationOverrideAt(41, 6), null);
+    assert.equal(core.transportation3R.parking.destinationState(office41.id).pricePerTrip, 3);
+
+    // Arterial segments carry no curb parking, so they take no override.
+    const arterial = new SimulationCore({ terrain: grid(14, 12), startingFunds: 2_000_000, seed: 5 });
+    assert.ok(arterial.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "arterial").ok);
+    const arterialResult = arterial.setCurbRegulationAt(7, 6, "metered");
+    assert.equal(arterialResult.ok, false, "arterial segment takes no curb override");
+    assert.match(arterialResult.reason ?? "", /arterial/);
+    assert.equal(arterial.curbRegulationOverrideAt(7, 6), null);
+
+    // Twin seeded cores given the same override step identically.
+    const a = parkingModeShiftCore(1);
+    const b = parkingModeShiftCore(1);
+    for (const twin of [a, b]) {
+      assert.deepEqual(twin.setCurbRegulationAt(41, 6, "no-parking"), { ok: true });
+      twin.step(300);
+    }
+    assert.deepEqual(serializeCore(a), serializeCore(b), "twin seeded cores with the same curb override stay identical");
+  });
+
+  test("3R.6 curb overrides are purged when their segment leaves the network", () => {
+    const { runtime, graph, roads } = crossroads("local");
+    assert.deepEqual(runtime.setCurbRegulationAt("n:5,5", "metered"), { ok: true });
+    assert.equal(runtime.curbRegulationOverrideAt("n:5,5"), "metered");
+    assert.deepEqual(runtime.parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "5,5", regulation: "metered" },
+    ]);
+
+    assert.ok(roads.remove(5, 5));
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    assert.equal(runtime.curbRegulationOverrideAt("n:5,5"), null);
+    assert.equal(
+      runtime.parking.snapshot().curbRegulationOverrides,
+      undefined,
+      "curb overrides must not keep a demolished segment",
+    );
+
+    // Through the live core, bulldozing the road settles the purge in the call.
+    const core = new SimulationCore({ terrain: grid(14, 12), startingFunds: 2_000_000, seed: 5 });
+    assert.ok(core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector").ok);
+    assert.deepEqual(core.setCurbRegulationAt(7, 6, "permit"), { ok: true });
+    assert.equal(core.bulldozeAt(7, 6).kind, "road");
+    assert.equal(core.curbRegulationOverrideAt(7, 6), null, "bulldozed segment loses its override");
   });
 
   test("an equal-cost road swap between updateCosts calls replaces stale dynamic routing keys", () => {
@@ -3186,6 +3539,49 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.throws(
       () => validateTransportation3R(input),
       /transportation 3R parking meterRateMultiplier 9 must be within 0\.\.4/,
+    );
+  });
+
+  test("3R validator: corrupt curb regulation overrides are rejected and valid ones pass", () => {
+    const withOverrides = (mutate: (input: DeepMutable<Transportation3RConsistencyInput>) => void) => {
+      const input = corruptedInput();
+      const junction = input.network.junctions[0]!;
+      input.parking.curbRegulationOverrides = [
+        { segmentId: `${junction.x},${junction.y}`, regulation: "metered" },
+      ];
+      mutate(input);
+      return input;
+    };
+    assert.doesNotThrow(() => validateTransportation3R(withOverrides(() => {})));
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        input.parking.curbRegulationOverrides![0]!.segmentId = "999,999";
+      })),
+      /curb regulation override references unknown segment: 999,999/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        input.parking.curbRegulationOverrides!.push({ ...input.parking.curbRegulationOverrides![0]! });
+      })),
+      /duplicate curb regulation override for segment/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        (input.parking.curbRegulationOverrides![0] as { regulation: string }).regulation = "sometimes";
+      })),
+      /unknown curb regulation: sometimes/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        input.parking.curbRegulationOverrides = { segmentId: "5,5", regulation: "metered" } as never;
+      })),
+      /curbRegulationOverrides must be an array/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        input.parking.curbRegulationOverrides = [null] as never;
+      })),
+      /curb regulation override entry must be an object/,
     );
   });
 

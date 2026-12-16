@@ -90,6 +90,77 @@ test('road demolition invalidates a queued vehicle and removes its intersection 
   assert.equal(traffic.recentOutcomes.at(-1)?.success, false);
 });
 
+test('synchronous traffic route repair fails a queued vehicle naming a demolished edge exactly as the next traffic step would', () => {
+  const make = () => {
+    const terrain = flatTerrain();
+    const treasury = new TreasurySystem(100_000);
+    const roads = new RoadSystem(terrain);
+    roads.placePath([{ x: 2, y: 6 }, { x: 3, y: 6 }, { x: 4, y: 6 }, { x: 5, y: 6 }, { x: 6, y: 6 }], 'local', treasury);
+    roads.placePath([{ x: 4, y: 5 }, { x: 4, y: 6 }, { x: 4, y: 7 }], 'local', treasury);
+    const graph = new TransportationGraph();
+    graph.rebuildIfNeeded(roads);
+    const pathfinding = new PathfindingSystem();
+    const intersections = new IntersectionSystem();
+    const traffic = new TrafficSystem();
+    const route = pathfinding.findRoute(graph, graph.findNodeAt(2, 6)!.id, graph.findNodeAt(6, 6)!.id)!;
+    const vehicleId = traffic.submitTrip(trip('queued', 1), route, 0)!;
+    for (let tick = 1; tick <= 100; tick++) {
+      traffic.step(graph, intersections, tick);
+      if (traffic.getVehicle(vehicleId)?.status === 'queued') break;
+    }
+    assert.equal(traffic.getVehicle(vehicleId)?.status, 'queued');
+    assert.equal(intersections.queueLength(), 1);
+    return { roads, graph, intersections, traffic, vehicleId };
+  };
+  const stepped = make();
+  const repaired = make();
+  for (const fixture of [stepped, repaired]) {
+    assert.ok(fixture.roads.remove(3, 6));
+    fixture.graph.rebuildIfNeeded(fixture.roads);
+  }
+  stepped.traffic.step(stepped.graph, stepped.intersections, 101);
+  repaired.traffic.repairRoutesAfterRoadChange(repaired.graph, repaired.intersections, 101);
+
+  assert.equal(repaired.traffic.getVehicle(repaired.vehicleId), undefined, 'repair fails the queued vehicle synchronously');
+  assert.equal(repaired.intersections.queueLength(), 0, 'repair removes the intersection queue entry');
+  assert.deepEqual(repaired.traffic.recentOutcomes, stepped.traffic.recentOutcomes, 'repair records the outcome the next traffic step would have recorded');
+  assert.equal(repaired.traffic.failedTrips, stepped.traffic.failedTrips);
+  assert.equal(repaired.traffic.recentOutcomes.at(-1)?.success, false);
+});
+
+test('synchronous traffic route repair prunes only traversed edges demolished behind a moving vehicle', () => {
+  const { graph, roads } = linearGraph('collector');
+  const pathfinding = new PathfindingSystem();
+  const intersections = new IntersectionSystem();
+  const traffic = new TrafficSystem();
+  const route = pathfinding.findRoute(graph, graph.findNodeAt(2, 6)!.id, graph.findNodeAt(9, 6)!.id)!;
+  const vehicleId = traffic.submitTrip(trip('moving', 1), route, 0)!;
+  let tick = 0;
+  while (tick < 100 && (traffic.getVehicle(vehicleId)?.currentEdgeIndex ?? 0) < 3) {
+    tick++;
+    traffic.step(graph, intersections, tick);
+  }
+  const before = traffic.getVehicle(vehicleId)!;
+  assert.ok(before.currentEdgeIndex >= 3, 'fixture vehicle is part-way along its route');
+  const currentCells = parseEdgeCells(before.edgeIds[before.currentEdgeIndex]!)!;
+  const behind = { x: currentCells[0].x - Math.sign(currentCells[1].x - currentCells[0].x), y: currentCells[0].y };
+  assert.ok(roads.remove(behind.x, behind.y));
+  graph.rebuildIfNeeded(roads);
+  assert.ok(before.edgeIds.slice(before.currentEdgeIndex).every((edgeId) => graph.getEdge(edgeId)), 'fixture: only traversed edges are missing');
+
+  traffic.repairRoutesAfterRoadChange(graph, intersections, tick);
+
+  const repaired = traffic.getVehicle(vehicleId);
+  assert.ok(repaired, 'repair does not fail a vehicle whose remaining route is intact');
+  assert.equal(traffic.failedTrips, 0);
+  assert.equal(repaired.currentEdgeIndex, 0, 'repair restarts indexing at the first remaining edge');
+  assert.equal(repaired.edgeIds.length, before.edgeIds.length - before.currentEdgeIndex, 'repair keeps exactly the remaining edges');
+  assert.ok(repaired.edgeIds.every((edgeId) => graph.getEdge(edgeId)), 'repaired vehicle names only live edges');
+  for (let next = tick + 1; next <= tick + 300 && traffic.getVehicle(vehicleId); next++) traffic.step(graph, intersections, next);
+  assert.equal(traffic.getVehicle(vehicleId), undefined);
+  assert.equal(traffic.recentOutcomes.at(-1)?.success, true, 'the pruned vehicle completes its trip as it would have without the repair');
+});
+
 test('legacy intersection restore is atomic when a later entry is invalid', () => {
   const intersections = new IntersectionSystem();
   intersections.enqueue('n:1,1', 'e:n:0,1>n:1,1', {
@@ -165,6 +236,45 @@ test('traffic accessibility causally changes demand through the existing demand 
 });
 
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
+
+function parseEdgeCells(edgeId: string): readonly [{ x: number; y: number }, { x: number; y: number }] | null {
+  const match = /^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(edgeId);
+  return match ? [{ x: Number(match[1]), y: Number(match[2]) }, { x: Number(match[3]), y: Number(match[4]) }] : null;
+}
+
+function trafficCityCore(): SimulationCore {
+  const core = new SimulationCore({ terrain: flatTerrain(22, 14), startingFunds: 250_000, seed: 33 });
+  assert.equal(core.buildRoad(Array.from({ length: 16 }, (_, i) => ({ x: i + 2, y: 7 })), 'collector').ok, true);
+  core.paintZone([{ x: 3, y: 6 }, { x: 5, y: 6 }, { x: 7, y: 6 }], 'residential');
+  core.paintZone([{ x: 10, y: 6 }, { x: 12, y: 6 }], 'commercial');
+  core.paintZone([{ x: 14, y: 6 }, { x: 16, y: 6 }], 'industrial');
+  assert.equal(core.placeUtility('power', 4, 8).ok, true);
+  assert.equal(core.placeUtility('water', 8, 8).ok, true);
+  assert.equal(core.placeUtility('landfill', 13, 8).ok, true);
+  seedOccupiedParcelSites(core, [
+    { x: 3, y: 6, zone: 'residential' },
+    { x: 5, y: 6, zone: 'residential' },
+    { x: 7, y: 6, zone: 'residential' },
+    { x: 10, y: 6, zone: 'commercial' },
+    { x: 12, y: 6, zone: 'commercial' },
+    { x: 14, y: 6, zone: 'industrial' },
+    { x: 16, y: 6, zone: 'industrial' },
+  ], 24);
+  return core;
+}
+
+function bulldozeCellNamedByAnyRoute(core: SimulationCore, routes: readonly (readonly string[])[]): boolean {
+  for (const edgeIds of routes) {
+    for (const edgeId of edgeIds) {
+      for (const cell of parseEdgeCells(edgeId) ?? []) {
+        const result = core.bulldozeAt(cell.x, cell.y);
+        if (result.ok && result.kind === 'road') return true;
+      }
+    }
+  }
+  return false;
+}
 
 test('SimulationCore generates, routes, and advances traffic from the managed city loop', () => {
   const core = new SimulationCore({ terrain: flatTerrain(22, 14), startingFunds: 250_000, seed: 33 });
@@ -192,4 +302,62 @@ test('SimulationCore generates, routes, and advances traffic from the managed ci
   assert.ok(core.traffic.completedTrips + core.traffic.activeVehicles.length > 0);
   assert.ok(core.trafficSnapshot.jobAccessibility >= 0 && core.trafficSnapshot.jobAccessibility <= 1);
   assert.ok(core.trafficSnapshot.commercialAccessibility >= 0 && core.trafficSnapshot.commercialAccessibility <= 1);
+});
+
+test('bulldozing a road under moving traffic settles the named vehicles so an immediate save reloads and continues identically', () => {
+  const core = trafficCityCore();
+  for (let tick = 0; tick < 400 && core.traffic.activeVehicles.length === 0; tick++) core.step(1);
+  assert.ok(core.traffic.activeVehicles.length > 0, 'fixture has traffic vehicles on the road');
+  const failedBefore = core.traffic.failedTrips;
+
+  assert.ok(
+    bulldozeCellNamedByAnyRoute(core, core.traffic.activeVehicles.map((vehicle) => vehicle.edgeIds)),
+    'fixture demolishes a road cell named by a moving vehicle',
+  );
+
+  // The settle happens in the bulldoze call itself, before any further tick:
+  // the failed vehicles are gone, and every survivor names only live edges.
+  assert.ok(core.traffic.failedTrips > failedBefore, 'vehicles naming the demolished edge fail in the bulldoze call');
+  for (const vehicle of core.traffic.activeVehicles)
+    assert.ok(vehicle.edgeIds.every((edgeId) => core.transportationGraph.getEdge(edgeId)), `surviving vehicle ${vehicle.id} names only live edges`);
+
+  const save = serializeCore(core);
+  const restored = hydrateCore(structuredClone(save));
+  assert.deepEqual(serializeCore(restored), save, 'a save taken right after the demolition round-trips');
+  core.step(120);
+  restored.step(120);
+  assert.deepEqual(serializeCore(restored), serializeCore(core), 'save -> load -> continue matches the unsaved run');
+});
+
+test('bulldozing a road already traversed behind a traffic vehicle prunes its traversed edges without failing the trip', () => {
+  const core = trafficCityCore();
+  let vehicle = core.traffic.getVehicle('vehicle:1');
+  for (let tick = 0; tick < 600 && (vehicle?.currentEdgeIndex ?? 0) < 4; tick++) {
+    core.step(1);
+    vehicle = core.traffic.getVehicle('vehicle:1');
+  }
+  assert.ok(vehicle && vehicle.currentEdgeIndex >= 4, 'fixture vehicle is well part-way along its route');
+  const before = vehicle;
+  const failedBefore = core.traffic.failedTrips;
+  const currentCells = parseEdgeCells(before.edgeIds[before.currentEdgeIndex]!)!;
+  const behind = { x: currentCells[0].x - Math.sign(currentCells[1].x - currentCells[0].x), y: currentCells[0].y };
+  assert.equal(core.bulldozeAt(behind.x, behind.y).kind, 'road', 'fixture demolishes a road cell behind the vehicle');
+
+  const repaired = core.traffic.getVehicle(before.id);
+  assert.ok(repaired, 'the vehicle is not failed for a road it already traversed');
+  assert.equal(core.traffic.failedTrips, failedBefore);
+  assert.ok(repaired.edgeIds.every((edgeId) => core.transportationGraph.getEdge(edgeId)), 'repaired vehicle names only live edges');
+  assert.equal(repaired.edgeIds.length, before.edgeIds.length - before.currentEdgeIndex, 'repair keeps exactly the remaining edges');
+
+  const save = serializeCore(core);
+  const restored = hydrateCore(structuredClone(save));
+  assert.deepEqual(serializeCore(restored), save, 'a save taken right after the demolition round-trips');
+  core.step(120);
+  restored.step(120);
+  assert.deepEqual(serializeCore(restored), serializeCore(core), 'save -> load -> continue matches the unsaved run');
+  assert.equal(
+    core.traffic.recentOutcomes.find((outcome) => outcome.tripId === before.tripId)?.success,
+    true,
+    'the pruned vehicle completes its trip',
+  );
 });

@@ -1,4 +1,15 @@
 #include <civic/core/NativeEngine.hpp>
+#include <civic/world/WorldProjection.hpp>
+#include <civic/cadastre/CadastreProjection.hpp>
+#include <civic/buildings/BuildingsProjection.hpp>
+#include <civic/transportation/TransportationProjection.hpp>
+#include <civic/population/PopulationProjection.hpp>
+#include <civic/households/HouseholdsProjection.hpp>
+#include <civic/economy/EconomyProjection.hpp>
+#include <civic/realestate/RealEstateProjection.hpp>
+#include <civic/propertymarkets/PropertyMarketsProjection.hpp>
+#include <civic/services/ServicesProjection.hpp>
+#include <json-c/json.h>
 
 #include <algorithm>
 #include <cstring>
@@ -573,6 +584,7 @@ Result<void> NativeEngine::step(std::uint64_t ticks) {
 
         auto valid = invariants_.runDue(clock_.tick());
         if (!valid) return fail_tick(valid.error());
+        projection_hashes_.clear();
     }
     return {};
 }
@@ -641,15 +653,59 @@ Result<DomainHash> NativeEngine::domainHash(std::string_view domain) const {
         return DomainHash{DomainOwnership::owned, 1, fnv1a64(*captured)};
     }
     static constexpr std::string_view unowned[] = {
-        "world", "cadastre", "buildings", "transportation", "population", "economy", "services"
+        "world", "cadastre", "buildings", "transportation", "population", "households", "economy", "realestate", "propertymarkets", "services"
     };
     if (std::ranges::find(unowned, domain) != std::end(unowned)) {
+        const auto loaded = projection_hashes_.find(domain);
+        if (loaded != projection_hashes_.end()) return loaded->second;
         return DomainHash{DomainOwnership::unowned, 1, 0};
     }
     return std::unexpected(make_error(
         ErrorCode::invalid_argument,
         "unknown domain hash: " + std::string{domain}
     ));
+}
+
+Result<void> NativeEngine::loadProjectionInput(std::string_view domain, std::string_view json) {
+    auto mutable_state = rejectIfFaulted();
+    if (!mutable_state) return mutable_state;
+    static constexpr std::string_view domains[] = {
+        "world", "cadastre", "buildings", "transportation", "population", "households", "economy", "realestate", "propertymarkets", "services"
+    };
+    if (std::ranges::find(domains, domain) == std::end(domains))
+        return std::unexpected(make_error(ErrorCode::invalid_argument, "unknown projection domain"));
+    if (json.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        return std::unexpected(make_error(ErrorCode::serialization_failure, "projection input is too large"));
+    using TokenerPtr = std::unique_ptr<json_tokener, decltype(&json_tokener_free)>;
+    using JsonPtr = std::unique_ptr<json_object, decltype(&json_object_put)>;
+    TokenerPtr tokener{json_tokener_new(), &json_tokener_free};
+    if (!tokener) return std::unexpected(make_error(ErrorCode::internal_error, "failed to allocate JSON parser"));
+    JsonPtr input{json_tokener_parse_ex(tokener.get(), json.data(), static_cast<int>(json.size())), &json_object_put};
+    auto end = json_tokener_get_parse_end(tokener.get());
+    if (json_tokener_get_error(tokener.get()) != json_tokener_success || !input)
+        return std::unexpected(make_error(ErrorCode::serialization_failure, "invalid projection input JSON"));
+    while (end < json.size() && (json[end] == ' ' || json[end] == '\n' || json[end] == '\r' || json[end] == '\t')) ++end;
+    if (end != json.size()) return std::unexpected(make_error(ErrorCode::serialization_failure, "trailing projection input"));
+    auto compute = [&](auto project, auto hash) -> Result<DomainHash> {
+        auto projection = project(input.get());
+        if (!projection) return std::unexpected(projection.error());
+        auto result = hash(*projection);
+        if (!result) return std::unexpected(result.error());
+        return DomainHash{DomainOwnership::owned, result->version, result->value};
+    };
+    Result<DomainHash> result = domain == "world" ? compute(projectWorld, hashWorld)
+        : domain == "cadastre" ? compute(projectCadastre, hashCadastre)
+        : domain == "buildings" ? compute(projectBuildings, hashBuildings)
+        : domain == "transportation" ? compute(projectTransportation, hashTransportation)
+        : domain == "population" ? compute(projectPopulation, hashPopulation)
+        : domain == "households" ? compute(projectHouseholds, hashHouseholds)
+        : domain == "economy" ? compute(projectEconomy, hashEconomy)
+        : domain == "realestate" ? compute(projectRealEstate, hashRealEstate)
+        : domain == "propertymarkets" ? compute(projectPropertyMarkets, hashPropertyMarkets)
+        : compute(projectServices, hashServices);
+    if (!result) return std::unexpected(result.error());
+    projection_hashes_.insert_or_assign(std::string{domain}, *result);
+    return {};
 }
 
 Result<void> NativeEngine::loadV9(std::string_view json) {
@@ -664,6 +720,7 @@ Result<void> NativeEngine::loadV9(std::string_view json) {
     commands_ = CommandQueue{};
     events_ = DomainEventJournal{};
     loaded_save_ = std::move(*parsed);
+    projection_hashes_.clear();
     return {};
 }
 
