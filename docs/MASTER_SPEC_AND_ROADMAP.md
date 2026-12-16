@@ -236,7 +236,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ENG-05 | AVAILABLE | - | - | - | - | native packaging | - |
 | GFX-01 | AVAILABLE | - | - | - | - | Retained chunks; batching | - |
 | GFX-02 | AVAILABLE | - | - | - | - | instancing; texture atlases | - |
-| GFX-03 | AVAILABLE | - | - | - | - | culling; LOD | - |
+| GFX-03 | CLAIMED | 38358 | ChatGPT-GPT-6 | 2026-12-16T16:34:02.241Z | feature/gfx-03-38358-precise-culling-lod | Pixel-accurate sprite and terrain culling, deterministic zoom LOD and observable counts; src/rendering/gpu/GpuWorldRenderer.ts, src/rendering/isometric/IsometricCulling.ts, tests/isometric-projection.test.ts, tests/desktop_gpu_runtime.test.ts, docs/ARCHITECTURE.md, docs/MASTER_SPEC_AND_ROADMAP.md; presentation-only, no saves | - |
 | GFX-04 | AVAILABLE | - | - | - | - | camera transitions; lighting/shadows | - |
 | GFX-05 | AVAILABLE | - | - | - | - | weather and seasons; water rendering | - |
 | GFX-06 | AVAILABLE | - | - | - | - | configurable depth of field; analytical overlays | - |
