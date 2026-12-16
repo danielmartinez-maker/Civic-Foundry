@@ -219,6 +219,49 @@ export class TrafficSystem {
     }
   }
 
+  /**
+   * Road-change route repair, run synchronously when a road is built or
+   * demolished through the core API instead of waiting for the next tick's
+   * `invalidateMissingRoutes`: a save taken between ticks validates every
+   * edge a vehicle names, so a vehicle must not keep naming a demolished
+   * edge until the next traffic step. Repairs run in sorted vehicle order.
+   * A vehicle whose remaining route (or queued node) names a demolished
+   * edge fails exactly as `invalidateMissingRoutes` would fail it at this
+   * tick — same outcome record, same queue removal. A vehicle naming only
+   * already-traversed edges keeps its trip: the traversed prefix is pruned
+   * and indexing restarts at its current edge, so its remaining route,
+   * progress and queued state are unchanged. Vehicles naming only live
+   * edges are untouched.
+   */
+  repairRoutesAfterRoadChange(
+    graph: TransportationGraph,
+    intersections: IntersectionSystem,
+    tick: number,
+  ): void {
+    for (const vehicle of [...this.vehicles.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    )) {
+      const namesMissingEdge = vehicle.edgeIds.some(
+        (edgeId) => !graph.getEdge(edgeId),
+      );
+      const queuedAtMissingNode =
+        vehicle.status === "queued" &&
+        (!vehicle.queuedNodeId || !graph.getNode(vehicle.queuedNodeId));
+      if (!namesMissingEdge && !queuedAtMissingNode) continue;
+      const remainingMissingEdge =
+        vehicle.currentEdgeIndex >= vehicle.edgeIds.length ||
+        vehicle.edgeIds
+          .slice(vehicle.currentEdgeIndex)
+          .some((edgeId) => !graph.getEdge(edgeId));
+      if (remainingMissingEdge || queuedAtMissingNode) {
+        this.fail(vehicle, intersections, tick);
+        continue;
+      }
+      vehicle.edgeIds = vehicle.edgeIds.slice(vehicle.currentEdgeIndex);
+      vehicle.currentEdgeIndex = 0;
+    }
+  }
+
   getEdgeTravelTime(edge: TransportationEdge): number {
     return (
       this.edgeMetrics.find((metric) => metric.edgeId === edge.id)

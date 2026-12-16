@@ -34,6 +34,31 @@ export class FreightVehicleSystem{
     }
     return events;
   }
+  /**
+   * Road-change route repair, run synchronously when a road is demolished
+   * through the core API: step() only checks the current edge, but a save
+   * taken between ticks validates every edge a vehicle names, so a vehicle
+   * must not keep naming a demolished edge until it drives onto it.
+   * Repairs run in sorted vehicle order and return the same events step()
+   * emits when a vehicle reaches a demolished edge — `needs-replan` with
+   * the last live node as context when one exists before the first missing
+   * edge, otherwise `failed` — with the delay accumulated so far; the
+   * caller applies them exactly as step events are applied (cargo
+   * cancelled, order retried). A vehicle naming only already-traversed
+   * edges keeps its shipment with the traversed prefix pruned.
+   */
+  repairRoutesAfterRoadChange(graph:TransportationGraph):FreightVehicleEvent[]{
+    const events:FreightVehicleEvent[]=[];
+    for(const v of [...this.vehicles.values()].sort((a,b)=>a.id.localeCompare(b.id))){
+      if(!v.routeEdgeIds.some((id)=>!graph.getEdge(id)))continue;
+      const firstMissing=v.routeEdgeIds.findIndex((id,index)=>index>=v.currentEdgeIndex&&!graph.getEdge(id));
+      if(firstMissing===-1){v.routeEdgeIds=v.routeEdgeIds.slice(v.currentEdgeIndex);v.currentEdgeIndex=0;continue;}
+      const prior=firstMissing>0?graph.getEdge(v.routeEdgeIds[firstMissing-1]!):undefined;
+      events.push(prior?{type:'needs-replan',vehicleId:v.id,shipment:{...v.shipment},delayTicks:v.delayTicks,currentNodeId:prior.to}:{type:'failed',vehicleId:v.id,shipment:{...v.shipment},delayTicks:v.delayTicks});
+      this.vehicles.delete(v.id);
+    }
+    return events;
+  }
   snapshotState():FreightVehicleStateSnapshot{return{nextVehicleId:this.nextVehicleId,dispatchCapacity:this.dispatchCapacity,vehicles:this.listVehicles()};}
   restoreState(state:FreightVehicleStateSnapshot):void{if(!Number.isInteger(state.nextVehicleId)||state.nextVehicleId<1)throw new Error('invalid freight vehicle id state');if(!Number.isInteger(state.dispatchCapacity)||state.dispatchCapacity<0)throw new Error('invalid freight dispatch capacity');this.vehicles.clear();for(const v of state.vehicles)this.vehicles.set(v.id,{...v,shipment:{...v.shipment},routeEdgeIds:[...v.routeEdgeIds]});this.nextVehicleId=state.nextVehicleId;this.dispatchCapacity=state.dispatchCapacity;}
   removeForShipment(shipmentId:string):void{for(const [id,v] of this.vehicles)if(v.shipment.id===shipmentId)this.vehicles.delete(id);}
