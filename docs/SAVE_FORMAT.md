@@ -190,7 +190,7 @@ planning: {
   - a zoning check (10 ticks), or a variance hearing (60 ticks) for a building above its zone's by-right intensity (medium for residential and commercial, high for industrial);
   - planning review: 30 ticks, skipped for low-intensity by-right buildings, which get administrative approval;
   - permit: 10 ticks.
-- **Financing close and construction.** Once the permit has issued, the next award for that lot and building type goes to financing close. If financing closes, construction starts and the permit is used; if not, the permit stays valid for a later award. Entitlements run with the land, so any developer may use one. Unused permits lapse 500 ticks after they issue.
+- **Financing close and construction.** Once the permit has issued, the next award for that lot and building type goes to financing close. If financing closes, construction starts and the permit is used; if not, the permit stays valid for a later award. Entitlements run with the land, so any developer may use one. Unused permits lapse 500 ticks after they issue; expired permits are swept on the 50-tick registry pass even when no new award arrives, as well as at admission.
 - **Policy.** The residential density bonus makes high-intensity housing by-right. The permitting cost reduction shortens review and permit by the same share.
 - **Validation.** Mismatched keys, unknown zones, stage ticks out of order, and more started, lapsed or open applications than were filed fail the load.
 
@@ -234,8 +234,8 @@ developmentFinance: {
   - Metro construction: 6 crews, 6% markup;
   - Heavy works: 8 crews, 7% markup.
 
-  Crews are busy until the project's completion tick. When no contractor has room, the award is deferred and the developer recovers its capital in full; the site stays open to a later bid.
-- **Construction booms.** Above 60% city-wide crew use, labor and material costs escalate by up to 30% and schedules stretch by up to half. Both rise with crew use, and the pro forma prices them in.
+  Crews are busy until the project's completion tick. When no contractor has room, the attempt is counted as deferred for contractors, the award is cancelled and the developer recovers its capital in full; the site stays open to a later bid.
+- **Construction booms.** Above 60% city-wide crew use, labor and material costs escalate by up to 30% and the finance schedule stretches by up to half: the pro forma's `scheduleTicks` is `constructionTicks + delayTicks` and the finance project's `completionTick` is the commitment's completion tick plus `delayTicks`, while physical completion stays at the award's completion tick (`awardTick + constructionTicks`). Both rise with crew use, and the pro forma prices them in.
 - **Lenders (7R.7).** The cheapest lender that accepts makes the construction loan:
   - Pension fund: 75% loan-to-cost, 1.2× minimum coverage, 1.8% spread, $8M exposure;
   - Regional bank: 75%, 1.25×, 2.2%, $4M;
@@ -250,8 +250,8 @@ developmentFinance: {
   - interest carry on an average half-drawn loan over the schedule, itself financed;
   - net operating income, cap rate and stabilized value;
   - the debt and equity split, coverage, equity multiple and an IRR over the schedule plus the 100-tick lease-up.
-- **Closing.** Every 50 ticks, projects whose commitment has been released close as completed. Projects whose commitment went before the completion tick close as cancelled.
-- **Not yet modeled.** Construction finance is tracked in the book, not posted to the property ledger. Developer equity stays the V7 developer capital, and physical construction keeps the V7 schedule.
+- **Closing.** A project settles when its commitment leaves the developer market — released, cancelled or bulldozed — in that same tick (several releases in sorted award-id order), repaying exactly its posted balances: completed when the settlement tick reaches its finance completion tick, cancelled otherwise. The 50-tick registry pass's reconcile sweep is only a safety net, so no save can carry a project without a live commitment.
+- **Ledger posting since V22.** Construction finance is posted to the property ledger (see Development finance V22 additions above): cash draws and capitalized interest accrue to each developer's `constructionDebtCents`, never to general ledger debt. Developer equity stays the V7 developer capital, and physical construction keeps the award's schedule.
 - **Validation.** Unknown lenders or contractors, more crews than the contractor fields, a loan above total cost, non-finite pro forma values, or closed and open projects that outnumber admitted ones fail the load.
 
 ### V16 → V17 migration
@@ -337,14 +337,14 @@ propertyMarkets: {
   - in between it holds.
 
   The posted rent is the appraised rent times the premium, and it is what households see when choosing housing. Rented units pay one posted rent each cycle, from `households` to the owner in the ledger; the owner's debt is repaid first. New leases are the increase in rented units.
-- **For-sale market (7R.4).** Homes that become owner-occupied were sold. The asking price is the appraisal times the price index and the building's price premium. The buyer's offer is discounted by a quarter of the share of homes still listed, and never falls below 90% of asking, the seller's reservation price. Each sale pays the owner and joins the comparables.
+- **For-sale market (7R.4).** Homes that become owner-occupied were sold. The asking price is the appraisal times the price index and the building's price premium. The buyer's offer is discounted by a quarter of the share of homes still listed, and never falls below 90% of asking, the seller's reservation price. A sale is recorded only when its proceeds actually move to a registered owner: the comparable, the sale counters and the returned mortgage sale all sit inside that collection, as with rent, so an ownerless building's increase feeds none of them.
 - **Price index.** The median sale-to-appraisal ratio of the comparables. With fewer than eight comparables it is blended toward 1 in proportion, and it is bounded to 0.6–1.6.
 - **Ledger.** `realEstate.balances` gains a `households` account. A V14 ledger without one reads it as zero.
 - **Validation.** Premiums and the index outside their bounds, duplicate listings, more than 48 comparables, or non-integer counts and amounts fail the load.
 
 ### V14 → V15 migration
 
-Loading V14 or older starts with no listings. The next market cycle sees each building for the first time: it records the occupancy in place without counting it as leases or sales, and posts rents at appraisal. No market history is invented.
+Loading V14 or older starts with no listings. The next market cycle sees each building for the first time: it records the occupancy in place without counting it as leases or sales and without collecting any rent. No market history is invented.
 
 ## Real Estate V14 additions
 
@@ -368,11 +368,13 @@ realEstate: {
 }
 ```
 
-- **Owners.** Every 50 ticks each parcel holder is registered, and its kind is fixed at first registration:
-  - developers stay developers;
-  - an original owner is a household when its building is mostly owner-occupied;
+- **Owners.** Every 50 ticks each parcel holder is registered, and its kind is fixed at first registration and persisted as recorded; loading never reclassifies an owner:
+  - developers stay developers (a seeded developer-market id, or a `developer:` id);
+  - an original owner (`owner:<parcel>`) is a household when its building is mostly owner-occupied, ties going to household;
   - it is a landlord when the building is mostly rented, or an institutional investor at 40 units or more;
-  - it is a firm for commercial and industrial buildings.
+  - it is a firm for commercial and industrial buildings;
+  - every other holder carries its kind in its id prefix: `firm:` is a firm, `landlord:` a landlord, `investor:` and `institutional:` institutional investors, `household:` a household, and `city`, `city:`, `municipal*` and `government:` ids are government;
+  - any other id prefix has no known kind and classification throws rather than guessing.
 - **Ledger.** Each committed property transaction newer than `lastPostedTransaction` posts once, in sequence:
   - the buyer pays the price to the seller and a 1% transfer tax to the municipality;
   - lenders finance any shortfall as debt;
@@ -517,8 +519,8 @@ transportation3R: {
 }
 ```
 
-- **Network topology is not stored.** Junctions, carriageways, lanes and turn movements are a deterministic projection of the persisted roads. Hydration rebuilds the projection first, then validates every carriageway, segment, lane and junction reference in `transportation3R` against it. A dangling reference fails the load.
-- **Parking (3R.6).** Managed inventory facilities (`inv:curb:*`, `inv:lot:*`, `inv:garage:*`) are re-derived from occupied buildings and their curb frontage every 20 ticks. Their occupancy is owned by reservations, so it is persisted. A reservation without `releaseTick` is a car still driving to its destination. A reservation with `releaseTick` is a parked car that leaves at that tick (dwell: 480 ticks for commutes, 120 for shopping). Earlier V10 saves, written before `releaseTick` existed, remain valid. The optional `parking.meterRateMultiplier` (0–4) stores the player's citywide parking meter rate; it is omitted when it is the default of 1. Player-set stop or signal control is stored in `intersections`.
+- **Network topology is not stored.** Junctions, carriageways, lanes and turn movements are a deterministic projection of the persisted roads. Hydration rebuilds the projection first, prunes stale transportation references out of old saves — active incidents whose segment or lane is gone end at the snapshot tick and stay as history, not-yet-started dangling incidents are removed entirely, ended incidents are kept as-is, `lastSteppedTicks` for demolished junctions are dropped, and dynamic-routing record and blocked keys for missing carriageways and movements are pruned with the cost epoch preserved — then validates the remaining carriageway, lane and junction references (intersection controls, queues, pending releases and service credits, and the pruned routing state) against the projection. A dangling reference that survives pruning fails the load.
+- **Parking (3R.6).** Managed inventory facilities (`inv:curb:*`, `inv:lot:*`, `inv:garage:*`) are re-derived from occupied buildings and their curb frontage every 20 ticks. Their occupancy is owned by reservations, so it is persisted. A reservation without `releaseTick` is a car still driving to its destination. A reservation with `releaseTick` is a parked car that leaves at that tick (dwell: 480 ticks for commutes, 120 for shopping). Earlier V10 saves, written before `releaseTick` existed, remain valid. The optional `parking.meterRateMultiplier` (0–4) stores the player's citywide parking meter rate; it is omitted when it is the default of 1. The meter rate scales every priced managed facility: off-street lots and garages charge a positive base price at every zone and intensity (low and medium lots 1 per trip, garages 4), retail shop curb parking is metered, high-intensity residential curb parking is permit-priced, and low/medium residential and industrial curb parking stays free — so raising the rate reaches lot-only and mall destinations too. These are derived values only, so the pricing needs no save version. Player-set stop or signal control is stored in `intersections`.
 - **Crashes (3R.7).** Generated crashes are ordinary incidents with ids `crash:<tick>:<segmentId>:<minor|major|severe>`. Crash rolls are a stateless hash of the seed, tick and edge id, so no extra RNG state is needed. Ended crashes are pruned 300 ticks after they end, keeping saves bounded.
 - **Mobility decisions.** An unmet trip has an infinite chosen cost in memory. Saves store it as `-1`, and hydration restores infinity. This keeps every persisted number finite.
 

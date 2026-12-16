@@ -61,4 +61,4 @@ Major systems should eventually have unit tests, integration tests, invariant te
 
 ## Integrity expectations
 
-Loads and mutations should reject duplicate IDs, invalid references, malformed topology, non-finite values, over-capacity occupancy, negative inventory, conflicting ownership, double-booked scarce assets, and other violations of domain invariants.
+Loads and mutations should reject duplicate IDs, invalid references, malformed topology, non-finite values, over-capacity occupancy, negative inventory, conflicting ownership, double-booked scarce assets, and other violations of domain invariants — except stale transportation references, which the 3R restore prunes or ends as history instead of rejecting the save (see `docs/SAVE_FORMAT.md`).

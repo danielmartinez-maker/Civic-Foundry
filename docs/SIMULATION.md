@@ -1,4 +1,4 @@
-# Simulation — Current 0.9.0 Urban Fabric Runtime
+# Simulation — Urban Fabric Runtime
 
 ## Deterministic execution
 
@@ -166,7 +166,7 @@ Current default serialization is the `saveVersion` written by `serializeCore` in
 5. canonical `BuildingV2` records;
 6. property-market state with historical transaction IDs validated against cadastral lineage.
 
-The Task 13 runtime-mutation work does not introduce Save V10 and does not change the `0.9.0-urban-fabric` schema.
+The Task 13 runtime-mutation work did not introduce Save V10 and did not change the `0.9.0-urban-fabric` schema.
 
 Derived envelopes, massing candidates, overlay state, route caches, and other recomputable diagnostics are rebuilt rather than persisted.
 
