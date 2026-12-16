@@ -169,7 +169,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | INS-06 | AVAILABLE | - | - | - | - | performance contracts; institutional failure and restructuring | - |
 | ANA-01 | CLAIMED | 88103 | ChatGPT-GPT-6 | 2026-12-16T16:58:15.646Z | feature/ana-01-88103-hud-trends-provenance | Bounded HUD tick-series and source-trace read model; src/ui/Hud.ts, tests/economy-presentation.test.ts, docs/TESTING.md, docs/MASTER_SPEC_AND_ROADMAP.md; no authoritative state or save change | - |
 | ANA-02 | AVAILABLE | - | - | - | - | origin-destination matrices; fiscal forecasts | - |
-| ANA-03 | AVAILABLE | - | - | - | - | sensitivity analysis; project appraisal | - |
+| ANA-03 | CLAIMED | 25959 | Zonko | 2026-12-16T17:38:05Z | feature/ana-03-25959-project-stress-test | Read-only development project appraisal: existing pro forma provenance, break-even and explicit value/cost downside; src/ui/Inspector.ts, tests/development-policy-presentation.test.ts, dedicated doc; no simulation or save changes | - |
 | ANA-04 | AVAILABLE | - | - | - | - | distribution maps; comparison snapshots | - |
 | ANA-05 | AVAILABLE | - | - | - | - | alerts; accessibility analysis | - |
 | ANA-06 | AVAILABLE | - | - | - | - | reproducible exports; performance diagnostics | - |
