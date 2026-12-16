@@ -64,6 +64,23 @@ test('cell inspector explains road and building state from authoritative systems
   assert.ok(inspected.lines.some((line) => /water/i.test(line)));
 });
 
+test('cell inspector shows water facility storage and flows read-only', () => {
+  const core = managedCore();
+  const before = serializeCore(core);
+  const water = inspectCell(core, 9, 8);
+  assert.equal(water.kind, 'utility');
+  assert.ok(water.lines.some((line) => /storage/i.test(line) && line.includes('150')), water.lines.join('\n'));
+  assert.ok(water.lines.some((line) => /production/i.test(line)), water.lines.join('\n'));
+  assert.ok(water.lines.some((line) => /delivered/i.test(line)), water.lines.join('\n'));
+  assert.ok(water.lines.some((line) => /zone demand/i.test(line)), water.lines.join('\n'));
+
+  const power = inspectCell(core, 4, 8);
+  assert.equal(power.kind, 'utility');
+  assert.ok(!power.lines.some((line) => /storage/i.test(line)), power.lines.join('\n'));
+
+  assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
+});
+
 test('cell inspector shows effective signal timing without mutating', () => {
   const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
   core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
