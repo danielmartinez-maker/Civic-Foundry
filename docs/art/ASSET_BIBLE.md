@@ -156,6 +156,17 @@ The checked-in SVG files define sheet dimensions/contracts. Original vector geom
 
 `dist/assets/atlases/`
 
+### Automated atlas validation
+
+Run `npm run assets:check` before accepting source-art or atlas-layout changes. The checker is part of the production build and CI acceptance suite; it performs no rasterization and requires no Chromium.
+
+It parses the checked-in SVG contracts as XML and rejects malformed documents, missing or incorrect view boxes, unexpected sheet dimensions, remote or embedded linked resources, active SVG elements, DTDs and entity declarations. It also renders each deterministic procedural sheet in memory and verifies the exact expected frame count, row-major slot ordering, one clipping region per frame and the pixel bounds of each slot clip. Failed checks stop the asset build before any PNG output is written.
+
+At runtime, `validateAssetManifest` checks finite integral sheet dimensions, local PNG paths, positive integral source rectangles and footprint cells, in-bounds sprite anchors, unique asset IDs and non-overlapping atlas frames. Invalid atlas descriptors are excluded from preload, and invalid sprite entries fall back with diagnostics instead of being presented as valid art. Frames may touch at edges but may not overlap. The validator uses no simulation state and cannot change simulation results.
+
+Negative regressions are covered in `tests/isometric-assets.test.ts` and `tests/asset_policy.test.ts`; `npm run verify:fast` runs those tests, and `npm run assets:check` validates every generated sheet on the actual source set. Generated PNG atlases remain excluded from source control.
+
+
 Runtime atlas images are generated build outputs and are not authoritative source art.
 
 To rasterize with a specific Chromium binary (for example a preinstalled browser in CI or a cloud container), set `CIVIC_FOUNDRY_CHROMIUM` to its path before running `npm run assets:build` or `npm run build`.
