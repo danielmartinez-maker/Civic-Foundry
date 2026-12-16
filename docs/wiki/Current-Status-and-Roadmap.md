@@ -130,6 +130,9 @@ Still to come, from the Phase 8 design:
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for per-street curb regulation.
 
+### 9 — Metropolitan Infrastructure Networks
+**Design only.** Spec: [`2026-12-15-phase9-infrastructure-networks-design.md`](../superpowers/specs/2026-12-15-phase9-infrastructure-networks-design.md); first-slice plan (9.1 water supply): [`2026-12-15-phase9-1-water-supply.md`](../superpowers/plans/2026-12-15-phase9-1-water-supply.md). Not yet implemented; the transitional utility model above remains authoritative, and open product-owner questions are listed in the spec (§13).
+
 ## Long-range sequence
 
 ```text
