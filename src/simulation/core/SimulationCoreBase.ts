@@ -763,8 +763,11 @@ export class SimulationCore extends LegacySimulationCore {
    * service vehicle whose routes name a demolished edge is repaired in
    * sorted vehicle order (rerouted, or cleared to a valid leg) — this
    * covers returning responders the reconcile deliberately leaves alone,
-   * and garbage/fire vehicles alike, so no save can name a demolished
-   * edge either. An outbound vehicle whose destination is now unreachable
+   * and garbage/fire vehicles alike, so no service-vehicle save can name
+   * a demolished edge either (legacy TrafficSystem vehicles are not
+   * repaired here: they keep dead edge ids until the next tick's traffic
+   * step fails them, a pre-existing limitation outside this settle). An
+   * outbound vehicle whose destination is now unreachable
    * has its leg failed by the repair (vehicle reset home); its job is
    * then dispositioned here in sorted job order — a targeted crash job is
    * cancelled and its incident resolved as failed, any other job takes
