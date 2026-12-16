@@ -341,12 +341,39 @@ function developmentAppraisalLines(
   ];
 }
 
+const TRANSIT_DISPATCH_READINESS = Object.freeze({
+  paused: 'Line paused',
+  limit: 'Fleet limit reached',
+  ready: 'Ready for the next slot',
+  maintenance: 'No ready units; maintenance or a bay wait',
+  'in-service': 'No ready units; assigned vehicles are in service',
+  'waiting-on-unit': 'No dispatch-ready unit',
+});
+
+function transitTimetableLines(
+  core: SimulationCore,
+  line: NonNullable<ReturnType<SimulationCore['transit']['getLine']>>,
+): readonly string[] {
+  const view = core.mobility.operations.peekDispatch(line, core.mobility.vehicles);
+  if (view.nextSlotTick === null) return ['Timetable: paused'];
+  return [
+    `Next scheduled dispatch: tick ${view.nextSlotTick}`,
+    `Waiting slots: ${view.pendingSlots}${view.oldestPendingTick !== null ? ` · oldest due at tick ${view.oldestPendingTick}` : ''}`,
+    `Dispatch now: ${TRANSIT_DISPATCH_READINESS[view.readiness]} · ${view.dispatchableUnits} dispatch-ready`,
+  ];
+}
+
 export function inspectCell(core: SimulationCore, x: number, y: number): Inspection {
   const depot = core.transitFleet.getDepotAt(x, y);
   const depotView = depot ? core.transitFleet.depotView(depot.id) : undefined;
   if (depotView) {
     const units = core.transitFleet.listUnits().filter((unit) => unit.depotId === depotView.id);
-    const lineNames = [...new Set(units.map((unit) => core.transit.getLine(unit.lineId)?.name ?? unit.lineId))].sort();
+    const lineIds = [...new Set(units.map(unit => unit.lineId))].sort();
+    const lineNames = [...new Set(lineIds.map(lineId => core.transit.getLine(lineId)?.name ?? lineId))].sort();
+    const dispatchLines = lineIds.flatMap(lineId => {
+      const line = core.transit.getLine(lineId);
+      return line ? [`${line.name}:`, ...transitTimetableLines(core, line)] : [];
+    });
     return {
       kind: 'transit-depot',
       title: depotView.label,
@@ -357,6 +384,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Maintenance bays: ${depotView.inMaintenance}/${depotView.maintenanceBays} busy${depotView.awaitingBay > 0 ? ` · ${depotView.awaitingBay} waiting for a bay` : ''}`,
         `Mean fleet condition: ${units.length > 0 ? Math.round(units.reduce((sum, unit) => sum + unit.condition, 0) / units.length) : 100}%`,
         `Lines served: ${lineNames.length > 0 ? lineNames.join(', ') : 'none yet'}`,
+        ...(dispatchLines.length > 0 ? ['Line dispatch (all depots and contract units)', ...dispatchLines] : []),
       ],
     };
   }
@@ -371,6 +399,13 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
       const line = core.transit.getLine(vehicle.lineId);
       return line?.stopIds[vehicle.stopIndex] === transitStop.id;
     });
+    const boarding = nearbyVehicles.flatMap(vehicle => {
+      if (vehicle.state !== 'dwell' || !vehicle.stopServiced) return [];
+      const line = core.transit.getLine(vehicle.lineId);
+      if (!line?.enabled) return [];
+      const closeTicks = Math.ceil(vehicle.dwellRemainingTicks) + 1;
+      return [{ id: vehicle.id, closeTicks, label: `Boarding: ${line.name} · ${vehicle.directionKey} · closes in ${closeTicks} ${closeTicks === 1 ? 'tick' : 'ticks'}` }];
+    }).sort((a, b) => a.closeTicks - b.closeTicks || a.id.localeCompare(b.id));
     const onboard = nearbyVehicles.reduce((sum, vehicle) => sum + vehicle.onboard.reduce((inner, cohort) => inner + cohort.travelerWeight, 0), 0);
     const capacity = nearbyVehicles.reduce((sum, vehicle) => sum + vehicle.capacity, 0);
     return {
@@ -383,6 +418,8 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Average wait: ${waiting > 0 ? (waitNumerator / waiting).toFixed(1) : '0.0'} ticks`,
         `Waiting transfers: ${transferWeight.toFixed(1)}`,
         `Vehicles at stop: ${nearbyVehicles.length}`,
+        ...(boarding.length > 0 ? boarding.slice(0, 4).map(row => row.label) : ['Boarding: no doors open']),
+        ...(boarding.length > 4 ? [`Boarding: ${boarding.length - 4} more vehicles`] : []),
         `Current platform crowding: ${capacity > 0 ? Math.round(onboard / capacity * 100) : 0}%`,
       ],
     };
@@ -711,6 +748,7 @@ export function inspectTransitLine(core: SimulationCore, lineId: string): Inspec
       `Status: ${line.enabled ? 'enabled' : 'disabled'}`,
       `Stops: ${stopNames.length} · ${stopNames.join(' → ') || 'none'}`,
       `Headway: ${line.headwayTicks} ticks`,
+      ...transitTimetableLines(core, line),
       `Fare: $${line.fare.toFixed(2)}`,
       `Fleet: ${operations.activeVehicles} active / ${operations.fleetLimit} limit`,
       `Ridership: ${operations.completedPassengerWeight.toFixed(1)}`,

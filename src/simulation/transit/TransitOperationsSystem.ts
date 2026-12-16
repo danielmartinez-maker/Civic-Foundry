@@ -59,6 +59,19 @@ export type TransitLineOperationsSnapshot = Readonly<{
  */
 export type TransitLineOperationsWithVehiclesSnapshot =
   TransitLineOperationsSnapshot & Readonly<{ activeVehicles: number }>;
+export type TransitDispatchView = Readonly<{
+  nextSlotTick: number | null;
+  oldestPendingTick: number | null;
+  pendingSlots: number;
+  dispatchableUnits: number;
+  readiness:
+    | "paused"
+    | "limit"
+    | "ready"
+    | "maintenance"
+    | "in-service"
+    | "waiting-on-unit";
+}>;
 type PersistedLineState = {
   fleetLimit: number;
   nextDispatchTick: number;
@@ -545,6 +558,36 @@ export class TransitOperationsSystem {
       activeVehicles: vehicles.activeCount(lineId),
     };
   }
+  /** Reads the booked line slot and present capacity; not a prediction of departure time. */
+  peekDispatch(
+    line: TransitLine,
+    vehicles: TransitVehicleSystem,
+  ): TransitDispatchView {
+    const state = this.state.get(line.id) ?? DEFAULT_LINE_STATE;
+    const active = vehicles.activeCount(line.id);
+    const inventory = this.fleet?.peekDispatchInventory(line.id);
+    const dispatchableUnits =
+      inventory?.ready ?? Math.max(0, state.fleetLimit - active);
+    return Object.freeze({
+      nextSlotTick: line.enabled ? state.nextDispatchTick : null,
+      oldestPendingTick: line.enabled
+        ? (inventory?.oldestPendingTick ?? null)
+        : null,
+      pendingSlots: line.enabled ? (inventory?.pendingSlots ?? 0) : 0,
+      dispatchableUnits,
+      readiness: !line.enabled
+        ? "paused"
+        : active >= state.fleetLimit
+          ? "limit"
+          : dispatchableUnits > 0
+            ? "ready"
+            : inventory?.maintenance
+              ? "maintenance"
+              : (inventory?.inService ?? 0) > 0
+                ? "in-service"
+                : "waiting-on-unit",
+    });
+  }
   private describeLine(
     lineId: string,
     s: PersistedLineState,
@@ -695,6 +738,8 @@ export class TransitOperationsSystem {
         s.fareRevenue += e.fareRevenue ?? 0;
       } else if (e.type === "passenger_completed")
         s.completedPassengerWeight += e.weight ?? 0;
+      else if (e.type === "passenger_left_behind")
+        this.fleet?.recordLeftBehindWeight(e.lineId, e.weight ?? 0);
       else if (e.type === "run_failed") {
         s.failedRuns++;
         this.applyRefund(s, e);
@@ -1101,6 +1146,11 @@ export class TransitFleetSystem {
    * fleet views without inventing a new persisted field.
    */
   recordStrandedWeight(lineId: string, weight: number): void {
+    this.recordLeftBehindWeight(lineId, weight);
+  }
+
+  /** Counts capacity overflow once, when a serviced vehicle closes its doors. */
+  recordLeftBehindWeight(lineId: string, weight: number): void {
     if (!Number.isFinite(weight) || weight <= 0) return;
     this.ensure(lineId).leftBehindWeight += weight;
   }
@@ -1130,7 +1180,7 @@ export class TransitFleetSystem {
   }
 
   stopHook(): TransitStopHook {
-    return (vehicle, line, _stopId, tick, leftBehindWeight) => {
+    return (vehicle, line, _stopId, tick) => {
       const schedule = this.ensure(line.id);
       const run = this.runs.get(vehicle.id);
       const key = `${line.id}|${vehicle.directionKey}|${vehicle.stopIndex}`;
@@ -1142,7 +1192,6 @@ export class TransitFleetSystem {
       schedule.arrivalLatenessTicks += Math.max(0, lateness);
       if (lateness <= TRANSIT_FLEET_RULES.onTimeToleranceTicks)
         schedule.onTimeArrivals++;
-      schedule.leftBehindWeight += Math.max(0, leftBehindWeight);
       if (previous === undefined) return 0;
       const half = line.headwayTicks / 2;
       const gap = tick - previous;
@@ -1226,6 +1275,38 @@ export class TransitFleetSystem {
       );
     }
     this.revision++;
+  }
+
+  /** Point-in-time inventory for the authoritative departure ledger. Does not create a schedule. */
+  peekDispatchInventory(lineId: string): Readonly<{
+    ready: number;
+    inService: number;
+    maintenance: number;
+    oldestPendingTick: number | null;
+    pendingSlots: number;
+  }> {
+    let ready = 0;
+    let inService = 0;
+    let maintenance = 0;
+    for (const unit of this.units.values()) {
+      if (unit.lineId !== lineId) continue;
+      if (
+        unit.state === "ready" &&
+        unit.condition >= TRANSIT_FLEET_RULES.minDispatchCondition
+      )
+        ready++;
+      else if (unit.state === "in_service") inService++;
+      else if (unit.state === "awaiting_bay" || unit.state === "maintenance")
+        maintenance++;
+    }
+    const slots = this.schedules.get(lineId)?.pendingSlots;
+    return {
+      ready,
+      inService,
+      maintenance,
+      oldestPendingTick: slots?.[0] ?? null,
+      pendingSlots: slots?.length ?? 0,
+    };
   }
 
   lineView(lineId: string): TransitLineFleetView {
