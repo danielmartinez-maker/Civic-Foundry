@@ -109,6 +109,28 @@ test('a failed run refunds the fare charged at boarding so re-boarding does not 
  assert.equal(snap.boardings,10);
 });
 
+test('removing the terminus under a dwelling vehicle fails the run and requeues its riders',()=>{
+ const terrain=TerrainGrid.generate(16,5,2); const roads=new RoadSystem(terrain); const treasury=new TreasurySystem(1_000_000);
+ roads.placePath(Array.from({length:14},(_,i)=>({x:i+1,y:2})),'local',treasury);
+ const graph=new TransportationGraph(); graph.rebuildIfNeeded(roads);
+ const network=new TransitNetworkSystem(terrain,roads);
+ const a=network.placeStop('surface_stop',2,1,treasury).id!; const b=network.placeStop('surface_stop',8,1,treasury).id!; const c=network.placeStop('surface_stop',13,1,treasury).id!;
+ const line=network.createLine('bus','Terminus Removal'); assert.equal(network.setLineStops(line,[a,b,c]).ok,true); network.setEnabled(line,true); network.setHeadway(line,20); network.setFare(line,2);
+ const queues=new PassengerQueueSystem(); const vehicles=new TransitVehicleSystem(); const ops=new TransitOperationsSystem(); ops.setFleetLimit(line,1); const path=new PathfindingSystem();
+ queues.enqueue(a,line,'forward',cohort('p1',line,a,c,7));
+ let tick=0; let dwellingAtTerminus=false;
+ for(;tick<400&&!dwellingAtTerminus;tick++){ops.step(tick,network,vehicles,queues,graph,path,e=>e.freeFlowTicks);dwellingAtTerminus=vehicles.listVehicles().some(v=>v.state==='dwell'&&v.stopIndex===2&&!v.stopServiced&&v.onboard.length>0);}
+ assert.ok(dwellingAtTerminus,'fixture: the vehicle dwells unserviced at the terminus carrying the cohort');
+ assert.equal(ops.snapshotLine(line).fareRevenue,14,'the cohort paid $2 x 7 at boarding');
+ assert.equal(network.removeStop(c),true,'the terminus stop is removed under the dwelling vehicle');
+ ops.step(tick,network,vehicles,queues,graph,path,e=>e.freeFlowTicks);
+ assert.equal(vehicles.listVehicles().length,0,'the run ends');
+ assert.equal(ops.snapshotLine(line).failedRuns,1,'the run fails instead of vanishing');
+ assert.equal(ops.snapshotLine(line).fareRevenue,0,'the boarding fare is refunded');
+ assert.equal(ops.snapshotLine(line).boardings,0,'the boarding weight is refunded');
+ assert.equal(queues.waitingWeight(b,line,'forward'),7,'the riders are requeued at the remaining terminus instead of disappearing');
+});
+
 test('road deletion fails a surface run safely without stale load',()=>{
  const s=setup('bus'); const vehicles=new TransitVehicleSystem(); const ops=new TransitOperationsSystem(); ops.setFleetLimit(s.line,1);
  for(let tick=0;tick<15;tick++) ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);
