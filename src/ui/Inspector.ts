@@ -639,6 +639,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
     const avg = (selector: (metric: NonNullable<(typeof metrics)[number]>) => number): number =>
       metrics.length === 0 ? 0 : metrics.reduce((sum, metric) => sum + selector(metric), 0) / metrics.length;
     const definition = ROAD_DEFINITIONS[road.type];
+    const pavement = core.pavementMaintenanceAt(x, y);
     return {
       kind: 'road',
       title: `${road.type[0]?.toUpperCase() ?? ''}${road.type.slice(1)} road`,
@@ -648,6 +649,10 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Traffic volume: ${avg((metric) => metric.weightedVehicles).toFixed(1)}`,
         `Congestion: ${Math.round(avg((metric) => metric.congestion) * 100)}%`,
         `Average speed: ${avg((metric) => metric.averageSpeedCellsPerSecond).toFixed(2)} cells/s`,
+        ...(pavement ? [
+          `Pavement condition: ${(pavement.condition * 100).toFixed(1)}% on the weakest linked segment`,
+          `Road maintenance: ${pavement.wornSegments} of ${pavement.linkedSegments} connected links worn`,
+        ] : ['Road maintenance: no connected links']),
         ...roadTransportLines(core, x, y),
       ],
     };

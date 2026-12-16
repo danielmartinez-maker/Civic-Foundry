@@ -293,6 +293,16 @@ export class SimulationCore extends SimulationCoreBase {
     }
   }
 
+  override resurfaceRoadAt(x: number, y: number): { ok: boolean; cost: number; reason?: string } {
+    const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
+    try {
+      return super.resurfaceRoadAt(x, y);
+    } catch (error) {
+      restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
+      throw error;
+    }
+  }
+
   override bulldozeAt(x: number, y: number): { ok: boolean; kind?: 'road' | 'building' | 'zone'; reason?: string } {
     const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
     try {

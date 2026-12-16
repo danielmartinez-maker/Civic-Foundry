@@ -381,3 +381,7 @@ Urban Fabric acceptance now includes:
 - all inherited Phase 1R, Phase 6/7, Urban Fabric, and isometric functional/visual gates.
 
 GitHub remains the durable canonical source of truth. The desktop GPU runtime was verified on PR #98 head `725c9cec`, merged into `main` as `c2e7befd`, and is now the production presentation path. Deferred Canvas2D parity work remains non-authoritative presentation migration work and does not alter simulation or persistence ownership.
+
+### Pavement maintenance (TRN-01)
+
+Transportation3R owns one sparse pavement wear row per worn physical road segment, keyed by the existing 3R ID. Its pre-routing pass uses the current edge load and existing wetness every 50 ticks, before crash generation reads the resulting pavement condition. No wear mutation replaces the legacy road projection or changes topology revisions. World/road topology rebuilds prune departed keys, while a player resurfacing command uses the typed core transaction to debit the treasury and restore the selected tile's adjoining segments. The per-cadence condition book joins the authoritative transaction checkpoint and Save V28. See [Road wear and maintenance](TRN01_PAVEMENT_MAINTENANCE.md).

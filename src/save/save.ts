@@ -5,7 +5,7 @@ import { hydrateCoreV6, serializeCoreV6 } from './saveV6.ts';
 import { hydrateCoreV7, serializeCoreV7, type SaveV7 } from './saveV7.ts';
 import { hydrateCoreV8, serializeCoreV8 } from './saveV8.ts';
 import { hydrateCoreV9, serializeCoreV9 } from './saveV9.ts';
-import { hydrateCoreV10, serializeCoreV10, hydrateCoreV11, serializeCoreV11, hydrateCoreV12, serializeCoreV12, hydrateCoreV13, serializeCoreV13, hydrateCoreV14, serializeCoreV14, hydrateCoreV15, serializeCoreV15, hydrateCoreV16, serializeCoreV16, hydrateCoreV17, serializeCoreV17, hydrateCoreV18, serializeCoreV18, hydrateCoreV19, serializeCoreV19, hydrateCoreV20, serializeCoreV20, hydrateCoreV21, serializeCoreV21, hydrateCoreV22, serializeCoreV22, hydrateCoreV23, serializeCoreV23, hydrateCoreV24, serializeCoreV24, hydrateCoreV25, serializeCoreV25, hydrateCoreV26, serializeCoreV26, hydrateCoreV27, serializeCoreV27, type SaveV21, type SaveV22, type SaveV23, type SaveV24, type SaveV25, type SaveV26, type SaveV27 } from './saveV9.ts';
+import { hydrateCoreV10, serializeCoreV10, hydrateCoreV11, serializeCoreV11, hydrateCoreV12, serializeCoreV12, hydrateCoreV13, serializeCoreV13, hydrateCoreV14, serializeCoreV14, hydrateCoreV15, serializeCoreV15, hydrateCoreV16, serializeCoreV16, hydrateCoreV17, serializeCoreV17, hydrateCoreV18, serializeCoreV18, hydrateCoreV19, serializeCoreV19, hydrateCoreV20, serializeCoreV20, hydrateCoreV21, serializeCoreV21, hydrateCoreV22, serializeCoreV22, hydrateCoreV23, serializeCoreV23, hydrateCoreV24, serializeCoreV24, hydrateCoreV25, serializeCoreV25, hydrateCoreV26, serializeCoreV26, hydrateCoreV27, serializeCoreV27, hydrateCoreV28, serializeCoreV28, type SaveV28 } from './saveV9.ts';
 
 export type { SaveTrafficVehicle, SaveV3, SaveV4 } from './saveLegacy.ts';
 export type { SaveV5 } from './saveV5.ts';
@@ -13,7 +13,7 @@ export type { SaveV6 } from './saveV6.ts';
 export type { SaveV7 } from './saveV7.ts';
 export type { SaveV8 } from './saveV8.ts';
 export type { SaveV9 } from './saveV9.ts';
-export type { SaveV10, SaveV11, SaveV12, SaveV13, SaveV14, SaveV15, SaveV16, SaveV17, SaveV18, SaveV19, SaveV20, SaveV21, SaveV22, SaveV23, SaveV24, SaveV25, SaveV26, SaveV27 } from './saveV9.ts';
+export type { SaveV10, SaveV11, SaveV12, SaveV13, SaveV14, SaveV15, SaveV16, SaveV17, SaveV18, SaveV19, SaveV20, SaveV21, SaveV22, SaveV23, SaveV24, SaveV25, SaveV26, SaveV27, SaveV28 } from './saveV9.ts';
 export {
   hydrateCoreV4,
   serializeCoreV4,
@@ -49,6 +49,7 @@ export {
   hydrateCoreV25,
   hydrateCoreV26,
   hydrateCoreV27,
+  hydrateCoreV28,
   serializeCoreV14,
   serializeCoreV15,
   serializeCoreV16,
@@ -63,9 +64,10 @@ export {
   serializeCoreV25,
   serializeCoreV26,
   serializeCoreV27,
+  serializeCoreV28,
 };
 
-export function serializeCore(core: SimulationCore): SaveV27 {
+export function serializeCore(core: SimulationCore): SaveV28 {
   const sanitizedV7 = sanitizePausedServiceState(serializeCoreV7(core), core);
   const v8 = serializeCoreV8(core, sanitizedV7);
   const v9 = serializeCoreV9(core, v8);
@@ -86,10 +88,11 @@ export function serializeCore(core: SimulationCore): SaveV27 {
   const v24 = serializeCoreV24(core, v23);
   const v25 = serializeCoreV25(core, v24);
   const v26 = serializeCoreV26(core, v25);
-  return serializeCoreV27(core, v26);
+  const v27 = serializeCoreV27(core, v26);
+  return serializeCoreV28(core, v27);
 }
 
-export function hydrateCore(input: unknown): SimulationCore { return hydrateCoreV27(input); }
+export function hydrateCore(input: unknown): SimulationCore { return hydrateCoreV28(input); }
 
 function sanitizePausedServiceState(save: SaveV7, core: SimulationCore): SaveV7 {
   const buildingIds = new Set(core.buildings.list().map((building) => building.id));

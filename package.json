@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.27.0-wastewater",
+  "version": "0.28.0-pavement-maintenance",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",
@@ -32,7 +32,7 @@
     "cpp:round:test": "node scripts/cpp/run-native-round.mjs",
     "cpp:round:test:sanitized": "node scripts/cpp/run-native-round.mjs --preset round-debug-sanitized",
     "test:cpp-round-runner": "node --test tests/cpp-native-round-runner.test.mjs",
-    "test:smoke:portable": "npm run test:smoke && npm run test:smoke:phase7 && npm run test:smoke:urban-fabric && npm run test:smoke:isometric && python tests/smoke/isometric_visual_smoke.py",
+    "test:smoke:portable": "npm run test:smoke && npm run test:smoke:phase7 && npm run test:smoke:urban-fabric && npm run test:smoke:isometric && python tests/smoke/isometric_visual_smoke.py && python tests/smoke/trn01_pavement_smoke.py",
     "verify:full": "npm run verify && npm run test:smoke:portable",
     "dev": "python -m http.server 5173 -d dist",
     "desktop": "npm run build && electron desktop/main.mjs",

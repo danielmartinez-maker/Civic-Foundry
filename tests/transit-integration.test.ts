@@ -153,7 +153,7 @@ test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal
   test('5R Save V12 round-trips fleet authority and continues identically', () => {
     const { core } = liveTransitCore(); core.placeTransitDepot('bus_depot', 5, 4); core.step(180);
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 27); assert.ok(save.transitFleet.units.length > 0); assert.ok(save.transitFleet.runs.length > 0);
+    assert.equal(save.saveVersion, 28); assert.ok(save.transitFleet.units.length > 0); assert.ok(save.transitFleet.runs.length > 0);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(120); restored.step(120);
@@ -408,7 +408,7 @@ test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     migrated.step(200);
     const view = migrated.transitFleet.lineView(line);
     assert.equal(view.shortfall, 0); assert.ok(view.scheduledRuns > 0);
-    assert.equal(serializeCore(migrated).saveVersion, 27);
+    assert.equal(serializeCore(migrated).saveVersion, 28);
   });
 
   test('5R Save V12 rejects forged fleet authority', () => {

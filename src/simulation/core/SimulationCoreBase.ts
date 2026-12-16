@@ -794,11 +794,13 @@ export class SimulationCore extends LegacySimulationCore {
       ),
     );
     this.advanceParking();
-    const generatedCrashes = this.transportation3R.generateCrashes({
+    const roadLoads = {
       seed: this.seed,
       tick: this.clock.tick,
       edgeMetrics: this.traffic.edgeMetrics,
-    });
+    };
+    this.transportation3R.advancePavement(roadLoads);
+    const generatedCrashes = this.transportation3R.generateCrashes(roadLoads);
     // After generation, which advances and prunes crash records, so a job
     // whose crash was just pruned or whose roadway was demolished is
     // cancelled this tick rather than left travelling to a gone roadway.
@@ -882,6 +884,26 @@ export class SimulationCore extends LegacySimulationCore {
       );
     }
     return facilities;
+  }
+
+  /** Road maintenance quote from the currently connected segment condition book. */
+  pavementMaintenanceAt(x: number, y: number) {
+    return this.transportation3R.pavementAt(x, y);
+  }
+
+  resurfaceRoadAt(
+    x: number,
+    y: number,
+  ): { ok: boolean; cost: number; reason?: string } {
+    const quote = this.pavementMaintenanceAt(x, y);
+    if (!quote)
+      return { ok: false, cost: 0, reason: "no connected road links" };
+    if (quote.cost === 0)
+      return { ok: false, cost: 0, reason: "no resurfacing needed" };
+    if (!this.treasury.tryDebit(quote.cost, "road resurfacing"))
+      return { ok: false, cost: quote.cost, reason: "insufficient funds" };
+    this.transportation3R.resurfacePavementAt(x, y);
+    return { ok: true, cost: quote.cost };
   }
 
   /** Player control: stop or signal control at the road intersection on cell (x, y). */
