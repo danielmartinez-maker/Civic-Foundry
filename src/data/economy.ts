@@ -385,6 +385,23 @@ export const LIFE_CYCLE_RULES = Object.freeze({
 });
 
 /**
+ * Personhood P1 derived read model tuning (spec 2026-12-15-personhood-design §5.4):
+ * stateless per-person hash draws (never a sequential stream, so lazy per-building
+ * materialisation agrees with citywide) and generated-on-read display names. The name
+ * pools are the PR #72 starter lists (origin/feature/phase-3r-personhood-core,
+ * PersonBootstrapSystem) — salvaged as pools only, never stored per person.
+ */
+export const PERSONHOOD_RULES = Object.freeze({
+  ticksPerYear: LIFE_CYCLE_RULES.cadenceTicks * LIFE_CYCLE_RULES.monthsPerYear,
+  seniorAgeCapYears: 94,
+  hashSalt: Object.freeze({ birth: 0x50e250e2, sex: 0x9e3779b9, name: 0x85ebca6b, education: 0xc2b2ae35, status: 0x27d4eb2f }),
+  namePools: Object.freeze({
+    first: Object.freeze(['Ana', 'Mateo', 'Sofia', 'Daniel', 'Lucia', 'Tomas', 'Elena', 'Marco', 'Isabel', 'Rafael', 'Camila', 'Luis', 'Maya', 'Noah', 'Aisha', 'David']),
+    last: Object.freeze(['Torres', 'Rivera', 'Chen', 'Patel', 'Johnson', 'Garcia', 'Kim', 'Nguyen', 'Martinez', 'Williams', 'Lopez', 'Singh', 'Brown', 'Hernandez', 'Wilson', 'Santos']),
+  }),
+});
+
+/**
  * Phase 8 travel demand: how household composition shapes trips, car access and
  * reduced mobility. This is a pure derivation over the household registry — no
  * new persisted state, no save version change — plus the legacy band averages

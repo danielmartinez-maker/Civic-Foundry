@@ -8,6 +8,7 @@ import {
   applySignalTimingDraft,
   curbRegulationDraftAt,
   inspectCell,
+  inspectPerson,
   renderCurbRegulationEditor,
   renderSignalTimingEditor,
   resetCurbRegulationDraft,
@@ -21,6 +22,7 @@ import { collectTransitOperations, collectTransitPanelState, TransitOperationsPa
 import { HouseholdsPeoplePanel, RealEstateFinancePanel, buildHouseholdsPeopleView, buildRealEstateFinanceView, collectHouseholdsPeople, collectRealEstateFinance, type HouseholdsPeopleView } from '../src/ui/LandHousingPanel.ts';
 import { DEVELOPMENT_FINANCE_RULES } from '../src/data/economy.ts';
 import type { TransitPassengerCohort } from '../src/simulation/transit/PassengerQueueSystem.ts';
+import { ageYearsOf } from '../src/simulation/population/PopulationSystem.ts';
 
 function flatTerrain(width = 24, height = 14): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -744,6 +746,14 @@ test('real-estate finance dashboard view-model matches a hand-computed fixture',
   assert.ok(!html.includes('No real-estate finance data yet.'));
 });
 
+test('finance dashboard does not claim an empty history when a permit lapsed', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(24, 14), startingFunds: 300_000, seed: 73 });
+  const view = collectRealEstateFinance(core);
+  const html = new RealEstateFinancePanel().render({ ...view, planning: { ...view.planning, lapsed: 1 } });
+  assert.ok(html.includes('1 lapsed'));
+  assert.ok(!html.includes('No real-estate finance data yet.'));
+});
+
 test('rendering the city dashboards through the housing dock entry points never mutates a fresh core', () => {
   // The exact read entries LandHousingUiController.renderPanel calls for the dashboards.
   const renderDashboards = (core: SimulationCore): string =>
@@ -753,6 +763,8 @@ test('rendering the city dashboards through the housing dock entry points never 
   const fresh = new SimulationCore({ terrain: flatTerrain(24, 14), startingFunds: 300_000, seed: 73 });
   const before = serializeCore(fresh);
   const html = renderDashboards(fresh);
+  assert.match(html, /<h3 class="dashboard-heading">Households &amp; People<\/h3>/);
+  assert.match(html, /<h3 class="dashboard-heading">Real estate &amp; construction finance<\/h3>/);
   assert.deepEqual(serializeCore(fresh), before, 'building and rendering both dashboards changes nothing on a fresh core');
   assert.ok(html.includes('No households yet.'), 'empty city shows the households empty state');
   assert.ok(html.includes('No real-estate finance data yet.'), 'empty city shows the finance empty state');
@@ -880,4 +892,53 @@ test('tool controller routes player mutations through SimulationCore and bulldoz
   tools.setTool('bulldoze');
   assert.equal(tools.applyCell(core, 3, 5).ok, true);
   assert.equal(core.roads.has(3, 5), false);
+});
+
+test('Personhood P1 inspector lists residents capped at 25 and a read-only person card, mutating nothing', () => {
+  const core = managedCore();
+  const building = core.buildings.occupied().find((item) => item.zone === 'residential' && core.personsInBuilding(item.id).length > 0);
+  assert.ok(building, 'fixture residential building has derived persons');
+  const residents = core.personsInBuilding(building.id);
+  const before = serializeCore(core);
+  const inspected = inspectCell(core, building.x, building.y);
+  assert.ok(inspected.lines.some((line) => line === `Residents: ${residents.length} people`), inspected.lines.join('\n'));
+  const rowPattern = /· (child|youth|adult|senior) · (student|employed|unemployed|retired)$/;
+  const rows = inspected.lines.filter((line) => rowPattern.test(line));
+  assert.equal(rows.length, Math.min(25, residents.length), 'resident rows capped at 25');
+  const first = residents[0]!;
+  const expectedFirstRow = `${first.displayName} · ${ageYearsOf(first.birthTick, core.clock.tick)} · ${first.ageGroup} · ${first.status}`;
+  assert.ok(rows.includes(expectedFirstRow), `first row ${expectedFirstRow} present`);
+  if (residents.length > 25) {
+    assert.ok(inspected.lines.some((line) => line === `and ${residents.length - 25} more`), 'overflow line names the hidden count');
+  }
+  const card = inspectPerson(core, first.id);
+  assert.equal(card.kind, 'person');
+  assert.equal(card.title, first.displayName);
+  assert.ok(card.lines.some((line) => line === `ID: ${first.id}`));
+  assert.ok(card.lines.some((line) => line === `Age: ${ageYearsOf(first.birthTick, core.clock.tick)} · ${first.ageGroup}`));
+  const housemates = residents.filter((member) => member.householdId === first.householdId);
+  const membersLine = card.lines.find((line) => line.startsWith('Household members:'));
+  assert.ok(membersLine, 'person card lists household members');
+  for (const member of housemates) assert.ok(membersLine.includes(member.displayName), `card names housemate ${member.displayName}`);
+  assert.equal(core.personAt(first.id)?.displayName, first.displayName, 'card agrees with the typed getter');
+  const unknown = inspectPerson(core, 'person:999999');
+  assert.equal(unknown.kind, 'person');
+  assert.ok(unknown.lines.some((line) => line.startsWith('Unknown person:')), 'unknown persons report instead of throwing');
+  assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
+});
+
+test('Personhood P1 inspector on a pre-sync core shows no residents instead of throwing', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 100_000, seed: 3 });
+  core.buildRoad(Array.from({ length: 18 }, (_, i) => ({ x: i + 2, y: 8 })), 'collector');
+  core.buildings.restore([
+    { id: 'building:home', lotId: 'lot:home', x: 6, y: 7, zone: 'residential', definitionId: 'residential_fixture', status: 'occupied', constructionStartedTick: 0, completionTick: 0 },
+  ]);
+  core.population.restore(10);
+  const before = serializeCore(core);
+  const inspected = inspectCell(core, 6, 7);
+  assert.equal(inspected.kind, 'building');
+  assert.ok(!inspected.lines.some((line) => line.startsWith('Residents:')), 'no placements/cohorts yet, so no residents lines');
+  assert.deepEqual(core.personsInBuilding('building:home'), []);
+  assert.deepEqual(core.personReadModel().persons, [], 'pre-sync read model is empty, not an apportionment error');
+  assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
 });

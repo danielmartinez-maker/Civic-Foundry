@@ -322,7 +322,7 @@ export class HouseholdsPeoplePanel {
       ['Life events since founding', `${integer(view.lifeCycle.births)} born · ${integer(view.lifeCycle.deaths)} died · ${number(view.lifeCycle.cameOfAge)} came of age · ${number(view.lifeCycle.graduations)} graduated · ${number(view.lifeCycle.retirements)} retired · ${number(view.lifeCycle.leftHome)} left home`],
     );
     const empty = !(view.households > 0);
-    return `<div class="dashboard-heading">Households &amp; People</div>${empty ? '<p class="dashboard-empty">No households yet.</p>' : ''}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
+    return `<h3 class="dashboard-heading">Households &amp; People</h3>${empty ? '<p class="dashboard-empty">No households yet.</p>' : ''}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
   }
 }
 
@@ -525,10 +525,17 @@ export class RealEstateFinancePanel {
         : 'None registered'],
     );
     const empty = development.activeProjects === 0 && development.admitted === 0 && development.completed === 0
+      && development.cancelled === 0 && development.delayTicks === 0
+      && development.deferredForContractors === 0 && development.refusedFinancing === 0 && development.refusedEquity === 0
       && development.constructionLoans === 0 && development.constructionDebt === 0
       && view.developers.count === 0 && mortgages.activeLoans === 0 && mortgages.originated === 0
+      && mortgages.outstanding === 0 && mortgages.originatedVolume === 0 && mortgages.cashPurchases === 0
+      && mortgages.interestPaid === 0 && mortgages.principalRepaid === 0 && mortgages.prepaid === 0
+      && INCOME_BANDS.every((band) => mortgages.rejectedApplications[band] === 0)
       && markets.comparables === 0 && markets.leasesSigned === 0 && markets.homesSold === 0
-      && view.planning.applications === 0;
-    return `<div class="dashboard-heading">Real estate &amp; construction finance</div>${empty ? '<p class="dashboard-empty">No real-estate finance data yet.</p>' : ''}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
+      && markets.rentCollected === 0 && markets.saleVolume === 0
+      && view.planning.applications === 0 && view.planning.started === 0 && view.planning.lapsed === 0
+      && view.planning.variances === 0 && view.planning.financingFailed === 0;
+    return `<h3 class="dashboard-heading">Real estate &amp; construction finance</h3>${empty ? '<p class="dashboard-empty">No real-estate finance data yet.</p>' : ''}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
   }
 }
