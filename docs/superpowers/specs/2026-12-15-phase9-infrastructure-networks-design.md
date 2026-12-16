@@ -7,6 +7,9 @@ Design proposal, docs only. Written 2026-12-15 against `origin/main` HEAD
 `docs/phase9-spec-and-plan`. No production code or tests are changed by this
 document. The first-slice implementation plan is
 `docs/superpowers/plans/2026-12-15-phase9-1-water-supply.md`.
+Slice 9.1 (water supply) was subsequently implemented and ships as Save V26
+(`0.26.0-water-supply`, migrating from V25); slices 9.2–9.5 remain design
+only.
 
 Sources, all verified against the base HEAD:
 
