@@ -128,6 +128,8 @@ Later tuning is likely to cover office firms for the catalogued service sectors 
 - Save V21 migrates with no life events counted.
 - Travel demand (8.x): household composition drives trips, car access and reduced mobility as a pure derivation over the registry — no new persisted state and no save version change. Workers commute and seniors do not, families and single parents generate escort and school-run shopping trips, car ownership varies by household type within each income band, and reduced mobility follows age. Band averages at the legacy household mix (55/85/95% car ownership, 6% reduced mobility, flat shopping rate) are reproduced exactly, so cities at that mix — and the frozen V7 oracle — travel exactly as before. Demographics now drive travel demand.
 
+- Personhood salvage inventory (historical Personhood branches inventoried against Save V26 and Phase 8 authorities): [`2026-12-15-personhood-salvage-inventory.md`](../superpowers/specs/2026-12-15-personhood-salvage-inventory.md).
+
 Still to come, from the Phase 8 design:
 
 - household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
