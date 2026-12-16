@@ -42,8 +42,14 @@ export function evaluateHardwareProfile(inputs = {}) {
       : null;
 
   let webgl2 = "unknown";
-  if (status === "enabled" || status === "enabled_on") {
+  if (
+    ["enabled", "enabled_on", "enabled_force", "enabled_force_on"].includes(
+      status,
+    )
+  ) {
     webgl2 = "accelerated";
+  } else if (status === "enabled_readback") {
+    webgl2 = "accelerated-reduced";
   } else if (
     typeof status === "string" &&
     /software|disabled|unavailable|blocked/i.test(status)
@@ -68,6 +74,8 @@ export function evaluateHardwareProfile(inputs = {}) {
     reasons.push("Hardware WebGL2 acceleration could not be confirmed");
   if (webgl2 === "software-or-disabled")
     reasons.push("WebGL2 is unavailable, disabled, or software-rendered");
+  if (webgl2 === "accelerated-reduced")
+    reasons.push("WebGL2 uses a reduced-performance readback path");
 
   const belowBaseline =
     (memoryGiB !== null && totalMemoryBytes < BASELINE_RAM_GIB * GIB) ||
@@ -79,7 +87,8 @@ export function evaluateHardwareProfile(inputs = {}) {
     : memoryGiB === null || cpuCount === null || webgl2 === "unknown"
       ? "unverified"
       : totalMemoryBytes >= RECOMMENDED_RAM_GIB * GIB &&
-          cpuCount >= RECOMMENDED_LOGICAL_CPUS
+          cpuCount >= RECOMMENDED_LOGICAL_CPUS &&
+          webgl2 === "accelerated"
         ? "recommended"
         : "baseline";
 

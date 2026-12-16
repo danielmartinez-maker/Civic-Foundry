@@ -135,3 +135,37 @@ test("a machine narrowly below baseline is not rounded up to the baseline displa
   assert.ok(report.memoryGiB !== null && report.memoryGiB < 8);
   assert.match(formatHardwareAdvisory(report), /7\.9 GiB/);
 });
+
+test("all documented accelerated Electron WebGL2 statuses are recognized", () => {
+  for (const status of [
+    "enabled",
+    "enabled_on",
+    "enabled_force",
+    "enabled_force_on",
+  ]) {
+    const result = evaluateHardwareProfile({
+      totalMemoryBytes: 16 * GiB,
+      logicalCpuCount: 8,
+      gpuFeatureStatus: { webgl2: status },
+    });
+    assert.equal(result.webgl2, "accelerated", status);
+    assert.equal(result.tier, "recommended", status);
+  }
+  const readback = evaluateHardwareProfile({
+    totalMemoryBytes: 16 * GiB,
+    logicalCpuCount: 8,
+    gpuFeatureStatus: { webgl2: "enabled_readback" },
+  });
+  assert.equal(readback.webgl2, "accelerated-reduced");
+  assert.equal(readback.tier, "baseline");
+});
+
+test("Electron defers GPU classification until the GPU information event", async () => {
+  const source = await readFile(
+    new URL("../desktop/main.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /let gpuInfoReady = false/);
+  assert.match(source, /gpuInfoReady = true/);
+  assert.match(source, /gpuInfoReady \? app\.getGPUFeatureStatus\(\) : \{\}/);
+});

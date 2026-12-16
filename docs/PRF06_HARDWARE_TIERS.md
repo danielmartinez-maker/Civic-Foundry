@@ -15,8 +15,8 @@ The numbers are **provisional planning reference points**, not empirically certi
 
 ## Behavior and authority
 
-- `desktop/hardware-tiers.mjs` evaluates OS-reported memory and logical CPU count alongside Electron's read-only WebGL2 acceleration status. Invalid/missing readings produce **unverified**, never a false recommended result. Software/disabled WebGL2 or a deficient numeric reading produces **below-baseline**.
-- `desktop/main.mjs` reads `node:os` and `app.getGPUFeatureStatus()` after Electron is ready, then refreshes on `gpu-info-update`. This is host-side diagnostics, not a new game-state owner.
+- `desktop/hardware-tiers.mjs` evaluates OS-reported memory and logical CPU count alongside Electron's read-only WebGL2 acceleration status. Invalid/missing readings produce **unverified**, never a false recommended result. Software/disabled WebGL2 or a deficient numeric reading produces **below-baseline**. All documented accelerated statuses are recognized; the reduced-performance `enabled_readback` path is capped at **baseline**, never recommended.
+- `desktop/main.mjs` reads `node:os` after Electron is ready but defers `app.getGPUFeatureStatus()` until the first `gpu-info-update`, as required by Electron's API contract. Subsequent events refresh the advisory. This is host-side diagnostics, not a new game-state owner.
 - The structured profile is printed as `CIVIC_FOUNDRY_HARDWARE_PROFILE {...}` in the Electron host log for reproducible support diagnostics. No device identifiers, serial numbers, installed application lists or external telemetry are collected.
 - Only below-baseline or unverified profiles display a small nonmodal, accessible advisory. It uses text content instead of HTML injection, has a keyboard-accessible **Dismiss** control, and stays dismissed for that window. When an unknown GPU status later resolves to a qualifying profile, the advisory disappears. The game remains playable; no modal warning, forced exit, additional dependency, IPC bridge or persistent setting is introduced.
 

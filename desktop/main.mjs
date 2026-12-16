@@ -82,11 +82,11 @@ function runSmoke(window) {
 }
 
 /** Read-only host diagnostics; never gate startup or expose Node APIs to the page. */
-function refreshHardwareAdvisory(window) {
+function refreshHardwareAdvisory(window, gpuInfoReady) {
   if (window.isDestroyed()) return;
   let gpuFeatureStatus = {};
   try {
-    gpuFeatureStatus = app.getGPUFeatureStatus();
+    gpuFeatureStatus = gpuInfoReady ? app.getGPUFeatureStatus() : {};
   } catch {
     // GPU diagnostics can be unavailable during early initialization.
   }
@@ -121,12 +121,14 @@ function createWindow() {
 
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
-  window.webContents.once("did-finish-load", () =>
-    refreshHardwareAdvisory(window),
-  );
+  let gpuInfoReady = false;
+  const showHardwareProfile = () =>
+    refreshHardwareAdvisory(window, gpuInfoReady);
+  window.webContents.once("did-finish-load", showHardwareProfile);
   const onGpuInfoUpdate = () => {
+    gpuInfoReady = true;
     if (!window.isDestroyed() && !window.webContents.isLoadingMainFrame()) {
-      refreshHardwareAdvisory(window);
+      showHardwareProfile();
     }
   };
   app.on("gpu-info-update", onGpuInfoUpdate);
