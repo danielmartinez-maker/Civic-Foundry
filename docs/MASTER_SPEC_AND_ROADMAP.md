@@ -44,7 +44,7 @@ Each row is independently editable. Scope is a short description or actual owned
 
 | KRN-01 | AVAILABLE | - | - | - | - | Stable entity identifiers; save version allocation | - |
 | KRN-02 | CLAIMED | 86548 | ChatGPT-GPT-6 | 2026-12-16T16:45:03.436Z | feature/krn-02-86548-bounded-journal-rng-audit | Bounded deterministic event retention and RNG continuity audit; src/simulation/kernel/DomainEventJournal.ts, src/simulation/kernel/RandomStreamRegistry.ts, tests/kernel-command-event.test.ts, tests/kernel-core-integration.test.ts, docs/KRN02_RNG_JOURNAL.md, docs/MASTER_SPEC_AND_ROADMAP.md; no persisted state, save migration, dependencies or new TS files | - |
-| KRN-03 | AVAILABLE | - | - | - | - | cross-domain atomicity; adversarial save corpus | - |
+| KRN-03 | CLAIMED | 64455 | Zonko | 2026-12-16T16:18:23Z | fix/krn-03-64455-atomic-save-rejection | Current-save adversarial corpus and atomic failed-load continuation through existing hydration; own tests/save-v9-adversarial.test.ts and dedicated fixtures/smoke, no save schema change | - |
 | KRN-04 | AVAILABLE | - | - | - | - | long-horizon replay; fault recovery | - |
 | WLD-01 | AVAILABLE | - | - | - | - | Large regional maps; terrain sculpting | - |
 | WLD-02 | AVAILABLE | - | - | - | - | geological resources; realistic watersheds | - |
@@ -261,11 +261,11 @@ Each row is independently editable. Scope is a short description or actual owned
 | UX-07 | AVAILABLE | - | - | - | - | tutorials; localization-ready layouts | - |
 | GAM-01 | AVAILABLE | - | - | - | - | Sandbox, campaign, historical scenarios, challenges, mayoral terms, achievement conditions, difficulty presets, onboarding, objective feedback, failure/recovery, save slots, scenario progression | - |
 | PRF-01 | CLAIMED | 56873 | ChatGPT-GPT-6 | 2026-12-16T16:29:23.366Z | feature/prf-01-56873-benchmark-fixtures | CPU seeded scenario benchmark, camera replay GPU/frame diagnostics; scripts/benchmark-simulation.mjs, tests/kernel-simulation.test.ts, tests/perf/camera_replay.py, tests/perf/README.md, docs/PERFORMANCE_BENCHMARKS.md, roadmap; no save/state changes | - |
-| PRF-02 | AVAILABLE | - | - | - | - | memory and save budgets; spatial indexes | - |
+| PRF-02 | CLAIMED | 81873 | ChatGPT-GPT-6 | 2026-12-16T16:41:42.531Z | feature/prf-02-81873-memory-spatial-budgets | Read-only reproducible memory/save-size and spatial index workload budgets; scripts/perf/memory-save-budgets.mjs, tests/perf-budget.test.mjs, docs/PERFORMANCE_BUDGETS.md, docs/MASTER_SPEC_AND_ROADMAP.md; no state/save changes or TS files | - |
 | PRF-03 | AVAILABLE | - | - | - | - | incremental recompute; parallel read-only jobs | - |
 | PRF-04 | CLAIMED | 89587 | ChatGPT-GPT-6 | 2026-12-16T16:30:57.189Z | feature/prf-04-89587-deterministic-soak | Deterministic reduction invariants and long-horizon replay/soak harness; scripts/repository/deterministic-soak.mjs, tests/kernel-random-invariant-snapshot.test.ts, docs/PRF04_SOAK.md, roadmap; no save or simulation ownership changes | - |
 | PRF-05 | AVAILABLE | - | - | - | - | crash recovery; regression dashboards | - |
-| PRF-06 | AVAILABLE | - | - | - | - | minimum hardware tiers | - |
+| PRF-06 | CLAIMED | 36786 | ChatGPT-GPT-6 | 2026-12-16T16:39:53.110Z | feature/prf-06-36786-hardware-tiers | Desktop-only minimum hardware/profile advisory; desktop/hardware-tiers.mjs, desktop/main.mjs, tests/build_script.test.ts, docs/PRF06_HARDWARE_TIERS.md, docs/TEST_MATRIX.md, docs/MASTER_SPEC_AND_ROADMAP.md; no gameplay/save authority or dependencies | - |
 | REL-01 | AVAILABLE | - | - | - | - | Installer/update channel; signing | - |
 | REL-02 | AVAILABLE | - | - | - | - | crash reporting opt-in; offline mode | - |
 | REL-03 | AVAILABLE | - | - | - | - | save backups; localization | - |
