@@ -5,7 +5,11 @@ import type {
 import type { ServiceVehicleSystem } from "../simulation/services/ServiceVehicleSystem.ts";
 import type { ServiceDispatchSystem } from "../simulation/services/ServiceDispatchSystem.ts";
 import type { FirmAccountsSystem } from "../simulation/economy/EconomyScheduler.ts";
-import type { RealEstateRegistry } from "../simulation/development/PropertyMarketSystem.ts";
+import type {
+  RealEstateRegistry,
+  PropertyMarketSystem,
+  PropertyMarkets,
+} from "../simulation/development/PropertyMarketSystem.ts";
 import type {
   HouseholdRegistry,
   PopulationSystem,
@@ -747,6 +751,73 @@ export function hashRealEstate(core: RealEstateReference) {
   const sections = {
     owners: hashJson(projection.owners),
     ledger: hashJson(projection.ledger),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type PropertyMarketsReference = Readonly<{
+  propertyMarket: PropertyMarketSystem;
+  propertyMarkets: PropertyMarkets;
+}>;
+
+function normalizePropertyMarkets(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    const dollars = [
+      "reservationValue",
+      "price",
+      "landValue",
+      "improvementValue",
+    ].includes(key);
+    if (!dollars && !Number.isSafeInteger(value))
+      throw new Error("property markets " + key + " must be a safe integer");
+    const result = quantize(value, dollars ? 2 : 0, "property markets " + key);
+    if (!Number.isSafeInteger(result))
+      throw new Error("property markets " + key + " must be a safe integer");
+    return result;
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizePropertyMarkets(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((name) => [name, normalizePropertyMarkets(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached property holdings and ordered transaction and comparable histories. */
+export function projectPropertyMarkets(core: PropertyMarketsReference) {
+  const property = core.propertyMarket.snapshot();
+  const markets = core.propertyMarkets.snapshot();
+  const projection = {
+    property: {
+      ...property,
+      holdings: [...property.holdings].sort((a, b) =>
+        a.parcelId < b.parcelId ? -1 : a.parcelId > b.parcelId ? 1 : 0,
+      ),
+      transactions: property.transactions.map((transaction) => ({
+        ...transaction,
+        parcelIds: [...transaction.parcelIds].sort(),
+      })),
+    },
+    markets: {
+      ...markets,
+      listings: [...markets.listings].sort((a, b) =>
+        a.buildingId < b.buildingId ? -1 : a.buildingId > b.buildingId ? 1 : 0,
+      ),
+    },
+  };
+  return normalizePropertyMarkets(projection) as typeof projection;
+}
+
+export function hashPropertyMarkets(core: PropertyMarketsReference) {
+  const projection = projectPropertyMarkets(core);
+  const sections = {
+    property: hashJson(projection.property),
+    markets: hashJson(projection.markets),
   };
   return { version: 1 as const, value: hashJson(projection), sections };
 }

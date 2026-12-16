@@ -2211,3 +2211,108 @@ test("real estate projection rejects fractional and unsafe ledger cents", async 
     assert.throws(() => projectRealEstate({ realEstate }), /safe integer/);
   }
 });
+
+test("property market projection sorts holdings and converts dollar values to cents", async () => {
+  const { PropertyMarketSystem, PropertyMarkets } =
+    await import("../src/simulation/development/PropertyMarketSystem.ts");
+  const { projectPropertyMarkets } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const propertyMarket = new PropertyMarketSystem([
+    { parcelId: "z", ownerId: "seller", reservationValue: 12.345 },
+    { parcelId: "a", ownerId: "seller", reservationValue: 7.5 },
+  ]);
+  const propertyMarkets = new PropertyMarkets();
+  propertyMarket.transact({
+    tick: 1,
+    parcelIds: ["z", "a"],
+    buyerId: "buyer",
+    sellerId: "seller",
+    purpose: "sale",
+    price: 21.25,
+    landValue: 20.25,
+    improvementValue: 1,
+  });
+  const projection = projectPropertyMarkets({
+    propertyMarket,
+    propertyMarkets,
+  });
+  assert.deepEqual(
+    projection.property.holdings.map((holding) => holding.parcelId),
+    ["a", "z"],
+  );
+  assert.equal(projection.property.holdings[1]?.reservationValue, 1235);
+  assert.equal(projection.property.transactions[0]?.price, 2125);
+  assert.equal(projection.markets.priceIndex, 10000);
+});
+
+test("property market fixture reproduces reference hashes before and after a sale", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { PropertyMarketSystem, PropertyMarkets } =
+    await import("../src/simulation/development/PropertyMarketSystem.ts");
+  const { hashPropertyMarkets, projectPropertyMarkets } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const propertyMarket = new PropertyMarketSystem();
+  const propertyMarkets = new PropertyMarkets();
+  const inputs = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-propertymarkets/inputs.json", import.meta.url),
+      "utf8",
+    ),
+  ) as Record<
+    string,
+    {
+      property: ReturnType<typeof propertyMarket.snapshot>;
+      markets: ReturnType<typeof propertyMarkets.snapshot>;
+    }
+  >;
+  const hashes = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-propertymarkets/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  for (const name of ["initial", "afterSale"]) {
+    const input = inputs[name];
+    assert.ok(input);
+    propertyMarket.restore(input.property);
+    propertyMarkets.restore(input.markets);
+    const hash = hashPropertyMarkets({ propertyMarket, propertyMarkets });
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries({ value: hash.value, ...hash.sections }).map(
+          ([key, value]) => [key, value.toString()],
+        ),
+      ),
+      hashes[name],
+    );
+  }
+  assert.equal(
+    projectPropertyMarkets({ propertyMarket, propertyMarkets }).markets
+      .comparables.length,
+    1,
+  );
+  const snapshot = propertyMarkets.snapshot();
+  propertyMarkets.snapshot = () => ({ ...snapshot, saleVolume: 1.5 });
+  assert.throws(
+    () => projectPropertyMarkets({ propertyMarket, propertyMarkets }),
+    /safe integer/,
+  );
+});
+
+test("property market projection rejects cents outside the safe integer range", async () => {
+  const { PropertyMarketSystem, PropertyMarkets } =
+    await import("../src/simulation/development/PropertyMarketSystem.ts");
+  const { projectPropertyMarkets } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const propertyMarket = new PropertyMarketSystem([
+    { parcelId: "p", ownerId: "seller", reservationValue: 90071992547409.92 },
+  ]);
+  assert.throws(
+    () =>
+      projectPropertyMarkets({
+        propertyMarket,
+        propertyMarkets: new PropertyMarkets(),
+      }),
+    /safe integer/,
+  );
+});
