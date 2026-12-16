@@ -5,6 +5,7 @@ import type {
 import type { ServiceVehicleSystem } from "../simulation/services/ServiceVehicleSystem.ts";
 import type { ServiceDispatchSystem } from "../simulation/services/ServiceDispatchSystem.ts";
 import type { FirmAccountsSystem } from "../simulation/economy/EconomyScheduler.ts";
+import type { RealEstateRegistry } from "../simulation/development/PropertyMarketSystem.ts";
 import type {
   HouseholdRegistry,
   PopulationSystem,
@@ -47,6 +48,7 @@ export type ProjectionDomain =
   | "households"
   | "population"
   | "economy"
+  | "realestate"
   | "services";
 
 export class ShadowSimulationRunner {
@@ -121,6 +123,9 @@ export class ShadowSimulationRunner {
           break;
         case "economy":
           input = core.firmAccounts.snapshot();
+          break;
+        case "realestate":
+          input = core.realEstate.snapshot();
           break;
         case "services": {
           const institutions = core.civicInstitutions.snapshot();
@@ -686,6 +691,62 @@ export function hashHouseholds(core: HouseholdsReference) {
     households: hashJson(projection.households),
     people: hashJson(projection.people),
     lifeCycle: hashJson(projection.lifeCycle),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type RealEstateReference = Readonly<{ realEstate: RealEstateRegistry }>;
+
+function normalizeRealEstate(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value))
+      throw new Error("real estate " + key + " must be a safe integer");
+    return value === 0 ? 0 : value;
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeRealEstate(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((name) => [name, normalizeRealEstate(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached owner registry and its monetary ledger, in integer cents. */
+export function projectRealEstate(core: RealEstateReference) {
+  const snapshot = core.realEstate.snapshot();
+  const owners = [...snapshot.owners].sort((a, b) =>
+    a.ownerId < b.ownerId ? -1 : a.ownerId > b.ownerId ? 1 : 0,
+  );
+  const {
+    balances,
+    lastPostedTransaction,
+    transfers,
+    transferVolume,
+    transferTaxes,
+  } = snapshot;
+  const projection = {
+    owners,
+    ledger: {
+      balances,
+      lastPostedTransaction,
+      transfers,
+      transferVolume,
+      transferTaxes,
+    },
+  };
+  return normalizeRealEstate(projection) as typeof projection;
+}
+
+export function hashRealEstate(core: RealEstateReference) {
+  const projection = projectRealEstate(core);
+  const sections = {
+    owners: hashJson(projection.owners),
+    ledger: hashJson(projection.ledger),
   };
   return { version: 1 as const, value: hashJson(projection), sections };
 }
