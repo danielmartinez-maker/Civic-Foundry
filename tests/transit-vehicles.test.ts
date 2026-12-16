@@ -164,3 +164,86 @@ test('road deletion fails a surface run safely without stale load',()=>{
  for(let tick=15;tick<30;tick++) ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);
  assert.ok(ops.snapshotLine(s.line).failedRuns>=1); assert.equal(Object.keys(vehicles.edgeLoads()).length,0);
 });
+
+function timedConnection(receiverLead: number, transferWeight = 7, localWeight = 0) {
+  const s = setup();
+  const feeder = s.network.createLine('bus', 'Feeder');
+  const receiver = s.line;
+  const hub = s.network.placeStop('surface_stop', 5, 1, s.treasury).id;
+  assert.ok(hub);
+  assert.ok(s.network.setLineStops(receiver, [s.b, hub]).ok);
+  assert.ok(s.network.setLineStops(feeder, [s.a, hub]).ok);
+  for (const line of [receiver, feeder]) {
+    assert.equal(s.network.setHeadway(line, 600), 600);
+    s.network.setEnabled(line, true);
+  }
+  s.network.setFare(receiver, 4);
+  s.network.setFare(feeder, 2);
+  const vehicles = new TransitVehicleSystem();
+  const fleet = new TransitFleetSystem();
+  const ops = new TransitOperationsSystem();
+  ops.setFleetPolicy(fleet);
+  ops.setFleetLimit(receiver, 1);
+  ops.setFleetLimit(feeder, 1);
+  ops.applyEnabledTransition(receiver, true, 0);
+  ops.applyEnabledTransition(feeder, true, receiverLead);
+  assert.ok(s.queues.enqueue(s.a, feeder, 'forward', {
+    ...cohort('transfer-riders', feeder, s.a, hub, transferWeight),
+    transferLegs: [{ lineId: receiver, directionKey: 'reverse', boardingStopId: hub, alightingStopId: s.b }],
+  }));
+  if (localWeight > 0) assert.ok(s.queues.enqueue(
+    hub, receiver, 'reverse', cohort('local-riders', receiver, hub, s.b, localWeight, 'reverse'),
+  ));
+  const receiverAt = () => vehicles.listVehicles().find(v => v.lineId === receiver);
+  let receiverServiceTick: number | undefined;
+  let feederServiceTick: number | undefined;
+  for (let tick = 0; tick < 120; tick++) {
+    ops.step(tick, s.network, vehicles, s.queues, s.graph, s.path, e => e.freeFlowTicks);
+    const vehicle = receiverAt();
+    if (vehicle?.directionKey === 'reverse') receiverServiceTick ??= tick;
+    if ((ops.peekLine(feeder).boardings > 0) && !vehicles.listVehicles().some(
+      v => v.lineId === feeder && v.onboard.length > 0,
+    )) feederServiceTick ??= tick;
+    const finished = ops.peekLine(receiver).completedPassengerWeight;
+    const onboard = vehicles.listVehicles().flatMap(v => v.onboard).reduce((sum, r) => sum + r.travelerWeight, 0);
+    assert.equal(finished + onboard + s.queues.totalWaitingWeight(), transferWeight + localWeight, 'each rider is in exactly one location each tick');
+  }
+  assert.ok(receiverServiceTick !== undefined && feederServiceTick !== undefined);
+  assert.equal(feederServiceTick - receiverServiceTick, receiverLead, 'fixture sends both symmetric routes to the hub at exact phases');
+  assert.equal(ops.peekLine(feeder).boardings, transferWeight);
+  assert.equal(ops.peekLine(feeder).fareRevenue, transferWeight * 2, 'feeder charges exactly once');
+  assert.equal(ops.peekLine(feeder).completedPassengerWeight, 0, 'transfer does not prematurely complete the trip');
+  return { receiver, ops, fleet, waiting: s.queues.waitingWeight(hub, receiver, 'reverse'), vehicleState: vehicles.snapshotState(), queues: s.queues.snapshot() };
+}
+
+test('MOB-06: later vehicle IDs can transfer into a concurrently arriving vehicle', () => {
+  const { receiver, ops, waiting } = timedConnection(0);
+  assert.equal(waiting, 0, 'all same-tick arrivals alight before any new boarding');
+  assert.equal(ops.peekLine(receiver).completedPassengerWeight, 7);
+  assert.equal(ops.peekLine(receiver).fareRevenue, 28);
+});
+
+test('MOB-06: connections succeed on the last dwell tick and at departure, but not after departure', () => {
+  for (const lead of [5, 6, 7]) {
+    const { receiver, ops, waiting } = timedConnection(lead);
+    const caught = lead <= 6 ? 7 : 0;
+    assert.equal(waiting, 7 - caught, `connection phase ${lead}`);
+    assert.equal(ops.peekLine(receiver).boardings, caught);
+    assert.equal(ops.peekLine(receiver).completedPassengerWeight, caught);
+    assert.equal(ops.peekLine(receiver).fareRevenue, caught * 4);
+  }
+});
+
+test('MOB-06: dwell transfer boarding shares real capacity, respects FIFO, and counts misses once', () => {
+  const a = timedConnection(6, 12, 55);
+  const replay = timedConnection(6, 12, 55);
+  assert.equal(a.waiting, 7, '55 earlier local riders and five transfers fill the bus');
+  assert.equal(a.ops.peekLine(a.receiver).boardings, 60);
+  assert.equal(a.ops.peekLine(a.receiver).completedPassengerWeight, 60);
+  assert.equal(a.ops.peekLine(a.receiver).fareRevenue, 240);
+  assert.equal(a.fleet.peekLineView(a.receiver).leftBehindWeight, 7, 'overflow is counted once when the doors close');
+  assert.deepEqual(a.ops.snapshotState(), replay.ops.snapshotState());
+  assert.deepEqual(a.fleet.snapshot(), replay.fleet.snapshot());
+  assert.deepEqual(a.queues, replay.queues);
+  assert.deepEqual(a.vehicleState, replay.vehicleState);
+});

@@ -198,6 +198,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 
 ## Transit operations panel
 
+The MOB-06 tests in `tests/transit-vehicles.test.ts`, `tests/transit-integration.test.ts` and `tests/transit-presentation.test.ts` cover same-tick alighting/boarding with an earlier receiving vehicle ID, transfers before/at/after door closure, a 60-seat FIFO split, one charge per leg, replay, and save continuation across an open dwell. The depot and line dispatch views must agree about their booked slot and oldest pending slot; inspections do not alter saves. The stop only shows boarding windows from live, enabled vehicles with doors open. After building, `python tests/smoke/mob06_transfer_window_smoke.py` exercises the map and keyboard inspector paths in Chromium at 1600×1000 and 1024×650. Existing route repair, stop/line removal, early/late headway holding and full-vehicle conservation fixtures cover the adjacent failure paths.
+
 `tests/presentation-contract.test.ts` covers the read-only Transit Operations board in the Transit dock:
 
 - `collectTransitOperations` mirrors the authoritative getters: per line, mode/enabled/stops from the network, fleet in service/ready/maintenance and mean condition, dispatched/missed/failed runs and boardings and fare revenue/operating cost (with derived net) from operations, on-time share and bunching from the fleet view, and waiting weight grouped from the passenger-queue snapshot (the line's three busiest stops, ties by stop id);
