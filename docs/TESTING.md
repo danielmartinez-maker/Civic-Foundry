@@ -244,7 +244,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 
 - whole births and deaths happen, and households still match housing;
 - the panel shows life events;
-- Save V22 round-trips and continues identically;
+- Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
 - V20 migration invents no events.
 
 ## Save V20 and Phase 8 household acceptance
@@ -256,13 +256,15 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - leaving residents take a proportional share of every household, and arrivals blend savings;
 - households emptied by housing leave;
 - households short of money draw savings down, borrow, then repay;
+- settling a month (`settleMonth`, via `settleHouseholds` on the live core) moves only registry savings/debt: the property-ledger snapshot and the treasury balance are unchanged (F7 — household money is registry-local shadow money, never posted);
 - snapshots round-trip and forged ones are rejected.
 
 `tests/economy-integration.test.ts` checks the live city:
 
 - households follow housing every tick, and the panel and inspector show them;
-- Save V20 round-trips and continues identically;
-- V19 migration forms households from the placed residents.
+- Save V24 (the current envelope, carrying the V20 households field) round-trips and continues identically;
+- V19 migration forms households from the placed residents;
+- the Phase 8 performance budget (F6): deterministic wrapper counters over 1,000 ticks — reconcile calls passing the identity skip, the cohort ceiling (≤ 7 per placement key, ≤ 42 per building) and the cohort/placement sort input sizes — with no wall-clock assertion (see the Phase 8 section of `tests/kernel-performance-evidence.md`).
 
 ## Save V19 and 7R redevelopment acceptance
 

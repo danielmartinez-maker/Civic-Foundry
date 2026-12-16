@@ -2073,3 +2073,131 @@ import { serializeCoreV20 } from '../src/save/save.ts';
     assert.throws(()=>hydrateCore(forged),/householdLifeCycle must be an object/);
   });
 }
+
+// ---- Phase 8 performance budget (audit follow-up F6): deterministic counters
+// only, observed through test-side wrappers on the public household-registry
+// methods. No wall-clock assertion (elapsedMs is logged, informational only);
+// see the Phase 8 section of tests/kernel-performance-evidence.md.
+{
+  test('Phase 8 household performance budget: reconcile identity skip, cohort ceiling and sort inputs over 1,000 ticks', () => {
+    const core = buildBoundaryConnectedMixedUseCity();
+    const counts = {
+      reconcile: 0,
+      identitySkip: 0,
+      effective: 0,
+      settleMonth: 0,
+      lifeCycleMonth: 0,
+      lifeCycleWithChanges: 0,
+      people: 0,
+      summary: 0,
+    };
+    // Largest sort input observed at each wrapped entry point: every one of
+    // settleMonth, lifeCycleMonth, people, summary and an effective reconcile
+    // sorts the cohort keys (reconcile also sorts the placement keys), so the
+    // cohort count at entry is that pass's sort input size.
+    const sortInputs = { reconcileCohorts: 0, reconcilePlacements: 0, settleMonth: 0, lifeCycleMonth: 0, people: 0, summary: 0 };
+    const cohortsNow = () => core.households.snapshot().cohorts.length;
+    const originalReconcile = core.households.reconcile.bind(core.households);
+    let lastAllocations: unknown = null;
+    core.households.reconcile = (allocations) => {
+      counts.reconcile++;
+      // The registry itself skips when handed the identical array it last
+      // reconciled with (allocationsView replaces the array, never edits it),
+      // so a repeat reference here is exactly a pass through that skip.
+      if (allocations === lastAllocations) counts.identitySkip++;
+      else counts.effective++;
+      lastAllocations = allocations;
+      sortInputs.reconcileCohorts = Math.max(sortInputs.reconcileCohorts, cohortsNow());
+      sortInputs.reconcilePlacements = Math.max(sortInputs.reconcilePlacements, allocations.length);
+      return originalReconcile(allocations);
+    };
+    const originalSettleMonth = core.households.settleMonth.bind(core.households);
+    core.households.settleMonth = (input) => {
+      counts.settleMonth++;
+      sortInputs.settleMonth = Math.max(sortInputs.settleMonth, cohortsNow());
+      return originalSettleMonth(input);
+    };
+    const originalLifeCycleMonth = core.households.lifeCycleMonth.bind(core.households);
+    core.households.lifeCycleMonth = (tick, room) => {
+      counts.lifeCycleMonth++;
+      sortInputs.lifeCycleMonth = Math.max(sortInputs.lifeCycleMonth, cohortsNow());
+      const changes = originalLifeCycleMonth(tick, room);
+      if (changes.length > 0) counts.lifeCycleWithChanges++;
+      return changes;
+    };
+    const originalPeople = core.households.people.bind(core.households);
+    core.households.people = () => {
+      counts.people++;
+      sortInputs.people = Math.max(sortInputs.people, cohortsNow());
+      return originalPeople();
+    };
+    const originalSummary = core.households.summary.bind(core.households);
+    core.households.summary = (employmentRate, carOwnership) => {
+      counts.summary++;
+      sortInputs.summary = Math.max(sortInputs.summary, cohortsNow());
+      return originalSummary(employmentRate, carOwnership);
+    };
+
+    const started = performance.now();
+    core.step(1000);
+    const elapsedMs = performance.now() - started;
+    const tickCounts = { ...counts };
+
+    const allocations = core.housingRelocation.allocationsView();
+    const placementKeys = new Set(allocations.map((item) => `${item.buildingId}|${item.band}|${item.tenure}`)).size;
+    const buildings = new Set(allocations.map((item) => item.buildingId)).size;
+    const cohorts = cohortsNow();
+
+    // Exact deterministic counts for this seed and window: one registry
+    // reconcile per tick, monthly settle/life-cycle/people passes every 50
+    // ticks, and no summary call from the tick loop itself.
+    assert.deepEqual(tickCounts, {
+      reconcile: 1000,
+      identitySkip: 979,
+      effective: 21,
+      settleMonth: 20,
+      lifeCycleMonth: 20,
+      lifeCycleWithChanges: 0,
+      people: 20,
+      summary: 0,
+    });
+    assert.equal(tickCounts.identitySkip + tickCounts.effective, tickCounts.reconcile);
+    assert.ok(tickCounts.effective <= 1000, 'effective reconciles cannot exceed ticks plus life-cycle write-backs');
+
+    // Cohort ceiling: at most one cohort per household type per placement
+    // key (7 types), i.e. at most 42 cohorts per placed building.
+    assert.equal(placementKeys, 6);
+    assert.equal(buildings, 1);
+    assert.equal(cohorts, 42);
+    assert.ok(cohorts <= 7 * placementKeys, `cohorts (${cohorts}) exceed 7 per placement key (${placementKeys})`);
+    assert.ok(cohorts <= 42 * buildings, `cohorts (${cohorts}) exceed 42 per building (${buildings})`);
+
+    // Sort inputs: no pass ever sorts more cohort keys than the cohort
+    // ceiling, and no reconcile sorts more placement keys than were placed.
+    for (const [name, size] of Object.entries(sortInputs)) {
+      assert.ok(size <= 7 * placementKeys, `${name} sort input (${size}) exceeds the cohort ceiling`);
+    }
+    assert.equal(sortInputs.reconcileCohorts, 42);
+    assert.equal(sortInputs.settleMonth, 42);
+    assert.equal(sortInputs.lifeCycleMonth, 42);
+    assert.equal(sortInputs.people, 42);
+    assert.ok(sortInputs.reconcilePlacements <= placementKeys, 'reconcile placement sort input exceeds placed keys');
+
+    // Summary never runs inside the tick loop; one explicit call sorts the
+    // cohorts live at that moment.
+    core.peopleSummary();
+    assert.equal(counts.summary, 1);
+    assert.equal(sortInputs.summary, cohorts);
+
+    console.log('# PHASE8_HOUSEHOLD_BUDGET', JSON.stringify({
+      seed: 77,
+      ticks: 1000,
+      placementKeys,
+      buildings,
+      cohorts,
+      counts: tickCounts,
+      sortInputs,
+      elapsedMs: Number(elapsedMs.toFixed(2)),
+    }));
+  });
+}

@@ -116,7 +116,7 @@ Later tuning is likely to cover office firms for the catalogued service sectors 
 ### 8 — Households & People
 **In progress.** The first slice is implemented in the live core:
 
-- Households (8.1): residents live in weighted household cohorts: young singles, singles, couples, families, single parents, single seniors and senior couples, in each income band's own mix. Households follow the housing system's placements every tick, so their members always equal the housed residents. People are derived by age group, education and activity (school, work, looking for work, retired), and households keep cars by income. Each month households earn, pay living and housing costs, and save or borrow.
+- Households (8.1): residents live in weighted household cohorts: young singles, singles, couples, families, single parents, single seniors and senior couples, in each income band's own mix. Households follow the housing system's placements every tick, so their members always equal the housed residents — the residents the housing system actually placed; anyone it could not place (the unplaced) is in no cohort, so members can be fewer than the aggregate population. People are derived by age group, education and activity (school, work, looking for work, retired), and households keep cars by income. Each month households earn, pay living and housing costs, and save or borrow.
 - Save V20 forms households from the placed residents when it migrates an older save.
 - Life cycle (8.2): each month young singles come of age, singles and couples retire, and grown children leave home to form young households. Couples and singles have children, and seniors die. Births and deaths happen in whole people and only where a home has room, and housing and the population change with them. Graduations are counted. The panel shows life events.
 - Save V21 migrates with no life events counted.
@@ -124,7 +124,8 @@ Later tuning is likely to cover office firms for the catalogued service sectors 
 Still to come, from the Phase 8 design:
 
 - household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
-- demographics driving housing, labor, service and travel demand.
+- demographics driving housing, labor, service and travel demand;
+- posting household savings and debt to the property ledger: household money is currently registry-local shadow balances, never posted to the ledger or the treasury (see Save V20 in `docs/ARCHITECTURE.md`), so it cannot yet drive ledger-backed demand.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for per-street curb regulation.
 
