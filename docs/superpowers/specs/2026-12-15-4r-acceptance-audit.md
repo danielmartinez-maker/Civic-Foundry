@@ -132,3 +132,21 @@ Doc/code number disagreements found (details in §1/§3):
   (a) count civic staff in employment statistics (`EmploymentSystem` + `SimulationCoreBase.ts:668`
   pool hand-off); (b) graduation/attainment tracking; (c) per-facility operating budget /
   queue / catchment records if master 4R.1 (`...master-design.md:560-563`) is taken literally.
+
+## Resolution addendum (2026-12-15, branch `fix/4r-audit-followups`)
+
+Most P1 items had already landed on current main (Save V24) before this branch; each was
+re-verified there (`service-core-integration` + `audit-hardening` 57/57 and `save-v9` 37/37
+passing) and is recorded resolved below rather than reimplemented. No save version changed.
+
+| Finding | Outcome | Commits |
+|---|---|---|
+| F1 (P1, stale V11 labels) | Resolved earlier: save button title and Saved/Loaded flashes derive the version from the save object; docs point at `serializeCore` as the authority with V11 as a carried layer | `a2ff46a5` (PR #168) |
+| F2 (P1, kernel invariant) | Resolved earlier: `civic-institutions-consistent` registered live-only, pure `validateCivicInstitutions` validator, per-rule rejection tests. Two deliberate non-bounds documented in `docs/ARCHITECTURE.md`: occupied beds are not bounded by staffed beds (patients stay until release tick; overstaffing can exceed physical beds) and enrollment is not bounded by current classrooms (stale-evaluation fix `d1516a79`; ARCHITECTURE wording corrected on this branch) | `c0670efc`, `d1516a79` (PR #174); docs `12deb232` |
+| F3 (P1, exact numbers) | Resolved earlier: +3 commuter hire from staff 0 on one shift, fleet 39 vs 40 exact counts for fleets 1/2/3, `recentWaitTicks=120` ⇒ factor exactly 0.5, FCFS by arrival tick across waiting groups, 240-tick departure boundary | `75e35690` (PR #169), `daf3c6db`, `0cb25ba7` (PR #173) |
+| F4 (P1, live wiring) | Resolved earlier: completed `medical_response` job raises clinic `waitingPatients` by exactly 1 on a zero-resident core; twin schools at equal enrollment/effectiveness show the crowded twin's live education ratio at exactly 3/4 | `fd5a31b5` (PR #183) |
+| F5 (P1, save corruption) | Resolved earlier: forged current-envelope cases (unknown/duplicate record, condition 101, fractional staff, landfill 150001, waste/healthcare records on wrong departments, waits >240, string/null numerics) each throw with the live core unchanged; live restore atomicity pinned | `746d2e51` (PR #183) |
+| F6 (P2, performance budget) | View-cache budget resolved earlier (`27fd2e34`, PR #187). Checkpoint-capture half closed on this branch: capture copies one civic record per facility, computes no derived views over 100 captures, restore returns the snapshot exactly; bound + dated timing baseline recorded in `tests/kernel-performance-evidence.md` | `27fd2e34`; `9538e0c5` |
+| F7 (P2, build/smoke) | Smoke updated on this branch (`6592de7f`): stale `Save V4`/`PHASE IV` labels replaced with version-derived assertions (phase6 pattern), hospital placed via `service-hospital`, inspector staffing/bottleneck lines asserted. **Still unverified by execution**: no Python/Chromium on the working machine (same gap as §2); needs one run on a Python+Chromium host, which also covers the `npm run build` check | `6592de7f` |
+| F8 (P2, semantics) | Decisions taken and documented in the roadmap 4R entry: odd fleet loses `floor(fleet/2)` so a clinic keeps its ambulance (`0cb25ba7`); school capacity is 32 per staffed classroom (160 at full staffing for 120 design seats) with 24 design seats per classroom; new facilities open with a half-strength crew; garbage trucks are exempt from base recovery and keep the legacy loading model (pinned by test and stated in the roadmap on this branch, the only F8 item still open at branch start) | `20ea9b2f`, `0cb25ba7`; `9538e0c5` |
+| F9 (P3, master gaps) | Skipped by design: separate future slices, already disclosed as roadmap known gaps (civic staff in employment statistics, graduation/attainment, literal per-facility budget/queue/catchment). No behaviour invented for them here | — |

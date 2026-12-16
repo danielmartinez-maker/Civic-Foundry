@@ -64,6 +64,30 @@ export class TransitVehicleSystem {
     return result;
   }
 
+  /**
+   * Road-change route repair, run synchronously when a road is demolished
+   * through the core API instead of waiting for the next tick's step: a save
+   * taken between ticks validates every road edge a vehicle names, so a run
+   * must not keep naming a demolished edge until the next operations step.
+   * Repairs run in sorted vehicle order. A moving run whose remaining road
+   * edges name a demolished edge fails exactly as step() would fail it at
+   * this tick — same passenger recovery and `run_failed` event. A run
+   * naming only already-traversed edges keeps its trip with the traversed
+   * prefix pruned. Dwell and metro runs name no road edges and are
+   * untouched. Callers must apply the returned events as step()'s are
+   * applied (operations counters, fleet release).
+   */
+  repairRoutesAfterRoadChange(graph: TransportationGraph, network: TransitNetworkSystem, queues: PassengerQueueSystem, tick: number): TransitVehicleEvent[] {
+    const events: TransitVehicleEvent[] = [];
+    for (const v of [...this.vehicles.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+      if (!v.roadEdgeIds.some((id) => !graph.getEdge(id))) continue;
+      const remainingMissing = v.currentRoadEdgeIndex >= v.roadEdgeIds.length || v.roadEdgeIds.slice(v.currentRoadEdgeIndex).some((id) => !graph.getEdge(id));
+      if (remainingMissing) { this.fail(v, network.getLine(v.lineId), queues, tick, events); continue; }
+      v.roadEdgeIds = v.roadEdgeIds.slice(v.currentRoadEdgeIndex); v.currentRoadEdgeIndex = 0;
+    }
+    return events;
+  }
+
   step(tick: number, network: TransitNetworkSystem, queues: PassengerQueueSystem, graph: TransportationGraph, pathfinding: PathfindingSystem, roadTravelTime: (edge: TransportationEdge) => number, stopHook?: TransitStopHook): TransitVehicleEvent[] {
     const events: TransitVehicleEvent[] = [];
     for (const v of [...this.vehicles.values()].sort((a,b)=>a.id.localeCompare(b.id))) {

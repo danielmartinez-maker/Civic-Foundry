@@ -209,7 +209,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - in the live core the first assigned crash responder's destination is the crash anchor, never a building access node;
 - a responder arriving at the roadway shortens the crash to arrival plus scene service time, with the exact seeded ticks pinned (dispatch 10, arrival 27, scene 17, crash end 44 against an unstopped 60, call completion 59);
 - demolishing the crash roadway after dispatch cancels the job, resolves its incident, ends the crash, and returns the vehicle home idle; demolishing the anchor cell settles the same cancellation synchronously in the `bulldozeAt` call itself, so an immediate save reloads; a pruned crash record cancels its live job at the next tick, and demolishing the roadway while the responder is servicing recalls it home; demolishing a road behind a *returning* responder (police and fire vehicles both covered) repairs its routes without cancelling the serviced job, so the immediate save reloads and continues identically, and demolishing the anchor road itself while returning likewise loads (the present crash record is still compared, only anchor presence is excused);
-- known pre-existing limitation (not covered by the demolition tests above): legacy `TrafficSystem` vehicles are not route-repaired when a road is demolished, so bulldozing a road under traffic and saving before the next tick can still fail to load on stale traffic edge ids (`invalid traffic edge reference`); the synchronous repair covers service vehicles only;
+- bulldozing a road under traffic, transit or freight settles the named vehicles in the bulldoze call itself, so an immediate save reloads and continues identically — the former known limitation (legacy `TrafficSystem` vehicles kept dead edge ids until the next tick, so saving in between failed with `invalid traffic edge reference`) is now closed for service, legacy traffic, surface transit and freight vehicles: `tests/traffic-simulation.test.ts` pins the queued-vehicle outcome equivalence with the next traffic step, the traversed-edge prune behind a moving vehicle, and both core save -> load -> continue continuations (demolished edge ahead of the vehicle, and demolished road already traversed behind it); `tests/transit-vehicles.test.ts` and `tests/transit-integration.test.ts` pin the transit equivalent (passenger requeue, traversed prune, failed-run counting, fleet-unit release, and the core continuation); `tests/economy-freight-vehicles.test.ts` and `tests/save-v6.test.ts` pin the freight equivalent (`needs-replan` for an edge demolished ahead, `failed` at the origin, traversed prune still delivering, and the core continuation with cargo cancelled and the order waiting);
 - `shortenIncident` never extends a crash (a later end is a no-op) and clamps an end at or before the start to `startTick + 1`; a failed tick rolls the whole authoritative state back, including crash-responder jobs and incidents with their roadway targets;
 - a recalled ambulance reaching home does not admit a patient for its cancelled job (only a job marked completed admits), while a genuinely completed medical response still hands exactly one patient to intake;
 - a mid-response V23 save round-trips deep-equal and continues identically to the unsaved run after load;
@@ -244,7 +244,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 
 - whole births and deaths happen, and households still match housing;
 - the panel shows life events;
-- Save V22 round-trips and continues identically;
+- Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
 - V20 migration invents no events;
 - forged household saves (a cohort in a nonexistent building, tripled cohort weight, empty cohorts over housed residents, 10^15 births) are rejected through `hydrateCore` with the live core untouched, while a genuine save taken after months of life cycle round-trips and continues identically.
 
@@ -257,15 +257,18 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - leaving residents take a proportional share of every household, and arrivals blend savings;
 - households emptied by housing leave;
 - households short of money draw savings down, borrow, then repay;
+- settling a month (`settleMonth`, via `settleHouseholds` on the live core) moves only registry savings/debt: the property-ledger snapshot and the treasury balance are unchanged (F7 — household money is registry-local shadow money, never posted);
 - snapshots round-trip and forged ones are rejected;
 - the pure household-housing validator passes matching state and rejects offsetting cross-building mismatches, empty cohorts over housed residents, cohorts referencing no placement, and housed-plus-unplaced disagreement with the population.
 
 `tests/economy-integration.test.ts` checks the live city:
 
 - households follow housing every tick, and the panel and inspector show them;
-- Save V20 round-trips and continues identically;
+- Save V24 (the current envelope, carrying the V20 households field) round-trips and continues identically;
 - V19 migration forms households from the placed residents;
-- the `households-match-housing` invariant validates households per building against placements, plus housed plus unplaced against the population, every 50 ticks on the live core.
+- the `households-match-housing` invariant validates households per building against placements, plus housed plus unplaced against the population, every 50 ticks on the live core;
+- immediately after an outside-tick housing mutation (bulldozing a residential building, executing a site assembly), a save still loads and continues identically, because the mutation reconciles households synchronously;
+- the Phase 8 performance budget (F6): deterministic wrapper counters over 1,000 ticks — reconcile calls passing the identity skip, the cohort ceiling (≤ 7 per placement key, ≤ 42 per building) and the cohort/placement sort input sizes — with no wall-clock assertion (see the Phase 8 section of `tests/kernel-performance-evidence.md`).
 
 ## Save V19 and 7R redevelopment acceptance
 
@@ -313,7 +316,7 @@ Four existing live tests now allow for planning time before construction:
 - a full lender sends later loans elsewhere, and no lender exceeds its exposure;
 - a boom escalates hard costs and stretches only the finance schedule — the pro forma's `scheduleTicks` is `constructionTicks + delayTicks` and the finance project's completion is the commitment's completion tick plus `delayTicks`, while physical completion stays at the award's completion tick — crews run out and later awards are deferred, and crews free up at the finance completion tick;
 - projects settle as completed or cancelled in the tick their commitment is released or cancelled, repaying exactly their posted balances;
-- forged books are rejected;
+- forged books are rejected, including a snapshot whose overlapping projects exceed a contractor's crews at a start tick or whose summed loans exceed a lender's exposure limit, while disjoint projects admitted after earlier ones complete restore fine;
 - every live award has a pro forma, and the inspector and housing panel show the pipeline;
 - Save V17 round-trips and continues identically, V16 migrates without inventing pro formas, and the V7 oracle has no finance book.
 
@@ -334,7 +337,7 @@ Four existing live tests now allow for planning time before construction:
   - payments amortize the loan, and a loan is fully repaid at the end of its term;
   - departing owners pay off the newest loans;
   - the ledger stays at zero cents;
-- forged loans are rejected;
+- forged loans are rejected, including a payment below the first month's interest on principal, which would negative-amortize in service;
 - a live city finances or pays cash for every home sale, the inspector and housing panel show loans and owner costs, Save V16 round-trips and continues identically, and V15 migrates owners debt-free.
 
 ## Save V15 and 7R markets acceptance
@@ -414,9 +417,10 @@ Tests in `tests/service-core-integration.test.ts` cover the 4R acceptance criter
 - walk-in patients arrive in proportion to residents;
 - school seats need teachers, and crowded classes lower teaching quality;
 - with one free unit the most severe call is dispatched first;
-- time on scene scales with severity and crew strength, and a unit restocks at base for its recovery time before it can be booked again, including across a save;
+- time on scene scales with severity and crew strength, and an emergency unit restocks at base for its recovery time before it can be booked again, including across a save, while garbage units are exempt from recovery and return to service at once;
 - each waste facility processes only its own intake at its staffed rate; recycling diverts 60% and hauls its residue to a landfill with room; a full landfill transfers its intake to another depot;
-- the `civic-institutions-consistent` kernel invariant is registered on the live core only (every 25-tick shift) and passes while services operate, and forged `civicInstitutions` saves are rejected in the current head envelope with live restores atomic on failure.
+- the `civic-institutions-consistent` kernel invariant is registered on the live core only (every 25-tick shift) and passes while services operate, and forged `civicInstitutions` saves are rejected in the current head envelope with live restores atomic on failure;
+- deterministic 4R performance budgets (no wall-clock assertions): derived views are cached between shifts and recomputed at most once per facility per shift, and transaction-checkpoint capture copies one civic record per facility while computing no derived views and restoring them exactly — recorded in `tests/kernel-performance-evidence.md`.
 
 `tests/compound-mutation-rollback.test.ts` forces a failure late in a staffing-shift tick and requires the whole V11 save, including `transportation3R` and `civicInstitutions`, to roll back.
 

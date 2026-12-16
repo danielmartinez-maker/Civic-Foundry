@@ -55,6 +55,40 @@ test('BRT absorbs less congestion delay than ordinary bus',()=>{
  assert.ok(or.snapshotLine(brt.line).delayTicks<ob.snapshotLine(bus.line).delayTicks);
 });
 
+function parseRoadEdge(edgeId:string):readonly [{x:number,y:number},{x:number,y:number}]|null{const m=/^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(edgeId);return m?[{x:Number(m[1]),y:Number(m[2])},{x:Number(m[3]),y:Number(m[4])}]:null;}
+
+test('synchronous transit route repair fails a moving run naming a demolished edge and requeues its passengers',()=>{
+ const s=setup('bus'); const vehicles=new TransitVehicleSystem(); const ops=new TransitOperationsSystem(); ops.setFleetLimit(s.line,1);
+ s.queues.enqueue(s.a,s.line,'forward',cohort('p1',s.line,s.a,s.b,10));
+ let tick=0; let vehicle=vehicles.listVehicles().find(v=>v.state==='moving');
+ for(;tick<100&&!vehicle;tick++){ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);vehicle=vehicles.listVehicles().find(v=>v.state==='moving'&&v.onboard.length>0);}
+ assert.ok(vehicle); const vehicleId=vehicle.id;
+ assert.ok(s.roads.remove(5,2)); s.graph.rebuildIfNeeded(s.roads);
+ const events=vehicles.repairRoutesAfterRoadChange(s.graph,s.network,s.queues,tick);
+ assert.equal(events.length,1); assert.equal(events[0]!.type,'run_failed'); assert.equal(events[0]!.vehicleId,vehicleId);
+ assert.equal(vehicles.getVehicle(vehicleId),undefined,'repair fails the run synchronously');
+ assert.equal(s.queues.waitingWeight(s.a,s.line,'forward'),10,'onboard passengers are requeued at the run stop');
+});
+
+test('synchronous transit route repair prunes only traversed edges demolished behind a moving run',()=>{
+ const s=setup('bus'); const vehicles=new TransitVehicleSystem(); const ops=new TransitOperationsSystem(); ops.setFleetLimit(s.line,1);
+ let tick=0; let vehicle=vehicles.listVehicles().find(v=>v.state==='moving'&&v.currentRoadEdgeIndex>=3);
+ for(;tick<200&&!vehicle;tick++){ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);vehicle=vehicles.listVehicles().find(v=>v.state==='moving'&&v.currentRoadEdgeIndex>=3);}
+ assert.ok(vehicle); const before=vehicle;
+ const cells=parseRoadEdge(before.roadEdgeIds[before.currentRoadEdgeIndex]!)!; const behind={x:cells[0].x-Math.sign(cells[1].x-cells[0].x),y:cells[0].y};
+ assert.ok(s.roads.remove(behind.x,behind.y)); s.graph.rebuildIfNeeded(s.roads);
+ assert.ok(before.roadEdgeIds.slice(before.currentRoadEdgeIndex).every(id=>s.graph.getEdge(id)),'fixture: only traversed edges are missing');
+ const events=vehicles.repairRoutesAfterRoadChange(s.graph,s.network,s.queues,tick);
+ assert.deepEqual(events,[],'repair does not fail a run whose remaining route is intact');
+ const repaired=vehicles.getVehicle(before.id); assert.ok(repaired);
+ assert.equal(repaired.currentRoadEdgeIndex,0);
+ assert.equal(repaired.roadEdgeIds.length,before.roadEdgeIds.length-before.currentRoadEdgeIndex);
+ assert.ok(repaired.roadEdgeIds.every(id=>s.graph.getEdge(id)),'repaired run names only live edges');
+ for(let next=tick+1;next<=tick+6;next++)ops.step(next,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);
+ assert.ok(vehicles.getVehicle(before.id),'the pruned run keeps running on its remaining edges');
+ assert.equal(ops.snapshotLine(s.line).failedRuns,0,'the pruned run is not failed by the repair');
+});
+
 test('road deletion fails a surface run safely without stale load',()=>{
  const s=setup('bus'); const vehicles=new TransitVehicleSystem(); const ops=new TransitOperationsSystem(); ops.setFleetLimit(s.line,1);
  for(let tick=0;tick<15;tick++) ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);

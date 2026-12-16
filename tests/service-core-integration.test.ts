@@ -15,6 +15,10 @@ import {
   validateCivicInstitutions,
   type CivicInstitutionsConsistencyInput,
 } from '../src/simulation/services/ServiceFacilitySystem.ts';
+import {
+  captureAuthoritativeTransactionCheckpoint,
+  restoreAuthoritativeTransactionCheckpoint,
+} from '../src/simulation/core/AuthoritativeTransactionCheckpoint.ts';
 
 function flatTerrain(width = 32, height = 18): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -428,6 +432,60 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
       elapsedMs: Number((performance.now() - started).toFixed(2)),
     }));
   });
+
+  test('4R performance budget: checkpoint capture copies civic records without computing views', () => {
+    const { core, stationId } = stationCity();
+    assert.equal(core.placeServiceFacility('clinic', 5, 7).ok, true);
+    core.civicInstitutions.syncFacilities();
+    const facilities = core.services.listFacilities();
+    assert.equal(facilities.length, 2);
+    const institutions = core.civicInstitutions;
+    const originalView = institutions.view.bind(institutions);
+    let computations = 0;
+    const seen = new Set<object>();
+    institutions.view = (facility) => {
+      const view = originalView(facility);
+      if (!seen.has(view)) {
+        seen.add(view);
+        computations++;
+      }
+      return view;
+    };
+    // Prime the view cache so capture runs against warm views.
+    for (const facility of facilities) institutions.view(facility);
+    const computationsBefore = computations;
+    // Recorded Phase 4R checkpoint budget (tests/kernel-performance-evidence.md):
+    // capture copies the persisted civic records and computes no derived
+    // views, so its civic cost is linear in the facility record count.
+    const started = performance.now();
+    const captures = 100;
+    let checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+    for (let i = 1; i < captures; i++) checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+    const elapsedMs = performance.now() - started;
+    assert.equal(computations, computationsBefore, 'checkpoint capture computes no civic views');
+    assert.deepEqual(checkpoint.civicInstitutions, institutions.snapshot());
+    assert.equal(checkpoint.civicInstitutions.facilities.length, facilities.length, 'one civic record per facility in the checkpoint');
+    assert.deepEqual(
+      checkpoint.civicInstitutions.facilities.map((record) => record.facilityId).sort(),
+      facilities.map((facility) => facility.id).sort(),
+    );
+
+    const before = institutions.snapshot();
+    institutions.restore({
+      ...before,
+      facilities: before.facilities.map((record) => (record.facilityId === stationId ? { ...record, staff: record.staff - 1 } : record)),
+    });
+    assert.notDeepEqual(institutions.snapshot(), before);
+    restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+    assert.deepEqual(institutions.snapshot(), before, 'checkpoint restore returns the civic records exactly');
+
+    console.log('# CIVIC4R_CHECKPOINT_BUDGET', JSON.stringify({
+      seed: 21,
+      facilities: facilities.length,
+      captures,
+      elapsedMs: Number(elapsedMs.toFixed(2)),
+    }));
+  });
 }
 
 // ---- 4R.2 healthcare intake and 4R.3 school classrooms.
@@ -639,6 +697,18 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.equal(restored.serviceVehicles.getVehicle(unit)!.state, 'recovering', 'recovery persists through a save');
     const readyAt = runUntil(core, completedAt + 1, () => core.serviceVehicles.getVehicle(unit)!.state === 'idle');
     assert.equal(readyAt - completedAt, core.civicInstitutions.recoveryTicks(station));
+  });
+
+  test('4R.4: garbage units are exempt from base recovery; emergency units are not', () => {
+    // Decision recorded in the 4R audit follow-up (F8): waste trucks keep the
+    // legacy loading model and return to service at once after unloading,
+    // while emergency fleets restock at base. Pin both halves.
+    const { core, stationId } = oneEngineCity(12);
+    assert.ok(core.civicInstitutions.recoveryTicks(core.services.getFacility(stationId)!) > 0, 'a fire station restocks its engines at base');
+    assert.equal(core.placeServiceFacility('landfill', 9, 7).ok, true);
+    const depot = core.services.listFacilities().find((facility) => facility.type === 'landfill')!;
+    assert.equal(depot.department, 'garbage');
+    assert.equal(core.civicInstitutions.recoveryTicks(depot), 0, 'a waste truck needs no recovery time');
   });
 
   test('4R.4: a completed medical response hands its patient to clinic intake through the live tick', () => {
