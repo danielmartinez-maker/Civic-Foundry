@@ -10,7 +10,7 @@ Keyboard shortcuts act only when a form control, button, or editable text target
 
 The OS `prefers-reduced-motion: reduce` preference removes decorative transition and animation durations, animated control displacement, and smooth scrolling. The GPU renderer already reads the same media query and disables vehicle interpolation; there is no competing preference or authoritative simulation mutation.
 
-**Automated coverage:** `tests/desktop_gpu_runtime.test.ts` checks the static accessibility contracts; `tests/smoke/phase6_smoke.py` checks hover/focus tooltips, Space-event ownership, and the reduced-motion presentation in Chromium. Run `npm run verify:fast`, `npm run verify`, then `npm run test:smoke:phase6` (or the equivalent portable smoke command listed in `package.json`).
+**Automated coverage:** `tests/desktop_gpu_runtime.test.ts` checks the static accessibility contracts; `tests/smoke/phase6_smoke.py` checks hover/focus tooltips, Space-event ownership, and the reduced-motion presentation in Chromium. Run `npm run verify:fast`, `npm run verify`, then `npm run test:smoke` or `npm run test:smoke:portable`.
 
 ## Verification commands
 
