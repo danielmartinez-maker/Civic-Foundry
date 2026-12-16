@@ -239,32 +239,51 @@ export class ServiceVehicleSystem {
     tick: number,
     intersections: IntersectionSystem,
   ): void {
-    for (const vehicle of [...this.vehicles.values()].sort((a, b) => a.id.localeCompare(b.id))) {
-      const namesMissingEdge = [...vehicle.edgeIds, ...vehicle.returnEdgeIds].some(
-        (edgeId) => !graph.getEdge(edgeId),
-      );
+    for (const vehicle of [...this.vehicles.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    )) {
+      const namesMissingEdge = [
+        ...vehicle.edgeIds,
+        ...vehicle.returnEdgeIds,
+      ].some((edgeId) => !graph.getEdge(edgeId));
       const queuedAtMissingNode =
-        vehicle.queuedNodeId !== undefined && !graph.getNode(vehicle.queuedNodeId);
+        vehicle.queuedNodeId !== undefined &&
+        !graph.getNode(vehicle.queuedNodeId);
       if (!namesMissingEdge && !queuedAtMissingNode) continue;
       intersections.removeVehicle(vehicle.id);
       delete vehicle.queuedNodeId;
       if (vehicle.state === "servicing") {
         vehicle.edgeIds = [];
         vehicle.returnEdgeIds = this.findRouteOrEmpty(
-          vehicle, graph, pathfinding, edgeCost, tick,
-          vehicle.destinationNodeId, vehicle.homeNodeId,
+          vehicle,
+          graph,
+          pathfinding,
+          edgeCost,
+          tick,
+          vehicle.destinationNodeId,
+          vehicle.homeNodeId,
         );
         continue;
       }
       if (vehicle.state === "outbound") {
         const start = vehicle.currentNodeId ?? vehicle.homeNodeId;
         vehicle.edgeIds = this.findRouteOrEmpty(
-          vehicle, graph, pathfinding, edgeCost, tick,
-          start, vehicle.destinationNodeId,
+          vehicle,
+          graph,
+          pathfinding,
+          edgeCost,
+          tick,
+          start,
+          vehicle.destinationNodeId,
         );
         vehicle.returnEdgeIds = this.findRouteOrEmpty(
-          vehicle, graph, pathfinding, edgeCost, tick,
-          vehicle.destinationNodeId, vehicle.homeNodeId,
+          vehicle,
+          graph,
+          pathfinding,
+          edgeCost,
+          tick,
+          vehicle.destinationNodeId,
+          vehicle.homeNodeId,
         );
         vehicle.currentEdgeIndex = 0;
         vehicle.edgeProgressTicks = 0;
@@ -273,8 +292,13 @@ export class ServiceVehicleSystem {
       if (vehicle.state === "returning") {
         const start = vehicle.currentNodeId ?? vehicle.homeNodeId;
         const rerouted = this.findRouteOrEmpty(
-          vehicle, graph, pathfinding, edgeCost, tick,
-          start, vehicle.homeNodeId,
+          vehicle,
+          graph,
+          pathfinding,
+          edgeCost,
+          tick,
+          start,
+          vehicle.homeNodeId,
         );
         vehicle.edgeIds = [];
         vehicle.returnEdgeIds = rerouted;
@@ -301,7 +325,8 @@ export class ServiceVehicleSystem {
     start: string | null,
     end: string | null,
   ): string[] {
-    if (!start || !end || !graph.getNode(start) || !graph.getNode(end)) return [];
+    if (!start || !end || !graph.getNode(start) || !graph.getNode(end))
+      return [];
     const route = pathfinding.findRoute(graph, start, end, {
       edgeCost: (edge) => this.edgeTravelTicks(vehicle, edge, edgeCost),
       costKey: `service-road-repair:${vehicle.vehicleType}:${Math.floor(tick / 10)}`,
