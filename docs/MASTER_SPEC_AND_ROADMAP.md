@@ -247,7 +247,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ART-03 | AVAILABLE | - | - | - | - | terrain decals; modular facade kits | - |
 | ART-04 | AVAILABLE | - | - | - | - | pedestrians; construction and emergency animations | - |
 | ART-05 | AVAILABLE | - | - | - | - | asset metadata; licenses | - |
-| ART-06 | CLAIMED | 81221 | ChatGPT-GPT-6 | 2026-12-16T16:32:27.110Z | feature/art-06-81221-automated-atlas-validation | Automated procedural atlas SVG geometry, layout, provenance and metadata validation; tools/render_isometric_atlases.py, src/rendering/assets/AssetManifestValidation.ts, tests/isometric-assets.test.ts, tests/asset_policy.test.ts, docs/art/ASSET_BIBLE.md, docs/MASTER_SPEC_AND_ROADMAP.md; no save or simulation changes | - |
+| ART-06 | IN_PROGRESS | 81221 | ChatGPT-GPT-6 | 2026-12-16T16:32:27.110Z | feature/art-06-81221-automated-atlas-validation | Automated procedural atlas SVG geometry, layout, provenance and metadata validation; tools/render_isometric_atlases.py, src/rendering/assets/AssetManifestValidation.ts, tests/isometric-assets.test.ts, tests/asset_policy.test.ts, docs/art/ASSET_BIBLE.md, docs/MASTER_SPEC_AND_ROADMAP.md; no save or simulation changes | - |
 | AUD-01 | AVAILABLE | - | - | - | - | Spatial ambience; traffic, rail, weather, construction and crowd layers | - |
 | AUD-02 | AVAILABLE | - | - | - | - | adaptive original music; audio priorities | - |
 | AUD-03 | AVAILABLE | - | - | - | - | virtualization; volume groups | - |
