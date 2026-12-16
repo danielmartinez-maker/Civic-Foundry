@@ -1939,6 +1939,35 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
   });
 
+  test("Save V23 rejects a returning pair whose forged lanes disagree with its present crash record", () => {
+    const { core, incidentId } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "returning",
+      300,
+      "crash responder should have serviced the scene and be returning",
+    );
+    const save = serializeCore(core);
+    const forged = structuredClone(save);
+    const forgedJob = forged.services.jobs.find((job) => job.id === jobId)!;
+    const forgedIncident = forged.services.incidents.find(
+      (incident) => incident.id === incidentId,
+    )!;
+    // Both copies forged identically, so pair agreement still passes; the
+    // crash record is present in the save, so the returning exemption may
+    // skip only the missing-crash and anchor-presence checks, never the
+    // comparison against the record that is there.
+    const forgedTarget = { ...forgedJob.roadwayTarget!, laneIds: ["lane:forged"] };
+    Object.assign(forgedJob, { roadwayTarget: forgedTarget });
+    Object.assign(forgedIncident, { roadwayTarget: forgedTarget });
+    assert.throws(
+      () => hydrateCore(forged),
+      /roadway mismatch with crash/,
+      "returning pair with a present crash record is still compared against it",
+    );
+  });
+
   test("Save V23 loads a returning crash response whose crash record was pruned", () => {
     const { core, incidentId, roadwayTarget } = crashTargetCity();
     const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;

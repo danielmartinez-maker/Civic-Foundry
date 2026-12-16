@@ -1420,9 +1420,10 @@ const V23_TERMINAL_JOB_STATUSES: ReadonlySet<string> = new Set([
  * only be held by a returning vehicle (the recall keeps `currentJobId`
  * while driving home) or an idle one, so a live vehicle exposes a forged
  * terminal pair and is rejected by name. A returning pair with no vehicle
- * actively serving it likewise keeps the returning exemption in the
- * runtime invariant: its crash may have ended, been pruned, or lost its
- * anchor road after the scene was serviced.
+ * actively serving it likewise keeps the runtime invariant's narrow
+ * returning exemption: a pruned (missing) crash record is skipped and the
+ * anchor cell may have been demolished, but a crash record that is
+ * present is still compared in full.
  */
 function validateV23RoadwayTargets(input: Record<string, unknown>): void {
   if (!isRecord(input.services) || !Array.isArray(input.services.incidents) || !Array.isArray(input.services.jobs))
@@ -1475,9 +1476,11 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
       throw v23Invalid(`duplicate crash responder job for ${target.crashId}`);
     activeJobByCrash.set(target.crashId, jobId);
   };
-  const validateActiveTarget = (target: V23RoadwayTarget, kind: string): void => {
+  // Compares a target against its crash record when the record is present;
+  // returns false when the record is missing (pruned) instead of throwing.
+  const validatePresentCrashTarget = (target: V23RoadwayTarget, kind: string): boolean => {
     const crash = crashesById.get(target.crashId);
-    if (!crash) throw v23Invalid(`missing incident ${target.crashId}`);
+    if (!crash) return false;
     const crashLaneIds = Array.isArray(crash.laneIds) ? [...crash.laneIds].sort() : [];
     if (
       crash.kind !== "crash" ||
@@ -1487,9 +1490,21 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
       crash.requiredResponse !== kind
     )
       throw v23Invalid(`roadway mismatch with crash ${target.crashId}`);
+    return true;
+  };
+  const validateActiveTarget = (target: V23RoadwayTarget, kind: string): void => {
+    if (!validatePresentCrashTarget(target, kind))
+      throw v23Invalid(`missing incident ${target.crashId}`);
     const anchor = V23_ANCHOR_NODE.exec(target.anchorNodeId)!;
     if (!roadCellKeys.has(`${anchor[1]},${anchor[2]}`))
       throw v23Invalid(`anchor node missing from rebuilt network for crash ${target.crashId}`);
+  };
+  // Returning pairs (no vehicle actively serving) keep only the runtime
+  // invariant's exemptions: a pruned crash record is skipped, and the
+  // anchor cell may be demolished — but a crash record that is present is
+  // still compared in full.
+  const validateReturningTarget = (target: V23RoadwayTarget, kind: string): void => {
+    validatePresentCrashTarget(target, kind);
   };
 
   // Every incident counts toward its job's claim, targeted or not: an
@@ -1525,6 +1540,7 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
     const active = !returningExempt
       && (activelyServed || incident.status === "active" || V23_ACTIVE_JOB_STATUSES.has(job.status as string));
     if (active) validateActiveTarget(target, incident.kind as string);
+    else if (returningExempt) validateReturningTarget(target, incident.kind as string);
     if (active || V23_ACTIVE_JOB_STATUSES.has(job.status as string))
       registerActiveCrash(target, incident.serviceJobId);
   }
@@ -1546,7 +1562,9 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
       );
       if (!kind) throw v23Invalid("job type cannot carry a roadway target");
       const activelyServed = typeof job.id === "string" && servingVehicleByJobId.has(job.id);
-      if (!(job.status === "returning" && !activelyServed))
+      if (job.status === "returning" && !activelyServed)
+        validateReturningTarget(target, kind);
+      else
         validateActiveTarget(target, kind);
       registerActiveCrash(target, job.id as string);
     }
