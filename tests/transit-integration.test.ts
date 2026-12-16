@@ -185,6 +185,133 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     ghost.transit.mobility.vehicles.vehicles = [];
     assert.throws(() => hydrateCore(ghost), /missing vehicle|no fleet unit/);
   });
+
+  test('5R audit F3: a genuine busy-city save still round-trips and continues identically', () => {
+    const { core, line } = liveTransitCore();
+    core.placeTransitDepot('bus_depot', 5, 4);
+    core.mobility.operations.setFleetLimit(line, 3);
+    const stops = core.transit.listStops();
+    assert.equal(core.mobility.passengers.enqueue(stops[0]!.id, line, 'forward', {
+      id: 'transit-passenger:busy1', personTripId: 'busy1', travelerWeight: 25, lineId: line, directionKey: 'forward',
+      boardingStopId: stops[0]!.id, alightingStopId: stops[1]!.id, destinationRoadNodeId: 'n:12,3',
+      enqueuedTick: core.clock.tick, transferLegs: [],
+    }), true);
+    let busy = false;
+    for (let waited = 0; waited < 300 && !busy; waited++) {
+      core.step(1);
+      busy = core.mobility.vehicles.listVehicles().some((v) => v.state === 'moving' && v.onboard.length > 0);
+    }
+    assert.ok(busy, 'fixture: a vehicle is moving with the manual cohort aboard');
+    assert.ok(core.transitFleet.listUnits().length >= 3, 'fixture: depot fleet is provisioned');
+    assert.ok(core.transitFleet.snapshot().schedules.some((s) => s.arrivals > 0), 'fixture: schedule counters have recorded arrivals');
+    const save = serializeCore(core);
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored), save);
+    core.step(240); restored.step(240);
+    assert.deepEqual(serializeCore(restored), serializeCore(core));
+  });
+
+  test('5R audit F3: forged fleet saves are rejected at hydration and leave the live core untouched', () => {
+    const { core } = liveTransitCore();
+    assert.equal(core.paintZone([{ x: 5, y: 5 }], 'residential').painted, 1, 'fixture: a zoned cell to forge onto');
+    assert.ok(core.utilities.placeFacility('power', 7, 4, core.treasury).ok, 'fixture: a utility cell to forge onto');
+    core.placeTransitDepot('bus_depot', 5, 4);
+    core.step(180);
+    for (let waited = 0; waited < 300 && !core.transitFleet.listUnits().some((u) => u.state === 'ready'); waited++) core.step(1);
+    const pristine = serializeCore(core);
+    type MutableSave = {
+      transitFleet: {
+        nextDepotId: number; nextUnitId: number;
+        depots: { id: string; x: number; y: number }[];
+        units: { id: string; mode: string; lineId: string; condition: number; state: string }[];
+        runs: { lineId: string; slotTick: number; departedTick: number }[];
+        schedules: { scheduledRuns: number; missedSlots: number; arrivals: number; onTimeArrivals: number }[];
+        lastArrivals: { key: string; tick: number }[];
+      };
+      transit: { mobility: { operations: { lines: { fleetLimit: number; dispatchedRuns: number }[] } } };
+    };
+    const fixture = pristine.transitFleet;
+    assert.ok(fixture.depots.length > 0 && fixture.units.length > 0 && fixture.runs.length > 0 && fixture.schedules.length > 0 && fixture.lastArrivals.length > 0, 'fixture: depots, units, runs, schedules and arrivals all exist to forge');
+    assert.ok(pristine.transitFleet.units.some((u) => u.state === 'ready'), 'fixture: a ready unit exists for the condition forgery');
+    const readyIndex = pristine.transitFleet.units.findIndex((u) => u.state === 'ready');
+    const forgedCases: [string, (draft: MutableSave) => void][] = [
+      ['two depots on one cell', (d) => { d.transitFleet.depots.push({ ...d.transitFleet.depots[0]!, id: 'transit-depot:99' }); d.transitFleet.nextDepotId = 100; }],
+      ['depot on a zoned cell', (d) => { d.transitFleet.depots[0]!.x = 5; d.transitFleet.depots[0]!.y = 5; }],
+      ['depot on a utility facility cell', (d) => { d.transitFleet.depots[0]!.x = 7; d.transitFleet.depots[0]!.y = 4; }],
+      ['unit with a forged mode', (d) => { d.transitFleet.units[0]!.mode = 'hovercraft'; }],
+      ['run naming a different line than its unit', (d) => { d.transitFleet.runs[0]!.lineId = 'transit-line:999'; }],
+      ['unit naming a missing line', (d) => { d.transitFleet.units[0]!.lineId = 'transit-line:999'; }],
+      ['on-time arrivals exceeding arrivals', (d) => { d.transitFleet.schedules[0]!.arrivals = 1; d.transitFleet.schedules[0]!.onTimeArrivals = 999; }],
+      ['fractional schedule counter', (d) => { d.transitFleet.schedules[0]!.scheduledRuns += 0.5; }],
+      ['missed slots exceeding scheduled runs', (d) => { d.transitFleet.schedules[0]!.missedSlots = d.transitFleet.schedules[0]!.scheduledRuns + 5; }],
+      ['duplicate arrival-history keys', (d) => { d.transitFleet.lastArrivals.push({ ...d.transitFleet.lastArrivals[0]! }); }],
+      ['fractional run slot tick', (d) => { d.transitFleet.runs[0]!.slotTick += 0.5; d.transitFleet.runs[0]!.departedTick += 0.5; }],
+      ['unit id counter reset onto live units', (d) => { d.transitFleet.nextUnitId = 1; }],
+      ['depot id counter reset onto a live depot', (d) => { d.transitFleet.nextDepotId = 1; }],
+      ['ready unit below dispatch condition', (d) => { d.transitFleet.units[readyIndex]!.condition = 10; }],
+      ['negative operations fleet limit', (d) => { d.transit.mobility.operations.lines[0]!.fleetLimit = -3; }],
+      ['fractional operations dispatch counter', (d) => { d.transit.mobility.operations.lines[0]!.dispatchedRuns += 0.5; }],
+    ];
+    for (const [name, forge] of forgedCases) {
+      const draft = structuredClone(pristine) as unknown as MutableSave;
+      forge(draft);
+      assert.throws(() => hydrateCore(draft), `${name} must be rejected`);
+    }
+    assert.deepEqual(serializeCore(core), pristine, 'rejected forgeries leave the live core exactly as it was');
+  });
+
+  test('5R audit F3: fleet restore rejects a forged mode without committing candidate state', () => {
+    const fleet = new TransitFleetSystem();
+    fleet.addDepot('bus_depot', 0, 0);
+    const before = fleet.snapshot();
+    const draft = structuredClone(before) as unknown as { nextUnitId: number; units: { id: string; depotId: string; lineId: string; mode: string; condition: number; state: string; remainingTicks: number; vehicleId: string | null; serviceStartTick: number }[] };
+    draft.units.push({ id: 'transit-unit:1', depotId: 'transit-depot:1', lineId: 'transit-line:1', mode: 'hovercraft', condition: 100, state: 'ready', remainingTicks: 0, vehicleId: null, serviceStartTick: 0 });
+    draft.nextUnitId = 2;
+    assert.throws(() => fleet.restore(draft as never), 'a hovercraft unit must be rejected');
+    assert.deepEqual(fleet.snapshot(), before);
+  });
+
+  test('5R audit F6: fleet retirement follows numeric unit order, not plain string order', () => {
+    const fleet = new TransitFleetSystem();
+    const units = Array.from({ length: 12 }, (_, i) => ({
+      id: `transit-unit:${i + 1}`, depotId: CONTRACT_DEPOT_ID, lineId: 'transit-line:1', mode: 'bus',
+      condition: 100, state: 'ready', remainingTicks: 0, vehicleId: null, serviceStartTick: 0,
+    }));
+    fleet.restore({
+      contractCapacity: 12, nextDepotId: 1, nextUnitId: 13, depots: [], units, runs: [],
+      schedules: [{
+        lineId: 'transit-line:1', pendingSlots: [], scheduledRuns: 0, missedSlots: 0, lateDepartures: 0,
+        departureLatenessTicks: 0, unitShortTicks: 0, arrivals: 0, onTimeArrivals: 0, arrivalLatenessTicks: 0,
+        bunchedArrivals: 0, holdTicks: 0, leftBehindWeight: 0, unitShortfall: 0,
+      }],
+      lastArrivals: [],
+    });
+    const line = { id: 'transit-line:1', name: '', mode: 'bus', stopIds: ['a', 'b'], headwayTicks: 20, fare: 0, enabled: true } as const;
+    fleet.prepare(0, [line], () => 10);
+    const remaining = fleet.listUnits().map((u) => Number(u.id.split(':').pop())).sort((a, b) => a - b);
+    assert.deepEqual(remaining, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'surplus retirement removes the highest numeric ids first');
+  });
+
+  test('5R audit F6: prepare stays within a generous budget at 480 units', () => {
+    const fleet = new TransitFleetSystem();
+    const units: { id: string; depotId: string; lineId: string; mode: string; condition: number; state: string; remainingTicks: number; vehicleId: string | null; serviceStartTick: number }[] = [];
+    const schedules: { lineId: string; pendingSlots: number[]; scheduledRuns: number; missedSlots: number; lateDepartures: number; departureLatenessTicks: number; unitShortTicks: number; arrivals: number; onTimeArrivals: number; arrivalLatenessTicks: number; bunchedArrivals: number; holdTicks: number; leftBehindWeight: number; unitShortfall: number }[] = [];
+    const lines: { id: string; name: string; mode: 'bus'; stopIds: string[]; headwayTicks: number; fare: number; enabled: boolean }[] = [];
+    let serial = 0;
+    for (let l = 1; l <= 40; l++) {
+      const lineId = `transit-line:${l}`;
+      lines.push({ id: lineId, name: '', mode: 'bus', stopIds: ['a', 'b'], headwayTicks: 20, fare: 0, enabled: true });
+      schedules.push({ lineId, pendingSlots: [], scheduledRuns: 0, missedSlots: 0, lateDepartures: 0, departureLatenessTicks: 0, unitShortTicks: 0, arrivals: 0, onTimeArrivals: 0, arrivalLatenessTicks: 0, bunchedArrivals: 0, holdTicks: 0, leftBehindWeight: 0, unitShortfall: 0 });
+      for (let u = 0; u < 12; u++) units.push({ id: `transit-unit:${++serial}`, depotId: CONTRACT_DEPOT_ID, lineId, mode: 'bus', condition: 100, state: 'ready', remainingTicks: 0, vehicleId: null, serviceStartTick: 0 });
+    }
+    fleet.restore({ contractCapacity: 6, nextDepotId: 1, nextUnitId: serial + 1, depots: [], units: units as never, runs: [], schedules: schedules as never, lastArrivals: [] });
+    fleet.prepare(0, lines, () => 12);
+    const start = performance.now();
+    for (let i = 0; i < 20; i++) fleet.prepare(i + 1, lines, () => 12);
+    const elapsed = performance.now() - start;
+    assert.equal(fleet.listUnits().length, 480, 'fixture: every prepare kept the full fleet');
+    assert.ok(elapsed < 1000, `20 prepare() calls at 480 units took ${elapsed.toFixed(1)}ms; budget is 1000ms with generous headroom over the code-unit comparator`);
+  });
 }
 
 // ---- 5R slice 2: active modes (5R.1), traveler utility (5R.2), left-behind passengers (5R.5).
