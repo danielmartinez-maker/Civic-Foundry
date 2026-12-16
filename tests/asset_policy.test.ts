@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 
 import { isForbiddenAssetPath } from "../scripts/check-assets.mjs";
@@ -17,4 +18,29 @@ test("raw audio assets under assets are rejected", () => {
 
 test("test fixtures are allowed", () => {
   assert.equal(isForbiddenAssetPath("tests/fixtures/sample.png"), false);
+});
+
+function validatePythonSvg(functionName: "validate_source_svg" | "validate_generated_svg", svg: string): string[] {
+  const program = [
+    "import json, sys",
+    "sys.path.insert(0, 'tools')",
+    `from render_isometric_atlases import ${functionName}`,
+    `print(json.dumps(${functionName}('terrain', sys.stdin.read())))`,
+  ].join("\n");
+  const output = execFileSync("python", ["-c", program], { input: svg, encoding: "utf8" });
+  return JSON.parse(output) as string[];
+}
+
+test("source contract rejects a wrong viewBox and executable SVG content", () => {
+  const badViewBox = '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="640" viewBox="0 0 1 1"/>';
+  assert.ok(validatePythonSvg("validate_source_svg", badViewBox).some((e) => e.includes("viewBox")));
+
+  const script = '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="640" viewBox="0 0 1024 640"><script>alert(1)</script></svg>';
+  assert.ok(validatePythonSvg("validate_source_svg", script).some((e) => e.includes("forbidden SVG element")));
+});
+
+test("generated atlas requires the full clip-bound sprite slot inventory", () => {
+  const missingFrames = '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="640" viewBox="0 0 1024 640"><defs/></svg>';
+  const errors = validatePythonSvg("validate_generated_svg", missingFrames);
+  assert.ok(errors.some((e) => e.includes("expected 80 sprite groups")), errors.join("\n"));
 });
