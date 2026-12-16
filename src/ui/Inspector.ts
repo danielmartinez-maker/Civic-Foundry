@@ -7,6 +7,8 @@ import type { CurbRegulation } from '../simulation/transportation/TransportNetwo
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
 import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from '../data/utilities.ts';
+import { buildingCoolingPowerDemand } from '../simulation/utilities/UtilitySystem.ts';
+import type { LocalHeatExposure } from '../world/foundation/WorldFoundationTypes.ts';
 import { SERVICE_DEFINITIONS } from '../data/services.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geometry.ts';
 import { ParcelInspector } from './ParcelInspector.ts';
@@ -362,6 +364,15 @@ function transitTimetableLines(
   ];
 }
 
+function localHeatLines(heat: LocalHeatExposure | null): string[] {
+  if (!heat) return [];
+  const offset = heat.landCoverOffsetC >= 0 ? "+" : "";
+  return [
+    `Season: ${heat.weather.season} · Regional air: ${heat.weather.referenceTemperatureC.toFixed(1)} °C · Surface wetness: ${Math.round(heat.weather.wetness * 100)}%`,
+    `Local air: ${heat.airTemperatureC.toFixed(1)} °C · Land cover: ${offset}${heat.landCoverOffsetC.toFixed(1)} °C · Developed: ${Math.round(heat.developedFraction * 100)}%`,
+  ];
+}
+
 export function inspectCell(core: SimulationCore, x: number, y: number): Inspection {
   const depot = core.transitFleet.getDepotAt(x, y);
   const depotView = depot ? core.transitFleet.depotView(depot.id) : undefined;
@@ -427,6 +438,8 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
   if (building) {
     const definition = BUILDING_DEFINITION_BY_ID[building.definitionId] ?? BUILDING_DEFINITIONS[building.zone];
     const service = core.utilitySnapshot.perBuilding[building.id] ?? { power: 0, water: 0 };
+    const heat = core.heatExposureAt(x, y);
+    const cooling = buildingCoolingPowerDemand(building, heat?.airTemperatureC);
     const firm = core.economyDomain.getFirmAtBuilding(building.id);
     const firmLines: string[] = [];
     const housingLines: string[] = [];
@@ -580,6 +593,10 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Residents capacity: ${definition.residentCapacity}`,
         `Jobs capacity: ${definition.jobCapacity}`,
         `Power service: ${Math.round(service.power * 100)}%`,
+        ...localHeatLines(heat),
+        ...(building.status === 'occupied' && building.zone !== 'industrial'
+          ? [`Cooling load: +${cooling.toFixed(2)} power units at current temperature (power balance updates every 10 ticks)`]
+          : []),
         `Water service: ${Math.round(service.water * 100)}%`,
         `Waste backlog: ${core.garbage.getBacklog(building.id).toFixed(1)}`,
         `Service quality: ${Math.round((core.neighborhoodSnapshot.perBuilding[building.id]?.combinedServiceQuality ?? 0) * 100)}%`,
@@ -699,7 +716,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
   return {
     kind: 'terrain',
     title: terrain.biome[0]!.toUpperCase() + terrain.biome.slice(1),
-    lines: [`Elevation: ${terrain.elevation.toFixed(2)}`, `Buildable: ${terrain.buildable ? 'yes' : 'no'}`],
+    lines: [`Elevation: ${terrain.elevation.toFixed(2)}`, `Buildable: ${terrain.buildable ? 'yes' : 'no'}`, ...localHeatLines(core.heatExposureAt(x, y))],
   };
 }
 

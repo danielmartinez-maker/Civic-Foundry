@@ -14,6 +14,32 @@ export type UtilitySnapshot = Readonly<{
   perBuilding: Readonly<Record<string, Readonly<{ power: number; water: number }>>>;
 }>;
 
+const COOLING_BALANCE_POINT_C = 24;
+const COOLING_LOAD_PER_DEGREE = 0.02;
+const MAX_COOLING_SHARE = 0.25;
+
+/** Additional power demand in the existing utility model's units, not kWh. */
+export function buildingCoolingPowerDemand(
+  building: Building,
+  temperatureC: number | undefined,
+): number {
+  if (
+    building.status !== "occupied" ||
+    building.zone === "industrial" ||
+    temperatureC === undefined ||
+    !Number.isFinite(temperatureC)
+  )
+    return 0;
+  const share = Math.min(
+    MAX_COOLING_SHARE,
+    Math.max(0, temperatureC - COOLING_BALANCE_POINT_C) *
+      COOLING_LOAD_PER_DEGREE,
+  );
+  return (
+    Math.round(definitionForBuilding(building).powerDemand * share * 100) / 100
+  );
+}
+
 const CARDINAL = [[0,-1],[1,0],[0,1],[-1,0]] as const;
 
 export type RoadComponentIndex = Readonly<{
@@ -106,7 +132,10 @@ export class UtilitySystem {
     this.nextId = Math.max(1, Math.floor(nextId));
   }
 
-  evaluate(buildings: readonly Building[]): UtilitySnapshot {
+  evaluate(
+    buildings: readonly Building[],
+    temperatureAt?: (x: number, y: number) => number | undefined,
+  ): UtilitySnapshot {
     const components = buildRoadComponentIndex(this.roads);
     const componentPower = new Map<number, number>();
     const componentWater = new Map<number, number>();
@@ -122,18 +151,22 @@ export class UtilitySystem {
     const waterAssignment = new Map<string, number>();
     const powerDemandByComponent = new Map<number, number>();
     const waterDemandByComponent = new Map<number, number>();
+    const adjustedPowerDemands = temperatureAt === undefined ? null : new Map<string, number>();
     let totalPowerDemand = 0;
     let totalWaterDemand = 0;
     for (const building of occupied) {
       const definition = definitionForBuilding(building);
-      totalPowerDemand += definition.powerDemand;
+      const additionalCooling = building.zone === 'industrial' ? 0 : buildingCoolingPowerDemand(building, temperatureAt?.(building.x, building.y));
+      const powerDemand = definition.powerDemand + additionalCooling;
+      if (additionalCooling > 0) adjustedPowerDemands?.set(building.id, powerDemand);
+      totalPowerDemand += powerDemand;
       totalWaterDemand += definition.waterDemand;
       const candidates = components.adjacentComponents(building.x, building.y);
       const powerComponent = this.bestComponent(candidates, componentPower);
       const waterComponent = this.bestComponent(candidates, componentWater);
       if (powerComponent !== undefined) {
         powerAssignment.set(building.id, powerComponent);
-        powerDemandByComponent.set(powerComponent, (powerDemandByComponent.get(powerComponent) ?? 0) + definition.powerDemand);
+        powerDemandByComponent.set(powerComponent, (powerDemandByComponent.get(powerComponent) ?? 0) + powerDemand);
       }
       if (waterComponent !== undefined) {
         waterAssignment.set(building.id, waterComponent);
@@ -153,7 +186,7 @@ export class UtilitySystem {
       const waterRatio = waterComponent === undefined ? 0 : waterDemand === 0 ? 1 : Math.min(1, (componentWater.get(waterComponent) ?? 0) / waterDemand);
       perBuilding[building.id] = { power: powerRatio, water: waterRatio };
       const definition = definitionForBuilding(building);
-      servedPower += definition.powerDemand * powerRatio;
+      servedPower += (adjustedPowerDemands?.get(building.id) ?? definition.powerDemand) * powerRatio;
       servedWater += definition.waterDemand * waterRatio;
     }
 
