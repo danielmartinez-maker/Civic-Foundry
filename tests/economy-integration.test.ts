@@ -43,7 +43,7 @@ import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.t
 import type { Firm } from '../src/simulation/economy/FirmSystem.ts';
 import type { FirmCycleFinancials } from '../src/simulation/economy/BusinessLifecycleSystem.ts';
 import { LegacySimulationCore } from '../src/simulation/core/LegacySimulationCore.ts';
-import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.ts';
+import { hydrateCore, hydrateCoreV7, serializeCore, serializeCoreV12, serializeCoreV7 } from '../src/save/save.ts';
 {
   const firm6R=(p:Partial<Firm>={}):Firm=>({id:'firm:1',buildingId:'b1',zone:'commercial',archetype:'retail_local',status:'operating',jobCapacity:8,filledJobs:8,vacancies:0,productivity:1,cashHealth:0.7,consecutiveLossCycles:0,consecutiveRecoveryCycles:0,formationTick:0,lastOperatingMargin:0,...p} as Firm);
   const cycle=(p:Partial<FirmCycleFinancials>={}):FirmCycleFinancials=>({revenue:0,inputCost:0,wageCost:14,utilityCost:3,taxCost:0,logisticsCost:1,shortagePenalty:0,operatingMargin:0,...p});
@@ -207,6 +207,77 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
      assert.equal(scheduler.snapshot().businessClosures,0,'the removal path agrees with the sync path');
      assert.equal(scheduler.snapshot().businessFormations,0);
      assert.equal(accounts.ledgerTotalCents(),0);}
+  });
+
+  test('6R.3 F3 restoring firms without an accounts policy never trips the account binding',()=>{
+    // Only operating/distressed firms need accounts: an empty ledger binds cleanly
+    // to a city whose firms are all forming or closed.
+    const accounts=new FirmAccountsSystem();
+    assert.doesNotThrow(()=>accounts.assertBoundTo([firm6R({status:'forming'}),firm6R({id:'firm:2',buildingId:'b2',status:'closed'})]));
+    assert.doesNotThrow(()=>accounts.assertBoundTo([]));
+    // The frozen V7 oracle restores operating firms with no accounts policy
+    // installed at all: its scheduler ticks (settlement skipped, closures wound
+    // up against a null policy) without ever consulting the binding — the binding
+    // is only asserted by the V13+ live hydrate, after restore/reconcile.
+    const legacyCity=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77});
+    legacyCity.buildRoad(Array.from({length:40},(_,x)=>({x,y:12})),'collector');
+    for(let x=4;x<=12;x++) legacyCity.paintZone([{x,y:11}],'residential');
+    for(let x=22;x<=27;x++) legacyCity.paintZone([{x,y:11}],'commercial');
+    for(let x=28;x<=34;x++) legacyCity.paintZone([{x,y:11}],'industrial');
+    for(const [x,y] of [[6,13],[10,13],[14,13]] as const) legacyCity.placeUtility('power',x,y);
+    for(const [x,y] of [[18,13],[22,13],[26,13]] as const) legacyCity.placeUtility('water',x,y);
+    for(const [x,y] of [[30,13],[33,13],[36,13]] as const) legacyCity.placeUtility('landfill',x,y);
+    legacyCity.step(1200);
+    assert.ok(legacyCity.economyDomain.firms.list().some(f=>f.status==='operating'||f.status==='distressed'),'the oracle city has operating firms');
+    assert.equal((legacyCity as unknown as Record<string,unknown>).firmAccounts,undefined,'the V7 oracle installs no firm accounts');
+    // Its V7 save hydrates into a live core with an empty accounts system; firms
+    // are restored, stepping opens accounts lazily at settlement, and the binding
+    // holds afterwards without ever having been consulted during the load.
+    const migrated=hydrateCoreV7(structuredClone(serializeCoreV7(legacyCity as unknown as SimulationCore)));
+    assert.ok(migrated.economyDomain.firms.list().some(f=>f.status==='operating'||f.status==='distressed'),'firms restored across the V7 load');
+    assert.equal(migrated.firmAccounts.snapshot().accounts.length,0,'no accounts before the first settlement');
+    assert.doesNotThrow(()=>migrated.step(600));
+    assert.doesNotThrow(()=>migrated.firmAccounts.assertBoundTo(migrated.economyDomain.firms.list()));
+    // A genuine early-city V24 load with no firms and no accounts hydrates strictly.
+    const early=buildBoundaryConnectedMixedUseCity(); early.step(200);
+    const restored=hydrateCore(structuredClone(serializeCore(early)));
+    assert.equal(restored.firmAccounts.snapshot().accounts.length,0);
+    assert.doesNotThrow(()=>restored.firmAccounts.assertBoundTo(restored.economyDomain.firms.list()));
+  });
+
+  test('6R.3 F4 genuine play reaches closure only through removeBuilding: rezone cannot strand a firm, bulldoze winds up exactly once',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
+    const firm=core.economyDomain.firms.list().find(f=>f.status==='operating'||f.status==='distressed')!;
+    assert.ok(firm,'the city has an operating firm');
+    const building=core.buildings.getById(firm.buildingId)!;
+    assert.ok(core.firmAccounts.view(firm),'the operating firm holds an account');
+    // paintZone refuses occupied cells, so rezoning can never strand the firm
+    // into the eligible-building sync.
+    assert.equal(core.paintZone([{x:building.x,y:building.y}],'residential').painted,0);
+    core.step(250);
+    const afterRezone=core.economyDomain.firms.get(firm.id)!;
+    if(afterRezone.status==='operating'||afterRezone.status==='distressed') assert.ok(core.firmAccounts.view(afterRezone),'still-active firm still holds its account');
+    else assert.equal(core.firmAccounts.view(afterRezone),undefined,'a lifecycle-closed firm was wound up by the lifecycle, not orphaned by the sync');
+    assert.deepEqual(afterRezone.distressReason==='building removed',false,'the sync did not close it');
+    assert.doesNotThrow(()=>core.firmAccounts.assertBoundTo(core.economyDomain.firms.list()));
+    // Bulldozing is the genuine removal path: the account winds up synchronously,
+    // before any later sync could see the firm.
+    const closuresBefore=core.economyDomain.snapshot().businessClosures;
+    const wasOpened=afterRezone.status==='operating'||afterRezone.status==='distressed';
+    const result=core.bulldozeAt(building.x,building.y);
+    assert.equal(result.ok,true); assert.equal(result.kind,'building');
+    const closed=core.economyDomain.firms.get(firm.id)!;
+    assert.equal(closed.status,'closed');
+    assert.equal(core.firmAccounts.view(closed),undefined,'bulldozed firm keeps no account');
+    assert.equal(core.firmAccounts.ledgerTotalCents(),0);
+    assert.equal(core.economyDomain.snapshot().businessClosures,closuresBefore+(wasOpened?1:0),'exactly its own closure is counted, synchronously');
+    assert.doesNotThrow(()=>core.firmAccounts.assertBoundTo(core.economyDomain.firms.list()));
+    // Stepping past further lifecycle ticks: the sync sees an already-closed firm
+    // and winds nothing up a second time.
+    core.step(500);
+    assert.equal(core.economyDomain.firms.get(firm.id)!.status,'closed');
+    assert.equal(core.firmAccounts.view(closed),undefined);
+    assert.doesNotThrow(()=>core.firmAccounts.assertBoundTo(core.economyDomain.firms.list()));
   });
 
   test('6R live economy keeps one balanced account per active firm, closes insolvent firms, and leaves the V7 oracle untouched',()=>{
