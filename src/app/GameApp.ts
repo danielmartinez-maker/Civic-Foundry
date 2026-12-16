@@ -182,6 +182,7 @@ export class GameApp {
       const help = `Open the ${label} panel. Activate again to close it.`;
       return `<button class="rail-tab" data-dock-tab="${id}" data-testid="tab-${id}" aria-controls="dock-${id}" aria-expanded="false" aria-describedby="tab-help-${id}" data-tooltip="${escapeHtml(help)}" data-tooltip-placement="right">${icon(id)}<span>${label}</span><span id="tab-help-${id}" class="sr-only">${escapeHtml(help)}</span></button>`;
     }).join('');
+    const saveTitle = formatSaveTitle(serializeCore(this.core).saveVersion);
     const meter = (id: string, label: string, glyph: string) => `<div class="meter" data-meter="${id}" title="${label}">${icon(glyph)}<span class="meter-track"><span class="meter-fill"></span></span><strong data-hud="${id}">—</strong></div>`;
     return `<div class="game-shell">
       <header class="topbar">
@@ -197,7 +198,7 @@ export class GameApp {
           <div class="meters">${meter('power', 'Power supplied', 'power')}${meter('water', 'Water supplied', 'water')}${meter('garbage', 'Waste collected', 'service-recycling')}</div>
         </div>
         <div class="clock"><div class="speed-group" role="group" aria-label="Simulation speed">${speedButtons}</div><span class="tick-readout">Tick <strong data-hud="tick">0</strong></span></div>
-        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="${escapeHtml(formatSaveTitle(serializeCore(this.core).saveVersion))}" data-tooltip-placement="below">${icon('save')}<span>Save</span><span id="save-help" class="sr-only">${escapeHtml(formatSaveTitle(serializeCore(this.core).saveVersion))}</span></button><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span><span id="load-help" class="sr-only">Load the last saved city.</span></button></div>
+        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="${escapeHtml(saveTitle)}" data-tooltip-placement="below">${icon('save')}<span>Save</span><span id="save-help" class="sr-only">${escapeHtml(saveTitle)}</span></button><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span><span id="load-help" class="sr-only">Load the last saved city.</span></button></div>
       </header>
       <main class="stage">
         <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
