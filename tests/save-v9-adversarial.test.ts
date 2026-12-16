@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { hydrateCoreV9, serializeCoreV9 } from '../src/save/saveV9.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 
@@ -103,4 +104,46 @@ test('Save V9 rejects dangling economy inventory firm references', () => {
     },
   };
   assert.throws(() => hydrateCoreV9(malformed), /invalid economy inventory firm reference/);
+});
+
+test('current save rejects early and late cross-domain faults without altering a live city', async (t) => {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 109, startingFunds: 500_000 });
+  assert.equal(core.buildRoad([{ x: 2, y: 3 }, { x: 3, y: 3 }], 'local').ok, true);
+  assert.equal(core.paintZone([{ x: 2, y: 2 }], 'residential').painted, 1);
+  assert.equal(core.placeUtility('water', 3, 4).ok, true);
+  core.step(3);
+
+  const save = serializeCore(core);
+  const pristine = JSON.stringify(save);
+  const parcel = save.urbanFabric.parcels[0];
+  assert.ok(parcel);
+  const wastewater = save.wastewater.facilities[0];
+  assert.ok(wastewater);
+  const duplicateCadastre = {
+    ...save.urbanFabric,
+    parcels: [...save.urbanFabric.parcels, parcel],
+  };
+  const danglingWater = {
+    ...save.wastewater,
+    facilities: [wastewater, { ...wastewater, facilityId: 'utility:corrupt' }],
+  };
+  const cases = [
+    { label: 'duplicate cadastre ID', corrupt: { ...save, urbanFabric: duplicateCadastre }, message: /duplicate id/ },
+    { label: 'late wastewater reference', corrupt: { ...save, wastewater: danglingWater }, message: /unknown water facility/ },
+    { label: 'both layers malformed', corrupt: { ...save, urbanFabric: duplicateCadastre, wastewater: danglingWater }, message: /duplicate id/ },
+  ];
+
+  const continuation = hydrateCore(JSON.parse(pristine));
+  for (const { label, corrupt, message } of cases) {
+    await t.test(label, () => {
+      assert.throws(() => hydrateCore(JSON.parse(JSON.stringify(corrupt))), message);
+      assert.equal(JSON.stringify(serializeCore(core)), pristine);
+      assert.equal(JSON.stringify(serializeCore(continuation)), pristine);
+    });
+  }
+  const road = [{ x: 4, y: 3 }];
+  assert.deepEqual(core.buildRoad(road, 'local'), continuation.buildRoad(road, 'local'));
+  core.step(5);
+  continuation.step(5);
+  assert.deepEqual(serializeCore(core), serializeCore(continuation));
 });

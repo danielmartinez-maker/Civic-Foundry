@@ -44,7 +44,7 @@ Each row is independently editable. Scope is a short description or actual owned
 
 | KRN-01 | AVAILABLE | - | - | - | - | Stable entity identifiers; save version allocation | - |
 | KRN-02 | AVAILABLE | - | - | - | - | RNG persistence audit; bounded event journal | - |
-| KRN-03 | CLAIMED | 64455 | Zonko | 2026-12-16T16:18:23Z | fix/krn-03-64455-atomic-save-rejection | Current-save adversarial corpus and atomic failed-load continuation through existing hydration; own tests/save-v9-adversarial.test.ts and dedicated fixtures/smoke, no save schema change | - |
+| KRN-03 | REVIEW | 64455 | Zonko | 2026-12-16T16:49:24Z | fix/krn-03-64455-atomic-save-rejection | Current-save adversarial corpus and atomic failed-load continuation through existing hydration; own tests/save-v9-adversarial.test.ts and dedicated fixtures/smoke, no save schema change | Current corpus 9 passed; verify:fast 1219 passed, 1 native addon skipped; build and dedicated Chromium failed-load/recovery smoke passed; no save version change |
 | KRN-04 | AVAILABLE | - | - | - | - | long-horizon replay; fault recovery | - |
 | WLD-01 | AVAILABLE | - | - | - | - | Large regional maps; terrain sculpting | - |
 | WLD-02 | AVAILABLE | - | - | - | - | geological resources; realistic watersheds | - |
