@@ -1,12 +1,14 @@
 import type { GameApp } from '../app/GameApp.ts';
 import { mapLandHousingOverlay, type LandHousingOverlayMode } from '../rendering/LandHousingOverlayLayer.ts';
 import { DevelopmentPolicyPanel } from './DevelopmentPolicyPanel.ts';
-import { LandHousingPanel } from './LandHousingPanel.ts';
+import { LandHousingPanel, HouseholdsPeoplePanel, RealEstateFinancePanel, buildHouseholdsPeopleView, buildRealEstateFinanceView } from './LandHousingPanel.ts';
 
 const EXISTING_OVERLAY_SELECTORS = ['#overlay', '#service-overlay', '#transit-overlay', '#economy-overlay', '#urban-fabric-overlay'] as const;
 
 export class LandHousingUiController {
   private readonly panel: HTMLElement;
+  private readonly peoplePanel: HTMLElement;
+  private readonly financePanel: HTMLElement;
   private readonly policyHost: HTMLElement;
   private readonly select: HTMLSelectElement;
   private readonly overlayCanvas: HTMLCanvasElement;
@@ -14,6 +16,8 @@ export class LandHousingUiController {
   private readonly worldCanvas: HTMLCanvasElement;
   private readonly legend: HTMLElement;
   private readonly panelRenderer = new LandHousingPanel();
+  private readonly peopleRenderer = new HouseholdsPeoplePanel();
+  private readonly financeRenderer = new RealEstateFinancePanel();
   private readonly policyRenderer = new DevelopmentPolicyPanel();
   private mode: LandHousingOverlayMode = 'none';
   private synchronizing = false;
@@ -37,8 +41,12 @@ export class LandHousingUiController {
     layersHost.append(row);
     const housingHost = this.required<HTMLElement>('[data-dock-host="housing"]');
     housingHost.innerHTML = `<div data-testid="land-housing-panel" class="economy-summary"></div>
+      <div data-testid="households-people-panel" class="economy-summary"></div>
+      <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
       <div data-policy-host></div>`;
     this.panel = this.required('[data-testid="land-housing-panel"]');
+    this.peoplePanel = this.required('[data-testid="households-people-panel"]');
+    this.financePanel = this.required('[data-testid="real-estate-finance-panel"]');
     this.policyHost = this.required('[data-policy-host]');
     this.select = this.required<HTMLSelectElement>('[data-testid="land-housing-overlay"]');
     this.legend = this.required('#overlay-legend');
@@ -83,6 +91,27 @@ export class LandHousingUiController {
       { ...this.app.core.realEstate.summary(), units: this.app.core.residentialUnitStock(), owners: this.app.core.realEstate.kindCounts(), markets: this.app.core.propertyMarkets.summary(), mortgages: this.app.core.mortgages.summary(), development: this.app.core.developmentFinance.summary(this.app.core.clock.tick), planning: this.app.core.planning.summary(this.app.core.clock.tick), redevelopment: this.app.core.redevelopmentSafeguards.summary() },
       this.app.core.peopleSummary(),
     );
+    const core = this.app.core;
+    const tick = core.clock.tick;
+    this.peoplePanel.innerHTML = this.peopleRenderer.render(buildHouseholdsPeopleView({
+      people: core.peopleSummary(),
+      cohorts: core.households.snapshot().cohorts,
+      unplacedResidents: core.housingChoiceSnapshot.unplacedResidents,
+    }));
+    this.financePanel.innerHTML = this.financeRenderer.render(buildRealEstateFinanceView({
+      tick,
+      development: core.developmentFinance.summary(tick),
+      projects: core.developmentFinance.snapshot().projects,
+      lenderExposure: core.developmentFinance.lenderExposure(),
+      crewsInUseByContractor: core.developmentFinance.crewsInUse(tick),
+      constructionDebt: core.developmentFinance.outstandingCents() / 100,
+      mortgages: core.mortgages.summary(),
+      markets: core.propertyMarkets.summary(),
+      planning: core.planning.summary(tick),
+      developers: core.realEstate.snapshot().owners
+        .filter((owner) => owner.kind === 'developer')
+        .map((owner) => ({ cashCents: owner.cash, debtCents: owner.debt, constructionDebtCents: owner.constructionDebtCents })),
+    }));
   }
 
   renderOverlay(): void {
