@@ -337,3 +337,35 @@ Three isolated runs of the 100-pass loop (advance + snapshot per pass on the fix
 | 2 | 12.83 |
 | 3 | 11.42 |
 | Median | 11.49 |
+
+## Phase 9.2 — Wastewater performance budget
+
+Recorded 2026-12-15. Scenario: the budget fixture in `tests/core-city-loop.test.ts` ("wastewater pass performance budget") — a 100×100 flat grid with one 100-cell road row, 80 occupied residential cottages on the row's frontage, and 3 placed water facilities on the same road component (450 units of treatment per pass). Each pass is fed a water pass delivering 5 units to every building, so return inflow is `floor(5 × 4/5) = 4` per building = 320 units/pass, all treated in steady surplus. Direct `WastewaterSystem.advance` calls are timed/measured, so fixture setup is off the budget.
+
+As with 9.1, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts (`diagnostics()` passes and component-index builds). The road-component index is cached by `(roads.geometryRevision, utilities.facilityRevision)`, the same key as water supply, so steady-state passes rebuild zero times in this system. The test pins this for two pass counts (10 and 100) on fresh systems.
+
+### Asserted bounds
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| `componentIndexBuilds` over 10 steady passes (snapshot after each) | 1 | exactly 1 |
+| `componentIndexBuilds` over 100 steady passes (snapshot after each) | 1 | exactly 1, independent of pass count |
+| `passes` | 10 / 100 | exactly the pass count |
+| `componentIndexBuilds` after one road extension + 1 pass | 2 | exactly 2 (one rebuild) |
+| Treated per pass | 320 | exactly inflow (closed-form surplus expectation) |
+| `snapshot()` between passes | 0 builds added | exactly 0; cost is O(facilities) |
+
+Known gaps: per-pass building/facility scans are O(buildings + facilities) by construction but carry no separate counter — the treated-total and pass-count assertions pin the work that ran, and the index-build counter pins the topology work that did not. Checkpoint capture cost for wastewater pending queues is one record per facility (the snapshot), budgeted by the same O(facilities) row as 4R/9.1.
+
+### Local timing baseline (informational only, not asserted)
+
+Three isolated runs of the 100-pass loop (advance + snapshot per pass on the fixture above) on 2026-12-15 (Windows workstation, Node v24.23.0), measured with a scratch script reproducing the fixture (not committed):
+
+| Run | 100 passes (ms) |
+| --- | --- |
+| 1 | 120.18 |
+| 2 | 121.05 |
+| 3 | 65.81 |
+| Median | 120.18 |
+
+The wastewater pass is roughly an order of magnitude slower than the water pass on the same fixture, because per-building collected/treated attribution runs the BigInt largest-remainder apportionment twice per zone; this is recorded informationally only and is not a gate.

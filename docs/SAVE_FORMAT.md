@@ -1,11 +1,26 @@
-# Save Format — V26
+# Save Format — V27
 
 Current canonical persistence envelope:
 
-- `saveVersion: 26`
-- `gameVersion: "0.26.0-water-supply"`
+- `saveVersion: 27`
+- `gameVersion: "0.27.0-wastewater"`
 
-Save V26 is the Phase 9.1 water-supply format. It is the complete V25 envelope plus a new top-level `waterSupply` field holding per-facility water storage levels. Save V25 remains the curb-regulation format (below).
+Save V27 is the Phase 9.2 wastewater format. It is the complete V26 envelope plus a new top-level `wastewater` field holding per-facility wastewater pending-queue levels. Save V26 remains the Phase 9.1 water-supply format (below).
+
+## Wastewater V27 additions
+
+```ts
+wastewater: {
+  facilities: Array<{
+    facilityId: string   // a placed `water` utility facility, sorted by facilityId
+    pendingUnits: number // safe integer, 0..150 (queueCapacityPerFacility)
+  }>
+}
+```
+
+- **Ownership.** `WastewaterSystem` (`src/simulation/utilities/UtilitySystem.ts`, live core only) owns the pending queues; `UtilitySystem` still owns facility existence and placement, and `WaterSupplySystem` still owns delivered volumes (the only legal inflow basis: per-building inflow is `floor(deliveredWater × 4/5)`). The field is always emitted — `facilities: []` when no water facility is placed.
+- **Validation.** Hydration validates the whole payload against the restored facility list before the candidate core is returned: `wastewater` must be an object, `facilities` an array of records, every `facilityId` must name a placed **water** facility (unknown and non-water ids are corruption), ids must not repeat, the records must cover exactly the placed water facilities (a missing record is corruption, not an empty-queue seed — only pre-V27 migration derives empty queues), and every `pendingUnits` must be a safe integer within `0..150`. Fractional, negative or over-capacity values are rejected, never clamped. A forged payload fails the whole load and leaves nothing half-applied.
+- **Migration.** V26 and older saves carry no `wastewater` (any such field on a pre-V27-labelled payload is stripped and ignored, including fractional forged pending, mirroring the V26 water-supply rule); every placed water facility derives an empty queue (0 pending — no backlog is fabricated, as there was no wastewater authority before 9.2), so a migrated surplus city whose queue stays empty continues byte-identically to an uninterrupted run. Facilities placed or migrated start empty; a facility whose road was demolished collects and treats nothing and its queue freezes.
 
 ## Water supply V26 additions
 

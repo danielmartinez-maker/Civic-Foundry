@@ -5,14 +5,18 @@ import type {
 import type { PathfindingSystem } from "../traffic/PathfindingSystem.ts";
 import {
   compareTransitIds,
+  nearestRemainingStop,
+  retargetTransferLegs,
   type PassengerQueueSystem,
   type PassengerQueueSnapshot,
   type TransitPassengerCohort,
+  type TransitStopRemovalContext,
 } from "./PassengerQueueSystem.ts";
 import type {
   TransitLine,
   TransitNetworkSystem,
   TransitNetworkSnapshot,
+  TransitStopRemoval,
 } from "./TransitNetworkSystem.ts";
 import type {
   TransitStopHook,
@@ -299,6 +303,114 @@ export class TransitOperationsSystem {
     );
     this.apply(events);
     this.fleet?.release(events, tick);
+  }
+  /**
+   * Synchronous stop-removal settle, run in the deletion call (the core
+   * wires it to TransitNetworkSystem.onStopRemoved; `tick` is the next tick
+   * number, matching the road-change settle): vehicles are settled first
+   * (cohorts re-targeted, dwelling/stranded runs failed through the
+   * requeue/refund path, stop indices re-based — see TransitVehicleSystem),
+   * their events applied exactly as step()'s are, then waiting cohorts are
+   * settled (see PassengerQueueSystem.settleAfterStopRemoval and
+   * retargetQueuedCohort). Every dropped cohort's weight — waiting cohorts
+   * stranded at the removed stop or on a line with no viable re-target, and
+   * onboard cohorts dropped because their line has no stops left — is
+   * accounted in the fleet schedule's left-behind counter for its line; no
+   * fare is charged for a waiting cohort, so stranding one needs no refund,
+   * and the passenger ledger is untouched by waiting-cohort stranding (a
+   * cohort enters boardings only when it boards). Arrival-history keys are
+   * stop indices, so they are dropped for affected lines. Only existing
+   * persisted shapes are mutated: no save version changes.
+   */
+  settleAfterStopRemoval(
+    network: TransitNetworkSystem,
+    removal: TransitStopRemoval,
+    vehicles: TransitVehicleSystem,
+    queues: PassengerQueueSystem,
+    tick: number,
+  ): void {
+    const context: TransitStopRemovalContext = removal;
+    const vehicleResult = vehicles.settleAfterStopRemoval(
+      context,
+      network,
+      queues,
+      tick,
+    );
+    this.apply(vehicleResult.events);
+    this.fleet?.release(vehicleResult.events, tick);
+    const queued = queues.settleAfterStopRemoval(context.stopId, (cohort) =>
+      this.retargetQueuedCohort(context, network, cohort),
+    );
+    if (this.fleet) {
+      const strandedWeights = new Map<string, number>();
+      for (const entry of vehicleResult.stranded)
+        strandedWeights.set(
+          entry.lineId,
+          (strandedWeights.get(entry.lineId) ?? 0) + entry.weight,
+        );
+      for (const cohort of queued.stranded)
+        strandedWeights.set(
+          cohort.lineId,
+          (strandedWeights.get(cohort.lineId) ?? 0) + cohort.travelerWeight,
+        );
+      for (const [lineId, weight] of [...strandedWeights.entries()].sort(
+        (a, b) => compareTransitIds(a[0], b[0]),
+      ))
+        this.fleet.recordStrandedWeight(lineId, weight);
+      this.fleet.clearArrivalHistoryForLines(
+        context.affectedLines.map((line) => line.lineId),
+      );
+    }
+  }
+  /**
+   * Queue-side re-target for one waiting cohort: a vanished alighting stop
+   * becomes the nearest remaining stop on its line (index distance from the
+   * removed stop, direction tie-break — see nearestRemainingStop). The
+   * cohort is stranded (null) when its line is missing or has fewer than
+   * two stops left, or when the re-target would degenerate to
+   * boarding == alighting. Transfer legs re-target per leg, truncating
+   * where a leg cannot be re-targeted. Cohorts that never referenced the
+   * removed stop pass through untouched.
+   */
+  private retargetQueuedCohort(
+    context: TransitStopRemovalContext,
+    network: TransitNetworkSystem,
+    cohort: TransitPassengerCohort,
+  ): TransitPassengerCohort | null {
+    const referencesRemoved =
+      cohort.alightingStopId === context.stopId ||
+      cohort.transferLegs.some(
+        (leg) =>
+          leg.boardingStopId === context.stopId ||
+          leg.alightingStopId === context.stopId,
+      );
+    if (!referencesRemoved) return cohort;
+    let alightingStopId = cohort.alightingStopId;
+    let retargetedAlighting = false;
+    if (alightingStopId === context.stopId) {
+      const line = network.getLine(cohort.lineId);
+      if (!line || line.stopIds.length < 2) return null;
+      const target = nearestRemainingStop(
+        context,
+        cohort.lineId,
+        line,
+        (id) => network.getStop(id),
+        cohort.directionKey,
+      );
+      if (!target || target === cohort.boardingStopId) return null;
+      alightingStopId = target;
+      retargetedAlighting = true;
+    }
+    return {
+      ...cohort,
+      alightingStopId,
+      transferLegs: retargetTransferLegs(
+        context,
+        network,
+        cohort.transferLegs,
+        retargetedAlighting ? alightingStopId : undefined,
+      ),
+    };
   }
   /** 5R: installs (or removes) depot-backed fleet and timetable operations. Absent, dispatch is the V7 model. */
   setFleetPolicy(fleet: TransitFleetSystem | null): void {
@@ -864,6 +976,33 @@ export class TransitFleetSystem {
   clearPending(lineId: string): void {
     const schedule = this.schedules.get(lineId);
     if (schedule) schedule.pendingSlots.length = 0;
+  }
+
+  /**
+   * Stop-removal settle: accounts dropped (stranded) passenger weight in
+   * the line schedule's left-behind counter — the existing persisted
+   * counter for riders who did not travel — so the weight stays visible in
+   * fleet views without inventing a new persisted field.
+   */
+  recordStrandedWeight(lineId: string, weight: number): void {
+    if (!Number.isFinite(weight) || weight <= 0) return;
+    this.ensure(lineId).leftBehindWeight += weight;
+  }
+
+  /**
+   * Stop-removal settle: arrival-history keys are stop indices
+   * (`lineId|direction|stopIndex`), so a deletion re-interprets every key
+   * of an affected line. Drop them; bunching/holding comparisons restart
+   * from the post-deletion stop list.
+   */
+  clearArrivalHistoryForLines(lineIds: readonly string[]): void {
+    if (lineIds.length === 0) return;
+    const affected = new Set(lineIds);
+    for (const key of [...this.lastArrivals.keys()]) {
+      const separator = key.indexOf("|");
+      const lineId = separator >= 0 ? key.slice(0, separator) : key;
+      if (affected.has(lineId)) this.lastArrivals.delete(key);
+    }
   }
 
   costMultiplier(vehicleId: string): number {
