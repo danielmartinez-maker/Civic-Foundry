@@ -1545,6 +1545,20 @@ export type CrashSeverity = "minor" | "major" | "severe";
 
 /** Evaluations run on this cadence; risk per evaluation covers the whole window. */
 export const CRASH_EVALUATION_INTERVAL_TICKS = 5;
+export const PAVEMENT_WEAR_INTERVAL_TICKS = 50;
+const PAVEMENT_CONDITION_BPS = 10_000;
+const PAVEMENT_MAX_WEAR_BPS = 6_000;
+const PAVEMENT_WEAR_CAP_PER_PASS = 120;
+export type PavementWearRow = Readonly<{
+  segmentId: string;
+  wearBasisPoints: number;
+}>;
+export type PavementMaintenanceView = Readonly<{
+  condition: number;
+  linkedSegments: number;
+  wornSegments: number;
+  cost: number;
+}>;
 const CRASH_RISK_PER_VEHICLE = 0.00006;
 const CRASH_PROBABILITY_CEILING = 0.08;
 const CRASH_HISTORY_TICKS = 300;
@@ -1673,6 +1687,10 @@ export class Transportation3RRuntime {
   private readonly segmentByCarriageway = new Map<CarriagewayId, RoadSegment>();
   private readonly movementByTurn = new Map<string, TurnMovementId>();
   private readonly roadTypeBySegment = new Map<string, RoadType>();
+  private readonly pavementWear = new Map<string, number>();
+  private pavementRows: readonly PavementWearRow[] | undefined;
+  private readonly pavementSegmentsByCell = new Map<string, string[]>();
+  private readonly pavementSegmentIds = new Set<string>();
 
   refreshNetwork(roads: RoadSystem, graph: TransportationGraph): boolean {
     const projection = this.networkAdapter.projectAuthorityIfNeeded(roads);
@@ -1738,6 +1756,117 @@ export class Transportation3RRuntime {
 
   networkSnapshot(): TransportNetworkSnapshot {
     return this.currentSnapshot ?? this.networkStore.snapshot();
+  }
+
+  pavementCondition(segmentId: string): number {
+    return (
+      (PAVEMENT_CONDITION_BPS - (this.pavementWear.get(segmentId) ?? 0)) /
+      PAVEMENT_CONDITION_BPS
+    );
+  }
+
+  /** A sparse, quantized condition book. Road geometry and graph revisions stay independent. */
+  pavementSnapshot(): readonly PavementWearRow[] {
+    return (this.pavementRows ??= Object.freeze(
+      [...this.pavementWear]
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([segmentId, wearBasisPoints]) =>
+          Object.freeze({ segmentId, wearBasisPoints }),
+        ),
+    ));
+  }
+
+  restorePavement(input: unknown): void {
+    if (!Array.isArray(input) || input.length > this.pavementSegmentIds.size)
+      throw new Error("Invalid pavement wear row count");
+    const validated = new Map<string, number>();
+    for (const row of input) {
+      if (
+        typeof row !== "object" ||
+        row === null ||
+        !("segmentId" in row) ||
+        typeof row.segmentId !== "string" ||
+        !("wearBasisPoints" in row) ||
+        typeof row.wearBasisPoints !== "number" ||
+        !Number.isSafeInteger(row.wearBasisPoints) ||
+        row.wearBasisPoints < 1 ||
+        row.wearBasisPoints > PAVEMENT_MAX_WEAR_BPS
+      )
+        throw new Error("Invalid pavement wear row");
+      if (!this.pavementSegmentIds.has(row.segmentId))
+        throw new Error(`Unknown pavement segment: ${row.segmentId}`);
+      if (validated.has(row.segmentId))
+        throw new Error(`Duplicate pavement segment: ${row.segmentId}`);
+      validated.set(row.segmentId, row.wearBasisPoints);
+    }
+    this.pavementWear.clear();
+    for (const [id, wear] of validated) this.pavementWear.set(id, wear);
+    this.pavementRows = undefined;
+  }
+
+  advancePavement(input: CrashGenerationInput): void {
+    if (input.tick <= 0 || input.tick % PAVEMENT_WEAR_INTERVAL_TICKS !== 0)
+      return;
+    const loadBySegment = new Map<string, number>();
+    for (const metric of input.edgeMetrics) {
+      if (
+        !Number.isFinite(metric.weightedVehicles) ||
+        metric.weightedVehicles <= 0
+      )
+        continue;
+      const lane = this.carriagewayByLegacyEdge.get(metric.edgeId);
+      const segment =
+        lane === undefined ? undefined : this.segmentByCarriageway.get(lane);
+      if (!segment) continue;
+      // Quantize before summing so reversing the metric order cannot change wear.
+      const load = Math.round(Math.min(200, metric.weightedVehicles) * 10);
+      if (load > 0)
+        loadBySegment.set(
+          segment.id,
+          (loadBySegment.get(segment.id) ?? 0) + load,
+        );
+    }
+    const weatherFactor =
+      1 + transportationWeatherWetness(input.seed, input.tick) * 0.75;
+    for (const [segmentId, load] of loadBySegment) {
+      const increment = Math.min(
+        PAVEMENT_WEAR_CAP_PER_PASS,
+        Math.max(1, Math.round((load * weatherFactor) / 10)),
+      );
+      const previous = this.pavementWear.get(segmentId) ?? 0;
+      const next = Math.min(PAVEMENT_MAX_WEAR_BPS, previous + increment);
+      if (next !== previous) {
+        this.pavementWear.set(segmentId, next);
+        this.pavementRows = undefined;
+      }
+    }
+  }
+
+  pavementAt(x: number, y: number): PavementMaintenanceView | null {
+    const ids = this.pavementSegmentsByCell.get(`${x},${y}`);
+    if (!ids?.length) return null;
+    let worst = 0;
+    let wornSegments = 0;
+    let cost = 0;
+    for (const id of ids) {
+      const wear = this.pavementWear.get(id) ?? 0;
+      if (wear === 0) continue;
+      worst = Math.max(worst, wear);
+      wornSegments++;
+      cost += Math.ceil(wear / 10);
+    }
+    return Object.freeze({
+      condition: (PAVEMENT_CONDITION_BPS - worst) / PAVEMENT_CONDITION_BPS,
+      linkedSegments: ids.length,
+      wornSegments,
+      cost,
+    });
+  }
+
+  /** Apply a resurfacing transaction authorized by the simulation treasury. */
+  resurfacePavementAt(x: number, y: number): void {
+    for (const id of this.pavementSegmentsByCell.get(`${x},${y}`) ?? [])
+      if (this.pavementWear.delete(id)) this.pavementRows = undefined;
   }
 
   updateCosts(
@@ -1942,9 +2071,7 @@ export class Transportation3RRuntime {
    * and wet weather. Crashes cut segment capacity, add delay and request an
    * emergency response; severe crashes close the segment for routing.
    *
-   * Pavement condition is supported by the network model, but every segment
-   * produced by the live legacy projection currently has condition 1 until
-   * persisted road wear exists, so the condition factor is inert live.
+   * Pavement wear is maintained separately from static road topology.
    */
   generateCrashes(
     input: CrashGenerationInput,
@@ -2004,7 +2131,12 @@ export class Transportation3RRuntime {
       const controlFactor =
         control === "signal" ? 0.7 : control === "stop" ? 1 : 0.6;
       const speedFactor = (Math.max(10, segment.speedLimitKph) / 50) ** 2;
-      const conditionFactor = 1 + Math.max(0, 1 - segment.condition);
+      const conditionFactor =
+        1 +
+        Math.max(
+          0,
+          1 - Math.min(segment.condition, this.pavementCondition(segment.id)),
+        );
       const probability = Math.min(
         CRASH_PROBABILITY_CEILING,
         CRASH_RISK_PER_VEHICLE *
@@ -2257,6 +2389,8 @@ export class Transportation3RRuntime {
     this.legacyNodeByJunction.clear();
     this.segmentByCarriageway.clear();
     this.movementByTurn.clear();
+    this.pavementSegmentsByCell.clear();
+    this.pavementSegmentIds.clear();
 
     const junctionById = new Map(
       snapshot.junctions.map((junction) => [junction.id, junction]),
@@ -2264,6 +2398,19 @@ export class Transportation3RRuntime {
     const segmentById = new Map(
       snapshot.segments.map((segment) => [segment.id, segment]),
     );
+    for (const segment of snapshot.segments) {
+      this.pavementSegmentIds.add(segment.id);
+      for (const cell of segment.sourceLegacyCells ?? []) {
+        const ids = this.pavementSegmentsByCell.get(cell) ?? [];
+        ids.push(segment.id);
+        this.pavementSegmentsByCell.set(cell, ids);
+      }
+    }
+    for (const id of this.pavementWear.keys())
+      if (!this.pavementSegmentIds.has(id)) {
+        this.pavementWear.delete(id);
+        this.pavementRows = undefined;
+      }
     for (const junction of snapshot.junctions) {
       const nodeId = legacyNodeId(junction.x, junction.y);
       this.junctionByLegacyNode.set(nodeId, junction.id);

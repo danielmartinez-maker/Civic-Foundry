@@ -7,7 +7,7 @@ import { hydrateCoreV8, type SaveV8, serializeCoreV8 } from './saveV8.ts';
 import type { DynamicRoutingSnapshot } from '../simulation/transportation/MovementAwarePathfindingSystem.ts';
 import { validateSignalTiming, type IntersectionControlSnapshot } from '../simulation/traffic/IntersectionSystem.ts';
 import type { ParkingAuthoritySnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
-import type { TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
+import type { PavementWearRow, TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import { endActiveIncidentsWithMissingReferences, isCurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
@@ -2017,5 +2017,42 @@ export function hydrateCoreV27(input: unknown): SimulationCore {
     gameVersion: "0.26.0-water-supply",
   });
   core.wastewater.restore(wastewater, core.utilities.listFacilities());
+  return core;
+}
+
+// ---- Save V28: sparse road-surface wear by current 3R segment ID.
+export type SaveV28 = Omit<SaveV27, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 28;
+    gameVersion: "0.28.0-pavement-maintenance";
+    pavementWear: readonly PavementWearRow[];
+  }>;
+
+export function serializeCoreV28(
+  core: SimulationCore,
+  baseV27: SaveV27 = serializeCoreV27(core),
+): SaveV28 {
+  return Object.freeze({
+    ...baseV27,
+    saveVersion: 28,
+    gameVersion: "0.28.0-pavement-maintenance",
+    pavementWear: core.transportation3R.pavementSnapshot(),
+  });
+}
+
+/** Only V28 can supply wear. Hydration validates references against the rebuilt candidate road network. */
+export function hydrateCoreV28(input: unknown): SimulationCore {
+  if (!isRecord(input)) return hydrateCoreV27(input);
+  const { pavementWear, ...withoutPavementWear } = input;
+  if (input.saveVersion !== 28) return hydrateCoreV27(withoutPavementWear);
+  if (input.gameVersion !== "0.28.0-pavement-maintenance")
+    throw new Error("invalid V28 game version");
+  if (!Array.isArray(pavementWear)) throw new Error("pavementWear must be an array");
+  const core = hydrateCoreV27({
+    ...withoutPavementWear,
+    saveVersion: 27,
+    gameVersion: "0.27.0-wastewater",
+  });
+  core.transportation3R.restorePavement(pavementWear);
   return core;
 }

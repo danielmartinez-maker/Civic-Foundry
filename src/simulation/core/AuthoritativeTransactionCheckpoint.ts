@@ -70,6 +70,7 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
       dynamicRouting: core.transportation3R.dynamicRouting.snapshot(),
       incidents: core.transportation3R.incidents.snapshot(),
       parking: core.transportation3R.parking.snapshot(),
+      pavement: core.transportation3R.pavementSnapshot(),
     },
     civicInstitutions: core.civicInstitutions.snapshot(),
     transitFleet: core.transitFleet.snapshot(),
@@ -130,6 +131,7 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.transportation3R.refreshNetwork(core.roads, core.transportationGraph);
   core.transportation3R.incidents.restore(checkpoint.transportation3R.incidents);
   core.transportation3R.parking.restore(checkpoint.transportation3R.parking);
+  core.transportation3R.restorePavement(checkpoint.transportation3R.pavement);
   core.transportation3R.dynamicRouting.restore(checkpoint.transportation3R.dynamicRouting);
   core.transportation3R.intersections.restore(checkpoint.transportation3R.intersections);
   core.incidents.restore(checkpoint.services.incidents, checkpoint.services.incidentOutcomes, checkpoint.services.incidentRngState, checkpoint.services.nextIncidentId);

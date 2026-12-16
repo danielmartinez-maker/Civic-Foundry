@@ -834,13 +834,68 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(wet > dry, `wet ${wet} > dry ${dry}`);
   });
 
-  test("3R.7 live legacy projection sets every segment condition to 1, so conditionFactor is inert", () => {
-    const { runtime } = crossroads("arterial");
-    const segments = runtime.networkSnapshot().segments;
-    assert.ok(segments.length > 0);
-    assert.ok(segments.every((segment) => segment.condition === 1));
-    // generateCrashes uses 1 + max(0, 1 - condition), which is 1 for every segment above.
-    assert.ok(segments.every((segment) => 1 + Math.max(0, 1 - segment.condition) === 1));
+  test("TRN-01 carries deterministic traffic wear, amplified by the existing wetness model", () => {
+    const tick = 50;
+    const seeds = Array.from({ length: 100 }, (_, seed) => seed);
+    const drySeed = seeds.find(seed => transportationWeatherWetness(seed, tick) === 0)!;
+    const wetSeed = seeds.find(seed => transportationWeatherWetness(seed, tick) > 0.5)!;
+    const dry = crossroads("arterial");
+    const wet = crossroads("arterial");
+    const first = dry.runtime.networkSnapshot().segments[0]!;
+    const metrics = loadedMetrics(dry.graph, 8);
+    assert.equal(dry.runtime.pavementCondition(first.id), 1);
+    dry.runtime.advancePavement({ seed: drySeed, tick: tick - 1, edgeMetrics: metrics });
+    assert.deepEqual(dry.runtime.pavementSnapshot(), []);
+    dry.runtime.advancePavement({ seed: drySeed, tick, edgeMetrics: metrics });
+    wet.runtime.advancePavement({ seed: wetSeed, tick, edgeMetrics: [...metrics].reverse() });
+    assert.ok(dry.runtime.pavementCondition(first.id) < 1);
+    assert.ok(wet.runtime.pavementCondition(first.id) < dry.runtime.pavementCondition(first.id));
+    const identical = crossroads("arterial");
+    identical.runtime.advancePavement({ seed: wetSeed, tick, edgeMetrics: metrics });
+    assert.deepEqual(identical.runtime.pavementSnapshot(), wet.runtime.pavementSnapshot());
+    assert.equal(wet.runtime.networkSnapshot().topologyRevision, dry.runtime.networkSnapshot().topologyRevision);
+  });
+
+  test("TRN-01 validates wear rows atomically and clears only demolished segments", () => {
+    const { runtime, graph, roads } = crossroads("local");
+    const first = runtime.networkSnapshot().segments[0]!;
+    const other = runtime.networkSnapshot().segments.at(-1)!;
+    const rows = [{ segmentId: first.id, wearBasisPoints: 450 }, { segmentId: other.id, wearBasisPoints: 120 }];
+    runtime.restorePavement(rows);
+    const saved = runtime.pavementSnapshot();
+    assert.throws(() => runtime.restorePavement([...rows, rows[0]]), /duplicate.*pavement/i);
+    assert.throws(() => runtime.restorePavement([{ segmentId: 'missing', wearBasisPoints: 20 }]), /unknown.*segment/i);
+    assert.throws(() => runtime.restorePavement([{ segmentId: first.id, wearBasisPoints: 10001 }]), /wear/i);
+    assert.deepEqual(runtime.pavementSnapshot(), saved);
+    const endpoint = runtime.networkSnapshot().junctions.find(junction => junction.id === first.startJunctionId)!;
+    assert.ok(roads.remove(endpoint.x, endpoint.y));
+    runtime.refreshNetwork(roads, graph);
+    assert.ok(runtime.pavementSnapshot().every(row => row.segmentId !== first.id));
+    assert.equal(runtime.pavementCondition(other.id), 0.988);
+  });
+
+  test("TRN-01 worn pavement raises the existing seeded crash probability without altering topology", () => {
+    const dry = crossroads("arterial");
+    const worn = crossroads("arterial");
+    const edge = dry.graph.edges.find(item => item.id.endsWith(">n:5,5"))!;
+    const metrics = loadedMetrics(dry.graph, 40).filter(metric => metric.edgeId === edge.id);
+    worn.runtime.restorePavement(worn.runtime.networkSnapshot().segments.map(segment =>
+      ({ segmentId: segment.id, wearBasisPoints: 6000 })));
+    const dryStart = dry.runtime.incidents.snapshot();
+    const wornStart = worn.runtime.incidents.snapshot();
+    let freshHits = 0;
+    let wornHits = 0;
+    for (let seed = 1; seed <= 1024; seed++) {
+      dry.runtime.incidents.restore(dryStart);
+      worn.runtime.incidents.restore(wornStart);
+      freshHits += dry.runtime.generateCrashes({ seed, tick: 50, edgeMetrics: metrics }).length;
+      wornHits += worn.runtime.generateCrashes({ seed, tick: 50, edgeMetrics: metrics }).length;
+    }
+    assert.ok(freshHits > 0 && wornHits > freshHits, `fresh ${freshHits}, worn ${wornHits}`);
+    const snapshot = worn.runtime.pavementSnapshot();
+    worn.runtime.advancePavement({ seed: 1, tick: 50, edgeMetrics: metrics });
+    assert.equal(worn.runtime.pavementSnapshot(), snapshot, "saturated wear is an unchanged cached checkpoint");
+    assert.deepEqual(worn.graph.edges, dry.graph.edges);
   });
 
   test("3R.7 crashes cut capacity, request responders, cap concurrency and expire", () => {
@@ -2005,8 +2060,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "crash responder should be dispatched",
     );
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 27);
-    assert.equal(save.gameVersion, "0.27.0-wastewater");
+    assert.equal(save.saveVersion, 28);
+    assert.equal(save.gameVersion, "0.28.0-pavement-maintenance");
     const savedIncident = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
@@ -2069,7 +2124,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       }),
     };
     const restored = hydrateCore(migrated);
-    assert.equal(serializeCore(restored).saveVersion, 27);
+    assert.equal(serializeCore(restored).saveVersion, 28);
     const restoredIncident = restored.incidents.getIncident(incidentId)!;
     assert.equal(restoredIncident.roadwayTarget, undefined);
     assert.equal(

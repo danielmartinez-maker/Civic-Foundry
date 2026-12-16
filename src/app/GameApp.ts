@@ -599,8 +599,34 @@ export class GameApp {
       return;
     }
     this.renderInspection(inspectCell(this.core, this.selected.x, this.selected.y));
+    this.bindRoadMaintenance();
     this.bindSignalTimingEditor();
     this.bindCurbRegulationEditor();
+  }
+
+  /** The button commits only the amount shown in the inspector. */
+  private bindRoadMaintenance(): void {
+    if (!this.selected) return;
+    const { x, y } = this.selected;
+    const core = this.core;
+    const quote = core.pavementMaintenanceAt(x, y);
+    if (!quote || quote.cost === 0) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'plate-btn';
+    button.dataset.testid = 'resurface-road';
+    button.textContent = `Resurface for $${quote.cost.toLocaleString()}`;
+    button.addEventListener('click', () => {
+      if (core !== this.core || core.pavementMaintenanceAt(x, y)?.cost !== quote.cost) {
+        this.flash('Road maintenance price changed. Review the new quote.', 'error');
+        this.renderInspector();
+        return;
+      }
+      const result = core.resurfaceRoadAt(x, y);
+      this.flash(result.ok ? `Pavement resurfaced for $${result.cost.toLocaleString()}.` : result.reason ?? 'Road resurfacing rejected.', result.ok ? 'ok' : 'error');
+      this.renderInspector();
+    });
+    this.inspector.append(button);
   }
 
   /** Appends the signal-timing editor (signal junctions only) and wires its buttons to the typed core command. */
