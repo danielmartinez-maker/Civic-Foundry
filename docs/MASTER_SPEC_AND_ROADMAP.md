@@ -71,7 +71,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | TRN-06 | AVAILABLE | - | - | - | - | construction closures; road safety | - |
 | TRN-07 | AVAILABLE | - | - | - | - | Remaining: journey-level transportation accessibility and connectivity; stop-to-road walking connectors delivered in [#299](https://github.com/danielmartinez-maker/Civic-Foundry/pull/299) | - |
 | CIV-01 | AVAILABLE | - | - | - | - | Civic workers integrated into employment; school enrollment and graduation | - |
-| CIV-02 | AVAILABLE | - | - | - | - | service districts; procurement and asset replacement | - |
+| CIV-02 | CLAIMED | 48979 | Zonko / Sol Civic | 2026-12-16T20:52:40.287Z | feature/civ-02-48979-capital-renewal | Capital renewal: deterministic building overhaul and fleet replacement quotes, guarded Treasury and civic-condition transaction, service inspector controls, gameplay/persistence/visual verification. ServiceFacilitySystem.ts, SimulationCore/Base civic API, Inspector service panel, GameApp civic controls, service tests/smoke and dedicated docs. No save version change; service districts remain outstanding. | - |
 | CIV-03 | AVAILABLE | - | - | - | - | fire prevention; mutual aid | - |
 | CIV-04 | AVAILABLE | - | - | - | - | Remaining: recycling markets. Deterministic ambulance triage aging and healthcare queue display delivered in [#310](https://github.com/danielmartinez-maker/Civic-Foundry/pull/310). | - |
 | CIV-05 | AVAILABLE | - | - | - | - | hazardous waste; landfill closure and remediation | - |
