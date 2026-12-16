@@ -265,7 +265,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | PRF-03 | AVAILABLE | - | - | - | - | incremental recompute; parallel read-only jobs | - |
 | PRF-04 | CLAIMED | 89587 | ChatGPT-GPT-6 | 2026-12-16T16:30:57.189Z | feature/prf-04-89587-deterministic-soak | Deterministic reduction invariants and long-horizon replay/soak harness; scripts/repository/deterministic-soak.mjs, tests/kernel-random-invariant-snapshot.test.ts, docs/PRF04_SOAK.md, roadmap; no save or simulation ownership changes | - |
 | PRF-05 | AVAILABLE | - | - | - | - | crash recovery; regression dashboards | - |
-| PRF-06 | AVAILABLE | - | - | - | - | minimum hardware tiers | - |
+| PRF-06 | CLAIMED | 36786 | ChatGPT-GPT-6 | 2026-12-16T16:39:53.110Z | feature/prf-06-36786-hardware-tiers | Desktop-only minimum hardware/profile advisory; desktop/hardware-tiers.mjs, desktop/main.mjs, tests/build_script.test.ts, docs/PRF06_HARDWARE_TIERS.md, docs/TEST_MATRIX.md, docs/MASTER_SPEC_AND_ROADMAP.md; no gameplay/save authority or dependencies | - |
 | REL-01 | AVAILABLE | - | - | - | - | Installer/update channel; signing | - |
 | REL-02 | AVAILABLE | - | - | - | - | crash reporting opt-in; offline mode | - |
 | REL-03 | AVAILABLE | - | - | - | - | save backups; localization | - |
