@@ -44,6 +44,7 @@ export type ProjectionDomain =
   | "cadastre"
   | "buildings"
   | "transportation"
+  | "households"
   | "population"
   | "economy"
   | "services";
@@ -108,6 +109,13 @@ export class ShadowSimulationRunner {
           input = {
             aggregate: { population: core.population.population },
             households: core.households.snapshot(),
+            lifeCycle: core.households.lifeCycleSnapshot(),
+          };
+          break;
+        case "households":
+          input = {
+            households: core.households.snapshot(),
+            people: core.households.people(),
             lifeCycle: core.households.lifeCycleSnapshot(),
           };
           break;
@@ -647,6 +655,36 @@ export function hashPopulation(core: PopulationReference) {
   const sections = {
     aggregate: hashJson(projection.aggregate),
     households: hashJson(projection.households),
+    lifeCycle: hashJson(projection.lifeCycle),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type HouseholdsReference = Readonly<{ households: HouseholdRegistry }>;
+
+/** Detached registry, derived weighted people, and life-cycle state. */
+export function projectHouseholds(core: HouseholdsReference) {
+  const snapshot = core.households.snapshot();
+  const cohorts = [...snapshot.cohorts].sort((a, b) => {
+    for (const key of ["buildingId", "band", "tenure", "type"] as const) {
+      if (a[key] < b[key]) return -1;
+      if (a[key] > b[key]) return 1;
+    }
+    return 0;
+  });
+  const projection = {
+    households: { ...snapshot, cohorts },
+    people: core.households.people(),
+    lifeCycle: core.households.lifeCycleSnapshot(),
+  };
+  return normalizePopulation(projection) as typeof projection;
+}
+
+export function hashHouseholds(core: HouseholdsReference) {
+  const projection = projectHouseholds(core);
+  const sections = {
+    households: hashJson(projection.households),
+    people: hashJson(projection.people),
     lifeCycle: hashJson(projection.lifeCycle),
   };
   return { version: 1 as const, value: hashJson(projection), sections };

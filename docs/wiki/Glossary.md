@@ -78,6 +78,10 @@
 
 **Save V24** — persistence envelope (`saveVersion: 24`, `gameVersion: 0.24.0-signal-timing`): Save V23 plus per-junction signal-timing overrides stored inside `transportation3R.intersections.signalTimings` (omitted entirely when no junction carries one); older saves use the default 80-tick timing at every junction and continue unchanged.
 
+**Save V25** — persistence envelope (`saveVersion: 25`, `gameVersion: 0.25.0-curb-regulation`): Save V24 plus per-segment curb-regulation overrides stored inside `transportation3R.parking.curbRegulationOverrides` (omitted entirely when no segment carries one); older saves use each building's derived curb regulation at every segment and continue unchanged.
+
+**Curb regulation** — the rule governing a street segment's curb spaces (free, metered, permit, no parking, time-limited or loading), owned by `ParkingAuthoritySystem`. By default it is derived per building (retail and non-low commercial metered, high residential permit-priced, industrial time-limited, other residential/commercial free); a player override replaces it for the spaces on that one segment only, priced through the existing metered/permit table, and clearing the override restores the derived regulation.
+
 **Signal timing** — a junction's cycle length, its four phase durations (horizontal/vertical through and left) and its phase offset, all in integer ticks and owned by `IntersectionControlSystem`. The default timing (80 ticks, splits 30/10/30/10, offset 0) reproduces the original fixed cycle; the current phase is derived from the tick and the effective timing, never stored.
 
 **Roadway target** — the crash id, segment id, anchor node and lane ids recorded on a crash-response incident and its job when the response is created. Dispatch reads it directly instead of inferring which crash an incident belongs to, so it survives save/load and the crash record being pruned after the call.

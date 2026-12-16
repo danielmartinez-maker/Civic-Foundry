@@ -51,14 +51,18 @@ function copyIncident(incident: ServiceIncident): ServiceIncident {
   };
 }
 
-/** Manhattan radius within which a crash anchors its response incident to a building. */
-export const CRASH_RESPONSE_RADIUS_CELLS = 6;
-
-/** Nearest occupied building to a cell (Manhattan, ties by building id); undefined outside the radius. */
-export function nearestOccupiedBuildingAt(buildings: readonly Building[], x: number, y: number, radiusCells: number = CRASH_RESPONSE_RADIUS_CELLS): Building | undefined {
+/**
+ * Nearest occupied building to a cell (Manhattan; ties by building id in
+ * code-unit order via `<`, independent of input order and locale);
+ * undefined only when no building is occupied. Crash dispatch applies no
+ * radius limit (3R audit F1): the building only carries the incident record
+ * while the responder travels to the recorded roadway anchor, so its
+ * distance from the crash must not decide whether the crash is answered.
+ */
+export function nearestOccupiedBuildingAt(buildings: readonly Building[], x: number, y: number): Building | undefined {
   let nearest: Building | undefined;
-  let nearestDistance = radiusCells + 1;
-  for (const building of [...buildings].sort((a, b) => a.id.localeCompare(b.id))) {
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (const building of buildings) {
     if (building.status !== 'occupied') continue;
     const distance = Math.abs(building.x - x) + Math.abs(building.y - y);
     if (distance < nearestDistance || (distance === nearestDistance && nearest && building.id < nearest.id)) {
@@ -70,6 +74,9 @@ export function nearestOccupiedBuildingAt(buildings: readonly Building[], x: num
 }
 
 export type IncidentOutcome = Readonly<{ kind: IncidentKind; success: boolean; responseTicks: number }>;
+
+/** Cap on retained incident outcomes, shared by recording, restore and save validation. */
+export const MAX_INCIDENT_OUTCOMES = 128;
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 const JOB_BY_KIND: Readonly<Record<IncidentKind, ServiceJobType>> = Object.freeze({ fire: 'fire_response', police: 'police_response', medical: 'medical_response' });
 
@@ -162,6 +169,18 @@ export class IncidentSystem {
     return true;
   }
 
+  /**
+   * 3R.7 (audit F1): records a crash response that could not be dispatched at
+   * creation — no occupied building anywhere to carry the incident record, or
+   * no roadway anchor — as a failed outcome in the existing outcomes list, so
+   * the crash is counted unanswered (visible in `recentOutcomeScore`, and
+   * persisted with the outcomes) instead of being silently dropped.
+   * `responseTicks` is 1, mirroring a same-tick failed resolution.
+   */
+  recordUnansweredCrashResponse(kind: IncidentKind): void {
+    this.recordOutcome(kind, false, 1);
+  }
+
   getIncident(id: string): ServiceIncident | undefined {
     const incident = this.incidents.get(id);
     return incident ? copyIncident(incident) : undefined;
@@ -188,7 +207,7 @@ export class IncidentSystem {
     this.incidents.clear();
     for (const incident of incidents) this.incidents.set(incident.id, copyIncident(incident));
     this.outcomes.length = 0;
-    this.outcomes.push(...outcomes.map((outcome) => ({ ...outcome })));
+    this.outcomes.push(...outcomes.slice(-MAX_INCIDENT_OUTCOMES).map((outcome) => ({ ...outcome })));
     this.random.setState(rngState);
     this.nextIncidentId = Math.max(1, Math.floor(nextIncidentId));
   }
@@ -202,7 +221,11 @@ export class IncidentSystem {
   private resolve(incident: MutableIncident, job: ServiceJob | undefined, tick: number, success: boolean): void {
     incident.status = 'resolved';
     const responseTicks = Math.max(1, (job?.arrivalTick ?? job?.completionTick ?? tick) - incident.createdTick);
-    this.outcomes.push({ kind: incident.kind, success, responseTicks });
-    while (this.outcomes.length > 128) this.outcomes.shift();
+    this.recordOutcome(incident.kind, success, responseTicks);
+  }
+
+  private recordOutcome(kind: IncidentKind, success: boolean, responseTicks: number): void {
+    this.outcomes.push({ kind, success, responseTicks });
+    while (this.outcomes.length > MAX_INCIDENT_OUTCOMES) this.outcomes.shift();
   }
 }

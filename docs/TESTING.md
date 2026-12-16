@@ -182,6 +182,19 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V25 and curb regulation
+
+`tests/transport2-network-store.test.ts`, `tests/save-v9.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover per-segment curb regulation:
+
+- derivation groups a building's frontage cells by effective regulation: one metered segment beside a free derived segment yields two curb facilities (`inv:curb:<building>#metered` priced 1.5 and `#none` free, same total capacity), a uniform override keeps the single historical aggregate facility, `no-parking` curb is excluded from legal parking so the destination falls back to its priced lot (and a reservation lands there), and permit pricing scales with the meter rate like the derived permit curb;
+- `ParkingAuthoritySystem` owns the overrides: snapshot omits them when none are set, set/clear validates the segment id and regulation enum without changing state on rejection, snapshot/restore round-trips, restore rejects non-array/null/unknown-regulation/duplicate/empty-segment/non-object entries atomically (prior snapshot byte-identical), and purge drops only vanished segments;
+- the live core facade (`setCurbRegulationAt`/`curbRegulationOverrideAt`, and the runtime pair beneath it) reprices only the targeted segment's destination through the existing parking model (a free curb segment drops a metered office's trip-end price to 0 and a reserve lands on the curb; a metered home segment raises its price), clearing with `null` restores the derived price, unknown regulations, non-road cells and arterial segments are rejected with `{ ok: false }` and a serialized-core-deep-equal no-change, overrides purge when the segment is demolished (runtime refresh and through the core's `bulldozeAt`), and two seeded cores given the same override step to deep-equal saves;
+- Save V25 round-trips custom overrides under `transportation3R.parking.curbRegulationOverrides` and continues identically for 400 ticks after save/load; with no overrides the field stays out of the save; a V24 save migrates to derived regulation and continues byte-identically (including a V24 save stripped of a custom override, which continues like an uninterrupted default core, and a V24-labelled payload still carrying the field, which is stripped and ignored — even when its regulation is forged);
+- forged V25 overrides — unknown, non-road or malformed segment, arterial segment, duplicate segment, unknown regulation, non-array/null/string field, non-object entry, empty segment id, wrong game version — fail the load whole, leave a pre-existing core untouched, and the valid save still loads afterwards;
+- the `transportation-3r-consistent` validator throws on each corrupt override shape (unknown segment, duplicate, unknown regulation, non-array field, non-object entry) and passes a valid override on a stepped live core;
+- a captured transaction checkpoint restores the captured overrides exactly after they are cleared, changed or added to;
+- the Inspector shows a set curb regulation line for road segments that carry one, shows nothing for segments using derived regulation, and the curb-regulation editor renders only for parking-legal road segments (default/free/metered/permit/no-parking/time-limited/loading, preselected from the current override) and edits only through the typed core command: a valid draft applies and round-trips the save, the empty draft and reset post `null` (no override stored, editor back to the default), and an unknown-regulation draft surfaces the core `reason` and changes nothing (serialized core deep-equal, previous regulation kept); arterial segments render no editor.
+
 ## Save V24 and signal timing
 
 `tests/transport2-turn-movements.test.ts`, `tests/transport2-network-store.test.ts`, `tests/save-v9.test.ts`, `tests/native-engine-bridge.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover per-junction signal timing:
@@ -207,6 +220,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - an incident without a roadway target keeps building-access dispatch;
 - the `crash-responders-consistent` validator rejects a job whose crash or service incident is missing, whose roadway disagrees with the crash record, a duplicate active job for one crash, a terminal job still referenced by an outbound/servicing vehicle, or a completed job referenced by any vehicle (a returning vehicle may still hold its cancelled/failed job, and a returning pair keeps the missing-crash/anchor exemptions only while no vehicle is actively serving it, but a crash record that is present is always compared);
 - in the live core the first assigned crash responder's destination is the crash anchor, never a building access node;
+- a live crash whose anchor is more than 6 cells from every occupied building (seed 33, tick 2095, nearest building 7 cells away) creates exactly one service incident and exactly one dispatch job for that crash id, both carrying the roadway target to the anchor node and anchored to the nearest occupied building at any distance, and the dispatch round-trips and continues identically after save/load — the carrier building's distance never drops a crash (3R audit F1); a second live test clears every building the tick before the same seeded crash generates, pinning the real no-carrier fallback in `dispatchCrashResponse` (no incident/job for the crash, exactly one additional failed police outcome recorded); `tests/service-incidents.test.ts` pins the unanswered-outcome recording (score impact, save/restore shape, 128 cap), the radius-free nearest-occupied lookup and its code-unit tie-break; `tests/save-v9.test.ts` pins forged `incidentOutcomes` rejection at load (empty/bogus-kind/non-boolean/negative or fractional ticks/null/over-cap entries) with genuine outcomes at the cap round-tripping;
 - a responder arriving at the roadway shortens the crash to arrival plus scene service time, with the exact seeded ticks pinned (dispatch 10, arrival 27, scene 17, crash end 44 against an unstopped 60, call completion 59);
 - demolishing the crash roadway after dispatch cancels the job, resolves its incident, ends the crash, and returns the vehicle home idle; demolishing the anchor cell settles the same cancellation synchronously in the `bulldozeAt` call itself, so an immediate save reloads; a pruned crash record cancels its live job at the next tick, and demolishing the roadway while the responder is servicing recalls it home; demolishing a road behind a *returning* responder (police and fire vehicles both covered) repairs its routes without cancelling the serviced job, so the immediate save reloads and continues identically, and demolishing the anchor road itself while returning likewise loads (the present crash record is still compared, only anchor presence is excused);
 - bulldozing a road under traffic, transit or freight settles the named vehicles in the bulldoze call itself, so an immediate save reloads and continues identically — the former known limitation (legacy `TrafficSystem` vehicles kept dead edge ids until the next tick, so saving in between failed with `invalid traffic edge reference`) is now closed for service, legacy traffic, surface transit and freight vehicles: `tests/traffic-simulation.test.ts` pins the queued-vehicle outcome equivalence with the next traffic step, the traversed-edge prune behind a moving vehicle, and both core save -> load -> continue continuations (demolished edge ahead of the vehicle, and demolished road already traversed behind it); `tests/transit-vehicles.test.ts` and `tests/transit-integration.test.ts` pin the transit equivalent (passenger requeue, traversed prune, failed-run counting, fleet-unit release, and the core continuation); `tests/economy-freight-vehicles.test.ts` and `tests/save-v6.test.ts` pin the freight equivalent (`needs-replan` for an edge demolished ahead, `failed` at the origin, traversed prune still delivering, and the core continuation with cargo cancelled and the order waiting);
@@ -238,14 +252,15 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - coming of age, retirement and children leaving home keep each home's headcount;
 - births and deaths happen in whole people, change household members by births less deaths, fit in their homes, and carry fractions;
 - housing takes births and deaths in place and rejects unknown placements or negative residents;
-- forged life-cycle snapshots are rejected.
+- forged life-cycle snapshots are rejected, including life-event totals (such as 10^15) beyond what the elapsed months could accrue, with the month tick inflated to loosen the bound, and per-household savings beyond what the settled months could accrue.
 
 `tests/economy-integration.test.ts` runs a live city for 4,100 ticks:
 
 - whole births and deaths happen, and households still match housing;
 - the panel shows life events;
 - Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
-- V20 migration invents no events.
+- V20 migration invents no events;
+- forged household saves (a cohort in a nonexistent building, tripled cohort weight, empty cohorts over housed residents, 10^15 births, and the same totals with the last month tick — and the clock tick too — inflated to loosen the bound) are rejected through `hydrateCore` with the live core untouched, while a genuine save taken after months of life cycle round-trips and continues identically.
 
 ## Save V20 and Phase 8 household acceptance
 
@@ -257,13 +272,16 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - households emptied by housing leave;
 - households short of money draw savings down, borrow, then repay;
 - settling a month (`settleMonth`, via `settleHouseholds` on the live core) moves only registry savings/debt: the property-ledger snapshot and the treasury balance are unchanged (F7 — household money is registry-local shadow money, never posted);
-- snapshots round-trip and forged ones are rejected.
+- snapshots round-trip and forged ones are rejected;
+- the pure household-housing validator passes matching state and rejects offsetting cross-building mismatches, empty cohorts over housed residents, cohorts referencing no placement, and housed-plus-unplaced disagreement with the population.
 
 `tests/economy-integration.test.ts` checks the live city:
 
 - households follow housing every tick, and the panel and inspector show them;
 - Save V24 (the current envelope, carrying the V20 households field) round-trips and continues identically;
 - V19 migration forms households from the placed residents;
+- the `households-match-housing` invariant validates households per building against placements, plus housed plus unplaced against the population, every 50 ticks on the live core;
+- immediately after an outside-tick housing mutation (bulldozing a residential building, executing a site assembly), a save still loads and continues identically, because the mutation reconciles households synchronously;
 - the Phase 8 performance budget (F6): deterministic wrapper counters over 1,000 ticks — reconcile calls passing the identity skip, the cohort ceiling (≤ 7 per placement key, ≤ 42 per building) and the cohort/placement sort input sizes — with no wall-clock assertion (see the Phase 8 section of `tests/kernel-performance-evidence.md`).
 
 ## Save V19 and 7R redevelopment acceptance
@@ -375,8 +393,8 @@ Four existing live tests now allow for planning time before construction:
 Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
-saveVersion: 24
-gameVersion: 0.24.0-signal-timing
+saveVersion: 25
+gameVersion: 0.25.0-curb-regulation
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

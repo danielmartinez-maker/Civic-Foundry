@@ -8,11 +8,11 @@ import type { DynamicRoutingSnapshot } from '../simulation/transportation/Moveme
 import { validateSignalTiming, type IntersectionControlSnapshot } from '../simulation/traffic/IntersectionSystem.ts';
 import type { ParkingAuthoritySnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
-import { endActiveIncidentsWithMissingReferences } from '../simulation/transportation/TransportNetworkStore.ts';
+import { endActiveIncidentsWithMissingReferences, isCurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import type { HouseholdSnapshot, LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
+import { validateHouseholdsAgainstHousing, type HouseholdSnapshot, type LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
 import { RealEstateRegistry, developmentPostedCentsAt, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 import { REAL_ESTATE_RULES } from '../data/economy.ts';
 
@@ -549,6 +549,43 @@ function validateTransportationReferences(
     }
   }
 
+  // Curb regulation overrides (Save V25) name street segments by road cell.
+  // Roads are rebuilt from the save first, so an override naming a missing
+  // cell, an arterial cell (which carries no curb parking), a duplicate
+  // segment or an unknown regulation is an internally inconsistent save.
+  // Only an absent field means no overrides: a present null (or any other
+  // non-array) is corruption. Runs before any restore, so a forged payload
+  // commits nothing; pre-V25 envelopes have the field stripped on migration.
+  const rawCurbOverrides: unknown = state.parking.curbRegulationOverrides;
+  if (rawCurbOverrides !== undefined && !Array.isArray(rawCurbOverrides)) {
+    throw new Error("V25 curb regulation overrides must be an array");
+  }
+  const curbOverrideSegments = new Set<string>();
+  for (const entry of rawCurbOverrides ?? []) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new Error("V25 curb regulation override entry must be an object");
+    }
+    const { segmentId, regulation } = entry as { segmentId?: unknown; regulation?: unknown };
+    if (typeof segmentId !== "string" || segmentId.length === 0) {
+      throw new Error("V25 curb regulation override segmentId must be a non-empty string");
+    }
+    const match = /^(\d+),(\d+)$/.exec(segmentId);
+    const road = match ? core.roads.get(Number(match[1]), Number(match[2])) : undefined;
+    if (!road) {
+      throw new Error(`V25 curb regulation override references missing segment: ${segmentId}`);
+    }
+    if (road.type === "arterial") {
+      throw new Error(`V25 curb regulation override references arterial segment: ${segmentId}`);
+    }
+    if (curbOverrideSegments.has(segmentId)) {
+      throw new Error(`V25 duplicate curb regulation override for segment: ${segmentId}`);
+    }
+    curbOverrideSegments.add(segmentId);
+    if (!isCurbRegulation(regulation)) {
+      throw new Error(`unknown curb regulation: ${String(regulation)}`);
+    }
+  }
+
   // Incident segment/lane references are deliberately not validated here:
   // pruneStaleTransportationSaveState has already ended active incidents
   // whose segment or lane is gone and removed not-yet-started incidents
@@ -1011,6 +1048,19 @@ export function hydrateCoreV20(input: unknown): SimulationCore {
     saveVersion: 19,
     gameVersion: "0.19.0-redevelopment",
   });
+  // Cross-validate the saved cohorts against the candidate's own housing placements
+  // and population before any of them is committed: a cohort in a building housing
+  // never placed, per-building people that disagree with placed residents, empty
+  // cohorts over housed residents, or housed plus unplaced residents that do not
+  // account for the population all reject the save and discard the candidate.
+  // V21 and later envelopes reach this same check through their delegation.
+  const housing = core.housingRelocation.snapshotState();
+  validateHouseholdsAgainstHousing({
+    allocations: housing.allocations,
+    cohorts: households.cohorts,
+    population: core.population.population,
+    unplacedResidents: housing.unplaced.reduce((sum, item) => sum + item.residents, 0),
+  });
   core.households.restore(households);
   return core;
 }
@@ -1045,6 +1095,21 @@ export function hydrateCoreV21(input: unknown): SimulationCore {
     throw new Error("invalid V21 game version");
   if (!isRecord(input.householdLifeCycle))
     throw new Error("householdLifeCycle must be an object");
+  // The last life-cycle month cannot be later than the save itself. Checking the
+  // raw clock tick here stops a forged huge month tick from loosening the totals
+  // bound in restoreLifeCycle (which also caps every total absolutely, so
+  // inflating the clock tick too still fails).
+  const clockTick = isRecord(input.clock) ? input.clock.tick : undefined;
+  const lastMonthTick = input.householdLifeCycle.lastMonthTick;
+  if (
+    typeof clockTick === "number" &&
+    Number.isSafeInteger(clockTick) &&
+    clockTick >= 0 &&
+    typeof lastMonthTick === "number" &&
+    Number.isSafeInteger(lastMonthTick) &&
+    lastMonthTick > clockTick
+  )
+    throw new Error("invalid life cycle month beyond save tick");
   const save = input as unknown as SaveV21;
   const { householdLifeCycle, ...withoutLifeCycle } = save;
   const core = hydrateCoreV20({
@@ -1731,5 +1796,64 @@ export function hydrateCoreV24(input: unknown): SimulationCore {
     ...input,
     saveVersion: 23,
     gameVersion: "0.23.0-crash-responders",
+  });
+}
+
+// ---- Save V25: per-segment curb regulation overrides.
+// Overrides ride inside the inherited transportation3R.parking snapshot
+// (`curbRegulationOverrides`, omitted when no segment carries one), so the
+// envelope adds no new top-level field; the version bump exists because the
+// snapshot shape changed and an older hydrate would otherwise silently drop
+// overrides on downgrade. Pre-V25 saves carry no such field and every
+// segment uses its building-derived regulation, reproducing pre-V25
+// behaviour tick-for-tick. Forged overrides are rejected in
+// validateTransportationReferences (missing/arterial/duplicate segment,
+// unknown regulation) before any state is restored.
+export type SaveV25 = Omit<SaveV24, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 25;
+    gameVersion: "0.25.0-curb-regulation";
+  }>;
+
+export function serializeCoreV25(
+  core: SimulationCore,
+  baseV24: SaveV24 = serializeCoreV24(core),
+): SaveV25 {
+  return Object.freeze({
+    ...baseV24,
+    saveVersion: 25,
+    gameVersion: "0.25.0-curb-regulation",
+  });
+}
+
+/** Removes any curbRegulationOverrides field so pre-V25 saves migrate with none. */
+function stripCurbRegulationOverridesForMigration(input: unknown): unknown {
+  if (!isRecord(input) || !isRecord(input.transportation3R)) return input;
+  if (!isRecord(input.transportation3R.parking)) return input;
+  const { curbRegulationOverrides: _curbRegulationOverrides, ...parking } =
+    input.transportation3R.parking;
+  return {
+    ...input,
+    transportation3R: { ...input.transportation3R, parking },
+  };
+}
+
+/**
+ * Loads V25. V24 and older saves migrate through hydrateCoreV24 with any
+ * `curbRegulationOverrides` field stripped (the V24 signal-timing
+ * precedent): their parking snapshots carry no such field in genuine saves,
+ * so every segment restores with its derived regulation and continues
+ * exactly as it did before, and a forged field on a pre-V25 envelope
+ * changes nothing.
+ */
+export function hydrateCoreV25(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 25)
+    return hydrateCoreV24(stripCurbRegulationOverridesForMigration(input));
+  if (input.gameVersion !== "0.25.0-curb-regulation")
+    throw new Error("invalid V25 game version");
+  return hydrateCoreV24({
+    ...input,
+    saveVersion: 24,
+    gameVersion: "0.24.0-signal-timing",
   });
 }

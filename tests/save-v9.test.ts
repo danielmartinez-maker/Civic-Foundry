@@ -259,15 +259,15 @@ test('Save V8 migrates deterministically into Save V9 Urban Fabric state', () =>
 test('default save API advances to V13 while explicit V8 remains available', () => {
   const core = urbanFabricCore();
   const current = serializeCore(core);
-  assert.equal(current.saveVersion, 24);
-  assert.equal(current.gameVersion, '0.24.0-signal-timing');
+  assert.equal(current.saveVersion, 25);
+  assert.equal(current.gameVersion, '0.25.0-curb-regulation');
   const restored = hydrateCore(structuredClone(current));
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
   assert.deepEqual(restored.propertyMarket.snapshot(), core.propertyMarket.snapshot());
   assert.equal(serializeCoreV8(core).saveVersion, 8);
 
   const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown };
-  assert.equal(packageJson.version, '0.24.0-signal-timing');
+  assert.equal(packageJson.version, '0.25.0-curb-regulation');
 });
 
 // Folded from save-v10-transportation.test.ts: block-scoped so its helpers stay local.
@@ -333,8 +333,8 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("default save carries V10 Transportation 3R authority and round-trips it exactly", () => {
     const core = transportationCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 24);
-    assert.equal(save.gameVersion, "0.24.0-signal-timing");
+    assert.equal(save.saveVersion, 25);
+    assert.equal(save.gameVersion, "0.25.0-curb-regulation");
     assert.equal(save.transportation3R.incidents.incidents.length, 1);
     assert.equal(save.transportation3R.parking.facilities.length, 1);
     assert.ok(save.transportation3R.dynamicRouting.costEpoch > 0);
@@ -369,7 +369,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.ok(
       restored.transportation3R.networkSnapshot().carriageways.length > 0,
     );
-    assert.equal(serializeCore(restored).saveVersion, 24);
+    assert.equal(serializeCore(restored).saveVersion, 25);
   });
   test("player street controls (signals, parking meter rate) persist through V10 and reprice parking", () => {
     const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
@@ -423,8 +423,8 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.ok(junctionId);
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 24);
-    assert.equal(save.gameVersion, "0.24.0-signal-timing");
+    assert.equal(save.saveVersion, 25);
+    assert.equal(save.gameVersion, "0.25.0-curb-regulation");
     assert.deepEqual(save.transportation3R.intersections.signalTimings, [
       { junctionId, timing: CUSTOM_TIMING },
     ]);
@@ -445,6 +445,97 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.equal("signalTimings" in save.transportation3R.intersections, false);
   });
 
+  function curbRoadCore(): SimulationCore {
+    const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
+    core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector");
+    core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), "collector");
+    return core;
+  }
+
+  test("custom curb regulation overrides persist through Save V25 and continue identically", () => {
+    const core = curbRoadCore();
+    assert.deepEqual(core.setCurbRegulationAt(9, 6, "no-parking"), { ok: true });
+    assert.deepEqual(core.setCurbRegulationAt(3, 6, "metered"), { ok: true });
+
+    const save = serializeCore(core);
+    assert.equal(save.saveVersion, 25);
+    assert.equal(save.gameVersion, "0.25.0-curb-regulation");
+    assert.deepEqual(save.transportation3R.parking.curbRegulationOverrides, [
+      { segmentId: "3,6", regulation: "metered" },
+      { segmentId: "9,6", regulation: "no-parking" },
+    ]);
+
+    const restored = hydrateCore(structuredClone(save));
+    assert.equal(restored.curbRegulationOverrideAt(3, 6), "metered");
+    assert.equal(restored.curbRegulationOverrideAt(9, 6), "no-parking");
+    assert.deepEqual(serializeCore(restored), save);
+
+    core.step(400);
+    restored.step(400);
+    assert.deepEqual(serializeCore(restored), serializeCore(core));
+  });
+
+  test("default curb regulation stays out of the V25 save", () => {
+    const core = curbRoadCore();
+    const save = serializeCore(core);
+    assert.equal(save.transportation3R.parking.curbRegulationOverrides, undefined);
+    assert.equal("curbRegulationOverrides" in save.transportation3R.parking, false);
+  });
+
+  test("a V24 save migrates to derived curb regulation and continues byte-identically", () => {
+    const core = curbRoadCore();
+    const save = serializeCore(core);
+    const v24 = {
+      ...structuredClone(save),
+      saveVersion: 24,
+      gameVersion: "0.24.0-signal-timing",
+    };
+    const migrated = hydrateCore(v24);
+    assert.equal(serializeCore(migrated).saveVersion, 25);
+    assert.equal(migrated.curbRegulationOverrideAt(3, 6), null);
+    assert.equal(serializeCore(migrated).transportation3R.parking.curbRegulationOverrides, undefined);
+
+    core.step(400);
+    migrated.step(400);
+    assert.deepEqual(serializeCore(migrated), serializeCore(core));
+  });
+
+  test("a V24 save stripped of curb overrides continues like an uninterrupted default core", () => {
+    const custom = curbRoadCore();
+    assert.deepEqual(custom.setCurbRegulationAt(3, 6, "metered"), { ok: true });
+    const stripped = structuredClone(serializeCore(custom));
+    delete (stripped.transportation3R.parking as { curbRegulationOverrides?: unknown }).curbRegulationOverrides;
+    const v24 = { ...stripped, saveVersion: 24, gameVersion: "0.24.0-signal-timing" };
+    const migrated = hydrateCore(v24);
+
+    const uninterrupted = curbRoadCore();
+    migrated.step(400);
+    uninterrupted.step(400);
+    assert.deepEqual(serializeCore(migrated), serializeCore(uninterrupted));
+  });
+
+  test("a V24-labelled save carrying curb overrides ignores the field (pre-V25 semantics)", () => {
+    const custom = curbRoadCore();
+    assert.deepEqual(custom.setCurbRegulationAt(3, 6, "metered"), { ok: true });
+    // Keep the field but relabel V24: pre-V25 semantics have no such field,
+    // so it is stripped on migration, never honoured and never rejected.
+    const labelled = {
+      ...structuredClone(serializeCore(custom)),
+      saveVersion: 24,
+      gameVersion: "0.24.0-signal-timing",
+    };
+    assert.ok(labelled.transportation3R.parking.curbRegulationOverrides);
+    const migrated = hydrateCore(labelled);
+    assert.equal(migrated.curbRegulationOverrideAt(3, 6), null);
+    assert.equal(serializeCore(migrated).transportation3R.parking.curbRegulationOverrides, undefined);
+
+    const forged = structuredClone(labelled);
+    const entries = forged.transportation3R.parking.curbRegulationOverrides as unknown as Array<{ regulation: unknown }>;
+    entries[0]!.regulation = "sometimes";
+    const migratedForged = hydrateCore(forged);
+    assert.equal(migratedForged.curbRegulationOverrideAt(3, 6), null);
+  });
+
   test("a V23 save migrates to default timing and continues byte-identically", () => {
     const core = signalCrossCore();
     const save = serializeCore(core);
@@ -454,7 +545,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       gameVersion: "0.23.0-crash-responders",
     };
     const migrated = hydrateCore(v23);
-    assert.equal(serializeCore(migrated).saveVersion, 24);
+    assert.equal(serializeCore(migrated).saveVersion, 25);
     assert.deepEqual(migrated.signalTimingAt(7, 6), {
       cycleTicks: 80,
       horizontalThroughTicks: 30,
@@ -637,8 +728,8 @@ test('default save API advances to V13 while explicit V8 remains available', () 
         const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<Record<string, unknown>>;
         entries[0]!["timing"] = 42;
       }],
-      ["wrong V24 game version", /invalid V24 game version/, (payload) => {
-        (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.24.0-bogus";
+      ["wrong V25 game version", /invalid V25 game version/, (payload) => {
+        (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.25.0-bogus";
       }],
     ];
     for (const [label, pattern, mutate] of cases) {
@@ -647,6 +738,114 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       assert.throws(() => hydrateCore(payload), pattern, label);
       assertCorruptRejected(core, payload, valid, label);
     }
+  });
+
+  test("Save V25 rejects forged curb regulation overrides whole", () => {
+    const core = curbRoadCore();
+    assert.deepEqual(core.setCurbRegulationAt(3, 6, "metered"), { ok: true });
+    const valid = serializeCore(core);
+    assert.ok(valid.transportation3R.parking.curbRegulationOverrides);
+
+    const cases: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
+      ["unknown segment", /missing segment/, (payload) => {
+        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
+        entries[0]!["segmentId"] = "999,999";
+      }],
+      ["non-road segment", /missing segment/, (payload) => {
+        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
+        entries[0]!["segmentId"] = "3,5";
+      }],
+      ["malformed segmentId", /missing segment/, (payload) => {
+        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
+        entries[0]!["segmentId"] = "3.5,6";
+      }],
+      ["duplicate segment", /duplicate/, (payload) => {
+        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
+        entries.push({ ...entries[0]! });
+      }],
+      ["unknown regulation", /unknown curb regulation/, (payload) => {
+        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
+        entries[0]!["regulation"] = "sometimes";
+      }],
+      ["curbRegulationOverrides not an array", /array/, (payload) => {
+        (payload.transportation3R.parking as unknown as Record<string, unknown>)["curbRegulationOverrides"] = { segmentId: "3,6", regulation: "metered" };
+      }],
+      ["curbRegulationOverrides null", /array/, (payload) => {
+        (payload.transportation3R.parking as unknown as Record<string, unknown>)["curbRegulationOverrides"] = null;
+      }],
+      ["curbRegulationOverrides a string", /array/, (payload) => {
+        (payload.transportation3R.parking as unknown as Record<string, unknown>)["curbRegulationOverrides"] = "metered";
+      }],
+      ["override entry not an object", /object/, (payload) => {
+        (payload.transportation3R.parking as unknown as Record<string, unknown>)["curbRegulationOverrides"] = [null];
+      }],
+      ["empty segmentId", /segmentId/, (payload) => {
+        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
+        entries[0]!["segmentId"] = "";
+      }],
+      ["wrong V25 game version", /invalid V25 game version/, (payload) => {
+        (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.25.0-bogus";
+      }],
+    ];
+    for (const [label, pattern, mutate] of cases) {
+      const payload = jsonClone(valid);
+      mutate(payload);
+      assert.throws(() => hydrateCore(payload), pattern, label);
+      assertCorruptRejected(core, payload, valid, label);
+    }
+
+    // An arterial cell carries no curb parking, so a forged override naming
+    // one is rejected even though the cell is a known road.
+    const arterialCore = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
+    arterialCore.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "arterial");
+    const arterialPayload = jsonClone(serializeCore(arterialCore)) as unknown as Record<string, unknown>;
+    (arterialPayload["transportation3R"] as Record<string, unknown>)["parking"] = {
+      ...((arterialPayload["transportation3R"] as Record<string, Record<string, unknown>>)["parking"] as Record<string, unknown>),
+      curbRegulationOverrides: [{ segmentId: "3,6", regulation: "metered" }],
+    };
+    assert.throws(() => hydrateCore(arterialPayload), /arterial/, "arterial segment takes no curb override");
+  });
+
+  test("Save V24 rejects forged incident outcomes but loads genuine ones", () => {
+    const core = transportationCore();
+    const valid = serializeCore(core);
+    const outcome = { kind: "police", success: false, responseTicks: 1 };
+
+    // Genuine-shaped outcomes (all three kinds, responseTicks 0 allowed) load
+    // and round-trip exactly.
+    const genuine = jsonClone(valid);
+    (genuine.services as { incidentOutcomes: unknown }).incidentOutcomes = [
+      { kind: "fire", success: true, responseTicks: 0 },
+      outcome,
+      { kind: "medical", success: true, responseTicks: 300 },
+      ...Array.from({ length: 125 }, () => ({ ...outcome })),
+    ];
+    assert.deepEqual(
+      serializeCore(hydrateCore(genuine)),
+      genuine,
+      "128 genuine outcomes at the cap load",
+    );
+
+    const forged: ReadonlyArray<readonly [string, unknown]> = [
+      ["empty object entry", [{}]],
+      ["bogus kind", [{ kind: "bogus", success: false, responseTicks: 1 }]],
+      ["non-boolean success and negative ticks", [{ kind: "police", success: "yes", responseTicks: -50 }]],
+      ["fractional ticks", [{ kind: "police", success: true, responseTicks: 1.5 }]],
+      ["null entry", [null]],
+      ["missing fields", [{ kind: "police" }]],
+      ["over the 128 cap", Array.from({ length: 129 }, () => ({ ...outcome }))],
+      ["outcomes not an array", "soon"],
+    ];
+    for (const [label, outcomes] of forged) {
+      const payload = jsonClone(valid);
+      (payload.services as { incidentOutcomes: unknown }).incidentOutcomes = outcomes;
+      assert.throws(() => hydrateCore(payload), /invalid incident outcome/, label);
+    }
+    assertCorruptRejected(core, (() => {
+      const payload = jsonClone(valid);
+      (payload.services as { incidentOutcomes: unknown }).incidentOutcomes = [{}];
+      return payload;
+    })(), valid, "forged incident outcome leaves no partial state");
   });
 
   test("Save V21 rejects a parking reservation referencing a nonexistent facility", () => {
@@ -1065,7 +1264,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("Save V11 round-trips civic institution staffing and condition exactly", () => {
     const core = civicCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 24);
+    assert.equal(save.saveVersion, 25);
     assert.equal(save.civicInstitutions.facilities.length, 2);
     const hospital = save.civicInstitutions.facilities.find((record) => record.facilityId === core.services.listFacilities().find((f) => f.type === "hospital")!.id)!;
     assert.ok(hospital.staff < 40 && hospital.condition < 100, "underfunded hospital is short-staffed and wearing");
@@ -1093,7 +1292,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       assert.equal(view.condition, 100);
       assert.equal(view.vehiclesInService, view.fleetSize);
     }
-    assert.equal(serializeCore(restored).saveVersion, 24);
+    assert.equal(serializeCore(restored).saveVersion, 25);
   });
 }
 

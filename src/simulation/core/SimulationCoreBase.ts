@@ -13,6 +13,8 @@ import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSa
 import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
 import { HOUSING_BAND_PROFILES } from "../housing/HousingEconomics.ts";
 import { HouseholdRegistry } from "../population/PopulationSystem.ts";
+import type { DevelopmentPolicyPatch, DevelopmentPolicyState } from "../development/DevelopmentPolicySystem.ts";
+import type { HousingRelocationState } from "../housing/HousingRelocationSystem.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
 import { BuildableEnvelopeSystem } from "../zoning/BuildableEnvelopeSystem.ts";
@@ -67,6 +69,7 @@ import {
   crashSeverityForIncident,
   deriveParkingFacilities,
   validateTransportation3R,
+  type CurbRegulation,
   type ParkingFacility,
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
@@ -513,6 +516,9 @@ export class SimulationCore extends LegacySimulationCore {
     if (result.ok) {
       this.settleCrashResponsesAfterRoadChange();
       this.rebuildCadastreFromLegacyState();
+      // Land edits run between ticks, so households follow any placement change
+      // in the same call: a save taken now must never hold stale cohorts.
+      this.reconcileHouseholds();
     }
     return result;
   }
@@ -522,7 +528,26 @@ export class SimulationCore extends LegacySimulationCore {
     zone: ZoneType,
   ): { painted: number } {
     const result = super.paintZone(cells, zone);
-    if (result.painted > 0) this.rebuildCadastreFromLegacyState();
+    if (result.painted > 0) {
+      this.rebuildCadastreFromLegacyState();
+      this.reconcileHouseholds();
+    }
+    return result;
+  }
+
+  override setDevelopmentPolicy(patch: DevelopmentPolicyPatch): DevelopmentPolicyState {
+    const result = super.setDevelopmentPolicy(patch);
+    // The policy sync may re-place residents under the new tenure options;
+    // households follow in the same call (see buildRoad). Checkpoint restore
+    // re-restores the household snapshot after this, so its mid-restore sync
+    // here is overwritten with the captured cohorts.
+    this.reconcileHouseholds();
+    return result;
+  }
+
+  override restoreHousingState(state?: HousingRelocationState): HousingRelocationState {
+    const result = super.restoreHousingState(state);
+    this.reconcileHouseholds();
     return result;
   }
 
@@ -548,6 +573,12 @@ export class SimulationCore extends LegacySimulationCore {
       this.rebuildCadastreFromLegacyState();
     if (result.ok && result.kind === "building" && commitment)
       this.developerMarket.cancelProject(commitment.buildingId, 0.5);
+    // Bulldozing a residential building displaced its residents from housing in
+    // the same call; households must leave with them now, not on the next tick,
+    // or a save taken between ticks holds cohorts for a building housing no
+    // longer places anyone in. The live core wraps this call in its transaction
+    // checkpoint, so a failure here rolls the whole bulldoze back.
+    if (result.ok) this.reconcileHouseholds();
     if (result.ok) this.reconcileCanonicalBuildingProjection();
     return result;
   }
@@ -631,10 +662,11 @@ export class SimulationCore extends LegacySimulationCore {
     const facilities: ParkingFacility[] = [];
     for (const building of this.buildings.occupied()) {
       const definition = definitionForBuilding(building);
-      let curbFrontageCells = 0;
+      const frontageCells: { x: number; y: number }[] = [];
       for (const [dx, dy] of CARDINAL_OFFSETS) {
         const road = this.roads.get(building.x + dx, building.y + dy);
-        if (road && road.type !== "arterial") curbFrontageCells++;
+        if (road && road.type !== "arterial")
+          frontageCells.push({ x: building.x + dx, y: building.y + dy });
       }
       facilities.push(
         ...deriveParkingFacilities(
@@ -644,7 +676,11 @@ export class SimulationCore extends LegacySimulationCore {
             intensity: definition.intensity,
             residentCapacity: definition.residentCapacity,
             jobCapacity: definition.jobCapacity,
-            curbFrontageCells,
+            curbFrontageCells: frontageCells.length,
+            // Player curb overrides for the segment each frontage cell lies on.
+            curbFrontageRegulations: frontageCells.map((cell) =>
+              this.transportation3R.parking.curbRegulationOverride(`${cell.x},${cell.y}`),
+            ),
             // Retail (shop) typologies meter their curb at every intensity.
             retail: typologyForLegacyDefinition(definition.id).primaryUse === "retail",
           },
@@ -700,30 +736,76 @@ export class SimulationCore extends LegacySimulationCore {
   }
 
   /**
+   * Player control: set (or with `null`, clear) the curb parking regulation
+   * of the street segment on cell (x, y). The override is owned by the
+   * parking system and synced into the managed inventory immediately, so
+   * destination prices and reservations reflect it through the existing
+   * parking model; clearing restores each fronting building's derived
+   * regulation. Unknown segments, arterials and unknown regulations are
+   * rejected with `{ ok: false }` and change nothing.
+   */
+  setCurbRegulationAt(
+    x: number,
+    y: number,
+    regulation: CurbRegulation | null,
+  ): { ok: boolean; reason?: string } {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    const result = this.transportation3R.setCurbRegulationAt(`n:${x},${y}`, regulation);
+    if (result.ok)
+      this.transportation3R.parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+    return result;
+  }
+
+  /** The player curb override on cell (x, y), or null when none is set. */
+  curbRegulationOverrideAt(x: number, y: number): CurbRegulation | null {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.curbRegulationOverrideAt(`n:${x},${y}`);
+  }
+
+  /**
    * 3R.7: crashes become service incidents anchored to the nearest occupied
    * building, which only carries the incident record. The crash roadway
    * target (crash id, segment, anchor node and lanes) is recorded explicitly
    * on the incident and its job here, at creation; dispatch reads that field
-   * and never re-derives which crash an incident belongs to. When the segment
-   * has no anchor node in the current network no incident is created, rather
-   * than silently falling back to building dispatch.
+   * and never re-derives which crash an incident belongs to. The carrier
+   * building is chosen at any distance (audit F1): the responder travels to
+   * the roadway anchor, not the building, so proximity must not drop the
+   * crash. A crash is therefore never silently dropped — when no occupied
+   * building exists anywhere or the segment has no anchor in the current
+   * network, the unanswered response is recorded as a failed incident
+   * outcome; and when no station, vehicle or route can take the job,
+   * `ServiceDispatchSystem.assignWaiting` leaves it waiting, retried on the
+   * 10-tick service-loop cadence (`evaluateServiceLoop`), bounded by the
+   * crash record's life: at most `min(6, 1 + floor(segments / 40))` crashes
+   * are active at once, and a waiting job is cancelled and its incident
+   * resolved as failed when its crash record is pruned (its duration plus
+   * the 300-tick crash history). Crash generation only ever requires police
+   * or medical response (the severity profiles); a hypothetical fire crash
+   * is recorded unanswered below, a `none` crash needs no response by
+   * design, and `road-service` has no incident kind in the services model
+   * (outcomes are fire/police/medical) to record against.
    */
   private dispatchCrashResponse(crash: TransportationIncident): void {
+    if (crash.requiredResponse === "none") return;
     if (
       crash.requiredResponse !== "police" &&
       crash.requiredResponse !== "medical"
-    )
+    ) {
+      if (crash.requiredResponse === "fire")
+        this.incidents.recordUnansweredCrashResponse("fire");
       return;
+    }
     const anchor = this.transportation3R.segmentAnchorCell(crash.segmentId);
-    if (!anchor) return;
-    const anchorNode = this.transportationGraph.findNodeAt(anchor.x, anchor.y);
-    if (!anchorNode) return;
-    const nearest = nearestOccupiedBuildingAt(
-      this.buildings.occupied(),
-      anchor.x,
-      anchor.y,
-    );
-    if (!nearest) return;
+    const anchorNode = anchor
+      ? this.transportationGraph.findNodeAt(anchor.x, anchor.y)
+      : undefined;
+    const nearest = anchor
+      ? nearestOccupiedBuildingAt(this.buildings.occupied(), anchor.x, anchor.y)
+      : undefined;
+    if (!anchor || !anchorNode || !nearest) {
+      this.incidents.recordUnansweredCrashResponse(crash.requiredResponse);
+      return;
+    }
     const severity = crashSeverityForIncident(crash);
     this.incidents.createIncident(
       crash.requiredResponse,

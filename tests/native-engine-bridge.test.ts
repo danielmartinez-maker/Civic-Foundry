@@ -213,6 +213,45 @@ test("shadow runner sends raw stepped world state to the projection loader", asy
   bridge.dispose();
 });
 
+test("shadow runner loads the stepped household snapshots and people total", async () => {
+  const core = await buildingCity(37);
+  core.households.reconcile([
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle",
+      tenure: "renter",
+      residents: 10,
+    },
+  ]);
+  let input: unknown;
+  const addon = {
+    ...fakeAddon(),
+    loadProjectionInput: (
+      _handle: NativeEngineHandle,
+      _domain: string,
+      json: string,
+    ) => {
+      input = JSON.parse(json);
+    },
+  };
+  const bridge = new NativeEngineBridge(addon);
+  const runner = new ShadowSimulationRunner(
+    { submit: () => {}, step: (ticks) => core.step(ticks) },
+    bridge,
+  );
+  try {
+    runner.step(1);
+    runner.loadReferenceProjections(core, ["households"]);
+    assert.deepEqual(input, {
+      households: core.households.snapshot(),
+      people: core.households.people(),
+      lifeCycle: core.households.lifeCycleSnapshot(),
+    });
+  } finally {
+    bridge.dispose();
+  }
+});
+
 test(
   "native addon compares all stepped core projection hashes",
   { skip: !process.env.CIVIC_NATIVE_ADDON_PATH },
@@ -222,16 +261,15 @@ test(
     const addon = createRequire(import.meta.url)(
       addonPath,
     ) as NativeEngineAddon;
-    const { SimulationCore } =
-      await import("../src/simulation/core/SimulationCore.ts");
     const hashes = await import("../src/native/ShadowSimulationRunner.ts");
-    const core = new SimulationCore({ width: 8, height: 6, seed: 37 });
+    const core = await buildingCity(37);
     const bridge = new NativeEngineBridge(addon, { seed: 37 });
     const domains = [
       "world",
       "cadastre",
       "buildings",
       "transportation",
+      "households",
       "population",
       "economy",
       "services",
@@ -241,6 +279,7 @@ test(
       cadastre: hashes.hashCadastre(core.cadastre).value,
       buildings: hashes.hashBuildings(core.buildings).value,
       transportation: hashes.hashTransportation(core.transportation3R).value,
+      households: hashes.hashHouseholds(core).value,
       population: hashes.hashPopulation(core).value,
       economy: hashes.hashEconomy(core).value,
       services: hashes.hashServices(core).value,
@@ -259,6 +298,16 @@ test(
     );
     try {
       runner.step(3);
+      core.households.reconcile([
+        {
+          buildingId: "building:lot:1,1",
+          band: "middle",
+          tenure: "renter",
+          residents: 10,
+        },
+      ]);
+      core.households.lifeCycleMonth(50);
+      assert.ok(core.households.snapshot().cohorts.length > 0);
       assert.equal(bridge.domainHash("world").ownership, "unowned");
       runner.loadReferenceProjections(core, ["world"]);
       assert.equal(bridge.domainHash("economy").ownership, "unowned");
@@ -1528,15 +1577,11 @@ test("population projection survives current save hydration and rejects fraction
     await import("../src/native/ShadowSimulationRunner.ts");
   const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
   const core = await buildingCity(37);
+  // Place the residents through the tick systems so housing placements, the
+  // population and the household cohorts agree: save hydration now legitimately
+  // rejects a hand-built state where they disagree.
   core.population.restore(10);
-  core.households.reconcile([
-    {
-      buildingId: "building:lot:1,1",
-      band: "middle",
-      tenure: "renter",
-      residents: 10,
-    },
-  ]);
+  core.step(50);
   core.households.lifeCycleMonth(50);
   assert.deepEqual(
     hashPopulation(hydrateCore(structuredClone(serializeCore(core)))),
@@ -1950,4 +1995,70 @@ test("services fixture records seeded reference hashes", async () => {
     ),
   );
   assert.deepEqual(actual, expected);
+});
+
+test("households projection preserves weighted people and sorted detached cohorts", async () => {
+  const { projectHouseholds } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  core.households.reconcile([
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle",
+      tenure: "renter",
+      residents: 10,
+    },
+  ]);
+  const projection = projectHouseholds(core);
+  assert.equal(projection.people, 10_000_000);
+  assert.equal(projection.households.cohorts[0]?.type, "couple");
+  assert.equal(projection.lifeCycle.lastMonthTick, -1);
+  core.households.lifeCycleMonth(50);
+  assert.equal(projection.lifeCycle.lastMonthTick, -1);
+  assert.equal(projectHouseholds(core).lifeCycle.lastMonthTick, 50);
+});
+
+test("households fixture records snapshots and reference hashes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hashHouseholds } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  core.households.reconcile([
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle",
+      tenure: "renter",
+      residents: 10,
+    },
+  ]);
+  const snapshot = () => ({
+    people: core.households.people(),
+    households: core.households.snapshot(),
+    lifeCycle: core.households.lifeCycleSnapshot(),
+  });
+  const hash = () => {
+    const result = hashHouseholds(core);
+    return Object.fromEntries(
+      Object.entries({ value: result.value, ...result.sections }).map(
+        ([key, value]) => [key, value.toString()],
+      ),
+    );
+  };
+  const initial = snapshot();
+  const initialHash = hash();
+  core.households.lifeCycleMonth(50);
+  const inputs: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-households/inputs.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const hashes: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-households/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual({ initial, afterLifeCycle: snapshot() }, inputs);
+  assert.deepEqual({ initial: initialHash, afterLifeCycle: hash() }, hashes);
 });

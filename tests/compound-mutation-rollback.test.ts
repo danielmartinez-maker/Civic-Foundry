@@ -145,7 +145,7 @@ test('transaction checkpoint captures and restores signal timing exactly', () =>
   assert.deepEqual(core.signalTimingAt(7, 6), custom, 'changed timing rolls back to the captured timing');
 });
 
-function waterDeficitCore(): SimulationCore {
+<function waterDeficitCore(): SimulationCore {
   const core = new SimulationCore({ terrain: flatTerrain(48, 12), startingFunds: 500_000, seed: 23 });
   assert.equal(core.buildRoad(Array.from({ length: 44 }, (_, i) => ({ x: i + 2, y: 6 })), 'local').ok, true);
   assert.equal(core.paintZone(Array.from({ length: 40 }, (_, i) => ({ x: 3 + i, y: 5 })), 'residential').painted, 40);
@@ -184,6 +184,30 @@ test('transaction checkpoint captures and restores water storage and ratios exac
   assert.ok(pass, 'water pass runs after rollback');
   const row = pass.facilities[0]!;
   assert.equal(capturedStorage + row.productionUnits, row.deliveredUnits + row.storageUnits + row.spilledUnits);
+});
+
+test('transaction checkpoint captures and restores curb regulation overrides exactly', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
+  core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
+  assert.deepEqual(core.setCurbRegulationAt(3, 6, 'metered'), { ok: true });
+  assert.deepEqual(core.setCurbRegulationAt(9, 6, 'no-parking'), { ok: true });
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+
+  assert.deepEqual(core.setCurbRegulationAt(3, 6, null), { ok: true });
+  assert.deepEqual(core.setCurbRegulationAt(9, 6, 'permit'), { ok: true });
+  assert.deepEqual(core.setCurbRegulationAt(11, 6, 'none'), { ok: true });
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.equal(core.curbRegulationOverrideAt(3, 6), 'metered', 'cleared override rolls back to the captured override');
+  assert.equal(core.curbRegulationOverrideAt(9, 6), 'no-parking', 'changed override rolls back to the captured override');
+  assert.equal(core.curbRegulationOverrideAt(11, 6), null, 'overrides added after capture roll back away');
+  assert.deepEqual(serializeCore(core).transportation3R.parking.curbRegulationOverrides, [
+    { segmentId: '3,6', regulation: 'metered' },
+    { segmentId: '9,6', regulation: 'no-parking' },
+  ]);
+
+  assert.deepEqual(core.setCurbRegulationAt(3, 6, 'permit'), { ok: true });
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.equal(core.curbRegulationOverrideAt(3, 6), 'metered', 'second restore rolls back again');
 });
 
 function populatedCoreJustBeforeLifeCycleCadence(): SimulationCore {

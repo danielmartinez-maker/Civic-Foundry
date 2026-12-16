@@ -26,6 +26,7 @@ import { CadastralGraph } from '../../world/cadastre/CadastralGraph.ts';
 import { CadastralMutationSystem } from '../../world/cadastre/CadastralMutationSystem.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../../world/cadastre/Geometry.ts';
 import type { Lot } from '../../world/lots/LotSystem.ts';
+import { validateHouseholdsAgainstHousing } from '../population/PopulationSystem.ts';
 
 export { withSimulationCoreHydrationOverride } from './SimulationCoreBase.ts';
 export type { SimulationCoreOptions } from './SimulationCoreBase.ts';
@@ -104,7 +105,11 @@ export class SimulationCore extends SimulationCoreBase {
   executeSiteAssembly(candidate: SiteAssemblyCandidate): UrbanFabricSiteAssemblyResult {
     const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
     try {
-      return this.urbanFabricLoop.executeSiteAssembly(candidate, this.clock.tick);
+      const result = this.urbanFabricLoop.executeSiteAssembly(candidate, this.clock.tick);
+      // The assembly merged parcels between ticks; households follow any
+      // placement change in the same call, inside this checkpoint.
+      if (result.committed) this.reconcileHouseholds();
+      return result;
     } catch (error) {
       restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
       throw error;
@@ -193,11 +198,15 @@ export class SimulationCore extends SimulationCoreBase {
     });
   }
 
-  /** 8 acceptance: household members account for every resident the housing system has placed. */
+  /** 8 acceptance: household cohorts account for every placed resident, per building, and housed plus unplaced residents equal the population. */
   private assertHouseholds(): void {
-    const housed = this.housingRelocation.allocationsView().reduce((sum, item) => sum + item.residents, 0);
-    const people = this.households.people();
-    if (Math.abs(people - housed) > 1e-6 * Math.max(1, housed)) throw new Error(`households hold ${people} people but housing placed ${housed}`);
+    const housing = this.housingRelocation.snapshotState();
+    validateHouseholdsAgainstHousing({
+      allocations: housing.allocations,
+      cohorts: this.households.snapshot().cohorts,
+      population: this.population.population,
+      unplacedResidents: housing.unplaced.reduce((sum, item) => sum + item.residents, 0),
+    });
   }
 
   /** 7R acceptance: every unit has exactly one state and the property ledger balances. */
