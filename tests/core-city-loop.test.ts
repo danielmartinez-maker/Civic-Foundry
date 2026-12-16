@@ -10,7 +10,7 @@ import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import type { Building } from '../src/simulation/buildings/BuildingSystem.ts';
-import { UTILITY_DEFINITIONS, WATER_SUPPLY_RULES } from '../src/data/utilities.ts';
+import { UTILITY_DEFINITIONS, WASTEWATER_RULES, WATER_SUPPLY_RULES } from '../src/data/utilities.ts';
 
 function flatTerrain(width = 16, height = 10): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -58,6 +58,35 @@ test('utility service is zero without capacity and full when connected capacity 
 test('water supply tuning defaults to one pass of production in storage', () => {
   assert.deepEqual(WATER_SUPPLY_RULES, { passIntervalTicks: 10, storageCapacityPerFacility: 150 });
   assert.equal(UTILITY_DEFINITIONS.water.capacity, 150);
+});
+
+test('wastewater tuning defaults to an 80 percent return and one pass of queueing', () => {
+  assert.deepEqual(WASTEWATER_RULES, {
+    passIntervalTicks: 10,
+    returnNumerator: 4,
+    returnDenominator: 5,
+    queueCapacityPerFacility: 150,
+  });
+});
+
+test('wastewater inflow basis pins: delivered water today is the only legal inflow source', () => {
+  // Characterization for 9.2 Task 3 hand computations: with the shared
+  // fixture (road row y=5, water at (6,6)), surplus demand 12 delivers
+  // exactly 12, and the 350-demand deficit delivers 300 on the first pass
+  // (150 storage + 150 production) then 150 steady-state. Wastewater
+  // inflow must be floor(delivered * 4 / 5) of these delivered volumes —
+  // never demand or production.
+  const surplus = waterFixture();
+  const surplusPass = surplus.system.advance(10, [building('r', 4, 4, 'residential'), building('c', 5, 4, 'commercial')]);
+  assert.equal(surplusPass.deliveredUnits, 12);
+  assert.equal(Math.floor((surplusPass.perBuilding['r']?.deliveredUnits ?? 0) * 4 / 5), 4);
+  assert.equal(Math.floor((surplusPass.perBuilding['c']?.deliveredUnits ?? 0) * 4 / 5), 5);
+
+  const deficit = waterFixture();
+  const buildings = Array.from({ length: 70 }, (_, i) => building(`r${i}`, 2 + (i % 36), 4, 'residential'));
+  const first = deficit.system.advance(10, buildings);
+  assert.equal(first.deliveredUnits, 300);
+  assert.equal(first.deliveredUnits, Object.values(first.perBuilding).reduce((sum, row) => sum + row.deliveredUnits, 0));
 });
 
 test('legacy water evaluation pins pro-rata shortfall, orphan facility, and unconnected building', () => {
