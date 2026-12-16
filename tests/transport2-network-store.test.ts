@@ -2352,6 +2352,40 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
   });
 
+  test("IntersectionControlSystem purges signal timings for a junction removed on refresh", () => {
+    const { runtime, graph, roads } = crossroads("local");
+    const junctionId = runtime.junctionIdForLegacyNode("n:5,5");
+    assert.ok(junctionId);
+    runtime.intersections.setSignalTiming(junctionId, {
+      cycleTicks: 40,
+      horizontalThroughTicks: 15,
+      horizontalLeftTicks: 5,
+      verticalThroughTicks: 15,
+      verticalLeftTicks: 5,
+      phaseOffsetTicks: 0,
+    });
+    assert.deepEqual(runtime.intersections.snapshot().signalTimings, [{
+      junctionId,
+      timing: {
+        cycleTicks: 40,
+        horizontalThroughTicks: 15,
+        horizontalLeftTicks: 5,
+        verticalThroughTicks: 15,
+        verticalLeftTicks: 5,
+        phaseOffsetTicks: 0,
+      },
+    }]);
+
+    assert.ok(roads.remove(5, 5));
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    assert.equal(runtime.networkSnapshot().junctions.some((junction) => junction.id === junctionId), false);
+    assert.equal(
+      runtime.intersections.snapshot().signalTimings,
+      undefined,
+      "signal timings must not keep the removed junction",
+    );
+  });
+
   test("an equal-cost road swap between updateCosts calls replaces stale dynamic routing keys", () => {
     const roads = new RoadSystem(grid(7, 5));
     const treasury = new TreasurySystem(100_000);
