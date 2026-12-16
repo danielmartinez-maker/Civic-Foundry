@@ -1,5 +1,5 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
+import test from "node:test";
+import assert from "node:assert/strict";
 import {
   DEFAULT_ISO_METRICS,
   inverseProjectPoint,
@@ -8,34 +8,44 @@ import {
   rotateWorldPoint,
   sameCellSelection,
   sameCellPath,
-} from '../src/rendering/isometric/IsometricProjection.ts';
-import { IsometricCamera } from '../src/rendering/isometric/IsometricCamera.ts';
+} from "../src/rendering/isometric/IsometricProjection.ts";
+import { IsometricCamera } from "../src/rendering/isometric/IsometricCamera.ts";
+import * as Culling from "../src/rendering/isometric/IsometricCulling.ts";
 
 const size = { width: 40, height: 24 } as const;
 
-test('uses the 64x32 2:1 contract', () => {
+test("uses the 64x32 2:1 contract", () => {
   assert.deepEqual(DEFAULT_ISO_METRICS, { tileWidth: 64, tileHeight: 32 });
   assert.deepEqual(projectRotatedPoint(1, 0), { x: 32, y: 16 });
   assert.deepEqual(projectRotatedPoint(0, 1), { x: -32, y: 16 });
 });
 
-test('projection round-trips fractional points', () => {
+test("projection round-trips fractional points", () => {
   const p = projectRotatedPoint(7.25, 11.75);
   const world = inverseProjectPoint(p.x, p.y);
   assert.ok(Math.abs(world.x - 7.25) < 1e-9);
   assert.ok(Math.abs(world.y - 11.75) < 1e-9);
 });
 
-test('all quarter turns round-trip authoritative coordinates', () => {
+test("all quarter turns round-trip authoritative coordinates", () => {
   for (const turn of [0, 1, 2, 3] as const) {
     const r = rotateWorldPoint(6, 9, size, turn);
-    assert.deepEqual(inverseRotateWorldPoint(r.x, r.y, size, turn), { x: 6, y: 9 });
+    assert.deepEqual(inverseRotateWorldPoint(r.x, r.y, size, turn), {
+      x: 6,
+      y: 9,
+    });
   }
 });
 
-test('camera projected centers pick the same authoritative cell across rotations', () => {
+test("camera projected centers pick the same authoritative cell across rotations", () => {
   const camera = new IsometricCamera();
-  const cells = [{ x: 0, y: 0 }, { x: 39, y: 0 }, { x: 0, y: 23 }, { x: 39, y: 23 }, { x: 6, y: 9 }];
+  const cells = [
+    { x: 0, y: 0 },
+    { x: 39, y: 0 },
+    { x: 0, y: 23 },
+    { x: 39, y: 23 },
+    { x: 6, y: 9 },
+  ];
   for (let turn = 0; turn < 4; turn += 1) {
     for (const cell of cells) {
       const p = camera.tileCenter(cell.x, cell.y, size);
@@ -45,7 +55,7 @@ test('camera projected centers pick the same authoritative cell across rotations
   }
 });
 
-test('viewport-focused rotation keeps the focus world point at the same canvas position', () => {
+test("viewport-focused rotation keeps the focus world point at the same canvas position", () => {
   const camera = new IsometricCamera();
   const focusWorld = { x: 10, y: 15 };
   const focusCanvas = camera.worldToCanvas(focusWorld.x, focusWorld.y, size);
@@ -56,12 +66,12 @@ test('viewport-focused rotation keeps the focus world point at the same canvas p
   assert.deepEqual(camera.canvasToCell(after.x, after.y, size), focusWorld);
 });
 
-test('camera rejects points outside the projected map', () => {
+test("camera rejects points outside the projected map", () => {
   const camera = new IsometricCamera();
   assert.equal(camera.canvasToCell(-1000, -1000, size), null);
 });
 
-test('zoom remains clamped and cursor anchored', () => {
+test("zoom remains clamped and cursor anchored", () => {
   const camera = new IsometricCamera();
   const anchor = camera.tileCenter(6, 9, size);
   camera.zoomBy(1.12, anchor.x, anchor.y);
@@ -74,7 +84,7 @@ test('zoom remains clamped and cursor anchored', () => {
   assert.equal(camera.zoom, 0.45);
 });
 
-test('selection geometry ignores equivalent pointer updates but detects visible changes', () => {
+test("selection geometry ignores equivalent pointer updates but detects visible changes", () => {
   const start = { x: 4, y: 2 };
   const end = { x: 5, y: 2 };
   assert.equal(sameCellSelection(start, { ...start }), true);
@@ -85,4 +95,102 @@ test('selection geometry ignores equivalent pointer updates but detects visible 
   assert.equal(sameCellPath([start, end], [end, start]), false);
   assert.equal(sameCellPath([start, end], [start]), false);
   assert.equal(sameCellPath([], []), true);
+});
+
+type LogicalBounds = Readonly<{
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}>;
+
+function drawableVisibility(): (
+  bounds: LogicalBounds,
+  view: LogicalBounds,
+  zoom: number,
+  decorative: boolean,
+) => boolean {
+  const candidate: unknown = Reflect.get(Culling, "isRetainedDrawableVisible");
+  assert.equal(
+    typeof candidate,
+    "function",
+    "the retained drawable culling contract must be exported",
+  );
+  return candidate as (
+    bounds: LogicalBounds,
+    view: LogicalBounds,
+    zoom: number,
+    decorative: boolean,
+  ) => boolean;
+}
+
+test("retained drawables cull by actual sprite bounds, including tall sprites and touching edges", () => {
+  const visible = drawableVisibility();
+  const view = { left: 100, top: 50, right: 300, bottom: 200 };
+  assert.equal(
+    visible({ left: 130, top: 60, right: 180, bottom: 90 }, view, 1, false),
+    true,
+  );
+  assert.equal(
+    visible({ left: 80, top: -150, right: 120, bottom: 51 }, view, 1, false),
+    true,
+    "tall art crossing the viewport remains visible",
+  );
+  assert.equal(
+    visible({ left: 0, top: 0, right: 100, bottom: 50 }, view, 1, false),
+    true,
+    "touching the boundary is visible",
+  );
+  assert.equal(
+    visible({ left: 0, top: 0, right: 99.99, bottom: 49.99 }, view, 1, false),
+    false,
+  );
+  assert.equal(
+    visible({ left: 310, top: 60, right: 330, bottom: 100 }, view, 1, false),
+    false,
+  );
+});
+
+test("zoom level of detail only hides decorative sprites and does not mutate culling inputs", () => {
+  const visible = drawableVisibility();
+  const view = Object.freeze({ left: 0, top: 0, right: 100, bottom: 100 });
+  const inside = Object.freeze({ left: 20, top: 20, right: 40, bottom: 40 });
+  const snapshot = JSON.stringify({ view, inside });
+  assert.equal(
+    visible(inside, view, 0.45, false),
+    true,
+    "buildings and roads remain visible at minimum zoom",
+  );
+  assert.equal(
+    visible(inside, view, 0.45, true),
+    false,
+    "trees drop out at overview zoom",
+  );
+  assert.equal(visible(inside, view, 0.6499, true), false);
+  assert.equal(
+    visible(inside, view, 0.65, true),
+    true,
+    "decorative detail returns at the threshold",
+  );
+  assert.equal(visible(inside, view, 2.5, true), true);
+  assert.equal(
+    visible(
+      { left: -100, top: -100, right: -10, bottom: -10 },
+      view,
+      2.5,
+      true,
+    ),
+    false,
+  );
+  assert.equal(
+    JSON.stringify({ view, inside }),
+    snapshot,
+    "culling never changes input state",
+  );
+  for (let i = 0; i < 10; i += 1)
+    assert.equal(
+      visible(inside, view, 0.65, true),
+      true,
+      "repeated calculations are stable",
+    );
 });

@@ -323,6 +323,8 @@ Rendering and UI remain read-only consumers of simulation authority. The product
 
 The renderer owns presentation-only GPU scene state for terrain, zoning, roads, structures, moving vehicles, overlays, parcel selection, and tool previews. It may derive visual geometry from authoritative snapshots, including `CadastralGraph.parcelPolygon()`, but it does not call simulation mutation APIs or create persistent state.
 
+GFX-03 retained road and object layers preserve deterministic painter order while using spatial buckets for broad-phase viewport rejection and individual anchor-relative sprite bounds for narrow-phase culling. A tall sprite remains visible when any part of its actual image crosses the viewport, even if its anchor is outside. Camera pan, zoom, viewport resize, and static-scene rebuilds invalidate visibility; decorative `tree:` drawables are omitted below camera zoom 0.65, while roads, buildings, civic assets, and selection/analytical overlays remain eligible for rendering. `debugSceneStats()` exposes visible and culled drawable counts for viewport checks. These are local Pixi presentation decisions, not new simulation authority or saved data.
+
 Urban Fabric presentation includes:
 
 - cadastral parcel/frontage overlay;
