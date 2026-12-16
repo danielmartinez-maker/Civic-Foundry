@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 90740)
-Total output lines: 2385
-
 # Civic Foundry — Canonical Product Specification and Delivery Roadmap
 
 Revision: 2026-12-16. This document is the canonical **product scope, work selection and claim register**. Technical authority remains accepted code, fresh verification, architecture and save contracts. This is a target specification, not a statement that every described feature exists.
@@ -677,7 +674,1059 @@ Domain acceptance: No double title or occupancy; ledgers reconcile; underwriting
 - Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for vacancies and affordable housing. Preserve existing accepted behavior; document what is already present versus missing.
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
-- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: No double title or occupancy; ledgers reconcile; underwriting and permits constrain projects; displacement ac…40740 tokens truncated…, prove no mutation.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: No double title or occupancy; ledgers reconcile; underwriting and permits constrain projects; displacement accounted for.
+
+#### REA-06 — developer competition / redevelopment and displacement
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for developer competition and redevelopment and displacement. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: No double title or occupancy; ledgers reconcile; underwriting and permits constrain projects; displacement accounted for.
+
+
+### HOU — Households and demographics (P0; 8)
+
+Baseline: Household cohorts, life cycle, demographics-driven travel. Verify against current code and live PRs before implementation.
+
+Target behavior: Formation, partnership, separation; migration; household income and spending linked to ledger; age-specific housing preferences; labor and service demand; monthly histories; childcare; retirement; inheritance; demographic projections.
+
+Domain acceptance: Population mass and household membership reconcile; household financial flows match counterparties; lifecycle events deterministic.
+
+#### HOU-01 — Formation, partnership, separation / migration
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Formation, partnership, separation and migration. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Population mass and household membership reconcile; household financial flows match counterparties; lifecycle events deterministic.
+
+#### HOU-02 — household income and spending linked to ledger / age-specific housing preferences
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for household income and spending linked to ledger and age-specific housing preferences. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Population mass and household membership reconcile; household financial flows match counterparties; lifecycle events deterministic.
+
+#### HOU-03 — labor and service demand / monthly histories
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for labor and service demand and monthly histories. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Population mass and household membership reconcile; household financial flows match counterparties; lifecycle events deterministic.
+
+#### HOU-04 — childcare / retirement
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for childcare and retirement. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Population mass and household membership reconcile; household financial flows match counterparties; lifecycle events deterministic.
+
+#### HOU-05 — inheritance / demographic projections
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for inheritance and demographic projections. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Population mass and household membership reconcile; household financial flows match counterparties; lifecycle events deterministic.
+
+
+### PER — Persistent personhood (P0; 8/P1–P5)
+
+Baseline: P1 derived integer read model documented as landed; no individual authority yet. Verify against current code and live PRs before implementation.
+
+Target behavior: P2 persistent person identity and authoritative household membership; P3 employment and commute assignments; P4 activity schedules and trip generation; P5 individual health, education and needs; social ties; privacy-safe fictional identities; scalable lazy presentation.
+
+Domain acceptance: Every resident exactly one identity; no duplicated household/job enrollment; person aggregates match city totals; deterministic migration; performance bounded.
+
+#### PER-01 — P2 persistent person identity and authoritative household membership / P3 employment and commute assignments
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for P2 persistent person identity and authoritative household membership and P3 employment and commute assignments. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every resident exactly one identity; no duplicated household/job enrollment; person aggregates match city totals; deterministic migration; performance bounded.
+
+#### PER-02 — P4 activity schedules and trip generation / P5 individual health, education and needs
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for P4 activity schedules and trip generation and P5 individual health, education and needs. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every resident exactly one identity; no duplicated household/job enrollment; person aggregates match city totals; deterministic migration; performance bounded.
+
+#### PER-03 — social ties / privacy-safe fictional identities
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for social ties and privacy-safe fictional identities. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every resident exactly one identity; no duplicated household/job enrollment; person aggregates match city totals; deterministic migration; performance bounded.
+
+#### PER-04 — scalable lazy presentation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for scalable lazy presentation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every resident exactly one identity; no duplicated household/job enrollment; person aggregates match city totals; deterministic migration; performance bounded.
+
+
+### UTL — Metropolitan infrastructure (P0; 9)
+
+Baseline: 9.1 water and 9.2 wastewater documented as landed. Verify against current code and live PRs before implementation.
+
+Target behavior: 9.3 stormwater catchments, inlets, detention and outfalls; 9.4 power generation, grid and outages; 9.5 telecom coverage and capacity; explicit pipes and wires; pumping; source yield; storage; metering/tariffs; maintenance, crews and failures; reuse; easements; network redundancy.
+
+Domain acceptance: Flow conservation by network; service interruptions propagate; connected topology matters; repair and capacity investments affect reliability.
+
+#### UTL-01 — 9.3 stormwater catchments, inlets, detention and outfalls / 9.4 power generation, grid and outages
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for 9.3 stormwater catchments, inlets, detention and outfalls and 9.4 power generation, grid and outages. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Flow conservation by network; service interruptions propagate; connected topology matters; repair and capacity investments affect reliability.
+
+#### UTL-02 — 9.5 telecom coverage and capacity / explicit pipes and wires
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for 9.5 telecom coverage and capacity and explicit pipes and wires. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Flow conservation by network; service interruptions propagate; connected topology matters; repair and capacity investments affect reliability.
+
+#### UTL-03 — pumping / source yield
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for pumping and source yield. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Flow conservation by network; service interruptions propagate; connected topology matters; repair and capacity investments affect reliability.
+
+#### UTL-04 — storage / metering/tariffs
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for storage and metering/tariffs. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Flow conservation by network; service interruptions propagate; connected topology matters; repair and capacity investments affect reliability.
+
+#### UTL-05 — maintenance, crews and failures / reuse
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for maintenance, crews and failures and reuse. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Flow conservation by network; service interruptions propagate; connected topology matters; repair and capacity investments affect reliability.
+
+#### UTL-06 — easements / network redundancy
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for easements and network redundancy. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Flow conservation by network; service interruptions propagate; connected topology matters; repair and capacity investments affect reliability.
+
+
+### ENV — Environment, climate and ecology (P1; 10)
+
+Baseline: Terrain/flooding foundation; future climate phase. Verify against current code and live PRs before implementation.
+
+Target behavior: Weather seasons and climate forcing; heat islands; air, water and noise pollution; emissions inventory; groundwater depletion; habitat fragmentation; green corridors; remediation; climate adaptation; environmental impact assessments; carbon policies.
+
+Domain acceptance: Physical stocks and emissions have traceable sources/sinks; weather and infrastructure affect exposure and costs; climate scenarios reproducible.
+
+#### ENV-01 — Weather seasons and climate forcing / heat islands
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Weather seasons and climate forcing and heat islands. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Physical stocks and emissions have traceable sources/sinks; weather and infrastructure affect exposure and costs; climate scenarios reproducible.
+
+#### ENV-02 — air, water and noise pollution / emissions inventory
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for air, water and noise pollution and emissions inventory. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Physical stocks and emissions have traceable sources/sinks; weather and infrastructure affect exposure and costs; climate scenarios reproducible.
+
+#### ENV-03 — groundwater depletion / habitat fragmentation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for groundwater depletion and habitat fragmentation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Physical stocks and emissions have traceable sources/sinks; weather and infrastructure affect exposure and costs; climate scenarios reproducible.
+
+#### ENV-04 — green corridors / remediation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for green corridors and remediation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Physical stocks and emissions have traceable sources/sinks; weather and infrastructure affect exposure and costs; climate scenarios reproducible.
+
+#### ENV-05 — climate adaptation / environmental impact assessments
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for climate adaptation and environmental impact assessments. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Physical stocks and emissions have traceable sources/sinks; weather and infrastructure affect exposure and costs; climate scenarios reproducible.
+
+#### ENV-06 — carbon policies
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for carbon policies. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Physical stocks and emissions have traceable sources/sinks; weather and infrastructure affect exposure and costs; climate scenarios reproducible.
+
+
+### GOV — Municipal government and public finance (P1; 11)
+
+Baseline: Legacy treasury, taxation and budgets. Verify against current code and live PRs before implementation.
+
+Target behavior: Fund accounting; operating/capital budgets; debt service and bond issuance; procurement; grants and transfers; tax bases and collection; pensions; fiscal rules; audits; credit ratings; budget negotiations; municipal default and recovery.
+
+Domain acceptance: Every public transaction balances; budgets authorize spending; no unexplained cash creation; debt commitments survive saves.
+
+#### GOV-01 — Fund accounting / operating/capital budgets
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Fund accounting and operating/capital budgets. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every public transaction balances; budgets authorize spending; no unexplained cash creation; debt commitments survive saves.
+
+#### GOV-02 — debt service and bond issuance / procurement
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for debt service and bond issuance and procurement. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every public transaction balances; budgets authorize spending; no unexplained cash creation; debt commitments survive saves.
+
+#### GOV-03 — grants and transfers / tax bases and collection
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for grants and transfers and tax bases and collection. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every public transaction balances; budgets authorize spending; no unexplained cash creation; debt commitments survive saves.
+
+#### GOV-04 — pensions / fiscal rules
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for pensions and fiscal rules. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every public transaction balances; budgets authorize spending; no unexplained cash creation; debt commitments survive saves.
+
+#### GOV-05 — audits / credit ratings
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for audits and credit ratings. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every public transaction balances; budgets authorize spending; no unexplained cash creation; debt commitments survive saves.
+
+#### GOV-06 — budget negotiations / municipal default and recovery
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for budget negotiations and municipal default and recovery. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every public transaction balances; budgets authorize spending; no unexplained cash creation; debt commitments survive saves.
+
+
+### POL — Politics, opinion and civic power (P1; 12)
+
+Baseline: Future phase. Verify against current code and live PRs before implementation.
+
+Target behavior: Districts and constituencies; issue preferences; turnout and elections; parties and coalitions; council votes; campaigning; lobbying; petitions; protests; referendums; scandals and oversight; legitimacy; intergovernmental bargaining; term limits; policy reversals.
+
+Domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
+
+#### POL-01 — Districts and constituencies / issue preferences
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Districts and constituencies and issue preferences. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
+
+#### POL-02 — turnout and elections / parties and coalitions
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for turnout and elections and parties and coalitions. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
+
+#### POL-03 — council votes / campaigning
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for council votes and campaigning. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
+
+#### POL-04 — lobbying / petitions
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for lobbying and petitions. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
+
+#### POL-05 — protests / referendums
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for protests and referendums. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
+
+#### POL-06 — scandals and oversight / legitimacy
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for scandals and oversight and legitimacy. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
+
+#### POL-07 — intergovernmental bargaining / term limits
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for intergovernmental bargaining and term limits. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
+
+#### POL-08 — policy reversals
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for policy reversals. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
+
+
+### LAW — Planning law and justice (P1; 13)
+
+Baseline: Development permits and variances present. Verify against current code and live PRs before implementation.
+
+Target behavior: Comprehensive plans; public hearings; appeals; zoning amendments; environmental review; eminent domain with compensation; heritage controls; inspections and enforcement; civil courts; criminal justice, rehabilitation, prisons; procedural deadlines.
+
+Domain acceptance: Decisions have authority, jurisdiction and audit trails; due process and appeals are modeled; legal outcomes constrain development.
+
+#### LAW-01 — Comprehensive plans / public hearings
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Comprehensive plans and public hearings. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions have authority, jurisdiction and audit trails; due process and appeals are modeled; legal outcomes constrain development.
+
+#### LAW-02 — appeals / zoning amendments
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for appeals and zoning amendments. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions have authority, jurisdiction and audit trails; due process and appeals are modeled; legal outcomes constrain development.
+
+#### LAW-03 — environmental review / eminent domain with compensation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for environmental review and eminent domain with compensation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions have authority, jurisdiction and audit trails; due process and appeals are modeled; legal outcomes constrain development.
+
+#### LAW-04 — heritage controls / inspections and enforcement
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for heritage controls and inspections and enforcement. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions have authority, jurisdiction and audit trails; due process and appeals are modeled; legal outcomes constrain development.
+
+#### LAW-05 — civil courts / criminal justice, rehabilitation, prisons
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for civil courts and criminal justice, rehabilitation, prisons. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions have authority, jurisdiction and audit trails; due process and appeals are modeled; legal outcomes constrain development.
+
+#### LAW-06 — procedural deadlines
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for procedural deadlines. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions have authority, jurisdiction and audit trails; due process and appeals are modeled; legal outcomes constrain development.
+
+
+### BLD — Construction and megaprojects (P1; 14)
+
+Baseline: Contractors and project pro formas present. Verify against current code and live PRs before implementation.
+
+Target behavior: Construction schedules and dependencies; crews, materials and machinery; staging; temporary closures; utility relocation; bids and contracts; overruns; change orders; inspections; tunneling; bridges; dams; megaproject financing; commissioning and maintenance.
+
+Domain acceptance: Materials and labor constraints affect actual completion; milestones unlock assets only after commissioning; cancellation settles finance.
+
+#### BLD-01 — Construction schedules and dependencies / crews, materials and machinery
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Construction schedules and dependencies and crews, materials and machinery. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Materials and labor constraints affect actual completion; milestones unlock assets only after commissioning; cancellation settles finance.
+
+#### BLD-02 — staging / temporary closures
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for staging and temporary closures. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Materials and labor constraints affect actual completion; milestones unlock assets only after commissioning; cancellation settles finance.
+
+#### BLD-03 — utility relocation / bids and contracts
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for utility relocation and bids and contracts. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Materials and labor constraints affect actual completion; milestones unlock assets only after commissioning; cancellation settles finance.
+
+#### BLD-04 — overruns / change orders
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for overruns and change orders. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Materials and labor constraints affect actual completion; milestones unlock assets only after commissioning; cancellation settles finance.
+
+#### BLD-05 — inspections / tunneling
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for inspections and tunneling. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Materials and labor constraints affect actual completion; milestones unlock assets only after commissioning; cancellation settles finance.
+
+#### BLD-06 — bridges / dams
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for bridges and dams. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Materials and labor constraints affect actual completion; milestones unlock assets only after commissioning; cancellation settles finance.
+
+#### BLD-07 — megaproject financing / commissioning and maintenance
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for megaproject financing and commissioning and maintenance. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Materials and labor constraints affect actual completion; milestones unlock assets only after commissioning; cancellation settles finance.
+
+
+### REG — Regional and metropolitan simulation (P1; 15)
+
+Baseline: Regional boundary allowances and flows in transitional systems. Verify against current code and live PRs before implementation.
+
+Target behavior: Multiple municipalities; commuting sheds; regional land markets; intercity freight; shared utilities; suburbs and rural settlements; jurisdictional tax competition; metropolitan authorities; regional plans; external shocks; aggregate distant simulation.
+
+Domain acceptance: Boundary flows reconcile; jurisdictions retain separate budgets and laws; regional aggregation preserves totals.
+
+#### REG-01 — Multiple municipalities / commuting sheds
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Multiple municipalities and commuting sheds. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Boundary flows reconcile; jurisdictions retain separate budgets and laws; regional aggregation preserves totals.
+
+#### REG-02 — regional land markets / intercity freight
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for regional land markets and intercity freight. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Boundary flows reconcile; jurisdictions retain separate budgets and laws; regional aggregation preserves totals.
+
+#### REG-03 — shared utilities / suburbs and rural settlements
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for shared utilities and suburbs and rural settlements. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Boundary flows reconcile; jurisdictions retain separate budgets and laws; regional aggregation preserves totals.
+
+#### REG-04 — jurisdictional tax competition / metropolitan authorities
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for jurisdictional tax competition and metropolitan authorities. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Boundary flows reconcile; jurisdictions retain separate budgets and laws; regional aggregation preserves totals.
+
+#### REG-05 — regional plans / external shocks
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for regional plans and external shocks. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Boundary flows reconcile; jurisdictions retain separate budgets and laws; regional aggregation preserves totals.
+
+#### REG-06 — aggregate distant simulation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for aggregate distant simulation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Boundary flows reconcile; jurisdictions retain separate budgets and laws; regional aggregation preserves totals.
+
+
+### IDN — Agglomeration and city identity (P2; 16)
+
+Baseline: Future phase. Verify against current code and live PRs before implementation.
+
+Target behavior: Industrial clusters; knowledge spillovers; neighborhood reputation; architectural districts; cultural identity; tourism branding; path dependence; city specialization; business networks; urban amenities.
+
+Domain acceptance: Identity is derived from measurable history and activity, not arbitrary bonuses; clusters influence firm and household decisions.
+
+#### IDN-01 — Industrial clusters / knowledge spillovers
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Industrial clusters and knowledge spillovers. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Identity is derived from measurable history and activity, not arbitrary bonuses; clusters influence firm and household decisions.
+
+#### IDN-02 — neighborhood reputation / architectural districts
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for neighborhood reputation and architectural districts. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Identity is derived from measurable history and activity, not arbitrary bonuses; clusters influence firm and household decisions.
+
+#### IDN-03 — cultural identity / tourism branding
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for cultural identity and tourism branding. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Identity is derived from measurable history and activity, not arbitrary bonuses; clusters influence firm and household decisions.
+
+#### IDN-04 — path dependence / city specialization
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for path dependence and city specialization. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Identity is derived from measurable history and activity, not arbitrary bonuses; clusters influence firm and household decisions.
+
+#### IDN-05 — business networks / urban amenities
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for business networks and urban amenities. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Identity is derived from measurable history and activity, not arbitrary bonuses; clusters influence firm and household decisions.
+
+
+### SOC — Social outcomes and equity (P1; 17)
+
+Baseline: Income bands and displacement safeguards present. Verify against current code and live PRs before implementation.
+
+Target behavior: Income and wealth distribution; poverty; homelessness; segregation; access to jobs and services; disability access; social mobility; household stress; affordable housing programs; inequality measures; social networks; community organizations.
+
+Domain acceptance: Metrics aggregate actual household/person state; policies have budget and distributional effects; no identity-based deterministic stereotypes.
+
+#### SOC-01 — Income and wealth distribution / poverty
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Income and wealth distribution and poverty. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Metrics aggregate actual household/person state; policies have budget and distributional effects; no identity-based deterministic stereotypes.
+
+#### SOC-02 — homelessness / segregation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for homelessness and segregation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Metrics aggregate actual household/person state; policies have budget and distributional effects; no identity-based deterministic stereotypes.
+
+#### SOC-03 — access to jobs and services / disability access
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for access to jobs and services and disability access. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Metrics aggregate actual household/person state; policies have budget and distributional effects; no identity-based deterministic stereotypes.
+
+#### SOC-04 — social mobility / household stress
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for social mobility and household stress. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Metrics aggregate actual household/person state; policies have budget and distributional effects; no identity-based deterministic stereotypes.
+
+#### SOC-05 — affordable housing programs / inequality measures
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for affordable housing programs and inequality measures. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Metrics aggregate actual household/person state; policies have budget and distributional effects; no identity-based deterministic stereotypes.
+
+#### SOC-06 — social networks / community organizations
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for social networks and community organizations. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Metrics aggregate actual household/person state; policies have budget and distributional effects; no identity-based deterministic stereotypes.
+
+
+### INS — Institutional decision systems (P2; 18)
+
+Baseline: Future phase. Verify against current code and live PRs before implementation.
+
+Target behavior: Independent utility boards; transit authorities; school boards; hospitals; universities; developers; regulators; competing objectives; governance mandates; delegated budgets; performance contracts; institutional failure and restructuring.
+
+Domain acceptance: Decisions use bounded information and budgets; actors cannot bypass state owners; incentives create explainable outcomes.
+
+#### INS-01 — Independent utility boards / transit authorities
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Independent utility boards and transit authorities. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions use bounded information and budgets; actors cannot bypass state owners; incentives create explainable outcomes.
+
+#### INS-02 — school boards / hospitals
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for school boards and hospitals. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions use bounded information and budgets; actors cannot bypass state owners; incentives create explainable outcomes.
+
+#### INS-03 — universities / developers
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for universities and developers. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions use bounded information and budgets; actors cannot bypass state owners; incentives create explainable outcomes.
+
+#### INS-04 — regulators / competing objectives
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for regulators and competing objectives. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions use bounded information and budgets; actors cannot bypass state owners; incentives create explainable outcomes.
+
+#### INS-05 — governance mandates / delegated budgets
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for governance mandates and delegated budgets. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions use bounded information and budgets; actors cannot bypass state owners; incentives create explainable outcomes.
+
+#### INS-06 — performance contracts / institutional failure and restructuring
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for performance contracts and institutional failure and restructuring. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions use bounded information and budgets; actors cannot bypass state owners; incentives create explainable outcomes.
+
+
+### ANA — Analytics and explainability (P0; 19)
+
+Baseline: Inspectors, operations and finance dashboards present. Verify against current code and live PRs before implementation.
+
+Target behavior: Time series; causal traces; origin-destination matrices; fiscal forecasts; sensitivity analysis; project appraisal; distribution maps; comparison snapshots; alerts; accessibility analysis; reproducible exports; performance diagnostics.
+
+Domain acceptance: Every KPI links to source state, units, time window and provenance; analytical reads never mutate authoritative state.
+
+#### ANA-01 — Time series / causal traces
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Time series and causal traces. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every KPI links to source state, units, time window and provenance; analytical reads never mutate authoritative state.
+
+#### ANA-02 — origin-destination matrices / fiscal forecasts
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for origin-destination matrices and fiscal forecasts. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every KPI links to source state, units, time window and provenance; analytical reads never mutate authoritative state.
+
+#### ANA-03 — sensitivity analysis / project appraisal
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for sensitivity analysis and project appraisal. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every KPI links to source state, units, time window and provenance; analytical reads never mutate authoritative state.
+
+#### ANA-04 — distribution maps / comparison snapshots
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for distribution maps and comparison snapshots. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every KPI links to source state, units, time window and provenance; analytical reads never mutate authoritative state.
+
+#### ANA-05 — alerts / accessibility analysis
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for alerts and accessibility analysis. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every KPI links to source state, units, time window and provenance; analytical reads never mutate authoritative state.
+
+#### ANA-06 — reproducible exports / performance diagnostics
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for reproducible exports and performance diagnostics. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every KPI links to source state, units, time window and provenance; analytical reads never mutate authoritative state.
+
+
+### MOD — Scenarios, editor, replay and modding (P2; 20)
+
+Baseline: Deterministic infrastructure and browser/desktop foundations. Verify against current code and live PRs before implementation.
+
+Target behavior: Map and scenario editor; terrain/import tools; scripted objectives; historical starts; replay timeline; sandbox and challenge modes; data-driven assets; validated mod manifests; compatibility and dependency resolution; safe scripting; localization.
+
+Domain acceptance: Scenario commands replay identically; mods validate before load; incompatible mods fail safely; editors use typed commands.
+
+#### MOD-01 — Map and scenario editor / terrain/import tools
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Map and scenario editor and terrain/import tools. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Scenario commands replay identically; mods validate before load; incompatible mods fail safely; editors use typed commands.
+
+#### MOD-02 — scripted objectives / historical starts
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for scripted objectives and historical starts. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Scenario commands replay identically; mods validate before load; incompatible mods fail safely; editors use typed commands.
+
+#### MOD-03 — replay timeline / sandbox and challenge modes
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for replay timeline and sandbox and challenge modes. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Scenario commands replay identically; mods validate before load; incompatible mods fail safely; editors use typed commands.
+
+#### MOD-04 — data-driven assets / validated mod manifests
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for data-driven assets and validated mod manifests. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Scenario commands replay identically; mods validate before load; incompatible mods fail safely; editors use typed commands.
+
+#### MOD-05 — compatibility and dependency resolution / safe scripting
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for compatibility and dependency resolution and safe scripting. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Scenario commands replay identically; mods validate before load; incompatible mods fail safely; editors use typed commands.
+
+#### MOD-06 — localization
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for localization. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Scenario commands replay identically; mods validate before load; incompatible mods fail safely; editors use typed commands.
+
+
+### LIF — Urban life and culture (P1; Expansion)
+
+Baseline: No dedicated production track in current roadmap. Verify against current code and live PRs before implementation.
+
+Target behavior: Restaurants, cafes, nightlife, libraries, museums, cinemas, theaters, religious venues, markets, festivals, clubs, sports, public gatherings; hours, capacity, staffing, prices, trip demand; cultural funding; neighborhood traditions.
+
+Domain acceptance: Venues consume labor and resources, generate scheduled visits and revenue; attendance bounded by capacity and accessibility.
+
+#### LIF-01 — Restaurants, cafes, nightlife, libraries, museums, cinemas, theaters, religious venues, markets, festivals, clubs, sports, public gatherings / hours, capacity, staffing, prices, trip demand
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Restaurants, cafes, nightlife, libraries, museums, cinemas, theaters, religious venues, markets, festivals, clubs, sports, public gatherings and hours, capacity, staffing, prices, trip demand. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Venues consume labor and resources, generate scheduled visits and revenue; attendance bounded by capacity and accessibility.
+
+#### LIF-02 — cultural funding / neighborhood traditions
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for cultural funding and neighborhood traditions. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Venues consume labor and resources, generate scheduled visits and revenue; attendance bounded by capacity and accessibility.
+
+
+### ARC — Architectural content and evolution (P1; Expansion)
+
+Baseline: Isometric renderer and asset catalog expansion documented. Verify against current code and live PRs before implementation.
+
+Target behavior: Regional architectural families; eras and material palettes; procedural facade grammar; rooflines and setbacks; adaptive reuse; landmarks; lot-fit variants; building aging; interiors as occupancy abstractions; modular asset kits; asset metadata and licensing.
+
+Domain acceptance: Visual variants reflect legal envelope and actual use; deterministic asset selection; no visual-only invented occupancy; asset performance budgets.
+
+#### ARC-01 — Regional architectural families / eras and material palettes
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Regional architectural families and eras and material palettes. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Visual variants reflect legal envelope and actual use; deterministic asset selection; no visual-only invented occupancy; asset performance budgets.
+
+#### ARC-02 — procedural facade grammar / rooflines and setbacks
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for procedural facade grammar and rooflines and setbacks. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Visual variants reflect legal envelope and actual use; deterministic asset selection; no visual-only invented occupancy; asset performance budgets.
+
+#### ARC-03 — adaptive reuse / landmarks
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for adaptive reuse and landmarks. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Visual variants reflect legal envelope and actual use; deterministic asset selection; no visual-only invented occupancy; asset performance budgets.
+
+#### ARC-04 — lot-fit variants / building aging
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for lot-fit variants and building aging. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Visual variants reflect legal envelope and actual use; deterministic asset selection; no visual-only invented occupancy; asset performance budgets.
+
+#### ARC-05 — interiors as occupancy abstractions / modular asset kits
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for interiors as occupancy abstractions and modular asset kits. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Visual variants reflect legal envelope and actual use; deterministic asset selection; no visual-only invented occupancy; asset performance budgets.
+
+#### ARC-06 — asset metadata and licensing
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for asset metadata and licensing. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Visual variants reflect legal envelope and actual use; deterministic asset selection; no visual-only invented occupancy; asset performance budgets.
+
+
+### INT — International transport and trade (P1; Expansion / 15)
+
+Baseline: Transitional freight and regional connections. Verify against current code and live PRs before implementation.
+
+Target behavior: Airports, runways, gates, airline schedules, seaports, berths, container yards, customs, intermodal rail, international passengers, tariffs, exchange-rate scenarios, external demand, trade corridors.
+
+Domain acceptance: Passenger and cargo manifests reconcile; terminal capacity and customs delay affect trade; external balances explicit.
+
+#### INT-01 — Airports, runways, gates, airline schedules, seaports, berths, container yards, customs, intermodal rail, international passengers, tariffs, exchange-rate scenarios, external demand, trade corridors
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Airports, runways, gates, airline schedules, seaports, berths, container yards, customs, intermodal rail, international passengers, tariffs, exchange-rate scenarios, external demand, trade corridors. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Passenger and cargo manifests reconcile; terminal capacity and customs delay affect trade; external balances explicit.
+
+
+### RSK — Disasters, resilience and recovery (P1; Expansion / 10)
+
+Baseline: Flooding, crashes and emergency dispatch present. Verify against current code and live PRs before implementation.
+
+Target behavior: Floods, drought, storms, heatwaves, earthquakes, wildfires, industrial incidents, epidemics, blackouts; evacuation routes; shelters; emergency budgets; insurance and recovery; resilience standards; reconstruction.
+
+Domain acceptance: Hazards have geographically and temporally grounded exposure; evacuation and recovery conserve people/resources; reproducible scenarios.
+
+#### RSK-01 — Floods, drought, storms, heatwaves, earthquakes, wildfires, industrial incidents, epidemics, blackouts / evacuation routes
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Floods, drought, storms, heatwaves, earthquakes, wildfires, industrial incidents, epidemics, blackouts and evacuation routes. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Hazards have geographically and temporally grounded exposure; evacuation and recovery conserve people/resources; reproducible scenarios.
+
+#### RSK-02 — shelters / emergency budgets
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for shelters and emergency budgets. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Hazards have geographically and temporally grounded exposure; evacuation and recovery conserve people/resources; reproducible scenarios.
+
+#### RSK-03 — insurance and recovery / resilience standards
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for insurance and recovery and resilience standards. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Hazards have geographically and temporally grounded exposure; evacuation and recovery conserve people/resources; reproducible scenarios.
+
+#### RSK-04 — reconstruction
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for reconstruction. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Hazards have geographically and temporally grounded exposure; evacuation and recovery conserve people/resources; reproducible scenarios.
+
+
+### EDU — Education, research and innovation (P1; Expansion / 4R/6R)
+
+Baseline: School capacity and cohort education present. Verify against current code and live PRs before implementation.
+
+Target behavior: Enrollment and attendance; progression; vocational training; universities; research funding; patents; commercialization; skilled migration; research hospitals; innovation clusters; educational access.
+
+Domain acceptance: Graduations change skills, employment and future productivity; research costs and benefits traceable over time.
+
+#### EDU-01 — Enrollment and attendance / progression
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Enrollment and attendance and progression. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Graduations change skills, employment and future productivity; research costs and benefits traceable over time.
+
+#### EDU-02 — vocational training / universities
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for vocational training and universities. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Graduations change skills, employment and future productivity; research costs and benefits traceable over time.
+
+#### EDU-03 — research funding / patents
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for research funding and patents. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Graduations change skills, employment and future productivity; research costs and benefits traceable over time.
+
+#### EDU-04 — commercialization / skilled migration
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for commercialization and skilled migration. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Graduations change skills, employment and future productivity; research costs and benefits traceable over time.
+
+#### EDU-05 — research hospitals / innovation clusters
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for research hospitals and innovation clusters. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Graduations change skills, employment and future productivity; research costs and benefits traceable over time.
+
+#### EDU-06 — educational access
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for educational access. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Graduations change skills, employment and future productivity; research costs and benefits traceable over time.
+
+
+### RES — Agriculture and natural resources (P2; Expansion / 1R/15)
+
+Baseline: World geography foundation. Verify against current code and live PRs before implementation.
+
+Target behavior: Soil fertility; crop rotation; livestock; forestry regrowth; mines and quarries; extraction depletion; water rights; irrigation; food processing; rural labor and logistics; reclamation.
+
+Domain acceptance: Resource stocks deplete/regenerate correctly; production obeys land, water, labor and transport constraints.
+
+#### RES-01 — Soil fertility / crop rotation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Soil fertility and crop rotation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Resource stocks deplete/regenerate correctly; production obeys land, water, labor and transport constraints.
+
+#### RES-02 — livestock / forestry regrowth
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for livestock and forestry regrowth. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Resource stocks deplete/regenerate correctly; production obeys land, water, labor and transport constraints.
+
+#### RES-03 — mines and quarries / extraction depletion
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for mines and quarries and extraction depletion. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Resource stocks deplete/regenerate correctly; production obeys land, water, labor and transport constraints.
+
+#### RES-04 — water rights / irrigation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for water rights and irrigation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Resource stocks deplete/regenerate correctly; production obeys land, water, labor and transport constraints.
+
+#### RES-05 — food processing / rural labor and logistics
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for food processing and rural labor and logistics. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Resource stocks deplete/regenerate correctly; production obeys land, water, labor and transport constraints.
+
+#### RES-06 — reclamation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for reclamation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Resource stocks deplete/regenerate correctly; production obeys land, water, labor and transport constraints.
+
+
+### FIN — Banking, capital markets and insurance (P1; Expansion / 6R/7R/11)
+
+Baseline: Firm accounts, mortgages and developer lenders present. Verify against current code and live PRs before implementation.
+
+Target behavior: Deposit and lending balance sheets; credit risk; reserves; interest rates; municipal bonds; refinancing; business loans; insurance premiums/claims; bankruptcy priority; financial shocks; systemic exposure.
+
+Domain acceptance: Double-entry balance sheets reconcile; loans and deposits have counterparties; defaults allocate losses exactly; interest assumptions visible.
+
+#### FIN-01 — Deposit and lending balance sheets / credit risk
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Deposit and lending balance sheets and credit risk. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Double-entry balance sheets reconcile; loans and deposits have counterparties; defaults allocate losses exactly; interest assumptions visible.
+
+#### FIN-02 — reserves / interest rates
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for reserves and interest rates. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Double-entry balance sheets reconcile; loans and deposits have counterparties; defaults allocate losses exactly; interest assumptions visible.
+
+#### FIN-03 — municipal bonds / refinancing
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for municipal bonds and refinancing. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Double-entry balance sheets reconcile; loans and deposits have counterparties; defaults allocate losses exactly; interest assumptions visible.
+
+#### FIN-04 — business loans / insurance premiums/claims
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for business loans and insurance premiums/claims. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Double-entry balance sheets reconcile; loans and deposits have counterparties; defaults allocate losses exactly; interest assumptions visible.
+
+#### FIN-05 — bankruptcy priority / financial shocks
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for bankruptcy priority and financial shocks. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Double-entry balance sheets reconcile; loans and deposits have counterparties; defaults allocate losses exactly; interest assumptions visible.
+
+#### FIN-06 — systemic exposure
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for systemic exposure. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Double-entry balance sheets reconcile; loans and deposits have counterparties; defaults allocate losses exactly; interest assumptions visible.
+
+
+### LOG — Advanced logistics (P1; Expansion / 6R/15)
+
+Baseline: Freight and supplier selection present. Verify against current code and live PRs before implementation.
+
+Target behavior: Warehouses; distribution centers; fleet dispatch; shipment consolidation; delivery windows; cold chain; intermodal transfers; last mile; inventory forecasting; disruptions and alternate suppliers.
+
+Domain acceptance: Cargo conserved from production to consumption; deliveries constrained by capacity, time and cost.
+
+#### LOG-01 — Warehouses / distribution centers
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Warehouses and distribution centers. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Cargo conserved from production to consumption; deliveries constrained by capacity, time and cost.
+
+#### LOG-02 — fleet dispatch / shipment consolidation
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for fleet dispatch and shipment consolidation. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Cargo conserved from production to consumption; deliveries constrained by capacity, time and cost.
+
+#### LOG-03 — delivery windows / cold chain
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for delivery windows and cold chain. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Cargo conserved from production to consumption; deliveries constrained by capacity, time and cost.
+
+#### LOG-04 — intermodal transfers / last mile
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for intermodal transfers and last mile. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Cargo conserved from production to consumption; deliveries constrained by capacity, time and cost.
+
+#### LOG-05 — inventory forecasting / disruptions and alternate suppliers
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for inventory forecasting and disruptions and alternate suppliers. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
+- Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
+- Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Cargo conserved from production to consumption; deliveries constrained by capacity, time and cost.
+
+
+### HLT — Healthcare and public health (P1; Expansion / 4R/P5)
+
+Baseline: Hospitals, intake and ambulance operations present. Verify against current code and live PRs before implementation.
+
+Target behavior: Primary care; specialist referrals; disease incidence; prevention; chronic illness; epidemics; pharmaceuticals; staffing credentials; insurance/coverage; mental health; public health surveillance.
+
+Domain acceptance: Patient states and treatment transitions reconcile; outcomes depend on capacity/access/exposure; ethical fictional modeling.
+
+#### HLT-01 — Primary care / specialist referrals
+
+- Design: identify existing authority and affected commands, entities, units, cadence, topology, constraints and dependency seams for Primary care and specialist referrals. Preserve existing accepted behavior; document what is already present versus missing.
+- Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Patient states and treatment transitions reconcile; outcomes depend on capacity/access/exposure; ethical fictional modeling.
 
