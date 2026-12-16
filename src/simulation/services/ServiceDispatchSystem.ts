@@ -66,6 +66,23 @@ function roadwayTargetsEqual(left: RoadwayTarget, right: RoadwayTarget): boolean
     && leftLanes.every((laneId, index) => laneId === rightLanes[index]);
 }
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
+const MEDICAL_FULL_WAIT_BOOST_TICKS = 300;
+
+function waitTicks(job: ServiceJob, tick: number): number {
+  return Math.max(0, tick - job.createdTick);
+}
+
+function triagePriority(job: ServiceJob, tick: number): number {
+  return job.type === 'medical_response'
+    ? Math.min(1, job.severity + waitTicks(job, tick) / MEDICAL_FULL_WAIT_BOOST_TICKS)
+    : job.severity;
+}
+
+function compareTriage(a: ServiceJob, b: ServiceJob, tick: number): number {
+  return triagePriority(b, tick) - triagePriority(a, tick)
+    || a.createdTick - b.createdTick
+    || a.id.localeCompare(b.id);
+}
 
 const DEPARTMENT_BY_JOB: Readonly<Record<ServiceJobType, ServiceDepartment>> = Object.freeze({
   fire_response: 'fire', police_response: 'police', medical_response: 'healthcare', garbage_collection: 'garbage',
@@ -74,7 +91,7 @@ const DEPARTMENT_BY_JOB: Readonly<Record<ServiceJobType, ServiceDepartment>> = O
 export class ServiceDispatchSystem {
   private triage = false;
 
-  /** Severity-first dispatch (4R.4); the V7 oracle dispatches in job order. */
+  /** Live triage factors in the ambulance queue age; the V7 oracle uses job order. */
   setTriage(enabled: boolean): void {
     this.triage = enabled;
   }
@@ -99,6 +116,17 @@ export class ServiceDispatchSystem {
 
   listJobs(): ServiceJob[] {
     return [...this.jobs.values()].map((job) => copyJob(job)).sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  /** Top citywide waiting ambulance call before vehicle and road feasibility checks. */
+  peekMedicalTriage(tick: number): Readonly<{ priority: number; waitTicks: number }> | null {
+    if (!this.triage) return null;
+    let first: ServiceJob | undefined;
+    for (const job of this.jobs.values()) {
+      if (job.type !== 'medical_response' || job.status !== 'waiting') continue;
+      if (!first || compareTriage(job, first, tick) < 0) first = job;
+    }
+    return first ? Object.freeze({ priority: triagePriority(first, tick), waitTicks: waitTicks(first, tick) }) : null;
   }
 
   getNextJobId(): number { return this.nextJobId; }
@@ -141,9 +169,9 @@ export class ServiceDispatchSystem {
   ): void {
     const byBuilding = new Map(buildings.map((building) => [building.id, building]));
     const waiting = [...this.jobs.values()].filter((candidate) => candidate.status === 'waiting');
-    // 4R.4 dispatch decision: with triage on, the most severe calls take the free units first.
+    // Ambulance calls gain queue priority with waiting time; other live priorities are unchanged.
     waiting.sort(this.triage
-      ? (a, b) => b.severity - a.severity || a.createdTick - b.createdTick || a.id.localeCompare(b.id)
+      ? (a, b) => compareTriage(a, b, tick)
       : (a, b) => a.id.localeCompare(b.id));
     for (const job of waiting) {
       const target = byBuilding.get(job.targetBuildingId);
