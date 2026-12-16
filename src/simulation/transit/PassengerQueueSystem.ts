@@ -254,6 +254,10 @@ export class PassengerQueueSystem {
     return this.enqueue(next.boardingStopId, next.lineId, next.directionKey, { ...cloneCohort(cohort), lineId: next.lineId, directionKey: next.directionKey, boardingStopId: next.boardingStopId, alightingStopId: next.alightingStopId, enqueuedTick: tick, transferLegs: rest });
   }
   peek(stopId: string, lineId: string, directionKey: string): TransitPassengerCohort[] { return (this.queues.get(queueKey(stopId, lineId, directionKey))?.cohorts ?? []).map(cloneCohort); }
+  /** Fast path for repeated open-door checks without cloning or summing cohorts. */
+  hasWaiting(stopId: string, lineId: string, directionKey: string): boolean {
+    return (this.queues.get(queueKey(stopId, lineId, directionKey))?.cohorts.length ?? 0) > 0;
+  }
   waitingWeight(stopId: string, lineId: string, directionKey: string): number { return (this.queues.get(queueKey(stopId, lineId, directionKey))?.cohorts ?? []).reduce((sum, cohort) => sum + cohort.travelerWeight, 0); }
   totalWaitingWeight(): number { let total = 0; for (const queue of this.queues.values()) total += queue.cohorts.reduce((sum, cohort) => sum + cohort.travelerWeight, 0); return total; }
   /**
