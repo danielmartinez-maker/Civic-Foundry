@@ -1,0 +1,61 @@
+{
+  "initial": {
+    "owners": [
+      {
+        "ownerId": "owner:a",
+        "kind": "household",
+        "cash": 0,
+        "debt": 0,
+        "constructionDebtCents": 0,
+        "purchases": 0,
+        "sales": 0
+      },
+      {
+        "ownerId": "owner:z",
+        "kind": "landlord",
+        "cash": 0,
+        "debt": 0,
+        "constructionDebtCents": 0,
+        "purchases": 0,
+        "sales": 0
+      }
+    ],
+    "balances": { "lenders": 0, "municipal": 0, "region": 0, "households": 0 },
+    "lastPostedTransaction": 0,
+    "transfers": 0,
+    "transferVolume": 0,
+    "transferTaxes": 0
+  },
+  "afterSale": {
+    "owners": [
+      {
+        "ownerId": "owner:a",
+        "kind": "household",
+        "cash": 0,
+        "debt": 101000,
+        "constructionDebtCents": 0,
+        "purchases": 1,
+        "sales": 0
+      },
+      {
+        "ownerId": "owner:z",
+        "kind": "landlord",
+        "cash": 100000,
+        "debt": 0,
+        "constructionDebtCents": 0,
+        "purchases": 0,
+        "sales": 1
+      }
+    ],
+    "balances": {
+      "lenders": -101000,
+      "municipal": 1000,
+      "region": 0,
+      "households": 0
+    },
+    "lastPostedTransaction": 1,
+    "transfers": 1,
+    "transferVolume": 100000,
+    "transferTaxes": 1000
+  }
+}
