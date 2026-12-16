@@ -8,22 +8,26 @@
 
 The existing simulation includes deterministic road graphs, pathfinding, weighted trips, moving vehicles, intersections, queues, congestion, accessibility, bus/BRT/tram/metro topology, multimodal journey planning, passenger queues, transit vehicles, fares, crowding, reliability, accessibility, freight orders, and explicit freight trucks.
 
-These systems remain current until Transportation Engine 2.0 earns authority.
+In the live `SimulationCore`, Transportation Engine 2.0 (Phase 3R below) is now the transportation routing authority; `LegacySimulationCore`, the frozen V7 compatibility oracle, keeps the legacy behavior for compatibility and parity tests.
 
 ## Phase 3R — Transportation Engine 2.0
 
 **Status: Implemented; acceptance review pending.**
 
-### Road hierarchy
+The implemented 3R runtime — projected lane network, movement-aware stop/signal control with queues, dynamic routing, generalized car-versus-transit cost, explicit parking inventory and crash generation — is described in [Current Status & Roadmap](Current-Status-and-Roadmap.md). The subsections under "Target design" below describe the master design, **not implemented as written**, and do not describe the current runtime.
+
+### Target design — not implemented
+
+#### Road hierarchy
 Target road classes include local streets, collectors, arterials, avenues, expressways, and highways. Segments may own lanes, direction, speed, vehicle permissions, turn restrictions, parking, bike facilities, transit priority, tolls, condition, and incidents.
 
-### Lane authority
+#### Lane authority
 Target lane types include through, turn, bus, bike, parking, reversible, and shoulder. Full lane-changing microsimulation is not mandatory where aggregated behavior preserves the decisions that matter.
 
-### Intersections
+#### Intersections
 Intersections should own movement groups, conflict matrices, and control state. Signals may support phases, cycle length, protected turns, offsets, pedestrian timing, and adaptive policy.
 
-### Dynamic route choice
+#### Dynamic route choice
 Generalized travel cost can include predicted travel time, experienced congestion, tolls, incident delay, parking access, and traveler preferences. Rerouting should happen at bounded decision points rather than every tick.
 
 ### Trip causality
