@@ -7,7 +7,7 @@ import pathlib
 from io import BytesIO
 from urllib.parse import urlparse
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -50,6 +50,71 @@ def assert_screenshot_has_variance(png: bytes, scene: str) -> None:
     assert len(luminance) > 100, (scene, "too few visible samples", len(luminance))
     assert max(luminance) - min(luminance) > 30, (scene, "insufficient luminance range", min(luminance), max(luminance))
     assert len(colors) > 20, (scene, "insufficient color variation", len(colors))
+
+
+
+def visual_difference(reference_png: bytes, current_png: bytes, *, channel_tolerance: int = 8) -> dict:
+    """Measure channel-tolerant visible RGB differences between two PNG frames."""
+    if type(channel_tolerance) is not int or not 0 <= channel_tolerance <= 255:
+        raise ValueError("channel_tolerance must be an integer between 0 and 255")
+    with Image.open(BytesIO(reference_png)) as source:
+        reference = source.convert("RGB")
+    with Image.open(BytesIO(current_png)) as source:
+        current = source.convert("RGB")
+    if reference.size != current.size:
+        raise ValueError(f"image dimensions differ: {reference.size} versus {current.size}")
+    differences = ImageChops.difference(reference, current)
+    red, green, blue = differences.split()
+    highest_channel = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    significant_mask = highest_channel.point([0] * (channel_tolerance + 1) + [255] * (255 - channel_tolerance))
+    changed_pixels = significant_mask.histogram()[255]
+    width, height = reference.size
+    return {
+        "changed_pixels": changed_pixels,
+        "changed_fraction": changed_pixels / (width * height),
+        "mean_channel_error": sum(ImageStat.Stat(differences).mean) / 3,
+        "bounds": significant_mask.getbbox(),
+    }
+
+
+def assert_visual_match(
+    reference_png: bytes,
+    current_png: bytes,
+    *,
+    name: str,
+    output_dir: pathlib.Path = OUTPUT,
+    channel_tolerance: int = 8,
+    max_changed_fraction: float = 0.005,
+    max_mean_error: float = 0.35,
+) -> dict:
+    """Enforce visual stability and emit a magnified diff on regression."""
+    metrics = visual_difference(reference_png, current_png, channel_tolerance=channel_tolerance)
+    if metrics["changed_fraction"] > max_changed_fraction or metrics["mean_channel_error"] > max_mean_error:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        with Image.open(BytesIO(reference_png)) as source:
+            baseline = source.convert("RGB")
+        with Image.open(BytesIO(current_png)) as source:
+            actual = source.convert("RGB")
+        difference = ImageChops.difference(baseline, actual)
+        difference = difference.point(lambda value: min(255, value * 5))
+        difference.save(output_dir / f"{pathlib.Path(name).stem}-diff.png")
+        raise AssertionError(f"{name} visual regression: {metrics}; diff saved to {output_dir}")
+    return metrics
+
+
+def assert_visual_change(
+    reference_png: bytes,
+    current_png: bytes,
+    *,
+    name: str,
+    min_changed_fraction: float = 0.0001,
+    channel_tolerance: int = 8,
+) -> dict:
+    """Ensure an enabled visual overlay has a measurable visible effect."""
+    metrics = visual_difference(reference_png, current_png, channel_tolerance=channel_tolerance)
+    if metrics["changed_fraction"] < min_changed_fraction:
+        raise AssertionError(f"{name} visually unchanged: {metrics}")
+    return metrics
 
 
 def assert_atlases_match_catalog(page) -> None:
@@ -98,11 +163,12 @@ def center_on(page, x: int, y: int) -> None:
     page.wait_for_timeout(60)
 
 
-def capture(page, name: str, x: int, y: int) -> None:
+def capture(page, name: str, x: int, y: int) -> bytes:
     center_on(page, x, y)
     png = page.locator("#world").screenshot(type="png")
     assert_screenshot_has_variance(png, name)
     (OUTPUT / name).write_bytes(png)
+    return png
 
 
 def main() -> None:
@@ -175,22 +241,50 @@ def main() -> None:
         }
         """)
 
-        capture(page, "waterfront.png", 5, 4)
-        capture(page, "suburban_edge.png", 6, 5)
-        capture(page, "urban_mixed_density.png", 15, 7)
-        capture(page, "dense_core.png", 26, 9)
-        capture(page, "industrial_logistics.png", 20, 13)
-        capture(page, "civic_cluster.png", 16, 17)
-        capture(page, "construction.png", 33, 5)
+        # Each fixture is revisited after multiple camera and overlay changes.
+        # This detects stale retained chunks, transforms and leaked overlay state.
+        ordinary_scenes = (
+            ("waterfront.png", 5, 4),
+            ("suburban_edge.png", 6, 5),
+            ("urban_mixed_density.png", 15, 7),
+            ("dense_core.png", 26, 9),
+            ("industrial_logistics.png", 20, 13),
+            ("civic_cluster.png", 16, 17),
+            ("construction.png", 33, 5),
+        )
+        references = {name: capture(page, name, x, y) for name, x, y in ordinary_scenes}
 
         page.locator('[data-testid="traffic-overlay"]').select_option("volume")
         page.wait_for_timeout(80)
-        capture(page, "traffic_freight.png", 25, 12)
+        traffic_reference = capture(page, "traffic_freight.png", 25, 12)
 
+        page.locator('[data-testid="traffic-overlay"]').select_option("none")
+        center_on(page, 16, 11)
+        service_off = page.locator("#world").screenshot(type="png")
+        page.locator('[data-testid="service-overlay"]').select_option("quality")
+        page.wait_for_timeout(80)
+        service_reference = capture(page, "overlay.png", 16, 11)
+        service_change = assert_visual_change(service_off, service_reference, name="service quality overlay")
+
+        # Same seed, city, paused clock, viewport, and overlay must give the
+        # same image after other views have invalidated and rebuilt GPU layers.
+        page.locator('[data-testid="service-overlay"]').select_option("none")
+        page.wait_for_timeout(80)
+        replay_metrics = {}
+        for name, x, y in ordinary_scenes:
+            center_on(page, x, y)
+            again = page.locator("#world").screenshot(type="png")
+            replay_metrics[name] = assert_visual_match(references[name], again, name=name)
+
+        page.locator('[data-testid="traffic-overlay"]').select_option("volume")
+        page.wait_for_timeout(80)
+        center_on(page, 25, 12)
+        assert_visual_match(traffic_reference, page.locator("#world").screenshot(type="png"), name="traffic_freight.png")
         page.locator('[data-testid="traffic-overlay"]').select_option("none")
         page.locator('[data-testid="service-overlay"]').select_option("quality")
         page.wait_for_timeout(80)
-        capture(page, "overlay.png", 16, 11)
+        center_on(page, 16, 11)
+        assert_visual_match(service_reference, page.locator("#world").screenshot(type="png"), name="overlay.png")
 
         browser.close()
 
@@ -201,7 +295,7 @@ def main() -> None:
         "civic_cluster.png", "construction.png", "traffic_freight.png", "overlay.png",
     }
     assert {p.name for p in OUTPUT.glob("*.png")} >= expected
-    print("ISOMETRIC_VISUAL_SMOKE_PASS", {"output": str(OUTPUT), "scenes": len(expected)})
+    print("ISOMETRIC_VISUAL_SMOKE_PASS", {"output": str(OUTPUT), "scenes": len(expected), "replayed": len(replay_metrics) + 2, "service_changed_fraction": round(service_change["changed_fraction"], 4)})
 
 
 if __name__ == "__main__":
