@@ -344,6 +344,18 @@ export class LegacySimulationCore {
         this.clock.tick + 1,
       );
     });
+    // The player's remove-stop-from-line / set-route / append-stop commands
+    // rewrite a line's stops through setLineStops between ticks; settle in
+    // the same call for the same reason (see settleAfterStopRemoval above).
+    this.transit.onLineStopsChange((change) => {
+      this.mobility.operations.settleAfterLineStopsChange(
+        this.transit,
+        change,
+        this.mobility.vehicles,
+        this.mobility.passengers,
+        this.clock.tick + 1,
+      );
+    });
     this.economyDomain = new EconomyScheduler(this.seed);
     this.developmentFeasibility = new DevelopmentFeasibilitySystem();
     this.redevelopmentFeasibility = new DevelopmentFeasibilitySystem();
@@ -430,7 +442,13 @@ export class LegacySimulationCore {
     );
     if (occupied) return { ok: false, cost: 0, reason: "cell occupied" };
     const result = this.roads.placePath(cells, type, this.treasury);
-    if (result.ok) this.lots.rebuild(this.roads, this.zoning);
+    if (result.ok) {
+      // A road replaces the zone beneath it: zoning-on-road is invalid state
+      // (ZoningSystem.restore rejects it), so a save taken right after
+      // building over a zoned cell must not carry both.
+      for (const cell of cells) this.zoning.clear(cell.x, cell.y);
+      this.lots.rebuild(this.roads, this.zoning);
+    }
     return result;
   }
 

@@ -5,15 +5,18 @@ import type {
 import type { PathfindingSystem } from "../traffic/PathfindingSystem.ts";
 import {
   compareTransitIds,
-  nearestRemainingStop,
+  retargetStopReference,
   retargetTransferLegs,
+  stopListTransitionFor,
+  stopReferenceNeedsRetarget,
   type PassengerQueueSystem,
   type PassengerQueueSnapshot,
   type TransitPassengerCohort,
-  type TransitStopRemovalContext,
+  type TransitStopListChangeContext,
 } from "./PassengerQueueSystem.ts";
 import type {
   TransitLine,
+  TransitLineStopsChange,
   TransitNetworkSystem,
   TransitNetworkSnapshot,
   TransitStopRemoval,
@@ -307,20 +310,8 @@ export class TransitOperationsSystem {
   /**
    * Synchronous stop-removal settle, run in the deletion call (the core
    * wires it to TransitNetworkSystem.onStopRemoved; `tick` is the next tick
-   * number, matching the road-change settle): vehicles are settled first
-   * (cohorts re-targeted, dwelling/stranded runs failed through the
-   * requeue/refund path, stop indices re-based — see TransitVehicleSystem),
-   * their events applied exactly as step()'s are, then waiting cohorts are
-   * settled (see PassengerQueueSystem.settleAfterStopRemoval and
-   * retargetQueuedCohort). Every dropped cohort's weight — waiting cohorts
-   * stranded at the removed stop or on a line with no viable re-target, and
-   * onboard cohorts dropped because their line has no stops left — is
-   * accounted in the fleet schedule's left-behind counter for its line; no
-   * fare is charged for a waiting cohort, so stranding one needs no refund,
-   * and the passenger ledger is untouched by waiting-cohort stranding (a
-   * cohort enters boardings only when it boards). Arrival-history keys are
-   * stop indices, so they are dropped for affected lines. Only existing
-   * persisted shapes are mutated: no save version changes.
+   * number, matching the road-change settle). See
+   * settleAfterStopListChange for the shared rules.
    */
   settleAfterStopRemoval(
     network: TransitNetworkSystem,
@@ -329,73 +320,189 @@ export class TransitOperationsSystem {
     queues: PassengerQueueSystem,
     tick: number,
   ): void {
-    const context: TransitStopRemovalContext = removal;
-    const vehicleResult = vehicles.settleAfterStopRemoval(
-      context,
+    this.settleAfterStopListChange(
+      {
+        deletedStops: [removal.stop],
+        transitions: removal.affectedLines.map((line) => ({
+          lineId: line.lineId,
+          stopIdsBefore: line.stopIdsBefore,
+          stopIdsAfter: line.stopIdsAfter,
+        })),
+      },
       network,
+      vehicles,
       queues,
       tick,
     );
-    this.apply(vehicleResult.events);
-    this.fleet?.release(vehicleResult.events, tick);
-    const queued = queues.settleAfterStopRemoval(context.stopId, (cohort) =>
-      this.retargetQueuedCohort(context, network, cohort),
+  }
+  /**
+   * Synchronous settle for a line stop-list rewrite (setLineStops: the
+   * player's remove-stop-from-line, set-route, and append-stop commands,
+   * wired by the core to TransitNetworkSystem.onLineStopsChange). Same
+   * rules as stop removal, by stop id: cohorts whose boarding or alighting
+   * stop the rewrite dropped re-target or strand exactly as for a deleted
+   * stop, and vehicles re-base by stop id (a reorder that breaks segment
+   * adjacency settles the vehicle dwelling at its destination — see
+   * TransitVehicleSystem.settleAfterStopListChange). No stop is deleted,
+   * so deletedStops is empty.
+   */
+  settleAfterLineStopsChange(
+    network: TransitNetworkSystem,
+    change: TransitLineStopsChange,
+    vehicles: TransitVehicleSystem,
+    queues: PassengerQueueSystem,
+    tick: number,
+  ): void {
+    this.settleAfterStopListChange(
+      { deletedStops: [], transitions: [change] },
+      network,
+      vehicles,
+      queues,
+      tick,
     );
-    if (this.fleet) {
-      const strandedWeights = new Map<string, number>();
-      for (const entry of vehicleResult.stranded)
-        strandedWeights.set(
-          entry.lineId,
-          (strandedWeights.get(entry.lineId) ?? 0) + entry.weight,
-        );
-      for (const cohort of queued.stranded)
-        strandedWeights.set(
-          cohort.lineId,
-          (strandedWeights.get(cohort.lineId) ?? 0) + cohort.travelerWeight,
-        );
-      for (const [lineId, weight] of [...strandedWeights.entries()].sort(
-        (a, b) => compareTransitIds(a[0], b[0]),
-      ))
-        this.fleet.recordStrandedWeight(lineId, weight);
-      this.fleet.clearArrivalHistoryForLines(
-        context.affectedLines.map((line) => line.lineId),
+  }
+  /**
+   * Shared stop-list settle (stop deletion and stop-list rewrites):
+   * vehicles are settled first (cohorts re-targeted, dwelling/stranded
+   * runs failed through the requeue/refund path, stop indices re-based —
+   * see TransitVehicleSystem), their events applied exactly as step()'s
+   * are, then waiting cohorts are settled (see
+   * PassengerQueueSystem.settleAfterStopListChange and
+   * retargetQueuedCohort). Every dropped cohort's weight — waiting cohorts
+   * stranded at a dropped stop or on a line with no viable re-target, and
+   * onboard cohorts dropped because their line has no stops left — is
+   * accounted in the fleet schedule's left-behind counter for its line; no
+   * fare is charged for a waiting cohort, so stranding one needs no refund,
+   * and the passenger ledger is untouched by waiting-cohort stranding (a
+   * cohort enters boardings only when it boards). Arrival-history keys are
+   * stop indices, so they are dropped for changed lines. Only existing
+   * persisted shapes are mutated: no save version changes.
+   *
+   * Atomic across the touched subsystems: snapshots of vehicles, queues,
+   * operations (including the in-memory fare/passenger baselines apply()
+   * can mutate) and fleet are captured first, and a throw in either the
+   * vehicle or the queue phase restores all of them before propagating.
+   * The network rewrite that triggered the settle is not part of the
+   * capture — rolling that back is the caller's transaction checkpoint.
+   */
+  private settleAfterStopListChange(
+    context: TransitStopListChangeContext,
+    network: TransitNetworkSystem,
+    vehicles: TransitVehicleSystem,
+    queues: PassengerQueueSystem,
+    tick: number,
+  ): void {
+    const vehicleSnapshot = vehicles.snapshotState();
+    const queueSnapshot = queues.snapshot();
+    const operationsSnapshot = this.snapshotState();
+    const fareBaselines = this.fareBaselinesSnapshot();
+    const passengerBaselines = this.passengerBaselinesSnapshot();
+    const fleetSnapshot = this.fleet?.snapshot();
+    try {
+      const vehicleResult = vehicles.settleAfterStopListChange(
+        context,
+        network,
+        queues,
+        tick,
       );
+      this.apply(vehicleResult.events);
+      this.fleet?.release(vehicleResult.events, tick);
+      const queued = queues.settleAfterStopListChange((cohort) =>
+        this.retargetQueuedCohort(context, network, cohort),
+      );
+      if (this.fleet) {
+        const strandedWeights = new Map<string, number>();
+        for (const entry of vehicleResult.stranded)
+          strandedWeights.set(
+            entry.lineId,
+            (strandedWeights.get(entry.lineId) ?? 0) + entry.weight,
+          );
+        for (const cohort of queued.stranded)
+          strandedWeights.set(
+            cohort.lineId,
+            (strandedWeights.get(cohort.lineId) ?? 0) + cohort.travelerWeight,
+          );
+        for (const [lineId, weight] of [...strandedWeights.entries()].sort(
+          (a, b) => compareTransitIds(a[0], b[0]),
+        ))
+          this.fleet.recordStrandedWeight(lineId, weight);
+        this.fleet.clearArrivalHistoryForLines(
+          context.transitions.map((transition) => transition.lineId),
+        );
+      }
+    } catch (error) {
+      vehicles.restoreCaptured(vehicleSnapshot);
+      queues.restoreCaptured(queueSnapshot);
+      this.restoreCaptured(operationsSnapshot);
+      this.fareBaselines.clear();
+      for (const baseline of fareBaselines)
+        this.fareBaselines.set(baseline.lineId, {
+          fare: baseline.fare,
+          boardings: baseline.boardings,
+          fareRevenue: baseline.fareRevenue,
+        });
+      this.passengerBaselines.clear();
+      for (const baseline of passengerBaselines)
+        this.passengerBaselines.set(baseline.lineId, {
+          boardings: baseline.boardings,
+          completedPassengerWeight: baseline.completedPassengerWeight,
+          onboardWeight: baseline.onboardWeight,
+        });
+      if (this.fleet && fleetSnapshot) this.fleet.restore(fleetSnapshot);
+      throw error;
     }
   }
   /**
-   * Queue-side re-target for one waiting cohort: a vanished alighting stop
-   * becomes the nearest remaining stop on its line (index distance from the
-   * removed stop, direction tie-break — see nearestRemainingStop). The
-   * cohort is stranded (null) when its line is missing or has fewer than
-   * two stops left, or when the re-target would degenerate to
-   * boarding == alighting. Transfer legs re-target per leg, truncating
-   * where a leg cannot be re-targeted. Cohorts that never referenced the
-   * removed stop pass through untouched.
+   * Queue-side re-target for one waiting cohort:
+   * - every cohort queued on a line this change drops below two stops
+   *   strands (null), referenced the dropped stop or not — a one-stop
+   *   disabled line can never serve it, and stranding keeps the weight
+   *   accounted instead of leaving it waiting forever;
+   * - a cohort queued at a boarding stop the change dropped from its
+   *   line (or deleted) strands, exactly as at a deleted stop;
+   * - otherwise a dropped alighting stop becomes the nearest remaining
+   *   stop on its line (survivor distance by old position, direction
+   *   tie-break — see retargetStopReference), stranding when the line is
+   *   missing or has fewer than two stops left, or when the re-target
+   *   would degenerate to boarding == alighting.
+   * Transfer legs re-target per leg, truncating where a leg cannot be
+   * re-targeted. Cohorts the change never touched pass through unchanged.
    */
   private retargetQueuedCohort(
-    context: TransitStopRemovalContext,
+    context: TransitStopListChangeContext,
     network: TransitNetworkSystem,
     cohort: TransitPassengerCohort,
   ): TransitPassengerCohort | null {
-    const referencesRemoved =
-      cohort.alightingStopId === context.stopId ||
-      cohort.transferLegs.some(
-        (leg) =>
-          leg.boardingStopId === context.stopId ||
-          leg.alightingStopId === context.stopId,
-      );
-    if (!referencesRemoved) return cohort;
+    const transition = stopListTransitionFor(context, cohort.lineId);
+    if (transition && transition.stopIdsAfter.length < 2) return null;
+    if (
+      stopReferenceNeedsRetarget(context, cohort.lineId, cohort.boardingStopId)
+    )
+      return null;
+    const alightingNeeds = stopReferenceNeedsRetarget(
+      context,
+      cohort.lineId,
+      cohort.alightingStopId,
+    );
+    const legsNeed = cohort.transferLegs.some(
+      (leg) =>
+        stopReferenceNeedsRetarget(context, leg.lineId, leg.boardingStopId) ||
+        stopReferenceNeedsRetarget(context, leg.lineId, leg.alightingStopId),
+    );
+    if (!alightingNeeds && !legsNeed) return cohort;
     let alightingStopId = cohort.alightingStopId;
     let retargetedAlighting = false;
-    if (alightingStopId === context.stopId) {
+    if (alightingNeeds) {
       const line = network.getLine(cohort.lineId);
       if (!line || line.stopIds.length < 2) return null;
-      const target = nearestRemainingStop(
+      const target = retargetStopReference(
         context,
         cohort.lineId,
         line,
         (id) => network.getStop(id),
+        cohort.alightingStopId,
         cohort.directionKey,
+        "nearest",
       );
       if (!target || target === cohort.boardingStopId) return null;
       alightingStopId = target;
@@ -590,30 +697,39 @@ export class TransitOperationsSystem {
         s.completedPassengerWeight += e.weight ?? 0;
       else if (e.type === "run_failed") {
         s.failedRuns++;
-        // F1: a failed run refunds the fare charged at boarding (and the
-        // boardings weight it was charged on) in the statistics. If the
-        // treasury was already credited, MobilityScheduler's fiscal cursor
-        // nets the refund against future fares (see consumeFiscalDelta).
-        const fareBefore = s.fareRevenue;
-        const boardingsBefore = s.boardings;
-        if (e.fareRefund)
-          s.fareRevenue = Math.max(0, s.fareRevenue - e.fareRefund);
-        if (e.boardingsRefund)
-          s.boardings = Math.max(0, s.boardings - e.boardingsRefund);
-        // Keep the fare baseline describing this ledger: a refund of a cohort
-        // boarded before the baseline fare took effect removes the fare it was
-        // actually charged, which the baseline must absorb so that
-        // fareRevenue - baseline matches boardings since the baseline x fare.
-        // Absorb only the amounts actually removed: when a restored ledger is
-        // smaller than the refund the Math.max(0, ...) clamp engages, and
-        // absorbing the full refund would drift the baseline off the ledger.
-        const baseline = this.fareBaselines.get(e.lineId);
-        if (baseline && (e.fareRefund || e.boardingsRefund))
-          baseline.fareRevenue +=
-            -(fareBefore - s.fareRevenue) +
-            (boardingsBefore - s.boardings) * baseline.fare;
+        this.applyRefund(s, e);
+      } else if (e.type === "fare_refunded") {
+        // Stop-list settle dropped one onboard cohort while its run
+        // otherwise continues: refund without counting a failed run.
+        this.applyRefund(s, e);
       }
     }
+  }
+  /**
+   * F1 refund accounting shared by run_failed and fare_refunded: refunds
+   * the fare charged at boarding (and the boardings weight it was charged
+   * on) in the statistics. If the treasury was already credited,
+   * MobilityScheduler's fiscal cursor nets the refund against future
+   * fares (see consumeFiscalDelta).
+   */
+  private applyRefund(s: PersistedLineState, e: TransitVehicleEvent): void {
+    const fareBefore = s.fareRevenue;
+    const boardingsBefore = s.boardings;
+    if (e.fareRefund) s.fareRevenue = Math.max(0, s.fareRevenue - e.fareRefund);
+    if (e.boardingsRefund)
+      s.boardings = Math.max(0, s.boardings - e.boardingsRefund);
+    // Keep the fare baseline describing this ledger: a refund of a cohort
+    // boarded before the baseline fare took effect removes the fare it was
+    // actually charged, which the baseline must absorb so that
+    // fareRevenue - baseline matches boardings since the baseline x fare.
+    // Absorb only the amounts actually removed: when a restored ledger is
+    // smaller than the refund the Math.max(0, ...) clamp engages, and
+    // absorbing the full refund would drift the baseline off the ledger.
+    const baseline = this.fareBaselines.get(e.lineId);
+    if (baseline && (e.fareRefund || e.boardingsRefund))
+      baseline.fareRevenue +=
+        -(fareBefore - s.fareRevenue) +
+        (boardingsBefore - s.boardings) * baseline.fare;
   }
   private ensure(id: string): PersistedLineState {
     let s = this.state.get(id);

@@ -1,7 +1,7 @@
 import { TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../../data/transit.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
 import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
-import { compareTransitIds, nearestRemainingStop, nextStopInDirection, retargetTransferLegs, type PassengerQueueSystem, type TransitPassengerCohort, type TransitStopRemovalContext, type TransitTransferLeg } from './PassengerQueueSystem.ts';
+import { compareTransitIds, retargetStopReference, retargetTransferLegs, stopListTransitionFor, survivorInDirection, type PassengerQueueSystem, type TransitPassengerCohort, type TransitStopListChangeContext, type TransitTransferLeg } from './PassengerQueueSystem.ts';
 import type { TransitLine, TransitNetworkSystem } from './TransitNetworkSystem.ts';
 
 export type TransitDirectionKey = 'forward' | 'reverse';
@@ -20,9 +20,9 @@ type MutableVehicle = {
 };
 export type TransitVehicleStateSnapshot = Readonly<{ nextVehicleId: number; vehicles: readonly TransitVehicle[] }>;
 export type TransitVehicleEvent = Readonly<{
-  type: 'boarded' | 'passenger_completed' | 'run_completed' | 'run_failed';
+  type: 'boarded' | 'passenger_completed' | 'run_completed' | 'run_failed' | 'fare_refunded';
   vehicleId: string; lineId: string; weight?: number; fareRevenue?: number; delayTicks?: number;
-  /** On run_failed: boarding fare (and the boarded weight it was charged on) to refund in the statistics; the mobility fiscal cursor nets an already-credited refund against future fares, so the trip is never credited twice. */
+  /** On run_failed/fare_refunded: boarding fare (and the boarded weight it was charged on) to refund in the statistics; the mobility fiscal cursor nets an already-credited refund against future fares, so the trip is never credited twice. fare_refunded carries only the refund (a cohort dropped by the stop-list settle whose run otherwise continues) and never counts as a failed run. */
   fareRefund?: number; boardingsRefund?: number;
 }>;
 /** Weight the stop-removal settle dropped from one line's onboard cohorts (no stop remains to alight or requeue at). */
@@ -140,105 +140,106 @@ export class TransitVehicleSystem {
   }
 
   /**
-   * Stop-removal settle for vehicles, run synchronously in the deletion
+   * Stop-list-change settle for vehicles, run synchronously in the change
    * call (vehicles are repaired in sorted id order; the caller applies the
    * returned events exactly as step()'s are applied — operations counters
    * and fleet release — and accounts the returned stranded weight):
    *
-   * - Onboard cohorts are re-targeted first: an alighting stop that vanished
-   *   becomes the next remaining stop in the vehicle's direction of travel
-   *   (the following stop, or the new terminus behind when the removed stop
-   *   was the terminus ahead); a vanished boarding stop becomes the stop
-   *   that took its place on the line (the new terminus when it was last);
-   *   transfer legs re-target per leg (see retargetTransferLegs). A cohort
-   *   whose line has no remaining stop at all is dropped and reported
-   *   stranded (its paid fare is refunded when its vehicle fails below).
-   * - A vehicle dwelling at the removed stop, and every vehicle on a line
-   *   the deletion drops below two stops, fails through the existing
-   *   requeue/refund path — except cohorts whose re-targeted alighting stop
-   *   is the recovery stop the failure requeues at: those alight there
-   *   (completing, or transferring on) instead of requeueing onto a
-   *   degenerate same-stop leg. When the line has no stops left there is
-   *   nowhere to requeue: the run fails with its onboard cohorts dropped
-   *   (reported stranded) and their paid fares refunded.
-   * - Every other vehicle keeps its run with stopIndex re-based onto the
-   *   post-deletion stop list, so it still dwells at, and arrives at, the
-   *   same physical stops. A moving vehicle whose destination stop vanished
-   *   settles dwelling (unserviced) at the following stop — the new terminus
-   *   when the destination was the terminus — and a moving vehicle that had
-   *   departed the removed first stop settles dwelling at its destination,
-   *   which the post-deletion list indexes at zero.
+   * - Onboard cohorts are re-targeted first, by stop id: an alighting stop
+   *   the change dropped from the line becomes the next remaining stop in
+   *   the vehicle's direction of travel (the following stop, or the new
+   *   terminus behind when it was the terminus ahead); a dropped boarding
+   *   stop becomes the stop that took its place in the new list (the new
+   *   terminus when it was last); transfer legs re-target per leg (see
+   *   retargetTransferLegs). A cohort whose line has no remaining stop to
+   *   re-target to is dropped, reported stranded, and refunded its paid
+   *   fare (`fare_refunded` event) so boardings and fare revenue never
+   *   keep a trip that did not travel.
+   * - A vehicle dwelling at a stop the line no longer serves, and every
+   *   vehicle on a line the change drops below two stops, fails through
+   *   the existing requeue/refund path — except every cohort whose
+   *   alighting stop is the recovery stop the failure requeues at: those
+   *   alight there (completing, or transferring on) instead of requeueing
+   *   onto a degenerate same-stop leg. When the line has no stops left
+   *   there is nowhere to requeue: the run fails with its onboard cohorts
+   *   dropped (reported stranded) and their paid fares refunded.
+   * - Every other vehicle keeps its run with stopIndex re-based by stop
+   *   id onto the new list, so it still dwells at the same physical stop.
+   *   A moving vehicle keeps travelling only when its origin and
+   *   destination stops remain adjacent in the same direction in the new
+   *   list; otherwise (destination dropped, origin dropped, or a reorder
+   *   broke adjacency) it settles dwelling (unserviced) at its destination
+   *   stop by id — or at the following surviving stop when the destination
+   *   itself was dropped — with its segment edges and running ticks
+   *   cleared. Destination is tested before origin shifts, so a reverse
+   *   destination (index-1) can never be mistaken for a stop behind the
+   *   vehicle.
    */
-  settleAfterStopRemoval(context: TransitStopRemovalContext, network: TransitNetworkSystem, queues: PassengerQueueSystem, tick: number): { events: TransitVehicleEvent[]; stranded: TransitStopRemovalStranded[] } {
+  settleAfterStopListChange(context: TransitStopListChangeContext, network: TransitNetworkSystem, queues: PassengerQueueSystem, tick: number): { events: TransitVehicleEvent[]; stranded: TransitStopRemovalStranded[] } {
     const events: TransitVehicleEvent[] = [];
     const strandedWeights = new Map<string, number>();
     const addStranded = (lineId: string, weight: number): void => { strandedWeights.set(lineId, (strandedWeights.get(lineId) ?? 0) + weight); };
-    const affectedByLine = new Map(context.affectedLines.map((line) => [line.lineId, line] as const));
     const getStopCoord = (id: string) => network.getStop(id);
     for (const v of [...this.vehicles.values()].sort((a, b) => compareTransitIds(a.id, b.id))) {
       const line = network.getLine(v.lineId);
-      const affected = affectedByLine.get(v.lineId);
-      const retargetedAlightingIds = new Set<string>();
+      const transition = stopListTransitionFor(context, v.lineId);
+      const dropCohort = (cohort: TransitPassengerCohort): void => {
+        addStranded(cohort.lineId, cohort.travelerWeight);
+        if (cohort.paidFare !== undefined) events.push({ type: 'fare_refunded', vehicleId: v.id, lineId: cohort.lineId, weight: cohort.travelerWeight, fareRefund: cohort.paidFare, boardingsRefund: cohort.travelerWeight });
+      };
       const kept: TransitPassengerCohort[] = [];
       for (const cohort of v.onboard) {
-        let boardingStopId = cohort.boardingStopId;
-        let alightingStopId = cohort.alightingStopId;
-        let retargetedAlighting = false;
-        if (alightingStopId === context.stopId) {
-          const target = nextStopInDirection(context, cohort.lineId, network.getLine(cohort.lineId), getStopCoord, v.directionKey);
-          if (!target) { addStranded(cohort.lineId, cohort.travelerWeight); continue; }
-          alightingStopId = target;
-          retargetedAlighting = true;
-          retargetedAlightingIds.add(cohort.id);
-        }
-        if (boardingStopId === context.stopId) {
-          const cohortAffected = affectedByLine.get(cohort.lineId);
-          const target = cohortAffected
-            ? (cohortAffected.stopIdsAfter[Math.min(cohortAffected.removedIndex, cohortAffected.stopIdsAfter.length - 1)] ?? null)
-            : nearestRemainingStop(context, cohort.lineId, network.getLine(cohort.lineId), getStopCoord, cohort.directionKey);
-          if (!target) { addStranded(cohort.lineId, cohort.travelerWeight); continue; }
-          boardingStopId = target;
-        }
-        kept.push({ ...cohort, boardingStopId, alightingStopId, transferLegs: retargetTransferLegs(context, network, cohort.transferLegs, retargetedAlighting ? alightingStopId : undefined) });
+        const alightingStopId = retargetStopReference(context, cohort.lineId, network.getLine(cohort.lineId), getStopCoord, cohort.alightingStopId, v.directionKey, 'next');
+        if (!alightingStopId) { dropCohort(cohort); continue; }
+        const boardingStopId = retargetStopReference(context, cohort.lineId, network.getLine(cohort.lineId), getStopCoord, cohort.boardingStopId, cohort.directionKey, 'clamp');
+        if (!boardingStopId) { dropCohort(cohort); continue; }
+        kept.push({ ...cohort, boardingStopId, alightingStopId, transferLegs: retargetTransferLegs(context, network, cohort.transferLegs, alightingStopId !== cohort.alightingStopId ? alightingStopId : undefined) });
       }
       v.onboard = kept;
-      if (!affected) continue;
-      const remaining = affected.stopIdsAfter;
-      if (remaining.length < 2 || (v.state === 'dwell' && v.stopIndex === affected.removedIndex)) {
-        this.failAfterRemoval(v, line, queues, tick, events, retargetedAlightingIds, addStranded);
+      if (!transition) continue;
+      const after = transition.stopIdsAfter;
+      const before = transition.stopIdsBefore;
+      if (after.length < 2) {
+        this.failAfterRemoval(v, line, queues, tick, events, addStranded);
         continue;
       }
+      const settleDwellingAt = (newIndex: number): void => {
+        v.state = 'dwell'; v.stopServiced = false; v.dwellRemainingTicks = 0;
+        v.roadEdgeIds = []; v.currentRoadEdgeIndex = 0; v.edgeProgressTicks = 0; v.dedicatedRemainingTicks = 0;
+        v.stopIndex = newIndex;
+      };
+      const currentStopId = before[v.stopIndex];
       if (v.state === 'moving') {
         const direction = v.directionKey === 'forward' ? 1 : -1;
-        const destinationIndex = v.stopIndex + direction;
-        const settleDwellingAt = (newIndex: number): void => {
-          v.state = 'dwell'; v.stopServiced = false; v.dwellRemainingTicks = 0;
-          v.roadEdgeIds = []; v.currentRoadEdgeIndex = 0; v.edgeProgressTicks = 0; v.dedicatedRemainingTicks = 0;
-          v.stopIndex = newIndex;
-        };
-        if (affected.removedIndex < v.stopIndex) {
-          v.stopIndex--;
-        } else if (affected.removedIndex === v.stopIndex) {
-          if (v.directionKey === 'forward') {
-            // Departed the removed stop: the destination now sits at the
-            // removed index, so the origin representation shifts back one
-            // (arrival increments onto the destination). From the first
-            // stop there is no index below zero: settle at the destination.
-            if (v.stopIndex === 0) settleDwellingAt(0); else v.stopIndex--;
-          } else if (v.stopIndex >= remaining.length) {
-            // Reverse departure from the removed last stop: the origin
-            // index no longer exists, so settle at the destination.
-            settleDwellingAt(remaining.length - 1);
-          }
-          // Reverse otherwise: the origin index now names the stop after
-          // the removed one and arrival decrements onto the destination.
-        } else if (affected.removedIndex === destinationIndex) {
-          if (v.directionKey === 'forward') settleDwellingAt(affected.removedIndex < remaining.length ? affected.removedIndex : remaining.length - 1);
-          else settleDwellingAt(affected.removedIndex > 0 ? affected.removedIndex - 1 : 0);
+        const destinationStopId = before[v.stopIndex + direction];
+        if (!currentStopId || !destinationStopId) {
+          // Index outside the pre-change list (forged state): settle
+          // dwelling at the clamped position rather than travelling on.
+          settleDwellingAt(Math.max(0, Math.min(v.stopIndex, after.length - 1)));
+        } else if (!after.includes(destinationStopId)) {
+          // Destination dropped (either direction — tested first, ahead of
+          // any origin-shift reasoning): settle at the following survivor.
+          const target = survivorInDirection(transition, before.indexOf(destinationStopId), v.directionKey)!;
+          settleDwellingAt(after.indexOf(target));
+        } else if (!after.includes(currentStopId)) {
+          // Departed a stop the line no longer serves: settle at the destination.
+          settleDwellingAt(after.indexOf(destinationStopId));
+        } else if (after.indexOf(destinationStopId) !== after.indexOf(currentStopId) + direction) {
+          // A reorder broke segment adjacency: settle at the destination.
+          settleDwellingAt(after.indexOf(destinationStopId));
+        } else {
+          v.stopIndex = after.indexOf(currentStopId);
+        }
+      } else if (v.state === 'dwell') {
+        if (currentStopId && after.includes(currentStopId)) v.stopIndex = after.indexOf(currentStopId);
+        else {
+          this.failAfterRemoval(v, line, queues, tick, events, addStranded);
+          continue;
         }
       } else {
-        if (v.stopIndex > affected.removedIndex) v.stopIndex--;
-        else if (v.state === 'out_of_service' && v.stopIndex === affected.removedIndex) v.stopIndex = Math.min(affected.removedIndex, remaining.length - 1);
+        // out_of_service: re-base by stop id, clamping a dropped stop's
+        // old position into the new list.
+        v.stopIndex = currentStopId && after.includes(currentStopId) ? after.indexOf(currentStopId) : Math.min(v.stopIndex, after.length - 1);
       }
     }
     const stranded = [...strandedWeights.entries()].sort((a, b) => compareTransitIds(a[0], b[0])).map(([lineId, weight]) => ({ lineId, weight }));
@@ -246,14 +247,16 @@ export class TransitVehicleSystem {
   }
 
   /**
-   * Fails a vehicle the stop-removal settle cannot keep running: riders
-   * whose re-targeted alighting stop is the recovery stop alight there
-   * (completing or transferring on); the rest take the existing fail path
-   * (requeue at the clamped current stop with the fare/boardings refund).
-   * With no stops left on the line the onboard cohorts are dropped instead
-   * of requeued onto a deleted stop, and reported stranded.
+   * Fails a vehicle the stop-list settle cannot keep running: every rider
+   * whose alighting stop is the recovery stop alights there (completing or
+   * transferring on) instead of requeueing onto a degenerate same-stop
+   * leg — whether or not the change re-targeted them; the rest take the
+   * existing fail path (requeue at the clamped current stop with the
+   * fare/boardings refund). With no stops left on the line the onboard
+   * cohorts are dropped instead of requeued onto a deleted stop, and
+   * reported stranded with their paid fares refunded.
    */
-  private failAfterRemoval(v: MutableVehicle, line: TransitLine | undefined, queues: PassengerQueueSystem, tick: number, events: TransitVehicleEvent[], retargetedAlightingIds: ReadonlySet<string>, addStranded: (lineId: string, weight: number) => void): void {
+  private failAfterRemoval(v: MutableVehicle, line: TransitLine | undefined, queues: PassengerQueueSystem, tick: number, events: TransitVehicleEvent[], addStranded: (lineId: string, weight: number) => void): void {
     if (!line || line.stopIds.length === 0) {
       let fareRefund = 0; let boardingsRefund = 0; let weight = 0;
       for (const cohort of v.onboard) {
@@ -266,7 +269,7 @@ export class TransitVehicleSystem {
       return;
     }
     const recoveryStopId = line.stopIds[Math.max(0, Math.min(v.stopIndex, line.stopIds.length - 1))]!;
-    const completing = v.onboard.filter((cohort) => retargetedAlightingIds.has(cohort.id) && cohort.alightingStopId === recoveryStopId);
+    const completing = v.onboard.filter((cohort) => cohort.alightingStopId === recoveryStopId);
     if (completing.length > 0) {
       const completingIds = new Set(completing.map((cohort) => cohort.id));
       v.onboard = v.onboard.filter((cohort) => !completingIds.has(cohort.id));

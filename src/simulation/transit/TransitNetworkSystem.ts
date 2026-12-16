@@ -43,17 +43,32 @@ export type TransitLineEnabledListener = (lineId: string, enabled: boolean) => v
 /**
  * What a stop deletion hands to stop-removal listeners, after every line
  * has been updated: the removed stop, and per affected line its index
- * before deletion and its remaining stops. `stopIdsAfter` is the line's
- * post-deletion stop list (also readable from the network itself).
+ * before deletion, its stop list before deletion, and its remaining
+ * stops. `stopIdsAfter` is the line's post-deletion stop list (also
+ * readable from the network itself).
  */
 export type TransitStopRemoval = Readonly<{
   stopId: string;
   stop: TransitStop;
-  affectedLines: readonly Readonly<{ lineId: string; removedIndex: number; stopIdsAfter: readonly string[] }>[];
+  affectedLines: readonly Readonly<{ lineId: string; removedIndex: number; stopIdsBefore: readonly string[]; stopIdsAfter: readonly string[] }>[];
 }>;
 
 /** Synchronous notification that a stop was deleted outright. */
 export type TransitStopRemovedListener = (removal: TransitStopRemoval) => void;
+
+/**
+ * One line's stop-list rewrite (setLineStops): stops before and after.
+ * This is also the player's remove-stop-from-line and set-route path, so
+ * it settles through the same stop-list settle as outright deletion.
+ */
+export type TransitLineStopsChange = Readonly<{
+  lineId: string;
+  stopIdsBefore: readonly string[];
+  stopIdsAfter: readonly string[];
+}>;
+
+/** Synchronous notification that a line's stop list was rewritten. */
+export type TransitLineStopsChangeListener = (change: TransitLineStopsChange) => void;
 
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, Number.isFinite(value) ? value : min));
@@ -68,6 +83,7 @@ export class TransitNetworkSystem {
   private nextLineId = 1;
   private readonly enabledListeners = new Set<TransitLineEnabledListener>();
   private readonly stopRemovedListeners = new Set<TransitStopRemovedListener>();
+  private readonly lineStopsChangeListeners = new Set<TransitLineStopsChangeListener>();
   revision = 0;
 
   /**
@@ -106,6 +122,27 @@ export class TransitNetworkSystem {
     for (const listener of this.stopRemovedListeners) listener(removal);
   }
 
+  /**
+   * Registers a listener fired synchronously, in registration order, after
+   * setLineStops actually rewrites a line's stop list (shrinking,
+   * growing, or reordering). This is the player's remove-stop-from-line,
+   * set-route, and append-stop path. The core's listener runs the same
+   * stop-list settle as outright deletion in the same call, so queues,
+   * vehicles and fleet schedules never keep referencing the pre-change
+   * list. Restore never fires. A throwing listener propagates out of
+   * setLineStops with the rewrite already applied — the transaction
+   * checkpoint is the caller's rollback path. Returns an unsubscribe
+   * function.
+   */
+  onLineStopsChange(listener: TransitLineStopsChangeListener): () => void {
+    this.lineStopsChangeListeners.add(listener);
+    return () => { this.lineStopsChangeListeners.delete(listener); };
+  }
+
+  private notifyLineStopsChange(change: TransitLineStopsChange): void {
+    for (const listener of this.lineStopsChangeListeners) listener(change);
+  }
+
   constructor(terrain: TerrainGrid, roads: RoadSystem, externallyOccupied: (x: number, y: number) => boolean = () => false) {
     this.terrain = terrain;
     this.roads = roads;
@@ -130,14 +167,15 @@ export class TransitNetworkSystem {
     const stop = this.stops.get(id);
     if (!stop) return false;
     this.stops.delete(id);
-    const affectedLines: { lineId: string; removedIndex: number; stopIdsAfter: readonly string[] }[] = [];
+    const affectedLines: { lineId: string; removedIndex: number; stopIdsBefore: readonly string[]; stopIdsAfter: readonly string[] }[] = [];
     for (const [lineId, line] of this.lines.entries()) {
       const removedIndex = line.stopIds.indexOf(id);
       if (removedIndex < 0) continue;
+      const stopIdsBefore = [...line.stopIds];
       const stopIds = line.stopIds.filter((stopId) => stopId !== id);
       const enabled = line.enabled && stopIds.length >= 2;
       this.lines.set(lineId, Object.freeze({ ...line, stopIds: Object.freeze(stopIds), enabled }));
-      affectedLines.push(Object.freeze({ lineId, removedIndex, stopIdsAfter: Object.freeze([...stopIds]) }));
+      affectedLines.push(Object.freeze({ lineId, removedIndex, stopIdsBefore: Object.freeze(stopIdsBefore), stopIdsAfter: Object.freeze([...stopIds]) }));
       if (enabled !== line.enabled) this.notifyEnabledChange(lineId, enabled);
     }
     this.revision++;
@@ -176,8 +214,10 @@ export class TransitNetworkSystem {
     const normalized = [...stopIds];
     const unchanged = line.stopIds.length === normalized.length && line.stopIds.every((id, index) => id === normalized[index]);
     if (unchanged) return { ok: true };
+    const stopIdsBefore = [...line.stopIds];
     this.lines.set(lineId, Object.freeze({ ...line, stopIds: Object.freeze(normalized) }));
     this.revision++;
+    this.notifyLineStopsChange(Object.freeze({ lineId, stopIdsBefore: Object.freeze(stopIdsBefore), stopIdsAfter: Object.freeze([...normalized]) }));
     return { ok: true };
   }
 
