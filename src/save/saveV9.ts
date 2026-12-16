@@ -8,7 +8,7 @@ import type { DynamicRoutingSnapshot } from '../simulation/transportation/Moveme
 import { validateSignalTiming, type IntersectionControlSnapshot } from '../simulation/traffic/IntersectionSystem.ts';
 import type { ParkingAuthoritySnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
-import { endActiveIncidentsWithMissingReferences } from '../simulation/transportation/TransportNetworkStore.ts';
+import { endActiveIncidentsWithMissingReferences, isCurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
@@ -546,6 +546,43 @@ function validateTransportationReferences(
       throw new Error(
         `V10 blocked routing state references missing movement: ${id}`,
       );
+    }
+  }
+
+  // Curb regulation overrides (Save V25) name street segments by road cell.
+  // Roads are rebuilt from the save first, so an override naming a missing
+  // cell, an arterial cell (which carries no curb parking), a duplicate
+  // segment or an unknown regulation is an internally inconsistent save.
+  // Only an absent field means no overrides: a present null (or any other
+  // non-array) is corruption. Runs before any restore, so a forged payload
+  // commits nothing; pre-V25 envelopes have the field stripped on migration.
+  const rawCurbOverrides: unknown = state.parking.curbRegulationOverrides;
+  if (rawCurbOverrides !== undefined && !Array.isArray(rawCurbOverrides)) {
+    throw new Error("V25 curb regulation overrides must be an array");
+  }
+  const curbOverrideSegments = new Set<string>();
+  for (const entry of rawCurbOverrides ?? []) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new Error("V25 curb regulation override entry must be an object");
+    }
+    const { segmentId, regulation } = entry as { segmentId?: unknown; regulation?: unknown };
+    if (typeof segmentId !== "string" || segmentId.length === 0) {
+      throw new Error("V25 curb regulation override segmentId must be a non-empty string");
+    }
+    const match = /^(\d+),(\d+)$/.exec(segmentId);
+    const road = match ? core.roads.get(Number(match[1]), Number(match[2])) : undefined;
+    if (!road) {
+      throw new Error(`V25 curb regulation override references missing segment: ${segmentId}`);
+    }
+    if (road.type === "arterial") {
+      throw new Error(`V25 curb regulation override references arterial segment: ${segmentId}`);
+    }
+    if (curbOverrideSegments.has(segmentId)) {
+      throw new Error(`V25 duplicate curb regulation override for segment: ${segmentId}`);
+    }
+    curbOverrideSegments.add(segmentId);
+    if (!isCurbRegulation(regulation)) {
+      throw new Error(`unknown curb regulation: ${String(regulation)}`);
     }
   }
 
@@ -1759,5 +1796,64 @@ export function hydrateCoreV24(input: unknown): SimulationCore {
     ...input,
     saveVersion: 23,
     gameVersion: "0.23.0-crash-responders",
+  });
+}
+
+// ---- Save V25: per-segment curb regulation overrides.
+// Overrides ride inside the inherited transportation3R.parking snapshot
+// (`curbRegulationOverrides`, omitted when no segment carries one), so the
+// envelope adds no new top-level field; the version bump exists because the
+// snapshot shape changed and an older hydrate would otherwise silently drop
+// overrides on downgrade. Pre-V25 saves carry no such field and every
+// segment uses its building-derived regulation, reproducing pre-V25
+// behaviour tick-for-tick. Forged overrides are rejected in
+// validateTransportationReferences (missing/arterial/duplicate segment,
+// unknown regulation) before any state is restored.
+export type SaveV25 = Omit<SaveV24, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 25;
+    gameVersion: "0.25.0-curb-regulation";
+  }>;
+
+export function serializeCoreV25(
+  core: SimulationCore,
+  baseV24: SaveV24 = serializeCoreV24(core),
+): SaveV25 {
+  return Object.freeze({
+    ...baseV24,
+    saveVersion: 25,
+    gameVersion: "0.25.0-curb-regulation",
+  });
+}
+
+/** Removes any curbRegulationOverrides field so pre-V25 saves migrate with none. */
+function stripCurbRegulationOverridesForMigration(input: unknown): unknown {
+  if (!isRecord(input) || !isRecord(input.transportation3R)) return input;
+  if (!isRecord(input.transportation3R.parking)) return input;
+  const { curbRegulationOverrides: _curbRegulationOverrides, ...parking } =
+    input.transportation3R.parking;
+  return {
+    ...input,
+    transportation3R: { ...input.transportation3R, parking },
+  };
+}
+
+/**
+ * Loads V25. V24 and older saves migrate through hydrateCoreV24 with any
+ * `curbRegulationOverrides` field stripped (the V24 signal-timing
+ * precedent): their parking snapshots carry no such field in genuine saves,
+ * so every segment restores with its derived regulation and continues
+ * exactly as it did before, and a forged field on a pre-V25 envelope
+ * changes nothing.
+ */
+export function hydrateCoreV25(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 25)
+    return hydrateCoreV24(stripCurbRegulationOverridesForMigration(input));
+  if (input.gameVersion !== "0.25.0-curb-regulation")
+    throw new Error("invalid V25 game version");
+  return hydrateCoreV24({
+    ...input,
+    saveVersion: 24,
+    gameVersion: "0.24.0-signal-timing",
   });
 }

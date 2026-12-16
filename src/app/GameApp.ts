@@ -10,11 +10,14 @@ import type { TransitMode } from '../data/transit.ts';
 import { collectHudMetrics, formatLoadedMessage, formatSavedMessage, formatSaveTitle, HudView } from '../ui/Hud.ts';
 import { crashSeverityForIncident } from '../simulation/transportation/TransportNetworkStore.ts';
 import {
+  applyCurbRegulationDraft,
   applySignalTimingDraft,
   inspectCell,
   inspectTransitLine,
   inspectTransitVehicle,
+  renderCurbRegulationEditor,
   renderSignalTimingEditor,
+  resetCurbRegulationDraft,
   resetSignalTimingDraft,
   type Inspection,
   type SignalTimingField,
@@ -573,6 +576,7 @@ export class GameApp {
     }
     this.renderInspection(inspectCell(this.core, this.selected.x, this.selected.y));
     this.bindSignalTimingEditor();
+    this.bindCurbRegulationEditor();
   }
 
   /** Appends the signal-timing editor (signal junctions only) and wires its buttons to the typed core command. */
@@ -607,6 +611,33 @@ export class GameApp {
     if (!this.selected) return;
     const result = resetSignalTimingDraft(this.core, this.selected.x, this.selected.y);
     this.flash(result.ok ? 'Signal timing reset to default.' : result.reason ?? 'Signal timing reset failed.', result.ok ? 'ok' : 'error');
+    this.renderInspector();
+  }
+
+  /** Appends the curb-regulation editor (parking-legal segments only) and wires its buttons to the typed core command. */
+  private bindCurbRegulationEditor(): void {
+    if (!this.selected) return;
+    const editor = renderCurbRegulationEditor(this.core, this.selected.x, this.selected.y);
+    if (!editor) return;
+    this.inspector.insertAdjacentHTML('beforeend', editor);
+    this.inspector.querySelector<HTMLButtonElement>('[data-action="apply-curb-regulation"]')
+      ?.addEventListener('click', () => this.applyCurbRegulationEditor());
+    this.inspector.querySelector<HTMLButtonElement>('[data-action="reset-curb-regulation"]')
+      ?.addEventListener('click', () => this.resetCurbRegulationEditor());
+  }
+
+  private applyCurbRegulationEditor(): void {
+    if (!this.selected) return;
+    const draft = this.inspector.querySelector<HTMLSelectElement>('[data-curb-regulation-field="regulation"]')?.value ?? '';
+    const result = applyCurbRegulationDraft(this.core, this.selected.x, this.selected.y, draft);
+    this.flash(result.ok ? 'Curb regulation applied.' : result.reason ?? 'Curb regulation rejected.', result.ok ? 'ok' : 'error');
+    this.renderInspector();
+  }
+
+  private resetCurbRegulationEditor(): void {
+    if (!this.selected) return;
+    const result = resetCurbRegulationDraft(this.core, this.selected.x, this.selected.y);
+    this.flash(result.ok ? 'Curb regulation reset to default.' : result.reason ?? 'Curb regulation reset failed.', result.ok ? 'ok' : 'error');
     this.renderInspector();
   }
 

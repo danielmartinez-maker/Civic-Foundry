@@ -69,6 +69,7 @@ import {
   crashSeverityForIncident,
   deriveParkingFacilities,
   validateTransportation3R,
+  type CurbRegulation,
   type ParkingFacility,
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
@@ -667,10 +668,11 @@ export class SimulationCore extends LegacySimulationCore {
     const facilities: ParkingFacility[] = [];
     for (const building of this.buildings.occupied()) {
       const definition = definitionForBuilding(building);
-      let curbFrontageCells = 0;
+      const frontageCells: { x: number; y: number }[] = [];
       for (const [dx, dy] of CARDINAL_OFFSETS) {
         const road = this.roads.get(building.x + dx, building.y + dy);
-        if (road && road.type !== "arterial") curbFrontageCells++;
+        if (road && road.type !== "arterial")
+          frontageCells.push({ x: building.x + dx, y: building.y + dy });
       }
       facilities.push(
         ...deriveParkingFacilities(
@@ -680,7 +682,11 @@ export class SimulationCore extends LegacySimulationCore {
             intensity: definition.intensity,
             residentCapacity: definition.residentCapacity,
             jobCapacity: definition.jobCapacity,
-            curbFrontageCells,
+            curbFrontageCells: frontageCells.length,
+            // Player curb overrides for the segment each frontage cell lies on.
+            curbFrontageRegulations: frontageCells.map((cell) =>
+              this.transportation3R.parking.curbRegulationOverride(`${cell.x},${cell.y}`),
+            ),
             // Retail (shop) typologies meter their curb at every intensity.
             retail: typologyForLegacyDefinition(definition.id).primaryUse === "retail",
           },
@@ -733,6 +739,33 @@ export class SimulationCore extends LegacySimulationCore {
     const parking = this.transportation3R.parking;
     parking.setMeterRateMultiplier(multiplier);
     parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+  }
+
+  /**
+   * Player control: set (or with `null`, clear) the curb parking regulation
+   * of the street segment on cell (x, y). The override is owned by the
+   * parking system and synced into the managed inventory immediately, so
+   * destination prices and reservations reflect it through the existing
+   * parking model; clearing restores each fronting building's derived
+   * regulation. Unknown segments, arterials and unknown regulations are
+   * rejected with `{ ok: false }` and change nothing.
+   */
+  setCurbRegulationAt(
+    x: number,
+    y: number,
+    regulation: CurbRegulation | null,
+  ): { ok: boolean; reason?: string } {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    const result = this.transportation3R.setCurbRegulationAt(`n:${x},${y}`, regulation);
+    if (result.ok)
+      this.transportation3R.parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+    return result;
+  }
+
+  /** The player curb override on cell (x, y), or null when none is set. */
+  curbRegulationOverrideAt(x: number, y: number): CurbRegulation | null {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.curbRegulationOverrideAt(`n:${x},${y}`);
   }
 
   /**
