@@ -21,8 +21,10 @@ import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { collectTransitOperations, collectTransitPanelState, TransitOperationsPanel, transitLineHint, type TransitOperationsLineView, type TransitOperationsView } from '../src/ui/TransitPanel.ts';
 import { HouseholdsPeoplePanel, RealEstateFinancePanel, buildHouseholdsPeopleView, buildRealEstateFinanceView, collectHouseholdsPeople, collectRealEstateFinance, type HouseholdsPeopleView } from '../src/ui/LandHousingPanel.ts';
 import { DEVELOPMENT_FINANCE_RULES } from '../src/data/economy.ts';
+import { forecastMunicipalCashFlow } from '../src/simulation/economy/EconomySystem.ts';
 import type { TransitPassengerCohort } from '../src/simulation/transit/PassengerQueueSystem.ts';
 import { ageYearsOf } from '../src/simulation/population/PopulationSystem.ts';
+import { seedOccupiedParcelSites } from './support/parcelTrafficFixture.ts';
 
 function flatTerrain(width = 24, height = 14): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -609,6 +611,21 @@ test('transit operations panel marks empty fleet and non-finite numbers instead 
   });
   const view: TransitOperationsView = Object.freeze({
     lines: Object.freeze([baseLine]),
+    roadDemand: Object.freeze({
+      activeVehicleCount: 1,
+      travelerWeight: 1,
+      uniquePairCount: 1,
+      omittedPairCount: 0,
+      invalidVehicleCount: 0,
+      cells: Object.freeze([Object.freeze({
+        originBuildingId: '<img src=x onerror=1>',
+        destinationBuildingId: 'b:target',
+        vehicleCount: 1,
+        travelerWeight: 1,
+      })]),
+    }),
+    municipalSettlementTick: undefined,
+    municipalCashFlowForecast: undefined,
     network: Object.freeze({
       lineCount: 1, totalFareRevenue: Number.NaN, totalOperatingCost: 12, totalNet: Number.POSITIVE_INFINITY,
       worstLineId: baseLine.lineId, worstLineName: baseLine.name, worstLineNet: Number.NaN,
@@ -621,6 +638,8 @@ test('transit operations panel marks empty fleet and non-finite numbers instead 
   assert.ok(html.includes('—'), 'non-finite numbers render a visible marker');
   assert.ok(!html.includes('NaN'), 'panel never prints NaN');
   assert.ok(!html.includes('Infinity'), 'panel never prints Infinity');
+  assert.ok(html.includes('&lt;img src=x onerror=1&gt;'), 'road building IDs are escaped before rendering');
+  assert.ok(!html.includes('<img src=x onerror=1>'), 'road demand cannot inject markup');
 });
 
 // ---- City dashboards (Households & People, Real-estate finance): the read-only discipline
@@ -941,4 +960,111 @@ test('Personhood P1 inspector on a pre-sync core shows no residents instead of t
   assert.deepEqual(core.personsInBuilding('building:home'), []);
   assert.deepEqual(core.personReadModel().persons, [], 'pre-sync read model is empty, not an apportionment error');
   assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
+});
+
+
+test('transit operations exposes read-only road demand and a conditional fiscal forecast without requiring a transit line', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 100_000, seed: 41 });
+  const before = serializeCore(core);
+  const initialView = collectTransitOperations(core);
+  const initialHtml = new TransitOperationsPanel().render(initialView);
+  assert.deepEqual(serializeCore(core), before, 'collecting and rendering analytics does not mutate the city');
+  assert.equal(initialView.roadDemand.activeVehicleCount, 0);
+  assert.equal(initialView.municipalSettlementTick, undefined);
+  assert.equal(initialView.municipalCashFlowForecast, undefined);
+  assert.ok(initialHtml.includes('Road demand'), 'the road matrix is visible without transit lines');
+  assert.ok(initialHtml.includes('No active road trips'), 'empty road demand has an explicit state');
+  assert.ok(initialHtml.includes('No municipal settlement has been posted yet'), 'initial cash flow is not presented as a forecast');
+
+  core.step(50);
+  const afterTick = serializeCore(core);
+  const settledView = collectTransitOperations(core);
+  const settledHtml = new TransitOperationsPanel().render(settledView);
+  assert.deepEqual(serializeCore(core), afterTick, 'settled analytics remain read-only');
+  assert.equal(settledView.municipalSettlementTick, 50);
+  assert.ok(settledView.municipalCashFlowForecast);
+  assert.deepEqual(
+    settledView.roadDemand,
+    core.trafficAnalytics.evaluateOriginDestination(core.traffic.activeVehicles),
+    'the panel uses current in-flight road trips, not completed-trip history',
+  );
+  assert.ok(settledHtml.includes('Conditional cash-flow forecast'));
+  assert.ok(settledHtml.includes('12 settlement periods'));
+  assert.ok(settledHtml.includes('Latest settlement at tick 50'));
+});
+
+test('municipal cash-flow forecast repeats current liquidity rules and does not carry unpaid costs as arrears', () => {
+  const forecast = forecastMunicipalCashFlow(100, {
+    taxRevenue: 40,
+    facilityOperatingCost: 80,
+    utilityOperatingCost: 40,
+    serviceOperatingCost: 30,
+    transitOperatingCost: 10,
+    transitFareRevenue: 10,
+    paidOperatingCost: 80,
+    unpaidOperatingCost: 0,
+    netRecurringBalance: -30,
+    cashBalance: 70,
+  });
+
+  assert.ok(forecast);
+  assert.deepEqual(forecast.projections, [
+    { settlementPeriods: 1, cashBalance: 70, unpaidOperatingCost: 0 },
+    { settlementPeriods: 3, cashBalance: 10, unpaidOperatingCost: 0 },
+    { settlementPeriods: 12, cashBalance: 0, unpaidOperatingCost: 30 },
+  ]);
+  assert.equal(forecast.netRecurringBalance, -30);
+  assert.equal(forecast.carriesUnpaidOperatingCostForward, false);
+  assert.ok(Object.isFrozen(forecast));
+  assert.ok(Object.isFrozen(forecast.projections));
+  assert.ok(forecast.projections.every(Object.isFrozen));
+  assert.equal(forecastMunicipalCashFlow(100, { ...forecastFixtureSettlement(), facilityOperatingCost: Number.NaN }), undefined);
+});
+
+function forecastFixtureSettlement() {
+  return {
+    taxRevenue: 40,
+    facilityOperatingCost: 80,
+    utilityOperatingCost: 40,
+    serviceOperatingCost: 30,
+    transitOperatingCost: 10,
+    transitFareRevenue: 10,
+    paidOperatingCost: 80,
+    unpaidOperatingCost: 0,
+    netRecurringBalance: -30,
+    cashBalance: 70,
+  };
+}
+
+test('transit operations derives its road matrix from active road vehicles in a live city', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(22, 14), startingFunds: 250_000, seed: 33 });
+  core.buildRoad(Array.from({ length: 16 }, (_, i) => ({ x: i + 2, y: 7 })), 'collector');
+  core.paintZone([{ x: 3, y: 6 }, { x: 5, y: 6 }, { x: 7, y: 6 }], 'residential');
+  core.paintZone([{ x: 10, y: 6 }, { x: 12, y: 6 }], 'commercial');
+  core.paintZone([{ x: 14, y: 6 }, { x: 16, y: 6 }], 'industrial');
+  assert.equal(core.placeUtility('power', 4, 8).ok, true);
+  assert.equal(core.placeUtility('water', 8, 8).ok, true);
+  assert.equal(core.placeUtility('landfill', 13, 8).ok, true);
+  seedOccupiedParcelSites(core, [
+    { x: 3, y: 6, zone: 'residential' },
+    { x: 5, y: 6, zone: 'residential' },
+    { x: 7, y: 6, zone: 'residential' },
+    { x: 10, y: 6, zone: 'commercial' },
+    { x: 12, y: 6, zone: 'commercial' },
+    { x: 14, y: 6, zone: 'industrial' },
+    { x: 16, y: 6, zone: 'industrial' },
+  ], 24);
+  core.step(1600);
+  for (let tick = 0; tick < 500 && core.traffic.activeVehicles.length === 0; tick++) core.step(1);
+  const activeVehicles = core.traffic.activeVehicles;
+  assert.ok(activeVehicles.length > 0, 'fixture has in-flight road trips');
+
+  const before = serializeCore(core);
+  const view = collectTransitOperations(core);
+  const html = new TransitOperationsPanel().render(view);
+  assert.deepEqual(serializeCore(core), before, 'collecting and rendering active road demand does not mutate the city');
+  assert.deepEqual(view.roadDemand, core.trafficAnalytics.evaluateOriginDestination(activeVehicles));
+  assert.equal(view.roadDemand.activeVehicleCount, activeVehicles.length);
+  assert.ok(view.roadDemand.cells.length > 0);
+  assert.ok(html.includes('In-flight origin-destination matrix'));
 });

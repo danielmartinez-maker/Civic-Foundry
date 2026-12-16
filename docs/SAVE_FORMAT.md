@@ -717,3 +717,7 @@ V9 persistence is covered by tests requiring:
 - V8 migration to produce deterministic V9 state;
 - corrupt references to fail hydration;
 - the compiled Urban Fabric browser smoke to preserve sorted canonical parcel and `BuildingV2` IDs across save/load.
+
+## Derived analytics (ANA-02)
+
+The active-road origin-destination matrix and municipal cash-flow scenario are presentation read models. They are recomputed from active `TrafficVehicle` records, the current `TreasurySystem.balance`, and `EconomySystem.lastSettlement` when the Transit Operations view is collected. Neither analytics result is added to a save envelope or transaction checkpoint. Save V27 and every migration remain unchanged; there is no new persisted state, schema version, migration default, or recovery path.

@@ -1,4 +1,7 @@
+import { ECONOMY_CADENCE } from '../data/economy.ts';
 import { TRANSIT_LIMITS, type TransitMode } from '../data/transit.ts';
+import { forecastMunicipalCashFlow, type MunicipalCashFlowForecast } from '../simulation/economy/EconomySystem.ts';
+import type { OriginDestinationMatrixSnapshot } from '../simulation/traffic/TrafficAnalytics.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import { escapeHtml } from './escapeHtml.ts';
 
@@ -124,6 +127,9 @@ export type TransitOperationsLineView = Readonly<{
 
 export type TransitOperationsView = Readonly<{
   lines: readonly TransitOperationsLineView[];
+  roadDemand: OriginDestinationMatrixSnapshot;
+  municipalSettlementTick: number | undefined;
+  municipalCashFlowForecast: MunicipalCashFlowForecast | undefined;
   network: Readonly<{
     lineCount: number;
     totalFareRevenue: number;
@@ -225,8 +231,18 @@ export function collectTransitOperations(core: SimulationCore): TransitOperation
   for (const line of lines) if (!worst || line.net < worst.net) worst = line;
   const totalFareRevenue = lines.reduce((sum, line) => sum + line.fareRevenue, 0);
   const totalOperatingCost = lines.reduce((sum, line) => sum + line.operatingCost, 0);
+  const roadDemand = core.trafficAnalytics.evaluateOriginDestination(core.traffic.activeVehicles);
+  const municipalSettlementTick = core.clock.tick >= ECONOMY_CADENCE.production
+    ? Math.floor(core.clock.tick / ECONOMY_CADENCE.production) * ECONOMY_CADENCE.production
+    : undefined;
+  const municipalCashFlowForecast = municipalSettlementTick === undefined
+    ? undefined
+    : forecastMunicipalCashFlow(core.treasury.balance, core.economy.lastSettlement);
   return Object.freeze({
     lines: Object.freeze(lines),
+    roadDemand,
+    municipalSettlementTick,
+    municipalCashFlowForecast,
     network: Object.freeze({
       lineCount: lines.length,
       totalFareRevenue,
@@ -249,7 +265,29 @@ export class TransitOperationsPanel {
     const row = (label: string, value: string): string => `<div class="transit-ops-row"><span>${label}</span><strong>${value}</strong></div>`;
     const network = view.network;
     const summary = `<div class="transit-ops-summary" data-testid="transit-operations-network"><strong>Network</strong><span>${network.lineCount} line${network.lineCount === 1 ? '' : 's'} · ${operationsMoney(network.totalFareRevenue)} fare · ${operationsMoney(network.totalOperatingCost)} cost · ${operationsMoney(network.totalNet)} net</span><span>Worst line: ${network.worstLineName === null ? 'none' : `${escapeHtml(network.worstLineName)} (${operationsMoney(network.worstLineNet ?? 0)} net)`}</span></div>`;
-    if (view.lines.length === 0) return `${summary}<p class="transit-ops-empty">No transit lines yet.</p>`;
+    const demand = view.roadDemand;
+    const roadRows = demand.cells.map((cell) =>
+      row(`${escapeHtml(cell.originBuildingId)} → ${escapeHtml(cell.destinationBuildingId)}`, `${cell.vehicleCount} vehicles · ${operationsNumber(cell.travelerWeight)} travelers`),
+    ).join('');
+    const roadDemand = `<section class="transit-ops-line" data-testid="transit-road-demand"><div class="transit-ops-heading"><strong>Road demand</strong><span>In-flight origin-destination matrix</span></div>`
+      + row('Active road trips', `${demand.activeVehicleCount} · ${operationsNumber(demand.travelerWeight)} travelers · ${demand.uniquePairCount} OD pairs`)
+      + (demand.cells.length === 0 ? '<p class="transit-ops-hint">No active road trips.</p>' : roadRows)
+      + `<p class="transit-ops-hint">${demand.omittedPairCount > 0 ? `Showing the top ${demand.cells.length} of ${demand.uniquePairCount} OD pairs by traveler weight. ` : ''}Active road vehicles only; completed trip history does not retain origin and destination.${demand.invalidVehicleCount > 0 ? ` ${demand.invalidVehicleCount} invalid vehicle record(s) excluded.` : ''}</p></section>`;
+    const forecast = view.municipalCashFlowForecast;
+    const cashFlow = forecast === undefined
+      ? view.municipalSettlementTick === undefined
+        ? `<section class="transit-ops-line" data-testid="municipal-cash-flow-forecast"><div class="transit-ops-heading"><strong>Municipal cash flow</strong><span>Conditional forecast</span></div><p class="transit-ops-hint">No municipal settlement has been posted yet. The first recurring settlement is due at tick ${ECONOMY_CADENCE.production}.</p></section>`
+        : `<section class="transit-ops-line" data-testid="municipal-cash-flow-forecast"><div class="transit-ops-heading"><strong>Municipal cash flow</strong><span>Latest settlement at tick ${view.municipalSettlementTick}</span></div><p class="transit-ops-hint">Forecast unavailable because the treasury or latest settlement contains invalid values.</p></section>`
+      : `<section class="transit-ops-line" data-testid="municipal-cash-flow-forecast"><div class="transit-ops-heading"><strong>Conditional cash-flow forecast</strong><span>Latest settlement at tick ${view.municipalSettlementTick}</span></div>`
+        + row('Starting treasury cash', operationsMoney(forecast.startingCashBalance))
+        + row('Recurring revenue / operating cost', `${operationsMoney(forecast.recurringRevenue)} / ${operationsMoney(forecast.operatingCost)} per settlement`)
+        + row('Net recurring balance', `${operationsMoney(forecast.netRecurringBalance)} per settlement`)
+        + forecast.projections.map((projection) =>
+          row(`${projection.settlementPeriods} settlement period${projection.settlementPeriods === 1 ? '' : 's'}`, `${operationsMoney(projection.cashBalance)} cash · ${operationsMoney(projection.unpaidOperatingCost)} unpaid this period`),
+        ).join('')
+        + '<p class="transit-ops-hint">Conditional run-rate: repeats the latest tax, fare and operating-cost amounts. Each settlement credits revenue, then pays costs up to available treasury cash. Unpaid cost is shown for each period and is not carried forward as arrears.</p></section>';
+    const prefix = `${summary}${roadDemand}${cashFlow}`;
+    if (view.lines.length === 0) return `${prefix}<p class="transit-ops-empty">No transit lines yet.</p>`;
     const sections = view.lines.map((line) => {
       const waiting = line.waiting.length > 0
         ? line.waiting.map((entry) => `${escapeHtml(entry.stopId)} · ${operationsNumber(entry.waitingWeight)}`).join(' · ')
@@ -264,7 +302,7 @@ export class TransitOperationsPanel {
         + row('Waiting', waiting)
         + `<p class="transit-ops-hint">${escapeHtml(line.hint)}</p></section>`;
     }).join('');
-    return `${summary}${sections}`;
+    return `${prefix}${sections}`;
   }
 }
 
