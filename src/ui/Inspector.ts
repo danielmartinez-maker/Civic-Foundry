@@ -1,6 +1,7 @@
 import { ARCHETYPES, DEVELOPMENT_FINANCE_RULES, OCCUPATION_LABELS, OWNER_KIND_LABELS, UNIT_STATES, UNIT_STATE_LABELS } from '../data/economy.ts';
 import { HOUSEHOLD_TYPE_LABELS, ageYearsOf, householdSize } from '../simulation/population/PopulationSystem.ts';
 import type { HouseholdType } from '../data/economy.ts';
+import type { ProForma } from '../simulation/development/PropertyMarketSystem.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { CurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
@@ -264,6 +265,73 @@ export function renderCurbRegulationEditor(core: SimulationCore, x: number, y: n
     `<button class="action-btn ghost" type="button" data-action="reset-curb-regulation" data-testid="curb-regulation-reset">Reset to default</button></div>`;
 }
 
+type AppraisalCase = Readonly<{
+  valueCents: number;
+  costCents: number;
+  marginCents: number;
+}>;
+
+type ProjectAppraisal = Readonly<{
+  base: AppraisalCase;
+  valueDown: AppraisalCase;
+  hardCostUp: AppraisalCase;
+  combined: AppraisalCase;
+}>;
+
+/** Static sensitivity around accepted pro forma dollars; no finance re-underwrite. */
+export function appraiseDevelopmentProject(
+  terms: Pick<ProForma, 'value' | 'totalCost' | 'hardCost'>,
+): ProjectAppraisal | undefined {
+  const cents = (value: number): number | undefined => {
+    const rounded = Math.round(value * 100);
+    return Number.isSafeInteger(rounded) && value >= 0 ? rounded : undefined;
+  };
+  const value = cents(terms.value);
+  const cost = cents(terms.totalCost);
+  const hard = cents(terms.hardCost);
+  if (value === undefined || cost === undefined || hard === undefined || hard > cost) return undefined;
+
+  // Round the adverse ten-percent change half up without multiplying a large cent total.
+  const tenth = (amount: number): number => Math.floor(amount / 10) + (amount % 10 >= 5 ? 1 : 0);
+  const stressedValue = value - tenth(value);
+  const stressedCost = cost + tenth(hard);
+  if (!Number.isSafeInteger(stressedCost)) return undefined;
+  const scenario = (valueCents: number, costCents: number): AppraisalCase => ({
+    valueCents, costCents, marginCents: valueCents - costCents,
+  });
+  return {
+    base: scenario(value, cost),
+    valueDown: scenario(stressedValue, cost),
+    hardCostUp: scenario(value, stressedCost),
+    combined: scenario(stressedValue, stressedCost),
+  };
+}
+
+function appraisalCurrency(cents: number): string {
+  const magnitude = Math.abs(cents);
+  return `$${Math.floor(magnitude / 100).toLocaleString('en-US')}.${String(magnitude % 100).padStart(2, '0')}`;
+}
+
+function appraisalOutcome(scenario: AppraisalCase): string {
+  if (scenario.marginCents === 0) return 'break-even';
+  return `${appraisalCurrency(scenario.marginCents)} ${scenario.marginCents > 0 ? 'surplus' : 'shortfall'}`;
+}
+
+function developmentAppraisalLines(
+  project: NonNullable<ReturnType<SimulationCore['developmentProjectAt']>>,
+): string[] {
+  const { proForma, completionTick } = project;
+  const report = appraiseDevelopmentProject(proForma);
+  if (!report) return ['Project appraisal unavailable: invalid pro forma amounts'];
+  return [
+    `Appraisal basis: project pro forma · scheduled completion tick ${completionTick} · undiscounted value less total cost`,
+    `Break-even exit value: ${appraisalCurrency(report.base.costCents)} · base ${appraisalOutcome(report.base)}`,
+    `Value −10%: ${appraisalOutcome(report.valueDown)} · Hard cost +10%: ${appraisalOutcome(report.hardCostUp)}`,
+    `Both shocks: ${appraisalOutcome(report.combined)} · stressed break-even ${appraisalCurrency(report.combined.costCents)}`,
+    'Sensitivity only: financing, schedule, fees and other costs held fixed.',
+  ];
+}
+
 export function inspectCell(core: SimulationCore, x: number, y: number): Inspection {
   const depot = core.transitFleet.getDepotAt(x, y);
   const depotView = depot ? core.transitFleet.depotView(depot.id) : undefined;
@@ -454,6 +522,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Financing: ${lender} · ${dollars(terms.loan)} loan at ${(terms.rate * 100).toFixed(2)}% · ${dollars(terms.equity)} equity · ${terms.debtServiceCoverage.toFixed(2)}x coverage`,
         `Contractor: ${contractor} · ${project.crews} crews · ${terms.scheduleTicks} ticks${terms.delayTicks > 0 ? ` (${terms.delayTicks} late)` : ''}${project.escalation > 0 ? ` · costs +${Math.round(project.escalation * 100)}%` : ''}`,
       );
+      developmentLines.push(...developmentAppraisalLines(project));
     }
     return {
       kind: 'building',
