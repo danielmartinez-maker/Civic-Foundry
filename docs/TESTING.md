@@ -182,6 +182,14 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Transit operations panel
+
+`tests/presentation-contract.test.ts` covers the read-only Transit Operations board in the Transit dock:
+
+- `collectTransitOperations` mirrors the authoritative getters: per line, mode/enabled/stops from the network, fleet in service/ready/maintenance and mean condition, dispatched/missed/failed runs and boardings and fare revenue/operating cost (with derived net) from operations, on-time share and bunching from the fleet view, and waiting weight grouped from the passenger-queue snapshot (the line's three busiest stops, ties by stop id);
+- the network summary sums fare revenue and operating cost and names the worst (lowest-net) line, breaking ties by line id;
+- building the view-model and rendering `TransitOperationsPanel` never change the serialized core, including for a line that has never ticked — which is why the whole dock render path (`collectTransitPanelState`, `collectTransitOperations`, the line inspector and the transit overlay) reads through the non-creating `peekLineWithVehicles`/`peekLineViews` getters instead of the ensuring snapshot getters, and the test drives those exact entries for never-ticked and ticked lines;
+- the health hint names the most urgent problem first (too few stops, switched off, missed slots, failed runs, all units in maintenance, riders left behind, bunching, late arrivals, operating at a loss) and falls back to "running well", and a zero-fleet stepped line surfaces the missed-slots hint end to end.
 ## Save V26 and water supply (Phase 9.1)
 
 `tests/core-city-loop.test.ts`, `tests/save-v9.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover the water-supply slice:
@@ -193,7 +201,6 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - Save V26 round-trips drained storage exactly (re-serialization deep-equal) and continues identically for 400 ticks after save/load; a city with no water facility carries `waterSupply.facilities: []`; a V25 save migrates to full storage and continues byte-identically on a surplus city, and a V25-labelled payload still carrying a forged `waterSupply` (including fractional storage) is stripped and ignored, including a surplus city whose facility fronts two road components beside an unconnected building, which stays tick-identical to the uninterrupted run over 2,000 ticks; forged V26 payloads — unknown, duplicate or non-water facility, missing facility record, fractional/negative/over-capacity storage, non-array `facilities`, non-object entry, missing field, wrong game version — fail the load whole, leave a pre-existing core untouched, and the valid save still loads afterwards;
 - the facility Inspector shows storage/production/delivered/zone lines for water facilities only, with concrete numbers — and, before the first pass after placement or load, labels flows "pending next pass" instead of zero flow lines — and inspection mutates nothing (serialized core deep-equal before/after); a captured checkpoint that rolls roads back to lower revisions still rebuilds the water component index (monotonic revision keys) and delivers against the restored roads;
 - the deterministic performance budget (no wall-clock assertions) pins exactly 1 component-index build over 10 and over 100 steady passes, exactly 2 after one road extension, and zero builds added by `snapshot()` between passes, recorded in `tests/kernel-performance-evidence.md`.
-
 ## Save V25 and curb regulation
 
 `tests/transport2-network-store.test.ts`, `tests/save-v9.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover per-segment curb regulation:
@@ -295,6 +302,11 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - the `households-match-housing` invariant validates households per building against placements, plus housed plus unplaced against the population, every 50 ticks on the live core;
 - immediately after an outside-tick housing mutation (bulldozing a residential building, executing a site assembly), a save still loads and continues identically, because the mutation reconciles households synchronously;
 - the Phase 8 performance budget (F6): deterministic wrapper counters over 1,000 ticks — reconcile calls passing the identity skip, the cohort ceiling (≤ 7 per placement key, ≤ 42 per building) and the cohort/placement sort input sizes — with no wall-clock assertion (see the Phase 8 section of `tests/kernel-performance-evidence.md`).
+
+`tests/save-v6.test.ts` characterizes the pre-household migration boundary:
+
+- a Save V6 loaded through the current chain (`hydrateCore`) seeds housing placements and household cohorts during hydration, before any step: population, housed, unplaced and people totals match both the uninterrupted run and a current-envelope load of the same city at the same tick, and stay conserved (housed plus unplaced equals the population, people equal housed residents) after further ticks. The band/tenure split is the fresh seed placement, because V6 stored no placements to restore;
+- the version-pinned `hydrateCoreV6` envelope reader alone leaves housing uninitialized — no placements, cohorts or derived people at load despite a restored population — and forms them on the first tick-time housing sync after load, since seeding is the V7 migration link's step, not the V6 reader's.
 
 ## Save V19 and 7R redevelopment acceptance
 
