@@ -4,7 +4,7 @@ import { LegacyCadastreRebuildService } from '../land/LegacyCadastreRebuildServi
 import type { CellCoord, ZoneType } from './types.ts';
 import type { RoadType } from '../../data/roads.ts';
 import { HOUSEHOLD_RULES, LIFE_CYCLE_RULES, REAL_ESTATE_RULES } from '../../data/economy.ts';
-import { WATER_SUPPLY_RULES } from '../../data/utilities.ts';
+import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from '../../data/utilities.ts';
 import {
   captureAuthoritativeTransactionCheckpoint,
   restoreAuthoritativeTransactionCheckpoint,
@@ -185,6 +185,14 @@ export class SimulationCore extends SimulationCoreBase {
       cadence: { every: WATER_SUPPLY_RULES.passIntervalTicks },
       after: ['legacy-v7-city'],
       execute: ({ tick }) => this.advanceWaterSupply(tick),
+    });
+    this.kernel.registerSystem({
+      id: 'wastewater',
+      reads: ['water-supply'],
+      writes: ['wastewater'],
+      cadence: { every: WASTEWATER_RULES.passIntervalTicks },
+      after: ['water-supply'],
+      execute: ({ tick }) => this.advanceWastewater(tick),
     });
     this.kernel.invariants.register({
       id: 'households-match-housing',

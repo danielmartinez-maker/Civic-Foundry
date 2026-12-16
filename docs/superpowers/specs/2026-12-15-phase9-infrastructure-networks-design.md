@@ -8,8 +8,9 @@ Design proposal, docs only. Written 2026-12-15 against `origin/main` HEAD
 document. The first-slice implementation plan is
 `docs/superpowers/plans/2026-12-15-phase9-1-water-supply.md`.
 Slice 9.1 (water supply) was subsequently implemented and ships as Save V26
-(`0.26.0-water-supply`, migrating from V25); slices 9.2–9.5 remain design
-only.
+(`0.26.0-water-supply`, migrating from V25), and slice 9.2 (wastewater) was
+subsequently implemented and ships as Save V27 (`0.27.0-wastewater`,
+migrating from V26); slices 9.3–9.5 remain design only.
 
 Sources, all verified against the base HEAD:
 

@@ -15,7 +15,7 @@ import type { FirmAccountsSnapshot } from '../simulation/economy/EconomySchedule
 import { validateHouseholdsAgainstHousing, type HouseholdSnapshot, type LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
 import { RealEstateRegistry, developmentPostedCentsAt, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 import { REAL_ESTATE_RULES } from '../data/economy.ts';
-import type { WaterSupplySnapshot } from '../simulation/utilities/UtilitySystem.ts';
+import type { WastewaterSnapshot, WaterSupplySnapshot } from '../simulation/utilities/UtilitySystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -1956,5 +1956,66 @@ export function hydrateCoreV26(input: unknown): SimulationCore {
     gameVersion: "0.25.0-curb-regulation",
   });
   core.waterSupply.restore(waterSupply, core.utilities.listFacilities());
+  return core;
+}
+
+// ---- Save V27: per-facility wastewater pending queues (Phase 9.2).
+// `wastewater` is a new top-level field listing every placed water
+// facility's pending queue (sorted by facility id, always emitted, empty
+// when none is placed). Pre-V27 saves carry no such field; migrated
+// facilities start with an empty queue, which keeps a surplus city (queue
+// empty every pass) tick-identical and fabricates no backlog. Forged
+// fields on pre-V27 envelopes are stripped, never honoured. Current-version
+// payloads are validated whole by WastewaterSystem.restore against the
+// restored facility list (unknown/duplicate/non-water ids, missing records,
+// fractional/negative/over-capacity pending all throw) before the candidate
+// core is returned.
+export type SaveV27 = Omit<SaveV26, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 27;
+    gameVersion: "0.27.0-wastewater";
+    wastewater: WastewaterSnapshot;
+  }>;
+
+export function serializeCoreV27(
+  core: SimulationCore,
+  baseV26: SaveV26 = serializeCoreV26(core),
+): SaveV27 {
+  return Object.freeze({
+    ...baseV26,
+    saveVersion: 27,
+    gameVersion: "0.27.0-wastewater",
+    wastewater: core.wastewater.snapshot(),
+  });
+}
+
+/** Removes any wastewater field so pre-V27 saves migrate with none (queues derive empty). */
+function stripWastewaterForMigration(input: unknown): unknown {
+  if (!isRecord(input)) return input;
+  const { wastewater: _wastewater, ...rest } = input;
+  return rest;
+}
+
+/**
+ * Loads V27. V26 and older saves migrate through hydrateCoreV26 with any
+ * `wastewater` field stripped (the V26 water-supply precedent): their
+ * placed water facilities are restored facts and queues derive empty on
+ * first use, and a forged field on a pre-V27 envelope changes nothing.
+ */
+export function hydrateCoreV27(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 27)
+    return hydrateCoreV26(stripWastewaterForMigration(input));
+  if (input.gameVersion !== "0.27.0-wastewater")
+    throw new Error("invalid V27 game version");
+  if (!isRecord(input.wastewater))
+    throw new Error("wastewater must be an object");
+  const save = input as unknown as SaveV27;
+  const { wastewater, ...withoutWastewater } = save;
+  const core = hydrateCoreV26({
+    ...withoutWastewater,
+    saveVersion: 26,
+    gameVersion: "0.26.0-water-supply",
+  });
+  core.wastewater.restore(wastewater, core.utilities.listFacilities());
   return core;
 }
