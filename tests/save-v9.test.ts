@@ -483,6 +483,43 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.deepEqual(serializeCore(migrated), serializeCore(uninterrupted));
   });
 
+  test("a V23-labelled save carrying signalTimings ignores the field (pre-V24 semantics)", () => {
+    const custom = signalCrossCore();
+    assert.deepEqual(custom.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), { ok: true });
+    // Keep the timing field but relabel the envelope V23: pre-V24 semantics
+    // have no such field, so it is stripped on migration (the V23 roadway
+    // target precedent), never honoured and never rejected.
+    const labelled = {
+      ...structuredClone(serializeCore(custom)),
+      saveVersion: 23,
+      gameVersion: "0.23.0-crash-responders",
+    };
+    assert.ok(labelled.transportation3R.intersections.signalTimings);
+    const migrated = hydrateCore(labelled);
+    assert.deepEqual(migrated.signalTimingAt(7, 6), {
+      cycleTicks: 80,
+      horizontalThroughTicks: 30,
+      horizontalLeftTicks: 10,
+      verticalThroughTicks: 30,
+      verticalLeftTicks: 10,
+      phaseOffsetTicks: 0,
+    });
+    assert.equal(serializeCore(migrated).transportation3R.intersections.signalTimings, undefined);
+
+    const forged = structuredClone(labelled);
+    const entries = forged.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
+    entries[0]!.timing["cycleTicks"] = 40.5;
+    const migratedForged = hydrateCore(forged);
+    assert.deepEqual(migratedForged.signalTimingAt(7, 6), {
+      cycleTicks: 80,
+      horizontalThroughTicks: 30,
+      horizontalLeftTicks: 10,
+      verticalThroughTicks: 30,
+      verticalLeftTicks: 10,
+      phaseOffsetTicks: 0,
+    });
+  });
+
   test("live 3R crashes and parking inventory persist through V10 and continue identically", () => {
     const core = new SimulationCore({ terrain: flat(40, 24), startingFunds: 2_000_000, seed: 77 });
     core.buildRoad(Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })), "collector");

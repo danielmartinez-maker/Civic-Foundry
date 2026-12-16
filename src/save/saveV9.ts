@@ -1701,14 +1701,28 @@ export function serializeCoreV24(
   });
 }
 
+/** Removes any signalTimings field so pre-V24 saves migrate with none. */
+function stripSignalTimingsForMigration(input: unknown): unknown {
+  if (!isRecord(input) || !isRecord(input.transportation3R)) return input;
+  if (!isRecord(input.transportation3R.intersections)) return input;
+  const { signalTimings: _signalTimings, ...intersections } =
+    input.transportation3R.intersections;
+  return {
+    ...input,
+    transportation3R: { ...input.transportation3R, intersections },
+  };
+}
+
 /**
- * Loads V24. V23 and older saves migrate through hydrateCoreV23 unchanged:
- * their intersection snapshots carry no `signalTimings`, so every junction
- * restores with the default timing and continues exactly as it did before.
+ * Loads V24. V23 and older saves migrate through hydrateCoreV23 with any
+ * `signalTimings` field stripped (the V23 roadway-target precedent): their
+ * intersection snapshots carry no such field in genuine saves, so every
+ * junction restores with the default timing and continues exactly as it
+ * did before, and a forged field on a pre-V24 envelope changes nothing.
  */
 export function hydrateCoreV24(input: unknown): SimulationCore {
   if (!isRecord(input) || input.saveVersion !== 24)
-    return hydrateCoreV23(input);
+    return hydrateCoreV23(stripSignalTimingsForMigration(input));
   if (input.gameVersion !== "0.24.0-signal-timing")
     throw new Error("invalid V24 game version");
   return hydrateCoreV23({
