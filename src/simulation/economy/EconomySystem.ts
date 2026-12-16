@@ -14,6 +14,68 @@ export type EconomySnapshot = Readonly<{
   cashBalance: number;
 }>;
 
+export type MunicipalCashFlowProjection = Readonly<{
+  settlementPeriods: 1 | 3 | 12;
+  cashBalance: number;
+  unpaidOperatingCost: number;
+}>;
+
+export type MunicipalCashFlowForecast = Readonly<{
+  startingCashBalance: number;
+  recurringRevenue: number;
+  operatingCost: number;
+  netRecurringBalance: number;
+  carriesUnpaidOperatingCostForward: false;
+  projections: readonly MunicipalCashFlowProjection[];
+}>;
+
+const MUNICIPAL_CASH_FLOW_MAX_PERIOD = 12;
+
+/**
+ * Projects a repeated settlement run-rate through EconomySystem.settle's
+ * liquidity rule. Unpaid cost is reported per period but is not carried forward
+ * because the municipal economy has no arrears ledger.
+ */
+export function forecastMunicipalCashFlow(
+  currentCashBalance: number,
+  settlement: EconomySnapshot,
+): MunicipalCashFlowForecast | undefined {
+  const { taxRevenue, transitFareRevenue, facilityOperatingCost } = settlement;
+  const inputs = [currentCashBalance, taxRevenue, transitFareRevenue, facilityOperatingCost];
+  if (inputs.some((value) => !Number.isFinite(value) || value < 0)) return undefined;
+
+  const recurringRevenue = taxRevenue + transitFareRevenue;
+  const netRecurringBalance = recurringRevenue - facilityOperatingCost;
+  if (!Number.isFinite(recurringRevenue) || !Number.isFinite(netRecurringBalance)) return undefined;
+
+  let cashBalance = currentCashBalance;
+  const projections: MunicipalCashFlowProjection[] = [];
+  for (let period = 1; period <= MUNICIPAL_CASH_FLOW_MAX_PERIOD; period++) {
+    const cashAfterRevenue = cashBalance + recurringRevenue;
+    if (!Number.isFinite(cashAfterRevenue)) return undefined;
+    const paidOperatingCost = Math.min(facilityOperatingCost, cashAfterRevenue);
+    const unpaidOperatingCost = facilityOperatingCost - paidOperatingCost;
+    cashBalance = cashAfterRevenue - paidOperatingCost;
+
+    if (period === 1 || period === 3 || period === 12) {
+      projections.push(Object.freeze({
+        settlementPeriods: period,
+        cashBalance,
+        unpaidOperatingCost,
+      }));
+    }
+  }
+
+  return Object.freeze({
+    startingCashBalance: currentCashBalance,
+    recurringRevenue,
+    operatingCost: facilityOperatingCost,
+    netRecurringBalance,
+    carriesUnpaidOperatingCostForward: false,
+    projections: Object.freeze(projections),
+  });
+}
+
 export class EconomySystem {
   lastSettlement: EconomySnapshot = {
     taxRevenue: 0,

@@ -361,3 +361,48 @@ test('bulldozing a road already traversed behind a traffic vehicle prunes its tr
     'the pruned vehicle completes its trip',
   );
 });
+
+
+test('origin-destination analytics aggregates active trips, orders ties deterministically, and rejects invalid rows', () => {
+  const analytics = new TrafficAnalytics();
+  const snapshot = analytics.evaluateOriginDestination([
+    { originBuildingId: 'b:a', destinationBuildingId: 'b:b', travelerWeight: 2 },
+    { originBuildingId: 'b:a', destinationBuildingId: 'b:b', travelerWeight: 3 },
+    { originBuildingId: 'b:a', destinationBuildingId: 'b:c', travelerWeight: 4 },
+    { originBuildingId: 'b:b', destinationBuildingId: 'b:a', travelerWeight: 4 },
+    { originBuildingId: '', destinationBuildingId: 'b:c', travelerWeight: 100 },
+    { originBuildingId: 'b:c', destinationBuildingId: 'b:d', travelerWeight: Number.POSITIVE_INFINITY },
+  ]);
+
+  assert.deepEqual(snapshot, {
+    activeVehicleCount: 4,
+    travelerWeight: 13,
+    uniquePairCount: 3,
+    omittedPairCount: 0,
+    invalidVehicleCount: 2,
+    cells: [
+      { originBuildingId: 'b:a', destinationBuildingId: 'b:b', vehicleCount: 2, travelerWeight: 5 },
+      { originBuildingId: 'b:a', destinationBuildingId: 'b:c', vehicleCount: 1, travelerWeight: 4 },
+      { originBuildingId: 'b:b', destinationBuildingId: 'b:a', vehicleCount: 1, travelerWeight: 4 },
+    ],
+  });
+  assert.ok(Object.isFrozen(snapshot));
+  assert.ok(Object.isFrozen(snapshot.cells));
+  assert.ok(snapshot.cells.every(Object.isFrozen));
+});
+
+test('origin-destination analytics bounds its sorted display while retaining full totals', () => {
+  const trips = Array.from({ length: 30 }, (_, index) => ({
+    originBuildingId: `origin-${String(index).padStart(2, '0')}`,
+    destinationBuildingId: 'destination',
+    travelerWeight: 1,
+  }));
+  const snapshot = new TrafficAnalytics().evaluateOriginDestination(trips);
+
+  assert.equal(snapshot.activeVehicleCount, 30);
+  assert.equal(snapshot.travelerWeight, 30);
+  assert.equal(snapshot.uniquePairCount, 30);
+  assert.equal(snapshot.omittedPairCount, 5);
+  assert.equal(snapshot.cells.length, 25);
+  assert.deepEqual(snapshot.cells.map((cell) => cell.originBuildingId), trips.slice(0, 25).map((trip) => trip.originBuildingId));
+});

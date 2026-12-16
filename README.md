@@ -86,6 +86,10 @@ The preserved playable layer currently includes treasury/taxation, roads and pat
 
 These systems must remain playable until their replacements pass parity, determinism, persistence, performance, and player-facing acceptance gates. Repository cleanup must not remove a compatibility seam merely because a future replacement exists.
 
+### Transit analytics
+
+The Transit Operations board includes a read-only origin-destination summary of active road vehicles, grouped by building IDs and ranked by traveler weight. It shows up to 25 pairs while retaining totals across all valid active trips. Completed traffic outcomes do not retain their origin and destination, so this is an in-flight snapshot rather than historical demand. The same board provides a conditional municipal cash-flow run-rate at the 1, 3, and 12 settlement-period horizons, using the latest posted tax, fare, and operating-cost amounts with current treasury cash. The forecast repeats those amounts and applies the existing pay-what-is-affordable rule; unpaid costs are not treated as accumulated arrears. Both analytics are derived and add no save data. See [ANA-02 OD and fiscal analytics](docs/ANA02_OD_FISCAL.md).
+
 ## Toolchain
 
 The repository baseline uses:
