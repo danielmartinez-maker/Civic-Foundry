@@ -284,14 +284,15 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 
 `tests/city-foundation.test.ts` covers the life cycle:
 
-- coming of age, retirement and children leaving home keep each home's headcount;
-- births and deaths happen in whole people, change household members by births less deaths, fit in their homes, and carry fractions;
+- coming of age, retirement and children leaving home keep each home's headcount, and every move is drawn from the start-of-the-month household weights, so newly-of-age singles do not retire and newborn families do not lose children in the same month;
+- births and deaths happen in whole people, change household members by births less deaths, fit in their homes — a senior death this month frees a place a birth can claim, and a carried birth happens when room returns — and carry fractions up to one whole birth;
 - housing takes births and deaths in place and rejects unknown placements or negative residents;
 - forged life-cycle snapshots are rejected, including life-event totals (such as 10^15) beyond what the elapsed months could accrue, with the month tick inflated to loosen the bound, and per-household savings beyond what the settled months could accrue.
 
 `tests/economy-integration.test.ts` runs a live city for 4,100 ticks:
 
 - whole births and deaths happen, and households still match housing;
+- in a saturated live city births happen over 400 months, bounded by the deaths and vacancies that made room for them;
 - the panel shows life events;
 - Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
 - V20 migration invents no events;

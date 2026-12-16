@@ -270,6 +270,7 @@ import { HousingRelocationSystem } from '../src/simulation/housing/HousingReloca
 {
   const home=(residents:number,overrides:Partial<HouseholdAllocation>={}):HouseholdAllocation=>({buildingId:'b1',band:'middle',tenure:'renter',residents,...overrides});
   const weight=(registry:HouseholdRegistry,type:string)=>registry.householdsIn('b1').filter((cohort)=>cohort.type===type).reduce((sum,cohort)=>sum+cohort.households,0);
+  const craft=(cohorts:readonly Readonly<{type:string,households:number}>[]):HouseholdRegistry=>{const registry=new HouseholdRegistry(); registry.restore({cohorts:cohorts.map((cohort)=>({buildingId:'b1',band:'middle',tenure:'renter',type:cohort.type,households:cohort.households,savings:0,debt:0})),formedHouseholds:0,lastSettledTick:-1} as never); return registry;};
 
   test('8.2 coming of age, retirement and children leaving home keep every home\'s headcount',()=>{
     const registry=new HouseholdRegistry();
@@ -300,10 +301,12 @@ import { HousingRelocationSystem } from '../src/simulation/housing/HousingReloca
     assert.ok(Math.abs(net-(totals.births-totals.deaths))<1e-6);
     assert.ok(Math.abs(registry.people()-(4000+net))<1e-6,'household members change by births less deaths');
     assert.ok(weight(registry,'family')>families*(1-LIFE_CYCLE_RULES.childrenLeaveHome/12),'couples become families');
-    // No room: no births, and the fraction carries up to one.
+    // No room at the start of the month, but a senior death this month frees
+    // one place: exactly one birth uses it, and the fraction carries up to one.
     const full=new HouseholdRegistry(); full.reconcile([home(3000)]);
     full.lifeCycleMonth(50,()=>0);
-    assert.equal(full.lifeCycleTotals().births,0);
+    assert.ok(Math.abs(full.lifeCycleTotals().births-1)<1e-9,'a death this month frees room for one birth');
+    assert.ok(Math.abs(full.lifeCycleTotals().deaths-1)<1e-9);
     assert.ok(full.lifeCycleSnapshot().carriedBirths<=1);
     const restored=new HouseholdRegistry(); restored.restoreLifeCycle(structuredClone(full.lifeCycleSnapshot()));
     assert.deepEqual(restored.lifeCycleSnapshot(),full.lifeCycleSnapshot());
@@ -317,6 +320,59 @@ import { HousingRelocationSystem } from '../src/simulation/housing/HousingReloca
     assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflatedGraduations as never),/invalid life cycle graduations/);
     const inflatedWithMonth=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{births:number};lastMonthTick:number}; inflatedWithMonth.totals.births=1e15; inflatedWithMonth.lastMonthTick=5e9;
     assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflatedWithMonth as never),/invalid life cycle births/,'inflating the month tick to loosen the bound still fails the absolute ceiling');
+  });
+
+  test('8.2 newly-of-age singles do not retire in the same month',()=>{
+    const registry=craft([{type:'young_single',households:1000},{type:'single',households:100},{type:'family',households:200}]);
+    registry.lifeCycleMonth(50);
+    const totals=registry.lifeCycleTotals();
+    const month=1/12;
+    assert.ok(Math.abs(totals.cameOfAge-1000*LIFE_CYCLE_RULES.comingOfAge*month)<1e-9,'coming of age is drawn from the young singles living here at the start of the month');
+    assert.ok(Math.abs(totals.retirements-100*LIFE_CYCLE_RULES.retirement*month)<1e-9,'only the singles living here at the start of the month retire');
+    assert.ok(Math.abs(totals.leftHome-200*LIFE_CYCLE_RULES.childrenLeaveHome*month*2)<1e-9,'leaving home is drawn from the families living here at the start of the month');
+    assert.ok(Math.abs(totals.graduations-1000*HOUSEHOLD_RULES.youthStudentShare*month/LIFE_CYCLE_RULES.studyYears)<1e-9);
+    assert.equal(totals.births,0); assert.equal(totals.deaths,0);
+    assert.ok(Math.abs(registry.people()-1900)<1e-9,'headcount is kept');
+    assert.ok(Math.abs(weight(registry,'senior_single')-100*LIFE_CYCLE_RULES.retirement*month)<1e-9,'the new singles are still singles at month end');
+    assert.ok(Math.abs(weight(registry,'young_single')-(1000-totals.cameOfAge+totals.leftHome))<1e-9,'children who left arrive as young singles after coming of age was drawn');
+  });
+
+  test('8.2 newborn families and single parents do not lose children in the same month',()=>{
+    const registry=craft([{type:'couple',households:300},{type:'single',households:800},{type:'family',households:120},{type:'single_parent',households:80}]);
+    registry.lifeCycleMonth(50);
+    const totals=registry.lifeCycleTotals();
+    const month=1/12;
+    assert.equal(totals.births,5);
+    assert.equal(totals.deaths,0);
+    assert.ok(Math.abs(totals.leftHome-(120*LIFE_CYCLE_RULES.childrenLeaveHome*month*2+80*LIFE_CYCLE_RULES.childrenLeaveHome*month*1.5))<1e-9,'leaving home is drawn from the families and single parents living here at the start of the month');
+    assert.ok(Math.abs(totals.retirements-(800*LIFE_CYCLE_RULES.retirement*month+2*300*LIFE_CYCLE_RULES.retirement*month))<1e-9,'retirement is drawn from the singles and couples living here at the start of the month');
+    assert.ok(Math.abs(registry.people()-2085)<1e-9,'only the five births change the headcount');
+    const birthShare=5/5.5;
+    assert.ok(Math.abs(weight(registry,'family')-(120+300*LIFE_CYCLE_RULES.coupleBirths*month*birthShare-120*LIFE_CYCLE_RULES.childrenLeaveHome*month))<1e-9,'newborn families stay intact this month');
+    assert.ok(Math.abs(weight(registry,'single_parent')-(80+800*LIFE_CYCLE_RULES.singleBirths*month*birthShare-80*LIFE_CYCLE_RULES.childrenLeaveHome*month))<1e-9,'newborn single parents stay intact this month');
+  });
+
+  test('8.2 a birth claims the place a death frees this month, and a carried birth happens when room returns',()=>{
+    // A couple with room for four births and enough seniors for one death:
+    // with no room at the start of the month exactly one birth happens.
+    const crowded=craft([{type:'couple',households:300},{type:'senior_single',households:400}]);
+    crowded.lifeCycleMonth(50,()=>0);
+    assert.equal(crowded.lifeCycleTotals().births,1,'the death frees one place and one birth uses it');
+    assert.equal(crowded.lifeCycleTotals().deaths,1);
+    assert.ok(Math.abs(crowded.people()-1000)<1e-9,'one birth and one death keep the headcount');
+    // No room and no deaths: nothing happens, and at most one whole birth is carried.
+    const full=craft([{type:'couple',households:300}]);
+    full.lifeCycleMonth(50,()=>0);
+    assert.equal(full.lifeCycleTotals().births,0);
+    assert.equal(full.lifeCycleSnapshot().carriedBirths,1,'the carried birth is capped at one whole person');
+    // A slow-accruing home: the carried fraction is deferred, not lost, when room returns.
+    const waiting=craft([{type:'couple',households:30}]);
+    waiting.lifeCycleMonth(50,()=>0);
+    waiting.lifeCycleMonth(100,()=>0);
+    assert.equal(waiting.lifeCycleTotals().births,0);
+    waiting.lifeCycleMonth(150);
+    assert.equal(waiting.lifeCycleTotals().births,1,'the deferred birth happens when room returns');
+    assert.ok(waiting.lifeCycleSnapshot().carriedBirths>0.15&&waiting.lifeCycleSnapshot().carriedBirths<0.25,'the rest of the fraction carries on');
   });
 
   test('8.2 housing takes births and deaths in place, without queueing anyone',()=>{

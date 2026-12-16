@@ -326,6 +326,60 @@ test("shadow runner loads the stepped real estate registry snapshot", async () =
   }
 });
 
+test("shadow runner loads water supply and wastewater snapshots", async () => {
+  const core = await buildingCity(37);
+  let input: unknown;
+  const addon = {
+    ...fakeAddon(),
+    loadProjectionInput: (
+      _handle: NativeEngineHandle,
+      _domain: string,
+      json: string,
+    ) => {
+      input = JSON.parse(json);
+    },
+  };
+  const bridge = new NativeEngineBridge(addon);
+  try {
+    const runner = new ShadowSimulationRunner(
+      { submit: () => {}, step: () => {} },
+      bridge,
+    );
+    runner.loadReferenceProjections(core, ["utilities"]);
+    assert.deepEqual(input, {
+      waterSupply: core.waterSupply.snapshot(),
+      wastewater: core.wastewater.snapshot(),
+    });
+  } finally {
+    bridge.dispose();
+  }
+});
+
+test("utilities reference hash matches the never-run fixture", async () => {
+  const { hashUtilities } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { readFileSync } = await import("node:fs");
+  const expected = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-utilities/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { neverRun: { value: string; waterSupply: string; wastewater: string } };
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const core = new SimulationCore({ width: 4, height: 4, seed: 37 });
+  const hash = hashUtilities(core);
+  assert.equal(hash.value.toString(), expected.neverRun.value);
+  assert.equal(
+    hash.sections.waterSupply.toString(),
+    expected.neverRun.waterSupply,
+  );
+  assert.equal(
+    hash.sections.wastewater.toString(),
+    expected.neverRun.wastewater,
+  );
+});
+
 test("shadow runner loads stepped property holdings and listings", async () => {
   const core = await buildingCity(37);
   let input: unknown;
@@ -378,6 +432,7 @@ test(
       "economy",
       "realestate",
       "propertymarkets",
+      "utilities",
       "services",
     ] as const;
     const referenceHashes = () => ({
@@ -390,6 +445,7 @@ test(
       economy: hashes.hashEconomy(core).value,
       realestate: hashes.hashRealEstate(core).value,
       propertymarkets: hashes.hashPropertyMarkets(core).value,
+      utilities: hashes.hashUtilities(core).value,
       services: hashes.hashServices(core).value,
     });
     const runner = new ShadowSimulationRunner(
