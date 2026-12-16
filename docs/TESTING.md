@@ -256,6 +256,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - leaving residents take a proportional share of every household, and arrivals blend savings;
 - households emptied by housing leave;
 - households short of money draw savings down, borrow, then repay;
+- settling a month (`settleMonth`, via `settleHouseholds` on the live core) moves only registry savings/debt: the property-ledger snapshot and the treasury balance are unchanged (F7 — household money is registry-local shadow money, never posted);
 - snapshots round-trip and forged ones are rejected.
 
 `tests/economy-integration.test.ts` checks the live city:

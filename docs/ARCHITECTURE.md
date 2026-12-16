@@ -196,7 +196,7 @@ Save V21 is the complete Save V20 envelope plus `householdLifeCycle`. The kernel
 - applies the returned births and deaths to the matching housing placements with `HousingRelocationSystem.adjustResidents`;
 - changes the population by the same whole number.
 
-The frozen V7 oracle is untouched. Births beyond room are then left to the existing capacity clamp. The transaction checkpoint captures the life-cycle state.
+The frozen V7 oracle is untouched. Births beyond room are then left to the existing capacity clamp. The transaction checkpoint captures the life-cycle state. Life-cycle shifts keep money per household inside the registry — children leaving home arrive with a share of their band's starting savings, created the same way — so, like every household balance, this is registry-local shadow money that posts nothing to the ledger (see Save V20).
 
 ## Save V20
 
@@ -206,6 +206,8 @@ Save V20 is the complete Save V19 envelope plus `households`. `HouseholdRegistry
 - `households.finance` runs every 50 ticks after `real-estate.registry` and settles a month of household money.
 
 The kernel invariant `households-match-housing` checks that household members equal the housed residents. People are derived from household membership in `peopleSummary()`. The aggregate `PopulationSystem` count still sets how many residents the housing system places; later Phase 8 slices move that authority to the households. The transaction checkpoint captures the registry.
+
+Household savings and debt are registry-local shadow balances (accepted Phase 8 audit decision F7): `settleMonth` adjusts cohort savings and debt in integer cents per household with no posting to the property ledger or the treasury, and arrivals are created with starting savings the same way, so settling a month creates and destroys registry money with no counterpart anywhere else. In particular the rent a renter cohort pays inside the registry is not the rent the property ledger collects from its `households` account, and the two are never reconciled. Until household money is wired into the ledger — scoped to a later Phase 8 slice in the roadmap — household balances are a derived demographic display only and must not drive ledger-backed behaviour.
 
 ## Save V19
 

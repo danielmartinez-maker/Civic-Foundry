@@ -124,7 +124,8 @@ Later tuning is likely to cover office firms for the catalogued service sectors 
 Still to come, from the Phase 8 design:
 
 - household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
-- demographics driving housing, labor, service and travel demand.
+- demographics driving housing, labor, service and travel demand;
+- posting household savings and debt to the property ledger: household money is currently registry-local shadow balances, never posted to the ledger or the treasury (see Save V20 in `docs/ARCHITECTURE.md`), so it cannot yet drive ledger-backed demand.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for per-street curb regulation.
 

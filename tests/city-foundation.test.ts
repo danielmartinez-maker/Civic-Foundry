@@ -226,6 +226,24 @@ import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
     registry.reconcile([allocation(5)]);
     near(registry.people(),5,'a corrected array still reconciles');
   });
+
+  test('F7 settleMonth moves registry money only: no property-ledger balance and no treasury cash move',()=>{
+    const core=new SimulationCore({terrain:flatTerrain(),startingFunds:100_000,seed:9});
+    assert.equal(core.buildRoad([{x:2,y:4},{x:3,y:4},{x:4,y:4}],'local').ok,true);
+    assert.equal(core.paintZone([{x:2,y:3},{x:3,y:3}],'residential').painted,2);
+    core.placeUtility('power',2,5); core.placeUtility('water',3,5); core.placeUtility('landfill',4,5);
+    core.step(500);
+    const moneyBefore=core.households.snapshot().cohorts;
+    assert.ok(moneyBefore.length>0&&core.households.people()>0,'a populated registry to settle');
+    const ledgerBefore=structuredClone(core.realEstate.snapshot());
+    const treasuryBefore=core.treasury.balance;
+    // settleHouseholds runs HouseholdRegistry.settleMonth for the current tick.
+    core.settleHouseholds();
+    const moneyAfter=core.households.snapshot().cohorts;
+    assert.ok(moneyAfter.some((cohort,index)=>cohort.savings!==moneyBefore[index]!.savings||cohort.debt!==moneyBefore[index]!.debt),'settleMonth actually settles: registry savings or debt moved');
+    assert.deepEqual(core.realEstate.snapshot(),ledgerBefore,'no property-ledger owner or named-account balance moved');
+    assert.equal(core.treasury.balance,treasuryBefore,'treasury cash did not move');
+  });
 }
 
 import { LIFE_CYCLE_RULES } from '../src/data/economy.ts';
