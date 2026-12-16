@@ -29,7 +29,7 @@ The frozen V7 compatibility oracle keeps the legacy behavior.
 Known gaps:
 
 - Weather is a deterministic synthetic wet/dry window, not a climate system.
-- Players can switch any intersection of three or more roads between stop and signal control (Traffic signal tool, `S`) and set a citywide parking meter rate (City drawer). An all-way stop serves about half of one lane's saturation flow, shared across its queued approaches, so busy junctions need signals. Signal timing (cycle, splits, offsets) is per-junction configurable through the typed core command (`setIntersectionSignalTiming`, defaulting to the original 80-tick cycle) and is shown read-only in the Inspector, but it has no in-game edit surface yet; per-street curb regulation is not yet player-editable.
+- Players can switch any intersection of three or more roads between stop and signal control (Traffic signal tool, `S`) and set a citywide parking meter rate (City drawer). An all-way stop serves about half of one lane's saturation flow, shared across its queued approaches, so busy junctions need signals. Signal timing (cycle, splits, offsets) is per-junction configurable through the typed core command (`setIntersectionSignalTiming`, defaulting to the original 80-tick cycle), is shown in the Inspector, and can be edited there for an inspected signal junction (cycle length, the four phase durations and offset, with reset to the default) — invalid values are rejected by the simulation with its reason shown; per-street curb regulation is not yet player-editable.
 
 ### Desktop GPU Runtime
 **Implemented.** PixiJS 8/WebGL is the production world-rendering path, hosted locally by Electron for Windows desktop. Browser remains a development and smoke-test target.
@@ -126,7 +126,7 @@ Still to come, from the Phase 8 design:
 - household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
 - demographics driving housing, labor, service and travel demand.
 
-3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is an in-game edit surface for signal timing and controls for per-street curb regulation.
+3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for per-street curb regulation.
 
 ## Long-range sequence
 

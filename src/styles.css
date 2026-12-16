@@ -905,6 +905,47 @@ kbd {
   color: var(--ink);
 }
 
+.signal-timing-editor {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--paper-rule);
+}
+
+.signal-timing-editor h4 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+.signal-timing-editor .field-row {
+  grid-template-columns: 84px 1fr;
+  color: #4a4f70;
+}
+
+.signal-timing-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+#inspector-content .signal-timing-editor .action-btn.ghost {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
 .layers {
   flex: 0 1 auto;
   min-height: 0;

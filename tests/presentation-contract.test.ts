@@ -3,9 +3,16 @@ import assert from 'node:assert/strict';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { collectHudMetrics } from '../src/ui/Hud.ts';
-import { inspectCell } from '../src/ui/Inspector.ts';
+import {
+  applySignalTimingDraft,
+  inspectCell,
+  renderSignalTimingEditor,
+  resetSignalTimingDraft,
+  signalTimingDraftAt,
+  type SignalTimingDraft,
+} from '../src/ui/Inspector.ts';
 import { mapTrafficOverlay, type TrafficOverlayMode } from '../src/rendering/TrafficOverlayLayer.ts';
-import { serializeCore } from '../src/save/save.ts';
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
 
 function flatTerrain(width = 24, height = 14): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -57,7 +64,7 @@ test('cell inspector explains road and building state from authoritative systems
   assert.ok(inspected.lines.some((line) => /water/i.test(line)));
 });
 
-test('cell inspector shows effective signal timing read-only', () => {
+test('cell inspector shows effective signal timing without mutating', () => {
   const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
   core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
   core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), 'collector');
@@ -91,6 +98,96 @@ test('cell inspector shows effective signal timing read-only', () => {
 
   assert.deepEqual(core.setIntersectionControl(7, 6, 'stop'), { ok: true });
   assert.equal(timingLine(7, 6), undefined, 'stored timing on a stop junction stays hidden and inert');
+});
+
+test('inspector signal-timing editor edits through the typed core command only', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
+  core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
+  core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), 'collector');
+
+  assert.equal(signalTimingDraftAt(core, 7, 6), null, 'stop-controlled junction has no timing draft');
+  assert.equal(renderSignalTimingEditor(core, 7, 6), '', 'stop-controlled junction renders no editor');
+
+  assert.deepEqual(core.setIntersectionControl(7, 6, 'signal'), { ok: true });
+  assert.deepEqual(signalTimingDraftAt(core, 7, 6), {
+    cycleTicks: '80',
+    horizontalThroughTicks: '30',
+    horizontalLeftTicks: '10',
+    verticalThroughTicks: '30',
+    verticalLeftTicks: '10',
+    phaseOffsetTicks: '0',
+  });
+  const editor = renderSignalTimingEditor(core, 7, 6);
+  for (const field of [
+    'cycleTicks', 'horizontalThroughTicks', 'horizontalLeftTicks',
+    'verticalThroughTicks', 'verticalLeftTicks', 'phaseOffsetTicks',
+  ]) {
+    assert.ok(editor.includes(`data-testid="signal-timing-${field}"`), `editor exposes ${field}`);
+    assert.ok(editor.includes(`data-signal-timing-field="${field}"`), `editor binds ${field}`);
+  }
+  assert.ok(editor.includes('value="80"'), 'editor shows the effective cycle');
+  assert.ok(editor.includes('data-testid="signal-timing-apply"'));
+  assert.ok(editor.includes('data-testid="signal-timing-reset"'));
+
+  const custom: SignalTimingDraft = {
+    cycleTicks: '40',
+    horizontalThroughTicks: '15',
+    horizontalLeftTicks: '5',
+    verticalThroughTicks: '15',
+    verticalLeftTicks: '5',
+    phaseOffsetTicks: '3',
+  };
+  assert.deepEqual(applySignalTimingDraft(core, 7, 6, custom), { ok: true });
+  assert.deepEqual(core.signalTimingAt(7, 6), {
+    cycleTicks: 40,
+    horizontalThroughTicks: 15,
+    horizontalLeftTicks: 5,
+    verticalThroughTicks: 15,
+    verticalLeftTicks: 5,
+    phaseOffsetTicks: 3,
+  });
+  assert.deepEqual(signalTimingDraftAt(core, 7, 6), custom);
+  assert.ok(
+    inspectCell(core, 7, 6).lines.some((line) => line.startsWith('Signal cycle: 40 ticks')),
+    'inspector line reflects the edited timing',
+  );
+
+  const restored = hydrateCore(structuredClone(serializeCore(core)));
+  assert.deepEqual(restored.signalTimingAt(7, 6), core.signalTimingAt(7, 6), 'edited timing round-trips the save');
+  assert.deepEqual(signalTimingDraftAt(restored, 7, 6), custom);
+
+  const invalid: ReadonlyArray<readonly [string, SignalTimingDraft, RegExp]> = [
+    ['non-integer cycle', { ...custom, cycleTicks: '40.5' }, /safe integer/],
+    ['splits do not sum to cycle', { ...custom, verticalLeftTicks: '4' }, /sum/],
+    ['offset outside the cycle', { ...custom, phaseOffsetTicks: '40' }, /phaseOffsetTicks/],
+  ];
+  for (const [label, draft, reason] of invalid) {
+    const before = serializeCore(core);
+    const result = applySignalTimingDraft(core, 7, 6, draft);
+    assert.equal(result.ok, false, `${label} is rejected`);
+    assert.match(result.reason ?? '', reason, `${label} surfaces the core reason`);
+    assert.deepEqual(serializeCore(core), before, `${label} changes nothing`);
+  }
+  assert.deepEqual(signalTimingDraftAt(core, 7, 6), custom, 'rejected edits keep the previous timing');
+
+  assert.deepEqual(resetSignalTimingDraft(core, 7, 6), { ok: true });
+  assert.deepEqual(core.signalTimingAt(7, 6), {
+    cycleTicks: 80,
+    horizontalThroughTicks: 30,
+    horizontalLeftTicks: 10,
+    verticalThroughTicks: 30,
+    verticalLeftTicks: 10,
+    phaseOffsetTicks: 0,
+  });
+  assert.equal(
+    serializeCore(core).transportation3R.intersections.signalTimings,
+    undefined,
+    'reset posts null, so no override is stored',
+  );
+  assert.ok(renderSignalTimingEditor(core, 7, 6).includes('value="80"'), 'editor shows the default again');
+
+  assert.deepEqual(core.setIntersectionControl(7, 6, 'stop'), { ok: true });
+  assert.equal(renderSignalTimingEditor(core, 7, 6), '', 'editor disappears for stop control');
 });
 
 test('traffic overlay mapping is deterministic and mode-specific', () => {

@@ -7,6 +7,7 @@ import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildin
 import { SERVICE_DEFINITIONS } from '../data/services.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geometry.ts';
 import { ParcelInspector } from './ParcelInspector.ts';
+import { escapeHtml } from './escapeHtml.ts';
 
 
 const FACILITY_LIMIT_COPY = Object.freeze({
@@ -92,6 +93,79 @@ function roadTransportLines(core: SimulationCore, x: number, y: number): string[
   const crash = core.transportation3R.transportMarkers().crashes.find((marker) => marker.x === x && marker.y === y);
   if (crash) lines.push(`Crash scene: ${crash.severity}${crash.severity === 'severe' ? ', road closed' : ', lanes blocked'}`);
   return lines;
+}
+
+/** Signal-timing fields in presentation order; the core owns their validation. */
+const SIGNAL_TIMING_FIELDS = [
+  ['cycleTicks', 'Cycle'],
+  ['horizontalThroughTicks', 'H through'],
+  ['horizontalLeftTicks', 'H left'],
+  ['verticalThroughTicks', 'V through'],
+  ['verticalLeftTicks', 'V left'],
+  ['phaseOffsetTicks', 'Offset'],
+] as const;
+
+export type SignalTimingField = (typeof SIGNAL_TIMING_FIELDS)[number][0];
+
+/** Raw editor values (one string per timing field); parsing defers to the core command. */
+export type SignalTimingDraft = Readonly<Record<SignalTimingField, string>>;
+
+/** Effective timing as editor strings, or null unless (x, y) is a signal junction. */
+export function signalTimingDraftAt(core: SimulationCore, x: number, y: number): SignalTimingDraft | null {
+  if (core.intersectionControlAt(x, y) !== 'signal') return null;
+  const timing = core.signalTimingAt(x, y);
+  if (!timing) return null;
+  return Object.freeze({
+    cycleTicks: String(timing.cycleTicks),
+    horizontalThroughTicks: String(timing.horizontalThroughTicks),
+    horizontalLeftTicks: String(timing.horizontalLeftTicks),
+    verticalThroughTicks: String(timing.verticalThroughTicks),
+    verticalLeftTicks: String(timing.verticalLeftTicks),
+    phaseOffsetTicks: String(timing.phaseOffsetTicks),
+  });
+}
+
+/**
+ * Applies an editor draft through the typed core command only. The numeric
+ * conversion preserves fractions/NaN so the simulation, not this widget,
+ * rejects invalid input and reports the reason.
+ */
+export function applySignalTimingDraft(
+  core: SimulationCore,
+  x: number,
+  y: number,
+  draft: SignalTimingDraft,
+): { ok: boolean; reason?: string } {
+  return core.setIntersectionSignalTiming(x, y, {
+    cycleTicks: Number(draft.cycleTicks),
+    horizontalThroughTicks: Number(draft.horizontalThroughTicks),
+    horizontalLeftTicks: Number(draft.horizontalLeftTicks),
+    verticalThroughTicks: Number(draft.verticalThroughTicks),
+    verticalLeftTicks: Number(draft.verticalLeftTicks),
+    phaseOffsetTicks: Number(draft.phaseOffsetTicks),
+  });
+}
+
+/** Clears the timing override (posts `null`) so the default timing applies. */
+export function resetSignalTimingDraft(
+  core: SimulationCore,
+  x: number,
+  y: number,
+): { ok: boolean; reason?: string } {
+  return core.setIntersectionSignalTiming(x, y, null);
+}
+
+/** Editor markup for an inspected signal junction; empty for every other cell. */
+export function renderSignalTimingEditor(core: SimulationCore, x: number, y: number): string {
+  const draft = signalTimingDraftAt(core, x, y);
+  if (!draft) return '';
+  const fields = SIGNAL_TIMING_FIELDS.map(([field, label]) =>
+    `<label class="field-row signal-timing-row"><span>${escapeHtml(label)}</span>` +
+    `<input type="number" step="1" inputmode="numeric" data-signal-timing-field="${field}" data-testid="signal-timing-${field}" value="${escapeHtml(draft[field])}"></label>`,
+  ).join('');
+  return `<div class="signal-timing-editor" data-testid="signal-timing-editor"><h4>Signal timing (ticks)</h4>${fields}` +
+    `<button class="action-btn" type="button" data-action="apply-signal-timing" data-testid="signal-timing-apply">Apply timing</button>` +
+    `<button class="action-btn ghost" type="button" data-action="reset-signal-timing" data-testid="signal-timing-reset">Reset to default</button></div>`;
 }
 
 export function inspectCell(core: SimulationCore, x: number, y: number): Inspection {
