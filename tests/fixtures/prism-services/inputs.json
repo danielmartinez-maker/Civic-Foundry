@@ -1,0 +1,554 @@
+{
+  "initial": {
+    "facilities": {
+      "facilities": [
+        {
+          "id": "service:1",
+          "type": "fire_station",
+          "department": "fire",
+          "x": 1,
+          "y": 13
+        },
+        {
+          "id": "service:2",
+          "type": "police_station",
+          "department": "police",
+          "x": 2,
+          "y": 13
+        },
+        {
+          "id": "service:3",
+          "type": "clinic",
+          "department": "healthcare",
+          "x": 3,
+          "y": 13
+        },
+        {
+          "id": "service:4",
+          "type": "elementary_school",
+          "department": "education",
+          "x": 5,
+          "y": 13
+        },
+        {
+          "id": "service:5",
+          "type": "landfill",
+          "department": "garbage",
+          "x": 7,
+          "y": 13
+        }
+      ],
+      "funding": {
+        "fire": 100,
+        "police": 100,
+        "healthcare": 100,
+        "education": 100,
+        "garbage": 100
+      },
+      "fiscalPaymentRatio": 1,
+      "nextFacilityId": 6
+    },
+    "institutions": {
+      "lastShiftTick": -1,
+      "facilities": [
+        {
+          "facilityId": "service:1",
+          "staff": 6,
+          "condition": 100,
+          "fleetCondition": 100
+        },
+        {
+          "facilityId": "service:2",
+          "staff": 5,
+          "condition": 100,
+          "fleetCondition": 100
+        },
+        {
+          "facilityId": "service:3",
+          "staff": 7,
+          "condition": 100,
+          "fleetCondition": 100
+        },
+        {
+          "facilityId": "service:4",
+          "staff": 6,
+          "condition": 100,
+          "fleetCondition": 100
+        },
+        {
+          "facilityId": "service:5",
+          "staff": 4,
+          "condition": 100,
+          "fleetCondition": 100
+        }
+      ],
+      "healthcare": {
+        "stays": [],
+        "waiting": [],
+        "admitted": 0,
+        "turnedAway": 0,
+        "recentWaitTicks": 0
+      },
+      "waste": { "facilities": [], "recycled": 0, "landfilled": 0 }
+    },
+    "vehicles": {
+      "vehicles": [
+        {
+          "id": "service-vehicle:service:1:1",
+          "facilityId": "service:1",
+          "department": "fire",
+          "vehicleType": "fire_engine",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "idle",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:1:2",
+          "facilityId": "service:1",
+          "department": "fire",
+          "vehicleType": "fire_engine",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "unavailable",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:2:1",
+          "facilityId": "service:2",
+          "department": "police",
+          "vehicleType": "patrol_car",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "idle",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:2:2",
+          "facilityId": "service:2",
+          "department": "police",
+          "vehicleType": "patrol_car",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "unavailable",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:3:1",
+          "facilityId": "service:3",
+          "department": "healthcare",
+          "vehicleType": "ambulance",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "idle",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:5:1",
+          "facilityId": "service:5",
+          "department": "garbage",
+          "vehicleType": "garbage_truck",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "idle",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:5:2",
+          "facilityId": "service:5",
+          "department": "garbage",
+          "vehicleType": "garbage_truck",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "idle",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        }
+      ]
+    },
+    "dispatch": { "jobs": [], "nextJobId": 1 }
+  },
+  "after300": {
+    "facilities": {
+      "facilities": [
+        {
+          "id": "service:1",
+          "type": "fire_station",
+          "department": "fire",
+          "x": 1,
+          "y": 13
+        },
+        {
+          "id": "service:2",
+          "type": "police_station",
+          "department": "police",
+          "x": 2,
+          "y": 13
+        },
+        {
+          "id": "service:3",
+          "type": "clinic",
+          "department": "healthcare",
+          "x": 3,
+          "y": 13
+        },
+        {
+          "id": "service:4",
+          "type": "elementary_school",
+          "department": "education",
+          "x": 5,
+          "y": 13
+        },
+        {
+          "id": "service:5",
+          "type": "landfill",
+          "department": "garbage",
+          "x": 7,
+          "y": 13
+        }
+      ],
+      "funding": {
+        "fire": 100,
+        "police": 100,
+        "healthcare": 100,
+        "education": 100,
+        "garbage": 100
+      },
+      "fiscalPaymentRatio": 1,
+      "nextFacilityId": 6
+    },
+    "institutions": {
+      "lastShiftTick": 276,
+      "facilities": [
+        {
+          "facilityId": "service:1",
+          "staff": 6,
+          "condition": 100,
+          "fleetCondition": 99.4
+        },
+        {
+          "facilityId": "service:2",
+          "staff": 5,
+          "condition": 100,
+          "fleetCondition": 99.4
+        },
+        {
+          "facilityId": "service:3",
+          "staff": 7,
+          "condition": 100,
+          "fleetCondition": 99.4
+        },
+        {
+          "facilityId": "service:4",
+          "staff": 6,
+          "condition": 100,
+          "fleetCondition": 100
+        },
+        {
+          "facilityId": "service:5",
+          "staff": 4,
+          "condition": 100,
+          "fleetCondition": 99.4
+        }
+      ],
+      "healthcare": {
+        "stays": [],
+        "waiting": [],
+        "admitted": 0,
+        "turnedAway": 0,
+        "recentWaitTicks": 0
+      },
+      "waste": {
+        "facilities": [
+          {
+            "facilityId": "service:5",
+            "intake": 0,
+            "residue": 0,
+            "landfillUsed": 10
+          }
+        ],
+        "recycled": 0,
+        "landfilled": 10
+      }
+    },
+    "vehicles": {
+      "vehicles": [
+        {
+          "id": "service-vehicle:service:1:1",
+          "facilityId": "service:1",
+          "department": "fire",
+          "vehicleType": "fire_engine",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "idle",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:1:2",
+          "facilityId": "service:1",
+          "department": "fire",
+          "vehicleType": "fire_engine",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "unavailable",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:2:1",
+          "facilityId": "service:2",
+          "department": "police",
+          "vehicleType": "patrol_car",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "idle",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:2:2",
+          "facilityId": "service:2",
+          "department": "police",
+          "vehicleType": "patrol_car",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "unavailable",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:3:1",
+          "facilityId": "service:3",
+          "department": "healthcare",
+          "vehicleType": "ambulance",
+          "currentJobId": null,
+          "edgeIds": [],
+          "returnEdgeIds": [],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "idle",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": null,
+          "destinationNodeId": null,
+          "homeNodeId": null,
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:5:1",
+          "facilityId": "service:5",
+          "department": "garbage",
+          "vehicleType": "garbage_truck",
+          "currentJobId": "service-job:2",
+          "edgeIds": [
+            "e:n:7,12>n:8,12",
+            "e:n:8,12>n:9,12",
+            "e:n:9,12>n:10,12",
+            "e:n:10,12>n:11,12",
+            "e:n:11,12>n:12,12",
+            "e:n:12,12>n:13,12",
+            "e:n:13,12>n:14,12",
+            "e:n:14,12>n:15,12",
+            "e:n:15,12>n:16,12",
+            "e:n:16,12>n:17,12",
+            "e:n:17,12>n:18,12",
+            "e:n:18,12>n:19,12",
+            "e:n:19,12>n:20,12",
+            "e:n:20,12>n:21,12",
+            "e:n:21,12>n:22,12",
+            "e:n:22,12>n:23,12",
+            "e:n:23,12>n:24,12",
+            "e:n:24,12>n:25,12",
+            "e:n:25,12>n:26,12",
+            "e:n:26,12>n:27,12",
+            "e:n:27,12>n:28,12"
+          ],
+          "returnEdgeIds": [
+            "e:n:28,12>n:27,12",
+            "e:n:27,12>n:26,12",
+            "e:n:26,12>n:25,12",
+            "e:n:25,12>n:24,12",
+            "e:n:24,12>n:23,12",
+            "e:n:23,12>n:22,12",
+            "e:n:22,12>n:21,12",
+            "e:n:21,12>n:20,12",
+            "e:n:20,12>n:19,12",
+            "e:n:19,12>n:18,12",
+            "e:n:18,12>n:17,12",
+            "e:n:17,12>n:16,12",
+            "e:n:16,12>n:15,12",
+            "e:n:15,12>n:14,12",
+            "e:n:14,12>n:13,12",
+            "e:n:13,12>n:12,12",
+            "e:n:12,12>n:11,12",
+            "e:n:11,12>n:10,12",
+            "e:n:10,12>n:9,12",
+            "e:n:9,12>n:8,12",
+            "e:n:8,12>n:7,12"
+          ],
+          "currentEdgeIndex": 20,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 2.49999942129643,
+          "state": "outbound",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": "n:27,12",
+          "destinationNodeId": "n:28,12",
+          "homeNodeId": "n:7,12",
+          "serviceRemainingTicks": 0
+        },
+        {
+          "id": "service-vehicle:service:5:2",
+          "facilityId": "service:5",
+          "department": "garbage",
+          "vehicleType": "garbage_truck",
+          "currentJobId": "service-job:3",
+          "edgeIds": ["e:n:7,12>n:8,12", "e:n:8,12>n:9,12", "e:n:9,12>n:10,12"],
+          "returnEdgeIds": [
+            "e:n:10,12>n:9,12",
+            "e:n:9,12>n:8,12",
+            "e:n:8,12>n:7,12"
+          ],
+          "currentEdgeIndex": 0,
+          "edgeProgressTicks": 0,
+          "currentSpeed": 0,
+          "state": "outbound",
+          "accumulatedDelayTicks": 0,
+          "currentNodeId": "n:7,12",
+          "destinationNodeId": "n:10,12",
+          "homeNodeId": "n:7,12",
+          "serviceRemainingTicks": 0
+        }
+      ]
+    },
+    "dispatch": {
+      "jobs": [
+        {
+          "id": "service-job:1",
+          "type": "garbage_collection",
+          "department": "garbage",
+          "targetBuildingId": "building:lot:10,11",
+          "createdTick": 200,
+          "severity": 0.25,
+          "status": "completed",
+          "accumulatedDelayTicks": 40,
+          "assignedFacilityId": "service:5",
+          "assignedVehicleId": "service-vehicle:service:5:2",
+          "responseStartTick": 200,
+          "arrivalTick": 215,
+          "completionTick": 240
+        },
+        {
+          "id": "service-job:2",
+          "type": "garbage_collection",
+          "department": "garbage",
+          "targetBuildingId": "building:lot:28,11",
+          "createdTick": 200,
+          "severity": 0.8,
+          "status": "responding",
+          "accumulatedDelayTicks": 0,
+          "assignedFacilityId": "service:5",
+          "assignedVehicleId": "service-vehicle:service:5:1",
+          "responseStartTick": 200
+        },
+        {
+          "id": "service-job:3",
+          "type": "garbage_collection",
+          "department": "garbage",
+          "targetBuildingId": "building:lot:10,11",
+          "createdTick": 300,
+          "severity": 0.25,
+          "status": "responding",
+          "accumulatedDelayTicks": 0,
+          "assignedFacilityId": "service:5",
+          "assignedVehicleId": "service-vehicle:service:5:2",
+          "responseStartTick": 300
+        }
+      ],
+      "nextJobId": 4
+    }
+  }
+}
