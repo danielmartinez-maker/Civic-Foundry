@@ -159,7 +159,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | INS-04 | AVAILABLE | - | - | - | - | regulators; competing objectives | - |
 | INS-05 | AVAILABLE | - | - | - | - | governance mandates; delegated budgets | - |
 | INS-06 | AVAILABLE | - | - | - | - | performance contracts; institutional failure and restructuring | - |
-| ANA-01 | AVAILABLE | - | - | - | - | Time series; causal traces | - |
+| ANA-01 | CLAIMED | 88103 | ChatGPT-GPT-6 | 2026-12-16T16:58:15.646Z | feature/ana-01-88103-hud-trends-provenance | Bounded HUD tick-series and source-trace read model; src/ui/Hud.ts, tests/economy-presentation.test.ts, docs/TESTING.md, docs/MASTER_SPEC_AND_ROADMAP.md; no authoritative state or save change | - |
 | ANA-02 | AVAILABLE | - | - | - | - | origin-destination matrices; fiscal forecasts | - |
 | ANA-03 | AVAILABLE | - | - | - | - | sensitivity analysis; project appraisal | - |
 | ANA-04 | AVAILABLE | - | - | - | - | distribution maps; comparison snapshots | - |
@@ -236,7 +236,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ENG-05 | AVAILABLE | - | - | - | - | native packaging | - |
 | GFX-01 | AVAILABLE | - | - | - | - | Retained chunks; batching | - |
 | GFX-02 | AVAILABLE | - | - | - | - | instancing; texture atlases | - |
-| GFX-03 | AVAILABLE | - | - | - | - | culling; LOD | - |
+| GFX-03 | CLAIMED | 53704 | ChatGPT-GPT-6 | 2026-12-16T16:55:43.180Z | feature/gfx-03-53704-precise-culling-lod | Pixel-accurate sprite and terrain culling, deterministic zoom LOD and observable counts; src/rendering/gpu/GpuWorldRenderer.ts, src/rendering/isometric/IsometricCulling.ts, tests/isometric-projection.test.ts, tests/desktop_gpu_runtime.test.ts, docs/ARCHITECTURE.md, docs/MASTER_SPEC_AND_ROADMAP.md; presentation-only, no saves | - |
 | GFX-04 | AVAILABLE | - | - | - | - | camera transitions; lighting/shadows | - |
 | GFX-05 | AVAILABLE | - | - | - | - | weather and seasons; water rendering | - |
 | GFX-06 | AVAILABLE | - | - | - | - | configurable depth of field; analytical overlays | - |
@@ -260,7 +260,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | UX-06 | CLAIMED | 52730 | ChatGPT-GPT-6 | 2026-12-16T16:19:26.107Z | feature/ux-06-52730-accessible-motion-tooltips | UI reduced-motion and accessible tooltips; src/app/GameApp.ts, src/styles.css, src/ui/Inspector.ts, existing UI/desktop tests, docs/TESTING.md; no simulation/save changes | - |
 | UX-07 | AVAILABLE | - | - | - | - | tutorials; localization-ready layouts | - |
 | GAM-01 | AVAILABLE | - | - | - | - | Sandbox, campaign, historical scenarios, challenges, mayoral terms, achievement conditions, difficulty presets, onboarding, objective feedback, failure/recovery, save slots, scenario progression | - |
-| PRF-01 | IN_PROGRESS | 56873 | ChatGPT-GPT-6 | 2026-12-16T16:52:24.613Z | feature/prf-01-56873-benchmark-fixtures | CPU seeded scenario benchmark, camera replay GPU/frame diagnostics; scripts/benchmark-simulation.mjs, tests/kernel-simulation.test.ts, tests/perf/camera_replay.py, tests/perf/README.md, docs/PERFORMANCE_BENCHMARKS.md, roadmap; no save/state changes | https://github.com/danielmartinez-maker/Civic-Foundry/pull/251 |
+| PRF-01 | REVIEW | 56873 | ChatGPT-GPT-6 | 2026-12-16T16:59:13.690Z | feature/prf-01-56873-benchmark-fixtures | CPU seeded scenario benchmark, camera replay GPU/frame diagnostics; scripts/benchmark-simulation.mjs, tests/kernel-simulation.test.ts, tests/perf/camera_replay.py, tests/perf/README.md, docs/PERFORMANCE_BENCHMARKS.md, roadmap; no save/state changes | https://github.com/danielmartinez-maker/Civic-Foundry/pull/251 |
 | PRF-02 | CLAIMED | 81873 | ChatGPT-GPT-6 | 2026-12-16T16:41:42.531Z | feature/prf-02-81873-memory-spatial-budgets | Read-only reproducible memory/save-size and spatial index workload budgets; scripts/perf/memory-save-budgets.mjs, tests/perf-budget.test.mjs, docs/PERFORMANCE_BUDGETS.md, docs/MASTER_SPEC_AND_ROADMAP.md; no state/save changes or TS files | - |
 | PRF-03 | AVAILABLE | - | - | - | - | incremental recompute; parallel read-only jobs | - |
 | PRF-04 | CLAIMED | 89587 | ChatGPT-GPT-6 | 2026-12-16T16:30:57.189Z | feature/prf-04-89587-deterministic-soak | Deterministic reduction invariants and long-horizon replay/soak harness; scripts/repository/deterministic-soak.mjs, tests/kernel-random-invariant-snapshot.test.ts, docs/PRF04_SOAK.md, roadmap; no save or simulation ownership changes | - |
