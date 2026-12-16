@@ -551,11 +551,15 @@ export class TransitFleetSystem {
       busy.set(unit.depotId, inBays + 1);
     }
     const live = new Map(lines.map((line) => [line.id, line] as const));
+    // A disabled line is a pause, not a deletion: its units stay parked with
+    // their identity, condition and maintenance state until the line is
+    // re-enabled (procurement and retirement below already skip disabled
+    // lines). Only a missing line, a mode change, or a missing depot orphans
+    // a unit, whatever the enabled state.
     for (const unit of this.sortedUnits()) {
       const line = live.get(unit.lineId);
       const orphaned =
         !line ||
-        !line.enabled ||
         line.mode !== unit.mode ||
         (unit.depotId !== CONTRACT_DEPOT_ID && !this.depots.has(unit.depotId));
       if (orphaned && unit.state !== "in_service") this.units.delete(unit.id);
