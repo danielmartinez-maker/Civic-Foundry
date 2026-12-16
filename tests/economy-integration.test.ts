@@ -2131,6 +2131,91 @@ import { validateHouseholdsAgainstHousing } from '../src/simulation/population/P
   });
 }
 
+{
+  test('8.1 saves taken immediately after outside-tick housing mutations load and continue identically',()=>{
+    const survived=(core:SimulationCore,label:string)=>{
+      const save=serializeCore(core);
+      const restored=hydrateCore(structuredClone(save));
+      assert.deepEqual(serializeCore(restored),save,`${label}: the save taken immediately after the mutation round-trips`);
+      core.step(300); restored.step(300);
+      assert.deepEqual(serializeCore(restored),serializeCore(core),`${label}: the restored core continues identically`);
+    };
+
+    // Bulldozing a residential building displaces its residents from housing right
+    // away; households must follow in the same call, or the save in between ticks
+    // holds cohorts for a building housing no longer places anyone in.
+    const bulldozed=buildBoundaryConnectedMixedUseCity(); bulldozed.step(180);
+    const home=bulldozed.buildings.list().find((building)=>building.zone==='residential'&&bulldozed.households.householdsIn(building.id).length>0)!;
+    assert.ok(home,'fixture has a residential building with households');
+    assert.equal(bulldozed.bulldozeAt(home.x,home.y).ok,true);
+    assert.equal(bulldozed.households.householdsIn(home.id).length,0,'households leave the bulldozed building immediately');
+    survived(bulldozed,'bulldoze residential building');
+
+    // The same bulldoze on an aged city whose building already carries service
+    // jobs/incidents: the save must load immediately (the reported regression),
+    // and households, housing and population must continue identically. Full
+    // serialize equality is not asserted here because paused saves deliberately
+    // sanitize orphaned service jobs in the save only (see the audit-hardening
+    // bulldoze-sanitize test); that pre-existing services divergence is separate
+    // from the household desync fixed here.
+    const aged=buildBoundaryConnectedMixedUseCity(); aged.step(1200);
+    const agedHome=aged.buildings.list().find((building)=>building.zone==='residential'&&aged.households.householdsIn(building.id).length>0)!;
+    assert.ok(agedHome,'aged fixture has a residential building with households');
+    assert.equal(aged.bulldozeAt(agedHome.x,agedHome.y).ok,true);
+    assert.equal(aged.households.householdsIn(agedHome.id).length,0,'households leave the aged bulldozed building immediately');
+    const agedRestored=hydrateCore(structuredClone(serializeCore(aged)));
+    aged.step(300); agedRestored.step(300);
+    assert.deepEqual(agedRestored.households.snapshot(),aged.households.snapshot(),'households continue identically after the aged bulldoze save');
+    assert.equal(agedRestored.population.population,aged.population.population);
+    assert.deepEqual(agedRestored.housingRelocation.snapshotState(),aged.housingRelocation.snapshotState(),'housing continues identically after the aged bulldoze save');
+
+    // Building a road and painting new residential zoning between ticks.
+    const built=buildBoundaryConnectedMixedUseCity(); built.step(1200);
+    assert.equal(built.buildRoad(Array.from({length:10},(_,x)=>({x,y:5})),'local').ok,true);
+    assert.equal(built.paintZone([{x:4,y:4},{x:5,y:4},{x:6,y:4}],'residential').painted,3);
+    survived(built,'build road and paint zone');
+
+    // Changing development/relocation policy between ticks (its housing sync may
+    // re-place residents under the new tenure options).
+    const policy=buildBoundaryConnectedMixedUseCity(); policy.step(1200);
+    policy.setDevelopmentPolicy({permittingCostReduction:0.5,affordableHousingShare:0.2});
+    survived(policy,'set development policy');
+
+    // Restoring a housing state that no longer places the households' building.
+    const restored=buildBoundaryConnectedMixedUseCity(); restored.step(1200);
+    const housing=restored.housingRelocation.snapshotState();
+    const removedBuilding=housing.allocations[0]!.buildingId;
+    const removed=housing.allocations.filter((allocation)=>allocation.buildingId===removedBuilding);
+    assert.ok(removed.length>0&&restored.households.householdsIn(removedBuilding).length>0,'fixture building is placed and housed');
+    restored.restoreHousingState({
+      allocations:housing.allocations.filter((allocation)=>allocation.buildingId!==removedBuilding),
+      unplaced:[...housing.unplaced,...removed.map((allocation)=>({band:allocation.band,tenurePreference:allocation.tenure,residents:allocation.residents,displaced:false}))],
+      totals:housing.totals,
+    });
+    assert.equal(restored.households.householdsIn(removedBuilding).length,0,'households follow the restored housing state immediately');
+    survived(restored,'restore housing state');
+
+    // Executing a site assembly on a populated city between ticks.
+    const assembled=new SimulationCore({terrain:flat(),startingFunds:5_000_000,seed:5});
+    assert.equal(assembled.buildRoad(Array.from({length:40},(_,x)=>({x,y:12})),'collector').ok,true);
+    assert.equal(assembled.paintZone(Array.from({length:6},(_,index)=>({x:4+index,y:11})),'residential').painted,6);
+    for(const [x,y] of [[6,13],[10,13]] as const) assembled.placeUtility('power',x,y);
+    assembled.placeUtility('water',18,13); assembled.placeUtility('landfill',30,13);
+    assembled.step(1200);
+    assert.ok(assembled.households.people()>0,'fixture city is populated before assembly');
+    const [parcel]=assembled.cadastre.listParcels();
+    assert.ok(parcel);
+    const split=assembled.cadastralMutations.splitParcel(parcel.id,[{x:140,y:220},{x:140,y:240}]);
+    assert.equal(split.committed,true,split.rejectionReasons.join(','));
+    const [west]=split.resultingParcelIds;
+    assert.ok(west);
+    const candidate=assembled.siteAssemblyCandidates(west)[0]!;
+    assert.ok(candidate,'fixture yields an assembly candidate');
+    assert.equal(assembled.executeSiteAssembly(candidate).committed,true);
+    survived(assembled,'execute site assembly');
+  });
+}
+
 // ---- Phase 8 performance budget (audit follow-up F6): deterministic counters
 // only, observed through test-side wrappers on the public household-registry
 // methods. No wall-clock assertion (elapsedMs is logged, informational only);
@@ -2206,8 +2291,9 @@ import { validateHouseholdsAgainstHousing } from '../src/simulation/population/P
     const cohorts = cohortsNow();
 
     // Exact deterministic counts for this seed and window: one registry
-    // reconcile per tick, monthly settle/life-cycle/people passes every 50
-    // ticks, and no summary call from the tick loop itself.
+    // reconcile per tick, monthly settle/life-cycle passes every 50 ticks, and
+    // no summary call from the tick loop itself. The households-match-housing
+    // invariant counts no people() pass: it validates from a registry snapshot.
     assert.deepEqual(tickCounts, {
       reconcile: 1000,
       identitySkip: 979,
@@ -2215,7 +2301,7 @@ import { validateHouseholdsAgainstHousing } from '../src/simulation/population/P
       settleMonth: 20,
       lifeCycleMonth: 20,
       lifeCycleWithChanges: 0,
-      people: 20,
+      people: 0,
       summary: 0,
     });
     assert.equal(tickCounts.identitySkip + tickCounts.effective, tickCounts.reconcile);
@@ -2237,7 +2323,7 @@ import { validateHouseholdsAgainstHousing } from '../src/simulation/population/P
     assert.equal(sortInputs.reconcileCohorts, 42);
     assert.equal(sortInputs.settleMonth, 42);
     assert.equal(sortInputs.lifeCycleMonth, 42);
-    assert.equal(sortInputs.people, 42);
+    assert.equal(sortInputs.people, 0, 'people() no longer runs in the tick loop; the invariant validates from a snapshot');
     assert.ok(sortInputs.reconcilePlacements <= placementKeys, 'reconcile placement sort input exceeds placed keys');
 
     // Summary never runs inside the tick loop; one explicit call sorts the

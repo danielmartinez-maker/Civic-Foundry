@@ -104,7 +104,11 @@ export class SimulationCore extends SimulationCoreBase {
   executeSiteAssembly(candidate: SiteAssemblyCandidate): UrbanFabricSiteAssemblyResult {
     const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
     try {
-      return this.urbanFabricLoop.executeSiteAssembly(candidate, this.clock.tick);
+      const result = this.urbanFabricLoop.executeSiteAssembly(candidate, this.clock.tick);
+      // The assembly merged parcels between ticks; households follow any
+      // placement change in the same call, inside this checkpoint.
+      if (result.committed) this.reconcileHouseholds();
+      return result;
     } catch (error) {
       restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
       throw error;
