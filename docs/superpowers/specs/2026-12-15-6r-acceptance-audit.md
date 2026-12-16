@@ -318,8 +318,14 @@ save-version change. Simulation outcomes change only where the audited numbers w
 wrong: F1 corrects the idle-skill counts entrepreneurship sees when overqualified
 workers fill lower-tier jobs (the economy panel now shows job-tier fills as
 `filled/jobs` and worker-tier employment as `employed of supply workers`). F3 only
-rejects states settlement can never produce, and F4 only affects the previously
-unreachable sync-closure path. Prism economy fixtures did not change.
+rejects states settlement can never produce, and F4 affects only the
+eligible-building sync closure, which no genuine play path reaches without
+`removeBuilding` running first (both building-removal paths — bulldoze and
+redevelopment replacement — call it synchronously, `paintZone` cannot rezone an
+occupied cell, and a V1 building never leaves `occupied` except by removal; a
+public-API test drives those paths, and disabling the sync wind-up leaves it
+passing while the direct-sync scheduler test fails). Prism economy fixtures did
+not change.
 
 - **F1.** `SkilledLaborMarket.hire` now also counts hires by worker tier. The
   snapshot's `employed` is worker-tier (employed + idle == supply per tier, idle
@@ -337,10 +343,13 @@ unreachable sync-closure path. Prism economy fixtures did not change.
   multi-hundred- and multi-thousand-tick cities with firm closures passes.
 - **F4.** All three closure paths — eligible-building sync, `removeBuilding`,
   and lifecycle/insolvency evaluation — now run one `windUpClosedFirm` helper
-  that closes the account through the accounts policy, cancels freight, drops
-  inventories and accrual financials, and counts the closure. A test settles a
-  firm into debt and closes it through each path, asserting the account is gone,
-  the debt written off, the ledger still zero and `assertBoundTo` passing.
+  that closes the account through the accounts policy, cancels freight and drops
+  inventories and accrual financials. Only a firm that had opened counts as a
+  business closure (a forming firm was never counted as a formation), on every
+  path. A test settles a firm into debt and closes it through each path,
+  asserting the account is gone, the debt written off, the ledger still zero and
+  `assertBoundTo` passing; a public-API test additionally drives `paintZone` and
+  `bulldozeAt` to show genuine play reaches closure only via `removeBuilding`.
 
 F2 (6R kernel invariant) and the remaining §3 follow-ups were not part of this fix.
 
