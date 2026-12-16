@@ -543,7 +543,8 @@ kbd {
 }
 
 .dock-page h3,
-.policy-heading {
+.policy-heading,
+.dashboard-heading {
   margin: 16px 0 6px;
   font-family: var(--display);
   font-weight: 800;
@@ -830,6 +831,7 @@ kbd {
   color: var(--cream);
 }
 
+.dashboard-empty,
 .transit-ops-empty {
   margin: 0;
   font-size: 12px;
@@ -1398,12 +1400,16 @@ kbd {
 }
 
 /* The housing board carries long multi-part readings: stack label over value. */
-[data-testid="land-housing-panel"] .economy-row {
+[data-testid="land-housing-panel"] .economy-row,
+[data-testid="households-people-panel"] .economy-row,
+[data-testid="real-estate-finance-panel"] .economy-row {
   display: grid;
   gap: 1px;
 }
 
-[data-testid="land-housing-panel"] .economy-row strong {
+[data-testid="land-housing-panel"] .economy-row strong,
+[data-testid="households-people-panel"] .economy-row strong,
+[data-testid="real-estate-finance-panel"] .economy-row strong {
   text-align: left;
   font-size: 18px;
   font-weight: 700;

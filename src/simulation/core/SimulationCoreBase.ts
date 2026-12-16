@@ -11,8 +11,18 @@ import type {
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
 import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSafeguards, type DisplacementCheck, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
 import { ECONOMY_CADENCE, REAL_ESTATE_RULES, TRAVEL_DEMAND_RULES, type OwnerKind } from "../../data/economy.ts";
-import { HOUSING_BAND_PROFILES } from "../housing/HousingEconomics.ts";
-import { HouseholdRegistry } from "../population/PopulationSystem.ts";
+import { HOUSING_BAND_PROFILES, type HousingIncomeBand, type HousingTenure } from "../housing/HousingEconomics.ts";
+import {
+  HouseholdRegistry,
+  bucketKeyForSeq,
+  buildPersonView,
+  materialisePersonBucket,
+  planPersons,
+  type PersonPlan,
+  type PersonReadModel,
+  type PersonReadModelDiagnostics,
+  type PersonView,
+} from "../population/PopulationSystem.ts";
 import type { DevelopmentPolicyPatch, DevelopmentPolicyState } from "../development/DevelopmentPolicySystem.ts";
 import type { HousingRelocationState } from "../housing/HousingRelocationSystem.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
@@ -231,6 +241,18 @@ const PARKING_DWELL_TICKS: Readonly<Record<TripPurpose, number>> =
     shopping: 120,
   });
 const PARKING_SWEEP_INTERVAL_TICKS = 100;
+const EMPTY_PERSON_LIST: readonly PersonView[] = Object.freeze([]);
+
+/** Personhood P1: the durable fields a lazy view rebuild needs; age group/status are re-derived per read. */
+type PersonInternalRecord = Readonly<{
+  seq: number;
+  householdId: PersonView["householdId"];
+  householdType: PersonView["householdType"];
+  band: HousingIncomeBand;
+  tenure: HousingTenure;
+  homeBuildingId: string | null;
+  birthTick: number;
+}>;
 const PARKING_INVENTORY_INTERVAL_TICKS = 20;
 /** Cadence of the crash-responders-consistent kernel invariant. */
 const CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS = 10;
@@ -1468,6 +1490,206 @@ export class SimulationCore extends LegacySimulationCore {
   /** Phase 8: household-derived travel demand per home and citywide; cached until the registry changes. */
   travelDemandSnapshot(): TravelDemandSnapshot {
     return this.cachedTravelDemand().snapshot;
+  }
+
+  /**
+   * Personhood P1: the derived integer person read model (spec §6.2/§9), lazily
+   * materialized per building from a citywide apportionment plan. `HouseholdRegistry`
+   * remains the only authority; this cache is never checkpointed or saved, and reading
+   * it changes no registered state. The plan is keyed exactly like travel demand —
+   * cohort revision plus placements array identity — so a restore (which bumps the
+   * revision and replaces the placements array) always recomputes, while bucket
+   * windows materialize identically to the same slice of a citywide pass. Views are
+   * rebuilt from durable per-person fields at the current tick/employment rate (the
+   * rate quantum is part of the view memo key), so status/age changes never
+   * re-materialize people. No kernel invariant is registered in P1 (spec §8).
+   */
+  personsInBuilding(buildingId: string): readonly PersonView[] {
+    return this.personViewsInBuilding(buildingId);
+  }
+
+  /** Personhood P1: every unplaced resident as a full person with `homeBuildingId: null`. */
+  unplacedPersons(): readonly PersonView[] {
+    const cache = this.ensurePersonPlan();
+    const memo = this.personViewsMemo();
+    if (memo.unplaced) return memo.unplaced;
+    const all: PersonView[] = [];
+    for (const bucket of cache.plan.buckets) {
+      if (bucket.kind === 'unplaced' && bucket.integerPeople > 0) all.push(...this.personBucketViews(bucket.key));
+    }
+    memo.unplaced = Object.freeze(all);
+    return memo.unplaced;
+  }
+
+  /** Personhood P1: one person by `person:<seq>` id, resolving its bucket window lazily. */
+  personAt(personId: string): PersonView | undefined {
+    const match = /^person:([1-9][0-9]*)$/.exec(personId);
+    if (!match) return undefined;
+    const seq = Number(match[1]);
+    if (!Number.isSafeInteger(seq)) return undefined;
+    const key = bucketKeyForSeq(this.ensurePersonPlan().plan, seq);
+    if (!key) return undefined;
+    this.personBucketViews(key);
+    return this.personViewsMemo().bySeq.get(seq);
+  }
+
+  /** Personhood P1: the citywide read model (materializes every remaining window). */
+  personReadModel(): PersonReadModel {
+    const plan = this.ensurePersonPlan().plan;
+    const persons: PersonView[] = [];
+    for (const bucket of plan.buckets) {
+      if (bucket.integerPeople > 0) persons.push(...this.personBucketViews(bucket.key));
+    }
+    const grouped = new Map<string, PersonView[]>();
+    for (const person of persons) {
+      if (person.homeBuildingId === null) continue;
+      const list = grouped.get(person.homeBuildingId) ?? [];
+      list.push(person);
+      grouped.set(person.homeBuildingId, list);
+    }
+    const byBuilding = new Map<string, readonly PersonView[]>(
+      [...grouped.entries()].map(([buildingId, list]) => [buildingId, Object.freeze(list)] as const),
+    );
+    return Object.freeze({ persons: Object.freeze(persons), byBuilding, diagnostics: this.personDiagnostics() });
+  }
+
+  /**
+   * Personhood P1 work counters, cumulative since construction: plan builds, bucket
+   * windows materialized, and persons in those windows. Reading them builds nothing.
+   */
+  personDiagnostics(): PersonReadModelDiagnostics {
+    return Object.freeze({
+      personsMaterialised: this.personPersonsMaterialised,
+      buildingsMaterialised: this.personBuildingsMaterialised,
+      cacheBuilds: this.personCacheBuilds,
+    });
+  }
+
+  private personPlanCache: {
+    allocations: readonly unknown[];
+    revision: number;
+    plan: PersonPlan;
+    windows: Map<string, readonly PersonInternalRecord[]>;
+  } | null = null;
+  private personViewMemo: {
+    tick: number;
+    rateQuantum: number;
+    byBucket: Map<string, readonly PersonView[]>;
+    bySeq: Map<number, PersonView>;
+    byBuilding: Map<string, readonly PersonView[]>;
+    unplaced: readonly PersonView[] | undefined;
+  } | null = null;
+  private personCacheBuilds = 0;
+  private personBuildingsMaterialised = 0;
+  private personPersonsMaterialised = 0;
+
+  private ensurePersonPlan(): {
+    allocations: readonly unknown[];
+    revision: number;
+    plan: PersonPlan;
+    windows: Map<string, readonly PersonInternalRecord[]>;
+  } {
+    const allocations = this.housingRelocation.allocationsView();
+    const revision = this.households.revision();
+    const cache = this.personPlanCache;
+    if (cache && cache.allocations === allocations && cache.revision === revision) return cache;
+    const cohorts = this.households.snapshot().cohorts;
+    const unplaced = this.housingRelocation.snapshotState().unplaced;
+    // Pre-sync cores (housing not yet initialized, e.g. a hand-restored fixture before
+    // the first tick) have no placements or cohorts to materialize from: the honest
+    // read is an empty plan, rebuilt for real once housing syncs (the placements
+    // identity and revision both change then). Inconsistent non-empty inputs still
+    // throw from planPersons.
+    const preSync = allocations.length === 0 && unplaced.length === 0 && cohorts.length === 0;
+    const plan = preSync
+      ? planPersons([], [], [], 0)
+      : planPersons(cohorts, allocations, unplaced, this.population.population);
+    this.personPlanCache = { allocations, revision, plan, windows: new Map() };
+    this.personViewMemo = null;
+    this.personCacheBuilds++;
+    return this.personPlanCache;
+  }
+
+  private ensurePersonWindow(bucketKey: string): readonly PersonInternalRecord[] {
+    const cache = this.ensurePersonPlan();
+    const existing = cache.windows.get(bucketKey);
+    if (existing) return existing;
+    const bucket = cache.plan.bucketIndex.get(bucketKey)!;
+    const views = materialisePersonBucket(cache.plan, bucketKey, {
+      rootSeed: this.seed,
+      tick: this.clock.tick,
+      employmentRate: this.employmentRate(),
+    });
+    const records = Object.freeze(views.map((view) => Object.freeze({
+      seq: view.seq,
+      householdId: view.householdId,
+      householdType: view.householdType,
+      band: view.band,
+      tenure: view.tenure,
+      homeBuildingId: view.homeBuildingId,
+      birthTick: view.birthTick,
+    })));
+    cache.windows.set(bucketKey, records);
+    if (bucket.integerPeople > 0) {
+      this.personBuildingsMaterialised++;
+      this.personPersonsMaterialised += records.length;
+    }
+    return records;
+  }
+
+  private personViewsMemo(): {
+    tick: number;
+    rateQuantum: number;
+    byBucket: Map<string, readonly PersonView[]>;
+    bySeq: Map<number, PersonView>;
+    byBuilding: Map<string, readonly PersonView[]>;
+    unplaced: readonly PersonView[] | undefined;
+  } {
+    const tick = this.clock.tick;
+    const rateQuantum = Math.round(this.employmentRate() * 10_000);
+    const memo = this.personViewMemo;
+    if (memo && memo.tick === tick && memo.rateQuantum === rateQuantum) return memo;
+    const fresh = {
+      tick,
+      rateQuantum,
+      byBucket: new Map<string, readonly PersonView[]>(),
+      bySeq: new Map<number, PersonView>(),
+      byBuilding: new Map<string, readonly PersonView[]>(),
+      unplaced: undefined as readonly PersonView[] | undefined,
+    };
+    this.personViewMemo = fresh;
+    return fresh;
+  }
+
+  private personBucketViews(bucketKey: string): readonly PersonView[] {
+    const memo = this.personViewsMemo();
+    const existing = memo.byBucket.get(bucketKey);
+    if (existing) return existing;
+    const records = this.ensurePersonWindow(bucketKey);
+    const views = Object.freeze(records.map((record) => buildPersonView(record, this.seed, this.clock.tick, this.employmentRate())));
+    memo.byBucket.set(bucketKey, views);
+    for (const view of views) memo.bySeq.set(view.seq, view);
+    return views;
+  }
+
+  private personViewsInBuilding(buildingId: string): readonly PersonView[] {
+    const cache = this.ensurePersonPlan();
+    const memo = this.personViewsMemo();
+    const existing = memo.byBuilding.get(buildingId);
+    if (existing) return existing;
+    const buckets = cache.plan.buckets.filter((bucket) => bucket.kind === 'housed' && bucket.buildingId === buildingId);
+    let views: readonly PersonView[];
+    if (buckets.length === 0) {
+      views = EMPTY_PERSON_LIST;
+    } else if (buckets.length === 1) {
+      views = this.personBucketViews(buckets[0]!.key);
+    } else {
+      const all: PersonView[] = [];
+      for (const bucket of buckets) all.push(...this.personBucketViews(bucket.key));
+      views = Object.freeze(all);
+    }
+    memo.byBuilding.set(buildingId, views);
+    return views;
   }
 
   /** The owner of a residential building's parcel, registered if it is not yet. */

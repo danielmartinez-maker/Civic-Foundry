@@ -2,7 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
-import { LandHousingPanel } from '../src/ui/LandHousingPanel.ts';
+import {
+  LandHousingPanel,
+  HouseholdsPeoplePanel,
+  RealEstateFinancePanel,
+  buildRealEstateFinanceView,
+  collectHouseholdsPeople,
+  collectRealEstateFinance,
+} from '../src/ui/LandHousingPanel.ts';
+import { householdSize } from '../src/simulation/population/PopulationSystem.ts';
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
+import { DevelopmentFinanceBook, RealEstateRegistry, type DevelopmentFinanceInput } from '../src/simulation/development/PropertyMarketSystem.ts';
+import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simulation/development/DevelopmentTypes.ts';
+import { DEVELOPMENT_FINANCE_RULES } from '../src/data/economy.ts';
 import { inspectCell } from '../src/ui/Inspector.ts';
 import { mapLandHousingOverlay, type LandHousingOverlayMode } from '../src/rendering/LandHousingOverlayLayer.ts';
 import type { LandHousingMarketSnapshot } from '../src/simulation/development/LandHousingMarketSystem.ts';
@@ -227,4 +239,234 @@ test('residential building inspection explains housing allocation, tenure, reloc
   ]) {
     assert.match(text, new RegExp(label, 'i'));
   }
+});
+
+// ---- City dashboards: Households & People and Real-estate & construction finance.
+// Pure view-model builders over existing read-only core snapshots; renderers only format.
+
+// The helpers below go through the same collect entry points the housing dock calls,
+// so these tests exercise the production read path rather than a test-side copy of it.
+function peopleViewOf(core: SimulationCore) {
+  return collectHouseholdsPeople(core);
+}
+
+function financeViewOf(core: SimulationCore) {
+  return collectRealEstateFinance(core);
+}
+
+function freshCore(): SimulationCore {
+  return new SimulationCore({ terrain: flatTerrain(), startingFunds: 300_000, seed: 81 });
+}
+
+function financeCore(): SimulationCore {
+  const core = new SimulationCore({ terrain: flatTerrain(40, 24), startingFunds: 1_000_000, seed: 77 });
+  core.buildRoad(Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })), 'collector');
+  for (let x = 4; x <= 12; x++) core.paintZone([{ x, y: 11 }], 'residential');
+  for (let x = 22; x <= 27; x++) core.paintZone([{ x, y: 11 }], 'commercial');
+  for (let x = 28; x <= 34; x++) core.paintZone([{ x, y: 11 }], 'industrial');
+  for (const [x, y] of [[6, 13], [10, 13], [14, 13]] as const) core.placeUtility('power', x, y);
+  for (const [x, y] of [[18, 13], [22, 13], [26, 13]] as const) core.placeUtility('water', x, y);
+  for (const [x, y] of [[30, 13], [33, 13], [36, 13]] as const) core.placeUtility('landfill', x, y);
+  return core;
+}
+
+test('households dashboard view model is safe for an empty city', () => {
+  const core = freshCore();
+  const view = peopleViewOf(core);
+  assert.equal(view.population, 0);
+  assert.equal(view.households, 0);
+  assert.equal(view.averageHouseholdSize, 0);
+  assert.equal(view.unplacedResidents, 0);
+  assert.equal(view.types.length, 7);
+  for (const type of view.types) {
+    assert.equal(type.households, 0, `${type.type} has no households`);
+    assert.equal(type.share, 0);
+    assert.equal(type.averageSize, householdSize(type.type));
+    assert.deepEqual({ ...type.bandShares }, { lower: 0, middle: 0, upper: 0 });
+  }
+  assert.equal(view.savings.total, 0);
+  assert.equal(view.savings.totalDebt, 0);
+  assert.deepEqual({ ...view.lifeCycle }, { births: 0, deaths: 0, graduations: 0, cameOfAge: 0, retirements: 0, leftHome: 0 });
+  const html = new HouseholdsPeoplePanel().render(view);
+  assert.match(html, /Households &amp; People/);
+  assert.match(html, /No households yet\./);
+  assert.match(html, /Unplaced residents/);
+});
+
+test('households dashboard view model mirrors a grown city from authoritative snapshots', () => {
+  const core = housingCore(4, 64);
+  core.step(600);
+  const people = core.peopleSummary();
+  assert.ok(people.households > 0, 'grown city has households');
+  const view = peopleViewOf(core);
+
+  assert.equal(view.population, people.people);
+  assert.equal(view.households, people.households);
+  assert.equal(view.averageHouseholdSize, people.averageHouseholdSize);
+  assert.equal(view.unplacedResidents, core.housingChoiceSnapshot.unplacedResidents);
+  assert.deepEqual({ ...view.lifeCycle }, { ...core.households.lifeCycleTotals() });
+
+  const byTypeSum = view.types.reduce((sum, type) => sum + type.households, 0);
+  assert.ok(Math.abs(byTypeSum - people.households) < 1e-6, `type counts sum to households: ${byTypeSum} vs ${people.households}`);
+  for (const type of view.types) {
+    assert.equal(type.households, people.byType[type.type], `${type.type} count mirrors the people summary`);
+    assert.equal(type.averageSize, householdSize(type.type), `${type.type} average size`);
+    if (type.households > 0) {
+      const bandSum = type.bandShares.lower + type.bandShares.middle + type.bandShares.upper;
+      assert.ok(Math.abs(bandSum - 1) < 1e-9, `${type.type} band mix sums to 1: ${bandSum}`);
+    }
+  }
+
+  const cohorts = [...core.households.snapshot().cohorts]
+    .sort((a, b) => a.type.localeCompare(b.type) || a.band.localeCompare(b.band) || a.buildingId.localeCompare(b.buildingId) || a.tenure.localeCompare(b.tenure));
+  const expectedSavings = cohorts.reduce((sum, cohort) => sum + cohort.households * cohort.savings, 0) / 100;
+  assert.ok(Math.abs(view.savings.total - expectedSavings) < 1e-6, `total savings mirrors cohorts: ${view.savings.total} vs ${expectedSavings}`);
+  assert.equal(view.savings.average, people.averageSavings);
+  assert.equal(view.savings.householdsInDebt, people.householdsInDebt);
+  assert.equal(view.savings.totalDebt, people.totalDebt);
+
+  const panel = new HouseholdsPeoplePanel();
+  const html = panel.render(view);
+  assert.equal(panel.render(view), html, 'rendering is deterministic');
+  assert.match(html, /Households &amp; People/);
+  assert.match(html, /Unplaced residents/);
+  assert.match(html, /Life events/);
+  const present = view.types.find((type) => type.households > 0);
+  assert.ok(present, 'at least one household type is present');
+  assert.ok(html.includes(present.label), `panel names ${present.label}`);
+});
+
+function boomBook(): Readonly<{ book: DevelopmentFinanceBook; registry: RealEstateRegistry }> {
+  const opportunity = (hard: number, noi: number): DevelopmentFeasibilityResult =>
+    ({ lotId: 'lot', definitionId: 'def', landValue: 100_000, hardConstructionCost: hard, softCosts: hard * 0.15, sitePreparationCost: 20_000, netOperatingIncome: noi, capRate: 0.065, stabilizedValue: hard * 4 }) as unknown as DevelopmentFeasibilityResult;
+  let serial = 2000;
+  const input = (): DevelopmentFinanceInput => {
+    serial += 1;
+    const award = { awardId: `development:${serial}`, buildingId: `building:${serial}`, developerId: 'local_builder', awardTick: 0, completionTick: 200, requiredEquity: 300_000 } as unknown as DevelopmentAward;
+    return { award, opportunity: opportunity(300_000, 80_000), constructionTicks: 200, marketRate: 0.045, developerLeverage: 0.65, developerCapital: 1_000_000 };
+  };
+  const book = new DevelopmentFinanceBook();
+  const registry = new RealEstateRegistry();
+  for (let i = 0; i < 8; i++) book.underwrite(input());
+  book.advance(100, registry, new Set(book.snapshot().projects.map((project) => project.awardId)));
+  return { book, registry };
+}
+
+test('real-estate finance dashboard view model is safe for an empty city', () => {
+  const view = financeViewOf(freshCore());
+  assert.equal(view.development.activeProjects, 0);
+  assert.equal(view.development.byStage.reduce((sum, stage) => sum + stage.count, 0), 0);
+  assert.equal(view.development.crewsInUse, 0);
+  assert.equal(view.development.crewShare, 0);
+  assert.equal(view.development.inBoom, false);
+  assert.equal(view.development.delayTicks, 0);
+  assert.equal(view.development.constructionDebt, 0);
+  assert.equal(view.lenders.length, DEVELOPMENT_FINANCE_RULES.lenders.length);
+  for (const lender of view.lenders) {
+    assert.equal(lender.exposure, 0);
+    assert.equal(lender.share, 0);
+    assert.equal(lender.limit, DEVELOPMENT_FINANCE_RULES.lenders.find((item) => item.id === lender.id)?.maxExposure);
+  }
+  assert.equal(view.contractors.reduce((sum, contractor) => sum + contractor.capacity, 0), 18);
+  assert.deepEqual({ ...view.developers }, { count: 0, cash: 0, debt: 0, constructionDebt: 0 });
+  assert.equal(view.planning.applications, 0);
+  assert.equal(view.planning.lapsed, 0);
+  assert.equal(view.mortgages.activeLoans, 0);
+  assert.equal(view.mortgages.outstanding, 0);
+  assert.equal(view.markets.comparables, 0);
+  const html = new RealEstateFinancePanel().render(view);
+  assert.match(html, /Real estate &amp; construction finance/);
+  assert.match(html, /No real-estate finance data yet\./);
+  assert.match(html, /None registered/);
+});
+
+test('real-estate finance dashboard view model reports a construction boom with projects under way', () => {
+  const { book, registry } = boomBook();
+  const fresh = freshCore();
+  const tick = 100;
+  const view = buildRealEstateFinanceView({
+    tick,
+    development: book.summary(tick),
+    projects: book.snapshot().projects,
+    lenderExposure: book.lenderExposure(),
+    crewsInUseByContractor: book.crewsInUse(tick),
+    constructionDebt: book.outstandingCents() / 100,
+    mortgages: fresh.mortgages.summary(),
+    markets: fresh.propertyMarkets.summary(),
+    planning: fresh.planning.summary(tick),
+    developers: registry.snapshot().owners
+      .filter((owner) => owner.kind === 'developer')
+      .map((owner) => ({ cashCents: owner.cash, debtCents: owner.debt, constructionDebtCents: owner.constructionDebtCents })),
+  });
+
+  assert.equal(view.development.activeProjects, 5, 'five three-crew projects fit the contractor fleet');
+  assert.equal(view.development.crewsInUse, 15);
+  assert.equal(view.development.crewCapacity, 18);
+  assert.equal(view.development.crewShare, 15 / 18);
+  assert.equal(view.development.boomThreshold, DEVELOPMENT_FINANCE_RULES.boomThreshold);
+  assert.equal(view.development.inBoom, true, 'crew use above the boom threshold is a boom');
+  assert.ok(view.development.escalation > 0, 'boom escalates construction costs');
+  const snapshot = book.snapshot();
+  assert.equal(
+    view.development.delayTicks,
+    snapshot.projects.reduce((sum, project) => sum + project.proForma.delayTicks, 0),
+    'delay ticks sum the active pro formas',
+  );
+  assert.ok(view.development.delayTicks > 0, 'late boom projects are delayed');
+  assert.equal(view.development.byStage.reduce((sum, stage) => sum + stage.count, 0), view.development.activeProjects);
+  assert.ok(view.development.constructionDebt > 0, 'draws were posted by tick 100');
+  assert.equal(view.development.constructionDebt, book.outstandingCents() / 100);
+  assert.equal(view.developers.constructionDebt, view.development.constructionDebt, 'ledger construction debt equals the finance book');
+  assert.ok(view.developers.count >= 1, 'the developer is registered on the ledger');
+
+  const exposureSum = view.lenders.reduce((sum, lender) => sum + lender.exposure, 0);
+  assert.ok(Math.abs(exposureSum - view.development.constructionLoans) < 1e-6, `lender exposure sums to committed loans: ${exposureSum}`);
+  for (const lender of view.lenders) assert.ok(lender.share >= 0 && lender.share <= 1 + 1e-9, `${lender.label} within its limit`);
+  assert.equal(view.contractors.reduce((sum, contractor) => sum + contractor.crewsInUse, 0), 15);
+
+  const panel = new RealEstateFinancePanel();
+  const html = panel.render(view);
+  assert.equal(panel.render(view), html, 'rendering is deterministic');
+  assert.match(html, /Real estate &amp; construction finance/);
+  assert.match(html, /construction boom/i);
+  assert.match(html, /delay ticks/i);
+});
+
+test('real-estate finance dashboard view model mirrors the live core books', () => {
+  const core = financeCore();
+  core.step(200);
+  const summary = core.developmentFinance.summary(core.clock.tick);
+  assert.ok(summary.activeProjects > 0, 'live projects are under way');
+  const view = financeViewOf(core);
+
+  assert.equal(view.development.activeProjects, summary.activeProjects);
+  assert.equal(view.development.constructionLoans, summary.constructionLoans);
+  assert.equal(view.development.crewsInUse, summary.crewsInUse);
+  assert.equal(view.development.crewCapacity, summary.crewCapacity);
+  assert.equal(view.development.byStage.reduce((sum, stage) => sum + stage.count, 0), summary.activeProjects);
+  const exposureSum = view.lenders.reduce((sum, lender) => sum + lender.exposure, 0);
+  assert.ok(Math.abs(exposureSum - summary.constructionLoans) < 1e-6, 'lender exposure sums to committed construction loans');
+  assert.equal(view.development.constructionDebt, core.developmentFinance.outstandingCents() / 100);
+  assert.equal(view.developers.constructionDebt, view.development.constructionDebt, 'ledger construction debt equals the finance book');
+  assert.deepEqual({ ...view.mortgages }, { ...core.mortgages.summary() });
+  assert.deepEqual({ ...view.markets }, { ...core.propertyMarkets.summary() });
+  assert.equal(view.planning.applications, core.planning.summary(core.clock.tick).applications);
+
+  const html = new RealEstateFinancePanel().render(view);
+  assert.match(html, /Development projects/);
+  assert.ok(view.lenders.some((lender) => lender.exposure > 0 && html.includes(lender.label)), 'panel names an exposed lender');
+});
+
+test('dashboard view models survive save and load unchanged', () => {
+  const grown = housingCore(4, 64);
+  grown.step(600);
+  const peopleBefore = peopleViewOf(grown);
+  const peopleRestored = hydrateCore(structuredClone(serializeCore(grown)));
+  assert.deepEqual(peopleViewOf(peopleRestored), peopleBefore, 'households view is identical after save/load');
+
+  const financed = financeCore();
+  financed.step(200);
+  const financeBefore = financeViewOf(financed);
+  const financeRestored = hydrateCore(structuredClone(serializeCore(financed)));
+  assert.deepEqual(financeViewOf(financeRestored), financeBefore, 'real-estate finance view is identical after save/load');
 });
