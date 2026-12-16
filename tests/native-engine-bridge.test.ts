@@ -1433,15 +1433,11 @@ test("population projection survives current save hydration and rejects fraction
     await import("../src/native/ShadowSimulationRunner.ts");
   const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
   const core = await buildingCity(37);
+  // Place the residents through the tick systems so housing placements, the
+  // population and the household cohorts agree: save hydration now legitimately
+  // rejects a hand-built state where they disagree.
   core.population.restore(10);
-  core.households.reconcile([
-    {
-      buildingId: "building:lot:1,1",
-      band: "middle",
-      tenure: "renter",
-      residents: 10,
-    },
-  ]);
+  core.step(50);
   core.households.lifeCycleMonth(50);
   assert.deepEqual(
     hashPopulation(hydrateCore(structuredClone(serializeCore(core)))),
