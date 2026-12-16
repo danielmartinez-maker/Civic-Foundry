@@ -33,6 +33,11 @@ export function hydrateCoreV6(input: unknown): SimulationCore {
   validateEconomyReferences(core, economyDomain);
   core.economyDomain.restoreState(economyDomain);
   core.economyDomain.restoreDerivedContext(core.buildings.occupied());
+  // The live core's economy-accounts-consistent invariant requires an account
+  // for every operating/distressed firm. Hydrating through V13 reconciles
+  // zero-balance accounts during migration; a direct V6 load must do the same
+  // so stepping the loaded core satisfies the invariant from the first tick.
+  core.firmAccounts.reconcile(core.economyDomain.firms.list());
   core.employmentSnapshot = { ...economyDomain.employment };
 
   const loads: Record<string, number> = { ...core.serviceVehicles.edgeLoads() };
