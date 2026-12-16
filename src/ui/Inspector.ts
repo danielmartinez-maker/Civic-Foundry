@@ -1,6 +1,6 @@
 import { ARCHETYPES, DEVELOPMENT_FINANCE_RULES, OCCUPATION_LABELS, OWNER_KIND_LABELS, UNIT_STATES, UNIT_STATE_LABELS } from '../data/economy.ts';
-import { HOUSEHOLD_TYPE_LABELS, householdSize } from '../simulation/population/PopulationSystem.ts';
-import { AGE_GROUPS, type HouseholdType } from '../data/economy.ts';
+import { HOUSEHOLD_TYPE_LABELS, ageYearsOf, householdSize } from '../simulation/population/PopulationSystem.ts';
+import type { HouseholdType } from '../data/economy.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { CurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
@@ -67,10 +67,33 @@ export function renderFirmInspection(firm: FirmInspectionDto): string {
 }
 
 export type Inspection = Readonly<{
-  kind: 'road' | 'building' | 'utility' | 'service' | 'transit-stop' | 'transit-depot' | 'transit-line' | 'transit-vehicle' | 'terrain';
+  kind: 'road' | 'building' | 'utility' | 'service' | 'transit-stop' | 'transit-depot' | 'transit-line' | 'transit-vehicle' | 'terrain' | 'person';
   title: string;
   lines: readonly string[];
 }>;
+
+/** Personhood P1 person card: read-only derived person detail; unknown ids report instead of throwing. */
+export function inspectPerson(core: SimulationCore, personId: string): Inspection {
+  const person = core.personAt(personId);
+  if (!person) return { kind: 'person', title: 'Person', lines: [`Unknown person: ${personId}`] };
+  const housemates = (person.homeBuildingId === null ? core.unplacedPersons() : core.personsInBuilding(person.homeBuildingId))
+    .filter((member) => member.householdId === person.householdId);
+  return {
+    kind: 'person',
+    title: person.displayName,
+    lines: [
+      `ID: ${person.id}`,
+      `Age: ${ageYearsOf(person.birthTick, core.clock.tick)} · ${person.ageGroup}`,
+      `Status: ${person.status}`,
+      `Education: ${person.education}`,
+      `Sex: ${person.sex}`,
+      `Household: ${person.householdId} · ${person.householdType}`,
+      `Household members: ${housemates.map((member) => `${member.displayName} (${member.ageGroup})`).join(' · ')}`,
+      `Band: ${person.band} · Tenure: ${person.tenure}`,
+      `Home: ${person.homeBuildingId ?? 'unplaced'}`,
+    ],
+  };
+}
 
 export function inspectParcelAt(core: SimulationCore, x: number, y: number): string | null {
   const point = {
@@ -369,16 +392,13 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         const savings = households.reduce((sum, cohort) => sum + cohort.households * cohort.savings, 0) / total / 100;
         housingLines.push(`Households: ${total.toFixed(1)} · ${people.toFixed(1)} people · ${mix}`, `Household savings: $${Math.round(savings).toLocaleString()} on average`);
       }
-      const peopleHere = core.personsIn(building.id);
-      if (peopleHere.length > 0) {
-        const byAgeBand = new Map<string, number>();
-        for (const person of peopleHere) byAgeBand.set(person.ageBand, (byAgeBand.get(person.ageBand) ?? 0) + 1);
-        const ageMix = AGE_GROUPS.filter((ageBand) => byAgeBand.has(ageBand)).map((ageBand) => `${byAgeBand.get(ageBand)} ${ageBand}`).join(' · ');
-        const shown = peopleHere.slice(0, 3).map((person) => `${person.id} (${person.ageBand})`).join(' · ');
-        housingLines.push(
-          `People here: ${peopleHere.length} · ${ageMix}`,
-          `People here ids: ${shown}${peopleHere.length > 3 ? ' · …' : ''}`,
-        );
+      const residents = core.personsInBuilding(building.id);
+      if (residents.length > 0) {
+        housingLines.push(`Residents: ${residents.length} people`);
+        for (const person of residents.slice(0, 25)) {
+          housingLines.push(`${person.displayName} · ${ageYearsOf(person.birthTick, core.clock.tick)} · ${person.ageGroup} · ${person.status}`);
+        }
+        if (residents.length > 25) housingLines.push(`and ${residents.length - 25} more`);
       }
       const stock = core.residentialUnitStock().find((item) => item.buildingId === building.id);
       if (stock)

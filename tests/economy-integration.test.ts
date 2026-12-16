@@ -3022,3 +3022,189 @@ import { displayNameFor, personHashInt, personHashU01 } from '../src/simulation/
     assert.throws(() => personHashInt(seed, 1, 1, 0), /bound/, 'zero bound throws rather than clamping');
   });
 }
+
+import {
+  HouseholdRegistry,
+  ageGroupOf,
+  ageYearsOf,
+  apportionBuckets,
+  householdSize,
+  materialisePersons,
+  planPersons,
+  validatePersonReadModel,
+  type PersonView,
+} from '../src/simulation/population/PopulationSystem.ts';
+import { AGE_GROUPS, HOUSEHOLD_RULES, HOUSEHOLD_TYPES, type AgeGroup, type HouseholdType } from '../src/data/economy.ts';
+{
+  const personAllocation = (buildingId: string, residents: number, band: 'lower' | 'middle' | 'upper' = 'middle', tenure: 'renter' | 'owner' = 'renter') => ({ buildingId, band, tenure, residents });
+  const byHousehold = (persons: readonly PersonView[]) => {
+    const groups = new Map<string, PersonView[]>();
+    for (const person of persons) groups.set(person.householdId, [...(groups.get(person.householdId) ?? []), person]);
+    return groups;
+  };
+  // Independent re-derivation of a derived household's actual type from its members'
+  // age groups (spec §5.3 step 2), for test-side checking only.
+  const actualTypeOf = (members: readonly PersonView[]): HouseholdType => {
+    const count = (age: AgeGroup) => members.filter((p) => p.ageGroup === age).length;
+    const [child, youth, adult, senior] = [count('child'), count('youth'), count('adult'), count('senior')];
+    if (youth === 1 && members.length === 1) return 'young_single';
+    if (senior === 2 && members.length === 2) return 'senior_couple';
+    if (senior === 1 && members.length === 1) return 'senior_single';
+    if (adult === 2 && child === 0) return 'couple';
+    if (adult === 2) return 'family';
+    if (adult === 1 && child > 0) return 'single_parent';
+    if (adult === 1 && members.length === 1) return 'single';
+    return 'single_parent';
+  };
+
+  test('Personhood P1 apportionBuckets conserves exactly, stays within 1 per bucket, and breaks ties by key', () => {
+    const tied = apportionBuckets([{ key: 'b|lower|renter', residents: 2.5 }, { key: 'a|lower|renter', residents: 2.5 }], 5);
+    assert.equal([...tied.values()].reduce((s, v) => s + v, 0), 5, 'sum exact');
+    assert.equal(tied.get('a|lower|renter'), 3, 'the .5/.5 tie goes to the ordinal-first key');
+    assert.equal(tied.get('b|lower|renter'), 2);
+    const spread = apportionBuckets([{ key: 'x', residents: 10.4 }, { key: 'y', residents: 0.4 }, { key: 'z', residents: 6.2 }], 17);
+    assert.equal([...spread.values()].reduce((s, v) => s + v, 0), 17);
+    for (const [key, residents] of [['x', 10.4], ['y', 0.4], ['z', 6.2]] as const) {
+      assert.ok(Math.abs(spread.get(key)! - residents) <= 1, `${key} within 1 of its float`);
+    }
+    assert.deepEqual([...apportionBuckets([{ key: 'x', residents: 0 }, { key: 'y', residents: 0 }], 0).entries()], [['x', 0], ['y', 0]], 'zero population apportions zero');
+    assert.equal(apportionBuckets([], 0).size, 0);
+    assert.throws(() => apportionBuckets([{ key: 'x', residents: -1 }], 0), /residents/);
+    assert.throws(() => apportionBuckets([{ key: 'x', residents: 1 }], -1), /total/);
+  });
+
+  const handBuilt = () => {
+    const allocations = [personAllocation('b1', 10), personAllocation('b2', 4, 'lower', 'owner')];
+    const registry = new HouseholdRegistry();
+    registry.reconcile(allocations);
+    const unplaced = [{ band: 'lower' as const, tenurePreference: 'renter' as const, residents: 3, displaced: false }];
+    return {
+      cohorts: registry.snapshot().cohorts,
+      allocations,
+      unplaced,
+      population: 17,
+      rootSeed: 77,
+      tick: 1000,
+      employmentRate: 0.5,
+    };
+  };
+
+  test('Personhood P1 materialisation conserves population exactly, forms unplaced persons, and is order-independent', () => {
+    const input = handBuilt();
+    const model = materialisePersons(input);
+    assert.equal(model.persons.length, 17, 'citywide count equals population exactly');
+    assert.deepEqual(model.persons.map((p) => p.seq), Array.from({ length: 17 }, (_, i) => i + 1), 'seqs dense in canonical order');
+    assert.ok(model.persons.every((p) => p.id === `person:${p.seq}`), 'ids are person:<seq>');
+    const households = byHousehold(model.persons);
+    const householdSeqs = [...households.keys()].map((id) => Number(id.slice('household:'.length))).sort((a, b) => a - b);
+    assert.deepEqual(householdSeqs, householdSeqs.map((_, i) => i + 1), 'household ids dense household:<seq>');
+    const targets = apportionBuckets([
+      { key: 'b1|middle|renter', residents: 10 },
+      { key: 'b2|lower|owner', residents: 4 },
+      { key: 'unplaced|lower|renter|0|', residents: 3 },
+    ], 17);
+    for (const [buildingId, key] of [['b1', 'b1|middle|renter'], ['b2', 'b2|lower|owner']] as const) {
+      assert.equal(model.persons.filter((p) => p.homeBuildingId === buildingId).length, targets.get(key), `${buildingId} count equals its apportioned target`);
+    }
+    const unplacedPersons = model.persons.filter((p) => p.homeBuildingId === null);
+    assert.equal(unplacedPersons.length, targets.get('unplaced|lower|renter|0|'), 'unplaced residents get full persons with null home');
+    assert.equal(model.diagnostics.personsMaterialised, 17);
+    // By-age totals within the §6.2 bound (one per cohort) of the float summary.
+    const expectedByAge = Object.fromEntries(AGE_GROUPS.map((age) => [age, 0])) as Record<AgeGroup, number>;
+    for (const cohort of input.cohorts) for (const age of AGE_GROUPS) expectedByAge[age] += cohort.households * HOUSEHOLD_RULES.members[cohort.type][age];
+    for (const age of AGE_GROUPS) {
+      const derived = model.persons.filter((p) => p.ageGroup === age).length;
+      assert.ok(Math.abs(derived - expectedByAge[age]) <= input.cohorts.length + unplacedPersons.length, `${age} derived ${derived} vs float ${expectedByAge[age]} within cohort bound`);
+    }
+    // Household grouping invariants (§5.3 + review): children only with an adult,
+    // seniors only in all-senior households, reported type is the actual composition.
+    for (const [householdId, members] of households) {
+      const ages = members.map((p) => p.ageGroup);
+      if (ages.includes('child')) assert.ok(ages.includes('adult'), `${householdId} has a child with no adult`);
+      if (ages.includes('senior')) assert.ok(members.every((p) => p.ageGroup === 'senior'), `${householdId} mixes seniors with others`);
+      assert.equal(members[0]!.householdType, actualTypeOf(members), `${householdId} reported type matches its composition`);
+      assert.ok(members.every((p) => p.householdType === members[0]!.householdType));
+    }
+    const shuffled = materialisePersons({ ...input, cohorts: [...input.cohorts].reverse(), allocations: [...input.allocations].reverse(), unplaced: [...input.unplaced].reverse() });
+    assert.deepEqual(shuffled.persons, model.persons, 'input order does not change the materialisation');
+    assert.doesNotThrow(() => validatePersonReadModel({ persons: model.persons, cohorts: input.cohorts, allocations: input.allocations, unplaced: input.unplaced, population: input.population, tick: input.tick }), 'genuine read model validates');
+  });
+
+  test('Personhood P1 household count per cohort stays within 1 of the fractional weight', () => {
+    const input = handBuilt();
+    const plan = planPersons(input.cohorts, input.allocations, input.unplaced, input.population);
+    for (const bucket of plan.buckets) {
+      for (const cohort of bucket.cohorts) {
+        assert.ok(Math.abs(cohort.households.length - cohort.weight) <= 1 + 1e-9, `${bucket.key} ${cohort.sourceType}: ${cohort.households.length} derived vs weight ${cohort.weight}`);
+      }
+    }
+  });
+
+  test('Personhood P1 household assembly sweep: children always have an adult, seniors stay senior-only, counts conserve', () => {
+    for (const type of HOUSEHOLD_TYPES) {
+      for (const weight of [0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2.3, 4]) {
+        const residents = weight * householdSize(type);
+        const population = Math.round(residents);
+        const model = materialisePersons({
+          cohorts: [{ buildingId: 'b1', band: 'middle', tenure: 'renter', type, households: weight, savings: 0, debt: 0 }],
+          allocations: [personAllocation('b1', residents)],
+          unplaced: [],
+          population,
+          rootSeed: 9,
+          tick: 600,
+          employmentRate: 0.5,
+        });
+        assert.equal(model.persons.length, population, `${type} w=${weight} conserves`);
+        for (const [householdId, members] of byHousehold(model.persons)) {
+          const ages = members.map((p) => p.ageGroup);
+          if (ages.includes('child')) assert.ok(ages.includes('adult'), `${type} w=${weight} ${householdId} child without adult`);
+          if (ages.includes('senior')) assert.ok(members.every((p) => p.ageGroup === 'senior'), `${type} w=${weight} ${householdId} senior mixed`);
+          assert.equal(members[0]!.householdType, actualTypeOf(members), `${type} w=${weight} ${householdId} type`);
+        }
+      }
+    }
+  });
+
+  test('Personhood P1 attributes: age group derives from birthTick, ranges hold, status follows the rate rule', () => {
+    const input = handBuilt();
+    const model = materialisePersons(input);
+    for (const person of model.persons) {
+      assert.equal(person.ageGroup, ageGroupOf(person.birthTick, input.tick), `${person.id} ageGroup consistent with birthTick`);
+      const years = ageYearsOf(person.birthTick, input.tick);
+      assert.ok(Number.isInteger(person.birthTick));
+      if (person.ageGroup === 'child') assert.ok(years >= 0 && years <= 17, `${person.id} child years ${years}`);
+      if (person.ageGroup === 'youth') assert.ok(years >= 18 && years <= 24);
+      if (person.ageGroup === 'adult') assert.ok(years >= 25 && years <= 64);
+      if (person.ageGroup === 'senior') assert.ok(years >= 65 && years <= 94, `${person.id} senior years ${years} within cap`);
+      assert.ok(person.displayName.length > 0);
+    }
+    const atFull = materialisePersons({ ...input, employmentRate: 1 });
+    const atZero = materialisePersons({ ...input, employmentRate: 0 });
+    for (const person of atFull.persons) {
+      if (person.ageGroup === 'child') assert.equal(person.status, 'student');
+      if (person.ageGroup === 'senior') assert.equal(person.status, 'retired');
+      if (person.status === 'employed' || person.status === 'unemployed') assert.ok(person.ageGroup === 'adult' || person.ageGroup === 'youth');
+    }
+    assert.ok(atFull.persons.every((p) => p.status !== 'unemployed'), 'rate 1 employs the whole labour pool');
+    assert.ok(atZero.persons.every((p) => p.status !== 'employed'), 'rate 0 employs nobody');
+    assert.deepEqual(atFull.persons.map((p) => p.seq), model.persons.map((p) => p.seq), 'rate changes never renumber people');
+    assert.ok(model.persons.every((p, i) => p.birthTick === atFull.persons[i]!.birthTick && p.education === atFull.persons[i]!.education), 'rate changes no identity or education');
+  });
+
+  test('Personhood P1 validator rejects dropped, duplicated, mis-homed and household-broken persons', () => {
+    const input = handBuilt();
+    const genuine = materialisePersons(input).persons;
+    const check = (persons: readonly PersonView[]) => validatePersonReadModel({ persons, cohorts: input.cohorts, allocations: input.allocations, unplaced: input.unplaced, population: input.population, tick: input.tick });
+    assert.throws(() => check(genuine.slice(1)), /sequence|population|count/, 'dropping a person breaks density/conservation');
+    const duplicated = genuine.map((p, i) => (i === 1 ? { ...genuine[0]! } : p));
+    assert.throws(() => check(duplicated), /duplicate|sequence/, 'a duplicated seq is rejected');
+    const misHomed = genuine.map((p, i) => (i === 0 ? { ...p, homeBuildingId: 'building:missing' } : p));
+    assert.throws(() => check(misHomed), /home|building|bucket/, 'an unknown home building is rejected');
+    const otherIndex = genuine.findIndex((p) => p.householdId !== genuine[0]!.householdId);
+    assert.ok(otherIndex > 0, 'fixture has at least two households to break');
+    const broken = genuine.map((p, i) => (i === otherIndex ? { ...p, householdId: genuine[0]!.householdId } : p));
+    assert.throws(() => check(broken), /household/, 'moving a member into another household is rejected');
+    const aged = genuine.map((p, i) => (i === 0 ? { ...p, ageGroup: p.ageGroup === 'adult' ? 'senior' as const : 'adult' as const } : p));
+    assert.throws(() => check(aged), /age/, 'an age group inconsistent with birthTick is rejected');
+  });
+}

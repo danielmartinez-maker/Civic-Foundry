@@ -553,307 +553,748 @@ export class HouseholdRegistry {
   }
 }
 
-// ---- Personhood P1: persons materialized from household cohorts (derived; no authority change).
+// ---- Personhood P1: derived person read model (spec 2026-12-15-personhood-design §3/§5/§6.2).
 //
 // `HouseholdRegistry` stays the sole authority for residents. The persons below are a
-// read-model over its weighted cohorts plus the housing placements: materializing them
-// changes no registered state, persists nothing, and can be dropped without trace.
+// derived integer read-model over its weighted cohorts plus the housing placements and
+// unplaced residents: materializing them changes no registered state, persists nothing,
+// and can be dropped without trace. P2 makes persons authoritative; P1 only proves the
+// materialisation.
 
-/** Role of a person inside their household. Youth (18-24) are adult household members; `ageBand` keeps the finer distinction. */
-export type PersonRole = 'adult' | 'child' | 'senior';
+export type PersonId = `person:${number}`;
+export type PersonHouseholdId = `household:${number}`;
+
 /**
- * One materialized person of a household cohort. `id` is
- * `person:<buildingId>:<band>:<tenure>:<type>:<index>` with a per-cohort ordinal, and
- * `householdId` is `household:<buildingId>:<band>:<tenure>:<type>:<ordinal>`. Savings and
- * debt stay household money and are never split per person. `employed` is present only when
- * the caller supplies per-building employment (see `materializePersons`); the live core
- * supplies none (the labor market exposes no per-home-building employment) and omits it.
+ * One derived person (the Inspector-facing clone shape; plan `PersonView`). `seq` is the
+ * 1-based dense citywide sequence and the numeric suffix of `id`. `ageGroup` and `status`
+ * are derived at the read tick/rate from `birthTick` and the seq's hash draws — never
+ * stored separately beside them. `homeBuildingId: null` means unplaced (Q4: full
+ * persons, formed derived households). Band/tenure are household attributes read through
+ * the household, mirrored here for the clone. Household savings/debt are never split
+ * per person.
  */
-export type Person = Readonly<{
-  id: string;
-  householdId: string;
-  householdType: HouseholdType;
-  ageBand: AgeGroup;
-  role: PersonRole;
-  homeBuildingId: string;
+export type PersonView = Readonly<{
+  id: PersonId;
+  householdId: PersonHouseholdId;
+  seq: number;
+  birthTick: number;
+  ageGroup: AgeGroup;
+  sex: 'female' | 'male';
   band: HousingIncomeBand;
   tenure: HousingTenure;
-  employed?: boolean;
+  homeBuildingId: string | null;
+  householdType: HouseholdType;
+  education: EducationLevel;
+  status: EmploymentStatus;
+  displayName: string;
 }>;
 
-/** Per-building rounding account: persons are `Math.round(housedResidents)` whenever the building has a placement. */
-export type MaterializedPersonBuilding = Readonly<{
-  buildingId: string;
-  housedResidents: number;
-  weightedPeople: number;
-  persons: number;
-  /** `persons - housedResidents`: the largest-remainder residual, reported rather than hidden. */
-  residual: number;
+export type PersonReadModelDiagnostics = Readonly<{
+  personsMaterialised: number;
+  buildingsMaterialised: number;
+  cacheBuilds: number;
 }>;
 
-/** Everything materialized from one snapshot: the persons, the per-building residual account, and the citywide residual. */
-export type MaterializedPersons = Readonly<{
-  persons: readonly Person[];
-  buildings: readonly MaterializedPersonBuilding[];
-  totalPersons: number;
-  /** `totalPersons` minus every housed resident accounted for in `buildings`. */
-  roundingResidual: number;
+/** The citywide materialised model: persons in seq order plus the per-building index. */
+export type PersonReadModel = Readonly<{
+  persons: readonly PersonView[];
+  byBuilding: ReadonlyMap<string, readonly PersonView[]>;
+  diagnostics: PersonReadModelDiagnostics;
 }>;
 
-export type MaterializePersonsOptions = Readonly<{
-  /**
-   * Employed residents per home building, when a caller can expose them read-only. The
-   * first that many working-age (youth/adult) people of each building, in deterministic
-   * person order, are marked `employed: true` and the rest `false`; children and seniors
-   * carry no mark. This is a display convention over derived people, never a labor
-   * matching outcome.
-   */
-  employedByBuildingId?: ReadonlyMap<string, number>;
+/** Everyone the housing system could not place, in the housing snapshot's shape. */
+export type UnplacedResidents = Readonly<{
+  band: HousingIncomeBand;
+  tenurePreference: HousingTenure;
+  residents: number;
+  displaced: boolean;
+  displacedFromBuildingId?: string;
 }>;
 
-const personRoleForAge = (ageBand: AgeGroup): PersonRole => (ageBand === 'child' ? 'child' : ageBand === 'senior' ? 'senior' : 'adult');
-const workingAge = (ageBand: AgeGroup): boolean => ageBand === 'youth' || ageBand === 'adult';
+export type PersonMaterialisationInput = Readonly<{
+  cohorts: readonly HouseholdCohort[];
+  allocations: readonly HouseholdAllocation[];
+  unplaced: readonly UnplacedResidents[];
+  population: number;
+  rootSeed: number;
+  tick: number;
+  employmentRate: number;
+}>;
+
+/** One derived household in a bucket plan: its actual composition type and member counts by age group. */
+export type PersonDerivedHouseholdPlan = Readonly<{
+  householdType: HouseholdType;
+  counts: Readonly<Record<AgeGroup, number>>;
+}>;
+
+/** One source cohort's slot in a bucket plan (housed cohorts, or a residentShares-derived type for unplaced buckets). */
+export type PersonCohortPlan = Readonly<{
+  sourceType: HouseholdType;
+  /** Fractional households this cohort represents (its registry weight, or the derived unplaced weight). */
+  weight: number;
+  people: number;
+  ageCounts: Readonly<Record<AgeGroup, number>>;
+  households: readonly PersonDerivedHouseholdPlan[];
+}>;
+
+export type PersonBucketPlan = Readonly<{
+  key: string;
+  kind: 'housed' | 'unplaced';
+  buildingId: string | null;
+  band: HousingIncomeBand;
+  tenure: HousingTenure;
+  residents: number;
+  integerPeople: number;
+  /** First person seq of this bucket (1-based; equal to the next bucket's start when empty). */
+  seqStart: number;
+  householdSeqStart: number;
+  cohorts: readonly PersonCohortPlan[];
+}>;
+
+export type PersonPlanDiagnostics = Readonly<{
+  /** Cohort examinations in the single grouping pass: exactly the cohort count, never cohorts × buildings. */
+  cohortVisits: number;
+  sortComparisons: number;
+}>;
+
 /**
- * Integer members of one age group in one materialized household. Fractional membership
- * (single parents average 1.5 children) is spread by cumulative rounding, so their
- * households alternate 2, 1, 2, 1... children and every household is whole.
+ * The citywide apportionment plan: per-bucket integer targets and seq windows, computed
+ * once per cache generation in O(cohorts + buckets + households). Individual bucket
+ * windows are materialized lazily from it by `materialisePersonBucket`, identically to
+ * the corresponding slice of a citywide `materialisePersons` at the same tick.
  */
-function membersInHousehold(type: HouseholdType, ageBand: AgeGroup, householdOrdinal: number): number {
-  const nominal = HOUSEHOLD_RULES.members[type][ageBand];
-  return Math.round((householdOrdinal + 1) * nominal) - Math.round(householdOrdinal * nominal);
+export type PersonPlan = Readonly<{
+  buckets: readonly PersonBucketPlan[];
+  bucketIndex: ReadonlyMap<string, PersonBucketPlan>;
+  population: number;
+  totalPeople: number;
+  diagnostics: PersonPlanDiagnostics;
+}>;
+
+const BIRTH_OFFSET_SALT_XOR = 0x165667b1;
+const EMPLOYED_SALT_XOR = 0x9fb21c65;
+const AGE_YEAR_RANGES: Readonly<Record<AgeGroup, readonly [number, number]>> = Object.freeze({
+  child: Object.freeze([0, 17] as const),
+  youth: Object.freeze([18, 24] as const),
+  adult: Object.freeze([25, 64] as const),
+  senior: Object.freeze([65, PERSONHOOD_RULES.seniorAgeCapYears] as const),
+});
+const SLOT_ORDER: readonly AgeGroup[] = Object.freeze(['adult', 'youth', 'senior', 'child']);
+const primaryAgeForType = (type: HouseholdType): AgeGroup =>
+  type === 'young_single' ? 'youth' : type === 'senior_single' || type === 'senior_couple' ? 'senior' : 'adult';
+const ordinalStringCompare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const bandOrder = (band: HousingIncomeBand): number => (band === 'lower' ? 0 : band === 'middle' ? 1 : 2);
+const tenureOrder = (tenure: HousingTenure): number => (tenure === 'renter' ? 0 : 1);
+
+/** Exact age in years at `tick`. Negative only when `birthTick` lies after `tick`. */
+export function ageYearsOf(birthTick: number, tick: number): number {
+  if (!Number.isSafeInteger(birthTick)) throw new Error('invalid person birth tick');
+  if (!Number.isSafeInteger(tick)) throw new Error('invalid personhood tick');
+  return Math.floor((tick - birthTick) / PERSONHOOD_RULES.ticksPerYear);
+}
+
+/** Life stage at `tick`, derived from `birthTick` (never stored beside it). */
+export function ageGroupOf(birthTick: number, tick: number): AgeGroup {
+  const years = ageYearsOf(birthTick, tick);
+  if (years < 0) throw new Error('person birth tick is after the current tick');
+  return years < 18 ? 'child' : years < 25 ? 'youth' : years < 65 ? 'adult' : 'senior';
+}
+
+type ApportionItem = Readonly<{ key: string; weight: number; tie: number }>;
+
+/**
+ * Largest-remainder apportionment on ×10^6-quantised remainders (§6.2 note), so float
+ * representation noise in placements cannot flip a unit between runs. The result sums
+ * to `total` exactly; additions go to the largest remainders and removals (when floors
+ * already exceed the target) leave from the smallest, ties always by the item's `tie`
+ * rank then key ordinal.
+ */
+function apportionWeighted(items: readonly ApportionItem[], total: number): number[] {
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error(`invalid apportionment total ${total}`);
+  const quantum = 1_000_000;
+  const entries = items.map((item, index) => {
+    if (typeof item.weight !== 'number' || !Number.isFinite(item.weight) || item.weight < 0) throw new Error(`invalid apportionment residents for ${item.key}`);
+    const quantised = Math.round(item.weight * quantum);
+    const base = Math.floor(quantised / quantum);
+    return { index, base, remainder: quantised - base * quantum, tie: item.tie, key: item.key };
+  });
+  const result = entries.map((entry) => entry.base);
+  let difference = total - result.reduce((sum, value) => sum + value, 0);
+  if (difference > 0) {
+    if (entries.length === 0) throw new Error(`cannot apportion ${total} people across no buckets`);
+    const order = [...entries].sort((a, b) => b.remainder - a.remainder || a.tie - b.tie || ordinalStringCompare(a.key, b.key));
+    let cursor = 0;
+    while (difference > 0) {
+      result[order[cursor % order.length]!.index]! += 1;
+      difference--;
+      cursor++;
+    }
+  } else if (difference < 0) {
+    const order = [...entries].sort((a, b) => a.remainder - b.remainder || a.tie - b.tie || ordinalStringCompare(a.key, b.key));
+    let cursor = 0;
+    while (difference < 0) {
+      const entry = order[cursor % order.length]!;
+      cursor++;
+      if (result[entry.index]! <= 0) {
+        if (result.every((value) => value <= 0)) throw new Error(`cannot apportion ${total} people across buckets`);
+        continue;
+      }
+      result[entry.index]! -= 1;
+      difference++;
+    }
+  }
+  return result;
 }
 
 /**
- * Materializes the individual people of a household snapshot, deterministically and
- * without touching authoritative state.
- *
- * Rounding (persons first, per building, so conservation holds by construction): a
- * building's person target is its housed residents `Math.round`ed (half up), or its
- * weighted cohort people rounded when it has no placement at all. Each cohort starts at
- * the floor of its weighted people (`households × householdSize(type)`); the difference
- * to the target is handed out one person at a time by largest fractional remainder,
- * ties by sorted cohort key (and taken away, smallest remainder first, if a building's
- * cohorts outweigh its placements). People of a cohort then fill households in
- * `HOUSEHOLD_RULES` membership order (`AGE_GROUPS` order, fractional
- * counts spread by cumulative rounding); rounding may leave a cohort's last household
- * part-filled, which is the visible price of exact per-building conservation. Ids are
- * per-cohort ordinals, so changing one building never renumbers another. The residual
- * (`persons − housedResidents`, per building and citywide) is returned in the result.
- * Input order never matters: cohorts, allocations and buildings are summed and emitted
- * in sorted key order.
+ * Apportions an integer `total` across named float buckets by largest remainder:
+ * the result sums to `total` exactly, each bucket stays within 1 of its float, and
+ * ties go to the ordinal-first key.
  */
-export function materializePersons(snapshot: HouseholdSnapshot, allocations: readonly HouseholdAllocation[], options: MaterializePersonsOptions = {}): MaterializedPersons {
-  if (!snapshot || !Array.isArray(snapshot.cohorts)) throw new Error('invalid household snapshot for persons');
-  if (!Array.isArray(allocations)) throw new Error('invalid housing allocations for persons');
-  const employedByBuildingId = options.employedByBuildingId;
-  if (employedByBuildingId) {
-    for (const [buildingId, count] of employedByBuildingId) {
-      if (typeof buildingId !== 'string' || buildingId.length === 0) throw new Error('invalid person employment building');
-      if (!Number.isSafeInteger(count) || count < 0) throw new Error(`invalid employed count for ${buildingId}`);
+export function apportionBuckets(buckets: readonly Readonly<{ key: string; residents: number }>[], total: number): Map<string, number> {
+  const keys = new Set<string>();
+  for (const bucket of buckets) {
+    if (typeof bucket?.key !== 'string' || bucket.key.length === 0) throw new Error('invalid apportionment bucket key');
+    if (keys.has(bucket.key)) throw new Error(`duplicate apportionment bucket ${bucket.key}`);
+    keys.add(bucket.key);
+  }
+  const rank = new Map([...keys].sort(ordinalStringCompare).map((key, index) => [key, index] as const));
+  const apportioned = apportionWeighted(buckets.map((bucket) => ({ key: bucket.key, weight: bucket.residents, tie: rank.get(bucket.key)! })), total);
+  return new Map(buckets.map((bucket, index) => [bucket.key, apportioned[index]!] as const));
+}
+
+/**
+ * A derived household's actual type from its member counts (spec §5.3 step 2): the
+ * reported type is the real composition. Child-only households (a rounding edge with
+ * no adult slot in the cohort) report `single_parent`; anything else that matches no
+ * template throws. Used by grouping and by the validator, so the two cannot drift.
+ */
+function derivedHouseholdType(counts: Readonly<Record<AgeGroup, number>>): HouseholdType {
+  const { child, youth, adult, senior } = counts;
+  const total = child + youth + adult + senior;
+  if (total === 1 && youth === 1) return 'young_single';
+  if (total === 2 && senior === 2) return 'senior_couple';
+  if (total === 1 && senior === 1) return 'senior_single';
+  if (adult === 2 && child === 0 && total === 2) return 'couple';
+  if (adult === 2 && child > 0 && youth === 0 && senior === 0) return 'family';
+  if (adult === 1 && child > 0 && youth === 0 && senior === 0) return 'single_parent';
+  if (total === 1 && adult === 1) return 'single';
+  if (adult === 0 && youth === 0 && senior === 0 && child > 0) return 'single_parent';
+  throw new Error(`invalid derived household composition child=${child} youth=${youth} adult=${adult} senior=${senior}`);
+}
+
+/**
+ * Template repair after age-group apportionment (review finding: a tiny cohort must
+ * never materialize as a child with no adult, or a senior outside a senior household).
+ * Slots in age groups the cohort type does not have (apportionment can only produce
+ * them from a mismatched target) move to the type's primary age; a children-only
+ * result converts one child to the primary age. People total is unchanged and movement
+ * is bounded by the slots already deviating from the float template.
+ */
+function repairAgeCounts(type: HouseholdType, counts: Record<AgeGroup, number>): void {
+  const primary = primaryAgeForType(type);
+  for (const age of AGE_GROUPS) {
+    if (HOUSEHOLD_RULES.members[type][age] === 0 && counts[age] > 0) {
+      counts[primary] += counts[age];
+      counts[age] = 0;
     }
   }
-  const housedByBuilding = new Map<string, number>();
-  const placedBuildings = new Set<string>();
-  for (const allocation of [...allocations].sort((a, b) => byKey(cohortKey(a), cohortKey(b)))) {
+  if (counts.child > 0 && counts.adult === 0 && counts.youth === 0 && counts.senior === 0) {
+    counts.child -= 1;
+    counts[primary] += 1;
+  }
+}
+
+/**
+ * Groups one cohort's integer age slots into derived households (spec §5.3 step 2):
+ * partners pair before children attach, families take 2 adults + up to 2 children,
+ * single parents 1 adult + up to 2 children, and leftovers form the nearest smaller
+ * template (a lone adult is a `single`, a lone senior a `senior_single`). Children
+ * left over after every adult pairing attach to the cohort's last household rather
+ * than forming child-only households, keeping the household count within ±1 of the
+ * fractional weight.
+ */
+function groupCohortHouseholds(sourceType: HouseholdType, ageCounts: Readonly<Record<AgeGroup, number>>): PersonDerivedHouseholdPlan[] {
+  const remaining: Record<AgeGroup, number> = { ...ageCounts };
+  const households: { counts: Record<AgeGroup, number> }[] = [];
+  const take = (age: AgeGroup, wanted: number): number => {
+    const taken = Math.min(wanted, remaining[age]);
+    remaining[age] -= taken;
+    return taken;
+  };
+  const push = (partial: Partial<Record<AgeGroup, number>>): void => {
+    households.push({ counts: { child: 0, youth: 0, adult: 0, senior: 0, ...partial } });
+  };
+  const fallback = (): void => {
+    for (const age of SLOT_ORDER) {
+      while (remaining[age] > 0) {
+        if (age === 'child' && households.length > 0) {
+          const last = households[households.length - 1]!.counts;
+          last.child += remaining.child;
+          remaining.child = 0;
+          break;
+        }
+        push({ [age]: take(age, age === 'child' ? 2 : 1) } as Partial<Record<AgeGroup, number>>);
+      }
+    }
+  };
+  if (sourceType === 'young_single') {
+    while (remaining.youth > 0) push({ youth: take('youth', 1) });
+    fallback();
+  } else if (sourceType === 'single') {
+    while (remaining.adult > 0) push({ adult: take('adult', 1) });
+    fallback();
+  } else if (sourceType === 'senior_single') {
+    while (remaining.senior > 0) push({ senior: take('senior', 1) });
+    fallback();
+  } else if (sourceType === 'couple') {
+    while (remaining.adult > 0) push({ adult: take('adult', 2) });
+    fallback();
+  } else if (sourceType === 'senior_couple') {
+    while (remaining.senior > 0) push({ senior: take('senior', 2) });
+    fallback();
+  } else if (sourceType === 'family') {
+    while (remaining.adult > 0) {
+      const adults = take('adult', 2);
+      const children = take('child', 2);
+      push({ adult: adults, child: children });
+    }
+    fallback();
+  } else {
+    while (remaining.adult > 0) {
+      take('adult', 1);
+      const children = take('child', 2);
+      push({ adult: 1, child: children });
+    }
+    fallback();
+  }
+  return households.map((household) => Object.freeze({ householdType: derivedHouseholdType(household.counts), counts: Object.freeze({ ...household.counts }) }));
+}
+
+type HousedBucketDraft = {
+  buildingId: string;
+  band: HousingIncomeBand;
+  tenure: HousingTenure;
+  residents: number;
+  cohorts: { sourceType: HouseholdType; weight: number }[];
+};
+type UnplacedBucketDraft = {
+  band: HousingIncomeBand;
+  tenure: HousingTenure;
+  displaced: boolean;
+  displacedFromBuildingId: string | undefined;
+  residents: number;
+};
+
+/**
+ * Builds the citywide apportionment plan (§6.2): the integer population is apportioned
+ * across allocation and unplaced buckets first (citywide, exactly — never per-building
+ * independent rounding, which drifts), then each bucket across its cohort types, then
+ * each cohort across age groups. Cohorts are grouped by building in one sorted pass
+ * through nested maps (no per-building filter over all cohorts). Throws on cohorts
+ * referencing no allocation, duplicate buckets/cohorts, or invalid inputs.
+ */
+export function planPersons(
+  cohorts: readonly HouseholdCohort[],
+  allocations: readonly HouseholdAllocation[],
+  unplaced: readonly UnplacedResidents[],
+  population: number,
+): PersonPlan {
+  if (!Number.isSafeInteger(population) || population < 0) throw new Error(`invalid personhood population ${population}`);
+  if (!Array.isArray(cohorts) || !Array.isArray(allocations) || !Array.isArray(unplaced)) throw new Error('invalid personhood plan input');
+  let sortComparisons = 0;
+  const counted = <T,>(compare: (a: T, b: T) => number) => (a: T, b: T): number => {
+    sortComparisons++;
+    return compare(a, b);
+  };
+  const housedByBuilding = new Map<string, Map<HousingIncomeBand, Map<HousingTenure, HousedBucketDraft>>>();
+  const housedDraftFor = (buildingId: string, band: HousingIncomeBand, tenure: HousingTenure): HousedBucketDraft => {
+    let byBand = housedByBuilding.get(buildingId);
+    if (!byBand) housedByBuilding.set(buildingId, (byBand = new Map()));
+    let byTenure = byBand.get(band);
+    if (!byTenure) byBand.set(band, (byTenure = new Map()));
+    let draft = byTenure.get(tenure);
+    if (!draft) byTenure.set(tenure, (draft = { buildingId, band, tenure, residents: 0, cohorts: [] }));
+    return draft;
+  };
+  const housedDrafts: HousedBucketDraft[] = [];
+  for (const allocation of allocations) {
     if (typeof allocation?.buildingId !== 'string' || allocation.buildingId.length === 0) throw new Error('invalid housing allocation building for persons');
     if (!BANDS.includes(allocation.band)) throw new Error('invalid housing allocation band for persons');
     if (!TENURES.includes(allocation.tenure)) throw new Error('invalid housing allocation tenure for persons');
     if (typeof allocation.residents !== 'number' || !Number.isFinite(allocation.residents) || allocation.residents < 0) throw new Error(`invalid residents for ${allocation.buildingId}`);
-    placedBuildings.add(allocation.buildingId);
-    housedByBuilding.set(allocation.buildingId, (housedByBuilding.get(allocation.buildingId) ?? 0) + allocation.residents);
+    const byBand = housedByBuilding.get(allocation.buildingId);
+    if (byBand?.get(allocation.band)?.has(allocation.tenure)) throw new Error(`duplicate housing allocation: ${allocation.buildingId}|${allocation.band}|${allocation.tenure}`);
+    housedDraftFor(allocation.buildingId, allocation.band, allocation.tenure).residents += allocation.residents;
+    housedDrafts.push(housedByBuilding.get(allocation.buildingId)!.get(allocation.band)!.get(allocation.tenure)!);
   }
-  const cohorts = [...snapshot.cohorts].sort((a, b) => byKey(cohortKey(a), cohortKey(b)));
-  const cohortKeys = new Set<string>();
-  for (const cohort of cohorts) {
+  const unplacedDraftFor = (band: HousingIncomeBand, tenure: HousingTenure, displaced: boolean, from: string | undefined): UnplacedBucketDraft => {
+    const existing = unplacedDrafts.find((draft) => draft.band === band && draft.tenure === tenure && draft.displaced === displaced && draft.displacedFromBuildingId === from);
+    if (existing) return existing;
+    const draft: UnplacedBucketDraft = { band, tenure, displaced, displacedFromBuildingId: from, residents: 0 };
+    unplacedDrafts.push(draft);
+    return draft;
+  };
+  const unplacedDrafts: UnplacedBucketDraft[] = [];
+  for (const item of unplaced) {
+    if (!item || typeof item !== 'object') throw new Error('invalid unplaced residents for persons');
+    if (!BANDS.includes(item.band)) throw new Error('invalid unplaced band for persons');
+    if (!TENURES.includes(item.tenurePreference)) throw new Error('invalid unplaced tenure for persons');
+    if (typeof item.residents !== 'number' || !Number.isFinite(item.residents) || item.residents < 0) throw new Error('invalid unplaced residents for persons');
+    if (typeof item.displaced !== 'boolean') throw new Error('invalid unplaced displaced flag for persons');
+    if (item.displacedFromBuildingId !== undefined && (typeof item.displacedFromBuildingId !== 'string' || item.displacedFromBuildingId.length === 0)) throw new Error('invalid unplaced source building for persons');
+    unplacedDraftFor(item.band, item.tenurePreference, item.displaced, item.displacedFromBuildingId).residents += item.residents;
+  }
+  const housedKey = (draft: HousedBucketDraft): string => `${draft.buildingId}|${draft.band}|${draft.tenure}`;
+  const unplacedKey = (draft: UnplacedBucketDraft): string => `unplaced|${draft.band}|${draft.tenure}|${draft.displaced ? 1 : 0}|${draft.displacedFromBuildingId ?? ''}`;
+  const bucketTargets = apportionBuckets([
+    ...housedDrafts.map((draft) => ({ key: housedKey(draft), residents: draft.residents })),
+    ...unplacedDrafts.map((draft) => ({ key: unplacedKey(draft), residents: draft.residents })),
+  ], population);
+  // One canonical sort of every cohort, then one grouping pass into bucket drafts.
+  const sortedCohorts = [...cohorts].sort(counted((a, b) =>
+    ordinalStringCompare(a.buildingId, b.buildingId)
+    || bandOrder(a.band) - bandOrder(b.band)
+    || tenureOrder(a.tenure) - tenureOrder(b.tenure)
+    || HOUSEHOLD_TYPES.indexOf(a.type) - HOUSEHOLD_TYPES.indexOf(b.type)));
+  let cohortVisits = 0;
+  const seenCohorts = new Set<string>();
+  for (const cohort of sortedCohorts) {
+    cohortVisits++;
     if (typeof cohort?.buildingId !== 'string' || cohort.buildingId.length === 0) throw new Error('invalid household building for persons');
     if (!BANDS.includes(cohort.band)) throw new Error('invalid household band for persons');
     if (!TENURES.includes(cohort.tenure)) throw new Error('invalid household tenure for persons');
     if (!HOUSEHOLD_TYPES.includes(cohort.type)) throw new Error('invalid household type for persons');
     if (typeof cohort.households !== 'number' || !Number.isFinite(cohort.households) || cohort.households <= 0) throw new Error('invalid household weight for persons');
-    const key = cohortKey(cohort);
-    if (cohortKeys.has(key)) throw new Error(`duplicate household cohort ${key}`);
-    cohortKeys.add(key);
+    const cohortId = `${cohort.buildingId}|${cohort.band}|${cohort.tenure}|${cohort.type}`;
+    if (seenCohorts.has(cohortId)) throw new Error(`duplicate household cohort ${cohortId}`);
+    seenCohorts.add(cohortId);
+    const draft = housedByBuilding.get(cohort.buildingId)?.get(cohort.band)?.get(cohort.tenure);
+    if (!draft) throw new Error(`household cohort ${cohortId} references unknown housing allocation ${cohort.buildingId}|${cohort.band}|${cohort.tenure}`);
+    draft.cohorts.push({ sourceType: cohort.type, weight: cohort.households });
   }
-  const buildingIds = [...new Set([...housedByBuilding.keys(), ...cohorts.map((cohort) => cohort.buildingId)])].sort(byKey);
-  const persons: { -readonly [K in keyof Person]: Person[K] }[] = [];
-  const buildings: MaterializedPersonBuilding[] = [];
-  for (const buildingId of buildingIds) {
-    const housed = housedByBuilding.get(buildingId) ?? 0;
-    const placed = cohorts.filter((cohort) => cohort.buildingId === buildingId);
-    const exactPeople = placed.map((cohort) => cohort.households * householdSize(cohort.type));
-    const weightedPeople = exactPeople.reduce((sum, value) => sum + value, 0);
-    const target = placedBuildings.has(buildingId) ? Math.round(housed) : Math.round(weightedPeople);
-    const counts = exactPeople.map((value) => Math.floor(value));
-    let difference = target - counts.reduce((sum, value) => sum + value, 0);
-    if (placed.length > 0 && difference > 0) {
-      const order = placed.map((_, index) => index).sort((a, b) => (exactPeople[b]! - Math.floor(exactPeople[b]!)) - (exactPeople[a]! - Math.floor(exactPeople[a]!)) || byKey(cohortKey(placed[a]!), cohortKey(placed[b]!)));
-      let cursor = 0;
-      while (difference > 0) {
-        const slot = order[cursor % order.length]!;
-        counts[slot] = counts[slot]! + 1;
-        difference--;
-        cursor++;
-      }
-    } else if (placed.length > 0 && difference < 0) {
-      const order = placed.map((_, index) => index).sort((a, b) => (exactPeople[a]! - Math.floor(exactPeople[a]!)) - (exactPeople[b]! - Math.floor(exactPeople[b]!)) || byKey(cohortKey(placed[a]!), cohortKey(placed[b]!)));
-      let cursor = 0;
-      while (difference < 0) {
-        const index = order[cursor % order.length]!;
-        cursor++;
-        if (counts[index]! <= 0) {
-          if (counts.every((value) => value <= 0)) throw new Error(`cannot materialize ${target} persons for ${buildingId}`);
-          continue;
-        }
-        counts[index] = counts[index]! - 1;
-        difference++;
-      }
-    }
-    const buildingStart = persons.length;
-    for (const [cohortIndex, cohort] of placed.entries()) {
-      let remaining = counts[cohortIndex]!;
-      let personIndex = 0;
-      let householdOrdinal = 0;
-      while (remaining > 0) {
-        let generated = 0;
-        for (const ageBand of AGE_GROUPS) {
-          const members = membersInHousehold(cohort.type, ageBand, householdOrdinal);
-          for (let member = 0; member < members && remaining > 0; member++) {
-            const cohortPart = `${cohort.buildingId}:${cohort.band}:${cohort.tenure}:${cohort.type}`;
-            persons.push({
-              id: `person:${cohortPart}:${personIndex}`,
-              householdId: `household:${cohortPart}:${householdOrdinal}`,
-              householdType: cohort.type,
-              ageBand,
-              role: personRoleForAge(ageBand),
-              homeBuildingId: cohort.buildingId,
-              band: cohort.band,
-              tenure: cohort.tenure,
-            });
-            personIndex++;
-            remaining--;
-            generated++;
-          }
-          if (remaining === 0) break;
-        }
-        if (generated === 0) throw new Error(`household type ${cohort.type} has no members to materialize`);
-        householdOrdinal++;
-      }
-    }
-    const employedCount = employedByBuildingId?.get(buildingId);
-    if (employedCount !== undefined) {
-      let remainingEmployed = employedCount;
-      for (let index = buildingStart; index < persons.length; index++) {
-        const person = persons[index]!;
-        if (!workingAge(person.ageBand)) continue;
-        const employed = remainingEmployed > 0;
-        if (employed) remainingEmployed--;
-        person.employed = employed;
-      }
-    }
-    const count = persons.length - buildingStart;
-    buildings.push(Object.freeze({ buildingId, housedResidents: housed, weightedPeople, persons: count, residual: count - housed }));
+  const cohortPlanFor = (sourceType: HouseholdType, weight: number, people: number): PersonCohortPlan => {
+    const expected = AGE_GROUPS.map((age) => weight * HOUSEHOLD_RULES.members[sourceType][age]);
+    const apportioned = apportionWeighted(AGE_GROUPS.map((age, index) => ({ key: age, weight: expected[index]!, tie: index })), people);
+    const ageCounts: Record<AgeGroup, number> = { child: apportioned[0]!, youth: apportioned[1]!, adult: apportioned[2]!, senior: apportioned[3]! };
+    repairAgeCounts(sourceType, ageCounts);
+    return Object.freeze({
+      sourceType,
+      weight,
+      people,
+      ageCounts: Object.freeze(ageCounts),
+      households: Object.freeze(groupCohortHouseholds(sourceType, ageCounts)),
+    });
+  };
+  const bucketCohorts = (ordered: readonly { sourceType: HouseholdType; weight: number }[], exactPeople: readonly number[], integerPeople: number): PersonCohortPlan[] => {
+    const apportioned = apportionWeighted(ordered.map((cohort, index) => ({ key: cohort.sourceType, weight: exactPeople[index]!, tie: HOUSEHOLD_TYPES.indexOf(cohort.sourceType) })), integerPeople);
+    return ordered.map((cohort, index) => cohortPlanFor(cohort.sourceType, cohort.weight, apportioned[index]!));
+  };
+  const housedInSeqOrder = [...housedDrafts].sort(counted((a, b) =>
+    ordinalStringCompare(a.buildingId, b.buildingId) || bandOrder(a.band) - bandOrder(b.band) || tenureOrder(a.tenure) - tenureOrder(b.tenure)));
+  const unplacedInSeqOrder = [...unplacedDrafts].sort(counted((a, b) =>
+    bandOrder(a.band) - bandOrder(b.band)
+    || tenureOrder(a.tenure) - tenureOrder(b.tenure)
+    || ordinalStringCompare(a.displacedFromBuildingId ?? '', b.displacedFromBuildingId ?? '')
+    || Number(a.displaced) - Number(b.displaced)));
+  const buckets: PersonBucketPlan[] = [];
+  let seqStart = 1;
+  let householdSeqStart = 1;
+  const appendBucket = (bucket: PersonBucketPlan): void => {
+    buckets.push(bucket);
+    seqStart += bucket.integerPeople;
+    householdSeqStart += bucket.cohorts.reduce((sum, cohort) => sum + cohort.households.length, 0);
+  };
+  for (const draft of housedInSeqOrder) {
+    const key = housedKey(draft);
+    const integerPeople = bucketTargets.get(key)!;
+    const ordered = [...draft.cohorts].sort(counted((a, b) => HOUSEHOLD_TYPES.indexOf(a.sourceType) - HOUSEHOLD_TYPES.indexOf(b.sourceType)));
+    const cohortPlans = bucketCohorts(ordered, ordered.map((cohort) => cohort.weight * householdSize(cohort.sourceType)), integerPeople);
+    appendBucket(Object.freeze({
+      key, kind: 'housed' as const, buildingId: draft.buildingId, band: draft.band, tenure: draft.tenure,
+      residents: draft.residents, integerPeople, seqStart, householdSeqStart, cohorts: Object.freeze(cohortPlans),
+    }));
   }
-  const frozenPersons = persons.map((person) => Object.freeze(person));
-  const totalHoused = buildings.reduce((sum, row) => sum + row.housedResidents, 0);
+  for (const draft of unplacedInSeqOrder) {
+    const key = unplacedKey(draft);
+    const integerPeople = bucketTargets.get(key)!;
+    const shares = residentShares(draft.band);
+    const ordered = HOUSEHOLD_TYPES.map((type) => {
+      const exactPeople = draft.residents * shares[type];
+      return { sourceType: type, weight: householdSize(type) > 0 ? exactPeople / householdSize(type) : 0, exactPeople };
+    });
+    const cohortPlans = bucketCohorts(ordered, ordered.map((cohort) => cohort.exactPeople), integerPeople);
+    appendBucket(Object.freeze({
+      key, kind: 'unplaced' as const, buildingId: null, band: draft.band, tenure: draft.tenure,
+      residents: draft.residents, integerPeople, seqStart, householdSeqStart, cohorts: Object.freeze(cohortPlans),
+    }));
+  }
+  const bucketIndex = new Map(buckets.map((bucket) => [bucket.key, bucket] as const));
   return Object.freeze({
-    persons: Object.freeze(frozenPersons),
-    buildings: Object.freeze(buildings),
-    totalPersons: frozenPersons.length,
-    roundingResidual: frozenPersons.length - totalHoused,
+    buckets: Object.freeze(buckets),
+    bucketIndex,
+    population,
+    totalPeople: seqStart - 1,
+    diagnostics: Object.freeze({ cohortVisits, sortComparisons }),
   });
 }
 
-/** Inputs to the pure persons–households check behind the `persons-match-households` invariant. */
-export type PersonsHouseholdsConsistencyInput = Readonly<{
-  allocations: readonly HouseholdAllocation[];
+function statusFor(ageGroup: AgeGroup, rootSeed: number, seq: number, employmentRate: number): EmploymentStatus {
+  if (ageGroup === 'child') return 'student';
+  if (ageGroup === 'senior') return 'retired';
+  if (ageGroup === 'youth' && personHashU01(rootSeed, seq, PERSONHOOD_RULES.hashSalt.status) < HOUSEHOLD_RULES.youthStudentShare) return 'student';
+  return personHashU01(rootSeed, seq, (PERSONHOOD_RULES.hashSalt.status ^ EMPLOYED_SALT_XOR) >>> 0) < employmentRate ? 'employed' : 'unemployed';
+}
+
+function educationFor(ageGroup: AgeGroup, band: HousingIncomeBand, rootSeed: number, seq: number): EducationLevel {
+  if (ageGroup === 'child') return 'basic';
+  const draw = personHashU01(rootSeed, seq, PERSONHOOD_RULES.hashSalt.education);
+  const table = HOUSEHOLD_RULES.education[band];
+  return draw < table.basic ? 'basic' : draw < table.basic + table.secondary ? 'secondary' : 'tertiary';
+}
+
+/**
+ * Builds one frozen `PersonView` from its durable fields at a read tick/rate: age
+ * group, status, education, sex and display name are all recomputed from `birthTick`
+ * and the seq's hash draws, so a rate or clock change needs no re-materialisation.
+ */
+export function buildPersonView(
+  fields: Readonly<{
+    seq: number;
+    householdId: PersonHouseholdId;
+    householdType: HouseholdType;
+    band: HousingIncomeBand;
+    tenure: HousingTenure;
+    homeBuildingId: string | null;
+    birthTick: number;
+  }>,
+  rootSeed: number,
+  tick: number,
+  employmentRate: number,
+): PersonView {
+  if (!Number.isSafeInteger(fields.seq) || fields.seq < 1) throw new Error(`invalid person sequence ${fields.seq}`);
+  if (typeof employmentRate !== 'number' || !Number.isFinite(employmentRate) || employmentRate < 0 || employmentRate > 1) throw new Error(`invalid employment rate ${employmentRate}`);
+  const ageGroup = ageGroupOf(fields.birthTick, tick);
+  return Object.freeze({
+    id: `person:${fields.seq}` as PersonId,
+    householdId: fields.householdId,
+    seq: fields.seq,
+    birthTick: fields.birthTick,
+    ageGroup,
+    sex: personHashU01(rootSeed, fields.seq, PERSONHOOD_RULES.hashSalt.sex) < 0.5 ? 'female' : 'male',
+    band: fields.band,
+    tenure: fields.tenure,
+    homeBuildingId: fields.homeBuildingId,
+    householdType: fields.householdType,
+    education: educationFor(ageGroup, fields.band, rootSeed, fields.seq),
+    status: statusFor(ageGroup, rootSeed, fields.seq, employmentRate),
+    displayName: displayNameFor(rootSeed, fields.seq),
+  });
+}
+
+function birthTickForSlot(rootSeed: number, seq: number, slotAge: AgeGroup, tick: number): number {
+  const [low, high] = AGE_YEAR_RANGES[slotAge];
+  const ageYears = low + personHashInt(rootSeed, seq, PERSONHOOD_RULES.hashSalt.birth, high - low + 1);
+  const withinYear = Math.floor(personHashU01(rootSeed, seq, (PERSONHOOD_RULES.hashSalt.birth ^ BIRTH_OFFSET_SALT_XOR) >>> 0) * PERSONHOOD_RULES.ticksPerYear);
+  return tick - ageYears * PERSONHOOD_RULES.ticksPerYear - withinYear;
+}
+
+/** Materializes one bucket window of a plan: exactly its apportioned people, in seq order. */
+export function materialisePersonBucket(
+  plan: PersonPlan,
+  bucketKey: string,
+  input: Readonly<{ rootSeed: number; tick: number; employmentRate: number }>,
+): readonly PersonView[] {
+  const bucket = plan.bucketIndex.get(bucketKey);
+  if (!bucket) throw new Error(`unknown person bucket ${bucketKey}`);
+  if (!Number.isSafeInteger(input.tick)) throw new Error('invalid personhood tick');
+  const persons: PersonView[] = [];
+  let seq = bucket.seqStart;
+  let householdSeq = bucket.householdSeqStart;
+  for (const cohort of bucket.cohorts) {
+    for (const household of cohort.households) {
+      const householdId = `household:${householdSeq}` as PersonHouseholdId;
+      householdSeq++;
+      for (const slotAge of SLOT_ORDER) {
+        for (let member = 0; member < household.counts[slotAge]; member++) {
+          persons.push(buildPersonView({
+            seq,
+            householdId,
+            householdType: household.householdType,
+            band: bucket.band,
+            tenure: bucket.tenure,
+            homeBuildingId: bucket.buildingId,
+            birthTick: birthTickForSlot(input.rootSeed, seq, slotAge, input.tick),
+          }, input.rootSeed, input.tick, input.employmentRate));
+          seq++;
+        }
+      }
+    }
+  }
+  return Object.freeze(persons);
+}
+
+/** The bucket key owning a person seq (for lazy `personAt` resolution), or undefined outside the plan. */
+export function bucketKeyForSeq(plan: PersonPlan, seq: number): string | undefined {
+  if (!Number.isSafeInteger(seq) || seq < 1) return undefined;
+  return plan.buckets.find((bucket) => seq >= bucket.seqStart && seq < bucket.seqStart + bucket.integerPeople)?.key;
+}
+
+/**
+ * Materializes the whole read model citywide from cohorts, allocations, unplaced
+ * residents and the integer population (§6.2): the citywide count equals `population`
+ * exactly and every bucket stays within 1 of its float residents. Pure: input order
+ * never matters and nothing registered is touched.
+ */
+export function materialisePersons(input: PersonMaterialisationInput): PersonReadModel {
+  if (!Number.isSafeInteger(input.tick)) throw new Error('invalid personhood tick');
+  if (typeof input.employmentRate !== 'number' || !Number.isFinite(input.employmentRate) || input.employmentRate < 0 || input.employmentRate > 1) throw new Error(`invalid employment rate ${input.employmentRate}`);
+  if (!Number.isSafeInteger(input.rootSeed)) throw new Error('invalid personhood root seed');
+  const plan = planPersons(input.cohorts, input.allocations, input.unplaced, input.population);
+  const persons: PersonView[] = [];
+  for (const bucket of plan.buckets) {
+    if (bucket.integerPeople > 0) persons.push(...materialisePersonBucket(plan, bucket.key, input));
+  }
+  const grouped = new Map<string, PersonView[]>();
+  for (const person of persons) {
+    if (person.homeBuildingId === null) continue;
+    const list = grouped.get(person.homeBuildingId) ?? [];
+    list.push(person);
+    grouped.set(person.homeBuildingId, list);
+  }
+  const byBuilding = new Map<string, readonly PersonView[]>([...grouped.entries()].map(([buildingId, list]) => [buildingId, Object.freeze(list)] as const));
+  return Object.freeze({
+    persons: Object.freeze(persons),
+    byBuilding,
+    diagnostics: Object.freeze({
+      personsMaterialised: persons.length,
+      buildingsMaterialised: plan.buckets.filter((bucket) => bucket.integerPeople > 0).length,
+      cacheBuilds: 1,
+    }),
+  });
+}
+
+/** Inputs to the pure read-model validator (spec §8: ships in P1, registered as a kernel invariant only in P2). */
+export type PersonReadModelConsistencyInput = Readonly<{
+  persons: readonly PersonView[];
   cohorts: readonly HouseholdCohort[];
-  persons: readonly Person[];
+  allocations: readonly HouseholdAllocation[];
+  unplaced: readonly UnplacedResidents[];
+  population: number;
+  tick: number;
 }>;
 
 /**
- * Pure validator for materialized persons, modelled on `validateHouseholdsAgainstHousing`:
- * every person must reference a real cohort, carry the cohort's id prefix with a contiguous
- * per-cohort ordinal and a household id used by that cohort alone, belong to an age band
- * the household type actually has (with the matching role), and each building's persons
- * must equal its housed residents within 1.
+ * Pure validator for a materialized read model at its materialisation tick: seqs and
+ * household ids dense, the count equals the population, every home building exists,
+ * household membership is reciprocal with each household's reported type matching its
+ * actual composition, age groups agree with birthTicks, and per-bucket people and
+ * age-group counts equal the §6.2 apportionment recomputed through `planPersons`.
  */
-export function validatePersonsAgainstHouseholds(input: PersonsHouseholdsConsistencyInput): void {
-  if (!input || !Array.isArray(input.allocations) || !Array.isArray(input.cohorts) || !Array.isArray(input.persons)) throw new Error('invalid persons consistency input');
-  const allocationKeys = new Set<string>();
-  const housedByBuilding = new Map<string, number>();
-  for (const allocation of [...input.allocations].sort((a, b) => byKey(cohortKey(a), cohortKey(b)))) {
-    if (typeof allocation?.buildingId !== 'string' || allocation.buildingId.length === 0) throw new Error('invalid housing allocation building');
-    if (!BANDS.includes(allocation.band)) throw new Error('invalid housing allocation band');
-    if (!TENURES.includes(allocation.tenure)) throw new Error('invalid housing allocation tenure');
-    if (typeof allocation.residents !== 'number' || !Number.isFinite(allocation.residents) || allocation.residents < 0) throw new Error(`invalid residents for ${allocation.buildingId}`);
-    const key = cohortKey(allocation);
-    if (allocationKeys.has(key)) throw new Error(`duplicate housing allocation: ${key}`);
-    allocationKeys.add(key);
-    housedByBuilding.set(allocation.buildingId, (housedByBuilding.get(allocation.buildingId) ?? 0) + allocation.residents);
-  }
-  const cohortKeys = new Set<string>();
-  for (const cohort of input.cohorts) {
-    if (typeof cohort?.buildingId !== 'string' || cohort.buildingId.length === 0) throw new Error('invalid household building');
-    if (!BANDS.includes(cohort.band)) throw new Error('invalid household band');
-    if (!TENURES.includes(cohort.tenure)) throw new Error('invalid household tenure');
-    if (!HOUSEHOLD_TYPES.includes(cohort.type)) throw new Error('invalid household type');
-    if (typeof cohort.households !== 'number' || !Number.isFinite(cohort.households) || cohort.households <= 0) throw new Error('invalid household weight');
-    const key = cohortKey(cohort);
-    if (cohortKeys.has(key)) throw new Error(`duplicate household cohort ${key}`);
-    cohortKeys.add(key);
-  }
-  const ordinal = (value: string, label: string): number => {
-    if (!/^(0|[1-9][0-9]*)$/.test(value)) throw new Error(`invalid ${label} ordinal ${value}`);
-    const parsed = Number(value);
-    if (!Number.isSafeInteger(parsed)) throw new Error(`invalid ${label} ordinal ${value}`);
-    return parsed;
+export function validatePersonReadModel(input: PersonReadModelConsistencyInput): void {
+  if (!input || !Array.isArray(input.persons) || !Array.isArray(input.cohorts) || !Array.isArray(input.allocations) || !Array.isArray(input.unplaced)) throw new Error('invalid person read model input');
+  if (!Number.isSafeInteger(input.tick)) throw new Error('invalid personhood tick');
+  const plan = planPersons(input.cohorts, input.allocations, input.unplaced, input.population);
+  if (input.persons.length !== input.population) throw new Error(`person count ${input.persons.length} does not equal population ${input.population}`);
+  const housedBuildings = new Set(input.allocations.map((allocation) => allocation.buildingId));
+  const seqs = new Set<number>();
+  const households = new Map<string, PersonView[]>();
+  const housedBucketPeople = new Map<string, number>();
+  const unplacedPeople = new Map<string, number>();
+  const housedBucketAges = new Map<string, Record<AgeGroup, number>>();
+  const unplacedAges = new Map<string, Record<AgeGroup, number>>();
+  const addAge = (map: Map<string, Record<AgeGroup, number>>, key: string, age: AgeGroup): void => {
+    const counts = map.get(key) ?? { child: 0, youth: 0, adult: 0, senior: 0 };
+    counts[age]++;
+    map.set(key, counts);
   };
-  const personIds = new Set<string>();
-  const householdCohort = new Map<string, string>();
-  const indexesByCohort = new Map<string, number[]>();
-  const personsByBuilding = new Map<string, number>();
   for (const person of input.persons) {
-    if (typeof person?.id !== 'string' || person.id.length === 0) throw new Error('invalid person id');
-    if (personIds.has(person.id)) throw new Error(`duplicate person id ${person.id}`);
-    personIds.add(person.id);
-    if (typeof person.homeBuildingId !== 'string' || person.homeBuildingId.length === 0) throw new Error('invalid person home building');
-    if (!BANDS.includes(person.band)) throw new Error('invalid person band');
-    if (!TENURES.includes(person.tenure)) throw new Error('invalid person tenure');
-    if (!HOUSEHOLD_TYPES.includes(person.householdType)) throw new Error('invalid person household type');
-    const key = cohortKey({ buildingId: person.homeBuildingId, band: person.band, tenure: person.tenure, type: person.householdType });
-    if (!cohortKeys.has(key)) throw new Error(`person ${person.id} references unknown household cohort ${key}`);
-    const cohortPart = `${person.homeBuildingId}:${person.band}:${person.tenure}:${person.householdType}`;
-    const idPrefix = `person:${cohortPart}:`;
-    if (!person.id.startsWith(idPrefix)) throw new Error(`person ${person.id} does not carry its cohort key`);
-    const index = ordinal(person.id.slice(idPrefix.length), 'person');
-    indexesByCohort.set(key, [...(indexesByCohort.get(key) ?? []), index]);
-    if (typeof person.householdId !== 'string' || !person.householdId.startsWith(`household:${cohortPart}:`)) throw new Error(`person ${person.id} has an invalid household id ${person.householdId}`);
-    ordinal(person.householdId.slice(`household:${cohortPart}:`.length), 'household');
-    const existingCohort = householdCohort.get(person.householdId);
-    if (existingCohort !== undefined && existingCohort !== key) throw new Error(`household id ${person.householdId} is reused across cohorts ${existingCohort} and ${key}`);
-    householdCohort.set(person.householdId, key);
-    if (!AGE_GROUPS.includes(person.ageBand)) throw new Error(`person ${person.id} has an invalid age band`);
-    const householdType: HouseholdType = person.householdType;
-    const ageBand: AgeGroup = person.ageBand;
-    if (HOUSEHOLD_RULES.members[householdType][ageBand] <= 0) throw new Error(`person ${person.id} age band ${ageBand} is not a member age of ${householdType} households`);
-    if (person.role !== personRoleForAge(ageBand)) throw new Error(`person ${person.id} role ${person.role} does not follow age band ${ageBand}`);
-    if ('employed' in person) {
-      if (typeof person.employed !== 'boolean') throw new Error(`person ${person.id} has an invalid employed mark`);
-      if (!workingAge(person.ageBand)) throw new Error(`person ${person.id} carries an employed mark outside working age`);
-    }
-    personsByBuilding.set(person.homeBuildingId, (personsByBuilding.get(person.homeBuildingId) ?? 0) + 1);
-  }
-  for (const [key, indexes] of [...indexesByCohort.entries()].sort(([a], [b]) => byKey(a, b))) {
-    const sorted = [...indexes].sort((a, b) => a - b);
-    for (const [position, index] of sorted.entries()) {
-      if (index !== position) throw new Error(`person indexes for cohort ${key} are not contiguous from zero`);
+    if (!Number.isSafeInteger(person?.seq) || person.seq < 1) throw new Error(`invalid person sequence ${person?.seq}`);
+    if (seqs.has(person.seq)) throw new Error(`duplicate person sequence ${person.seq}`);
+    seqs.add(person.seq);
+    if (person.id !== `person:${person.seq}`) throw new Error(`person ${person.id} does not carry its sequence`);
+    if (typeof person.householdId !== 'string' || !/^household:[1-9][0-9]*$/.test(person.householdId) || !Number.isSafeInteger(Number(person.householdId.slice('household:'.length)))) throw new Error(`person ${person.id} has an invalid household id ${person.householdId}`);
+    const members = households.get(person.householdId) ?? [];
+    members.push(person);
+    households.set(person.householdId, members);
+    if (!BANDS.includes(person.band)) throw new Error(`person ${person.id} has an invalid band`);
+    if (!TENURES.includes(person.tenure)) throw new Error(`person ${person.id} has an invalid tenure`);
+    if (!HOUSEHOLD_TYPES.includes(person.householdType)) throw new Error(`person ${person.id} has an invalid household type`);
+    if (person.sex !== 'female' && person.sex !== 'male') throw new Error(`person ${person.id} has an invalid sex`);
+    if (!(EDUCATION_LEVELS as readonly string[]).includes(person.education)) throw new Error(`person ${person.id} has an invalid education`);
+    if (!(['student', 'employed', 'unemployed', 'retired'] as readonly string[]).includes(person.status)) throw new Error(`person ${person.id} has an invalid status`);
+    if (typeof person.displayName !== 'string' || person.displayName.length === 0) throw new Error(`person ${person.id} has no display name`);
+    if (!Number.isSafeInteger(person.birthTick)) throw new Error(`person ${person.id} has an invalid birth tick`);
+    const derivedAge = ageGroupOf(person.birthTick, input.tick);
+    if (person.ageGroup !== derivedAge) throw new Error(`person ${person.id} age group ${person.ageGroup} disagrees with birth tick (derived ${derivedAge})`);
+    if (person.homeBuildingId === null) {
+      const key = `${person.band}|${person.tenure}`;
+      unplacedPeople.set(key, (unplacedPeople.get(key) ?? 0) + 1);
+      addAge(unplacedAges, key, person.ageGroup);
+    } else {
+      if (typeof person.homeBuildingId !== 'string' || person.homeBuildingId.length === 0 || !housedBuildings.has(person.homeBuildingId)) throw new Error(`person ${person.id} references unknown home building ${person.homeBuildingId}`);
+      const key = `${person.homeBuildingId}|${person.band}|${person.tenure}`;
+      housedBucketPeople.set(key, (housedBucketPeople.get(key) ?? 0) + 1);
+      addAge(housedBucketAges, key, person.ageGroup);
     }
   }
-  const buildingIds = [...new Set([...housedByBuilding.keys(), ...personsByBuilding.keys()])].sort(byKey);
-  for (const buildingId of buildingIds) {
-    const housed = housedByBuilding.get(buildingId) ?? 0;
-    const count = personsByBuilding.get(buildingId) ?? 0;
-    if (Math.abs(count - housed) > 1 + 1e-9) throw new Error(`persons in ${buildingId} hold ${count} people but housing placed ${housed} residents (outside 1)`);
+  for (let seq = 1; seq <= input.population; seq++) {
+    if (!seqs.has(seq)) throw new Error(`person sequence ${seq} is missing (density)`);
+  }
+  const householdSeqs = [...households.keys()].map((id) => Number(id.slice('household:'.length))).sort((a, b) => a - b);
+  for (const [position, householdSeq] of householdSeqs.entries()) {
+    if (householdSeq !== position + 1) throw new Error(`household sequence ${householdSeq} breaks density`);
+  }
+  for (const [householdId, members] of households) {
+    const first = members[0]!;
+    for (const member of members) {
+      if (member.band !== first.band || member.tenure !== first.tenure || member.homeBuildingId !== first.homeBuildingId) throw new Error(`household ${householdId} members disagree on band, tenure or home building`);
+      if (member.householdType !== first.householdType) throw new Error(`household ${householdId} members disagree on household type`);
+    }
+    const counts: Record<AgeGroup, number> = { child: 0, youth: 0, adult: 0, senior: 0 };
+    for (const member of members) counts[member.ageGroup]++;
+    let actual: HouseholdType;
+    try {
+      actual = derivedHouseholdType(counts);
+    } catch {
+      throw new Error(`household ${householdId} has an invalid member composition`);
+    }
+    if (actual !== first.householdType) throw new Error(`household ${householdId} reported type ${first.householdType} does not match its composition (${actual})`);
+  }
+  const expectedAges = (cohorts: readonly PersonCohortPlan[]): Record<AgeGroup, number> => {
+    const totals: Record<AgeGroup, number> = { child: 0, youth: 0, adult: 0, senior: 0 };
+    for (const cohort of cohorts) for (const age of AGE_GROUPS) totals[age] += cohort.ageCounts[age];
+    return totals;
+  };
+  const checkAges = (label: string, actual: Record<AgeGroup, number> | undefined, cohorts: readonly PersonCohortPlan[]): void => {
+    const expected = expectedAges(cohorts);
+    for (const age of AGE_GROUPS) {
+      if ((actual?.[age] ?? 0) !== expected[age]) throw new Error(`${label} age group ${age} count ${actual?.[age] ?? 0} does not equal apportioned ${expected[age]}`);
+    }
+  };
+  for (const bucket of plan.buckets) {
+    if (bucket.kind === 'housed') {
+      const count = housedBucketPeople.get(bucket.key) ?? 0;
+      if (count !== bucket.integerPeople) throw new Error(`bucket ${bucket.key} person count ${count} does not equal apportioned ${bucket.integerPeople}`);
+      checkAges(`bucket ${bucket.key}`, housedBucketAges.get(bucket.key), bucket.cohorts);
+    }
+  }
+  const unplacedExpected = new Map<string, { people: number; cohorts: PersonCohortPlan[] }>();
+  for (const bucket of plan.buckets) {
+    if (bucket.kind !== 'unplaced') continue;
+    const key = `${bucket.band}|${bucket.tenure}`;
+    const entry = unplacedExpected.get(key) ?? { people: 0, cohorts: [] };
+    entry.people += bucket.integerPeople;
+    entry.cohorts.push(...bucket.cohorts);
+    unplacedExpected.set(key, entry);
+  }
+  for (const [key, entry] of unplacedExpected) {
+    const count = unplacedPeople.get(key) ?? 0;
+    if (count !== entry.people) throw new Error(`unplaced bucket ${key} person count ${count} does not equal apportioned ${entry.people}`);
+    checkAges(`unplaced bucket ${key}`, unplacedAges.get(key), entry.cohorts);
+  }
+  for (const key of unplacedPeople.keys()) {
+    if (!unplacedExpected.has(key)) throw new Error(`unplaced bucket ${key} has persons with no apportioned bucket`);
   }
 }
 

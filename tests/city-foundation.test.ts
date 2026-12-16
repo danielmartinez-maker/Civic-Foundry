@@ -492,166 +492,94 @@ test('8.x checkpoint rollback restores travel demand with the city, byte-identic
   assert.deepEqual(serializeCore(core),saveBefore,'city rolls back byte-identically');
 });
 
-import { materializePersons, validatePersonsAgainstHouseholds, type Person } from '../src/simulation/population/PopulationSystem.ts';
-import { inspectCell } from '../src/ui/Inspector.ts';
+
+import { materialisePersons } from '../src/simulation/population/PopulationSystem.ts';
 {
-  const personAllocation=(residents:number,overrides:Partial<HouseholdAllocation>={}):HouseholdAllocation=>({buildingId:'b1',band:'middle',tenure:'renter',residents,...overrides});
-  const roleFor=(ageBand:Person['ageBand']):Person['role']=>ageBand==='child'?'child':ageBand==='senior'?'senior':'adult';
-
-  test('Personhood P1 persons are deterministic, conserve housed residents per building with the residual reported, and carry stable cohort ids',()=>{
-    const allocations=[personAllocation(10),personAllocation(4,{buildingId:'b2',band:'lower',tenure:'owner'})];
-    const registry=new HouseholdRegistry();
-    registry.reconcile(allocations);
-    const snapshot=registry.snapshot();
-    const result=materializePersons(snapshot,allocations);
-    assert.equal(result.totalPersons,14,'one materialized person per housed resident here');
-    assert.deepEqual(result.buildings.map((row)=>row.buildingId),['b1','b2'],'building rows are sorted');
-    for(const row of result.buildings){
-      const housed=allocations.filter((item)=>item.buildingId===row.buildingId).reduce((sum,item)=>sum+item.residents,0);
-      assert.equal(row.housedResidents,housed);
-      assert.equal(row.persons,Math.round(housed),'persons per building equal housed residents rounded');
-      assert.ok(Math.abs(row.residual-(row.persons-housed))<1e-9,'the rounding residual is reported, never hidden');
-      assert.ok(Math.abs(row.weightedPeople-housed)<1e-6,'weighted cohort people match the placements');
-    }
-    assert.equal(result.roundingResidual,0,'no residual when housed counts are whole');
-    const ids=new Set(result.persons.map((person)=>person.id));
-    assert.equal(ids.size,result.persons.length,'person ids are unique');
-    const indexByCohort=new Map<string,number[]>();
-    for(const person of result.persons){
-      const cohortKey=`${person.homeBuildingId}:${person.band}:${person.tenure}:${person.householdType}`;
-      const index=Number(person.id.slice(person.id.lastIndexOf(':')+1));
-      assert.equal(person.id,`person:${cohortKey}:${index}`,'person id is the cohort key plus a deterministic ordinal');
-      assert.ok(person.householdId.startsWith(`household:${cohortKey}:`),'household id is the cohort key plus a household ordinal');
-      assert.ok(HOUSEHOLD_RULES.members[person.householdType][person.ageBand]>0,`${person.householdType} has no ${person.ageBand} members`);
-      assert.equal(person.role,roleFor(person.ageBand),'role follows the age band');
-      assert.ok(!('employed' in person),'employment is omitted when no per-building employment is supplied');
-      assert.ok(!('savings' in person),'savings are household money, never split per person');
-      indexByCohort.set(cohortKey,[...(indexByCohort.get(cohortKey)??[]),index]);
-    }
-    for(const [cohortKey,indexes] of indexByCohort)assert.deepEqual(indexes,indexes.map((_,index)=>index),`${cohortKey} indexes are contiguous from zero`);
-    // Twin registry, shuffled inputs: the pure derivation must not depend on input order.
-    const twin=new HouseholdRegistry();
-    twin.reconcile([allocations[1]!,allocations[0]!]);
-    const shuffled={...snapshot,cohorts:[...snapshot.cohorts].reverse()};
-    assert.deepEqual(materializePersons(shuffled,[allocations[1]!,allocations[0]!]),result,'shuffled cohort and allocation order materializes identically');
-    assert.deepEqual(materializePersons(twin.snapshot(),allocations),result,'twin registries materialize identically');
-    assert.doesNotThrow(()=>validatePersonsAgainstHouseholds({allocations,cohorts:snapshot.cohorts,persons:result.persons}),'genuine persons pass the persons validator');
-  });
-
-  test('Personhood P1 a fractional housed count rounds by largest remainder and reports the residual',()=>{
-    const allocations=[personAllocation(10.4)];
-    const registry=new HouseholdRegistry();
-    registry.reconcile(allocations);
-    const result=materializePersons(registry.snapshot(),allocations);
-    assert.equal(result.persons.length,10,'10.4 housed residents materialize as 10 persons');
-    assert.equal(result.buildings.length,1);
-    assert.ok(Math.abs(result.buildings[0]!.housedResidents-10.4)<1e-9);
-    assert.ok(Math.abs(result.buildings[0]!.weightedPeople-10.4)<1e-6,'the weighted cohorts still hold 10.4 people');
-    assert.ok(Math.abs(result.buildings[0]!.residual+0.4)<1e-9,'residual is persons minus housed residents');
-    assert.ok(Math.abs(result.roundingResidual+0.4)<1e-9,'the citywide residual carries the same shortfall');
-  });
-
-  test('Personhood P1 ids for one building are unchanged when an unrelated building changes',()=>{
-    const before=new HouseholdRegistry();
-    before.reconcile([personAllocation(10),personAllocation(4,{buildingId:'b2',band:'lower',tenure:'owner'})]);
-    const base=materializePersons(before.snapshot(),[personAllocation(10),personAllocation(4,{buildingId:'b2',band:'lower',tenure:'owner'})]).persons.filter((person)=>person.homeBuildingId==='b1');
-    const changed=new HouseholdRegistry();
-    changed.reconcile([personAllocation(10),personAllocation(9,{buildingId:'b2',band:'lower',tenure:'owner'}),personAllocation(7,{buildingId:'b3',band:'upper',tenure:'renter'})]);
-    const after=materializePersons(changed.snapshot(),[personAllocation(10),personAllocation(9,{buildingId:'b2',band:'lower',tenure:'owner'}),personAllocation(7,{buildingId:'b3',band:'upper',tenure:'renter'})]).persons.filter((person)=>person.homeBuildingId==='b1');
-    assert.deepEqual(after,base,'unrelated buildings never renumber this building\'s people');
-  });
-
-  test('Personhood P1 supplied per-building employment marks only working-age people, deterministically',()=>{
-    const allocations=[personAllocation(20)];
-    const registry=new HouseholdRegistry();
-    registry.reconcile(allocations);
-    const withEmployment=materializePersons(registry.snapshot(),allocations,{employedByBuildingId:new Map([['b1',2]])});
-    const workingAge=withEmployment.persons.filter((person)=>person.ageBand==='youth'||person.ageBand==='adult');
-    assert.ok(workingAge.length>2,'a working-age pool to mark');
-    assert.deepEqual(workingAge.slice(0,2).map((person)=>person.employed),[true,true],'the first working-age people in deterministic order are employed');
-    assert.ok(workingAge.slice(2).every((person)=>person.employed===false),'the rest of the working-age pool is marked not employed');
-    assert.ok(withEmployment.persons.filter((person)=>person.ageBand==='child'||person.ageBand==='senior').every((person)=>!('employed' in person)),'children and seniors carry no employment mark');
-    assert.deepEqual(materializePersons(registry.snapshot(),allocations,{employedByBuildingId:new Map([['b1',2]])}),withEmployment,'employment marking is deterministic');
-  });
-
-  test('Personhood P1 the persons validator rejects drift, duplicate ids, reused households and impossible members',()=>{
-    const allocations=[personAllocation(10),personAllocation(4,{buildingId:'b2',band:'lower',tenure:'owner'})];
-    const registry=new HouseholdRegistry();
-    registry.reconcile(allocations);
-    const cohorts=registry.snapshot().cohorts;
-    const genuine=materializePersons(registry.snapshot(),allocations).persons;
-    const person=(overrides:Partial<Person>):Person=>({...genuine[0]!,...overrides});
-    assert.throws(()=>validatePersonsAgainstHouseholds({allocations,cohorts,persons:[...genuine.slice(2)]}),/within 1|persons in b1/,'two missing people in a building fail conservation');
-    assert.throws(()=>validatePersonsAgainstHouseholds({allocations,cohorts,persons:[...genuine,genuine[0]!]}),/duplicate person id/);
-    assert.throws(()=>validatePersonsAgainstHouseholds({allocations,cohorts,persons:genuine.map((item,index)=>index===0?person({ageBand:'senior',role:'senior'}):item)}),/age band|members/,'a family-age person cannot become a senior');
-    assert.throws(()=>validatePersonsAgainstHouseholds({allocations,cohorts,persons:genuine.map((item,index)=>index===0?person({role:'child'}):item)}),/role/,'role must follow the age band');
-    assert.throws(()=>validatePersonsAgainstHouseholds({allocations,cohorts,persons:genuine.map((item,index)=>index===0?person({homeBuildingId:'b9'}):item)}),/unknown household cohort|references/,'a person in an unplaced building fails');
-    const otherHousehold=genuine.find((item)=>item.homeBuildingId==='b2')!.householdId;
-    assert.throws(()=>validatePersonsAgainstHouseholds({allocations,cohorts,persons:genuine.map((item,index)=>index===0?person({householdId:otherHousehold}):item)}),/household/,'a household id cannot be reused across cohorts');
-  });
-
-  test('Personhood P1 live-core persons are cached once per registry revision, mutate nothing, and survive save/load and rollback',()=>{
+  test('Personhood P1 live core: lazy per-building persons equal the citywide pass, conserve population, cache once per revision, and survive save/load and rollback',()=>{
     const core=buildSeededHouseholdCity();
     core.step(60);
     assert.ok(core.households.people()>0,'seeded city is housed');
+    assert.deepEqual(core.personDiagnostics(),{personsMaterialised:0,buildingsMaterialised:0,cacheBuilds:0},'diagnostics reads build nothing');
+    const home=core.buildings.list().find((building)=>core.housingRelocation.allocationsView().some((item)=>item.buildingId===building.id))!;
+    const lazy=core.personsInBuilding(home.id);
+    assert.ok(lazy.length>0,'home building has materialized people');
+    const diag=core.personDiagnostics();
+    assert.equal(diag.cacheBuilds,1,'one plan build for the first read');
+    assert.equal(diag.personsMaterialised,lazy.length,'only this building\'s window materialized');
+    assert.ok(diag.buildingsMaterialised>=1);
+    const pure=materialisePersons({cohorts:core.households.snapshot().cohorts,allocations:core.housingRelocation.allocationsView(),unplaced:core.housingRelocation.snapshotState().unplaced,population:core.population.population,rootSeed:core.seed,tick:core.clock.tick,employmentRate:core.employmentRate()});
+    assert.deepEqual(lazy,pure.persons.filter((person)=>person.homeBuildingId===home.id),'lazy window is identical to the citywide pass slice');
+    assert.equal(pure.persons.length,core.population.population,'pure citywide count equals population exactly');
+    const citywide=core.personReadModel();
+    assert.equal(citywide.persons.length,core.population.population,'housed plus unplaced persons equal the population');
+    assert.equal(citywide.persons.filter((person)=>person.homeBuildingId===null).length,core.unplacedPersons().length,'unplaced persons are the null-home slice');
+    for(const buildingId of new Set(core.housingRelocation.allocationsView().map((item)=>item.buildingId))){
+      const housed=core.housingRelocation.allocationsView().filter((item)=>item.buildingId===buildingId).reduce((sum,item)=>sum+item.residents,0);
+      assert.ok(Math.abs(core.personsInBuilding(buildingId).length-housed)<=1,`${buildingId} persons within 1 of fractional housed ${housed}`);
+    }
+    assert.ok(Object.isFrozen(lazy[0]),'person views are frozen clones');
+    assert.equal(core.personAt(lazy[0]!.id),lazy[0],'personAt returns the memoised view');
+    assert.equal(core.personAt('person:999999'),undefined,'unknown seq resolves to undefined');
+    assert.equal(core.personAt('nonsense'),undefined,'malformed id resolves to undefined');
+    const diagAfterCitywide=core.personDiagnostics();
+    assert.equal(core.personsInBuilding(home.id),lazy,'repeated building read returns the memoised array');
+    assert.deepEqual(core.personDiagnostics(),diagAfterCitywide,'repeated reads materialize nothing');
     const revisionBefore=core.households.revision();
     const saveBefore=serializeCore(core);
-    const first=core.personsSnapshot();
-    assert.ok(first.persons.length>0,'persons materialize on the live core');
-    assert.ok(first.persons.every((person)=>!('employed' in person)),'the live core omits employment: the labor market exposes none per home building');
-    for(const row of first.buildings){
-      const housed=core.housingRelocation.allocationsView().filter((item)=>item.buildingId===row.buildingId).reduce((sum,item)=>sum+item.residents,0);
-      assert.equal(row.persons,Math.round(housed),`persons in ${row.buildingId} equal rounded housed residents`);
-    }
-    const home=core.buildings.list().find((building)=>core.personsIn(building.id).length>0)!;
-    const here=core.personsIn(home.id);
-    assert.ok(here.length>0&&here.every((person)=>person.homeBuildingId===home.id),'personsIn returns only that building\'s people');
-    assert.ok(inspectCell(core,home.x,home.y).lines.some((line)=>line.startsWith('People here:')),'the inspector shows People here for a residential building');
-    assert.equal(core.households.revision(),revisionBefore,'materializing bumps no registry revision');
-    assert.deepEqual(serializeCore(core),saveBefore,'materializing changes no persisted state');
-    assert.equal(core.personsSnapshot(),first,'repeated reads return the cached object');
+    core.personReadModel(); core.unplacedPersons(); core.personAt(lazy[0]!.id);
+    assert.equal(core.households.revision(),revisionBefore,'person reads bump no registry revision');
+    assert.deepEqual(serializeCore(core),saveBefore,'person reads mutate no persisted state');
     const registry=core.households;
     const original=registry.snapshot.bind(registry);
     let derivations=0;
     registry.snapshot=()=>{derivations++;return original();};
     try{
-      core.personsSnapshot(); core.personsIn(home.id);
-      assert.equal(derivations,0,'no recompute while the registry is unchanged');
       core.step(50);
       const beforeCall=derivations;
-      const refreshed=core.personsSnapshot();
-      assert.ok(derivations-beforeCall<=1,'at most one recompute to refresh after the registry changed');
-      const afterRecompute=derivations;
-      assert.equal(core.personsSnapshot(),refreshed,'cached again after recompute');
-      assert.equal(derivations,afterRecompute,'no further recompute on cached reads');
+      const buildsBefore=core.personDiagnostics().cacheBuilds;
+      core.personReadModel();
+      assert.ok(derivations-beforeCall<=1,'at most one snapshot derivation to refresh after the registry changed');
+      assert.equal(core.personDiagnostics().cacheBuilds-buildsBefore,1,'exactly one plan rebuild after the revision bump');
     }finally{
       registry.snapshot=original;
     }
     const save=serializeCore(core);
     const restored=hydrateCore(structuredClone(save));
-    assert.deepEqual(serializeCore(restored),save,'save version and contents are unchanged by persons');
-    assert.deepEqual(restored.personsSnapshot(),core.personsSnapshot(),'persons are identical after save/load');
+    assert.deepEqual(serializeCore(restored),save,'save is unchanged by persons (still the current version)');
+    assert.deepEqual(restored.personReadModel().persons,core.personReadModel().persons,'persons are identical after save/load');
     core.step(120); restored.step(120);
     assert.deepEqual(serializeCore(restored),serializeCore(core),'continuation after load is identical');
-    assert.deepEqual(restored.personsSnapshot(),core.personsSnapshot(),'persons continue identically after load');
-    // Checkpoint rollback: the cache is keyed on the registry revision, never captured,
-    // so a restore that bumps the revision cannot leave stale persons behind.
+    assert.deepEqual(restored.personReadModel().persons,core.personReadModel().persons,'persons continue identically after load');
     const checkpoint=captureAuthoritativeTransactionCheckpoint(core);
-    const personsBefore=core.personsSnapshot();
+    const personsBefore=core.personReadModel().persons;
     const saveAtCheckpoint=serializeCore(core);
-    const homeId=core.households.snapshot().cohorts[0]!.buildingId;
-    const people=Math.round(core.households.people());
-    core.households.restore({cohorts:[{buildingId:homeId,band:'middle',tenure:'renter',type:'senior_single',households:people,savings:startingSavings('middle'),debt:0}],formedHouseholds:1,lastSettledTick:-1});
-    assert.ok(core.personsIn(homeId).every((person)=>person.role==='senior'),'mutation is live before rollback');
+    const snapshotBefore=core.households.snapshot();
+    const homeCohort=snapshotBefore.cohorts[0]!;
+    const homeId=homeCohort.buildingId;
+    const bucketPeople=snapshotBefore.cohorts.filter((item)=>item.buildingId===homeId&&item.band===homeCohort.band&&item.tenure===homeCohort.tenure).reduce((sum,item)=>sum+item.households*householdSize(item.type),0);
+    core.households.restore({cohorts:[...snapshotBefore.cohorts.filter((item)=>!(item.buildingId===homeId&&item.band===homeCohort.band&&item.tenure===homeCohort.tenure)),{buildingId:homeId,band:homeCohort.band,tenure:homeCohort.tenure,type:'senior_single',households:Math.max(1,bucketPeople),savings:startingSavings(homeCohort.band),debt:0}],formedHouseholds:1,lastSettledTick:-1});
+    assert.ok(core.personsInBuilding(homeId).filter((person)=>person.band===homeCohort.band&&person.tenure===homeCohort.tenure).every((person)=>person.ageGroup==='senior'),'mutation is live before rollback');
     restoreAuthoritativeTransactionCheckpoint(core,checkpoint);
-    assert.deepEqual(core.personsSnapshot(),personsBefore,'persons roll back with the checkpoint');
+    assert.deepEqual(core.personReadModel().persons,personsBefore,'persons roll back with the checkpoint (cache keyed on revision, never captured)');
     assert.deepEqual(serializeCore(core),saveAtCheckpoint,'city rolls back byte-identically');
+  });
+
+  test('Personhood P1 live fractional allocations conserve to the integer population',()=>{
+    const core=buildSeededHouseholdCity();
+    core.step(60);
+    const allocation=core.housingRelocation.allocationsView()[0]!;
+    core.housingRelocation.adjustResidents([{...allocation,residents:0.4}]);
+    core.reconcileHouseholds();
+    const housed=core.housingRelocation.allocationsView().filter((item)=>item.buildingId===allocation.buildingId).reduce((sum,item)=>sum+item.residents,0);
+    assert.ok(Math.abs(core.personsInBuilding(allocation.buildingId).length-housed)<=1,'fractional housed count rounds within 1 per building');
+    assert.equal(core.personReadModel().persons.length,core.population.population,'citywide persons still equal the population exactly');
   });
 
   test('Personhood P1 twin live cores materialize identical people',()=>{
     const first=buildSeededHouseholdCity();
     const second=buildSeededHouseholdCity();
     first.step(75); second.step(75);
-    assert.deepEqual(second.personsSnapshot(),first.personsSnapshot(),'same seed and inputs, same people');
+    assert.deepEqual(second.personReadModel().persons,first.personReadModel().persons,'same seed and inputs, same people');
+    assert.deepEqual(second.personDiagnostics(),first.personDiagnostics(),'same work counters');
   });
 }
