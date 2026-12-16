@@ -98,6 +98,12 @@ test("Save V6 resumes active firms freight and financial accruals identically", 
   // migration on the reference so the comparison isolates what V6 does encode.
   uninterrupted.transportation3R.parking.restore(loaded.transportation3R.parking.snapshot());
   uninterrupted.transportation3R.incidents.restore(loaded.transportation3R.incidents.snapshot());
+  // V6 also predates households (Save V20): migration forms them fresh at each
+  // band's legacy mix, and Phase 8 travel demand derives from them, so the
+  // reference's drifted household types cannot be recovered from a V6 save.
+  // Mirror the migrated registry (and life-cycle state) for the same reason.
+  uninterrupted.households.restore(loaded.households.snapshot());
+  uninterrupted.households.restoreLifeCycle(loaded.households.lifeCycleSnapshot());
   uninterrupted.step(700);
   loaded.step(700);
   assert.deepEqual(serializeCoreV6(loaded), serializeCoreV6(uninterrupted));
