@@ -1,39 +1,47 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
-import { mapCadastralOverlay } from '../src/rendering/CadastralOverlayLayer.ts';
-import { mapZoningEnvelope } from '../src/rendering/ZoningEnvelopeLayer.ts';
-import { WorldRenderer } from '../src/rendering/WorldRenderer.ts';
-import { OverlayRenderPass } from '../src/rendering/passes/OverlayRenderPass.ts';
-import { IsometricCamera } from '../src/rendering/isometric/IsometricCamera.ts';
-import { inspectParcelAt } from '../src/ui/Inspector.ts';
-import { ParcelInspector } from '../src/ui/ParcelInspector.ts';
-import { ToolController } from '../src/ui/ToolController.ts';
-import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
+import test from "node:test";
+import assert from "node:assert/strict";
+import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import { mapCadastralOverlay } from "../src/rendering/CadastralOverlayLayer.ts";
+import { mapZoningEnvelope } from "../src/rendering/ZoningEnvelopeLayer.ts";
+import { WorldRenderer } from "../src/rendering/WorldRenderer.ts";
+import { OverlayRenderPass } from "../src/rendering/passes/OverlayRenderPass.ts";
+import { IsometricCamera } from "../src/rendering/isometric/IsometricCamera.ts";
+import { inspectParcelAt } from "../src/ui/Inspector.ts";
+import { ParcelInspector } from "../src/ui/ParcelInspector.ts";
+import { ToolController } from "../src/ui/ToolController.ts";
+import {
+  TerrainGrid,
+  type TerrainCell,
+} from "../src/world/terrain/TerrainGrid.ts";
+import { serializeCore } from "../src/save/save.ts";
 
 function flatTerrain(width = 8, height = 8): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
     elevation: 0.5,
     water: false,
     buildable: true,
-    biome: 'grass' as const,
+    biome: "grass" as const,
   }));
   return new TerrainGrid(width, height, cells);
 }
 
 function coreFixture(): SimulationCore {
-  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 150_000, seed: 17 });
-  assert.equal(core.buildRoad([{ x: 3, y: 4 }], 'local').ok, true);
-  assert.equal(core.paintZone([{ x: 3, y: 3 }], 'residential').painted, 1);
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    startingFunds: 150_000,
+    seed: 17,
+  });
+  assert.equal(core.buildRoad([{ x: 3, y: 4 }], "local").ok, true);
+  assert.equal(core.paintZone([{ x: 3, y: 3 }], "residential").painted, 1);
   const parcel = core.cadastre.listParcels()[0];
   assert.ok(parcel);
-  core.zoning.assignParcel(parcel.id, 'R2');
+  core.zoning.assignParcel(parcel.id, "R2");
   return core;
 }
 
 function canvasStub(): HTMLCanvasElement {
   return {
-    getContext: () => ({} as CanvasRenderingContext2D),
+    getContext: () => ({}) as CanvasRenderingContext2D,
     getBoundingClientRect: () => ({
       x: 0,
       y: 0,
@@ -65,19 +73,29 @@ function recordingContext(): Readonly<{
     moveTo: () => undefined,
     lineTo: () => undefined,
     arc: () => undefined,
-    stroke: () => { strokeCount += 1; },
-    fill: () => { fillCount += 1; },
-    fillRect: () => { fillCount += 1; },
-    strokeRect: () => { strokeCount += 1; },
-    fillText: (value: string) => { text.push(value); },
+    stroke: () => {
+      strokeCount += 1;
+    },
+    fill: () => {
+      fillCount += 1;
+    },
+    fillRect: () => {
+      fillCount += 1;
+    },
+    strokeRect: () => {
+      strokeCount += 1;
+    },
+    fillText: (value: string) => {
+      text.push(value);
+    },
     setLineDash: () => undefined,
     globalAlpha: 1,
-    fillStyle: '',
-    strokeStyle: '',
+    fillStyle: "",
+    strokeStyle: "",
     lineWidth: 1,
-    font: '',
-    textAlign: 'center',
-    textBaseline: 'middle',
+    font: "",
+    textAlign: "center",
+    textBaseline: "middle",
   } as unknown as CanvasRenderingContext2D;
   return {
     ctx,
@@ -87,7 +105,7 @@ function recordingContext(): Readonly<{
   };
 }
 
-test('meter coordinates project consistently with legacy cell coordinates', () => {
+test("meter coordinates project consistently with legacy cell coordinates", () => {
   const core = coreFixture();
   const renderer = new WorldRenderer(canvasStub());
   const meters = renderer.worldMetersToCanvas({ x: 20, y: 40 }, core);
@@ -95,37 +113,39 @@ test('meter coordinates project consistently with legacy cell coordinates', () =
   assert.deepEqual(meters, cells);
 });
 
-test('parcel inspector exposes zoning capacity condition and redevelopment drivers', () => {
+test("parcel inspector exposes zoning capacity condition and redevelopment drivers", () => {
   const core = coreFixture();
   const parcel = core.cadastre.listParcels()[0]!;
   const html = new ParcelInspector().render(parcel.id, core);
 
   for (const label of [
-    'Area',
-    'Frontage',
-    'District',
-    'Allowed FAR',
-    'Effective FAR',
-    'Height',
-    'Coverage',
-    'Condition',
-    'Redevelopment pressure',
-    'Lineage',
+    "Area",
+    "Frontage",
+    "District",
+    "Allowed FAR",
+    "Effective FAR",
+    "Height",
+    "Coverage",
+    "Condition",
+    "Redevelopment pressure",
+    "Lineage",
   ]) {
-    assert.match(html, new RegExp(label, 'i'));
+    assert.match(html, new RegExp(label, "i"));
   }
   assert.match(html, /R2/);
 });
 
-test('parcel inspector escapes dynamic ownership text', () => {
+test("parcel inspector escapes dynamic ownership text", () => {
   const core = coreFixture();
   const parcel = core.cadastre.listParcels()[0]!;
   core.propertyMarket.restore({
-    holdings: [{
-      parcelId: parcel.id,
-      ownerId: '<script>alert(1)</script>',
-      reservationValue: 125_000,
-    }],
+    holdings: [
+      {
+        parcelId: parcel.id,
+        ownerId: "<script>alert(1)</script>",
+        reservationValue: 125_000,
+      },
+    ],
     transactions: [],
     nextTransactionId: 1,
   });
@@ -135,7 +155,40 @@ test('parcel inspector escapes dynamic ownership text', () => {
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 });
 
-test('inspect tool resolves the canonical parcel beneath a legacy cell', () => {
+test("parcel inspector reports live road frontage without changing the city", () => {
+  const core = coreFixture();
+  const parcel = core.cadastre.listParcels()[0]!;
+  const before = JSON.stringify(serializeCore(core));
+  const html = new ParcelInspector().render(parcel.id, core);
+  assert.match(html, /Road frontage status/);
+  assert.match(html, /Referenced road present/);
+  assert.match(html, /does not establish route connectivity/i);
+  assert.equal(JSON.stringify(serializeCore(core)), before);
+
+  core.roads.remove(3, 4);
+  const afterRemoval = new ParcelInspector().render(parcel.id, core);
+  assert.match(afterRemoval, /Referenced road missing/);
+  assert.match(afterRemoval, /inspect or restore the road/i);
+});
+
+test("parcel inspector distinguishes absent recorded frontage from a missing road", () => {
+  const core = coreFixture();
+  const snapshot = core.cadastre.snapshot();
+  const parcel = snapshot.parcels[0]!;
+  core.cadastre.replaceSnapshot({
+    ...snapshot,
+    parcels: snapshot.parcels.map((item) =>
+      item.id === parcel.id
+        ? { ...item, frontageEdgeIds: [], accessEdgeIds: [] }
+        : item,
+    ),
+  });
+  const html = new ParcelInspector().render(parcel.id, core);
+  assert.match(html, /No recorded road frontage/);
+  assert.match(html, /does not rule out other access/i);
+});
+
+test("inspect tool resolves the canonical parcel beneath a legacy cell", () => {
   const core = coreFixture();
   const parcel = core.cadastre.listParcels()[0]!;
   const tools = new ToolController();
@@ -144,22 +197,27 @@ test('inspect tool resolves the canonical parcel beneath a legacy cell', () => {
   assert.equal(tools.parcelIdAt(core, 0, 0), null);
 });
 
-test('inspector routes a clicked parcel to canonical parcel details', () => {
+test("inspector routes a clicked parcel to canonical parcel details", () => {
   const core = coreFixture();
   const parcel = core.cadastre.listParcels()[0]!;
 
   const html = inspectParcelAt(core, 3, 3);
   assert.ok(html);
-  assert.match(html, new RegExp(parcel.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(
+    html,
+    new RegExp(parcel.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+  );
   assert.match(html, /R2/);
   assert.equal(inspectParcelAt(core, 0, 0), null);
 });
 
-test('cadastral overlay exposes deterministic parcel boundaries and frontage', () => {
+test("cadastral overlay exposes deterministic parcel boundaries and frontage", () => {
   const core = coreFixture();
   const parcel = core.cadastre.listParcels()[0]!;
   const snapshot = mapCadastralOverlay(core);
-  const presented = snapshot.parcels.find((item) => item.parcelId === parcel.id);
+  const presented = snapshot.parcels.find(
+    (item) => item.parcelId === parcel.id,
+  );
 
   assert.ok(presented);
   assert.deepEqual(presented.boundary, core.cadastre.parcelPolygon(parcel.id));
@@ -167,32 +225,67 @@ test('cadastral overlay exposes deterministic parcel boundaries and frontage', (
   assert.equal(snapshot.parcels[0]?.parcelId, parcel.id);
 });
 
-test('zoning envelope overlay exposes legal footprint and dimensional capacity', () => {
+test("zoning envelope overlay exposes legal footprint and dimensional capacity", () => {
   const core = coreFixture();
   const parcel = core.cadastre.listParcels()[0]!;
   const snapshot = mapZoningEnvelope(core, parcel.id);
 
   assert.equal(snapshot.parcelId, parcel.id);
-  assert.equal(snapshot.districtId, 'R2');
-  assert.deepEqual(snapshot.parcelBoundary, core.cadastre.parcelPolygon(parcel.id));
+  assert.equal(snapshot.districtId, "R2");
+  assert.deepEqual(
+    snapshot.parcelBoundary,
+    core.cadastre.parcelPolygon(parcel.id),
+  );
   assert.ok(snapshot.buildableFootprint.length > 0);
   assert.ok(snapshot.maxHeightMeters > 0);
   assert.ok(snapshot.effectiveFAR > 0);
 });
 
-test('urban fabric overlay pass draws canonical cadastre and selected zoning envelope', () => {
+test("urban fabric overlay pass draws canonical cadastre and selected zoning envelope", () => {
   const core = coreFixture();
   const parcel = core.cadastre.listParcels()[0]!;
   const pass = new OverlayRenderPass();
   const camera = new IsometricCamera();
 
   const cadastre = recordingContext();
-  pass.draw(cadastre.ctx, core, camera, 'none', 'none', 'none', 'none', 'cadastre', parcel.id);
-  assert.ok(cadastre.strokes() > 0, 'cadastre mode should stroke canonical parcel/frontage geometry');
+  pass.draw(
+    cadastre.ctx,
+    core,
+    camera,
+    "none",
+    "none",
+    "none",
+    "none",
+    "cadastre",
+    parcel.id,
+  );
+  assert.ok(
+    cadastre.strokes() > 0,
+    "cadastre mode should stroke canonical parcel/frontage geometry",
+  );
 
   const zoning = recordingContext();
-  pass.draw(zoning.ctx, core, camera, 'none', 'none', 'none', 'none', 'zoning-envelope', parcel.id);
-  assert.ok(zoning.strokes() > 0, 'zoning envelope should stroke parcel and legal footprint');
-  assert.ok(zoning.fills() > 0, 'zoning envelope should fill setback/buildable areas');
-  assert.ok(zoning.labels().some((label) => /m$/.test(label)), 'zoning envelope should label legal height');
+  pass.draw(
+    zoning.ctx,
+    core,
+    camera,
+    "none",
+    "none",
+    "none",
+    "none",
+    "zoning-envelope",
+    parcel.id,
+  );
+  assert.ok(
+    zoning.strokes() > 0,
+    "zoning envelope should stroke parcel and legal footprint",
+  );
+  assert.ok(
+    zoning.fills() > 0,
+    "zoning envelope should fill setback/buildable areas",
+  );
+  assert.ok(
+    zoning.labels().some((label) => /m$/.test(label)),
+    "zoning envelope should label legal height",
+  );
 });
