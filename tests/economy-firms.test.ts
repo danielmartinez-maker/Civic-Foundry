@@ -27,3 +27,70 @@ test('forming firms do not create authoritative jobs', () => {
   assert.equal(snapshot.totalJobs, 0);
   assert.equal(snapshot.employed, 0);
 });
+
+test("ECO-03 repeated business applications wait for the longest applicable economic exit hold, but removal never blocks a new eligible premise", () => {
+  const firms = new FirmSystem(7);
+  firms.syncEligibleBuildings([commercial, industrial], 250, true);
+  const priorCommercial = firms.getByBuildingId(commercial.id);
+  const priorIndustrial = firms.getByBuildingId(industrial.id);
+  assert.ok(priorCommercial);
+  assert.ok(priorIndustrial);
+  firms.update(priorCommercial.id, {
+    status: "closed",
+    closureTick: 500,
+    distressReason: "insolvent: debt above credit limit",
+  });
+  firms.update(priorIndustrial.id, {
+    status: "closed",
+    closureTick: 500,
+    distressReason: "building removed",
+  });
+  firms.syncEligibleBuildings([industrial, commercial], 750, true);
+  assert.equal(firms.getByBuildingId(commercial.id), undefined);
+  assert.notEqual(firms.getByBuildingId(industrial.id)?.id, priorIndustrial.id);
+  firms.syncEligibleBuildings([commercial, industrial], 999, true);
+  assert.equal(firms.getByBuildingId(commercial.id), undefined);
+  firms.syncEligibleBuildings([commercial, industrial], 1000, true);
+  assert.equal(firms.getByBuildingId(commercial.id)?.formationTick, 1000);
+  const live = firms
+    .list()
+    .filter((f) => f.buildingId === commercial.id && f.status !== "closed");
+  assert.equal(live.length, 1);
+
+  const legacy = new FirmSystem(7);
+  legacy.restoreState({
+    firms: [
+      {
+        ...priorCommercial,
+        status: "closed",
+        closureTick: 500,
+        distressReason: "sustained negative operating health",
+      },
+    ],
+    nextId: 3,
+  });
+  legacy.syncEligibleBuildings([commercial], 750);
+  assert.equal(
+    legacy.getByBuildingId(commercial.id)?.formationTick,
+    750,
+    "frozen callers do not honor the live re-letting rule",
+  );
+});
+
+test("ECO-03 construction starts a new premises even when it reuses a cleared lot's building ID", () => {
+  const firms = new FirmSystem(7);
+  firms.syncEligibleBuildings([commercial], 250, true);
+  const tenant = firms.getByBuildingId(commercial.id);
+  assert.ok(tenant);
+  firms.update(tenant.id, {
+    status: "closed", closureTick: 500,
+    distressReason: "insolvent: debt above credit limit",
+  });
+  const rebuild = { ...commercial, constructionStartedTick: 500, completionTick: 670 };
+  firms.syncEligibleBuildings([rebuild], 750, true);
+  const applicant = firms.getByBuildingId(rebuild.id);
+  assert.ok(applicant, "the closed tenant was attached to the former building, not the rebuild");
+  assert.equal(applicant.formationTick, 750);
+  assert.notEqual(applicant.id, tenant.id);
+  assert.equal(applicant.filledJobs, 0);
+});

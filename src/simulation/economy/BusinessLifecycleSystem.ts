@@ -1,5 +1,5 @@
 import { LIFECYCLE } from '../../data/economy.ts';
-import type { Firm, FirmStatus } from './FirmSystem.ts';
+import { FIRM_EXIT_REASON, type Firm, type FirmStatus } from './FirmSystem.ts';
 
 export type FirmCycleFinancials=Readonly<{revenue:number;inputCost:number;wageCost:number;utilityCost:number;taxCost:number;logisticsCost:number;shortagePenalty:number;operatingMargin:number}>;
 export type FirmLifecycleUpdate=Readonly<{status:FirmStatus;cashHealth:number;consecutiveLossCycles:number;consecutiveRecoveryCycles:number;lastOperatingMargin:number;closureTick?:number;distressReason?:string}>;
@@ -16,7 +16,7 @@ export class BusinessLifecycleSystem{
     let closureTick: number | undefined=firm.closureTick;
     let distressReason: string | undefined=firm.distressReason;
     if(firm.status==='forming') status='forming';
-    else if(consecutiveLossCycles>=LIFECYCLE.lossCyclesToClose&&cashHealth<=LIFECYCLE.closeHealth){status='closed';closureTick=tick;distressReason='sustained negative operating health';}
+    else if(consecutiveLossCycles>=LIFECYCLE.lossCyclesToClose&&cashHealth<=LIFECYCLE.closeHealth){status='closed';closureTick=tick;distressReason=FIRM_EXIT_REASON.losses;}
     else if(firm.status==='distressed'&&recovering>=LIFECYCLE.recoveryCyclesToOperate){status='operating';distressReason=undefined;}
     else if(cashHealth<=LIFECYCLE.distressHealth||consecutiveLossCycles>=2){status='distressed';distressReason=this.primaryConstraint(financials);}
     const result:{status:FirmStatus;cashHealth:number;consecutiveLossCycles:number;consecutiveRecoveryCycles:number;lastOperatingMargin:number;closureTick?:number;distressReason?:string}={status,cashHealth,consecutiveLossCycles,consecutiveRecoveryCycles:recovering,lastOperatingMargin:margin};

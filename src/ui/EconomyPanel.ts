@@ -17,6 +17,22 @@ export class EconomyPanel {
       ['Queued orders',`${snapshot.queuedOrders} · ${number(snapshot.queueDelay)} ticks`],['Imports',`${number(snapshot.cumulativeImports)} · $${number(snapshot.cumulativeImportValue)}`],['Exports',`${number(snapshot.cumulativeExports)} · $${number(snapshot.cumulativeExportValue)}`],
       ['Firm health',pct(snapshot.aggregateFirmHealth)],['Formation / closure',`${snapshot.businessFormations} / ${snapshot.businessClosures}`],
     ];
+    const turnover = snapshot.businessTurnover;
+    if (turnover) {
+      rows.push([
+        "Business entry holds",
+        turnover.nextApplicationTick === null
+          ? "None"
+          : `${turnover.heldPremises} vacant firm slots · earliest new application at tick ${turnover.nextApplicationTick}`,
+      ]);
+      if (turnover.latestEconomicExit) {
+        const { reason, tick } = turnover.latestEconomicExit;
+        rows.push([
+          "Latest economic closure",
+          `${reason === "insolvent" ? "Credit limit exceeded" : "Sustained losses"} · tick ${tick}`,
+        ]);
+      }
+    }
     if(accounts){
       const ledger=accounts.ledger();
       for(const sector of accounts.sectorSummary())rows.push([sector.label,`${sector.firms} firm${sector.firms===1?'':'s'} · $${number(sector.cash)} cash · $${number(sector.debt)} debt · $${number(sector.lastProfit)} last cycle`]);
