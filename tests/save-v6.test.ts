@@ -138,6 +138,96 @@ test("bulldozing a road under moving freight settles the named vehicle so an imm
   assert.deepEqual(serializeCore(restored), serializeCore(core), "save -> load -> continue matches the unsaved run");
 });
 
+function housingTotals(core: SimulationCore) {
+  const housing = core.housingRelocation.snapshotState();
+  return {
+    population: core.population.population,
+    housed: housing.allocations.reduce((sum, item) => sum + item.residents, 0),
+    unplaced: housing.unplaced.reduce((sum, item) => sum + item.residents, 0),
+    allocations: housing.allocations.length,
+    cohorts: core.households.snapshot().cohorts.length,
+    people: core.households.people(),
+  };
+}
+
+function assertHousingTotalsMatch(
+  actual: ReturnType<typeof housingTotals>,
+  expected: ReturnType<typeof housingTotals>,
+  label: string,
+): void {
+  for (const key of ["population", "housed", "unplaced", "people"] as const) {
+    assert.ok(
+      Math.abs(actual[key] - expected[key]) <= 1e-6,
+      `${label}: ${key} ${actual[key]} should match ${expected[key]}`,
+    );
+  }
+}
+
+test("Save V6 through the current chain seeds housing and households at load, matching the native run and a V25 load at the same tick", () => {
+  const core = buildCity();
+  core.step(1200);
+  const native = housingTotals(core);
+  assert.ok(native.population > 0, "fixture has residents before the save");
+  assert.ok(native.housed > 0, "fixture has placed residents before the save");
+
+  // V6 predates housing placements and households, so nothing to restore:
+  // the V7 link seeds placements fresh from the saved population and the
+  // V20 link forms households from them, both during hydration. Totals are
+  // conserved; only the band/tenure split is the fresh seed placement.
+  const loadedFromV6 = hydrateCore(structuredClone(serializeCoreV6(core)));
+  const fromV6 = housingTotals(loadedFromV6);
+  assert.ok(fromV6.allocations > 0, "V6 load seeds placements at load, before any step");
+  assert.ok(fromV6.cohorts > 0, "V6 load forms household cohorts at load, before any step");
+  assertHousingTotalsMatch(fromV6, native, "V6 load");
+
+  const loadedFromV25 = hydrateCore(structuredClone(serializeCore(core)));
+  assertHousingTotalsMatch(housingTotals(loadedFromV25), native, "V25 load");
+
+  loadedFromV6.step(300);
+  loadedFromV25.step(300);
+  for (const [loaded, label] of [
+    [loadedFromV6, "V6 load"],
+    [loadedFromV25, "V25 load"],
+  ] as const) {
+    const totals = housingTotals(loaded);
+    assert.ok(
+      Math.abs(totals.housed + totals.unplaced - totals.population) <= 1e-6,
+      `${label}: housed plus unplaced accounts for the population after stepping`,
+    );
+    assert.ok(
+      Math.abs(totals.people - totals.housed) <= 1e-6,
+      `${label}: household people equal housed residents after stepping`,
+    );
+  }
+});
+
+test("the version-pinned V6 hydrator alone leaves housing uninitialized until the first tick sync", () => {
+  const core = buildCity();
+  core.step(1200);
+  assert.ok(core.population.population > 0, "fixture has residents before the save");
+
+  // hydrateCoreV6 is the V6 envelope reader, not the migration chain:
+  // V6 stored no housing state, and seeding placements is the V7 link's
+  // migration step. A core returned by the envelope reader alone therefore
+  // starts uninitialized (no placements, no cohorts, no people) and forms
+  // them on the first tick-time housing sync after load.
+  const loaded = hydrateCoreV6(structuredClone(serializeCoreV6(core)));
+  const atLoad = housingTotals(loaded);
+  assert.ok(atLoad.population > 0, "the saved population is restored");
+  assert.equal(atLoad.allocations, 0, "no placements are seeded by the envelope reader");
+  assert.equal(atLoad.cohorts, 0, "no cohorts are formed by the envelope reader");
+  assert.equal(atLoad.people, 0, "no people are derived before the first housing sync");
+
+  for (let i = 0; i < 100 && loaded.households.people() === 0; i++) loaded.step(1);
+  const afterSync = housingTotals(loaded);
+  assert.ok(afterSync.allocations > 0, "placements form on the first housing sync after load");
+  assert.ok(afterSync.people > 0, "households form with the placements");
+  assert.ok(
+    Math.abs(afterSync.housed + afterSync.unplaced - afterSync.population) <= 1e-6,
+    "housed plus unplaced accounts for the population once housing has synced",
+  );
+});
+
 test("Save V6 rejects freight routes referencing missing road edges", () => {
   const core = buildCity();
   advanceUntilFreight(core);
