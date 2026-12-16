@@ -118,7 +118,7 @@ Deterministic presentation scenes and interaction expectations. Visual checks re
 
 ### Performance
 
-Fixed deterministic scenarios that measure budgets separately from correctness assertions. Performance failures should not be disguised by weakening functional tests. The deterministic work-count budgets for 3R, 4R (the civic institution view cache) and 7R (the real-estate registry pass), with measured values and informational timing baselines, are recorded in `tests/kernel-performance-evidence.md`; none of them asserts wall-clock time.
+Fixed deterministic scenarios that measure budgets separately from correctness assertions. Performance failures should not be disguised by weakening functional tests. The deterministic work-count budgets for 3R, 4R (the civic institution view cache) and 7R (the real-estate registry pass), with measured values and informational timing baselines, are recorded in `tests/kernel-performance-evidence.md`; none of them asserts wall-clock time. The Phase 9.1 water-supply budget in the same file asserts exactly 1 road-component index build over 10 or 100 steady-state passes (2 after one road extension), with `snapshot()` between passes adding zero builds — per-pass cost is O(buildings + facilities) with no topology rebuilds.
 
 ### Architecture / repository policy
 
@@ -186,6 +186,38 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Transit operations panel
+
+`tests/presentation-contract.test.ts` covers the read-only Transit Operations board in the Transit dock:
+
+- `collectTransitOperations` mirrors the authoritative getters: per line, mode/enabled/stops from the network, fleet in service/ready/maintenance and mean condition, dispatched/missed/failed runs and boardings and fare revenue/operating cost (with derived net) from operations, on-time share and bunching from the fleet view, and waiting weight grouped from the passenger-queue snapshot (the line's three busiest stops, ties by stop id);
+- the network summary sums fare revenue and operating cost and names the worst (lowest-net) line, breaking ties by line id;
+- building the view-model and rendering `TransitOperationsPanel` never change the serialized core, including for a line that has never ticked — which is why the whole dock render path (`collectTransitPanelState`, `collectTransitOperations`, the line inspector and the transit overlay) reads through the non-creating `peekLineWithVehicles`/`peekLineViews` getters instead of the ensuring snapshot getters, and the test drives those exact entries for never-ticked and ticked lines;
+- the health hint names the most urgent problem first (too few stops, switched off, missed slots, failed runs, all units in maintenance, riders left behind, bunching, late arrivals, operating at a loss) and falls back to "running well", and a zero-fleet stepped line surfaces the missed-slots hint end to end.
+## Save V26 and water supply (Phase 9.1)
+
+`tests/core-city-loop.test.ts`, `tests/save-v9.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover the water-supply slice:
+
+- characterization pins today's legacy behaviour before the refactor: pro-rata shortfall (`served + unserved === demand`, every ratio equals the legacy float ratio), an orphaned facility (road demolished) producing 0 at ratio 0, and a building with no adjacent road at ratio 0; the legacy `UtilitySystem.evaluate` is untouched and the frozen V7 oracle stays byte-identical (legacy twin-core test);
+- the pass conserves integer units exactly (`storageBefore + production = drawn + storageAfter + spilled` per facility and in total) in surplus (storage stays full, excess spilled), deficit (storage drains, then steady state at production per pass), multi-facility zones (drawn in facility-id order) and orphan freeze (storage unchanged); largest-remainder apportionment sums exactly to the zone total with each building at or below demand; snapshot/restore rejects unknown, duplicate and non-water facility ids, a missing record for a placed facility, fractional/negative/over-capacity storage and non-array input atomically, and snapshot/facilityView reads are pure (they neither seed nor prune storage; only the pass syncs);
+- live wiring: a deficit city drains storage below capacity and `utilitySnapshot.water` equals the freshest pass while the legacy twin keeps legacy ratios; two seeded live cores step to deep-equal saves; `waterSupplyFacilityAt` returns the view only at water cells; the `water-supply-consistent` invariant throws on each corrupt shape (unknown/duplicate/missing record, storage bounds, non-conserving totals, delivered above demand, delivery with no supplying zone) and passes on a stepped live core;
+- a captured transaction checkpoint restores storage and `utilitySnapshot` exactly, and the first post-restore pass conserves against the restored storage;
+- Save V26 round-trips drained storage exactly (re-serialization deep-equal) and continues identically for 400 ticks after save/load; a city with no water facility carries `waterSupply.facilities: []`; a V25 save migrates to full storage and continues byte-identically on a surplus city, and a V25-labelled payload still carrying a forged `waterSupply` (including fractional storage) is stripped and ignored, including a surplus city whose facility fronts two road components beside an unconnected building, which stays tick-identical to the uninterrupted run over 2,000 ticks; forged V26 payloads — unknown, duplicate or non-water facility, missing facility record, fractional/negative/over-capacity storage, non-array `facilities`, non-object entry, missing field, wrong game version — fail the load whole, leave a pre-existing core untouched, and the valid save still loads afterwards;
+- the facility Inspector shows storage/production/delivered/zone lines for water facilities only, with concrete numbers — and, before the first pass after placement or load, labels flows "pending next pass" instead of zero flow lines — and inspection mutates nothing (serialized core deep-equal before/after); a captured checkpoint that rolls roads back to lower revisions still rebuilds the water component index (monotonic revision keys) and delivers against the restored roads;
+- the deterministic performance budget (no wall-clock assertions) pins exactly 1 component-index build over 10 and over 100 steady passes, exactly 2 after one road extension, and zero builds added by `snapshot()` between passes, recorded in `tests/kernel-performance-evidence.md`.
+## Save V25 and curb regulation
+
+`tests/transport2-network-store.test.ts`, `tests/save-v9.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover per-segment curb regulation:
+
+- derivation groups a building's frontage cells by effective regulation: one metered segment beside a free derived segment yields two curb facilities (`inv:curb:<building>#metered` priced 1.5 and `#none` free, same total capacity), a uniform override keeps the single historical aggregate facility, `no-parking` curb is excluded from legal parking so the destination falls back to its priced lot (and a reservation lands there), and permit pricing scales with the meter rate like the derived permit curb;
+- `ParkingAuthoritySystem` owns the overrides: snapshot omits them when none are set, set/clear validates the segment id and regulation enum without changing state on rejection, snapshot/restore round-trips, restore rejects non-array/null/unknown-regulation/duplicate/empty-segment/non-object entries atomically (prior snapshot byte-identical), and purge drops only vanished segments;
+- the live core facade (`setCurbRegulationAt`/`curbRegulationOverrideAt`, and the runtime pair beneath it) reprices only the targeted segment's destination through the existing parking model (a free curb segment drops a metered office's trip-end price to 0 and a reserve lands on the curb; a metered home segment raises its price), clearing with `null` restores the derived price, unknown regulations, non-road cells and arterial segments are rejected with `{ ok: false }` and a serialized-core-deep-equal no-change, overrides purge when the segment is demolished (runtime refresh and through the core's `bulldozeAt`), and two seeded cores given the same override step to deep-equal saves;
+- Save V25 round-trips custom overrides under `transportation3R.parking.curbRegulationOverrides` and continues identically for 400 ticks after save/load; with no overrides the field stays out of the save; a V24 save migrates to derived regulation and continues byte-identically (including a V24 save stripped of a custom override, which continues like an uninterrupted default core, and a V24-labelled payload still carrying the field, which is stripped and ignored — even when its regulation is forged);
+- forged V25 overrides — unknown, non-road or malformed segment, arterial segment, duplicate segment, unknown regulation, non-array/null/string field, non-object entry, empty segment id, wrong game version — fail the load whole, leave a pre-existing core untouched, and the valid save still loads afterwards;
+- the `transportation-3r-consistent` validator throws on each corrupt override shape (unknown segment, duplicate, unknown regulation, non-array field, non-object entry) and passes a valid override on a stepped live core;
+- a captured transaction checkpoint restores the captured overrides exactly after they are cleared, changed or added to;
+- the Inspector shows a set curb regulation line for road segments that carry one, shows nothing for segments using derived regulation, and the curb-regulation editor renders only for parking-legal road segments (default/free/metered/permit/no-parking/time-limited/loading, preselected from the current override) and edits only through the typed core command: a valid draft applies and round-trips the save, the empty draft and reset post `null` (no override stored, editor back to the default), and an unknown-regulation draft surfaces the core `reason` and changes nothing (serialized core deep-equal, previous regulation kept); arterial segments render no editor.
+
 ## Save V24 and signal timing
 
 `tests/transport2-turn-movements.test.ts`, `tests/transport2-network-store.test.ts`, `tests/save-v9.test.ts`, `tests/native-engine-bridge.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover per-junction signal timing:
@@ -211,6 +243,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - an incident without a roadway target keeps building-access dispatch;
 - the `crash-responders-consistent` validator rejects a job whose crash or service incident is missing, whose roadway disagrees with the crash record, a duplicate active job for one crash, a terminal job still referenced by an outbound/servicing vehicle, or a completed job referenced by any vehicle (a returning vehicle may still hold its cancelled/failed job, and a returning pair keeps the missing-crash/anchor exemptions only while no vehicle is actively serving it, but a crash record that is present is always compared);
 - in the live core the first assigned crash responder's destination is the crash anchor, never a building access node;
+- a live crash whose anchor is more than 6 cells from every occupied building (seed 33, tick 2095, nearest building 7 cells away) creates exactly one service incident and exactly one dispatch job for that crash id, both carrying the roadway target to the anchor node and anchored to the nearest occupied building at any distance, and the dispatch round-trips and continues identically after save/load — the carrier building's distance never drops a crash (3R audit F1); a second live test clears every building the tick before the same seeded crash generates, pinning the real no-carrier fallback in `dispatchCrashResponse` (no incident/job for the crash, exactly one additional failed police outcome recorded); `tests/service-incidents.test.ts` pins the unanswered-outcome recording (score impact, save/restore shape, 128 cap), the radius-free nearest-occupied lookup and its code-unit tie-break; `tests/save-v9.test.ts` pins forged `incidentOutcomes` rejection at load (empty/bogus-kind/non-boolean/negative or fractional ticks/null/over-cap entries) with genuine outcomes at the cap round-tripping;
 - a responder arriving at the roadway shortens the crash to arrival plus scene service time, with the exact seeded ticks pinned (dispatch 10, arrival 27, scene 17, crash end 44 against an unstopped 60, call completion 59);
 - demolishing the crash roadway after dispatch cancels the job, resolves its incident, ends the crash, and returns the vehicle home idle; demolishing the anchor cell settles the same cancellation synchronously in the `bulldozeAt` call itself, so an immediate save reloads; a pruned crash record cancels its live job at the next tick, and demolishing the roadway while the responder is servicing recalls it home; demolishing a road behind a *returning* responder (police and fire vehicles both covered) repairs its routes without cancelling the serviced job, so the immediate save reloads and continues identically, and demolishing the anchor road itself while returning likewise loads (the present crash record is still compared, only anchor presence is excused);
 - bulldozing a road under traffic, transit or freight settles the named vehicles in the bulldoze call itself, so an immediate save reloads and continues identically — the former known limitation (legacy `TrafficSystem` vehicles kept dead edge ids until the next tick, so saving in between failed with `invalid traffic edge reference`) is now closed for service, legacy traffic, surface transit and freight vehicles: `tests/traffic-simulation.test.ts` pins the queued-vehicle outcome equivalence with the next traffic step, the traversed-edge prune behind a moving vehicle, and both core save -> load -> continue continuations (demolished edge ahead of the vehicle, and demolished road already traversed behind it); `tests/transit-vehicles.test.ts` and `tests/transit-integration.test.ts` pin the transit equivalent (passenger requeue, traversed prune, failed-run counting, fleet-unit release, and the core continuation); `tests/economy-freight-vehicles.test.ts` and `tests/save-v6.test.ts` pin the freight equivalent (`needs-replan` for an edge demolished ahead, `failed` at the origin, traversed prune still delivering, and the core continuation with cargo cancelled and the order waiting);
@@ -242,14 +275,15 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - coming of age, retirement and children leaving home keep each home's headcount;
 - births and deaths happen in whole people, change household members by births less deaths, fit in their homes, and carry fractions;
 - housing takes births and deaths in place and rejects unknown placements or negative residents;
-- forged life-cycle snapshots are rejected.
+- forged life-cycle snapshots are rejected, including life-event totals (such as 10^15) beyond what the elapsed months could accrue, with the month tick inflated to loosen the bound, and per-household savings beyond what the settled months could accrue.
 
 `tests/economy-integration.test.ts` runs a live city for 4,100 ticks:
 
 - whole births and deaths happen, and households still match housing;
 - the panel shows life events;
-- Save V22 round-trips and continues identically;
-- V20 migration invents no events.
+- Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
+- V20 migration invents no events;
+- forged household saves (a cohort in a nonexistent building, tripled cohort weight, empty cohorts over housed residents, 10^15 births, and the same totals with the last month tick — and the clock tick too — inflated to loosen the bound) are rejected through `hydrateCore` with the live core untouched, while a genuine save taken after months of life cycle round-trips and continues identically.
 
 ## Save V20 and Phase 8 household acceptance
 
@@ -260,14 +294,47 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - leaving residents take a proportional share of every household, and arrivals blend savings;
 - households emptied by housing leave;
 - households short of money draw savings down, borrow, then repay;
-- snapshots round-trip and forged ones are rejected.
+- settling a month (`settleMonth`, via `settleHouseholds` on the live core) moves only registry savings/debt: the property-ledger snapshot and the treasury balance are unchanged (F7 — household money is registry-local shadow money, never posted);
+- snapshots round-trip and forged ones are rejected;
+- the pure household-housing validator passes matching state and rejects offsetting cross-building mismatches, empty cohorts over housed residents, cohorts referencing no placement, and housed-plus-unplaced disagreement with the population.
 
 `tests/economy-integration.test.ts` checks the live city:
 
 - households follow housing every tick, and the panel and inspector show them;
-- Save V20 round-trips and continues identically;
-- V19 migration forms households from the placed residents.
+- Save V24 (the current envelope, carrying the V20 households field) round-trips and continues identically;
+- V19 migration forms households from the placed residents;
+- the `households-match-housing` invariant validates households per building against placements, plus housed plus unplaced against the population, every 50 ticks on the live core;
+- immediately after an outside-tick housing mutation (bulldozing a residential building, executing a site assembly), a save still loads and continues identically, because the mutation reconciles households synchronously;
+- the Phase 8 performance budget (F6): deterministic wrapper counters over 1,000 ticks — reconcile calls passing the identity skip, the cohort ceiling (≤ 7 per placement key, ≤ 42 per building) and the cohort/placement sort input sizes — with no wall-clock assertion (see the Phase 8 section of `tests/kernel-performance-evidence.md`).
 
+`tests/save-v6.test.ts` characterizes the pre-household migration boundary:
+
+- a Save V6 loaded through the current chain (`hydrateCore`) seeds housing placements and household cohorts during hydration, before any step: population, housed, unplaced and people totals match both the uninterrupted run and a current-envelope load of the same city at the same tick, and stay conserved (housed plus unplaced equals the population, people equal housed residents) after further ticks. The band/tenure split is the fresh seed placement, because V6 stored no placements to restore;
+- the version-pinned `hydrateCoreV6` envelope reader alone leaves housing uninitialized — no placements, cohorts or derived people at load despite a restored population — and forms them on the first tick-time housing sync after load, since seeding is the V7 migration link's step, not the V6 reader's.
+
+## Phase 8 household travel demand acceptance
+
+`tests/trip-demand-conservation.test.ts` covers the derivation and generator:
+
+- the commute table equals workers per person from household membership;
+- type-level car ownership and reduced mobility reproduce the legacy band averages (55/85/95% car ownership over non-reduced travelers, 6% reduced mobility) exactly at each band's legacy mix, and stay in range for every band and type;
+- a legacy-mix home derives unit commute and shopping multipliers in every band, generates trips deep-equal to the no-demand generator, and splits travelers segment-for-segment like the legacy formula;
+- a senior-only home emits no commute trips and shops below the flat legacy rate, family and single homes commute more, the employed pool total is conserved, and senior segments carry less car access and more reduced mobility;
+- derivation is deterministic and cohort input order does not matter, with buildings ordered by code unit (matching registry snapshot order, locale-independent);
+- quantised segment shares sum to 1 within half a quantum per cohort; `MobilityScheduler` normalises by the actual total, so mode weights stay exact.
+
+`tests/city-foundation.test.ts` covers the registry revision and the live core:
+
+- `HouseholdRegistry.revision()` bumps only when cohort types/weights change (effective reconcile, life-cycle month, restore, life-cycle restore), never on identity-skipped or no-change reconciles or money settling, and is absent from the persisted snapshot;
+- demand follows households restored or reconciled alone with placements and life-cycle tick untouched (no stale cache), and checkpoint rollback restores demand with the city byte-identically;
+- live-core multipliers are exactly 1 from formation until the first life-cycle month runs on formed households (seeded sites, tick 1 through tick 49), then drift;
+- `travelDemandSnapshot()` covers exactly the housed people once households form;
+- repeated reads return the identical cached object and perform zero registry-snapshot derivations, and a refresh after the registry changes performs at most one (counter wrapper on the public registry snapshot);
+- derived demand is deep-equal after save/load, and further ticks continue identically.
+
+`tests/save-v6.test.ts` pins the accepted pre-V20 limitation: a V6 load forms households at the legacy mix (demand exactly legacy at formation) while the uninterrupted run has drifted, so the two diverge only through household-type-dependent travel; from a current-version save, continuation is identical with no mirror.
+
+The exact decision-weight pins in `tests/transport2-network-store.test.ts` (3R.6 meter-rate tests) and the final-balance pins in `tests/economy-integration.test.ts` (7R.6 completion) were re-derived for this slice: life-cycle drift moves homes away from the legacy mix over hundreds of ticks, so weights and balances shift slightly; their direction, conservation and zero-sum assertions are unchanged. The 3R.7 seeded-crash pin moved with them (tick 2095 → 1035): measured on the same fixture, decision weight first differs at tick 100 (9.984 merged vs 10.000 on main) and the en-route vehicle count first differs at tick 500 (10 vs 11), so the fleet-seeded crash generation lands earlier; the test's assertions are unchanged.
 ## Save V19 and 7R redevelopment acceptance
 
 `tests/economy-integration.test.ts` covers the sixth 7R slice:
@@ -314,7 +381,7 @@ Four existing live tests now allow for planning time before construction:
 - a full lender sends later loans elsewhere, and no lender exceeds its exposure;
 - a boom escalates hard costs and stretches only the finance schedule — the pro forma's `scheduleTicks` is `constructionTicks + delayTicks` and the finance project's completion is the commitment's completion tick plus `delayTicks`, while physical completion stays at the award's completion tick — crews run out and later awards are deferred, and crews free up at the finance completion tick;
 - projects settle as completed or cancelled in the tick their commitment is released or cancelled, repaying exactly their posted balances;
-- forged books are rejected;
+- forged books are rejected, including a snapshot whose overlapping projects exceed a contractor's crews at a start tick or whose summed loans exceed a lender's exposure limit, while disjoint projects admitted after earlier ones complete restore fine;
 - every live award has a pro forma, and the inspector and housing panel show the pipeline;
 - Save V17 round-trips and continues identically, V16 migrates without inventing pro formas, and the V7 oracle has no finance book.
 
@@ -335,7 +402,7 @@ Four existing live tests now allow for planning time before construction:
   - payments amortize the loan, and a loan is fully repaid at the end of its term;
   - departing owners pay off the newest loans;
   - the ledger stays at zero cents;
-- forged loans are rejected;
+- forged loans are rejected, including a payment below the first month's interest on principal, which would negative-amortize in service;
 - a live city finances or pays cash for every home sale, the inspector and housing panel show loans and owner costs, Save V16 round-trips and continues identically, and V15 migrates owners debt-free.
 
 ## Save V15 and 7R markets acceptance
@@ -370,15 +437,22 @@ Four existing live tests now allow for planning time before construction:
 - buyers choose suppliers by delivered cost, congestion can flip the choice to imports, and thin stock carries a risk premium;
 - founders enter the sector idle local skills fit best, and saturated markets score lower;
 - expansion is paid in cash and capped, contraction is floored, and the ledger stays balanced;
-- skilled labor never exceeds the workers of a skill or the jobs of a tier, overqualified workers fill jobs below their skill but never above it, workers beyond commuting range are not hired, and the V7 oracle keeps its single labor pool.
+- skilled labor never exceeds the workers of a skill or the jobs of a tier, overqualified workers fill jobs below their skill but never above it, workers beyond commuting range are not hired, and the V7 oracle keeps its single labor pool;
+- idle-by-skill counts workers in their own tier (the audit reproduction: 40 high-skill workers filling a retail firm's 10 jobs leave `{0, 0, 30}` idle, never negative, with employed + idle == supply per tier), and entrepreneurship decisions are unchanged where matching needed no substitution;
+- firm-account restore is atomic and rejects negative cash, fractional or negative counters and duplicate firms without committing anything, the account binding is enforced in both directions, and forged V24 saves (negative cash, missing account, `writtenOff = -1`, duplicated account) fail the load while genuine multi-thousand-tick cities hydrate strictly;
+- every firm closure path — eligible-building sync, building removal and lifecycle insolvency — winds the account up: account gone, debt written off, ledger still zero, and only firms that had opened count as closures; genuine play (paintZone on an occupied cell, bulldozing) reaches closure only through building removal, with the sync wind-up as a defensive fallback;
+- loads with no accounts policy never trip the binding: an empty ledger binds to forming/closed-only firms, the V7 oracle ticks with operating firms and no accounts, and its V7 save hydrates into a live core whose accounts open lazily at settlement;
+- the `economy-accounts-consistent` kernel invariant is registered on the live core only (every `ECONOMY_CADENCE.lifecycle` ticks, derived from that constant by test assertion, after that tick's settlement and production clearing) and passes a 3,000-tick genuine soak with a fresh clearing at every due tick, its pure validator rejects duplicated/missing/orphaned accounts, negative, fractional or non-finite cash, negative debt, an unbalanced ledger, a misfitting sector, capacity outside the 0.5×–2× band, filled jobs above capacity, and labor snapshots with employed above supply or filled above jobs, cross-checks a same-tick clearing's job tiers and filled total against the firms (exempting a stale clearing, which can legitimately lag outside-tick firm changes such as a bulldoze), and corrupting live account state faults the next due tick with rollback; its derived labor/supplier checkpoint capture is by reference (pinned by identity test, cost measured in `tests/kernel-performance-evidence.md`), not a per-tick sort/clone;
+- `tests/compound-mutation-rollback.test.ts` injects a failure into the first production cycle of a lifecycle tick (after settlement posted and the tick-500 labor clearing allocated) and requires the full current save, firm accounts, economy scheduler state, derived labor/supplier views and both RNG stream sets to roll back byte-identically, then continue identically to an uninterrupted twin; the checkpoint also restores the derived labor and supplier views exactly when restored directly;
+- the 6R performance budget in `tests/economy-integration.test.ts` counts deterministic work on a formation lifecycle tick and a settlement+dispatch lifecycle tick (labor allocations and their firm arguments, idle recomputations per forming firm, settlements, production cycles, candidate scorings and pathfinds per dispatch) through public-method wrappers; exact seed-77 counts are pinned with structural ceilings in firms, pools, gateways and dispatches, recorded in `tests/kernel-performance-evidence.md` — no wall-clock assertion.
 
 ## Save V12 and 5R acceptance
 
 Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
-saveVersion: 24
-gameVersion: 0.24.0-signal-timing
+saveVersion: 26
+gameVersion: 0.26.0-water-supply
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:
@@ -397,7 +471,18 @@ The 5R tests are in `tests/transit-integration.test.ts`. They cover these accept
 - competitive transit removes car trips and serves travelers without a car;
 - short trips walk, middle-length trips cycle, and reduced-mobility travelers neither cycle nor walk far;
 - a full vehicle leaves riders behind without losing their weight;
-- the live core prices money by income band and splits travelers by the bands housed at the origin.
+- the live core prices money by income band and splits travelers by the bands housed at the origin;
+- a save taken immediately after enabling, disabling or re-enabling a transit line round-trips and continues identically for 60 ticks, at every step of a toggle matrix (including toggles between the same ticks), in `tests/audit-hardening.test.ts`;
+- live toggles separated by ticks keep the dispatch ledger (dispatched and missed runs, `nextDispatchTick`, scheduled and missed fleet slots, running slot ticks) recorded from the unfixed build — the toggle-time reset changes no live outcome;
+- a legacy save whose transit ledger still names a stale dispatch tick loads unchanged, round-trips deep-equal, and continues materialising backlog slots exactly as restore did before the fix;
+- disabling a line freezes its parked fleet (audit F2), in reachable states only: an `awaiting_bay` unit of a disabled line keeps its worn condition, takes no bay and starts no maintenance while disabled (an enabled line's awaiting unit takes the bay instead), a unit already in maintenance finishes and returns at condition 100, lowering the disabled line's fleet limit retires surplus idle units newest-first (limit 0 frees all), and an enabled line short of depot storage evicts the oldest idle disabled-line unit for a city-depot slot instead of a contract unit; the `removeStop` auto-disable path keeps the fleet parked, and a save taken while disabled with a unit still in service round-trips and continues identically, with the released unit returning to the fleet;
+- the whole-city soak in `tests/audit-hardening.test.ts` saves and continues after every scripted mutation (including enabling the transit line, with no step before the checkpoint) and requires byte-identical saves across two seeded runs;
+- the `transit-consistent` kernel invariant is registered on the live core (every 10 ticks): a genuine busy city (moving vehicles with riders, in-service units, waiting queues, accrued fares at a constant fare) passes the pure validator, each forged relation (missing line/stop/depot/vehicle references, a duplicated cohort, a fare ledger above or below `boardings x fare`, a negative fare ledger, completed weight exceeding boarded weight, an over-capacity depot, reset unit/depot/vehicle id counters, a ready unit below dispatch condition, inconsistent schedule counters) throws, a long soak across a fare change and a save/load never trips it, a refund larger than a restored fare ledger does not drift the fare baseline (`tests/transit-vehicles.test.ts`), and a migrated save whose riders are onboard against a zeroed ledger completes them without tripping residual-relative conservation, in `tests/transit-integration.test.ts`;
+- V5 hydration binds every in-flight vehicle to a contract unit exactly once — including with three vehicles in flight under a forged ledger limit of one and a second line with no ledger entry — and the chained V12 migration binds none twice, in `tests/save-v5.test.ts`;
+- a failed tick with a live fleet (depot-backed line, vehicles moving with riders aboard, units in service, queues non-empty, fares accruing) rolls back the fleet, queues, vehicles, operations, mobility and fares byte-identically, with the wrapper proving the fleet changed during the failing tick, in `tests/compound-mutation-rollback.test.ts`;
+- the depot inspector (stored units/storage, maintenance bays, mean condition, lines served) and every 5R `collectTransitPanelState` field mirror the authoritative fleet/operations state, and the base operations snapshot carries no hard-coded active-vehicle count, in `tests/transit-presentation.test.ts`;
+- exact boundaries: a timetable slot one headway old departs late while one tick older misses; reduced-mobility walking stops between 4 and 5 cells and cycling between 40 and 41 cells; fabricated lower-only and upper-only housing origins produce the exact 55%/95% car-ownership shares (after the 6% reduced-mobility carve-out) and band money weights, in `tests/transit-integration.test.ts`;
+- the disabled-line fleet freeze never trips `transit-consistent`: soaks with lines repeatedly disabled/re-enabled, units retired by storage eviction and by fleet-limit lowering, and a save/load while disabled each run 60+ ticks past invariant cadence boundaries on the live core without a false trip, in `tests/transit-integration.test.ts`.
 
 ## Save V11 and 4R acceptance
 

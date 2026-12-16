@@ -4,15 +4,21 @@ import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { collectHudMetrics } from '../src/ui/Hud.ts';
 import {
+  applyCurbRegulationDraft,
   applySignalTimingDraft,
+  curbRegulationDraftAt,
   inspectCell,
+  renderCurbRegulationEditor,
   renderSignalTimingEditor,
+  resetCurbRegulationDraft,
   resetSignalTimingDraft,
   signalTimingDraftAt,
   type SignalTimingDraft,
 } from '../src/ui/Inspector.ts';
 import { mapTrafficOverlay, type TrafficOverlayMode } from '../src/rendering/TrafficOverlayLayer.ts';
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
+import { collectTransitOperations, collectTransitPanelState, TransitOperationsPanel, transitLineHint, type TransitOperationsLineView, type TransitOperationsView } from '../src/ui/TransitPanel.ts';
+import type { TransitPassengerCohort } from '../src/simulation/transit/PassengerQueueSystem.ts';
 
 function flatTerrain(width = 24, height = 14): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -62,6 +68,41 @@ test('cell inspector explains road and building state from authoritative systems
   assert.equal(inspected.kind, 'building');
   assert.ok(inspected.lines.some((line) => /power/i.test(line)));
   assert.ok(inspected.lines.some((line) => /water/i.test(line)));
+});
+
+test('cell inspector shows water facility storage and flows read-only', () => {
+  const core = managedCore();
+  const before = serializeCore(core);
+  const water = inspectCell(core, 9, 8);
+  assert.equal(water.kind, 'utility');
+  assert.ok(water.lines.some((line) => /storage/i.test(line) && line.includes('150')), water.lines.join('\n'));
+  assert.ok(water.lines.some((line) => /production/i.test(line)), water.lines.join('\n'));
+  assert.ok(water.lines.some((line) => /delivered/i.test(line)), water.lines.join('\n'));
+  assert.ok(water.lines.some((line) => /zone demand/i.test(line)), water.lines.join('\n'));
+
+  const power = inspectCell(core, 4, 8);
+  assert.equal(power.kind, 'utility');
+  assert.ok(!power.lines.some((line) => /storage/i.test(line)), power.lines.join('\n'));
+
+  assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
+});
+
+test('cell inspector labels water flows pending before the first pass and mutates nothing', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 300_000, seed: 73 });
+  core.buildRoad(Array.from({ length: 18 }, (_, i) => ({ x: i + 2, y: 7 })), 'collector');
+  assert.equal(core.placeUtility('water', 9, 8).ok, true);
+
+  const before = serializeCore(core);
+  const pending = inspectCell(core, 9, 8);
+  assert.equal(pending.kind, 'utility');
+  assert.ok(pending.lines.some((line) => /storage/i.test(line) && line.includes('150')), pending.lines.join('\n'));
+  assert.ok(pending.lines.some((line) => /pending next pass/i.test(line)), pending.lines.join('\n'));
+  assert.ok(!pending.lines.some((line) => /Delivered: 0/.test(line)), pending.lines.join('\n'));
+  assert.deepEqual(serializeCore(core), before, 'inspection and snapshot reads mutate nothing');
+
+  const restored = hydrateCore(structuredClone(serializeCore(core)));
+  const afterLoad = inspectCell(restored, 9, 8);
+  assert.ok(afterLoad.lines.some((line) => /pending next pass/i.test(line)), afterLoad.lines.join('\n'));
 });
 
 test('cell inspector shows effective signal timing without mutating', () => {
@@ -190,6 +231,69 @@ test('inspector signal-timing editor edits through the typed core command only',
   assert.equal(renderSignalTimingEditor(core, 7, 6), '', 'editor disappears for stop control');
 });
 
+test('inspector curb-regulation editor edits through the typed core command only', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
+  core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
+
+  assert.equal(curbRegulationDraftAt(core, 1, 1), null, 'non-road cell has no curb draft');
+  assert.equal(renderCurbRegulationEditor(core, 1, 1), '', 'non-road cell renders no editor');
+  assert.equal(curbRegulationDraftAt(core, 3, 6), '', 'a fresh segment drafts the derived default');
+  assert.equal(core.curbRegulationOverrideAt(3, 6), null);
+
+  const editor = renderCurbRegulationEditor(core, 3, 6);
+  assert.ok(editor.includes('data-testid="curb-regulation-editor"'), 'editor renders for a curb segment');
+  assert.ok(editor.includes('data-curb-regulation-field="regulation"'), 'editor binds the regulation select');
+  assert.ok(editor.includes('data-testid="curb-regulation-select"'), 'editor exposes the select');
+  for (const value of ['', 'none', 'metered', 'permit', 'no-parking', 'time-limited', 'loading'])
+    assert.ok(editor.includes(`value="${value}"`), `editor offers regulation "${value}"`);
+  assert.ok(editor.includes('value="" selected'), 'editor preselects the derived default');
+  assert.ok(editor.includes('data-testid="curb-regulation-apply"'));
+  assert.ok(editor.includes('data-testid="curb-regulation-reset"'));
+  assert.equal(
+    inspectCell(core, 3, 6).lines.some((line) => line.startsWith('Curb parking:')),
+    false,
+    'no override means no curb line in the road inspection',
+  );
+
+  assert.deepEqual(applyCurbRegulationDraft(core, 3, 6, 'metered'), { ok: true });
+  assert.equal(core.curbRegulationOverrideAt(3, 6), 'metered');
+  assert.equal(curbRegulationDraftAt(core, 3, 6), 'metered');
+  assert.ok(renderCurbRegulationEditor(core, 3, 6).includes('value="metered" selected'), 'editor shows the set regulation');
+  assert.ok(
+    inspectCell(core, 3, 6).lines.some((line) => line.startsWith('Curb parking: metered')),
+    'inspector line reflects the set regulation',
+  );
+
+  const restored = hydrateCore(structuredClone(serializeCore(core)));
+  assert.equal(restored.curbRegulationOverrideAt(3, 6), 'metered', 'edited regulation round-trips the save');
+  assert.equal(curbRegulationDraftAt(restored, 3, 6), 'metered');
+
+  const before = serializeCore(core);
+  const invalid = applyCurbRegulationDraft(core, 3, 6, 'sometimes');
+  assert.equal(invalid.ok, false, 'an unknown regulation is rejected');
+  assert.match(invalid.reason ?? '', /unknown curb regulation/, 'the core reason surfaces');
+  assert.deepEqual(serializeCore(core), before, 'a rejected edit changes nothing');
+  assert.equal(curbRegulationDraftAt(core, 3, 6), 'metered', 'rejected edits keep the previous regulation');
+
+  // The empty draft posts null: applying "Default" clears the override.
+  assert.deepEqual(applyCurbRegulationDraft(core, 3, 6, ''), { ok: true });
+  assert.equal(core.curbRegulationOverrideAt(3, 6), null);
+  assert.deepEqual(applyCurbRegulationDraft(core, 3, 6, 'permit'), { ok: true });
+  assert.deepEqual(resetCurbRegulationDraft(core, 3, 6), { ok: true });
+  assert.equal(core.curbRegulationOverrideAt(3, 6), null, 'reset posts null, so no override is stored');
+  assert.equal(
+    serializeCore(core).transportation3R.parking.curbRegulationOverrides,
+    undefined,
+    'reset leaves no override in the save',
+  );
+  assert.ok(renderCurbRegulationEditor(core, 3, 6).includes('value="" selected'), 'editor shows the default again');
+
+  const arterial = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
+  arterial.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'arterial');
+  assert.equal(curbRegulationDraftAt(arterial, 3, 6), null, 'arterial segment has no curb draft');
+  assert.equal(renderCurbRegulationEditor(arterial, 3, 6), '', 'arterial segment renders no editor');
+});
+
 test('traffic overlay mapping is deterministic and mode-specific', () => {
   const core = managedCore();
   const modes: TrafficOverlayMode[] = ['congestion', 'speed', 'volume', 'bottlenecks'];
@@ -203,6 +307,283 @@ test('traffic overlay mapping is deterministic and mode-specific', () => {
 });
 
 import { ToolController } from '../src/ui/ToolController.ts';
+
+function transitOperationsCore(options: { headwayTicks?: number; fleetLimit?: number; enabled?: boolean } = {}): { core: SimulationCore; lineId: string; stopA: string; stopB: string; stopC: string } {
+  const core = new SimulationCore({ terrain: flatTerrain(20, 10), startingFunds: 1_000_000, seed: 501 });
+  assert.equal(core.buildRoad(Array.from({ length: 16 }, (_, i) => ({ x: i + 2, y: 5 })), 'collector').ok, true);
+  const stopA = core.transit.placeStop('surface_stop', 3, 4, core.treasury).id!;
+  const stopB = core.transit.placeStop('surface_stop', 9, 4, core.treasury).id!;
+  const stopC = core.transit.placeStop('surface_stop', 15, 4, core.treasury).id!;
+  assert.ok(stopA && stopB && stopC, 'all three stops placed');
+  const lineId = core.transit.createLine('bus', 'Crosstown');
+  assert.equal(core.transit.setLineStops(lineId, [stopA, stopB, stopC]).ok, true);
+  core.transit.setHeadway(lineId, options.headwayTicks ?? 30);
+  core.transit.setFare(lineId, 2);
+  if (options.enabled ?? true) assert.equal(core.transit.setEnabled(lineId, true), true);
+  core.mobility.operations.setFleetLimit(lineId, options.fleetLimit ?? 2);
+  return { core, lineId, stopA, stopB, stopC };
+}
+
+test('transit operations view-model mirrors authoritative operations, fleet and queues', () => {
+  const { core, lineId, stopA, stopC } = transitOperationsCore();
+  core.step(300);
+
+  const waitingAt = (id: string, cohort: TransitPassengerCohort): void => {
+    assert.equal(core.mobility.passengers.enqueue(cohort.boardingStopId, lineId, cohort.directionKey, cohort), true, `enqueue at ${id}`);
+  };
+  waitingAt(stopA, Object.freeze({
+    id: 'operations-passenger:1', personTripId: 'operations-trip:1', travelerWeight: 25,
+    lineId, directionKey: 'forward', boardingStopId: stopA, alightingStopId: stopC,
+    destinationRoadNodeId: 'n:15,5', enqueuedTick: core.clock.tick, transferLegs: Object.freeze([]),
+  }));
+  waitingAt(stopC, Object.freeze({
+    id: 'operations-passenger:2', personTripId: 'operations-trip:2', travelerWeight: 10,
+    lineId, directionKey: 'backward', boardingStopId: stopC, alightingStopId: stopA,
+    destinationRoadNodeId: 'n:3,5', enqueuedTick: core.clock.tick, transferLegs: Object.freeze([]),
+  }));
+
+  const operations = core.mobility.operations.snapshotLineWithVehicles(lineId, core.mobility.vehicles);
+  const fleet = core.transitFleet.lineView(lineId);
+  const network = core.transit.getLine(lineId)!;
+  const view = collectTransitOperations(core);
+
+  assert.equal(view.lines.length, 1);
+  const line = view.lines[0]!;
+  assert.equal(line.lineId, lineId);
+  assert.equal(line.name, network.name);
+  assert.equal(line.mode, network.mode);
+  assert.equal(line.enabled, network.enabled);
+  assert.equal(line.stopCount, network.stopIds.length);
+  assert.equal(line.fleetInService, fleet.inService);
+  assert.equal(line.fleetReady, fleet.ready);
+  assert.equal(line.fleetInMaintenance, fleet.inMaintenance);
+  assert.equal(line.fleetCondition, fleet.meanCondition);
+  assert.equal(line.fleetUnits, fleet.units);
+  assert.equal(line.fleetLimit, operations.fleetLimit);
+  assert.equal(line.activeVehicles, operations.activeVehicles);
+  assert.equal(line.dispatchedRuns, operations.dispatchedRuns);
+  assert.equal(line.missedRuns, operations.missedRuns);
+  assert.equal(line.failedRuns, operations.failedRuns);
+  assert.equal(line.onTimeShare, fleet.onTimeShare);
+  assert.equal(line.bunchedArrivals, fleet.bunchedArrivals);
+  assert.equal(line.boardings, operations.boardings);
+  assert.equal(line.fareRevenue, operations.fareRevenue);
+  assert.equal(line.operatingCost, operations.operatingCost);
+  assert.equal(line.net, operations.fareRevenue - operations.operatingCost);
+  assert.ok(operations.dispatchedRuns > 0, 'fixture line dispatched runs while ticking');
+
+  const expectedWaiting = new Map<string, number>();
+  for (const queue of core.mobility.passengers.snapshot().queues) {
+    if (queue.lineId !== lineId) continue;
+    expectedWaiting.set(queue.stopId, (expectedWaiting.get(queue.stopId) ?? 0) + queue.cohorts.reduce((sum, cohort) => sum + cohort.travelerWeight, 0));
+  }
+  const expectedTop = [...expectedWaiting.entries()]
+    .filter(([, weight]) => weight > 0)
+    .map(([stopId, waitingWeight]) => ({ stopId, waitingWeight }))
+    .sort((a, b) => b.waitingWeight - a.waitingWeight || a.stopId.localeCompare(b.stopId))
+    .slice(0, 3);
+  assert.deepEqual(line.waiting, expectedTop);
+  assert.ok(line.waiting.length > 0, 'enqueued riders are reported as waiting');
+  assert.ok(line.hint.length > 0, 'every line carries a plain-language hint');
+
+  assert.equal(view.network.lineCount, 1);
+  assert.equal(view.network.totalFareRevenue, operations.fareRevenue);
+  assert.equal(view.network.totalOperatingCost, operations.operatingCost);
+  assert.equal(view.network.totalNet, line.net);
+  assert.equal(view.network.worstLineId, lineId);
+  assert.equal(view.network.worstLineName, network.name);
+  assert.equal(view.network.worstLineNet, line.net);
+
+  const html = new TransitOperationsPanel().render(view);
+  assert.ok(html.includes('Crosstown'), 'panel names the line');
+  assert.ok(html.includes(`${operations.dispatchedRuns} dispatched`), 'panel reports dispatched runs');
+  assert.ok(html.includes(line.hint), 'panel shows the health hint');
+});
+
+test('transit operations panel never mutates the serialized core, even for a line that has never ticked', () => {
+  const { core, lineId } = transitOperationsCore({ enabled: false });
+
+  const before = serializeCore(core);
+  const view = collectTransitOperations(core);
+  const html = new TransitOperationsPanel().render(view);
+  assert.deepEqual(serializeCore(core), before, 'building and rendering the panel changes nothing');
+
+  const line = view.lines[0]!;
+  assert.equal(line.enabled, false);
+  assert.equal(line.hint, 'line is switched off');
+  assert.equal(line.fleetInService, 0);
+  assert.equal(line.fleetReady, 0);
+  assert.equal(line.fleetInMaintenance, 0);
+  assert.equal(line.dispatchedRuns, 0);
+  assert.equal(line.missedRuns, 0);
+  assert.equal(line.failedRuns, 0);
+  assert.equal(line.boardings, 0);
+  assert.equal(line.net, 0);
+  assert.equal(view.network.worstLineId, lineId);
+  assert.equal(view.network.worstLineNet, 0);
+  assert.ok(html.includes('line is switched off'));
+
+  // Authoritative getters agree with the peeked defaults (asserted after the
+  // no-mutation captures above, because the ensuring getters may create rows).
+  const operations = core.mobility.operations.snapshotLineWithVehicles(lineId, core.mobility.vehicles);
+  const fleet = core.transitFleet.lineView(lineId);
+  assert.equal(line.fareRevenue, operations.fareRevenue);
+  assert.equal(line.operatingCost, operations.operatingCost);
+  assert.equal(line.onTimeShare, fleet.onTimeShare);
+  assert.equal(line.fleetCondition, fleet.meanCondition);
+});
+
+test('transit operations hint calls out missed slots when no unit can run', () => {
+  const { core, lineId } = transitOperationsCore({ headwayTicks: 20, fleetLimit: 0 });
+  core.step(120);
+
+  const operations = core.mobility.operations.snapshotLine(lineId);
+  assert.ok(operations.missedRuns > 0, 'slots expired unserved with a zero fleet limit');
+  const view = collectTransitOperations(core);
+  assert.equal(view.lines[0]!.missedRuns, operations.missedRuns);
+  assert.equal(view.lines[0]!.hint, 'missed slots: add vehicles');
+  assert.ok(new TransitOperationsPanel().render(view).includes('missed slots: add vehicles'));
+});
+
+test('transit operations network summary breaks worst-line ties by line id', () => {
+  const { core, lineId } = transitOperationsCore({ enabled: false });
+  const secondId = core.transit.createLine('bus', 'Second');
+  assert.ok(secondId > lineId, 'second line sorts after the first');
+
+  const view = collectTransitOperations(core);
+  assert.equal(view.network.lineCount, 2);
+  assert.equal(view.network.totalNet, 0);
+  assert.equal(view.network.worstLineId, lineId, 'equal nets keep the earliest line id');
+  assert.equal(view.network.worstLineName, 'Crosstown');
+});
+
+test('transit line hint names the most urgent problem first', () => {
+  const healthy = {
+    enabled: true, stopCount: 3, missedRuns: 0, unitShortfall: 0, failedRuns: 0,
+    fleetReady: 2, fleetInService: 1, fleetInMaintenance: 0, leftBehindWeight: 0,
+    bunchedArrivals: 0, onTimeShare: 1, net: 10, dispatchedRuns: 5,
+  } as const;
+  assert.equal(transitLineHint(healthy), 'running well');
+  assert.equal(transitLineHint({ ...healthy, stopCount: 1 }), 'needs at least two stops to run');
+  assert.equal(transitLineHint({ ...healthy, enabled: false, missedRuns: 3 }), 'line is switched off');
+  assert.equal(transitLineHint({ ...healthy, missedRuns: 3, failedRuns: 2 }), 'missed slots: add vehicles');
+  assert.equal(transitLineHint({ ...healthy, unitShortfall: 1 }), 'missed slots: add vehicles');
+  assert.equal(transitLineHint({ ...healthy, failedRuns: 2 }), 'failed runs: check the route for closed roads');
+  assert.equal(transitLineHint({ ...healthy, fleetReady: 0, fleetInService: 0, fleetInMaintenance: 2 }), 'all units in maintenance: wait for repairs or add vehicles');
+  assert.equal(transitLineHint({ ...healthy, leftBehindWeight: 4 }), 'riders left behind: add capacity or shorten the headway');
+  assert.equal(transitLineHint({ ...healthy, bunchedArrivals: 2 }), 'bunched arrivals: space the vehicles out');
+  assert.equal(transitLineHint({ ...healthy, onTimeShare: 0.5 }), 'late arrivals: check for congestion on the route');
+  assert.equal(transitLineHint({ ...healthy, net: -5 }), 'operating at a loss: raise the fare or carry more riders');
+});
+
+test('rendering the whole transit dock never mutates serialized state', () => {
+  // The exact read entries GameApp's transit dock rendering calls, in order:
+  // renderTransitStatus collects the panel state, then the operations board.
+  const renderTransitDock = (core: SimulationCore): string => {
+    const panelState = collectTransitPanelState(core);
+    assert.ok(panelState.lines.length > 0, 'dock render sees the line');
+    return new TransitOperationsPanel().render(collectTransitOperations(core));
+  };
+
+  const fresh = new SimulationCore({ terrain: flatTerrain(20, 10), startingFunds: 1_000_000, seed: 501 });
+  assert.equal(fresh.buildRoad(Array.from({ length: 16 }, (_, i) => ({ x: i + 2, y: 5 })), 'collector').ok, true);
+  const stopA = fresh.transit.placeStop('surface_stop', 3, 4, fresh.treasury).id!;
+  const stopB = fresh.transit.placeStop('surface_stop', 15, 4, fresh.treasury).id!;
+  const freshLineId = fresh.transit.createLine('bus', 'Crosstown');
+  assert.equal(fresh.transit.setLineStops(freshLineId, [stopA, stopB]).ok, true);
+  assert.equal(fresh.transit.setEnabled(freshLineId, true), true);
+
+  const freshBefore = serializeCore(fresh);
+  const freshHtml = renderTransitDock(fresh);
+  assert.deepEqual(serializeCore(fresh), freshBefore, 'never-ticked line: dock render creates no ledger or schedule rows');
+  assert.ok(freshHtml.includes('Crosstown'), 'dock render shows the never-ticked line');
+  assert.ok(freshHtml.includes('no fleet'), 'an empty fleet renders as no fleet, not 100% condition');
+  assert.ok(!freshHtml.includes('100% condition'));
+
+  const { core, lineId } = transitOperationsCore();
+  core.step(120);
+  const tickedBefore = serializeCore(core);
+  const tickedHtml = renderTransitDock(core);
+  assert.deepEqual(serializeCore(core), tickedBefore, 'ticked line: dock render changes nothing');
+  assert.ok(tickedHtml.includes('Crosstown'));
+  assert.ok(lineId.length > 0);
+});
+
+test('peek transit getters equal the ensuring getters for absent and present rows', () => {
+  const assertEquivalent = (core: SimulationCore, lineId: string): void => {
+    const peekOperations = core.mobility.operations.peekLineWithVehicles(lineId, core.mobility.vehicles);
+    const peekFleet = core.transitFleet.peekLineView(lineId);
+    const operations = core.mobility.operations.snapshotLineWithVehicles(lineId, core.mobility.vehicles);
+    const fleet = core.transitFleet.lineView(lineId);
+    assert.deepEqual(peekOperations, operations);
+    assert.deepEqual(peekFleet, fleet);
+    assert.equal(peekOperations.fleetLimit, operations.fleetLimit);
+    assert.equal(peekOperations.activeVehicles, operations.activeVehicles);
+    assert.equal(peekFleet.shortfall, fleet.shortfall);
+    assert.equal(peekFleet.leftBehindWeight, fleet.leftBehindWeight);
+    assert.equal(peekFleet.units, fleet.units);
+  };
+
+  const absent = new SimulationCore({ terrain: flatTerrain(20, 10), startingFunds: 1_000_000, seed: 501 });
+  assert.equal(absent.buildRoad(Array.from({ length: 16 }, (_, i) => ({ x: i + 2, y: 5 })), 'collector').ok, true);
+  const stopA = absent.transit.placeStop('surface_stop', 3, 4, absent.treasury).id!;
+  const stopB = absent.transit.placeStop('surface_stop', 15, 4, absent.treasury).id!;
+  const absentLineId = absent.transit.createLine('bus', 'Dormant');
+  assert.equal(absent.transit.setLineStops(absentLineId, [stopA, stopB]).ok, true);
+  assertEquivalent(absent, absentLineId);
+
+  const { core, lineId } = transitOperationsCore();
+  core.step(120);
+  assertEquivalent(core, lineId);
+});
+
+test('transit operations net is fare minus cost on a hand-computed ledger', () => {
+  const { core, lineId } = transitOperationsCore({ enabled: false });
+  core.mobility.operations.restoreState({
+    lines: [Object.freeze({
+      lineId, fleetLimit: 3, nextDispatchTick: 0, dispatchedRuns: 4, missedRuns: 1, failedRuns: 0,
+      boardings: 15, completedPassengerWeight: 15, fareRevenue: 30, delayTicks: 0, vehicleTicks: 10, operatingCost: 12,
+    })],
+  });
+
+  const view = collectTransitOperations(core);
+  const line = view.lines[0]!;
+  assert.equal(line.fareRevenue, 30);
+  assert.equal(line.operatingCost, 12);
+  assert.equal(line.net, 18, 'hand-computed: 30 fare - 12 cost = 18 net');
+  assert.equal(line.boardings, 15);
+  assert.equal(line.dispatchedRuns, 4);
+  assert.equal(line.missedRuns, 1);
+  assert.equal(line.fleetLimit, 3);
+  assert.equal(line.activeVehicles, 0);
+  assert.equal(view.network.totalNet, 18);
+  assert.equal(view.network.worstLineNet, 18);
+});
+
+test('transit operations panel marks empty fleet and non-finite numbers instead of inventing values', () => {
+  const baseLine: TransitOperationsLineView = Object.freeze({
+    lineId: 'transit-line:1', name: 'Crosstown', mode: 'bus', enabled: true, stopCount: 3,
+    fleetInService: 0, fleetReady: 0, fleetInMaintenance: 0, fleetCondition: 100, fleetUnits: 0,
+    fleetLimit: 0, activeVehicles: 0, unitShortfall: 0,
+    dispatchedRuns: 0, missedRuns: 0, failedRuns: 0, onTimeShare: 1, bunchedArrivals: 0,
+    leftBehindWeight: 0, boardings: Number.NaN, fareRevenue: Number.POSITIVE_INFINITY,
+    operatingCost: 12, net: Number.NaN, waiting: Object.freeze([]), hint: 'running well',
+  });
+  const view: TransitOperationsView = Object.freeze({
+    lines: Object.freeze([baseLine]),
+    network: Object.freeze({
+      lineCount: 1, totalFareRevenue: Number.NaN, totalOperatingCost: 12, totalNet: Number.POSITIVE_INFINITY,
+      worstLineId: baseLine.lineId, worstLineName: baseLine.name, worstLineNet: Number.NaN,
+    }),
+  });
+
+  const html = new TransitOperationsPanel().render(view);
+  assert.ok(html.includes('no fleet'), 'empty fleet renders as no fleet');
+  assert.ok(!html.includes('100% condition'), 'the no-units meanCondition default never reaches the panel');
+  assert.ok(html.includes('—'), 'non-finite numbers render a visible marker');
+  assert.ok(!html.includes('NaN'), 'panel never prints NaN');
+  assert.ok(!html.includes('Infinity'), 'panel never prints Infinity');
+});
 
 test('tool controller routes player mutations through SimulationCore and bulldoze refreshes city geometry', () => {
   const core = new SimulationCore({ terrain: flatTerrain(12, 10), startingFunds: 100_000, seed: 9 });

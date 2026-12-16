@@ -30,7 +30,10 @@ add_library(civic_engine STATIC
   engine/src/cadastre/CadastreProjection.cpp
   engine/src/buildings/BuildingsProjection.cpp
   engine/src/transportation/TransportationProjection.cpp
+  engine/src/households/HouseholdsProjection.cpp
   engine/src/population/PopulationProjection.cpp
+  engine/src/propertymarkets/PropertyMarketsProjection.cpp
+  engine/src/realestate/RealEstateProjection.cpp
   engine/src/economy/EconomyProjection.cpp
   engine/src/services/ServicesProjection.cpp
   engine/src/persistence/SaveV9.cpp
@@ -56,7 +59,10 @@ if(CIVIC_BUILD_TESTS)
     tests/parity/CadastreProjectionTests.cpp
     tests/parity/BuildingsProjectionTests.cpp
     tests/parity/TransportationProjectionTests.cpp
+    tests/parity/HouseholdsProjectionTests.cpp
     tests/parity/PopulationProjectionTests.cpp
+    tests/parity/PropertyMarketsProjectionTests.cpp
+    tests/parity/RealEstateProjectionTests.cpp
     tests/parity/EconomyProjectionTests.cpp
     tests/parity/ServicesProjectionTests.cpp
   )
@@ -64,7 +70,10 @@ if(CIVIC_BUILD_TESTS)
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_CADASTRE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-cadastre")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_BUILDINGS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-buildings")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_TRANSPORTATION_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-transportation")
+  target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_HOUSEHOLDS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-households")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_POPULATION_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-population")
+  target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_PROPERTYMARKETS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-propertymarkets")
+  target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_REALESTATE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-realestate")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_ECONOMY_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-economy")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_SERVICES_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-services")
   target_link_libraries(civic_engine_tests PRIVATE civic_engine GTest::gtest_main ${CIVIC_JSON_TARGET})

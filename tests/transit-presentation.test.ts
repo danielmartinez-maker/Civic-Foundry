@@ -134,6 +134,51 @@ test('transit player commands wire stop placement and line configuration to auth
   assert.equal(core.mobility.operations.snapshotLine(lineId).fleetLimit, 3);
 });
 
+test('5R depot inspector and panel expose fleet, timetable, and shortfall state', () => {
+  const { core, lineId } = transitCore();
+  assert.ok(core.placeTransitDepot('bus_depot', 8, 6).ok, 'fixture: depot placed with road frontage');
+  const depot = core.transitFleet.getDepotAt(8, 6);
+  assert.ok(depot, 'fixture: depot is placed at the inspected cell');
+  let stored = false;
+  for (let waited = 0; waited < 600 && !stored; waited++) {
+    core.step(1);
+    stored = (core.transitFleet.depotView(depot.id)?.units ?? 0) > 0;
+  }
+  assert.ok(stored, 'fixture: a fleet unit has rehoused to the depot');
+
+  const inspection = inspectCell(core, 8, 6);
+  assert.equal(inspection.kind, 'transit-depot');
+  assert.equal(inspection.title, 'Bus Depot');
+  const view = core.transitFleet.depotView(depot.id);
+  assert.ok(view, 'fixture: the depot has a fleet view');
+  assert.ok(inspection.lines.includes(`Stored units: ${view.units}/${view.storage}`), 'depot inspector shows stored units against storage');
+  assert.ok(inspection.lines.includes(`Maintenance bays: ${view.inMaintenance}/${view.maintenanceBays} busy`), 'depot inspector shows maintenance bays');
+  assert.ok(inspection.lines.some((line) => line.startsWith('Mean fleet condition: ')), 'depot inspector shows mean fleet condition');
+  assert.ok(inspection.lines.includes('Lines served: Crosstown'), 'depot inspector names the lines its units serve');
+
+  const state = collectTransitPanelState(core);
+  const line = state.lines[0];
+  assert.ok(line, 'fixture: the panel has the line');
+  const fleetView = core.transitFleet.lineView(lineId);
+  const operations = core.mobility.operations.snapshotLineWithVehicles(lineId, core.mobility.vehicles);
+  assert.equal(line.units, fleetView.units, 'panel mirrors owned units');
+  assert.equal(line.contractUnits, fleetView.contractUnits, 'panel mirrors contract units');
+  assert.equal(line.unitsInMaintenance, fleetView.inMaintenance, 'panel mirrors units in maintenance');
+  assert.equal(line.unitShortfall, fleetView.shortfall, 'panel mirrors the unit shortfall');
+  assert.equal(line.onTimeShare, fleetView.onTimeShare, 'panel mirrors on-time share');
+  assert.equal(line.lateDepartures, fleetView.lateDepartures, 'panel mirrors late departures');
+  assert.equal(line.missedSlots, fleetView.missedSlots, 'panel mirrors missed slots');
+  assert.equal(line.bunchedArrivals, fleetView.bunchedArrivals, 'panel mirrors bunched arrivals');
+  assert.equal(line.leftBehindWeight, fleetView.leftBehindWeight, 'panel mirrors riders left behind');
+  assert.equal(line.activeVehicles, operations.activeVehicles, 'panel mirrors active vehicles');
+  assert.equal(line.ridership, operations.completedPassengerWeight, 'panel mirrors completed ridership');
+  assert.equal(state.activeModeShare, core.mobilitySnapshot.activeModeShare, 'panel mirrors the active-mode share');
+
+  const base = core.mobility.operations.snapshotLine(lineId);
+  assert.equal('activeVehicles' in base, false, 'the base operations snapshot does not invent an active-vehicle count');
+  assert.equal(operations.activeVehicles, core.mobility.vehicles.activeCount(lineId), 'the vehicle-aware snapshot counts live vehicles');
+});
+
 test('transit vehicle render position derives from authoritative stop/route progress', () => {
   const { core, lineId, stopA } = transitCore();
   const vehicleId = core.mobility.vehicles.dispatchRun(core.transit.getLine(lineId)!, 0)!;

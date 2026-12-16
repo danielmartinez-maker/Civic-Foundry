@@ -6,10 +6,16 @@ import type { ServiceVehicleSystem } from "../simulation/services/ServiceVehicle
 import type { ServiceDispatchSystem } from "../simulation/services/ServiceDispatchSystem.ts";
 import type { FirmAccountsSystem } from "../simulation/economy/EconomyScheduler.ts";
 import type {
+  RealEstateRegistry,
+  PropertyMarketSystem,
+  PropertyMarkets,
+} from "../simulation/development/PropertyMarketSystem.ts";
+import type {
   HouseholdRegistry,
   PopulationSystem,
 } from "../simulation/population/PopulationSystem.ts";
 import type { Transportation3RRuntime } from "../simulation/transportation/TransportNetworkStore.ts";
+import type { SimulationCore } from "../simulation/core/SimulationCore.ts";
 import {
   NativeEngineBridge,
   nativeShadowEnabledFromGlobal,
@@ -38,6 +44,18 @@ export type ShadowSimulationSession = Readonly<{
   dispose: () => void;
 }>;
 
+export type ProjectionDomain =
+  | "world"
+  | "cadastre"
+  | "buildings"
+  | "transportation"
+  | "households"
+  | "population"
+  | "economy"
+  | "realestate"
+  | "propertymarkets"
+  | "services";
+
 export class ShadowSimulationRunner {
   private readonly reference: ShadowReferenceRuntime;
   private readonly native: NativeEngineBridge;
@@ -55,6 +73,97 @@ export class ShadowSimulationRunner {
   step(ticks = 1): void {
     this.native.step(ticks);
     this.reference.step(ticks);
+  }
+
+  loadReferenceProjections(
+    core: SimulationCore,
+    domains: readonly ProjectionDomain[],
+  ): void {
+    for (const domain of domains) {
+      let input: unknown;
+      switch (domain) {
+        case "world":
+          input = core.world.snapshotAuthoritative();
+          break;
+        case "cadastre": {
+          const snapshot = core.cadastre.snapshot();
+          input = {
+            ...snapshot,
+            parcels: snapshot.parcels.map((parcel) => ({
+              ...parcel,
+              boundary: core.cadastre.parcelPolygon(parcel.id),
+            })),
+          };
+          break;
+        }
+        case "buildings":
+          input = core.buildings.listV2();
+          break;
+        case "transportation": {
+          const runtime = core.transportation3R;
+          const { junctions, segments, carriageways, lanes, movements } =
+            runtime.networkSnapshot();
+          input = {
+            network: { junctions, segments, carriageways, lanes, movements },
+            control: runtime.intersections.snapshot(),
+            routing: runtime.dynamicRouting.snapshot(),
+            parking: runtime.parking.snapshot(),
+            incidents: runtime.incidents.snapshot(),
+          };
+          break;
+        }
+        case "population":
+          input = {
+            aggregate: { population: core.population.population },
+            households: core.households.snapshot(),
+            lifeCycle: core.households.lifeCycleSnapshot(),
+          };
+          break;
+        case "households":
+          input = {
+            households: core.households.snapshot(),
+            people: core.households.people(),
+            lifeCycle: core.households.lifeCycleSnapshot(),
+          };
+          break;
+        case "economy":
+          input = core.firmAccounts.snapshot();
+          break;
+        case "realestate":
+          input = core.realEstate.snapshot();
+          break;
+        case "propertymarkets":
+          input = {
+            property: core.propertyMarket.snapshot(),
+            markets: core.propertyMarkets.snapshot(),
+          };
+          break;
+        case "services": {
+          const institutions = core.civicInstitutions.snapshot();
+          input = {
+            facilities: {
+              facilities: core.services.listFacilities(),
+              funding: core.services.fundingSnapshot(),
+              fiscalPaymentRatio: core.services.getFiscalPaymentRatio(),
+              nextFacilityId: core.services.getNextId(),
+            },
+            institutions,
+            vehicles: { vehicles: core.serviceVehicles.listVehicles() },
+            dispatch: {
+              jobs: core.serviceDispatch.listJobs(),
+              nextJobId: core.serviceDispatch.getNextJobId(),
+            },
+          };
+          break;
+        }
+      }
+      const json = JSON.stringify(input, (_key, value: unknown) => {
+        if (typeof value === "number" && !Number.isFinite(value))
+          throw new Error("projection input must contain finite numbers");
+        return value;
+      });
+      this.native.loadProjectionInput(domain, JSON.parse(json) as unknown);
+    }
   }
 
   compareDomains(
@@ -563,6 +672,159 @@ export function hashPopulation(core: PopulationReference) {
     aggregate: hashJson(projection.aggregate),
     households: hashJson(projection.households),
     lifeCycle: hashJson(projection.lifeCycle),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type HouseholdsReference = Readonly<{ households: HouseholdRegistry }>;
+
+/** Detached registry, derived weighted people, and life-cycle state. */
+export function projectHouseholds(core: HouseholdsReference) {
+  const snapshot = core.households.snapshot();
+  const cohorts = [...snapshot.cohorts].sort((a, b) => {
+    for (const key of ["buildingId", "band", "tenure", "type"] as const) {
+      if (a[key] < b[key]) return -1;
+      if (a[key] > b[key]) return 1;
+    }
+    return 0;
+  });
+  const projection = {
+    households: { ...snapshot, cohorts },
+    people: core.households.people(),
+    lifeCycle: core.households.lifeCycleSnapshot(),
+  };
+  return normalizePopulation(projection) as typeof projection;
+}
+
+export function hashHouseholds(core: HouseholdsReference) {
+  const projection = projectHouseholds(core);
+  const sections = {
+    households: hashJson(projection.households),
+    people: hashJson(projection.people),
+    lifeCycle: hashJson(projection.lifeCycle),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type RealEstateReference = Readonly<{ realEstate: RealEstateRegistry }>;
+
+function normalizeRealEstate(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value))
+      throw new Error("real estate " + key + " must be a safe integer");
+    return value === 0 ? 0 : value;
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizeRealEstate(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((name) => [name, normalizeRealEstate(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached owner registry and its monetary ledger, in integer cents. */
+export function projectRealEstate(core: RealEstateReference) {
+  const snapshot = core.realEstate.snapshot();
+  const owners = [...snapshot.owners].sort((a, b) =>
+    a.ownerId < b.ownerId ? -1 : a.ownerId > b.ownerId ? 1 : 0,
+  );
+  const {
+    balances,
+    lastPostedTransaction,
+    transfers,
+    transferVolume,
+    transferTaxes,
+  } = snapshot;
+  const projection = {
+    owners,
+    ledger: {
+      balances,
+      lastPostedTransaction,
+      transfers,
+      transferVolume,
+      transferTaxes,
+    },
+  };
+  return normalizeRealEstate(projection) as typeof projection;
+}
+
+export function hashRealEstate(core: RealEstateReference) {
+  const projection = projectRealEstate(core);
+  const sections = {
+    owners: hashJson(projection.owners),
+    ledger: hashJson(projection.ledger),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
+type PropertyMarketsReference = Readonly<{
+  propertyMarket: PropertyMarketSystem;
+  propertyMarkets: PropertyMarkets;
+}>;
+
+function normalizePropertyMarkets(value: unknown, key = ""): unknown {
+  if (typeof value === "number") {
+    const dollars = [
+      "reservationValue",
+      "price",
+      "landValue",
+      "improvementValue",
+    ].includes(key);
+    if (!dollars && !Number.isSafeInteger(value))
+      throw new Error("property markets " + key + " must be a safe integer");
+    const result = quantize(value, dollars ? 2 : 0, "property markets " + key);
+    if (!Number.isSafeInteger(result))
+      throw new Error("property markets " + key + " must be a safe integer");
+    return result;
+  }
+  if (Array.isArray(value))
+    return value.map((item) => normalizePropertyMarkets(item, key));
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((name) => [name, normalizePropertyMarkets(object[name], name)]),
+    );
+  }
+  return value;
+}
+
+/** Detached property holdings and ordered transaction and comparable histories. */
+export function projectPropertyMarkets(core: PropertyMarketsReference) {
+  const property = core.propertyMarket.snapshot();
+  const markets = core.propertyMarkets.snapshot();
+  const projection = {
+    property: {
+      ...property,
+      holdings: [...property.holdings].sort((a, b) =>
+        a.parcelId < b.parcelId ? -1 : a.parcelId > b.parcelId ? 1 : 0,
+      ),
+      transactions: property.transactions.map((transaction) => ({
+        ...transaction,
+        parcelIds: [...transaction.parcelIds].sort(),
+      })),
+    },
+    markets: {
+      ...markets,
+      listings: [...markets.listings].sort((a, b) =>
+        a.buildingId < b.buildingId ? -1 : a.buildingId > b.buildingId ? 1 : 0,
+      ),
+    },
+  };
+  return normalizePropertyMarkets(projection) as typeof projection;
+}
+
+export function hashPropertyMarkets(core: PropertyMarketsReference) {
+  const projection = projectPropertyMarkets(core);
+  const sections = {
+    property: hashJson(projection.property),
+    markets: hashJson(projection.markets),
   };
   return { version: 1 as const, value: hashJson(projection), sections };
 }

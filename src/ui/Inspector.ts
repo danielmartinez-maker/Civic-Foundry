@@ -2,8 +2,10 @@ import { ARCHETYPES, DEVELOPMENT_FINANCE_RULES, OCCUPATION_LABELS, OWNER_KIND_LA
 import { HOUSEHOLD_TYPE_LABELS, householdSize } from '../simulation/population/PopulationSystem.ts';
 import type { HouseholdType } from '../data/economy.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
+import type { CurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
+import { WATER_SUPPLY_RULES } from '../data/utilities.ts';
 import { SERVICE_DEFINITIONS } from '../data/services.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geometry.ts';
 import { ParcelInspector } from './ParcelInspector.ts';
@@ -81,11 +83,23 @@ export function inspectParcelAt(core: SimulationCore, x: number, y: number): str
   return parcel ? new ParcelInspector().render(parcel.id, core) : null;
 }
 
+/** Player-facing labels for curb regulations; the core owns the enum itself. */
+const CURB_REGULATION_LABELS: Readonly<Record<CurbRegulation, string>> = Object.freeze({
+  none: 'free',
+  metered: 'metered',
+  loading: 'loading',
+  permit: 'permit',
+  'no-parking': 'no parking',
+  'time-limited': 'time-limited',
+});
+
 /** 3R facts for a road cell: intersection control and any crash scene on it. */
 function roadTransportLines(core: SimulationCore, x: number, y: number): string[] {
   const lines: string[] = [];
   const control = core.intersectionControlAt(x, y);
   if (control) lines.push(`Intersection: ${control === 'signal' ? 'traffic signals' : 'all-way stop'} (Traffic signal tool toggles)`);
+  const curbOverride = core.curbRegulationOverrideAt(x, y);
+  if (curbOverride) lines.push(`Curb parking: ${CURB_REGULATION_LABELS[curbOverride]} on this segment`);
   if (control === 'signal') {
     const timing = core.signalTimingAt(x, y);
     if (timing) lines.push(`Signal cycle: ${timing.cycleTicks} ticks (H through ${timing.horizontalThroughTicks} · H left ${timing.horizontalLeftTicks} · V through ${timing.verticalThroughTicks} · V left ${timing.verticalLeftTicks} · offset ${timing.phaseOffsetTicks})`);
@@ -166,6 +180,65 @@ export function renderSignalTimingEditor(core: SimulationCore, x: number, y: num
   return `<div class="signal-timing-editor" data-testid="signal-timing-editor"><h4>Signal timing (ticks)</h4>${fields}` +
     `<button class="action-btn" type="button" data-action="apply-signal-timing" data-testid="signal-timing-apply">Apply timing</button>` +
     `<button class="action-btn ghost" type="button" data-action="reset-signal-timing" data-testid="signal-timing-reset">Reset to default</button></div>`;
+}
+
+/** Curb-regulation options in player order; the empty value means the per-building derived default. */
+const CURB_REGULATION_OPTIONS: ReadonlyArray<readonly [string, string]> = Object.freeze([
+  ['', 'Default (per building)'],
+  ['none', 'Free'],
+  ['metered', 'Metered'],
+  ['permit', 'Permit'],
+  ['no-parking', 'No parking'],
+  ['time-limited', 'Time-limited'],
+  ['loading', 'Loading'],
+]);
+
+/**
+ * Raw editor value for a curb segment: the set regulation, or `''` when the
+ * segment uses each fronting building's derived regulation. Null unless
+ * (x, y) is a parking-legal road segment (arterials carry no curb spaces).
+ */
+export function curbRegulationDraftAt(core: SimulationCore, x: number, y: number): string | null {
+  const road = core.roads.get(x, y);
+  if (!road || road.type === 'arterial') return null;
+  return core.curbRegulationOverrideAt(x, y) ?? '';
+}
+
+/**
+ * Applies an editor draft through the typed core command only. The empty
+ * draft posts `null`; any other value is handed to the simulation verbatim
+ * so the core, not this widget, rejects an unknown regulation.
+ */
+export function applyCurbRegulationDraft(
+  core: SimulationCore,
+  x: number,
+  y: number,
+  draft: string,
+): { ok: boolean; reason?: string } {
+  return core.setCurbRegulationAt(x, y, draft === '' ? null : (draft as CurbRegulation));
+}
+
+/** Clears the segment override (posts `null`) so derived defaults apply again. */
+export function resetCurbRegulationDraft(
+  core: SimulationCore,
+  x: number,
+  y: number,
+): { ok: boolean; reason?: string } {
+  return core.setCurbRegulationAt(x, y, null);
+}
+
+/** Editor markup for an inspected parking-legal road segment; empty for every other cell. */
+export function renderCurbRegulationEditor(core: SimulationCore, x: number, y: number): string {
+  const draft = curbRegulationDraftAt(core, x, y);
+  if (draft === null) return '';
+  const options = CURB_REGULATION_OPTIONS.map(([value, label]) =>
+    `<option value="${escapeHtml(value)}"${value === draft ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+  ).join('');
+  return `<div class="curb-regulation-editor" data-testid="curb-regulation-editor"><h4>Curb parking</h4>` +
+    `<label class="field-row curb-regulation-row"><span>Regulation</span>` +
+    `<select data-curb-regulation-field="regulation" data-testid="curb-regulation-select">${options}</select></label>` +
+    `<button class="action-btn" type="button" data-action="apply-curb-regulation" data-testid="curb-regulation-apply">Apply curb regulation</button>` +
+    `<button class="action-btn ghost" type="button" data-action="reset-curb-regulation" data-testid="curb-regulation-reset">Reset to default</button></div>`;
 }
 
 export function inspectCell(core: SimulationCore, x: number, y: number): Inspection {
@@ -406,10 +479,30 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
 
   const facility = core.utilities.listFacilities().find((item) => item.x === x && item.y === y);
   if (facility) {
+    const lines = [`ID: ${facility.id}`, `Operating cost is included in recurring city expenses.`];
+    if (facility.type === 'water') {
+      const water = core.waterSupplyFacilityAt(x, y);
+      if (water) {
+        lines.push(`Storage: ${water.storageUnits} / ${WATER_SUPPLY_RULES.storageCapacityPerFacility} units`);
+        // Flow lines describe the last pass; before the first pass after
+        // placement, save load or rollback there is none for this facility,
+        // and zero flows would falsely read as an outage next to the
+        // pass-derived service ratios shown elsewhere.
+        const passRow = core.waterSupply.lastPass()?.facilities.some((row) => row.facilityId === facility.id);
+        if (passRow) {
+          lines.push(
+            `Production: ${water.productionUnits} units/pass · Delivered: ${water.deliveredUnits} · Spilled: ${water.spilledUnits}`,
+            `Zone demand: ${water.zoneDemandUnits} units · Zone delivered: ${water.zoneDeliveredUnits} units`,
+          );
+        } else {
+          lines.push(`Water flows: pending next pass`);
+        }
+      }
+    }
     return {
       kind: 'utility',
       title: `${facility.type[0]?.toUpperCase() ?? ''}${facility.type.slice(1)} facility`,
-      lines: [`ID: ${facility.id}`, `Operating cost is included in recurring city expenses.`],
+      lines,
     };
   }
 
@@ -474,7 +567,7 @@ export function inspectFreightGateway(core: SimulationCore, gatewayId: string): 
 export function inspectTransitLine(core: SimulationCore, lineId: string): Inspection {
   const line = core.transit.getLine(lineId);
   if (!line) return { kind: 'transit-line', title: 'Unknown transit line', lines: [`ID: ${lineId}`] };
-  const operations = core.mobility.operations.snapshotLineWithVehicles(line.id, core.mobility.vehicles);
+  const operations = core.mobility.operations.peekLineWithVehicles(line.id, core.mobility.vehicles);
   const stopNames = line.stopIds.map((stopId) => core.transit.getStop(stopId)?.id ?? stopId);
   return {
     kind: 'transit-line',

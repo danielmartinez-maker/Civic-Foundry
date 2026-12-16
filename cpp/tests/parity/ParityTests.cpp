@@ -3,8 +3,10 @@
 #include <civic/core/Kernel.hpp>
 #include <civic/core/RandomStreamRegistry.hpp>
 #include <civic/persistence/SaveV9.hpp>
+#include <json-c/json.h>
 
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -50,7 +52,7 @@ TEST(CAbi, DomainHashCanonicalizesSemanticCommandPayloadAndMarksUnownedDomains) 
     EXPECT_EQ(left_hash.ownership, 1U);
     EXPECT_EQ(left_hash.version, 1U);
     EXPECT_EQ(left_hash.value, right_hash.value);
-    for (const auto* domain : {"world", "cadastre", "buildings", "transportation", "population", "economy", "services"}) {
+    for (const auto* domain : {"world", "cadastre", "buildings", "transportation", "population", "households", "economy", "realestate", "propertymarkets", "services"}) {
         cf_domain_hash unowned{};
         ASSERT_EQ(cf_engine_get_domain_hash(left, domain, &unowned), CF_ERROR_NONE);
         EXPECT_EQ(unowned.ownership, 2U) << domain;
@@ -59,6 +61,73 @@ TEST(CAbi, DomainHashCanonicalizesSemanticCommandPayloadAndMarksUnownedDomains) 
     }
     cf_engine_destroy(left);
     cf_engine_destroy(right);
+}
+
+TEST(CAbi, LoadedProjectionHashesMatchTypeScriptFixturesAndReplaceAtomically) {
+    struct Fixture { const char* domain; const char* directory; const char* first; const char* second; uint32_t version; };
+    const Fixture fixtures[] = {
+        {"world", CIVIC_PRISM_FIXTURE_DIR, "minimal", "flood", 2U},
+        {"cadastre", CIVIC_PRISM_CADASTRE_FIXTURE_DIR, "baseline", "mutated", 1U},
+        {"buildings", CIVIC_PRISM_BUILDINGS_FIXTURE_DIR, "initial", "aged", 1U},
+        {"transportation", CIVIC_PRISM_TRANSPORTATION_FIXTURE_DIR, "initial", "afterTraffic", 1U},
+        {"population", CIVIC_PRISM_POPULATION_FIXTURE_DIR, "initial", "afterLifeCycle", 1U},
+        {"households", CIVIC_PRISM_HOUSEHOLDS_FIXTURE_DIR, "initial", "afterLifeCycle", 1U},
+        {"economy", CIVIC_PRISM_ECONOMY_FIXTURE_DIR, "initial", "after1200", 1U},
+        {"realestate", CIVIC_PRISM_REALESTATE_FIXTURE_DIR, "initial", "afterSale", 1U},
+        {"propertymarkets", CIVIC_PRISM_PROPERTYMARKETS_FIXTURE_DIR, "initial", "afterSale", 1U},
+        {"services", CIVIC_PRISM_SERVICES_FIXTURE_DIR, "initial", "after300", 1U},
+    };
+    cf_engine* raw = nullptr;
+    const cf_engine_config config{17, 0, 1};
+    ASSERT_EQ(cf_engine_create(&config, &raw), CF_ERROR_NONE);
+    const std::unique_ptr<cf_engine, decltype(&cf_engine_destroy)> engine{raw, &cf_engine_destroy};
+    using JsonPtr = std::unique_ptr<json_object, decltype(&json_object_put)>;
+    for (const auto& fixture : fixtures) {
+        SCOPED_TRACE(fixture.domain);
+        const std::string directory{fixture.directory};
+        JsonPtr inputs{json_object_from_file((directory + "/inputs.json").c_str()), &json_object_put};
+        JsonPtr hashes{json_object_from_file((directory + "/hashes.json").c_str()), &json_object_put};
+        ASSERT_NE(inputs, nullptr);
+        ASSERT_NE(hashes, nullptr);
+        cf_domain_hash hash{};
+        ASSERT_EQ(cf_engine_get_domain_hash(engine.get(), fixture.domain, &hash), CF_ERROR_NONE);
+        EXPECT_EQ(hash.ownership, 2U);
+        for (const auto* name : {fixture.first, fixture.second}) {
+            SCOPED_TRACE(name);
+            json_object* input = nullptr;
+            json_object* expected = nullptr;
+            json_object* expected_value = nullptr;
+            ASSERT_TRUE(json_object_object_get_ex(inputs.get(), name, &input));
+            ASSERT_TRUE(json_object_object_get_ex(hashes.get(), name, &expected));
+            ASSERT_TRUE(json_object_object_get_ex(expected, "value", &expected_value));
+            const std::string json{json_object_to_json_string_ext(input, JSON_C_TO_STRING_PLAIN)};
+            ASSERT_EQ(cf_engine_load_projection_input(engine.get(), fixture.domain, json.data(), json.size()), CF_ERROR_NONE);
+            ASSERT_EQ(cf_engine_get_domain_hash(engine.get(), fixture.domain, &hash), CF_ERROR_NONE);
+            EXPECT_EQ(hash.ownership, 1U);
+            EXPECT_EQ(hash.version, fixture.version);
+            EXPECT_EQ(std::to_string(hash.value), json_object_get_string(expected_value));
+        }
+        const auto before = hash;
+        const std::string bad{"{"};
+        EXPECT_EQ(cf_engine_load_projection_input(engine.get(), fixture.domain, bad.data(), bad.size()), CF_ERROR_SERIALIZATION_FAILURE);
+        ASSERT_EQ(cf_engine_get_domain_hash(engine.get(), fixture.domain, &hash), CF_ERROR_NONE);
+        EXPECT_EQ(hash.ownership, before.ownership);
+        EXPECT_EQ(hash.version, before.version);
+        EXPECT_EQ(hash.value, before.value);
+    }
+    const std::string empty{"{}"};
+    EXPECT_EQ(cf_engine_load_projection_input(engine.get(), "unknown", empty.data(), empty.size()), CF_ERROR_INVALID_ARGUMENT);
+    EXPECT_EQ(cf_engine_load_v9(engine.get(), reinterpret_cast<const uint8_t*>(empty.data()), empty.size()), CF_ERROR_UNSUPPORTED_SAVE_VERSION);
+    cf_domain_hash retained{};
+    ASSERT_EQ(cf_engine_get_domain_hash(engine.get(), "world", &retained), CF_ERROR_NONE);
+    EXPECT_EQ(retained.ownership, 1U);
+    const std::string save = R"({"saveVersion":9,"gameVersion":"0.9.0-urban-fabric","seed":7,"clock":{"tick":11,"speed":1},"terrain":{},"world":{},"urbanFabric":{"parcels":[],"lineage":[]},"zoningV2":{"parcelAssignments":[]},"buildingsV2":[],"propertyMarket":{"holdings":[],"transactions":[],"nextTransactionId":1}})";
+    ASSERT_EQ(cf_engine_load_v9(engine.get(), reinterpret_cast<const uint8_t*>(save.data()), save.size()), CF_ERROR_NONE);
+    for (const auto& fixture : fixtures) {
+        cf_domain_hash cleared{};
+        ASSERT_EQ(cf_engine_get_domain_hash(engine.get(), fixture.domain, &cleared), CF_ERROR_NONE);
+        EXPECT_EQ(cleared.ownership, 2U) << fixture.domain;
+    }
 }
 
 TEST(CAbi, CommandParserRejectsTrailingNonWhitespace) {
