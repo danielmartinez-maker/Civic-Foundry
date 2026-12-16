@@ -89,6 +89,26 @@ test('synchronous transit route repair prunes only traversed edges demolished be
  assert.equal(ops.snapshotLine(s.line).failedRuns,0,'the pruned run is not failed by the repair');
 });
 
+test('a failed run refunds the fare charged at boarding so re-boarding does not charge twice',()=>{
+ const s=setup('bus'); const vehicles=new TransitVehicleSystem(); const ops=new TransitOperationsSystem(); ops.setFleetLimit(s.line,1); s.network.setFare(s.line,2);
+ s.queues.enqueue(s.a,s.line,'forward',cohort('p1',s.line,s.a,s.b,10));
+ let tick=0; let onboard=false;
+ for(;tick<30&&!onboard;tick++){ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);onboard=vehicles.listVehicles().some(v=>v.onboard.length>0);}
+ assert.ok(onboard,'fixture: the cohort boards the first run');
+ assert.equal(ops.snapshotLine(s.line).fareRevenue,20,'the score pays $2 for 10 riders at boarding');
+ s.network.setEnabled(s.line,false); ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks); tick++;
+ assert.equal(ops.snapshotLine(s.line).failedRuns,1,'disabling the line fails the run');
+ assert.equal(ops.snapshotLine(s.line).fareRevenue,0,'the failed run refunds the boarding fare');
+ assert.equal(ops.snapshotLine(s.line).boardings,0,'the failed boarding is refunded with the fare');
+ assert.equal(s.queues.waitingWeight(s.a,s.line,'forward'),10,'passengers are requeued at the run stop');
+ s.network.setEnabled(s.line,true);
+ for(;tick<600&&ops.snapshotLine(s.line).completedPassengerWeight<10;tick++) ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);
+ const snap=ops.snapshotLine(s.line);
+ assert.equal(snap.completedPassengerWeight,10,'the requeued cohort completes on a later run');
+ assert.equal(snap.fareRevenue,20,'one completed $20 trip is charged exactly once');
+ assert.equal(snap.boardings,10);
+});
+
 test('road deletion fails a surface run safely without stale load',()=>{
  const s=setup('bus'); const vehicles=new TransitVehicleSystem(); const ops=new TransitOperationsSystem(); ops.setFleetLimit(s.line,1);
  for(let tick=0;tick<15;tick++) ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);

@@ -8,3 +8,32 @@ test('capacity leaves later FIFO cohorts waiting', () => { const q=new Passenger
 test('alighting transfer cohorts can be enqueued onto their next line', () => { const q=new PassengerQueueSystem(); const x=cohort('x',5,{alightingStopId:'stop:mid',transferLegs:[{lineId:'line:2',directionKey:'outbound',boardingStopId:'stop:mid',alightingStopId:'stop:end'}]}); const {alighted,continuing}=q.alight([x],'stop:mid'); assert.equal(continuing.length,0); assert.equal(alighted.length,1); assert.equal(q.enqueueNextTransfer(alighted[0]!,30),true); assert.equal(q.waitingWeight('stop:mid','line:2','outbound'),5); assert.equal(q.peek('stop:mid','line:2','outbound')[0]?.alightingStopId,'stop:end'); });
 test('snapshot restore preserves queue ordering and deterministic split IDs', () => { const q=new PassengerQueueSystem(); q.enqueue('stop:a','line:1','outbound',cohort('a',8)); q.board('stop:a','line:1','outbound',3); const s=q.snapshot(); const restored=new PassengerQueueSystem(); restored.restore(s); assert.deepEqual(restored.snapshot(),s); assert.equal(restored.board('stop:a','line:1','outbound',2).boarded[0]?.id,'passenger-split:2'); });
 test('invalidating a stop or line removes affected riders and returns them for replanning', () => { const q=new PassengerQueueSystem(); q.enqueue('stop:a','line:1','outbound',cohort('a',3)); q.enqueue('stop:c','line:2','outbound',cohort('b',4,{lineId:'line:2',boardingStopId:'stop:c'})); assert.equal(q.invalidateStop('stop:a').reduce((s,i)=>s+i.travelerWeight,0),3); assert.equal(q.invalidateLine('line:2').reduce((s,i)=>s+i.travelerWeight,0),4); assert.equal(q.totalWaitingWeight(),0); });
+test('5R audit: equal-tick cohorts board in numeric id order, not plain string order', () => {
+  const q = new PassengerQueueSystem();
+  q.enqueue('stop:a', 'line:1', 'outbound', cohort('transit-passenger:trip:10', 1, { enqueuedTick: 5 }));
+  q.enqueue('stop:a', 'line:1', 'outbound', cohort('transit-passenger:trip:2', 1, { enqueuedTick: 5 }));
+  q.enqueue('stop:a', 'line:1', 'outbound', cohort('transit-passenger:trip:1', 1, { enqueuedTick: 5 }));
+  const boarded = q.board('stop:a', 'line:1', 'outbound', 3);
+  assert.deepEqual(boarded.boarded.map((c) => c.id), ['transit-passenger:trip:1', 'transit-passenger:trip:2', 'transit-passenger:trip:10']);
+});
+
+test('5R audit F4: a forged queue restore throws and leaves the live queues untouched', () => {
+  type MutableCohort = { -readonly [K in keyof TransitPassengerCohort]: TransitPassengerCohort[K] };
+  type MutableSnapshot = { nextSplitId: number; queues: { stopId: string; lineId: string; directionKey: string; cohorts: MutableCohort[] }[] };
+  const q = new PassengerQueueSystem();
+  q.enqueue('stop:a', 'line:1', 'outbound', cohort('passenger-split:7', 5));
+  const before = q.snapshot();
+  const forgedCases: ((draft: MutableSnapshot) => void)[] = [
+    (draft) => { draft.nextSplitId = 1; },
+    (draft) => { draft.queues.push(structuredClone(draft.queues[0])!); },
+    (draft) => { draft.queues[0]!.cohorts[0]!.lineId = 'line:2'; },
+    (draft) => { draft.queues[0]!.cohorts.push({ ...draft.queues[0]!.cohorts[0]! }); },
+    (draft) => { draft.queues[0]!.cohorts[0]!.travelerWeight = -1; },
+  ];
+  for (const [index, forge] of forgedCases.entries()) {
+    const draft = structuredClone(before) as unknown as MutableSnapshot;
+    forge(draft);
+    assert.throws(() => q.restore(draft), `forged queue case ${index} must be rejected`);
+    assert.deepEqual(q.snapshot(), before, `forged queue case ${index} must leave no partial state`);
+  }
+});
