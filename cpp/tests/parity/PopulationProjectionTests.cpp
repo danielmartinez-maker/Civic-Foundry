@@ -42,3 +42,46 @@ TEST(PopulationProjection, MatchesTypeScriptFixtureHashes) {
     }
 }
 
+
+TEST(PopulationProjection, RejectsFractionalAndUnsafeIntegerFields) {
+    for (const char* key : {"population", "lastSettledTick", "lastMonthTick", "savings", "debt"}) {
+        for (const double number : {1.5, 9007199254740992.0}) {
+            SCOPED_TRACE(key);
+            JsonPtr input{json_tokener_parse(R"({"aggregate":{},"households":{"cohorts":[]},"lifeCycle":{}})"), &json_object_put};
+            json_object* aggregate = nullptr;
+            ASSERT_TRUE(json_object_object_get_ex(input.get(), "aggregate", &aggregate));
+            json_object_object_add(aggregate, key, json_object_new_double(number));
+            EXPECT_FALSE(civic::projectPopulation(input.get()).has_value());
+        }
+    }
+}
+
+TEST(PopulationProjection, SortsCohortsAndQuantizesWithoutMutatingInput) {
+    JsonPtr input{json_tokener_parse(R"({"aggregate":{"population":2},"households":{"cohorts":[{"buildingId":"b","band":"z","tenure":"renter","type":"single","households":-0.0000005},{"buildingId":"a","band":"z","tenure":"renter","type":"single","households":0.0000005}]},"lifeCycle":{"totals":{"births":0.0000005}}})"), &json_object_put};
+    ASSERT_NE(input, nullptr);
+    const std::string before{json_object_to_json_string_ext(input.get(), JSON_C_TO_STRING_PLAIN)};
+    const auto projection = civic::projectPopulation(input.get());
+    ASSERT_TRUE(projection.has_value());
+    EXPECT_EQ(before, json_object_to_json_string_ext(input.get(), JSON_C_TO_STRING_PLAIN));
+    JsonPtr output{json_tokener_parse(projection->c_str()), &json_object_put};
+    ASSERT_NE(output, nullptr);
+    json_object* households = nullptr;
+    json_object* cohorts = nullptr;
+    ASSERT_TRUE(json_object_object_get_ex(output.get(), "households", &households));
+    ASSERT_TRUE(json_object_object_get_ex(households, "cohorts", &cohorts));
+    json_object* value = nullptr;
+    auto* first = json_object_array_get_idx(cohorts, 0U);
+    ASSERT_TRUE(json_object_object_get_ex(first, "buildingId", &value));
+    EXPECT_STREQ(json_object_get_string(value), "a");
+    ASSERT_TRUE(json_object_object_get_ex(first, "households", &value));
+    EXPECT_EQ(json_object_get_int64(value), 1);
+    auto* second = json_object_array_get_idx(cohorts, 1U);
+    ASSERT_TRUE(json_object_object_get_ex(second, "households", &value));
+    EXPECT_EQ(json_object_get_int64(value), -1);
+    json_object* life = nullptr;
+    json_object* totals = nullptr;
+    ASSERT_TRUE(json_object_object_get_ex(output.get(), "lifeCycle", &life));
+    ASSERT_TRUE(json_object_object_get_ex(life, "totals", &totals));
+    ASSERT_TRUE(json_object_object_get_ex(totals, "births", &value));
+    EXPECT_EQ(json_object_get_int64(value), 1);
+}
