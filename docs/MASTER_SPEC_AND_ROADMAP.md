@@ -43,7 +43,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
 | KRN-01 | AVAILABLE | - | - | - | - | Stable entity identifiers; save version allocation | - |
-| KRN-02 | AVAILABLE | - | - | - | - | RNG persistence audit; bounded event journal | - |
+| KRN-02 | CLAIMED | 86548 | ChatGPT-GPT-6 | 2026-12-16T16:45:03.436Z | feature/krn-02-86548-bounded-journal-rng-audit | Bounded deterministic event retention and RNG continuity audit; src/simulation/kernel/DomainEventJournal.ts, src/simulation/kernel/RandomStreamRegistry.ts, tests/kernel-command-event.test.ts, tests/kernel-core-integration.test.ts, docs/KRN02_RNG_JOURNAL.md, docs/MASTER_SPEC_AND_ROADMAP.md; no persisted state, save migration, dependencies or new TS files | - |
 | KRN-03 | AVAILABLE | - | - | - | - | cross-domain atomicity; adversarial save corpus | - |
 | KRN-04 | AVAILABLE | - | - | - | - | long-horizon replay; fault recovery | - |
 | WLD-01 | AVAILABLE | - | - | - | - | Large regional maps; terrain sculpting | - |
