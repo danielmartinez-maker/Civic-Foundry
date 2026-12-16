@@ -43,13 +43,13 @@ Each row is independently editable. Scope is a short description or actual owned
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
 | KRN-01 | AVAILABLE | - | - | - | - | Stable entity identifiers; save version allocation | - |
-| KRN-02 | AVAILABLE | - | - | - | - | RNG persistence audit; bounded event journal | - |
-| KRN-03 | AVAILABLE | - | - | - | - | cross-domain atomicity; adversarial save corpus | - |
+| KRN-02 | CLAIMED | 86548 | ChatGPT-GPT-6 | 2026-12-16T16:45:03.436Z | feature/krn-02-86548-bounded-journal-rng-audit | Bounded deterministic event retention and RNG continuity audit; src/simulation/kernel/DomainEventJournal.ts, src/simulation/kernel/RandomStreamRegistry.ts, tests/kernel-command-event.test.ts, tests/kernel-core-integration.test.ts, docs/KRN02_RNG_JOURNAL.md, docs/MASTER_SPEC_AND_ROADMAP.md; no persisted state, save migration, dependencies or new TS files | - |
+| KRN-03 | CLAIMED | 64455 | Zonko | 2026-12-16T16:18:23Z | fix/krn-03-64455-atomic-save-rejection | Current-save adversarial corpus and atomic failed-load continuation through existing hydration; own tests/save-v9-adversarial.test.ts and dedicated fixtures/smoke, no save schema change | - |
 | KRN-04 | AVAILABLE | - | - | - | - | long-horizon replay; fault recovery | - |
 | WLD-01 | AVAILABLE | - | - | - | - | Large regional maps; terrain sculpting | - |
 | WLD-02 | AVAILABLE | - | - | - | - | geological resources; realistic watersheds | - |
 | WLD-03 | AVAILABLE | - | - | - | - | coastal erosion; geographic import | - |
-| WLD-04 | AVAILABLE | - | - | - | - | land suitability; terrain construction costs | - |
+| WLD-04 | CLAIMED | 18228 | ChatGPT-GPT-6 | 2026-12-16T16:47:04.299Z | feature/wld-04-18228-land-suitability | Read-only land-suitability classification and terrain-based feasibility gating; src/world/terrain/SoilModel.ts, src/world/foundation/WorldFoundation.ts, src/simulation/development/DevelopmentFeasibilitySystem.ts, tests/world-terrain.test.ts, tests/world-cost-integration.test.ts, docs/WLD04_LAND_SUITABILITY.md, roadmap; no persisted state/save version | - |
 | URB-01 | AVAILABLE | - | - | - | - | Local topology reconciliation; automatic site assembly | - |
 | URB-02 | AVAILABLE | - | - | - | - | setback/FAR/height/parking controls; easements | - |
 | URB-03 | AVAILABLE | - | - | - | - | subdivision; land readjustment | - |
@@ -241,13 +241,13 @@ Each row is independently editable. Scope is a short description or actual owned
 | GFX-05 | AVAILABLE | - | - | - | - | weather and seasons; water rendering | - |
 | GFX-06 | AVAILABLE | - | - | - | - | configurable depth of field; analytical overlays | - |
 | GFX-07 | AVAILABLE | - | - | - | - | GPU picking; interpolation | - |
-| GFX-08 | AVAILABLE | - | - | - | - | visual regression | - |
+| GFX-08 | CLAIMED | 82761 | ChatGPT-GPT-6 | 2026-12-16T16:35:14.715869Z | feature/gfx-08-82761-visual-regression | tests/smoke/isometric_visual_smoke.py, tests/smoke/test_visual_regression.py, docs/GFX08_VISUAL_REGRESSION.md, docs/TEST_MATRIX.md, docs/MASTER_SPEC_AND_ROADMAP.md; presentation-only screenshots and visual parity, no save/state/dependencies/TS files | - |
 | ART-01 | AVAILABLE | - | - | - | - | Building variants; vehicle fleets | - |
 | ART-02 | AVAILABLE | - | - | - | - | street furniture; flora | - |
 | ART-03 | AVAILABLE | - | - | - | - | terrain decals; modular facade kits | - |
 | ART-04 | AVAILABLE | - | - | - | - | pedestrians; construction and emergency animations | - |
 | ART-05 | AVAILABLE | - | - | - | - | asset metadata; licenses | - |
-| ART-06 | AVAILABLE | - | - | - | - | automated atlas validation | - |
+| ART-06 | CLAIMED | 81221 | ChatGPT-GPT-6 | 2026-12-16T16:32:27.110Z | feature/art-06-81221-automated-atlas-validation | Automated procedural atlas SVG geometry, layout, provenance and metadata validation; tools/render_isometric_atlases.py, src/rendering/assets/AssetManifestValidation.ts, tests/isometric-assets.test.ts, tests/asset_policy.test.ts, docs/art/ASSET_BIBLE.md, docs/MASTER_SPEC_AND_ROADMAP.md; no save or simulation changes | - |
 | AUD-01 | AVAILABLE | - | - | - | - | Spatial ambience; traffic, rail, weather, construction and crowd layers | - |
 | AUD-02 | AVAILABLE | - | - | - | - | adaptive original music; audio priorities | - |
 | AUD-03 | AVAILABLE | - | - | - | - | virtualization; volume groups | - |
@@ -260,12 +260,12 @@ Each row is independently editable. Scope is a short description or actual owned
 | UX-06 | CLAIMED | 52730 | ChatGPT-GPT-6 | 2026-12-16T16:19:26.107Z | feature/ux-06-52730-accessible-motion-tooltips | UI reduced-motion and accessible tooltips; src/app/GameApp.ts, src/styles.css, src/ui/Inspector.ts, existing UI/desktop tests, docs/TESTING.md; no simulation/save changes | - |
 | UX-07 | AVAILABLE | - | - | - | - | tutorials; localization-ready layouts | - |
 | GAM-01 | AVAILABLE | - | - | - | - | Sandbox, campaign, historical scenarios, challenges, mayoral terms, achievement conditions, difficulty presets, onboarding, objective feedback, failure/recovery, save slots, scenario progression | - |
-| PRF-01 | IN_PROGRESS | 56873 | ChatGPT-GPT-6 | 2026-12-16T16:29:23.366Z | feature/prf-01-56873-benchmark-fixtures | CPU seeded scenario benchmark, camera replay GPU/frame diagnostics; scripts/benchmark-simulation.mjs, tests/kernel-simulation.test.ts, tests/perf/camera_replay.py, tests/perf/README.md, docs/PERFORMANCE_BENCHMARKS.md, roadmap; no save/state changes | - |
-| PRF-02 | AVAILABLE | - | - | - | - | memory and save budgets; spatial indexes | - |
+| PRF-01 | IN_PROGRESS | 56873 | ChatGPT-GPT-6 | 2026-12-16T16:52:24.613Z | feature/prf-01-56873-benchmark-fixtures | CPU seeded scenario benchmark, camera replay GPU/frame diagnostics; scripts/benchmark-simulation.mjs, tests/kernel-simulation.test.ts, tests/perf/camera_replay.py, tests/perf/README.md, docs/PERFORMANCE_BENCHMARKS.md, roadmap; no save/state changes | https://github.com/danielmartinez-maker/Civic-Foundry/pull/251 |
+| PRF-02 | CLAIMED | 81873 | ChatGPT-GPT-6 | 2026-12-16T16:41:42.531Z | feature/prf-02-81873-memory-spatial-budgets | Read-only reproducible memory/save-size and spatial index workload budgets; scripts/perf/memory-save-budgets.mjs, tests/perf-budget.test.mjs, docs/PERFORMANCE_BUDGETS.md, docs/MASTER_SPEC_AND_ROADMAP.md; no state/save changes or TS files | - |
 | PRF-03 | AVAILABLE | - | - | - | - | incremental recompute; parallel read-only jobs | - |
-| PRF-04 | AVAILABLE | - | - | - | - | deterministic reductions; soak tests | - |
+| PRF-04 | CLAIMED | 89587 | ChatGPT-GPT-6 | 2026-12-16T16:30:57.189Z | feature/prf-04-89587-deterministic-soak | Deterministic reduction invariants and long-horizon replay/soak harness; scripts/repository/deterministic-soak.mjs, tests/kernel-random-invariant-snapshot.test.ts, docs/PRF04_SOAK.md, roadmap; no save or simulation ownership changes | - |
 | PRF-05 | AVAILABLE | - | - | - | - | crash recovery; regression dashboards | - |
-| PRF-06 | AVAILABLE | - | - | - | - | minimum hardware tiers | - |
+| PRF-06 | CLAIMED | 36786 | ChatGPT-GPT-6 | 2026-12-16T16:39:53.110Z | feature/prf-06-36786-hardware-tiers | Desktop-only minimum hardware/profile advisory; desktop/hardware-tiers.mjs, desktop/main.mjs, tests/build_script.test.ts, docs/PRF06_HARDWARE_TIERS.md, docs/TEST_MATRIX.md, docs/MASTER_SPEC_AND_ROADMAP.md; no gameplay/save authority or dependencies | - |
 | REL-01 | AVAILABLE | - | - | - | - | Installer/update channel; signing | - |
 | REL-02 | AVAILABLE | - | - | - | - | crash reporting opt-in; offline mode | - |
 | REL-03 | AVAILABLE | - | - | - | - | save backups; localization | - |
