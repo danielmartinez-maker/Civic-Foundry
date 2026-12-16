@@ -10,7 +10,7 @@ import type {
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
 import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSafeguards, type DisplacementCheck, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
-import { REAL_ESTATE_RULES, TRAVEL_DEMAND_RULES, type OwnerKind } from "../../data/economy.ts";
+import { ECONOMY_CADENCE, REAL_ESTATE_RULES, TRAVEL_DEMAND_RULES, type OwnerKind } from "../../data/economy.ts";
 import { HOUSING_BAND_PROFILES } from "../housing/HousingEconomics.ts";
 import {
   HouseholdRegistry,
@@ -104,7 +104,7 @@ import {
   TransitFleetSystem,
   validateTransitConsistency,
 } from "../transit/TransitOperationsSystem.ts";
-import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem } from "../economy/EconomyScheduler.ts";
+import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem, validateEconomyAccounts } from "../economy/EconomyScheduler.ts";
 import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSystem.ts";
 
 /**
@@ -240,6 +240,8 @@ const EMPTY_PERSON_LIST: readonly Person[] = Object.freeze([]);
 const PARKING_INVENTORY_INTERVAL_TICKS = 20;
 /** Cadence of the crash-responders-consistent kernel invariant. */
 const CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS = 10;
+/** Cadence of the economy-accounts-consistent kernel invariant: the lifecycle cadence, derived from ECONOMY_CADENCE.lifecycle so it cannot diverge from settlement (after which accounts and the production clearing of the same tick have refreshed). */
+const ECONOMY_ACCOUNTS_INVARIANT_INTERVAL_TICKS = ECONOMY_CADENCE.lifecycle;
 const CARDINAL_OFFSETS = Object.freeze([
   [0, -1],
   [1, 0],
@@ -517,6 +519,17 @@ export class SimulationCore extends LegacySimulationCore {
           fareBaselines: this.mobility.operations.fareBaselinesSnapshot(),
           passengerBaselines:
             this.mobility.operations.passengerBaselinesSnapshot(),
+        }),
+    });
+    this.kernel.invariants.register({
+      id: "economy-accounts-consistent",
+      cadence: { every: ECONOMY_ACCOUNTS_INVARIANT_INTERVAL_TICKS },
+      check: ({ tick }) =>
+        validateEconomyAccounts({
+          tick,
+          firms: this.economyDomain.firms.list(),
+          accounts: this.firmAccounts.snapshot(),
+          labor: this.skilledLabor.latest(),
         }),
     });
     this.kernel.invariants.register({
