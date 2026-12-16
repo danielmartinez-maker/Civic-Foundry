@@ -110,7 +110,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | UTL-03 | AVAILABLE | - | - | - | - | pumping; source yield | - |
 | UTL-04 | AVAILABLE | - | - | - | - | storage; metering/tariffs | - |
 | UTL-05 | AVAILABLE | - | - | - | - | maintenance, crews and failures; reuse | - |
-| UTL-06 | AVAILABLE | - | - | - | - | easements; network redundancy | - |
+| UTL-06 | CLAIMED | 95492 | Zonko-Sol-Utilities | 2026-12-16T20:53:26.774Z | feature/utl-06-95492-water-network-failover | Potable water alternate frontage failover following primary allocation; src/simulation/utilities/UtilitySystem.ts water supply pass/types/invariant only, src/ui/Inspector.ts water facility branch only, tests/core-city-loop.test.ts, focused Python browser smoke, docs/UTL06_WATER_NETWORK_FAILOVER.md and this register. No save changes, wastewater routing changes, or new TypeScript files. Easements and other utility networks remain outside this slice. | - |
 | ENV-01 | AVAILABLE | - | - | - | - | Weather seasons and climate forcing; heat islands | - |
 | ENV-02 | AVAILABLE | - | - | - | - | air, water and noise pollution; emissions inventory | - |
 | ENV-03 | AVAILABLE | - | - | - | - | groundwater depletion; habitat fragmentation | - |
