@@ -545,6 +545,38 @@ test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     assert.doesNotThrow(() => validateTransitConsistency(genuine), 'forging clones never touched the genuine input');
   });
 
+  test('5R audit F5 follow-up: a migrated save with onboard riders but a zeroed ledger never trips transit-consistent', () => {
+    const { core, line } = liveTransitCore();
+    core.mobility.operations.setFleetLimit(line, 2);
+    const stops = core.transit.listStops();
+    assert.equal(core.mobility.passengers.enqueue(stops[0]!.id, line, 'forward', {
+      id: 'transit-passenger:migrated', personTripId: 'transit-passenger:migrated', travelerWeight: 25, lineId: line, directionKey: 'forward',
+      boardingStopId: stops[0]!.id, alightingStopId: stops[1]!.id, destinationRoadNodeId: 'n:12,3',
+      enqueuedTick: core.clock.tick, transferLegs: [],
+    }), true, 'fixture: cohort queued');
+    let aboard = false;
+    for (let waited = 0; waited < 600 && !aboard; waited++) {
+      core.step(1);
+      aboard = core.mobility.vehicles.listVehicles().some((v) => v.onboard.length > 0);
+    }
+    assert.ok(aboard, 'fixture: a rider is onboard before migration');
+    // Zero the ledger exactly as a pre-boarding-accounting migration would present it:
+    // riders are onboard, but boardings/completed/fares all read zero.
+    const draft = structuredClone(serializeCoreV11(core)) as unknown as {
+      transit: { mobility: { operations: { lines: { lineId: string; boardings: number; completedPassengerWeight: number; fareRevenue: number }[] } } };
+    };
+    const ledger = draft.transit.mobility.operations.lines.find((entry) => entry.lineId === line);
+    assert.ok(ledger, 'fixture: the V11 save carries the line ledger');
+    ledger.boardings = 0;
+    ledger.completedPassengerWeight = 0;
+    ledger.fareRevenue = 0;
+    const migrated = hydrateCore(draft);
+    assert.ok(migrated.mobility.vehicles.listVehicles().some((v) => v.onboard.length > 0), 'fixture: riders are still onboard after migration');
+    assert.equal(migrated.mobility.operations.snapshotLine(line).boardings, 0, 'fixture: the migrated ledger starts at zero boardings');
+    migrated.step(60);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(migrated)), 'completing pre-migration boardings against a zeroed ledger is not a conservation break');
+  });
+
   test('5R audit F5: a long genuine soak never trips transit-consistent, including across a fare change and a reload', () => {
     const { core, line } = busyTransitCore();
     core.step(600);
