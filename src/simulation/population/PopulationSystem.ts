@@ -120,7 +120,6 @@ export class HouseholdRegistry {
    */
   reconcile(allocations: readonly HouseholdAllocation[]): void {
     if (allocations === this.reconciledWith) return;
-    this.reconciledWith = allocations;
     const targets = new Map<string, HouseholdAllocation>();
     for (const allocation of allocations) {
       if (!Number.isFinite(allocation.residents) || allocation.residents < 0) throw new Error(`invalid residents for ${allocation.buildingId}`);
@@ -149,6 +148,10 @@ export class HouseholdRegistry {
         this.arrive(target, target.residents - current);
       }
     }
+    // Recorded only once the placements have been validated and followed, so a
+    // reconcile that throws can be retried with the same array instead of being
+    // silently identity-skipped.
+    this.reconciledWith = allocations;
   }
 
   /** Moves households of one type in a home to other types, keeping their money per household. */
