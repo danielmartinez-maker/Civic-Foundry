@@ -20,6 +20,8 @@ The project `opencode.json` already sets Muse Ember as the default model and def
 
 ## Workflow per slice
 
+The claim protocol in [the master specification](docs/MASTER_SPEC_AND_ROADMAP.md) is mandatory for orchestrators and workers. Before dispatching implementation, obtain an accepted claim for each independently owned roadmap item. Workers on the same item share the orchestrator's claim and explicitly partition files; independently owned items require separate PINs. Do not dispatch competing work while a claim is pending.
+
 1. **Plan.** Read the roadmap entry and the previous slice commit. Write a short plan (the `writing-plans` skill), with tasks small enough for one worker each: one system, one save step, one UI panel, one docs pass.
 2. **Commit config first.** Worktree workers branch from the parent's last commit, so `AGENTS.md`, `opencode.json` and `.opencode/skills/` must be committed before you dispatch.
 3. **Dispatch.** One `delegate_task` per task with `isolation: "worktree"` for anything that edits code. Run independent tasks in parallel; run dependent ones in sequence (simulation → save → UI → docs). Never let two workers edit the same file at once.
