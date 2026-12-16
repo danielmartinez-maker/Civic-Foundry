@@ -2101,6 +2101,7 @@ import { serializeCoreV20 } from '../src/save/save.ts';
 }
 
 import { validateHouseholdsAgainstHousing } from '../src/simulation/population/PopulationSystem.ts';
+import { hydrateCoreV21, serializeCoreV21 } from '../src/save/save.ts';
 {
   test('8.1/8.2 forged household saves are rejected at hydration while a genuine aged city still continues identically',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(4100);
@@ -2109,7 +2110,7 @@ import { validateHouseholdsAgainstHousing } from '../src/simulation/population/P
     assert.doesNotThrow(()=>validateHouseholdsAgainstHousing({allocations:housing.allocations,cohorts:core.households.snapshot().cohorts,population:core.population.population,unplacedResidents:housing.unplaced.reduce((sum,item)=>sum+item.residents,0)}),'the genuine live state passes per-building validation');
     const save=serializeCore(core);
     const liveBefore=serializeCore(core);
-    type ForgedHouseholdSave={households:{cohorts:{buildingId:string;households:number}[]};householdLifeCycle:{totals:{births:number}}};
+    type ForgedHouseholdSave={households:{cohorts:{buildingId:string;households:number}[]};householdLifeCycle:{totals:{births:number};lastMonthTick:number}};
     const unknownBuilding=structuredClone(save) as unknown as ForgedHouseholdSave;
     unknownBuilding.households.cohorts[0]!.buildingId='building:does-not-exist';
     assert.throws(()=>hydrateCore(unknownBuilding),/references unknown housing allocation/,'a cohort whose building was never placed fails');
@@ -2122,6 +2123,15 @@ import { validateHouseholdsAgainstHousing } from '../src/simulation/population/P
     const inflatedTotals=structuredClone(save) as unknown as ForgedHouseholdSave;
     inflatedTotals.householdLifeCycle.totals.births=1e15;
     assert.throws(()=>hydrateCore(inflatedTotals),/invalid life cycle births/,'life-event totals beyond any accrueable bound fail');
+    const inflatedMonthAndTotals=structuredClone(save) as unknown as ForgedHouseholdSave;
+    inflatedMonthAndTotals.householdLifeCycle.totals.births=1e15;
+    inflatedMonthAndTotals.householdLifeCycle.lastMonthTick=5e9;
+    assert.throws(()=>hydrateCore(inflatedMonthAndTotals),/invalid life cycle month/,'a last month tick beyond the save clock tick fails even with inflated totals');
+    const inflatedClockToo=structuredClone(serializeCoreV21(core)) as unknown as ForgedHouseholdSave&{clock:{tick:number}};
+    inflatedClockToo.householdLifeCycle.totals.births=1e15;
+    inflatedClockToo.householdLifeCycle.lastMonthTick=5e9;
+    inflatedClockToo.clock.tick=5e9+1000;
+    assert.throws(()=>hydrateCoreV21(inflatedClockToo),/invalid life cycle births/,'inflating the clock tick too still fails the absolute totals ceiling');
     assert.deepEqual(serializeCore(core),liveBefore,'every forged save leaves the live core untouched');
 
     const restored=hydrateCore(structuredClone(save));

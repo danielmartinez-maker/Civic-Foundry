@@ -208,6 +208,8 @@ import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
     assert.throws(()=>new HouseholdRegistry().restore(forged as never),/household type/);
     const negative=structuredClone(registry.snapshot()) as unknown as {cohorts:{savings:number}[]}; negative.cohorts[0]!.savings=-5;
     assert.throws(()=>new HouseholdRegistry().restore(negative as never),/savings/);
+    const inflatedSavings=structuredClone(registry.snapshot()) as unknown as {cohorts:{savings:number}[]}; inflatedSavings.cohorts[0]!.savings=1e15;
+    assert.throws(()=>new HouseholdRegistry().restore(inflatedSavings as never),/invalid household savings/,'savings no settled month count could accrue fail');
     const duplicate=structuredClone(registry.snapshot()) as unknown as {cohorts:unknown[]}; duplicate.cohorts.push(duplicate.cohorts[0]);
     assert.throws(()=>new HouseholdRegistry().restore(duplicate as never),/duplicate/);
   });
@@ -313,6 +315,8 @@ import { HousingRelocationSystem } from '../src/simulation/housing/HousingReloca
     assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflated as never),/invalid life cycle births/,'a total no city could accrue in one month fails');
     const inflatedGraduations=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{graduations:number}}; inflatedGraduations.totals.graduations=1e15;
     assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflatedGraduations as never),/invalid life cycle graduations/);
+    const inflatedWithMonth=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{births:number};lastMonthTick:number}; inflatedWithMonth.totals.births=1e15; inflatedWithMonth.lastMonthTick=5e9;
+    assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflatedWithMonth as never),/invalid life cycle births/,'inflating the month tick to loosen the bound still fails the absolute ceiling');
   });
 
   test('8.2 housing takes births and deaths in place, without queueing anyone',()=>{

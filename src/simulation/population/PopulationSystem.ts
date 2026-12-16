@@ -51,6 +51,13 @@ const LIFE_CYCLE_TOTALS = Object.freeze(['births', 'deaths', 'graduations', 'cam
  * orders of magnitude beyond any city the supported worlds can hold, at any month count.
  */
 const MAX_LIFE_CYCLE_EVENTS_PER_MONTH = 10_000_000;
+/**
+ * Absolute ceiling on any one life-event total, on top of the per-month bound: even at
+ * the fastest flow (1/84 of residents a month) a city of 10^8 — far beyond any supported
+ * world — needs over 10^5 months to accrue 10^12 events, so no genuine save reaches it,
+ * and inflating the month tick (or the save clock) cannot loosen the bound past it.
+ */
+const MAX_LIFE_CYCLE_TOTAL = 1e12;
 /** The weighted people of the city, derived from household membership. */
 export type PeopleSummary = Readonly<{
   households: number;
@@ -315,7 +322,7 @@ export class HouseholdRegistry {
     // A total can only have accrued over the months that have actually run, at the
     // per-month bound above; one extra month of slack covers cadence alignment.
     const monthsRun = snapshot.lastMonthTick < 0 ? 0 : Math.floor(snapshot.lastMonthTick / LIFE_CYCLE_RULES.cadenceTicks) + 1;
-    const maxTotal = (monthsRun + 1) * MAX_LIFE_CYCLE_EVENTS_PER_MONTH;
+    const maxTotal = Math.min((monthsRun + 1) * MAX_LIFE_CYCLE_EVENTS_PER_MONTH, MAX_LIFE_CYCLE_TOTAL);
     const totals = { births: 0, deaths: 0, graduations: 0, cameOfAge: 0, retirements: 0, leftHome: 0 };
     for (const name of LIFE_CYCLE_TOTALS) totals[name] = amount(snapshot.totals[name], name, maxTotal);
     const carried = { births: amount(snapshot.carriedBirths, 'carried births', 1), deaths: amount(snapshot.carriedDeaths, 'carried deaths', 1) };
@@ -439,10 +446,21 @@ export class HouseholdRegistry {
 
   restore(snapshot: HouseholdSnapshot): void {
     if (!snapshot || !Array.isArray(snapshot.cohorts)) throw new Error('invalid household snapshot');
+    if (!Number.isSafeInteger(snapshot.lastSettledTick) || snapshot.lastSettledTick < -1) throw new Error('invalid household settlement tick');
     const cents = (value: unknown, label: string): number => {
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`invalid household ${label}`);
       return value;
     };
+    // Per-household savings cannot exceed starting savings plus the largest
+    // monthly surplus (full band income after living costs, before any housing
+    // cost) for every month actually settled, plus one slack month: arrivals
+    // blend starting savings in and every later blend averages member savings,
+    // so no genuine cohort exceeds this at any run length. Debt has no such
+    // income-only bound (it also accrues housing costs), so it keeps only the
+    // finite non-negative check above.
+    const settledMonths = snapshot.lastSettledTick < 0 ? 0 : Math.floor(snapshot.lastSettledTick / HOUSEHOLD_RULES.cadenceTicks) + 1;
+    const maxSavings = (band: HousingIncomeBand): number =>
+      startingSavings(band) + (settledMonths + 1) * Math.round(HOUSING_BAND_PROFILES[band].monthlyIncome * (1 - HOUSEHOLD_RULES.livingCostShare[band]) * 100);
     const cohorts = new Map<string, { -readonly [K in keyof HouseholdCohort]: HouseholdCohort[K] }>();
     for (const raw of snapshot.cohorts as readonly HouseholdCohort[]) {
       if (typeof raw?.buildingId !== 'string' || raw.buildingId.length === 0) throw new Error('invalid household building');
@@ -450,12 +468,13 @@ export class HouseholdRegistry {
       if (!TENURES.includes(raw.tenure)) throw new Error('invalid household tenure');
       if (!HOUSEHOLD_TYPES.includes(raw.type)) throw new Error('invalid household type');
       if (typeof raw.households !== 'number' || !Number.isFinite(raw.households) || raw.households <= 0) throw new Error('invalid household weight');
+      const savings = cents(raw.savings, 'savings');
+      if (savings > maxSavings(raw.band)) throw new Error('invalid household savings');
       const key = cohortKey(raw);
       if (cohorts.has(key)) throw new Error(`duplicate household cohort ${key}`);
-      cohorts.set(key, { buildingId: raw.buildingId, band: raw.band, tenure: raw.tenure, type: raw.type, households: raw.households, savings: cents(raw.savings, 'savings'), debt: cents(raw.debt, 'debt') });
+      cohorts.set(key, { buildingId: raw.buildingId, band: raw.band, tenure: raw.tenure, type: raw.type, households: raw.households, savings, debt: cents(raw.debt, 'debt') });
     }
     if (typeof snapshot.formedHouseholds !== 'number' || !Number.isFinite(snapshot.formedHouseholds) || snapshot.formedHouseholds < 0) throw new Error('invalid formed households');
-    if (!Number.isSafeInteger(snapshot.lastSettledTick) || snapshot.lastSettledTick < -1) throw new Error('invalid household settlement tick');
     this.cohorts = cohorts;
     this.reconciledWith = null;
     this.formedHouseholds = snapshot.formedHouseholds;

@@ -1058,6 +1058,21 @@ export function hydrateCoreV21(input: unknown): SimulationCore {
     throw new Error("invalid V21 game version");
   if (!isRecord(input.householdLifeCycle))
     throw new Error("householdLifeCycle must be an object");
+  // The last life-cycle month cannot be later than the save itself. Checking the
+  // raw clock tick here stops a forged huge month tick from loosening the totals
+  // bound in restoreLifeCycle (which also caps every total absolutely, so
+  // inflating the clock tick too still fails).
+  const clockTick = isRecord(input.clock) ? input.clock.tick : undefined;
+  const lastMonthTick = input.householdLifeCycle.lastMonthTick;
+  if (
+    typeof clockTick === "number" &&
+    Number.isSafeInteger(clockTick) &&
+    clockTick >= 0 &&
+    typeof lastMonthTick === "number" &&
+    Number.isSafeInteger(lastMonthTick) &&
+    lastMonthTick > clockTick
+  )
+    throw new Error("invalid life cycle month beyond save tick");
   const save = input as unknown as SaveV21;
   const { householdLifeCycle, ...withoutLifeCycle } = save;
   const core = hydrateCoreV20({
