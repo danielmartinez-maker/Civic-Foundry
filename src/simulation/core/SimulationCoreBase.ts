@@ -526,7 +526,7 @@ export class SimulationCore extends LegacySimulationCore {
     // live until the next tick, while serializeCore's network refresh
     // would already have ended the crash record underneath it.)
     if (result.ok && result.kind === "road")
-      this.settleCrashResponsesAfterRoadChange();
+      this.settleCrashResponsesAfterRoadChange(true);
     if (result.ok && (result.kind === "road" || result.kind === "zone"))
       this.rebuildCadastreFromLegacyState();
     if (result.ok && result.kind === "building" && commitment)
@@ -764,9 +764,13 @@ export class SimulationCore extends LegacySimulationCore {
    * sorted vehicle order (rerouted, or cleared to a valid leg) without
    * cancelling its job — this covers returning responders the reconcile
    * deliberately leaves alone, and garbage/fire vehicles alike, so no
-   * save can name a demolished edge either.
+   * save can name a demolished edge either. A road removal also settles
+   * dynamic routing costs (`settleDynamicRouting`): built roads only grow
+   * the topology, where source and restored cores rebuild identically on
+   * the next tick, but a removal leaves stale carriageway keys that
+   * hydration prunes without an epoch rebuild.
    */
-  private settleCrashResponsesAfterRoadChange(): void {
+  private settleCrashResponsesAfterRoadChange(settleDynamicRouting = false): void {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
     const cancelledJobIds = this.reconcileCrashResponses();
     for (const jobId of [...cancelledJobIds].sort((a, b) => a.localeCompare(b)))
@@ -778,18 +782,19 @@ export class SimulationCore extends LegacySimulationCore {
       this.clock.tick,
       this.intersections,
     );
-    // Settle dynamic routing costs for the rebuilt topology now, instead
-    // of leaving stale carriageway keys for the next tick's updateCosts:
-    // hydration prunes those keys from a save and preserves the epoch, so
-    // a restored core would skip the epoch rebuild the source performs on
-    // its next tick and save -> load -> continue would diverge by one
-    // epoch. Settling here makes the saved routing state current for the
-    // new topology on both sides of the load.
-    this.transportation3R.updateCosts(
-      this.transportationGraph,
-      this.traffic.edgeMetrics,
-      this.clock.tick,
-    );
+    // On a removal, settle dynamic routing costs for the rebuilt topology
+    // now, instead of leaving stale carriageway keys for the next tick's
+    // updateCosts: hydration prunes those keys from a save and preserves
+    // the epoch, so a restored core would skip the epoch rebuild the
+    // source performs on its next tick and save -> load -> continue would
+    // diverge by one epoch. Settling here makes the saved routing state
+    // current for the new topology on both sides of the load.
+    if (settleDynamicRouting)
+      this.transportation3R.updateCosts(
+        this.transportationGraph,
+        this.traffic.edgeMetrics,
+        this.clock.tick,
+      );
   }
 
   /**
