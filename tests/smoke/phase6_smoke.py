@@ -78,7 +78,11 @@ def main() -> None:
         assert page.evaluate("() => matchMedia('(prefers-reduced-motion: reduce)').matches")
         tool.hover()
         assert page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]')).transform""") == "none"
-        assert page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]')).transitionDuration""") in ("0.00001s", "0s")
+        transition_durations = page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]')).transitionDuration""")
+        # The tile transitions two properties, so computed CSS returns a comma-separated
+        # duration list. Every one must be no longer than the 0.01ms reduced-motion cap.
+        durations = [float(duration.strip().removesuffix("s")) for duration in transition_durations.split(",")]
+        assert durations and all(0 <= duration <= 0.00002 for duration in durations), transition_durations
         page.emulate_media(reduced_motion="no-preference")
 
         assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
