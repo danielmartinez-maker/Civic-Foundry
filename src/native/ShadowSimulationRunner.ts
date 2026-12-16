@@ -44,6 +44,7 @@ export type ProjectionDomain =
   | "cadastre"
   | "buildings"
   | "transportation"
+  | "households"
   | "population"
   | "economy"
   | "services";
@@ -108,6 +109,13 @@ export class ShadowSimulationRunner {
           input = {
             aggregate: { population: core.population.population },
             households: core.households.snapshot(),
+            lifeCycle: core.households.lifeCycleSnapshot(),
+          };
+          break;
+        case "households":
+          input = {
+            households: core.households.snapshot(),
+            people: core.households.people(),
             lifeCycle: core.households.lifeCycleSnapshot(),
           };
           break;

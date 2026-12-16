@@ -40,3 +40,29 @@ TEST(HouseholdsProjection, MatchesTypeScriptFixtureHashes) {
         }
     }
 }
+
+TEST(HouseholdsProjection, RejectsFractionalAndUnsafeIntegerFields) {
+    for (const char* key : {"lastSettledTick", "lastMonthTick", "savings", "debt"}) {
+        for (const double number : {1.5, 9007199254740992.0}) {
+            SCOPED_TRACE(key);
+            JsonPtr input{json_tokener_parse(R"({"people":1,"households":{"cohorts":[]},"lifeCycle":{}})"), &json_object_put};
+            json_object* life_cycle = nullptr;
+            ASSERT_TRUE(json_object_object_get_ex(input.get(), "lifeCycle", &life_cycle));
+            json_object_object_add(life_cycle, key, json_object_new_double(number));
+            EXPECT_FALSE(civic::projectHouseholds(input.get()).has_value());
+        }
+    }
+}
+
+TEST(HouseholdsProjection, QuantizesPeopleAndRejectsInvalidPeople) {
+    JsonPtr input{json_tokener_parse(R"({"people":1.2345675,"households":{"cohorts":[]},"lifeCycle":{}})"), &json_object_put};
+    const auto projection = civic::projectHouseholds(input.get());
+    ASSERT_TRUE(projection.has_value());
+    JsonPtr output{json_tokener_parse(projection->c_str()), &json_object_put};
+    ASSERT_NE(output, nullptr);
+    json_object* people = nullptr;
+    ASSERT_TRUE(json_object_object_get_ex(output.get(), "people", &people));
+    EXPECT_EQ(json_object_get_int64(people), 1234568);
+    json_object_object_add(input.get(), "people", json_object_new_string("1"));
+    EXPECT_FALSE(civic::projectHouseholds(input.get()).has_value());
+}
