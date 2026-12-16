@@ -384,6 +384,23 @@ F2 (disable-line fleet reset) was deliberately not touched here — its enable/d
 logic is owned by a parallel worker. All other findings (F5, F7–F12) remain open as
 written; F5 and F9 have since been resolved as recorded in the table above.
 
+Update (later, branch `fix/transit-disable-keeps-fleet`, PR #230 + review follow-up):
+F2 resolved. `prepare` no longer treats `!line.enabled` as orphaning, and the pause
+is a real freeze: a disabled line's `ready`/`awaiting_bay` units keep identity and
+condition, take no maintenance bay and start no maintenance, and nothing is
+procured for the line; a unit already in maintenance finishes (ready at condition
+100); a unit in service fails its run and returns to the parked fleet. Two
+retirement paths still apply to disabled lines: lowering the fleet limit (including
+to 0) retires surplus idle units newest-first, and an enabled line short of depot
+storage evicts the oldest idle disabled-line unit in a mode-compatible depot — in
+`compareTransitIds` order — before falling back to a premium contract unit, so
+parked units never starve live service of bays or storage. Deletion remains only
+for a missing line, a mode change, or a missing depot. Saves taken while disabled
+carry and restore the parked units under the existing V12 envelope, so no save
+version changed. Tests in `tests/transit-integration.test.ts` use reachable states
+only (worn `awaiting_bay`, in-maintenance, `removeStop` auto-disable, save/load
+with a bound in-service unit). Status in §3.3/§5 above is superseded by this note.
+
 Update (same day): this branch merged `origin/main` (PR #216/#218) and then
 `origin/fix/transit-enable-save-divergence` (PR #220 pending). That branch removes the
 hidden `wasEnabled` ledger flag and re-anchors dispatch synchronously at the toggle

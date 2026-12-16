@@ -153,6 +153,209 @@ test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     assert.deepEqual(serializeCore(restored), serializeCore(core));
   });
 
+  // ---- 5R audit F2 (review follow-up): a disabled line is a real pause.
+  // Parked units (ready / awaiting_bay) are frozen: no bay start, no condition
+  // reset, no procurement. A unit already in maintenance may finish. Storage
+  // held by a disabled line never starves an enabled line, and lowering the
+  // fleet limit of a disabled line still retires idle units above it.
+  function fleetFixture(units: ReturnType<typeof fleetUnit>[]) {
+    const fleet = new TransitFleetSystem();
+    const depotId = fleet.addDepot('bus_depot', 0, 0);
+    fleet.restore({
+      ...fleet.snapshot(),
+      nextUnitId: units.reduce((max, u) => Math.max(max, Number(u.id.split(':')[1])), 0) + 1,
+      units: units.map((u) => ({ ...u, depotId })),
+    });
+    return { fleet, depotId };
+  }
+  function fleetUnit(id: string, lineId: string, state: 'ready' | 'awaiting_bay' | 'maintenance', condition: number, remainingTicks = 0) {
+    return { id, depotId: '', lineId, mode: 'bus' as const, condition, state, remainingTicks, vehicleId: null as string | null, serviceStartTick: 0 };
+  }
+  const busLine = (id: string, enabled: boolean) => ({ id, name: '', mode: 'bus' as const, stopIds: ['s1', 's2'], headwayTicks: 30, fare: 0, enabled });
+
+  test('5R audit F2: disabled-line units are frozen for bays; maintenance already under way finishes', () => {
+    const { fleet } = fleetFixture([
+      fleetUnit('transit-unit:1', 'line:a', 'awaiting_bay', 30),
+      fleetUnit('transit-unit:2', 'line:a', 'maintenance', 40, 5),
+      fleetUnit('transit-unit:3', 'line:b', 'awaiting_bay', 30),
+    ]);
+    const lines = [busLine('line:a', false), busLine('line:b', true)];
+    const limits = (id: string) => (id === 'line:a' ? 2 : 1);
+    const byId = (id: string) => fleet.listUnits().find((u) => u.id === id)!;
+    fleet.prepare(0, lines, limits);
+    assert.deepEqual(
+      [byId('transit-unit:1').state, byId('transit-unit:1').condition, byId('transit-unit:1').remainingTicks],
+      ['awaiting_bay', 30, 0],
+      'awaiting unit of a disabled line takes no bay and keeps its worn condition',
+    );
+    assert.equal(byId('transit-unit:3').state, 'maintenance', 'enabled line unit takes the free bay instead of waiting behind the frozen one');
+    assert.equal(byId('transit-unit:2').remainingTicks, 4, 'unit already in maintenance counts down');
+    for (let t = 1; t < 5; t++) fleet.prepare(t, lines, limits);
+    assert.deepEqual([byId('transit-unit:2').state, byId('transit-unit:2').condition], ['ready', 100], 'maintenance under way finishes while disabled');
+    assert.deepEqual([byId('transit-unit:1').state, byId('transit-unit:1').condition], ['awaiting_bay', 30], 'awaiting unit stays frozen while disabled');
+    fleet.prepare(5, [busLine('line:a', true), busLine('line:b', true)], limits);
+    assert.equal(byId('transit-unit:1').state, 'maintenance', 're-enabled line awaiting unit now takes a bay');
+  });
+
+  test('5R audit F2: an enabled line evicts the oldest idle disabled-line unit for depot room instead of a contract unit', () => {
+    const parked = Array.from({ length: 12 }, (_, i) => fleetUnit(`transit-unit:${i + 1}`, 'line:a', 'ready', 100));
+    const { fleet, depotId } = fleetFixture(parked);
+    fleet.prepare(0, [busLine('line:a', false), busLine('line:b', true)], (id) => (id === 'line:a' ? 12 : 1));
+    const bUnits = fleet.listUnits().filter((u) => u.lineId === 'line:b');
+    assert.equal(bUnits.length, 1, 'enabled line is provisioned');
+    assert.equal(bUnits[0]!.depotId, depotId, 'enabled line gets the city depot slot, not a 1.5x contract unit');
+    assert.equal(fleet.listUnits().filter((u) => u.lineId === 'line:a').length, 11, 'one parked unit retired to free the slot');
+    assert.equal(fleet.listUnits().some((u) => u.id === 'transit-unit:1'), false, 'oldest idle disabled-line unit (compareTransitIds order) is retired first');
+  });
+
+  test('5R audit F2: lowering the fleet limit of a disabled line retires idle units above it', () => {
+    const { fleet } = fleetFixture([
+      fleetUnit('transit-unit:1', 'line:a', 'ready', 100),
+      fleetUnit('transit-unit:2', 'line:a', 'ready', 100),
+      fleetUnit('transit-unit:3', 'line:a', 'ready', 100),
+    ]);
+    const lines = [busLine('line:a', false)];
+    let limitA = 3;
+    const limits = () => limitA;
+    fleet.prepare(0, lines, limits);
+    assert.equal(fleet.listUnits().length, 3, 'fixture: three parked units at the limit');
+    limitA = 1;
+    fleet.prepare(1, lines, limits);
+    assert.deepEqual(fleet.listUnits().map((u) => u.id), ['transit-unit:1'], 'surplus idle units retire newest-first even while disabled');
+    limitA = 0;
+    fleet.prepare(2, lines, limits);
+    assert.equal(fleet.listUnits().length, 0, 'limit 0 frees every idle unit of the disabled line');
+  });
+
+  test('5R audit F2: removeStop auto-disable keeps the line fleet parked', () => {
+    const { core, line } = liveTransitCore();
+    core.mobility.operations.setFleetLimit(line, 2);
+    core.step(60);
+    const before = core.transitFleet.listUnits().filter((u) => u.lineId === line).map((u) => u.id);
+    assert.equal(before.length, 2, 'fixture: fleet provisioned');
+    assert.equal(core.transit.removeStop(core.transit.listStops()[0]!.id), true);
+    assert.equal(core.transit.listLines().find((l) => l.id === line)!.enabled, false, 'fixture: dropping below two stops auto-disables the line');
+    core.step(10);
+    assert.deepEqual(
+      core.transitFleet.listUnits().filter((u) => u.lineId === line).map((u) => u.id),
+      before,
+      'auto-disabled line keeps its units (released runs return to the parked fleet)',
+    );
+  });
+
+  test('5R audit F2: a save taken while disabled with a unit still in service round-trips and the released unit returns to the fleet', () => {
+    const { core, line } = liveTransitCore();
+    core.mobility.operations.setFleetLimit(line, 2);
+    for (let waited = 0; waited < 600 && !core.transitFleet.listUnits().some((u) => u.state === 'in_service'); waited++) core.step(1);
+    const inService = core.transitFleet.listUnits().find((u) => u.state === 'in_service')!;
+    assert.ok(inService, 'fixture: a unit is in service');
+    core.transit.setEnabled(line, false);
+    const save = serializeCore(core);
+    assert.ok(save.transitFleet.units.some((u) => u.id === inService.id && u.state === 'in_service'), 'save carries the bound unit while the line is disabled');
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored), save, 'round-trips while disabled with a bound run');
+    core.step(3);
+    restored.step(3);
+    for (const c of [core, restored]) {
+      assert.equal(c.mobility.vehicles.activeCount(line), 0, 'the disabled line run fails');
+      assert.ok(
+        c.transitFleet.listUnits().some((u) => u.id === inService.id && u.state !== 'in_service'),
+        'the released unit returns to the disabled line fleet instead of being deleted',
+      );
+    }
+    assert.deepEqual(serializeCore(restored), serializeCore(core), 'continuation after load is identical');
+  });
+
+  // ---- 5R audit F2+F5: the frozen disabled-line fleet must never trip the
+  // `transit-consistent` kernel invariant (live core, checked every 10 ticks):
+  // each soak runs 70+ ticks across cadence boundaries with the invariant on.
+  test('5R audit F2+F5: repeated disable/re-enable soak never trips transit-consistent', () => {
+    const { core, line } = liveTransitCore();
+    assert.ok(core.kernel.invariants.list().some((invariant) => invariant.id === 'transit-consistent'), 'fixture: invariant registered on the live core');
+    assert.ok(core.placeTransitDepot('bus_depot', 5, 4).ok);
+    core.mobility.operations.setFleetLimit(line, 3);
+    const stops = core.transit.listStops();
+    assert.equal(core.mobility.passengers.enqueue(stops[0]!.id, line, 'forward', {
+      id: 'transit-passenger:toggle1', personTripId: 'toggle1', travelerWeight: 25, lineId: line, directionKey: 'forward',
+      boardingStopId: stops[0]!.id, alightingStopId: stops[1]!.id, destinationRoadNodeId: 'n:12,3',
+      enqueuedTick: core.clock.tick, transferLegs: [],
+    }), true);
+    for (let cycle = 0; cycle < 3; cycle++) {
+      core.transit.setEnabled(line, true);
+      core.step(25);
+      core.transit.setEnabled(line, false);
+      core.step(25);
+      assert.ok(core.transitFleet.listUnits().length > 0, 'disabled ticks keep the fleet');
+    }
+    core.transit.setEnabled(line, true);
+    core.step(25);
+    assert.ok(core.transitFleet.listUnits().length > 0, 'fleet survives the toggle soak');
+  });
+
+  test('5R audit F2+F5: storage eviction soak never trips transit-consistent', () => {
+    const { core, line } = liveTransitCore();
+    const placed = core.placeTransitDepot('bus_depot', 5, 4);
+    assert.ok(placed.ok);
+    core.mobility.operations.setFleetLimit(line, 12);
+    for (let waited = 0; waited < 300 && core.transitFleet.listUnits().filter((u) => u.lineId === line).length < 12; waited++) core.step(1);
+    assert.equal(core.transitFleet.listUnits().filter((u) => u.lineId === line).length, 12, 'fixture: depot filled by the first line fleet');
+    core.transit.setEnabled(line, false);
+    for (let waited = 0; waited < 300 && !core.transitFleet.listUnits().filter((u) => u.lineId === line).every((u) => u.state === 'ready'); waited++) core.step(1);
+    const parked = core.transitFleet.listUnits().filter((u) => u.lineId === line);
+    assert.ok(parked.every((u) => u.depotId === placed.id && u.state === 'ready'), 'fixture: parked idle at the city depot');
+    const b = core.transit.createLine('bus', 'B');
+    core.transit.setLineStops(b, core.transit.listStops().map((s) => s.id));
+    core.transit.setHeadway(b, 30);
+    core.mobility.operations.setFleetLimit(b, 2);
+    core.transit.setEnabled(b, true);
+    core.step(70);
+    const bUnits = core.transitFleet.listUnits().filter((u) => u.lineId === b);
+    assert.equal(bUnits.length, 2, 'enabled line provisioned by eviction');
+    assert.ok(bUnits.every((u) => u.depotId === placed.id), 'enabled line units are city-depot units, not contract units');
+    assert.equal(core.transitFleet.listUnits().filter((u) => u.lineId === line).length, 10, 'two parked units evicted');
+    assert.equal(core.transitFleet.listUnits().some((u) => u.id === 'transit-unit:1'), false, 'oldest parked unit evicted first');
+    assert.equal(core.transitFleet.listUnits().some((u) => u.id === 'transit-unit:2'), false, 'second-oldest parked unit evicted second');
+  });
+
+  test('5R audit F2+F5: fleet-limit retirement on a disabled line never trips transit-consistent', () => {
+    const { core, line } = liveTransitCore();
+    assert.ok(core.placeTransitDepot('bus_depot', 5, 4).ok);
+    core.mobility.operations.setFleetLimit(line, 3);
+    core.step(1);
+    assert.equal(core.transitFleet.listUnits().filter((u) => u.lineId === line).length, 3, 'fixture: three units provisioned');
+    core.transit.setEnabled(line, false);
+    core.mobility.operations.setFleetLimit(line, 1);
+    core.step(70);
+    assert.deepEqual(
+      core.transitFleet.listUnits().filter((u) => u.lineId === line).map((u) => u.id),
+      ['transit-unit:1'],
+      'surplus idle units retired newest-first while disabled',
+    );
+    core.mobility.operations.setFleetLimit(line, 0);
+    core.step(70);
+    assert.equal(core.transitFleet.listUnits().filter((u) => u.lineId === line).length, 0, 'limit 0 frees the disabled line fleet');
+  });
+
+  test('5R audit F2+F5: save/load while disabled soaks 70 ticks past cadence boundaries without tripping transit-consistent', () => {
+    const { core, line } = liveTransitCore();
+    core.mobility.operations.setFleetLimit(line, 2);
+    for (let waited = 0; waited < 600 && !core.transitFleet.listUnits().some((u) => u.state === 'in_service'); waited++) core.step(1);
+    const inService = core.transitFleet.listUnits().find((u) => u.state === 'in_service')!;
+    assert.ok(inService, 'fixture: a unit is in service');
+    core.transit.setEnabled(line, false);
+    const save = serializeCore(core);
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored), save, 'round-trips while disabled with a bound run');
+    assert.equal(restored.transit.listLines().find((l) => l.id === line)!.enabled, false, 'restored line stays disabled');
+    core.step(70);
+    restored.step(70);
+    assert.deepEqual(serializeCore(restored), serializeCore(core), 'continuation identical across cadence boundaries');
+    assert.ok(
+      restored.transitFleet.listUnits().some((u) => u.id === inService.id && u.state !== 'in_service'),
+      'released unit is back in the parked fleet after load',
+    );
+  });
+
   test('bulldozing a road under a moving transit run settles it so an immediate save reloads and continues identically', () => {
     const { core, line } = liveTransitCore();
     let vehicle = core.mobility.vehicles.listVehicles().find((v) => v.state === 'moving' && v.roadEdgeIds.length > 0);
