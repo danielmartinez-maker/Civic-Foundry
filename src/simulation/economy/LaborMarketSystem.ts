@@ -37,6 +37,10 @@ export type SkilledLaborContext = Readonly<{
 }>;
 type SkillCounts = Record<SkillTier, number>;
 export type FirmLaborView = Readonly<{ jobs: Readonly<SkillCounts>; filled: Readonly<SkillCounts>; overqualified: number; averageCommuteCells: number; occupation: Occupation }>;
+export type SkilledLaborDerivedSnapshot = Readonly<{
+  latest: SkilledLaborSnapshot | null;
+  byFirm: readonly Readonly<FirmLaborView & { firmId: string }>[];
+}>;
 export type SkilledLaborSnapshot = Readonly<{
   tick: number;
   /** Workers available per skill tier (worker tier). */
@@ -167,4 +171,19 @@ export class SkilledLaborMarket {
   /** Latest clearing, for display. Derived: recomputed every production cycle, never saved. */
   latest(): SkilledLaborSnapshot | null { return this.last; }
   firmView(firmId: string): FirmLaborView | undefined { return this.lastByFirm.get(firmId); }
+  /** Derived views for the transaction checkpoint: a failed tick must restore
+   * the clearing as it stood before the tick, not the failed tick's clearing.
+   * Never persisted in a save. */
+  snapshotDerived(): SkilledLaborDerivedSnapshot {
+    return Object.freeze({
+      latest: this.last ? Object.freeze({ ...this.last, supply: { ...this.last.supply }, jobs: { ...this.last.jobs }, employed: { ...this.last.employed }, filled: { ...this.last.filled }, skillShortageVacancies: { ...this.last.skillShortageVacancies }, byOccupation: { ...this.last.byOccupation } }) : null,
+      byFirm: Object.freeze([...this.lastByFirm.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([firmId, view]) => Object.freeze({ firmId, jobs: Object.freeze({ ...view.jobs }), filled: Object.freeze({ ...view.filled }), overqualified: view.overqualified, averageCommuteCells: view.averageCommuteCells, occupation: view.occupation }))),
+    });
+  }
+  restoreDerived(snapshot: SkilledLaborDerivedSnapshot): void {
+    const last = snapshot.latest ? Object.freeze({ ...snapshot.latest, supply: { ...snapshot.latest.supply }, jobs: { ...snapshot.latest.jobs }, employed: { ...snapshot.latest.employed }, filled: { ...snapshot.latest.filled }, skillShortageVacancies: { ...snapshot.latest.skillShortageVacancies }, byOccupation: { ...snapshot.latest.byOccupation } }) : null;
+    const byFirm = new Map(snapshot.byFirm.map((entry) => [entry.firmId, Object.freeze({ jobs: { ...entry.jobs }, filled: { ...entry.filled }, overqualified: entry.overqualified, averageCommuteCells: entry.averageCommuteCells, occupation: entry.occupation })]));
+    this.last = last;
+    this.lastByFirm = byFirm;
+  }
 }

@@ -209,3 +209,117 @@ test('a failed cadence-50 tick rolls back populated household, life-cycle, and p
   assert.equal(continued.clock.tick, cadenceTick);
   assert.deepEqual(serializeCore(continued), serializeCore(twin), 'the tick after rollback matches the uninterrupted twin');
 });
+
+// ---- 6R audit F7: a failed lifecycle tick rolls back the whole economy,
+// including firm accounts, the derived labor/supplier views and RNG streams.
+function operatingEconomyCore(): SimulationCore {
+  const core = new SimulationCore({ terrain: flatTerrain(40, 24), startingFunds: 1_000_000, seed: 77 });
+  core.buildRoad(Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })), 'collector');
+  for (let x = 4; x <= 12; x++) core.paintZone([{ x, y: 11 }], 'residential');
+  for (let x = 22; x <= 27; x++) core.paintZone([{ x, y: 11 }], 'commercial');
+  for (let x = 28; x <= 34; x++) core.paintZone([{ x, y: 11 }], 'industrial');
+  for (const [x, y] of [[6, 13], [10, 13], [14, 13]] as const) core.placeUtility('power', x, y);
+  for (const [x, y] of [[18, 13], [22, 13], [26, 13]] as const) core.placeUtility('water', x, y);
+  for (const [x, y] of [[30, 13], [33, 13], [36, 13]] as const) core.placeUtility('landfill', x, y);
+  return core;
+}
+
+test('transaction checkpoint captures and restores the derived labor and supplier views exactly', () => {
+  const core = operatingEconomyCore();
+  core.step(600);
+  const active = core.economyDomain.firms.list().filter((firm) => firm.status === 'operating' || firm.status === 'distressed');
+  assert.ok(active.length > 0, 'an operating firm exists to key the derived views');
+  const firmId = active[0]!.id;
+  const beforeLatest = core.skilledLabor.latest();
+  const beforeFirmView = core.skilledLabor.firmView(firmId);
+  const beforeSupplier = core.supplierChoice.lastSupplier(firmId);
+  assert.ok(beforeLatest, 'a labor clearing exists');
+  assert.ok(beforeSupplier, 'a supplier choice was recorded by the tick-500 dispatch');
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+
+  // Mutate both derived views after the capture.
+  core.skilledLabor.allocateDetailed(core.economyDomain.firms.list(), 0, { accessibility: 1, utilityRatio: 1, tick: 999 });
+  core.supplierChoice.recordChoice(
+    { destinationKind: 'firm', destinationId: firmId, quantity: 7 } as never,
+    'gateway',
+    'gateway:0:0',
+    123,
+  );
+  assert.notDeepEqual(core.skilledLabor.latest(), beforeLatest, 'the clearing changed after capture');
+  assert.notDeepEqual(core.supplierChoice.lastSupplier(firmId), beforeSupplier, 'the supplier view changed after capture');
+
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.deepEqual(core.skilledLabor.latest(), beforeLatest, 'the labor clearing rolls back to the capture');
+  assert.deepEqual(core.skilledLabor.firmView(firmId), beforeFirmView, 'per-firm labor views roll back to the capture');
+  assert.deepEqual(core.supplierChoice.lastSupplier(firmId), beforeSupplier, 'the supplier view rolls back to the capture');
+});
+
+test('a failed lifecycle tick rolls back economy, firm accounts, labor market and RNG streams byte-identically', () => {
+  const core = operatingEconomyCore();
+  core.step(499);
+  const twin = operatingEconomyCore();
+  twin.step(499);
+  assert.deepEqual(serializeCore(twin), serializeCore(core), 'twins start identical');
+  const cadenceTick = core.clock.tick + 1;
+  assert.equal(cadenceTick % 250, 0, 'the failing tick is a lifecycle tick');
+  const accountsBefore = core.firmAccounts.snapshot();
+  assert.ok(accountsBefore.accounts.length > 0 && accountsBefore.accounts.every((account) => account.cycles === 0), 'accounts exist but have not settled yet');
+  assert.equal(core.skilledLabor.latest()?.tick, 450, 'the last labor clearing is the tick-450 production clearing');
+
+  const before = serializeCore(core);
+  const beforeState = structuredClone(core.economyDomain.snapshotState());
+  const beforeLatest = core.skilledLabor.latest();
+  const beforeRandom = core.kernel.random.snapshot();
+  const beforeLegacyRandom = core.random.getState();
+  const firmIds = core.economyDomain.firms.list().map((firm) => firm.id);
+  const beforeSuppliers = firmIds.map((firmId) => core.supplierChoice.lastSupplier(firmId));
+
+  // Fail inside the first production cycle of the lifecycle tick: settlement
+  // has already posted to the firm accounts and the labor clearing has already
+  // allocated at tick 500 when the failure is thrown, so the rollback
+  // assertions below cannot pass vacuously. The at-failure captures start at
+  // the before-state, so a wrapper that never runs fails instead of passing.
+  let accountsAtFailure = accountsBefore;
+  let latestAtFailure = beforeLatest;
+  let stateAtFailure = beforeState;
+  const originalRunFirmCycle = core.economyDomain.production.runFirmCycle.bind(core.economyDomain.production);
+  core.economyDomain.production.runFirmCycle = (firm, inventories, context) => {
+    const result = originalRunFirmCycle(firm, inventories, context);
+    accountsAtFailure = core.firmAccounts.snapshot();
+    latestAtFailure = core.skilledLabor.latest();
+    stateAtFailure = structuredClone(core.economyDomain.snapshotState());
+    throw new Error('forced lifecycle production failure');
+  };
+  assert.throws(() => core.step(1), /forced lifecycle production failure/, 'the injected failure fires');
+  core.economyDomain.production.runFirmCycle = originalRunFirmCycle;
+
+  assert.ok(
+    accountsAtFailure.accounts.some((account) => account.cycles > 0),
+    'settlement ran before the failure',
+  );
+  assert.equal(latestAtFailure?.tick, cadenceTick, 'the tick-500 labor clearing ran before the failure');
+  assert.notDeepEqual(stateAtFailure, beforeState, 'economy state changed before the failure');
+
+  assert.equal(core.clock.tick, 499);
+  assert.deepEqual(serializeCore(core), before, 'the whole serialized economy is byte-identical after rollback');
+  assert.deepEqual(core.firmAccounts.snapshot(), accountsBefore, 'firm accounts roll back to the pre-tick state');
+  assert.deepEqual(core.economyDomain.snapshotState(), beforeState, 'economy scheduler state rolls back');
+  assert.deepEqual(core.skilledLabor.latest(), beforeLatest, 'the derived labor clearing rolls back');
+  assert.deepEqual(
+    firmIds.map((firmId) => core.supplierChoice.lastSupplier(firmId)),
+    beforeSuppliers,
+    'derived supplier views roll back',
+  );
+  assert.deepEqual(core.kernel.random.snapshot(), beforeRandom, 'kernel RNG streams roll back');
+  assert.equal(core.random.getState(), beforeLegacyRandom, 'the legacy RNG stream rolls back');
+
+  // The kernel is fail-stop after a rollback, so the next successful tick runs
+  // on a core hydrated from the rolled-back state; it must match the
+  // uninterrupted twin exactly, labor clearing included.
+  twin.step(1);
+  const continued = hydrateCore(structuredClone(serializeCore(core)));
+  continued.step(1);
+  assert.equal(continued.clock.tick, cadenceTick);
+  assert.deepEqual(serializeCore(continued), serializeCore(twin), 'the tick after rollback matches the uninterrupted twin');
+  assert.deepEqual(continued.skilledLabor.latest(), twin.skilledLabor.latest(), 'the post-rollback clearing matches the twin');
+});

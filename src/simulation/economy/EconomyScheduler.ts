@@ -543,6 +543,7 @@ export type SupplierCostPolicy = {
   recordChoice(order: FreightOrder, originKind: 'firm' | 'gateway', originId: string, deliveredCost: number): void;
 };
 export type SupplierChoiceView = Readonly<{ originKind: 'firm' | 'gateway'; originId: string; unitDeliveredCost: number; tick: number }>;
+export type SupplierChoiceDerivedSnapshot = readonly Readonly<{ firmId: string; view: SupplierChoiceView }>[];
 
 export class SupplierChoiceSystem implements SupplierCostPolicy {
   private readonly sectorOfFirm: (firmId: string) => SectorId | undefined;
@@ -579,6 +580,16 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
   /** The supplier a firm last chose, for display. Derived and not saved. */
   lastSupplier(firmId: string): SupplierChoiceView | undefined {
     return this.lastChoice.get(firmId);
+  }
+
+  /** Derived views for the transaction checkpoint: a failed tick must restore
+   * the choices recorded before the tick, not the failed tick's dispatch.
+   * Never persisted in a save. */
+  snapshotDerived(): SupplierChoiceDerivedSnapshot {
+    return Object.freeze([...this.lastChoice.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([firmId, view]) => Object.freeze({ firmId, view: Object.freeze({ ...view }) })));
+  }
+  restoreDerived(snapshot: SupplierChoiceDerivedSnapshot): void {
+    this.lastChoice = new Map(snapshot.map((entry) => [entry.firmId, Object.freeze({ ...entry.view })]));
   }
 }
 

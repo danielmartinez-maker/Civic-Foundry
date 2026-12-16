@@ -74,6 +74,8 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
     civicInstitutions: core.civicInstitutions.snapshot(),
     transitFleet: core.transitFleet.snapshot(),
     firmAccounts: core.firmAccounts.snapshot(),
+    skilledLabor: core.skilledLabor.snapshotDerived(),
+    supplierChoice: core.supplierChoice.snapshotDerived(),
     realEstate: core.realEstate.snapshot(),
     propertyMarkets: core.propertyMarkets.snapshot(),
     mortgages: core.mortgages.snapshot(),
@@ -146,6 +148,8 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.economyDomain.restoreState(checkpoint.economyDomain);
   core.economyDomain.restoreDerivedContext(core.buildings.occupied());
   core.firmAccounts.restore(checkpoint.firmAccounts);
+  core.skilledLabor.restoreDerived(checkpoint.skilledLabor);
+  core.supplierChoice.restoreDerived(checkpoint.supplierChoice);
   core.realEstate.restore(checkpoint.realEstate);
   core.propertyMarkets.restore(checkpoint.propertyMarkets);
   core.mortgages.restore(checkpoint.mortgages);
