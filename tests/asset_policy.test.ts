@@ -70,7 +70,9 @@ test("source contract rejects remote paint URLs nested in SVG attributes", () =>
     '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="640" viewBox="0 0 1024 640"><rect width="1" height="1" fill="url(https://example.com/paint.svg#gradient)"/></svg>';
   const errors = validatePythonSvg("validate_source_svg", remotePaint);
   assert.ok(
-    errors.some((message) => message.includes("external or linked SVG content")),
+    errors.some((message) =>
+      message.includes("external or linked SVG content"),
+    ),
     errors.join("\\n"),
   );
 });
