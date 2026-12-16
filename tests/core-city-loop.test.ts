@@ -10,6 +10,7 @@ import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import type { Building } from '../src/simulation/buildings/BuildingSystem.ts';
+import { UTILITY_DEFINITIONS, WATER_SUPPLY_RULES } from '../src/data/utilities.ts';
 
 function flatTerrain(width = 16, height = 10): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -52,6 +53,35 @@ test('utility service is zero without capacity and full when connected capacity 
   const served = utilities.evaluate(buildings);
   assert.equal(served.power.serviceRatio, 1);
   assert.equal(served.water.serviceRatio, 1);
+});
+
+test('water supply tuning defaults to one pass of production in storage', () => {
+  assert.deepEqual(WATER_SUPPLY_RULES, { passIntervalTicks: 10, storageCapacityPerFacility: 150 });
+  assert.equal(UTILITY_DEFINITIONS.water.capacity, 150);
+});
+
+test('legacy water evaluation pins pro-rata shortfall, orphan facility, and unconnected building', () => {
+  const terrain = flatTerrain(40, 10);
+  const treasury = new TreasurySystem(100_000);
+  const roads = new RoadSystem(terrain);
+  roads.placePath(Array.from({ length: 34 }, (_, i) => ({ x: i + 2, y: 5 })), 'local', treasury);
+  const utilities = new UtilitySystem(terrain, roads);
+  assert.equal(utilities.placeFacility('water', 6, 6, treasury).ok, true);
+  // 31 residential fixtures fall back to residential_cottage waterDemand 5 => 155 total.
+  const buildings = Array.from({ length: 31 }, (_, i) => building(`r${i}`, 2 + i, 4, 'residential'));
+  const shortfall = utilities.evaluate(buildings);
+  assert.equal(shortfall.water.demand, 155);
+  assert.equal(shortfall.water.production, 150);
+  assert.equal(shortfall.water.served + shortfall.water.unserved, shortfall.water.demand);
+  for (const b of buildings) assert.equal(shortfall.perBuilding[b.id]?.water, 150 / 155);
+
+  const disconnected = utilities.evaluate([...buildings, building('far', 2, 0, 'residential')]);
+  assert.equal(disconnected.perBuilding['far']?.water, 0);
+
+  assert.ok(roads.remove(6, 5));
+  const orphaned = utilities.evaluate(buildings);
+  assert.equal(orphaned.water.production, 0);
+  for (const b of buildings) assert.equal(orphaned.perBuilding[b.id]?.water, 0);
 });
 
 test('garbage backlog grows without landfill and clears with connected processing capacity', () => {
