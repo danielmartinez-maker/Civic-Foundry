@@ -400,6 +400,32 @@ test('wastewater zone excess beyond treatment plus queue discharges untreated', 
 });
 
 test('wastewater per-building apportionment is largest-remainder exact over inflow', () => {
+  // Independent derivation, from first principles in integer arithmetic:
+  // floor shares of `total` over the weights, then one leftover unit each
+  // to the largest remainders (ties by building id). Nothing here calls
+  // the production apportionment helper.
+  const largestRemainder = (weights: Readonly<Record<string, number>>, total: number): Record<string, number> => {
+    const ids = Object.keys(weights).sort();
+    const totalWeight = ids.reduce((sum, id) => sum + (weights[id] ?? 0), 0);
+    const expected: Record<string, number> = {};
+    const remainders: Array<{ id: string; remainder: number }> = [];
+    let assigned = 0;
+    for (const id of ids) {
+      const weight = weights[id] ?? 0;
+      const numerator = weight * total;
+      const floor = Math.floor(numerator / totalWeight);
+      expected[id] = floor;
+      assigned += floor;
+      remainders.push({ id, remainder: numerator - floor * totalWeight });
+    }
+    remainders.sort((left, right) => right.remainder - left.remainder || (left.id < right.id ? -1 : 1));
+    for (let i = 0; i < total - assigned; i++) {
+      const target = remainders[i]!;
+      expected[target.id] = (expected[target.id] ?? 0) + 1;
+    }
+    return expected;
+  };
+
   const { wastewater } = wastewaterFixture();
   const buildings = [
     building('a', 4, 4, 'residential'),
@@ -411,14 +437,16 @@ test('wastewater per-building apportionment is largest-remainder exact over infl
   assert.equal(pass.inflowUnits, 530);
   assert.equal(pass.collectedUnits, 300);
   assert.equal(pass.treatedUnits, 150);
-  // collected 300 by inflow weights: floors 28/79/192, leftover to c (rem 240).
-  assert.equal(pass.perBuilding['a']?.collectedUnits, 28);
-  assert.equal(pass.perBuilding['b']?.collectedUnits, 79);
-  assert.equal(pass.perBuilding['c']?.collectedUnits, 193);
-  // treated 150 by inflow weights: floors 14/39/96, leftover to b (rem 330).
-  assert.equal(pass.perBuilding['a']?.treatedUnits, 14);
-  assert.equal(pass.perBuilding['b']?.treatedUnits, 40);
-  assert.equal(pass.perBuilding['c']?.treatedUnits, 96);
+  const weights = { a: 50, b: 140, c: 340 };
+  const expectedCollected = largestRemainder(weights, pass.collectedUnits);
+  const expectedTreated = largestRemainder(weights, pass.treatedUnits);
+  assert.equal(Object.values(expectedCollected).reduce((sum, value) => sum + value, 0), 300);
+  assert.equal(Object.values(expectedTreated).reduce((sum, value) => sum + value, 0), 150);
+  for (const b of buildings) {
+    assert.equal(pass.perBuilding[b.id]?.inflowUnits, weights[b.id as keyof typeof weights]);
+    assert.equal(pass.perBuilding[b.id]?.collectedUnits, expectedCollected[b.id], `collected for ${b.id}`);
+    assert.equal(pass.perBuilding[b.id]?.treatedUnits, expectedTreated[b.id], `treated for ${b.id}`);
+  }
 });
 
 test('wastewater allocates zone collection treatment-first in facility id order', () => {
