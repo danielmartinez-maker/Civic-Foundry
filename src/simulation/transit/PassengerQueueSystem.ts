@@ -1,10 +1,12 @@
 export type TransitTransferLeg = Readonly<{ lineId: string; directionKey: string; boardingStopId: string; alightingStopId: string }>;
-export type TransitPassengerCohort = Readonly<{ id: string; personTripId: string; travelerWeight: number; lineId: string; directionKey: string; boardingStopId: string; alightingStopId: string; destinationRoadNodeId: string; enqueuedTick: number; transferLegs: readonly TransitTransferLeg[] }>;
+export type TransitPassengerCohort = Readonly<{ id: string; personTripId: string; travelerWeight: number; lineId: string; directionKey: string; boardingStopId: string; alightingStopId: string; destinationRoadNodeId: string; enqueuedTick: number; transferLegs: readonly TransitTransferLeg[]; /** Fare charged for the leg currently being ridden, set at boarding and cleared on enqueue; absent on cohorts boarded before this field existed, which keep today's no-refund behaviour when their run fails. */ paidFare?: number }>;
 export type PassengerQueueEntry = Readonly<{ stopId: string; lineId: string; directionKey: string; cohorts: readonly TransitPassengerCohort[] }>;
 export type PassengerQueueSnapshot = Readonly<{ nextSplitId: number; queues: readonly PassengerQueueEntry[] }>;
 export type PassengerBoardingResult = Readonly<{ boarded: readonly TransitPassengerCohort[]; boardedWeight: number; leftBehindWeight: number }>;
 const queueKey = (stopId: string, lineId: string, directionKey: string): string => `${stopId}|${lineId}|${directionKey}`;
 const cloneCohort = (cohort: TransitPassengerCohort): TransitPassengerCohort => ({ ...cohort, transferLegs: cohort.transferLegs.map((leg) => ({ ...leg })) });
+/** A waiting cohort has not paid for its next leg yet, so any fare from a previous leg is dropped on enqueue. */
+const unpaidCohort = (cohort: TransitPassengerCohort): TransitPassengerCohort => { const stored = cloneCohort(cohort) as { paidFare?: number }; delete stored.paidFare; return stored; };
 
 export class PassengerQueueSystem {
   private readonly queues = new Map<string, { stopId: string; lineId: string; directionKey: string; cohorts: TransitPassengerCohort[] }>();
@@ -13,7 +15,7 @@ export class PassengerQueueSystem {
     if (!Number.isFinite(cohort.travelerWeight) || cohort.travelerWeight <= 0) return false;
     if (cohort.lineId !== lineId || cohort.directionKey !== directionKey || cohort.boardingStopId !== stopId) return false;
     const key = queueKey(stopId, lineId, directionKey); const queue = this.queues.get(key) ?? { stopId, lineId, directionKey, cohorts: [] };
-    queue.cohorts.push(cloneCohort(cohort)); queue.cohorts.sort((a, b) => a.enqueuedTick - b.enqueuedTick || a.id.localeCompare(b.id)); this.queues.set(key, queue); return true;
+    queue.cohorts.push(unpaidCohort(cohort)); queue.cohorts.sort((a, b) => a.enqueuedTick - b.enqueuedTick || a.id.localeCompare(b.id)); this.queues.set(key, queue); return true;
   }
   board(stopId: string, lineId: string, directionKey: string, capacity: number): PassengerBoardingResult {
     const key = queueKey(stopId, lineId, directionKey); const queue = this.queues.get(key); let remaining = Math.max(0, Number.isFinite(capacity) ? capacity : 0); const boarded: TransitPassengerCohort[] = [];

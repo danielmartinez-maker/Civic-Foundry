@@ -22,6 +22,8 @@ export type TransitVehicleStateSnapshot = Readonly<{ nextVehicleId: number; vehi
 export type TransitVehicleEvent = Readonly<{
   type: 'boarded' | 'passenger_completed' | 'run_completed' | 'run_failed';
   vehicleId: string; lineId: string; weight?: number; fareRevenue?: number; delayTicks?: number;
+  /** On run_failed: boarding fare (and the boarded weight it was charged on) to refund, so a requeued cohort's completed trip is charged once. */
+  fareRefund?: number; boardingsRefund?: number;
 }>;
 /** 5R.3: called once a vehicle has boarded at a stop; returns extra holding ticks. */
 export type TransitStopHook = (vehicle: TransitVehicle, line: TransitLine, stopId: string, tick: number, leftBehindWeight: number) => number;
@@ -127,7 +129,9 @@ export class TransitVehicleSystem {
     if (atReturnTerminus) { events.push({ type:'run_completed', vehicleId:v.id, lineId:v.lineId, delayTicks:v.delayTicks }); return true; }
     if (atForwardTerminus) v.directionKey = 'reverse';
     const remainingCapacity = Math.max(0, v.capacity - v.onboard.reduce((sum,c)=>sum+c.travelerWeight,0));
-    const boarded = queues.board(currentStopId, line.id, v.directionKey, remainingCapacity); v.onboard.push(...boarded.boarded);
+    const boardedResult = queues.board(currentStopId, line.id, v.directionKey, remainingCapacity);
+    const boarded = { ...boardedResult, boarded: boardedResult.boarded.map((c) => ({ ...c, paidFare: c.travelerWeight * line.fare })) };
+    v.onboard.push(...boarded.boarded);
     if (boarded.boardedWeight > 0) events.push({ type:'boarded', vehicleId:v.id, lineId:v.lineId, weight:boarded.boardedWeight, fareRevenue:boarded.boardedWeight * line.fare });
     v.stopServiced = true; v.dwellRemainingTicks = TRANSIT_MODE_DEFINITIONS[v.mode].dwellTicks;
     if (stopHook) { const hold = stopHook(this.copy(v), line, currentStopId, tick, boarded.leftBehindWeight); if (Number.isFinite(hold) && hold > 0) v.dwellRemainingTicks += Math.floor(hold); }
@@ -162,6 +166,8 @@ export class TransitVehicleSystem {
 
   private fail(v: MutableVehicle, line: TransitLine | undefined, queues: PassengerQueueSystem, tick: number, events: TransitVehicleEvent[]): void {
     const fallbackStopId = line?.stopIds[Math.max(0, Math.min(v.stopIndex, line.stopIds.length - 1))];
+    let fareRefund = 0; let boardingsRefund = 0;
+    for (const cohort of v.onboard) if (cohort.paidFare !== undefined) { fareRefund += cohort.paidFare; boardingsRefund += cohort.travelerWeight; }
     for (const cohort of [...v.onboard].sort((a, b) => a.id.localeCompare(b.id))) {
       const recoveryStopId = fallbackStopId ?? cohort.boardingStopId;
       const recovered: TransitPassengerCohort = {
@@ -176,7 +182,7 @@ export class TransitVehicleSystem {
         throw new Error(`failed to recover transit passenger cohort: ${cohort.id}`);
       }
     }
-    events.push({ type:'run_failed', vehicleId:v.id, lineId:v.lineId, weight:v.onboard.reduce((sum, cohort) => sum + cohort.travelerWeight, 0), delayTicks:v.delayTicks });
+    events.push({ type:'run_failed', vehicleId:v.id, lineId:v.lineId, weight:v.onboard.reduce((sum, cohort) => sum + cohort.travelerWeight, 0), delayTicks:v.delayTicks, fareRefund, boardingsRefund });
     this.vehicles.delete(v.id);
   }
 

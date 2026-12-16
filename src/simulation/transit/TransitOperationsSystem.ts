@@ -252,6 +252,11 @@ export class TransitOperationsSystem {
         s.completedPassengerWeight += e.weight ?? 0;
       else if (e.type === "run_failed") {
         s.failedRuns++;
+        // F1: a failed run refunds the fare charged at boarding (and the
+        // boardings weight it was charged on), so the requeued cohort's
+        // later completed trip is charged exactly once.
+        if (e.fareRefund) s.fareRevenue = Math.max(0, s.fareRevenue - e.fareRefund);
+        if (e.boardingsRefund) s.boardings = Math.max(0, s.boardings - e.boardingsRefund);
       }
     }
   }
