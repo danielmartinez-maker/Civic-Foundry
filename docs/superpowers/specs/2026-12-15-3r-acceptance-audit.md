@@ -338,12 +338,16 @@ F1 and F2 are closed as follows; F3–F8 are unaffected.
   no occupied building exists anywhere or there is no roadway anchor, `IncidentSystem`'s new
   `recordUnansweredCrashResponse` records a failed outcome in the existing persisted
   outcomes list (no new save state); when no station, vehicle or route can take the job, the
-  existing `waiting` job is retried every tick and resolves as failed when its pruned crash
-  record cancels it. Evidence: live-core test (seed 33, far crash at tick 2095, anchor 7
-  cells from the nearest occupied building) asserting exactly one targeted incident/job and
-  save -> load -> continue equality, plus unit tests for the unanswered outcome and the
-  radius-free lookup (`tests/transport2-network-store.test.ts`,
-  `tests/service-incidents.test.ts`). The stale `fix/crash-responders-roadway` branch note is
+  existing `waiting` job is retried on the 10-tick service-loop cadence and resolves as failed when its pruned crash
+  record cancels it — a bounded wait (at most `min(6, 1 + floor(segments/40))` active crashes,
+  records pruned after their duration plus the 300-tick crash history). Evidence: live-core
+  tests (seed 33, far crash at tick 2095, anchor 7 cells from the nearest occupied building)
+  asserting exactly one targeted incident/job per crash id and save -> load -> continue
+  equality, plus a live zero-occupied-building crash pinning the recorded unanswered
+  outcome, unit tests for the unanswered outcome and the radius-free lookup with its
+  code-unit tie-break (`tests/transport2-network-store.test.ts`,
+  `tests/service-incidents.test.ts`), and forged-`incidentOutcomes` load rejection
+  (`tests/save-v9.test.ts`). The stale `fix/crash-responders-roadway` branch note is
   superseded by the merged V23 dispatch and is left untouched.
 - **F2 resolved (pavement-condition claim).** Re-checked: no road-condition or road-wear
   value exists anywhere in the simulation (only the segment model's `condition` field, which
