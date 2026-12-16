@@ -239,14 +239,15 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - coming of age, retirement and children leaving home keep each home's headcount;
 - births and deaths happen in whole people, change household members by births less deaths, fit in their homes, and carry fractions;
 - housing takes births and deaths in place and rejects unknown placements or negative residents;
-- forged life-cycle snapshots are rejected.
+- forged life-cycle snapshots are rejected, including life-event totals (such as 10^15) beyond what the elapsed months could accrue, with the month tick inflated to loosen the bound, and per-household savings beyond what the settled months could accrue.
 
 `tests/economy-integration.test.ts` runs a live city for 4,100 ticks:
 
 - whole births and deaths happen, and households still match housing;
 - the panel shows life events;
 - Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
-- V20 migration invents no events.
+- V20 migration invents no events;
+- forged household saves (a cohort in a nonexistent building, tripled cohort weight, empty cohorts over housed residents, 10^15 births, and the same totals with the last month tick — and the clock tick too — inflated to loosen the bound) are rejected through `hydrateCore` with the live core untouched, while a genuine save taken after months of life cycle round-trips and continues identically.
 
 ## Save V20 and Phase 8 household acceptance
 
@@ -258,13 +259,16 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - households emptied by housing leave;
 - households short of money draw savings down, borrow, then repay;
 - settling a month (`settleMonth`, via `settleHouseholds` on the live core) moves only registry savings/debt: the property-ledger snapshot and the treasury balance are unchanged (F7 — household money is registry-local shadow money, never posted);
-- snapshots round-trip and forged ones are rejected.
+- snapshots round-trip and forged ones are rejected;
+- the pure household-housing validator passes matching state and rejects offsetting cross-building mismatches, empty cohorts over housed residents, cohorts referencing no placement, and housed-plus-unplaced disagreement with the population.
 
 `tests/economy-integration.test.ts` checks the live city:
 
 - households follow housing every tick, and the panel and inspector show them;
 - Save V24 (the current envelope, carrying the V20 households field) round-trips and continues identically;
 - V19 migration forms households from the placed residents;
+- the `households-match-housing` invariant validates households per building against placements, plus housed plus unplaced against the population, every 50 ticks on the live core;
+- immediately after an outside-tick housing mutation (bulldozing a residential building, executing a site assembly), a save still loads and continues identically, because the mutation reconciles households synchronously;
 - the Phase 8 performance budget (F6): deterministic wrapper counters over 1,000 ticks — reconcile calls passing the identity skip, the cohort ceiling (≤ 7 per placement key, ≤ 42 per building) and the cohort/placement sort input sizes — with no wall-clock assertion (see the Phase 8 section of `tests/kernel-performance-evidence.md`).
 
 ## Save V19 and 7R redevelopment acceptance

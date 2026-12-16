@@ -13,6 +13,8 @@ import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSa
 import { REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
 import { HOUSING_BAND_PROFILES } from "../housing/HousingEconomics.ts";
 import { HouseholdRegistry } from "../population/PopulationSystem.ts";
+import type { DevelopmentPolicyPatch, DevelopmentPolicyState } from "../development/DevelopmentPolicySystem.ts";
+import type { HousingRelocationState } from "../housing/HousingRelocationSystem.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
 import { BuildableEnvelopeSystem } from "../zoning/BuildableEnvelopeSystem.ts";
@@ -496,6 +498,9 @@ export class SimulationCore extends LegacySimulationCore {
     if (result.ok) {
       this.settleCrashResponsesAfterRoadChange();
       this.rebuildCadastreFromLegacyState();
+      // Land edits run between ticks, so households follow any placement change
+      // in the same call: a save taken now must never hold stale cohorts.
+      this.reconcileHouseholds();
     }
     return result;
   }
@@ -505,7 +510,26 @@ export class SimulationCore extends LegacySimulationCore {
     zone: ZoneType,
   ): { painted: number } {
     const result = super.paintZone(cells, zone);
-    if (result.painted > 0) this.rebuildCadastreFromLegacyState();
+    if (result.painted > 0) {
+      this.rebuildCadastreFromLegacyState();
+      this.reconcileHouseholds();
+    }
+    return result;
+  }
+
+  override setDevelopmentPolicy(patch: DevelopmentPolicyPatch): DevelopmentPolicyState {
+    const result = super.setDevelopmentPolicy(patch);
+    // The policy sync may re-place residents under the new tenure options;
+    // households follow in the same call (see buildRoad). Checkpoint restore
+    // re-restores the household snapshot after this, so its mid-restore sync
+    // here is overwritten with the captured cohorts.
+    this.reconcileHouseholds();
+    return result;
+  }
+
+  override restoreHousingState(state?: HousingRelocationState): HousingRelocationState {
+    const result = super.restoreHousingState(state);
+    this.reconcileHouseholds();
     return result;
   }
 
@@ -531,6 +555,12 @@ export class SimulationCore extends LegacySimulationCore {
       this.rebuildCadastreFromLegacyState();
     if (result.ok && result.kind === "building" && commitment)
       this.developerMarket.cancelProject(commitment.buildingId, 0.5);
+    // Bulldozing a residential building displaced its residents from housing in
+    // the same call; households must leave with them now, not on the next tick,
+    // or a save taken between ticks holds cohorts for a building housing no
+    // longer places anyone in. The live core wraps this call in its transaction
+    // checkpoint, so a failure here rolls the whole bulldoze back.
+    if (result.ok) this.reconcileHouseholds();
     if (result.ok) this.reconcileCanonicalBuildingProjection();
     return result;
   }
