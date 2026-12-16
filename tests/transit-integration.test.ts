@@ -34,8 +34,10 @@ test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal
 
 // ---- 5R slice 1: depots, owned fleet units and timetabled operations.
 {
-  const { TransitFleetSystem, CONTRACT_DEPOT_ID, validateTransitConsistency } = await import('../src/simulation/transit/TransitOperationsSystem.ts');
+  const { TransitFleetSystem, TransitOperationsSystem, CONTRACT_DEPOT_ID, validateTransitConsistency } = await import('../src/simulation/transit/TransitOperationsSystem.ts');
   const { TransitVehicleSystem } = await import('../src/simulation/transit/TransitVehicleSystem.ts');
+  const { PassengerQueueSystem } = await import('../src/simulation/transit/PassengerQueueSystem.ts');
+  const { TransitPanelController } = await import('../src/ui/TransitPanel.ts');
   const { SimulationCore } = await import('../src/simulation/core/SimulationCore.ts');
   const { serializeCore, hydrateCore, serializeCoreV11 } = await import('../src/save/save.ts');
   type Scenario = ReturnType<typeof scenario>;
@@ -1074,6 +1076,338 @@ test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)));
     core.step(40);
     assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), '40 ticks with the invariant active after the rolled-back-then-retried removal: no throw');
+  });
+
+  // ---- Stop-removal settle review follow-ups (PR #234 review): reverse
+  // moving vehicles, partition completion for non-re-targeted riders,
+  // below-two-stop queue stranding, zero-stop refunds, settle atomicity,
+  // and the player's own remove-stop/route commands (TransitPanelController
+  // -> setLineStops) with the invariant active on the live core.
+  function reverseMovingCore(stopIndexWanted: number) {
+    const { core, line, stops } = stopRemovalCore();
+    const [a, b, , d] = stops as [string, string, string, string];
+    enqueueRemovalCohort(core, line, d, 'reverse', b, 'transit-passenger:rm-rev-to-b', 10);
+    enqueueRemovalCohort(core, line, d, 'reverse', a, 'transit-passenger:rm-rev-to-a', 5);
+    let vehicle: ReturnType<typeof core.mobility.vehicles.listVehicles>[number] | undefined;
+    for (let waited = 0; waited < 900 && !vehicle; waited++) {
+      core.step(1);
+      vehicle = core.mobility.vehicles.listVehicles().find((v) => v.directionKey === 'reverse' && v.state === 'moving' && v.stopIndex === stopIndexWanted && v.onboard.some((s) => s.id === 'transit-passenger:rm-rev-to-a'));
+    }
+    assert.ok(vehicle, `fixture: a reverse vehicle is moving from stop index ${stopIndexWanted} with both cohorts aboard`);
+    return { core, line, stops, vehicle: vehicle! };
+  }
+
+  test('stop removal settle review: a reverse vehicle whose destination is removed settles dwelling at the following stop', () => {
+    const { core, line, stops, vehicle } = reverseMovingCore(2); // moving C->B in reverse
+    const [a, b] = stops as [string, string, string, string];
+    assert.ok(vehicle.roadEdgeIds.length > 0, 'fixture: the moving run names road edges');
+    assert.equal(core.transit.removeStop(b), true, 'the reverse destination stop is deleted');
+    const settled = core.mobility.vehicles.getVehicle(vehicle.id);
+    assert.ok(settled, 'the run survives coherently');
+    assert.equal(settled!.state, 'dwell', 'the vehicle settles dwelling instead of travelling on to the deleted stop');
+    assert.equal(settled!.stopIndex, 0, 'the following stop in reverse (A) is index 0 after the deletion');
+    assert.deepEqual(settled!.roadEdgeIds, [], 'no road edges of the deleted segment remain');
+    assert.equal(settled!.dedicatedRemainingTicks, 0, 'no dedicated running ticks remain');
+    assert.equal(settled!.onboard.find((s) => s.id === 'transit-passenger:rm-rev-to-b')?.alightingStopId, a, 'the rider for the deleted destination alights at the next stop in reverse');
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)));
+    for (let waited = 0; waited < 900 && core.mobility.operations.snapshotLine(line).completedPassengerWeight < 15; waited++) core.step(1);
+    assert.equal(core.mobility.operations.snapshotLine(line).completedPassengerWeight, 15, 'both reverse riders complete at A');
+    core.step(40);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), '40 ticks with the invariant active: no throw');
+  });
+
+  test('stop removal settle review: a reverse vehicle that departed the removed stop settles dwelling at its destination', () => {
+    const { core, line, stops, vehicle } = reverseMovingCore(1); // moving B->A in reverse
+    const [a, b] = stops as [string, string, string, string];
+    assert.equal(core.mobility.operations.snapshotLine(line).completedPassengerWeight, 10, 'fixture: the B-bound rider already alighted at B before departure');
+    assert.equal(core.transit.removeStop(b), true, 'the departed origin stop is deleted');
+    const settled = core.mobility.vehicles.getVehicle(vehicle.id);
+    assert.ok(settled, 'the run survives the deletion of its origin');
+    assert.equal(settled!.state, 'dwell', 'the vehicle settles dwelling at its destination');
+    assert.equal(settled!.stopIndex, 0, 'the destination (A) is index 0 after the deletion');
+    assert.deepEqual(settled!.roadEdgeIds, [], 'no road edges of the deleted segment remain');
+    assert.deepEqual(settled!.onboard.map((s) => s.id), ['transit-passenger:rm-rev-to-a'], 'only the A-bound rider remains aboard');
+    assert.equal(settled!.onboard.find((s) => s.id === 'transit-passenger:rm-rev-to-a')?.alightingStopId, a, 'the remaining rider keeps its destination');
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)));
+    for (let waited = 0; waited < 900 && core.mobility.operations.snapshotLine(line).completedPassengerWeight < 15; waited++) core.step(1);
+    assert.equal(core.mobility.operations.snapshotLine(line).completedPassengerWeight, 15, 'both reverse riders complete at A');
+    core.step(40);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), '40 ticks with the invariant active: no throw');
+  });
+
+  test('stop removal settle review: reverse removals before and after the current index keep the moving run intact', () => {
+    // Before the current index (list order): moving C->B, delete A.
+    {
+      const { core, line, stops, vehicle } = reverseMovingCore(2);
+      const [a] = stops as [string, string, string, string];
+      const edgesBefore = [...vehicle.roadEdgeIds];
+      assert.equal(core.transit.removeStop(a), true);
+      const settled = core.mobility.vehicles.getVehicle(vehicle.id)!;
+      assert.equal(settled.state, 'moving', 'the run keeps moving: its segment is untouched');
+      assert.equal(settled.stopIndex, 1, 'origin and destination shift down by one (C is index 1 in [B,C,D])');
+      assert.deepEqual(settled.roadEdgeIds, edgesBefore, 'road edges are preserved');
+      assert.equal(settled.onboard.find((s) => s.id === 'transit-passenger:rm-rev-to-a')?.alightingStopId, stops[1], 'the rider for the deleted first stop alights at the new first stop in reverse');
+      assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)));
+      core.step(40);
+      assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)));
+    }
+    // After the current index (list order, beyond the destination): moving C->B, delete D.
+    {
+      const { core, stops, vehicle } = reverseMovingCore(2);
+      const d = stops[3]!;
+      const edgesBefore = [...vehicle.roadEdgeIds];
+      assert.equal(core.transit.removeStop(d), true);
+      const settled = core.mobility.vehicles.getVehicle(vehicle.id)!;
+      assert.equal(settled.state, 'moving', 'the run keeps moving');
+      assert.equal(settled.stopIndex, 2, 'the stop index is unchanged (C is still index 2 in [A,B,C])');
+      assert.deepEqual(settled.roadEdgeIds, edgesBefore, 'road edges are preserved');
+      assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)));
+    }
+  });
+
+  test('stop removal settle review: a rider bound for the recovery stop alights there even without re-targeting', () => {
+    const { core, line, stops } = stopRemovalCore();
+    const [a, b, c, d] = stops as [string, string, string, string];
+    enqueueRemovalCohort(core, line, a, 'forward', c, 'transit-passenger:rm-partition-recovery', 10);
+    enqueueRemovalCohort(core, line, a, 'forward', d, 'transit-passenger:rm-partition-beyond', 5);
+    let dwelling: ReturnType<typeof core.mobility.vehicles.listVehicles>[number] | undefined;
+    for (let waited = 0; waited < 900 && !dwelling; waited++) {
+      core.step(1);
+      dwelling = core.mobility.vehicles.listVehicles().find((v) => v.state === 'dwell' && v.stopIndex === 1 && !v.stopServiced && v.onboard.some((s) => s.id === 'transit-passenger:rm-partition-recovery'));
+    }
+    assert.ok(dwelling, 'fixture: the vehicle dwells unserviced at B carrying both riders');
+    assert.equal(core.mobility.operations.snapshotLine(line).boardings, 15, 'fixture: both riders boarded at A');
+
+    assert.equal(core.transit.removeStop(b), true, 'B, the stop the vehicle dwells at, is deleted');
+
+    const ops = core.mobility.operations.snapshotLine(line);
+    assert.equal(core.mobility.vehicles.getVehicle(dwelling!.id), undefined, 'the dwelling run fails in the removal call');
+    assert.equal(ops.completedPassengerWeight, 10, 'the rider bound for C (the recovery stop) alights there instead of requeueing onto a same-stop leg');
+    assert.equal(ops.boardings, 10, 'only the beyond-recovery rider is refunded');
+    assert.equal(ops.fareRevenue, 20, 'the completed leg keeps its fare; the requeued leg is refunded');
+    const atC = core.mobility.passengers.peek(c, line, 'forward');
+    assert.deepEqual(atC.map((s) => s.id), ['transit-passenger:rm-partition-beyond'], 'only the beyond-recovery rider waits at the recovery stop');
+    assert.equal(atC[0]?.alightingStopId, d, 'the requeued rider keeps its alighting stop');
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)));
+    for (let waited = 0; waited < 900 && core.mobility.operations.snapshotLine(line).completedPassengerWeight < 15; waited++) core.step(1);
+    const done = core.mobility.operations.snapshotLine(line);
+    assert.equal(done.completedPassengerWeight, 15, 'the requeued rider completes on a later run');
+    assert.equal(done.boardings, 15, 'conservation holds across the refund and re-boarding');
+    assert.equal(done.fareRevenue, 30, 'each completed leg is charged exactly once');
+    core.step(40);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), '40 ticks with the invariant active: no throw');
+  });
+
+  test('stop removal settle review: every queued cohort on a line dropping below two stops strands, referenced or not', () => {
+    const { core, line, stops } = stopRemovalCore();
+    const [a, b] = stops as [string, string, string, string];
+    assert.deepEqual(core.transit.setLineStops(line, [a, b]), { ok: true }, 'fixture: two-stop line');
+    enqueueRemovalCohort(core, line, a, 'forward', b, 'transit-passenger:rm-below2-referencing', 5);
+    enqueueRemovalCohort(core, line, a, 'forward', a, 'transit-passenger:rm-below2-degenerate', 3);
+    const leftBehindBefore = core.transitFleet.peekLineView(line).leftBehindWeight;
+    assert.equal(core.transit.removeStop(b), true, 'the line drops to one stop');
+    assert.equal(core.transit.getLine(line)?.enabled, false, 'the line auto-disables');
+    assert.equal(core.mobility.passengers.totalWaitingWeight(), 0, 'no cohort waits on a one-stop disabled line');
+    assert.equal(core.transitFleet.peekLineView(line).leftBehindWeight, leftBehindBefore + 8, 'both queued cohorts strand into the left-behind counter');
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)));
+    core.step(40);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), '40 ticks with the invariant active: no throw');
+  });
+
+  test('stop removal settle review: the player remove-stop command (panel controller) settles through setLineStops', () => {
+    const { core, line, stops } = stopRemovalCore();
+    const [a, b, c, d] = stops as [string, string, string, string];
+    enqueueRemovalCohort(core, line, a, 'forward', b, 'transit-passenger:rm-panel-onboard', 10);
+    let vehicle: ReturnType<typeof movingWithCohort>;
+    for (let waited = 0; waited < 600; waited++) {
+      core.step(1);
+      vehicle = movingWithCohort(core, 'transit-passenger:rm-panel-onboard');
+      if (vehicle) break;
+    }
+    assert.ok(vehicle, 'fixture: a vehicle is moving A->B with the cohort aboard');
+    enqueueRemovalCohort(core, line, b, 'forward', d, 'transit-passenger:rm-panel-at-removed', 7);
+    enqueueRemovalCohort(core, line, c, 'forward', b, 'transit-passenger:rm-panel-elsewhere', 4);
+    const leftBehindBefore = core.transitFleet.peekLineView(line).leftBehindWeight;
+
+    const result = new TransitPanelController(core).removeStop(line, b);
+    assert.equal(result.ok, true, 'the player command succeeds');
+
+    assert.deepEqual(core.transit.getLine(line)?.stopIds, [a, c, d], 'B leaves the line (the stop itself still exists)');
+    const settled = core.mobility.vehicles.getVehicle(vehicle!.id);
+    assert.ok(settled, 'the run settles coherently');
+    assert.equal(settled!.state, 'dwell', 'a vehicle moving toward a stop the line no longer serves settles dwelling at the following stop');
+    assert.equal(settled!.stopIndex, 1, 'the following stop (C) is index 1');
+    assert.deepEqual(settled!.roadEdgeIds, [], 'the deleted segment edges are gone');
+    assert.equal(settled!.onboard.find((s) => s.id === 'transit-passenger:rm-panel-onboard')?.alightingStopId, c, 'the onboard rider alights at the next stop');
+    assert.equal(core.mobility.passengers.totalWaitingWeight(), 0, 'the cohort queued at the removed-from-line stop strands, and the elsewhere cohort strands too: its nearest remaining alighting stop is its own boarding stop');
+    assert.equal(core.transitFleet.peekLineView(line).leftBehindWeight, leftBehindBefore + 11, 'both stranded cohorts are accounted synchronously in the player command call');
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), 'no dangling reference after the player command');
+    core.step(40);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), '40 ticks with the invariant active: no throw');
+  });
+
+  test('stop removal settle review: appending a stop is a no-op settle, and reordering re-bases vehicles by stop id', () => {
+    const { core, line, stops } = stopRemovalCore();
+    const [a, b, c, d] = stops as [string, string, string, string];
+    enqueueRemovalCohort(core, line, a, 'forward', d, 'transit-passenger:rm-reorder-onboard', 10);
+    let vehicle: ReturnType<typeof movingWithCohort>;
+    for (let waited = 0; waited < 600; waited++) {
+      core.step(1);
+      vehicle = movingWithCohort(core, 'transit-passenger:rm-reorder-onboard');
+      if (vehicle) break;
+    }
+    assert.ok(vehicle, 'fixture: a vehicle is moving A->B with the cohort aboard');
+    const edgesBeforeAppend = [...vehicle!.roadEdgeIds];
+    const e = core.transit.placeStop('surface_stop', 6, 2, core.treasury).id!;
+    assert.equal(new TransitPanelController(core).appendStop(line, e).ok, true, 'fixture: a stop is appended through the player command');
+    const afterAppend = core.mobility.vehicles.getVehicle(vehicle!.id)!;
+    assert.equal(afterAppend.state, 'moving', 'appending a stop does not disturb the moving run');
+    assert.equal(afterAppend.stopIndex, 0, 'appending leaves stop indices in place');
+    assert.deepEqual(afterAppend.roadEdgeIds, edgesBeforeAppend, 'appending leaves the segment untouched');
+
+    assert.equal(new TransitPanelController(core).setLineStops(line, [e, d, c, b, a]).ok, true, 'the route is reversed through the player command');
+    const settled = core.mobility.vehicles.getVehicle(vehicle!.id);
+    assert.ok(settled, 'the run survives the reorder coherently');
+    assert.equal(settled!.state, 'dwell', 'the reversed order breaks segment adjacency, so the vehicle settles dwelling at its destination stop (by id)');
+    assert.equal(settled!.stopIndex, 3, 'B is index 3 in the reversed list');
+    assert.deepEqual(settled!.roadEdgeIds, [], 'the superseded segment edges are gone');
+    assert.equal(settled!.onboard.find((s) => s.id === 'transit-passenger:rm-reorder-onboard')?.alightingStopId, d, 'rider stop references are by id: D still serves, unchanged');
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), 'no dangling stop index after the reorder');
+    for (let waited = 0; waited < 900 && core.mobility.operations.snapshotLine(line).completedPassengerWeight < 10; waited++) core.step(1);
+    assert.equal(core.mobility.operations.snapshotLine(line).completedPassengerWeight, 10, 'the rider completes after the reorder');
+    core.step(40);
+    assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(core)), '40 ticks with the invariant active: no throw');
+  });
+
+  test('stop removal settle review: a cohort dropped on a zero-stop line is refunded, and the ledger stays consistent', () => {
+    const s = scenario(20, 2, 'bus');
+    const [a, b] = s.transit.listStops().map((stop) => stop.id) as [string, string];
+    const fleet = new TransitFleetSystem();
+    const ops = new TransitOperationsSystem();
+    ops.setFleetPolicy(fleet);
+    ops.setFleetLimit(s.line, 1);
+    ops.restoreState({ lines: [{ lineId: s.line, fleetLimit: 1, nextDispatchTick: 0, dispatchedRuns: 1, missedRuns: 0, failedRuns: 0, boardings: 10, completedPassengerWeight: 0, fareRevenue: 20, delayTicks: 0, vehicleTicks: 0, operatingCost: 0 }] });
+    const vehicles = new TransitVehicleSystem();
+    vehicles.restoreState({
+      nextVehicleId: 2,
+      vehicles: [{
+        id: 'transit-vehicle:1', lineId: s.line, mode: 'bus', directionKey: 'forward', stopIndex: 0, state: 'moving',
+        capacity: 60,
+        onboard: [{ id: 'transit-passenger:rm-zero-stop', personTripId: 'rm-zero-stop', travelerWeight: 10, lineId: s.line, directionKey: 'forward', boardingStopId: a, alightingStopId: b, destinationRoadNodeId: 'n:13,2', enqueuedTick: 0, transferLegs: [], paidFare: 20 }],
+        dwellRemainingTicks: 0, stopServiced: false, roadEdgeIds: [], currentRoadEdgeIndex: 0, edgeProgressTicks: 0, dedicatedRemainingTicks: 5, delayTicks: 0, inServiceTicks: 3, runStartedTick: 0, hasDepartedOrigin: true,
+      }],
+    });
+    const networkSnapshot = s.transit.snapshot();
+    s.transit.restore({ ...networkSnapshot, stops: [], lines: networkSnapshot.lines.map((l) => ({ ...l, stopIds: [], enabled: false })) });
+    const queues = new PassengerQueueSystem();
+    const removal = { stopId: b, stop: { id: b, type: 'surface_stop' as const, x: 13, y: 1 }, affectedLines: [{ lineId: s.line, removedIndex: 1, stopIdsBefore: [a, b], stopIdsAfter: [] }] };
+
+    ops.settleAfterStopRemoval(s.transit, removal, vehicles, queues, 10);
+
+    assert.equal(vehicles.listVehicles().length, 0, 'the stranded run is gone');
+    const ledger = ops.snapshotLine(s.line);
+    assert.equal(ledger.boardings, 0, 'the dropped boarding is refunded');
+    assert.equal(ledger.fareRevenue, 0, 'the dropped fare is refunded, not kept');
+    assert.equal(ledger.failedRuns, 1, 'the failed run is counted once');
+    assert.equal(fleet.peekLineView(s.line).leftBehindWeight, 10, 'the dropped weight is accounted as stranded');
+    assert.doesNotThrow(() => validateTransitConsistency({
+      network: s.transit.snapshot(), fleet: fleet.snapshot(), operations: ops.snapshotState(),
+      vehicles: vehicles.snapshotState(), passengers: queues.snapshot(),
+      fareBaselines: ops.fareBaselinesSnapshot(), passengerBaselines: ops.passengerBaselinesSnapshot(),
+    }), 'refunded drop keeps the fare and passenger ledgers consistent');
+  });
+
+  test('stop removal settle review: a throw in either settle phase restores every touched subsystem', () => {
+    const buildStandalone = (queues: InstanceType<typeof PassengerQueueSystem>) => {
+      const s = scenario(20, 2, 'bus');
+      const mid = s.transit.placeStop('surface_stop', 8, 1, new TreasurySystem(1_000_000)).id!;
+      const byX = new Map(s.transit.listStops().map((stop) => [stop.x, stop.id] as const));
+      const a = byX.get(2)!, last = byX.get(13)!;
+      assert.deepEqual(s.transit.setLineStops(s.line, [a, mid, last]), { ok: true }, 'fixture: three-stop line');
+      const fleet = new TransitFleetSystem();
+      const ops = new TransitOperationsSystem();
+      ops.setFleetPolicy(fleet);
+      ops.setFleetLimit(s.line, 1);
+      const vehicles = new TransitVehicleSystem();
+      assert.equal(queues.enqueue(a, s.line, 'forward', {
+        id: 'transit-passenger:rm-atomic', personTripId: 'rm-atomic', travelerWeight: 10, lineId: s.line, directionKey: 'forward',
+        boardingStopId: a, alightingStopId: last, destinationRoadNodeId: 'n:13,2', enqueuedTick: 0, transferLegs: [],
+      }), true, 'fixture: cohort queued');
+      return { s, a, mid, last, fleet, ops, vehicles, queues };
+    };
+    type ListedVehicle = ReturnType<InstanceType<typeof TransitVehicleSystem>['listVehicles']>[number];
+    const stepUntil = (setup: ReturnType<typeof buildStandalone>, wanted: (v: ListedVehicle) => boolean) => {
+      let tick = 0;
+      let found: ListedVehicle | undefined;
+      for (; tick < 600 && !found; tick++) {
+        setup.ops.step(tick, setup.s.transit, setup.vehicles, setup.queues, setup.s.graph, setup.s.path, (e) => e.freeFlowTicks);
+        found = setup.vehicles.listVehicles().find(wanted);
+      }
+      assert.ok(found, 'fixture: wanted vehicle state reached');
+      return tick;
+    };
+    const removalFor = (setup: ReturnType<typeof buildStandalone>) => ({
+      stopId: setup.mid,
+      stop: setup.s.transit.getStop(setup.mid)!,
+      affectedLines: [{ lineId: setup.s.line, removedIndex: 1, stopIdsBefore: [setup.a, setup.mid, setup.last], stopIdsAfter: [setup.a, setup.last] }],
+    });
+    const snapshotsOf = (setup: ReturnType<typeof buildStandalone>) => ({
+      vehicles: setup.vehicles.snapshotState(), queues: setup.queues.snapshot(), ops: setup.ops.snapshotState(), fleet: setup.fleet.snapshot(),
+    });
+
+    // Queue phase throws after the vehicle phase has run.
+    {
+      class ThrowingQueueSettle extends PassengerQueueSystem {
+        settleAfterStopListChange(): never { throw new Error('queue phase boom'); }
+      }
+      const setup = buildStandalone(new ThrowingQueueSettle());
+      stepUntil(setup, (v) => v.state === 'moving' && v.onboard.some((c) => c.id === 'transit-passenger:rm-atomic'));
+      const before = snapshotsOf(setup);
+      assert.throws(() => setup.ops.settleAfterStopRemoval(setup.s.transit, removalFor(setup), setup.vehicles, setup.queues, 50), /queue phase boom/);
+      assert.deepEqual(snapshotsOf(setup), before, 'a queue-phase failure restores vehicles, queues, operations and fleet exactly');
+    }
+
+    // Vehicle phase throws midway: the partition completes one rider
+    // (mutating the onboard list) and then the requeue enqueue for the
+    // other rider is made to fail.
+    {
+      class FlagQueues extends PassengerQueueSystem {
+        failEnqueue = false;
+        override enqueue(stopId: string, lineId: string, directionKey: string, cohort: Parameters<InstanceType<typeof PassengerQueueSystem>['enqueue']>[3]): boolean {
+          if (this.failEnqueue) throw new Error('vehicle phase boom');
+          return super.enqueue(stopId, lineId, directionKey, cohort);
+        }
+      }
+      const queues = new FlagQueues();
+      const s = scenario(20, 2, 'bus');
+      const mid = s.transit.placeStop('surface_stop', 8, 1, new TreasurySystem(1_000_000)).id!;
+      const byX = new Map(s.transit.listStops().map((stop) => [stop.x, stop.id] as const));
+      const a = byX.get(2)!, last = byX.get(13)!;
+      assert.deepEqual(s.transit.setLineStops(s.line, [a, mid, last]), { ok: true }, 'fixture: three-stop line');
+      const fleet = new TransitFleetSystem();
+      const ops = new TransitOperationsSystem();
+      ops.setFleetPolicy(fleet);
+      ops.setFleetLimit(s.line, 1);
+      const vehicles = new TransitVehicleSystem();
+      const enqueue = (id: string, alighting: string, weight: number) => assert.equal(queues.enqueue(a, s.line, 'forward', {
+        id, personTripId: id, travelerWeight: weight, lineId: s.line, directionKey: 'forward',
+        boardingStopId: a, alightingStopId: alighting, destinationRoadNodeId: 'n:13,2', enqueuedTick: 0, transferLegs: [],
+      }), true, `fixture: cohort ${id} queued`);
+      enqueue('transit-passenger:rm-atomic-to-mid', mid, 10);
+      enqueue('transit-passenger:rm-atomic-degenerate', a, 5);
+      let tick = 0;
+      let dwelling: ListedVehicle | undefined;
+      for (; tick < 600 && !dwelling; tick++) {
+        ops.step(tick, s.transit, vehicles, queues, s.graph, s.path, (e) => e.freeFlowTicks);
+        dwelling = vehicles.listVehicles().find((v) => v.state === 'dwell' && v.stopIndex === 1 && !v.stopServiced && v.onboard.some((c) => c.id === 'transit-passenger:rm-atomic-to-mid'));
+      }
+      assert.ok(dwelling, 'fixture: the vehicle dwells unserviced at mid carrying both riders');
+      const setup = { s, a, mid, last, fleet, ops, vehicles, queues };
+      const before = snapshotsOf(setup);
+      queues.failEnqueue = true;
+      assert.throws(() => ops.settleAfterStopRemoval(s.transit, removalFor(setup), vehicles, queues, tick + 1), /vehicle phase boom/);
+      assert.deepEqual(snapshotsOf(setup), before, 'a vehicle-phase failure restores vehicles, queues, operations and fleet exactly');
+    }
   });
 }
 

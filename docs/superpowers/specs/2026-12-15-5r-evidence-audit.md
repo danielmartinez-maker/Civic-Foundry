@@ -464,3 +464,31 @@ with no listener wired keep the previous next-tick behaviour (the PR #228
 dwelling-terminus failure still applies there); the settle is a live-core
 wiring of the same owning systems, exactly like the enabled-change
 re-anchor.
+
+Update (PR #234 review, same branch): the review found no HIGH defects and
+four follow-ups, all fixed test-first. (1) Reverse moving vehicles: the
+destination-dropped branch was unreachable in reverse (the destination
+index-1 always took the origin-shift branch, leaving the vehicle travelling
+on the deleted segment's edges); the vehicle settle is now destination-first
+and stop-id based — a moving vehicle keeps travelling only when origin and
+destination remain adjacent in the same direction, otherwise it settles
+dwelling at its destination (or the following survivor), with reverse
+before/after-index guards tested live. (2) Partition completion: any rider
+whose alighting stop is the recovery stop now alights there on failure,
+not only re-targeted riders, so no same-stop degenerate leg requeues and
+re-pays. (3) Onboard cohorts dropped for want of a re-target stop are now
+refunded through a `fare_refunded` event (shared refund accounting with
+`run_failed`, never counted as an extra failed run), tested on a zero-stop
+line where boardings and fare revenue return to zero. (4) The settle is
+atomic across vehicles, queues, operations (including fare baselines) and
+fleet: snapshots are captured first and restored on a throw from either
+phase, tested with injected failures in each phase. Two scope items from
+the same review are also closed: the player's remove-stop command reaches
+`setLineStops`, not `removeStop`, so `setLineStops` rewrites (shrink,
+grow, reorder — the only other production path that changes a stop list;
+road demolition cannot strand a stop's sole frontage and never deletes
+stops, building demolition never touches stops, and there is no
+line-deletion API) now fire `onLineStopsChange` into the same settle,
+with vehicles re-based by stop id and riders re-targeted by id position;
+and every cohort queued on a line dropping below two stops strands
+accounted, referenced or not. Save format remains V26 throughout.
