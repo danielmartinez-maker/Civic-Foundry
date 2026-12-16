@@ -14,7 +14,7 @@ import type { TerrainCell, TerrainGrid } from '../../world/terrain/TerrainGrid.t
 import { AssetRegistry } from '../assets/AssetRegistry.ts';
 import { planManifestFrames, type SpriteAnchor } from '../assets/AssetManifestValidation.ts';
 import type { AssetManifest, AssetManifestEntry } from '../assets/AssetTypes.ts';
-import { DEFAULT_ISO_METRICS, type Point } from '../isometric/IsometricProjection.ts';
+import { DEFAULT_ISO_METRICS, sameCellSelection, sameCellPath, type Point } from '../isometric/IsometricProjection.ts';
 import { roadCommands, terrainCommands } from '../passes/GroundRenderPass.ts';
 import { objectCommands } from '../passes/ObjectRenderPass.ts';
 import type { BlockStyle, SpriteCommand } from '../passes/RenderOrder.ts';
@@ -513,11 +513,13 @@ export class GpuWorldRenderer {
       urbanFabricOverlayMode ?? this.urbanFabricOverlayMode,
       selectedParcelId === undefined ? this.urbanFabricSelectedParcelId : selectedParcelId,
     );
+    // Pointer move can rebuild a Manhattan path without leaving the same tile.
+    // Keep the existing GPU geometry (and idle frame) for equivalent input.
     const selectionChanged = viewChanged || terrainChanged
-      || this.lastSelected !== selected || this.lastPreviewPath !== previewPath;
+      || !sameCellSelection(this.lastSelected, selected) || !sameCellPath(this.lastPreviewPath, previewPath);
+    this.lastSelected = selected;
+    this.lastPreviewPath = previewPath;
     if (selectionChanged) {
-      this.lastSelected = selected;
-      this.lastPreviewPath = previewPath;
       this.drawSelection(size, selected, previewPath);
     }
 

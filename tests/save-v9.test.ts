@@ -693,6 +693,34 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.deepEqual(serializeCore(restored), serializeCore(core));
   });
 
+  test("the first wastewater pass after a V27 JSON reload settles the same backlog", () => {
+    const core = waterDeficitCore();
+    for (let i = 0; i < 30 && (core.wastewater.lastPass()?.pendingUnits ?? 0) === 0; i++) core.step(1);
+    const before = core.wastewater.lastPass();
+    assert.ok(before && before.pendingUnits > 0, "fixture saved with real queued wastewater");
+
+    const restored = hydrateCore(JSON.parse(JSON.stringify(serializeCore(core))));
+    assert.deepEqual(restored.wastewater.snapshot(), core.wastewater.snapshot());
+    for (let i = 0; i < 30 && core.wastewater.lastPass()?.tick === before.tick; i++) {
+      core.step(1);
+      restored.step(1);
+    }
+
+    const after = core.wastewater.lastPass();
+    const water = core.waterSupply.lastPass();
+    assert.ok(after && after.tick > before.tick, "reached the next scheduled wastewater pass");
+    assert.ok(water && water.tick === after.tick, "wastewater used the water pass from the same tick");
+    assert.equal(after.inflowUnits, Object.values(water.perBuilding)
+      .reduce((sum, row) => sum + Math.floor(row.deliveredUnits * 4 / 5), 0));
+    assert.equal(
+      before.pendingUnits + after.inflowUnits,
+      after.dischargedUnits + after.untreatedDischargeUnits + after.pendingUnits,
+      "queued and incoming wastewater balance against all discharge and ending backlog",
+    );
+    assert.deepEqual(restored.wastewater.lastPass(), after);
+    assert.deepEqual(serializeCore(restored), serializeCore(core));
+  });
+
   test("a city with no water facility carries an empty wastewater field in Save V27", () => {
     const core = curbRoadCore();
     const save = serializeCore(core);

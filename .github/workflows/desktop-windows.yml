@@ -35,7 +35,7 @@ jobs:
       - name: Production build
         run: npm run build
       - name: Package installer and portable executable (x64)
-        run: npm run desktop:dist
+        run: npm run desktop:dist -- --publish never
       - name: Packaged application smoke
         run: node scripts/desktop-smoke.mjs release/win-unpacked/CivicFoundry.exe
       - name: Upload Windows x64 artifacts

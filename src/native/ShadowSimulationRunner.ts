@@ -35,6 +35,8 @@ export type ShadowReferenceRuntime = Readonly<{
 export type ShadowDomainComparison = Readonly<{
   domain: string;
   native: NativeDomainHash;
+  /** Equal hashes alone do not establish replay parity or gameplay ownership. */
+  evidence: "reference-snapshot" | "unclassified-hash" | "unavailable";
   reference?: bigint;
   matches?: boolean;
 }>;
@@ -59,6 +61,9 @@ export type ProjectionDomain =
 export class ShadowSimulationRunner {
   private readonly reference: ShadowReferenceRuntime;
   private readonly native: NativeEngineBridge;
+  // Projection inputs are reference-fed even if fetched after a shadow step.
+  // Keep provenance conservative; an invalidated native hash is unavailable.
+  private readonly referenceFedDomains = new Set<string>();
 
   constructor(reference: ShadowReferenceRuntime, native: NativeEngineBridge) {
     this.reference = reference;
@@ -163,6 +168,7 @@ export class ShadowSimulationRunner {
         return value;
       });
       this.native.loadProjectionInput(domain, JSON.parse(json) as unknown);
+      this.referenceFedDomains.add(domain);
     }
   }
 
@@ -173,12 +179,19 @@ export class ShadowSimulationRunner {
       domains.map((domain) => {
         const native = this.native.domainHash(domain);
         if (native.ownership === "unowned" || !this.reference.domainHash)
-          return Object.freeze({ domain, native });
+          return Object.freeze({
+            domain,
+            native,
+            evidence: "unavailable" as const,
+          });
         const reference = this.reference.domainHash(domain);
         return Object.freeze({
           domain,
           native,
           reference,
+          evidence: this.referenceFedDomains.has(domain)
+            ? ("reference-snapshot" as const)
+            : ("unclassified-hash" as const),
           matches: reference === native.value,
         });
       }),

@@ -174,6 +174,52 @@ test("shadow runner feeds identical normalized commands to both runtimes and ign
   bridge.dispose();
 });
 
+test("shadow comparison labels reference-fed hashes and distinguishes unavailable comparisons", () => {
+  const addon = fakeAddon();
+  let loaded = false;
+  addon.loadProjectionInput = () => {
+    loaded = true;
+  };
+  addon.step = () => {
+    loaded = false;
+  };
+  addon.getDomainHash = (_handle, domain) => ({
+    ownership: domain === "kernel" || (domain === "world" && loaded) ? 1 : 2,
+    version: 1,
+    value: 42n,
+  });
+  const bridge = new NativeEngineBridge(addon);
+  const runner = new ShadowSimulationRunner(
+    {
+      submit: () => {},
+      step: () => {},
+      domainHash: (domain) => (domain === "world" ? 43n : 42n),
+    },
+    bridge,
+  );
+  const [kernel, unavailable] = runner.compareDomains(["kernel", "world"]);
+  assert.equal(kernel?.evidence, "unclassified-hash");
+  assert.equal(kernel?.matches, true);
+  assert.equal(unavailable?.evidence, "unavailable");
+  assert.equal(unavailable?.matches, undefined);
+
+  // The goal is to prove the label tracks input source, regardless of match.
+  const core = { world: { snapshotAuthoritative: () => ({}) } };
+  runner.loadReferenceProjections(
+    core as unknown as Parameters<
+      ShadowSimulationRunner["loadReferenceProjections"]
+    >[0],
+    ["world"],
+  );
+  const [projection] = runner.compareDomains(["world"]);
+  assert.equal(projection?.native.ownership, "owned");
+  assert.equal(projection?.evidence, "reference-snapshot");
+  assert.equal(projection?.matches, false);
+  runner.step();
+  assert.equal(runner.compareDomains(["world"])[0]?.evidence, "unavailable");
+  bridge.dispose();
+});
+
 test("native shadow mode is opt-in and disabled by default-like values", () => {
   assert.equal(isNativeShadowEnabled(undefined), false);
   assert.equal(isNativeShadowEnabled(false), false);
@@ -434,6 +480,11 @@ test(
           comparison.domain,
         );
         assert.equal(comparison.matches, true, comparison.domain);
+        assert.equal(
+          comparison.evidence,
+          "reference-snapshot",
+          comparison.domain,
+        );
       }
       runner.step(1);
       assert.equal(bridge.domainHash("world").ownership, "unowned");
