@@ -12,7 +12,7 @@ import { endActiveIncidentsWithMissingReferences } from '../simulation/transport
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import type { HouseholdSnapshot, LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
+import { validateHouseholdsAgainstHousing, type HouseholdSnapshot, type LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
 import { RealEstateRegistry, developmentPostedCentsAt, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 import { REAL_ESTATE_RULES } from '../data/economy.ts';
 
@@ -1010,6 +1010,19 @@ export function hydrateCoreV20(input: unknown): SimulationCore {
     ...withoutHouseholds,
     saveVersion: 19,
     gameVersion: "0.19.0-redevelopment",
+  });
+  // Cross-validate the saved cohorts against the candidate's own housing placements
+  // and population before any of them is committed: a cohort in a building housing
+  // never placed, per-building people that disagree with placed residents, empty
+  // cohorts over housed residents, or housed plus unplaced residents that do not
+  // account for the population all reject the save and discard the candidate.
+  // V21 and later envelopes reach this same check through their delegation.
+  const housing = core.housingRelocation.snapshotState();
+  validateHouseholdsAgainstHousing({
+    allocations: housing.allocations,
+    cohorts: households.cohorts,
+    population: core.population.population,
+    unplacedResidents: housing.unplaced.reduce((sum, item) => sum + item.residents, 0),
   });
   core.households.restore(households);
   return core;

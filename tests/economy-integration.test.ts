@@ -2073,3 +2073,34 @@ import { serializeCoreV20 } from '../src/save/save.ts';
     assert.throws(()=>hydrateCore(forged),/householdLifeCycle must be an object/);
   });
 }
+
+import { validateHouseholdsAgainstHousing } from '../src/simulation/population/PopulationSystem.ts';
+{
+  test('8.1/8.2 forged household saves are rejected at hydration while a genuine aged city still continues identically',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(4100);
+    assert.ok(core.households.lifeCycleTotals().deaths>=1,'months of life cycle have run before saving');
+    const housing=core.housingRelocation.snapshotState();
+    assert.doesNotThrow(()=>validateHouseholdsAgainstHousing({allocations:housing.allocations,cohorts:core.households.snapshot().cohorts,population:core.population.population,unplacedResidents:housing.unplaced.reduce((sum,item)=>sum+item.residents,0)}),'the genuine live state passes per-building validation');
+    const save=serializeCore(core);
+    const liveBefore=serializeCore(core);
+    type ForgedHouseholdSave={households:{cohorts:{buildingId:string;households:number}[]};householdLifeCycle:{totals:{births:number}}};
+    const unknownBuilding=structuredClone(save) as unknown as ForgedHouseholdSave;
+    unknownBuilding.households.cohorts[0]!.buildingId='building:does-not-exist';
+    assert.throws(()=>hydrateCore(unknownBuilding),/references unknown housing allocation/,'a cohort whose building was never placed fails');
+    const tripled=structuredClone(save) as unknown as ForgedHouseholdSave;
+    tripled.households.cohorts[0]!.households*=3;
+    assert.throws(()=>hydrateCore(tripled),/hold .* people but housing placed/,'tripled cohort weight no longer matches placed residents');
+    const emptied=structuredClone(save) as unknown as ForgedHouseholdSave;
+    emptied.households.cohorts=[];
+    assert.throws(()=>hydrateCore(emptied),/hold 0 people but housing placed/,'empty cohorts while residents are housed fail');
+    const inflatedTotals=structuredClone(save) as unknown as ForgedHouseholdSave;
+    inflatedTotals.householdLifeCycle.totals.births=1e15;
+    assert.throws(()=>hydrateCore(inflatedTotals),/invalid life cycle births/,'life-event totals beyond any accrueable bound fail');
+    assert.deepEqual(serializeCore(core),liveBefore,'every forged save leaves the live core untouched');
+
+    const restored=hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored),save,'a genuine save taken after months of life cycle round-trips');
+    core.step(600); restored.step(600);
+    assert.deepEqual(serializeCore(restored),serializeCore(core),'the genuine save continues identically');
+  });
+}

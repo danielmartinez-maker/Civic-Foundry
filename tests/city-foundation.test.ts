@@ -291,6 +291,10 @@ import { HousingRelocationSystem } from '../src/simulation/housing/HousingReloca
     assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(forged as never),/carried deaths/);
     const negative=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{births:number}}; negative.totals.births=-1;
     assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(negative as never),/births/);
+    const inflated=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{births:number}}; inflated.totals.births=1e15;
+    assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflated as never),/invalid life cycle births/,'a total no city could accrue in one month fails');
+    const inflatedGraduations=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{graduations:number}}; inflatedGraduations.totals.graduations=1e15;
+    assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflatedGraduations as never),/invalid life cycle graduations/);
   });
 
   test('8.2 housing takes births and deaths in place, without queueing anyone',()=>{

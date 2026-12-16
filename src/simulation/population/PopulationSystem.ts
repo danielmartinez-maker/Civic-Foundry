@@ -44,6 +44,13 @@ export type LifeCycleTotals = Readonly<{ births: number; deaths: number; graduat
 export type LifeCycleSnapshot = Readonly<{ carriedBirths: number; carriedDeaths: number; totals: LifeCycleTotals; lastMonthTick: number }>;
 type Home = Readonly<{ buildingId: string; band: HousingIncomeBand; tenure: HousingTenure }>;
 const LIFE_CYCLE_TOTALS = Object.freeze(['births', 'deaths', 'graduations', 'cameOfAge', 'retirements', 'leftHome'] as const);
+/**
+ * Most weighted life events any one month can accrue. The fastest flow, coming of age,
+ * moves 1/84 of young singles a month and every other flow is slower per resident, so
+ * 10^7 events in a month would need over 8×10^8 residents in the affected groups alone:
+ * orders of magnitude beyond any city the supported worlds can hold, at any month count.
+ */
+const MAX_LIFE_CYCLE_EVENTS_PER_MONTH = 10_000_000;
 /** The weighted people of the city, derived from household membership. */
 export type PeopleSummary = Readonly<{
   households: number;
@@ -304,10 +311,14 @@ export class HouseholdRegistry {
       return value;
     };
     if (!snapshot || typeof snapshot.totals !== 'object' || snapshot.totals === null) throw new Error('invalid life cycle snapshot');
-    const totals = { births: 0, deaths: 0, graduations: 0, cameOfAge: 0, retirements: 0, leftHome: 0 };
-    for (const name of LIFE_CYCLE_TOTALS) totals[name] = amount(snapshot.totals[name], name);
-    const carried = { births: amount(snapshot.carriedBirths, 'carried births', 1), deaths: amount(snapshot.carriedDeaths, 'carried deaths', 1) };
     if (!Number.isSafeInteger(snapshot.lastMonthTick) || snapshot.lastMonthTick < -1) throw new Error('invalid life cycle month');
+    // A total can only have accrued over the months that have actually run, at the
+    // per-month bound above; one extra month of slack covers cadence alignment.
+    const monthsRun = snapshot.lastMonthTick < 0 ? 0 : Math.floor(snapshot.lastMonthTick / LIFE_CYCLE_RULES.cadenceTicks) + 1;
+    const maxTotal = (monthsRun + 1) * MAX_LIFE_CYCLE_EVENTS_PER_MONTH;
+    const totals = { births: 0, deaths: 0, graduations: 0, cameOfAge: 0, retirements: 0, leftHome: 0 };
+    for (const name of LIFE_CYCLE_TOTALS) totals[name] = amount(snapshot.totals[name], name, maxTotal);
+    const carried = { births: amount(snapshot.carriedBirths, 'carried births', 1), deaths: amount(snapshot.carriedDeaths, 'carried deaths', 1) };
     this.carried = carried;
     this.totals = totals;
     this.lastMonthTick = snapshot.lastMonthTick;
