@@ -694,16 +694,27 @@ export class SimulationCore extends LegacySimulationCore {
    * building exists anywhere or the segment has no anchor in the current
    * network, the unanswered response is recorded as a failed incident
    * outcome; and when no station, vehicle or route can take the job,
-   * `ServiceDispatchSystem.assignWaiting` leaves it waiting (retried every
-   * tick) until the crash record is pruned and the job is cancelled, which
-   * resolves the incident as failed.
+   * `ServiceDispatchSystem.assignWaiting` leaves it waiting, retried on the
+   * 10-tick service-loop cadence (`evaluateServiceLoop`), bounded by the
+   * crash record's life: at most `min(6, 1 + floor(segments / 40))` crashes
+   * are active at once, and a waiting job is cancelled and its incident
+   * resolved as failed when its crash record is pruned (its duration plus
+   * the 300-tick crash history). Crash generation only ever requires police
+   * or medical response (the severity profiles); a hypothetical fire crash
+   * is recorded unanswered below, a `none` crash needs no response by
+   * design, and `road-service` has no incident kind in the services model
+   * (outcomes are fire/police/medical) to record against.
    */
   private dispatchCrashResponse(crash: TransportationIncident): void {
+    if (crash.requiredResponse === "none") return;
     if (
       crash.requiredResponse !== "police" &&
       crash.requiredResponse !== "medical"
-    )
+    ) {
+      if (crash.requiredResponse === "fire")
+        this.incidents.recordUnansweredCrashResponse("fire");
       return;
+    }
     const anchor = this.transportation3R.segmentAnchorCell(crash.segmentId);
     const anchorNode = anchor
       ? this.transportationGraph.findNodeAt(anchor.x, anchor.y)

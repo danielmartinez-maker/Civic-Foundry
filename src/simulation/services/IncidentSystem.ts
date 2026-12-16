@@ -52,7 +52,8 @@ function copyIncident(incident: ServiceIncident): ServiceIncident {
 }
 
 /**
- * Nearest occupied building to a cell (Manhattan, ties by building id);
+ * Nearest occupied building to a cell (Manhattan; ties by building id in
+ * code-unit order via `<`, independent of input order and locale);
  * undefined only when no building is occupied. Crash dispatch applies no
  * radius limit (3R audit F1): the building only carries the incident record
  * while the responder travels to the recorded roadway anchor, so its
@@ -61,10 +62,10 @@ function copyIncident(incident: ServiceIncident): ServiceIncident {
 export function nearestOccupiedBuildingAt(buildings: readonly Building[], x: number, y: number): Building | undefined {
   let nearest: Building | undefined;
   let nearestDistance = Number.POSITIVE_INFINITY;
-  for (const building of [...buildings].sort((a, b) => a.id.localeCompare(b.id))) {
+  for (const building of buildings) {
     if (building.status !== 'occupied') continue;
     const distance = Math.abs(building.x - x) + Math.abs(building.y - y);
-    if (distance < nearestDistance) {
+    if (distance < nearestDistance || (distance === nearestDistance && nearest && building.id < nearest.id)) {
       nearest = building;
       nearestDistance = distance;
     }
@@ -73,6 +74,9 @@ export function nearestOccupiedBuildingAt(buildings: readonly Building[], x: num
 }
 
 export type IncidentOutcome = Readonly<{ kind: IncidentKind; success: boolean; responseTicks: number }>;
+
+/** Cap on retained incident outcomes, shared by recording, restore and save validation. */
+export const MAX_INCIDENT_OUTCOMES = 128;
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 const JOB_BY_KIND: Readonly<Record<IncidentKind, ServiceJobType>> = Object.freeze({ fire: 'fire_response', police: 'police_response', medical: 'medical_response' });
 
@@ -203,7 +207,7 @@ export class IncidentSystem {
     this.incidents.clear();
     for (const incident of incidents) this.incidents.set(incident.id, copyIncident(incident));
     this.outcomes.length = 0;
-    this.outcomes.push(...outcomes.map((outcome) => ({ ...outcome })));
+    this.outcomes.push(...outcomes.slice(-MAX_INCIDENT_OUTCOMES).map((outcome) => ({ ...outcome })));
     this.random.setState(rngState);
     this.nextIncidentId = Math.max(1, Math.floor(nextIncidentId));
   }
@@ -222,6 +226,6 @@ export class IncidentSystem {
 
   private recordOutcome(kind: IncidentKind, success: boolean, responseTicks: number): void {
     this.outcomes.push({ kind, success, responseTicks });
-    while (this.outcomes.length > 128) this.outcomes.shift();
+    while (this.outcomes.length > MAX_INCIDENT_OUTCOMES) this.outcomes.shift();
   }
 }
