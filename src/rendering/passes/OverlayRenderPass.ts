@@ -4,7 +4,7 @@ import { mapCadastralOverlay, type UrbanFabricOverlayMode } from '../CadastralOv
 import { mapEconomyOverlay, type EconomyOverlayMode } from '../EconomyOverlayLayer.ts';
 import { mapServiceOverlay, type ServiceOverlayMode } from '../ServiceOverlayLayer.ts';
 import { mapTrafficOverlay, type TrafficOverlayMode } from '../TrafficOverlayLayer.ts';
-import { mapTransitOverlay, type TransitOverlayMode } from '../TransitOverlayLayer.ts';
+import { mapTransitOverlay, stopAccessColor, type TransitOverlayMode } from '../TransitOverlayLayer.ts';
 import { mapZoningEnvelope } from '../ZoningEnvelopeLayer.ts';
 import type { IsometricCamera } from '../isometric/IsometricCamera.ts';
 import { drawLabelAtCell, fillCell, strokeWorldSegment } from '../isometric/IsometricOverlayPainter.ts';
@@ -145,6 +145,31 @@ export class OverlayRenderPass {
   private drawTransit(ctx: CanvasRenderingContext2D, core: SimulationCore, camera: IsometricCamera, mode: TransitOverlayMode): void {
     const snapshot = mapTransitOverlay(core, mode);
     const size = { width: core.terrain.width, height: core.terrain.height };
+    if (mode === 'access') {
+      for (const stop of snapshot.stops) {
+        const color = stopAccessColor(stop.value);
+        const width = Math.max(2, camera.tileWidth * .045);
+        for (const road of stop.accessNodes ?? []) strokeWorldSegment(ctx, camera, stop, road, size, color, width, [5, 3]);
+        const point = camera.tileCenter(stop.x, stop.y, size);
+        const radius = Math.max(3, camera.tileWidth * .075);
+        ctx.save();
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        if (stop.value === 0) {
+          ctx.moveTo(point.x - radius, point.y - radius);
+          ctx.lineTo(point.x + radius, point.y + radius);
+          ctx.moveTo(point.x - radius, point.y + radius);
+          ctx.lineTo(point.x + radius, point.y - radius);
+        } else {
+          ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+        }
+        ctx.stroke();
+        ctx.restore();
+        if (camera.tileWidth >= 40) drawLabelAtCell(ctx, camera, stop.x, stop.y, size, String(stop.value), '700 10px system-ui');
+      }
+      return;
+    }
     const routeMax = Math.max(1, ...snapshot.routes.map((route) => route.value));
     const lineDash = (transitMode: string): number[] => transitMode === 'brt' ? [9,4] : transitMode === 'tram' ? [3,4] : transitMode === 'metro' ? [12,4,3,4] : [];
     const modeStroke = (transitMode: string): string => transitMode === 'metro' ? '#bb8cff' : transitMode === 'tram' ? '#ffb65f' : transitMode === 'brt' ? '#59d8c4' : '#68a8ff';
