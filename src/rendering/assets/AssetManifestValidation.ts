@@ -1,21 +1,41 @@
 import type { AssetManifest, AssetManifestEntry, AtlasDescriptor } from './AssetTypes.ts';
 
+/** Only project-owned, relative PNG atlas paths are permitted at preload time. */
+export function isLocalAtlasUrl(url: string): boolean {
+  return /^\.\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.png$/.test(url);
+}
+
+function validPixelRect(rect: AssetManifestEntry['sourceRect']): boolean {
+  return [rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger)
+    && rect.x >= 0 && rect.y >= 0 && rect.width > 0 && rect.height > 0;
+}
+
+function framesOverlap(a: AssetManifestEntry['sourceRect'], b: AssetManifestEntry['sourceRect']): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width
+    && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
 export function validateAssetManifest(manifest: AssetManifest): string[] {
   const errors: string[] = [];
   if (manifest.schemaVersion !== 1) errors.push(`unsupported schemaVersion: ${String(manifest.schemaVersion)}`);
 
   const atlasById = new Map<string, (typeof manifest.atlases)[number]>();
   for (const atlas of manifest.atlases) {
-    if (!atlas.atlasId) errors.push('atlasId must be non-empty');
+    if (!atlas.atlasId.trim()) errors.push('atlasId must be non-empty');
     if (atlasById.has(atlas.atlasId)) errors.push(`duplicate atlasId: ${atlas.atlasId}`);
-    if (!(atlas.width > 0) || !(atlas.height > 0)) errors.push(`atlas ${atlas.atlasId} dimensions must be positive`);
+    if (!Number.isSafeInteger(atlas.width) || atlas.width <= 0
+      || !Number.isSafeInteger(atlas.height) || atlas.height <= 0) {
+      errors.push(`atlas ${atlas.atlasId} dimensions must be finite positive integers`);
+    }
+    if (!isLocalAtlasUrl(atlas.url)) errors.push(`atlas ${atlas.atlasId} URL must be a local PNG path`);
     atlasById.set(atlas.atlasId, atlas);
   }
 
   const entryById = new Map<string, (typeof manifest.entries)[number]>();
+  const framesByAtlas = new Map<string, AssetManifestEntry[]>();
   for (const entry of manifest.entries) {
-    if (!entry.assetId) errors.push('assetId must be non-empty');
-    if (!entry.variantKey) errors.push(`asset ${entry.assetId || '<unknown>'} variantKey must be non-empty`);
+    if (!entry.assetId.trim()) errors.push('assetId must be non-empty');
+    if (!entry.variantKey.trim()) errors.push(`asset ${entry.assetId || '<unknown>'} variantKey must be non-empty`);
     if (entryById.has(entry.assetId)) errors.push(`duplicate assetId: ${entry.assetId}`);
     entryById.set(entry.assetId, entry);
 
@@ -24,18 +44,30 @@ export function validateAssetManifest(manifest: AssetManifest): string[] {
       errors.push(`asset ${entry.assetId} references unknown atlas: ${entry.atlasId}`);
     } else {
       const r = entry.sourceRect;
-      if (!(r.width > 0) || !(r.height > 0) || r.x < 0 || r.y < 0) {
-        errors.push(`asset ${entry.assetId} has invalid sourceRect`);
+      if (!validPixelRect(r)) {
+        errors.push(`asset ${entry.assetId} sourceRect must use non-negative integer pixels`);
       } else if (r.x + r.width > atlas.width || r.y + r.height > atlas.height) {
         errors.push(`asset ${entry.assetId} sourceRect exceeds atlas ${atlas.atlasId}`);
+      } else {
+        const occupied = framesByAtlas.get(entry.atlasId) ?? [];
+        for (const other of occupied) {
+          if (framesOverlap(r, other.sourceRect)) {
+            errors.push(`asset ${entry.assetId} sourceRect overlaps asset ${other.assetId} in atlas ${entry.atlasId}`);
+          }
+        }
+        occupied.push(entry);
+        framesByAtlas.set(entry.atlasId, occupied);
       }
     }
 
-    if (!(entry.footprint.width > 0) || !(entry.footprint.height > 0)) {
-      errors.push(`asset ${entry.assetId} footprint must be positive`);
+    if (!Number.isSafeInteger(entry.footprint.width) || entry.footprint.width <= 0
+      || !Number.isSafeInteger(entry.footprint.height) || entry.footprint.height <= 0) {
+      errors.push(`asset ${entry.assetId} footprint must use positive integer cells`);
     }
-    if (!Number.isFinite(entry.anchor.x) || !Number.isFinite(entry.anchor.y)) {
-      errors.push(`asset ${entry.assetId} anchor must be finite`);
+    if (!Number.isFinite(entry.anchor.x) || !Number.isFinite(entry.anchor.y)
+      || entry.anchor.x < 0 || entry.anchor.y < 0
+      || entry.anchor.x > entry.sourceRect.width || entry.anchor.y > entry.sourceRect.height) {
+      errors.push(`asset ${entry.assetId} anchor must lie inside the sourceRect`);
     }
     if (entry.weight !== undefined && (!(entry.weight > 0) || !Number.isFinite(entry.weight))) {
       errors.push(`asset ${entry.assetId} weight must be positive`);
@@ -74,7 +106,7 @@ export type FramePlan = Readonly<{
  */
 export function atlasFrameForEntry(entry: AssetManifestEntry, atlas: Pick<AtlasDescriptor, 'atlasId' | 'width' | 'height'>): SpriteFrame | string {
   const { x, y, width, height } = entry.sourceRect;
-  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || x < 0 || y < 0) {
+  if (![x, y, width, height].every(Number.isSafeInteger) || width <= 0 || height <= 0 || x < 0 || y < 0) {
     return `${entry.assetId}: invalid source rect`;
   }
   if (x + width > atlas.width || y + height > atlas.height) {
