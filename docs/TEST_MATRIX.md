@@ -33,6 +33,7 @@ The network-backed dependency audit is intentionally separate from `verify:fast`
 | Urban Fabric browser smoke | `npm run test:smoke:urban-fabric` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Cadastre / Save V9 |
 | Isometric interaction smoke | `npm run test:smoke:isometric` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Presentation |
 | Isometric visual smoke | `python tests/smoke/isometric_visual_smoke.py` | `acceptance` / Portable browser and visual acceptance | Visual | Yes | Chromium | Presentation |
+| Visual pixel comparator unit contracts | `python tests/smoke/test_visual_regression.py` | Focused local GFX-08 check | Fast/Python | Companion check (scene replay runs in required smoke) | Portable + Pillow | Presentation / regression |
 | Portable smoke aggregate | `npm run test:smoke:portable` | `acceptance` / Portable browser and visual acceptance | Browser/visual | Yes | Chromium | Cross-domain |
 | Full portable acceptance | `npm run verify:full` | CI is deliberately decomposed into the same constituent gates | Full | Yes for completion | Portable + Chromium | Repository-wide |
 | C++ GoogleTest/C ABI/N-API Debug suite | `ctest --test-dir cpp/build-msvc -C Debug --output-on-failure` | `native-msvc` / MSVC Debug tests | Native | Yes for Stack 0 | Windows/MSVC | Native migration substrate |
@@ -93,3 +94,7 @@ On Linux CI, `python -m playwright install --with-deps chromium` also installs r
 ## Failure ownership
 
 A failing required gate is evidence against the exact commit under test. Do not bypass or reclassify a failure as infrastructure without specific evidence. The workflow preserves `test-artifacts/` for seven days on failed acceptance runs when those artifacts exist. Native failures belong to the exact compiler/configuration lane that produced them and must be read before any completion claim.
+
+## GFX-08 visual parity evidence
+
+The required isometric visual smoke compares the same nine deterministic city scenes after camera and overlay transitions. Repeated views are checked for pixel-level stability; service overlay output must visibly differ from the unoverlaid view. Unexpected changes emit magnified `test-artifacts/isometric-pass-a/*-diff.png` evidence. Run `python tests/smoke/test_visual_regression.py` for eight isolated pixel comparator contracts. See `docs/GFX08_VISUAL_REGRESSION.md` for thresholds, source-of-truth limitations and interpretation. There are no committed GPU-dependent screenshot goldens.
