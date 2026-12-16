@@ -145,7 +145,7 @@ test('SimulationCore integrates roads, zoning, lots, development, and population
   assert.ok(core.population.population > 0);
 });
 
-import { HouseholdRegistry, householdIncome, householdSize, residentShares, startingSavings, type HouseholdAllocation } from '../src/simulation/population/PopulationSystem.ts';
+import { HouseholdRegistry, householdIncome, householdSize, residentShares, startingSavings, validateHouseholdsAgainstHousing, type HouseholdAllocation, type HouseholdCohort } from '../src/simulation/population/PopulationSystem.ts';
 import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
 {
   const allocation=(residents:number,overrides:Partial<HouseholdAllocation>={}):HouseholdAllocation=>({buildingId:'b1',band:'middle',tenure:'renter',residents,...overrides});
@@ -225,6 +225,23 @@ import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
     assert.deepEqual(registry.snapshot(),before);
     registry.reconcile([allocation(5)]);
     near(registry.people(),5,'a corrected array still reconciles');
+  });
+
+  test('8.1 household-housing validator passes matching state and rejects per-building mismatches',()=>{
+    const cohort=(buildingId:string,households:number,overrides:Partial<HouseholdCohort>={}):HouseholdCohort=>({buildingId,band:'middle',tenure:'renter',type:'single',households,savings:0,debt:0,...overrides});
+    const homes=[allocation(10),allocation(10,{buildingId:'b2',band:'lower',tenure:'owner'})];
+    const matching=[cohort('b1',10),cohort('b2',10,{band:'lower',tenure:'owner'})];
+    assert.doesNotThrow(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:matching,population:20,unplacedResidents:0}),'matching cohorts pass');
+    assert.doesNotThrow(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:matching,population:25,unplacedResidents:5}),'housed plus unplaced may equal a larger population');
+    // Offsetting errors across buildings keep the citywide total right but fail per building.
+    const offsetting=[cohort('b1',12),cohort('b2',8,{band:'lower',tenure:'owner'})];
+    assert.equal(offsetting.reduce((sum,item)=>sum+item.households,0),20,'the citywide people total still matches');
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:offsetting,population:20,unplacedResidents:0}),/hold 12 people but housing placed 10/);
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:[],population:20,unplacedResidents:0}),/hold 0 people but housing placed 10/,'empty cohorts while residents are housed fail');
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:[...matching,cohort('b9',1)],population:21,unplacedResidents:0}),/references unknown housing allocation/,'a cohort in an unplaced building fails');
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:matching,population:99,unplacedResidents:0}),/does not equal population 99/,'housed plus unplaced must account for the population');
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:[...matching,matching[0]!],population:20,unplacedResidents:0}),/duplicate household cohort/);
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:[...homes,homes[0]!],cohorts:matching,population:20,unplacedResidents:0}),/duplicate housing allocation/);
   });
 }
 

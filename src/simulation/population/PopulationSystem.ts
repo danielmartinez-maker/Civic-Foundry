@@ -451,3 +451,67 @@ export class HouseholdRegistry {
     this.lastSettledTick = snapshot.lastSettledTick;
   }
 }
+
+/** Inputs to the pure household–housing consistency check behind the `households-match-housing` invariant. */
+export type HouseholdsHousingConsistencyInput = Readonly<{
+  allocations: readonly HouseholdAllocation[];
+  cohorts: readonly HouseholdCohort[];
+  population: number;
+  unplacedResidents: number;
+}>;
+
+/** Relative tolerance for household people against placed residents, per allocation and in total. */
+const HOUSEHOLD_CONSISTENCY_TOLERANCE = 1e-6;
+const byKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Pure per-allocation validator modelled on `validateCivicInstitutions`: every cohort must
+ * reference a housing allocation, cohort membership and money must be intrinsically sound,
+ * the weighted people of each allocation's cohorts must equal the residents housing placed
+ * there (within tolerance), and housed plus unplaced residents must account for the city's
+ * population. Unlike a single citywide sum, offsetting errors across buildings fail.
+ */
+export function validateHouseholdsAgainstHousing(input: HouseholdsHousingConsistencyInput): void {
+  if (!input || !Array.isArray(input.allocations) || !Array.isArray(input.cohorts)) throw new Error('invalid household housing consistency input');
+  if (typeof input.population !== 'number' || !Number.isFinite(input.population) || input.population < 0) throw new Error('invalid household housing population');
+  if (typeof input.unplacedResidents !== 'number' || !Number.isFinite(input.unplacedResidents) || input.unplacedResidents < 0) throw new Error('invalid household housing unplaced residents');
+  const cents = (value: unknown, label: string): void => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`invalid household ${label}`);
+  };
+  const allocationByKey = new Map<string, HouseholdAllocation>();
+  for (const allocation of input.allocations) {
+    if (typeof allocation?.buildingId !== 'string' || allocation.buildingId.length === 0) throw new Error('invalid housing allocation building');
+    if (!BANDS.includes(allocation.band)) throw new Error('invalid housing allocation band');
+    if (!TENURES.includes(allocation.tenure)) throw new Error('invalid housing allocation tenure');
+    if (typeof allocation.residents !== 'number' || !Number.isFinite(allocation.residents) || allocation.residents < 0) throw new Error(`invalid residents for ${allocation.buildingId}`);
+    const key = cohortKey(allocation);
+    if (allocationByKey.has(key)) throw new Error(`duplicate housing allocation: ${key}`);
+    allocationByKey.set(key, allocation);
+  }
+  const peopleByAllocation = new Map<string, number>([...allocationByKey.keys()].map((key) => [key, 0]));
+  const cohortKeys = new Set<string>();
+  for (const cohort of [...input.cohorts].sort((a, b) => byKey(cohortKey(a), cohortKey(b)))) {
+    if (typeof cohort?.buildingId !== 'string' || cohort.buildingId.length === 0) throw new Error('invalid household building');
+    if (!BANDS.includes(cohort.band)) throw new Error('invalid household band');
+    if (!TENURES.includes(cohort.tenure)) throw new Error('invalid household tenure');
+    if (!HOUSEHOLD_TYPES.includes(cohort.type)) throw new Error('invalid household type');
+    if (typeof cohort.households !== 'number' || !Number.isFinite(cohort.households) || cohort.households <= 0) throw new Error('invalid household weight');
+    cents(cohort.savings, 'savings');
+    cents(cohort.debt, 'debt');
+    const key = cohortKey(cohort);
+    if (cohortKeys.has(key)) throw new Error(`duplicate household cohort ${key}`);
+    cohortKeys.add(key);
+    const allocationKey = cohortKey({ buildingId: cohort.buildingId, band: cohort.band, tenure: cohort.tenure });
+    if (!allocationByKey.has(allocationKey)) throw new Error(`household cohort ${key} references unknown housing allocation ${allocationKey}`);
+    peopleByAllocation.set(allocationKey, (peopleByAllocation.get(allocationKey) ?? 0) + cohort.households * householdSize(cohort.type));
+  }
+  let housed = 0;
+  for (const key of [...allocationByKey.keys()].sort(byKey)) {
+    const residents = allocationByKey.get(key)!.residents;
+    housed += residents;
+    const people = peopleByAllocation.get(key) ?? 0;
+    if (Math.abs(people - residents) > HOUSEHOLD_CONSISTENCY_TOLERANCE * Math.max(1, residents)) throw new Error(`household cohorts in ${key} hold ${people} people but housing placed ${residents} residents`);
+  }
+  const represented = housed + input.unplacedResidents;
+  if (Math.abs(represented - input.population) > HOUSEHOLD_CONSISTENCY_TOLERANCE * Math.max(1, input.population)) throw new Error(`housed ${housed} plus unplaced ${input.unplacedResidents} residents does not equal population ${input.population}`);
+}
