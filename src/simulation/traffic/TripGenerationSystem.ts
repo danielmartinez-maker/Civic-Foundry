@@ -11,6 +11,7 @@ export type TripRequest = Readonly<{
   id: string;
   originBuildingId: string;
   destinationBuildingId: string;
+  departureTick: number;
   travelerWeight: number;
   purpose: TripPurpose;
 }>;
