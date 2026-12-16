@@ -54,6 +54,11 @@ export interface NativeEngineAddon {
   submitCommands(handle: NativeEngineHandle, commandsJson: string): void;
   step(handle: NativeEngineHandle, ticks: number): void;
   loadV9(handle: NativeEngineHandle, saveJson: string): void;
+  loadProjectionInput(
+    handle: NativeEngineHandle,
+    domain: string,
+    json: string,
+  ): void;
   saveV9(handle: NativeEngineHandle): string;
   getSnapshot(handle: NativeEngineHandle): string;
   getEvents(handle: NativeEngineHandle): string;
