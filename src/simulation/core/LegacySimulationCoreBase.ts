@@ -344,6 +344,18 @@ export class LegacySimulationCore {
         this.clock.tick + 1,
       );
     });
+    // The player's remove-stop-from-line / set-route / append-stop commands
+    // rewrite a line's stops through setLineStops between ticks; settle in
+    // the same call for the same reason (see settleAfterStopRemoval above).
+    this.transit.onLineStopsChange((change) => {
+      this.mobility.operations.settleAfterLineStopsChange(
+        this.transit,
+        change,
+        this.mobility.vehicles,
+        this.mobility.passengers,
+        this.clock.tick + 1,
+      );
+    });
     this.economyDomain = new EconomyScheduler(this.seed);
     this.developmentFeasibility = new DevelopmentFeasibilitySystem();
     this.redevelopmentFeasibility = new DevelopmentFeasibilitySystem();
