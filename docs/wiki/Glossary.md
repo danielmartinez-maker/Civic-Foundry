@@ -76,6 +76,10 @@
 
 **Save V23** — persistence envelope (`saveVersion: 23`, `gameVersion: 0.23.0-crash-responders`): Save V22 plus the explicit crash roadway target recorded on crash-response incidents and their jobs, so responders travel to the crash segment; older incidents carry no target and keep building-access dispatch.
 
+**Save V24** — persistence envelope (`saveVersion: 24`, `gameVersion: 0.24.0-signal-timing`): Save V23 plus per-junction signal-timing overrides stored inside `transportation3R.intersections.signalTimings` (omitted entirely when no junction carries one); older saves use the default 80-tick timing at every junction and continue unchanged.
+
+**Signal timing** — a junction's cycle length, its four phase durations (horizontal/vertical through and left) and its phase offset, all in integer ticks and owned by `IntersectionControlSystem`. The default timing (80 ticks, splits 30/10/30/10, offset 0) reproduces the original fixed cycle; the current phase is derived from the tick and the effective timing, never stored.
+
 **Roadway target** — the crash id, segment id, anchor node and lane ids recorded on a crash-response incident and its job when the response is created. Dispatch reads it directly instead of inferring which crash an incident belongs to, so it survives save/load and the crash record being pruned after the call.
 
 **Save V20** — Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.

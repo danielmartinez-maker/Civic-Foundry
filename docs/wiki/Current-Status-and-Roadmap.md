@@ -17,7 +17,7 @@
 **Implemented; acceptance review pending.** See the [Phase 3R acceptance audit](../superpowers/specs/2026-12-15-3r-acceptance-audit.md). The 3R runtime is the routing authority for the live 3R core. It covers:
 
 - lane-level network authority projected from roads;
-- turn movements, and stop or signal intersection control with movement-aware queues;
+- turn movements, and stop or signal intersection control with per-junction configurable signal timing (cycle, phase splits and offset; Save V24) and movement-aware queues;
 - dynamic routing with a cost epoch that invalidates on topology or cost change;
 - generalized travel cost for car versus transit;
 - an explicit parking inventory (3R.6): curb, lot and garage spaces with regulation, price, occupancy, dwell and cruising penalty, where scarcity removes the car option or raises its cost; off-street lots and garages always charge at least the low base rate and retail shop curb parking is metered, so the meter rate reaches lot-only and mall destinations, while low/medium residential and industrial curb parking stays free and high-intensity residential curb parking is permit-priced;
@@ -29,7 +29,7 @@ The frozen V7 compatibility oracle keeps the legacy behavior.
 Known gaps:
 
 - Weather is a deterministic synthetic wet/dry window, not a climate system.
-- Players can switch any intersection of three or more roads between stop and signal control (Traffic signal tool, `S`) and set a citywide parking meter rate (City drawer). An all-way stop serves about half of one lane's saturation flow, shared across its queued approaches, so busy junctions need signals. Signal timing (cycle, offsets) and per-street curb regulation are not yet player-editable.
+- Players can switch any intersection of three or more roads between stop and signal control (Traffic signal tool, `S`) and set a citywide parking meter rate (City drawer). An all-way stop serves about half of one lane's saturation flow, shared across its queued approaches, so busy junctions need signals. Signal timing (cycle, splits, offsets) is per-junction configurable through the typed core command (`setIntersectionSignalTiming`, defaulting to the original 80-tick cycle) and is shown read-only in the Inspector, but it has no in-game edit surface yet; per-street curb regulation is not yet player-editable.
 
 ### Desktop GPU Runtime
 **Implemented.** PixiJS 8/WebGL is the production world-rendering path, hosted locally by Electron for Windows desktop. Browser remains a development and smoke-test target.
@@ -126,7 +126,7 @@ Still to come, from the Phase 8 design:
 - household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
 - demographics driving housing, labor, service and travel demand.
 
-3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for signal timing and per-street curb regulation.
+3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is an in-game edit surface for signal timing and controls for per-street curb regulation.
 
 ## Long-range sequence
 
