@@ -3208,3 +3208,51 @@ import { AGE_GROUPS, HOUSEHOLD_RULES, HOUSEHOLD_TYPES, type AgeGroup, type House
     assert.throws(() => check(aged), /age/, 'an age group inconsistent with birthTick is rejected');
   });
 }
+
+import { materialisePersonBucket } from '../src/simulation/population/PopulationSystem.ts';
+{
+  // Plan Task 7 / spec §9(a): synthetic 100k-resident input (5,000 buildings × 20
+  // residents, 4 cohorts per building = 20,000 cohorts) built directly, never played.
+  // Work counts are plan diagnostics: one grouping pass over cohorts (never
+  // buildings × cohorts) and sort comparisons, not wall-clock assertions.
+  test('Personhood P1 budget: 100k synthetic residents plan in one cohort pass and materialise lazily per building', () => {
+    const buildings = 5000;
+    const allocations = Array.from({ length: buildings }, (_, i) => ({
+      buildingId: `building:${i}`,
+      band: (['lower', 'middle', 'upper'] as const)[i % 3]!,
+      tenure: (i % 2 === 0 ? 'renter' : 'owner') as 'renter' | 'owner',
+      residents: 20,
+    }));
+    const cohorts = allocations.flatMap((allocation) => [
+      { buildingId: allocation.buildingId, band: allocation.band, tenure: allocation.tenure, type: 'single' as const, households: 5, savings: 0, debt: 0 },
+      { buildingId: allocation.buildingId, band: allocation.band, tenure: allocation.tenure, type: 'couple' as const, households: 2.5, savings: 0, debt: 0 },
+      { buildingId: allocation.buildingId, band: allocation.band, tenure: allocation.tenure, type: 'family' as const, households: 1.25, savings: 0, debt: 0 },
+      { buildingId: allocation.buildingId, band: allocation.band, tenure: allocation.tenure, type: 'senior_single' as const, households: 5, savings: 0, debt: 0 },
+    ]);
+    const input = { cohorts, allocations, unplaced: [], population: 100_000, rootSeed: 77, tick: 1000, employmentRate: 0.5 };
+    const started = performance.now();
+    const plan = planPersons(cohorts, allocations, [], 100_000);
+    const firstBucket = plan.buckets[0]!;
+    const window = materialisePersonBucket(plan, firstBucket.key, { rootSeed: 77, tick: 1000, employmentRate: 0.5 });
+    const elapsedMs = performance.now() - started;
+    assert.equal(plan.diagnostics.cohortVisits, 20_000, 'cohorts grouped in one pass, never buildings × cohorts');
+    assert.ok(plan.diagnostics.sortComparisons < 1_000_000, `sort comparisons ${plan.diagnostics.sortComparisons} stay O(n log n)`);
+    assert.equal(plan.buckets.length, buildings);
+    assert.equal(window.length, firstBucket.integerPeople, 'lazy window visits exactly its bucket people');
+    assert.equal(window.length, 20, 'integer buckets apportion exactly 20 each');
+    assert.deepEqual(materialisePersonBucket(plan, firstBucket.key, { rootSeed: 77, tick: 1000, employmentRate: 0.5 }), window, 'repeat bucket materialisation is identical');
+    const citywide = materialisePersons(input);
+    assert.equal(citywide.persons.length, 100_000, 'citywide materialisation is exactly the population');
+    assert.equal(citywide.diagnostics.personsMaterialised, 100_000);
+    assert.deepEqual(citywide.persons.filter((person) => person.homeBuildingId === firstBucket.buildingId), window, 'lazy window equals the citywide slice at 100k scale');
+    console.log('# PERSONHOOD_P1_BUDGET', JSON.stringify({
+      buildings,
+      cohorts: cohorts.length,
+      population: 100_000,
+      cohortVisits: plan.diagnostics.cohortVisits,
+      sortComparisons: plan.diagnostics.sortComparisons,
+      bucketPeople: window.length,
+      elapsedMs: Number(elapsedMs.toFixed(2)),
+    }));
+  });
+}
