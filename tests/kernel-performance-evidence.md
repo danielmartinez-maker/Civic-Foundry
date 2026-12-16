@@ -219,3 +219,54 @@ Three isolated runs of the budget test on 2026-12-15 (Windows workstation, Node 
 | 2 | 335.64 |
 | 3 | 317.17 |
 | Median | 317.17 |
+
+## Phase 6R — Economy & Labor performance budget
+
+Recorded 2026-12-15. Scenario: the seed-77 boundary-connected fixture in `tests/economy-integration.test.ts` ("6R performance budget") — one collector road row, residential/commercial/industrial zones, power/water/landfill utilities. Test-side wrappers on public methods only (`SkilledLaborMarket.allocateDetailed`/`idleBySkill`, `FirmAccountsSystem.settle`/`open`, `ProductionSystem.runFirmCycle`, `PathfindingSystem.findRoute`, `SupplierChoiceSystem.deliveredCost`/`recordChoice`, `FreightVehicleSystem.dispatch`) count work during two measured ticks: tick 250 (first lifecycle tick: eligible-building sync creates a forming firm, entrepreneurship evaluates it, it forms, opens its account, and production allocates labor and runs its first cycle) and tick 500 (lifecycle settlement + production + replenishment dispatch on one tick). No production counters were added.
+
+As with 3R, 4R, 7R and 8, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts. Exact counts pin this seed's fixture (1 firm, 1 residence pool, 2 boundary gateways); ceilings are expressed as functions of forming firms, firms, pools, gateways and dispatches so they keep their meaning if the fixture grows.
+
+### Asserted bounds
+
+Tick 250 (formation tick; no firms existed before it):
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| Residence pools / gateways | 1 / 2 | exactly, for this fixture |
+| Forming firms evaluated | 1 | exactly 1 |
+| `idleBySkill` recomputations | 1 | exactly 1; ceiling ≤ forming evaluations (1) |
+| `allocateDetailed` calls | 2 | exactly 2 = 1 production + 1 idle-internal; ceiling ≤ 1 + forming (2) |
+| Firm arguments summed over allocation calls | 2 | exactly 2; ceiling ≤ allocations × firms (2 × 1) |
+| `settle` calls | 0 | exactly 0 (just-formed firms settle next cycle) |
+| `open` calls | 1 | exactly 1 (the formed firm's account) |
+| Production cycles | 1 | exactly active firms (1) |
+| `findRoute` calls | 1 | exactly 1 (reachability short-circuits); ceiling ≤ forming × 4 access nodes × gateways (8) |
+| `deliveredCost` / `recordChoice` / dispatches | 0 / 0 / 0 | exactly 0 |
+
+Tick 500 (settlement + production + dispatch tick):
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| Residence pools | 1 | exactly 1 |
+| `idleBySkill` recomputations | 0 | exactly 0; ceiling ≤ forming evaluations (0) |
+| `allocateDetailed` calls | 1 | exactly 1 (production only); ceiling ≤ 1 + idle recomputations |
+| Firm arguments summed over allocation calls | 1 | exactly 1; firms × pools work ≤ allocations × firms × pools (1) |
+| `settle` calls | 1 | exactly settle-eligible pre-existing active firms (1) |
+| `open` calls | 1 | exactly settlement calls (`settle` always calls `open`, a no-op for held accounts) |
+| Production cycles | 1 | exactly active firms (1) |
+| Dispatches / `recordChoice` calls | 1 / 1 | exactly 1 / 1 |
+| `deliveredCost` calls | 2 | exactly 2 (both eligible gateway candidates for the industrial-inputs order); ceiling ≤ dispatches × (gateways + firms) (3) |
+| `findRoute` calls | 3 | exactly 3 = 2 candidate-scoring routes + 1 winner re-route; ceiling ≤ delivered × 16 + dispatches × 16 + export firms × gateways × 4 |
+
+Known gaps (no production code added for these): the labor market exposes no production counter for its internal firms × pools loops, so that work is proxied by the firm-argument sums over `allocateDetailed` calls times the pool count derived from housing allocations by the same derivation `SimulationCoreBase.residencePools()` uses. The entrepreneurship idle cache never hits on the live path — `runLifecycle` passes a fresh `firms.list()` array to each forming firm's evaluation while `EntrepreneurshipSystem` keys its cache on array identity — so idle is recomputed once per forming firm per lifecycle tick; the budget pins that relationship (≤ forming evaluations) rather than the cache hit. Hoisting one list for the whole formation loop was not taken here because it would change the idle counts later forming firms see after earlier ones form. `findRoute` counts every pathfinding call during the measured tick (all legacy systems, not economy alone); at these two ticks the delivered/dispatch counters corroborate that the totals are the economy routes (1 reachability route at 250; 2 scoring + 1 re-route at 500), and the winner-re-route double routing in `dispatchWaitingOrders` is pinned by the exact 3. The export-order creation scan routes 0 times in this fixture (the firm has no surplus stock), so that term appears only in the ceiling.
+
+### Local timing baseline (informational only, not asserted)
+
+Three isolated runs of the budget test on 2026-12-15 (Windows workstation, Node v24.23.0), logging the wrapped `core.step(1)` at tick 250 and tick 500 only (fixture construction and wrapper installation excluded; the wrappers add per-call counting to the measured ticks, and each measured tick is a whole kernel tick including non-economy legacy systems):
+
+| Run | Tick 250 (ms) | Tick 500 (ms) |
+| --- | --- | --- |
+| 1 | 11.18 | 6.62 |
+| 2 | 8.30 | 5.61 |
+| 3 | 8.46 | 7.93 |
+| Median | 8.46 | 6.62 |

@@ -2460,6 +2460,115 @@ import { hydrateCoreV21, serializeCoreV21 } from '../src/save/save.ts';
   });
 }
 
+// ---- 6R performance budget (audit follow-up F6): deterministic work counts
+// for one formation lifecycle tick (250) and one settle+dispatch lifecycle
+// tick (500), observed through test-side wrappers on public methods. No
+// wall-clock assertion (elapsedMs is logged, informational only); see the 6R
+// section of tests/kernel-performance-evidence.md.
+{
+  test('6R performance budget: lifecycle tick work counts scale with firms, pools and dispatches', () => {
+    const core = buildBoundaryConnectedMixedUseCity();
+    const counts = { allocate: 0, allocateFirmArguments: 0, idle: 0, settle: 0, open: 0, production: 0, routes: 0, delivered: 0, record: 0, dispatch: 0 };
+    const reset = () => { counts.allocate = counts.allocateFirmArguments = counts.idle = counts.settle = counts.open = counts.production = counts.routes = counts.delivered = counts.record = counts.dispatch = 0; };
+    const snapshotCounts = () => ({ ...counts });
+    const originalAllocate = core.skilledLabor.allocateDetailed.bind(core.skilledLabor);
+    core.skilledLabor.allocateDetailed = (firms, population, inputs) => { counts.allocate++; counts.allocateFirmArguments += firms.length; return originalAllocate(firms, population, inputs); };
+    const originalIdle = core.skilledLabor.idleBySkill.bind(core.skilledLabor);
+    core.skilledLabor.idleBySkill = (firms, population, inputs) => { counts.idle++; return originalIdle(firms, population, inputs); };
+    const originalSettle = core.firmAccounts.settle.bind(core.firmAccounts);
+    core.firmAccounts.settle = (firm, values, context) => { counts.settle++; return originalSettle(firm, values, context); };
+    const originalOpen = core.firmAccounts.open.bind(core.firmAccounts);
+    core.firmAccounts.open = (firm, sector) => { counts.open++; return originalOpen(firm, sector); };
+    const originalProduction = core.economyDomain.production.runFirmCycle.bind(core.economyDomain.production);
+    core.economyDomain.production.runFirmCycle = (firm, inventories, context) => { counts.production++; return originalProduction(firm, inventories, context); };
+    const originalRoute = core.pathfinding.findRoute.bind(core.pathfinding);
+    core.pathfinding.findRoute = (graph, start, end, options) => { counts.routes++; return originalRoute(graph, start, end, options); };
+    const originalDelivered = core.supplierChoice.deliveredCost.bind(core.supplierChoice);
+    core.supplierChoice.deliveredCost = (order, candidate, routeCost) => { counts.delivered++; return originalDelivered(order, candidate, routeCost); };
+    const originalRecord = core.supplierChoice.recordChoice.bind(core.supplierChoice);
+    core.supplierChoice.recordChoice = (order, kind, id, cost) => { counts.record++; return originalRecord(order, kind, id, cost); };
+    const originalDispatch = core.economyDomain.freightVehicles.dispatch.bind(core.economyDomain.freightVehicles);
+    core.economyDomain.freightVehicles.dispatch = (shipment, route, tick) => { counts.dispatch++; return originalDispatch(shipment, route, tick); };
+    // Residence pools for the labor clearing, derived exactly as
+    // SimulationCoreBase.residencePools() derives them: distinct housed
+    // buildings among the housing allocations.
+    const poolsAt = () => new Set(core.housingRelocation.snapshotState().allocations.filter((allocation) => allocation.residents > 0).map((allocation) => allocation.buildingId)).size;
+
+    // Tick 250: the eligible-building sync creates the forming firm inside
+    // the tick, entrepreneurship evaluates it, it forms and opens an account,
+    // and the production pass allocates labor and runs its first cycle.
+    core.step(249);
+    assert.equal(core.economyDomain.firms.list().length, 0, 'no firms exist before the first lifecycle tick');
+    const pools250 = poolsAt();
+    const gateways250 = core.economyDomain.trade.listGateways().length;
+    const started250 = performance.now();
+    reset();
+    core.step(1);
+    const elapsed250 = performance.now() - started250;
+    const tick250 = snapshotCounts();
+    const firms250 = core.economyDomain.firms.list();
+    const forming250 = firms250.filter((firm) => firm.formationTick === 250).length;
+    const active250 = firms250.filter((firm) => firm.status === 'operating' || firm.status === 'distressed').length;
+    assert.equal(core.clock.tick, 250);
+    assert.equal(pools250, 1, 'seed-77 fixture: one residence pool at tick 250');
+    assert.equal(gateways250, 2, 'seed-77 fixture: two boundary gateways on the single road row');
+    assert.equal(forming250, 1, 'one firm forms at tick 250');
+    assert.equal(tick250.idle, 1, 'one idle-by-skill recomputation for the forming firm');
+    assert.ok(tick250.idle <= forming250, 'idle recomputations never exceed forming evaluations');
+    assert.equal(tick250.allocate, 2, 'one production allocation plus the idle recomputation allocation');
+    assert.equal(tick250.allocate - tick250.idle, 1, 'exactly one production allocation per production tick');
+    assert.ok(tick250.allocate <= 1 + forming250, 'allocations <= 1 production + 1 per forming firm');
+    assert.equal(tick250.allocateFirmArguments, 2, 'each allocation receives the one-firm list');
+    assert.ok(tick250.allocateFirmArguments <= tick250.allocate * firms250.length, 'firm arguments per allocation bounded by the firm count');
+    assert.equal(tick250.settle, 0, 'just-formed firms do not settle in their formation tick');
+    assert.equal(tick250.open, 1, 'one account opened for the formed firm');
+    assert.equal(tick250.production, active250, 'one production cycle per active firm');
+    assert.equal(active250, 1);
+    assert.equal(tick250.routes, 1, 'formation reachability short-circuits on the first reachable gateway');
+    assert.ok(tick250.routes <= forming250 * 4 * gateways250, 'reachability routes bounded by forming x access nodes x gateways');
+    assert.equal(tick250.delivered, 0, 'no dispatch scoring on the formation tick');
+    assert.equal(tick250.record, 0);
+    assert.equal(tick250.dispatch, 0);
+
+    // Tick 500: lifecycle settlement, production allocation + cycles, and a
+    // replenishment tick with one dispatched order all land on the same tick.
+    while (core.clock.tick < 499) core.step(1);
+    const firmsBefore500 = core.economyDomain.firms.list();
+    const settleEligible500 = firmsBefore500.filter((firm) => (firm.status === 'operating' || firm.status === 'distressed') && firm.formationTick < 500).length;
+    const exportFirms500 = firmsBefore500.filter((firm) => firm.status === 'operating' && (firm.archetype === 'light_manufacturing' || firm.archetype === 'assembly_manufacturing')).length;
+    const pools500 = poolsAt();
+    const gateways500 = core.economyDomain.trade.listGateways().length;
+    const started500 = performance.now();
+    reset();
+    core.step(1);
+    const elapsed500 = performance.now() - started500;
+    const tick500 = snapshotCounts();
+    const firms500 = core.economyDomain.firms.list();
+    const active500 = firms500.filter((firm) => firm.status === 'operating' || firm.status === 'distressed').length;
+    assert.equal(core.clock.tick, 500);
+    assert.equal(pools500, 1, 'seed-77 fixture: still one residence pool at tick 500');
+    assert.equal(tick500.idle, 0, 'no forming firms, so no idle recomputation');
+    assert.equal(tick500.allocate, 1, 'exactly one production allocation');
+    assert.ok(tick500.allocate <= 1 + tick500.idle, 'allocations <= 1 production + idle recomputations');
+    assert.equal(tick500.allocateFirmArguments, 1, 'the production allocation receives the one-firm list');
+    assert.ok(tick500.allocateFirmArguments * pools500 <= tick500.allocate * firms500.length * pools500, 'labor firm x pool work bounded by allocations x firms x pools');
+    assert.equal(tick500.settle, settleEligible500, 'one settlement per pre-existing active firm');
+    assert.equal(settleEligible500, 1);
+    assert.equal(tick500.open, tick500.settle, 'settle always calls open (a no-op for held accounts), so open calls equal settlement calls');
+    assert.equal(tick500.production, active500, 'one production cycle per active firm');
+    assert.equal(tick500.dispatch, 1, 'one replenishment order dispatched');
+    assert.equal(tick500.record, 1, 'one supplier choice recorded');
+    assert.equal(tick500.delivered, 2, 'both eligible gateway candidates scored for the industrial-inputs order');
+    assert.ok(tick500.delivered <= tick500.dispatch * (gateways500 + firmsBefore500.length), 'candidates scored per dispatch bounded by gateways + firms');
+    assert.equal(tick500.routes, 3, 'two candidate routes plus the winner re-route, one access node each side');
+    assert.ok(
+      tick500.routes <= tick500.delivered * 16 + tick500.dispatch * 16 + exportFirms500 * gateways500 * 4,
+      'routes bounded by candidate scoring (<=4x4 access pairs) + winner re-route + export scan',
+    );
+    console.log({ budget: '6R economy/labor lifecycle ticks', pools250, gateways250, tick250, tick500, elapsed250Ms: Number(elapsed250.toFixed(2)), elapsed500Ms: Number(elapsed500.toFixed(2)) });
+  });
+}
+
 // ---- Phase 8 performance budget (audit follow-up F6): deterministic counters
 // only, observed through test-side wrappers on the public household-registry
 // methods. No wall-clock assertion (elapsedMs is logged, informational only);
