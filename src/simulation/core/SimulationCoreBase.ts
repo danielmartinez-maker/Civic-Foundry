@@ -687,9 +687,16 @@ export class SimulationCore extends LegacySimulationCore {
    * building, which only carries the incident record. The crash roadway
    * target (crash id, segment, anchor node and lanes) is recorded explicitly
    * on the incident and its job here, at creation; dispatch reads that field
-   * and never re-derives which crash an incident belongs to. When the segment
-   * has no anchor node in the current network no incident is created, rather
-   * than silently falling back to building dispatch.
+   * and never re-derives which crash an incident belongs to. The carrier
+   * building is chosen at any distance (audit F1): the responder travels to
+   * the roadway anchor, not the building, so proximity must not drop the
+   * crash. A crash is therefore never silently dropped — when no occupied
+   * building exists anywhere or the segment has no anchor in the current
+   * network, the unanswered response is recorded as a failed incident
+   * outcome; and when no station, vehicle or route can take the job,
+   * `ServiceDispatchSystem.assignWaiting` leaves it waiting (retried every
+   * tick) until the crash record is pruned and the job is cancelled, which
+   * resolves the incident as failed.
    */
   private dispatchCrashResponse(crash: TransportationIncident): void {
     if (
@@ -698,15 +705,16 @@ export class SimulationCore extends LegacySimulationCore {
     )
       return;
     const anchor = this.transportation3R.segmentAnchorCell(crash.segmentId);
-    if (!anchor) return;
-    const anchorNode = this.transportationGraph.findNodeAt(anchor.x, anchor.y);
-    if (!anchorNode) return;
-    const nearest = nearestOccupiedBuildingAt(
-      this.buildings.occupied(),
-      anchor.x,
-      anchor.y,
-    );
-    if (!nearest) return;
+    const anchorNode = anchor
+      ? this.transportationGraph.findNodeAt(anchor.x, anchor.y)
+      : undefined;
+    const nearest = anchor
+      ? nearestOccupiedBuildingAt(this.buildings.occupied(), anchor.x, anchor.y)
+      : undefined;
+    if (!anchor || !anchorNode || !nearest) {
+      this.incidents.recordUnansweredCrashResponse(crash.requiredResponse);
+      return;
+    }
     const severity = crashSeverityForIncident(crash);
     this.incidents.createIncident(
       crash.requiredResponse,
