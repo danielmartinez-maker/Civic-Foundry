@@ -891,10 +891,12 @@ export class IntersectionControlSystem {
       lastSteppedTicks.set(item.junctionId, item.tick);
     }
     const signalTimings = new Map<JunctionId, SignalTiming>();
-    const rawSignalTimings: unknown = snapshot.signalTimings ?? [];
-    if (!Array.isArray(rawSignalTimings))
+    // Only an absent field means no overrides: a present null (or any other
+    // non-array) is a forged snapshot, never silently treated as empty.
+    const rawSignalTimings: unknown = snapshot.signalTimings;
+    if (rawSignalTimings !== undefined && !Array.isArray(rawSignalTimings))
       throw new Error("signalTimings must be an array");
-    for (const item of rawSignalTimings) {
+    for (const item of rawSignalTimings ?? []) {
       if (typeof item !== "object" || item === null || Array.isArray(item))
         throw new Error("signal timing entry must be an object");
       const entry = item as { junctionId?: unknown; timing?: unknown };

@@ -624,6 +624,12 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       ["signalTimings not an array", /array/, (payload) => {
         (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = { junctionId: "j:center" };
       }],
+      ["signalTimings null", /array/, (payload) => {
+        (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = null;
+      }],
+      ["signalTimings a string", /array/, (payload) => {
+        (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = "soon";
+      }],
       ["timing entry not an object", /object/, (payload) => {
         (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = [null];
       }],

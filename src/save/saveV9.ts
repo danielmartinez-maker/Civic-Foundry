@@ -443,12 +443,14 @@ function validateTransportationReferences(
   // lastSteppedTicks: junctions are rebuilt from the save's own roads first,
   // so a timing naming a missing junction is an internally inconsistent
   // save. Runs before any restore, so a forged payload commits nothing.
-  const rawSignalTimings: unknown = state.intersections.signalTimings ?? [];
-  if (!Array.isArray(rawSignalTimings)) {
+  // Only an absent field means no overrides: a present null (or any other
+  // non-array) is corruption, never silently treated as empty.
+  const rawSignalTimings: unknown = state.intersections.signalTimings;
+  if (rawSignalTimings !== undefined && !Array.isArray(rawSignalTimings)) {
     throw new Error("V24 signal timings must be an array");
   }
   const signalTimingJunctions = new Set<string>();
-  for (const entry of rawSignalTimings) {
+  for (const entry of rawSignalTimings ?? []) {
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
       throw new Error("V24 signal timing entry must be an object");
     }

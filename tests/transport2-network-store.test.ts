@@ -2761,6 +2761,15 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       })),
       /safe integer/,
     );
+    for (const [label, value] of [["null", null], ["object", {}], ["string", "soon"]] as const) {
+      assert.throws(
+        () => validateTransportation3R(withTiming((input) => {
+          (input.intersections as unknown as Record<string, unknown>)["signalTimings"] = value;
+        })),
+        /signalTimings must be an array/,
+        label,
+      );
+    }
 
     const core = transportationCity();
     assert.deepEqual(core.setIntersectionSignalTiming(18, 12, timing), { ok: true });

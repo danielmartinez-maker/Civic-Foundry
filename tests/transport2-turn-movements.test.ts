@@ -503,6 +503,8 @@ test('movement generation is deterministic and independent of physical array ord
       ["fractional field", [{ junctionId: "j:center", timing: { ...CUSTOM_40, cycleTicks: 40.5 } }]],
       ["offset out of range", [{ junctionId: "j:center", timing: { ...CUSTOM_40, phaseOffsetTicks: 40 } }]],
       ["not an array", { junctionId: "j:center", timing: CUSTOM_40 }],
+      ["null signalTimings", null],
+      ["string signalTimings", "soon"],
       ["entry not an object", [null]],
       ["timing not an object", [{ junctionId: "j:center", timing: 42 }]],
     ];

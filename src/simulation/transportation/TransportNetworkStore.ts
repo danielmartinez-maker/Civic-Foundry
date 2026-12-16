@@ -2362,7 +2362,13 @@ export function validateTransportation3R(
   }
 
   const signalTimingJunctions = new Set<string>();
-  for (const entry of intersections.signalTimings ?? []) {
+  // Only an absent field means no overrides: a present null (or any other
+  // non-array) is corrupt state, reported as such instead of a TypeError.
+  const rawSignalTimings: unknown = intersections.signalTimings;
+  if (rawSignalTimings !== undefined && !Array.isArray(rawSignalTimings)) {
+    throw new Error("transportation 3R signalTimings must be an array");
+  }
+  for (const entry of rawSignalTimings ?? []) {
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
       throw new Error(
         "transportation 3R signal timing entry must be an object",
