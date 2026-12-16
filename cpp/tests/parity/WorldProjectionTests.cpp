@@ -54,6 +54,18 @@ TEST(WorldProjection, QuantizesAndCanonicalizesValues) {
     EXPECT_EQ(*projection, R"({"a":-1234568,"height":2,"slope":12345679,"text":"a\\nb","z":0})");
 }
 
+TEST(WorldProjection, ProjectedNumbersMustNotBeProjectedAgain) {
+    JsonPtr raw{json_tokener_parse(R"({"elevation":0.5})"), &json_object_put};
+    ASSERT_NE(raw, nullptr);
+    const auto first = civic::projectWorld(raw.get());
+    ASSERT_TRUE(first.has_value());
+    JsonPtr normalized{json_tokener_parse(first->c_str()), &json_object_put};
+    ASSERT_NE(normalized, nullptr);
+    const auto second = civic::projectWorld(normalized.get());
+    ASSERT_TRUE(second.has_value());
+    EXPECT_NE(*first, *second);
+}
+
 TEST(WorldProjection, RejectsFractionalIntegersAndUnsafeMagnitudes) {
     JsonPtr fractional{json_tokener_parse(R"({"width":1.5})"), &json_object_put};
     JsonPtr unsafe{json_tokener_parse(R"({"value":9007199255})"), &json_object_put};

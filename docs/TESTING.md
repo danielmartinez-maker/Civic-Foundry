@@ -244,7 +244,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 
 - whole births and deaths happen, and households still match housing;
 - the panel shows life events;
-- Save V22 round-trips and continues identically;
+- Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
 - V20 migration invents no events.
 
 ## Save V20 and Phase 8 household acceptance
@@ -256,13 +256,15 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - leaving residents take a proportional share of every household, and arrivals blend savings;
 - households emptied by housing leave;
 - households short of money draw savings down, borrow, then repay;
+- settling a month (`settleMonth`, via `settleHouseholds` on the live core) moves only registry savings/debt: the property-ledger snapshot and the treasury balance are unchanged (F7 — household money is registry-local shadow money, never posted);
 - snapshots round-trip and forged ones are rejected.
 
 `tests/economy-integration.test.ts` checks the live city:
 
 - households follow housing every tick, and the panel and inspector show them;
-- Save V20 round-trips and continues identically;
-- V19 migration forms households from the placed residents.
+- Save V24 (the current envelope, carrying the V20 households field) round-trips and continues identically;
+- V19 migration forms households from the placed residents;
+- the Phase 8 performance budget (F6): deterministic wrapper counters over 1,000 ticks — reconcile calls passing the identity skip, the cohort ceiling (≤ 7 per placement key, ≤ 42 per building) and the cohort/placement sort input sizes — with no wall-clock assertion (see the Phase 8 section of `tests/kernel-performance-evidence.md`).
 
 ## Save V19 and 7R redevelopment acceptance
 
@@ -310,7 +312,7 @@ Four existing live tests now allow for planning time before construction:
 - a full lender sends later loans elsewhere, and no lender exceeds its exposure;
 - a boom escalates hard costs and stretches only the finance schedule — the pro forma's `scheduleTicks` is `constructionTicks + delayTicks` and the finance project's completion is the commitment's completion tick plus `delayTicks`, while physical completion stays at the award's completion tick — crews run out and later awards are deferred, and crews free up at the finance completion tick;
 - projects settle as completed or cancelled in the tick their commitment is released or cancelled, repaying exactly their posted balances;
-- forged books are rejected;
+- forged books are rejected, including a snapshot whose overlapping projects exceed a contractor's crews at a start tick or whose summed loans exceed a lender's exposure limit, while disjoint projects admitted after earlier ones complete restore fine;
 - every live award has a pro forma, and the inspector and housing panel show the pipeline;
 - Save V17 round-trips and continues identically, V16 migrates without inventing pro formas, and the V7 oracle has no finance book.
 
@@ -331,7 +333,7 @@ Four existing live tests now allow for planning time before construction:
   - payments amortize the loan, and a loan is fully repaid at the end of its term;
   - departing owners pay off the newest loans;
   - the ledger stays at zero cents;
-- forged loans are rejected;
+- forged loans are rejected, including a payment below the first month's interest on principal, which would negative-amortize in service;
 - a live city finances or pays cash for every home sale, the inspector and housing panel show loans and owner costs, Save V16 round-trips and continues identically, and V15 migrates owners debt-free.
 
 ## Save V15 and 7R markets acceptance

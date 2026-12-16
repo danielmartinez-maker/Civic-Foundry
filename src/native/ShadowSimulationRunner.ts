@@ -10,6 +10,7 @@ import type {
   PopulationSystem,
 } from "../simulation/population/PopulationSystem.ts";
 import type { Transportation3RRuntime } from "../simulation/transportation/TransportNetworkStore.ts";
+import type { SimulationCore } from "../simulation/core/SimulationCore.ts";
 import {
   NativeEngineBridge,
   nativeShadowEnabledFromGlobal,
@@ -38,6 +39,15 @@ export type ShadowSimulationSession = Readonly<{
   dispose: () => void;
 }>;
 
+export type ProjectionDomain =
+  | "world"
+  | "cadastre"
+  | "buildings"
+  | "transportation"
+  | "population"
+  | "economy"
+  | "services";
+
 export class ShadowSimulationRunner {
   private readonly reference: ShadowReferenceRuntime;
   private readonly native: NativeEngineBridge;
@@ -55,6 +65,81 @@ export class ShadowSimulationRunner {
   step(ticks = 1): void {
     this.native.step(ticks);
     this.reference.step(ticks);
+  }
+
+  loadReferenceProjections(
+    core: SimulationCore,
+    domains: readonly ProjectionDomain[],
+  ): void {
+    for (const domain of domains) {
+      let input: unknown;
+      switch (domain) {
+        case "world":
+          input = core.world.snapshotAuthoritative();
+          break;
+        case "cadastre": {
+          const snapshot = core.cadastre.snapshot();
+          input = {
+            ...snapshot,
+            parcels: snapshot.parcels.map((parcel) => ({
+              ...parcel,
+              boundary: core.cadastre.parcelPolygon(parcel.id),
+            })),
+          };
+          break;
+        }
+        case "buildings":
+          input = core.buildings.listV2();
+          break;
+        case "transportation": {
+          const runtime = core.transportation3R;
+          const { junctions, segments, carriageways, lanes, movements } =
+            runtime.networkSnapshot();
+          input = {
+            network: { junctions, segments, carriageways, lanes, movements },
+            control: runtime.intersections.snapshot(),
+            routing: runtime.dynamicRouting.snapshot(),
+            parking: runtime.parking.snapshot(),
+            incidents: runtime.incidents.snapshot(),
+          };
+          break;
+        }
+        case "population":
+          input = {
+            aggregate: { population: core.population.population },
+            households: core.households.snapshot(),
+            lifeCycle: core.households.lifeCycleSnapshot(),
+          };
+          break;
+        case "economy":
+          input = core.firmAccounts.snapshot();
+          break;
+        case "services": {
+          const institutions = core.civicInstitutions.snapshot();
+          input = {
+            facilities: {
+              facilities: core.services.listFacilities(),
+              funding: core.services.fundingSnapshot(),
+              fiscalPaymentRatio: core.services.getFiscalPaymentRatio(),
+              nextFacilityId: core.services.getNextId(),
+            },
+            institutions,
+            vehicles: { vehicles: core.serviceVehicles.listVehicles() },
+            dispatch: {
+              jobs: core.serviceDispatch.listJobs(),
+              nextJobId: core.serviceDispatch.getNextJobId(),
+            },
+          };
+          break;
+        }
+      }
+      const json = JSON.stringify(input, (_key, value: unknown) => {
+        if (typeof value === "number" && !Number.isFinite(value))
+          throw new Error("projection input must contain finite numbers");
+        return value;
+      });
+      this.native.loadProjectionInput(domain, JSON.parse(json) as unknown);
+    }
   }
 
   compareDomains(

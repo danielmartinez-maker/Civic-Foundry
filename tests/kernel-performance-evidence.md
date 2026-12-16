@@ -180,3 +180,42 @@ Three isolated runs of `tests/economy-integration.test.ts` on 2026-12-15 (Window
 | 2 | 4.04 | 2.44 |
 | 3 | 5.97 | 4.27 |
 | Median | 5.97 | 4.27 |
+
+## Phase 8 — Households & People performance budget
+
+Recorded 2026-12-15. Scenario: the seed-77 boundary-connected fixture in `tests/economy-integration.test.ts` ("Phase 8 household performance budget") — a freshly built city (one residential building materializes from the painted rows) with test-side wrappers installed on the public `HouseholdRegistry` methods (`reconcile`, `settleMonth`, `lifeCycleMonth`, `people`, `summary`) before the first tick, then `core.step(1000)`. No production counters were added, and `src/simulation/population/PopulationSystem.ts` was not touched (the wrappers observe the registry through the core).
+
+The identity skip is observed by reference: `HousingRelocationSystem.allocationsView()` returns the live placements array, which is replaced — never edited — whenever placements change, and the registry skips a reconcile handed the identical array it last reconciled with. A wrapper call whose array reference repeats the previous call's is therefore exactly a pass through that skip; a new reference is an effective reconcile. Placement keys are the distinct `buildingId|band|tenure` entries in `allocationsView()` at tick 1,000; buildings are the distinct `buildingId`s among them.
+
+As with 3R, 4R and 7R, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts. Exact counts pin this seed's fixture and window (ticks 0–1,000, including construction and lease-up, so cohorts are 0 until the building is occupied); ceilings are expressed as functions of placement keys and buildings so they keep their meaning if the fixture grows.
+
+### Asserted bounds
+
+Per 1,000 ticks on the freshly built fixture city:
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| `reconcile` calls | 1,000 | exactly 1,000 (1 per tick; no life-cycle write-back reconcile fired in this window) |
+| Reconciles passing the identity skip | 979 | exactly 979 for this seed/window |
+| Effective reconciles (new placements array) | 21 | exactly 21; ceiling ≤ ticks + life-cycle write-backs |
+| `settleMonth` calls (`households.finance`) | 20 | exactly 20 (cadence 50) |
+| `lifeCycleMonth` calls / with placement changes | 20 / 0 | exactly 20 / 0 |
+| `people` calls (`households-match-housing` invariant) | 20 | exactly 20 (cadence 50) |
+| `summary` calls inside the tick loop | 0 | exactly 0; one explicit `peopleSummary()` afterwards sorts the live cohorts |
+| Placement keys / buildings at tick 1,000 | 6 / 1 | exactly, for this fixture |
+| Cohorts at tick 1,000 | 42 | exactly 42; ceiling ≤ 7 × placement keys (one cohort per household type per key) and ≤ 42 × buildings |
+| Sort input, cohort keys (`reconcile`, `settleMonth`, `lifeCycleMonth`, `people`, `summary` entry maxima) | 42 each | exactly 42 observed; ceiling ≤ 7 × placement keys |
+| Sort input, placement keys (largest `reconcile` argument) | 6 | ≤ placement keys |
+
+Known gaps (no production code added for these): there is no production sort counter, so sort input sizes are the cohort/placement counts observed at the wrapped entry points — every pass that sorts cohort keys (`reconcile`, `settleMonth`, `people`, `summary`, and `lifeCycleMonth`'s home derivation) is wrapped, but sorts inside `snapshot()` and `householdsIn()` are not separately counted. `householdsIn` (inspector/UI only, never in the tick loop) scans all cohorts and sorts the matching building's subset per call; the cohort ceiling above bounds that scan at ≤ 42 × buildings. The wrappers' own cohort-count probe (`snapshot().cohorts.length`) adds test-side sorts that are not production work and do not affect the wrapped-call counts. A life-cycle month that produces births/deaths would add one effective reconcile (the `advanceLifeCycle` write-back); none fired in ticks 0–1,000 of this seed, so that path's cost rides on the ≤ ticks + write-backs ceiling rather than an exact count.
+
+### Local timing baseline (informational only, not asserted)
+
+Three isolated runs of the budget test on 2026-12-15 (Windows workstation, Node v24.23.0), logging the wrapped `core.step(1000)` only (fixture construction and wrapper installation excluded; the wrappers add one snapshot sort per wrapped call):
+
+| Run | 1,000 wrapped ticks (ms) |
+| --- | --- |
+| 1 | 289.42 |
+| 2 | 335.64 |
+| 3 | 317.17 |
+| Median | 317.17 |

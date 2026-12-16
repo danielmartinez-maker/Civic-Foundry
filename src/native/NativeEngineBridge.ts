@@ -178,6 +178,16 @@ export class NativeEngineBridge {
     this.addon.loadV9(this.requireHandle(), JSON.stringify(normalized));
   }
 
+  loadProjectionInput(domain: string, input: unknown): void {
+    if (domain.trim().length === 0) throw new Error("domain must not be empty");
+    const normalized = normalizeJsonValue(input, "projection input");
+    this.addon.loadProjectionInput(
+      this.requireHandle(),
+      domain,
+      JSON.stringify(normalized),
+    );
+  }
+
   saveV9<T = unknown>(): T {
     return JSON.parse(this.addon.saveV9(this.requireHandle())) as T;
   }
