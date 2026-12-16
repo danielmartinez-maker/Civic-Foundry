@@ -257,7 +257,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | UX-03 | AVAILABLE | - | - | - | - | planning tools; keyboard shortcuts | - |
 | UX-04 | AVAILABLE | - | - | - | - | search; notifications | - |
 | UX-05 | AVAILABLE | - | - | - | - | accessible contrast and patterns; scaling | - |
-| UX-06 | CLAIMED | 52730 | ChatGPT-GPT-6 | 2026-12-16T16:19:26.107Z | feature/ux-06-52730-accessible-motion-tooltips | UI reduced-motion and accessible tooltips; src/app/GameApp.ts, src/styles.css, src/ui/Inspector.ts, existing UI/desktop tests, docs/TESTING.md; no simulation/save changes | - |
+| UX-06 | IN_PROGRESS | 52730 | ChatGPT-GPT-6 | 2026-12-16T16:19:26.107Z | feature/ux-06-52730-accessible-motion-tooltips | UI reduced-motion and accessible tooltips; src/app/GameApp.ts, src/styles.css, src/ui/Inspector.ts, existing UI/desktop tests, docs/TESTING.md; no simulation/save changes | - |
 | UX-07 | AVAILABLE | - | - | - | - | tutorials; localization-ready layouts | - |
 | GAM-01 | AVAILABLE | - | - | - | - | Sandbox, campaign, historical scenarios, challenges, mayoral terms, achievement conditions, difficulty presets, onboarding, objective feedback, failure/recovery, save slots, scenario progression | - |
 | PRF-01 | AVAILABLE | - | - | - | - | Benchmark fixtures; CPU/GPU profiling | - |
