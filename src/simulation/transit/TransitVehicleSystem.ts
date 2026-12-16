@@ -20,7 +20,7 @@ type MutableVehicle = {
 };
 export type TransitVehicleStateSnapshot = Readonly<{ nextVehicleId: number; vehicles: readonly TransitVehicle[] }>;
 export type TransitVehicleEvent = Readonly<{
-  type: 'boarded' | 'passenger_completed' | 'run_completed' | 'run_failed' | 'fare_refunded';
+  type: 'boarded' | 'passenger_completed' | 'run_completed' | 'run_failed' | 'fare_refunded' | 'passenger_left_behind';
   vehicleId: string; lineId: string; weight?: number; fareRevenue?: number; delayTicks?: number;
   /** On run_failed/fare_refunded: boarding fare (and the boarded weight it was charged on) to refund in the statistics; the mobility fiscal cursor nets an already-credited refund against future fares, so the trip is never credited twice. fare_refunded carries only the refund (a cohort dropped by the stop-list settle whose run otherwise continues) and never counts as a failed run. */
   fareRefund?: number; boardingsRefund?: number;
@@ -28,8 +28,13 @@ export type TransitVehicleEvent = Readonly<{
 /** Weight the stop-removal settle dropped from one line's onboard cohorts (no stop remains to alight or requeue at). */
 export type TransitStopRemovalStranded = Readonly<{ lineId: string; weight: number }>;
 
-/** 5R.3: called once a vehicle has boarded at a stop; returns extra holding ticks. */
-export type TransitStopHook = (vehicle: TransitVehicle, line: TransitLine, stopId: string, tick: number, leftBehindWeight: number) => number;
+/** Fleet-policy hook: called once at stop arrival; returns extra holding ticks. */
+export type TransitStopHook = (
+  arrival: Readonly<Pick<TransitVehicle, 'id' | 'directionKey' | 'stopIndex' | 'delayTicks'>>,
+  line: TransitLine,
+  stopId: string,
+  tick: number,
+) => number;
 const CARDINAL = [[0,-1],[1,0],[0,1],[-1,0]] as const;
 const SURFACE_LOAD: Readonly<Record<Exclude<TransitMode,'metro'>, number>> = Object.freeze({ bus: 2, brt: 3, tram: 4 });
 
@@ -282,17 +287,50 @@ export class TransitVehicleSystem {
 
   step(tick: number, network: TransitNetworkSystem, queues: PassengerQueueSystem, graph: TransportationGraph, pathfinding: PathfindingSystem, roadTravelTime: (edge: TransportationEdge) => number, stopHook?: TransitStopHook): TransitVehicleEvent[] {
     const events: TransitVehicleEvent[] = [];
-    for (const v of [...this.vehicles.values()].sort((a,b)=>a.id.localeCompare(b.id))) {
+    const ordered = [...this.vehicles.values()].sort((a, b) => a.id.localeCompare(b.id));
+    // On the live fleet path, every arrival alights and enqueues transfers before
+    // any vehicle boards. A receiving vehicle's ID must not decide whether its
+    // same-tick connection is possible. Preserve the frozen standalone path.
+    const opened = stopHook ? new Set<string>() : null;
+    if (opened) {
+      for (const v of ordered) {
+        if (v.state !== 'dwell' || v.stopServiced) continue;
+        const line = network.getLine(v.lineId);
+        if (!line?.enabled || line.stopIds.length < 2) continue;
+        if (this.openStop(v, line, queues, tick, events)) this.vehicles.delete(v.id);
+        else opened.add(v.id);
+      }
+    }
+    for (const v of ordered) {
+      if (opened && !this.vehicles.has(v.id)) continue;
       v.inServiceTicks++;
       const line = network.getLine(v.lineId);
       if (!line || !line.enabled || line.stopIds.length < 2) { this.fail(v, line, queues, tick, events); continue; }
       if (v.state === 'dwell') {
-        if (!v.stopServiced) {
-          const complete = this.serviceStop(v, line, queues, tick, events, stopHook);
-          if (complete) { this.vehicles.delete(v.id); continue; }
+        const stopId = line.stopIds[v.stopIndex];
+        if (!stopId) { this.fail(v, line, queues, tick, events); continue; }
+        if (stopHook) {
+          if (opened?.has(v.id)) {
+            const hold = stopHook(v, line, stopId, tick);
+            if (Number.isFinite(hold) && hold > 0) v.dwellRemainingTicks += Math.floor(hold);
+          }
+          // Boarding is still allowed on the departure tick, before the first
+          // movement. Enqueue order, direction, capacity and fare remain owned
+          // by the same queue/vehicle path even for late-arriving riders.
+          this.boardAtStop(v, line, stopId, queues, events);
+        } else if (!v.stopServiced) {
+          if (this.openStop(v, line, queues, tick, events)) { this.vehicles.delete(v.id); continue; }
+          this.boardAtStop(v, line, stopId, queues, events);
         }
         if (v.dwellRemainingTicks > 0) { v.dwellRemainingTicks--; continue; }
-        if (!this.prepareNextSegment(v, line, network, graph, pathfinding, roadTravelTime, tick)) { this.fail(v, line, queues, tick, events); continue; }
+        if (!this.prepareNextSegment(v, line, network, graph, pathfinding, roadTravelTime, tick)) {
+          this.fail(v, line, queues, tick, events);
+          continue;
+        }
+        if (stopHook) {
+          const weight = queues.waitingWeight(stopId, line.id, v.directionKey);
+          if (weight > 0) events.push({ type: 'passenger_left_behind', vehicleId: v.id, lineId: line.id, weight });
+        }
         continue;
       }
       if (v.state === 'moving') {
@@ -310,23 +348,43 @@ export class TransitVehicleSystem {
     return events;
   }
 
-  private serviceStop(v: MutableVehicle, line: TransitLine, queues: PassengerQueueSystem, tick: number, events: TransitVehicleEvent[], stopHook?: TransitStopHook): boolean {
-    // The stop this vehicle dwells at was removed from the line: fail the run (requeue + refund) instead of silently deleting it and losing its riders.
-    const currentStopId = line.stopIds[v.stopIndex]; if (!currentStopId) { this.fail(v, line, queues, tick, events); return true; }
-    const alight = queues.alight(v.onboard, currentStopId); v.onboard = alight.continuing;
-    for (const cohort of alight.alighted) if (!queues.enqueueNextTransfer(cohort, tick)) events.push({ type:'passenger_completed', vehicleId:v.id, lineId:v.lineId, weight:cohort.travelerWeight });
-    const atForwardTerminus = v.directionKey === 'forward' && v.stopIndex === line.stopIds.length - 1;
-    const atReturnTerminus = v.directionKey === 'reverse' && v.stopIndex === 0 && v.hasDepartedOrigin;
-    if (atReturnTerminus) { events.push({ type:'run_completed', vehicleId:v.id, lineId:v.lineId, delayTicks:v.delayTicks }); return true; }
-    if (atForwardTerminus) v.directionKey = 'reverse';
-    const remainingCapacity = Math.max(0, v.capacity - v.onboard.reduce((sum,c)=>sum+c.travelerWeight,0));
-    const boardedResult = queues.board(currentStopId, line.id, v.directionKey, remainingCapacity);
-    const boarded = { ...boardedResult, boarded: boardedResult.boarded.map((c) => ({ ...c, paidFare: c.travelerWeight * line.fare })) };
-    v.onboard.push(...boarded.boarded);
-    if (boarded.boardedWeight > 0) events.push({ type:'boarded', vehicleId:v.id, lineId:v.lineId, weight:boarded.boardedWeight, fareRevenue:boarded.boardedWeight * line.fare });
-    v.stopServiced = true; v.dwellRemainingTicks = TRANSIT_MODE_DEFINITIONS[v.mode].dwellTicks;
-    if (stopHook) { const hold = stopHook(this.copy(v), line, currentStopId, tick, boarded.leftBehindWeight); if (Number.isFinite(hold) && hold > 0) v.dwellRemainingTicks += Math.floor(hold); }
+  private openStop(v: MutableVehicle, line: TransitLine, queues: PassengerQueueSystem, tick: number, events: TransitVehicleEvent[]): boolean {
+    // The stop was removed from the line: settle the run and its riders.
+    const stopId = line.stopIds[v.stopIndex];
+    if (!stopId) { this.fail(v, line, queues, tick, events); return true; }
+    const alight = queues.alight(v.onboard, stopId);
+    v.onboard = alight.continuing;
+    for (const cohort of alight.alighted) {
+      if (!queues.enqueueNextTransfer(cohort, tick)) {
+        events.push({ type: 'passenger_completed', vehicleId: v.id, lineId: v.lineId, weight: cohort.travelerWeight });
+      }
+    }
+    if (v.directionKey === 'reverse' && v.stopIndex === 0 && v.hasDepartedOrigin) {
+      events.push({ type: 'run_completed', vehicleId: v.id, lineId: v.lineId, delayTicks: v.delayTicks });
+      return true;
+    }
+    if (v.directionKey === 'forward' && v.stopIndex === line.stopIds.length - 1) v.directionKey = 'reverse';
+    v.stopServiced = true;
+    v.dwellRemainingTicks = TRANSIT_MODE_DEFINITIONS[v.mode].dwellTicks;
     return false;
+  }
+
+  private boardAtStop(
+    v: MutableVehicle, line: TransitLine, stopId: string, queues: PassengerQueueSystem, events: TransitVehicleEvent[],
+  ): void {
+    if (!queues.hasWaiting(stopId, line.id, v.directionKey)) return;
+    const capacity = v.capacity - v.onboard.reduce((sum, c) => sum + c.travelerWeight, 0);
+    if (capacity <= 1e-9) return;
+    const boarded = queues.board(stopId, line.id, v.directionKey, capacity);
+    for (const cohort of boarded.boarded) {
+      v.onboard.push({ ...cohort, paidFare: cohort.travelerWeight * line.fare });
+    }
+    if (boarded.boardedWeight > 0) {
+      events.push({
+        type: 'boarded', vehicleId: v.id, lineId: v.lineId,
+        weight: boarded.boardedWeight, fareRevenue: boarded.boardedWeight * line.fare,
+      });
+    }
   }
 
   private prepareNextSegment(v: MutableVehicle, line: TransitLine, network: TransitNetworkSystem, graph: TransportationGraph, pathfinding: PathfindingSystem, roadTravelTime: (edge: TransportationEdge)=>number, tick: number): boolean {

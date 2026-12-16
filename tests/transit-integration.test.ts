@@ -118,9 +118,9 @@ test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     const fleet = new TransitFleetSystem(); const hook = fleet.stopHook();
     const line = { id: 'line:1', name: '', mode: 'bus', stopIds: ['a', 'b'], headwayTicks: 40, fare: 0, enabled: true } as const;
     const vehicle = (id: string, delayTicks: number) => ({ id, lineId: 'line:1', mode: 'bus', directionKey: 'forward', stopIndex: 1, state: 'dwell', capacity: 60, onboard: [], dwellRemainingTicks: 0, stopServiced: true, roadEdgeIds: [], currentRoadEdgeIndex: 0, edgeProgressTicks: 0, dedicatedRemainingTicks: 0, delayTicks, inServiceTicks: 0, runStartedTick: 0, hasDepartedOrigin: true }) as const;
-    assert.equal(hook(vehicle('v1', 0), line, 'b', 100, 0), 0);
-    assert.equal(hook(vehicle('v2', 0), line, 'b', 105, 0), 12, 'gap 5 < 20 holds, capped at 12');
-    assert.equal(hook(vehicle('v3', 30), line, 'b', 108, 0), 0, 'a late vehicle runs on');
+    assert.equal(hook(vehicle('v1', 0), line, 'b', 100), 0);
+    assert.equal(hook(vehicle('v2', 0), line, 'b', 105), 12, 'gap 5 < 20 holds, capped at 12');
+    assert.equal(hook(vehicle('v3', 30), line, 'b', 108), 0, 'a late vehicle runs on');
     assert.equal(fleet.lineView('line:1').bunchedArrivals, 2);
   });
 
