@@ -110,6 +110,7 @@ All six 6R slices are in place and awaiting the phase acceptance review.
 
 - Redevelopment safeguards (7R.9): replacing an occupied residential building needs room elsewhere for every displaced household, affordable rentals for the protected lower-income renters, and no net loss of homes. The developer pays renters three months of rent in relocation aid and buys owners out at 110% of asking, paying off their mortgages. The inspector shows each case.
 - Save V19 migrates with no cases.
+- Player dashboard: the Housing dock's Real estate & construction finance panel shows development projects by build stage, committed construction loans and drawn construction debt, delay ticks, each lender's exposure against its limit, each contractor's crews against capacity with the 60% boom threshold and current cost escalation, the mortgage book totals, the price index and comparables count, sales and rent counters, the permit pipeline by stage with lapsed permits, and developer cash, debt and construction debt aggregated from the property ledger. It is presentation only over the existing 7R summaries, snapshots and ledger reads.
 
 Later tuning is likely to cover office firms for the catalogued service sectors and direct firm-to-firm postings in the ledger.
 
@@ -120,6 +121,7 @@ Later tuning is likely to cover office firms for the catalogued service sectors 
 - Save V20 forms households from the placed residents when it migrates an older save.
 - Life cycle (8.2): each month young singles come of age, singles and couples retire, and grown children leave home to form young households. Couples and singles have children, and seniors die. Births and deaths happen in whole people and only where a home has room, and housing and the population change with them. Graduations are counted. The panel shows life events.
 - Save V21 migrates with no life events counted.
+- Player dashboard: the Housing dock's Households & People panel shows population, households and unplaced residents, households by the seven types with average size and income-band mix from the cohort registry, age, education and activity structure, total and average savings with debt, cars, and cumulative life events since founding (births, deaths, coming of age, graduations, retirements, leaving home). Monthly life-cycle history is not persisted, so no last-12-months trend exists yet; adding one needs a new save version.
 
 Still to come, from the Phase 8 design:
 
