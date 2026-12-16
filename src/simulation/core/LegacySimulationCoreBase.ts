@@ -318,6 +318,18 @@ export class LegacySimulationCore {
     );
     this.personTrips = new PersonTripSystem(this.tripGeneration);
     this.mobility = new MobilityScheduler();
+    // A transit toggle between ticks re-anchors the dispatch ledger in the
+    // same call, so a save taken right after enabling or disabling a line
+    // persists a self-consistent ledger and continues identically after
+    // load. Restore never fires this listener, so loaded ledgers (including
+    // stale ticks from pre-fix saves) keep their saved continuation.
+    this.transit.onEnabledChange((lineId, enabled) => {
+      this.mobility.operations.applyEnabledTransition(
+        lineId,
+        enabled,
+        this.clock.tick + 1,
+      );
+    });
     this.economyDomain = new EconomyScheduler(this.seed);
     this.developmentFeasibility = new DevelopmentFeasibilitySystem();
     this.redevelopmentFeasibility = new DevelopmentFeasibilitySystem();

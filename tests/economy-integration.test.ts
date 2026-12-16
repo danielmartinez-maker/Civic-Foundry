@@ -188,7 +188,7 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 25); assert.equal(save.gameVersion,'0.25.0-curb-regulation');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -524,7 +524,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.realEstate.transfers,1);
+    assert.equal(save.saveVersion, 25); assert.equal(save.realEstate.transfers,1);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -653,7 +653,7 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.ok(html.includes('Rental market')&&html.includes('Home sales'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 25); assert.equal(save.gameVersion,'0.25.0-curb-regulation');
     assert.deepEqual(save.propertyMarkets,core.propertyMarkets.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -767,7 +767,7 @@ import { serializeCoreV15 } from '../src/save/save.ts';
     assert.ok(html.includes('Mortgages')&&html.includes('Loans turned down'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 25); assert.equal(save.gameVersion,'0.25.0-curb-regulation');
     assert.deepEqual(save.mortgages,core.mortgages.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -904,7 +904,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal('developmentFinance' in new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}),false);
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 25); assert.equal(save.gameVersion,'0.25.0-curb-regulation');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);
@@ -1781,7 +1781,7 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     assert.ok(html.includes('Planning applications')&&html.includes('Permits'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 25); assert.equal(save.gameVersion,'0.25.0-curb-regulation');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(400); restored.step(400);
@@ -1920,7 +1920,7 @@ import { serializeCoreV18 } from '../src/save/save.ts';
     assert.ok(html.includes('Redevelopment safeguards')&&html.includes('Displacement'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24);
+    assert.equal(save.saveVersion, 25);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(200); restored.step(200);
@@ -2196,7 +2196,7 @@ import { serializeCoreV19 } from '../src/save/save.ts';
     assert.ok(html.includes('Households')&&html.includes('People by age')&&html.includes('Household money'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 25); assert.equal(save.gameVersion,'0.25.0-curb-regulation');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -2224,7 +2224,7 @@ import { serializeCoreV20 } from '../src/save/save.ts';
     assert.ok(html.includes('Life events'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 25); assert.equal(save.gameVersion,'0.25.0-curb-regulation');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);

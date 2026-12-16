@@ -37,6 +37,9 @@ export type TransitNetworkSnapshot = Readonly<{
 export type TransitStopPlacementResult = Readonly<{ ok: boolean; cost: number; id?: string; reason?: string }>;
 export type TransitTopologyResult = Readonly<{ ok: boolean; reason?: string }>;
 
+/** Synchronous notification of an actual enabled-flag transition on a line. */
+export type TransitLineEnabledListener = (lineId: string, enabled: boolean) => void;
+
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, Number.isFinite(value) ? value : min));
 
@@ -48,7 +51,23 @@ export class TransitNetworkSystem {
   private readonly lines = new Map<string, TransitLine>();
   private nextStopId = 1;
   private nextLineId = 1;
+  private readonly enabledListeners = new Set<TransitLineEnabledListener>();
   revision = 0;
+
+  /**
+   * Registers a listener fired synchronously, in registration order, whenever
+   * a line's enabled flag actually changes (setEnabled, or removeStop dropping
+   * a line below two stops). Restore never fires: loading a save must not
+   * re-anchor dispatch schedules. Returns an unsubscribe function.
+   */
+  onEnabledChange(listener: TransitLineEnabledListener): () => void {
+    this.enabledListeners.add(listener);
+    return () => { this.enabledListeners.delete(listener); };
+  }
+
+  private notifyEnabledChange(lineId: string, enabled: boolean): void {
+    for (const listener of this.enabledListeners) listener(lineId, enabled);
+  }
 
   constructor(terrain: TerrainGrid, roads: RoadSystem, externallyOccupied: (x: number, y: number) => boolean = () => false) {
     this.terrain = terrain;
@@ -75,7 +94,9 @@ export class TransitNetworkSystem {
     for (const [lineId, line] of this.lines.entries()) {
       if (!line.stopIds.includes(id)) continue;
       const stopIds = line.stopIds.filter((stopId) => stopId !== id);
-      this.lines.set(lineId, Object.freeze({ ...line, stopIds: Object.freeze(stopIds), enabled: line.enabled && stopIds.length >= 2 }));
+      const enabled = line.enabled && stopIds.length >= 2;
+      this.lines.set(lineId, Object.freeze({ ...line, stopIds: Object.freeze(stopIds), enabled }));
+      if (enabled !== line.enabled) this.notifyEnabledChange(lineId, enabled);
     }
     this.revision++;
     return true;
@@ -143,6 +164,7 @@ export class TransitNetworkSystem {
     if (line.enabled !== value) {
       this.lines.set(lineId, Object.freeze({ ...line, enabled: value }));
       this.revision++;
+      this.notifyEnabledChange(lineId, value);
     }
     return value;
   }

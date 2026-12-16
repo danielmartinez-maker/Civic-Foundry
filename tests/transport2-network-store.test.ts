@@ -546,6 +546,106 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     }
   });
 
+  test("3R.6 a per-segment curb override reprices only its own frontage spaces", () => {
+    const home = {
+      id: "b:home", zone: "residential" as const, intensity: "low" as const,
+      residentCapacity: 20, jobCapacity: 0, curbFrontageCells: 2,
+    };
+    // One frontage cell metered by the player, the other left at the derived
+    // default (free for low residential): two curb groups, same total spaces.
+    const mixed = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["metered", undefined] });
+    const curbGroups = mixed.filter((facility) => facility.id.startsWith("inv:curb:")).sort((a, b) => a.id.localeCompare(b.id));
+    assert.equal(curbGroups.length, 2, "mixed frontage regulation splits the curb inventory");
+    assert.deepEqual(
+      curbGroups.map((facility) => [facility.id, facility.capacity, facility.curbRegulation, facility.pricePerTrip]),
+      [
+        ["inv:curb:b:home#metered", 2, "metered", 1.5],
+        ["inv:curb:b:home#none", 2, "none", 0],
+      ],
+    );
+    // A uniform override keeps the single aggregate facility (and its id), so
+    // snapshots without mixed frontage stay byte-identical to the old shape.
+    const uniform = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["metered", "metered"] });
+    const uniformCurb = uniform.filter((facility) => facility.id.startsWith("inv:curb:"));
+    assert.equal(uniformCurb.length, 1);
+    assert.equal(uniformCurb[0]?.id, "inv:curb:b:home");
+    assert.equal(uniformCurb[0]?.capacity, 4);
+    assert.equal(uniformCurb[0]?.curbRegulation, "metered");
+    assert.equal(uniformCurb[0]?.pricePerTrip, 1.5);
+    // No-parking on every frontage cell removes the curb from legal parking;
+    // the priced lot is then the destination's only legal price.
+    const banned = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["no-parking", "no-parking"] });
+    const parking = new ParkingAuthoritySystem();
+    parking.syncManaged(MANAGED_PARKING_PREFIX, banned);
+    const state = parking.destinationState("b:home");
+    assert.equal(state.curbRegulations.includes("no-parking"), false, "no-parking curb is not legal parking");
+    assert.equal(state.pricePerTrip, 1, "destination falls back to the priced lot");
+    assert.equal(parking.reserve("b:home", "trip:curb"), "inv:lot:b:home");
+    // Permit pricing follows the meter rate like the derived permit curb.
+    const permitted = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["permit", "permit"] }, PARKING_METER_RATE_RANGE.max);
+    assert.equal(permitted.find((facility) => facility.id.startsWith("inv:curb:"))?.pricePerTrip, 0.5 * PARKING_METER_RATE_RANGE.max);
+  });
+
+  test("3R.6 ParkingAuthoritySystem owns curb overrides: snapshot, atomic restore, purge", () => {
+    const parking = new ParkingAuthoritySystem();
+    assert.equal(parking.snapshot().curbRegulationOverrides, undefined, "no overrides stay out of the snapshot");
+    parking.setCurbRegulationOverride("9,6", "metered");
+    parking.setCurbRegulationOverride("3,6", "no-parking");
+    assert.equal(parking.curbRegulationOverride("3,6"), "no-parking");
+    assert.equal(parking.curbRegulationOverride("4,6"), undefined);
+    assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "3,6", regulation: "no-parking" },
+      { segmentId: "9,6", regulation: "metered" },
+    ]);
+
+    const restored = new ParkingAuthoritySystem();
+    restored.restore(structuredClone(parking.snapshot()));
+    assert.deepEqual(restored.snapshot(), parking.snapshot(), "overrides round-trip through snapshot/restore");
+
+    // Clearing with null removes the override entirely.
+    parking.setCurbRegulationOverride("9,6", null);
+    assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "3,6", regulation: "no-parking" },
+    ]);
+
+    // An unknown regulation is rejected and changes nothing.
+    const before = parking.snapshot();
+    assert.throws(
+      () => parking.setCurbRegulationOverride("3,6", "free-form" as never),
+      /unknown curb regulation/,
+    );
+    assert.throws(() => parking.setCurbRegulationOverride("", "metered"), /segmentId/);
+    assert.deepEqual(parking.snapshot(), before, "rejected overrides change nothing");
+
+    // Corrupt snapshots fail whole: the previous state survives untouched.
+    const corrupt: ReadonlyArray<readonly [string, unknown]> = [
+      ["not an array", { segmentId: "3,6", regulation: "metered" }],
+      ["null field", null],
+      ["unknown regulation", [{ segmentId: "3,6", regulation: "sometimes" }]],
+      ["duplicate segment", [
+        { segmentId: "3,6", regulation: "metered" },
+        { segmentId: "3,6", regulation: "permit" },
+      ]],
+      ["empty segmentId", [{ segmentId: "", regulation: "metered" }]],
+      ["entry not an object", ["3,6"]],
+    ];
+    const restoredBefore = restored.snapshot();
+    for (const [label, overrides] of corrupt) {
+      const payload = structuredClone(parking.snapshot()) as unknown as Record<string, unknown>;
+      payload["curbRegulationOverrides"] = overrides;
+      assert.throws(() => restored.restore(payload as never), Error, label);
+      assert.deepEqual(restored.snapshot(), restoredBefore, `${label}: failed restore keeps prior overrides`);
+    }
+
+    // Purging against the surviving segments drops vanished streets only.
+    parking.setCurbRegulationOverride("9,6", "permit");
+    assert.equal(parking.purgeCurbRegulationOverrides(new Set(["9,6"])), 1);
+    assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "9,6", regulation: "permit" },
+    ]);
+    assert.equal(parking.purgeCurbRegulationOverrides(new Set(["9,6"])), 0, "a second purge drops nothing");
+  });
+
   // Organic-city meter effect: no hand-placed buildings. Homes and a far-away
   // plant develop first; their long commute drops city accessibility enough
   // that later arterial parcels can only pencil out as low workshops. Those
@@ -1885,8 +1985,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "crash responder should be dispatched",
     );
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 24);
-    assert.equal(save.gameVersion, "0.24.0-signal-timing");
+    assert.equal(save.saveVersion, 25);
+    assert.equal(save.gameVersion, "0.25.0-curb-regulation");
     const savedIncident = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
@@ -1949,7 +2049,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       }),
     };
     const restored = hydrateCore(migrated);
-    assert.equal(serializeCore(restored).saveVersion, 24);
+    assert.equal(serializeCore(restored).saveVersion, 25);
     const restoredIncident = restored.incidents.getIncident(incidentId)!;
     assert.equal(restoredIncident.roadwayTarget, undefined);
     assert.equal(
@@ -2589,6 +2689,95 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       twin.step(120);
     }
     assert.deepEqual(serializeCore(a), serializeCore(b), "twin seeded cores with the same timing stay identical");
+  });
+
+  test("3R.6 live core curb regulation command reprices one segment and rejects invalid input", () => {
+    const core = parkingModeShiftCore(1);
+    const commercial = core.buildings.occupied().filter((building) => building.zone === "commercial");
+    assert.deepEqual(commercial.map((building) => building.x).sort((a, b) => a - b), [41, 44]);
+    const office41 = commercial.find((building) => building.x === 41)!;
+    const office44 = commercial.find((building) => building.x === 44)!;
+    core.setParkingMeterRate(1); // syncs the managed inventory now, before any tick cadence would
+    assert.equal(core.transportation3R.parking.destinationState(office41.id).pricePerTrip, 3, "metered curb at rate 1 before the override");
+    assert.equal(core.curbRegulationOverrideAt(41, 6), null, "no override is set initially");
+
+    // Free curb on the segment in front of one office only: its destination
+    // price drops through the existing parking model; the other office is
+    // untouched, and a parked trip reserves the now-free curb spaces.
+    assert.deepEqual(core.setCurbRegulationAt(41, 6, "none"), { ok: true });
+    assert.equal(core.curbRegulationOverrideAt(41, 6), "none");
+    assert.equal(core.transportation3R.parking.destinationState(office41.id).pricePerTrip, 0, "free segment makes the trip end free");
+    assert.equal(core.transportation3R.parking.destinationState(office44.id).pricePerTrip, 3, "the neighbouring segment keeps its derived price");
+    assert.equal(core.transportation3R.parking.reserve(office41.id, "trip:curb-test"), `inv:curb:${office41.id}`);
+
+    // Metered curb in front of a home reverses the outcome: free becomes priced.
+    const home = core.buildings.occupied().find((building) => building.zone === "residential" && building.x === 3)!;
+    const homePriceBefore = core.transportation3R.parking.destinationState(home.id).pricePerTrip;
+    assert.deepEqual(core.setCurbRegulationAt(3, 6, "metered"), { ok: true });
+    assert.ok(
+      core.transportation3R.parking.destinationState(home.id).pricePerTrip > homePriceBefore,
+      `metered segment raises the home trip-end price above ${homePriceBefore}`,
+    );
+
+    // Rejections carry a reason and change nothing.
+    const before = serializeCore(core);
+    const unknownRegulation = core.setCurbRegulationAt(44, 6, "sometimes" as never);
+    assert.equal(unknownRegulation.ok, false);
+    assert.match(unknownRegulation.reason ?? "", /unknown curb regulation/);
+    const nonRoad = core.setCurbRegulationAt(41, 5, "metered");
+    assert.equal(nonRoad.ok, false, "a building cell is not a street segment");
+    assert.match(nonRoad.reason ?? "", /not a road segment/);
+    const offRoad = core.setCurbRegulationAt(1, 1, "metered");
+    assert.equal(offRoad.ok, false);
+    assert.match(offRoad.reason ?? "", /not a road segment/);
+    assert.deepEqual(serializeCore(core), before, "rejected curb commands change nothing");
+
+    // Clearing restores the derived regulation and price.
+    assert.deepEqual(core.setCurbRegulationAt(41, 6, null), { ok: true });
+    assert.equal(core.curbRegulationOverrideAt(41, 6), null);
+    assert.equal(core.transportation3R.parking.destinationState(office41.id).pricePerTrip, 3);
+
+    // Arterial segments carry no curb parking, so they take no override.
+    const arterial = new SimulationCore({ terrain: grid(14, 12), startingFunds: 2_000_000, seed: 5 });
+    assert.ok(arterial.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "arterial").ok);
+    const arterialResult = arterial.setCurbRegulationAt(7, 6, "metered");
+    assert.equal(arterialResult.ok, false, "arterial segment takes no curb override");
+    assert.match(arterialResult.reason ?? "", /arterial/);
+    assert.equal(arterial.curbRegulationOverrideAt(7, 6), null);
+
+    // Twin seeded cores given the same override step identically.
+    const a = parkingModeShiftCore(1);
+    const b = parkingModeShiftCore(1);
+    for (const twin of [a, b]) {
+      assert.deepEqual(twin.setCurbRegulationAt(41, 6, "no-parking"), { ok: true });
+      twin.step(300);
+    }
+    assert.deepEqual(serializeCore(a), serializeCore(b), "twin seeded cores with the same curb override stay identical");
+  });
+
+  test("3R.6 curb overrides are purged when their segment leaves the network", () => {
+    const { runtime, graph, roads } = crossroads("local");
+    assert.deepEqual(runtime.setCurbRegulationAt("n:5,5", "metered"), { ok: true });
+    assert.equal(runtime.curbRegulationOverrideAt("n:5,5"), "metered");
+    assert.deepEqual(runtime.parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "5,5", regulation: "metered" },
+    ]);
+
+    assert.ok(roads.remove(5, 5));
+    assert.ok(runtime.refreshNetwork(roads, graph));
+    assert.equal(runtime.curbRegulationOverrideAt("n:5,5"), null);
+    assert.equal(
+      runtime.parking.snapshot().curbRegulationOverrides,
+      undefined,
+      "curb overrides must not keep a demolished segment",
+    );
+
+    // Through the live core, bulldozing the road settles the purge in the call.
+    const core = new SimulationCore({ terrain: grid(14, 12), startingFunds: 2_000_000, seed: 5 });
+    assert.ok(core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector").ok);
+    assert.deepEqual(core.setCurbRegulationAt(7, 6, "permit"), { ok: true });
+    assert.equal(core.bulldozeAt(7, 6).kind, "road");
+    assert.equal(core.curbRegulationOverrideAt(7, 6), null, "bulldozed segment loses its override");
   });
 
   test("an equal-cost road swap between updateCosts calls replaces stale dynamic routing keys", () => {
@@ -3336,6 +3525,49 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.throws(
       () => validateTransportation3R(input),
       /transportation 3R parking meterRateMultiplier 9 must be within 0\.\.4/,
+    );
+  });
+
+  test("3R validator: corrupt curb regulation overrides are rejected and valid ones pass", () => {
+    const withOverrides = (mutate: (input: DeepMutable<Transportation3RConsistencyInput>) => void) => {
+      const input = corruptedInput();
+      const junction = input.network.junctions[0]!;
+      input.parking.curbRegulationOverrides = [
+        { segmentId: `${junction.x},${junction.y}`, regulation: "metered" },
+      ];
+      mutate(input);
+      return input;
+    };
+    assert.doesNotThrow(() => validateTransportation3R(withOverrides(() => {})));
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        input.parking.curbRegulationOverrides![0]!.segmentId = "999,999";
+      })),
+      /curb regulation override references unknown segment: 999,999/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        input.parking.curbRegulationOverrides!.push({ ...input.parking.curbRegulationOverrides![0]! });
+      })),
+      /duplicate curb regulation override for segment/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        (input.parking.curbRegulationOverrides![0] as { regulation: string }).regulation = "sometimes";
+      })),
+      /unknown curb regulation: sometimes/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        input.parking.curbRegulationOverrides = { segmentId: "5,5", regulation: "metered" } as never;
+      })),
+      /curbRegulationOverrides must be an array/,
+    );
+    assert.throws(
+      () => validateTransportation3R(withOverrides((input) => {
+        input.parking.curbRegulationOverrides = [null] as never;
+      })),
+      /curb regulation override entry must be an object/,
     );
   });
 
