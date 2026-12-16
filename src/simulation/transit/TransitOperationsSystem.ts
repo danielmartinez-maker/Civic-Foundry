@@ -571,6 +571,16 @@ export class TransitFleetSystem {
     fleetLimit: (lineId: string) => number,
   ): void {
     void tick;
+    const live = new Map(lines.map((line) => [line.id, line] as const));
+    // A disabled line is a frozen pause for its parked units: ready and
+    // awaiting_bay units keep their identity and condition, take no bay and
+    // start no maintenance while the line is disabled, and no units are
+    // procured for it. The one exception: a unit already in a maintenance
+    // bay when its line is disabled finishes its remaining ticks (returning
+    // ready at condition 100) — it occupies its bay until then. Retirement
+    // still applies (below), and an enabled line may evict the oldest idle
+    // parked unit to free depot storage (below). Only a missing line, a mode
+    // change, or a missing depot orphans a unit, whatever the enabled state.
     for (const unit of this.sortedUnits()) {
       if (unit.state !== "maintenance") continue;
       unit.remainingTicks = Math.max(0, unit.remainingTicks - 1);
@@ -585,18 +595,14 @@ export class TransitFleetSystem {
         busy.set(unit.depotId, (busy.get(unit.depotId) ?? 0) + 1);
     for (const unit of this.sortedUnits()) {
       if (unit.state !== "awaiting_bay") continue;
+      const line = live.get(unit.lineId);
+      if (line && !line.enabled) continue;
       const inBays = busy.get(unit.depotId) ?? 0;
       if (inBays >= this.depotBays(unit.depotId)) continue;
       unit.state = "maintenance";
       unit.remainingTicks = TRANSIT_FLEET_RULES.maintenanceTicks;
       busy.set(unit.depotId, inBays + 1);
     }
-    const live = new Map(lines.map((line) => [line.id, line] as const));
-    // A disabled line is a pause, not a deletion: its units stay parked with
-    // their identity, condition and maintenance state until the line is
-    // re-enabled (procurement and retirement below already skip disabled
-    // lines). Only a missing line, a mode change, or a missing depot orphans
-    // a unit, whatever the enabled state.
     for (const unit of this.sortedUnits()) {
       const line = live.get(unit.lineId);
       const orphaned =
@@ -610,20 +616,23 @@ export class TransitFleetSystem {
         this.lastArrivals.delete(key);
     for (const line of [...lines].sort((a, b) => a.id.localeCompare(b.id))) {
       const schedule = this.ensure(line.id);
-      if (!line.enabled) {
-        schedule.unitShortfall = 0;
-        continue;
-      }
       const target = Math.max(0, fleetLimit(line.id));
       const owned = this.sortedUnits().filter(
         (unit) => unit.lineId === line.id,
       );
+      // Retirement applies to disabled lines too: lowering the limit below
+      // the parked count frees the surplus idle units (newest first), so a
+      // permanently disabled line cannot squat on depot storage forever.
       for (const unit of owned
         .filter((candidate) => candidate.state !== "in_service")
         .reverse()) {
         if (owned.length <= target) break;
         this.units.delete(unit.id);
         owned.splice(owned.indexOf(unit), 1);
+      }
+      if (!line.enabled) {
+        schedule.unitShortfall = 0;
+        continue;
       }
       for (const unit of owned) {
         if (unit.depotId !== CONTRACT_DEPOT_ID || unit.state !== "ready")
@@ -633,8 +642,13 @@ export class TransitFleetSystem {
       }
       let count = owned.length;
       while (count < target) {
+        // Parked units of disabled lines keep their storage slot, but never
+        // block an enabled line: before falling back to a premium contract
+        // unit, retire the oldest idle disabled-line unit from a depot that
+        // can store this line's mode to free a slot.
         const depotId =
           this.depotWithRoom(line.mode) ??
+          this.retireOldestDisabledIdleFor(line, live) ??
           (this.unitsAt(CONTRACT_DEPOT_ID) < this.contractCapacity
             ? CONTRACT_DEPOT_ID
             : null);
@@ -1175,6 +1189,33 @@ export class TransitFleetSystem {
         this.unitsAt(depot.id) < definition.storage
       )
         return depot.id;
+    }
+    return null;
+  }
+  /**
+   * Retires the oldest idle parked unit of a disabled line (ready or
+   * awaiting_bay, in compareTransitIds order) from a depot that can store
+   * `line.mode`, freeing its storage slot for an enabled line's procurement.
+   * Returns the freed depot id, or null when no disabled line has an idle
+   * unit parked in such a depot. Contract units are never evicted: they hold
+   * no city-depot slot to free.
+   */
+  private retireOldestDisabledIdleFor(
+    line: TransitLine,
+    live: ReadonlyMap<string, TransitLine>,
+  ): string | null {
+    for (const unit of this.sortedUnits()) {
+      if (unit.lineId === line.id) continue;
+      if (unit.state !== "ready" && unit.state !== "awaiting_bay") continue;
+      if (unit.depotId === CONTRACT_DEPOT_ID) continue;
+      const owner = live.get(unit.lineId);
+      if (!owner || owner.enabled) continue;
+      const depot = this.depots.get(unit.depotId);
+      if (!depot) continue;
+      if (!TRANSIT_DEPOT_DEFINITIONS[depot.type].modes.includes(line.mode))
+        continue;
+      this.units.delete(unit.id);
+      return depot.id;
     }
     return null;
   }
