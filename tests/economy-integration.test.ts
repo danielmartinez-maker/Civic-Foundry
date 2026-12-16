@@ -2984,3 +2984,41 @@ import { hydrateCoreV21, serializeCoreV21 } from '../src/save/save.ts';
     assert.equal(core.employmentRate(), 0.5, 'fixture employment rate at tick 1,000');
   });
 }
+
+import { PERSONHOOD_RULES } from '../src/data/economy.ts';
+import { displayNameFor, personHashInt, personHashU01 } from '../src/simulation/population/PopulationSystem.ts';
+{
+  test('Personhood P1 hash draws are deterministic, in range, decorrelated by salt, and name-stable', () => {
+    const seed = 77;
+    for (let seq = 1; seq <= 1000; seq++) {
+      const u = personHashU01(seed, seq, PERSONHOOD_RULES.hashSalt.status);
+      assert.ok(u >= 0 && u < 1, `u01 in range at seq ${seq}`);
+      assert.equal(personHashU01(seed, seq, PERSONHOOD_RULES.hashSalt.status), u, 'same inputs, same draw');
+      const whole = personHashInt(seed, seq, PERSONHOOD_RULES.hashSalt.birth, 7);
+      assert.ok(Number.isInteger(whole) && whole >= 0 && whole < 7, `int in range at seq ${seq}`);
+    }
+    const salts = Object.values(PERSONHOOD_RULES.hashSalt);
+    for (let a = 0; a < salts.length; a++) {
+      for (let b = a + 1; b < salts.length; b++) {
+        let differs = false;
+        for (let seq = 1; seq <= 100 && !differs; seq++) {
+          differs = personHashU01(seed, seq, salts[a]!) !== personHashU01(seed, seq, salts[b]!);
+        }
+        assert.ok(differs, `salts ${a} and ${b} decorrelate over seqs 1..100`);
+      }
+    }
+    assert.equal(PERSONHOOD_RULES.ticksPerYear, 600);
+    assert.equal(PERSONHOOD_RULES.seniorAgeCapYears, 94);
+    assert.equal(PERSONHOOD_RULES.namePools.first.length, 16);
+    assert.equal(PERSONHOOD_RULES.namePools.last.length, 16);
+    for (let seq = 1; seq <= 200; seq++) {
+      const name = displayNameFor(seed, seq);
+      assert.equal(displayNameFor(seed, seq), name, 'same seq renders the same name');
+      const [first, last] = name.split(' ');
+      assert.ok((PERSONHOOD_RULES.namePools.first as readonly string[]).includes(first!), `first name ${first} from the pool`);
+      assert.ok((PERSONHOOD_RULES.namePools.last as readonly string[]).includes(last!), `last name ${last} from the pool`);
+    }
+    assert.throws(() => personHashU01(seed, 0, 1), /sequence/, 'seq 0 is not a person');
+    assert.throws(() => personHashInt(seed, 1, 1, 0), /bound/, 'zero bound throws rather than clamping');
+  });
+}

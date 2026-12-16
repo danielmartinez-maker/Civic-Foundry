@@ -29,7 +29,7 @@ export class PopulationSystem {
 }
 
 // ---- Phase 8.1 households and people.
-import { AGE_GROUPS, EDUCATION_LEVELS, HOUSEHOLD_RULES, HOUSEHOLD_TYPES, LIFE_CYCLE_RULES, MORTGAGE_RULES, type AgeGroup, type EducationLevel, type HouseholdType } from '../../data/economy.ts';
+import { AGE_GROUPS, EDUCATION_LEVELS, HOUSEHOLD_RULES, HOUSEHOLD_TYPES, LIFE_CYCLE_RULES, MORTGAGE_RULES, PERSONHOOD_RULES, type AgeGroup, type EducationLevel, type HouseholdType } from '../../data/economy.ts';
 import { HOUSING_BAND_PROFILES, type HousingIncomeBand, type HousingTenure } from '../housing/HousingEconomics.ts';
 
 /** Residents the housing system has placed in one building, by income band and tenure. */
@@ -109,6 +109,45 @@ export function householdIncome(band: HousingIncomeBand, type: HouseholdType, em
   if (members.youth + members.adult === 0) return income * HOUSEHOLD_RULES.pensionShare;
   const rate = Math.min(1, Math.max(0, employmentRate));
   return income * (HOUSEHOLD_RULES.unemployedIncomeShare + (1 - HOUSEHOLD_RULES.unemployedIncomeShare) * rate);
+}
+
+/**
+ * Personhood P1 stateless per-person hash draws, copying the RandomStreamRegistry
+ * FNV-1a/mix32 construction (src/simulation/kernel/RandomStreamRegistry.ts) applied to
+ * (rootSeed, seq, salt) instead of sequentially: the same seq draws the same value in
+ * any materialisation order, at any tick, forever — which is what makes lazy
+ * per-building materialisation agree with a citywide pass. Reads never touch a stream.
+ */
+function personMix32(value: number): number {
+  let x = value >>> 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x7feb352d) >>> 0;
+  x ^= x >>> 15;
+  x = Math.imul(x, 0x846ca68b) >>> 0;
+  x ^= x >>> 16;
+  return (x >>> 0) || 0x6d2b79f5;
+}
+
+/** Uniform draw in [0, 1) for one person and purpose salt. Throws on invalid inputs rather than clamping. */
+export function personHashU01(rootSeed: number, seq: number, salt: number): number {
+  if (!Number.isSafeInteger(rootSeed)) throw new Error('invalid personhood root seed');
+  if (!Number.isSafeInteger(seq) || seq < 1) throw new Error(`invalid person sequence ${seq}`);
+  if (!Number.isSafeInteger(salt)) throw new Error('invalid personhood hash salt');
+  return personMix32((rootSeed >>> 0) ^ Math.imul(seq, 0x9e3779b1) ^ (salt >>> 0)) / 0x100000000;
+}
+
+/** Integer draw in [0, bound) for one person and purpose salt. */
+export function personHashInt(rootSeed: number, seq: number, salt: number, bound: number): number {
+  if (!Number.isSafeInteger(bound) || bound < 1) throw new Error(`invalid personhood hash bound ${bound}`);
+  return Math.floor(personHashU01(rootSeed, seq, salt) * bound);
+}
+
+const LAST_NAME_SALT_XOR = 0xa53a9d3d;
+/** Display name generated on read from the seq's hash draws over `PERSONHOOD_RULES.namePools`; never stored. */
+export function displayNameFor(rootSeed: number, seq: number): string {
+  const first = PERSONHOOD_RULES.namePools.first[personHashInt(rootSeed, seq, PERSONHOOD_RULES.hashSalt.name, PERSONHOOD_RULES.namePools.first.length)]!;
+  const last = PERSONHOOD_RULES.namePools.last[personHashInt(rootSeed, seq, (PERSONHOOD_RULES.hashSalt.name ^ LAST_NAME_SALT_XOR) >>> 0, PERSONHOOD_RULES.namePools.last.length)]!;
+  return `${first} ${last}`;
 }
 
 /**
