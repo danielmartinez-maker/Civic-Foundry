@@ -1331,6 +1331,106 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
   });
 
+  // F1 (3R audit): the nearest occupied building only carries the crash
+  // incident record — the responder travels to the roadway anchor — so a
+  // crash far from every occupied building must still dispatch. Seeded homes
+  // at the west end and offices at the east end of one arterial put every
+  // anchor between x=18 and x=30 (the stop-controlled cross streets) more
+  // than 6 cells from any occupied building; seed 33 generates such a crash
+  // at tick 2095 (anchor 30,6, nearest occupied building 7 cells away).
+  function farCrashCity(): SimulationCore {
+    const core = new SimulationCore({ terrain: grid(48, 12), startingFunds: 2_000_000, seed: 33 });
+    assert.ok(core.buildRoad(Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })), "arterial").ok);
+    for (const x of [18, 24, 30]) {
+      assert.ok(core.buildRoad([{ x, y: 4 }, { x, y: 5 }, { x, y: 6 }, { x, y: 7 }, { x, y: 8 }], "local").ok);
+      assert.equal(core.setIntersectionControl(x, 6, "stop").ok, true);
+    }
+    for (const x of [3, 6, 9, 12]) core.paintZone([{ x, y: 5 }], "residential");
+    for (const x of [36, 39, 42, 45]) core.paintZone([{ x, y: 5 }], "commercial");
+    assert.ok(core.placeUtility("power", 13, 7).ok);
+    assert.ok(core.placeUtility("water", 20, 7).ok);
+    assert.ok(core.placeUtility("landfill", 32, 7).ok);
+    assert.equal(core.placeServiceFacility("police_station", 2, 5).ok, true);
+    assert.equal(core.placeServiceFacility("clinic", 46, 5).ok, true);
+    seedOccupiedParcelSites(core, [
+      { x: 3, y: 5, zone: "residential" },
+      { x: 6, y: 5, zone: "residential" },
+      { x: 9, y: 5, zone: "residential" },
+      { x: 12, y: 5, zone: "residential" },
+      { x: 36, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      { x: 39, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      { x: 42, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      { x: 45, y: 5, zone: "commercial", definitionId: "commercial_office" },
+    ], 300);
+    return core;
+  }
+
+  test("3R.7 live core dispatches a crash responder when no occupied building is within 6 cells of the anchor", () => {
+    const core = farCrashCity();
+    let found:
+      | {
+          crashId: string;
+          anchor: Readonly<{ x: number; y: number }>;
+          nearestDistance: number;
+          incidentId: string;
+          targetBuildingId: string;
+          jobId: string;
+        }
+      | undefined;
+    while (core.clock.tick < 6000 && !found) {
+      core.step(1);
+      const occupied = core.buildings.occupied();
+      for (const crash of core.transportation3R.incidents.active()) {
+        if (crash.requiredResponse !== "police" && crash.requiredResponse !== "medical") continue;
+        const anchor = core.transportation3R.segmentAnchorCell(crash.segmentId);
+        if (!anchor) continue;
+        const nearest = occupied.reduce(
+          (min, building) => Math.min(min, Math.abs(building.x - anchor.x) + Math.abs(building.y - anchor.y)),
+          Number.POSITIVE_INFINITY,
+        );
+        if (nearest <= 6) continue;
+        const incident = core.incidents
+          .listIncidents()
+          .find((candidate) => candidate.roadwayTarget?.crashId === crash.id);
+        found = {
+          crashId: crash.id,
+          anchor,
+          nearestDistance: nearest,
+          incidentId: incident?.id ?? "",
+          targetBuildingId: incident?.targetBuildingId ?? "",
+          jobId: incident?.serviceJobId ?? "",
+        };
+        break;
+      }
+    }
+    assert.ok(found, "seeded city should generate a far-from-buildings crash by tick 6000");
+    assert.ok(found.nearestDistance > 6, "the crash anchor is beyond the old 6-cell radius");
+    assert.ok(found.incidentId, `crash ${found.crashId} must never be silently dropped: a service incident exists`);
+    const incident = core.incidents.getIncident(found.incidentId)!;
+    assert.equal(incident.roadwayTarget?.crashId, found.crashId);
+    assert.equal(incident.roadwayTarget?.anchorNodeId, `n:${found.anchor.x},${found.anchor.y}`);
+    const job = core.serviceDispatch.getJob(found.jobId);
+    assert.ok(job, "the crash incident carries a dispatch job");
+    assert.deepEqual(job.roadwayTarget, incident.roadwayTarget);
+    const carrier = core.buildings.getById(found.targetBuildingId);
+    assert.ok(carrier, "the incident is anchored to an occupied building record");
+    assert.ok(
+      Math.abs(carrier.x - found.anchor.x) + Math.abs(carrier.y - found.anchor.y) > 6,
+      "the carrier building is beyond 6 cells — the roadway target, not the building, is the destination",
+    );
+
+    const save = serializeCore(core);
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored), save, "far-crash dispatch round-trips exactly");
+    core.step(120);
+    restored.step(120);
+    assert.deepEqual(
+      serializeCore(restored),
+      serializeCore(core),
+      "save -> load -> continue matches the unsaved run",
+    );
+  });
+
   // Save V23 crash roadway target: a small city with a crash-response job
   // already stamped with its explicit target. Home sits at (12,7) with
   // building access (12,8); the crash anchor (6,8) is nearer the west station,
