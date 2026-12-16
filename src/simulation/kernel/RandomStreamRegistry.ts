@@ -1,4 +1,4 @@
-import { SeededRandom } from '../core/SeededRandom.ts';
+import { SeededRandom } from "../core/SeededRandom.ts";
 
 export type RandomStreamSnapshot = Readonly<Record<string, number>>;
 
@@ -7,7 +7,8 @@ function ordinalCompare(a: string, b: string): number {
 }
 
 function validateName(name: string): void {
-  if (name.trim().length === 0) throw new Error('random stream name must not be empty');
+  if (name.trim().length === 0)
+    throw new Error("random stream name must not be empty");
 }
 
 function hashName(name: string): number {
@@ -26,7 +27,7 @@ function mix32(value: number): number {
   x ^= x >>> 15;
   x = Math.imul(x, 0x846ca68b) >>> 0;
   x ^= x >>> 16;
-  return (x >>> 0) || 0x6d2b79f5;
+  return x >>> 0 || 0x6d2b79f5;
 }
 
 export class RandomStreamRegistry {
@@ -34,7 +35,8 @@ export class RandomStreamRegistry {
   private readonly streams = new Map<string, SeededRandom>();
 
   constructor(rootSeed: number) {
-    if (!Number.isInteger(rootSeed)) throw new Error('root seed must be an integer');
+    if (!Number.isInteger(rootSeed))
+      throw new Error("root seed must be an integer");
     this.rootSeed = rootSeed >>> 0;
   }
 
@@ -49,9 +51,14 @@ export class RandomStreamRegistry {
   }
 
   snapshot(): RandomStreamSnapshot {
-    const output: Record<string, number> = {};
-    for (const name of this.listNames()) output[name] = this.streams.get(name)!.getState();
-    return Object.freeze(output);
+    return Object.freeze(
+      Object.fromEntries(
+        this.listNames().map((name) => [
+          name,
+          this.streams.get(name)!.getState(),
+        ]),
+      ),
+    );
   }
 
   restore(snapshot: RandomStreamSnapshot): void {

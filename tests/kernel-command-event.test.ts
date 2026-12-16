@@ -233,3 +233,98 @@ test("domain event journal validates event identity and tick", () => {
     /event source must not be empty/,
   );
 });
+
+test("event journal retains only the latest events in chronological order", () => {
+  const journal = new DomainEventJournal(3);
+  for (let tick = 1; tick <= 5; tick++) {
+    journal.append(tick, { type: "Tick", source: "test", payload: { tick } });
+  }
+  assert.deepEqual(
+    journal.list().map((entry) => entry.sequence),
+    [3, 4, 5],
+  );
+  assert.deepEqual(
+    journal.since(0).map((entry) => entry.sequence),
+    [3, 4, 5],
+  );
+  assert.deepEqual(
+    journal.since(3).map((entry) => entry.sequence),
+    [4, 5],
+  );
+  assert.deepEqual(
+    journal.snapshot().events.map((entry) => entry.sequence),
+    [3, 4, 5],
+  );
+  assert.equal(journal.getNextSequence(), 6);
+  journal.clearDiagnosticHistory();
+  assert.deepEqual(journal.list(), []);
+  assert.equal(
+    journal.append(6, { type: "Later", source: "test", payload: {} }).sequence,
+    6,
+  );
+  assert.deepEqual(
+    journal.list().map((entry) => entry.sequence),
+    [6],
+  );
+});
+
+test("event journal capacity is bounded and restore rejects oversized snapshots atomically", () => {
+  assert.throws(() => new DomainEventJournal(0), /event journal capacity/);
+  assert.throws(() => new DomainEventJournal(4_097), /event journal capacity/);
+  assert.throws(() => new DomainEventJournal(1.5), /event journal capacity/);
+  const journal = new DomainEventJournal(2);
+  journal.append(1, { type: "First", source: "test", payload: {} });
+  const before = journal.snapshot();
+  const other = new DomainEventJournal(3);
+  for (let tick = 1; tick <= 3; tick++) {
+    other.append(tick, { type: "Other", source: "test", payload: {} });
+  }
+  assert.throws(
+    () => journal.restore(other.snapshot()),
+    /event journal capacity/,
+  );
+  assert.deepEqual(journal.snapshot(), before);
+  const valid = new DomainEventJournal(2);
+  valid.append(2, { type: "Old", source: "test", payload: {} });
+  valid.append(3, { type: "New", source: "test", payload: {} });
+  const snapshot = valid.snapshot();
+  journal.restore({
+    events: [...snapshot.events].reverse(),
+    nextSequence: snapshot.nextSequence,
+  });
+  assert.deepEqual(
+    journal.list().map((entry) => entry.sequence),
+    [1, 2],
+  );
+});
+
+test("event payloads preserve own prototype-like JSON keys without prototype mutation", () => {
+  const journal = new DomainEventJournal();
+  const payload = JSON.parse(
+    '{"__proto__":{"safe":true},"constructor":{"value":7}}',
+  ) as Record<string, unknown>;
+  const event = journal.append(1, { type: "Data", source: "test", payload });
+  const copied = event.payload as Record<string, unknown>;
+  assert.equal(Object.hasOwn(copied, "__proto__"), true);
+  assert.equal(Object.hasOwn(copied, "constructor"), true);
+  assert.equal(Object.getPrototypeOf(copied), Object.prototype);
+  assert.deepEqual(copied, payload);
+});
+
+test("RNG snapshots preserve special stream names and exact continuation", () => {
+  const registry = new RandomStreamRegistry(91);
+  for (const name of ["__proto__", "constructor", "toString"])
+    registry.stream(name).next();
+  const snapshot = registry.snapshot();
+  assert.deepEqual(Object.keys(snapshot), [
+    "__proto__",
+    "constructor",
+    "toString",
+  ]);
+  assert.equal(Object.getPrototypeOf(snapshot), Object.prototype);
+  const restored = new RandomStreamRegistry(91);
+  restored.restore(snapshot);
+  for (const name of ["__proto__", "constructor", "toString"]) {
+    assert.equal(restored.stream(name).next(), registry.stream(name).next());
+  }
+});
