@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { hydrateCoreV6, serializeCoreV5, serializeCoreV6 } from "../src/save/save.ts";
+import { hydrateCore, hydrateCoreV6, serializeCore, serializeCoreV5, serializeCoreV6 } from "../src/save/save.ts";
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
 import { TerrainGrid, type TerrainCell } from "../src/world/terrain/TerrainGrid.ts";
 
@@ -101,6 +101,41 @@ test("Save V6 resumes active firms freight and financial accruals identically", 
   uninterrupted.step(700);
   loaded.step(700);
   assert.deepEqual(serializeCoreV6(loaded), serializeCoreV6(uninterrupted));
+});
+
+test("bulldozing a road under moving freight settles the named vehicle so an immediate save reloads and continues identically", () => {
+  const core = buildCity();
+  advanceUntilFreight(core);
+  const [vehicle] = core.economyDomain.freightVehicles.listVehicles();
+  assert.ok(vehicle, "fixture has an active freight vehicle");
+  const orderId = vehicle.shipment.orderId;
+  const shipmentId = vehicle.shipment.id;
+  assert.equal(core.economyDomain.freightDemand.getOrder(orderId)?.status, "dispatched");
+
+  let demolished = false;
+  for (const edgeId of vehicle.routeEdgeIds) {
+    const match = /^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(edgeId);
+    if (!match) continue;
+    for (const cell of [{ x: +match[1], y: +match[2] }, { x: +match[3], y: +match[4] }]) {
+      if (core.bulldozeAt(cell.x, cell.y).kind === "road") { demolished = true; break; }
+    }
+    if (demolished) break;
+  }
+  assert.ok(demolished, "fixture demolishes a road cell named by the freight vehicle");
+
+  // The settle happens in the bulldoze call itself, before any further tick:
+  // the vehicle is gone, its cargo token is cancelled, and its order waits
+  // for redispatch — the outcome its next economy step would have produced.
+  assert.equal(core.economyDomain.freightVehicles.getVehicle(vehicle.id), undefined, "the named freight vehicle is settled in the bulldoze call");
+  assert.equal(core.economyDomain.inventories.getCargo(shipmentId), undefined, "the shipment cargo token is cancelled in the bulldoze call");
+  assert.equal(core.economyDomain.freightDemand.getOrder(orderId)?.status, "waiting", "the order returns to waiting in the bulldoze call");
+
+  const save = serializeCore(core);
+  const restored = hydrateCore(structuredClone(save));
+  assert.deepEqual(serializeCore(restored), save, "a save taken right after the demolition round-trips");
+  core.step(240);
+  restored.step(240);
+  assert.deepEqual(serializeCore(restored), serializeCore(core), "save -> load -> continue matches the unsaved run");
 });
 
 test("Save V6 rejects freight routes referencing missing road edges", () => {
