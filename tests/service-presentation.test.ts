@@ -125,3 +125,18 @@ test('service vehicle render position is derived from its authoritative route pr
   assert.equal(position!.x, (from.x + to.x) / 2);
   assert.equal(position!.y, (from.y + to.y) / 2);
 });
+
+test('healthcare inspector exposes the aged citywide ambulance queue without mutating it', () => {
+  const core = seededCore();
+  assert.equal(core.placeServiceFacility('clinic', 15, 7).ok, true);
+  core.clock.restore(300, 0);
+  core.serviceDispatch.createJob('medical_response', 'building:home', 0, 0.15);
+  core.serviceDispatch.createJob('medical_response', 'building:home', 299, 1);
+  const before = core.serviceDispatch.listJobs();
+  const inspection = inspectCell(core, 15, 7);
+  assert.equal(inspection.kind, 'service');
+  assert.ok(inspection.lines.includes('Ambulance triage citywide: 100/100 priority after 300 ticks waiting.'));
+  assert.ok(inspection.lines.includes('Older calls gain priority. Dispatch still needs a free ambulance and a road route.'));
+  assert.deepEqual(core.serviceDispatch.listJobs(), before);
+  assert.doesNotMatch(inspectCell(core, 3, 7).lines.join(' '), /Ambulance triage/);
+});

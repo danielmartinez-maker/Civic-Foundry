@@ -28,7 +28,15 @@ function institutionLines(
   if (facility.department === 'healthcare') {
     const intake = core.civicInstitutions.intakeView(facility);
     const wait = Math.round(core.civicInstitutions.healthcareTotals().recentWaitTicks);
-    return [`Beds: ${intake.occupiedBeds} of ${intake.beds} staffed beds in use`, `Intake: ${intake.waitingPatients} waiting · typical wait ${wait} ticks`];
+    const nextCall = core.serviceDispatch.peekMedicalTriage(core.clock.tick);
+    return [
+      `Beds: ${intake.occupiedBeds} of ${intake.beds} staffed beds in use`,
+      `Intake: ${intake.waitingPatients} waiting · typical wait ${wait} ticks`,
+      ...(nextCall ? [
+        `Ambulance triage citywide: ${Math.round(nextCall.priority * 100)}/100 priority after ${nextCall.waitTicks} ticks waiting.`,
+        'Older calls gain priority. Dispatch still needs a free ambulance and a road route.',
+      ] : []),
+    ];
   }
   if (facility.department === 'garbage') {
     const waste = core.civicInstitutions.wasteView(facility);
