@@ -452,6 +452,36 @@ test('orphan wastewater facility freezes its queue and collects nothing', () => 
   assert.equal(pass.untreatedDischargeUnits, 160);
 });
 
+test('wastewater advance is atomic: a late throw leaves queues, lastPass and counter unchanged', () => {
+  const { wastewater } = wastewaterFixture();
+  const buildings = [building('r', 4, 4, 'residential')];
+  const baseline = wastewater.advance(10, buildings, fakeWaterPass({ r: 5 }, 10));
+  const snapshotBefore = wastewater.snapshot();
+  assert.equal(wastewater.diagnostics().passes, 1);
+
+  // Injected late throw: the building's id getter throws on the read during
+  // per-building assembly, after facility processing has computed new
+  // queues. With a single building, id reads before assembly are the sort
+  // (1), the seen loop (3), the info loop (2) and the zone entry (1); the
+  // assembly read is the 8th.
+  let idReads = 0;
+  const evil = new Proxy(building('r', 4, 4, 'residential'), {
+    get(target, property, receiver) {
+      if (property === 'id') {
+        idReads += 1;
+        if (idReads >= 8) throw new Error('injected late throw');
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  // Delivered 500 => inflow 400, which would queue 150 if the pass committed.
+  assert.throws(() => wastewater.advance(20, [evil], fakeWaterPass({ r: 500 }, 20)), /injected late throw/);
+  assert.deepEqual(wastewater.snapshot(), snapshotBefore, 'queues unchanged after a failed advance');
+  assert.equal(wastewater.lastPass(), baseline, 'lastPass unchanged after a failed advance');
+  assert.equal(wastewater.diagnostics().passes, 1, 'pass counter unchanged after a failed advance');
+  assert.equal(wastewater.diagnostics().lastPassTick, 10);
+});
+
 test('wastewater with no water pass yet has zero inflow', () => {
   const { wastewater } = wastewaterFixture();
   const buildings = [building('r', 4, 4, 'residential')];

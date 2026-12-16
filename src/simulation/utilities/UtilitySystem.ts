@@ -671,16 +671,6 @@ export class WastewaterSystem {
       .sort((a, b) => compareIds(a.id, b.id));
   }
 
-  private syncFacilities(): UtilityFacility[] {
-    const facilities = this.waterFacilities();
-    const ids = new Set(facilities.map((facility) => facility.id));
-    for (const id of [...this.pending.keys()]) if (!ids.has(id)) this.pending.delete(id);
-    for (const facility of facilities) {
-      if (!this.pending.has(facility.id)) this.pending.set(facility.id, 0);
-    }
-    return facilities;
-  }
-
   private componentIndex(): RoadComponentIndex {
     const key = `${this.roads.geometryRevision}:${this.utilities.facilityRevision}`;
     if (this.cachedIndex === null || this.cacheKey !== key) {
@@ -693,7 +683,15 @@ export class WastewaterSystem {
 
   advance(tick: number, buildings: readonly Building[], waterPass: WaterSupplyPass | null): WastewaterPass {
     assertSafeUnitCount(tick, 'wastewater tick');
-    const facilities = this.syncFacilities();
+    const facilities = this.waterFacilities();
+    // Atomic advance: new queues are computed into a local map (seeded from
+    // the stored levels, empty for facilities no pass has synced yet, and
+    // pruning facilities that no longer exist) and committed only after
+    // the whole pass has been built, so a throw anywhere above leaves
+    // queues, lastPass and the pass counter unchanged.
+    const nextPending = new Map<string, number>(
+      facilities.map((facility) => [facility.id, this.pending.get(facility.id) ?? 0] as const),
+    );
     const index = this.componentIndex();
     const treatmentCapacity = UTILITY_DEFINITIONS.water.capacity;
     const queueCapacity = WASTEWATER_RULES.queueCapacityPerFacility;
@@ -747,14 +745,14 @@ export class WastewaterSystem {
       let remaining = zoneInflowTotals.get(component) ?? 0;
       const zoneFacilities = facilities.filter((facility) => facilityZone.get(facility.id) === component);
       for (const facility of zoneFacilities) {
-        const pendingBefore = this.pending.get(facility.id) ?? 0;
+        const pendingBefore = nextPending.get(facility.id) ?? 0;
         const treatmentSpace = Math.max(0, treatmentCapacity - pendingBefore);
         const collected = Math.min(remaining, treatmentSpace);
         collectedByFacility.set(facility.id, collected);
         remaining -= collected;
       }
       for (const facility of zoneFacilities) {
-        const pendingBefore = this.pending.get(facility.id) ?? 0;
+        const pendingBefore = nextPending.get(facility.id) ?? 0;
         const acceptance = Math.max(0, treatmentCapacity + queueCapacity - pendingBefore);
         const already = collectedByFacility.get(facility.id) ?? 0;
         const extra = Math.min(remaining, Math.max(0, acceptance - already));
@@ -774,7 +772,7 @@ export class WastewaterSystem {
     // stays facility-level accounting.
     const zoneTreatedCurrentTotals = new Map<number, number>();
     for (const facility of facilities) {
-      const pendingBefore = this.pending.get(facility.id) ?? 0;
+      const pendingBefore = nextPending.get(facility.id) ?? 0;
       const component = facilityZone.get(facility.id);
       if (component === undefined) {
         processed.set(facility.id, Object.freeze({
@@ -788,7 +786,7 @@ export class WastewaterSystem {
       const remainder = available - treated;
       const pendingAfter = Math.min(queueCapacity, remainder);
       const overflow = remainder - pendingAfter;
-      this.pending.set(facility.id, pendingAfter);
+      nextPending.set(facility.id, pendingAfter);
       processed.set(facility.id, Object.freeze({
         collectedUnits: collected, treatedUnits: treated, untreatedOverflowUnits: overflow, pendingUnits: pendingAfter,
       }));
@@ -799,7 +797,7 @@ export class WastewaterSystem {
 
     const rows: WastewaterFacilityPassRow[] = facilities.map((facility) => {
       const result = processed.get(facility.id) ?? {
-        collectedUnits: 0, treatedUnits: 0, untreatedOverflowUnits: 0, pendingUnits: this.pendingOf(facility.id),
+        collectedUnits: 0, treatedUnits: 0, untreatedOverflowUnits: 0, pendingUnits: nextPending.get(facility.id) ?? 0,
       };
       const component = facilityZone.get(facility.id);
       return Object.freeze({
@@ -857,6 +855,8 @@ export class WastewaterSystem {
       uncollectedUnits: totalInflow - collectedTotal,
       pendingUnits: rows.reduce((sum, row) => sum + row.pendingUnits, 0),
     });
+    // Commit queues and pass together, only now that nothing can throw.
+    this.pending = nextPending;
     this.lastPassValue = pass;
     this.lastPassTickValue = tick;
     this.passesValue++;
