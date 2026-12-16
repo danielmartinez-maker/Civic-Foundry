@@ -14,9 +14,13 @@ same SVG bytes. No text, logos or real-world landmarks are drawn.
 """
 from __future__ import annotations
 
+import json
 import math
 import random
+import re
 from typing import Callable, Iterable, Sequence
+from functools import lru_cache
+from pathlib import Path
 
 STYLE_COUNT = 10
 # Columns, frame width, frame height, and frames in one pass. Keep this layout
@@ -2590,6 +2594,58 @@ VEHICLE_PAINT = ('#e4e1d8', '#617c90', '#546b5e', '#954f49', '#637178',
                  '#b29166', '#b9c0c2', '#6e626f', '#414b53', '#a5855f')
 
 
+# q0 front projects down-right, q1 up-right, q2 up-left and q3 down-left.
+# The runtime starts east, then south, west and north.
+_BLENDER_HEADING_TO_QUARTER = (0, 3, 2, 1)
+_BLENDER_FLEET_STYLES = {0: (1.0, 1.0, 1.0), 4: (.97, 1.04, 1.035), 8: (1.03, .975, .95)}
+_BLENDER_FLEET_NAMES = frozenset(('police', 'ambulance', 'garbage_truck'))
+_BLENDER_FLEET_SPAN = re.compile(r'M(-?\d+),(-?\d+)h([1-9]\d*)v1h-([1-9]\d*)z')
+
+
+@lru_cache(maxsize=1)
+def _blender_fleet_frames() -> dict:
+    source = Path(__file__).with_name('blender_fleet_paths.json')
+    payload = json.loads(source.read_text(encoding='utf-8'))
+    if payload['format'] != 1 or payload['frame_anchor'] != [64, 70] or set(payload['frames']) != _BLENDER_FLEET_NAMES:
+        raise ValueError('Blender fleet projection does not match the checked atlas source contract')
+    if any(len(frames) != 4 for frames in payload['frames'].values()):
+        raise ValueError('Blender fleet projection requires all four vehicle quarters')
+    for frames in payload['frames'].values():
+        for frame in frames:
+            left, top, right, bottom = frame['bounds']
+            if not all(type(n) is int for n in (left, top, right, bottom)) or not (-39 < left < right < 39 and -42 < top < bottom < 20):
+                raise ValueError('Blender fleet frame bounds are invalid')
+            if not 1 <= len(frame['layers']) <= 224:
+                raise ValueError('Blender fleet frame has an invalid paint inventory')
+            for paint, coverage, data in frame['layers']:
+                if not re.fullmatch(r'#[0-9a-f]{6}', paint) or type(coverage) is not int or not 1 <= coverage <= 8:
+                    raise ValueError('Blender fleet frame has invalid paint')
+                position = 0
+                for span in _BLENDER_FLEET_SPAN.finditer(data):
+                    x, y, width, back = map(int, span.groups())
+                    if span.start() != position or width != back or not (left <= x < x + width <= right and top <= y < bottom):
+                        raise ValueError('Blender fleet frame run exceeds the declared pixel coverage')
+                    position = span.end()
+                if position == 0 or position != len(data):
+                    raise ValueError('Blender fleet frame contains an invalid run')
+    return payload['frames']
+
+
+def draw_blender_fleet_frame(c: Canvas, family: str, orientation: int, style: int) -> None:
+    q = _BLENDER_HEADING_TO_QUARTER[orientation]
+    sx, sy, tone = _BLENDER_FLEET_STYLES[style]
+    image = _blender_fleet_frames()[family][q]
+    left, top, right, bottom = image['bounds']
+    if not (-39 < left * sx < right * sx < 39 and -42 < top * sy < bottom * sy < 20):
+        raise ValueError(f'{family} quarter {q} violates the vehicle atlas slot bounds')
+    # Keep the game's canonical road-contact pivot, 40,43 in every 80x64 slot.
+    c.sheet.body.append(f'<ellipse cx="{_f(c.ox + 2)}" cy="{_f(c.oy + 1)}" rx="{_f((right - left) * sx * .42)}" ry="4.5" fill="#202722" opacity=".25"/>')
+    c.sheet.body.append(f'<g data-blender-vehicle="{family}" data-blender-quarter="{q}" transform="translate({_f(c.ox)},{_f(c.oy)}) scale({_f(sx)},{_f(sy)})">')
+    for paint, coverage, path in image['layers']:
+        c.sheet.body.append(f'<path d="{path}" fill="{shade(paint, tone)}" opacity="{_f(coverage / 8)}"/>')
+    c.sheet.body.append('</g>')
+
+
 def vehicles() -> str:
     sh = Sheet('vehicles')
     for style in range(STYLE_COUNT):
@@ -2602,7 +2658,10 @@ def vehicles() -> str:
                 x, y = slot_origin(sh.name, slot)
                 c = Canvas(sh, x + 40, y + 43)
                 sh.body.append(sh.slot(x, y, 80, 64))
-                draw_vehicle(c, 0.0, 0.0, orientation, family, color, style=style)
+                if family in _BLENDER_FLEET_NAMES and style in _BLENDER_FLEET_STYLES:
+                    draw_blender_fleet_frame(c, family, orientation, style)
+                else:
+                    draw_vehicle(c, 0.0, 0.0, orientation, family, color, style=style)
                 sh.body.append('</g>')
     return sh.svg()
 

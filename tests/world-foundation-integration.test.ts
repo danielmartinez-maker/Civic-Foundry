@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { RandomStreamRegistry } from '../src/simulation/kernel/RandomStreamRegistry.ts';
 import { hydrateCore, serializeCore, serializeCoreV7 } from '../src/save/save.ts';
+import { inspectCell } from '../src/ui/Inspector.ts';
+import { LegacySimulationCore } from '../src/simulation/core/LegacySimulationCore.ts';
+import { transportationWeatherWetness } from '../src/simulation/transportation/TransportNetworkStore.ts';
+import type { Building } from '../src/simulation/buildings/BuildingSystem.ts';
+import { buildingCoolingPowerDemand } from '../src/simulation/utilities/UtilitySystem.ts';
 import { WorldFoundation } from '../src/world/foundation/WorldFoundation.ts';
 import { resolveWorldGenerationConfig } from '../src/world/generation/WorldGenerationConfig.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
@@ -75,4 +80,269 @@ test('V7 current hydration records exactly one migration diagnostic while V8 loa
 
   const v8Loaded = hydrateCore(structuredClone(serializeCore(new SimulationCore({ width: 12, height: 8, seed: 82 }))));
   assert.equal(v8Loaded.kernel.events.list().some((event) => event.type === 'WorldMigratedTo1R' || event.type === 'WorldGenerated'), false);
+});
+
+function coolingFixture<T extends LegacySimulationCore>(
+  Core: new (options: ConstructorParameters<typeof SimulationCore>[0]) => T,
+): T {
+  const core = new Core({
+    terrain: flatTerrain(35, 7),
+    startingFunds: 500_000,
+    seed: 17,
+  });
+  assert.equal(
+    core.buildRoad(
+      Array.from({ length: 32 }, (_, i) => ({ x: i + 1, y: 3 })),
+      "local",
+    ).ok,
+    true,
+  );
+  assert.equal(core.placeUtility("power", 2, 4).ok, true);
+  assert.equal(core.placeUtility("water", 17, 4).ok, true);
+  core.paintZone(
+    Array.from({ length: 30 }, (_, i) => ({ x: i + 2, y: 2 })),
+    "residential",
+  );
+  const lots = core.lots.list().filter((lot) => lot.zone === "residential");
+  assert.equal(lots.length, 30);
+  core.buildings.restore(
+    lots.map((lot): Building => ({
+      id: `building:${lot.id}`,
+      lotId: lot.id,
+      x: lot.x,
+      y: lot.y,
+      zone: "residential",
+      definitionId: "residential_cottage",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    })),
+  );
+  return core;
+}
+
+test("the seasonal clock has exact boundaries and uses the established wetness series", () => {
+  const a = new SimulationCore({ terrain: flatTerrain(), seed: 17 });
+  const b = new SimulationCore({ terrain: flatTerrain(), seed: 17 });
+  assert.equal(
+    typeof a.seasonalWeather,
+    "function",
+    "seasonal weather read model is available",
+  );
+  for (const [tick, season] of [
+    [0, "winter"],
+    [149, "winter"],
+    [150, "spring"],
+    [299, "spring"],
+    [300, "summer"],
+    [449, "summer"],
+    [450, "autumn"],
+    [599, "autumn"],
+    [600, "winter"],
+  ] as const) {
+    const view = a.seasonalWeather(tick);
+    assert.equal(view.season, season);
+    assert.equal(view.wetness, transportationWeatherWetness(17, tick));
+    assert.deepEqual(view, b.seasonalWeather(tick));
+  }
+  assert.ok(
+    a.seasonalWeather(375).referenceTemperatureC >
+      a.seasonalWeather(75).referenceTemperatureC + 20,
+  );
+});
+
+test("local heat exposure reads active cover, removes paved heating on demolition, and preserves saved authority", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(8, 6), seed: 17 });
+  assert.equal(
+    typeof core.heatExposureAt,
+    "function",
+    "heat exposure read model is available",
+  );
+  const control = core.heatExposureAt(4, 3, 375);
+  assert.ok(control);
+  assert.equal(control.developedFraction, 0);
+  assert.equal(control.landCoverOffsetC, -0.8);
+  assert.equal(core.heatExposureAt(-1, 3, 375), null);
+  assert.equal(
+    core.buildRoad(
+      [
+        { x: 3, y: 3 },
+        { x: 4, y: 3 },
+        { x: 5, y: 3 },
+      ],
+      "local",
+    ).ok,
+    true,
+  );
+  const developed = core.heatExposureAt(4, 3, 375);
+  assert.ok(developed);
+  assert.equal(developed.developedFraction, 1 / 3);
+  assert.equal(developed.landCoverOffsetC, 1.1);
+  assert.ok(developed.airTemperatureC > control.airTemperatureC);
+  assert.equal(core.bulldozeAt(4, 3).ok, true);
+  const cooled = core.heatExposureAt(4, 3, 375);
+  assert.ok(cooled);
+  assert.equal(cooled.developedFraction, 2 / 9);
+  assert.ok(cooled.airTemperatureC < developed.airTemperatureC);
+  const beforeRead = serializeCore(core);
+  assert.ok(
+    inspectCell(core, 4, 3).lines.some((line) => line.startsWith("Local air:")),
+  );
+  assert.deepEqual(serializeCore(core), beforeRead);
+});
+
+test("canopy and water cool nearby tiles while high ground is cooler at the same modeled cover", () => {
+  const w = 12,
+    h = 5;
+  const terrain = new TerrainGrid(
+    w,
+    h,
+    Array.from({ length: w * h }, (_, i): TerrainCell => {
+      const x = i % w;
+      if (x < 3)
+        return {
+          elevation: 0.5,
+          water: false,
+          buildable: true,
+          biome: "forest",
+        };
+      if (x < 6)
+        return {
+          elevation: 0.5,
+          water: true,
+          buildable: false,
+          biome: "water",
+        };
+      return {
+        elevation: x < 9 ? 0.5 : 1,
+        water: false,
+        buildable: true,
+        biome: "grass",
+      };
+    }),
+  );
+  const core = new SimulationCore({ terrain, seed: 17 });
+  assert.equal(
+    typeof core.heatExposureAt,
+    "function",
+    "heat exposure read model is available",
+  );
+  const forest = core.heatExposureAt(1, 2, 375),
+    water = core.heatExposureAt(4, 2, 375);
+  const grass = core.heatExposureAt(7, 2, 375),
+    high = core.heatExposureAt(10, 2, 375);
+  assert.ok(forest && water && grass && high);
+  assert.ok(water.airTemperatureC < forest.airTemperatureC);
+  assert.ok(forest.airTemperatureC < grass.airTemperatureC);
+  assert.ok(high.airTemperatureC < grass.airTemperatureC);
+  assert.equal(high.landCoverOffsetC, grass.landCoverOffsetC);
+});
+
+test("summer cooling increases real component power shortfall, and winter restores service without altering water demand", () => {
+  const cold = coolingFixture(SimulationCore);
+  const warm = coolingFixture(SimulationCore);
+  cold.clock.restore(69, 0);
+  warm.clock.restore(369, 0);
+  cold.step(1);
+  warm.step(1);
+  assert.deepEqual(cold.utilitySnapshot.power, {
+    production: 180,
+    demand: 180,
+    served: 180,
+    unserved: 0,
+    serviceRatio: 1,
+  });
+  const warmed = warm.utilitySnapshot.power;
+  assert.ok(
+    warmed.demand > 180 && warmed.demand <= 225,
+    "simulated cooling draws additional power, bounded to 25%",
+  );
+  assert.ok(Math.abs(warmed.demand - 215.22) < 1e-9);
+  assert.ok(Math.abs(warmed.served - 180) < 1e-9);
+  assert.ok(Math.abs(warmed.unserved - 35.22) < 1e-9);
+  assert.ok(Math.abs(warmed.served + warmed.unserved - warmed.demand) < 1e-9);
+  const target = warm.buildings.occupied()[10];
+  assert.ok(target);
+  assert.ok(
+    Math.abs(
+      (warm.utilitySnapshot.perBuilding[target.id]?.power ?? 0) -
+        180 / warmed.demand,
+    ) < 1e-9,
+  );
+  assert.deepEqual(warm.utilitySnapshot.water, cold.utilitySnapshot.water);
+  const lines = inspectCell(warm, target.x, target.y).lines;
+  assert.ok(
+    lines.some(
+      (line) =>
+        /^Cooling load: \+[1-9][\d.]* power units/.test(line) ||
+        /^Cooling load: \+0\.\d*[1-9]\d* power units/.test(line),
+    ),
+  );
+  warm.clock.restore(669, 0);
+  warm.step(1);
+  assert.equal(warm.utilitySnapshot.power.unserved, 0);
+});
+
+test("V28 resumes cooling across a power pass; the frozen legacy oracle retains baseline demand", () => {
+  const live = coolingFixture(SimulationCore);
+  const oracle = coolingFixture(LegacySimulationCore);
+  live.clock.restore(369, 0);
+  oracle.clock.restore(369, 0);
+  live.step(1);
+  oracle.step(1);
+  assert.equal(oracle.utilitySnapshot.power.demand, 180);
+  assert.ok(
+    live.utilitySnapshot.power.demand > oracle.utilitySnapshot.power.demand,
+    "live cooling does not change legacy parity",
+  );
+  const saved = serializeCore(live);
+  assert.equal(saved.saveVersion, 28);
+  const restored = hydrateCore(structuredClone(saved));
+  assert.deepEqual(restored.utilitySnapshot, live.utilitySnapshot);
+  assert.deepEqual(serializeCore(restored), saved);
+  live.step(10);
+  restored.step(10);
+  assert.deepEqual(restored.utilitySnapshot, live.utilitySnapshot);
+  assert.deepEqual(
+    serializeCore(restored),
+    serializeCore(live),
+  );
+});
+
+test("cooling has a 24 C balance point, a hard cap, and charges stranded demand without allocating power", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 17 });
+  const cottage: Building = {
+    id: "fixture:cottage",
+    lotId: "fixture:lot",
+    x: 2,
+    y: 2,
+    zone: "residential",
+    definitionId: "residential_cottage",
+    status: "occupied",
+    constructionStartedTick: 0,
+    completionTick: 0,
+  };
+  assert.equal(buildingCoolingPowerDemand(cottage, 24), 0);
+  assert.equal(buildingCoolingPowerDemand(cottage, 30), 0.72);
+  assert.equal(buildingCoolingPowerDemand(cottage, 100), 1.5);
+  assert.equal(
+    buildingCoolingPowerDemand({ ...cottage, status: "construction" }, 100),
+    0,
+  );
+  assert.equal(
+    buildingCoolingPowerDemand(
+      { ...cottage, zone: "industrial", definitionId: "industrial_workshop" },
+      100,
+    ),
+    0,
+  );
+  const isolated = core.utilities.evaluate([cottage], () => 100);
+  assert.deepEqual(isolated.power, {
+    production: 0,
+    demand: 7.5,
+    served: 0,
+    unserved: 7.5,
+    serviceRatio: 0,
+  });
+  assert.equal(isolated.water.demand, 5);
 });

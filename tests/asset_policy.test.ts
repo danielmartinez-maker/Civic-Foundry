@@ -88,3 +88,31 @@ test("source contract rejects remote CSS imports inside SVG styles", () => {
     errors.join("\n"),
   );
 });
+
+test("Blender fleet slots use four correctly mapped directions and preserve the existing atlas", () => {
+  const program = [
+    "import sys, xml.etree.ElementTree as E",
+    "sys.path.insert(0, 'tools')",
+    "from isometric_art import vehicles",
+    "from render_isometric_atlases import validate_generated_svg",
+    "svg = vehicles()",
+    "assert not validate_generated_svg('vehicles', svg)",
+    "assert '<image' not in svg and svg == vehicles()",
+    "root = E.fromstring(svg)",
+    "assert (root.attrib['width'], root.attrib['height']) == ('3840', '640')",
+    "slots = list(root)[1:]",
+    "expected = {9: 'police', 10: 'ambulance', 11: 'garbage_truck'}",
+    "for i, slot in enumerate(slots):",
+    "    style, tail = divmod(i, 48)",
+    "    family, orientation = divmod(tail, 4)",
+    "    groups = [g for g in slot if g.get('data-blender-vehicle')]",
+    "    want = family in expected and style in (0, 4, 8)",
+    "    assert len(groups) == int(want), (i, len(groups), want)",
+    "    if want:",
+    "        group = groups[0]",
+    "        assert group.attrib['data-blender-vehicle'] == expected[family]",
+    "        assert group.attrib['data-blender-quarter'] == str((0, 3, 2, 1)[orientation])",
+    "        assert len(list(group)) >= 10",
+  ].join("\n");
+  execFileSync("python", ["-c", program], { encoding: "utf8" });
+});

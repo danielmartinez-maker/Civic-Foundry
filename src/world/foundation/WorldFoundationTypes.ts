@@ -18,6 +18,19 @@ export type WorldFoundationSnapshot = Readonly<{
   lastFloodResult: FloodResult | null;
 }>;
 
+export type ClimateSeason = "winter" | "spring" | "summer" | "autumn";
+export type SeasonalWeather = Readonly<{
+  season: ClimateSeason;
+  referenceTemperatureC: number;
+  wetness: number;
+}>;
+export type LocalHeatExposure = Readonly<{
+  weather: SeasonalWeather;
+  airTemperatureC: number;
+  landCoverOffsetC: number;
+  developedFraction: number;
+}>;
+
 export type WorldGeneratedPayload = Readonly<{
   seed: number;
   preset: WorldGenerationConfig['preset'];

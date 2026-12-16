@@ -7,6 +7,7 @@ import { TransportationGraph } from '../src/simulation/traffic/TransportationGra
 import { TransitNetworkSystem } from '../src/simulation/transit/TransitNetworkSystem.ts';
 import { MultimodalRoutingGraph } from '../src/simulation/transit/MultimodalRoutingGraph.ts';
 import { JourneyPlanner } from '../src/simulation/transit/JourneyPlanner.ts';
+import { MobilityScheduler } from '../src/simulation/mobility/MobilityScheduler.ts';
 
 function terrain(width = 14, height = 8): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' }));
@@ -73,4 +74,69 @@ test('planner chooses the lower generalized-cost transit alternative', () => {
   const graph = new MultimodalRoutingGraph(); graph.rebuild(roadGraph, transit, (lineId) => lineId === frequent ? 30 : 35);
   const plan = new JourneyPlanner().plan(graph, 'n:2,4', 'n:10,4', { mode: 'transit', fareWeightTicksPerCurrency: 4 }); assert.ok(plan);
   assert.equal(plan!.legs.find((leg) => leg.kind === 'ride')?.lineId, frequent);
+});
+
+test("stop journey preview separates routes, walking-only and missing stops without touching live mobility", () => {
+  const { treasury, roads, roadGraph, transit } = corridor();
+  const a = stop(transit, treasury, 2);
+  const middle = stop(transit, treasury, 6);
+  const b = stop(transit, treasury, 10);
+  const nearby = transit.placeStop("surface_stop", 2, 5, treasury).id;
+  assert.ok(nearby);
+  const first = transit.createLine("bus", "Red");
+  const second = transit.createLine("bus", "Blue");
+  transit.setLineStops(first, [a, middle]);
+  transit.setLineStops(second, [middle, b]);
+  transit.setHeadway(first, 20);
+  transit.setHeadway(second, 40);
+  transit.setFare(first, 1.25);
+  transit.setFare(second, 2.5);
+  transit.setEnabled(first, true);
+  transit.setEnabled(second, true);
+  const mobility = new MobilityScheduler();
+  const context = {
+    tick: 0,
+    roadGraph,
+    transit,
+    roadTravelTime: (edge: (typeof roadGraph.edges)[number]) =>
+      edge.freeFlowTicks,
+  };
+  const liveBefore = mobility.snapshot();
+  const plan = mobility.previewStopJourney(context, a, b);
+  assert.ok(plan);
+  assert.equal(plan.transfers, 1);
+  assert.equal(plan.expectedWaitTicks, 30);
+  assert.equal(plan.fare, 3.75);
+  assert.deepEqual(
+    plan.legs.filter((leg) => leg.kind === "board").map((leg) => leg.lineId),
+    [first, second],
+  );
+  assert.deepEqual(mobility.previewStopJourney(context, a, b), plan);
+  assert.equal(
+    mobility.previewStopJourney(context, a, nearby)?.walkingTicks,
+    16,
+  );
+  assert.equal(mobility.previewStopJourney(context, a, nearby)?.boardings, 0);
+  assert.equal(mobility.previewStopJourney(context, a, a), null);
+  assert.equal(mobility.previewStopJourney(context, a, "missing"), null);
+  transit.setEnabled(second, false);
+  assert.equal(mobility.previewStopJourney(context, a, b), null);
+  transit.setEnabled(second, true);
+  assert.ok(mobility.previewStopJourney(context, a, b));
+  const closed = {
+    ...context,
+    costEpoch: 1,
+    roadTravelTime: (edge: (typeof roadGraph.edges)[number]) =>
+      edge.from === "n:8,4" || edge.to === "n:8,4"
+        ? Number.POSITIVE_INFINITY
+        : edge.freeFlowTicks,
+  };
+  assert.equal(mobility.previewStopJourney(closed, a, b), null);
+  assert.ok(mobility.previewStopJourney({ ...context, costEpoch: 2 }, a, b));
+  roads.remove(8, 4);
+  roadGraph.rebuildIfNeeded(roads);
+  assert.equal(mobility.previewStopJourney({ ...context, costEpoch: 2 }, a, b), null);
+  assert.deepEqual(mobility.snapshot(), liveBefore);
+  assert.equal(mobility.journeyPlanner.diagnostics.requests, 0);
+  assert.equal(mobility.multimodalGraph.revision, 0);
 });

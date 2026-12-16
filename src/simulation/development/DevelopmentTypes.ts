@@ -1,6 +1,6 @@
-import type { BuildingIntensity } from '../../data/buildings.ts';
-import type { UseType } from '../zoning/ZoningTypes.ts';
-import type { ZoneType } from '../core/types.ts';
+import type { BuildingIntensity } from "../../data/buildings.ts";
+import type { UseType } from "../zoning/ZoningTypes.ts";
+import type { ZoneType } from "../core/types.ts";
 
 export type DevelopmentParcelContext = Readonly<{
   demand: number;
@@ -75,17 +75,22 @@ export type DevelopmentFeasibilityResult = Readonly<{
   rejectionReasons: readonly string[];
 }>;
 
-export type PhysicalDevelopmentFeasibilityResult = DevelopmentFeasibilityResult & Readonly<{
-  siteId: string;
-  candidateId: string;
-  typologyId: string;
-  grossFloorAreaM2: number;
-  usableFloorAreaM2: number;
-  improvementValue: number;
-  demolitionCost: number;
-  relocationCost: number;
-  constructionTicks: number;
-}>;
+export type PhysicalDevelopmentFeasibilityResult =
+  DevelopmentFeasibilityResult &
+    Readonly<{
+      siteId: string;
+      candidateId: string;
+      typologyId: string;
+      grossFloorAreaM2: number;
+      usableFloorAreaM2: number;
+      improvementValue: number;
+      demolitionCost: number;
+      relocationCost: number;
+      constructionTicks: number;
+      requiredParkingSpaces: number;
+      providedParkingSpaces: number;
+      parkingShortfallSpaces: number;
+    }>;
 
 export type DeveloperPreferences = Readonly<Record<ZoneType, number>>;
 
@@ -101,9 +106,10 @@ export type DeveloperSeed = Readonly<{
   preferences: DeveloperPreferences;
 }>;
 
-export type DeveloperState = DeveloperSeed & Readonly<{
-  committedCapital: number;
-}>;
+export type DeveloperState = DeveloperSeed &
+  Readonly<{
+    committedCapital: number;
+  }>;
 
 export type DeveloperMarketContext = Readonly<{
   tick: number;
@@ -130,13 +136,14 @@ export type DevelopmentBid = Readonly<{
   residualLandValue: number;
 }>;
 
-export type DevelopmentAward = DevelopmentBid & Readonly<{
-  awardId: string;
-  buildingId: string;
-  awardTick: number;
-  completionTick: number;
-  releaseTick: number;
-}>;
+export type DevelopmentAward = DevelopmentBid &
+  Readonly<{
+    awardId: string;
+    buildingId: string;
+    awardTick: number;
+    completionTick: number;
+    releaseTick: number;
+  }>;
 
 export type DeveloperCommitment = Readonly<{
   awardId: string;

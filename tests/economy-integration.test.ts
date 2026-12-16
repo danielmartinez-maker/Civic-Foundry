@@ -481,7 +481,7 @@ import { hydrateCore, hydrateCoreV7, serializeCore, serializeCoreV12, serializeC
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 27); assert.equal(save.gameVersion,'0.27.0-wastewater');
+    assert.equal(save.saveVersion, 28); assert.equal(save.gameVersion,'0.28.0-pavement-maintenance');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -862,7 +862,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 27); assert.equal(save.realEstate.transfers,1);
+    assert.equal(save.saveVersion, 28); assert.equal(save.realEstate.transfers,1);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -991,7 +991,7 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.ok(html.includes('Rental market')&&html.includes('Home sales'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 27); assert.equal(save.gameVersion,'0.27.0-wastewater');
+    assert.equal(save.saveVersion, 28); assert.equal(save.gameVersion,'0.28.0-pavement-maintenance');
     assert.deepEqual(save.propertyMarkets,core.propertyMarkets.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -1105,7 +1105,7 @@ import { serializeCoreV15 } from '../src/save/save.ts';
     assert.ok(html.includes('Mortgages')&&html.includes('Loans turned down'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 27); assert.equal(save.gameVersion,'0.27.0-wastewater');
+    assert.equal(save.saveVersion, 28); assert.equal(save.gameVersion,'0.28.0-pavement-maintenance');
     assert.deepEqual(save.mortgages,core.mortgages.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -1242,7 +1242,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal('developmentFinance' in new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}),false);
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 27); assert.equal(save.gameVersion,'0.27.0-wastewater');
+    assert.equal(save.saveVersion, 28); assert.equal(save.gameVersion,'0.28.0-pavement-maintenance');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);
@@ -1944,23 +1944,24 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.ok(releases>=2,`both reference-city commitments were released and settled in their release ticks (saw ${releases})`);
   });
 
-  test('7R.6 final cash and debt at completion match the pre-change run exactly',()=>{
-    // Baseline recorded from the run before release-time settlement (same seed and
-    // horizon): settlement only repays earlier, the amounts are the frozen posted
-    // balances either way, so at tick 1500 every cent must still land in the same place.
-    // Re-baselined for Phase 8 household travel demand: developer cash is unchanged,
-    // but travel weights now follow household cohorts as life-cycle drift moves
-    // homes away from the legacy mix, and the resulting accessibility path moves
-    // rents and household balances slightly.
+  test('7R.6 completion finance stays exact while ECO-03 shifts a conserved rent payment',()=>{
+    // The pre-ECO-03 city reopens its failed establishment at tick 1500
+    // with six employees. The re-letting hold prevents this, changing that
+    // boundary's housing-market rent by 4,286 cents. All construction and
+    // lender postings remain exactly the pre-change amounts.
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1500);
     const summary=core.developmentFinance.summary(core.clock.tick);
     assert.equal(summary.admitted,2); assert.equal(summary.completed,2); assert.equal(summary.cancelled,0); assert.equal(summary.activeProjects,0);
+    assert.equal(core.economyDomain.snapshot(core.clock.tick).businessTurnover?.nextApplicationTick,1750);
+    assert.equal(core.employmentSnapshot.employed,0);
+    const rentDelta=4_449_302-core.propertyMarkets.snapshot().rentCollected;
+    assert.equal(rentDelta,4_286,'the recorded rent difference is exact');
     const owners=new Map(core.realEstate.snapshot().owners.map((owner)=>[owner.ownerId,owner] as const));
     assert.equal(owners.get('institutional_developer')?.cash,-2316676,'developer cash matches the pre-change final balance');
     assert.equal(owners.get('institutional_developer')?.constructionDebtCents,0,'no residual construction debt');
-    assert.equal(owners.get('owner:legacy-parcel:0:8:parcel:4,11')?.cash,41340289,'landlord cash matches the recorded final balance');
-    assert.equal(core.realEstate.snapshot().balances.lenders,-28651935,'lender balance matches the recorded final balance');
-    assert.equal(core.realEstate.snapshot().balances.households,-10371678,'household balance matches the recorded final balance');
+    assert.equal(owners.get('owner:legacy-parcel:0:8:parcel:4,11')?.cash,41340289-rentDelta,'rent is not posted to the landlord');
+    assert.equal(core.realEstate.snapshot().balances.lenders,-28651935,'lender balance matches the pre-change final balance');
+    assert.equal(core.realEstate.snapshot().balances.households,-10371678+rentDelta,'uncollected rent stays with households');
     assert.equal(core.realEstate.ledgerTotalCents(),0,'the ledger stays zero-sum');
   });
 
@@ -2123,7 +2124,7 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     assert.ok(html.includes('Planning applications')&&html.includes('Permits'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 27); assert.equal(save.gameVersion,'0.27.0-wastewater');
+    assert.equal(save.saveVersion, 28); assert.equal(save.gameVersion,'0.28.0-pavement-maintenance');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(400); restored.step(400);
@@ -2262,7 +2263,7 @@ import { serializeCoreV18 } from '../src/save/save.ts';
     assert.ok(html.includes('Redevelopment safeguards')&&html.includes('Displacement'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 27);
+    assert.equal(save.saveVersion, 28);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(200); restored.step(200);
@@ -2538,7 +2539,7 @@ import { serializeCoreV19 } from '../src/save/save.ts';
     assert.ok(html.includes('Households')&&html.includes('People by age')&&html.includes('Household money'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 27); assert.equal(save.gameVersion,'0.27.0-wastewater');
+    assert.equal(save.saveVersion, 28); assert.equal(save.gameVersion,'0.28.0-pavement-maintenance');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -2583,7 +2584,7 @@ import { serializeCoreV20 } from '../src/save/save.ts';
     assert.ok(html.includes('Life events'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 27); assert.equal(save.gameVersion,'0.27.0-wastewater');
+    assert.equal(save.saveVersion, 28); assert.equal(save.gameVersion,'0.28.0-pavement-maintenance');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);
@@ -3274,3 +3275,401 @@ import { materialisePersonBucket } from '../src/simulation/population/Population
     }));
   });
 }
+
+test("ECO-03 a delayed establishment starts with no charges for cycles it did not operate", () => {
+  const core = new SimulationCore({
+    terrain: flat(12, 8),
+    seed: 77,
+    startingFunds: 100_000,
+  });
+  core.buildRoad(
+    Array.from({ length: 12 }, (_, x) => ({ x, y: 4 })),
+    "collector",
+  );
+  core.transportationGraph.rebuildIfNeeded(core.roads);
+  const scheduler = core.economyDomain;
+  const building: Building = {
+    id: "building:tenant",
+    lotId: "tenant",
+    x: 4,
+    y: 3,
+    zone: "industrial",
+    definitionId: "industrial_workshop",
+    status: "occupied",
+    constructionStartedTick: 0,
+    completionTick: 0,
+  };
+  const step = (tick: number, supportive: boolean) =>
+    scheduler.tick({
+      tick,
+      buildings: [building],
+      population: supportive ? 100 : 0,
+      graph: core.transportationGraph,
+      pathfinding: core.pathfinding,
+      roadTravelTime: () => 1,
+      width: 12,
+      height: 8,
+      taxRate: supportive ? 0.08 : 0.25,
+      utilityRatio: supportive ? 1 : 0,
+      personAccessibility: supportive ? 1 : 0,
+      localDemand: supportive ? 1 : 0,
+      serviceRatio: 1,
+    });
+  const cycle = ECONOMY_CADENCE.lifecycle;
+  step(cycle, false);
+  const applicant = scheduler.getFirmAtBuilding(building.id);
+  assert.ok(applicant);
+  assert.equal(applicant.status, "forming");
+  assert.equal(core.firmAccounts.view(applicant), undefined);
+  step(cycle * 2, true);
+  const opened = scheduler.getFirmAtBuilding(building.id);
+  assert.ok(opened);
+  assert.equal(opened.id, applicant.id);
+  assert.equal(opened.status, "operating");
+  assert.equal(scheduler.snapshot(cycle * 2).businessFormations, 1);
+  const openingAccount = core.firmAccounts.view(opened);
+  assert.ok(openingAccount);
+  assert.equal(
+    openingAccount.cycles,
+    0,
+    "no business bill may post before the first operating cycle",
+  );
+  assert.equal(openingAccount.debt, 0);
+  assert.equal(openingAccount.cash, 0);
+  step(cycle * 3, true);
+  assert.equal(
+    core.firmAccounts.view(opened)?.cycles,
+    1,
+    "normal billing resumes on the first settlement after opening",
+  );
+  assert.equal(core.firmAccounts.ledgerTotalCents(), 0);
+});
+
+test("ECO-03 insolvent tenant releases jobs, keeps the premises eligible to re-let after a hold, and replays through save", () => {
+  const core = buildBoundaryConnectedMixedUseCity();
+  core.step(1200);
+  const tenant = core.economyDomain.firms
+    .list()
+    .find(
+      (f) =>
+        (f.status === "operating" || f.status === "distressed") &&
+        f.filledJobs > 0,
+    );
+  assert.ok(tenant, "fixture has an operating employer with real filled jobs");
+  const building = core.buildings.getById(tenant.buildingId);
+  assert.ok(building);
+  const pre = core.economyDomain.snapshotState();
+  const failure: FirmCycleFinancials = {
+    revenue: 0,
+    inputCost: 80_000,
+    wageCost: 0,
+    utilityCost: 0,
+    taxCost: 0,
+    logisticsCost: 0,
+    shortagePenalty: 0,
+    operatingMargin: -80_000,
+  };
+  core.economyDomain.restoreState({
+    ...pre,
+    financials: pre.financials.map((row) =>
+      row.firmId === tenant.id ? { firmId: tenant.id, values: failure } : row,
+    ),
+  });
+  core.step(50);
+  const closeTick = core.clock.tick;
+  const closed = core.economyDomain.firms.get(tenant.id);
+  assert.ok(closed);
+  assert.equal(closed.status, "closed");
+  assert.equal(closed.closureTick, closeTick);
+  assert.equal(
+    closed.filledJobs,
+    0,
+    "terminal records cannot claim active staff",
+  );
+  assert.equal(
+    closed.vacancies,
+    0,
+    "terminal records cannot offer active jobs",
+  );
+  assert.match(closed.distressReason ?? "", /^insolvent:/);
+  assert.equal(core.firmAccounts.view(closed), undefined);
+  assert.equal(core.firmAccounts.ledgerTotalCents(), 0);
+  assert.ok(core.firmAccounts.ledger().writtenOff > 0);
+  assert.equal(
+    core.buildings.getById(building.id)?.status,
+    "occupied",
+    "physical building remains intact",
+  );
+  assert.equal(core.economyDomain.getFirmAtBuilding(building.id), undefined);
+  const summary = core.economyDomain.snapshot(closeTick);
+  assert.ok(summary.businessTurnover);
+  assert.ok(summary.businessTurnover.heldPremises > 0);
+  assert.equal(summary.businessTurnover.nextApplicationTick, closeTick + 500);
+  const panel = new EconomyPanel().render(
+    summary,
+    core.firmAccounts,
+    null,
+    core.economyDomain.firms.list(),
+  );
+  assert.ok(panel.includes("Business entry holds"));
+  assert.ok(panel.includes("earliest new application"));
+  assert.ok(panel.includes("Credit limit exceeded"));
+  assert.ok(panel.includes(String(closeTick + 500)));
+
+  assert.ok(
+    core.economyDomain.freightDemand
+      .listOrders()
+      .every(
+        (order) =>
+          (order.destinationId !== tenant.id &&
+            order.originFirmId !== tenant.id) ||
+          order.status === "cancelled" ||
+          order.status === "delivered",
+      ),
+  );
+  assert.ok(
+    core.economyDomain.freightVehicles
+      .listVehicles()
+      .every(
+        (vehicle) =>
+          vehicle.shipment.originId !== tenant.id &&
+          vehicle.shipment.destinationId !== tenant.id,
+      ),
+  );
+  assert.ok(
+    core.economyDomain.inventories
+      .snapshotState()
+      .records.every((row) => row.firmId !== tenant.id),
+  );
+  const state = serializeCore(core);
+  const restored = hydrateCore(structuredClone(state));
+  assert.deepEqual(serializeCore(restored), state);
+  assert.deepEqual(
+    restored.economyDomain.snapshot(closeTick).businessTurnover,
+    summary.businessTurnover,
+  );
+
+  const demolished = hydrateCore(structuredClone(state));
+  assert.ok(demolished.bulldozeAt(building.x, building.y).ok);
+  assert.equal(
+    demolished.economyDomain.snapshot(closeTick).businessTurnover?.heldPremises,
+    summary.businessTurnover.heldPremises - 1,
+  );
+  assert.equal(
+    demolished.economyDomain.snapshot(closeTick).businessClosures,
+    summary.businessClosures,
+  );
+  for (const instance of [core, restored]) {
+    instance.step(499);
+    assert.equal(
+      instance.economyDomain.getFirmAtBuilding(building.id),
+      undefined,
+    );
+    assert.ok(
+      instance.economyDomain.snapshot(instance.clock.tick).businessTurnover
+        ?.heldPremises,
+    );
+    instance.step(1);
+    const successor = instance.economyDomain.getFirmAtBuilding(building.id);
+    assert.ok(
+      successor,
+      "a new application reaches the normal formation gate on the exact end boundary",
+    );
+    assert.notEqual(successor.id, tenant.id);
+    assert.equal(successor.formationTick, closeTick + 500);
+    assert.equal(instance.firmAccounts.ledgerTotalCents(), 0);
+    assert.deepEqual(instance.economyDomain.firms.get(tenant.id), closed);
+  }
+  assert.deepEqual(serializeCore(restored), serializeCore(core));
+});
+
+test("ECO-03 economy invariant rejects jobs on a freshly closed establishment and preserves historical records", () => {
+  const prior: Firm = {
+    id: "firm:archived",
+    buildingId: "building:archived",
+    archetype: "light_manufacturing",
+    zone: "industrial",
+    status: "closed",
+    jobCapacity: 14,
+    filledJobs: 1,
+    vacancies: 2,
+    productivity: 1,
+    cashHealth: 0,
+    consecutiveLossCycles: 4,
+    consecutiveRecoveryCycles: 0,
+    formationTick: 250,
+    closureTick: 1250,
+    lastOperatingMargin: -100,
+    distressReason: "sustained negative operating health",
+  };
+  const input = {
+    tick: 1250,
+    firms: [prior],
+    accounts: new FirmAccountsSystem().snapshot(),
+    labor: null,
+  };
+  assert.throws(
+    () => validateEconomyAccounts(input),
+    /newly closed firm .* retains jobs or vacancies/,
+  );
+  assert.doesNotThrow(() =>
+    validateEconomyAccounts({
+      ...input,
+      firms: [{ ...prior, filledJobs: 0, vacancies: 0 }],
+    }),
+  );
+  assert.doesNotThrow(() => validateEconomyAccounts({ ...input, tick: 1500 }));
+});
+
+test("ECO-03 economic exit returns in-flight stock to a surviving local supplier without posting a sale", () => {
+  const core = new SimulationCore({
+    terrain: flat(12, 8),
+    seed: 77,
+    startingFunds: 100_000,
+  });
+  core.buildRoad(
+    Array.from({ length: 12 }, (_, x) => ({ x, y: 4 })),
+    "collector",
+  );
+  const graph = core.transportationGraph;
+  graph.rebuildIfNeeded(core.roads);
+  const sourceNode = graph.findNodeAt(2, 4);
+  const destinationNode = graph.findNodeAt(10, 4);
+  assert.ok(sourceNode && destinationNode);
+  const route = core.pathfinding.findRoute(
+    graph,
+    sourceNode.id,
+    destinationNode.id,
+    { costKey: "freight-test" },
+  );
+  assert.ok(route && route.edgeIds.length >= 2);
+  const scheduler = core.economyDomain;
+  const site: Building = {
+    id: "building:source",
+    lotId: "source",
+    x: 2,
+    y: 3,
+    zone: "commercial",
+    definitionId: "commercial_shop",
+    status: "occupied",
+    constructionStartedTick: 0,
+    completionTick: 0,
+  };
+  const buyerSite: Building = {
+    ...site,
+    id: "building:buyer",
+    lotId: "buyer",
+    x: 10,
+  };
+  const seller: Firm = {
+    id: "firm:1",
+    buildingId: site.id,
+    zone: "commercial",
+    archetype: "wholesale_logistics",
+    status: "operating",
+    jobCapacity: 8,
+    filledJobs: 2,
+    vacancies: 6,
+    productivity: 1,
+    cashHealth: 0.6,
+    consecutiveLossCycles: 0,
+    consecutiveRecoveryCycles: 0,
+    formationTick: 0,
+    lastOperatingMargin: 0,
+  };
+  const buyer: Firm = {
+    ...seller,
+    id: "firm:2",
+    buildingId: buyerSite.id,
+    archetype: "retail_local",
+  };
+  scheduler.firms.restoreState({ firms: [seller, buyer], nextId: 3 });
+  scheduler.inventories.syncFirm(seller);
+  scheduler.inventories.syncFirm(buyer);
+  scheduler.inventories.seed(seller.id, "consumer_goods", 21);
+  const order = scheduler.freightDemand.createReplenishmentOrders(
+    [buyer],
+    scheduler.inventories,
+    100,
+  )[0];
+  assert.ok(order);
+  const shipmentId = "shipment:1";
+  scheduler.inventories.dispatchCargo(
+    seller.id,
+    order.commodity,
+    order.quantity,
+    shipmentId,
+  );
+  scheduler.freightVehicles.dispatch(
+    {
+      id: shipmentId,
+      orderId: order.id,
+      commodity: order.commodity,
+      quantity: order.quantity,
+      vehicleWeight: 2,
+      originKind: "firm",
+      originId: seller.id,
+      originNodeId: sourceNode.id,
+      destinationKind: "firm",
+      destinationId: buyer.id,
+      destinationNodeId: destinationNode.id,
+      createdTick: 100,
+      generalizedCost: route.totalCost,
+    },
+    route,
+    100,
+  );
+  scheduler.freightDemand.markDispatched(order.id, shipmentId);
+  assert.equal(
+    scheduler.inventories.get(seller.id, "consumer_goods").onHand,
+    1,
+  );
+  core.firmAccounts.open(seller);
+  core.firmAccounts.open(buyer);
+  const state = scheduler.snapshotState();
+  scheduler.restoreState({
+    ...state,
+    financials: [
+      {
+        firmId: buyer.id,
+        values: {
+          revenue: 0,
+          inputCost: 8_000,
+          wageCost: 0,
+          utilityCost: 0,
+          taxCost: 0,
+          logisticsCost: 0,
+          shortagePenalty: 0,
+          operatingMargin: -8_000,
+        },
+      },
+    ],
+  });
+  scheduler.tick({
+    tick: ECONOMY_CADENCE.lifecycle,
+    buildings: [site, buyerSite],
+    population: 100,
+    graph,
+    pathfinding: core.pathfinding,
+    roadTravelTime: () => 4,
+    width: 12,
+    height: 8,
+    taxRate: 0.08,
+    utilityRatio: 1,
+    personAccessibility: 1,
+    localDemand: 1,
+    serviceRatio: 1,
+  });
+  assert.equal(scheduler.firms.get(buyer.id)?.status, "closed");
+  assert.equal(scheduler.firms.get(seller.id)?.status, "operating");
+  assert.equal(scheduler.freightDemand.getOrder(order.id)?.status, "cancelled");
+  assert.equal(scheduler.freightVehicles.activeCount(), 0);
+  assert.equal(scheduler.inventories.getCargo(shipmentId), undefined);
+  assert.equal(
+    scheduler.inventories.get(seller.id, "consumer_goods").onHand,
+    21,
+  );
+  assert.equal(core.firmAccounts.view(seller)?.cumulativeRevenue, 0);
+  assert.equal(scheduler.getFirmFinancials(seller.id).revenue, 0);
+  assert.equal(core.firmAccounts.ledgerTotalCents(), 0);
+});

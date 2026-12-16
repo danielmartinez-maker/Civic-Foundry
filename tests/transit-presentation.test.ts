@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 import { collectHudMetrics } from '../src/ui/Hud.ts';
-import { inspectCell, inspectTransitLine, inspectTransitVehicle } from '../src/ui/Inspector.ts';
+import { inspectCell, inspectStopJourney, inspectTransitLine, inspectTransitVehicle } from '../src/ui/Inspector.ts';
 import { ToolController } from '../src/ui/ToolController.ts';
 import { TransitPanelController, collectTransitPanelState } from '../src/ui/TransitPanel.ts';
 import { mapTransitOverlay, type TransitOverlayMode } from '../src/rendering/TransitOverlayLayer.ts';
@@ -157,6 +157,16 @@ test('5R depot inspector and panel expose fleet, timetable, and shortfall state'
   assert.ok(inspection.lines.includes(`Maintenance bays: ${view.inMaintenance}/${view.maintenanceBays} busy`), 'depot inspector shows maintenance bays');
   assert.ok(inspection.lines.some((line) => line.startsWith('Mean fleet condition: ')), 'depot inspector shows mean fleet condition');
   assert.ok(inspection.lines.includes('Lines served: Crosstown'), 'depot inspector names the lines its units serve');
+  const beforeInspection = serializeCore(core);
+  const lineInspection = inspectTransitLine(core, lineId);
+  assert.ok(inspection.lines.includes('Line dispatch (all depots and contract units)'));
+  for (const prefix of ['Next scheduled dispatch:', 'Waiting slots:', 'Dispatch now:']) {
+    const line = lineInspection.lines.find(row => row.startsWith(prefix));
+    assert.ok(line);
+    assert.ok(inspection.lines.includes(line), `the depot displays the same ${prefix} as the line inspector`);
+  }
+  assert.deepEqual(serializeCore(core), beforeInspection);
+
 
   const state = collectTransitPanelState(core);
   const line = state.lines[0];
@@ -226,4 +236,101 @@ test('Stop access does not invent connectors for an unprojected stop or read ope
   assert.equal(stop?.label, 'No road link');
   assert.match(view.legend, /8 walking ticks/);
   assert.match(view.legend, /does not indicate line service or step-free access/);
+});
+
+test('MOB-06: line inspection shows timetable readiness without changing the live save', () => {
+  const { core, lineId } = transitCore();
+  const initial = serializeCore(core);
+  const first = inspectTransitLine(core, lineId);
+  assert.ok(first.lines.includes('Next scheduled dispatch: tick 1'));
+  assert.ok(first.lines.some(line => line.includes('No dispatch-ready unit')));
+  assert.deepEqual(serializeCore(core), initial);
+  core.step(31);
+  const before = serializeCore(core);
+  const current = inspectTransitLine(core, lineId);
+  assert.ok(current.lines.includes('Next scheduled dispatch: tick 61'));
+  assert.ok(current.lines.includes('Waiting slots: 1 · oldest due at tick 31'));
+  assert.ok(current.lines.some(line => line.includes('Fleet limit reached')));
+  assert.deepEqual(serializeCore(core), before);
+  assert.equal(core.transit.setEnabled(lineId, false), false);
+  assert.ok(inspectTransitLine(core, lineId).lines.includes('Timetable: paused'));
+});
+
+test('MOB-06: reload during a connection retains window and fare conservation', () => {
+  const { core, lineId: receiver, stopA, stopB } = transitCore();
+  const hub = core.transit.placeStop('surface_stop', 9, 4, core.treasury).id;
+  assert.ok(hub);
+  const feeder = core.transit.createLine('bus', 'Feeder');
+  assert.ok(core.transit.setLineStops(receiver, [stopB, hub]).ok);
+  assert.ok(core.transit.setLineStops(feeder, [stopA, hub]).ok);
+  core.transit.setHeadway(receiver, 600);
+  core.transit.setHeadway(feeder, 600);
+  core.mobility.operations.setFleetLimit(feeder, 1);
+  core.transit.setFare(receiver, 4);
+  core.transit.setFare(feeder, 2);
+  assert.ok(core.mobility.passengers.enqueue(stopA, feeder, 'forward', {
+    id: 'save-mid-dwell-3', personTripId: 'save-mid-dwell', travelerWeight: 3,
+    lineId: feeder, directionKey: 'forward', boardingStopId: stopA, alightingStopId: hub,
+    destinationRoadNodeId: 'n:15,5', enqueuedTick: 0,
+    transferLegs: [{ lineId: receiver, directionKey: 'reverse', boardingStopId: hub, alightingStopId: stopB }],
+  }));
+  core.step(6);
+  core.transit.setEnabled(feeder, true);
+  for (let ticks = 0; ticks < 120 && !core.mobility.vehicles.listVehicles().some(v =>
+    v.lineId === receiver && v.directionKey === 'reverse' && v.state === 'dwell' && v.stopServiced,
+  ); ticks++) core.step(1);
+  const atHub = core.mobility.vehicles.listVehicles().find(v =>
+    v.lineId === receiver && v.directionKey === 'reverse' && v.state === 'dwell' && v.stopServiced,
+  );
+  assert.ok(atHub);
+  assert.equal(atHub.onboard.length, 0, 'receiver has opened before feeder arrives');
+  assert.ok(core.mobility.vehicles.listVehicles().some(v =>
+    v.lineId === feeder && v.onboard.some(cohort => cohort.id === 'save-mid-dwell-3'),
+  ));
+  const save = serializeCore(core);
+  const restored = hydrateCore(structuredClone(save));
+  assert.deepEqual(serializeCore(restored), save);
+  for (let i = 0; i < 100; i++) {
+    core.step(1);
+    restored.step(1);
+  }
+  assert.equal(core.mobility.operations.peekLine(receiver).completedPassengerWeight, 3);
+  assert.equal(core.mobility.operations.peekLine(receiver).fareRevenue, 12);
+  assert.equal(core.mobility.operations.peekLine(feeder).fareRevenue, 6);
+  assert.deepEqual(serializeCore(restored), serializeCore(core));
+});
+
+test('MOB-06: a stop shows only serviced vehicles with boarding open, labeled by direction and close time', () => {
+  const { core, lineId, stopA } = transitCore();
+  const stop = core.transit.getStop(stopA);
+  assert.ok(stop);
+  core.step(1);
+  const atStop = core.mobility.vehicles.listVehicles().find(v =>
+    v.lineId === lineId && v.directionKey === 'forward' && v.state === 'dwell' && v.stopServiced,
+  );
+  assert.ok(atStop);
+  assert.ok(inspectCell(core, stop.x, stop.y).lines.includes(
+    `Boarding: Crosstown · forward · closes in ${atStop.dwellRemainingTicks + 1} ticks`,
+  ));
+  core.step(atStop.dwellRemainingTicks + 1);
+  assert.ok(inspectCell(core, stop.x, stop.y).lines.includes('Boarding: no doors open'));
+});
+
+test("stop journey inspector reports operating assumptions and never changes the save or tick continuation", () => {
+  const { core, lineId, stopA, stopB } = transitCore();
+  const before = serializeCore(core);
+  const quote = inspectStopJourney(core, stopA, stopB);
+  assert.match(quote.join(" "), /Crosstown/);
+  assert.match(quote.join(" "), /\$1\.75/);
+  assert.match(quote.join(" "), /15 ticks waiting/);
+  assert.match(quote.join(" "), /0 transfers/);
+  assert.match(quote.join(" "), /not a live arrival/);
+  assert.deepEqual(serializeCore(core), before);
+  const control = hydrateCore(structuredClone(before));
+  assert.deepEqual(inspectStopJourney(control, stopA, stopB), quote);
+  core.step(5);
+  control.step(5);
+  assert.deepEqual(serializeCore(core), serializeCore(control));
+  core.transit.setEnabled(lineId, false);
+  assert.match(inspectStopJourney(core, stopA, stopB).join(" "), /No route/);
 });

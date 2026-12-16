@@ -289,3 +289,16 @@ test("urban fabric overlay pass draws canonical cadastre and selected zoning env
     "zoning envelope should label legal height",
   );
 });
+
+test("parcel inspector shows derived parking required provided and shortfall", () => {
+  const core = coreFixture();
+  const parcel = core.cadastre.listParcels()[0]!;
+  const html = new ParcelInspector().render(parcel.id, core);
+  // R2 on the 400 m2 parcel: max GFA 352 m2 at 1 space/100 m2 -> 4 required;
+  // uncovered area at max footprint provides 8 surface spaces plus 3 curb
+  // spaces from the 20 m frontage, so no shortfall.
+  assert.match(html, /Parking required \(max envelope\)<\/dt><dd>4 spaces/);
+  assert.match(html, /Parking provided \(max footprint\)<\/dt><dd>11 spaces/);
+  assert.match(html, /Parking provided \(curb frontage\)<\/dt><dd>3 spaces/);
+  assert.match(html, /Parking shortfall \(max envelope\)<\/dt><dd>0 spaces/);
+});

@@ -3,6 +3,8 @@ import type { Parcel } from '../../world/cadastre/CadastralTypes.ts';
 import { LegacyCadastreRebuildService } from '../land/LegacyCadastreRebuildService.ts';
 import type { CellCoord, ZoneType } from './types.ts';
 import type { RoadType } from '../../data/roads.ts';
+import { SERVICE_DEFINITIONS } from '../../data/services.ts';
+import type { ServiceRenewalAssessment, ServiceRenewalAsset } from '../services/ServiceFacilitySystem.ts';
 import { HOUSEHOLD_RULES, LIFE_CYCLE_RULES, REAL_ESTATE_RULES } from '../../data/economy.ts';
 import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from '../../data/utilities.ts';
 import {
@@ -30,6 +32,16 @@ import { validateHouseholdsAgainstHousing } from '../population/PopulationSystem
 
 export { withSimulationCoreHydrationOverride } from './SimulationCoreBase.ts';
 export type { SimulationCoreOptions } from './SimulationCoreBase.ts';
+
+export type ServiceRenewalQuote = ServiceRenewalAssessment & Readonly<{ affordable: boolean }>;
+type ServiceRenewalResult =
+  | Readonly<{ ok: true; cost: number; reason?: never }>
+  | Readonly<{ ok: false; cost: number; reason: 'asset unavailable' | 'renewal not needed' | 'quote changed' | 'insufficient funds' }>;
+
+function sameServiceRenewalImpact(a: ServiceRenewalQuote['before'], b: ServiceRenewalQuote['before']): boolean {
+  return a.effectiveCapacity === b.effectiveCapacity && a.vehiclesInService === b.vehiclesInService && a.recoveryTicks === b.recoveryTicks;
+}
+
 
 const rebuildServices = new WeakMap<SimulationCoreBase, LegacyCadastreRebuildService>();
 
@@ -289,6 +301,48 @@ export class SimulationCore extends SimulationCoreBase {
     } catch (error) {
       restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
       if (error instanceof ProtectedCanonicalParcelMutationError) return { painted: 0 };
+      throw error;
+    }
+  }
+
+  override resurfaceRoadAt(x: number, y: number): { ok: boolean; cost: number; reason?: string } {
+    const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
+    try {
+      return super.resurfaceRoadAt(x, y);
+    } catch (error) {
+      restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
+      throw error;
+    }
+  }
+
+  facilityRenewalQuote(facilityId: string, asset: ServiceRenewalAsset): ServiceRenewalQuote | null {
+    const assessment = this.civicInstitutions.assessRenewal(facilityId, asset);
+    return assessment && Object.freeze({...assessment, affordable: this.treasury.balance >= assessment.cost});
+  }
+
+  /** Synchronous typed player command: authorize the inspected quote, then debit and renew atomically. */
+  renewServiceFacilityAsset(expected: ServiceRenewalQuote): ServiceRenewalResult {
+    const quote = this.facilityRenewalQuote(expected.facilityId, expected.asset);
+    const facility = this.services.getFacility(expected.facilityId);
+    if (!quote || !facility) return {ok: false, cost: 0, reason: 'asset unavailable'};
+    if (!quote.eligible) return {ok: false, cost: 0, reason: 'renewal not needed'};
+    if (quote.condition !== expected.condition ||
+        quote.cost !== expected.cost ||
+        !sameServiceRenewalImpact(quote.before, expected.before) ||
+        !sameServiceRenewalImpact(quote.after, expected.after)) {
+      return {ok: false, cost: quote.cost, reason: 'quote changed'};
+    }
+    if (!quote.affordable) return {ok: false, cost: quote.cost, reason: 'insufficient funds'};
+    const label = SERVICE_DEFINITIONS[facility.type].label;
+    const reason = quote.asset === 'building' ? `Overhaul ${label} building` : `Replace ${label} fleet`;
+    const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
+    try {
+      if (!this.treasury.tryDebit(quote.cost, reason)) return {ok: false, cost: quote.cost, reason: 'insufficient funds'};
+      this.civicInstitutions.renewAsset(facility.id, quote.asset);
+      if (quote.asset === 'fleet') this.serviceVehicles.syncFacilityAvailability(facility.id, this.services);
+      return {ok: true, cost: quote.cost};
+    } catch (error) {
+      restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
       throw error;
     }
   }

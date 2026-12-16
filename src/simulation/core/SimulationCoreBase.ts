@@ -4,6 +4,7 @@ import { RandomStreamRegistry } from "../kernel/RandomStreamRegistry.ts";
 import type { DevelopmentFeasibilitySystem } from "../development/DevelopmentFeasibilitySystem.ts";
 import type {
   DevelopmentAward,
+  DeveloperCommitment,
   DevelopmentFeasibilityResult,
   PhysicalDevelopmentContext,
   PhysicalDevelopmentFeasibilityResult,
@@ -96,6 +97,8 @@ import type {
 import type {
   FloodEventResolvedPayload,
   FloodEventStartedPayload,
+  LocalHeatExposure,
+  SeasonalWeather,
   WorldGeneratedPayload,
   WorldMigratedTo1RPayload,
 } from "../../world/foundation/WorldFoundationTypes.ts";
@@ -106,6 +109,7 @@ import {
   crashServiceSeverity,
   crashSeverityForIncident,
   deriveParkingFacilities,
+  transportationWeatherWetness,
   validateTransportation3R,
   type CurbRegulation,
   type ParkingFacility,
@@ -113,7 +117,10 @@ import {
 } from "../transportation/TransportNetworkStore.ts";
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
-import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
+import {
+  definitionForBuilding,
+  type Building,
+} from "../buildings/BuildingSystem.ts";
 import {
   WastewaterSystem,
   WaterSupplySystem,
@@ -502,7 +509,7 @@ export class SimulationCore extends LegacySimulationCore {
     // in the same tick — before the next registry posting pass and before any save can
     // be taken — instead of lingering with frozen balances until the next pass. Award
     // ids settle in sorted order, so several releases in one tick are deterministic.
-    this.developerMarket.onCommitmentsRemoved((awardIds) => {
+    this.developerMarket.onCommitmentsRemoved((awardIds, cancellation) => {
       for (const awardId of [...new Set(awardIds)].sort((a, b) =>
         a.localeCompare(b),
       ))
@@ -510,6 +517,7 @@ export class SimulationCore extends LegacySimulationCore {
           awardId,
           this.clock.tick,
           this.realEstate,
+          cancellation?.incompleteConstruction,
         );
       this.planning.reconcile(
         new Set(
@@ -696,6 +704,41 @@ export class SimulationCore extends LegacySimulationCore {
     }
   }
 
+  seasonalWeather(tick = this.clock.tick): SeasonalWeather {
+    return this.world.seasonalWeather(
+      tick,
+      transportationWeatherWetness(this.seed, tick),
+    );
+  }
+
+  heatExposureAt(
+    x: number,
+    y: number,
+    tick = this.clock.tick,
+  ): LocalHeatExposure | null {
+    if (!this.world.terrain.inBounds(x, y)) return null;
+    return this.localHeatProbe(this.buildings.occupied(), tick)(x, y);
+  }
+
+  protected override coolingTemperaturesForUtilityPass(
+    occupied: readonly Building[],
+  ): ((x: number, y: number) => number | undefined) | undefined {
+    if (occupied.length === 0) return undefined;
+    const probe = this.localHeatProbe(occupied, this.clock.tick);
+    return (x, y) => probe(x, y)?.airTemperatureC;
+  }
+
+  private localHeatProbe(occupied: readonly Building[], tick: number) {
+    const weather = this.seasonalWeather(tick);
+    // One index per pass, not a building-store scan for each neighbor of each building.
+    const width = this.world.terrain.width;
+    const pavedLots = new Set(occupied.map(({ x, y }) => y * width + x));
+    const isDeveloped = (x: number, y: number) =>
+      pavedLots.has(y * width + x) || this.roads.has(x, y);
+    return (x: number, y: number) =>
+      this.world.heatExposureAt(x, y, weather, isDeveloped);
+  }
+
   override buildRoad(cells: readonly CellCoord[], type: RoadType) {
     const result = super.buildRoad(cells, type);
     if (result.ok) {
@@ -749,6 +792,9 @@ export class SimulationCore extends LegacySimulationCore {
     // commitment keyed by the canonical building id, so the live core cancels it by its
     // own building id below, settling its finance project in the same call.
     const commitment = this.commitmentAt(x, y);
+    const incompleteConstruction =
+      commitment !== undefined &&
+      this.buildings.getAt(x, y)?.status === "construction";
     const result = super.bulldozeAt(x, y);
     // A removed road settles any crash response anchored on it in this same
     // call — refresh, cancel, recall, resolve — so a save taken between
@@ -761,7 +807,9 @@ export class SimulationCore extends LegacySimulationCore {
     if (result.ok && (result.kind === "road" || result.kind === "zone"))
       this.rebuildCadastreFromLegacyState();
     if (result.ok && result.kind === "building" && commitment)
-      this.developerMarket.cancelProject(commitment.buildingId, 0.5);
+      this.developerMarket.cancelProject(commitment.buildingId, 0.5, {
+        incompleteConstruction,
+      });
     // Bulldozing a residential building displaced its residents from housing in
     // the same call; households must leave with them now, not on the next tick,
     // or a save taken between ticks holds cohorts for a building housing no
@@ -794,11 +842,13 @@ export class SimulationCore extends LegacySimulationCore {
       ),
     );
     this.advanceParking();
-    const generatedCrashes = this.transportation3R.generateCrashes({
+    const roadLoads = {
       seed: this.seed,
       tick: this.clock.tick,
       edgeMetrics: this.traffic.edgeMetrics,
-    });
+    };
+    this.transportation3R.advancePavement(roadLoads);
+    const generatedCrashes = this.transportation3R.generateCrashes(roadLoads);
     // After generation, which advances and prunes crash records, so a job
     // whose crash was just pruned or whose roadway was demolished is
     // cancelled this tick rather than left travelling to a gone roadway.
@@ -882,6 +932,26 @@ export class SimulationCore extends LegacySimulationCore {
       );
     }
     return facilities;
+  }
+
+  /** Road maintenance quote from the currently connected segment condition book. */
+  pavementMaintenanceAt(x: number, y: number) {
+    return this.transportation3R.pavementAt(x, y);
+  }
+
+  resurfaceRoadAt(
+    x: number,
+    y: number,
+  ): { ok: boolean; cost: number; reason?: string } {
+    const quote = this.pavementMaintenanceAt(x, y);
+    if (!quote)
+      return { ok: false, cost: 0, reason: "no connected road links" };
+    if (quote.cost === 0)
+      return { ok: false, cost: 0, reason: "no resurfacing needed" };
+    if (!this.treasury.tryDebit(quote.cost, "road resurfacing"))
+      return { ok: false, cost: quote.cost, reason: "insufficient funds" };
+    this.transportation3R.resurfacePavementAt(x, y);
+    return { ok: true, cost: quote.cost };
   }
 
   /** Player control: stop or signal control at the road intersection on cell (x, y). */
@@ -2066,6 +2136,36 @@ export class SimulationCore extends LegacySimulationCore {
       : undefined;
   }
 
+  /**
+   * Resolve the operating calendar for a tracked award, using its legacy lot
+   * or the same primary lot that a canonical award uses to start construction.
+   */
+  developmentConstructionForCommitment(commitment: DeveloperCommitment) {
+    const legacy = this.buildings.getById(commitment.buildingId);
+    const parcel = legacy
+      ? undefined
+      : this.cadastre.getParcel(commitment.lotId);
+    const lot = parcel
+      ? this.compatibilityLotsForParcel(parcel, this.lots.list())[0]
+      : undefined;
+    const building =
+      legacy ?? (lot ? this.buildings.getAt(lot.x, lot.y) : undefined);
+    if (
+      !building ||
+      building.constructionStartedTick !== commitment.awardTick ||
+      building.developerId !== commitment.developerId ||
+      building.definitionId !== commitment.definitionId
+    )
+      return undefined;
+    return Object.freeze({
+      x: building.x,
+      y: building.y,
+      definitionId: building.definitionId,
+      completionTick: building.completionTick,
+      status: building.status,
+    });
+  }
+
   /** The planning approval behind a building under development. */
   developmentApprovalAt(x: number, y: number) {
     const commitment = this.commitmentAt(x, y);
@@ -2237,6 +2337,30 @@ export class SimulationCore extends LegacySimulationCore {
       }
     }
     return admitted;
+  }
+
+  protected override scheduleAdmittedDevelopment(
+    award: DevelopmentAward,
+    compatibilityAward: DevelopmentAward,
+  ): number {
+    const project = this.developmentFinance.project(award.awardId);
+    if (!project)
+      throw new Error(
+        `missing financing for admitted construction: ${award.awardId}`,
+      );
+    const { delayTicks, leaseUpTicks } = project.proForma;
+    if (delayTicks === 0) return compatibilityAward.completionTick;
+    // Canonical bids may finance a different square footage than the legacy
+    // operating prefab represents. Share the delay, not the two baselines.
+    const completionTick = compatibilityAward.completionTick + delayTicks;
+    this.developerMarket.deferCommitmentRelease(
+      award,
+      Math.max(
+        award.releaseTick,
+        Math.max(project.completionTick, completionTick) + leaseUpTicks,
+      ),
+    );
+    return completionTick;
   }
 
   protected override postedAskingRent(
@@ -2700,6 +2824,7 @@ export class SimulationCore extends LegacySimulationCore {
         building,
         parcel,
         typology,
+        envelope.frontageMeters,
       );
       const compliance = this.zoningCompliance.evaluate(projection, envelope);
       const preferredPrimary = primaryLotIdByParcel.get(parcel.id);

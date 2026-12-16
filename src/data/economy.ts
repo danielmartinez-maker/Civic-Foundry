@@ -31,6 +31,8 @@ export const LIFECYCLE = Object.freeze({
   lossCyclesToClose: 4,
   recoveryCyclesToOperate: 2,
   formationThreshold: 0.35,
+  /** Time a still-occupied building waits before another economic tenancy applies. */
+  relettingDelayTicks: ECONOMY_CADENCE.lifecycle * 2,
   healthMarginScale: 0.012,
 });
 

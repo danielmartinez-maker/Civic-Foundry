@@ -198,6 +198,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 
 ## Transit operations panel
 
+The MOB-06 tests in `tests/transit-vehicles.test.ts`, `tests/transit-integration.test.ts` and `tests/transit-presentation.test.ts` cover same-tick alighting/boarding with an earlier receiving vehicle ID, transfers before/at/after door closure, a 60-seat FIFO split, one charge per leg, replay, and save continuation across an open dwell. The depot and line dispatch views must agree about their booked slot and oldest pending slot; inspections do not alter saves. The stop only shows boarding windows from live, enabled vehicles with doors open. After building, `python tests/smoke/mob06_transfer_window_smoke.py` exercises the map and keyboard inspector paths in Chromium at 1600×1000 and 1024×650. Existing route repair, stop/line removal, early/late headway holding and full-vehicle conservation fixtures cover the adjacent failure paths.
+
 `tests/presentation-contract.test.ts` covers the read-only Transit Operations board in the Transit dock:
 
 - `collectTransitOperations` mirrors the authoritative getters: per line, mode/enabled/stops from the network, fleet in service/ready/maintenance and mean condition, dispatched/missed/failed runs and boardings and fare revenue/operating cost (with derived net) from operations, on-time share and bunching from the fleet view, and waiting weight grouped from the passenger-queue snapshot (the line's three busiest stops, ties by stop id);
@@ -421,7 +423,7 @@ Four existing live tests now allow for planning time before construction:
 - thin coverage is refused;
 - a developer short of the extra equity is refused;
 - a full lender sends later loans elsewhere, and no lender exceeds its exposure;
-- a boom escalates hard costs and stretches only the finance schedule — the pro forma's `scheduleTicks` is `constructionTicks + delayTicks` and the finance project's completion is the commitment's completion tick plus `delayTicks`, while physical completion stays at the award's completion tick — crews run out and later awards are deferred, and crews free up at the finance completion tick;
+- a boom escalates hard costs, stretches the pro forma's `scheduleTicks` by `delayTicks`, and keeps lender and prefab baselines distinct. Crews run out, later awards are deferred, and crews free up at the finance completion tick. The REA-01 integration fixture checks occupancy and availability, the delayed commitment release and ledger, cancellation between lender and occupancy dates, and continuation of both new and pre-existing schedules across save/load. The Phase 7 Chromium smoke checks the resulting dates and transition in the Housing board;
 - projects settle as completed or cancelled in the tick their commitment is released or cancelled, repaying exactly their posted balances;
 - forged books are rejected, including a snapshot whose overlapping projects exceed a contractor's crews at a start tick or whose summed loans exceed a lender's exposure limit, while disjoint projects admitted after earlier ones complete restore fine;
 - every live award has a pro forma, and the inspector and housing panel show the pipeline;
@@ -636,3 +638,7 @@ A tranche may be called green only after:
 5. platform-specific checks pass where they genuinely apply;
 6. documentation reflects current authority and commands;
 7. fresh exact-head CI evidence is read before claiming completion.
+
+### TRN-07 stop journey estimates
+
+The transit routing and presentation tests cover direct and two-line trips, a walking-only connection, missing endpoints, line disablement and road removal without waiting for a simulation tick. They also assert that requesting an estimate does not alter the save, active routing diagnostics, or the next five simulation ticks, and that a reloaded city can make the same estimate. The optional player-control smoke is `python3 tests/smoke/trn07_stop_journey_smoke.py` after `npm run build`; it exercises the actual map Inspector, keyboard submission and prompt route invalidation at two viewport sizes.

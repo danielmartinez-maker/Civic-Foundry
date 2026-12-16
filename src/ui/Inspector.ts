@@ -2,11 +2,13 @@ import { ARCHETYPES, DEVELOPMENT_FINANCE_RULES, OCCUPATION_LABELS, OWNER_KIND_LA
 import { HOUSEHOLD_TYPE_LABELS, ageYearsOf, householdSize } from '../simulation/population/PopulationSystem.ts';
 import type { HouseholdType } from '../data/economy.ts';
 import type { ProForma } from '../simulation/development/PropertyMarketSystem.ts';
-import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
+import type { ServiceRenewalQuote, SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { CurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
 import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from '../data/utilities.ts';
+import { buildingCoolingPowerDemand } from '../simulation/utilities/UtilitySystem.ts';
+import type { LocalHeatExposure } from '../world/foundation/WorldFoundationTypes.ts';
 import { SERVICE_DEFINITIONS } from '../data/services.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geometry.ts';
 import { ParcelInspector } from './ParcelInspector.ts';
@@ -28,7 +30,15 @@ function institutionLines(
   if (facility.department === 'healthcare') {
     const intake = core.civicInstitutions.intakeView(facility);
     const wait = Math.round(core.civicInstitutions.healthcareTotals().recentWaitTicks);
-    return [`Beds: ${intake.occupiedBeds} of ${intake.beds} staffed beds in use`, `Intake: ${intake.waitingPatients} waiting · typical wait ${wait} ticks`];
+    const nextCall = core.serviceDispatch.peekMedicalTriage(core.clock.tick);
+    return [
+      `Beds: ${intake.occupiedBeds} of ${intake.beds} staffed beds in use`,
+      `Intake: ${intake.waitingPatients} waiting · typical wait ${wait} ticks`,
+      ...(nextCall ? [
+        `Ambulance triage citywide: ${Math.round(nextCall.priority * 100)}/100 priority after ${nextCall.waitTicks} ticks waiting.`,
+        'Older calls gain priority. Dispatch still needs a free ambulance and a road route.',
+      ] : []),
+    ];
   }
   if (facility.department === 'garbage') {
     const waste = core.civicInstitutions.wasteView(facility);
@@ -71,7 +81,65 @@ export type Inspection = Readonly<{
   kind: 'road' | 'building' | 'utility' | 'service' | 'transit-stop' | 'transit-depot' | 'transit-line' | 'transit-vehicle' | 'terrain' | 'person';
   title: string;
   lines: readonly string[];
+  renewals?: readonly ServiceRenewalQuote[];
+  transitStopId?: string;
 }>;
+
+/** A network estimate for the selected pair, not a live departure promise. */
+export function inspectStopJourney(
+  core: SimulationCore,
+  originId: string,
+  destinationId: string,
+): readonly string[] {
+  if (
+    !core.transit.getStop(originId) ||
+    !core.transit.getStop(destinationId) ||
+    originId === destinationId
+  )
+    return ["Choose a different existing stop."];
+  const plan = core.mobility.previewStopJourney(
+    {
+      roadGraph: core.transportationGraph,
+      transit: core.transit,
+      tick: core.clock.tick,
+      costEpoch: core.transportation3R.dynamicRouting.costEpoch,
+      roadTravelTime: (edge) =>
+        core.transportation3R.incidentAdjustedEdgeCost(
+          edge,
+          core.traffic.getEdgeTravelTime(edge),
+        ),
+    },
+    originId,
+    destinationId,
+  );
+  if (!plan) return ["No route between these stops on the current network."];
+  if (plan.boardings === 0)
+    return [
+      `Walking connection only · ${plan.walkingTicks} ticks · no transit ride.`,
+    ];
+  const elapsed = plan.legs.reduce((sum, leg) => sum + leg.ticks, 0);
+  const location = (node: string): string => {
+    const stop = core.transit.getStop(node.slice("stop:".length));
+    return stop ? `(${stop.x}, ${stop.y})` : node;
+  };
+  const rows: string[] = [];
+  for (const leg of plan.legs) {
+    if (leg.kind === "board") {
+      const line = leg.lineId ? core.transit.getLine(leg.lineId) : undefined;
+      rows.push(
+        `Board ${line?.name ?? leg.lineId ?? "transit"} at ${location(leg.from)}`,
+      );
+    } else if (leg.kind === "alight") {
+      rows.push(`Get off at ${location(leg.to)}`);
+    }
+  }
+  return [
+    `Estimate: ${elapsed.toFixed(1)} ticks · ${Number(plan.expectedWaitTicks.toFixed(1))} ticks waiting · ${plan.inVehicleTicks.toFixed(1)} riding · ${plan.walkingTicks} walking`,
+    `Fare: $${plan.fare.toFixed(2)} · ${plan.transfers} ${plan.transfers === 1 ? "transfer" : "transfers"}`,
+    ...rows,
+    `Based on the network at tick ${core.clock.tick}, not a live arrival or capacity guarantee. Waits use half the scheduled headway.`,
+  ];
+}
 
 /** Personhood P1 person card: read-only derived person detail; unknown ids report instead of throwing. */
 export function inspectPerson(core: SimulationCore, personId: string): Inspection {
@@ -332,12 +400,48 @@ function developmentAppraisalLines(
   ];
 }
 
+const TRANSIT_DISPATCH_READINESS = Object.freeze({
+  paused: 'Line paused',
+  limit: 'Fleet limit reached',
+  ready: 'Ready for the next slot',
+  maintenance: 'No ready units; maintenance or a bay wait',
+  'in-service': 'No ready units; assigned vehicles are in service',
+  'waiting-on-unit': 'No dispatch-ready unit',
+});
+
+function transitTimetableLines(
+  core: SimulationCore,
+  line: NonNullable<ReturnType<SimulationCore['transit']['getLine']>>,
+): readonly string[] {
+  const view = core.mobility.operations.peekDispatch(line, core.mobility.vehicles);
+  if (view.nextSlotTick === null) return ['Timetable: paused'];
+  return [
+    `Next scheduled dispatch: tick ${view.nextSlotTick}`,
+    `Waiting slots: ${view.pendingSlots}${view.oldestPendingTick !== null ? ` · oldest due at tick ${view.oldestPendingTick}` : ''}`,
+    `Dispatch now: ${TRANSIT_DISPATCH_READINESS[view.readiness]} · ${view.dispatchableUnits} dispatch-ready`,
+  ];
+}
+
+function localHeatLines(heat: LocalHeatExposure | null): string[] {
+  if (!heat) return [];
+  const offset = heat.landCoverOffsetC >= 0 ? "+" : "";
+  return [
+    `Season: ${heat.weather.season} · Regional air: ${heat.weather.referenceTemperatureC.toFixed(1)} °C · Surface wetness: ${Math.round(heat.weather.wetness * 100)}%`,
+    `Local air: ${heat.airTemperatureC.toFixed(1)} °C · Land cover: ${offset}${heat.landCoverOffsetC.toFixed(1)} °C · Developed: ${Math.round(heat.developedFraction * 100)}%`,
+  ];
+}
+
 export function inspectCell(core: SimulationCore, x: number, y: number): Inspection {
   const depot = core.transitFleet.getDepotAt(x, y);
   const depotView = depot ? core.transitFleet.depotView(depot.id) : undefined;
   if (depotView) {
     const units = core.transitFleet.listUnits().filter((unit) => unit.depotId === depotView.id);
-    const lineNames = [...new Set(units.map((unit) => core.transit.getLine(unit.lineId)?.name ?? unit.lineId))].sort();
+    const lineIds = [...new Set(units.map(unit => unit.lineId))].sort();
+    const lineNames = [...new Set(lineIds.map(lineId => core.transit.getLine(lineId)?.name ?? lineId))].sort();
+    const dispatchLines = lineIds.flatMap(lineId => {
+      const line = core.transit.getLine(lineId);
+      return line ? [`${line.name}:`, ...transitTimetableLines(core, line)] : [];
+    });
     return {
       kind: 'transit-depot',
       title: depotView.label,
@@ -348,6 +452,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Maintenance bays: ${depotView.inMaintenance}/${depotView.maintenanceBays} busy${depotView.awaitingBay > 0 ? ` · ${depotView.awaitingBay} waiting for a bay` : ''}`,
         `Mean fleet condition: ${units.length > 0 ? Math.round(units.reduce((sum, unit) => sum + unit.condition, 0) / units.length) : 100}%`,
         `Lines served: ${lineNames.length > 0 ? lineNames.join(', ') : 'none yet'}`,
+        ...(dispatchLines.length > 0 ? ['Line dispatch (all depots and contract units)', ...dispatchLines] : []),
       ],
     };
   }
@@ -362,10 +467,18 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
       const line = core.transit.getLine(vehicle.lineId);
       return line?.stopIds[vehicle.stopIndex] === transitStop.id;
     });
+    const boarding = nearbyVehicles.flatMap(vehicle => {
+      if (vehicle.state !== 'dwell' || !vehicle.stopServiced) return [];
+      const line = core.transit.getLine(vehicle.lineId);
+      if (!line?.enabled) return [];
+      const closeTicks = Math.ceil(vehicle.dwellRemainingTicks) + 1;
+      return [{ id: vehicle.id, closeTicks, label: `Boarding: ${line.name} · ${vehicle.directionKey} · closes in ${closeTicks} ${closeTicks === 1 ? 'tick' : 'ticks'}` }];
+    }).sort((a, b) => a.closeTicks - b.closeTicks || a.id.localeCompare(b.id));
     const onboard = nearbyVehicles.reduce((sum, vehicle) => sum + vehicle.onboard.reduce((inner, cohort) => inner + cohort.travelerWeight, 0), 0);
     const capacity = nearbyVehicles.reduce((sum, vehicle) => sum + vehicle.capacity, 0);
     return {
       kind: 'transit-stop',
+      transitStopId: transitStop.id,
       title: transitStop.type === 'metro_station' ? 'Metro station' : 'Transit stop',
       lines: [
         `ID: ${transitStop.id}`,
@@ -374,6 +487,8 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Average wait: ${waiting > 0 ? (waitNumerator / waiting).toFixed(1) : '0.0'} ticks`,
         `Waiting transfers: ${transferWeight.toFixed(1)}`,
         `Vehicles at stop: ${nearbyVehicles.length}`,
+        ...(boarding.length > 0 ? boarding.slice(0, 4).map(row => row.label) : ['Boarding: no doors open']),
+        ...(boarding.length > 4 ? [`Boarding: ${boarding.length - 4} more vehicles`] : []),
         `Current platform crowding: ${capacity > 0 ? Math.round(onboard / capacity * 100) : 0}%`,
       ],
     };
@@ -382,6 +497,8 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
   if (building) {
     const definition = BUILDING_DEFINITION_BY_ID[building.definitionId] ?? BUILDING_DEFINITIONS[building.zone];
     const service = core.utilitySnapshot.perBuilding[building.id] ?? { power: 0, water: 0 };
+    const heat = core.heatExposureAt(x, y);
+    const cooling = buildingCoolingPowerDemand(building, heat?.airTemperatureC);
     const firm = core.economyDomain.getFirmAtBuilding(building.id);
     const firmLines: string[] = [];
     const housingLines: string[] = [];
@@ -535,6 +652,10 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Residents capacity: ${definition.residentCapacity}`,
         `Jobs capacity: ${definition.jobCapacity}`,
         `Power service: ${Math.round(service.power * 100)}%`,
+        ...localHeatLines(heat),
+        ...(building.status === 'occupied' && building.zone !== 'industrial'
+          ? [`Cooling load: +${cooling.toFixed(2)} power units at current temperature (power balance updates every 10 ticks)`]
+          : []),
         `Water service: ${Math.round(service.water * 100)}%`,
         `Waste backlog: ${core.garbage.getBacklog(building.id).toFixed(1)}`,
         `Service quality: ${Math.round((core.neighborhoodSnapshot.perBuilding[building.id]?.combinedServiceQuality ?? 0) * 100)}%`,
@@ -560,6 +681,10 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
     return {
       kind: 'service',
       title: definition.label,
+      renewals: (['building', 'fleet'] as const).flatMap((asset) => {
+        const quote = core.facilityRenewalQuote(serviceFacility.id, asset);
+        return quote ? [quote] : [];
+      }),
       lines: [
         `ID: ${serviceFacility.id}`,
         `Department: ${serviceFacility.department}`,
@@ -588,11 +713,12 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         // placement, save load or rollback there is none for this facility,
         // and zero flows would falsely read as an outage next to the
         // pass-derived service ratios shown elsewhere.
-        const passRow = core.waterSupply.lastPass()?.facilities.some((row) => row.facilityId === facility.id);
-        if (passRow) {
+        const waterPass = core.waterSupply.lastPass();
+        if (waterPass?.facilities.some((row) => row.facilityId === facility.id)) {
           lines.push(
             `Production: ${water.productionUnits} units/pass · Delivered: ${water.deliveredUnits} · Spilled: ${water.spilledUnits}`,
             `Zone demand: ${water.zoneDemandUnits} units · Zone delivered: ${water.zoneDeliveredUnits} units`,
+            `Backup water supplied: ${water.alternateDeliveredUnits} units (tick ${waterPass.tick})`,
           );
         } else {
           lines.push(`Water flows: pending next pass`);
@@ -631,6 +757,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
     const avg = (selector: (metric: NonNullable<(typeof metrics)[number]>) => number): number =>
       metrics.length === 0 ? 0 : metrics.reduce((sum, metric) => sum + selector(metric), 0) / metrics.length;
     const definition = ROAD_DEFINITIONS[road.type];
+    const pavement = core.pavementMaintenanceAt(x, y);
     return {
       kind: 'road',
       title: `${road.type[0]?.toUpperCase() ?? ''}${road.type.slice(1)} road`,
@@ -640,6 +767,10 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Traffic volume: ${avg((metric) => metric.weightedVehicles).toFixed(1)}`,
         `Congestion: ${Math.round(avg((metric) => metric.congestion) * 100)}%`,
         `Average speed: ${avg((metric) => metric.averageSpeedCellsPerSecond).toFixed(2)} cells/s`,
+        ...(pavement ? [
+          `Pavement condition: ${(pavement.condition * 100).toFixed(1)}% on the weakest linked segment`,
+          `Road maintenance: ${pavement.wornSegments} of ${pavement.linkedSegments} connected links worn`,
+        ] : ['Road maintenance: no connected links']),
         ...roadTransportLines(core, x, y),
       ],
     };
@@ -649,7 +780,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
   return {
     kind: 'terrain',
     title: terrain.biome[0]!.toUpperCase() + terrain.biome.slice(1),
-    lines: [`Elevation: ${terrain.elevation.toFixed(2)}`, `Buildable: ${terrain.buildable ? 'yes' : 'no'}`],
+    lines: [`Elevation: ${terrain.elevation.toFixed(2)}`, `Buildable: ${terrain.buildable ? 'yes' : 'no'}`, ...localHeatLines(core.heatExposureAt(x, y))],
   };
 }
 
@@ -693,6 +824,7 @@ export function inspectTransitLine(core: SimulationCore, lineId: string): Inspec
       `Status: ${line.enabled ? 'enabled' : 'disabled'}`,
       `Stops: ${stopNames.length} · ${stopNames.join(' → ') || 'none'}`,
       `Headway: ${line.headwayTicks} ticks`,
+      ...transitTimetableLines(core, line),
       `Fare: $${line.fare.toFixed(2)}`,
       `Fleet: ${operations.activeVehicles} active / ${operations.fleetLimit} limit`,
       `Ridership: ${operations.completedPassengerWeight.toFixed(1)}`,

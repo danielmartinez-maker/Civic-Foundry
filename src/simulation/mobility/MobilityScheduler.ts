@@ -3,9 +3,9 @@ import type {
   TransportationEdge,
   TransportationGraph,
 } from "../traffic/TransportationGraph.ts";
-import type {
+import {
   PathfindingSystem,
-  RouteResult,
+  type RouteResult,
 } from "../traffic/PathfindingSystem.ts";
 import { MultimodalRoutingGraph } from "../transit/MultimodalRoutingGraph.ts";
 import { JourneyPlanner, type JourneyPlan } from "../transit/JourneyPlanner.ts";
@@ -138,6 +138,13 @@ const CARDINAL = [
   [-1, 0],
 ] as const;
 
+type StopJourneyContext = Pick<
+  MobilityTickContext,
+  "roadGraph" | "transit" | "roadTravelTime" | "tick" | "costEpoch"
+>;
+type SegmentRoutingContext = StopJourneyContext &
+  Pick<MobilityTickContext, "pathfinding">;
+
 const UNMET_COST_SENTINEL = -1;
 
 export class MobilityScheduler {
@@ -148,6 +155,7 @@ export class MobilityScheduler {
   readonly vehicles = new TransitVehicleSystem();
   readonly operations = new TransitOperationsSystem();
 
+  private readonly previewGraph = new MultimodalRoutingGraph();
   private readonly decisions: MobilityDecision[] = [];
   private crowdingPenaltyTicks = 0;
   private fiscalOperatingCursor = 0;
@@ -156,6 +164,38 @@ export class MobilityScheduler {
   setCrowdingPenaltyTicks(value: number): number {
     this.crowdingPenaltyTicks = Math.max(0, Number.isFinite(value) ? value : 0);
     return this.crowdingPenaltyTicks;
+  }
+
+  /** Explicit, read-only query. Neither the live route caches nor rider state are touched. */
+  previewStopJourney(
+    context: StopJourneyContext,
+    origin: string,
+    destination: string,
+  ): JourneyPlan | null {
+    if (
+      origin === destination ||
+      !context.transit.getStop(origin) ||
+      !context.transit.getStop(destination)
+    )
+      return null;
+    const epoch = context.costEpoch ?? Math.floor(context.tick / 10);
+    let routing: SegmentRoutingContext | undefined;
+    this.previewGraph.rebuild(
+      context.roadGraph,
+      context.transit,
+      (line, from, to, mode) => {
+        routing ??= { ...context, pathfinding: new PathfindingSystem() };
+        return this.segmentTicks(line, from, to, mode, routing);
+      },
+      epoch,
+    );
+    // Explicit probes are not authoritative mobility requests; avoid retaining all OD pairs a player tries.
+    return new JourneyPlanner().plan(
+      this.previewGraph,
+      `stop:${origin}`,
+      `stop:${destination}`,
+      { mode: "transit" },
+    );
   }
 
   tick(context: MobilityTickContext): MobilitySnapshot {
@@ -395,12 +435,14 @@ export class MobilityScheduler {
       this.multimodalGraph.sourceRoadRevision = -1;
       this.multimodalGraph.sourceTransitRevision = -1;
       this.multimodalGraph.sourceCostEpoch = -1;
+      this.previewGraph.sourceTransitRevision = -1;
       throw error;
     }
     this.journeyPlanner.clearCache();
     this.multimodalGraph.sourceRoadRevision = -1;
     this.multimodalGraph.sourceTransitRevision = -1;
     this.multimodalGraph.sourceCostEpoch = -1;
+    this.previewGraph.sourceTransitRevision = -1;
   }
 
   private routeTrip(
@@ -867,7 +909,7 @@ export class MobilityScheduler {
     fromStopId: string,
     toStopId: string,
     mode: TransitMode,
-    context: MobilityTickContext,
+    context: SegmentRoutingContext,
   ): number {
     const from = context.transit.getStop(fromStopId);
     const to = context.transit.getStop(toStopId);

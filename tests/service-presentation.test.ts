@@ -125,3 +125,40 @@ test('service vehicle render position is derived from its authoritative route pr
   assert.equal(position!.x, (from.x + to.x) / 2);
   assert.equal(position!.y, (from.y + to.y) / 2);
 });
+
+test('healthcare inspector exposes the aged citywide ambulance queue without mutating it', () => {
+  const core = seededCore();
+  assert.equal(core.placeServiceFacility('clinic', 15, 7).ok, true);
+  core.clock.restore(300, 0);
+  core.serviceDispatch.createJob('medical_response', 'building:home', 0, 0.15);
+  core.serviceDispatch.createJob('medical_response', 'building:home', 299, 1);
+  const before = core.serviceDispatch.listJobs();
+  const inspection = inspectCell(core, 15, 7);
+  assert.equal(inspection.kind, 'service');
+  assert.ok(inspection.lines.includes('Ambulance triage citywide: 100/100 priority after 300 ticks waiting.'));
+  assert.ok(inspection.lines.includes('Older calls gain priority. Dispatch still needs a free ambulance and a road route.'));
+  assert.deepEqual(core.serviceDispatch.listJobs(), before);
+  assert.doesNotMatch(inspectCell(core, 3, 7).lines.join(' '), /Ambulance triage/);
+});
+
+test('CIV-02 inspector shows real renewal quotes and reasons without mutating city state', () => {
+  const core = seededCore();
+  core.civicInstitutions.syncFacilities();
+  const before = core.civicInstitutions.snapshot();
+  core.civicInstitutions.restore({...before, facilities: before.facilities.map((row) => row.facilityId === 'service:1' ? {...row, staff: 12, condition: 60, fleetCondition: 30} : row)});
+  core.treasury.tryDebit(core.treasury.balance - 5_000, 'fixture: reserve other spending');
+  const snapshot = core.civicInstitutions.snapshot();
+  const inspection = inspectCell(core, 3, 7);
+  const [building, fleet] = inspection.renewals ?? [];
+  assert.equal(inspection.kind, 'service');
+  assert.equal(building?.asset, 'building');
+  assert.equal(building?.eligible, true);
+  assert.equal(building?.affordable, true);
+  assert.equal(fleet?.asset, 'fleet');
+  assert.equal(fleet?.eligible, true);
+  assert.equal(fleet?.affordable, false);
+  assert.equal(inspectCell(core, 10, 7).renewals?.length, 1, 'a school cannot replace a nonexistent fleet');
+  assert.equal(inspectCell(core, 5, 8).renewals, undefined, 'roads do not advertise service procurement');
+  assert.deepEqual(core.civicInstitutions.snapshot(), snapshot);
+  assert.equal(core.treasury.balance, 5_000);
+});

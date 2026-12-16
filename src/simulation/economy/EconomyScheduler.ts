@@ -1,10 +1,10 @@
-import { ARCHETYPES, BUSINESS_DYNAMICS, ECONOMY_CADENCE, ECONOMY_PRICES, FIRM_ACCOUNT_RULES, LABOR_RULES, LEDGER_ACCOUNTS, SECTORS, SECTOR_IDS, SKILL_TIERS, SUPPLIER_RULES, type Commodity, type FirmArchetype, type SectorId, type SkillTier } from '../../data/economy.ts';
+import { ARCHETYPES, BUSINESS_DYNAMICS, ECONOMY_CADENCE, ECONOMY_PRICES, FIRM_ACCOUNT_RULES, LABOR_RULES, LEDGER_ACCOUNTS, LIFECYCLE, SECTORS, SECTOR_IDS, SKILL_TIERS, SUPPLIER_RULES, type Commodity, type FirmArchetype, type SectorId, type SkillTier } from '../../data/economy.ts';
 import type { Building } from '../buildings/BuildingSystem.ts';
 import type { EmploymentSnapshot } from '../employment/EmploymentSystem.ts';
 import { EmploymentSystem } from '../employment/EmploymentSystem.ts';
 import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
-import { FirmSystem, type Firm } from './FirmSystem.ts';
+import { FIRM_EXIT_REASON, FirmSystem, isFirmPremises, readEconomicFirmExit, type EconomicFirmExit, type Firm } from './FirmSystem.ts';
 import { LaborMarketSystem, apportion, type SkilledLaborSnapshot } from './LaborMarketSystem.ts';
 import { InventorySystem, type InventoryStateSnapshot } from './InventorySystem.ts';
 import { ProductionSystem } from './ProductionSystem.ts';
@@ -13,12 +13,21 @@ import { FreightDemandSystem, type FreightCandidate, type FreightDemandStateSnap
 import { FreightVehicleSystem, type FreightShipment, type FreightVehicleStateSnapshot } from './FreightVehicleSystem.ts';
 import { BusinessLifecycleSystem, type FirmCycleFinancials } from './BusinessLifecycleSystem.ts';
 
+export type BusinessTurnoverView = Readonly<{
+  /** Occupied buildings missing a business during the interval after an economic exit. */
+  heldPremises: number;
+  nextApplicationTick: number | null;
+  latestEconomicExit: Readonly<
+    Pick<EconomicFirmExit, "reason" | "tick">
+  > | null;
+}>;
+
 export type EconomyDomainSnapshot=Readonly<{
   activeFirms:number;formingFirms:number;distressedFirms:number;closedFirms:number;
   employment:EmploymentSnapshot;industrialOutput:number;wholesaleThroughput:number;retailSales:number;shortageRate:number;
   freightVolumeInTransit:number;averageFreightDelay:number;averageLogisticsCost:number;queuedOrders:number;queueDelay:number;
   cumulativeImports:number;cumulativeExports:number;cumulativeImportValue:number;cumulativeExportValue:number;
-  businessFormations:number;businessClosures:number;aggregateFirmHealth:number;
+  businessFormations:number;businessClosures:number;aggregateFirmHealth:number;businessTurnover?:BusinessTurnoverView;
 }>;
 export type EconomySchedulerStateSnapshot=Readonly<{
   firms:ReturnType<FirmSystem['snapshotState']>;inventories:InventoryStateSnapshot;trade:TradeStateSnapshot;orders:FreightDemandStateSnapshot;freightVehicles:FreightVehicleStateSnapshot;
@@ -61,7 +70,22 @@ export class EconomyScheduler{
     const graphRevision=input.graphRevision??input.graph.revision;
     if(graphRevision!==this.lastGraphRevision){this.trade.rebuildGateways(input.graph,input.width,input.height);this.lastGraphRevision=graphRevision;}
     const events=this.freightVehicles.step(input.graph,input.roadTravelTime,input.tick);this.applyFreightEvents(events);
-    if(input.tick%ECONOMY_CADENCE.lifecycle===0&&input.buildings){this.cachedBuildings=new Map(input.buildings.map(b=>[b.id,{...b}]));const openBefore=new Map(this.firms.list().filter(f=>f.status!=='closed').map(f=>[f.id,f.status] as const));this.firms.syncEligibleBuildings(input.buildings,input.tick);for(const firm of this.firms.list()){const before=openBefore.get(firm.id);if(before!==undefined&&firm.status==='closed')this.windUpClosedFirm(firm.id,before==='operating'||before==='distressed');}this.runLifecycle(input);}
+    if (input.tick % ECONOMY_CADENCE.lifecycle === 0 && input.buildings) {
+      this.cachedBuildings = new Map(
+        input.buildings.map((building) => [building.id, { ...building }]),
+      );
+      const removed = this.firms.syncEligibleBuildings(
+        input.buildings,
+        input.tick,
+        this.accountsPolicy !== null,
+      );
+      for (const prior of removed)
+        this.windUpClosedFirm(
+          prior.id,
+          prior.status === "operating" || prior.status === "distressed",
+        );
+      this.runLifecycle(input);
+    }
     if(input.tick%ECONOMY_CADENCE.production===0){this.allocateLabor(input);this.runProduction(input);}
     if(input.tick%ECONOMY_CADENCE.replenishment===0){this.freightDemand.createReplenishmentOrders(this.firms.list(),this.inventories,input.tick);this.createExportOrders(input);this.dispatchWaitingOrders(input);}
     return this.snapshot(input.tick);
@@ -76,14 +100,110 @@ export class EconomyScheduler{
    */
   repairRoutesAfterRoadChange(graph:TransportationGraph):void{const events=this.freightVehicles.repairRoutesAfterRoadChange(graph);this.applyFreightEvents(events);}
 
-  snapshot(tick=0):EconomyDomainSnapshot{
-    const list=this.firms.list();const active=list.filter(f=>f.status==='operating'||f.status==='distressed');
-    const shortage=active.length===0?0:active.reduce((s,f)=>s+this.inventories.shortageRatio(f.id),0)/active.length;
-    const inTransit=this.freightVehicles.listVehicles().reduce((s,v)=>s+v.shipment.quantity,0);
-    return Object.freeze({activeFirms:active.length,formingFirms:list.filter(f=>f.status==='forming').length,distressedFirms:list.filter(f=>f.status==='distressed').length,closedFirms:list.filter(f=>f.status==='closed').length,employment:{...this.employment},industrialOutput:this.industrialOutput,wholesaleThroughput:this.wholesaleThroughput,retailSales:this.retailSales,shortageRate:shortage,freightVolumeInTransit:inTransit,averageFreightDelay:this.freightDeliveries===0?0:this.freightDelayTotal/this.freightDeliveries,averageLogisticsCost:this.logisticsShipments===0?0:this.logisticsCostTotal/this.logisticsShipments,queuedOrders:this.freightDemand.listOrders().filter(o=>o.status==='waiting').length,queueDelay:this.freightDemand.waitingAge(tick),cumulativeImports:this.trade.cumulativeImports,cumulativeExports:this.trade.cumulativeExports,cumulativeImportValue:this.trade.cumulativeImportValue,cumulativeExportValue:this.trade.cumulativeExportValue,businessFormations:this.businessFormations,businessClosures:this.businessClosures,aggregateFirmHealth:active.length===0?0:active.reduce((s,f)=>s+f.cashHealth,0)/active.length});
+  snapshot(tick = 0): EconomyDomainSnapshot {
+    const list = this.firms.list();
+    const active = list.filter(
+      (f) => f.status === "operating" || f.status === "distressed",
+    );
+    const shortage =
+      active.length === 0
+        ? 0
+        : active.reduce((s, f) => s + this.inventories.shortageRatio(f.id), 0) /
+          active.length;
+    const inTransit = this.freightVehicles
+      .listVehicles()
+      .reduce((s, v) => s + v.shipment.quantity, 0);
+    const closed = list.filter((firm) => firm.status === "closed");
+    return Object.freeze({
+      activeFirms: active.length,
+      formingFirms: list.filter((f) => f.status === "forming").length,
+      distressedFirms: list.filter((f) => f.status === "distressed").length,
+      closedFirms: closed.length,
+      employment: { ...this.employment },
+      industrialOutput: this.industrialOutput,
+      wholesaleThroughput: this.wholesaleThroughput,
+      retailSales: this.retailSales,
+      shortageRate: shortage,
+      freightVolumeInTransit: inTransit,
+      averageFreightDelay:
+        this.freightDeliveries === 0
+          ? 0
+          : this.freightDelayTotal / this.freightDeliveries,
+      averageLogisticsCost:
+        this.logisticsShipments === 0
+          ? 0
+          : this.logisticsCostTotal / this.logisticsShipments,
+      queuedOrders: this.freightDemand
+        .listOrders()
+        .filter((o) => o.status === "waiting").length,
+      queueDelay: this.freightDemand.waitingAge(tick),
+      cumulativeImports: this.trade.cumulativeImports,
+      cumulativeExports: this.trade.cumulativeExports,
+      cumulativeImportValue: this.trade.cumulativeImportValue,
+      cumulativeExportValue: this.trade.cumulativeExportValue,
+      businessFormations: this.businessFormations,
+      businessClosures: this.businessClosures,
+      aggregateFirmHealth:
+        active.length === 0
+          ? 0
+          : active.reduce((s, f) => s + f.cashHealth, 0) / active.length,
+      ...(this.accountsPolicy
+        ? { businessTurnover: this.businessTurnover(list, closed, tick) }
+        : {}),
+    });
   }
 
-  removeBuilding(buildingId:string,tick:number):void{const firm=this.firms.getByBuildingId(buildingId);if(!firm)return;const opened=firm.status==='operating'||firm.status==='distressed';this.firms.update(firm.id,{status:'closed',closureTick:tick,filledJobs:0,vacancies:0,distressReason:'building removed'});this.windUpClosedFirm(firm.id,opened);}
+  private businessTurnover(
+    firms: readonly Firm[],
+    closed: readonly Firm[],
+    tick: number,
+  ): BusinessTurnoverView {
+    let latest: BusinessTurnoverView["latestEconomicExit"] = null;
+    const held = new Map<string, number>();
+    for (const firm of closed) {
+      const exit = readEconomicFirmExit(firm, tick);
+      if (!exit) continue;
+      if (!latest || exit.tick > latest.tick)
+        latest = { tick: exit.tick, reason: exit.reason };
+      if (exit.nextApplicationTick <= tick) continue;
+      const building = this.cachedBuildings.get(firm.buildingId);
+      if (!building || !isFirmPremises(firm, building)) continue;
+      held.set(
+        firm.buildingId,
+        Math.max(held.get(firm.buildingId) ?? 0, exit.nextApplicationTick),
+      );
+    }
+    // Earlier saves could reopen during what is now the hold window. Do not
+    // treat any already-admitted successor as a held premise after loading.
+    if (held.size > 0) {
+      for (const firm of firms)
+        if (firm.status !== "closed") held.delete(firm.buildingId);
+    }
+    let nextApplicationTick: number | null = null;
+    for (const next of held.values())
+      if (nextApplicationTick === null || next < nextApplicationTick)
+        nextApplicationTick = next;
+    return Object.freeze({
+      heldPremises: held.size,
+      nextApplicationTick,
+      latestEconomicExit: latest ? Object.freeze(latest) : null,
+    });
+  }
+
+  removeBuilding(buildingId: string, tick: number): void {
+    if (this.accountsPolicy) this.cachedBuildings.delete(buildingId);
+    const firm = this.firms.getByBuildingId(buildingId);
+    if (!firm) return;
+    const opened = firm.status === "operating" || firm.status === "distressed";
+    this.firms.update(firm.id, {
+      status: "closed",
+      closureTick: tick,
+      filledJobs: 0,
+      vacancies: 0,
+      distressReason: FIRM_EXIT_REASON.removed,
+    });
+    this.windUpClosedFirm(firm.id, opened);
+  }
   getFirmAtBuilding(buildingId:string):Firm|undefined{return this.firms.getByBuildingId(buildingId);}
   getFirmInventories(firmId:string){return this.inventories.listForFirm(firmId);}
   getFirmFinancials(firmId:string):FirmCycleFinancials{const values=this.financials.get(firmId)??this.blankFinancials();return{...values,operatingMargin:values.revenue-values.inputCost-values.wageCost-values.utilityCost-values.taxCost-values.logisticsCost-values.shortagePenalty};}
@@ -91,26 +211,124 @@ export class EconomyScheduler{
   restoreState(state:EconomySchedulerStateSnapshot):void{this.firms.restoreState(state.firms);this.inventories.restoreState(state.inventories);this.trade.restoreState(state.trade);this.freightDemand.restoreState(state.orders);this.freightVehicles.restoreState(state.freightVehicles);this.nextShipmentId=state.nextShipmentId;this.lastGraphRevision=state.lastGraphRevision;this.financials=new Map(state.financials.map(item=>[item.firmId,{...item.values}]));this.businessFormations=state.businessFormations;this.businessClosures=state.businessClosures;this.industrialOutput=state.industrialOutput;this.wholesaleThroughput=state.wholesaleThroughput;this.retailSales=state.retailSales;this.freightDelayTotal=state.freightDelayTotal;this.freightDeliveries=state.freightDeliveries;this.logisticsCostTotal=state.logisticsCostTotal;this.logisticsShipments=state.logisticsShipments;this.employment={...state.employment};}
   restoreDerivedContext(buildings:readonly Building[]):void{this.cachedBuildings=new Map(buildings.map(building=>[building.id,{...building}]));}
 
-  private runLifecycle(input:EconomyTickInputs):void{
-    const gateways=this.trade.listGateways();
-    for(const firm of this.firms.list().filter(f=>f.status==='forming')){
-      const opportunity=this.entrepreneurshipPolicy?.evaluate(firm,this.firms.list(),{population:input.population,accessibility:input.personAccessibility,utilityRatio:input.utilityRatio,tick:input.tick});
-      const access=this.accessNodesForFirm(firm,input.graph);
-      const reachable=access.some(nodeId=>gateways.some(g=>input.pathfinding.findRoute(input.graph,nodeId,g.nodeId,{costKey:'freight-free-flow'})!==null));
-      const score=this.lifecycle.scoreFormation({reachableGateway:reachable,utilityRatio:input.utilityRatio,laborAvailability:this.employment.workforce===0?1:Math.max(0,1-this.employment.unemploymentRate),accessibility:input.personAccessibility,localDemand:Math.min(1,input.localDemand),sectorGap:opportunity?.sectorGap??1,taxRate:input.taxRate});
-      if(score>=0.35){this.firms.update(firm.id,{status:'operating',vacancies:firm.jobCapacity});this.inventories.syncFirm({...firm,status:'operating'});this.financials.set(firm.id,this.blankFinancials());this.accountsPolicy?.open(firm,opportunity?.sector);this.businessFormations++;}
+  private runLifecycle(input: EconomyTickInputs): void {
+    const gateways = this.trade.listGateways();
+    const atOpen = this.firms.list();
+    const settle = (firm: Firm) =>
+      (firm.status === "operating" || firm.status === "distressed") &&
+      firm.formationTick < input.tick;
+    // Today's entrants start operating with the production pass after this
+    // settlement boundary. Older live applicants may have formed long ago.
+    const liveSettlement = this.accountsPolicy
+      ? atOpen.filter(settle)
+      : undefined;
+    let market = atOpen;
+    for (const firm of atOpen) {
+      if (firm.status !== "forming") continue;
+      const access = this.accessNodesForFirm(firm, input.graph);
+      const reachable = access.some((nodeId) =>
+        gateways.some(
+          (gateway) =>
+            input.pathfinding.findRoute(input.graph, nodeId, gateway.nodeId, {
+              costKey: "freight-free-flow",
+            }) !== null,
+        ),
+      );
+      if (!reachable) continue;
+      const opportunity = this.entrepreneurshipPolicy?.evaluate(firm, market, {
+        population: input.population,
+        accessibility: input.personAccessibility,
+        utilityRatio: input.utilityRatio,
+        tick: input.tick,
+      });
+      const score = this.lifecycle.scoreFormation({
+        reachableGateway: reachable,
+        utilityRatio: input.utilityRatio,
+        laborAvailability:
+          this.employment.workforce === 0
+            ? 1
+            : Math.max(0, 1 - this.employment.unemploymentRate),
+        accessibility: input.personAccessibility,
+        localDemand: Math.min(1, input.localDemand),
+        sectorGap: opportunity?.sectorGap ?? 1,
+        taxRate: input.taxRate,
+      });
+      if (!(score >= LIFECYCLE.formationThreshold)) continue;
+      this.firms.update(firm.id, {
+        status: "operating",
+        vacancies: firm.jobCapacity,
+      });
+      const opened = {
+        ...firm,
+        status: "operating" as const,
+        vacancies: firm.jobCapacity,
+      };
+      this.inventories.syncFirm(opened);
+      this.financials.set(firm.id, this.blankFinancials());
+      this.accountsPolicy?.open(opened, opportunity?.sector);
+      this.businessFormations++;
+      // Keep the same input identity for rejected applications to share the
+      // existing labor-fit cache, and refresh it whenever an entrant changes supply.
+      if (this.entrepreneurshipPolicy)
+        market = market.map((current) =>
+          current.id === firm.id ? opened : current,
+        );
     }
-    for(const firm of this.firms.list().filter(f=>(f.status==='operating'||f.status==='distressed')&&f.formationTick<input.tick)){
-      const accrual=this.financials.get(firm.id)??this.blankFinancials();
-      const taxCost=accrual.revenue*Math.max(0,input.taxRate);
-      const values={...accrual,taxCost,operatingMargin:accrual.revenue-accrual.inputCost-accrual.wageCost-accrual.utilityCost-taxCost-accrual.logisticsCost-accrual.shortagePenalty};
-      const settlement=this.accountsPolicy?.settle(firm,values,{taxRate:input.taxRate,productionCycles:ECONOMY_CADENCE.lifecycle/ECONOMY_CADENCE.production,inventoryValue:this.inventoryValue(firm.id)});
-      const evaluated=this.lifecycle.evaluateFirm(firm,values,input.tick);
-      const closing=settlement?.insolvent?{...evaluated,status:'closed' as const,closureTick:input.tick,distressReason:'insolvent: debt above credit limit'}:evaluated;
-      const jobCapacity=closing.status!=='closed'?settlement?.jobCapacity:undefined;
-      const update=jobCapacity!==undefined&&jobCapacity!==firm.jobCapacity?{...closing,jobCapacity,filledJobs:Math.min(firm.filledJobs,jobCapacity),vacancies:Math.max(0,jobCapacity-Math.min(firm.filledJobs,jobCapacity))}:closing;
-      this.firms.update(firm.id,update);
-      if(update.status==='closed')this.windUpClosedFirm(firm.id,true);else this.financials.set(firm.id,this.blankFinancials());
+    // Keep the historical V7 oracle's original order and eligibility in the
+    // absence of live firm accounts.
+    for (const firm of liveSettlement ?? this.firms.list().filter(settle)) {
+      const accrual = this.financials.get(firm.id) ?? this.blankFinancials();
+      const taxCost = accrual.revenue * Math.max(0, input.taxRate);
+      const values = {
+        ...accrual,
+        taxCost,
+        operatingMargin:
+          accrual.revenue -
+          accrual.inputCost -
+          accrual.wageCost -
+          accrual.utilityCost -
+          taxCost -
+          accrual.logisticsCost -
+          accrual.shortagePenalty,
+      };
+      const settlement = this.accountsPolicy?.settle(firm, values, {
+        taxRate: input.taxRate,
+        productionCycles:
+          ECONOMY_CADENCE.lifecycle / ECONOMY_CADENCE.production,
+        inventoryValue: this.inventoryValue(firm.id),
+      });
+      const evaluated = this.lifecycle.evaluateFirm(firm, values, input.tick);
+      const closing = settlement?.insolvent
+        ? {
+            ...evaluated,
+            status: "closed" as const,
+            closureTick: input.tick,
+            distressReason: FIRM_EXIT_REASON.insolvent,
+          }
+        : evaluated;
+      if (closing.status === "closed") {
+        this.firms.update(
+          firm.id,
+          this.accountsPolicy
+            ? { ...closing, filledJobs: 0, vacancies: 0 }
+            : closing,
+        );
+        this.windUpClosedFirm(firm.id, true);
+        continue;
+      }
+      const jobCapacity = settlement?.jobCapacity;
+      if (jobCapacity !== undefined && jobCapacity !== firm.jobCapacity) {
+        const filledJobs = Math.min(firm.filledJobs, jobCapacity);
+        this.firms.update(firm.id, {
+          ...closing,
+          jobCapacity,
+          filledJobs,
+          vacancies: jobCapacity - filledJobs,
+        });
+      } else {
+        this.firms.update(firm.id, closing);
+      }
+      this.financials.set(firm.id, this.blankFinancials());
     }
   }
   private allocateLabor(input:EconomyTickInputs):void{const allocation=(this.laborPolicy??this.labor).allocateDetailed(this.firms.list(),input.population,{accessibility:input.personAccessibility,utilityRatio:input.utilityRatio,tick:input.tick});for(const firm of this.firms.list()){const filled=allocation.filledByFirm[firm.id]??0;if(firm.status==='operating'||firm.status==='distressed')this.firms.update(firm.id,{filledJobs:filled,vacancies:Math.max(0,firm.jobCapacity-filled)});}this.employment=allocation.snapshot;}
@@ -515,6 +733,15 @@ export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput):
   }
   if (ledgerTotal !== 0) fail(`ledger total ${ledgerTotal} cents does not balance to zero`);
   for (const firm of input.firms) {
+    // Older saves can contain archived payroll counts. Enforce release on
+    // this boundary without rewriting those records during hydration.
+    if (
+      firm.status === "closed" &&
+      firm.closureTick === input.tick &&
+      (firm.filledJobs !== 0 || firm.vacancies !== 0)
+    ) {
+      fail(`newly closed firm ${firm.id} retains jobs or vacancies`);
+    }
     if (firm.status !== 'operating' && firm.status !== 'distressed') continue;
     const count = accountCounts.get(firm.id) ?? 0;
     if (count !== 1) fail(`firm ${firm.id} has ${count} firm accounts, expected exactly one`);
