@@ -412,9 +412,10 @@ Tests in `tests/service-core-integration.test.ts` cover the 4R acceptance criter
 - walk-in patients arrive in proportion to residents;
 - school seats need teachers, and crowded classes lower teaching quality;
 - with one free unit the most severe call is dispatched first;
-- time on scene scales with severity and crew strength, and a unit restocks at base for its recovery time before it can be booked again, including across a save;
+- time on scene scales with severity and crew strength, and an emergency unit restocks at base for its recovery time before it can be booked again, including across a save, while garbage units are exempt from recovery and return to service at once;
 - each waste facility processes only its own intake at its staffed rate; recycling diverts 60% and hauls its residue to a landfill with room; a full landfill transfers its intake to another depot;
-- the `civic-institutions-consistent` kernel invariant is registered on the live core only (every 25-tick shift) and passes while services operate, and forged `civicInstitutions` saves are rejected in the current head envelope with live restores atomic on failure.
+- the `civic-institutions-consistent` kernel invariant is registered on the live core only (every 25-tick shift) and passes while services operate, and forged `civicInstitutions` saves are rejected in the current head envelope with live restores atomic on failure;
+- deterministic 4R performance budgets (no wall-clock assertions): derived views are cached between shifts and recomputed at most once per facility per shift, and transaction-checkpoint capture copies one civic record per facility while computing no derived views and restoring them exactly — recorded in `tests/kernel-performance-evidence.md`.
 
 `tests/compound-mutation-rollback.test.ts` forces a failure late in a staffing-shift tick and requires the whole V11 save, including `transportation3R` and `civicInstitutions`, to roll back.
 
