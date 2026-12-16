@@ -52,7 +52,7 @@ Each row is independently editable. Scope is a short description or actual owned
 
 | KRN-01 | AVAILABLE | - | - | - | - | Stable entity identifiers; save version allocation | - |
 | KRN-02 | CLAIMED | 86548 | ChatGPT-GPT-6 | 2026-12-16T16:45:03.436Z | feature/krn-02-86548-bounded-journal-rng-audit | Bounded deterministic event retention and RNG continuity audit; src/simulation/kernel/DomainEventJournal.ts, src/simulation/kernel/RandomStreamRegistry.ts, tests/kernel-command-event.test.ts, tests/kernel-core-integration.test.ts, docs/KRN02_RNG_JOURNAL.md, docs/MASTER_SPEC_AND_ROADMAP.md; no persisted state, save migration, dependencies or new TS files | - |
-| KRN-03 | REVIEW | 64455 | Zonko | 2026-12-16T16:49:24Z | fix/krn-03-64455-atomic-save-rejection | Current-save adversarial corpus and atomic failed-load continuation through existing hydration; own tests/save-v9-adversarial.test.ts and dedicated fixtures/smoke, no save schema change | Current corpus 9 passed; verify:fast 1219 passed, 1 native addon skipped; build and dedicated Chromium failed-load/recovery smoke passed; no save version change |
+| KRN-03 | DONE | 64455 | Zonko | 2026-12-16T17:03:40Z | fix/krn-03-64455-atomic-save-rejection | Current-save adversarial corpus and atomic failed-load continuation through existing hydration; own tests/save-v9-adversarial.test.ts and dedicated fixtures/smoke, no save schema change | [#263](https://github.com/danielmartinez-maker/Civic-Foundry/pull/263), merged `fe8f1ed3c4f56802da323445601b96100b5b9ef7`; 9 focused, 1219 verify:fast passed, 1 native-addon skip; build and dedicated Chromium rejection/recovery passed; exact main CI 49854086729 and Windows 49854087388 passed. This closes the claimed save-load verification slice only. |
 | KRN-04 | AVAILABLE | - | - | - | - | long-horizon replay; fault recovery | - |
 | WLD-01 | AVAILABLE | - | - | - | - | Large regional maps; terrain sculpting | - |
 | WLD-02 | AVAILABLE | - | - | - | - | geological resources; realistic watersheds | - |
@@ -2379,3 +2379,5 @@ This file replaces the duplicate wiki roadmap as product scope/claim authority. 
 | --- | --- | --- | --- | --- | --- | --- |
 
 No claims initialized by this specification. Existing PRs require explicit reconciliation before any overlapping claim.
+
+| KRN-03 | 64455 | Zonko | 2026-12-16T16:18:23Z | 2026-12-16T17:03:40Z | DONE: scoped Save V27 corruption and atomic failed-load continuation suite; no runtime or schema change | [#263](https://github.com/danielmartinez-maker/Civic-Foundry/pull/263), `fe8f1ed3c4f56802da323445601b96100b5b9ef7` |
