@@ -196,7 +196,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - the Prism transportation projection treats the six timing fields as integers (a forged fractional timing throws `safe integer` instead of quantizing), a custom timing changes only the control hash and survives save/hydrate, and the committed `tests/fixtures/prism-transportation/hashes.json` fixture passes unmodified as the default-unchanged tripwire;
 - the `transportation-3r-consistent` validator throws on each corrupt timing shape (unknown junction, duplicate, bad sum, bad offset, fractional) and passes a valid custom timing on a stepped live core;
 - a captured transaction checkpoint restores the captured timing exactly after the timing is cleared or changed (and after a legacy-shaped intersections restore);
-- the Inspector shows the effective timing line (default and custom values) for signal junctions only, shows nothing for stop-controlled or non-junction road cells, and inspection leaves the serialized core deep-equal.
+- the Inspector shows the effective timing line (default and custom values) for signal junctions only, shows nothing for stop-controlled or non-junction road cells, and inspection leaves the serialized core deep-equal;
+- the Inspector signal-timing editor renders only for an inspected signal junction (all six fields plus Apply/Reset, seeded from the effective timing) and edits only through the typed core command: a valid draft changes the effective timing, shows in the Inspector line and round-trips Save V24, reset posts `null` (no override stored, editor back to the default), and non-integer, bad-sum and out-of-range-offset drafts surface the core `reason` and change nothing (serialized core deep-equal, previous timing kept).
 
 ## Save V23 and crash roadway targets
 
