@@ -15,7 +15,6 @@ SOURCE = ROOT / 'assets' / 'source'
 OUTPUT = ROOT / 'dist' / 'assets' / 'atlases'
 SVG_NS = 'http://www.w3.org/2000/svg'
 ElementTree.register_namespace('', SVG_NS)
-DIMENSION_RE = re.compile(r'<svg\b[^>]*\bwidth=["\'](\d+)["\'][^>]*\bheight=["\'](\d+)["\']', re.IGNORECASE)
 
 
 def _parse_svg(name: str, svg: str, kind: str) -> tuple[ElementTree.Element | None, list[str]]:
