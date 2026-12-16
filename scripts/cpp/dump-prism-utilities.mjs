@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { format } from "prettier";
+import { hashUtilities } from "../../src/native/ShadowSimulationRunner.ts";
 import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
 import {
   WaterSupplySystem,
@@ -53,10 +54,23 @@ function city() {
     wastewater: new WastewaterSystem(roads, utilities),
   };
 }
-const snapshot = ({ water, wastewater }) => ({
-  waterSupply: water.snapshot(),
-  wastewater: wastewater.snapshot(),
-});
+const snapshot = ({ water, wastewater }) => {
+  const result = {
+    waterSupply: water.snapshot(),
+    wastewater: wastewater.snapshot(),
+  };
+  const reference = hashUtilities({ waterSupply: water, wastewater });
+  assert.equal(reference.value.toString(), hash(result));
+  assert.equal(
+    reference.sections.waterSupply.toString(),
+    hash(result.waterSupply),
+  );
+  assert.equal(
+    reference.sections.wastewater.toString(),
+    hash(result.wastewater),
+  );
+  return result;
+};
 const surplus = city();
 const small = [building("r", 4), building("c", 5, "commercial")];
 const surplusPass = surplus.water.advance(10, small);
@@ -91,10 +105,7 @@ const inputs = {
   deficit: snapshot(deficit),
   surplus: snapshot(surplus),
   orphanFrozen: snapshot(orphan),
-  neverRun: {
-    waterSupply: core.waterSupply.snapshot(),
-    wastewater: core.wastewater.snapshot(),
-  },
+  neverRun: snapshot({ water: core.waterSupply, wastewater: core.wastewater }),
 };
 
 // Match the native canonical JSON contract: UTF-16 key ordering and UTF-8 FNV-1a.

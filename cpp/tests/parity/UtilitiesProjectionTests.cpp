@@ -36,3 +36,24 @@ TEST(UtilitiesProjection, MatchesTypeScriptFixtureHashes) {
         }
     }
 }
+
+TEST(UtilitiesProjection, SortsFacilityIdsAndRejectsInvalidCounts) {
+    using JsonPtr = std::unique_ptr<json_object, decltype(&json_object_put)>;
+    JsonPtr input{json_tokener_parse(R"({"waterSupply":{"facilities":[{"facilityId":"z","storageUnits":5},{"facilityId":"a","storageUnits":10}]},"wastewater":{"facilities":[{"facilityId":"z","pendingUnits":2},{"facilityId":"a","pendingUnits":0}]}})"), &json_object_put};
+    ASSERT_NE(input, nullptr);
+    const std::string before{json_object_to_json_string_ext(input.get(), JSON_C_TO_STRING_PLAIN)};
+    const auto projection = civic::projectUtilities(input.get());
+    ASSERT_TRUE(projection.has_value());
+    EXPECT_EQ(before, json_object_to_json_string_ext(input.get(), JSON_C_TO_STRING_PLAIN));
+    JsonPtr output{json_tokener_parse(projection->c_str()), &json_object_put};
+    ASSERT_NE(output, nullptr);
+    json_object* water = nullptr;
+    json_object* facilities = nullptr;
+    json_object* id = nullptr;
+    ASSERT_TRUE(json_object_object_get_ex(output.get(), "waterSupply", &water));
+    ASSERT_TRUE(json_object_object_get_ex(water, "facilities", &facilities));
+    ASSERT_TRUE(json_object_object_get_ex(json_object_array_get_idx(facilities, 0), "facilityId", &id));
+    EXPECT_STREQ(json_object_get_string(id), "a");
+    json_object_object_add(json_object_array_get_idx(facilities, 0), "storageUnits", json_object_new_double(1.5));
+    EXPECT_FALSE(civic::projectUtilities(output.get()).has_value());
+}
