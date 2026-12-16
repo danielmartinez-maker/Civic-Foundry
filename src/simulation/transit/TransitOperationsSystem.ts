@@ -56,6 +56,20 @@ type PersistedLineState = {
 export type TransitOperationsStateSnapshot = Readonly<{
   lines: readonly Readonly<{ lineId: string } & PersistedLineState>[];
 }>;
+/** The ledger row ensure() would create, shared read-only by peekLine. */
+const DEFAULT_LINE_STATE: PersistedLineState = Object.freeze({
+  fleetLimit: 2,
+  nextDispatchTick: 0,
+  dispatchedRuns: 0,
+  missedRuns: 0,
+  failedRuns: 0,
+  boardings: 0,
+  completedPassengerWeight: 0,
+  fareRevenue: 0,
+  delayTicks: 0,
+  vehicleTicks: 0,
+  operatingCost: 0,
+});
 const COST_PER_TICK: Readonly<Record<TransitMode, number>> = Object.freeze({
   bus: 0.06,
   brt: 0.09,
@@ -210,8 +224,25 @@ export class TransitOperationsSystem {
     return this.ensure(lineId).fleetLimit;
   }
   snapshotLine(lineId: string): TransitLineOperationsSnapshot {
-    const s = this.ensure(lineId);
-    const active = 0;
+    return this.describeLine(lineId, this.ensure(lineId));
+  }
+  /** Read-only counterpart of snapshotLine: a never-dispatched line reports the same defaults without creating a ledger row. Presentation getters must be able to run between ticks without changing what a save holds. */
+  peekLine(lineId: string): TransitLineOperationsSnapshot {
+    return this.describeLine(lineId, this.state.get(lineId) ?? DEFAULT_LINE_STATE);
+  }
+  peekLineWithVehicles(
+    lineId: string,
+    vehicles: TransitVehicleSystem,
+  ): TransitLineOperationsSnapshot {
+    return {
+      ...this.peekLine(lineId),
+      activeVehicles: vehicles.activeCount(lineId),
+    };
+  }
+  private describeLine(
+    lineId: string,
+    s: PersistedLineState,
+  ): TransitLineOperationsSnapshot {
     const costRecovery =
       s.operatingCost <= 0
         ? s.fareRevenue > 0
@@ -228,7 +259,7 @@ export class TransitOperationsSystem {
     return {
       lineId,
       fleetLimit: s.fleetLimit,
-      activeVehicles: active,
+      activeVehicles: 0,
       dispatchedRuns: s.dispatchedRuns,
       missedRuns: s.missedRuns,
       failedRuns: s.failedRuns,
@@ -728,12 +759,23 @@ export class TransitFleetSystem {
   }
 
   lineView(lineId: string): TransitLineFleetView {
-    const schedule = this.ensure(lineId);
+    return this.viewForLine(lineId, this.ensure(lineId));
+  }
+  /** Read-only counterpart of lineView: a line with no schedule yet reports zeroed counters (and its real units) without creating a schedule row, so presentation can read between ticks without changing what a save holds. */
+  peekLineView(lineId: string): TransitLineFleetView {
+    return this.viewForLine(lineId, this.schedules.get(lineId));
+  }
+  private viewForLine(
+    lineId: string,
+    schedule: MutableSchedule | undefined,
+  ): TransitLineFleetView {
     const units = this.sortedUnits().filter((unit) => unit.lineId === lineId);
-    const departures =
-      schedule.scheduledRuns -
-      schedule.missedSlots -
-      schedule.pendingSlots.length;
+    const departures = schedule
+      ? schedule.scheduledRuns -
+        schedule.missedSlots -
+        schedule.pendingSlots.length
+      : 0;
+    const arrivals = schedule?.arrivals ?? 0;
     return Object.freeze({
       lineId,
       units: units.length,
@@ -744,20 +786,20 @@ export class TransitFleetSystem {
       ).length,
       contractUnits: units.filter((unit) => unit.depotId === CONTRACT_DEPOT_ID)
         .length,
-      shortfall: schedule.unitShortfall,
-      pendingSlots: schedule.pendingSlots.length,
-      scheduledRuns: schedule.scheduledRuns,
-      missedSlots: schedule.missedSlots,
-      lateDepartures: schedule.lateDepartures,
+      shortfall: schedule?.unitShortfall ?? 0,
+      pendingSlots: schedule?.pendingSlots.length ?? 0,
+      scheduledRuns: schedule?.scheduledRuns ?? 0,
+      missedSlots: schedule?.missedSlots ?? 0,
+      lateDepartures: schedule?.lateDepartures ?? 0,
       meanDepartureLateness:
-        departures <= 0 ? 0 : schedule.departureLatenessTicks / departures,
+        departures <= 0
+          ? 0
+          : (schedule?.departureLatenessTicks ?? 0) / departures,
       onTimeShare:
-        schedule.arrivals <= 0
-          ? 1
-          : schedule.onTimeArrivals / schedule.arrivals,
-      bunchedArrivals: schedule.bunchedArrivals,
-      holdTicks: schedule.holdTicks,
-      leftBehindWeight: schedule.leftBehindWeight,
+        arrivals <= 0 ? 1 : (schedule?.onTimeArrivals ?? 0) / arrivals,
+      bunchedArrivals: schedule?.bunchedArrivals ?? 0,
+      holdTicks: schedule?.holdTicks ?? 0,
+      leftBehindWeight: schedule?.leftBehindWeight ?? 0,
       meanCondition:
         units.length <= 0
           ? 100

@@ -1,5 +1,6 @@
 import { TRANSIT_LIMITS, type TransitMode } from '../data/transit.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
+import { escapeHtml } from './escapeHtml.ts';
 
 export type TransitCommandResult = Readonly<{ ok: boolean; reason?: string }>;
 export type TransitLineConfigPatch = Readonly<{ headwayTicks: number; fare: number; fleetLimit: number; enabled: boolean }>;
@@ -88,6 +89,173 @@ export function collectTransitPanelState(core: SimulationCore): TransitPanelStat
     meanWaitTicks: core.mobilitySnapshot.meanWaitTicks,
     crowding: core.mobilitySnapshot.crowding,
   });
+}
+
+/** Read-only operations view-model for one line: every number is copied from the authoritative operations, fleet and passenger-queue snapshots. */
+export type TransitOperationsLineView = Readonly<{
+  lineId: string;
+  name: string;
+  mode: TransitMode;
+  enabled: boolean;
+  stopCount: number;
+  fleetInService: number;
+  fleetReady: number;
+  fleetInMaintenance: number;
+  fleetCondition: number;
+  unitShortfall: number;
+  dispatchedRuns: number;
+  missedRuns: number;
+  failedRuns: number;
+  onTimeShare: number;
+  bunchedArrivals: number;
+  leftBehindWeight: number;
+  boardings: number;
+  fareRevenue: number;
+  operatingCost: number;
+  net: number;
+  waiting: readonly Readonly<{ stopId: string; waitingWeight: number }>[];
+  hint: string;
+}>;
+
+export type TransitOperationsView = Readonly<{
+  lines: readonly TransitOperationsLineView[];
+  network: Readonly<{
+    lineCount: number;
+    totalFareRevenue: number;
+    totalOperatingCost: number;
+    totalNet: number;
+    worstLineId: string | null;
+    worstLineName: string | null;
+    worstLineNet: number | null;
+  }>;
+}>;
+
+export type TransitLineHintInput = Readonly<Pick<TransitOperationsLineView,
+  | 'enabled' | 'stopCount' | 'missedRuns' | 'unitShortfall' | 'failedRuns'
+  | 'fleetReady' | 'fleetInService' | 'fleetInMaintenance' | 'leftBehindWeight'
+  | 'bunchedArrivals' | 'onTimeShare' | 'net' | 'dispatchedRuns'>>;
+
+/** The most urgent plain-language problem for a line, in a fixed priority order. */
+export function transitLineHint(line: TransitLineHintInput): string {
+  if (line.stopCount < 2) return 'needs at least two stops to run';
+  if (!line.enabled) return 'line is switched off';
+  if (line.missedRuns > 0 || line.unitShortfall > 0) return 'missed slots: add vehicles';
+  if (line.failedRuns > 0) return 'failed runs: check the route for closed roads';
+  if (line.fleetReady === 0 && line.fleetInService === 0 && line.fleetInMaintenance > 0) return 'all units in maintenance: wait for repairs or add vehicles';
+  if (line.leftBehindWeight > 0) return 'riders left behind: add capacity or shorten the headway';
+  if (line.bunchedArrivals > 0) return 'bunched arrivals: space the vehicles out';
+  if (line.onTimeShare < 0.8) return 'late arrivals: check for congestion on the route';
+  if (line.net < 0 && line.dispatchedRuns > 0) return 'operating at a loss: raise the fare or carry more riders';
+  return 'running well';
+}
+
+/**
+ * Builds the read-only operations view-model from authoritative snapshots only.
+ * Uses the peek getters, which report the same defaults as the ensuring
+ * snapshot getters without creating ledger or schedule rows, so rendering the
+ * panel between ticks never changes the serialized core.
+ */
+export function collectTransitOperations(core: SimulationCore): TransitOperationsView {
+  const waitingByLineAndStop = new Map<string, number>();
+  for (const queue of core.mobility.passengers.snapshot().queues) {
+    const key = `${queue.lineId}|${queue.stopId}`;
+    waitingByLineAndStop.set(key, (waitingByLineAndStop.get(key) ?? 0) + queue.cohorts.reduce((sum, cohort) => sum + cohort.travelerWeight, 0));
+  }
+  const lines = core.transit.listLines().map((networkLine): TransitOperationsLineView => {
+    const operations = core.mobility.operations.peekLineWithVehicles(networkLine.id, core.mobility.vehicles);
+    const fleet = core.transitFleet.peekLineView(networkLine.id);
+    const waiting = networkLine.stopIds
+      .map((stopId) => ({ stopId, waitingWeight: waitingByLineAndStop.get(`${networkLine.id}|${stopId}`) ?? 0 }))
+      .filter((entry) => entry.waitingWeight > 0)
+      .sort((a, b) => b.waitingWeight - a.waitingWeight || a.stopId.localeCompare(b.stopId))
+      .slice(0, 3)
+      .map((entry) => Object.freeze(entry));
+    const net = operations.fareRevenue - operations.operatingCost;
+    const hintInput = {
+      enabled: networkLine.enabled,
+      stopCount: networkLine.stopIds.length,
+      missedRuns: operations.missedRuns,
+      unitShortfall: fleet.shortfall,
+      failedRuns: operations.failedRuns,
+      fleetReady: fleet.ready,
+      fleetInService: fleet.inService,
+      fleetInMaintenance: fleet.inMaintenance,
+      leftBehindWeight: fleet.leftBehindWeight,
+      bunchedArrivals: fleet.bunchedArrivals,
+      onTimeShare: fleet.onTimeShare,
+      net,
+      dispatchedRuns: operations.dispatchedRuns,
+    } as const;
+    return Object.freeze({
+      lineId: networkLine.id,
+      name: networkLine.name,
+      mode: networkLine.mode,
+      enabled: networkLine.enabled,
+      stopCount: networkLine.stopIds.length,
+      fleetInService: fleet.inService,
+      fleetReady: fleet.ready,
+      fleetInMaintenance: fleet.inMaintenance,
+      fleetCondition: fleet.meanCondition,
+      unitShortfall: fleet.shortfall,
+      dispatchedRuns: operations.dispatchedRuns,
+      missedRuns: operations.missedRuns,
+      failedRuns: operations.failedRuns,
+      onTimeShare: fleet.onTimeShare,
+      bunchedArrivals: fleet.bunchedArrivals,
+      leftBehindWeight: fleet.leftBehindWeight,
+      boardings: operations.boardings,
+      fareRevenue: operations.fareRevenue,
+      operatingCost: operations.operatingCost,
+      net,
+      waiting: Object.freeze(waiting),
+      hint: transitLineHint(hintInput),
+    });
+  });
+  let worst: TransitOperationsLineView | null = null;
+  for (const line of lines) if (!worst || line.net < worst.net) worst = line;
+  const totalFareRevenue = lines.reduce((sum, line) => sum + line.fareRevenue, 0);
+  const totalOperatingCost = lines.reduce((sum, line) => sum + line.operatingCost, 0);
+  return Object.freeze({
+    lines: Object.freeze(lines),
+    network: Object.freeze({
+      lineCount: lines.length,
+      totalFareRevenue,
+      totalOperatingCost,
+      totalNet: totalFareRevenue - totalOperatingCost,
+      worstLineId: worst?.lineId ?? null,
+      worstLineName: worst?.name ?? null,
+      worstLineNet: worst?.net ?? null,
+    }),
+  });
+}
+
+const operationsPercent = (value: number): string => `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
+const operationsNumber = (value: number): string => Number.isFinite(value) ? value.toFixed(value >= 100 || value <= -100 ? 0 : 1) : '0';
+const operationsMoney = (value: number): string => `${value < 0 ? '−' : ''}$${operationsNumber(Math.abs(value))}`;
+
+/** Read-only Transit Operations panel: renders a collected view-model and holds no core reference, so it cannot mutate state. */
+export class TransitOperationsPanel {
+  render(view: TransitOperationsView): string {
+    const row = (label: string, value: string): string => `<div class="transit-ops-row"><span>${label}</span><strong>${value}</strong></div>`;
+    const network = view.network;
+    const summary = `<div class="transit-ops-summary" data-testid="transit-operations-network"><strong>Network</strong><span>${network.lineCount} line${network.lineCount === 1 ? '' : 's'} · ${operationsMoney(network.totalFareRevenue)} fare · ${operationsMoney(network.totalOperatingCost)} cost · ${operationsMoney(network.totalNet)} net</span><span>Worst line: ${network.worstLineName === null ? 'none' : `${escapeHtml(network.worstLineName)} (${operationsMoney(network.worstLineNet ?? 0)} net)`}</span></div>`;
+    if (view.lines.length === 0) return `${summary}<p class="transit-ops-empty">No transit lines yet.</p>`;
+    const sections = view.lines.map((line) => {
+      const waiting = line.waiting.length > 0
+        ? line.waiting.map((entry) => `${escapeHtml(entry.stopId)} · ${operationsNumber(entry.waitingWeight)}`).join(' · ')
+        : 'none waiting';
+      return `<section class="transit-ops-line" data-testid="transit-operations-line" data-line-id="${escapeHtml(line.lineId)}">`
+        + `<div class="transit-ops-heading"><strong>${escapeHtml(line.name)}</strong><span>${escapeHtml(line.mode)} · ${line.enabled ? 'running' : 'off'} · ${line.stopCount} stops</span></div>`
+        + row('Fleet', `${line.fleetInService} in service · ${line.fleetReady} ready · ${line.fleetInMaintenance} maintenance · ${Math.round(line.fleetCondition)}% condition`)
+        + row('Runs', `${line.dispatchedRuns} dispatched · ${line.missedRuns} missed · ${line.failedRuns} failed`)
+        + row('On time', `${operationsPercent(line.onTimeShare)} · ${line.bunchedArrivals} bunched`)
+        + row('Boardings', operationsNumber(line.boardings))
+        + row('Fare / cost', `${operationsMoney(line.fareRevenue)} fare · ${operationsMoney(line.operatingCost)} cost · ${operationsMoney(line.net)} net`)
+        + row('Waiting', waiting)
+        + `<p class="transit-ops-hint">${escapeHtml(line.hint)}</p></section>`;
+    }).join('');
+    return `${summary}${sections}`;
+  }
 }
 
 export class TransitPanelController {
