@@ -791,9 +791,20 @@ export class SimulationCore extends LegacySimulationCore {
    * sorted vehicle order (rerouted, or cleared to a valid leg) — this
    * covers returning responders the reconcile deliberately leaves alone,
    * and garbage/fire vehicles alike, so no service-vehicle save can name
-   * a demolished edge either (legacy TrafficSystem vehicles are not
-   * repaired here: they keep dead edge ids until the next tick's traffic
-   * step fails them, a pre-existing limitation outside this settle). An
+   * a demolished edge either. Legacy traffic vehicles, surface transit
+   * runs and freight vehicles are settled the same way
+   * (`TrafficSystem.repairRoutesAfterRoadChange`,
+   * `TransitOperationsSystem.repairRoutesAfterRoadChange` and
+   * `EconomyScheduler.repairRoutesAfterRoadChange`, each in sorted vehicle
+   * order): a vehicle whose remaining route names a demolished edge fails
+   * with the outcome/event the next tick's step would produce (traffic and
+   * transit outcomes are recorded at that tick; freight emits the
+   * needs-replan/failed its economy step emits on reaching the edge), and
+   * one naming only traversed edges keeps its trip or shipment with the
+   * prefix pruned — so no vehicle save can name a demolished edge. The
+   * traffic and transit repairs pass `clock.tick + 1` because the road
+   * change happens between ticks, and `+1` is the tick the next step would
+   * have run at. An
    * outbound vehicle whose destination is now unreachable
    * has its leg failed by the repair (vehicle reset home); its job is
    * then dispositioned here in sorted job order — a targeted crash job is
@@ -835,6 +846,31 @@ export class SimulationCore extends LegacySimulationCore {
         );
       }
     }
+    // Legacy traffic vehicles naming a demolished edge fail (or prune a
+    // traversed prefix) in this same call, with the outcome the next tick's
+    // traffic step would record — the road change happens between ticks, so
+    // the repair runs at the next tick's number.
+    this.traffic.repairRoutesAfterRoadChange(
+      this.transportationGraph,
+      this.intersections,
+      this.clock.tick + 1,
+    );
+    // Surface transit runs naming a demolished road edge fail (or prune a
+    // traversed prefix) in this same call, through the operations settle
+    // that counts the failed run and releases its fleet unit — again at the
+    // next tick's number, matching the step that would have failed it.
+    this.mobility.operations.repairRoutesAfterRoadChange(
+      this.transit,
+      this.mobility.vehicles,
+      this.mobility.passengers,
+      this.transportationGraph,
+      this.clock.tick + 1,
+    );
+    // Freight vehicles naming a demolished edge emit the needs-replan /
+    // failed event their next economy step would produce on reaching it,
+    // applied by the economy domain (cargo cancelled, order waiting) in
+    // this same call; a vehicle naming only traversed edges prunes them.
+    this.economyDomain.repairRoutesAfterRoadChange(this.transportationGraph);
     // On a removal, settle dynamic routing costs for the rebuilt topology
     // now, instead of leaving stale carriageway keys for the next tick's
     // updateCosts: hydration prunes those keys from a save and preserves
