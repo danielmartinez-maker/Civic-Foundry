@@ -93,3 +93,26 @@ test("hydrology snapshot restores exactly", () => {
   const restored = HydrologyModel.restore(snapshot);
   assert.deepEqual(restored.snapshotAuthoritative(), snapshot);
 });
+
+test("large hydrology fields build without argument limits and conserve watershed membership", () => {
+  const { terrain, conditioned } = funnelTerrain(360, 360);
+  const snapshot = HydrologyModel.build(
+    terrain,
+    conditioned,
+  ).snapshotAuthoritative();
+  assert.equal(snapshot.watershedIds.length, 129600);
+  assert.equal(
+    snapshot.watersheds.reduce(
+      (sum, watershed) => sum + watershed.memberCount,
+      0,
+    ),
+    129600,
+  );
+  assert.equal(
+    snapshot.watersheds.reduce(
+      (sum, watershed) => sum + watershed.upstreamAreaCells,
+      0,
+    ),
+    129600,
+  );
+});
