@@ -97,6 +97,8 @@ import type {
 import type {
   FloodEventResolvedPayload,
   FloodEventStartedPayload,
+  LocalHeatExposure,
+  SeasonalWeather,
   WorldGeneratedPayload,
   WorldMigratedTo1RPayload,
 } from "../../world/foundation/WorldFoundationTypes.ts";
@@ -107,6 +109,7 @@ import {
   crashServiceSeverity,
   crashSeverityForIncident,
   deriveParkingFacilities,
+  transportationWeatherWetness,
   validateTransportation3R,
   type CurbRegulation,
   type ParkingFacility,
@@ -114,7 +117,10 @@ import {
 } from "../transportation/TransportNetworkStore.ts";
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
-import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
+import {
+  definitionForBuilding,
+  type Building,
+} from "../buildings/BuildingSystem.ts";
 import {
   WastewaterSystem,
   WaterSupplySystem,
@@ -696,6 +702,41 @@ export class SimulationCore extends LegacySimulationCore {
         payload,
       });
     }
+  }
+
+  seasonalWeather(tick = this.clock.tick): SeasonalWeather {
+    return this.world.seasonalWeather(
+      tick,
+      transportationWeatherWetness(this.seed, tick),
+    );
+  }
+
+  heatExposureAt(
+    x: number,
+    y: number,
+    tick = this.clock.tick,
+  ): LocalHeatExposure | null {
+    if (!this.world.terrain.inBounds(x, y)) return null;
+    return this.localHeatProbe(this.buildings.occupied(), tick)(x, y);
+  }
+
+  protected override coolingTemperaturesForUtilityPass(
+    occupied: readonly Building[],
+  ): ((x: number, y: number) => number | undefined) | undefined {
+    if (occupied.length === 0) return undefined;
+    const probe = this.localHeatProbe(occupied, this.clock.tick);
+    return (x, y) => probe(x, y)?.airTemperatureC;
+  }
+
+  private localHeatProbe(occupied: readonly Building[], tick: number) {
+    const weather = this.seasonalWeather(tick);
+    // One index per pass, not a building-store scan for each neighbor of each building.
+    const width = this.world.terrain.width;
+    const pavedLots = new Set(occupied.map(({ x, y }) => y * width + x));
+    const isDeveloped = (x: number, y: number) =>
+      pavedLots.has(y * width + x) || this.roads.has(x, y);
+    return (x: number, y: number) =>
+      this.world.heatExposureAt(x, y, weather, isDeveloped);
   }
 
   override buildRoad(cells: readonly CellCoord[], type: RoadType) {
