@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 import { collectHudMetrics } from '../src/ui/Hud.ts';
-import { inspectCell, inspectTransitLine, inspectTransitVehicle } from '../src/ui/Inspector.ts';
+import { inspectCell, inspectStopJourney, inspectTransitLine, inspectTransitVehicle } from '../src/ui/Inspector.ts';
 import { ToolController } from '../src/ui/ToolController.ts';
 import { TransitPanelController, collectTransitPanelState } from '../src/ui/TransitPanel.ts';
 import { mapTransitOverlay, type TransitOverlayMode } from '../src/rendering/TransitOverlayLayer.ts';
@@ -314,4 +314,23 @@ test('MOB-06: a stop shows only serviced vehicles with boarding open, labeled by
   ));
   core.step(atStop.dwellRemainingTicks + 1);
   assert.ok(inspectCell(core, stop.x, stop.y).lines.includes('Boarding: no doors open'));
+});
+
+test("stop journey inspector reports operating assumptions and never changes the save or tick continuation", () => {
+  const { core, lineId, stopA, stopB } = transitCore();
+  const before = serializeCore(core);
+  const quote = inspectStopJourney(core, stopA, stopB);
+  assert.match(quote.join(" "), /Crosstown/);
+  assert.match(quote.join(" "), /\$1\.75/);
+  assert.match(quote.join(" "), /15 ticks waiting/);
+  assert.match(quote.join(" "), /0 transfers/);
+  assert.match(quote.join(" "), /not a live arrival/);
+  assert.deepEqual(serializeCore(core), before);
+  const control = hydrateCore(structuredClone(before));
+  assert.deepEqual(inspectStopJourney(control, stopA, stopB), quote);
+  core.step(5);
+  control.step(5);
+  assert.deepEqual(serializeCore(core), serializeCore(control));
+  core.transit.setEnabled(lineId, false);
+  assert.match(inspectStopJourney(core, stopA, stopB).join(" "), /No route/);
 });

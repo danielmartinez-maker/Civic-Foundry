@@ -13,6 +13,7 @@ import {
   applyCurbRegulationDraft,
   applySignalTimingDraft,
   inspectCell,
+  inspectStopJourney,
   inspectTransitLine,
   inspectTransitVehicle,
   renderCurbRegulationEditor,
@@ -600,10 +601,67 @@ export class GameApp {
     }
     const inspection = inspectCell(this.core, this.selected.x, this.selected.y);
     this.renderInspection(inspection);
+    if (inspection.transitStopId) this.bindStopJourney(inspection.transitStopId);
     if (inspection.renewals?.length) this.bindFacilityRenewals(inspection.renewals);
     this.bindRoadMaintenance();
     this.bindSignalTimingEditor();
     this.bindCurbRegulationEditor();
+  }
+
+  private bindStopJourney(originId: string): void {
+    const form = document.createElement("form");
+    form.setAttribute("aria-label", "Transit journey estimate");
+    const title = document.createElement("h4");
+    title.textContent = "Plan a transit journey";
+    form.append(title);
+    const stops = this.core.transit
+      .listStops()
+      .filter((stop) => stop.id !== originId);
+    if (stops.length === 0) {
+      const hint = document.createElement("p");
+      hint.textContent = "Place another stop to estimate a journey.";
+      form.append(hint);
+    } else {
+      const selector = document.createElement("select");
+      selector.dataset.testid = "stop-journey-destination";
+      selector.append(new Option("Choose a destination", ""));
+      for (const stop of stops) {
+        const label = stop.type === "metro_station" ? "Metro" : "Stop";
+        selector.append(new Option(`${label} (${stop.x}, ${stop.y})`, stop.id));
+      }
+      const label = document.createElement("label");
+      label.className = "field-row";
+      label.append("Destination", selector);
+      const button = document.createElement("button");
+      button.type = "submit";
+      button.className = "action-btn";
+      button.textContent = "Estimate journey";
+      button.disabled = true;
+      const result = document.createElement("div");
+      result.setAttribute("role", "status");
+      result.setAttribute("aria-atomic", "true");
+      result.dataset.testid = "stop-journey-result";
+      selector.addEventListener("change", () => {
+        button.disabled = selector.value === "";
+        result.replaceChildren();
+      });
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (!selector.value) return;
+        const rows = inspectStopJourney(
+          this.core,
+          originId,
+          selector.value,
+        ).map((line) => {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = line;
+          return paragraph;
+        });
+        result.replaceChildren(...rows);
+      });
+      form.append(label, button, result);
+    }
+    this.inspector.append(form);
   }
 
   private bindFacilityRenewals(quotes: readonly ServiceRenewalQuote[]): void {

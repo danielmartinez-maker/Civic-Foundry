@@ -638,3 +638,7 @@ A tranche may be called green only after:
 5. platform-specific checks pass where they genuinely apply;
 6. documentation reflects current authority and commands;
 7. fresh exact-head CI evidence is read before claiming completion.
+
+### TRN-07 stop journey estimates
+
+The transit routing and presentation tests cover direct and two-line trips, a walking-only connection, missing endpoints, line disablement and road removal without waiting for a simulation tick. They also assert that requesting an estimate does not alter the save, active routing diagnostics, or the next five simulation ticks, and that a reloaded city can make the same estimate. The optional player-control smoke is `python3 tests/smoke/trn07_stop_journey_smoke.py` after `npm run build`; it exercises the actual map Inspector, keyboard submission and prompt route invalidation at two viewport sizes.
