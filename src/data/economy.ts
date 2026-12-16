@@ -383,3 +383,65 @@ export const LIFE_CYCLE_RULES = Object.freeze({
   /** Share of the band's starting savings that a child leaving home takes. */
   leavingHomeSavingsShare: 0.25,
 });
+
+/**
+ * Phase 8 travel demand: how household composition shapes trips, car access and
+ * reduced mobility. This is a pure derivation over the household registry — no
+ * new persisted state, no save version change — plus the legacy band averages
+ * it must reproduce exactly at the legacy type mix (`HOUSEHOLD_RULES.typeMix`
+ * per band, people-weighted by `residentShares` in PopulationSystem.ts).
+ *
+ * Scoping decisions for this first slice:
+ * - CHANGES: per-home commute/shopping trip weights (workers commute, seniors
+ *   do not; families and single parents generate escort and school-run trips),
+ *   car availability by household type within each income band, and the
+ *   reduced-mobility share by age composition. The live core caches the
+ *   derivation and the frozen V7 oracle keeps the aggregate model untouched.
+ * - STAYS: trip purposes are still commute/shopping — children's school trips
+ *   and the escort trips they require ride the shopping purpose until
+ *   education buildings can be trip destinations in a later slice. Shopping
+ *   demand is unnormalized (its legacy pool was a flat 25% of population), so
+ *   a family-heavy city genuinely generates more shopping trips; commute
+ *   demand stays normalized to the employed pool the labor market already
+ *   counted, and demographics only distribute those trips among homes.
+ *   `peopleSummary().vehicles` keeps the band-average formula this slice.
+ *   Housing, labor and service demand are untouched, still to come.
+ * - Rates are per-mille integers (1000 = one trip per person per generation);
+ *   multipliers derived from them are quantised to 1e-4, like the income mix.
+ */
+export const TRAVEL_DEMAND_RULES = Object.freeze({
+  /** Pre-Phase-8 band car ownership (was TRAVELER_RULES.carOwnership in the live core). */
+  legacyCarOwnershipByBand: Object.freeze({ lower: 0.55, middle: 0.85, upper: 0.95 }) as ByBand<number>,
+  /** Pre-Phase-8 money weights in ticks per currency (was TRAVELER_RULES.moneyWeightTicksPerCurrency). */
+  legacyMoneyWeightTicksPerCurrencyByBand: Object.freeze({ lower: 8, middle: 4, upper: 2 }) as ByBand<number>,
+  /** Pre-Phase-8 reduced-mobility share of travelers (was TRAVELER_RULES.reducedMobilityShare). */
+  legacyReducedMobilityShare: 0.06,
+  /**
+   * Commute trips per mille people per generation, by household type: workers
+   * (adults plus non-student youth) per person, so seniors are zero. A test
+   * pins this table to the membership arithmetic in HOUSEHOLD_RULES.
+   */
+  commuteTripsPerMilleByType: Object.freeze({
+    young_single: 650, single: 1000, couple: 1000, family: 500, single_parent: 400, senior_single: 0, senior_couple: 0,
+  }) as Readonly<Record<HouseholdType, number>>,
+  /**
+   * Shopping trips per mille people per generation, by household type. The
+   * legacy flat rate was 250 (the 25%-of-population shopper pool); families
+   * and single parents sit above it for escort and school-run trips, seniors
+   * below it. Calibrated per band in TripGenerationSystem so the legacy mix
+   * reproduces the flat rate exactly.
+   */
+  shoppingTripsPerMilleByType: Object.freeze({
+    young_single: 250, single: 300, couple: 300, family: 450, single_parent: 650, senior_single: 200, senior_couple: 220,
+  }) as Readonly<Record<HouseholdType, number>>,
+  /**
+   * Relative likelihood of NOT having a car, by household type (1000 = the
+   * band average over non-reduced travelers). Applied to the band's
+   * non-ownership share so no band/type ever exceeds full ownership.
+   */
+  carNonOwnershipFactorPerMilleByType: Object.freeze({
+    young_single: 1300, single: 1100, couple: 850, family: 750, single_parent: 1050, senior_single: 2200, senior_couple: 1800,
+  }) as Readonly<Record<HouseholdType, number>>,
+  /** Reduced-mobility travelers per mille people of each age group, before band calibration. */
+  reducedMobilityPerMilleByAgeGroup: Object.freeze({ child: 20, youth: 20, adult: 40, senior: 300 }) as Readonly<Record<AgeGroup, number>>,
+});

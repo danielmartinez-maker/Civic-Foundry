@@ -121,6 +121,17 @@ export function householdIncome(band: HousingIncomeBand, type: HouseholdType, em
  */
 export class HouseholdRegistry {
   private cohorts = new Map<string, { -readonly [K in keyof HouseholdCohort]: HouseholdCohort[K] }>();
+  /**
+   * Monotonically increasing count of changes to cohort types or weights:
+   * bumped by reconcile when it actually changes cohorts, by every life-cycle
+   * month, and by restore/restoreLifeCycle. Money settling does not bump it
+   * (weights and types are untouched). Derived-state caches (travel demand)
+   * key on it so no cohort change can be missed, whatever path produced it.
+   * Deliberately NOT persisted: it is not part of HouseholdSnapshot or any
+   * save version, and a restored registry starts its own count from the
+   * restore bump, so a restored core always recomputes derived state.
+   */
+  private cohortRevision = 0;
   private formedHouseholds = 0;
   private lastSettledTick = -1;
   private reconciledWith: readonly HouseholdAllocation[] | null = null;
@@ -142,30 +153,37 @@ export class HouseholdRegistry {
       targets.set(key, existing ? { ...allocation, residents: existing.residents + allocation.residents } : allocation);
     }
     const byAllocation = new Map<string, string[]>();
+    let changed = false;
     // Sorted, so sums and scaling round the same way after a save is reloaded.
     for (const key of [...this.cohorts.keys()].sort()) {
       const cohort = this.cohorts.get(key)!;
       const allocationKey = cohortKey({ buildingId: cohort.buildingId, band: cohort.band, tenure: cohort.tenure });
-      if (!targets.has(allocationKey)) this.cohorts.delete(key);
-      else byAllocation.set(allocationKey, [...(byAllocation.get(allocationKey) ?? []), key]);
+      if (!targets.has(allocationKey)) {
+        this.cohorts.delete(key);
+        changed = true;
+      } else byAllocation.set(allocationKey, [...(byAllocation.get(allocationKey) ?? []), key]);
     }
     for (const key of [...targets.keys()].sort()) {
       const target = targets.get(key)!;
       const keys = byAllocation.get(key) ?? [];
       const current = keys.reduce((sum, item) => sum + this.cohorts.get(item)!.households * householdSize(this.cohorts.get(item)!.type), 0);
       if (target.residents <= EPSILON) {
+        if (keys.length > 0) changed = true;
         for (const item of keys) this.cohorts.delete(item);
       } else if (current > target.residents + EPSILON) {
         const factor = target.residents / current;
         for (const item of keys) this.cohorts.get(item)!.households *= factor;
+        changed = true;
       } else if (target.residents > current + EPSILON) {
         this.arrive(target, target.residents - current);
+        changed = true;
       }
     }
     // Recorded only once the placements have been validated and followed, so a
     // reconcile that throws can be retried with the same array instead of being
     // silently identity-skipped.
     this.reconciledWith = allocations;
+    if (changed) this.cohortRevision++;
   }
 
   /** Moves households of one type in a home to other types, keeping their money per household. */
@@ -285,6 +303,9 @@ export class HouseholdRegistry {
       this.totals.leftHome += families * familyChildren + singleParents * parentChildren;
     }
     this.lastMonthTick = tick;
+    // Every month may shift cohort types/weights (coming of age, retirement,
+    // children leaving, births, deaths), even when no home's headcount moves.
+    this.cohortRevision++;
     return changes;
   }
 
@@ -329,6 +350,7 @@ export class HouseholdRegistry {
     this.carried = carried;
     this.totals = totals;
     this.lastMonthTick = snapshot.lastMonthTick;
+    this.cohortRevision++;
   }
 
   private arrive(target: HouseholdAllocation, residents: number): void {
@@ -373,6 +395,15 @@ export class HouseholdRegistry {
       }
     }
     this.lastSettledTick = input.tick;
+  }
+
+  /**
+   * Cohort change counter for derived-state caches: increases whenever cohort
+   * types or weights change by any path (reconcile, life-cycle month, restore).
+   * Not persisted — see cohortRevision. Reading it never changes anything.
+   */
+  revision(): number {
+    return this.cohortRevision;
   }
 
   /** Weighted people living in registered households. */
@@ -479,6 +510,7 @@ export class HouseholdRegistry {
     this.reconciledWith = null;
     this.formedHouseholds = snapshot.formedHouseholds;
     this.lastSettledTick = snapshot.lastSettledTick;
+    this.cohortRevision++;
   }
 }
 

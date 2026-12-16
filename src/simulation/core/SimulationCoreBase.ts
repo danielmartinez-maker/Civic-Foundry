@@ -10,7 +10,7 @@ import type {
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
 import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSafeguards, type DisplacementCheck, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
-import { ECONOMY_CADENCE, REAL_ESTATE_RULES, type OwnerKind } from "../../data/economy.ts";
+import { ECONOMY_CADENCE, REAL_ESTATE_RULES, TRAVEL_DEMAND_RULES, type OwnerKind } from "../../data/economy.ts";
 import { HOUSING_BAND_PROFILES } from "../housing/HousingEconomics.ts";
 import { HouseholdRegistry } from "../population/PopulationSystem.ts";
 import type { DevelopmentPolicyPatch, DevelopmentPolicyState } from "../development/DevelopmentPolicySystem.ts";
@@ -84,7 +84,7 @@ import {
   validateCivicInstitutions,
 } from "../services/ServiceFacilitySystem.ts";
 import type { ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
-import type { TripPurpose } from "../traffic/TripGenerationSystem.ts";
+import { buildTravelerSegments, deriveTravelDemand, type BuildingTravelDemand, type TripPurpose } from "../traffic/TripGenerationSystem.ts";
 import { MovementAwareIntersectionAdapter, type SignalTiming } from "../traffic/IntersectionSystem.ts";
 import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
 import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
@@ -102,14 +102,37 @@ import {
 import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem, validateEconomyAccounts } from "../economy/EconomyScheduler.ts";
 import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSystem.ts";
 
-/** 5R.2 traveler utility: income sets car ownership and how much money weighs against time. */
+/**
+ * 5R.2 traveler utility: income sets car ownership and how much money weighs
+ * against time. The band constants are the legacy averages the Phase 8
+ * household-type table in TRAVEL_DEMAND_RULES reproduces; they live with that
+ * table so the calibration and its fallback share one source.
+ */
 export const TRAVELER_RULES = Object.freeze({
-  carOwnership: Object.freeze({ lower: 0.55, middle: 0.85, upper: 0.95 }),
-  moneyWeightTicksPerCurrency: Object.freeze({ lower: 8, middle: 4, upper: 2 }),
-  reducedMobilityShare: 0.06,
+  carOwnership: TRAVEL_DEMAND_RULES.legacyCarOwnershipByBand,
+  moneyWeightTicksPerCurrency: TRAVEL_DEMAND_RULES.legacyMoneyWeightTicksPerCurrencyByBand,
+  reducedMobilityShare: TRAVEL_DEMAND_RULES.legacyReducedMobilityShare,
   fuelCostPerCell: 0.05,
   defaultIncomeMix: Object.freeze({ lower: 0.35, middle: 0.45, upper: 0.2 }),
 });
+
+/**
+ * Phase 8: per-building household-derived travel demand (multipliers against
+ * the legacy weights, people-weighted car availability including the
+ * reduced-mobility segment, reduced-mobility share), plus citywide totals.
+ * Purely derived from the household registry; reads never mutate the city.
+ */
+export type TravelDemandSnapshot = Readonly<{
+  buildings: readonly Readonly<{
+    buildingId: string;
+    people: number;
+    commuteMultiplier: number;
+    shoppingMultiplier: number;
+    carAvailableShare: number;
+    reducedMobilityShare: number;
+  }>[];
+  citywide: Readonly<{ people: number; carAvailableShare: number; reducedMobilityShare: number }>;
+}>;
 import {
   TRANSIT_DEPOT_DEFINITIONS,
   type TransitDepotType,
@@ -1154,34 +1177,23 @@ export class SimulationCore extends LegacySimulationCore {
   }
 
   /**
-   * 5R.2: a trip's travelers split by the income bands housed at its origin,
-   * by car access within each band, and a reduced-mobility share. Lower
-   * incomes weigh money more and own fewer cars.
+   * 5R.2 + Phase 8: a trip's travelers split by the household cohorts housed
+   * at its origin — income band, household type, car access within the band
+   * and reduced mobility by age. With no households at the origin, or at a
+   * legacy-mix home, buildTravelerSegments returns the exact 5R.2 split:
+   * lower incomes weigh money more and own fewer cars.
    */
   protected override travelerSegments(
     trip: MobilityPersonTrip,
   ): readonly TravelerSegment[] {
-    const mix = this.originIncomeMix(trip.originBuildingId);
-    const rules = TRAVELER_RULES;
-    const segments: TravelerSegment[] = [];
-    for (const band of ["lower", "middle", "upper"] as const) {
-      const share = mix[band] * (1 - rules.reducedMobilityShare);
-      if (share <= 0) continue;
-      const own = rules.carOwnership[band];
-      const moneyWeight = rules.moneyWeightTicksPerCurrency[band];
-      if (own > 0)
-        segments.push({ key: `${band}|car`, share: share * own, moneyWeightTicksPerCurrency: moneyWeight, carAvailable: true, reducedMobility: false });
-      if (own < 1)
-        segments.push({ key: `${band}|no-car`, share: share * (1 - own), moneyWeightTicksPerCurrency: moneyWeight, carAvailable: false, reducedMobility: false });
-    }
-    segments.push({
-      key: "reduced-mobility",
-      share: rules.reducedMobilityShare,
-      moneyWeightTicksPerCurrency: rules.moneyWeightTicksPerCurrency.middle,
-      carAvailable: true,
-      reducedMobility: true,
-    });
-    return segments;
+    const demand = this.cachedTravelDemand().map.get(trip.originBuildingId);
+    return buildTravelerSegments(demand, this.originIncomeMix(trip.originBuildingId));
+  }
+
+  /** Phase 8: household-derived per-home demand for trip generation; none before anyone is housed. */
+  protected override tripTravelDemand(): ReadonlyMap<string, BuildingTravelDemand> | undefined {
+    const { map } = this.cachedTravelDemand();
+    return map.size > 0 ? map : undefined;
   }
 
   private incomeMixCache: {
@@ -1189,6 +1201,61 @@ export class SimulationCore extends LegacySimulationCore {
     byBuilding: Map<string, Record<"lower" | "middle" | "upper", number>>;
     city: Record<"lower" | "middle" | "upper", number>;
   } | null = null;
+
+  /**
+   * Phase 8: cached household-derived travel demand, recomputed only when the
+   * registry actually changes. The key is the registry's cohort revision
+   * (bumped by every reconcile that changes cohorts, every life-cycle month,
+   * and every restore — see HouseholdRegistry.revision) paired with the
+   * housing placements array identity (replaced, never edited, whenever
+   * placements change). Neither alone covers every path: placements can be
+   * replaced before the registry reconciles them, and households can be
+   * restored or reconciled alone with placements untouched. Household money
+   * settling moves neither key and does not invalidate. The cache is derived
+   * state only: it is never checkpointed or saved (the revision is not
+   * persisted either), and a restored core recomputes it from the restored
+   * cohorts on first use — the restore itself bumps the revision, so no
+   * stale entry can survive a load or a checkpoint rollback.
+   */
+  private travelDemandCache: {
+    allocations: readonly unknown[];
+    revision: number;
+    map: ReadonlyMap<string, BuildingTravelDemand>;
+    snapshot: TravelDemandSnapshot;
+  } | null = null;
+
+  private cachedTravelDemand(): { map: ReadonlyMap<string, BuildingTravelDemand>; snapshot: TravelDemandSnapshot } {
+    const allocations = this.housingRelocation.allocationsView();
+    const revision = this.households.revision();
+    const cache = this.travelDemandCache;
+    if (cache && cache.allocations === allocations && cache.revision === revision) return cache;
+    const map = deriveTravelDemand(this.households.snapshot().cohorts);
+    const buildings: { buildingId: string; people: number; commuteMultiplier: number; shoppingMultiplier: number; carAvailableShare: number; reducedMobilityShare: number }[] = [];
+    let cityPeople = 0;
+    let cityCar = 0;
+    let cityReduced = 0;
+    for (const [buildingId, demand] of map) {
+      const reducedMobilityShare = demand.cohorts.reduce((sum, cohort) => sum + cohort.people * cohort.reducedMobilityShare, 0) / demand.people;
+      const carAvailableShare = demand.cohorts.reduce(
+        (sum, cohort) => sum + cohort.people * ((1 - cohort.reducedMobilityShare) * cohort.carOwnership + cohort.reducedMobilityShare),
+        0,
+      ) / demand.people;
+      buildings.push({ buildingId, people: demand.people, commuteMultiplier: demand.commuteMultiplier, shoppingMultiplier: demand.shoppingMultiplier, carAvailableShare, reducedMobilityShare });
+      cityPeople += demand.people;
+      cityCar += demand.people * carAvailableShare;
+      cityReduced += demand.people * reducedMobilityShare;
+    }
+    const snapshot: TravelDemandSnapshot = Object.freeze({
+      buildings: Object.freeze(buildings),
+      citywide: Object.freeze({
+        people: cityPeople,
+        carAvailableShare: cityPeople > 0 ? cityCar / cityPeople : 0,
+        reducedMobilityShare: cityPeople > 0 ? cityReduced / cityPeople : 0,
+      }),
+    });
+    this.travelDemandCache = { allocations, revision, map, snapshot };
+    return this.travelDemandCache;
+  }
 
   /**
    * 7R.2: weighted housing units of every residential building, each unit in exactly one
@@ -1363,6 +1430,11 @@ export class SimulationCore extends LegacySimulationCore {
   /** 8.1: the city's people, derived from household membership. */
   peopleSummary() {
     return { ...this.households.summary(this.employmentRate(), TRAVELER_RULES.carOwnership), lifeCycle: this.households.lifeCycleTotals() };
+  }
+
+  /** Phase 8: household-derived travel demand per home and citywide; cached until the registry changes. */
+  travelDemandSnapshot(): TravelDemandSnapshot {
+    return this.cachedTravelDemand().snapshot;
   }
 
   /** The owner of a residential building's parcel, registered if it is not yet. */

@@ -1,6 +1,6 @@
 import type { Building } from '../buildings/BuildingSystem.ts';
 import type { TransportationGraph } from '../traffic/TransportationGraph.ts';
-import type { TripGenerationSystem, TripPurpose } from '../traffic/TripGenerationSystem.ts';
+import type { BuildingTravelDemand, TripGenerationSystem, TripPurpose } from '../traffic/TripGenerationSystem.ts';
 
 export type PersonTripCohort = Readonly<{
   id: string;
@@ -20,9 +20,9 @@ export class PersonTripSystem {
   private readonly generator: TripGenerationSystem;
   constructor(generator: TripGenerationSystem) { this.generator = generator; }
 
-  generate(tick: number, buildings: readonly Building[], population: number, employed: number, graph: TransportationGraph): PersonTripCohort[] {
+  generate(tick: number, buildings: readonly Building[], population: number, employed: number, graph: TransportationGraph, demand?: ReadonlyMap<string, BuildingTravelDemand>): PersonTripCohort[] {
     const byId = new Map(buildings.map((building) => [building.id, building]));
-    return this.generator.generate(tick, buildings, population, employed).map((trip) => {
+    return this.generator.generate(tick, buildings, population, employed, demand).map((trip) => {
       const origin = byId.get(trip.originBuildingId); const destination = byId.get(trip.destinationBuildingId);
       const access = origin && destination ? this.connectedAccessPair(origin, destination, graph) : null;
       return Object.freeze({

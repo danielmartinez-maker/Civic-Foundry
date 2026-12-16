@@ -220,7 +220,7 @@ Three isolated runs of the budget test on 2026-12-15 (Windows workstation, Node 
 | 3 | 317.17 |
 | Median | 317.17 |
 
-## Phase 6R — Economy & Labor performance budget
+<## Phase 6R — Economy & Labor performance budget
 
 Recorded 2026-12-15. Scenario: the seed-77 boundary-connected fixture in `tests/economy-integration.test.ts` ("6R performance budget") — one collector road row, residential/commercial/industrial zones, power/water/landfill utilities. Test-side wrappers on public methods only (`SkilledLaborMarket.allocateDetailed`/`idleBySkill`, `FirmAccountsSystem.settle`/`open`, `ProductionSystem.runFirmCycle`, `PathfindingSystem.findRoute`, `SupplierChoiceSystem.deliveredCost`/`recordChoice`, `FreightVehicleSystem.dispatch`) count work during two measured ticks: tick 250 (first lifecycle tick: eligible-building sync creates a forming firm, entrepreneurship evaluates it, it forms, opens its account, and production allocates labor and runs its first cycle) and tick 500 (lifecycle settlement + production + replenishment dispatch on one tick). No production counters were added.
 
@@ -281,6 +281,32 @@ The kernel captures the authoritative transaction checkpoint every tick, includi
 | `SupplierChoiceSystem.snapshotDerived` | 0.105 / 0.138 (2 runs) | 0.018 / 0.019 / 0.019 (3 runs; O(F) map copy) |
 
 At 600 firms the two captures cost ~0.25 ms per tick before (≈500 ms over a 2,000-tick run, plus GC pressure from ~2,400 cloned objects per tick) and ~0.019 ms per tick after. The fix captures by reference where safe: `allocateDetailed` replaces the labor clearing and per-firm map wholesale with fresh frozen views and never mutates a published map/view (`idleBySkill` only swaps and restores references), so the labor capture is O(1); supplier views are frozen scalars captured by reference inside an O(F) map copy (the choice map itself mutates in place on `recordChoice`). Restore copies the map (rollback path only). A test pins the by-reference identity, and the lifecycle rollback test pins byte-identical restoration. Timing is informational only; the work-count claim is the identity/no-sort property asserted in the test.
+
+## Phase 8 — household travel demand performance budget
+
+Recorded 2026-12-15. Scenario: the seed-9 city in `tests/city-foundation.test.ts` ("8.x live travel demand derives from households…") — roads, two residential lots, utilities, stepped until households form. A counting wrapper on the public `HouseholdRegistry.snapshot()` observes derivations: the live core's cache (keyed on the registry cohort revision plus placements identity — see ARCHITECTURE.md) recomputes by taking exactly one registry snapshot, so snapshot calls made through `travelDemandSnapshot()` count recomputes one-for-one, and the key read itself is a plain counter read with no snapshot copy. As with 3R/4R/7R, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts.
+
+### Asserted bounds
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| Derivations on repeated `travelDemandSnapshot()` reads with no tick between | 0 (identical cached object, `strictEqual`) | exactly 0 |
+| Derivations to refresh after ticks that changed the registry (placements and/or life-cycle month) | at most 1 around the refreshing read, then 0 on cached reads | ≤ 1 per registry change |
+| Empty city (no households) | 1 registry snapshot, empty demand, no per-building work | exactly the empty snapshot |
+
+One recompute is one registry snapshot (cohorts in sorted order) plus one accumulation pass over those cohorts in `deriveTravelDemand`, so recompute cost is O(cohorts) and happens at most once per placements change or life-cycle month — never per tick, and never per trip (segment lookups are map gets on the cached derivation). Known gap: the wrapper counts derivations that surface through `snapshot()`; a recompute triggered inside a tick (trip generation every 100 ticks) is bounded by the same ≤1-per-change rule but is not separately counted, exactly as the 4R budget notes for its pre-sync exception.
+
+### Local timing baseline (informational only, not asserted)
+
+Isolated runs on 2026-12-15 (Windows workstation, Node v24.23.0) of `deriveTravelDemand` over the fixture city's 42 cohorts, and of cached `travelDemandSnapshot()` reads:
+
+| Run | Derivation ×1000 (ms) | Cached reads ×1000 (ms) |
+| --- | --- | --- |
+| 1 | 110.14 | 0.96 |
+| 2 | 133.13 | 0.19 |
+| 3 | 112.79 | 0.16 |
+
+That is ~0.11 ms per recompute at 42 cohorts (scaling linearly in cohorts) against ~0.0002 ms per cached read; recomputes are bounded by registry changes, not by ticks or trips.
 
 ## Phase 9.1 — Water Supply performance budget
 

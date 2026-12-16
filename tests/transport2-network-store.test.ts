@@ -446,16 +446,19 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     // Exact decision weights and completed ridership for this seed (deterministic;
     // re-derive only when a tuning change is intended to move mode choice).
+    // Re-derived for Phase 8 household travel demand: as life-cycle drift moves
+    // homes away from the legacy household mix, trip weights and traveler
+    // segments follow the cohorts, so decision weights shift slightly.
     const baselineCar = decisionWeight(baseline, "car");
     const baselineTransit = decisionWeight(baseline, "transit");
     const repricedCar = decisionWeight(repriced, "car");
     const repricedTransit = decisionWeight(repriced, "transit");
-    assert.equal(baselineCar, 37.06319373333332);
-    assert.equal(baselineTransit, 14.936806266666672);
-    assert.equal(repricedCar, 9.750729200000002);
-    assert.equal(repricedTransit, 42.2492708);
-    assert.equal(baseline.mobilitySnapshot.ridership, 2.8245119999999995);
-    assert.equal(repriced.mobilitySnapshot.ridership, 9.9405);
+    assert.equal(baselineCar, 36.61456581284273);
+    assert.equal(baselineTransit, 14.84900085382393);
+    assert.equal(repricedCar, 9.676654535738932);
+    assert.equal(repricedTransit, 41.78691213092774);
+    assert.equal(baseline.mobilitySnapshot.ridership, 2.8157782840290393);
+    assert.equal(repriced.mobilitySnapshot.ridership, 9.869178470351423);
     assert.ok(repriced.mobilitySnapshot.carModeShare < baseline.mobilitySnapshot.carModeShare);
 
     // Direction: trips move car -> transit; none appear or vanish.
@@ -731,17 +734,20 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     // Exact decision weights and completed ridership for this seed (deterministic;
     // re-derive only when a tuning change is intended to move mode choice).
+    // Re-derived for Phase 8 household travel demand: as life-cycle drift moves
+    // homes away from the legacy household mix, trip weights and traveler
+    // segments follow the cohorts, so decision weights shift slightly.
     // Before the priced-lot decision both rates produced the baseline numbers.
-    assert.equal(baselineCar, 61.18840000000003);
-    assert.equal(baselineTransit, 16.497);
-    assert.equal(repricedCar, 56.20625000000002);
-    assert.equal(repricedTransit, 19.47915);
-    assert.equal(decisionWeight(baseline, "cycle"), 4.3145999999999995);
-    assert.equal(decisionWeight(repriced, "cycle"), 4.3145999999999995);
-    assert.equal(baseline.mobilitySnapshot.ridership, 11.9286);
-    assert.equal(repriced.mobilitySnapshot.ridership, 13.514850000000001);
-    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7462000000000004);
-    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.7025781250000003);
+    assert.equal(baselineCar, 60.803211088392516);
+    assert.equal(baselineTransit, 16.849190331997278);
+    assert.equal(repricedCar, 55.90164209639087);
+    assert.equal(repricedTransit, 19.750759323998928);
+    assert.equal(decisionWeight(baseline, "cycle"), 4.347598579610193);
+    assert.equal(decisionWeight(repriced, "cycle"), 4.347598579610193);
+    assert.equal(baseline.mobilitySnapshot.ridership, 12.155988923408444);
+    assert.equal(repriced.mobilitySnapshot.ridership, 13.698976500367664);
+    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7415025742486895);
+    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.6987705262048859);
     assert.ok(repricedCar < baselineCar, `car weight ${repricedCar} should fall below ${baselineCar} at the maximum meter rate`);
     assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit} at the maximum meter rate`);
     assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
@@ -1543,10 +1549,18 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
   test("3R.7 live core records an unanswered outcome when a crash generates with no occupied building anywhere", () => {
     const core = farCrashCity();
-    // Seed 33 generates the anchor-(30,6) police crash at tick 2095 from
+    // Seed 33 generates the anchor-(22,6) police crash at tick 1035 from
     // vehicles already en route; clearing every building the tick before
     // leaves the generation untouched but no occupied carrier building.
-    core.step(2094);
+    // Re-pinned from tick 2095 (anchor 30,6) when Phase 8 household travel
+    // demand merged. Evidence on this fixture, both trees: multipliers are
+    // exactly 1 until the first life-cycle month (tick 50), decision weight
+    // first differs at tick 100 (9.984 merged vs 10.000 main), the en-route
+    // vehicle count first differs at tick 500 (10 vs 11), and each tree
+    // generates exactly one police crash by tick 2400 — generation is seeded
+    // from the en-route fleet, so it lands at 1035 here vs 2095 on main. The
+    // mechanism and the unanswered-outcome assertion are unchanged.
+    core.step(1034);
     assert.equal(core.buildings.occupied().length, 8);
     const unansweredBefore = core.incidents
       .snapshotOutcomes()
@@ -1555,11 +1569,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     core.rebuildCadastreFromLegacyState();
     assert.equal(core.buildings.occupied().length, 0);
     core.step(1);
-    assert.equal(core.clock.tick, 2095);
+    assert.equal(core.clock.tick, 1035);
     const crash = core.transportation3R.incidents
       .active()
-      .find((incident) => incident.id === "crash:2095:s:legacy:29,6>30,6:minor");
-    assert.ok(crash, "the seeded crash still generates at tick 2095 with no occupied buildings");
+      .find((incident) => incident.id === "crash:1035:s:legacy:21,6>22,6:minor");
+    assert.ok(crash, "the seeded crash still generates at tick 1035 with no occupied buildings");
     assert.equal(crash.requiredResponse, "police");
     assert.equal(
       core.incidents.listIncidents().some((incident) => incident.roadwayTarget?.crashId === crash.id),

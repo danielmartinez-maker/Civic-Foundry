@@ -1948,15 +1948,19 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     // Baseline recorded from the run before release-time settlement (same seed and
     // horizon): settlement only repays earlier, the amounts are the frozen posted
     // balances either way, so at tick 1500 every cent must still land in the same place.
+    // Re-baselined for Phase 8 household travel demand: developer cash is unchanged,
+    // but travel weights now follow household cohorts as life-cycle drift moves
+    // homes away from the legacy mix, and the resulting accessibility path moves
+    // rents and household balances slightly.
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1500);
     const summary=core.developmentFinance.summary(core.clock.tick);
     assert.equal(summary.admitted,2); assert.equal(summary.completed,2); assert.equal(summary.cancelled,0); assert.equal(summary.activeProjects,0);
     const owners=new Map(core.realEstate.snapshot().owners.map((owner)=>[owner.ownerId,owner] as const));
     assert.equal(owners.get('institutional_developer')?.cash,-2316676,'developer cash matches the pre-change final balance');
     assert.equal(owners.get('institutional_developer')?.constructionDebtCents,0,'no residual construction debt');
-    assert.equal(owners.get('owner:legacy-parcel:0:8:parcel:4,11')?.cash,41349673,'landlord cash matches the pre-change final balance');
-    assert.equal(core.realEstate.snapshot().balances.lenders,-28658983,'lender balance matches the pre-change final balance');
-    assert.equal(core.realEstate.snapshot().balances.households,-10374014,'household balance matches the pre-change final balance');
+    assert.equal(owners.get('owner:legacy-parcel:0:8:parcel:4,11')?.cash,41340289,'landlord cash matches the recorded final balance');
+    assert.equal(core.realEstate.snapshot().balances.lenders,-28651935,'lender balance matches the recorded final balance');
+    assert.equal(core.realEstate.snapshot().balances.households,-10371678,'household balance matches the recorded final balance');
     assert.equal(core.realEstate.ledgerTotalCents(),0,'the ledger stays zero-sum');
   });
 

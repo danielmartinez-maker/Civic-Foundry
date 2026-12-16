@@ -328,3 +328,166 @@ import { HousingRelocationSystem } from '../src/simulation/housing/HousingReloca
     assert.throws(()=>housing.adjustResidents([{buildingId:'b1',band:'middle',tenure:'renter',residents:-9}]),/below zero/);
   });
 }
+
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
+
+test('8.x live travel demand derives from households, caches until the registry changes, and continues identically after save/load',()=>{
+  const empty=new SimulationCore({terrain:flatTerrain(),startingFunds:100_000,seed:3});
+  assert.deepEqual(empty.travelDemandSnapshot(),{buildings:[],citywide:{people:0,carAvailableShare:0,reducedMobilityShare:0}},'no households, no demand');
+  const core=new SimulationCore({terrain:flatTerrain(),startingFunds:100_000,seed:9});
+  assert.equal(core.buildRoad([{x:2,y:4},{x:3,y:4},{x:4,y:4}],'local').ok,true);
+  assert.equal(core.paintZone([{x:2,y:3},{x:3,y:3}],'residential').painted,2);
+  assert.equal(core.placeUtility('power',2,5).ok,true);
+  assert.equal(core.placeUtility('water',3,5).ok,true);
+  assert.equal(core.placeUtility('landfill',4,5).ok,true);
+  for(let ticks=0;ticks<600&&core.households.people()===0;ticks+=20)core.step(20);
+  core.step(137);
+  assert.ok(core.households.people()>0,'households housed residents');
+  const first=core.travelDemandSnapshot();
+  assert.ok(first.buildings.length>0,'demand derived for housed homes');
+  assert.ok(Math.abs(first.citywide.people-core.households.people())<1e-6,'demand people are the housed people');
+  for(const building of first.buildings){
+    assert.ok(Number.isFinite(building.commuteMultiplier)&&building.commuteMultiplier>=0,`${building.buildingId} commute multiplier`);
+    assert.ok(Number.isFinite(building.shoppingMultiplier)&&building.shoppingMultiplier>=0,`${building.buildingId} shopping multiplier`);
+    assert.ok(building.carAvailableShare>=0&&building.carAvailableShare<=1,`${building.buildingId} car share in range`);
+    assert.ok(building.reducedMobilityShare>=0&&building.reducedMobilityShare<=1,`${building.buildingId} reduced share in range`);
+  }
+  assert.equal(core.travelDemandSnapshot(),first,'repeated reads return the cached object');
+  // Counter-based budget: a derivation reads the registry snapshot exactly once;
+  // unchanged registry -> no derivation, changed registry -> at most one derivation.
+  const registry=core.households;
+  const original=registry.snapshot.bind(registry);
+  let derivations=0;
+  registry.snapshot=()=>{derivations++;return original();};
+  try{
+    core.travelDemandSnapshot(); core.travelDemandSnapshot();
+    assert.equal(derivations,0,'no recompute while the registry is unchanged');
+    core.step(50);
+    const beforeCall=derivations;
+    const afterFirst=core.travelDemandSnapshot();
+    assert.ok(derivations-beforeCall<=1,'at most one recompute to refresh after the registry changed');
+    const afterRecompute=derivations;
+    assert.equal(core.travelDemandSnapshot(),afterFirst,'cached again after recompute');
+    assert.equal(derivations,afterRecompute,'no further recompute on cached reads');
+  }finally{
+    registry.snapshot=original;
+  }
+  const save=serializeCore(core);
+  const restored=hydrateCore(structuredClone(save));
+  assert.deepEqual(serializeCore(restored),save);
+  assert.deepEqual(restored.travelDemandSnapshot(),core.travelDemandSnapshot(),'derived demand is identical after save/load');
+  core.step(300); restored.step(300);
+  assert.deepEqual(serializeCore(restored),serializeCore(core),'continuation after load is identical');
+});
+
+import { seedOccupiedParcelSites } from './support/parcelTrafficFixture.ts';
+import { captureAuthoritativeTransactionCheckpoint, restoreAuthoritativeTransactionCheckpoint } from '../src/simulation/core/AuthoritativeTransactionCheckpoint.ts';
+import type { HouseholdSnapshot } from '../src/simulation/population/PopulationSystem.ts';
+
+test('8.x registry revision bumps only when cohort-affecting state changes, and is never persisted',()=>{
+  const allocation=(residents:number):HouseholdAllocation=>({buildingId:'b1',band:'middle',tenure:'renter',residents});
+  const registry=new HouseholdRegistry();
+  assert.equal(registry.revision(),0,'fresh registry revision');
+  const placements=[allocation(10)];
+  registry.reconcile(placements);
+  assert.equal(registry.revision(),1,'first reconcile changes cohorts');
+  registry.reconcile(placements);
+  assert.equal(registry.revision(),1,'identity-skipped reconcile does not bump');
+  registry.reconcile([allocation(10)]);
+  assert.equal(registry.revision(),1,'same-content placements with no cohort change do not bump');
+  registry.reconcile([allocation(12)]);
+  assert.ok(registry.revision()>1,'growing placements bump');
+  const beforeSettle=registry.revision();
+  registry.settleMonth({tick:50,employmentRate:1,housingCost:()=>0});
+  assert.equal(registry.revision(),beforeSettle,'money settling changes no weights or types and does not bump');
+  registry.lifeCycleMonth(50);
+  assert.ok(registry.revision()>beforeSettle,'a life-cycle month bumps');
+  const snapshot=registry.snapshot();
+  assert.ok(!('revision' in snapshot),'revision is not part of the persisted snapshot');
+  const beforeRestore=registry.revision();
+  registry.restore(structuredClone(snapshot));
+  assert.equal(registry.revision(),beforeRestore+1,'restore bumps');
+  registry.restoreLifeCycle(registry.lifeCycleSnapshot());
+  assert.equal(registry.revision(),beforeRestore+2,'life-cycle restore bumps');
+  assert.deepEqual(registry.snapshot(),snapshot,'snapshot round-trips regardless of revision');
+});
+
+function buildSeededHouseholdCity(): SimulationCore {
+  const core=new SimulationCore({terrain:flatTerrain(48,12),startingFunds:2_000_000,seed:33});
+  assert.ok(core.buildRoad(Array.from({length:48},(_,x)=>({x,y:6})),'arterial').ok);
+  for(const x of [3,6,9,12])core.paintZone([{x,y:5}],'residential');
+  for(const x of [36,39,42,45])core.paintZone([{x,y:5}],'commercial');
+  assert.ok(core.placeUtility('power',13,7).ok);
+  assert.ok(core.placeUtility('water',20,7).ok);
+  assert.ok(core.placeUtility('landfill',32,7).ok);
+  seedOccupiedParcelSites(core,[
+    {x:3,y:5,zone:'residential'},{x:6,y:5,zone:'residential'},{x:9,y:5,zone:'residential'},{x:12,y:5,zone:'residential'},
+    {x:36,y:5,zone:'commercial',definitionId:'commercial_office'},{x:39,y:5,zone:'commercial',definitionId:'commercial_office'},
+    {x:42,y:5,zone:'commercial',definitionId:'commercial_office'},{x:45,y:5,zone:'commercial',definitionId:'commercial_office'},
+  ],300);
+  return core;
+}
+
+test('8.x live-core demand is exactly legacy until the first life-cycle month runs on formed households',()=>{
+  const core=buildSeededHouseholdCity();
+  // Seeding reconciles households synchronously, so demand already exists at
+  // tick 0 — formed by arrivals only, before any life-cycle month has run.
+  assert.ok(core.travelDemandSnapshot().buildings.length>0,'arrival-formed households derive demand at tick 0');
+  assert.ok(core.travelDemandSnapshot().buildings.every((b)=>b.commuteMultiplier===1&&b.shoppingMultiplier===1),'exactly legacy at tick 0');
+  core.step(1);
+  assert.ok(core.households.people()>0,'households form at tick 1 on seeded sites');
+  let snapshot=core.travelDemandSnapshot();
+  assert.ok(snapshot.buildings.length>0);
+  assert.ok(snapshot.buildings.every((b)=>b.commuteMultiplier===1&&b.shoppingMultiplier===1),'exactly legacy multipliers at formation, before any life-cycle month');
+  core.step(48);
+  assert.equal(core.clock.tick,49);
+  snapshot=core.travelDemandSnapshot();
+  assert.ok(snapshot.buildings.every((b)=>b.commuteMultiplier===1&&b.shoppingMultiplier===1),'still exactly legacy at tick 49');
+  core.step(1);
+  assert.equal(core.clock.tick,50);
+  snapshot=core.travelDemandSnapshot();
+  assert.ok(snapshot.buildings.some((b)=>b.commuteMultiplier!==1||b.shoppingMultiplier!==1),'the first life-cycle month drifts multipliers off 1');
+});
+
+test('8.x travel demand follows households restored or reconciled alone, with no placement or life-cycle change',()=>{
+  const core=buildSeededHouseholdCity();
+  core.step(1);
+  const homeId=core.households.snapshot().cohorts[0]!.buildingId;
+  const people=Math.round(core.households.people());
+  assert.ok(people>0);
+  assert.ok(core.travelDemandSnapshot().buildings.every((b)=>b.commuteMultiplier===1),'legacy demand cached');
+  const seniorSnapshot: HouseholdSnapshot={
+    cohorts:[
+      {buildingId:homeId,band:'middle',tenure:'renter',type:'senior_single',households:people/2,savings:startingSavings('middle'),debt:0},
+      {buildingId:homeId,band:'middle',tenure:'renter',type:'senior_couple',households:people/4,savings:startingSavings('middle'),debt:0},
+    ],
+    formedHouseholds:1,lastSettledTick:-1,
+  };
+  core.households.restore(seniorSnapshot);
+  const seniorDemand=core.travelDemandSnapshot().buildings.find((b)=>b.buildingId===homeId);
+  assert.ok(seniorDemand,'demand exists for the restored home');
+  assert.equal(seniorDemand!.commuteMultiplier,0,'restored senior-only households commute never, immediately');
+  assert.ok(seniorDemand!.reducedMobilityShare>0.15,'restored seniors are reduced-mobility');
+  core.households.restoreLifeCycle(core.households.lifeCycleSnapshot());
+  assert.equal(core.travelDemandSnapshot().buildings.find((b)=>b.buildingId===homeId)!.commuteMultiplier,0,'life-cycle restore alone keeps the same demand');
+  core.households.reconcile([]);
+  assert.equal(core.travelDemandSnapshot().buildings.length,0,'reconciling to no placements empties demand immediately');
+});
+
+test('8.x checkpoint rollback restores travel demand with the city, byte-identical',()=>{
+  const core=buildSeededHouseholdCity();
+  core.step(41);
+  const demandBefore=core.travelDemandSnapshot();
+  const saveBefore=serializeCore(core);
+  const checkpoint=captureAuthoritativeTransactionCheckpoint(core);
+  const homeId=core.households.snapshot().cohorts[0]!.buildingId;
+  const people=Math.round(core.households.people());
+  core.households.restore({
+    cohorts:[{buildingId:homeId,band:'middle',tenure:'renter',type:'senior_single',households:people,savings:startingSavings('middle'),debt:0}],
+    formedHouseholds:1,lastSettledTick:-1,
+  });
+  assert.equal(core.travelDemandSnapshot().buildings.find((b)=>b.buildingId===homeId)!.commuteMultiplier,0,'mutation is live before rollback');
+  restoreAuthoritativeTransactionCheckpoint(core,checkpoint);
+  assert.deepEqual(core.travelDemandSnapshot(),demandBefore,'demand rolls back with the checkpoint');
+  assert.deepEqual(serializeCore(core),saveBefore,'city rolls back byte-identically');
+});

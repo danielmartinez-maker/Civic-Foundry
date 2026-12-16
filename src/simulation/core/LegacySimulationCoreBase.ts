@@ -49,7 +49,7 @@ import {
   PathfindingSystem,
   type RouteResult,
 } from "../traffic/PathfindingSystem.ts";
-import { TripGenerationSystem } from "../traffic/TripGenerationSystem.ts";
+import { TripGenerationSystem, type BuildingTravelDemand } from "../traffic/TripGenerationSystem.ts";
 import { IntersectionSystem } from "../traffic/IntersectionSystem.ts";
 import { TrafficSystem } from "../traffic/TrafficSystem.ts";
 import {
@@ -635,6 +635,14 @@ export class LegacySimulationCore {
     return [];
   }
 
+  /**
+   * Phase 8 hook: per-home household-derived travel demand, fed to trip
+   * generation. The V7 oracle returns none and keeps aggregate demand.
+   */
+  protected tripTravelDemand(): ReadonlyMap<string, BuildingTravelDemand> | undefined {
+    return undefined;
+  }
+
   protected reserveCarTrip(_trip: MobilityPersonTrip): boolean {
     return true;
   }
@@ -752,6 +760,7 @@ export class LegacySimulationCore {
               this.population.population,
               this.employmentSnapshot.employed,
               this.transportationGraph,
+              this.tripTravelDemand(),
             )
           : [],
       submitCarTrip: (trip, travelerWeight, route) => {

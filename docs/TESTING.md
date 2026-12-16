@@ -308,6 +308,29 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - a Save V6 loaded through the current chain (`hydrateCore`) seeds housing placements and household cohorts during hydration, before any step: population, housed, unplaced and people totals match both the uninterrupted run and a current-envelope load of the same city at the same tick, and stay conserved (housed plus unplaced equals the population, people equal housed residents) after further ticks. The band/tenure split is the fresh seed placement, because V6 stored no placements to restore;
 - the version-pinned `hydrateCoreV6` envelope reader alone leaves housing uninitialized — no placements, cohorts or derived people at load despite a restored population — and forms them on the first tick-time housing sync after load, since seeding is the V7 migration link's step, not the V6 reader's.
 
+## Phase 8 household travel demand acceptance
+
+`tests/trip-demand-conservation.test.ts` covers the derivation and generator:
+
+- the commute table equals workers per person from household membership;
+- type-level car ownership and reduced mobility reproduce the legacy band averages (55/85/95% car ownership over non-reduced travelers, 6% reduced mobility) exactly at each band's legacy mix, and stay in range for every band and type;
+- a legacy-mix home derives unit commute and shopping multipliers in every band, generates trips deep-equal to the no-demand generator, and splits travelers segment-for-segment like the legacy formula;
+- a senior-only home emits no commute trips and shops below the flat legacy rate, family and single homes commute more, the employed pool total is conserved, and senior segments carry less car access and more reduced mobility;
+- derivation is deterministic and cohort input order does not matter, with buildings ordered by code unit (matching registry snapshot order, locale-independent);
+- quantised segment shares sum to 1 within half a quantum per cohort; `MobilityScheduler` normalises by the actual total, so mode weights stay exact.
+
+`tests/city-foundation.test.ts` covers the registry revision and the live core:
+
+- `HouseholdRegistry.revision()` bumps only when cohort types/weights change (effective reconcile, life-cycle month, restore, life-cycle restore), never on identity-skipped or no-change reconciles or money settling, and is absent from the persisted snapshot;
+- demand follows households restored or reconciled alone with placements and life-cycle tick untouched (no stale cache), and checkpoint rollback restores demand with the city byte-identically;
+- live-core multipliers are exactly 1 from formation until the first life-cycle month runs on formed households (seeded sites, tick 1 through tick 49), then drift;
+- `travelDemandSnapshot()` covers exactly the housed people once households form;
+- repeated reads return the identical cached object and perform zero registry-snapshot derivations, and a refresh after the registry changes performs at most one (counter wrapper on the public registry snapshot);
+- derived demand is deep-equal after save/load, and further ticks continue identically.
+
+`tests/save-v6.test.ts` pins the accepted pre-V20 limitation: a V6 load forms households at the legacy mix (demand exactly legacy at formation) while the uninterrupted run has drifted, so the two diverge only through household-type-dependent travel; from a current-version save, continuation is identical with no mirror.
+
+The exact decision-weight pins in `tests/transport2-network-store.test.ts` (3R.6 meter-rate tests) and the final-balance pins in `tests/economy-integration.test.ts` (7R.6 completion) were re-derived for this slice: life-cycle drift moves homes away from the legacy mix over hundreds of ticks, so weights and balances shift slightly; their direction, conservation and zero-sum assertions are unchanged. The 3R.7 seeded-crash pin moved with them (tick 2095 → 1035): measured on the same fixture, decision weight first differs at tick 100 (9.984 merged vs 10.000 on main) and the en-route vehicle count first differs at tick 500 (10 vs 11), so the fleet-seeded crash generation lands earlier; the test's assertions are unchanged.
 ## Save V19 and 7R redevelopment acceptance
 
 `tests/economy-integration.test.ts` covers the sixth 7R slice:
@@ -448,12 +471,14 @@ The 5R tests are in `tests/transit-integration.test.ts`. They cover these accept
 - a save taken immediately after enabling, disabling or re-enabling a transit line round-trips and continues identically for 60 ticks, at every step of a toggle matrix (including toggles between the same ticks), in `tests/audit-hardening.test.ts`;
 - live toggles separated by ticks keep the dispatch ledger (dispatched and missed runs, `nextDispatchTick`, scheduled and missed fleet slots, running slot ticks) recorded from the unfixed build — the toggle-time reset changes no live outcome;
 - a legacy save whose transit ledger still names a stale dispatch tick loads unchanged, round-trips deep-equal, and continues materialising backlog slots exactly as restore did before the fix;
+- disabling a line freezes its parked fleet (audit F2), in reachable states only: an `awaiting_bay` unit of a disabled line keeps its worn condition, takes no bay and starts no maintenance while disabled (an enabled line's awaiting unit takes the bay instead), a unit already in maintenance finishes and returns at condition 100, lowering the disabled line's fleet limit retires surplus idle units newest-first (limit 0 frees all), and an enabled line short of depot storage evicts the oldest idle disabled-line unit for a city-depot slot instead of a contract unit; the `removeStop` auto-disable path keeps the fleet parked, and a save taken while disabled with a unit still in service round-trips and continues identically, with the released unit returning to the fleet;
 - the whole-city soak in `tests/audit-hardening.test.ts` saves and continues after every scripted mutation (including enabling the transit line, with no step before the checkpoint) and requires byte-identical saves across two seeded runs;
 - the `transit-consistent` kernel invariant is registered on the live core (every 10 ticks): a genuine busy city (moving vehicles with riders, in-service units, waiting queues, accrued fares at a constant fare) passes the pure validator, each forged relation (missing line/stop/depot/vehicle references, a duplicated cohort, a fare ledger above or below `boardings x fare`, a negative fare ledger, completed weight exceeding boarded weight, an over-capacity depot, reset unit/depot/vehicle id counters, a ready unit below dispatch condition, inconsistent schedule counters) throws, a long soak across a fare change and a save/load never trips it, a refund larger than a restored fare ledger does not drift the fare baseline (`tests/transit-vehicles.test.ts`), and a migrated save whose riders are onboard against a zeroed ledger completes them without tripping residual-relative conservation, in `tests/transit-integration.test.ts`;
 - V5 hydration binds every in-flight vehicle to a contract unit exactly once — including with three vehicles in flight under a forged ledger limit of one and a second line with no ledger entry — and the chained V12 migration binds none twice, in `tests/save-v5.test.ts`;
 - a failed tick with a live fleet (depot-backed line, vehicles moving with riders aboard, units in service, queues non-empty, fares accruing) rolls back the fleet, queues, vehicles, operations, mobility and fares byte-identically, with the wrapper proving the fleet changed during the failing tick, in `tests/compound-mutation-rollback.test.ts`;
 - the depot inspector (stored units/storage, maintenance bays, mean condition, lines served) and every 5R `collectTransitPanelState` field mirror the authoritative fleet/operations state, and the base operations snapshot carries no hard-coded active-vehicle count, in `tests/transit-presentation.test.ts`;
-- exact boundaries: a timetable slot one headway old departs late while one tick older misses; reduced-mobility walking stops between 4 and 5 cells and cycling between 40 and 41 cells; fabricated lower-only and upper-only housing origins produce the exact 55%/95% car-ownership shares (after the 6% reduced-mobility carve-out) and band money weights, in `tests/transit-integration.test.ts`.
+- exact boundaries: a timetable slot one headway old departs late while one tick older misses; reduced-mobility walking stops between 4 and 5 cells and cycling between 40 and 41 cells; fabricated lower-only and upper-only housing origins produce the exact 55%/95% car-ownership shares (after the 6% reduced-mobility carve-out) and band money weights, in `tests/transit-integration.test.ts`;
+- the disabled-line fleet freeze never trips `transit-consistent`: soaks with lines repeatedly disabled/re-enabled, units retired by storage eviction and by fleet-limit lowering, and a save/load while disabled each run 60+ ticks past invariant cadence boundaries on the live core without a false trip, in `tests/transit-integration.test.ts`.
 
 ## Save V11 and 4R acceptance
 
