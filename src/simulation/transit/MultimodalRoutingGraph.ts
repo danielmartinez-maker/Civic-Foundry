@@ -1,5 +1,5 @@
 import type { TransitMode } from '../../data/transit.ts';
-import type { TransportationGraph } from '../traffic/TransportationGraph.ts';
+import type { TransportationGraph, TransportationNode } from '../traffic/TransportationGraph.ts';
 import type { TransitNetworkSystem, TransitLine, TransitStop } from './TransitNetworkSystem.ts';
 
 export type MultimodalEdgeKind = 'car' | 'walk' | 'board' | 'ride' | 'alight';
@@ -21,6 +21,15 @@ export type LineTravelTimeProvider = (lineId: string, fromStopId: string, toStop
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 const stopNodeId = (stopId: string): string => `stop:${stopId}`;
 const platformNodeId = (lineId: string, stopId: string): string => `platform:${lineId}:${stopId}`;
+
+export const STOP_ROAD_WALK_TICKS = 8;
+
+/** The same cardinal street connections for route building and map explanation. */
+export function stopRoadAccessNodes(stop: Pick<TransitStop, 'x' | 'y'>, roadGraph: TransportationGraph): TransportationNode[] {
+  return CARDINAL.map(([dx, dy]) => roadGraph.findNodeAt(stop.x + dx, stop.y + dy))
+    .filter((node): node is TransportationNode => node !== undefined)
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
 
 export class MultimodalRoutingGraph {
   nodes: string[] = [];
@@ -44,11 +53,11 @@ export class MultimodalRoutingGraph {
     for (const stop of stops) {
       const stopNode = stopNodeId(stop.id);
       nodes.add(stopNode);
-      const accessNodes = this.roadAccessNodes(stop, roadGraph);
+      const accessNodes = stopRoadAccessNodes(stop, roadGraph).map(node => node.id);
       accessByStop.set(stop.id, accessNodes);
       for (const roadNode of accessNodes) {
-        edges.push({ id: `walk:${roadNode}>${stopNode}`, from: roadNode, to: stopNode, kind: 'walk', ticks: 8 });
-        edges.push({ id: `walk:${stopNode}>${roadNode}`, from: stopNode, to: roadNode, kind: 'walk', ticks: 8 });
+        edges.push({ id: `walk:${roadNode}>${stopNode}`, from: roadNode, to: stopNode, kind: 'walk', ticks: STOP_ROAD_WALK_TICKS });
+        edges.push({ id: `walk:${stopNode}>${roadNode}`, from: stopNode, to: roadNode, kind: 'walk', ticks: STOP_ROAD_WALK_TICKS });
       }
     }
 
@@ -94,10 +103,6 @@ export class MultimodalRoutingGraph {
       if (Number.isFinite(reverse) && reverse > 0) edges.push({ id: `ride:${line.id}:${toStopId}>${fromStopId}`, from: platformNodeId(line.id, toStopId), to: platformNodeId(line.id, fromStopId), kind: 'ride', ticks: reverse, lineId: line.id, mode: line.mode });
     }
     void transit;
-  }
-
-  private roadAccessNodes(stop: TransitStop, roadGraph: TransportationGraph): string[] {
-    return CARDINAL.map(([dx, dy]) => roadGraph.findNodeAt(stop.x + dx, stop.y + dy)?.id).filter((id): id is string => id !== undefined).sort();
   }
 
   private surfaceStopsConnected(fromStopId: string, toStopId: string, accessByStop: ReadonlyMap<string, string[]>, roadGraph: TransportationGraph): boolean {

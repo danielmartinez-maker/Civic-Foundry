@@ -1,8 +1,16 @@
 import type { TransitMode } from '../data/transit.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
+import { STOP_ROAD_WALK_TICKS, stopRoadAccessNodes } from '../simulation/transit/MultimodalRoutingGraph.ts';
 
 export type TransitOverlayMode = 'none' | 'routes' | 'access' | 'ridership' | 'crowding' | 'wait' | 'reliability' | 'mode-share' | 'accessibility';
-export type TransitOverlayStop = Readonly<{ stopId: string; x: number; y: number; value: number; label: string }>;
+export type TransitOverlayStop = Readonly<{
+  stopId: string;
+  x: number;
+  y: number;
+  value: number;
+  label: string;
+  accessNodes?: readonly Readonly<{ id: string; x: number; y: number }>[];
+}>;
 export type TransitOverlayRoute = Readonly<{ lineId: string; name: string; mode: TransitMode; stopIds: readonly string[]; value: number; label: string }>;
 export type TransitOverlaySnapshot = Readonly<{
   mode: TransitOverlayMode;
@@ -14,8 +22,24 @@ export type TransitOverlaySnapshot = Readonly<{
 
 const clamp01 = (value: number): number => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
 const pct = (value: number): string => `${Math.round(clamp01(value) * 100)}%`;
+export const stopAccessColor = (links: number): string => links === 0 ? '#ff7979' : links === 1 ? '#f1c36e' : '#59d8c4';
 
 export function mapTransitOverlay(core: SimulationCore, mode: TransitOverlayMode): TransitOverlaySnapshot {
+  if (mode === 'access') {
+    const stops = core.transit.listStops().map((stop): TransitOverlayStop => {
+      const accessNodes = stopRoadAccessNodes(stop, core.transportationGraph).map(({ id, x, y }) => Object.freeze({ id, x, y }));
+      const value = accessNodes.length;
+      const label = value === 0 ? 'No road link' : value === 1 ? '1 road link' : `${value} road links`;
+      return Object.freeze({ stopId: stop.id, x: stop.x, y: stop.y, value, label, accessNodes: Object.freeze(accessNodes) });
+    });
+    return Object.freeze({
+      mode,
+      stops: Object.freeze(stops),
+      routes: Object.freeze([]),
+      globalValue: undefined,
+      legend: `Stop access: dashed road links cost ${STOP_ROAD_WALK_TICKS} walking ticks each. Amber = one link; teal = multiple; crossed red = none. This does not indicate line service or step-free access.`,
+    });
+  }
   const queueSnapshot = core.mobility.passengers.snapshot();
   const queueByStop = new Map<string, { weight: number; waitWeight: number }>();
   for (const queue of queueSnapshot.queues) {
@@ -49,9 +73,8 @@ export function mapTransitOverlay(core: SimulationCore, mode: TransitOverlayMode
   const stops = core.transit.listStops().map((stop): TransitOverlayStop => {
     const queue = queueByStop.get(stop.id) ?? { weight: 0, waitWeight: 0 };
     const meanWait = queue.weight <= 0 ? 0 : queue.waitWeight / queue.weight;
-    const value = mode === 'access' ? 8 : mode === 'wait' ? meanWait : queue.weight;
-    const label = mode === 'access' ? '8 ticks access'
-      : mode === 'wait' ? `${meanWait.toFixed(1)} ticks`
+    const value = mode === 'wait' ? meanWait : queue.weight;
+    const label = mode === 'wait' ? `${meanWait.toFixed(1)} ticks`
       : `${queue.weight.toFixed(0)} waiting`;
     return Object.freeze({ stopId: stop.id, x: stop.x, y: stop.y, value, label });
   });
@@ -61,10 +84,9 @@ export function mapTransitOverlay(core: SimulationCore, mode: TransitOverlayMode
     : undefined;
   const maxRidership = Math.max(0, ...routes.map((route) => mode === 'ridership' ? route.value : 0));
   const maxWait = Math.max(core.mobilitySnapshot.meanWaitTicks, ...stops.map((stop) => mode === 'wait' ? stop.value : 0), 0);
-  const legends: Record<TransitOverlayMode, string> = {
+  const legends: Record<Exclude<TransitOverlayMode, 'access'>, string> = {
     none: 'Transit overlay off.',
     routes: 'Transit routes: line labels show mode; route thickness identifies active service.',
-    access: 'Stop access connector: 8 walking ticks from an adjacent road node.',
     ridership: `Ridership: 0 → ${Math.max(1, Math.ceil(maxRidership))} completed weighted riders per line.`,
     crowding: 'Vehicle crowding: 0% empty → 100% full capacity.',
     wait: `Passenger wait: 0 → ${Math.max(1, Math.ceil(maxWait))} ticks at stops.`,

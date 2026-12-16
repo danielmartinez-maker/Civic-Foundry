@@ -8,6 +8,8 @@ import { ToolController } from '../src/ui/ToolController.ts';
 import { TransitPanelController, collectTransitPanelState } from '../src/ui/TransitPanel.ts';
 import { mapTransitOverlay, type TransitOverlayMode } from '../src/rendering/TransitOverlayLayer.ts';
 import { locateTransitVehicle } from '../src/rendering/TransitVehicleRenderer.ts';
+import { MultimodalRoutingGraph } from '../src/simulation/transit/MultimodalRoutingGraph.ts';
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import type { TransitPassengerCohort } from '../src/simulation/transit/PassengerQueueSystem.ts';
 
 function flatTerrain(width = 20, height = 10): TerrainGrid {
@@ -186,4 +188,42 @@ test('transit vehicle render position derives from authoritative stop/route prog
   const position = locateTransitVehicle(vehicle, core.transit, core.transportationGraph, new Map());
   const stop = core.transit.getStop(stopA)!;
   assert.deepEqual(position, { x: stop.x, y: stop.y });
+});
+
+test('Stop access reports the exact routed road connectors before and after a legal road edit', () => {
+  const { core, stopA } = transitCore();
+  assert.equal(core.buildRoad([{ x: 4, y: 4 }], 'local').ok, true);
+  const getStop = () => mapTransitOverlay(core, 'access').stops.find(stop => stop.stopId === stopA);
+  const initial = getStop();
+  assert.ok(initial);
+  assert.deepEqual(initial.accessNodes?.map(({ id, x, y }) => [id, x, y]), [['n:3,5', 3, 5], ['n:4,4', 4, 4]]);
+  assert.equal(initial.label, '2 road links');
+  assert.deepEqual(mapTransitOverlay(core, 'access').routes, []);
+  const graph = new MultimodalRoutingGraph();
+  graph.rebuild(core.transportationGraph, core.transit, () => 10);
+  const walks = graph.outgoingEdges(`stop:${stopA}`).filter(edge => edge.kind === 'walk');
+  assert.deepEqual(walks.map(edge => [edge.to, edge.ticks]), [['n:3,5', 8], ['n:4,4', 8]]);
+
+  assert.equal(core.bulldozeAt(4, 4).ok, true);
+  assert.deepEqual(getStop()?.accessNodes?.map(node => node.id), ['n:3,5']);
+  assert.equal(getStop()?.label, '1 road link');
+  assert.deepEqual(core.bulldozeAt(3, 5), { ok: false, reason: 'road is required frontage' });
+  assert.deepEqual(getStop()?.accessNodes?.map(node => node.id), ['n:3,5']);
+  const save = serializeCore(core);
+  const before = mapTransitOverlay(core, 'access');
+  assert.deepEqual(mapTransitOverlay(hydrateCore(structuredClone(save)), 'access'), before);
+  assert.deepEqual(serializeCore(core), save);
+});
+
+test('Stop access does not invent connectors for an unprojected stop or read operations queues', () => {
+  const { core, stopA } = transitCore();
+  // A deliberately empty projection checks the off-graph fallback without constructing an invalid city save.
+  core.transportationGraph.loadProjection({ nodes: [], edges: [], sourceRoadRevision: 0 });
+  core.mobility.passengers.snapshot = () => { throw new Error('Stop access must not scan passenger queues'); };
+  const view = mapTransitOverlay(core, 'access');
+  const stop = view.stops.find(item => item.stopId === stopA);
+  assert.deepEqual(stop?.accessNodes, []);
+  assert.equal(stop?.label, 'No road link');
+  assert.match(view.legend, /8 walking ticks/);
+  assert.match(view.legend, /does not indicate line service or step-free access/);
 });

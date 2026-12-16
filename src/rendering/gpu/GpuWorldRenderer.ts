@@ -18,7 +18,11 @@ import {
 import type { EconomyOverlayMode } from "../EconomyOverlayLayer.ts";
 import type { ServiceOverlayMode } from "../ServiceOverlayLayer.ts";
 import type { TrafficOverlayMode } from "../TrafficOverlayLayer.ts";
-import type { TransitOverlayMode } from "../TransitOverlayLayer.ts";
+import {
+  mapTransitOverlay,
+  stopAccessColor,
+  type TransitOverlayMode,
+} from "../TransitOverlayLayer.ts";
 import type { UrbanFabricOverlayMode } from "../CadastralOverlayLayer.ts";
 import { PASS_A_ASSET_MANIFEST } from "../assets/PassAAssetManifest.ts";
 import {
@@ -610,6 +614,7 @@ export class GpuWorldRenderer {
   );
   private readonly vehicleLayer = new Graphics();
   private readonly overlayTint = new Graphics();
+  private readonly stopAccessLayer = new Graphics();
   private readonly parcelOutline = new Graphics();
   private readonly selectionLayer = new Graphics();
   private readonly reduceMotion = window.matchMedia(
@@ -658,6 +663,12 @@ export class GpuWorldRenderer {
   private vehicleMotionDuration = 0;
   private vehicleMarkerZoom = 0;
   private overlayColor: string | null = null;
+  private stopAccessKey: Readonly<{
+    core: SimulationCore;
+    roadRevision: number;
+    transitRevision: number;
+    turn: number;
+  }> | null = null;
   private outlinedParcel: Parcel = undefined;
   private lastSelected: CellSelection = null;
   private lastPreviewPath: readonly CellCoord[] = EMPTY_PATH;
@@ -897,6 +908,7 @@ export class GpuWorldRenderer {
       this.vehicleSprites.container,
       this.vehicleLayer,
       this.overlayTint,
+      this.stopAccessLayer,
     );
     this.application.stage.addChild(
       this.world,
@@ -1472,7 +1484,7 @@ export class GpuWorldRenderer {
         ? OVERLAY_COLORS.traffic
         : service !== "none"
           ? OVERLAY_COLORS.service
-          : transit !== "none"
+          : transit !== "none" && transit !== "access"
             ? OVERLAY_COLORS.transit
             : economy !== "none"
               ? OVERLAY_COLORS.economy
@@ -1515,7 +1527,67 @@ export class GpuWorldRenderer {
           this.strokePolygon(this.parcelOutline, points, "#ffe7f7", 3, 0.95);
       }
     }
-    return tintChanged || outlineChanged;
+    const accessChanged = this.syncStopAccess(core, size, transit === "access");
+    return tintChanged || outlineChanged || accessChanged;
+  }
+
+  private syncStopAccess(
+    core: SimulationCore,
+    size: RendererWorldSize,
+    active: boolean,
+  ): boolean {
+    const previous = this.stopAccessKey;
+    if (!active) {
+      if (!previous) return false;
+      this.stopAccessKey = null;
+      this.stopAccessLayer.clear();
+      return true;
+    }
+    const roadRevision = core.transportationGraph.revision;
+    const transitRevision = core.transit.revision;
+    const turn = this.camera.quarterTurns;
+    if (
+      previous?.core === core &&
+      previous.roadRevision === roadRevision &&
+      previous.transitRevision === transitRevision &&
+      previous.turn === turn
+    )
+      return false;
+
+    this.stopAccessKey = { core, roadRevision, transitRevision, turn };
+    const layer = this.stopAccessLayer;
+    layer.clear();
+    for (const stop of mapTransitOverlay(core, "access").stops) {
+      const point = this.camera.worldToLogical(stop.x, stop.y, size);
+      const color = stopAccessColor(stop.value);
+      for (const road of stop.accessNodes ?? []) {
+        const end = this.camera.worldToLogical(road.x, road.y, size);
+        const dx = end.x - point.x;
+        const dy = end.y - point.y;
+        const length = Math.hypot(dx, dy);
+        if (length === 0) continue;
+        for (let start = 0; start < length; start += 8) {
+          const from = start / length;
+          const to = Math.min(length, start + 5) / length;
+          layer
+            .moveTo(point.x + dx * from, point.y + dy * from)
+            .lineTo(point.x + dx * to, point.y + dy * to);
+        }
+        layer.stroke({ color, width: 3 });
+      }
+      const radius = 5;
+      if (stop.value === 0) {
+        layer
+          .moveTo(point.x - radius, point.y - radius)
+          .lineTo(point.x + radius, point.y + radius)
+          .moveTo(point.x - radius, point.y + radius)
+          .lineTo(point.x + radius, point.y - radius);
+      } else {
+        layer.circle(point.x, point.y, radius);
+      }
+      layer.stroke({ color, width: 3 });
+    }
+    return true;
   }
 
   private drawSelection(

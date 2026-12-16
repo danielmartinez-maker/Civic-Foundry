@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import pathlib
+import sys
 from urllib.parse import urlparse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
@@ -25,6 +27,60 @@ def route_asset(route, request):
     route.fulfill(status=200, body=path.read_bytes(), headers={"Content-Type": content_type})
 
 
+def stop_access_smoke(page) -> None:
+    result = page.evaluate("""
+    async () => {
+      const { SimulationCore } = await import('http://civic.test/src/simulation/core/SimulationCore.js');
+      const { TerrainGrid } = await import('http://civic.test/src/world/terrain/TerrainGrid.js');
+      const { mapTransitOverlay } = await import('http://civic.test/src/rendering/TransitOverlayLayer.js');
+      const terrain = new TerrainGrid(40, 24, Array.from({length:960}, () =>
+        ({elevation:0.5, water:false, buildable:true, biome:'grass'})));
+      const app = window.__civicApp;
+      app.core = new SimulationCore({terrain, seed:615, startingFunds:500000});
+      app.core.clock.setSpeed(0);
+      if (!app.core.buildRoad([{x:17,y:13},{x:18,y:13},{x:19,y:13}], 'local').ok ||
+          !app.core.buildRoad([{x:19,y:12}], 'local').ok) throw new Error('expected road frontage');
+      app.tools.setTool('transit-stop');
+      if (!app.tools.applyCell(app.core, 18, 12).ok) throw new Error('expected transit stop');
+      return mapTransitOverlay(app.core, 'access').stops[0];
+    }
+    """)
+    assert result["label"] == "2 road links"
+    assert sorted(node["id"] for node in result["accessNodes"]) == ["n:18,13", "n:19,12"]
+    selector = page.get_by_test_id("transit-overlay")
+    selector.select_option("access")
+    expect(page.locator("#overlay-legend")).to_contain_text("8 walking ticks")
+    expect(page.locator("#overlay-legend")).to_contain_text("does not indicate line service or step-free access")
+    page.wait_for_function("() => !!window.__civicApp.renderer.stopAccessLayer?.context.instructions.length")
+    assert page.evaluate("""() => {
+      const renderer = window.__civicApp.renderer;
+      return renderer.stopAccessLayer.parent === renderer.world && renderer.stopAccessLayer.visible;
+    }""")
+    before = page.evaluate("window.__civicApp.renderer.stopAccessLayer.context.instructions.length")
+    retained = page.evaluate("""async () => {
+      const renderer = window.__civicApp.renderer;
+      const first = renderer.stopAccessLayer.context.instructions[0];
+      const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      renderer.pan(18, 9);
+      await nextFrame();
+      const stableDuringPan = renderer.stopAccessLayer.context.instructions[0] === first;
+      renderer.rotate(1);
+      await nextFrame();
+      return {stableDuringPan, rebuiltOnRotate: renderer.stopAccessLayer.context.instructions[0] !== first};
+    }""")
+    assert retained == {"stableDuringPan": True, "rebuiltOnRotate": True}
+    page.evaluate("""() => {
+      const result = window.__civicApp.core.bulldozeAt(19, 12);
+      if (!result.ok) throw new Error(result.reason);
+    }""")
+    page.wait_for_function("(before) => window.__civicApp.renderer.stopAccessLayer.context.instructions.length < before", arg=before)
+    after = page.evaluate("window.__civicApp.renderer.stopAccessLayer.context.instructions.length")
+    assert 0 < after < before
+    selector.select_option("none")
+    page.wait_for_function("() => window.__civicApp.renderer.stopAccessLayer.context.instructions.length === 0")
+    print("TRN07_STOP_ACCESS_SMOKE_PASS", {"before_strokes": before, "after_strokes": after})
+
+
 def main() -> None:
     if not (DIST / "src/main.js").is_file():
         raise RuntimeError("dist build missing; run npm run build first")
@@ -34,7 +90,11 @@ def main() -> None:
     errors: list[str] = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, executable_path="/usr/bin/chromium", args=["--no-sandbox", "--disable-dev-shm-usage"])
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("CIVIC_FOUNDRY_CHROMIUM", "/usr/bin/chromium"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
         page = browser.new_page(viewport={"width": 1600, "height": 1000})
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.route("http://civic.test/**", route_asset)
@@ -59,6 +119,12 @@ def main() -> None:
         assert storage_ready == "ok"
         page.set_content(html, wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
+
+        if "--stop-access-only" in sys.argv:
+            stop_access_smoke(page)
+            assert not errors, errors
+            browser.close()
+            return
 
         assert page.locator("h1").inner_text() == "CIVIC FOUNDRY"
         assert "PHASE V" in page.locator(".eyebrow").inner_text()
