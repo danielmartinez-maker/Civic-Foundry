@@ -285,3 +285,54 @@ import { HousingRelocationSystem } from '../src/simulation/housing/HousingReloca
     assert.throws(()=>housing.adjustResidents([{buildingId:'b1',band:'middle',tenure:'renter',residents:-9}]),/below zero/);
   });
 }
+
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
+
+test('8.x live travel demand derives from households, caches until the registry changes, and continues identically after save/load',()=>{
+  const empty=new SimulationCore({terrain:flatTerrain(),startingFunds:100_000,seed:3});
+  assert.deepEqual(empty.travelDemandSnapshot(),{buildings:[],citywide:{people:0,carAvailableShare:0,reducedMobilityShare:0}},'no households, no demand');
+  const core=new SimulationCore({terrain:flatTerrain(),startingFunds:100_000,seed:9});
+  assert.equal(core.buildRoad([{x:2,y:4},{x:3,y:4},{x:4,y:4}],'local').ok,true);
+  assert.equal(core.paintZone([{x:2,y:3},{x:3,y:3}],'residential').painted,2);
+  assert.equal(core.placeUtility('power',2,5).ok,true);
+  assert.equal(core.placeUtility('water',3,5).ok,true);
+  assert.equal(core.placeUtility('landfill',4,5).ok,true);
+  for(let ticks=0;ticks<600&&core.households.people()===0;ticks+=20)core.step(20);
+  core.step(137);
+  assert.ok(core.households.people()>0,'households housed residents');
+  const first=core.travelDemandSnapshot();
+  assert.ok(first.buildings.length>0,'demand derived for housed homes');
+  assert.ok(Math.abs(first.citywide.people-core.households.people())<1e-6,'demand people are the housed people');
+  for(const building of first.buildings){
+    assert.ok(Number.isFinite(building.commuteMultiplier)&&building.commuteMultiplier>=0,`${building.buildingId} commute multiplier`);
+    assert.ok(Number.isFinite(building.shoppingMultiplier)&&building.shoppingMultiplier>=0,`${building.buildingId} shopping multiplier`);
+    assert.ok(building.carAvailableShare>=0&&building.carAvailableShare<=1,`${building.buildingId} car share in range`);
+    assert.ok(building.reducedMobilityShare>=0&&building.reducedMobilityShare<=1,`${building.buildingId} reduced share in range`);
+  }
+  assert.equal(core.travelDemandSnapshot(),first,'repeated reads return the cached object');
+  // Counter-based budget: a derivation reads the registry snapshot exactly once;
+  // unchanged registry -> no derivation, changed registry -> at most one derivation.
+  const registry=core.households;
+  const original=registry.snapshot.bind(registry);
+  let derivations=0;
+  registry.snapshot=()=>{derivations++;return original();};
+  try{
+    core.travelDemandSnapshot(); core.travelDemandSnapshot();
+    assert.equal(derivations,0,'no recompute while the registry is unchanged');
+    core.step(50);
+    const beforeCall=derivations;
+    const afterFirst=core.travelDemandSnapshot();
+    assert.ok(derivations-beforeCall<=1,'at most one recompute to refresh after the registry changed');
+    const afterRecompute=derivations;
+    assert.equal(core.travelDemandSnapshot(),afterFirst,'cached again after recompute');
+    assert.equal(derivations,afterRecompute,'no further recompute on cached reads');
+  }finally{
+    registry.snapshot=original;
+  }
+  const save=serializeCore(core);
+  const restored=hydrateCore(structuredClone(save));
+  assert.deepEqual(serializeCore(restored),save);
+  assert.deepEqual(restored.travelDemandSnapshot(),core.travelDemandSnapshot(),'derived demand is identical after save/load');
+  core.step(300); restored.step(300);
+  assert.deepEqual(serializeCore(restored),serializeCore(core),'continuation after load is identical');
+});
