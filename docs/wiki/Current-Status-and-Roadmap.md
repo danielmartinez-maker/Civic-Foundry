@@ -65,7 +65,7 @@ Known gaps:
 ## Next major phase
 
 ### 5R — Mobility & Transit
-**In progress.** Five slices are implemented in the live core:
+**In progress.** Five slices are implemented in the live core. See the [Phase 5R evidence audit](../superpowers/specs/2026-12-15-5r-evidence-audit.md) for the implemented-slice verdict and the remaining gap list:
 
 - Depots and fleet (5R.4): bus depots and rail yards store owned vehicle units and maintain them in bays. A finite regional contract operator covers early service at 1.5× operating cost.
 - Scheduled operations (5R.3): runs follow a timetable. A run without a free unit departs late, and one more than a headway late is missed, so lateness carries between runs. Arrival lateness, on-time share and bunching are tracked, and on-time vehicles hold to restore the headway.
