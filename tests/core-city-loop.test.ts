@@ -236,6 +236,7 @@ test('water snapshot restore round-trips and rejects corrupt input atomically', 
     { facilities: [{ facilityId: waterId, storageUnits: 151 }] },
     { facilities: 'none' },
     { facilities: [42] },
+    { facilities: [] },
     null,
   ];
   for (const bad of corrupt) {
@@ -243,6 +244,32 @@ test('water snapshot restore round-trips and rejects corrupt input atomically', 
     assert.throws(() => system.restore(bad as never, utilities.listFacilities()));
     assert.deepEqual(system.snapshot(), before);
   }
+});
+
+test('water snapshot and facilityView are pure reads: no seeding or pruning on read paths', () => {
+  const { system, utilities } = waterFixture();
+  const buildings = Array.from({ length: 40 }, (_, i) => building(`r${i}`, 2 + (i % 36), 4, 'residential'));
+  system.advance(10, buildings);
+  const drained = system.snapshot().facilities[0]!.storageUnits;
+  assert.ok(drained < 150);
+  const facilities = utilities.listFacilities();
+  const nextId = utilities.getNextId();
+
+  // Snapshot/view during a facilities-list absence must not prune the
+  // stored level: reads derive their answer, only the advance pass syncs.
+  utilities.restore([], nextId);
+  assert.deepEqual(system.snapshot().facilities, []);
+  assert.equal(system.facilityView(facilities[0]!.id), null);
+  utilities.restore(facilities, nextId);
+  assert.equal(system.snapshot().facilities[0]!.storageUnits, drained, 'read paths neither seeded nor pruned storage');
+  assert.equal(system.facilityView(facilities[0]!.id)?.storageUnits, drained);
+
+  // A facility placed since the last pass reads as full without being seeded:
+  // removing it again and restoring the list still derives the drained level
+  // for the original facility, and a second placed facility derives full.
+  const second = waterFixture();
+  assert.equal(second.system.snapshot().facilities[0]!.storageUnits, 150);
+  assert.equal(second.system.facilityView(second.utilities.listFacilities()[0]!.id)?.storageUnits, 150);
 });
 
 test('water component index caches by revision and rebuilds once after road change', () => {

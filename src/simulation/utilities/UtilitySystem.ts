@@ -410,12 +410,23 @@ export class WaterSupplySystem {
     return pass;
   }
 
+  /** Stored level, or the full starting level for a facility no pass has synced yet. Pure read: never writes the map. */
+  private storageOf(facilityId: string): number {
+    return this.storage.get(facilityId) ?? WATER_SUPPLY_RULES.storageCapacityPerFacility;
+  }
+
+  /**
+   * Pure read: derives records from the current facility list without
+   * seeding or pruning the authoritative map. Seeding/pruning happens only
+   * in `advance` (and by wholesale replacement in `restore`), so reads on
+   * the Inspector/invariant/serialize paths cannot mutate stored levels.
+   */
   snapshot(): WaterSupplySnapshot {
-    const facilities = this.syncFacilities();
+    const facilities = this.waterFacilities();
     return Object.freeze({
       facilities: Object.freeze(facilities.map((facility) => Object.freeze({
         facilityId: facility.id,
-        storageUnits: this.storage.get(facility.id) ?? WATER_SUPPLY_RULES.storageCapacityPerFacility,
+        storageUnits: this.storageOf(facility.id),
       }))),
     });
   }
@@ -440,15 +451,22 @@ export class WaterSupplySystem {
       }
       replacement.set(record.facilityId, record.storageUnits);
     }
+    // Coverage must be exact: a payload that omits a placed water facility
+    // would otherwise reseed it full on the next sync and silently forgive
+    // a drained reservoir. Migration seeds full storage by not calling
+    // restore at all (pre-V26 envelopes), never by omitting records here.
+    for (const facilityId of [...waterIds].sort(compareIds)) {
+      if (!replacement.has(facilityId)) throw new Error(`water supply missing record for facility: ${facilityId}`);
+    }
     this.storage = replacement;
     this.lastPassValue = null;
     this.lastPassTickValue = null;
   }
 
   facilityView(facilityId: string): WaterFacilityPassRow | null {
-    const facilities = this.syncFacilities();
+    const facilities = this.waterFacilities();
     if (!facilities.some((facility) => facility.id === facilityId)) return null;
-    const storageUnits = this.storage.get(facilityId) ?? WATER_SUPPLY_RULES.storageCapacityPerFacility;
+    const storageUnits = this.storageOf(facilityId);
     const row = this.lastPassValue?.facilities.find((candidate) => candidate.facilityId === facilityId);
     if (row) return Object.freeze({ ...row, storageUnits });
     return Object.freeze({
@@ -475,6 +493,15 @@ export class WaterSupplySystem {
  * conservation or coverage violation. Rows for facilities placed after the
  * last pass are absent from `lastPass` by construction and are not required;
  * snapshot records, by contrast, must exactly cover placed water facilities.
+ *
+ * Same-tick assumption: each row's `storageUnits` is pinned to the snapshot
+ * record for that facility. That is sound only because the registration
+ * check runs in the same tick immediately after the `water-supply` system
+ * (kernel invariants run after systems each tick at the aligned 10-tick
+ * cadence), so the pass is the last writer of storage. Facilities placed
+ * between the pass and the check have no row (allowed subset above) and
+ * derive a full snapshot record; a row naming a facility removed since the
+ * pass is reported as a missing facility instead of pinning stale storage.
  */
 export function validateWaterSupply(input: Readonly<{
   facilities: readonly UtilityFacility[];

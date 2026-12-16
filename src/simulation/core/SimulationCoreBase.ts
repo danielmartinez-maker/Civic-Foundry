@@ -475,7 +475,8 @@ export class SimulationCore extends LegacySimulationCore {
       id: "water-supply-consistent",
       cadence: { every: WATER_SUPPLY_RULES.passIntervalTicks },
       check: () => {
-        // Snapshot first: it syncs one storage record per placed facility.
+        // The snapshot is a pure derivation (one record per placed facility,
+        // full for facilities no pass has synced yet); it never writes state.
         validateWaterSupply({
           facilities: this.utilities.listFacilities(),
           snapshot: this.waterSupply.snapshot(),

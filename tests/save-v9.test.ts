@@ -627,6 +627,51 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.equal(migratedForged.waterSupply.snapshot().facilities[0]!.storageUnits, 150, "fractional forged field stripped, never honoured");
   });
 
+  test("a V25 surplus save with edge topology migrates tick-identically over a long run", () => {
+    // Surplus city exercising the assignment edges migration must preserve:
+    // the water facility at (5,6) is cardinally adjacent to two distinct
+    // road components (rows y=5 and y=7), buildings front only one of them,
+    // and one occupied building fronts no road at all. (No catalogue
+    // building has zero waterDemand, so the unconnected building — demand
+    // counted citywide, delivered 0 — is the zero-delivery edge here.)
+    const core = new SimulationCore({ terrain: flat(24, 14), startingFunds: 500_000, seed: 31 });
+    assert.equal(core.buildRoad(Array.from({ length: 9 }, (_, i) => ({ x: 2 + i, y: 5 })), "local").ok, true);
+    assert.equal(core.buildRoad(Array.from({ length: 9 }, (_, i) => ({ x: 2 + i, y: 7 })), "local").ok, true);
+    core.paintZone([{ x: 3, y: 4 }, { x: 4, y: 4 }, { x: 5, y: 4 }], "residential");
+    core.paintZone([{ x: 3, y: 8 }, { x: 4, y: 8 }, { x: 5, y: 8 }], "residential");
+    assert.equal(core.placeUtility("water", 5, 6).ok, true);
+    assert.equal(core.placeUtility("power", 8, 6).ok, true);
+    const lots = core.lots.list().filter((lot) => lot.zone === "residential");
+    assert.ok(lots.length >= 6);
+    core.buildings.restore([
+      ...lots.map((lot) => ({
+        id: `building:${lot.id}`, lotId: lot.id, x: lot.x, y: lot.y, zone: "residential" as const,
+        definitionId: "residential_cottage", status: "occupied" as const,
+        constructionStartedTick: 0, completionTick: 0,
+      })),
+      {
+        id: "building:lot:unconnected", lotId: "lot:unconnected", x: 20, y: 1, zone: "residential" as const,
+        definitionId: "residential_cottage", status: "occupied" as const,
+        constructionStartedTick: 0, completionTick: 0,
+      },
+    ]);
+    core.step(300);
+    assert.equal(core.waterSupply.snapshot().facilities[0]!.storageUnits, 150, "surplus fixture keeps storage full");
+    assert.ok(core.buildings.occupied().some((building) => building.lotId === "lot:unconnected"), "unconnected building survives stepping");
+
+    const save = serializeCore(core);
+    const v25 = structuredClone(save) as unknown as Record<string, unknown>;
+    delete v25["waterSupply"];
+    v25["saveVersion"] = 25;
+    v25["gameVersion"] = "0.25.0-curb-regulation";
+    const migrated = hydrateCore(v25);
+    assert.equal(migrated.waterSupply.snapshot().facilities[0]!.storageUnits, 150);
+
+    core.step(2000);
+    migrated.step(2000);
+    assert.deepEqual(serializeCore(migrated), serializeCore(core), "migrated V25 surplus run is tick-identical to the uninterrupted run");
+  });
+
   test("a V23 save migrates to default timing and continues byte-identically", () => {
     const core = signalCrossCore();
     const save = serializeCore(core);
@@ -915,6 +960,9 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       }],
       ["non-water facility", /unknown water facility/, (payload) => {
         mutableWater(payload).facilities[0] = { facilityId: powerFacilityId, storageUnits: 10 };
+      }],
+      ["missing facility record", /missing record/, (payload) => {
+        mutableWater(payload).facilities = [];
       }],
       ["fractional storage", /invalid water storage/, (payload) => {
         mutableWater(payload).facilities[0] = { facilityId: waterFacilityId, storageUnits: 1.5 };

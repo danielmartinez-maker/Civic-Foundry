@@ -210,6 +210,34 @@ test('transaction checkpoint captures and restores curb regulation overrides exa
   assert.equal(core.curbRegulationOverrideAt(3, 6), 'metered', 'second restore rolls back again');
 });
 
+test('water component index rebuilds after rollback instead of serving a stale post-change index', () => {
+  const core = waterDeficitCore();
+  const stepToNextPass = (): void => {
+    const passes = core.waterSupply.diagnostics().passes;
+    for (let i = 0; i < 30 && core.waterSupply.diagnostics().passes === passes; i++) core.step(1);
+    assert.ok(core.waterSupply.diagnostics().passes > passes, 'a water pass ran');
+  };
+  stepToNextPass();
+  assert.ok((core.waterSupply.lastPass()?.deliveredUnits ?? 0) > 0, 'connected facility delivers');
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+  const buildsAtCapture = core.waterSupply.diagnostics().componentIndexBuilds;
+
+  // Orphan the facility by demolishing its only adjacent road cell, then
+  // let a pass observe the orphaned topology (one rebuild).
+  assert.ok(core.roads.remove(10, 6));
+  stepToNextPass();
+  assert.equal(core.waterSupply.lastPass()?.deliveredUnits, 0, 'orphaned facility delivers nothing');
+  assert.equal(core.waterSupply.diagnostics().componentIndexBuilds, buildsAtCapture + 1);
+
+  // Rollback restores the road cells but road/facility revisions only move
+  // forward (monotonic), so the cache key cannot alias the orphaned build:
+  // the next pass must rebuild and deliver again.
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  stepToNextPass();
+  assert.ok((core.waterSupply.lastPass()?.deliveredUnits ?? 0) > 0, 'restored road delivers again, no stale orphan index');
+  assert.equal(core.waterSupply.diagnostics().componentIndexBuilds, buildsAtCapture + 2);
+});
+
 function populatedCoreJustBeforeLifeCycleCadence(): SimulationCore {
   const core = servicedVacantCore();
   for (let ticks = 0; ticks < 600 && core.households.people() === 0; ticks += 20) core.step(20);

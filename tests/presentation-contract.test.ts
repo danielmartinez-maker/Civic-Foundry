@@ -85,6 +85,24 @@ test('cell inspector shows water facility storage and flows read-only', () => {
   assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
 });
 
+test('cell inspector labels water flows pending before the first pass and mutates nothing', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 300_000, seed: 73 });
+  core.buildRoad(Array.from({ length: 18 }, (_, i) => ({ x: i + 2, y: 7 })), 'collector');
+  assert.equal(core.placeUtility('water', 9, 8).ok, true);
+
+  const before = serializeCore(core);
+  const pending = inspectCell(core, 9, 8);
+  assert.equal(pending.kind, 'utility');
+  assert.ok(pending.lines.some((line) => /storage/i.test(line) && line.includes('150')), pending.lines.join('\n'));
+  assert.ok(pending.lines.some((line) => /pending next pass/i.test(line)), pending.lines.join('\n'));
+  assert.ok(!pending.lines.some((line) => /Delivered: 0/.test(line)), pending.lines.join('\n'));
+  assert.deepEqual(serializeCore(core), before, 'inspection and snapshot reads mutate nothing');
+
+  const restored = hydrateCore(structuredClone(serializeCore(core)));
+  const afterLoad = inspectCell(restored, 9, 8);
+  assert.ok(afterLoad.lines.some((line) => /pending next pass/i.test(line)), afterLoad.lines.join('\n'));
+});
+
 test('cell inspector shows effective signal timing without mutating', () => {
   const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
   core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
