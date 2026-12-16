@@ -168,7 +168,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | INS-05 | AVAILABLE | - | - | - | - | governance mandates; delegated budgets | - |
 | INS-06 | AVAILABLE | - | - | - | - | performance contracts; institutional failure and restructuring | - |
 | ANA-01 | CLAIMED | 88103 | ChatGPT-GPT-6 | 2026-12-16T16:58:15.646Z | feature/ana-01-88103-hud-trends-provenance | Bounded HUD tick-series and source-trace read model; src/ui/Hud.ts, tests/economy-presentation.test.ts, docs/TESTING.md, docs/MASTER_SPEC_AND_ROADMAP.md; no authoritative state or save change | - |
-| ANA-02 | AVAILABLE | - | - | - | - | origin-destination matrices; fiscal forecasts | - |
+| ANA-02 | CLAIMED | 19344 | ChatGPT-GPT-6-ANA02 | 2026-12-16T17:37:23Z | feature/ana-02-19344-od-fiscal-analytics | Derived active-road origin-destination matrix and explicitly conditional municipal cash-flow forecast; src/simulation/traffic/TrafficAnalytics.ts, src/simulation/treasury/TreasurySystem.ts, src/ui/EconomyPanel.ts, src/app/GameApp.ts, tests/traffic-simulation.test.ts, tests/presentation-contract.test.ts, docs/ANA02_OD_FISCAL.md, roadmap; no save or authoritative state changes | - |
 | ANA-03 | AVAILABLE | - | - | - | - | sensitivity analysis; project appraisal | - |
 | ANA-04 | AVAILABLE | - | - | - | - | distribution maps; comparison snapshots | - |
 | ANA-05 | AVAILABLE | - | - | - | - | alerts; accessibility analysis | - |
