@@ -1735,8 +1735,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "crash responder should be dispatched",
     );
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 23);
-    assert.equal(save.gameVersion, "0.23.0-crash-responders");
+    assert.equal(save.saveVersion, 24);
+    assert.equal(save.gameVersion, "0.24.0-signal-timing");
     const savedIncident = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
@@ -1799,7 +1799,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       }),
     };
     const restored = hydrateCore(migrated);
-    assert.equal(serializeCore(restored).saveVersion, 23);
+    assert.equal(serializeCore(restored).saveVersion, 24);
     const restoredIncident = restored.incidents.getIncident(incidentId)!;
     assert.equal(restoredIncident.roadwayTarget, undefined);
     assert.equal(

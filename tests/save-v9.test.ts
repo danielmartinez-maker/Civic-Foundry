@@ -259,15 +259,15 @@ test('Save V8 migrates deterministically into Save V9 Urban Fabric state', () =>
 test('default save API advances to V13 while explicit V8 remains available', () => {
   const core = urbanFabricCore();
   const current = serializeCore(core);
-  assert.equal(current.saveVersion, 23);
-  assert.equal(current.gameVersion, '0.23.0-crash-responders');
+  assert.equal(current.saveVersion, 24);
+  assert.equal(current.gameVersion, '0.24.0-signal-timing');
   const restored = hydrateCore(structuredClone(current));
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
   assert.deepEqual(restored.propertyMarket.snapshot(), core.propertyMarket.snapshot());
   assert.equal(serializeCoreV8(core).saveVersion, 8);
 
   const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown };
-  assert.equal(packageJson.version, '0.23.0-crash-responders');
+  assert.equal(packageJson.version, '0.24.0-signal-timing');
 });
 
 // Folded from save-v10-transportation.test.ts: block-scoped so its helpers stay local.
@@ -333,8 +333,8 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("default save carries V10 Transportation 3R authority and round-trips it exactly", () => {
     const core = transportationCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 23);
-    assert.equal(save.gameVersion, "0.23.0-crash-responders");
+    assert.equal(save.saveVersion, 24);
+    assert.equal(save.gameVersion, "0.24.0-signal-timing");
     assert.equal(save.transportation3R.incidents.incidents.length, 1);
     assert.equal(save.transportation3R.parking.facilities.length, 1);
     assert.ok(save.transportation3R.dynamicRouting.costEpoch > 0);
@@ -369,7 +369,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.ok(
       restored.transportation3R.networkSnapshot().carriageways.length > 0,
     );
-    assert.equal(serializeCore(restored).saveVersion, 23);
+    assert.equal(serializeCore(restored).saveVersion, 24);
   });
   test("player street controls (signals, parking meter rate) persist through V10 and reprice parking", () => {
     const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
@@ -397,6 +397,90 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     for (let i = 0; i < standard.length; i++) assert.equal(doubled[i]!.pricePerTrip, standard[i]!.pricePerTrip * 2);
     core.setParkingMeterRate(1);
     assert.equal(serializeCore(core).transportation3R.parking.meterRateMultiplier, undefined, "default rate stays out of the save");
+  });
+
+  const CUSTOM_TIMING = {
+    cycleTicks: 40,
+    horizontalThroughTicks: 15,
+    horizontalLeftTicks: 5,
+    verticalThroughTicks: 15,
+    verticalLeftTicks: 5,
+    phaseOffsetTicks: 3,
+  };
+
+  function signalCrossCore(): SimulationCore {
+    const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
+    core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector");
+    core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), "collector");
+    assert.deepEqual(core.setIntersectionControl(7, 6, "signal"), { ok: true });
+    return core;
+  }
+
+  test("custom signal timing persists through Save V24 and continues identically", () => {
+    const core = signalCrossCore();
+    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), { ok: true });
+    const junctionId = core.transportation3R.junctionIdForLegacyNode("n:7,6");
+    assert.ok(junctionId);
+
+    const save = serializeCore(core);
+    assert.equal(save.saveVersion, 24);
+    assert.equal(save.gameVersion, "0.24.0-signal-timing");
+    assert.deepEqual(save.transportation3R.intersections.signalTimings, [
+      { junctionId, timing: CUSTOM_TIMING },
+    ]);
+
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(restored.signalTimingAt(7, 6), CUSTOM_TIMING);
+    assert.deepEqual(serializeCore(restored), save);
+
+    core.step(400);
+    restored.step(400);
+    assert.deepEqual(serializeCore(restored), serializeCore(core));
+  });
+
+  test("default signal timing stays out of the V24 save", () => {
+    const core = signalCrossCore();
+    const save = serializeCore(core);
+    assert.equal(save.transportation3R.intersections.signalTimings, undefined);
+    assert.equal("signalTimings" in save.transportation3R.intersections, false);
+  });
+
+  test("a V23 save migrates to default timing and continues byte-identically", () => {
+    const core = signalCrossCore();
+    const save = serializeCore(core);
+    const v23 = {
+      ...structuredClone(save),
+      saveVersion: 23,
+      gameVersion: "0.23.0-crash-responders",
+    };
+    const migrated = hydrateCore(v23);
+    assert.equal(serializeCore(migrated).saveVersion, 24);
+    assert.deepEqual(migrated.signalTimingAt(7, 6), {
+      cycleTicks: 80,
+      horizontalThroughTicks: 30,
+      horizontalLeftTicks: 10,
+      verticalThroughTicks: 30,
+      verticalLeftTicks: 10,
+      phaseOffsetTicks: 0,
+    });
+
+    core.step(400);
+    migrated.step(400);
+    assert.deepEqual(serializeCore(migrated), serializeCore(core));
+  });
+
+  test("a V23 save stripped of timing continues like an uninterrupted default core", () => {
+    const custom = signalCrossCore();
+    assert.deepEqual(custom.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), { ok: true });
+    const stripped = structuredClone(serializeCore(custom));
+    delete (stripped.transportation3R.intersections as { signalTimings?: unknown }).signalTimings;
+    const v23 = { ...stripped, saveVersion: 23, gameVersion: "0.23.0-crash-responders" };
+    const migrated = hydrateCore(v23);
+
+    const uninterrupted = signalCrossCore();
+    migrated.step(400);
+    uninterrupted.step(400);
+    assert.deepEqual(serializeCore(migrated), serializeCore(uninterrupted));
   });
 
   test("live 3R crashes and parking inventory persist through V10 and continue identically", () => {
@@ -466,6 +550,59 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       assert.ok(facility);
       (facility as { occupied: unknown }).occupied = occupied;
       assertCorruptRejected(core, payload, valid, `parking occupied=${occupied}`);
+    }
+  });
+
+  test("Save V24 rejects forged signal timings whole", () => {
+    const core = signalCrossCore();
+    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), { ok: true });
+    const valid = serializeCore(core);
+    assert.ok(valid.transportation3R.intersections.signalTimings);
+
+    const cases: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
+      ["unknown junction", /missing junction/, (payload) => {
+        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<Record<string, unknown>>;
+        entries[0]!["junctionId"] = "j:missing";
+      }],
+      ["duplicate junction", /duplicate/, (payload) => {
+        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<Record<string, unknown>>;
+        entries.push({ ...entries[0]! });
+      }],
+      ["fractional cycleTicks", /safe integer/, (payload) => {
+        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
+        entries[0]!.timing["cycleTicks"] = 40.5;
+      }],
+      ["durations not summing to cycle", /sum/, (payload) => {
+        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
+        entries[0]!.timing["verticalLeftTicks"] = 4;
+      }],
+      ["offset at cycle", /phaseOffsetTicks/, (payload) => {
+        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
+        entries[0]!.timing["phaseOffsetTicks"] = 40;
+      }],
+      ["negative duration", /at least 1/, (payload) => {
+        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
+        entries[0]!.timing["horizontalLeftTicks"] = -1;
+      }],
+      ["signalTimings not an array", /array/, (payload) => {
+        (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = { junctionId: "j:center" };
+      }],
+      ["timing entry not an object", /object/, (payload) => {
+        (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = [null];
+      }],
+      ["timing not an object", /must be an object/, (payload) => {
+        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<Record<string, unknown>>;
+        entries[0]!["timing"] = 42;
+      }],
+      ["wrong V24 game version", /invalid V24 game version/, (payload) => {
+        (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.24.0-bogus";
+      }],
+    ];
+    for (const [label, pattern, mutate] of cases) {
+      const payload = jsonClone(valid);
+      mutate(payload);
+      assert.throws(() => hydrateCore(payload), pattern, label);
+      assertCorruptRejected(core, payload, valid, label);
     }
   });
 
@@ -885,7 +1022,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("Save V11 round-trips civic institution staffing and condition exactly", () => {
     const core = civicCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 23);
+    assert.equal(save.saveVersion, 24);
     assert.equal(save.civicInstitutions.facilities.length, 2);
     const hospital = save.civicInstitutions.facilities.find((record) => record.facilityId === core.services.listFacilities().find((f) => f.type === "hospital")!.id)!;
     assert.ok(hospital.staff < 40 && hospital.condition < 100, "underfunded hospital is short-staffed and wearing");
@@ -913,7 +1050,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       assert.equal(view.condition, 100);
       assert.equal(view.vehiclesInService, view.fleetSize);
     }
-    assert.equal(serializeCore(restored).saveVersion, 23);
+    assert.equal(serializeCore(restored).saveVersion, 24);
   });
 }
 
