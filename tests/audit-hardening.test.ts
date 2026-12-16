@@ -311,13 +311,7 @@ function buildSoakCity(
   core.transit.setHeadway(lineId, 25);
   core.transit.setFare(lineId, 1.5);
   assert.equal(core.transit.setEnabled(lineId, true), true, 'transit line enabled');
-  checkpoint('transit line enabled', 0);
-  // A save taken between the enable and the first enabled tick currently
-  // diverges after load (see the todo regression test below), so the soak
-  // steps one tick to materialize the dispatch ledger on both sides before
-  // any continuation checkpoint.
-  core.step(1);
-  checkpoint('transit line enabled, first tick run');
+  checkpoint('transit line enabled');
 
   assert.equal(core.placeTransitDepot('bus_depot', 12, 8).ok, true, 'bus depot');
   checkpoint('bus depot placed');
@@ -499,9 +493,7 @@ test('whole-city soak: a late failure in the tick after mutations rolls back ful
   assert.deepEqual(serializeCurrent(continued), serializeCurrent(twin), 'continuation after rollback matches the twin');
 });
 
-test('save taken immediately after enabling a transit line continues identically', {
-  todo: 'Known bug: TransitOperationsSystem.restore() forces wasEnabled=true while the snapshot strips wasEnabled, so a line enabled between ticks resumes from a stale nextDispatchTick after load (src/simulation/transit/TransitOperationsSystem.ts:226,242). The proper fix persists wasEnabled, which needs a new save version.',
-}, () => {
+test('save taken immediately after enabling a transit line continues identically', () => {
   const core = new SimulationCore({ terrain: flatTerrain(16, 8), startingFunds: 1_000_000, seed: 99 });
   assert.equal(core.buildRoad(Array.from({ length: 14 }, (_, i) => ({ x: i + 1, y: 3 })), 'collector').ok, true);
   const stopA = core.transit.placeStop('surface_stop', 2, 2, core.treasury).id!;
@@ -517,10 +509,145 @@ test('save taken immediately after enabling a transit line continues identically
   assert.deepEqual(serializeCurrent(restored), saved, 'immediate round-trip');
   core.step(30);
   restored.step(30);
-  // Hash comparison keeps the (currently expected) failure output readable.
+  // Hash comparison keeps any failure output readable.
   assert.equal(
     createHash('sha256').update(JSON.stringify(serializeCurrent(restored))).digest('hex'),
     createHash('sha256').update(JSON.stringify(serializeCurrent(core))).digest('hex'),
     'continuation after save/load',
   );
+});
+
+function miniTransitCore(): { core: SimulationCore; lineId: string } {
+  const core = new SimulationCore({ terrain: flatTerrain(16, 8), startingFunds: 1_000_000, seed: 99 });
+  assert.equal(core.buildRoad(Array.from({ length: 14 }, (_, i) => ({ x: i + 1, y: 3 })), 'collector').ok, true);
+  const stopA = core.transit.placeStop('surface_stop', 2, 2, core.treasury).id!;
+  const stopB = core.transit.placeStop('surface_stop', 12, 2, core.treasury).id!;
+  const lineId = core.transit.createLine('bus', 'Mini');
+  assert.equal(core.transit.setLineStops(lineId, [stopA, stopB]).ok, true);
+  core.transit.setHeadway(lineId, 25);
+  return { core, lineId };
+}
+
+function transitLedger(core: SimulationCore, lineId: string) {
+  const ops = core.mobility.operations.snapshotLine(lineId);
+  const view = core.transitFleet.lineView(lineId);
+  return {
+    dispatchedRuns: ops.dispatchedRuns,
+    missedRuns: ops.missedRuns,
+    failedRuns: ops.failedRuns,
+    nextDispatchTick: core.mobility.operations.snapshotState().lines.find((line) => line.lineId === lineId)?.nextDispatchTick,
+    scheduledRuns: view.scheduledRuns,
+    missedSlots: view.missedSlots,
+    slotTicks: core.transitFleet.snapshot().runs
+      .filter((run) => run.lineId === lineId)
+      .map((run) => ({ slotTick: run.slotTick, departedTick: run.departedTick })),
+  };
+}
+
+test('save taken immediately after re-enabling a transit line continues identically', () => {
+  const { core, lineId } = miniTransitCore();
+  core.step(3);
+  assert.equal(core.transit.setEnabled(lineId, true), true);
+  core.step(10);
+  assert.equal(core.transit.setEnabled(lineId, false), false);
+  core.step(4);
+  assert.equal(core.transit.setEnabled(lineId, true), true);
+
+  const saved = serializeCurrent(core);
+  const restored = hydrateCurrent(structuredClone(saved));
+  assert.deepEqual(serializeCurrent(restored), saved, 'immediate round-trip');
+  core.step(30);
+  restored.step(30);
+  assert.equal(
+    createHash('sha256').update(JSON.stringify(serializeCurrent(restored))).digest('hex'),
+    createHash('sha256').update(JSON.stringify(serializeCurrent(core))).digest('hex'),
+    'continuation after save/load',
+  );
+});
+
+test('a save taken right after any transit toggle continues identically', () => {
+  const scripts: readonly { label: string; run: (core: SimulationCore, lineId: string) => void }[] = [
+    { label: 'enable before any tick', run: (core, lineId) => { core.transit.setEnabled(lineId, true); } },
+    { label: 'enable after disabled ticks', run: (core, lineId) => { core.step(3); core.transit.setEnabled(lineId, true); } },
+    { label: 'disable a running line', run: (core, lineId) => { core.step(3); core.transit.setEnabled(lineId, true); core.step(10); core.transit.setEnabled(lineId, false); } },
+    { label: 're-enable after disabled ticks', run: (core, lineId) => { core.step(3); core.transit.setEnabled(lineId, true); core.step(10); core.transit.setEnabled(lineId, false); core.step(4); core.transit.setEnabled(lineId, true); } },
+    { label: 're-enable before the next slot was due', run: (core, lineId) => { core.step(3); core.transit.setEnabled(lineId, true); core.step(2); core.transit.setEnabled(lineId, false); core.step(2); core.transit.setEnabled(lineId, true); } },
+    { label: 'disable and re-enable between the same ticks', run: (core, lineId) => { core.step(3); core.transit.setEnabled(lineId, true); core.step(10); core.transit.setEnabled(lineId, false); core.transit.setEnabled(lineId, true); } },
+    { label: 'enable then disable between the same ticks', run: (core, lineId) => { core.step(3); core.transit.setEnabled(lineId, true); core.transit.setEnabled(lineId, false); } },
+    { label: 'disable an already disabled line', run: (core, lineId) => { core.step(2); core.transit.setEnabled(lineId, false); } },
+  ];
+  for (const { label, run } of scripts) {
+    const { core, lineId } = miniTransitCore();
+    run(core, lineId);
+    const saved = serializeCurrent(core);
+    const restored = hydrateCurrent(structuredClone(saved));
+    assert.deepEqual(serializeCurrent(restored), saved, `${label}: immediate round-trip`);
+    core.step(60);
+    restored.step(60);
+    assert.deepEqual(serializeCurrent(restored), serializeCurrent(core), `${label}: continuation after save/load`);
+  }
+});
+
+test('live transit toggles between ticks keep the dispatch ledger of the unfixed build', () => {
+  // Baselines recorded from live (never-saved) runs on the unfixed build for
+  // toggles separated by at least one tick in the new enabled state. Moving
+  // the dispatch reset from the first enabled tick to the toggle call must
+  // not change any of these numbers.
+  const first = miniTransitCore();
+  first.core.step(3);
+  assert.equal(first.core.transit.setEnabled(first.lineId, true), true);
+  first.core.step(30);
+  assert.deepEqual(transitLedger(first.core, first.lineId), {
+    dispatchedRuns: 2,
+    missedRuns: 0,
+    failedRuns: 0,
+    nextDispatchTick: 54,
+    scheduledRuns: 2,
+    missedSlots: 0,
+    slotTicks: [{ slotTick: 4, departedTick: 4 }, { slotTick: 29, departedTick: 29 }],
+  }, 'first enable after disabled ticks');
+
+  const second = miniTransitCore();
+  second.core.step(3);
+  assert.equal(second.core.transit.setEnabled(second.lineId, true), true);
+  second.core.step(2);
+  assert.equal(second.core.transit.setEnabled(second.lineId, false), false);
+  second.core.step(2);
+  assert.equal(second.core.transit.setEnabled(second.lineId, true), true);
+  second.core.step(30);
+  assert.deepEqual(transitLedger(second.core, second.lineId), {
+    dispatchedRuns: 3,
+    missedRuns: 0,
+    failedRuns: 1,
+    nextDispatchTick: 58,
+    scheduledRuns: 3,
+    missedSlots: 0,
+    slotTicks: [{ slotTick: 8, departedTick: 8 }, { slotTick: 33, departedTick: 33 }],
+  }, 're-enable before the next slot was due');
+});
+
+test('a legacy save with a stale transit dispatch tick loads and continues as it did before', () => {
+  const { core, lineId } = miniTransitCore();
+  core.step(3);
+  assert.equal(core.transit.setEnabled(lineId, true), true);
+  const legacy = structuredClone(serializeCurrent(core)) as unknown as {
+    transit: { mobility: { operations: { lines: { lineId: string; nextDispatchTick: number }[] } } };
+  };
+  // Simulate a save written by the unfixed build between the enable and the
+  // first enabled tick: the persisted ledger still names tick zero.
+  for (const line of legacy.transit.mobility.operations.lines) {
+    if (line.lineId === lineId) line.nextDispatchTick = 0;
+  }
+  const restored = hydrateCurrent(legacy);
+  assert.deepEqual(serializeCurrent(restored), legacy, 'the legacy save round-trips unchanged');
+  restored.step(30);
+  assert.deepEqual(transitLedger(restored, lineId), {
+    dispatchedRuns: 2,
+    missedRuns: 0,
+    failedRuns: 0,
+    nextDispatchTick: 50,
+    scheduledRuns: 2,
+    missedSlots: 0,
+    slotTicks: [{ slotTick: 0, departedTick: 4 }, { slotTick: 25, departedTick: 25 }],
+  }, 'continuation materialises backlog slots from the stale tick, exactly as restore did before');
 });

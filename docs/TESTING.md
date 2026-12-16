@@ -400,7 +400,11 @@ The 5R tests are in `tests/transit-integration.test.ts`. They cover these accept
 - competitive transit removes car trips and serves travelers without a car;
 - short trips walk, middle-length trips cycle, and reduced-mobility travelers neither cycle nor walk far;
 - a full vehicle leaves riders behind without losing their weight;
-- the live core prices money by income band and splits travelers by the bands housed at the origin.
+- the live core prices money by income band and splits travelers by the bands housed at the origin;
+- a save taken immediately after enabling, disabling or re-enabling a transit line round-trips and continues identically for 60 ticks, at every step of a toggle matrix (including toggles between the same ticks), in `tests/audit-hardening.test.ts`;
+- live toggles separated by ticks keep the dispatch ledger (dispatched and missed runs, `nextDispatchTick`, scheduled and missed fleet slots, running slot ticks) recorded from the unfixed build — the toggle-time reset changes no live outcome;
+- a legacy save whose transit ledger still names a stale dispatch tick loads unchanged, round-trips deep-equal, and continues materialising backlog slots exactly as restore did before the fix;
+- the whole-city soak in `tests/audit-hardening.test.ts` saves and continues after every scripted mutation (including enabling the transit line, with no step before the checkpoint) and requires byte-identical saves across two seeded runs.
 
 ## Save V11 and 4R acceptance
 

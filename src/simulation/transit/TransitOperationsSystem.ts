@@ -51,7 +51,9 @@ type PersistedLineState = {
   vehicleTicks: number;
   operatingCost: number;
 };
-type LineState = PersistedLineState & { wasEnabled: boolean };
+// The dispatch ledger is exactly the persisted shape: no hidden in-memory
+// flags. A toggle re-anchors it synchronously (applyEnabledTransition), so
+// every save point holds a self-consistent ledger.
 export type TransitOperationsStateSnapshot = Readonly<{
   lines: readonly Readonly<{ lineId: string } & PersistedLineState>[];
 }>;
@@ -63,12 +65,37 @@ const COST_PER_TICK: Readonly<Record<TransitMode, number>> = Object.freeze({
 });
 
 export class TransitOperationsSystem {
-  private readonly state = new Map<string, LineState>();
+  private readonly state = new Map<string, PersistedLineState>();
   private fleet: TransitFleetSystem | null = null;
   setFleetLimit(lineId: string, count: number): number {
     const s = this.ensure(lineId);
     s.fleetLimit = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
     return s.fleetLimit;
+  }
+  /**
+   * Authoritative enable/disable transition, applied synchronously by the
+   * network's enabled-change listener (wired by the core) at the moment the
+   * toggle happens — between ticks, so any save taken afterwards persists a
+   * self-consistent ledger. Enabling re-anchors the dispatch schedule to the
+   * next tick that will run (`nextTick`, supplied by the core clock owner as
+   * the tick after the toggle) and drops any backlog slots; disabling drops
+   * backlog slots too. The outcome matches the old first-enabled-tick reset
+   * for every toggle separated by a tick in the new state; the reset simply
+   * happens at the toggle call instead of a tick later.
+   */
+  applyEnabledTransition(
+    lineId: string,
+    enabled: boolean,
+    nextTick: number,
+  ): void {
+    const s = this.ensure(lineId);
+    if (enabled) {
+      s.nextDispatchTick = Math.max(
+        0,
+        Math.floor(Number.isFinite(nextTick) ? nextTick : 0),
+      );
+    }
+    this.fleet?.clearPending(lineId);
   }
   step(
     tick: number,
@@ -89,13 +116,23 @@ export class TransitOperationsSystem {
     for (const line of lines) {
       const s = this.ensure(line.id);
       if (!line.enabled) {
-        s.wasEnabled = false;
         this.fleet?.clearPending(line.id);
         continue;
       }
-      if (!s.wasEnabled) {
+      if (
+        !this.fleet &&
+        s.nextDispatchTick < tick &&
+        s.dispatchedRuns === 0 &&
+        s.missedRuns === 0 &&
+        s.failedRuns === 0
+      ) {
+        // Standalone V7 ledger with no toggle wiring: a never-dispatched
+        // ledger whose first slot is already in the past re-anchors to this
+        // tick instead of replaying slots from tick zero. Fleet-backed
+        // cores re-anchor at the toggle call, and restored fleet ledgers
+        // keep their saved continuation (including a stale tick written by
+        // a pre-fix save), so this derivation never fires for them.
         s.nextDispatchTick = tick;
-        s.wasEnabled = true;
       }
       if (this.fleet) {
         this.fleet.dispatchLine(line, tick, s, vehicles);
@@ -223,10 +260,7 @@ export class TransitOperationsSystem {
       lines: Object.freeze(
         [...this.state.entries()]
           .sort((a, b) => a[0].localeCompare(b[0]))
-          .map(([lineId, state]) => {
-            const { wasEnabled: _wasEnabled, ...persisted } = state;
-            return Object.freeze({ lineId, ...persisted });
-          }),
+          .map(([lineId, state]) => Object.freeze({ lineId, ...state })),
       ),
     });
   }
@@ -246,7 +280,7 @@ export class TransitOperationsSystem {
       typeof value === "number" && Number.isInteger(value) && value >= 0;
     const finiteAmount = (value: unknown): value is number =>
       typeof value === "number" && Number.isFinite(value) && value >= 0;
-    const restored = new Map<string, LineState>();
+    const restored = new Map<string, PersistedLineState>();
     for (const line of snapshot.lines) {
       if (
         !line ||
@@ -268,7 +302,7 @@ export class TransitOperationsSystem {
       )
         throw new Error("invalid transit operations state");
       const { lineId, ...state } = line;
-      restored.set(lineId, { ...state, wasEnabled: true });
+      restored.set(lineId, { ...state });
     }
     this.state.clear();
     for (const [lineId, state] of restored) this.state.set(lineId, state);
@@ -293,13 +327,12 @@ export class TransitOperationsSystem {
       }
     }
   }
-  private ensure(id: string): LineState {
+  private ensure(id: string): PersistedLineState {
     let s = this.state.get(id);
     if (!s) {
       s = {
         fleetLimit: 2,
         nextDispatchTick: 0,
-        wasEnabled: false,
         dispatchedRuns: 0,
         missedRuns: 0,
         failedRuns: 0,
