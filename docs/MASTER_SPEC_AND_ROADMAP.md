@@ -90,7 +90,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ECO-05 | AVAILABLE | - | - | - | - | unemployment duration; training | - |
 | ECO-06 | AVAILABLE | - | - | - | - | inflation and price formation; input substitution | - |
 | ECO-07 | AVAILABLE | - | - | - | - | supply shocks | - |
-| REA-01 | AVAILABLE | - | - | - | - | Actual schedule delays coupled to construction; lease contracts | - |
+| REA-01 | CLAIMED | 31847 | Zonko-Sol-Housing | 2026-12-16T20:56:58.440Z | feature/rea-01-31847-financed-construction-schedule | Couple underwritten crew-pressure delay to actual construction/occupied capacity at approval, protect equity through delayed stabilization, and show occupancy ETA versus lender schedule. Own BuildingSystem.ts, LegacySimulationCoreBase.ts award seam, SimulationCoreBase.ts development seams, DeveloperMarketSystem.ts, LandHousingPanel.ts finance view, focused development/presentation/Chromium tests and schedule/save documentation. Existing save fields only; old recorded schedules unchanged. Residential lease contracts remain the unclaimed remainder. | - |
 | REA-02 | AVAILABLE | - | - | - | - | arrears and eviction with due process; commercial leases | - |
 | REA-03 | AVAILABLE | - | - | - | - | refinancing; foreclosures | - |
 | REA-04 | AVAILABLE | - | - | - | - | property assessment appeals; institutional ownership | - |
