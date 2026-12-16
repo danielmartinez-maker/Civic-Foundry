@@ -318,8 +318,9 @@ export class TransitOperationsSystem {
       else if (e.type === "run_failed") {
         s.failedRuns++;
         // F1: a failed run refunds the fare charged at boarding (and the
-        // boardings weight it was charged on), so the requeued cohort's
-        // later completed trip is charged exactly once.
+        // boardings weight it was charged on) in the statistics. If the
+        // treasury was already credited, MobilityScheduler's fiscal cursor
+        // nets the refund against future fares (see consumeFiscalDelta).
         if (e.fareRefund)
           s.fareRevenue = Math.max(0, s.fareRevenue - e.fareRefund);
         if (e.boardingsRefund)

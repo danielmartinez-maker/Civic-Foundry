@@ -294,12 +294,17 @@ export class MobilityScheduler {
       0,
       snapshot.transitOperatingCost - this.fiscalOperatingCursor,
     );
-    const fareRevenue = Math.max(
-      0,
-      snapshot.transitFareRevenue - this.fiscalFareCursor,
-    );
     this.fiscalOperatingCursor = snapshot.transitOperatingCost;
-    this.fiscalFareCursor = snapshot.transitFareRevenue;
+    // Fare refunds (F1) can lower cumulative fare revenue below the cursor
+    // after the treasury was already credited. Leave the cursor above
+    // cumulative revenue in that case: the pending refund (cursor minus
+    // cumulative revenue, both persisted in saves) nets against future fare
+    // credits, so the same trip is never credited to the treasury twice.
+    // No negative delta is returned, so settlement never debits mid-flight.
+    const fareDue =
+      snapshot.transitFareRevenue - this.fiscalFareCursor;
+    const fareRevenue = fareDue > 0 ? fareDue : 0;
+    if (fareDue > 0) this.fiscalFareCursor = snapshot.transitFareRevenue;
     return Object.freeze({ operatingCost, fareRevenue });
   }
 

@@ -22,7 +22,7 @@ export type TransitVehicleStateSnapshot = Readonly<{ nextVehicleId: number; vehi
 export type TransitVehicleEvent = Readonly<{
   type: 'boarded' | 'passenger_completed' | 'run_completed' | 'run_failed';
   vehicleId: string; lineId: string; weight?: number; fareRevenue?: number; delayTicks?: number;
-  /** On run_failed: boarding fare (and the boarded weight it was charged on) to refund, so a requeued cohort's completed trip is charged once. */
+  /** On run_failed: boarding fare (and the boarded weight it was charged on) to refund in the statistics; the mobility fiscal cursor nets an already-credited refund against future fares, so the trip is never credited twice. */
   fareRefund?: number; boardingsRefund?: number;
 }>;
 /** 5R.3: called once a vehicle has boarded at a stop; returns extra holding ticks. */
