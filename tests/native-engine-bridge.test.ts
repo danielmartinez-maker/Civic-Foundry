@@ -1951,3 +1951,69 @@ test("services fixture records seeded reference hashes", async () => {
   );
   assert.deepEqual(actual, expected);
 });
+
+test("households projection preserves weighted people and sorted detached cohorts", async () => {
+  const { projectHouseholds } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  core.households.reconcile([
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle",
+      tenure: "renter",
+      residents: 10,
+    },
+  ]);
+  const projection = projectHouseholds(core);
+  assert.equal(projection.people, 10_000_000);
+  assert.equal(projection.households.cohorts[0]?.type, "couple");
+  assert.equal(projection.lifeCycle.lastMonthTick, -1);
+  core.households.lifeCycleMonth(50);
+  assert.equal(projection.lifeCycle.lastMonthTick, -1);
+  assert.equal(projectHouseholds(core).lifeCycle.lastMonthTick, 50);
+});
+
+test("households fixture records snapshots and reference hashes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hashHouseholds } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const core = await buildingCity(37);
+  core.households.reconcile([
+    {
+      buildingId: "building:lot:1,1",
+      band: "middle",
+      tenure: "renter",
+      residents: 10,
+    },
+  ]);
+  const snapshot = () => ({
+    people: core.households.people(),
+    households: core.households.snapshot(),
+    lifeCycle: core.households.lifeCycleSnapshot(),
+  });
+  const hash = () => {
+    const result = hashHouseholds(core);
+    return Object.fromEntries(
+      Object.entries({ value: result.value, ...result.sections }).map(
+        ([key, value]) => [key, value.toString()],
+      ),
+    );
+  };
+  const initial = snapshot();
+  const initialHash = hash();
+  core.households.lifeCycleMonth(50);
+  const inputs: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-households/inputs.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const hashes: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-households/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual({ initial, afterLifeCycle: snapshot() }, inputs);
+  assert.deepEqual({ initial: initialHash, afterLifeCycle: hash() }, hashes);
+});
