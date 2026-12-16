@@ -241,7 +241,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | GFX-05 | AVAILABLE | - | - | - | - | weather and seasons; water rendering | - |
 | GFX-06 | AVAILABLE | - | - | - | - | configurable depth of field; analytical overlays | - |
 | GFX-07 | AVAILABLE | - | - | - | - | GPU picking; interpolation | - |
-| GFX-08 | AVAILABLE | - | - | - | - | visual regression | - |
+| GFX-08 | CLAIMED | 82761 | ChatGPT-GPT-6 | 2026-12-16T16:35:14.715869Z | feature/gfx-08-82761-visual-regression | tests/smoke/isometric_visual_smoke.py, tests/smoke/test_visual_regression.py, docs/GFX08_VISUAL_REGRESSION.md, docs/TEST_MATRIX.md, docs/MASTER_SPEC_AND_ROADMAP.md; presentation-only screenshots and visual parity, no save/state/dependencies/TS files | - |
 | ART-01 | AVAILABLE | - | - | - | - | Building variants; vehicle fleets | - |
 | ART-02 | AVAILABLE | - | - | - | - | street furniture; flora | - |
 | ART-03 | AVAILABLE | - | - | - | - | terrain decals; modular facade kits | - |
