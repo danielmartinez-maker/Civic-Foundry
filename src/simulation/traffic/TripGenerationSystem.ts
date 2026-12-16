@@ -123,6 +123,9 @@ export function householdReducedMobilityShare(band: HousingIncomeBand, type: Hou
 }
 
 const cohortSortKey = (cohort: TravelDemandCohort): string => `${cohort.buildingId}|${cohort.band}|${cohort.type}`;
+// Code-unit order, deliberately not localeCompare: it matches the registry
+// snapshot's own sort and cannot vary with the host locale.
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * Derives per-building travel demand from household cohorts, iterating in
@@ -132,7 +135,7 @@ const cohortSortKey = (cohort: TravelDemandCohort): string => `${cohort.building
  * income mix in the live core.
  */
 export function deriveTravelDemand(cohorts: readonly TravelDemandCohort[]): ReadonlyMap<string, BuildingTravelDemand> {
-  const ordered = [...cohorts].sort((a, b) => cohortSortKey(a).localeCompare(cohortSortKey(b)));
+  const ordered = [...cohorts].sort((a, b) => byCodeUnit(cohortSortKey(a), cohortSortKey(b)));
   const accumulated = new Map<string, { people: number; commute: number; shopping: number; legacyCommute: number; legacyShopping: number; segments: TravelDemandSegmentCohort[] }>();
   for (const cohort of ordered) {
     if (!Number.isFinite(cohort.households) || cohort.households <= 0) continue;

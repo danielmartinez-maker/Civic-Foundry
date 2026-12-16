@@ -1154,26 +1154,31 @@ export class SimulationCore extends LegacySimulationCore {
 
   /**
    * Phase 8: cached household-derived travel demand, recomputed only when the
-   * registry change signal moves — the housing placements array identity
-   * (replaced, never edited, whenever placements change; a restore replaces
-   * it too) paired with the life-cycle month tick (headcount-preserving type
-   * shifts change cohorts without touching placements). Household money
-   * settling does not move demand and does not invalidate. The cache is
-   * derived state only: it is never checkpointed or saved, and a restored
-   * core recomputes it from the restored cohorts on first use.
+   * registry actually changes. The key is the registry's cohort revision
+   * (bumped by every reconcile that changes cohorts, every life-cycle month,
+   * and every restore — see HouseholdRegistry.revision) paired with the
+   * housing placements array identity (replaced, never edited, whenever
+   * placements change). Neither alone covers every path: placements can be
+   * replaced before the registry reconciles them, and households can be
+   * restored or reconciled alone with placements untouched. Household money
+   * settling moves neither key and does not invalidate. The cache is derived
+   * state only: it is never checkpointed or saved (the revision is not
+   * persisted either), and a restored core recomputes it from the restored
+   * cohorts on first use — the restore itself bumps the revision, so no
+   * stale entry can survive a load or a checkpoint rollback.
    */
   private travelDemandCache: {
     allocations: readonly unknown[];
-    lifeCycleTick: number;
+    revision: number;
     map: ReadonlyMap<string, BuildingTravelDemand>;
     snapshot: TravelDemandSnapshot;
   } | null = null;
 
   private cachedTravelDemand(): { map: ReadonlyMap<string, BuildingTravelDemand>; snapshot: TravelDemandSnapshot } {
     const allocations = this.housingRelocation.allocationsView();
-    const lifeCycleTick = this.households.lifeCycleSnapshot().lastMonthTick;
+    const revision = this.households.revision();
     const cache = this.travelDemandCache;
-    if (cache && cache.allocations === allocations && cache.lifeCycleTick === lifeCycleTick) return cache;
+    if (cache && cache.allocations === allocations && cache.revision === revision) return cache;
     const map = deriveTravelDemand(this.households.snapshot().cohorts);
     const buildings: { buildingId: string; people: number; commuteMultiplier: number; shoppingMultiplier: number; carAvailableShare: number; reducedMobilityShare: number }[] = [];
     let cityPeople = 0;
@@ -1198,7 +1203,7 @@ export class SimulationCore extends LegacySimulationCore {
         reducedMobilityShare: cityPeople > 0 ? cityReduced / cityPeople : 0,
       }),
     });
-    this.travelDemandCache = { allocations, lifeCycleTick, map, snapshot };
+    this.travelDemandCache = { allocations, revision, map, snapshot };
     return this.travelDemandCache;
   }
 
