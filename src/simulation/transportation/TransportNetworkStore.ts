@@ -30,6 +30,7 @@ import {
 import {
   IntersectionControlSystem,
   type IntersectionControlSnapshot,
+  type SignalTiming,
 } from "../traffic/IntersectionSystem.ts";
 import { buildLaneGroups } from "./LaneGroupBuilder.ts";
 import {
@@ -1903,6 +1904,42 @@ export class Transportation3RRuntime {
     const junctionId = this.junctionByLegacyNode.get(nodeId);
     if (!junctionId || this.junctionLegCount(junctionId) < 3) return null;
     return this.intersections.controlType(junctionId);
+  }
+
+  /**
+   * Player control: set (or with `null`, clear) the signal timing of a road
+   * junction (legacy node "n:x,y"). Same three-or-more-roads guard as the
+   * stop/signal switch; timing validation failures are reported, not thrown,
+   * and leave the previous timing untouched. Timing lives only in
+   * IntersectionControlSystem and persists through its snapshot (Save V10+).
+   */
+  setJunctionSignalTiming(
+    nodeId: string,
+    timing: SignalTiming | null,
+  ): { ok: boolean; reason?: string } {
+    const junctionId = this.junctionByLegacyNode.get(nodeId);
+    if (!junctionId) return { ok: false, reason: "not a road junction" };
+    if (this.junctionLegCount(junctionId) < 3)
+      return {
+        ok: false,
+        reason: "only intersections of three or more roads take signals",
+      };
+    try {
+      this.intersections.setSignalTiming(junctionId, timing);
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+    this.markerCache = undefined;
+    return { ok: true };
+  }
+
+  junctionSignalTimingAt(nodeId: string): SignalTiming | null {
+    const junctionId = this.junctionByLegacyNode.get(nodeId);
+    if (!junctionId || this.junctionLegCount(junctionId) < 3) return null;
+    return this.intersections.signalTiming(junctionId);
   }
 
   private junctionLegCount(junctionId: JunctionId): number {

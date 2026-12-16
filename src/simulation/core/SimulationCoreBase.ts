@@ -80,7 +80,7 @@ import {
 } from "../services/ServiceFacilitySystem.ts";
 import type { ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
 import type { TripPurpose } from "../traffic/TripGenerationSystem.ts";
-import { MovementAwareIntersectionAdapter } from "../traffic/IntersectionSystem.ts";
+import { MovementAwareIntersectionAdapter, type SignalTiming } from "../traffic/IntersectionSystem.ts";
 import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
 import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
 import type { RouteResult } from "../traffic/PathfindingSystem.ts";
@@ -651,6 +651,25 @@ export class SimulationCore extends LegacySimulationCore {
   intersectionControlAt(x: number, y: number): "stop" | "signal" | null {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
     return this.transportation3R.junctionControlAt(`n:${x},${y}`);
+  }
+
+  /**
+   * Player control: set (or with `null`, clear) the signal timing of the
+   * intersection on cell (x, y). The default timing is the 80-tick cycle
+   * (30/10/30/10, offset 0); invalid timings are rejected with `{ ok: false }`.
+   */
+  setIntersectionSignalTiming(
+    x: number,
+    y: number,
+    timing: SignalTiming | null,
+  ): { ok: boolean; reason?: string } {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.setJunctionSignalTiming(`n:${x},${y}`, timing);
+  }
+
+  signalTimingAt(x: number, y: number): SignalTiming | null {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.junctionSignalTimingAt(`n:${x},${y}`);
   }
 
   /**

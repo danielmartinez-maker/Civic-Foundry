@@ -14,7 +14,7 @@ import { ServiceDispatchSystem, validateCrashResponses } from "../src/simulation
 import { ServiceFacilitySystem } from "../src/simulation/services/ServiceFacilitySystem.ts";
 import { ServiceVehicleSystem } from "../src/simulation/services/ServiceVehicleSystem.ts";
 import { PathfindingSystem } from "../src/simulation/traffic/PathfindingSystem.ts";
-import { IntersectionSystem } from "../src/simulation/traffic/IntersectionSystem.ts";
+import { DEFAULT_SIGNAL_TIMING, IntersectionSystem } from "../src/simulation/traffic/IntersectionSystem.ts";
 import type { Building } from "../src/simulation/buildings/BuildingSystem.ts";
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
@@ -2384,6 +2384,61 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       undefined,
       "signal timings must not keep the removed junction",
     );
+  });
+
+  test("live core exposes per-junction signal timing through typed commands", () => {
+    const make = (): SimulationCore => {
+      const core = new SimulationCore({ terrain: grid(14, 12), startingFunds: 2_000_000, seed: 5 });
+      core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector");
+      core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), "collector");
+      return core;
+    };
+    const custom = {
+      cycleTicks: 40,
+      horizontalThroughTicks: 15,
+      horizontalLeftTicks: 5,
+      verticalThroughTicks: 15,
+      verticalLeftTicks: 5,
+      phaseOffsetTicks: 3,
+    };
+    const core = make();
+    assert.deepEqual(core.setIntersectionControl(7, 6, "signal"), { ok: true });
+    assert.deepEqual(core.signalTimingAt(7, 6), DEFAULT_SIGNAL_TIMING);
+
+    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, custom), { ok: true });
+    assert.deepEqual(core.signalTimingAt(7, 6), custom);
+
+    const badSum = core.setIntersectionSignalTiming(7, 6, { ...custom, verticalLeftTicks: 4 });
+    assert.equal(badSum.ok, false);
+    assert.match(badSum.reason ?? "", /sum/);
+    assert.deepEqual(core.signalTimingAt(7, 6), custom, "a rejected timing changes nothing");
+    const fractional = core.setIntersectionSignalTiming(7, 6, { ...custom, cycleTicks: 40.5 });
+    assert.equal(fractional.ok, false);
+    assert.match(fractional.reason ?? "", /safe integer/);
+    assert.deepEqual(core.signalTimingAt(7, 6), custom);
+
+    assert.equal(core.setIntersectionSignalTiming(3, 6, custom).ok, false, "mid-block road cell takes no timing");
+    assert.equal(core.signalTimingAt(3, 6), null);
+    assert.equal(core.setIntersectionSignalTiming(7, 7, custom).ok, false, "two-leg junction takes no timing");
+    assert.equal(core.signalTimingAt(7, 7), null);
+    assert.equal(core.setIntersectionSignalTiming(1, 1, custom).ok, false, "non-road cell takes no timing");
+    assert.equal(core.signalTimingAt(1, 1), null);
+
+    // The legacy-shaped intersections restore must not wipe 3R timing.
+    core.intersections.restore({});
+    assert.deepEqual(core.signalTimingAt(7, 6), custom);
+
+    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, null), { ok: true });
+    assert.deepEqual(core.signalTimingAt(7, 6), DEFAULT_SIGNAL_TIMING);
+
+    const a = make();
+    const b = make();
+    for (const twin of [a, b]) {
+      assert.deepEqual(twin.setIntersectionControl(7, 6, "signal"), { ok: true });
+      assert.deepEqual(twin.setIntersectionSignalTiming(7, 6, custom), { ok: true });
+      twin.step(120);
+    }
+    assert.deepEqual(serializeCore(a), serializeCore(b), "twin seeded cores with the same timing stay identical");
   });
 
   test("an equal-cost road swap between updateCosts calls replaces stale dynamic routing keys", () => {
