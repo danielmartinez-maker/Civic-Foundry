@@ -1,11 +1,11 @@
-import { OWNER_KINDS, OWNER_KIND_LABELS, PLANNING_STAGES, PLANNING_STAGE_LABELS, type PlanningStage, UNIT_STATES, UNIT_STATE_LABELS, type OwnerKind, type UnitState } from '../data/economy.ts';
+import { AGE_GROUPS, DEVELOPMENT_FINANCE_RULES, EDUCATION_LEVELS, HOUSEHOLD_TYPES, OWNER_KINDS, OWNER_KIND_LABELS, PLANNING_STAGES, PLANNING_STAGE_LABELS, type HouseholdType, type PlanningStage, UNIT_STATES, UNIT_STATE_LABELS, type OwnerKind, type UnitState } from '../data/economy.ts';
 import type { BuildingUnits } from '../simulation/development/PropertyMarketSystem.ts';
-import { HOUSEHOLD_TYPE_LABELS, type LifeCycleTotals, type PeopleSummary } from '../simulation/population/PopulationSystem.ts';
+import { HOUSEHOLD_TYPE_LABELS, householdSize, type EmploymentStatus, type HouseholdCohort, type LifeCycleTotals, type PeopleSummary } from '../simulation/population/PopulationSystem.ts';
 import type { LandHousingMarketSnapshot } from '../simulation/development/LandHousingMarketSystem.ts';
 import type { HousingChoiceSnapshot } from '../simulation/housing/HousingChoiceSystem.ts';
 import type { HousingTenureSnapshot } from '../simulation/housing/HousingTenureSystem.ts';
 import type { HousingRelocationSnapshot } from '../simulation/housing/HousingRelocationSystem.ts';
-import { housingAffordabilityScore } from '../simulation/housing/HousingEconomics.ts';
+import { housingAffordabilityScore, type HousingIncomeBand } from '../simulation/housing/HousingEconomics.ts';
 import type { RedevelopmentPressureSnapshot } from '../simulation/development/RedevelopmentPressureSystem.ts';
 import type { RedevelopmentExecutionSnapshot, RedevelopmentExecutionDecisionReason } from '../simulation/development/RedevelopmentExecutionSystem.ts';
 
@@ -175,5 +175,306 @@ export class LandHousingPanel {
     }
 
     return `<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>`;
+  }
+}
+
+// ---- City dashboards: presentation only, built from existing read-only snapshots.
+// The builders derive shares and totals from data the owning systems already publish
+// (people summary, household cohorts, finance summaries and snapshots, the property
+// ledger); they never write back and never invent a number the snapshots do not carry.
+// Life-cycle figures are the registry's cumulative totals: no monthly history is
+// persisted, so no last-12-months trend can be shown without a new save version.
+
+const INCOME_BANDS: readonly HousingIncomeBand[] = Object.freeze(['lower', 'middle', 'upper']);
+
+export type HouseholdsPeopleInput = Readonly<{
+  people: PeopleSummary & Readonly<{ lifeCycle: LifeCycleTotals }>;
+  cohorts: readonly HouseholdCohort[];
+  unplacedResidents: number;
+}>;
+
+export type HouseholdTypeView = Readonly<{
+  type: HouseholdType;
+  label: string;
+  households: number;
+  share: number;
+  averageSize: number;
+  bandShares: Readonly<Record<HousingIncomeBand, number>>;
+}>;
+
+export type HouseholdsPeopleBreakdown = Readonly<{ label: string; count: number; share: number }>;
+
+export type HouseholdsPeopleView = Readonly<{
+  population: number;
+  households: number;
+  averageHouseholdSize: number;
+  unplacedResidents: number;
+  types: readonly HouseholdTypeView[];
+  byAge: readonly HouseholdsPeopleBreakdown[];
+  byEducation: readonly HouseholdsPeopleBreakdown[];
+  byActivity: readonly HouseholdsPeopleBreakdown[];
+  savings: Readonly<{ total: number; average: number; householdsInDebt: number; debtShare: number; totalDebt: number }>;
+  vehicles: number;
+  lifeCycle: LifeCycleTotals;
+}>;
+
+const AGE_LABELS: Readonly<Record<(typeof AGE_GROUPS)[number], string>> = Object.freeze({ child: 'Children', youth: 'Youth', adult: 'Adults', senior: 'Seniors' });
+const EDUCATION_LABELS: Readonly<Record<(typeof EDUCATION_LEVELS)[number], string>> = Object.freeze({ basic: 'Basic', secondary: 'Secondary', tertiary: 'Degree' });
+const ACTIVITY_LABELS: Readonly<Record<EmploymentStatus, string>> = Object.freeze({ employed: 'Working', unemployed: 'Looking for work', student: 'In school', retired: 'Retired' });
+const ACTIVITY_ORDER: readonly EmploymentStatus[] = Object.freeze(['employed', 'unemployed', 'student', 'retired']);
+
+/** Households & People view model: type and income-band mix, age/education/activity, money. */
+export function buildHouseholdsPeopleView(input: HouseholdsPeopleInput): HouseholdsPeopleView {
+  const { people } = input;
+  const shareOf = (value: number, total: number): number => (total > 0 ? value / total : 0);
+  const bandCounts = new Map<HouseholdType, Record<HousingIncomeBand, number>>();
+  for (const type of HOUSEHOLD_TYPES) bandCounts.set(type, { lower: 0, middle: 0, upper: 0 });
+  // Sorted before summing so the totals round the same way on every render and after a reload.
+  const cohorts = [...input.cohorts].sort(
+    (a, b) => a.type.localeCompare(b.type) || a.band.localeCompare(b.band) || a.buildingId.localeCompare(b.buildingId) || a.tenure.localeCompare(b.tenure),
+  );
+  let totalSavingsCents = 0;
+  for (const cohort of cohorts) {
+    bandCounts.get(cohort.type)![cohort.band] += cohort.households;
+    totalSavingsCents += cohort.households * cohort.savings;
+  }
+  const types = HOUSEHOLD_TYPES.map((type) => {
+    const households = people.byType[type];
+    const bands = bandCounts.get(type)!;
+    return Object.freeze({
+      type,
+      label: titleCase(HOUSEHOLD_TYPE_LABELS[type]),
+      households,
+      share: shareOf(households, people.households),
+      averageSize: householdSize(type),
+      bandShares: Object.freeze({
+        lower: shareOf(bands.lower, households),
+        middle: shareOf(bands.middle, households),
+        upper: shareOf(bands.upper, households),
+      }),
+    });
+  });
+  const grownUps = EDUCATION_LEVELS.reduce((sum, level) => sum + people.byEducation[level], 0);
+  const breakdown = (label: string, count: number, share: number): HouseholdsPeopleBreakdown => Object.freeze({ label, count, share });
+  return Object.freeze({
+    population: people.people,
+    households: people.households,
+    averageHouseholdSize: people.averageHouseholdSize,
+    unplacedResidents: input.unplacedResidents,
+    types: Object.freeze(types),
+    byAge: Object.freeze(AGE_GROUPS.map((age) => breakdown(AGE_LABELS[age], people.byAge[age], shareOf(people.byAge[age], people.people)))),
+    byEducation: Object.freeze(EDUCATION_LEVELS.map((level) => breakdown(EDUCATION_LABELS[level], people.byEducation[level], shareOf(people.byEducation[level], grownUps)))),
+    byActivity: Object.freeze(ACTIVITY_ORDER.map((status) => breakdown(ACTIVITY_LABELS[status], people.byStatus[status], shareOf(people.byStatus[status], people.people)))),
+    savings: Object.freeze({
+      total: totalSavingsCents / 100,
+      average: people.averageSavings,
+      householdsInDebt: people.householdsInDebt,
+      debtShare: shareOf(people.householdsInDebt, people.households),
+      totalDebt: people.totalDebt,
+    }),
+    vehicles: people.vehicles,
+    lifeCycle: people.lifeCycle,
+  });
+}
+
+export class HouseholdsPeoplePanel {
+  render(view: HouseholdsPeopleView): string {
+    const breakdown = (items: readonly HouseholdsPeopleBreakdown[]): string =>
+      items.map((item) => `${number(item.count)} ${item.label.toLowerCase()} (${pct(item.share)})`).join(' · ');
+    const rows: [string, string][] = [
+      ['Population', `${number(view.population)} people · ${number(view.households)} households · ${view.averageHouseholdSize.toFixed(2)} people each`],
+      ['Unplaced residents', number(view.unplacedResidents)],
+    ];
+    for (const type of view.types) {
+      rows.push([
+        type.label,
+        `${number(type.households)} households (${pct(type.share)}) · ${number(type.averageSize)} people each · lower-income ${pct(type.bandShares.lower)} · middle-income ${pct(type.bandShares.middle)} · upper-income ${pct(type.bandShares.upper)}`,
+      ]);
+    }
+    rows.push(
+      ['People by age', breakdown(view.byAge)],
+      ['Education', breakdown(view.byEducation)],
+      ['Activity', breakdown(view.byActivity)],
+      ['Savings &amp; debt', `${money(view.savings.total)} saved in total · ${money(view.savings.average)} average · ${number(view.savings.householdsInDebt)} households in debt (${pct(view.savings.debtShare)}) owing ${money(view.savings.totalDebt)}`],
+      ['Cars', number(view.vehicles)],
+      ['Life events since founding', `${Math.round(view.lifeCycle.births)} born · ${Math.round(view.lifeCycle.deaths)} died · ${number(view.lifeCycle.cameOfAge)} came of age · ${number(view.lifeCycle.graduations)} graduated · ${number(view.lifeCycle.retirements)} retired · ${number(view.lifeCycle.leftHome)} left home`],
+    );
+    return `<div class="dashboard-heading">Households &amp; People</div><div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>`;
+  }
+}
+
+export type DevelopmentProjectInput = Readonly<{
+  startTick: number;
+  completionTick: number;
+  lenderId: string;
+  contractorId: string;
+  proForma: Readonly<{ loan: number; scheduleTicks: number; delayTicks: number }>;
+}>;
+
+export type DeveloperLedgerInput = Readonly<{ cashCents: number; debtCents: number; constructionDebtCents: number }>;
+
+export type RealEstateFinanceInput = Readonly<{
+  tick: number;
+  development: Readonly<{ activeProjects: number; constructionLoans: number; crewsInUse: number; crewCapacity: number; escalation: number; admitted: number; completed: number; cancelled: number; deferredForContractors: number; refusedFinancing: number; refusedEquity: number }>;
+  projects: readonly DevelopmentProjectInput[];
+  lenderExposure: ReadonlyMap<string, number>;
+  crewsInUseByContractor: ReadonlyMap<string, number>;
+  constructionDebt: number;
+  mortgages: Readonly<{ activeLoans: number; outstanding: number; averageRate: number; originated: number; originatedVolume: number; cashPurchases: number; rejectedApplications: Readonly<Record<HousingIncomeBand, number>>; interestPaid: number; principalRepaid: number; prepaid: number }>;
+  markets: PropertyMarketsView;
+  planning: Readonly<{ applications: number; byStage: Readonly<Record<PlanningStage, number>>; variances: number; expired: number; started: number; financingFailed: number }>;
+  developers: readonly DeveloperLedgerInput[];
+}>;
+
+export type RealEstateFinanceView = Readonly<{
+  development: Readonly<{
+    activeProjects: number;
+    admitted: number;
+    completed: number;
+    cancelled: number;
+    byStage: readonly Readonly<{ label: string; count: number }>[];
+    constructionLoans: number;
+    constructionDebt: number;
+    delayTicks: number;
+    crewsInUse: number;
+    crewCapacity: number;
+    crewShare: number;
+    boomThreshold: number;
+    inBoom: boolean;
+    escalation: number;
+    deferredForContractors: number;
+    refusedFinancing: number;
+    refusedEquity: number;
+  }>;
+  lenders: readonly Readonly<{ id: string; label: string; exposure: number; limit: number; share: number }>[];
+  contractors: readonly Readonly<{ id: string; label: string; crewsInUse: number; capacity: number; share: number }>[];
+  mortgages: RealEstateFinanceInput['mortgages'];
+  markets: PropertyMarketsView;
+  planning: Readonly<{ applications: number; byStage: readonly Readonly<{ stage: PlanningStage; label: string; count: number }>[]; variances: number; lapsed: number; started: number; financingFailed: number }>;
+  developers: Readonly<{ count: number; cash: number; debt: number; constructionDebt: number }>;
+}>;
+
+const BUILD_STAGE_LABELS: readonly string[] = Object.freeze(['Just started', 'Mid-build', 'Finishing', 'Past scheduled completion']);
+
+/** Real-estate & construction finance view model: pipeline, lenders, crews, books, permits, ledger. */
+export function buildRealEstateFinanceView(input: RealEstateFinanceInput): RealEstateFinanceView {
+  const stageCounts = [0, 0, 0, 0];
+  let delayTicks = 0;
+  for (const project of input.projects) {
+    delayTicks += project.proForma.delayTicks;
+    const schedule = project.proForma.scheduleTicks;
+    const fraction = schedule > 0
+      ? Math.max(0, Math.min(1, (input.tick - project.startTick) / schedule))
+      : (input.tick >= project.startTick ? 1 : 0);
+    const stage = input.tick >= project.completionTick ? 3 : fraction < 0.25 ? 0 : fraction < 0.75 ? 1 : 2;
+    stageCounts[stage] = (stageCounts[stage] ?? 0) + 1;
+  }
+  const rules = DEVELOPMENT_FINANCE_RULES;
+  const crewShare = input.development.crewCapacity > 0 ? input.development.crewsInUse / input.development.crewCapacity : 0;
+  const lenders = [...rules.lenders]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((lender) => {
+      const exposure = input.lenderExposure.get(lender.id) ?? 0;
+      return Object.freeze({ id: lender.id, label: lender.label, exposure, limit: lender.maxExposure, share: lender.maxExposure > 0 ? exposure / lender.maxExposure : 0 });
+    });
+  const contractors = [...rules.contractors]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((contractor) => {
+      const crewsInUse = input.crewsInUseByContractor.get(contractor.id) ?? 0;
+      return Object.freeze({ id: contractor.id, label: contractor.label, crewsInUse, capacity: contractor.crews, share: contractor.crews > 0 ? crewsInUse / contractor.crews : 0 });
+    });
+  let developerCashCents = 0;
+  let developerDebtCents = 0;
+  let developerConstructionDebtCents = 0;
+  for (const developer of input.developers) {
+    developerCashCents += developer.cashCents;
+    developerDebtCents += developer.debtCents;
+    developerConstructionDebtCents += developer.constructionDebtCents;
+  }
+  return Object.freeze({
+    development: Object.freeze({
+      activeProjects: input.development.activeProjects,
+      admitted: input.development.admitted,
+      completed: input.development.completed,
+      cancelled: input.development.cancelled,
+      byStage: Object.freeze(BUILD_STAGE_LABELS.map((label, index) => Object.freeze({ label, count: stageCounts[index] ?? 0 }))),
+      constructionLoans: input.development.constructionLoans,
+      constructionDebt: input.constructionDebt,
+      delayTicks,
+      crewsInUse: input.development.crewsInUse,
+      crewCapacity: input.development.crewCapacity,
+      crewShare,
+      boomThreshold: rules.boomThreshold,
+      inBoom: crewShare > rules.boomThreshold,
+      escalation: input.development.escalation,
+      deferredForContractors: input.development.deferredForContractors,
+      refusedFinancing: input.development.refusedFinancing,
+      refusedEquity: input.development.refusedEquity,
+    }),
+    lenders: Object.freeze(lenders),
+    contractors: Object.freeze(contractors),
+    mortgages: input.mortgages,
+    markets: input.markets,
+    planning: Object.freeze({
+      applications: input.planning.applications,
+      byStage: Object.freeze(PLANNING_STAGES.map((stage) => Object.freeze({ stage, label: PLANNING_STAGE_LABELS[stage], count: input.planning.byStage[stage] }))),
+      variances: input.planning.variances,
+      lapsed: input.planning.expired,
+      started: input.planning.started,
+      financingFailed: input.planning.financingFailed,
+    }),
+    developers: Object.freeze({
+      count: input.developers.length,
+      cash: developerCashCents / 100,
+      debt: developerDebtCents / 100,
+      constructionDebt: developerConstructionDebtCents / 100,
+    }),
+  });
+}
+
+export class RealEstateFinancePanel {
+  render(view: RealEstateFinanceView): string {
+    const development = view.development;
+    const stages = development.byStage.filter((stage) => stage.count > 0).map((stage) => `${stage.count} ${stage.label.toLowerCase()}`).join(' · ');
+    const rows: [string, string][] = [
+      ['Development projects', `${development.activeProjects} under way · ${development.admitted} admitted · ${development.completed} completed · ${development.cancelled} cancelled`],
+      ['By build stage', stages || 'None under way'],
+      ['Construction finance', `${money(development.constructionLoans)} committed · ${money(development.constructionDebt)} drawn as construction debt · ${development.delayTicks} delay ticks`],
+    ];
+    for (const lender of view.lenders) {
+      rows.push([`Lender — ${lender.label}`, `${money(lender.exposure)} of ${money(lender.limit)} limit (${pct(lender.share)})`]);
+    }
+    for (const contractor of view.contractors) {
+      rows.push([`Contractor — ${contractor.label}`, `${contractor.crewsInUse}/${contractor.capacity} crews (${pct(contractor.share)})`]);
+    }
+    rows.push(
+      ['Crew use', `${development.crewsInUse}/${development.crewCapacity} crews (${pct(development.crewShare)}) · boom threshold ${pct(development.boomThreshold)}${development.inBoom ? ' · construction boom' : ''} · costs +${Math.round(development.escalation * 100)}%`],
+      ['Projects stopped', `${development.deferredForContractors} waiting for contractors · ${development.refusedFinancing} refused by lenders · ${development.refusedEquity} short of equity`],
+    );
+    const mortgages = view.mortgages;
+    const rejected = INCOME_BANDS.filter((band) => mortgages.rejectedApplications[band] > 0)
+      .map((band) => `${mortgages.rejectedApplications[band]} ${band}-income`)
+      .join(' · ');
+    rows.push(
+      ['Mortgages', `${mortgages.activeLoans} active · ${money(mortgages.outstanding)} owed · ${(mortgages.averageRate * 100).toFixed(2)}% average rate`],
+      ['Mortgage originations', `${mortgages.originated} loans · ${money(mortgages.originatedVolume)} lent · ${mortgages.cashPurchases} cash purchases`],
+      ['Mortgage repayment', `${money(mortgages.interestPaid)} interest paid · ${money(mortgages.principalRepaid)} principal repaid · ${mortgages.prepaid} prepaid`],
+      ['Loans turned down', rejected || 'None'],
+    );
+    const markets = view.markets;
+    rows.push(
+      ['Price index', `${index(markets.priceIndex)} from ${markets.comparables} comparables · rents at ${Math.round(markets.averageRentPremium * 100)}% of appraisal`],
+      ['Rental market', `${markets.leasesSigned} leases signed · ${money(markets.rentCollected)} collected`],
+      ['Home sales', `${markets.homesSold} sold · ${money(markets.saleVolume)} volume`],
+    );
+    const planningStages = view.planning.byStage.filter((stage) => stage.count > 0).map((stage) => `${stage.count} ${stage.label.toLowerCase()}`).join(' · ');
+    rows.push(
+      ['Planning pipeline', `${view.planning.applications} open${planningStages ? ` · ${planningStages}` : ''}`],
+      ['Permits', `${view.planning.started} started building · ${view.planning.lapsed} lapsed · ${view.planning.variances} variances · ${view.planning.financingFailed} financing failures`],
+      ['Developers (property ledger)', view.developers.count > 0
+        ? `${view.developers.count} registered · ${money(view.developers.cash)} cash · ${money(view.developers.debt)} debt · ${money(view.developers.constructionDebt)} construction debt`
+        : 'None registered'],
+    );
+    return `<div class="dashboard-heading">Real estate &amp; construction finance</div><div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>`;
   }
 }
