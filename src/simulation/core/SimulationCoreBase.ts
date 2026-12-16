@@ -783,14 +783,20 @@ export class SimulationCore extends LegacySimulationCore {
    * sorted vehicle order (rerouted, or cleared to a valid leg) — this
    * covers returning responders the reconcile deliberately leaves alone,
    * and garbage/fire vehicles alike, so no service-vehicle save can name
-   * a demolished edge either. Legacy traffic vehicles are settled the same
-   * way (`TrafficSystem.repairRoutesAfterRoadChange`, sorted by vehicle
-   * id): a vehicle whose remaining route names a demolished edge fails
-   * with the outcome the next tick's traffic step would record, and one
-   * naming only traversed edges keeps its trip with the prefix pruned —
-   * so no traffic-vehicle save can name a demolished edge either. The
-   * repair passes `clock.tick + 1` because the road change happens between
-   * ticks, and `+1` is the tick the next step would have run at. An
+   * a demolished edge either. Legacy traffic vehicles, surface transit
+   * runs and freight vehicles are settled the same way
+   * (`TrafficSystem.repairRoutesAfterRoadChange`,
+   * `TransitOperationsSystem.repairRoutesAfterRoadChange` and
+   * `EconomyScheduler.repairRoutesAfterRoadChange`, each in sorted vehicle
+   * order): a vehicle whose remaining route names a demolished edge fails
+   * with the outcome/event the next tick's step would produce (traffic and
+   * transit outcomes are recorded at that tick; freight emits the
+   * needs-replan/failed its economy step emits on reaching the edge), and
+   * one naming only traversed edges keeps its trip or shipment with the
+   * prefix pruned — so no vehicle save can name a demolished edge. The
+   * traffic and transit repairs pass `clock.tick + 1` because the road
+   * change happens between ticks, and `+1` is the tick the next step would
+   * have run at. An
    * outbound vehicle whose destination is now unreachable
    * has its leg failed by the repair (vehicle reset home); its job is
    * then dispositioned here in sorted job order — a targeted crash job is
@@ -852,6 +858,11 @@ export class SimulationCore extends LegacySimulationCore {
       this.transportationGraph,
       this.clock.tick + 1,
     );
+    // Freight vehicles naming a demolished edge emit the needs-replan /
+    // failed event their next economy step would produce on reaching it,
+    // applied by the economy domain (cargo cancelled, order waiting) in
+    // this same call; a vehicle naming only traversed edges prunes them.
+    this.economyDomain.repairRoutesAfterRoadChange(this.transportationGraph);
     // On a removal, settle dynamic routing costs for the rebuilt topology
     // now, instead of leaving stale carriageway keys for the next tick's
     // updateCosts: hydration prunes those keys from a save and preserves
