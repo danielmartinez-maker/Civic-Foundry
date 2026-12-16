@@ -45,7 +45,7 @@ Local verification on the Windows implementation host with Node v24.23.0:
 - Focused traffic and presentation-contract suites: 45 passed, 0 failed.
 - `npm run typecheck`, `npm run typecheck:tests`, and `npm run format:check`: passed.
 - `npm run lint`: 0 errors and 30 repository warnings; none are in ANA-02 code.
-- `npm run verify:fast`: 1,257 passed, 4 failed, 1 skipped. All four failures are asset-policy tests invoking Python; this host resolves `python` to the Microsoft Store execution alias and has no Python interpreter. One test was skipped.
+- `npm run verify:fast`: 1,266 tests total: 1,261 passed, 4 failed, 1 skipped. All four failures are asset-policy tests invoking Python; this host resolves `python` to the Microsoft Store execution alias and has no Python interpreter. One test was skipped.
 - `npm run build`: blocked at atlas generation by the same missing Python interpreter, before the application bundle is built.
 - Synthetic reducer measurement: 50,000 active vehicle records and 50,000 unique pairs, 25 output cells, 2 warm-ups then 8 measured calls; median 24.41 ms, range 17.36–40.94 ms. This is a single-host microbenchmark, not an end-to-end city frame benchmark.
 
