@@ -2,6 +2,11 @@
 
 This directory contains the project's canonical technical documentation, accepted architecture records, implementation/design material, and the repository-backed Civic Foundry wiki.
 
+## Canonical product specification
+
+- [Master specification and roadmap](MASTER_SPEC_AND_ROADMAP.md) — product scope, delivery tasks, acceptance gates and mandatory five-digit claim register.
+- [Agent implementation prompt](AGENT_IMPLEMENTATION_PROMPT.md) — reusable claim-first workflow.
+
 ## Wiki
 
 Start with **[Civic Foundry Wiki Home](wiki/Home.md)** for a structured overview of the product, current status, major simulation domains, rendering, persistence, contribution workflow, known technical debt, and terminology.

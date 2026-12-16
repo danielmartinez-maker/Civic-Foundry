@@ -4,22 +4,13 @@ Civic Foundry is a systems-heavy city, metropolitan, and regional simulation bui
 
 ## Current status
 
-| Area | Status |
-|---|---|
-| Phase 0A — Kernel Skeleton & Deterministic Scheduling | **Implemented** |
-| Phase 1R — World Foundation 2.0 | **Implemented** |
-| Phase 2R — Urban Fabric 2.0 | **Implemented** |
-| Desktop GPU Runtime — PixiJS/WebGL + Electron | **Implemented** |
-| Existing traffic, transit, economy, housing, services, utilities | **Transitional** |
-| Phase 3R — Transportation Engine 2.0 | **Implemented; acceptance review pending** |
-
-Current persistence is the `saveVersion` written by `serializeCore` in `src/save/save.ts` (that function's `saveVersion` is the authority — check it rather than this page for today's number).
+See the [canonical product specification and delivery roadmap](../MASTER_SPEC_AND_ROADMAP.md) for target scope, work status and the agent claim register. For accepted runtime behavior, consult current source, fresh tests and the [root README](../../README.md). The persistence version is the value written by `serializeCore` in `src/save/save.ts`.
 
 ## Start here
 
 ### Product and roadmap
 - [Vision & Player Experience](Vision-and-Player-Experience.md)
-- [Current Status & Roadmap](Current-Status-and-Roadmap.md)
+- [Master Specification & Roadmap](../MASTER_SPEC_AND_ROADMAP.md)
 
 ### Simulation and physical city
 - [Runtime Architecture](Runtime-Architecture.md)

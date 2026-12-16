@@ -217,13 +217,4 @@ The target `main` protection settings are documented in `docs/repository/MAIN_BR
 
 ## Roadmap
 
-The near-term sequence remains:
-
-1. Phase 0A — Kernel Skeleton & Deterministic Scheduling — **Implemented**
-2. 1R — World Foundation 2.0 — **Implemented**
-3. 2R — Urban Fabric 2.0 — **Implemented**
-4. Desktop GPU Runtime — **Implemented**
-5. 3R — Transportation Engine 2.0 — **Implemented; acceptance review pending**
-6. Later Civic Foundry 2.0 systems proceed through progressive replacement rather than automatic roadmap-to-runtime promotion.
-
-A detailed future specification is design evidence, not implementation evidence. Use **Implemented**, **Transitional**, and **Target** precisely.
+The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_ROADMAP.md) defines scope, work packages, dependencies, acceptance gates and the mandatory five-digit agent claim register. Use the [agent implementation prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md) to select and deliver a bounded slice. Current runtime claims must be verified against source and fresh evidence; design targets are not implementation claims.
