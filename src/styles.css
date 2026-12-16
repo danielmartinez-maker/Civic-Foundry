@@ -997,7 +997,8 @@ kbd {
 }
 
 .signal-timing-editor,
-.curb-regulation-editor {
+.curb-regulation-editor,
+.facility-renewal-editor {
   display: grid;
   gap: 6px;
   margin-top: 10px;
@@ -1006,7 +1007,8 @@ kbd {
 }
 
 .signal-timing-editor h4,
-.curb-regulation-editor h4 {
+.curb-regulation-editor h4,
+.facility-renewal-editor h4 {
   margin: 0;
   font-family: var(--display);
   font-size: 18px;
@@ -1014,6 +1016,11 @@ kbd {
   text-transform: uppercase;
   letter-spacing: 0.02em;
   color: var(--ink);
+}
+
+.facility-renewal-editor .plate-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .signal-timing-editor .field-row,

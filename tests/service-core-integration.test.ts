@@ -174,6 +174,154 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     core.serviceVehicles.syncFleet(core.services);
   }
 
+  test('CIV-02 overhaul spends the quoted amount and restores only building capacity', () => {
+    const {core, stationId} = stationCity();
+    withStaff(core, stationId, 12, 60, 30);
+    const funds = core.treasury.balance;
+    const ledgerSize = core.treasury.transactions.length;
+    const quote = core.facilityRenewalQuote(stationId, 'building');
+    assert.ok(quote?.eligible);
+    assert.equal(quote.cost, 4_000);
+    assert.equal(quote.condition, 60);
+    assert.equal(quote.before.effectiveCapacity, 1.6);
+    assert.equal(quote.after.effectiveCapacity, 2);
+    assert.equal(quote.after.vehiclesInService, 1);
+    assert.equal(core.treasury.balance, funds, 'quoting cannot spend money');
+    assert.deepEqual(core.renewServiceFacilityAsset(quote), {ok: true, cost: 4_000});
+    assert.deepEqual(core.civicInstitutions.record(stationId), {facilityId: stationId, staff: 12, condition: 100, fleetCondition: 30});
+    assert.equal(core.services.effectiveCapacity(stationId), 2);
+    assert.deepEqual(core.treasury.transactions[ledgerSize], {amount: -4_000, reason: 'Overhaul Fire Station building', balanceAfter: funds - 4_000});
+    assert.equal(core.treasury.transactions.length, ledgerSize + 1);
+    assert.equal(core.renewServiceFacilityAsset(quote).ok, false, 'double activation cannot buy the same improvement');
+    assert.equal(core.treasury.balance, funds - 4_000);
+  });
+
+  test('CIV-02 fleet replacement makes the second existing engine dispatchable without touching its partner on a call', () => {
+    const {core, stationId} = stationCity();
+    withStaff(core, stationId, 12, 60, 30);
+    const targets = [home('target-a', 16, 9), home('target-b', 18, 9)];
+    core.transportationGraph.rebuildIfNeeded(core.roads);
+    core.serviceDispatch.createJob('fire_response', targets[0]!.id, 1, 0.8);
+    core.serviceDispatch.createJob('fire_response', targets[1]!.id, 1, 0.6);
+    const assign = () => core.serviceDispatch.assignWaiting(targets, core.services, core.serviceVehicles, core.transportationGraph, core.pathfinding, (edge) => edge.freeFlowTicks, 1);
+    assign();
+    const first = core.serviceDispatch.listJobs().find((job) => job.assignedVehicleId);
+    assert.ok(first?.assignedVehicleId);
+    assert.equal(core.serviceVehicles.availableVehicleIds(stationId).length, 0);
+    const responder = core.serviceVehicles.getVehicle(first.assignedVehicleId);
+    const ids = core.serviceVehicles.listVehicles().map((vehicle) => vehicle.id);
+    const quote = core.facilityRenewalQuote(stationId, 'fleet');
+    assert.ok(quote?.eligible);
+    assert.equal(quote.cost, 10_000);
+    assert.equal(quote.before.vehiclesInService, 1);
+    assert.equal(quote.after.vehiclesInService, 2);
+    assert.ok(quote.after.recoveryTicks < quote.before.recoveryTicks);
+    const funds = core.treasury.balance;
+    assert.deepEqual(core.renewServiceFacilityAsset(quote), {ok: true, cost: 10_000});
+    assert.equal(core.treasury.balance, funds - 10_000);
+    assert.deepEqual(core.civicInstitutions.record(stationId), {facilityId: stationId, staff: 12, condition: 60, fleetCondition: 100});
+    assert.deepEqual(core.serviceVehicles.listVehicles().map((vehicle) => vehicle.id), ids);
+    assert.deepEqual(core.serviceVehicles.getVehicle(first.assignedVehicleId), responder);
+    assert.deepEqual(core.serviceDispatch.getJob(first.id), first);
+    assert.equal(core.serviceVehicles.availableVehicleIds(stationId).length, 1);
+    assign();
+    assert.equal(new Set(core.serviceDispatch.listJobs().map((job) => job.assignedVehicleId).filter(Boolean)).size, 2);
+  });
+
+  test('CIV-02 rejects stale condition, forged price, insufficient funds, unknown and fleetless facilities without mutation', () => {
+    const {core, stationId} = stationCity();
+    assert.equal(core.placeServiceFacility('elementary_school', 5, 7).ok, true);
+    const schoolId = core.services.getAt(5, 7)!.id;
+    assert.equal(core.facilityRenewalQuote(schoolId, 'fleet'), null);
+    assert.equal(core.facilityRenewalQuote('service:missing', 'building'), null);
+    withStaff(core, stationId, 12, 80.001, 70.001);
+    assert.equal(core.facilityRenewalQuote(stationId, 'building')?.eligible, false);
+    assert.equal(core.facilityRenewalQuote(stationId, 'fleet')?.eligible, false);
+    withStaff(core, stationId, 12, 80, 70);
+    const original = core.facilityRenewalQuote(stationId, 'fleet');
+    assert.ok(original?.eligible);
+    withStaff(core, stationId, 12, 80, 69);
+    const current = core.facilityRenewalQuote(stationId, 'fleet');
+    assert.ok(current?.eligible);
+    assert.equal(current.cost, original.cost);
+    const before = serializeCore(core);
+    assert.equal(core.renewServiceFacilityAsset(original).reason, 'quote changed');
+    assert.equal(core.renewServiceFacilityAsset({...current, cost: 1}).reason, 'quote changed');
+    assert.equal(core.renewServiceFacilityAsset({...current, facilityId: schoolId}).reason, 'asset unavailable');
+    assert.equal(core.renewServiceFacilityAsset({...current, facilityId: 'service:missing'}).reason, 'asset unavailable');
+    assert.deepEqual(serializeCore(core), before);
+    assert.ok(core.treasury.tryDebit(core.treasury.balance - current.cost + 1, 'fixture: budget commitment'));
+    const short = serializeCore(core);
+    assert.equal(core.renewServiceFacilityAsset(current).reason, 'insufficient funds');
+    assert.deepEqual(serializeCore(core), short);
+    core.treasury.credit(1, 'fixture: bring cash up to quote');
+    assert.deepEqual(core.renewServiceFacilityAsset(current), {ok: true, cost: current.cost});
+    assert.equal(core.treasury.balance, 0, 'an exact-cash purchase is allowed without overdraft');
+  });
+
+  test('CIV-02 renewal persists treasury and operations and continues like a twin city', () => {
+    const renewal = () => {
+      const {core, stationId} = stationCity();
+      core.step(25);
+      withStaff(core, stationId, 8, 30, 20);
+      const building = core.facilityRenewalQuote(stationId, 'building');
+      const previousFleet = core.facilityRenewalQuote(stationId, 'fleet');
+      assert.ok(building?.eligible && previousFleet?.eligible);
+      const shift = core.civicInstitutions.snapshot().lastShiftTick;
+      assert.equal(core.renewServiceFacilityAsset(building).ok, true);
+      assert.equal(core.renewServiceFacilityAsset(previousFleet).reason, 'quote changed', 'overhaul changes the expected restocking impact');
+      const fleet = core.facilityRenewalQuote(stationId, 'fleet');
+      assert.ok(fleet?.eligible);
+      assert.equal(core.renewServiceFacilityAsset(fleet).ok, true);
+      assert.equal(core.civicInstitutions.snapshot().lastShiftTick, shift);
+      return core;
+    };
+    const original = renewal();
+    const twin = renewal();
+    const saved = serializeCore(original);
+    const restored = hydrateCore(structuredClone(saved));
+    assert.deepEqual(serializeCore(twin), saved);
+    assert.deepEqual(serializeCore(restored), saved);
+    for (const core of [original, twin, restored]) core.step(60);
+    assert.deepEqual(serializeCore(restored), serializeCore(original));
+    assert.deepEqual(serializeCore(twin), serializeCore(original));
+  });
+
+  test('CIV-02 capital purchase rolls back after a fleet integration failure', (t) => {
+    const {core, stationId} = stationCity();
+    core.step(25);
+    withStaff(core, stationId, 12, 60, 30);
+    const quote = core.facilityRenewalQuote(stationId, 'fleet');
+    assert.ok(quote?.eligible);
+    const before = serializeCore(core);
+    t.mock.method(core.serviceVehicles, 'syncFacilityAvailability', () => {
+      throw new Error('simulated failure notifying vehicle owner');
+    });
+    assert.throws(() => core.renewServiceFacilityAsset(quote), /simulated failure notifying vehicle owner/);
+    assert.deepEqual(serializeCore(core), before);
+  });
+
+  test('CIV-02 clinic replacement preserves a recovering ambulance and never creates extra slots', () => {
+    const {core} = stationCity();
+    assert.equal(core.placeServiceFacility('clinic', 5, 7).ok, true);
+    const clinic = core.services.getAt(5, 7)!;
+    withStaff(core, clinic.id, 14, 60, 39);
+    const vehicles = core.serviceVehicles.listVehicles();
+    const ambulance = vehicles.find((vehicle) => vehicle.facilityId === clinic.id)!;
+    const recovering = {...ambulance, state: 'recovering' as const, serviceRemainingTicks: 8};
+    core.serviceVehicles.restore(vehicles.map((vehicle) => vehicle.id === ambulance.id ? recovering : vehicle));
+    const quote = core.facilityRenewalQuote(clinic.id, 'fleet');
+    assert.ok(quote?.eligible);
+    assert.equal(quote.cost, 5_500);
+    assert.equal(quote.before.vehiclesInService, 1);
+    assert.equal(quote.after.vehiclesInService, 1, 'this facility already has only one physical slot');
+    assert.ok(quote.after.recoveryTicks < quote.before.recoveryTicks, 'future return cycles are quicker');
+    assert.equal(core.renewServiceFacilityAsset(quote).ok, true);
+    assert.deepEqual(core.serviceVehicles.getVehicle(ambulance.id), recovering);
+    assert.equal(core.serviceVehicles.availableVehicleIds(clinic.id).length, 0, 'the current restock must still finish');
+    assert.equal(core.serviceVehicles.listVehicles().length, vehicles.length);
+  });
+
   test('4R: facility capacity and vehicles cannot exist without staff, and scale with staffing', () => {
     const { core, stationId } = stationCity();
     const opening = core.civicInstitutions.view(core.services.getFacility(stationId)!);
