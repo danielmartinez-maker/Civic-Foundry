@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -19,27 +18,98 @@ ElementTree.register_namespace('', SVG_NS)
 DIMENSION_RE = re.compile(r'<svg\b[^>]*\bwidth=["\'](\d+)["\'][^>]*\bheight=["\'](\d+)["\']', re.IGNORECASE)
 
 
+def _parse_svg(name: str, svg: str, kind: str) -> tuple[ElementTree.Element | None, list[str]]:
+    errors: list[str] = []
+    if '<!doctype' in svg.lower() or '<!entity' in svg.lower():
+        errors.append(f'{kind} {name} must not contain DTD or entity declarations')
+    try:
+        root = ElementTree.fromstring(svg)
+    except ElementTree.ParseError as exc:
+        return None, [*errors, f'{kind} {name} is not valid SVG XML: {exc}']
+    if root.tag != f'{{{SVG_NS}}}svg':
+        errors.append(f'{kind} {name} must have a namespaced SVG root')
+        return root, errors
+
+    expected = SHEETS[name]
+    dimensions = (root.get('width'), root.get('height'))
+    if dimensions != tuple(str(value) for value in expected):
+        errors.append(f'{kind} {name} dimensions {dimensions} != expected {expected}')
+    if root.get('viewBox') != f'0 0 {expected[0]} {expected[1]}':
+        errors.append(f'{kind} {name} viewBox must match 0 0 {expected[0]} {expected[1]}')
+
+    forbidden = {'script', 'foreignObject', 'image', 'use', 'animate', 'animateMotion',
+                 'animateTransform', 'set'}
+    for element in root.iter():
+        tag = element.tag.rsplit('}', 1)[-1]
+        if tag in forbidden:
+            errors.append(f'{kind} {name} contains forbidden SVG element {tag}')
+        for key, value in element.attrib.items():
+            attr = key.rsplit('}', 1)[-1]
+            if attr in ('href', 'src') or value.strip().lower().startswith(
+                    ('http:', 'https:', 'data:', 'javascript:', '//')):
+                errors.append(f'{kind} {name} contains external or linked SVG content')
+    return root, errors
+
+
+def validate_source_svg(name: str, svg: str) -> list[str]:
+    """Validate checked-in contract documents without loading external resources."""
+    _, errors = _parse_svg(name, svg, 'source')
+    return errors
+
+
+def validate_generated_svg(name: str, svg: str) -> list[str]:
+    """Verify every procedural frame is in its intended, clip-bound atlas cell."""
+    root, errors = _parse_svg(name, svg, 'generated')
+    if root is None or root.tag != f'{{{SVG_NS}}}svg':
+        return errors
+
+    columns, frame_width, frame_height, frames = ATLAS_LAYOUT[name]
+    expected_count = frames * STYLE_COUNT
+    children = list(root)
+    if not children or children[0].tag != f'{{{SVG_NS}}}defs':
+        errors.append(f'generated {name} must begin with SVG defs')
+        return errors
+    defs, sprites = children[0], children[1:]
+    if len(sprites) != expected_count:
+        errors.append(f'generated {name}: expected {expected_count} sprite groups, got {len(sprites)}')
+
+    clip_by_id: dict[str, ElementTree.Element] = {}
+    for clip in defs.findall(f'{{{SVG_NS}}}clipPath'):
+        clip_id = clip.get('id', '')
+        if clip_id.startswith('slot'):
+            if clip_id in clip_by_id:
+                errors.append(f'generated {name}: duplicate clip region {clip_id}')
+            clip_by_id[clip_id] = clip
+
+    for index, sprite in enumerate(sprites):
+        x = index % columns * frame_width
+        y = index // columns * frame_height
+        clip_id = f'slot{x}_{y}'
+        if sprite.tag != f'{{{SVG_NS}}}g' or sprite.get('clip-path') != f'url(#{clip_id})':
+            errors.append(f'generated {name}: slot {index} must use clip {clip_id}')
+        clip = clip_by_id.get(clip_id)
+        rect = clip.find(f'{{{SVG_NS}}}rect') if clip is not None else None
+        if rect is None:
+            errors.append(f'generated {name}: missing rectangular clip {clip_id}')
+        elif (rect.get('x'), rect.get('y'), rect.get('width'), rect.get('height')) != (
+                str(x), str(y), str(frame_width), str(frame_height)):
+            errors.append(f'generated {name}: invalid geometry for clip {clip_id}')
+
+    if len(clip_by_id) != expected_count:
+        errors.append(f'generated {name}: expected {expected_count} slot clips, got {len(clip_by_id)}')
+    return errors
+
+
 def check_sources() -> list[str]:
     errors: list[str] = []
-    for name, expected in SHEETS.items():
+    for name in SHEETS:
         path = SOURCE / f'{name}.svg'
         if not path.is_file():
             errors.append(f'missing source atlas contract: {path.relative_to(ROOT)}')
             continue
-        text = path.read_text(encoding='utf-8')
-        match = DIMENSION_RE.search(text)
-        if not match:
-            errors.append(f'{path.relative_to(ROOT)} must declare numeric root width and height')
-            continue
-        actual = (int(match.group(1)), int(match.group(2)))
-        if actual != expected:
-            errors.append(f'{path.relative_to(ROOT)} dimensions {actual} != expected {expected}')
-        if 'https://' in text or 'http://' in text.replace('http://www.w3.org/2000/svg', ''):
-            errors.append(f'{path.relative_to(ROOT)} may not reference remote resources')
+        errors.extend(validate_source_svg(name, path.read_text(encoding='utf-8')))
         generated = build_svg_sheet(name)
-        gmatch = DIMENSION_RE.search(generated)
-        if not gmatch or (int(gmatch.group(1)), int(gmatch.group(2))) != expected:
-            errors.append(f'generated {name} atlas dimensions do not match {expected}')
+        errors.extend(validate_generated_svg(name, generated))
     return errors
 
 
