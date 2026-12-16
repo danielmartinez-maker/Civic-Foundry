@@ -93,6 +93,15 @@ export class TransitVehicleSystem {
     for (const [id, vehicle] of vehicles) this.vehicles.set(id, vehicle);
     this.nextVehicleId = state.nextVehicleId;
   }
+  /** Rollback only: assigns a snapshot captured from this system directly, without re-validation (see PassengerQueueSystem.restoreCaptured). */
+  restoreCaptured(state: TransitVehicleStateSnapshot): void {
+    this.vehicles.clear();
+    for (const vehicle of state.vehicles) {
+      const restored: MutableVehicle = { ...vehicle, onboard: vehicle.onboard.map((cohort: TransitPassengerCohort) => ({ ...cohort, transferLegs: cohort.transferLegs.map((leg: TransitTransferLeg) => ({ ...leg })) })), roadEdgeIds: [...vehicle.roadEdgeIds] };
+      this.vehicles.set(restored.id, restored);
+    }
+    this.nextVehicleId = state.nextVehicleId;
+  }
   edgeLoads(): Record<string, number> {
     const result: Record<string, number> = {};
     for (const v of this.vehicles.values()) {

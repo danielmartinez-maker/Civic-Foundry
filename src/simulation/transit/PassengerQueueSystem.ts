@@ -80,6 +80,12 @@ export class PassengerQueueSystem {
     for (const [key, queue] of queues) this.queues.set(key, queue);
     this.nextSplitId = snapshot.nextSplitId;
   }
+  /** Rollback only: assigns a snapshot captured from this system directly, without re-validation. Captured live state must come back exactly as it was, even states the strict restore validator would reject as candidate input. */
+  restoreCaptured(snapshot: PassengerQueueSnapshot): void {
+    this.queues.clear();
+    for (const queue of snapshot.queues) this.queues.set(queueKey(queue.stopId, queue.lineId, queue.directionKey), { stopId: queue.stopId, lineId: queue.lineId, directionKey: queue.directionKey, cohorts: queue.cohorts.map(cloneCohort) });
+    this.nextSplitId = snapshot.nextSplitId;
+  }
   private removeMatching(predicate: (queue: { stopId: string; lineId: string; directionKey: string; cohorts: TransitPassengerCohort[] }) => boolean): TransitPassengerCohort[] {
     const removed: TransitPassengerCohort[] = [];
     for (const [key, queue] of [...this.queues.entries()].sort((a, b) => a[0].localeCompare(b[0]))) { if (!predicate(queue)) continue; removed.push(...queue.cohorts.map(cloneCohort)); this.queues.delete(key); }

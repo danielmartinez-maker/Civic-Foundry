@@ -307,6 +307,14 @@ export class TransitOperationsSystem {
     this.state.clear();
     for (const [lineId, state] of restored) this.state.set(lineId, state);
   }
+  /** Rollback only: assigns a snapshot captured from this system directly, without re-validation (see PassengerQueueSystem.restoreCaptured). */
+  restoreCaptured(snapshot: TransitOperationsStateSnapshot): void {
+    this.state.clear();
+    for (const line of snapshot.lines) {
+      const { lineId, ...state } = line;
+      this.state.set(lineId, { ...state });
+    }
+  }
   private apply(events: readonly TransitVehicleEvent[]): void {
     for (const e of events) {
       const s = this.ensure(e.lineId);

@@ -379,14 +379,19 @@ export class MobilityScheduler {
       this.vehicles.restoreState(state.vehicles);
       this.operations.restoreState(state.operations);
     } catch (error) {
+      // Direct assignment of the captured snapshots, deliberately without
+      // re-validation: replaying through the strict restore validators could
+      // throw a second error (live state need not satisfy candidate-input
+      // rules), replacing the original rejection and leaving the rollback
+      // half-applied.
       this.decisions.length = 0;
       this.decisions.push(...backup.decisions);
       this.crowdingPenaltyTicks = backup.crowdingPenaltyTicks;
       this.fiscalOperatingCursor = backup.fiscalOperatingCursor;
       this.fiscalFareCursor = backup.fiscalFareCursor;
-      this.passengers.restore(backup.passengers);
-      this.vehicles.restoreState(backup.vehicles);
-      this.operations.restoreState(backup.operations);
+      this.passengers.restoreCaptured(backup.passengers);
+      this.vehicles.restoreCaptured(backup.vehicles);
+      this.operations.restoreCaptured(backup.operations);
       this.journeyPlanner.clearCache();
       this.multimodalGraph.sourceRoadRevision = -1;
       this.multimodalGraph.sourceTransitRevision = -1;
