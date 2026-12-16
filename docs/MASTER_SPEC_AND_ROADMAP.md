@@ -263,7 +263,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | PRF-01 | CLAIMED | 56873 | ChatGPT-GPT-6 | 2026-12-16T16:29:23.366Z | feature/prf-01-56873-benchmark-fixtures | CPU seeded scenario benchmark, camera replay GPU/frame diagnostics; scripts/benchmark-simulation.mjs, tests/kernel-simulation.test.ts, tests/perf/camera_replay.py, tests/perf/README.md, docs/PERFORMANCE_BENCHMARKS.md, roadmap; no save/state changes | - |
 | PRF-02 | AVAILABLE | - | - | - | - | memory and save budgets; spatial indexes | - |
 | PRF-03 | AVAILABLE | - | - | - | - | incremental recompute; parallel read-only jobs | - |
-| PRF-04 | AVAILABLE | - | - | - | - | deterministic reductions; soak tests | - |
+| PRF-04 | CLAIMED | 89587 | ChatGPT-GPT-6 | 2026-12-16T16:30:57.189Z | feature/prf-04-89587-deterministic-soak | Deterministic reduction invariants and long-horizon replay/soak harness; scripts/repository/deterministic-soak.mjs, tests/kernel-random-invariant-snapshot.test.ts, docs/PRF04_SOAK.md, roadmap; no save or simulation ownership changes | - |
 | PRF-05 | AVAILABLE | - | - | - | - | crash recovery; regression dashboards | - |
 | PRF-06 | AVAILABLE | - | - | - | - | minimum hardware tiers | - |
 | REL-01 | AVAILABLE | - | - | - | - | Installer/update channel; signing | - |
