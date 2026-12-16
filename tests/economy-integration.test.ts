@@ -37,7 +37,10 @@ test('freight edge load participates in core traffic metrics',()=>{
 
 // ---- 6R Economy 2.0: sectors, firm accounts and the economic ledger.
 import { FIRM_ACCOUNT_RULES, SECTORS, SECTOR_IDS } from '../src/data/economy.ts';
-import { FirmAccountsSystem, sectorCandidates, sectorForFirm } from '../src/simulation/economy/EconomyScheduler.ts';
+import { EconomyScheduler, EntrepreneurshipSystem, FirmAccountsSystem, sectorCandidates, sectorForFirm } from '../src/simulation/economy/EconomyScheduler.ts';
+import type { Building } from '../src/simulation/buildings/BuildingSystem.ts';
+import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
+import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.ts';
 import type { Firm } from '../src/simulation/economy/FirmSystem.ts';
 import type { FirmCycleFinancials } from '../src/simulation/economy/BusinessLifecycleSystem.ts';
 import { LegacySimulationCore } from '../src/simulation/core/LegacySimulationCore.ts';
@@ -170,8 +173,54 @@ import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
     assert.equal(low.filledByFirm['firm:2'],view.jobs.low);
     const latest=lowOnly.latest()!;
     assert.equal(latest.skillShortageVacancies.high,view.jobs.high); assert.equal(latest.skillShortageVacancies.mid,view.jobs.mid);
-    for(const tier of ['low','mid','high'] as const){assert.ok(latest.employed[tier]<=latest.supply[tier]);assert.ok(latest.employed[tier]<=latest.jobs[tier]);}
+    for(const tier of ['low','mid','high'] as const){assert.ok(latest.employed[tier]<=latest.supply[tier],'employed is worker-tier');assert.ok(latest.filled[tier]<=latest.jobs[tier],'filled is job-tier');}
     assert.equal(low.snapshot.employed+low.snapshot.unemployed,low.snapshot.workforce);
+  });
+
+  test('6R.4 F1 idle by skill counts workers in their own tier: overqualified hires reduce the worker-tier supply, never below zero',()=>{
+    // The audit reproduction: 40 high-skill workers, one retail firm with 10 jobs
+    // (7 low / 3 mid / 0 high). Every job is filled by a high-skill worker, so the
+    // true idle counts are {0, 0, 30} — not the job-tier subtraction {-7, -3, 40}.
+    const highOnly=market([{id:'home',x:0,y:0,lower:0,middle:0,upper:10}],{'firm:1':'retail'});
+    const firm=firmAt('firm:1',2,{archetype:'retail_local',zone:'commercial'});
+    const result=highOnly.allocateDetailed([firm],80,inputs);
+    const latest=highOnly.latest()!;
+    assert.equal(result.filledByFirm['firm:1'],10);
+    assert.deepEqual(latest.supply,{low:0,mid:0,high:40});
+    assert.deepEqual(latest.jobs,{low:7,mid:3,high:0});
+    assert.deepEqual(latest.filled,{low:7,mid:3,high:0},'filled counts filled jobs by job tier');
+    assert.deepEqual(latest.employed,{low:0,mid:0,high:10},'employed counts workers by worker tier');
+    const idle=highOnly.idleBySkill([firm],80,{accessibility:1,utilityRatio:1});
+    assert.deepEqual(idle,{low:0,mid:0,high:30});
+    for(const tier of ['low','mid','high'] as const){
+      assert.ok(idle[tier]>=0,`${tier} idle is never negative`);
+      assert.equal(latest.employed[tier]+idle[tier],latest.supply[tier],`${tier} employed + idle == supply`);
+      assert.ok(latest.employed[tier]<=latest.supply[tier],`${tier} employed never exceeds worker-tier supply`);
+      assert.ok(latest.filled[tier]<=latest.jobs[tier],`${tier} filled never exceeds job-tier demand`);
+    }
+    assert.equal(latest.employed.low+latest.employed.mid+latest.employed.high,result.filledByFirm['firm:1']);
+    // Mid-skill workers filling low jobs reduce mid supply, not low supply.
+    const midOnly=market([{id:'home',x:0,y:0,lower:0,middle:10,upper:0}],{'firm:1':'retail'});
+    midOnly.allocateDetailed([firm],80,inputs);
+    assert.deepEqual(midOnly.latest()!.employed,{low:0,mid:10,high:0});
+    assert.deepEqual(midOnly.idleBySkill([firm],80,{accessibility:1,utilityRatio:1}),{low:0,mid:30,high:0});
+  });
+
+  test('6R.4 F1 idle feeding entrepreneurship is unchanged where matching needed no substitution',()=>{
+    // Exact-tier matching only: 30 workers split 10/10/10 fill a machinery firm's
+    // 3/5/2 jobs in their own tiers, so the idle counts are the ones the old
+    // subtraction already produced.
+    const exact=market([{id:'home',x:0,y:0,lower:1,middle:1,upper:1}],{'firm:1':'machinery'});
+    const firm=firmAt('firm:1',2);
+    exact.allocateDetailed([firm],60,inputs);
+    assert.deepEqual(exact.idleBySkill([firm],60,{accessibility:1,utilityRatio:1}),{low:7,mid:5,high:8});
+    // The live wiring passes idleBySkill to entrepreneurship; fed these numbers its
+    // decision must match a system fed the same counts directly.
+    const forming=firmAt('firm:9',2,{status:'forming'});
+    const live=new EntrepreneurshipSystem((firms,population,ctx)=>exact.idleBySkill(firms,population,ctx));
+    const stub=new EntrepreneurshipSystem(()=>({low:7,mid:5,high:8}));
+    const input={population:60,accessibility:1,utilityRatio:1,tick:250};
+    assert.deepEqual(live.evaluate(forming,[firm],input),stub.evaluate(forming,[firm],input));
   });
 
   test('6R.4 commuting range: workers beyond it are not hired, nearer homes are hired first',()=>{
@@ -191,7 +240,7 @@ import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1500);
     const latest=core.skilledLabor.latest();
     assert.ok(latest,'the live core clears skilled labor');
-    for(const tier of ['low','mid','high'] as const){assert.ok(latest.employed[tier]<=latest.supply[tier]);assert.ok(latest.employed[tier]<=latest.jobs[tier]);}
+    for(const tier of ['low','mid','high'] as const){assert.ok(latest.employed[tier]<=latest.supply[tier],`${tier} employed (worker tier) within supply`);assert.ok(latest.filled[tier]<=latest.jobs[tier],`${tier} filled (job tier) within jobs`);assert.ok(latest.supply[tier]-latest.employed[tier]>=0,`${tier} idle never negative`);}
     const active=core.economyDomain.firms.list().filter(f=>f.status==='operating'||f.status==='distressed');
     assert.equal(core.employmentSnapshot.employed,active.reduce((s,f)=>s+f.filledJobs,0));
     assert.equal(latest.employed.low+latest.employed.mid+latest.employed.high,core.employmentSnapshot.employed);
@@ -204,7 +253,7 @@ import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
 }
 
 // ---- 6R.5 entrepreneurship and business dynamics, 6R.6 supplier choice.
-import { EntrepreneurshipSystem, SupplierChoiceSystem, laborFit, marketGap } from '../src/simulation/economy/EconomyScheduler.ts';
+import { SupplierChoiceSystem, laborFit, marketGap } from '../src/simulation/economy/EconomyScheduler.ts';
 import { FreightDemandSystem, type FreightCandidate, type FreightOrder } from '../src/simulation/economy/FreightDemandSystem.ts';
 import { ARCHETYPES, BUSINESS_DYNAMICS, ECONOMY_PRICES, SUPPLIER_RULES } from '../src/data/economy.ts';
 {

@@ -23,7 +23,7 @@ export class EconomyPanel {
       rows.push(['Payroll paid',`$${number(ledger.flows.payroll)}`],['Business taxes',`$${number(ledger.flows.taxes)}`],['Firm debt',`$${number(ledger.firmDebt)} · $${number(ledger.writtenOff)} written off`],['Insolvencies',String(ledger.insolvencies)]);
     }
     if(labor){
-      const skill=(tier:'low'|'mid'|'high')=>`${labor.employed[tier]}/${labor.jobs[tier]} jobs · ${labor.supply[tier]} workers`;
+      const skill=(tier:'low'|'mid'|'high')=>`${labor.filled[tier]}/${labor.jobs[tier]} jobs · ${labor.employed[tier]} of ${labor.supply[tier]} workers`;
       rows.push(['Low-skill labor',skill('low')],['Mid-skill labor',skill('mid')],['High-skill labor',skill('high')]);
       rows.push(['Skill shortages',`${labor.skillShortageVacancies.low} / ${labor.skillShortageVacancies.mid} / ${labor.skillShortageVacancies.high} open jobs · ${labor.overqualified} overqualified`],['Out of commuting range',`${labor.outOfReachVacancies} open jobs · ${number(labor.averageCommuteCells)}-cell average commute`]);
       for(const occupation of OCCUPATIONS)if(labor.byOccupation[occupation]>0)rows.push([OCCUPATION_LABELS[occupation],`${labor.byOccupation[occupation]} employed`]);
