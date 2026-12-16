@@ -156,7 +156,12 @@ export class TransitOperationsSystem {
     graph: TransportationGraph,
     tick: number,
   ): void {
-    const events = vehicles.repairRoutesAfterRoadChange(graph, network, queues, tick);
+    const events = vehicles.repairRoutesAfterRoadChange(
+      graph,
+      network,
+      queues,
+      tick,
+    );
     this.apply(events);
     this.fleet?.release(events, tick);
   }
