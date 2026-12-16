@@ -66,7 +66,7 @@ Known gaps:
 ## Next major phase
 
 ### 5R — Mobility & Transit
-**In progress.** Five slices are implemented in the live core:
+**In progress.** Five slices are implemented in the live core. See the [Phase 5R evidence audit](../superpowers/specs/2026-12-15-5r-evidence-audit.md) for the implemented-slice verdict and the remaining gap list:
 
 - Depots and fleet (5R.4): bus depots and rail yards store owned vehicle units and maintain them in bays. A finite regional contract operator covers early service at 1.5× operating cost.
 - Scheduled operations (5R.3): runs follow a timetable. A run without a free unit departs late, and one more than a headway late is missed, so lateness carries between runs. Arrival lateness, on-time share and bunching are tracked, and on-time vehicles hold to restore the headway.
@@ -89,7 +89,7 @@ Still to come: taxi, trolleybus, tram and rail service variants, ferries, and st
 - Entrepreneurship (6R.5): founders weigh the market gap and the fit of idle local skills, and enter the sector their workers fit best. Profitable, fully staffed firms pay to expand, and half-empty firms contract, within half to twice their base capacity.
 - Supplier choice (6R.6): buyers pick the supplier with the lowest delivered price: seller price or import price, plus congested transport and a stock-risk premium.
 
-All six 6R slices are in place and awaiting the phase acceptance review.
+All six 6R slices are in place and awaiting the phase acceptance review. Evidence audit: [Phase 6R Acceptance Audit](../superpowers/specs/2026-12-15-6r-acceptance-audit.md).
 
 ### 7R — Real Estate Capitalism
 **Implemented, awaiting the phase acceptance review.** All slices are in the live core:
@@ -129,6 +129,9 @@ Still to come, from the Phase 8 design:
 - posting household savings and debt to the property ledger: household money is currently registry-local shadow balances, never posted to the ledger or the treasury (see Save V20 in `docs/ARCHITECTURE.md`), so it cannot yet drive ledger-backed demand.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews.
+
+### 9 — Metropolitan Infrastructure Networks
+**Design only.** Spec: [`2026-12-15-phase9-infrastructure-networks-design.md`](../superpowers/specs/2026-12-15-phase9-infrastructure-networks-design.md); first-slice plan (9.1 water supply): [`2026-12-15-phase9-1-water-supply.md`](../superpowers/plans/2026-12-15-phase9-1-water-supply.md). Not yet implemented; the transitional utility model above remains authoritative, and open product-owner questions are listed in the spec (§13).
 
 ## Long-range sequence
 
