@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.24.0-signal-timing",
+  "version": "0.25.0-curb-regulation",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",

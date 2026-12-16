@@ -27,7 +27,7 @@ Current milestone status:
 - 1R — World Foundation 2.0: **Implemented**
 - 2R — Urban Fabric 2.0: **Implemented**
 - Desktop GPU runtime: **Implemented**
-- 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, per-junction signal timing, dynamic routing, generalized cost, explicit priced parking inventory, crashes, Save V10)
+- 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, per-junction signal timing, per-segment curb regulation, dynamic routing, generalized cost, explicit priced parking inventory, crashes, Save V10)
 - 4R — Civic Institutions: **Facility operations implemented** (staffing drawn from the labor pool, building and fleet condition, maintenance budgets, crewed vehicles, an emergency dispatch chain with triage, scene time and unit recovery, hospitals with bed intake and wait times, school classrooms and class sizes, linked waste logistics with finite landfills and recycling residue, Save V11); acceptance review pending
 - 5R — Mobility & Transit: **in progress**. Depots and an owned vehicle fleet are implemented, with bus depots, rail yards, maintenance bays and a contract operator. Timetabled runs are implemented too: they depart late when no unit is free, lateness carries between runs, and headway holding counters bunching. Save V12 is in place. Each trip is split by the income bands housed at its origin, by car access and into a reduced-mobility share, and each slice picks the cheapest of car, transit, walking and cycling, so trip weight is conserved. Full vehicles leave riders on the platform without losing them. Taxi, trolleybus, tram, rail and ferry services remain to be built.
 - 6R — Economy 2.0: **in progress**. The 16-sector catalog with input-output recipes is in place, and city firms map onto the sectors their goods flows support. Firms keep cash, debt and a profit-and-loss statement, posted as double-entry transfers to a ledger that always balances. Insolvent firms close. Save V13 is in place. Workers are matched to jobs by skill, occupation and commuting range. Founders pick sectors that match the local market and workforce, firms expand and contract, and buyers choose suppliers by delivered cost over congested roads.
@@ -37,8 +37,8 @@ Current milestone status:
 The default persistence envelope written by `serializeCore` in `src/save/save.ts` remains (that function's `saveVersion` is the authority — update this block whenever a new save version lands):
 
 ```text
-saveVersion: 24
-gameVersion: 0.24.0-signal-timing
+saveVersion: 25
+gameVersion: 0.25.0-curb-regulation
 ```
 
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.

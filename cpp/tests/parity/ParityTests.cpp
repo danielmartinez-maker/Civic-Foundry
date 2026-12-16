@@ -52,7 +52,7 @@ TEST(CAbi, DomainHashCanonicalizesSemanticCommandPayloadAndMarksUnownedDomains) 
     EXPECT_EQ(left_hash.ownership, 1U);
     EXPECT_EQ(left_hash.version, 1U);
     EXPECT_EQ(left_hash.value, right_hash.value);
-    for (const auto* domain : {"world", "cadastre", "buildings", "transportation", "population", "economy", "services"}) {
+    for (const auto* domain : {"world", "cadastre", "buildings", "transportation", "population", "households", "economy", "services"}) {
         cf_domain_hash unowned{};
         ASSERT_EQ(cf_engine_get_domain_hash(left, domain, &unowned), CF_ERROR_NONE);
         EXPECT_EQ(unowned.ownership, 2U) << domain;
@@ -71,6 +71,7 @@ TEST(CAbi, LoadedProjectionHashesMatchTypeScriptFixturesAndReplaceAtomically) {
         {"buildings", CIVIC_PRISM_BUILDINGS_FIXTURE_DIR, "initial", "aged", 1U},
         {"transportation", CIVIC_PRISM_TRANSPORTATION_FIXTURE_DIR, "initial", "afterTraffic", 1U},
         {"population", CIVIC_PRISM_POPULATION_FIXTURE_DIR, "initial", "afterLifeCycle", 1U},
+        {"households", CIVIC_PRISM_HOUSEHOLDS_FIXTURE_DIR, "initial", "afterLifeCycle", 1U},
         {"economy", CIVIC_PRISM_ECONOMY_FIXTURE_DIR, "initial", "after1200", 1U},
         {"services", CIVIC_PRISM_SERVICES_FIXTURE_DIR, "initial", "after300", 1U},
     };

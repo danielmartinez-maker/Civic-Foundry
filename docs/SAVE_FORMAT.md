@@ -1,11 +1,30 @@
-# Save Format — V24
+# Save Format — V25
 
 Current canonical persistence envelope:
 
-- `saveVersion: 24`
-- `gameVersion: "0.24.0-signal-timing"`
+- `saveVersion: 25`
+- `gameVersion: "0.25.0-curb-regulation"`
 
-Save V24 is the signal-timing format. It is the complete V23 envelope plus per-junction signal-timing overrides inside the existing `transportation3R.intersections` snapshot (no new top-level field); the version bump exists because that snapshot's shape changed. Save V23 remains the crash-responders format (below).
+Save V25 is the curb-regulation format. It is the complete V24 envelope plus per-segment curb-regulation overrides inside the existing `transportation3R.parking` snapshot (no new top-level field); the version bump exists because that snapshot's shape changed. Save V24 remains the signal-timing format (below).
+
+## Curb regulation overrides V25 additions
+
+```ts
+transportation3R: {
+  parking: {
+    // ...every earlier field unchanged, plus only when some segment carries an override:
+    curbRegulationOverrides?: Array<{
+      segmentId: string                                  // street segment: the inspected road cell's "x,y" key
+      regulation: "none" | "metered" | "loading" | "permit" | "no-parking" | "time-limited"
+    }>
+  }
+}
+```
+
+- **Ownership.** `ParkingAuthoritySystem` owns the overrides beside the meter rate; no second store exists. A segment is one road cell — the stretch of street fronting the buildings whose curb spaces are derived from that cell (two spaces per frontage cell). Derivation groups a building's frontage cells by effective regulation (override where set, otherwise the building's derived default), so an override reprices only its own segment's spaces: metered and permit curb take the existing prices scaled by `meterRateMultiplier`, the other regulations are free, and `no-parking` removes the spaces from legal parking. Uniform frontage keeps the historical single `inv:curb:<building>` facility; mixed frontage splits into `inv:curb:<building>#<regulation>` groups with the same total capacity.
+- **Omitted at the default.** When no segment carries an override, `curbRegulationOverrides` is absent entirely — the same rule as `parking.meterRateMultiplier` at its default of 1 and `signalTimings` at no overrides — so pre-V25-shaped snapshots stay byte-identical.
+- **Validation.** Hydration validates entries in `validateTransportationReferences` before any restore: every `segmentId` must name a known, non-arterial road cell in the save's own roads (arterials carry no curb spaces), segments must not repeat, and every regulation must be in the enum above. Only an absent field means no overrides — a present null or other non-array is corruption. The parking restore re-validates the list atomically before swapping state. A forged override fails the whole load and leaves nothing half-applied.
+- **Migration.** V24 and older saves carry no `curbRegulationOverrides` (any such field on a pre-V25-labelled payload is stripped and ignored, mirroring the V24 signal-timing rule); every segment restores with its building-derived regulation, which reproduces the pre-V25 behaviour tick-for-tick, so a migrated save continues identically to an uninterrupted run. Overrides are also purged on a network rebuild when their segment is demolished or rebuilt as an arterial.
 
 ## Signal timings V24 additions
 
@@ -543,7 +562,7 @@ transportation3R: {
 ```
 
 - **Network topology is not stored.** Junctions, carriageways, lanes and turn movements are a deterministic projection of the persisted roads. Hydration rebuilds the projection first, prunes stale transportation references out of old saves — active incidents whose segment or lane is gone end at the snapshot tick and stay as history, not-yet-started dangling incidents are removed entirely, ended incidents are kept as-is, `lastSteppedTicks` for demolished junctions are dropped, and dynamic-routing record and blocked keys for missing carriageways and movements are pruned with the cost epoch preserved — then validates the remaining carriageway, lane and junction references (intersection controls, queues, pending releases and service credits, and the pruned routing state) against the projection. A dangling reference that survives pruning fails the load.
-- **Parking (3R.6).** Managed inventory facilities (`inv:curb:*`, `inv:lot:*`, `inv:garage:*`) are re-derived from occupied buildings and their curb frontage every 20 ticks. Their occupancy is owned by reservations, so it is persisted. A reservation without `releaseTick` is a car still driving to its destination. A reservation with `releaseTick` is a parked car that leaves at that tick (dwell: 480 ticks for commutes, 120 for shopping). Earlier V10 saves, written before `releaseTick` existed, remain valid. The optional `parking.meterRateMultiplier` (0–4) stores the player's citywide parking meter rate; it is omitted when it is the default of 1. The meter rate scales every priced managed facility: off-street lots and garages charge a positive base price at every zone and intensity (low and medium lots 1 per trip, garages 4), retail shop curb parking is metered, high-intensity residential curb parking is permit-priced, and low/medium residential and industrial curb parking stays free — so raising the rate reaches lot-only and mall destinations too. These are derived values only, so the pricing needs no save version. Player-set stop or signal control is stored in `intersections`, as are player-set per-junction signal timings (`intersections.signalTimings`, Save V24), which are likewise omitted entirely when no junction carries an override.
+- **Parking (3R.6).** Managed inventory facilities (`inv:curb:*`, `inv:lot:*`, `inv:garage:*`) are re-derived from occupied buildings and their curb frontage every 20 ticks. Their occupancy is owned by reservations, so it is persisted. A reservation without `releaseTick` is a car still driving to its destination. A reservation with `releaseTick` is a parked car that leaves at that tick (dwell: 480 ticks for commutes, 120 for shopping). Earlier V10 saves, written before `releaseTick` existed, remain valid. The optional `parking.meterRateMultiplier` (0–4) stores the player's citywide parking meter rate; it is omitted when it is the default of 1. The meter rate scales every priced managed facility: off-street lots and garages charge a positive base price at every zone and intensity (low and medium lots 1 per trip, garages 4), retail shop curb parking is metered, high-intensity residential curb parking is permit-priced, and low/medium residential and industrial curb parking stays free — so raising the rate reaches lot-only and mall destinations too. These are derived values only, so the pricing needs no save version. Player-set stop or signal control is stored in `intersections`, as are player-set per-junction signal timings (`intersections.signalTimings`, Save V24), which are likewise omitted entirely when no junction carries an override. Player-set curb regulation is stored in `parking.curbRegulationOverrides` (Save V25, above), likewise omitted entirely when no segment carries an override; it changes only the derived curb facilities described here — priced through the same metered/permit table and exclusion of `no-parking` curb from legal spaces — never occupancy or reservations directly.
 - **Crashes (3R.7).** Generated crashes are ordinary incidents with ids `crash:<tick>:<segmentId>:<minor|major|severe>`. Crash rolls are a stateless hash of the seed, tick and edge id, so no extra RNG state is needed. Ended crashes are pruned 300 ticks after they end, keeping saves bounded.
 - **Mobility decisions.** An unmet trip has an infinite chosen cost in memory. Saves store it as `-1`, and hydration restores infinity. This keeps every persisted number finite.
 

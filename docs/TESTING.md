@@ -182,6 +182,19 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V25 and curb regulation
+
+`tests/transport2-network-store.test.ts`, `tests/save-v9.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover per-segment curb regulation:
+
+- derivation groups a building's frontage cells by effective regulation: one metered segment beside a free derived segment yields two curb facilities (`inv:curb:<building>#metered` priced 1.5 and `#none` free, same total capacity), a uniform override keeps the single historical aggregate facility, `no-parking` curb is excluded from legal parking so the destination falls back to its priced lot (and a reservation lands there), and permit pricing scales with the meter rate like the derived permit curb;
+- `ParkingAuthoritySystem` owns the overrides: snapshot omits them when none are set, set/clear validates the segment id and regulation enum without changing state on rejection, snapshot/restore round-trips, restore rejects non-array/null/unknown-regulation/duplicate/empty-segment/non-object entries atomically (prior snapshot byte-identical), and purge drops only vanished segments;
+- the live core facade (`setCurbRegulationAt`/`curbRegulationOverrideAt`, and the runtime pair beneath it) reprices only the targeted segment's destination through the existing parking model (a free curb segment drops a metered office's trip-end price to 0 and a reserve lands on the curb; a metered home segment raises its price), clearing with `null` restores the derived price, unknown regulations, non-road cells and arterial segments are rejected with `{ ok: false }` and a serialized-core-deep-equal no-change, overrides purge when the segment is demolished (runtime refresh and through the core's `bulldozeAt`), and two seeded cores given the same override step to deep-equal saves;
+- Save V25 round-trips custom overrides under `transportation3R.parking.curbRegulationOverrides` and continues identically for 400 ticks after save/load; with no overrides the field stays out of the save; a V24 save migrates to derived regulation and continues byte-identically (including a V24 save stripped of a custom override, which continues like an uninterrupted default core, and a V24-labelled payload still carrying the field, which is stripped and ignored — even when its regulation is forged);
+- forged V25 overrides — unknown, non-road or malformed segment, arterial segment, duplicate segment, unknown regulation, non-array/null/string field, non-object entry, empty segment id, wrong game version — fail the load whole, leave a pre-existing core untouched, and the valid save still loads afterwards;
+- the `transportation-3r-consistent` validator throws on each corrupt override shape (unknown segment, duplicate, unknown regulation, non-array field, non-object entry) and passes a valid override on a stepped live core;
+- a captured transaction checkpoint restores the captured overrides exactly after they are cleared, changed or added to;
+- the Inspector shows a set curb regulation line for road segments that carry one, shows nothing for segments using derived regulation, and the curb-regulation editor renders only for parking-legal road segments (default/free/metered/permit/no-parking/time-limited/loading, preselected from the current override) and edits only through the typed core command: a valid draft applies and round-trips the save, the empty draft and reset post `null` (no override stored, editor back to the default), and an unknown-regulation draft surfaces the core `reason` and changes nothing (serialized core deep-equal, previous regulation kept); arterial segments render no editor.
+
 ## Save V24 and signal timing
 
 `tests/transport2-turn-movements.test.ts`, `tests/transport2-network-store.test.ts`, `tests/save-v9.test.ts`, `tests/native-engine-bridge.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover per-junction signal timing:
@@ -380,8 +393,8 @@ Four existing live tests now allow for planning time before construction:
 Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
-saveVersion: 24
-gameVersion: 0.24.0-signal-timing
+saveVersion: 25
+gameVersion: 0.25.0-curb-regulation
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:
