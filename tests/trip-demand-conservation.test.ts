@@ -202,6 +202,29 @@ test('8.x senior-home traveler segments carry less car access and more reduced m
   assert.ok(carShare < legacyCar, `car-available share ${carShare} below legacy ${legacyCar}`);
 });
 
+test('8.x building demand keys are ordered by code unit, matching registry snapshot order', () => {
+  const demand = deriveTravelDemand([
+    ...cohortsOf('home:a', [['family', 1]]),
+    ...cohortsOf('home:B', [['family', 1]]),
+  ]);
+  // Code-unit order puts 'B' (66) before 'a' (97); locale collation would reverse them.
+  assert.deepEqual([...demand.keys()], ['home:B', 'home:a']);
+});
+
+test('8.x quantised segment shares sum to 1 within the per-cohort quantum (the scheduler normalises exactly)', () => {
+  const cohorts = BANDS.flatMap((band) => HOUSEHOLD_TYPES.map((type) => ({
+    buildingId: 'home:mixed', band, type, households: 1 + HOUSEHOLD_TYPES.indexOf(type),
+  })));
+  const demand = deriveTravelDemand(cohorts).get('home:mixed');
+  const segments = buildTravelerSegments(demand, { lower: 0.2, middle: 0.3, upper: 0.5 });
+  const total = segments.reduce((sum, segment) => sum + segment.share, 0);
+  // Each cohort share is quantised to 1e-4 (error <= 5e-5); splits preserve it, so the
+  // total is within one half-quantum per cohort of 1. MobilityScheduler.routeSegmentedTrip
+  // then normalises by the actual total, so mode weights are exact regardless.
+  assert.ok(Math.abs(total - 1) <= cohorts.length * 0.00005 + 1e-9, `segment shares sum to ${total}`);
+  assert.ok(segments.length > 7, 'many type segments, not the legacy split');
+});
+
 test('8.x derived demand is deterministic and cohort input order does not matter', () => {
   const cohorts = [
     ...legacyCohorts('home:b', 'upper'),
