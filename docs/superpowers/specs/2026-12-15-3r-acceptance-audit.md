@@ -322,3 +322,35 @@ and pruning documentation, Transportation wiki status line).
 - Q7. Weather (roadmap:31): confirm the deterministic synthetic wet/dry window is the
   accepted 3R.7 "weather" for this phase, with climate coupling deferred to Phase 10, so
   acceptance does not silently import a climate obligation.
+
+## 7. Addendum — F1 and F2 resolved (2026-12-15, branch `fix/3r-crash-dispatch-and-pavement`)
+
+F1 and F2 are closed as follows; F3–F8 are unaffected.
+
+- **F1 resolved (crash dispatch).** Re-verified against `origin/main` (Save V24): the V23
+  roadway-target dispatch described in §2.5 is present, but `dispatchCrashResponse` still
+  returned silently when the nearest occupied building was more than 6 cells from the crash
+  anchor (`nearestOccupiedBuildingAt` radius), when the segment had no anchor cell, or when
+  no anchor node existed. The carrier building only carries the incident record — targeted
+  jobs travel to the recorded roadway anchor and facility choice uses roadway distance — so
+  the lookup is now radius-free (nearest occupied building at any distance; the
+  `CRASH_RESPONSE_RADIUS_CELLS` limit is removed). A crash is never silently dropped: when
+  no occupied building exists anywhere or there is no roadway anchor, `IncidentSystem`'s new
+  `recordUnansweredCrashResponse` records a failed outcome in the existing persisted
+  outcomes list (no new save state); when no station, vehicle or route can take the job, the
+  existing `waiting` job is retried every tick and resolves as failed when its pruned crash
+  record cancels it. Evidence: live-core test (seed 33, far crash at tick 2095, anchor 7
+  cells from the nearest occupied building) asserting exactly one targeted incident/job and
+  save -> load -> continue equality, plus unit tests for the unanswered outcome and the
+  radius-free lookup (`tests/transport2-network-store.test.ts`,
+  `tests/service-incidents.test.ts`). The stale `fix/crash-responders-roadway` branch note is
+  superseded by the merged V23 dispatch and is left untouched.
+- **F2 resolved (pavement-condition claim).** Re-checked: no road-condition or road-wear
+  value exists anywhere in the simulation (only the segment model's `condition` field, which
+  the legacy projection always sets to 1), so there was nothing to wire without new persisted
+  state. Per the product-owner decision for this follow-up, no state was added: the roadmap
+  and the Transportation wiki now state that pavement condition is modelled in the crash
+  formula but fed a constant until road wear is simulated, and wiring road wear is listed as
+  future work. The store-level pinning test (`transport2-network-store.test.ts`, condition
+  inert live) remains as the recorded decision. `conditionFactor` behaviour for synthetic
+  segments is unchanged.
