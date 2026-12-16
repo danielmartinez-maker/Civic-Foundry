@@ -626,6 +626,712 @@ test('live transit toggles between ticks keep the dispatch ledger of the unfixed
   }, 're-enable before the next slot was due');
 });
 
+test('building a road over a zoned cell clears the zone so the save loads', () => {
+  // Minimised from the seeded command fuzzer (seed 1369396): paintZone then
+  // buildRoad over the same cell left zoning on a road cell, which save
+  // hydration rejects ("invalid restored zoning cell").
+  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 1_000_000, seed: 17 });
+  assert.equal(core.paintZone([{ x: 5, y: 3 }], 'residential').painted, 1);
+  assert.equal(core.buildRoad([{ x: 5, y: 3 }, { x: 6, y: 3 }], 'local').ok, true);
+  assert.equal(core.zoning.get(5, 3), undefined, 'the road replaces the zone on its cell');
+  const saved = serializeCurrent(core);
+  const restored = hydrateCurrent(structuredClone(saved));
+  assert.deepEqual(serializeCurrent(restored), saved, 'immediate round-trip');
+  core.step(30);
+  restored.step(30);
+  assert.deepEqual(serializeCurrent(restored), serializeCurrent(core), 'continuation after save/load');
+});
+
+test('save taken right after removing a line stop under a vehicle loads and continues identically', () => {
+  // Minimised from the seeded command fuzzer (seed 1578854 on the pre-fix build):
+  // removing a line stop between ticks used to strand vehicle stopIndex
+  // values (and cohort references) into the old list, so the immediate
+  // save failed to load; stop removal now settles synchronously.
+  const core = new SimulationCore({
+    terrain: flatTerrain(16, 8),
+    startingFunds: 1_000_000,
+    seed: 99,
+  });
+  assert.equal(
+    core.buildRoad(
+      Array.from({ length: 14 }, (_, i) => ({ x: i + 1, y: 3 })),
+      'collector',
+    ).ok,
+    true,
+  );
+  const stopA = core.transit.placeStop(
+    'surface_stop',
+    2,
+    2,
+    core.treasury,
+  ).id!;
+  const stopB = core.transit.placeStop(
+    'surface_stop',
+    12,
+    2,
+    core.treasury,
+  ).id!;
+  const lineId = core.transit.createLine('bus', 'Mini');
+  assert.equal(core.transit.setLineStops(lineId, [stopA, stopB]).ok, true);
+  core.transit.setHeadway(lineId, 25);
+  assert.equal(core.transit.setEnabled(lineId, true), true);
+  let reachedSecondStop = false;
+  for (let attempt = 0; attempt < 600 && !reachedSecondStop; attempt++) {
+    core.step(1);
+    reachedSecondStop = core.mobility.vehicles
+      .listVehicles()
+      .some(
+        (vehicle) =>
+          vehicle.state !== 'out_of_service' && vehicle.stopIndex >= 1,
+      );
+  }
+  assert.ok(reachedSecondStop, 'fixture vehicle reached the second stop');
+  assert.equal(core.transit.removeStop(stopB), true);
+  const saved = serializeCurrent(core);
+  const restored = hydrateCurrent(structuredClone(saved));
+  assert.deepEqual(serializeCurrent(restored), saved, 'immediate round-trip');
+  core.step(30);
+  restored.step(30);
+  assert.deepEqual(
+    serializeCurrent(restored),
+    serializeCurrent(core),
+    'continuation after save/load',
+  );
+});
+
+// --- Seeded player-command fuzzer -------------------------------------------
+// A small deterministic PRNG (never Math.random) drives a weighted catalogue
+// of public player commands (the same SimulationCore / TransitPanelController
+// surface the UI calls) interleaved with ticks on a small flat city. After
+// EVERY mutation the fuzzer requires:
+//   1. a save taken right then loads and re-serializes byte-identically
+//      (compared by hash of the serialized JSON, as in the soak below);
+//   2. on a sampled subset, the restored core continues identically to the
+//      live core for a few ticks;
+//   3. a command that reports failure (ok:false / threw / painted 0) leaves
+//      the serialized core byte-identical — no partial mutation;
+//   4. kernel invariants stay green (they throw during step()).
+// Any failure aborts with the seed and the full command history so the case
+// can be minimised. Scale locally with FUZZ_SEEDS (default keeps the run
+// well under the verify budget); see docs/TESTING.md.
+
+const FUZZ_COMMANDS_PER_SEED = 30;
+const FUZZ_CONTINUE_TICKS = 3;
+const FUZZ_WIDTH = 16;
+const FUZZ_HEIGHT = 10;
+
+function fuzzSeedCount(): number {
+  const raw = process.env.FUZZ_SEEDS;
+  if (raw === undefined) return 3;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 3;
+}
+
+/** Mulberry32: tiny deterministic PRNG local to this test file. */
+function fuzzRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashSerializedSave(
+  saved: ReturnType<typeof serializeCurrent>,
+): string {
+  return createHash('sha256').update(JSON.stringify(saved)).digest('hex');
+}
+
+function saveHash(core: SimulationCore): string {
+  return hashSerializedSave(serializeCurrent(core));
+}
+
+type FuzzOutcome = Readonly<{ label: string; ok: boolean }>;
+
+function runCommandFuzzer(seed: number): void {
+  const rng = fuzzRng(seed * 2654435761 + 977);
+  const history: string[] = [];
+  const context = (): string =>
+    `seed ${seed} after ${history.length} logged steps:\n${history.join('\n')}`;
+  const randInt = (min: number, max: number): number =>
+    min + Math.floor(rng() * (max - min + 1));
+  const pick = <T>(items: readonly T[]): T =>
+    items[randInt(0, items.length - 1)]!;
+  const randCell = (): { x: number; y: number } => ({
+    x: randInt(0, FUZZ_WIDTH - 1),
+    y: randInt(0, FUZZ_HEIGHT - 1),
+  });
+
+  const core = new SimulationCore({
+    terrain: flatTerrain(FUZZ_WIDTH, FUZZ_HEIGHT),
+    startingFunds: 10_000_000,
+    seed,
+  });
+  // Starter city (player actions only) so transit/curb/signal commands have
+  // real targets: a collector spine with a cross street, zones, utilities,
+  // a service facility, two stops, a running bus line and a bus depot.
+  assert.equal(
+    core.buildRoad(
+      Array.from({ length: 14 }, (_, i) => ({ x: i + 1, y: 5 })),
+      'collector',
+    ).ok,
+    true,
+    'fixture spine',
+  );
+  assert.equal(
+    core.buildRoad(
+      Array.from({ length: 8 }, (_, i) => ({ x: 7, y: i + 1 })),
+      'local',
+    ).ok,
+    true,
+    'fixture cross street',
+  );
+  core.paintZone(
+    [
+      { x: 3, y: 4 },
+      { x: 4, y: 4 },
+      { x: 11, y: 4 },
+      { x: 12, y: 4 },
+    ],
+    'residential',
+  );
+  core.paintZone([{ x: 14, y: 4 }], 'commercial');
+  assert.equal(core.placeUtility('power', 4, 6).ok, true, 'fixture power');
+  assert.equal(core.placeUtility('water', 10, 6).ok, true, 'fixture water');
+  assert.equal(
+    core.placeUtility('landfill', 14, 6).ok,
+    true,
+    'fixture landfill',
+  );
+  assert.equal(
+    core.placeServiceFacility('fire_station', 6, 6).ok,
+    true,
+    'fixture fire station',
+  );
+  const stopA = core.transit.placeStop('surface_stop', 2, 6, core.treasury);
+  const stopB = core.transit.placeStop('surface_stop', 13, 6, core.treasury);
+  assert.equal(stopA.ok && stopB.ok, true, 'fixture stops');
+  const controller = new TransitPanelController(core);
+  const fixtureLineId = controller.createLine('bus', 'Fuzz Fixture');
+  assert.equal(
+    core.transit.setLineStops(fixtureLineId, [stopA.id!, stopB.id!]).ok,
+    true,
+    'fixture line stops',
+  );
+  core.transit.setHeadway(fixtureLineId, 30);
+  assert.equal(
+    core.transit.setEnabled(fixtureLineId, true),
+    true,
+    'fixture line enabled',
+  );
+  assert.equal(
+    core.placeTransitDepot('bus_depot', 9, 6).ok,
+    true,
+    'fixture depot',
+  );
+  core.step(12);
+  history.push('fixture city built and stepped 12 ticks');
+
+  const checkpointSaved = (
+    label: string,
+    continueTicks: number,
+    saved: ReturnType<typeof serializeCurrent>,
+    savedHash: string,
+  ): void => {
+    let restored: SimulationCore;
+    try {
+      restored = hydrateCurrent(structuredClone(saved));
+    } catch (error) {
+      assert.fail(
+        `save taken right after ${label} does not load (${error instanceof Error ? error.message : String(error)});\n${context()}`,
+      );
+    }
+    assert.equal(
+      saveHash(restored),
+      savedHash,
+      `save taken right after ${label} must round-trip byte-identically;\n${context()}`,
+    );
+    if (continueTicks > 0) {
+      try {
+        core.step(continueTicks);
+        restored.step(continueTicks);
+      } catch (error) {
+        assert.fail(
+          `continuation after ${label} threw (${error instanceof Error ? error.message : String(error)});\n${context()}`,
+        );
+      }
+      history.push(
+        `step(${continueTicks}) [checkpoint continuation after ${label}]`,
+      );
+      assert.equal(
+        saveHash(restored),
+        saveHash(core),
+        `restored core must continue identically after ${label};\n${context()}`,
+      );
+    }
+  };
+
+  const checkpoint = (label: string, continueTicks: number): void => {
+    const saved = serializeCurrent(core);
+    checkpointSaved(label, continueTicks, saved, hashSerializedSave(saved));
+  };
+
+  const execute = (run: () => FuzzOutcome): void => {
+    const beforeHash = saveHash(core);
+    let outcome: FuzzOutcome;
+    try {
+      outcome = run();
+    } catch (error) {
+      outcome = { label: 'command that threw', ok: false };
+      history.push(
+        `${outcome.label}: threw ${error instanceof Error ? error.message : String(error)}`,
+      );
+      const savedAfterThrow = serializeCurrent(core);
+      assert.equal(
+        hashSerializedSave(savedAfterThrow),
+        beforeHash,
+        `throwing command must leave no partial state;\n${context()}`,
+      );
+      checkpointSaved(
+        'a throwing command',
+        0,
+        savedAfterThrow,
+        hashSerializedSave(savedAfterThrow),
+      );
+      return;
+    }
+    history.push(outcome.label);
+    const savedAfter = serializeCurrent(core);
+    const savedAfterHash = hashSerializedSave(savedAfter);
+    if (!outcome.ok) {
+      assert.equal(
+        savedAfterHash,
+        beforeHash,
+        `failed command must leave no partial state: ${outcome.label};\n${context()}`,
+      );
+    }
+    checkpointSaved(
+      outcome.label,
+      rng() < 0.25 ? FUZZ_CONTINUE_TICKS : 0,
+      savedAfter,
+      savedAfterHash,
+    );
+    const ticks = rng() < 0.1 ? randInt(20, 60) : randInt(0, 5);
+    if (ticks > 0) {
+      history.push(`step(${ticks})`);
+      try {
+        core.step(ticks);
+      } catch (error) {
+        assert.fail(
+          `step(${ticks}) after ${outcome.label} threw (kernel invariant?): ${error instanceof Error ? error.message : String(error)};\n${context()}`,
+        );
+      }
+    }
+  };
+
+  const roadCell = (): { x: number; y: number } => {
+    const roads = core.roads.list();
+    return roads.length > 0 && rng() < 0.75 ? pick(roads) : randCell();
+  };
+  const existingLineId = (): string => {
+    const lines = core.transit.listLines();
+    if (lines.length === 0 || rng() < 0.08) return 'transit-line:9999';
+    return pick(lines).id;
+  };
+  const anyStopId = (): string => {
+    const stops = core.transit.listStops();
+    return stops.length > 0 && rng() < 0.92
+      ? pick(stops).id
+      : 'transit-stop:9999';
+  };
+  const validtiming = (): Readonly<{
+    cycleTicks: number;
+    horizontalThroughTicks: number;
+    horizontalLeftTicks: number;
+    verticalThroughTicks: number;
+    verticalLeftTicks: number;
+    phaseOffsetTicks: number;
+  }> => {
+    const cycleTicks = pick([40, 60, 80]);
+    const horizontalThroughTicks = randInt(2, Math.max(2, cycleTicks >> 2));
+    const horizontalLeftTicks = randInt(1, 8);
+    const verticalThroughTicks = randInt(2, Math.max(2, cycleTicks >> 2));
+    const verticalLeftTicks =
+      cycleTicks -
+      horizontalThroughTicks -
+      horizontalLeftTicks -
+      verticalThroughTicks;
+    return {
+      cycleTicks,
+      horizontalThroughTicks,
+      horizontalLeftTicks,
+      verticalThroughTicks,
+      verticalLeftTicks,
+      phaseOffsetTicks: randInt(0, cycleTicks - 1),
+    };
+  };
+
+  type FuzzCommand = () => FuzzOutcome;
+  const commands: readonly FuzzCommand[] = [
+    // Roads, zones, bulldoze (weighted: they reshape everything else).
+    () => {
+      const start = randCell();
+      const horizontal = rng() < 0.6;
+      const length = randInt(1, 4);
+      const cells = Array.from({ length }, (_, i) =>
+        horizontal
+          ? { x: Math.min(FUZZ_WIDTH - 1, start.x + i), y: start.y }
+          : { x: start.x, y: Math.min(FUZZ_HEIGHT - 1, start.y + i) },
+      );
+      const type = pick(['local', 'collector', 'arterial'] as const);
+      const result = core.buildRoad(cells, type);
+      return {
+        label: `buildRoad(${JSON.stringify(cells)}, ${JSON.stringify(type)}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const start = randCell();
+      const cells = Array.from({ length: randInt(1, 3) }, (_, i) => ({
+        x: Math.min(FUZZ_WIDTH - 1, start.x + i),
+        y: start.y,
+      }));
+      const zone = pick(['residential', 'commercial', 'industrial'] as const);
+      const result = core.paintZone(cells, zone);
+      return {
+        label: `paintZone(${JSON.stringify(cells)}, ${JSON.stringify(zone)}) -> painted=${result.painted}`,
+        ok: result.painted > 0,
+      };
+    },
+    () => {
+      const roll = rng();
+      const buildings = core.buildings.list();
+      const roads = core.roads.list();
+      const cell =
+        roll < 0.35 && buildings.length > 0
+          ? pick(buildings)
+          : roll < 0.7 && roads.length > 0
+            ? pick(roads)
+            : randCell();
+      const result = core.bulldozeAt(cell.x, cell.y);
+      return {
+        label: `bulldozeAt(${cell.x}, ${cell.y}) -> ${JSON.stringify(result)}`,
+        ok: result.ok,
+      };
+    },
+    // Placement tools.
+    () => {
+      const cell = randCell();
+      const type = pick(['power', 'water', 'landfill'] as const);
+      const result = core.placeUtility(type, cell.x, cell.y);
+      return {
+        label: `placeUtility(${JSON.stringify(type)}, ${cell.x}, ${cell.y}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const cell = randCell();
+      const type = pick([
+        'fire_station',
+        'police_station',
+        'clinic',
+        'hospital',
+        'elementary_school',
+        'landfill',
+        'recycling_center',
+      ] as const);
+      const result = core.placeServiceFacility(type, cell.x, cell.y);
+      return {
+        label: `placeServiceFacility(${JSON.stringify(type)}, ${cell.x}, ${cell.y}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const cell = randCell();
+      const type =
+        rng() < 0.8 ? ('surface_stop' as const) : ('metro_station' as const);
+      const result = core.transit.placeStop(
+        type,
+        cell.x,
+        cell.y,
+        core.treasury,
+      );
+      return {
+        label: `transit.placeStop(${JSON.stringify(type)}, ${cell.x}, ${cell.y}) -> ok=${result.ok} id=${result.id ?? 'none'}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const cell = randCell();
+      const type =
+        rng() < 0.7 ? ('bus_depot' as const) : ('rail_yard' as const);
+      const result = core.placeTransitDepot(type, cell.x, cell.y);
+      return {
+        label: `placeTransitDepot(${JSON.stringify(type)}, ${cell.x}, ${cell.y}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    // Transit line administration.
+    () => {
+      if (core.transit.listLines().length >= 5) {
+        const lineId = pick(core.transit.listLines()).id;
+        const enabled = rng() < 0.5;
+        const accepted = core.transit.setEnabled(lineId, enabled);
+        return {
+          label: `transit.setEnabled(${lineId}, ${enabled}) [line cap] -> accepted=${accepted}`,
+          ok: !enabled || accepted,
+        };
+      }
+      const mode = pick(['bus', 'brt', 'tram', 'metro'] as const);
+      const lineId = core.transit.createLine(mode, `Fuzz ${seed}`);
+      return {
+        label: `transit.createLine(${JSON.stringify(mode)}) -> ${lineId}`,
+        ok: true,
+      };
+    },
+    () => {
+      const lineId = existingLineId();
+      const line = core.transit.getLine(lineId);
+      const stops = core.transit.listStops();
+      let stopIds: readonly string[];
+      if (line && rng() < 0.7) {
+        const requiredType =
+          line.mode === 'metro' ? 'metro_station' : 'surface_stop';
+        const compatible = stops.filter((stop) => stop.type === requiredType);
+        const count = randInt(2, Math.max(2, Math.min(4, compatible.length)));
+        stopIds = compatible
+          .slice()
+          .sort(() => rng() - 0.5)
+          .slice(0, count)
+          .map((stop) => stop.id);
+        if (stopIds.length < 2) stopIds = [anyStopId(), anyStopId()];
+      } else {
+        stopIds = Array.from({ length: randInt(1, 4) }, () => anyStopId());
+      }
+      const result = core.transit.setLineStops(lineId, stopIds);
+      return {
+        label: `transit.setLineStops(${lineId}, ${JSON.stringify(stopIds)}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const stopId = anyStopId();
+      const removed = core.transit.removeStop(stopId);
+      return {
+        label: `transit.removeStop(${stopId}) -> removed=${removed}`,
+        ok: removed,
+      };
+    },
+    () => {
+      const lineId = existingLineId();
+      const line = core.transit.getLine(lineId);
+      const stopId =
+        line && line.stopIds.length > 0 && rng() < 0.7
+          ? pick(line.stopIds)
+          : anyStopId();
+      const result = controller.removeStop(lineId, stopId);
+      return {
+        label: `controller.removeStop(${lineId}, ${stopId}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const lineId = existingLineId();
+      const enabled = rng() < 0.5;
+      const accepted = core.transit.setEnabled(lineId, enabled);
+      return {
+        label: `transit.setEnabled(${lineId}, ${enabled}) -> accepted=${accepted}`,
+        ok: !enabled || accepted,
+      };
+    },
+    () => {
+      const lineId = existingLineId();
+      const patch = {
+        headwayTicks: pick([0, 10, 25, 120, 700]),
+        fare: pick([-1, 0, 1.5, 3.25, 25]),
+        fleetLimit: pick([-1, 0, 1, 3, 9, 20]),
+        enabled: rng() < 0.5,
+      };
+      const result = controller.applyLineConfig(lineId, patch);
+      return {
+        label: `controller.applyLineConfig(${lineId}, ${JSON.stringify(patch)}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const lineId = existingLineId();
+      const ticks = pick([0, 10, 25, 120, 700, Number.NaN]);
+      const result = controller.setHeadway(lineId, ticks);
+      return {
+        label: `controller.setHeadway(${lineId}, ${String(ticks)}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const lineId = existingLineId();
+      const fare = pick([-1, 0, 1.5, 3.25, 25, Number.NaN]);
+      const result = controller.setFare(lineId, fare);
+      return {
+        label: `controller.setFare(${lineId}, ${String(fare)}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const lineId = existingLineId();
+      const count = pick([-1, 0, 1, 3, 9, 20]);
+      const result = controller.setFleetLimit(lineId, count);
+      return {
+        label: `controller.setFleetLimit(${lineId}, ${count}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    // Street controls and city policy.
+    () => {
+      const cell = roadCell();
+      const regulation = pick([
+        'none',
+        'metered',
+        'loading',
+        'permit',
+        'no-parking',
+        'time-limited',
+      ] as const);
+      const value = rng() < 0.25 ? null : regulation;
+      const result = core.setCurbRegulationAt(cell.x, cell.y, value);
+      return {
+        label: `setCurbRegulationAt(${cell.x}, ${cell.y}, ${JSON.stringify(value)}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const cell = roadCell();
+      const controlType = pick(['stop', 'signal'] as const);
+      const result = core.setIntersectionControl(cell.x, cell.y, controlType);
+      return {
+        label: `setIntersectionControl(${cell.x}, ${cell.y}, ${JSON.stringify(controlType)}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const cell = roadCell();
+      const roll = rng();
+      const timing =
+        roll < 0.3
+          ? null
+          : roll < 0.85
+            ? validtiming()
+            : {
+                cycleTicks: 41,
+                horizontalThroughTicks: 15,
+                horizontalLeftTicks: 5,
+                verticalThroughTicks: 15,
+                verticalLeftTicks: 5,
+                phaseOffsetTicks: 0,
+              };
+      const result = core.setIntersectionSignalTiming(cell.x, cell.y, timing);
+      return {
+        label: `setIntersectionSignalTiming(${cell.x}, ${cell.y}, ${JSON.stringify(timing)}) -> ok=${result.ok}`,
+        ok: result.ok,
+      };
+    },
+    () => {
+      const multiplier = pick([0, 0.5, 1, 1.75, 3, 4, 4.5, -1, Number.NaN]);
+      core.setParkingMeterRate(multiplier);
+      return { label: `setParkingMeterRate(${String(multiplier)})`, ok: true };
+    },
+    () => {
+      const roll = rng();
+      const patch =
+        roll < 0.2
+          ? { affordableHousingShare: 0.9 }
+          : pick([
+              { densityBonus: randInt(0, 1) as 0 | 1 },
+              { affordableHousingShare: Math.round(rng() * 30) / 100 },
+              { developmentFeeRate: Math.round(rng() * 20) / 100 },
+              { permittingCostReduction: Math.round(rng() * 50) / 100 },
+              { redevelopmentAffordableFloor: 0.75 + rng() * 0.25 },
+              { lowerIncomeRelocationProtection: 0.5 + rng() * 0.5 },
+            ]);
+      core.setDevelopmentPolicy(patch);
+      return {
+        label: `setDevelopmentPolicy(${JSON.stringify(patch)})`,
+        ok: true,
+      };
+    },
+    () => {
+      const department = pick([
+        'fire',
+        'police',
+        'healthcare',
+        'education',
+        'garbage',
+      ] as const);
+      const percent = pick([-10, 0, 50, 100, 150, 200, 999]);
+      core.setServiceFunding(department, percent);
+      return {
+        label: `setServiceFunding(${JSON.stringify(department)}, ${percent})`,
+        ok: true,
+      };
+    },
+    () => {
+      const zone = pick(['residential', 'commercial', 'industrial'] as const);
+      const rate = pick([-0.1, 0, 0.1, 0.25, 0.5]);
+      core.taxes.setRate(zone, rate);
+      return {
+        label: `taxes.setRate(${JSON.stringify(zone)}, ${rate}) -> ${core.taxes.getRate(zone)}`,
+        ok: true,
+      };
+    },
+    () => {
+      const parcels = core.cadastre.listParcels();
+      if (parcels.length === 0)
+        return { label: 'executeSiteAssembly [no parcels]', ok: true };
+      const parcel = pick(parcels);
+      const candidates = core.siteAssemblyCandidates(parcel.id);
+      if (candidates.length === 0)
+        return {
+          label: `executeSiteAssembly(${parcel.id}) [no candidates]`,
+          ok: true,
+        };
+      const candidate = pick(candidates);
+      const result = core.executeSiteAssembly(candidate);
+      return {
+        label: `executeSiteAssembly(${parcel.id}) -> committed=${result.committed}`,
+        ok: result.committed,
+      };
+    },
+  ];
+  const weighted: readonly FuzzCommand[] = [
+    commands[0]!,
+    commands[0]!,
+    commands[0]!,
+    commands[1]!,
+    commands[1]!,
+    commands[1]!,
+    commands[2]!,
+    commands[2]!,
+    commands[2]!,
+    ...commands.slice(3),
+  ];
+
+  checkpoint('the fixture city', 0);
+  for (let step = 0; step < FUZZ_COMMANDS_PER_SEED; step++) {
+    execute(pick(weighted));
+  }
+  checkpoint('the end of the fuzz run', FUZZ_CONTINUE_TICKS);
+  assertAllKernelInvariants(core);
+}
+
+for (let index = 0; index < fuzzSeedCount(); index++) {
+  const seed = 7919 + index * 104729;
+  test(`seeded command fuzzer seed ${seed} (FUZZ_SEEDS=${fuzzSeedCount()})`, () => {
+    runCommandFuzzer(seed);
+  });
+}
+
 test('a legacy save with a stale transit dispatch tick loads and continues as it did before', () => {
   const { core, lineId } = miniTransitCore();
   core.step(3);
