@@ -76,8 +76,8 @@ import {
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
-import { WastewaterSystem, WaterSupplySystem, validateWaterSupply, type WastewaterFacilityPassRow, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
-import { WATER_SUPPLY_RULES } from "../../data/utilities.ts";
+import { WastewaterSystem, WaterSupplySystem, validateWastewater, validateWaterSupply, type WastewaterFacilityPassRow, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
+import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from "../../data/utilities.ts";
 import {
   CivicInstitutionSystem,
   CIVIC_SHIFT_TICKS,
@@ -526,6 +526,19 @@ export class SimulationCore extends LegacySimulationCore {
           facilities: this.utilities.listFacilities(),
           snapshot: this.waterSupply.snapshot(),
           lastPass: this.waterSupply.lastPass(),
+        });
+      },
+    });
+    this.kernel.invariants.register({
+      id: "wastewater-consistent",
+      cadence: { every: WASTEWATER_RULES.passIntervalTicks },
+      check: () => {
+        // Pure derivation as above: one record per placed facility, empty
+        // for facilities no pass has synced yet; it never writes state.
+        validateWastewater({
+          facilities: this.utilities.listFacilities(),
+          snapshot: this.wastewater.snapshot(),
+          lastPass: this.wastewater.lastPass(),
         });
       },
     });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EmploymentSystem } from '../src/simulation/employment/EmploymentSystem.ts';
 import { TaxSystem } from '../src/simulation/tax/TaxSystem.ts';
 import { DemandSystem } from '../src/simulation/demand/DemandSystem.ts';
-import { UtilitySystem, WaterSupplySystem, WastewaterSystem, apportionWaterUnits, validateWaterSupply, type WaterSupplyPass } from '../src/simulation/utilities/UtilitySystem.ts';
+import { UtilitySystem, WaterSupplySystem, WastewaterSystem, apportionWaterUnits, validateWaterSupply, validateWastewater, type WaterSupplyPass } from '../src/simulation/utilities/UtilitySystem.ts';
 import { GarbageSystem } from '../src/simulation/garbage/GarbageSystem.ts';
 import { EconomySystem } from '../src/simulation/economy/EconomySystem.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
@@ -543,6 +543,64 @@ test('wastewater component index caches by revision and rebuilds once after road
   assert.equal(wastewater.diagnostics().componentIndexBuilds, 2);
   wastewater.snapshot();
   assert.equal(wastewater.diagnostics().componentIndexBuilds, 2);
+});
+
+type MutableWastewaterPass = {
+  tick: number;
+  perBuilding: Record<string, { deliveredWaterUnits: number; inflowUnits: number; collectedUnits: number; treatedUnits: number }>;
+  facilities: Array<{
+    facilityId: string; collectedUnits: number; treatedUnits: number; dischargedUnits: number;
+    untreatedOverflowUnits: number; pendingUnits: number;
+    zoneInflowUnits: number; zoneCollectedUnits: number; zoneTreatedUnits: number;
+  }>;
+  inflowUnits: number; collectedUnits: number; treatedUnits: number; dischargedUnits: number;
+  untreatedDischargeUnits: number; uncollectedUnits: number; pendingUnits: number;
+};
+
+function mutableWastewaterPass(pass: ReturnType<WastewaterSystem['advance']>): MutableWastewaterPass {
+  return structuredClone(pass) as unknown as MutableWastewaterPass;
+}
+
+test('validateWastewater accepts valid surplus, queueing, and draining passes and a null pass', () => {
+  const { wastewater, utilities } = wastewaterFixture();
+  const buildings = Array.from({ length: 40 }, (_, i) => building(`b${i}`, 2 + (i % 36), 4, 'residential'));
+  const delivered = Object.fromEntries(buildings.map((b) => [b.id, 5]));
+  const queued = wastewater.advance(10, buildings, fakeWaterPass(delivered, 10));
+  assert.doesNotThrow(() => validateWastewater({ facilities: utilities.listFacilities(), snapshot: wastewater.snapshot(), lastPass: queued }));
+  const drained = wastewater.advance(20, buildings, fakeWaterPass(Object.fromEntries(buildings.map((b) => [b.id, 0])), 20));
+  assert.equal(drained.treatedUnits, 10);
+  assert.equal(Object.values(drained.perBuilding).reduce((s, r) => s + r.treatedUnits, 0), 0, 'backlog treatment is not attributed to current inflow');
+  assert.doesNotThrow(() => validateWastewater({ facilities: utilities.listFacilities(), snapshot: wastewater.snapshot(), lastPass: drained }));
+  assert.doesNotThrow(() => validateWastewater({ facilities: utilities.listFacilities(), snapshot: wastewater.snapshot(), lastPass: null }));
+});
+
+test('validateWastewater throws on every corrupt shape', () => {
+  const { wastewater, utilities } = wastewaterFixture();
+  const buildings = Array.from({ length: 40 }, (_, i) => building(`b${i}`, 2 + (i % 36), 4, 'residential'));
+  const pass = wastewater.advance(10, buildings, fakeWaterPass(Object.fromEntries(buildings.map((b) => [b.id, 5]))));
+  const facilities = utilities.listFacilities();
+  const snapshot = wastewater.snapshot();
+  const facilityId = snapshot.facilities[0]!.facilityId;
+  const tamper = (mutate: (forged: MutableWastewaterPass) => void): MutableWastewaterPass => {
+    const forged = mutableWastewaterPass(pass);
+    mutate(forged);
+    return forged;
+  };
+  const corruptInputs: Array<Parameters<typeof validateWastewater>[0]> = [
+    { facilities, snapshot: { facilities: [{ facilityId: 'utility:999', pendingUnits: 1 }] }, lastPass: null },
+    { facilities, snapshot: { facilities: [{ facilityId, pendingUnits: 1 }, { facilityId, pendingUnits: 2 }] }, lastPass: null },
+    { facilities, snapshot: { facilities: [{ facilityId, pendingUnits: 151 }] }, lastPass: null },
+    { facilities, snapshot: { facilities: [{ facilityId, pendingUnits: 1.5 }] }, lastPass: null },
+    { facilities, snapshot: { facilities: [] }, lastPass: null },
+    { facilities, snapshot, lastPass: tamper((f) => { f.untreatedDischargeUnits += 1; }) },
+    { facilities, snapshot, lastPass: tamper((f) => { f.perBuilding['b0'] = { ...f.perBuilding['b0']!, inflowUnits: 99 }; }) },
+    { facilities, snapshot, lastPass: tamper((f) => { f.perBuilding['b0'] = { ...f.perBuilding['b0']!, collectedUnits: 99 }; }) },
+    { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, pendingUnits: 3 }; }) },
+    { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, dischargedUnits: 1 }; }) },
+    { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, treatedUnits: 151, dischargedUnits: 151 }; f.treatedUnits = 151; f.dischargedUnits = 151; }) },
+    { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, untreatedOverflowUnits: 5 }; }) },
+  ];
+  for (const input of corruptInputs) assert.throws(() => validateWastewater(input));
 });
 
 test('validateWaterSupply accepts valid surplus and deficit passes and a null pass', () => {

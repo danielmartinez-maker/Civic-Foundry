@@ -928,3 +928,127 @@ export class WastewaterSystem {
     });
   }
 }
+
+/**
+ * Pure kernel-invariant check over public snapshots only; throws on any
+ * conservation, coverage, or attribution violation. Same-tick assumption as
+ * `validateWaterSupply`: the registration check runs immediately after the
+ * `wastewater` system at the aligned 10-tick cadence, so each row's
+ * `pendingUnits` is pinned to the snapshot record. Rows for facilities
+ * placed after the last pass are absent by construction and allowed;
+ * snapshot records must exactly cover placed water facilities.
+ */
+export function validateWastewater(input: Readonly<{
+  facilities: readonly UtilityFacility[];
+  snapshot: WastewaterSnapshot;
+  lastPass: WastewaterPass | null;
+}>): void {
+  const queueCapacity = WASTEWATER_RULES.queueCapacityPerFacility;
+  const treatmentCapacity = UTILITY_DEFINITIONS.water.capacity;
+  const waterIds = new Set(input.facilities.filter((facility) => facility.type === 'water').map((facility) => facility.id));
+
+  const pendingByFacility = new Map<string, number>();
+  for (const record of input.snapshot.facilities) {
+    if (!waterIds.has(record.facilityId)) throw new Error(`wastewater record references missing facility: ${record.facilityId}`);
+    if (pendingByFacility.has(record.facilityId)) throw new Error(`duplicate wastewater record for facility: ${record.facilityId}`);
+    if (!Number.isSafeInteger(record.pendingUnits) || record.pendingUnits < 0 || record.pendingUnits > queueCapacity) {
+      throw new Error(`wastewater pending out of bounds for facility ${record.facilityId}: ${String(record.pendingUnits)}`);
+    }
+    pendingByFacility.set(record.facilityId, record.pendingUnits);
+  }
+  for (const facilityId of waterIds) {
+    if (!pendingByFacility.has(facilityId)) throw new Error(`wastewater missing record for facility: ${facilityId}`);
+  }
+
+  const pass = input.lastPass;
+  if (pass === null) return;
+  assertSafeUnitCount(pass.tick, 'wastewater pass tick');
+  assertSafeUnitCount(pass.inflowUnits, 'wastewater pass inflow');
+  assertSafeUnitCount(pass.collectedUnits, 'wastewater pass collected');
+  assertSafeUnitCount(pass.treatedUnits, 'wastewater pass treated');
+  assertSafeUnitCount(pass.dischargedUnits, 'wastewater pass discharged');
+  assertSafeUnitCount(pass.untreatedDischargeUnits, 'wastewater pass untreated discharge');
+  assertSafeUnitCount(pass.uncollectedUnits, 'wastewater pass uncollected');
+  assertSafeUnitCount(pass.pendingUnits, 'wastewater pass pending');
+  if (pass.dischargedUnits !== pass.treatedUnits) throw new Error('wastewater discharged does not equal treated in 9.2');
+  if (pass.collectedUnits > pass.inflowUnits) throw new Error('wastewater collected exceeds inflow');
+
+  let buildingInflowTotal = 0;
+  let buildingCollectedTotal = 0;
+  let buildingTreatedTotal = 0;
+  for (const [buildingId, row] of Object.entries(pass.perBuilding)) {
+    assertSafeUnitCount(row.deliveredWaterUnits, `wastewater delivered water for ${buildingId}`);
+    assertSafeUnitCount(row.inflowUnits, `wastewater inflow for ${buildingId}`);
+    assertSafeUnitCount(row.collectedUnits, `wastewater collected for ${buildingId}`);
+    assertSafeUnitCount(row.treatedUnits, `wastewater treated for ${buildingId}`);
+    if (row.inflowUnits !== wastewaterReturnFlow(row.deliveredWaterUnits)) {
+      throw new Error(`wastewater inflow is not the return flow of delivered water for building ${buildingId}`);
+    }
+    if (row.collectedUnits > row.inflowUnits) throw new Error(`wastewater collected exceeds inflow for building ${buildingId}`);
+    if (row.treatedUnits > row.inflowUnits) throw new Error(`wastewater treated exceeds inflow for building ${buildingId}`);
+    buildingInflowTotal += row.inflowUnits;
+    buildingCollectedTotal += row.collectedUnits;
+    buildingTreatedTotal += row.treatedUnits;
+  }
+  if (buildingInflowTotal !== pass.inflowUnits) throw new Error('wastewater building inflow does not match pass inflow');
+  if (buildingCollectedTotal !== pass.collectedUnits) throw new Error('wastewater building collected does not match pass collected');
+
+  const seenRows = new Set<string>();
+  let rowCollected = 0;
+  let rowTreated = 0;
+  let rowOverflow = 0;
+  let rowPendingAfter = 0;
+  let pendingBeforeTotal = 0;
+  let treatedCurrentTotal = 0;
+  for (const row of pass.facilities) {
+    if (!waterIds.has(row.facilityId)) throw new Error(`wastewater pass row references missing facility: ${row.facilityId}`);
+    if (seenRows.has(row.facilityId)) throw new Error(`duplicate wastewater pass row for facility: ${row.facilityId}`);
+    seenRows.add(row.facilityId);
+    for (const [label, value] of [
+      ['collected', row.collectedUnits], ['treated', row.treatedUnits], ['discharged', row.dischargedUnits],
+      ['untreated overflow', row.untreatedOverflowUnits], ['pending', row.pendingUnits],
+      ['zone inflow', row.zoneInflowUnits], ['zone collected', row.zoneCollectedUnits], ['zone treated', row.zoneTreatedUnits],
+    ] as const) {
+      assertSafeUnitCount(value, `wastewater pass ${label} for ${row.facilityId}`);
+    }
+    if (row.treatedUnits > treatmentCapacity) throw new Error(`wastewater treated above treatment capacity for facility ${row.facilityId}`);
+    if (row.pendingUnits > queueCapacity) throw new Error(`wastewater pending above queue capacity for facility ${row.facilityId}`);
+    if (pendingByFacility.get(row.facilityId) !== row.pendingUnits) {
+      throw new Error(`wastewater pass pending does not match snapshot for facility ${row.facilityId}`);
+    }
+    if (row.dischargedUnits !== row.treatedUnits) throw new Error(`wastewater discharged does not equal treated for facility ${row.facilityId}`);
+    if (row.zoneCollectedUnits > row.zoneInflowUnits) throw new Error(`wastewater zone collected exceeds zone inflow for facility ${row.facilityId}`);
+    const pendingBefore = row.treatedUnits + row.pendingUnits + row.untreatedOverflowUnits - row.collectedUnits;
+    if (!Number.isSafeInteger(pendingBefore) || pendingBefore < 0 || pendingBefore > queueCapacity) {
+      throw new Error(`wastewater pass does not conserve for facility ${row.facilityId}`);
+    }
+    if (row.untreatedOverflowUnits > 0 && row.pendingUnits !== queueCapacity) {
+      throw new Error(`wastewater pass overflowed with non-full queue for facility ${row.facilityId}`);
+    }
+    if (row.treatedUnits > 0 && row.zoneInflowUnits === 0 && pendingBefore === 0) {
+      throw new Error(`wastewater treated with no inflow or backlog for facility ${row.facilityId}`);
+    }
+    pendingBeforeTotal += pendingBefore;
+    treatedCurrentTotal += Math.max(0, row.treatedUnits - pendingBefore);
+    rowCollected += row.collectedUnits;
+    rowTreated += row.treatedUnits;
+    rowOverflow += row.untreatedOverflowUnits;
+    rowPendingAfter += row.pendingUnits;
+  }
+  if (rowCollected !== pass.collectedUnits || rowTreated !== pass.treatedUnits) {
+    throw new Error('wastewater pass totals do not match facility rows');
+  }
+  if (rowPendingAfter !== pass.pendingUnits) throw new Error('wastewater pass pending total does not match facility rows');
+  if (buildingTreatedTotal !== treatedCurrentTotal) {
+    throw new Error('wastewater building treated does not match FIFO-attributed treatment');
+  }
+  if (pass.uncollectedUnits !== pass.inflowUnits - pass.collectedUnits) {
+    throw new Error('wastewater uncollected does not reconcile with inflow and collected');
+  }
+  if (pass.untreatedDischargeUnits !== pass.uncollectedUnits + rowOverflow) {
+    throw new Error('wastewater untreated discharge does not reconcile with uncollected and overflow');
+  }
+  if (pass.inflowUnits + pendingBeforeTotal !== pass.treatedUnits + rowPendingAfter + pass.untreatedDischargeUnits) {
+    throw new Error('wastewater pass totals do not conserve');
+  }
+}
