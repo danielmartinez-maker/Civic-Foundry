@@ -487,8 +487,6 @@ Loading V10 or older keeps every placed facility and seeds it fully staffed (sta
 
 Save V10 is the Transportation Engine 2.0 (3R) format. It is the complete V9 Urban Fabric envelope plus one authoritative `transportation3R` field. Save V9 remains the explicit Urban Fabric format, Save V8 the World Foundation format, and V7 stays available for historical migration/parity tests.
 
-## Transportation 3R V10 additions
-
 ```ts
 transportation3R: {
   intersections: IntersectionControlSnapshot   // per-junction control overrides and signal/queue state
