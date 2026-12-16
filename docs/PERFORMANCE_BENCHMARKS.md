@@ -60,3 +60,14 @@ The default software renderer cannot establish real GPU hardware performance. Th
 - The benchmark includes a fixed unloaded and road-network workload; the browser replay includes a fixed dense scene and two overlay conditions.
 - CPU and GPU timings are diagnostic evidence, separate from deterministic work-count budgets already recorded in `tests/kernel-performance-evidence.md`.
 - Profiling the full Electron/Windows host, GPU driver-level counters, real-time active simulation+render load, worker-count parity and production hardware-tier thresholds are outside this bounded PRF-01 instrumentation slice. Those require distinct acceptance evidence, not extrapolation from software rendering.
+
+## Initial measured CPU evidence (Windows workstation)
+
+Recorded 2026-12-16 against implementation merge commit `7822c3a1b46f06871bb8169d97b86b39a85e85f0`. Environment: Windows, Node v24.23.0, Intel Core i7-12650H. Each fixture used seed 42, five independent core instances, 50 warmup ticks and 500 measured ticks. Full Save V27 output hashes agreed across all five runs for each fixture.
+
+| Fixture | World | Placed road cells | Measured samples (ms) | Median (ms) | Nearest-rank p95 (ms) | Final tick | Reproducible save SHA-256 |
+| --- | --- | ---: | --- | ---: | ---: | ---: | --- |
+| baseline | 24×16 | 0 | 152.243, 75.930, 67.870, 81.109, 70.317 | 75.930 | 152.243 | 550 | `19dcdc7616e46c778779b33a6ddca90f2681469e58227df02a2ae9c20bb9c111` |
+| roads | 48×32 | 176 | 254.948, 196.310, 212.639, 182.249, 175.926 | 196.310 | 254.948 | 550 | `2d6810d54e0aa80efddd21679ea5c7872d5194974f1eb56b1adfd29764ba2b99` |
+
+These are informational machine-specific timings, **not CI benchmarks, regression ceilings, or direct before/after speedup claims**. The five-sample p95 equals the maximum by definition. Different fixture sizes and road counts mean cross-fixture timing ratios cannot be interpreted as isolated transportation overhead. For regression investigations compare each named fixture to the same fixture on another commit under matched hardware, runtime, thermal and process conditions.
