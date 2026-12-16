@@ -69,7 +69,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | TRN-04 | AVAILABLE | - | - | - | - | dedicated freight lanes; tolls | - |
 | TRN-05 | AVAILABLE | - | - | - | - | curb logistics; traffic demand management | - |
 | TRN-06 | AVAILABLE | - | - | - | - | construction closures; road safety | - |
-| TRN-07 | AVAILABLE | - | - | - | - | Remaining: journey-level transportation accessibility and connectivity; stop-to-road walking connectors delivered in [#299](https://github.com/danielmartinez-maker/Civic-Foundry/pull/299) | - |
+| TRN-07 | CLAIMED | 20234 | Zonko | 2026-12-16T21:57:16.181Z | feature/trn-07-20234-stop-journey-inspector | Read-only stop-to-stop transit itinerary in the stop Inspector using the existing weighted JourneyPlanner and current road/transit revisions; distinguish no service, walking-only, and estimated ride with fees/time/transfers. Own JourneyPlanner.ts, MobilityScheduler.ts, narrow stop Inspector hookup in GameApp.ts and Inspector.ts, transit-routing and transit-presentation tests, browser smoke, and scoped docs; no save or renderer changes. | - |
 | CIV-01 | AVAILABLE | - | - | - | - | Civic workers integrated into employment; school enrollment and graduation | - |
 | CIV-02 | AVAILABLE | - | - | - | - | Remaining: service districts and timed procurement. Building overhaul and fleet replacement are playable through the facility inspector. | [#326](https://github.com/danielmartinez-maker/Civic-Foundry/pull/326), merged `5ff6fa6fb52a4ed82595a8f5c2bf68d2de907ac3` |
 | CIV-03 | AVAILABLE | - | - | - | - | fire prevention; mutual aid | - |
