@@ -1,0 +1,30 @@
+{
+  "deficit": {
+    "waterSupply": {
+      "facilities": [{ "facilityId": "utility:1", "storageUnits": 0 }]
+    },
+    "wastewater": {
+      "facilities": [{ "facilityId": "utility:1", "pendingUnits": 80 }]
+    }
+  },
+  "surplus": {
+    "waterSupply": {
+      "facilities": [{ "facilityId": "utility:1", "storageUnits": 150 }]
+    },
+    "wastewater": {
+      "facilities": [{ "facilityId": "utility:1", "pendingUnits": 0 }]
+    }
+  },
+  "orphanFrozen": {
+    "waterSupply": {
+      "facilities": [{ "facilityId": "utility:1", "storageUnits": 100 }]
+    },
+    "wastewater": {
+      "facilities": [{ "facilityId": "utility:1", "pendingUnits": 10 }]
+    }
+  },
+  "neverRun": {
+    "waterSupply": { "facilities": [] },
+    "wastewater": { "facilities": [] }
+  }
+}

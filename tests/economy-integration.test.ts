@@ -2552,6 +2552,23 @@ import { serializeCoreV19 } from '../src/save/save.ts';
   });
 }
 
+test('8.2 births claim death vacancies in a saturated live city',()=>{
+  const core=buildBoundaryConnectedMixedUseCity();
+  for(let month=0;month<200&&core.population.population<core.buildings.residentialCapacity();month++)core.step(50);
+  assert.ok(core.population.population>=core.buildings.residentialCapacity(),'the city saturates');
+  const atSaturation=core.households.lifeCycleTotals();
+  const vacancyAtSaturation=Math.max(0,core.buildings.residentialCapacity()-core.population.population);
+  const capacityAtSaturation=core.buildings.residentialCapacity();
+  core.step(20000);
+  const totals=core.households.lifeCycleTotals();
+  const births=totals.births-atSaturation.births;
+  const deaths=totals.deaths-atSaturation.deaths;
+  assert.ok(births>0,'births happen in a full city as deaths free room');
+  assert.ok(births<=deaths+vacancyAtSaturation+Math.max(0,core.buildings.residentialCapacity()-capacityAtSaturation),'births are bounded by the deaths and vacancies that made room for them');
+  const housed=core.housingRelocation.allocationsView().reduce((sum,item)=>sum+item.residents,0);
+  assert.ok(Math.abs(core.households.people()-housed)<1e-6,'households still match housing');
+});
+
 import { serializeCoreV20 } from '../src/save/save.ts';
 {
   test('8.2 a live city has whole births and deaths, keeps households matched, and saves as V22',()=>{
@@ -2951,8 +2968,9 @@ import { hydrateCoreV21, serializeCoreV21 } from '../src/save/save.ts';
 
 // ---- Personhood P1 (spec 2026-12-15-personhood-design §3/§6.2, plan Task 1):
 // characterization pins for today's derived people numbers on the seed-77
-// fixture. Values observed from the pre-P1 code at tick 1,000 (probe recorded
-// in the P1 reconciliation notes); P1 must preserve people == housed as exact
+// fixture. Recharacterized after the lifecycle change prevents same-month
+// cascades: fewer newly-of-age singles retire, shifting senior to adult weight
+// without changing population or child/youth counts. P1 must preserve people == housed as exact
 // integer equality and keep every byAge total within the §6.2 bound.
 {
   test('Personhood P1 characterization: seed-77 derived people numbers at tick 1,000', () => {
@@ -2970,13 +2988,13 @@ import { hydrateCoreV21, serializeCoreV21 } from '../src/save/save.ts';
     near(summary.households, 8.643230889849425, 'households');
     near(summary.byAge.child, 5.183007473557082, 'byAge.child');
     near(summary.byAge.youth, 1.0748430810214193, 'byAge.youth');
-    near(summary.byAge.adult, 8.843612795060533, 'byAge.adult');
-    near(summary.byAge.senior, 2.8985366503609646, 'byAge.senior');
+    near(summary.byAge.adult, 8.843852845797693, 'byAge.adult');
+    near(summary.byAge.senior, 2.898296599623806, 'byAge.senior');
     near(summary.byStatus.student, 5.559202551914579, 'byStatus.student');
-    near(summary.byStatus.employed, 4.771130398862228, 'byStatus.employed');
-    near(summary.byStatus.unemployed, 4.771130398862228, 'byStatus.unemployed');
-    near(summary.byStatus.retired, 2.8985366503609646, 'byStatus.retired');
-    near(summary.laborForce, 9.542260797724456, 'laborForce');
+    near(summary.byStatus.employed, 4.771250424230808, 'byStatus.employed');
+    near(summary.byStatus.unemployed, 4.771250424230808, 'byStatus.unemployed');
+    near(summary.byStatus.retired, 2.898296599623806, 'byStatus.retired');
+    near(summary.laborForce, 9.542500848461616, 'laborForce');
     near(summary.byEducation.basic, 3.997600716579709, 'byEducation.basic');
     near(summary.byEducation.secondary, 5.542447003920852, 'byEducation.secondary');
     near(summary.byEducation.tertiary, 3.2769448059423567, 'byEducation.tertiary');

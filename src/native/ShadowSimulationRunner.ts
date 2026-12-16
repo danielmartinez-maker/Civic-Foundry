@@ -6,6 +6,10 @@ import type { ServiceVehicleSystem } from "../simulation/services/ServiceVehicle
 import type { ServiceDispatchSystem } from "../simulation/services/ServiceDispatchSystem.ts";
 import type { FirmAccountsSystem } from "../simulation/economy/EconomyScheduler.ts";
 import type {
+  WaterSupplySystem,
+  WastewaterSystem,
+} from "../simulation/utilities/UtilitySystem.ts";
+import type {
   RealEstateRegistry,
   PropertyMarketSystem,
   PropertyMarkets,
@@ -54,6 +58,7 @@ export type ProjectionDomain =
   | "economy"
   | "realestate"
   | "propertymarkets"
+  | "utilities"
   | "services";
 
 export class ShadowSimulationRunner {
@@ -136,6 +141,12 @@ export class ShadowSimulationRunner {
           input = {
             property: core.propertyMarket.snapshot(),
             markets: core.propertyMarkets.snapshot(),
+          };
+          break;
+        case "utilities":
+          input = {
+            waterSupply: core.waterSupply.snapshot(),
+            wastewater: core.wastewater.snapshot(),
           };
           break;
         case "services": {
@@ -300,6 +311,47 @@ function hashJson(value: unknown): bigint {
   for (const byte of bytes)
     hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 1_099_511_628_211n);
   return hash;
+}
+
+type UtilitiesReference = Readonly<{
+  waterSupply: WaterSupplySystem;
+  wastewater: WastewaterSystem;
+}>;
+
+/** Persisted water storage and wastewater queues, detached from the live systems. */
+export function projectUtilities(core: UtilitiesReference) {
+  const compare = (a: { facilityId: string }, b: { facilityId: string }) =>
+    a.facilityId < b.facilityId ? -1 : a.facilityId > b.facilityId ? 1 : 0;
+  return {
+    wastewater: {
+      facilities: [...core.wastewater.snapshot().facilities]
+        .sort(compare)
+        .map((row) => ({
+          facilityId: row.facilityId,
+          pendingUnits: row.pendingUnits,
+        })),
+    },
+    waterSupply: {
+      facilities: [...core.waterSupply.snapshot().facilities]
+        .sort(compare)
+        .map((row) => ({
+          facilityId: row.facilityId,
+          storageUnits: row.storageUnits,
+        })),
+    },
+  };
+}
+
+export function hashUtilities(core: UtilitiesReference) {
+  const projection = projectUtilities(core);
+  return {
+    version: 1 as const,
+    value: hashJson(projection),
+    sections: {
+      waterSupply: hashJson(projection.waterSupply),
+      wastewater: hashJson(projection.wastewater),
+    },
+  };
 }
 
 function quantize(value: number, precision: number, label: string): number {

@@ -85,7 +85,7 @@
     }
   },
   "afterLifeCycle": {
-    "people": 10,
+    "people": 10.000000000000004,
     "households": {
       "cohorts": [
         {
@@ -120,7 +120,7 @@
           "band": "middle",
           "tenure": "renter",
           "type": "senior_single",
-          "households": 0.3554682012923164,
+          "households": 0.35545722713864314,
           "savings": 2600000,
           "debt": 0
         },
@@ -129,7 +129,7 @@
           "band": "middle",
           "tenure": "renter",
           "type": "single",
-          "households": 0.7133851020742614,
+          "households": 0.7133960762279348,
           "savings": 2600000,
           "debt": 0
         },
@@ -163,7 +163,7 @@
         "deaths": 0,
         "graduations": 0.0032264011799410033,
         "cameOfAge": 0.005267593763168985,
-        "retirements": 0.004804484478157045,
+        "retirements": 0.004793510324483777,
         "leftHome": 0.013929859062602426
       },
       "lastMonthTick": 50
