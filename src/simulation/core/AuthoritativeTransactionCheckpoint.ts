@@ -81,6 +81,7 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
     planning: core.planning.snapshot(),
     redevelopmentSafeguards: core.redevelopmentSafeguards.snapshot(),
     waterSupply: core.waterSupply.snapshot(),
+    wastewater: core.wastewater.snapshot(),
     households: core.households.snapshot(),
     householdLifeCycle: core.households.lifeCycleSnapshot(),
   });
@@ -111,6 +112,7 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.employmentSnapshot = { ...checkpoint.employmentSnapshot };
   core.utilitySnapshot = structuredClone(checkpoint.utilitySnapshot);
   core.waterSupply.restore(checkpoint.waterSupply, core.utilities.listFacilities());
+  core.wastewater.restore(checkpoint.wastewater, core.utilities.listFacilities());
   core.garbageSnapshot = { ...checkpoint.garbageSnapshot };
   core.demandSnapshot = { ...checkpoint.demandSnapshot };
   core.taxRevenue = { ...checkpoint.taxRevenue };

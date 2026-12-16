@@ -285,6 +285,30 @@ test('transaction checkpoint captures and restores water storage and ratios exac
   assert.equal(capturedStorage + row.productionUnits, row.deliveredUnits + row.storageUnits + row.spilledUnits);
 });
 
+test('transaction checkpoint captures and restores wastewater pending queues exactly', () => {
+  const core = waterDeficitCore();
+  for (let i = 0; i < 30 && (core.wastewater.snapshot().facilities[0]?.pendingUnits ?? 0) === 0; i++) core.step(1);
+  const capturedWastewater = core.wastewater.snapshot();
+  const capturedPending = capturedWastewater.facilities[0]!.pendingUnits;
+  assert.ok(capturedPending > 0, 'first-pass inflow above treatment queued pending wastewater before capture');
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+
+  core.step(60);
+  assert.notDeepEqual(core.wastewater.snapshot(), capturedWastewater, 'pending queue changed after capture');
+
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.deepEqual(core.wastewater.snapshot(), capturedWastewater);
+
+  let pass = core.wastewater.lastPass();
+  for (let i = 0; i < 20 && pass === null; i++) {
+    core.step(1);
+    pass = core.wastewater.lastPass();
+  }
+  assert.ok(pass, 'wastewater pass runs after rollback');
+  const row = pass.facilities[0]!;
+  assert.equal(capturedPending + row.collectedUnits, row.treatedUnits + row.pendingUnits + row.untreatedOverflowUnits);
+});
+
 test('transaction checkpoint captures and restores curb regulation overrides exactly', () => {
   const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
   core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
