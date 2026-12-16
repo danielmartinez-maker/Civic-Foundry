@@ -190,6 +190,13 @@ function validatePhysicalCandidate(
     throw new Error("usableFloorAreaM2 cannot exceed grossFloorAreaM2");
   if (!Number.isFinite(parcel.areaM2) || parcel.areaM2 <= 0)
     throw new Error("parcel area must be positive and finite");
+  if (
+    !Number.isInteger(candidate.requiredParkingSpaces) ||
+    candidate.requiredParkingSpaces < 0 ||
+    !Number.isInteger(candidate.parkingSpaces) ||
+    candidate.parkingSpaces < 0
+  )
+    throw new Error("candidate parking spaces must be non-negative integers");
 }
 
 export class DevelopmentFeasibilitySystem {
@@ -357,10 +364,15 @@ export class DevelopmentFeasibilitySystem {
         (1 - serviceQuality) * 0.15,
     );
 
+    const parkingShortfallSpaces = Math.max(
+      0,
+      candidate.requiredParkingSpaces - candidate.parkingSpaces,
+    );
     const rejectionReasons: string[] = [
       ...(suitability?.rejectionReasons ?? []),
     ];
     if (!candidate.zoningLegal) rejectionReasons.push("zoning-compliance");
+    if (parkingShortfallSpaces > 0) rejectionReasons.push("parking-shortfall");
     if (accessScore < typology.minimumAccess) rejectionReasons.push("access");
     if (utilityRatio < typology.minimumUtilityRatio)
       rejectionReasons.push("utilities");
@@ -370,7 +382,7 @@ export class DevelopmentFeasibilitySystem {
     if (residualLandValue < landValue)
       rejectionReasons.push("residual-land-value");
 
-    const legal = candidate.zoningLegal;
+    const legal = candidate.zoningLegal && parkingShortfallSpaces === 0;
     const feasible = legal && rejectionReasons.length === 0;
     const definitionId = typology.legacyDefinitionId ?? typology.id;
 
@@ -384,6 +396,9 @@ export class DevelopmentFeasibilitySystem {
       demolitionCost: context.demolitionCost,
       relocationCost: context.relocationCost,
       constructionTicks,
+      requiredParkingSpaces: candidate.requiredParkingSpaces,
+      providedParkingSpaces: candidate.parkingSpaces,
+      parkingShortfallSpaces,
       lotId: parcel.id,
       definitionId,
       zone,

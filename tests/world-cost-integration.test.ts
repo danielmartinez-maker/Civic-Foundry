@@ -275,6 +275,8 @@ test("canonical physical underwriting respects excluded terrain without redefini
       },
     ],
     uses: ["residential", "retail"],
+    requiredParkingSpaces: 10,
+    parkingSpaces: 12,
     zoningLegal: true,
   };
   const physicalContext: PhysicalDevelopmentContext = {
