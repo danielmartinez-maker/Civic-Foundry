@@ -9,7 +9,7 @@ import { TrafficSystem } from '../src/simulation/traffic/TrafficSystem.ts';
 import { TransitNetworkSystem } from '../src/simulation/transit/TransitNetworkSystem.ts';
 import { PassengerQueueSystem, type TransitPassengerCohort } from '../src/simulation/transit/PassengerQueueSystem.ts';
 import { TransitVehicleSystem } from '../src/simulation/transit/TransitVehicleSystem.ts';
-import { TransitOperationsSystem } from '../src/simulation/transit/TransitOperationsSystem.ts';
+import { TransitFleetSystem, TransitOperationsSystem, validateTransitConsistency } from '../src/simulation/transit/TransitOperationsSystem.ts';
 
 function setup(mode: 'bus'|'brt'|'tram'|'metro' = 'bus') {
   const terrain=TerrainGrid.generate(12,5,4); const roads=new RoadSystem(terrain); const treasury=new TreasurySystem(1_000_000);
@@ -107,6 +107,32 @@ test('a failed run refunds the fare charged at boarding so re-boarding does not 
  assert.equal(snap.completedPassengerWeight,10,'the requeued cohort completes on a later run');
  assert.equal(snap.fareRevenue,20,'one completed $20 trip is charged exactly once');
  assert.equal(snap.boardings,10);
+});
+
+test('a refund larger than the restored fare ledger does not drift the fare baseline',()=>{
+ const s=setup('bus'); const vehicles=new TransitVehicleSystem(); const ops=new TransitOperationsSystem(); ops.setFleetLimit(s.line,1); s.network.setFare(s.line,2);
+ s.queues.enqueue(s.a,s.line,'forward',cohort('p1',s.line,s.a,s.b,10));
+ let tick=0; let onboard=false;
+ for(;tick<30&&!onboard;tick++){ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);onboard=vehicles.listVehicles().some(v=>v.onboard.length>0);}
+ assert.ok(onboard,'fixture: the cohort is aboard');
+ assert.equal(ops.snapshotLine(s.line).fareRevenue,20,'the score pays $2 for 10 riders at boarding');
+ // Restore a ledger smaller than the coming refund: fareRevenue 5 < paidFare 20, boardings intact.
+ const restored=structuredClone(ops.snapshotState()) as unknown as {lines:{lineId:string;fareRevenue:number}[]};
+ restored.lines[0]!.fareRevenue=5;
+ ops.restoreState(restored as never);
+ s.network.setEnabled(s.line,false); ops.step(tick,s.network,vehicles,s.queues,s.graph,s.path,e=>e.freeFlowTicks);
+ const snap=ops.snapshotLine(s.line);
+ assert.equal(snap.failedRuns,1,'disabling the line fails the run');
+ assert.equal(snap.fareRevenue,0,'the refund clamps at zero');
+ assert.equal(snap.boardings,0,'the boarding weight is refunded in full');
+ assert.doesNotThrow(()=>validateTransitConsistency({
+   network:s.network.snapshot(),
+   fleet:new TransitFleetSystem().snapshot(),
+   operations:ops.snapshotState(),
+   vehicles:vehicles.snapshotState(),
+   passengers:s.queues.snapshot(),
+   fareBaselines:ops.fareBaselinesSnapshot(),
+ }),'the fare baseline absorbed only the amount actually removed from the clamped ledger, so the ledger still matches boardings x fare since the baseline');
 });
 
 test('removing the terminus under a dwelling vehicle fails the run and requeues its riders',()=>{
