@@ -69,7 +69,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | TRN-04 | AVAILABLE | - | - | - | - | dedicated freight lanes; tolls | - |
 | TRN-05 | AVAILABLE | - | - | - | - | curb logistics; traffic demand management | - |
 | TRN-06 | AVAILABLE | - | - | - | - | construction closures; road safety | - |
-| TRN-07 | AVAILABLE | - | - | - | - | accessibility | - |
+| TRN-07 | CLAIMED | 44315 | Zonko | 2026-12-16T19:05:36.273Z | fix/trn-07-44315-stop-access-overlay | Accurate transit Stop access map: draw actual cardinal road-walk connectors and distinguish redundant frontage from one or no connector, using the same access lookup and cost as multimodal routing. Own src/simulation/transit/MultimodalRoutingGraph.ts, src/rendering/TransitOverlayLayer.ts, src/rendering/passes/OverlayRenderPass.ts, tests/transit-presentation.test.ts, tests/smoke/phase5_smoke.py, dedicated docs and this row. No graph-rule, save, editor or parcel-inspector changes. | - |
 | CIV-01 | AVAILABLE | - | - | - | - | Civic workers integrated into employment; school enrollment and graduation | - |
 | CIV-02 | AVAILABLE | - | - | - | - | service districts; procurement and asset replacement | - |
 | CIV-03 | AVAILABLE | - | - | - | - | fire prevention; mutual aid | - |
