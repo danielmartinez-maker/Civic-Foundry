@@ -6,8 +6,9 @@ import {
   LandHousingPanel,
   HouseholdsPeoplePanel,
   RealEstateFinancePanel,
-  buildHouseholdsPeopleView,
   buildRealEstateFinanceView,
+  collectHouseholdsPeople,
+  collectRealEstateFinance,
 } from '../src/ui/LandHousingPanel.ts';
 import { householdSize } from '../src/simulation/population/PopulationSystem.ts';
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
@@ -243,30 +244,14 @@ test('residential building inspection explains housing allocation, tenure, reloc
 // ---- City dashboards: Households & People and Real-estate & construction finance.
 // Pure view-model builders over existing read-only core snapshots; renderers only format.
 
+// The helpers below go through the same collect entry points the housing dock calls,
+// so these tests exercise the production read path rather than a test-side copy of it.
 function peopleViewOf(core: SimulationCore) {
-  return buildHouseholdsPeopleView({
-    people: core.peopleSummary(),
-    cohorts: core.households.snapshot().cohorts,
-    unplacedResidents: core.housingChoiceSnapshot.unplacedResidents,
-  });
+  return collectHouseholdsPeople(core);
 }
 
 function financeViewOf(core: SimulationCore) {
-  const tick = core.clock.tick;
-  return buildRealEstateFinanceView({
-    tick,
-    development: core.developmentFinance.summary(tick),
-    projects: core.developmentFinance.snapshot().projects,
-    lenderExposure: core.developmentFinance.lenderExposure(),
-    crewsInUseByContractor: core.developmentFinance.crewsInUse(tick),
-    constructionDebt: core.developmentFinance.outstandingCents() / 100,
-    mortgages: core.mortgages.summary(),
-    markets: core.propertyMarkets.summary(),
-    planning: core.planning.summary(tick),
-    developers: core.realEstate.snapshot().owners
-      .filter((owner) => owner.kind === 'developer')
-      .map((owner) => ({ cashCents: owner.cash, debtCents: owner.debt, constructionDebtCents: owner.constructionDebtCents })),
-  });
+  return collectRealEstateFinance(core);
 }
 
 function freshCore(): SimulationCore {
@@ -304,6 +289,7 @@ test('households dashboard view model is safe for an empty city', () => {
   assert.deepEqual({ ...view.lifeCycle }, { births: 0, deaths: 0, graduations: 0, cameOfAge: 0, retirements: 0, leftHome: 0 });
   const html = new HouseholdsPeoplePanel().render(view);
   assert.match(html, /Households &amp; People/);
+  assert.match(html, /No households yet\./);
   assert.match(html, /Unplaced residents/);
 });
 
@@ -390,6 +376,7 @@ test('real-estate finance dashboard view model is safe for an empty city', () =>
   assert.equal(view.markets.comparables, 0);
   const html = new RealEstateFinancePanel().render(view);
   assert.match(html, /Real estate &amp; construction finance/);
+  assert.match(html, /No real-estate finance data yet\./);
   assert.match(html, /None registered/);
 });
 

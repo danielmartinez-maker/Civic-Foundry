@@ -8,11 +8,13 @@ import type { HousingRelocationSnapshot } from '../simulation/housing/HousingRel
 import { housingAffordabilityScore, type HousingIncomeBand } from '../simulation/housing/HousingEconomics.ts';
 import type { RedevelopmentPressureSnapshot } from '../simulation/development/RedevelopmentPressureSystem.ts';
 import type { RedevelopmentExecutionSnapshot, RedevelopmentExecutionDecisionReason } from '../simulation/development/RedevelopmentExecutionSystem.ts';
+import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
+import { escapeHtml } from './escapeHtml.ts';
 
-const pct = (value: number): string => `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
-const index = (value: number): string => Number.isFinite(value) ? value.toFixed(2) : '0.00';
-const number = (value: number): string => Number.isFinite(value) ? value.toFixed(value >= 100 ? 0 : 1) : '0';
-const money = (value: number): string => `$${Math.round(Number.isFinite(value) ? value : 0).toLocaleString()}`;
+const pct = (value: number): string => Number.isFinite(value) ? `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%` : '—';
+const index = (value: number): string => Number.isFinite(value) ? value.toFixed(2) : '—';
+const number = (value: number): string => Number.isFinite(value) ? value.toFixed(value >= 100 ? 0 : 1) : '—';
+const money = (value: number): string => Number.isFinite(value) ? `$${Math.round(value).toLocaleString()}` : '—';
 const titleCase = (value: string): string => value.split('-').map((part) => part.length > 0 ? part[0]!.toUpperCase() + part.slice(1) : part).join(' ');
 const average = (values: readonly number[]): number => values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
@@ -174,7 +176,7 @@ export class LandHousingPanel {
       rows.push(['Property transfers', `${realEstate.transfers} · ${money(realEstate.transferVolume)} traded · ${money(realEstate.transferTaxes)} transfer tax`]);
     }
 
-    return `<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>`;
+    return `<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
   }
 }
 
@@ -186,6 +188,12 @@ export class LandHousingPanel {
 // persisted, so no last-12-months trend can be shown without a new save version.
 
 const INCOME_BANDS: readonly HousingIncomeBand[] = Object.freeze(['lower', 'middle', 'upper']);
+
+// Dashboard-only formatters for counts and rates that are not shares: finite values render
+// exactly as before, non-finite values render as a dash instead of NaN/Infinity or an invented 0.
+const integer = (value: number): string => Number.isFinite(value) ? String(Math.round(value)) : '—';
+const percentPoints = (value: number): string => Number.isFinite(value) ? `${Math.round(value * 100)}%` : '—';
+const percentFixed = (value: number): string => Number.isFinite(value) ? `${(value * 100).toFixed(2)}%` : '—';
 
 export type HouseholdsPeopleInput = Readonly<{
   people: PeopleSummary & Readonly<{ lifeCycle: LifeCycleTotals }>;
@@ -277,12 +285,26 @@ export function buildHouseholdsPeopleView(input: HouseholdsPeopleInput): Househo
   });
 }
 
+/**
+ * Builds the Households & People view-model from authoritative read-only snapshots only:
+ * the people summary, the household cohort registry snapshot and the housing-choice
+ * snapshot. None of those getters creates records on read, so collecting and rendering
+ * between ticks never changes the serialized core (asserted in presentation-contract tests).
+ */
+export function collectHouseholdsPeople(core: SimulationCore): HouseholdsPeopleView {
+  return buildHouseholdsPeopleView({
+    people: core.peopleSummary(),
+    cohorts: core.households.snapshot().cohorts,
+    unplacedResidents: core.housingChoiceSnapshot.unplacedResidents,
+  });
+}
+
 export class HouseholdsPeoplePanel {
   render(view: HouseholdsPeopleView): string {
     const breakdown = (items: readonly HouseholdsPeopleBreakdown[]): string =>
       items.map((item) => `${number(item.count)} ${item.label.toLowerCase()} (${pct(item.share)})`).join(' · ');
     const rows: [string, string][] = [
-      ['Population', `${number(view.population)} people · ${number(view.households)} households · ${view.averageHouseholdSize.toFixed(2)} people each`],
+      ['Population', `${number(view.population)} people · ${number(view.households)} households · ${index(view.averageHouseholdSize)} people each`],
       ['Unplaced residents', number(view.unplacedResidents)],
     ];
     for (const type of view.types) {
@@ -295,11 +317,12 @@ export class HouseholdsPeoplePanel {
       ['People by age', breakdown(view.byAge)],
       ['Education', breakdown(view.byEducation)],
       ['Activity', breakdown(view.byActivity)],
-      ['Savings &amp; debt', `${money(view.savings.total)} saved in total · ${money(view.savings.average)} average · ${number(view.savings.householdsInDebt)} households in debt (${pct(view.savings.debtShare)}) owing ${money(view.savings.totalDebt)}`],
+      ['Savings & debt', `${money(view.savings.total)} saved in total · ${money(view.savings.average)} average · ${number(view.savings.householdsInDebt)} households in debt (${pct(view.savings.debtShare)}) owing ${money(view.savings.totalDebt)}`],
       ['Cars', number(view.vehicles)],
-      ['Life events since founding', `${Math.round(view.lifeCycle.births)} born · ${Math.round(view.lifeCycle.deaths)} died · ${number(view.lifeCycle.cameOfAge)} came of age · ${number(view.lifeCycle.graduations)} graduated · ${number(view.lifeCycle.retirements)} retired · ${number(view.lifeCycle.leftHome)} left home`],
+      ['Life events since founding', `${integer(view.lifeCycle.births)} born · ${integer(view.lifeCycle.deaths)} died · ${number(view.lifeCycle.cameOfAge)} came of age · ${number(view.lifeCycle.graduations)} graduated · ${number(view.lifeCycle.retirements)} retired · ${number(view.lifeCycle.leftHome)} left home`],
     );
-    return `<div class="dashboard-heading">Households &amp; People</div><div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>`;
+    const empty = !(view.households > 0);
+    return `<div class="dashboard-heading">Households &amp; People</div>${empty ? '<p class="dashboard-empty">No households yet.</p>' : ''}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
   }
 }
 
@@ -432,49 +455,80 @@ export function buildRealEstateFinanceView(input: RealEstateFinanceInput): RealE
   });
 }
 
+/**
+ * Builds the Real-estate & construction finance view-model from authoritative read-only
+ * summaries and snapshots only: the development finance book (summary, projects, lender
+ * exposure, crew use, posted construction debt), the mortgage and property-market books,
+ * the planning pipeline and the developer owners in the property ledger. None of those
+ * getters creates records on read, so collecting and rendering between ticks never
+ * changes the serialized core (asserted in presentation-contract tests).
+ */
+export function collectRealEstateFinance(core: SimulationCore): RealEstateFinanceView {
+  const tick = core.clock.tick;
+  return buildRealEstateFinanceView({
+    tick,
+    development: core.developmentFinance.summary(tick),
+    projects: core.developmentFinance.snapshot().projects,
+    lenderExposure: core.developmentFinance.lenderExposure(),
+    crewsInUseByContractor: core.developmentFinance.crewsInUse(tick),
+    constructionDebt: core.developmentFinance.outstandingCents() / 100,
+    mortgages: core.mortgages.summary(),
+    markets: core.propertyMarkets.summary(),
+    planning: core.planning.summary(tick),
+    developers: core.realEstate.snapshot().owners
+      .filter((owner) => owner.kind === 'developer')
+      .map((owner) => ({ cashCents: owner.cash, debtCents: owner.debt, constructionDebtCents: owner.constructionDebtCents })),
+  });
+}
+
 export class RealEstateFinancePanel {
   render(view: RealEstateFinanceView): string {
     const development = view.development;
-    const stages = development.byStage.filter((stage) => stage.count > 0).map((stage) => `${stage.count} ${stage.label.toLowerCase()}`).join(' · ');
+    const stages = development.byStage.filter((stage) => stage.count > 0).map((stage) => `${integer(stage.count)} ${stage.label.toLowerCase()}`).join(' · ');
     const rows: [string, string][] = [
-      ['Development projects', `${development.activeProjects} under way · ${development.admitted} admitted · ${development.completed} completed · ${development.cancelled} cancelled`],
+      ['Development projects', `${integer(development.activeProjects)} under way · ${integer(development.admitted)} admitted · ${integer(development.completed)} completed · ${integer(development.cancelled)} cancelled`],
       ['By build stage', stages || 'None under way'],
-      ['Construction finance', `${money(development.constructionLoans)} committed · ${money(development.constructionDebt)} drawn as construction debt · ${development.delayTicks} delay ticks`],
+      ['Construction finance', `${money(development.constructionLoans)} committed · ${money(development.constructionDebt)} drawn as construction debt · ${integer(development.delayTicks)} delay ticks`],
     ];
     for (const lender of view.lenders) {
       rows.push([`Lender — ${lender.label}`, `${money(lender.exposure)} of ${money(lender.limit)} limit (${pct(lender.share)})`]);
     }
     for (const contractor of view.contractors) {
-      rows.push([`Contractor — ${contractor.label}`, `${contractor.crewsInUse}/${contractor.capacity} crews (${pct(contractor.share)})`]);
+      rows.push([`Contractor — ${contractor.label}`, `${integer(contractor.crewsInUse)}/${integer(contractor.capacity)} crews (${pct(contractor.share)})`]);
     }
     rows.push(
-      ['Crew use', `${development.crewsInUse}/${development.crewCapacity} crews (${pct(development.crewShare)}) · boom threshold ${pct(development.boomThreshold)}${development.inBoom ? ' · construction boom' : ''} · costs +${Math.round(development.escalation * 100)}%`],
-      ['Projects stopped', `${development.deferredForContractors} waiting for contractors · ${development.refusedFinancing} refused by lenders · ${development.refusedEquity} short of equity`],
+      ['Crew use', `${integer(development.crewsInUse)}/${integer(development.crewCapacity)} crews (${pct(development.crewShare)}) · boom threshold ${pct(development.boomThreshold)}${development.inBoom ? ' · construction boom' : ''} · costs +${percentPoints(development.escalation)}`],
+      ['Projects stopped', `${integer(development.deferredForContractors)} waiting for contractors · ${integer(development.refusedFinancing)} refused by lenders · ${integer(development.refusedEquity)} short of equity`],
     );
     const mortgages = view.mortgages;
     const rejected = INCOME_BANDS.filter((band) => mortgages.rejectedApplications[band] > 0)
-      .map((band) => `${mortgages.rejectedApplications[band]} ${band}-income`)
+      .map((band) => `${integer(mortgages.rejectedApplications[band])} ${band}-income`)
       .join(' · ');
     rows.push(
-      ['Mortgages', `${mortgages.activeLoans} active · ${money(mortgages.outstanding)} owed · ${(mortgages.averageRate * 100).toFixed(2)}% average rate`],
-      ['Mortgage originations', `${mortgages.originated} loans · ${money(mortgages.originatedVolume)} lent · ${mortgages.cashPurchases} cash purchases`],
-      ['Mortgage repayment', `${money(mortgages.interestPaid)} interest paid · ${money(mortgages.principalRepaid)} principal repaid · ${mortgages.prepaid} prepaid`],
+      ['Mortgages', `${integer(mortgages.activeLoans)} active · ${money(mortgages.outstanding)} owed · ${percentFixed(mortgages.averageRate)} average rate`],
+      ['Mortgage originations', `${integer(mortgages.originated)} loans · ${money(mortgages.originatedVolume)} lent · ${integer(mortgages.cashPurchases)} cash purchases`],
+      ['Mortgage repayment', `${money(mortgages.interestPaid)} interest paid · ${money(mortgages.principalRepaid)} principal repaid · ${integer(mortgages.prepaid)} prepaid`],
       ['Loans turned down', rejected || 'None'],
     );
     const markets = view.markets;
     rows.push(
-      ['Price index', `${index(markets.priceIndex)} from ${markets.comparables} comparables · rents at ${Math.round(markets.averageRentPremium * 100)}% of appraisal`],
-      ['Rental market', `${markets.leasesSigned} leases signed · ${money(markets.rentCollected)} collected`],
-      ['Home sales', `${markets.homesSold} sold · ${money(markets.saleVolume)} volume`],
+      ['Price index', `${index(markets.priceIndex)} from ${integer(markets.comparables)} comparables · rents at ${percentPoints(markets.averageRentPremium)} of appraisal`],
+      ['Rental market', `${integer(markets.leasesSigned)} leases signed · ${money(markets.rentCollected)} collected`],
+      ['Home sales', `${integer(markets.homesSold)} sold · ${money(markets.saleVolume)} volume`],
     );
-    const planningStages = view.planning.byStage.filter((stage) => stage.count > 0).map((stage) => `${stage.count} ${stage.label.toLowerCase()}`).join(' · ');
+    const planningStages = view.planning.byStage.filter((stage) => stage.count > 0).map((stage) => `${integer(stage.count)} ${stage.label.toLowerCase()}`).join(' · ');
     rows.push(
-      ['Planning pipeline', `${view.planning.applications} open${planningStages ? ` · ${planningStages}` : ''}`],
-      ['Permits', `${view.planning.started} started building · ${view.planning.lapsed} lapsed · ${view.planning.variances} variances · ${view.planning.financingFailed} financing failures`],
+      ['Planning pipeline', `${integer(view.planning.applications)} open${planningStages ? ` · ${planningStages}` : ''}`],
+      ['Permits', `${integer(view.planning.started)} started building · ${integer(view.planning.lapsed)} lapsed · ${integer(view.planning.variances)} variances · ${integer(view.planning.financingFailed)} financing failures`],
       ['Developers (property ledger)', view.developers.count > 0
-        ? `${view.developers.count} registered · ${money(view.developers.cash)} cash · ${money(view.developers.debt)} debt · ${money(view.developers.constructionDebt)} construction debt`
+        ? `${integer(view.developers.count)} registered · ${money(view.developers.cash)} cash · ${money(view.developers.debt)} debt · ${money(view.developers.constructionDebt)} construction debt`
         : 'None registered'],
     );
-    return `<div class="dashboard-heading">Real estate &amp; construction finance</div><div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>`;
+    const empty = development.activeProjects === 0 && development.admitted === 0 && development.completed === 0
+      && development.constructionLoans === 0 && development.constructionDebt === 0
+      && view.developers.count === 0 && mortgages.activeLoans === 0 && mortgages.originated === 0
+      && markets.comparables === 0 && markets.leasesSigned === 0 && markets.homesSold === 0
+      && view.planning.applications === 0;
+    return `<div class="dashboard-heading">Real estate &amp; construction finance</div>${empty ? '<p class="dashboard-empty">No real-estate finance data yet.</p>' : ''}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
   }
 }

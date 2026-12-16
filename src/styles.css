@@ -831,6 +831,7 @@ kbd {
   color: var(--cream);
 }
 
+.dashboard-empty,
 .transit-ops-empty {
   margin: 0;
   font-size: 12px;

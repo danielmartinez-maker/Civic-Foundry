@@ -1,7 +1,7 @@
 import type { GameApp } from '../app/GameApp.ts';
 import { mapLandHousingOverlay, type LandHousingOverlayMode } from '../rendering/LandHousingOverlayLayer.ts';
 import { DevelopmentPolicyPanel } from './DevelopmentPolicyPanel.ts';
-import { LandHousingPanel, HouseholdsPeoplePanel, RealEstateFinancePanel, buildHouseholdsPeopleView, buildRealEstateFinanceView } from './LandHousingPanel.ts';
+import { LandHousingPanel, HouseholdsPeoplePanel, RealEstateFinancePanel, collectHouseholdsPeople, collectRealEstateFinance } from './LandHousingPanel.ts';
 
 const EXISTING_OVERLAY_SELECTORS = ['#overlay', '#service-overlay', '#transit-overlay', '#economy-overlay', '#urban-fabric-overlay'] as const;
 
@@ -92,26 +92,8 @@ export class LandHousingUiController {
       this.app.core.peopleSummary(),
     );
     const core = this.app.core;
-    const tick = core.clock.tick;
-    this.peoplePanel.innerHTML = this.peopleRenderer.render(buildHouseholdsPeopleView({
-      people: core.peopleSummary(),
-      cohorts: core.households.snapshot().cohorts,
-      unplacedResidents: core.housingChoiceSnapshot.unplacedResidents,
-    }));
-    this.financePanel.innerHTML = this.financeRenderer.render(buildRealEstateFinanceView({
-      tick,
-      development: core.developmentFinance.summary(tick),
-      projects: core.developmentFinance.snapshot().projects,
-      lenderExposure: core.developmentFinance.lenderExposure(),
-      crewsInUseByContractor: core.developmentFinance.crewsInUse(tick),
-      constructionDebt: core.developmentFinance.outstandingCents() / 100,
-      mortgages: core.mortgages.summary(),
-      markets: core.propertyMarkets.summary(),
-      planning: core.planning.summary(tick),
-      developers: core.realEstate.snapshot().owners
-        .filter((owner) => owner.kind === 'developer')
-        .map((owner) => ({ cashCents: owner.cash, debtCents: owner.debt, constructionDebtCents: owner.constructionDebtCents })),
-    }));
+    this.peoplePanel.innerHTML = this.peopleRenderer.render(collectHouseholdsPeople(core));
+    this.financePanel.innerHTML = this.financeRenderer.render(collectRealEstateFinance(core));
   }
 
   renderOverlay(): void {
