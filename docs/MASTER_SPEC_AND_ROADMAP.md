@@ -159,7 +159,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | INS-04 | AVAILABLE | - | - | - | - | regulators; competing objectives | - |
 | INS-05 | AVAILABLE | - | - | - | - | governance mandates; delegated budgets | - |
 | INS-06 | AVAILABLE | - | - | - | - | performance contracts; institutional failure and restructuring | - |
-| ANA-01 | AVAILABLE | - | - | - | - | Time series; causal traces | - |
+| ANA-01 | CLAIMED | 88103 | ChatGPT-GPT-6 | 2026-12-16T16:58:15.646Z | feature/ana-01-88103-hud-trends-provenance | Bounded HUD tick-series and source-trace read model; src/ui/Hud.ts, tests/economy-presentation.test.ts, docs/TESTING.md, docs/MASTER_SPEC_AND_ROADMAP.md; no authoritative state or save change | - |
 | ANA-02 | AVAILABLE | - | - | - | - | origin-destination matrices; fiscal forecasts | - |
 | ANA-03 | AVAILABLE | - | - | - | - | sensitivity analysis; project appraisal | - |
 | ANA-04 | AVAILABLE | - | - | - | - | distribution maps; comparison snapshots | - |
