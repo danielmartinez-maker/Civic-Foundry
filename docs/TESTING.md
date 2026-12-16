@@ -263,7 +263,8 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 
 - households follow housing every tick, and the panel and inspector show them;
 - Save V20 round-trips and continues identically;
-- V19 migration forms households from the placed residents.
+- V19 migration forms households from the placed residents;
+- the Phase 8 performance budget (F6): deterministic wrapper counters over 1,000 ticks — reconcile calls passing the identity skip, the cohort ceiling (≤ 7 per placement key, ≤ 42 per building) and the cohort/placement sort input sizes — with no wall-clock assertion (see the Phase 8 section of `tests/kernel-performance-evidence.md`).
 
 ## Save V19 and 7R redevelopment acceptance
 
