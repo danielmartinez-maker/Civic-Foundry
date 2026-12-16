@@ -118,7 +118,7 @@ Deterministic presentation scenes and interaction expectations. Visual checks re
 
 ### Performance
 
-Fixed deterministic scenarios that measure budgets separately from correctness assertions. Performance failures should not be disguised by weakening functional tests. The deterministic work-count budgets for 3R, 4R (the civic institution view cache) and 7R (the real-estate registry pass), with measured values and informational timing baselines, are recorded in `tests/kernel-performance-evidence.md`; none of them asserts wall-clock time.
+Fixed deterministic scenarios that measure budgets separately from correctness assertions. Performance failures should not be disguised by weakening functional tests. The deterministic work-count budgets for 3R, 4R (the civic institution view cache) and 7R (the real-estate registry pass), with measured values and informational timing baselines, are recorded in `tests/kernel-performance-evidence.md`; none of them asserts wall-clock time. The Phase 9.1 water-supply budget in the same file asserts exactly 1 road-component index build over 10 or 100 steady-state passes (2 after one road extension), with `snapshot()` between passes adding zero builds — per-pass cost is O(buildings + facilities) with no topology rebuilds.
 
 ### Architecture / repository policy
 
@@ -181,6 +181,18 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 `tests/smoke/urban_fabric_smoke.py` boots the compiled application and verifies the live authority/presentation/save boundary. The deterministic scenario builds a real road and residential district, establishes required utilities, advances live simulation, requires canonical cadastral/building state, exercises cadastre/zoning overlays and picking, serializes the public save API, verifies Save V9 identity, hydrates, and confirms canonical parcel/building IDs remain stable.
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
+
+## Save V26 and water supply (Phase 9.1)
+
+`tests/core-city-loop.test.ts`, `tests/save-v9.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover the water-supply slice:
+
+- characterization pins today's legacy behaviour before the refactor: pro-rata shortfall (`served + unserved === demand`, every ratio equals the legacy float ratio), an orphaned facility (road demolished) producing 0 at ratio 0, and a building with no adjacent road at ratio 0; the legacy `UtilitySystem.evaluate` is untouched and the frozen V7 oracle stays byte-identical (legacy twin-core test);
+- the pass conserves integer units exactly (`storageBefore + production = drawn + storageAfter + spilled` per facility and in total) in surplus (storage stays full, excess spilled), deficit (storage drains, then steady state at production per pass), multi-facility zones (drawn in facility-id order) and orphan freeze (storage unchanged); largest-remainder apportionment sums exactly to the zone total with each building at or below demand; snapshot/restore rejects unknown, duplicate and non-water facility ids, a missing record for a placed facility, fractional/negative/over-capacity storage and non-array input atomically, and snapshot/facilityView reads are pure (they neither seed nor prune storage; only the pass syncs);
+- live wiring: a deficit city drains storage below capacity and `utilitySnapshot.water` equals the freshest pass while the legacy twin keeps legacy ratios; two seeded live cores step to deep-equal saves; `waterSupplyFacilityAt` returns the view only at water cells; the `water-supply-consistent` invariant throws on each corrupt shape (unknown/duplicate/missing record, storage bounds, non-conserving totals, delivered above demand, delivery with no supplying zone) and passes on a stepped live core;
+- a captured transaction checkpoint restores storage and `utilitySnapshot` exactly, and the first post-restore pass conserves against the restored storage;
+- Save V26 round-trips drained storage exactly (re-serialization deep-equal) and continues identically for 400 ticks after save/load; a city with no water facility carries `waterSupply.facilities: []`; a V25 save migrates to full storage and continues byte-identically on a surplus city, and a V25-labelled payload still carrying a forged `waterSupply` (including fractional storage) is stripped and ignored, including a surplus city whose facility fronts two road components beside an unconnected building, which stays tick-identical to the uninterrupted run over 2,000 ticks; forged V26 payloads — unknown, duplicate or non-water facility, missing facility record, fractional/negative/over-capacity storage, non-array `facilities`, non-object entry, missing field, wrong game version — fail the load whole, leave a pre-existing core untouched, and the valid save still loads afterwards;
+- the facility Inspector shows storage/production/delivered/zone lines for water facilities only, with concrete numbers — and, before the first pass after placement or load, labels flows "pending next pass" instead of zero flow lines — and inspection mutates nothing (serialized core deep-equal before/after); a captured checkpoint that rolls roads back to lower revisions still rebuilds the water component index (monotonic revision keys) and delivers against the restored roads;
+- the deterministic performance budget (no wall-clock assertions) pins exactly 1 component-index build over 10 and over 100 steady passes, exactly 2 after one road extension, and zero builds added by `snapshot()` between passes, recorded in `tests/kernel-performance-evidence.md`.
 
 ## Save V25 and curb regulation
 
@@ -393,8 +405,8 @@ Four existing live tests now allow for planning time before construction:
 Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
-saveVersion: 25
-gameVersion: 0.25.0-curb-regulation
+saveVersion: 26
+gameVersion: 0.26.0-water-supply
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

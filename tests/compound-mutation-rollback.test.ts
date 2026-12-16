@@ -145,6 +145,47 @@ test('transaction checkpoint captures and restores signal timing exactly', () =>
   assert.deepEqual(core.signalTimingAt(7, 6), custom, 'changed timing rolls back to the captured timing');
 });
 
+function waterDeficitCore(): SimulationCore {
+  const core = new SimulationCore({ terrain: flatTerrain(48, 12), startingFunds: 500_000, seed: 23 });
+  assert.equal(core.buildRoad(Array.from({ length: 44 }, (_, i) => ({ x: i + 2, y: 6 })), 'local').ok, true);
+  assert.equal(core.paintZone(Array.from({ length: 40 }, (_, i) => ({ x: 3 + i, y: 5 })), 'residential').painted, 40);
+  assert.equal(core.placeUtility('water', 10, 7).ok, true);
+  const lots = core.lots.list().filter((lot) => lot.zone === 'residential');
+  assert.equal(lots.length, 40);
+  core.buildings.restore(lots.map((lot) => ({
+    id: `building:${lot.id}`, lotId: lot.id, x: lot.x, y: lot.y, zone: 'residential' as const,
+    definitionId: 'residential_cottage', status: 'occupied' as const,
+    constructionStartedTick: 0, completionTick: 0,
+  })));
+  return core;
+}
+
+test('transaction checkpoint captures and restores water storage and ratios exactly', () => {
+  const core = waterDeficitCore();
+  core.step(11);
+  const capturedWater = core.waterSupply.snapshot();
+  const capturedStorage = capturedWater.facilities[0]!.storageUnits;
+  assert.ok(capturedStorage < 150 && capturedStorage > 0, 'storage partly drained before capture');
+  const capturedUtilitySnapshot = structuredClone(core.utilitySnapshot);
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+
+  core.step(60);
+  assert.notDeepEqual(core.waterSupply.snapshot(), capturedWater, 'storage changed after capture');
+
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.deepEqual(core.waterSupply.snapshot(), capturedWater);
+  assert.deepEqual(core.utilitySnapshot, capturedUtilitySnapshot);
+
+  let pass = core.waterSupply.lastPass();
+  for (let i = 0; i < 20 && pass === null; i++) {
+    core.step(1);
+    pass = core.waterSupply.lastPass();
+  }
+  assert.ok(pass, 'water pass runs after rollback');
+  const row = pass.facilities[0]!;
+  assert.equal(capturedStorage + row.productionUnits, row.deliveredUnits + row.storageUnits + row.spilledUnits);
+});
+
 test('transaction checkpoint captures and restores curb regulation overrides exactly', () => {
   const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
   core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
@@ -167,6 +208,34 @@ test('transaction checkpoint captures and restores curb regulation overrides exa
   assert.deepEqual(core.setCurbRegulationAt(3, 6, 'permit'), { ok: true });
   restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
   assert.equal(core.curbRegulationOverrideAt(3, 6), 'metered', 'second restore rolls back again');
+});
+
+test('water component index rebuilds after rollback instead of serving a stale post-change index', () => {
+  const core = waterDeficitCore();
+  const stepToNextPass = (): void => {
+    const passes = core.waterSupply.diagnostics().passes;
+    for (let i = 0; i < 30 && core.waterSupply.diagnostics().passes === passes; i++) core.step(1);
+    assert.ok(core.waterSupply.diagnostics().passes > passes, 'a water pass ran');
+  };
+  stepToNextPass();
+  assert.ok((core.waterSupply.lastPass()?.deliveredUnits ?? 0) > 0, 'connected facility delivers');
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+  const buildsAtCapture = core.waterSupply.diagnostics().componentIndexBuilds;
+
+  // Orphan the facility by demolishing its only adjacent road cell, then
+  // let a pass observe the orphaned topology (one rebuild).
+  assert.ok(core.roads.remove(10, 6));
+  stepToNextPass();
+  assert.equal(core.waterSupply.lastPass()?.deliveredUnits, 0, 'orphaned facility delivers nothing');
+  assert.equal(core.waterSupply.diagnostics().componentIndexBuilds, buildsAtCapture + 1);
+
+  // Rollback restores the road cells but road/facility revisions only move
+  // forward (monotonic), so the cache key cannot alias the orphaned build:
+  // the next pass must rebuild and deliver again.
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  stepToNextPass();
+  assert.ok((core.waterSupply.lastPass()?.deliveredUnits ?? 0) > 0, 'restored road delivers again, no stale orphan index');
+  assert.equal(core.waterSupply.diagnostics().componentIndexBuilds, buildsAtCapture + 2);
 });
 
 function populatedCoreJustBeforeLifeCycleCadence(): SimulationCore {

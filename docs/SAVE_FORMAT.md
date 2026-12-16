@@ -1,11 +1,26 @@
-# Save Format — V25
+# Save Format — V26
 
 Current canonical persistence envelope:
 
-- `saveVersion: 25`
-- `gameVersion: "0.25.0-curb-regulation"`
+- `saveVersion: 26`
+- `gameVersion: "0.26.0-water-supply"`
 
-Save V25 is the curb-regulation format. It is the complete V24 envelope plus per-segment curb-regulation overrides inside the existing `transportation3R.parking` snapshot (no new top-level field); the version bump exists because that snapshot's shape changed. Save V24 remains the signal-timing format (below).
+Save V26 is the Phase 9.1 water-supply format. It is the complete V25 envelope plus a new top-level `waterSupply` field holding per-facility water storage levels. Save V25 remains the curb-regulation format (below).
+
+## Water supply V26 additions
+
+```ts
+waterSupply: {
+  facilities: Array<{
+    facilityId: string   // a placed `water` utility facility, sorted by facilityId
+    storageUnits: number // safe integer, 0..150 (storageCapacityPerFacility)
+  }>
+}
+```
+
+- **Ownership.** `WaterSupplySystem` (`src/simulation/utilities/UtilitySystem.ts`, live core only) owns the storage levels; `UtilitySystem` still owns facility existence and placement. The field is always emitted — `facilities: []` when no water facility is placed — unlike the omit-at-default fields below, because the envelope version itself changed.
+- **Validation.** Hydration validates the whole payload against the restored facility list before the candidate core is returned: `waterSupply` must be an object, `facilities` an array of records, every `facilityId` must name a placed **water** facility (unknown and non-water ids are corruption), ids must not repeat, the records must cover exactly the placed water facilities (a missing record is corruption, not a full-storage seed — only pre-V26 migration seeds full), and every `storageUnits` must be a safe integer within `0..150`. Fractional, negative or over-capacity values are rejected, never clamped. A forged payload fails the whole load and leaves nothing half-applied.
+- **Migration.** V25 and older saves carry no `waterSupply` (any such field on a pre-V26-labelled payload is stripped and ignored, mirroring the V25 curb-regulation rule); every placed water facility starts with full storage (150), so a migrated surplus city continues tick-identically to an uninterrupted run and a migrated deficit city gains one documented buffer discharge. Facilities placed or migrated start full; a facility whose road was demolished produces nothing and its storage freezes.
 
 ## Curb regulation overrides V25 additions
 
