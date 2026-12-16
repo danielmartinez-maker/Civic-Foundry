@@ -164,14 +164,24 @@ export class GameApp {
 
   private layoutHtml(): string {
     const toolGroups = TOOL_GROUP_ORDER.map((group) => {
-      const buttons = TOOLS.filter((tool) => tool[3] === group).map(([id, label, key, , glyph]) => `<button class="tool-tile" data-tool="${id}" data-group="${group}" data-testid="tool-${id}" aria-label="${label} (${key})" title="${label} (${key})">${icon(glyph)}<kbd>${key}</kbd></button>`).join('');
+      const buttons = TOOLS.filter((tool) => tool[3] === group).map(([id, label, key, , glyph, hint]) => {
+        const tooltip = `${label} (${key}). ${hint}`;
+        return `<button class="tool-tile" data-tool="${id}" data-group="${group}" data-testid="tool-${id}" aria-label="${escapeHtml(`${label} (${key})`)}" aria-describedby="tool-help-${id}" data-tooltip="${escapeHtml(tooltip)}">${icon(glyph)}<kbd>${key}</kbd><span id="tool-help-${id}" class="sr-only">${escapeHtml(hint)}</span></button>`;
+      }).join('');
       return `<div class="tool-group" data-group="${group}"><div class="tool-group-tiles">${buttons}</div><span class="tool-group-label">${TOOL_GROUP_LABELS[group]}</span></div>`;
     }).join('');
     const speedIcons = ['pause', 'play', 'fast', 'faster'];
-    const speedButtons = [0, 1, 2, 4].map((speed, index) => `<button class="speed-btn" data-speed="${speed}" data-testid="speed-${speed}" aria-label="${speed === 0 ? 'Pause' : `Speed ${speed}×`}" title="${speed === 0 ? 'Pause (Space)' : `Speed ${speed}×`}">${icon(speedIcons[index]!)}</button>`).join('');
+    const speedButtons = [0, 1, 2, 4].map((speed, index) => {
+      const label = speed === 0 ? 'Pause' : `Speed ${speed}×`;
+      const help = speed === 0 ? 'Pause the simulation. Space toggles playback when no control has focus.' : `Run the simulation at ${speed}× speed.`;
+      return `<button class="speed-btn" data-speed="${speed}" data-testid="speed-${speed}" aria-label="${label}" aria-describedby="speed-help-${speed}" data-tooltip="${escapeHtml(`${label}. ${help}`)}" data-tooltip-placement="below">${icon(speedIcons[index]!)}<span id="speed-help-${speed}" class="sr-only">${escapeHtml(help)}</span></button>`;
+    }).join('');
     const taxRows = (['residential', 'commercial', 'industrial'] as ZoneType[]).map((zone) => `<label class="tax-row" data-zone="${zone}"><span>${zone[0]!.toUpperCase()}${zone.slice(1)}</span><input data-tax="${zone}" type="number" min="0" max="25" step="0.5" value="10"><b>%</b></label>`).join('');
     const serviceBudgetRows = (['fire', 'police', 'healthcare', 'education', 'garbage'] as ServiceDepartment[]).map((department) => `<label class="tax-row"><span>${SERVICE_DEPARTMENT_LABELS[department]}</span><input data-service-budget="${department}" data-testid="budget-${department}" type="number" min="50" max="150" step="5" value="100"><b>%</b></label>`).join('');
-    const tabs = DOCK_TABS.map(([id, label]) => `<button class="rail-tab" data-dock-tab="${id}" data-testid="tab-${id}" aria-controls="dock-${id}" aria-expanded="false">${icon(id)}<span>${label}</span></button>`).join('');
+    const tabs = DOCK_TABS.map(([id, label]) => {
+      const help = `Open the ${label} panel. Activate again to close it.`;
+      return `<button class="rail-tab" data-dock-tab="${id}" data-testid="tab-${id}" aria-controls="dock-${id}" aria-expanded="false" aria-describedby="tab-help-${id}" data-tooltip="${escapeHtml(help)}" data-tooltip-placement="right">${icon(id)}<span>${label}</span><span id="tab-help-${id}" class="sr-only">${escapeHtml(help)}</span></button>`;
+    }).join('');
     const meter = (id: string, label: string, glyph: string) => `<div class="meter" data-meter="${id}" title="${label}">${icon(glyph)}<span class="meter-track"><span class="meter-fill"></span></span><strong data-hud="${id}">—</strong></div>`;
     return `<div class="game-shell">
       <header class="topbar">
@@ -187,7 +197,7 @@ export class GameApp {
           <div class="meters">${meter('power', 'Power supplied', 'power')}${meter('water', 'Water supplied', 'water')}${meter('garbage', 'Waste collected', 'service-recycling')}</div>
         </div>
         <div class="clock"><div class="speed-group" role="group" aria-label="Simulation speed">${speedButtons}</div><span class="tick-readout">Tick <strong data-hud="tick">0</strong></span></div>
-        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" title="${formatSaveTitle(serializeCore(this.core).saveVersion)}">${icon('save')}<span>Save</span></button><button class="plate-btn" data-action="load" data-testid="load" title="Load the last saved city">${icon('load')}<span>Load</span></button></div>
+        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="${escapeHtml(formatSaveTitle(serializeCore(this.core).saveVersion))}" data-tooltip-placement="below">${icon('save')}<span>Save</span><span id="save-help" class="sr-only">${escapeHtml(formatSaveTitle(serializeCore(this.core).saveVersion))}</span></button><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span><span id="load-help" class="sr-only">Load the last saved city.</span></button></div>
       </header>
       <main class="stage">
         <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
@@ -523,7 +533,9 @@ export class GameApp {
   }
 
   private keydown(event: KeyboardEvent): void {
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    // Focused controls own Space and letter keys; do not hijack their native actions.
+    if (event.target instanceof Element && event.target.closest('button, input, select, textarea, [contenteditable="true"], [role="textbox"]')) return;
     const key = event.key.toLowerCase();
     const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', '0': 'service-hospital', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', d: 'transit-bus-depot', y: 'transit-rail-yard', b: 'bulldoze', s: 'traffic-signal' };
     if (shortcut[key]) this.selectTool(shortcut[key]);
