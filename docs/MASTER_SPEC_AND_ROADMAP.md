@@ -57,7 +57,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | WLD-01 | AVAILABLE | - | - | - | - | Large regional maps; terrain sculpting | - |
 | WLD-02 | AVAILABLE | - | - | - | - | geological resources; realistic watersheds | - |
 | WLD-03 | AVAILABLE | - | - | - | - | coastal erosion; geographic import | - |
-| WLD-04 | CLAIMED | 18228 | ChatGPT-GPT-6 | 2026-12-16T16:47:04.299Z | feature/wld-04-18228-land-suitability | Read-only land-suitability classification and terrain-based feasibility gating; src/world/terrain/SoilModel.ts, src/world/foundation/WorldFoundation.ts, src/simulation/development/DevelopmentFeasibilitySystem.ts, tests/world-terrain.test.ts, tests/world-cost-integration.test.ts, docs/WLD04_LAND_SUITABILITY.md, roadmap; no persisted state/save version | - |
+| WLD-04 | REVIEW | 18228 | ChatGPT-GPT-6 | 2026-12-16T16:47:04.299Z | feature/wld-04-18228-land-suitability | Read-only land-suitability classification and terrain-based feasibility gating; src/world/terrain/SoilModel.ts, src/world/foundation/WorldFoundation.ts, src/simulation/development/DevelopmentFeasibilitySystem.ts, src/simulation/core/SimulationCoreBase.ts, tests/world-terrain.test.ts, tests/world-cost-integration.test.ts, docs/WLD04_LAND_SUITABILITY.md, roadmap; no persisted state/save version | Local Node 24: 14 focused passed; verify:fast 1220 passed, 0 failed, 1 skipped; 2026-12-16 |
 | URB-01 | AVAILABLE | - | - | - | - | Local topology reconciliation; automatic site assembly | - |
 | URB-02 | AVAILABLE | - | - | - | - | setback/FAR/height/parking controls; easements | - |
 | URB-03 | AVAILABLE | - | - | - | - | subdivision; land readjustment | - |

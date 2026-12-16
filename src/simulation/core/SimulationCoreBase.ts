@@ -9,9 +9,30 @@ import type {
   PhysicalDevelopmentFeasibilityResult,
 } from "../development/DevelopmentTypes.ts";
 import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
-import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSafeguards, type DisplacementCheck, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
-import { ECONOMY_CADENCE, REAL_ESTATE_RULES, TRAVEL_DEMAND_RULES, type OwnerKind } from "../../data/economy.ts";
-import { HOUSING_BAND_PROFILES, type HousingIncomeBand, type HousingTenure } from "../housing/HousingEconomics.ts";
+import {
+  DevelopmentFinanceBook,
+  MortgageBook,
+  PlanningPipeline,
+  RedevelopmentSafeguards,
+  type DisplacementCheck,
+  PropertyMarkets,
+  PropertyMarketSystem,
+  RealEstateRegistry,
+  residentialUnits,
+  type BuildingUnits,
+  type MarketBuildingInput,
+} from "../development/PropertyMarketSystem.ts";
+import {
+  ECONOMY_CADENCE,
+  REAL_ESTATE_RULES,
+  TRAVEL_DEMAND_RULES,
+  type OwnerKind,
+} from "../../data/economy.ts";
+import {
+  HOUSING_BAND_PROFILES,
+  type HousingIncomeBand,
+  type HousingTenure,
+} from "../housing/HousingEconomics.ts";
 import {
   HouseholdRegistry,
   bucketKeyForSeq,
@@ -23,7 +44,10 @@ import {
   type PersonReadModelDiagnostics,
   type PersonView,
 } from "../population/PopulationSystem.ts";
-import type { DevelopmentPolicyPatch, DevelopmentPolicyState } from "../development/DevelopmentPolicySystem.ts";
+import type {
+  DevelopmentPolicyPatch,
+  DevelopmentPolicyState,
+} from "../development/DevelopmentPolicySystem.ts";
 import type { HousingRelocationState } from "../housing/HousingRelocationSystem.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
 import { CadastralRuntimeMutationService } from "../land/CadastralRuntimeMutationService.ts";
@@ -44,7 +68,10 @@ import {
   getBuildingDefinition,
   type BuildingIntensity,
 } from "../../data/buildings.ts";
-import { BUILDING_TYPOLOGY_BY_ID, typologyForLegacyDefinition } from "../../data/buildingTypologies.ts";
+import {
+  BUILDING_TYPOLOGY_BY_ID,
+  typologyForLegacyDefinition,
+} from "../../data/buildingTypologies.ts";
 import type { Lot } from "../../world/lots/LotSystem.ts";
 import { WorldFoundation } from "../../world/foundation/WorldFoundation.ts";
 import { CadastralGraph } from "../../world/cadastre/CadastralGraph.ts";
@@ -60,6 +87,7 @@ import type { WorldGenerationConfig } from "../../world/generation/WorldGenerati
 import { resolveWorldGenerationConfig } from "../../world/generation/WorldGenerationConfig.ts";
 import type { ScenarioWorldDefinition } from "../../world/generation/ScenarioWorldDefinition.ts";
 import type { TerrainGrid } from "../../world/terrain/TerrainGrid.ts";
+import type { LandSuitabilityResult } from "../../world/terrain/SoilModel.ts";
 import type { RoadType } from "../../data/roads.ts";
 import type {
   DesignStormEvent,
@@ -86,7 +114,14 @@ import {
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
-import { WastewaterSystem, WaterSupplySystem, validateWastewater, validateWaterSupply, type WastewaterFacilityPassRow, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
+import {
+  WastewaterSystem,
+  WaterSupplySystem,
+  validateWastewater,
+  validateWaterSupply,
+  type WastewaterFacilityPassRow,
+  type WaterFacilityPassRow,
+} from "../utilities/UtilitySystem.ts";
 import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from "../../data/utilities.ts";
 import {
   CivicInstitutionSystem,
@@ -94,8 +129,16 @@ import {
   validateCivicInstitutions,
 } from "../services/ServiceFacilitySystem.ts";
 import type { ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
-import { buildTravelerSegments, deriveTravelDemand, type BuildingTravelDemand, type TripPurpose } from "../traffic/TripGenerationSystem.ts";
-import { MovementAwareIntersectionAdapter, type SignalTiming } from "../traffic/IntersectionSystem.ts";
+import {
+  buildTravelerSegments,
+  deriveTravelDemand,
+  type BuildingTravelDemand,
+  type TripPurpose,
+} from "../traffic/TripGenerationSystem.ts";
+import {
+  MovementAwareIntersectionAdapter,
+  type SignalTiming,
+} from "../traffic/IntersectionSystem.ts";
 import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
 import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
 import type { RouteResult } from "../traffic/PathfindingSystem.ts";
@@ -109,8 +152,16 @@ import {
   TransitFleetSystem,
   validateTransitConsistency,
 } from "../transit/TransitOperationsSystem.ts";
-import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem, validateEconomyAccounts } from "../economy/EconomyScheduler.ts";
-import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSystem.ts";
+import {
+  EntrepreneurshipSystem,
+  FirmAccountsSystem,
+  SupplierChoiceSystem,
+  validateEconomyAccounts,
+} from "../economy/EconomyScheduler.ts";
+import {
+  SkilledLaborMarket,
+  type ResidencePool,
+} from "../economy/LaborMarketSystem.ts";
 
 /**
  * 5R.2 traveler utility: income sets car ownership and how much money weighs
@@ -120,7 +171,8 @@ import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSy
  */
 export const TRAVELER_RULES = Object.freeze({
   carOwnership: TRAVEL_DEMAND_RULES.legacyCarOwnershipByBand,
-  moneyWeightTicksPerCurrency: TRAVEL_DEMAND_RULES.legacyMoneyWeightTicksPerCurrencyByBand,
+  moneyWeightTicksPerCurrency:
+    TRAVEL_DEMAND_RULES.legacyMoneyWeightTicksPerCurrencyByBand,
   reducedMobilityShare: TRAVEL_DEMAND_RULES.legacyReducedMobilityShare,
   fuelCostPerCell: 0.05,
   defaultIncomeMix: Object.freeze({ lower: 0.35, middle: 0.45, upper: 0.2 }),
@@ -141,7 +193,11 @@ export type TravelDemandSnapshot = Readonly<{
     carAvailableShare: number;
     reducedMobilityShare: number;
   }>[];
-  citywide: Readonly<{ people: number; carAvailableShare: number; reducedMobilityShare: number }>;
+  citywide: Readonly<{
+    people: number;
+    carAvailableShare: number;
+    reducedMobilityShare: number;
+  }>;
 }>;
 import {
   TRANSIT_DEPOT_DEFINITIONS,
@@ -192,6 +248,7 @@ function clampConstructionCostIndex(value: number): number {
 function installTerrainDevelopmentCosts(
   system: DevelopmentFeasibilitySystem,
   preparationMultiplierAt: (x: number, y: number) => number,
+  suitabilityAt: (x: number, y: number) => LandSuitabilityResult,
 ): void {
   const evaluateLot = system.evaluateLot.bind(system);
   system.evaluateLot = (lot, definitions, context) => {
@@ -200,12 +257,17 @@ function installTerrainDevelopmentCosts(
       throw new Error(
         `invalid development terrain cost multiplier at ${lot.x},${lot.y}`,
       );
-    return evaluateLot(lot, definitions, {
-      ...context,
-      constructionCostIndex: clampConstructionCostIndex(
-        context.constructionCostIndex * multiplier,
-      ),
-    });
+    return evaluateLot(
+      lot,
+      definitions,
+      {
+        ...context,
+        constructionCostIndex: clampConstructionCostIndex(
+          context.constructionCostIndex * multiplier,
+        ),
+      },
+      suitabilityAt(lot.x, lot.y),
+    );
   };
 }
 
@@ -304,7 +366,10 @@ export class SimulationCore extends LegacySimulationCore {
   readonly waterSupply: WaterSupplySystem;
   /** 9.2: per-facility wastewater pending queues and the conserved integer collection/treatment pass (live core only). */
   readonly wastewater: WastewaterSystem;
-  private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
+  private unitStockCache: {
+    tick: number;
+    units: readonly BuildingUnits[];
+  } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
 
@@ -384,7 +449,8 @@ export class SimulationCore extends LegacySimulationCore {
     this.services.setOperationsModel(this.civicInstitutions);
     this.serviceDispatch.setTriage(true);
     this.wasteCollection.setLogisticsPolicy({
-      deliver: (facilityId, cargo) => this.civicInstitutions.deliverWaste(facilityId, cargo),
+      deliver: (facilityId, cargo) =>
+        this.civicInstitutions.deliverWaste(facilityId, cargo),
       process: () => this.civicInstitutions.processWaste(),
       queued: () => this.civicInstitutions.queuedWaste(),
     });
@@ -392,7 +458,13 @@ export class SimulationCore extends LegacySimulationCore {
       sceneServiceTicks: (vehicle, jobId) => {
         const facility = this.services.getFacility(vehicle.facilityId);
         const job = this.serviceDispatch.getJob(jobId);
-        return facility && job ? this.civicInstitutions.sceneServiceTicks(facility, job.type, job.severity) : 10;
+        return facility && job
+          ? this.civicInstitutions.sceneServiceTicks(
+              facility,
+              job.type,
+              job.severity,
+            )
+          : 10;
       },
       recoveryTicks: (vehicle) => {
         const facility = this.services.getFacility(vehicle.facilityId);
@@ -421,7 +493,9 @@ export class SimulationCore extends LegacySimulationCore {
     );
     this.economyDomain.setSupplierPolicy(this.supplierChoice);
     this.economyDomain.setEntrepreneurshipPolicy(
-      new EntrepreneurshipSystem((firms, population, inputs) => this.skilledLabor.idleBySkill(firms, population, inputs)),
+      new EntrepreneurshipSystem((firms, population, inputs) =>
+        this.skilledLabor.idleBySkill(firms, population, inputs),
+      ),
     );
     // 7R.6 release-time settlement: the developer market notifies synchronously when a
     // commitment is released or cancelled, so its finance project is repaid and removed
@@ -429,9 +503,21 @@ export class SimulationCore extends LegacySimulationCore {
     // be taken — instead of lingering with frozen balances until the next pass. Award
     // ids settle in sorted order, so several releases in one tick are deterministic.
     this.developerMarket.onCommitmentsRemoved((awardIds) => {
-      for (const awardId of [...new Set(awardIds)].sort((a, b) => a.localeCompare(b)))
-        this.developmentFinance.settleProject(awardId, this.clock.tick, this.realEstate);
-      this.planning.reconcile(new Set(this.developerMarket.listCommitments().map((commitment) => commitment.awardId)));
+      for (const awardId of [...new Set(awardIds)].sort((a, b) =>
+        a.localeCompare(b),
+      ))
+        this.developmentFinance.settleProject(
+          awardId,
+          this.clock.tick,
+          this.realEstate,
+        );
+      this.planning.reconcile(
+        new Set(
+          this.developerMarket
+            .listCommitments()
+            .map((commitment) => commitment.awardId),
+        ),
+      );
     });
     this.world = world;
     this.parcelGeneration = new ParcelGenerationSystem();
@@ -456,10 +542,13 @@ export class SimulationCore extends LegacySimulationCore {
 
     const preparationMultiplierAt = (x: number, y: number): number =>
       this.world.preparationMultiplierAt(x, y);
+    const suitabilityAt = (x: number, y: number): LandSuitabilityResult =>
+      this.world.suitabilityAt(x, y);
     this.roads.setCostMultiplierProvider(preparationMultiplierAt);
     installTerrainDevelopmentCosts(
       this.developmentFeasibility,
       preparationMultiplierAt,
+      suitabilityAt,
     );
     const redevelopmentFeasibility = (
       this as unknown as {
@@ -469,6 +558,7 @@ export class SimulationCore extends LegacySimulationCore {
     installTerrainDevelopmentCosts(
       redevelopmentFeasibility,
       preparationMultiplierAt,
+      suitabilityAt,
     );
 
     if (generationRegistry)
@@ -585,7 +675,8 @@ export class SimulationCore extends LegacySimulationCore {
           tick,
           jobs: this.serviceDispatch.listJobs(),
           serviceIncidents: this.incidents.listIncidents(),
-          transportationIncidents: this.transportation3R.incidents.snapshot().incidents,
+          transportationIncidents:
+            this.transportation3R.incidents.snapshot().incidents,
           vehicles: this.serviceVehicles.listVehicles(),
         }),
     });
@@ -629,7 +720,9 @@ export class SimulationCore extends LegacySimulationCore {
     return result;
   }
 
-  override setDevelopmentPolicy(patch: DevelopmentPolicyPatch): DevelopmentPolicyState {
+  override setDevelopmentPolicy(
+    patch: DevelopmentPolicyPatch,
+  ): DevelopmentPolicyState {
     const result = super.setDevelopmentPolicy(patch);
     // The policy sync may re-place residents under the new tenure options;
     // households follow in the same call (see buildRoad). Checkpoint restore
@@ -639,7 +732,9 @@ export class SimulationCore extends LegacySimulationCore {
     return result;
   }
 
-  override restoreHousingState(state?: HousingRelocationState): HousingRelocationState {
+  override restoreHousingState(
+    state?: HousingRelocationState,
+  ): HousingRelocationState {
     const result = super.restoreHousingState(state);
     this.reconcileHouseholds();
     return result;
@@ -773,10 +868,14 @@ export class SimulationCore extends LegacySimulationCore {
             curbFrontageCells: frontageCells.length,
             // Player curb overrides for the segment each frontage cell lies on.
             curbFrontageRegulations: frontageCells.map((cell) =>
-              this.transportation3R.parking.curbRegulationOverride(`${cell.x},${cell.y}`),
+              this.transportation3R.parking.curbRegulationOverride(
+                `${cell.x},${cell.y}`,
+              ),
             ),
             // Retail (shop) typologies meter their curb at every intensity.
-            retail: typologyForLegacyDefinition(definition.id).primaryUse === "retail",
+            retail:
+              typologyForLegacyDefinition(definition.id).primaryUse ===
+              "retail",
           },
           this.transportation3R.parking.meterRateMultiplier,
         ),
@@ -844,9 +943,15 @@ export class SimulationCore extends LegacySimulationCore {
     regulation: CurbRegulation | null,
   ): { ok: boolean; reason?: string } {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
-    const result = this.transportation3R.setCurbRegulationAt(`n:${x},${y}`, regulation);
+    const result = this.transportation3R.setCurbRegulationAt(
+      `n:${x},${y}`,
+      regulation,
+    );
     if (result.ok)
-      this.transportation3R.parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+      this.transportation3R.parking.syncManaged(
+        MANAGED_PARKING_PREFIX,
+        this.parkingInventory(),
+      );
     return result;
   }
 
@@ -937,13 +1042,20 @@ export class SimulationCore extends LegacySimulationCore {
         .incidents.map((incident) => [incident.id, incident] as const),
     );
     const segmentIds = new Set(
-      this.transportation3R.networkSnapshot().segments.map((segment) => segment.id),
+      this.transportation3R
+        .networkSnapshot()
+        .segments.map((segment) => segment.id),
     );
     const cancelledJobIds: string[] = [];
     for (const job of this.serviceDispatch.listJobs()) {
       const target = job.roadwayTarget;
       if (!target) continue;
-      if (job.status === "returning" || job.status === "completed" || job.status === "failed") continue;
+      if (
+        job.status === "returning" ||
+        job.status === "completed" ||
+        job.status === "failed"
+      )
+        continue;
       const crash = crashesById.get(target.crashId);
       const roadwayGone =
         !crash ||
@@ -960,7 +1072,8 @@ export class SimulationCore extends LegacySimulationCore {
           this.intersections,
         );
       }
-      if (this.serviceDispatch.cancelJob(job.id, tick)) cancelledJobIds.push(job.id);
+      if (this.serviceDispatch.cancelJob(job.id, tick))
+        cancelledJobIds.push(job.id);
     }
     return cancelledJobIds;
   }
@@ -1000,19 +1113,24 @@ export class SimulationCore extends LegacySimulationCore {
    * the next tick, but a removal leaves stale carriageway keys that
    * hydration prunes without an epoch rebuild.
    */
-  private settleCrashResponsesAfterRoadChange(settleDynamicRouting = false): void {
+  private settleCrashResponsesAfterRoadChange(
+    settleDynamicRouting = false,
+  ): void {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
     const cancelledJobIds = this.reconcileCrashResponses();
     for (const jobId of [...cancelledJobIds].sort((a, b) => a.localeCompare(b)))
       this.incidents.resolveFailedJobIncident(jobId, this.clock.tick);
-    const failedOutboundJobIds = this.serviceVehicles.repairRoutesAfterRoadChange(
-      this.transportationGraph,
-      this.pathfinding,
-      (edge) => this.roadTravelTime(edge),
-      this.clock.tick,
-      this.intersections,
-    );
-    for (const jobId of [...failedOutboundJobIds].sort((a, b) => a.localeCompare(b))) {
+    const failedOutboundJobIds =
+      this.serviceVehicles.repairRoutesAfterRoadChange(
+        this.transportationGraph,
+        this.pathfinding,
+        (edge) => this.roadTravelTime(edge),
+        this.clock.tick,
+        this.intersections,
+      );
+    for (const jobId of [...failedOutboundJobIds].sort((a, b) =>
+      a.localeCompare(b),
+    )) {
       const job = this.serviceDispatch.getJob(jobId);
       if (!job) continue;
       if (job.roadwayTarget) {
@@ -1081,7 +1199,8 @@ export class SimulationCore extends LegacySimulationCore {
     y: number,
   ): { ok: boolean; cost: number; reason?: string; id?: string } {
     const definition = TRANSIT_DEPOT_DEFINITIONS[type];
-    if (!definition) return { ok: false, cost: 0, reason: "unknown depot type" };
+    if (!definition)
+      return { ok: false, cost: 0, reason: "unknown depot type" };
     const cost = definition.constructionCost;
     if (!this.terrain.isBuildable(x, y))
       return { ok: false, cost, reason: "unbuildable terrain" };
@@ -1142,19 +1261,36 @@ export class SimulationCore extends LegacySimulationCore {
    * arrived event from a failed job must neither shorten a crash nor admit
    * a patient for a call that never serviced the scene.
    */
-  protected override afterServiceVehicleEvents(events: readonly ServiceVehicleEvent[]): void {
+  protected override afterServiceVehicleEvents(
+    events: readonly ServiceVehicleEvent[],
+  ): void {
     for (const event of events) {
       const job = this.serviceDispatch.getJob(event.jobId);
       if (!job) continue;
-      if (event.type === "arrived" && job.status === "servicing" && job.roadwayTarget) {
+      if (
+        event.type === "arrived" &&
+        job.status === "servicing" &&
+        job.roadwayTarget
+      ) {
         // 3R.7: the responder is on the crash roadway. Clearing the scene
         // takes the same scene-service time the vehicle system just started,
         // so the crash disruption ends at arrival plus that time (never
         // later than its unstopped duration).
         const vehicle = this.serviceVehicles.getVehicle(event.vehicleId);
-        const facility = vehicle ? this.services.getFacility(vehicle.facilityId) : undefined;
+        const facility = vehicle
+          ? this.services.getFacility(vehicle.facilityId)
+          : undefined;
         const sceneTicks = facility
-          ? Math.max(1, Math.round(this.civicInstitutions.sceneServiceTicks(facility, job.type, job.severity)))
+          ? Math.max(
+              1,
+              Math.round(
+                this.civicInstitutions.sceneServiceTicks(
+                  facility,
+                  job.type,
+                  job.severity,
+                ),
+              ),
+            )
           : 10;
         this.transportation3R.incidents.shortenIncident(
           job.roadwayTarget.crashId,
@@ -1165,18 +1301,31 @@ export class SimulationCore extends LegacySimulationCore {
       if (job.status !== "completed") continue;
       if (job.type !== "medical_response") continue;
       const vehicle = this.serviceVehicles.getVehicle(event.vehicleId);
-      if (vehicle) this.civicInstitutions.admitAmbulancePatient(vehicle.facilityId, this.clock.tick, job.severity);
+      if (vehicle)
+        this.civicInstitutions.admitAmbulancePatient(
+          vehicle.facilityId,
+          this.clock.tick,
+          job.severity,
+        );
     }
   }
 
   protected override healthcareOutcomeScore(): number {
-    return super.healthcareOutcomeScore() * this.civicInstitutions.healthcareOutcomeFactor();
+    return (
+      super.healthcareOutcomeScore() *
+      this.civicInstitutions.healthcareOutcomeFactor()
+    );
   }
 
-  protected override schoolQualityModel(): (schoolId: string, enrolled: number) => number {
+  protected override schoolQualityModel(): (
+    schoolId: string,
+    enrolled: number,
+  ) => number {
     return (schoolId, enrolled) => {
       const school = this.services.getFacility(schoolId);
-      return school ? this.civicInstitutions.schoolQuality(school, enrolled) : 1;
+      return school
+        ? this.civicInstitutions.schoolQuality(school, enrolled)
+        : 1;
     };
   }
 
@@ -1225,11 +1374,15 @@ export class SimulationCore extends LegacySimulationCore {
     trip: MobilityPersonTrip,
   ): readonly TravelerSegment[] {
     const demand = this.cachedTravelDemand().map.get(trip.originBuildingId);
-    return buildTravelerSegments(demand, this.originIncomeMix(trip.originBuildingId));
+    return buildTravelerSegments(
+      demand,
+      this.originIncomeMix(trip.originBuildingId),
+    );
   }
 
   /** Phase 8: household-derived per-home demand for trip generation; none before anyone is housed. */
-  protected override tripTravelDemand(): ReadonlyMap<string, BuildingTravelDemand> | undefined {
+  protected override tripTravelDemand():
+    ReadonlyMap<string, BuildingTravelDemand> | undefined {
     const { map } = this.cachedTravelDemand();
     return map.size > 0 ? map : undefined;
   }
@@ -1262,23 +1415,54 @@ export class SimulationCore extends LegacySimulationCore {
     snapshot: TravelDemandSnapshot;
   } | null = null;
 
-  private cachedTravelDemand(): { map: ReadonlyMap<string, BuildingTravelDemand>; snapshot: TravelDemandSnapshot } {
+  private cachedTravelDemand(): {
+    map: ReadonlyMap<string, BuildingTravelDemand>;
+    snapshot: TravelDemandSnapshot;
+  } {
     const allocations = this.housingRelocation.allocationsView();
     const revision = this.households.revision();
     const cache = this.travelDemandCache;
-    if (cache && cache.allocations === allocations && cache.revision === revision) return cache;
+    if (
+      cache &&
+      cache.allocations === allocations &&
+      cache.revision === revision
+    )
+      return cache;
     const map = deriveTravelDemand(this.households.snapshot().cohorts);
-    const buildings: { buildingId: string; people: number; commuteMultiplier: number; shoppingMultiplier: number; carAvailableShare: number; reducedMobilityShare: number }[] = [];
+    const buildings: {
+      buildingId: string;
+      people: number;
+      commuteMultiplier: number;
+      shoppingMultiplier: number;
+      carAvailableShare: number;
+      reducedMobilityShare: number;
+    }[] = [];
     let cityPeople = 0;
     let cityCar = 0;
     let cityReduced = 0;
     for (const [buildingId, demand] of map) {
-      const reducedMobilityShare = demand.cohorts.reduce((sum, cohort) => sum + cohort.people * cohort.reducedMobilityShare, 0) / demand.people;
-      const carAvailableShare = demand.cohorts.reduce(
-        (sum, cohort) => sum + cohort.people * ((1 - cohort.reducedMobilityShare) * cohort.carOwnership + cohort.reducedMobilityShare),
-        0,
-      ) / demand.people;
-      buildings.push({ buildingId, people: demand.people, commuteMultiplier: demand.commuteMultiplier, shoppingMultiplier: demand.shoppingMultiplier, carAvailableShare, reducedMobilityShare });
+      const reducedMobilityShare =
+        demand.cohorts.reduce(
+          (sum, cohort) => sum + cohort.people * cohort.reducedMobilityShare,
+          0,
+        ) / demand.people;
+      const carAvailableShare =
+        demand.cohorts.reduce(
+          (sum, cohort) =>
+            sum +
+            cohort.people *
+              ((1 - cohort.reducedMobilityShare) * cohort.carOwnership +
+                cohort.reducedMobilityShare),
+          0,
+        ) / demand.people;
+      buildings.push({
+        buildingId,
+        people: demand.people,
+        commuteMultiplier: demand.commuteMultiplier,
+        shoppingMultiplier: demand.shoppingMultiplier,
+        carAvailableShare,
+        reducedMobilityShare,
+      });
       cityPeople += demand.people;
       cityCar += demand.people * carAvailableShare;
       cityReduced += demand.people * reducedMobilityShare;
@@ -1300,16 +1484,23 @@ export class SimulationCore extends LegacySimulationCore {
    * occupancy state. Derived from housing allocations and tenure economics, cached per tick.
    */
   residentialUnitStock(): readonly BuildingUnits[] {
-    if (this.unitStockCache?.tick === this.clock.tick) return this.unitStockCache.units;
+    if (this.unitStockCache?.tick === this.clock.tick)
+      return this.unitStockCache.units;
     const tenure = this.housingTenureSnapshot.byBuilding;
     const relocation = this.housingRelocationSnapshot.byBuilding;
     const units: BuildingUnits[] = [];
-    for (const building of this.buildings.list().filter((item) => item.zone === "residential").sort((a, b) => a.id.localeCompare(b.id))) {
+    for (const building of this.buildings
+      .list()
+      .filter((item) => item.zone === "residential")
+      .sort((a, b) => a.id.localeCompare(b.id))) {
       const definition = definitionForBuilding(building);
       const canonical = this.buildings.getV2At(building.x, building.y);
       const economics = tenure[building.id];
       const housed = relocation[building.id];
-      const canonicalAvailable = !canonical || canonical.status === "occupied" || canonical.status === "vacant";
+      const canonicalAvailable =
+        !canonical ||
+        canonical.status === "occupied" ||
+        canonical.status === "vacant";
       units.push(
         residentialUnits({
           buildingId: building.id,
@@ -1317,14 +1508,20 @@ export class SimulationCore extends LegacySimulationCore {
           capacity: definition.residentCapacity,
           ownerResidents: housed?.ownerResidents ?? 0,
           renterResidents: housed?.renterResidents ?? 0,
-          rentalShare: economics && economics.totalCapacity > 0 ? economics.rentalCapacity / economics.totalCapacity : 1,
+          rentalShare:
+            economics && economics.totalCapacity > 0
+              ? economics.rentalCapacity / economics.totalCapacity
+              : 1,
           available: building.status === "occupied" && canonicalAvailable,
           marketable: economics !== undefined,
           condition: canonical?.lifecycle.condition ?? 100,
         }),
       );
     }
-    this.unitStockCache = { tick: this.clock.tick, units: Object.freeze(units) };
+    this.unitStockCache = {
+      tick: this.clock.tick,
+      units: Object.freeze(units),
+    };
     return this.unitStockCache.units;
   }
 
@@ -1340,48 +1537,101 @@ export class SimulationCore extends LegacySimulationCore {
    */
   classifyOwner(ownerId: string): OwnerKind {
     if (this.developerMarket.getDeveloperState(ownerId)) return "developer";
-    if (ownerId === "city" || ownerId.startsWith("city:") || ownerId.startsWith("municipal") || ownerId.startsWith("government:")) return "government";
+    if (
+      ownerId === "city" ||
+      ownerId.startsWith("city:") ||
+      ownerId.startsWith("municipal") ||
+      ownerId.startsWith("government:")
+    )
+      return "government";
     if (ownerId.startsWith("firm:")) return "firm";
     if (ownerId.startsWith("landlord:")) return "landlord";
-    if (ownerId.startsWith("investor:") || ownerId.startsWith("institutional:")) return "institutional";
+    if (ownerId.startsWith("investor:") || ownerId.startsWith("institutional:"))
+      return "institutional";
     if (ownerId.startsWith("developer:")) return "developer";
     if (ownerId.startsWith("household:")) return "household";
-    if (!ownerId.startsWith("owner:")) throw new Error(`unrecognized property owner id: ${ownerId}`);
+    if (!ownerId.startsWith("owner:"))
+      throw new Error(`unrecognized property owner id: ${ownerId}`);
     const parcelId = ownerId.slice("owner:".length);
-    const canonical = this.buildings.listV2().find((item) => item.parcelIds.includes(parcelId));
+    const canonical = this.buildings
+      .listV2()
+      .find((item) => item.parcelIds.includes(parcelId));
     const building = canonical
-      ? this.buildings.list().find((item) => this.buildings.getV2At(item.x, item.y)?.id === canonical.id)
+      ? this.buildings
+          .list()
+          .find(
+            (item) =>
+              this.buildings.getV2At(item.x, item.y)?.id === canonical.id,
+          )
       : undefined;
     if (!building) return "household";
-    if (building.zone === "commercial" || building.zone === "industrial") return "firm";
-    const stock = this.residentialUnitStock().find((item) => item.buildingId === building.id);
+    if (building.zone === "commercial" || building.zone === "industrial")
+      return "firm";
+    const stock = this.residentialUnitStock().find(
+      (item) => item.buildingId === building.id,
+    );
     if (!stock) return "household";
     const owned = stock.states.owner_occupied + stock.states.listed_for_sale;
     const rented = stock.states.rented + stock.states.listed_for_rent;
     if (owned >= rented) return "household";
-    return stock.units >= REAL_ESTATE_RULES.institutionalUnits ? "institutional" : "landlord";
+    return stock.units >= REAL_ESTATE_RULES.institutionalUnits
+      ? "institutional"
+      : "landlord";
   }
 
   /** Registers every current holder and posts committed property transfers to the ledger. */
   advanceRealEstate(): void {
-    for (const holding of [...this.propertyMarket.snapshot().holdings].sort((a, b) => a.parcelId.localeCompare(b.parcelId)))
-      if (this.realEstate.kindOf(holding.ownerId) === undefined) this.realEstate.registerOwner(holding.ownerId, this.classifyOwner(holding.ownerId));
-    this.realEstate.postTransactions(this.propertyMarket.listTransactions(), (ownerId) => this.classifyOwner(ownerId));
-    const liveAwards = new Set(this.developerMarket.listCommitments().map((commitment) => commitment.awardId));
-    this.developmentFinance.advance(this.clock.tick, this.realEstate, liveAwards);
+    for (const holding of [...this.propertyMarket.snapshot().holdings].sort(
+      (a, b) => a.parcelId.localeCompare(b.parcelId),
+    ))
+      if (this.realEstate.kindOf(holding.ownerId) === undefined)
+        this.realEstate.registerOwner(
+          holding.ownerId,
+          this.classifyOwner(holding.ownerId),
+        );
+    this.realEstate.postTransactions(
+      this.propertyMarket.listTransactions(),
+      (ownerId) => this.classifyOwner(ownerId),
+    );
+    const liveAwards = new Set(
+      this.developerMarket
+        .listCommitments()
+        .map((commitment) => commitment.awardId),
+    );
+    this.developmentFinance.advance(
+      this.clock.tick,
+      this.realEstate,
+      liveAwards,
+    );
     // Safety net only: commitments settle their projects at release time (see the
     // commitments-removed listener in the constructor), so this sweep finds nothing.
-    this.developmentFinance.reconcile(liveAwards, this.clock.tick, this.realEstate);
+    this.developmentFinance.reconcile(
+      liveAwards,
+      this.clock.tick,
+      this.realEstate,
+    );
     this.planning.reconcile(liveAwards);
     this.planning.sweep(this.clock.tick);
-    const sales = this.propertyMarkets.clear(this.marketBuildingInputs(), this.clock.tick, this.realEstate);
+    const sales = this.propertyMarkets.clear(
+      this.marketBuildingInputs(),
+      this.clock.tick,
+      this.realEstate,
+    );
     const bands = this.housingRelocationSnapshot.byBand;
     this.mortgages.cycle({
       tick: this.clock.tick,
       marketRate: this.housingTenureSnapshot.marketInterestRate,
       sales,
-      ownedHomes: new Map(this.residentialUnitStock().map((stock) => [stock.buildingId, stock.states.owner_occupied] as const)),
-      buyerMix: { lower: bands.lower?.ownerResidents ?? 0, middle: bands.middle?.ownerResidents ?? 0, upper: bands.upper?.ownerResidents ?? 0 },
+      ownedHomes: new Map(
+        this.residentialUnitStock().map(
+          (stock) => [stock.buildingId, stock.states.owner_occupied] as const,
+        ),
+      ),
+      buyerMix: {
+        lower: bands.lower?.ownerResidents ?? 0,
+        middle: bands.middle?.ownerResidents ?? 0,
+        upper: bands.upper?.ownerResidents ?? 0,
+      },
       ledger: this.realEstate,
     });
   }
@@ -1401,7 +1651,10 @@ export class SimulationCore extends LegacySimulationCore {
   advanceWaterSupply(tick: number): void {
     const occupied = this.buildings.occupied();
     const pass = this.waterSupply.advance(tick, occupied);
-    const demand = occupied.reduce((sum, building) => sum + definitionForBuilding(building).waterDemand, 0);
+    const demand = occupied.reduce(
+      (sum, building) => sum + definitionForBuilding(building).waterDemand,
+      0,
+    );
     const served = pass.deliveredUnits;
     const perBuilding: Record<string, { power: number; water: number }> = {};
     for (const building of occupied) {
@@ -1425,7 +1678,9 @@ export class SimulationCore extends LegacySimulationCore {
 
   /** 9.1: read-only water state for the facility at a cell, or null when none. */
   waterSupplyFacilityAt(x: number, y: number): WaterFacilityPassRow | null {
-    const facility = this.utilities.listFacilities().find((candidate) => candidate.x === x && candidate.y === y);
+    const facility = this.utilities
+      .listFacilities()
+      .find((candidate) => candidate.x === x && candidate.y === y);
     if (!facility || facility.type !== "water") return null;
     return this.waterSupply.facilityView(facility.id);
   }
@@ -1440,12 +1695,18 @@ export class SimulationCore extends LegacySimulationCore {
    * wastewater system throws on any stale (mismatched-tick) pass.
    */
   advanceWastewater(tick: number): void {
-    this.wastewater.advance(tick, this.buildings.occupied(), this.waterSupply.lastPass());
+    this.wastewater.advance(
+      tick,
+      this.buildings.occupied(),
+      this.waterSupply.lastPass(),
+    );
   }
 
   /** 9.2: read-only wastewater state for the facility at a cell, or null when none. */
   wastewaterFacilityAt(x: number, y: number): WastewaterFacilityPassRow | null {
-    const facility = this.utilities.listFacilities().find((candidate) => candidate.x === x && candidate.y === y);
+    const facility = this.utilities
+      .listFacilities()
+      .find((candidate) => candidate.x === x && candidate.y === y);
     if (!facility || facility.type !== "water") return null;
     return this.wastewater.facilityView(facility.id);
   }
@@ -1464,7 +1725,9 @@ export class SimulationCore extends LegacySimulationCore {
       housingCost: (buildingId, kind) => {
         const economics = tenure[buildingId];
         if (!economics) return 0;
-        return kind === "renter" ? this.postedAskingRent(buildingId, economics.askingRent) : economics.monthlyOwnerCost;
+        return kind === "renter"
+          ? this.postedAskingRent(buildingId, economics.askingRent)
+          : economics.monthlyOwnerCost;
       },
     });
   }
@@ -1475,11 +1738,28 @@ export class SimulationCore extends LegacySimulationCore {
    */
   advanceLifeCycle(): void {
     const assigned = new Map<string, number>();
-    for (const item of this.housingRelocation.allocationsView()) assigned.set(`${item.buildingId}|${item.tenure}`, (assigned.get(`${item.buildingId}|${item.tenure}`) ?? 0) + item.residents);
-    const capacity = new Map(this.housingTenureSnapshot.options.map((option) => [`${option.buildingId}|${option.tenure}`, option.capacity] as const));
-    const changes = this.households.lifeCycleMonth(this.clock.tick, (buildingId, tenure) => (capacity.get(`${buildingId}|${tenure}`) ?? 0) - (assigned.get(`${buildingId}|${tenure}`) ?? 0));
+    for (const item of this.housingRelocation.allocationsView())
+      assigned.set(
+        `${item.buildingId}|${item.tenure}`,
+        (assigned.get(`${item.buildingId}|${item.tenure}`) ?? 0) +
+          item.residents,
+      );
+    const capacity = new Map(
+      this.housingTenureSnapshot.options.map(
+        (option) =>
+          [`${option.buildingId}|${option.tenure}`, option.capacity] as const,
+      ),
+    );
+    const changes = this.households.lifeCycleMonth(
+      this.clock.tick,
+      (buildingId, tenure) =>
+        (capacity.get(`${buildingId}|${tenure}`) ?? 0) -
+        (assigned.get(`${buildingId}|${tenure}`) ?? 0),
+    );
     if (changes.length === 0) return;
-    const net = Math.round(changes.reduce((sum, change) => sum + change.residents, 0));
+    const net = Math.round(
+      changes.reduce((sum, change) => sum + change.residents, 0),
+    );
     this.housingRelocation.adjustResidents(changes);
     this.population.restore(Math.max(0, this.population.population + net));
     this.households.reconcile(this.housingRelocation.allocationsView());
@@ -1487,7 +1767,13 @@ export class SimulationCore extends LegacySimulationCore {
 
   /** 8.1: the city's people, derived from household membership. */
   peopleSummary() {
-    return { ...this.households.summary(this.employmentRate(), TRAVELER_RULES.carOwnership), lifeCycle: this.households.lifeCycleTotals() };
+    return {
+      ...this.households.summary(
+        this.employmentRate(),
+        TRAVELER_RULES.carOwnership,
+      ),
+      lifeCycle: this.households.lifeCycleTotals(),
+    };
   }
 
   /** Phase 8: household-derived travel demand per home and citywide; cached until the registry changes. */
@@ -1518,7 +1804,8 @@ export class SimulationCore extends LegacySimulationCore {
     if (memo.unplaced) return memo.unplaced;
     const all: PersonView[] = [];
     for (const bucket of cache.plan.buckets) {
-      if (bucket.kind === 'unplaced' && bucket.integerPeople > 0) all.push(...this.personBucketViews(bucket.key));
+      if (bucket.kind === "unplaced" && bucket.integerPeople > 0)
+        all.push(...this.personBucketViews(bucket.key));
     }
     memo.unplaced = Object.freeze(all);
     return memo.unplaced;
@@ -1541,7 +1828,8 @@ export class SimulationCore extends LegacySimulationCore {
     const plan = this.ensurePersonPlan().plan;
     const persons: PersonView[] = [];
     for (const bucket of plan.buckets) {
-      if (bucket.integerPeople > 0) persons.push(...this.personBucketViews(bucket.key));
+      if (bucket.integerPeople > 0)
+        persons.push(...this.personBucketViews(bucket.key));
     }
     const grouped = new Map<string, PersonView[]>();
     for (const person of persons) {
@@ -1551,9 +1839,15 @@ export class SimulationCore extends LegacySimulationCore {
       grouped.set(person.homeBuildingId, list);
     }
     const byBuilding = new Map<string, readonly PersonView[]>(
-      [...grouped.entries()].map(([buildingId, list]) => [buildingId, Object.freeze(list)] as const),
+      [...grouped.entries()].map(
+        ([buildingId, list]) => [buildingId, Object.freeze(list)] as const,
+      ),
     );
-    return Object.freeze({ persons: Object.freeze(persons), byBuilding, diagnostics: this.personDiagnostics() });
+    return Object.freeze({
+      persons: Object.freeze(persons),
+      byBuilding,
+      diagnostics: this.personDiagnostics(),
+    });
   }
 
   /**
@@ -1595,7 +1889,12 @@ export class SimulationCore extends LegacySimulationCore {
     const allocations = this.housingRelocation.allocationsView();
     const revision = this.households.revision();
     const cache = this.personPlanCache;
-    if (cache && cache.allocations === allocations && cache.revision === revision) return cache;
+    if (
+      cache &&
+      cache.allocations === allocations &&
+      cache.revision === revision
+    )
+      return cache;
     const cohorts = this.households.snapshot().cohorts;
     const unplaced = this.housingRelocation.snapshotState().unplaced;
     // Pre-sync cores (housing not yet initialized, e.g. a hand-restored fixture before
@@ -1603,7 +1902,8 @@ export class SimulationCore extends LegacySimulationCore {
     // read is an empty plan, rebuilt for real once housing syncs (the placements
     // identity and revision both change then). Inconsistent non-empty inputs still
     // throw from planPersons.
-    const preSync = allocations.length === 0 && unplaced.length === 0 && cohorts.length === 0;
+    const preSync =
+      allocations.length === 0 && unplaced.length === 0 && cohorts.length === 0;
     const plan = preSync
       ? planPersons([], [], [], 0)
       : planPersons(cohorts, allocations, unplaced, this.population.population);
@@ -1613,7 +1913,9 @@ export class SimulationCore extends LegacySimulationCore {
     return this.personPlanCache;
   }
 
-  private ensurePersonWindow(bucketKey: string): readonly PersonInternalRecord[] {
+  private ensurePersonWindow(
+    bucketKey: string,
+  ): readonly PersonInternalRecord[] {
     const cache = this.ensurePersonPlan();
     const existing = cache.windows.get(bucketKey);
     if (existing) return existing;
@@ -1623,15 +1925,19 @@ export class SimulationCore extends LegacySimulationCore {
       tick: this.clock.tick,
       employmentRate: this.employmentRate(),
     });
-    const records = Object.freeze(views.map((view) => Object.freeze({
-      seq: view.seq,
-      householdId: view.householdId,
-      householdType: view.householdType,
-      band: view.band,
-      tenure: view.tenure,
-      homeBuildingId: view.homeBuildingId,
-      birthTick: view.birthTick,
-    })));
+    const records = Object.freeze(
+      views.map((view) =>
+        Object.freeze({
+          seq: view.seq,
+          householdId: view.householdId,
+          householdType: view.householdType,
+          band: view.band,
+          tenure: view.tenure,
+          homeBuildingId: view.homeBuildingId,
+          birthTick: view.birthTick,
+        }),
+      ),
+    );
     cache.windows.set(bucketKey, records);
     if (bucket.integerPeople > 0) {
       this.personBuildingsMaterialised++;
@@ -1651,7 +1957,8 @@ export class SimulationCore extends LegacySimulationCore {
     const tick = this.clock.tick;
     const rateQuantum = Math.round(this.employmentRate() * 10_000);
     const memo = this.personViewMemo;
-    if (memo && memo.tick === tick && memo.rateQuantum === rateQuantum) return memo;
+    if (memo && memo.tick === tick && memo.rateQuantum === rateQuantum)
+      return memo;
     const fresh = {
       tick,
       rateQuantum,
@@ -1669,7 +1976,16 @@ export class SimulationCore extends LegacySimulationCore {
     const existing = memo.byBucket.get(bucketKey);
     if (existing) return existing;
     const records = this.ensurePersonWindow(bucketKey);
-    const views = Object.freeze(records.map((record) => buildPersonView(record, this.seed, this.clock.tick, this.employmentRate())));
+    const views = Object.freeze(
+      records.map((record) =>
+        buildPersonView(
+          record,
+          this.seed,
+          this.clock.tick,
+          this.employmentRate(),
+        ),
+      ),
+    );
     memo.byBucket.set(bucketKey, views);
     for (const view of views) memo.bySeq.set(view.seq, view);
     return views;
@@ -1680,7 +1996,9 @@ export class SimulationCore extends LegacySimulationCore {
     const memo = this.personViewsMemo();
     const existing = memo.byBuilding.get(buildingId);
     if (existing) return existing;
-    const buckets = cache.plan.buckets.filter((bucket) => bucket.kind === 'housed' && bucket.buildingId === buildingId);
+    const buckets = cache.plan.buckets.filter(
+      (bucket) => bucket.kind === "housed" && bucket.buildingId === buildingId,
+    );
     let views: readonly PersonView[];
     if (buckets.length === 0) {
       views = EMPTY_PERSON_LIST;
@@ -1688,7 +2006,8 @@ export class SimulationCore extends LegacySimulationCore {
       views = this.personBucketViews(buckets[0]!.key);
     } else {
       const all: PersonView[] = [];
-      for (const bucket of buckets) all.push(...this.personBucketViews(bucket.key));
+      for (const bucket of buckets)
+        all.push(...this.personBucketViews(bucket.key));
       views = Object.freeze(all);
     }
     memo.byBuilding.set(buildingId, views);
@@ -1698,9 +2017,14 @@ export class SimulationCore extends LegacySimulationCore {
   /** The owner of a residential building's parcel, registered if it is not yet. */
   buildingOwnerId(buildingId: string): string | undefined {
     const building = this.buildings.getById(buildingId);
-    const parcelId = building ? this.buildings.getV2At(building.x, building.y)?.parcelIds[0] : undefined;
-    const ownerId = parcelId ? this.propertyMarket.ownerOf(parcelId) : undefined;
-    if (ownerId && this.realEstate.kindOf(ownerId) === undefined) this.realEstate.registerOwner(ownerId, this.classifyOwner(ownerId));
+    const parcelId = building
+      ? this.buildings.getV2At(building.x, building.y)?.parcelIds[0]
+      : undefined;
+    const ownerId = parcelId
+      ? this.propertyMarket.ownerOf(parcelId)
+      : undefined;
+    if (ownerId && this.realEstate.kindOf(ownerId) === undefined)
+      this.realEstate.registerOwner(ownerId, this.classifyOwner(ownerId));
     return ownerId;
   }
 
@@ -1710,15 +2034,25 @@ export class SimulationCore extends LegacySimulationCore {
     for (const stock of this.residentialUnitStock()) {
       const economics = tenure[stock.buildingId];
       if (!economics) continue;
-      inputs.push({ stock, postedRent: economics.askingRent, impliedPricePerUnit: economics.impliedPurchasePrice, ownerId: this.buildingOwnerId(stock.buildingId) });
+      inputs.push({
+        stock,
+        postedRent: economics.askingRent,
+        impliedPricePerUnit: economics.impliedPurchasePrice,
+        ownerId: this.buildingOwnerId(stock.buildingId),
+      });
     }
     return inputs;
   }
 
   /** The developer commitment behind a building under development, under either building id. */
   private commitmentAt(x: number, y: number) {
-    for (const id of [this.buildings.getV2At(x, y)?.id, this.buildings.getAt(x, y)?.id]) {
-      const commitment = id ? this.developerMarket.commitmentForBuilding(id) : undefined;
+    for (const id of [
+      this.buildings.getV2At(x, y)?.id,
+      this.buildings.getAt(x, y)?.id,
+    ]) {
+      const commitment = id
+        ? this.developerMarket.commitmentForBuilding(id)
+        : undefined;
       if (commitment) return commitment;
     }
     return undefined;
@@ -1727,7 +2061,9 @@ export class SimulationCore extends LegacySimulationCore {
   /** The financed project behind a building under development. */
   developmentProjectAt(x: number, y: number) {
     const commitment = this.commitmentAt(x, y);
-    return commitment ? this.developmentFinance.project(commitment.awardId) : undefined;
+    return commitment
+      ? this.developmentFinance.project(commitment.awardId)
+      : undefined;
   }
 
   /** The planning approval behind a building under development. */
@@ -1739,15 +2075,21 @@ export class SimulationCore extends LegacySimulationCore {
   /** 7R.9: the displacement case settled for a building under redevelopment. */
   displacementCaseAt(x: number, y: number) {
     const commitment = this.commitmentAt(x, y);
-    return commitment ? this.redevelopmentSafeguards.caseFor(commitment.awardId) : undefined;
+    return commitment
+      ? this.redevelopmentSafeguards.caseFor(commitment.awardId)
+      : undefined;
   }
 
   /**
    * 7R.9: what redeveloping the occupied residential building on an award's lot would displace,
    * and what the rest of the city's housing units can absorb. Undefined for a vacant lot.
    */
-  displacementCheck(award: Readonly<{ lotId: string; definitionId: string }>): Readonly<{ buildingId: string; check: DisplacementCheck }> | undefined {
-    const existing = this.buildings.occupied().find((building) => building.lotId === award.lotId);
+  displacementCheck(
+    award: Readonly<{ lotId: string; definitionId: string }>,
+  ): Readonly<{ buildingId: string; check: DisplacementCheck }> | undefined {
+    const existing = this.buildings
+      .occupied()
+      .find((building) => building.lotId === award.lotId);
     if (!existing || existing.zone !== "residential") return undefined;
     const stocks = this.residentialUnitStock();
     const target = stocks.find((stock) => stock.buildingId === existing.id);
@@ -1758,37 +2100,66 @@ export class SimulationCore extends LegacySimulationCore {
     let affordableRentalsElsewhere = 0;
     for (const stock of stocks) {
       if (stock.buildingId === existing.id) continue;
-      openHomesElsewhere += stock.states.listed_for_rent + stock.states.listed_for_sale + stock.states.vacant;
-      const rent = this.housingTenureSnapshot.byBuilding[stock.buildingId]?.askingRent;
-      if (rent !== undefined && rent <= affordableRent) affordableRentalsElsewhere += stock.states.listed_for_rent;
+      openHomesElsewhere +=
+        stock.states.listed_for_rent +
+        stock.states.listed_for_sale +
+        stock.states.vacant;
+      const rent =
+        this.housingTenureSnapshot.byBuilding[stock.buildingId]?.askingRent;
+      if (rent !== undefined && rent <= affordableRent)
+        affordableRentalsElsewhere += stock.states.listed_for_rent;
     }
     const bands = this.housingRelocationSnapshot.byBand;
-    const renters = (bands.lower?.renterResidents ?? 0) + (bands.middle?.renterResidents ?? 0) + (bands.upper?.renterResidents ?? 0);
-    const replacementCapacity = BUILDING_DEFINITION_BY_ID[award.definitionId]?.residentCapacity;
+    const renters =
+      (bands.lower?.renterResidents ?? 0) +
+      (bands.middle?.renterResidents ?? 0) +
+      (bands.upper?.renterResidents ?? 0);
+    const replacementCapacity =
+      BUILDING_DEFINITION_BY_ID[award.definitionId]?.residentCapacity;
     return Object.freeze({
       buildingId: existing.id,
       check: Object.freeze({
         displacedRenters: target.states.rented,
         displacedOwners: target.states.owner_occupied,
-        replacementUnits: replacementCapacity === undefined ? Number.POSITIVE_INFINITY : Math.max(1, Math.round(replacementCapacity / REAL_ESTATE_RULES.residentsPerUnit)),
+        replacementUnits:
+          replacementCapacity === undefined
+            ? Number.POSITIVE_INFINITY
+            : Math.max(
+                1,
+                Math.round(
+                  replacementCapacity / REAL_ESTATE_RULES.residentsPerUnit,
+                ),
+              ),
         openHomesElsewhere,
         affordableRentalsElsewhere,
-        lowerIncomeRenterShare: renters > 0 ? (bands.lower?.renterResidents ?? 0) / renters : 0,
-        lowerIncomeProtection: this.developmentPolicy.snapshot().lowerIncomeRelocationProtection,
+        lowerIncomeRenterShare:
+          renters > 0 ? (bands.lower?.renterResidents ?? 0) / renters : 0,
+        lowerIncomeProtection:
+          this.developmentPolicy.snapshot().lowerIncomeRelocationProtection,
       }),
     });
   }
 
-  protected override admitDevelopmentAwards(awards: DevelopmentAward[], opportunities: readonly DevelopmentFeasibilityResult[], marketInterestRate: number): DevelopmentAward[] {
+  protected override admitDevelopmentAwards(
+    awards: DevelopmentAward[],
+    opportunities: readonly DevelopmentFeasibilityResult[],
+    marketInterestRate: number,
+  ): DevelopmentAward[] {
     const admitted: DevelopmentAward[] = [];
     const tick = this.clock.tick;
     const policy = this.developmentPolicy.snapshot();
     this.planning.sweep(tick);
     for (const award of awards) {
       const opportunity = opportunities.find(
-        (item) => item.lotId === award.lotId && item.definitionId === award.definitionId && ((item as Partial<PhysicalDevelopmentFeasibilityResult>).candidateId ?? "") === (award.physicalCandidateId ?? ""),
+        (item) =>
+          item.lotId === award.lotId &&
+          item.definitionId === award.definitionId &&
+          ((item as Partial<PhysicalDevelopmentFeasibilityResult>)
+            .candidateId ?? "") === (award.physicalCandidateId ?? ""),
       );
-      const developer = this.developerMarket.getDeveloperState(award.developerId);
+      const developer = this.developerMarket.getDeveloperState(
+        award.developerId,
+      );
       if (!opportunity || !developer) {
         // Without its opportunity or developer an award cannot pass the
         // safeguards, planning or finance gates below, so cancel it with full
@@ -1798,13 +2169,25 @@ export class SimulationCore extends LegacySimulationCore {
       }
       // 7R.9: a residential redevelopment must pass the unit-level displacement safeguards.
       const displacement = this.displacementCheck(award);
-      if (displacement && this.redevelopmentSafeguards.screen(displacement.check)) {
+      if (
+        displacement &&
+        this.redevelopmentSafeguards.screen(displacement.check)
+      ) {
         this.developerMarket.cancelProject(award.buildingId, 1);
         continue;
       }
       // 7R.8: no construction without an issued permit for this lot and building type.
-      const entitlement = this.planning.entitlement(award.lotId, award.definitionId, tick)
-        ?? this.planning.file({ lotId: award.lotId, definitionId: award.definitionId, zone: award.zone, intensity: definitionIntensity(award.definitionId), tick, densityBonus: policy.densityBonus === 1, permittingReduction: policy.permittingCostReduction });
+      const entitlement =
+        this.planning.entitlement(award.lotId, award.definitionId, tick) ??
+        this.planning.file({
+          lotId: award.lotId,
+          definitionId: award.definitionId,
+          zone: award.zone,
+          intensity: definitionIntensity(award.definitionId),
+          tick,
+          densityBonus: policy.densityBonus === 1,
+          permittingReduction: policy.permittingCostReduction,
+        });
       if (entitlement.stage !== "financing") {
         this.developerMarket.cancelProject(award.buildingId, 1);
         continue;
@@ -1818,9 +2201,15 @@ export class SimulationCore extends LegacySimulationCore {
         developerCapital: developer.availableCapital,
       });
       if (decision.admitted) {
-        this.planning.startConstruction(award.lotId, award.definitionId, award.awardId, tick);
+        this.planning.startConstruction(
+          award.lotId,
+          award.definitionId,
+          award.awardId,
+          tick,
+        );
         if (displacement) {
-          const economics = this.housingTenureSnapshot.byBuilding[displacement.buildingId];
+          const economics =
+            this.housingTenureSnapshot.byBuilding[displacement.buildingId];
           const impliedPrice = economics?.impliedPurchasePrice ?? 0;
           this.redevelopmentSafeguards.settle(
             {
@@ -1831,7 +2220,11 @@ export class SimulationCore extends LegacySimulationCore {
               displacedRenters: displacement.check.displacedRenters,
               displacedOwners: displacement.check.displacedOwners,
               postedRent: economics?.askingRent ?? 0,
-              askingPrice: this.propertyMarkets.listingView(displacement.buildingId, impliedPrice)?.askingPricePerUnit ?? impliedPrice,
+              askingPrice:
+                this.propertyMarkets.listingView(
+                  displacement.buildingId,
+                  impliedPrice,
+                )?.askingPricePerUnit ?? impliedPrice,
             },
             this.realEstate,
             this.mortgages,
@@ -1846,7 +2239,10 @@ export class SimulationCore extends LegacySimulationCore {
     return admitted;
   }
 
-  protected override postedAskingRent(buildingId: string, appraisedRent: number): number {
+  protected override postedAskingRent(
+    buildingId: string,
+    appraisedRent: number,
+  ): number {
     // Called from the legacy constructor too, before this field is initialized.
     const markets = this.propertyMarkets as PropertyMarkets | undefined;
     return appraisedRent * (markets ? markets.rentPremium(buildingId) : 1);
@@ -1854,14 +2250,36 @@ export class SimulationCore extends LegacySimulationCore {
 
   /** Residents housed in each building by income band, summed in canonical order. */
   private residencePools(): ResidencePool[] {
-    const pools = new Map<string, { id: string; x: number | null; y: number | null; lower: number; middle: number; upper: number }>();
-    const allocations = [...this.housingRelocation.snapshotState().allocations].sort(
-      (a, b) => a.buildingId.localeCompare(b.buildingId) || a.band.localeCompare(b.band) || a.tenure.localeCompare(b.tenure),
+    const pools = new Map<
+      string,
+      {
+        id: string;
+        x: number | null;
+        y: number | null;
+        lower: number;
+        middle: number;
+        upper: number;
+      }
+    >();
+    const allocations = [
+      ...this.housingRelocation.snapshotState().allocations,
+    ].sort(
+      (a, b) =>
+        a.buildingId.localeCompare(b.buildingId) ||
+        a.band.localeCompare(b.band) ||
+        a.tenure.localeCompare(b.tenure),
     );
     for (const allocation of allocations) {
       const building = this.buildings.getById(allocation.buildingId);
       if (!building || allocation.residents <= 0) continue;
-      const pool = pools.get(building.id) ?? { id: building.id, x: building.x, y: building.y, lower: 0, middle: 0, upper: 0 };
+      const pool = pools.get(building.id) ?? {
+        id: building.id,
+        x: building.x,
+        y: building.y,
+        lower: 0,
+        middle: 0,
+        upper: 0,
+      };
       pool[allocation.band] += allocation.residents;
       pools.set(building.id, pool);
     }
@@ -1872,18 +2290,27 @@ export class SimulationCore extends LegacySimulationCore {
     buildingId: string,
   ): Readonly<Record<"lower" | "middle" | "upper", number>> {
     if (!this.incomeMixCache || this.incomeMixCache.tick !== this.clock.tick) {
-      const byBuilding = new Map<string, Record<"lower" | "middle" | "upper", number>>();
+      const byBuilding = new Map<
+        string,
+        Record<"lower" | "middle" | "upper", number>
+      >();
       const city = { lower: 0, middle: 0, upper: 0 };
       // Sum in a canonical order: allocation order can differ after a load,
       // and float sums must not, or a resumed city would diverge.
-      const allocations = [...this.housingRelocation.snapshotState().allocations].sort(
+      const allocations = [
+        ...this.housingRelocation.snapshotState().allocations,
+      ].sort(
         (a, b) =>
           a.buildingId.localeCompare(b.buildingId) ||
           a.band.localeCompare(b.band) ||
           a.tenure.localeCompare(b.tenure),
       );
       for (const allocation of allocations) {
-        const entry = byBuilding.get(allocation.buildingId) ?? { lower: 0, middle: 0, upper: 0 };
+        const entry = byBuilding.get(allocation.buildingId) ?? {
+          lower: 0,
+          middle: 0,
+          upper: 0,
+        };
         entry[allocation.band] += allocation.residents;
         city[allocation.band] += allocation.residents;
         byBuilding.set(allocation.buildingId, entry);
@@ -1894,9 +2321,14 @@ export class SimulationCore extends LegacySimulationCore {
       const total = mix.lower + mix.middle + mix.upper;
       // Shares are rounded to 1e-4 so float noise in housing state (for example
       // allocations rebuilt by a migration) cannot change a traveler's choice.
-      const round = (value: number) => Math.round((value / total) * 10_000) / 10_000;
+      const round = (value: number) =>
+        Math.round((value / total) * 10_000) / 10_000;
       return total > 0
-        ? { lower: round(mix.lower), middle: round(mix.middle), upper: round(mix.upper) }
+        ? {
+            lower: round(mix.lower),
+            middle: round(mix.middle),
+            upper: round(mix.upper),
+          }
         : null;
     };
     const local = this.incomeMixCache.byBuilding.get(buildingId);
@@ -1951,8 +2383,9 @@ export class SimulationCore extends LegacySimulationCore {
         accessEgressTicks: plan.walkingTicks * (reduced ? 2 : 1),
         transferCount: plan.transfers,
         transferPenaltyTicks:
-          (plan.transfers > 0 ? plan.transferPenaltyTicks / plan.transfers : 0) *
-          (reduced ? 2 : 1),
+          (plan.transfers > 0
+            ? plan.transferPenaltyTicks / plan.transfers
+            : 0) * (reduced ? 2 : 1),
         reliabilityPenaltyTicks,
         parkingSearchTicks: 0,
         moneyCost: plan.fare,
@@ -2109,6 +2542,7 @@ export class SimulationCore extends LegacySimulationCore {
             candidate,
             parcel,
             physicalContext,
+            this.world.suitabilityAt(compatibilityLot.x, compatibilityLot.y),
           ),
         );
       }
