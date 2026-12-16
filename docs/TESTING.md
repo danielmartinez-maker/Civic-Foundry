@@ -264,6 +264,24 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - Save V20 round-trips and continues identically;
 - V19 migration forms households from the placed residents.
 
+## Phase 8 household travel demand acceptance
+
+`tests/trip-demand-conservation.test.ts` covers the derivation and generator:
+
+- the commute table equals workers per person from household membership;
+- type-level car ownership and reduced mobility reproduce the legacy band averages (55/85/95% car ownership over non-reduced travelers, 6% reduced mobility) exactly at each band's legacy mix, and stay in range for every band and type;
+- a legacy-mix home derives unit commute and shopping multipliers in every band, generates trips deep-equal to the no-demand generator, and splits travelers segment-for-segment like the legacy formula;
+- a senior-only home emits no commute trips and shops below the flat legacy rate, family and single homes commute more, the employed pool total is conserved, and senior segments carry less car access and more reduced mobility;
+- derivation is deterministic and cohort input order does not matter.
+
+`tests/city-foundation.test.ts` covers the live core:
+
+- `travelDemandSnapshot()` is empty with no households and covers exactly the housed people once households form;
+- repeated reads return the identical cached object and perform zero registry-snapshot derivations, and a refresh after the registry changes performs at most one (counter wrapper on the public registry snapshot);
+- derived demand is deep-equal after save/load (still Save V24), and 300 further ticks continue identically.
+
+The exact decision-weight pins in `tests/transport2-network-store.test.ts` (3R.6 meter-rate tests) and the final-balance pins in `tests/economy-integration.test.ts` (7R.6 completion) were re-derived for this slice: life-cycle drift moves homes away from the legacy mix over hundreds of ticks, so weights and balances shift slightly; their direction, conservation and zero-sum assertions are unchanged.
+
 ## Save V19 and 7R redevelopment acceptance
 
 `tests/economy-integration.test.ts` covers the sixth 7R slice:
