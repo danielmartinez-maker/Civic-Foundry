@@ -14,6 +14,7 @@ import {
   type TurnMovementId,
   type VehiclePermissionMask,
 } from "./TransportNetworkTypes.ts";
+import type { RoadType } from "../../data/roads.ts";
 import type { RoadSystem } from "../../world/roads/RoadSystem.ts";
 import type { EdgeTrafficMetric } from "../traffic/TrafficSystem.ts";
 import type { RouteResult } from "../traffic/PathfindingSystem.ts";
@@ -1660,6 +1661,7 @@ export class Transportation3RRuntime {
   private readonly legacyNodeByJunction = new Map<JunctionId, string>();
   private readonly segmentByCarriageway = new Map<CarriagewayId, RoadSegment>();
   private readonly movementByTurn = new Map<string, TurnMovementId>();
+  private readonly roadTypeBySegment = new Map<string, RoadType>();
 
   refreshNetwork(roads: RoadSystem, graph: TransportationGraph): boolean {
     const projection = this.networkAdapter.projectAuthorityIfNeeded(roads);
@@ -1694,6 +1696,24 @@ export class Transportation3RRuntime {
       this.intersections.configure(this.currentSnapshot);
       this.rebuildIndexes(this.currentSnapshot);
       this.endActiveIncidentsWithMissingReferences(this.currentSnapshot);
+      // Curb overrides are keyed by road cell; a demolished cell (or one
+      // rebuilt as an arterial, which carries no curb parking) loses its
+      // override on the same rebuild that purges junction state.
+      this.roadTypeBySegment.clear();
+      const typeByJunction = new Map(
+        projection.sourceRoadTypes.map((source) => [source.junctionId, source.roadType]),
+      );
+      for (const junction of this.currentSnapshot.junctions) {
+        const roadType = typeByJunction.get(junction.id);
+        if (roadType) this.roadTypeBySegment.set(`${junction.x},${junction.y}`, roadType);
+      }
+      this.parking.purgeCurbRegulationOverrides(
+        new Set(
+          [...this.roadTypeBySegment.entries()]
+            .filter(([, roadType]) => roadType !== "arterial")
+            .map(([segmentId]) => segmentId),
+        ),
+      );
     }
 
     this.refreshedGraph = graph;
@@ -2079,6 +2099,45 @@ export class Transportation3RRuntime {
     return this.intersections.signalTiming(junctionId);
   }
 
+  /**
+   * Player control: set (or with `null`, clear) the curb parking regulation
+   * of one street segment (legacy node "n:x,y", the inspected road cell).
+   * Unknown cells and arterials — which carry no curb spaces in the derived
+   * inventory — are rejected; the override itself is owned and validated by
+   * the parking system and takes effect through the managed inventory sync.
+   */
+  setCurbRegulationAt(
+    nodeId: string,
+    regulation: CurbRegulation | null,
+  ): { ok: boolean; reason?: string } {
+    const segmentId = this.segmentIdForLegacyNode(nodeId);
+    if (segmentId === undefined) return { ok: false, reason: "not a road segment" };
+    if (this.roadTypeBySegment.get(segmentId) === "arterial")
+      return { ok: false, reason: "arterial streets carry no curb parking" };
+    try {
+      this.parking.setCurbRegulationOverride(segmentId, regulation);
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+    return { ok: true };
+  }
+
+  curbRegulationOverrideAt(nodeId: string): CurbRegulation | null {
+    const segmentId = this.segmentIdForLegacyNode(nodeId);
+    if (segmentId === undefined) return null;
+    return this.parking.curbRegulationOverride(segmentId) ?? null;
+  }
+
+  private segmentIdForLegacyNode(nodeId: string): string | undefined {
+    const junctionId = this.junctionByLegacyNode.get(nodeId);
+    if (!junctionId) return undefined;
+    const legacyNodeId = this.legacyNodeByJunction.get(junctionId);
+    return legacyNodeId?.startsWith("n:") ? legacyNodeId.slice(2) : undefined;
+  }
+
   private junctionLegCount(junctionId: JunctionId): number {
     let legs = 0;
     for (const segment of this.networkSnapshot().segments)
@@ -2281,7 +2340,9 @@ function transportation3RUniqueReferences(
  * with record and blocked keys naming existing carriageways and movements,
  * parking occupancy within capacity with reservations against existing
  * facilities not exceeding occupied spaces and release ticks still in the
- * future, incident tick/capacity sanity with endTick after startTick, and
+ * future, curb regulation overrides naming known segments with allowed
+ * regulations and no duplicates, incident tick/capacity sanity with
+ * endTick after startTick, and
  * active incidents referencing existing segments and lanes. It only reads
  * the assembled snapshots, so it cannot trigger rebuilds or mutate caches.
  *
@@ -2776,6 +2837,43 @@ export function validateTransportation3R(
     throw new Error(
       `transportation 3R parking meterRateMultiplier ${parking.meterRateMultiplier} must be within ${PARKING_METER_RATE_RANGE.min}..${PARKING_METER_RATE_RANGE.max}`,
     );
+  }
+  // Curb overrides name street segments by road cell; every road cell is a
+  // junction in the legacy projection, so the junction cells are the known
+  // segments. Only an absent field means no overrides.
+  const rawCurbOverrides: unknown = parking.curbRegulationOverrides;
+  if (rawCurbOverrides !== undefined && !Array.isArray(rawCurbOverrides)) {
+    throw new Error("transportation 3R curbRegulationOverrides must be an array");
+  }
+  const knownSegments = new Set(
+    network.junctions.map((junction) => `${junction.x},${junction.y}`),
+  );
+  const curbOverrideSegments = new Set<string>();
+  for (const entry of rawCurbOverrides ?? []) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new Error("transportation 3R curb regulation override entry must be an object");
+    }
+    const { segmentId, regulation } = entry as {
+      segmentId?: unknown;
+      regulation?: unknown;
+    };
+    if (typeof segmentId !== "string" || segmentId.length === 0) {
+      throw new Error("transportation 3R curb regulation override segmentId must be a non-empty string");
+    }
+    if (!knownSegments.has(segmentId)) {
+      throw new Error(
+        `transportation 3R curb regulation override references unknown segment: ${segmentId}`,
+      );
+    }
+    if (curbOverrideSegments.has(segmentId)) {
+      throw new Error(
+        `transportation 3R duplicate curb regulation override for segment: ${segmentId}`,
+      );
+    }
+    curbOverrideSegments.add(segmentId);
+    if (!isCurbRegulation(regulation)) {
+      throw new Error(`transportation 3R unknown curb regulation: ${String(regulation)}`);
+    }
   }
 
   const { incidents } = input;
