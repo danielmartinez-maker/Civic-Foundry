@@ -126,6 +126,18 @@ and pure read paths that never seed/prune on read).
   only from 9.1 delivered volumes), tariffs (Q8), regional boundary flows
   (Q14), stormwater/power/telecom (9.3–9.5).
 
+**Known limitation — zone choice (recorded in review of PR #236):** a
+building adjacent to two road components joins the component with the
+largest *total* treatment capacity, even if that zone's facilities have no
+free treatment or queue space this pass while the neighbouring zone's sit
+idle. Assignment is by capacity, never re-evaluated against free space, and
+there is no spillover re-assignment: inflow assigned to a saturated zone
+discharges untreated instead of travelling to the idle zone. This mirrors
+9.1's assignment by production capacity (the same zone a building's water
+came from need not be the zone with free wastewater capacity) and is
+accepted for 9.2; a free-space-aware assignment would be a later,
+separately-decided behaviour change.
+
 ## Design: owned state and the pass
 
 ```ts
