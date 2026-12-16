@@ -122,3 +122,52 @@ test('3R transport props live in free utilities-atlas slots and mark junctions a
   assert.notEqual(staticSceneSignature(core, 0), before, 'control changes must rebuild the retained object layer');
   assert.equal(core.setIntersectionControl(2, 6, 'signal').ok, false, 'mid-block cells are not intersections');
 });
+
+test('atlas descriptors require finite integral dimensions and local PNG URLs', () => {
+  const base = validManifest();
+  const atlas = base.atlases[0]!;
+  const errors = validateAssetManifest({
+    ...base,
+    atlases: [{ ...atlas, width: Number.POSITIVE_INFINITY, url: 'https://example.org/unsafe.png' }],
+  }).join('\n');
+  assert.match(errors, /atlas a dimensions must be finite positive integers/);
+  assert.match(errors, /atlas a URL must be a local PNG path/);
+
+  const traversal = validateAssetManifest({
+    ...base,
+    atlases: [{ ...atlas, url: '../private/other.png' }],
+  }).join('\n');
+  assert.match(traversal, /atlas a URL must be a local PNG path/);
+});
+
+test('atlas frame geometry requires integral pixels and anchors inside sprite bounds', () => {
+  const base = validManifest();
+  const entry = base.entries[0]!;
+  const broken = {
+    ...entry,
+    sourceRect: { x: 0.5, y: 0, width: 128, height: 64 },
+    anchor: { x: 129, y: 32 },
+    footprint: { width: 1.5, height: 1 },
+  };
+  const errors = validateAssetManifest({ ...base, entries: [broken] }).join('\n');
+  assert.match(errors, /asset terrain_grass_01 sourceRect must use non-negative integer pixels/);
+  assert.match(errors, /asset terrain_grass_01 footprint must use positive integer cells/);
+  assert.match(errors, /asset terrain_grass_01 anchor must lie inside the sourceRect/);
+  assert.match(String(atlasFrameForEntry(broken, base.atlases[0]!)), /invalid source rect/);
+});
+
+test('overlapping atlas frames are rejected rather than silently drawn over each other', () => {
+  const base = validManifest();
+  const entry = base.entries[0]!;
+  const second = {
+    ...entry,
+    assetId: 'terrain_grass_02',
+    variantKey: 'terrain_grass_02',
+    sourceRect: { x: 32, y: 0, width: 64, height: 64 },
+  };
+  const errors = validateAssetManifest({ ...base, entries: [entry, second] });
+  assert.ok(errors.some((error) => /terrain_grass_02.*overlaps.*terrain_grass_01/.test(error)), errors.join('\n'));
+  const registry = new AssetRegistry({ ...base, entries: [entry, second] });
+  assert.equal(registry.resolveAssetId(entry.assetId).kind, 'fallback');
+  assert.equal(registry.resolveAssetId(second.assetId).kind, 'fallback');
+});
