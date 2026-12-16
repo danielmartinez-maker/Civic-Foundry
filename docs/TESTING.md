@@ -389,7 +389,8 @@ Four existing live tests now allow for planning time before construction:
 - skilled labor never exceeds the workers of a skill or the jobs of a tier, overqualified workers fill jobs below their skill but never above it, workers beyond commuting range are not hired, and the V7 oracle keeps its single labor pool;
 - idle-by-skill counts workers in their own tier (the audit reproduction: 40 high-skill workers filling a retail firm's 10 jobs leave `{0, 0, 30}` idle, never negative, with employed + idle == supply per tier), and entrepreneurship decisions are unchanged where matching needed no substitution;
 - firm-account restore is atomic and rejects negative cash, fractional or negative counters and duplicate firms without committing anything, the account binding is enforced in both directions, and forged V24 saves (negative cash, missing account, `writtenOff = -1`, duplicated account) fail the load while genuine multi-thousand-tick cities hydrate strictly;
-- every firm closure path — eligible-building sync, building removal and lifecycle insolvency — winds the account up: account gone, debt written off, ledger still zero.
+- every firm closure path — eligible-building sync, building removal and lifecycle insolvency — winds the account up: account gone, debt written off, ledger still zero, and only firms that had opened count as closures; genuine play (paintZone on an occupied cell, bulldozing) reaches closure only through building removal, with the sync wind-up as a defensive fallback;
+- loads with no accounts policy never trip the binding: an empty ledger binds to forming/closed-only firms, the V7 oracle ticks with operating firms and no accounts, and its V7 save hydrates into a live core whose accounts open lazily at settlement.
 
 ## Save V12 and 5R acceptance
 
