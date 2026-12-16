@@ -1098,9 +1098,6 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       ["wastewater missing", /wastewater must be an object/, (payload) => {
         delete (payload as unknown as Record<string, unknown>)["wastewater"];
       }],
-      ["record with extra key", /unexpected keys/, (payload) => {
-        (mutableWastewater(payload).facilities[0] as unknown as Record<string, unknown>)["surplus"] = 1;
-      }],
       ["wrong V27 game version", /invalid V27 game version/, (payload) => {
         (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.27.0-bogus";
       }],
@@ -1111,6 +1108,25 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       assert.throws(() => hydrateCore(payload), pattern, label);
       assertCorruptRejected(core, payload, valid, label);
     }
+  });
+
+  test("Save V27 keeps compatibility for reordered records and extra record keys", () => {
+    const core = waterSurplusCore();
+    const valid = serializeCore(core);
+    const compatible = jsonClone(valid);
+    (compatible.wastewater.facilities[0] as unknown as Record<string, unknown>)["legacyExtra"] = 1;
+
+    const restored = hydrateCore(compatible);
+    assert.deepEqual(restored.wastewater.snapshot(), core.wastewater.snapshot());
+    assert.deepEqual(serializeCore(restored).wastewater, core.wastewater.snapshot());
+
+    const twoFacilityCore = waterSurplusCore();
+    assert.equal(twoFacilityCore.placeUtility("water", 8, 8).ok, true);
+    const reordered = jsonClone(serializeCore(twoFacilityCore));
+    (reordered.wastewater as unknown as { facilities: unknown[] }).facilities =
+      [...reordered.wastewater.facilities].reverse();
+    const restoredReordered = hydrateCore(reordered);
+    assert.deepEqual(serializeCore(restoredReordered).wastewater, serializeCore(twoFacilityCore).wastewater);
   });
 
   test("Save V24 rejects forged incident outcomes but loads genuine ones", () => {

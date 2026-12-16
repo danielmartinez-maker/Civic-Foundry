@@ -900,26 +900,16 @@ export class WastewaterSystem {
     if (!Array.isArray(rawFacilities)) throw new Error('invalid wastewater snapshot: facilities must be an array');
     const waterIds = new Set(facilities.filter((facility) => facility.type === 'water').map((facility) => facility.id));
     const replacement = new Map<string, number>();
-    let previousFacilityId: string | null = null;
     for (const entry of rawFacilities as unknown[]) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('invalid wastewater facility record');
       const record = entry as { facilityId?: unknown; pendingUnits?: unknown };
-      // Strict record shape, matching what snapshot() emits: exactly the
-      // facilityId and pendingUnits keys, in facility-id order. A payload
-      // that shuffles records or smuggles extra keys is corruption, not a
-      // forgiving read.
-      const keys = Object.keys(record).sort(compareIds);
-      if (keys.length !== 2 || keys[0] !== 'facilityId' || keys[1] !== 'pendingUnits') {
-        throw new Error(`wastewater record has unexpected keys for facility ${String(record.facilityId)}: ${keys.join(',')}`);
-      }
+      // V27 compatibility: record order and additional keys were already
+      // accepted by the merged restore format. Restore only the authoritative
+      // facilityId/pendingUnits fields and validate their values atomically.
       if (typeof record.facilityId !== 'string' || !waterIds.has(record.facilityId)) {
         throw new Error(`wastewater record references unknown water facility: ${String(record.facilityId)}`);
       }
       if (replacement.has(record.facilityId)) throw new Error(`duplicate wastewater record for facility: ${record.facilityId}`);
-      if (previousFacilityId !== null && compareIds(record.facilityId, previousFacilityId) < 0) {
-        throw new Error(`wastewater records out of order: ${record.facilityId} after ${previousFacilityId}`);
-      }
-      previousFacilityId = record.facilityId;
       if (typeof record.pendingUnits !== 'number' || !Number.isSafeInteger(record.pendingUnits)
         || record.pendingUnits < 0 || record.pendingUnits > WASTEWATER_RULES.queueCapacityPerFacility) {
         throw new Error(`invalid wastewater pending for facility ${record.facilityId}: ${String(record.pendingUnits)}`);

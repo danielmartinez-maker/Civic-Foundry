@@ -609,7 +609,7 @@ test('wastewater snapshot restore round-trips and rejects corrupt input atomical
   }
 });
 
-test('wastewater restore rejects out-of-order records and extra keys atomically', () => {
+test('wastewater restore preserves V27 compatibility with reordered records and extra keys', () => {
   const { wastewater, utilities } = wastewaterFixture(2);
   const valid = wastewater.snapshot();
   assert.equal(valid.facilities.length, 2);
@@ -617,20 +617,17 @@ test('wastewater restore rejects out-of-order records and extra keys atomically'
   const first = facilityRecords[0]!;
   const second = facilityRecords[1]!;
 
-  const reversed = { facilities: [second, first] };
-  const beforeReversed = wastewater.snapshot();
-  assert.throws(() => wastewater.restore(reversed as never, utilities.listFacilities()), /out of order/);
-  assert.deepEqual(wastewater.snapshot(), beforeReversed);
-
-  const extraKey = {
+  const legacyCompatible = {
     facilities: [
-      { facilityId: first.facilityId, pendingUnits: 0, surplus: 1 },
-      { facilityId: second.facilityId, pendingUnits: 0 },
+      { facilityId: second.facilityId, pendingUnits: 7, legacyExtra: 'accepted' },
+      { facilityId: first.facilityId, pendingUnits: 3 },
     ],
   };
-  const beforeExtra = wastewater.snapshot();
-  assert.throws(() => wastewater.restore(extraKey as never, utilities.listFacilities()), /unexpected keys/);
-  assert.deepEqual(wastewater.snapshot(), beforeExtra);
+  wastewater.restore(legacyCompatible as never, utilities.listFacilities());
+  assert.deepEqual(wastewater.snapshot().facilities, [
+    { facilityId: first.facilityId, pendingUnits: 3 },
+    { facilityId: second.facilityId, pendingUnits: 7 },
+  ]);
 
   const missingKey = {
     facilities: [
@@ -638,10 +635,10 @@ test('wastewater restore rejects out-of-order records and extra keys atomically'
       { facilityId: second.facilityId, pendingUnits: 0 },
     ],
   };
-  assert.throws(() => wastewater.restore(missingKey as never, utilities.listFacilities()), /unexpected keys/);
-  assert.deepEqual(wastewater.snapshot(), beforeExtra);
+  const beforeMissing = wastewater.snapshot();
+  assert.throws(() => wastewater.restore(missingKey as never, utilities.listFacilities()), /pending/);
+  assert.deepEqual(wastewater.snapshot(), beforeMissing);
 
-  // The genuine sorted, exact-key snapshot still restores.
   wastewater.restore(valid, utilities.listFacilities());
   assert.deepEqual(wastewater.snapshot(), valid);
 });
