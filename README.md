@@ -37,8 +37,8 @@ Current milestone status:
 The default persistence envelope written by `serializeCore` in `src/save/save.ts` remains (that function's `saveVersion` is the authority — update this block whenever a new save version lands):
 
 ```text
-saveVersion: 22
-gameVersion: 0.22.0-construction-ledger
+saveVersion: 23
+gameVersion: 0.23.0-crash-responders
 ```
 
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.

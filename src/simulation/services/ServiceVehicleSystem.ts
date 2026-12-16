@@ -166,6 +166,191 @@ export class ServiceVehicleSystem {
       .sort();
   }
 
+  /**
+   * 3R.7 crash-response recall: sends a vehicle assigned to a cancelled job
+   * back to its home node from wherever it is now (outbound or on scene),
+   * rerouting on the current graph because the original return leg assumed
+   * the crash roadway still exists. A vehicle whose current node or home
+   * node has vanished from the graph (demolished roadway under it) is reset
+   * idle, exactly as a failed route is. Returns false when the vehicle has
+   * no active job to recall from.
+   */
+  recallToHome(
+    vehicleId: string,
+    graph: TransportationGraph,
+    pathfinding: PathfindingSystem,
+    edgeCost: (edge: TransportationEdge) => number,
+    tick: number,
+    intersections: IntersectionSystem,
+  ): boolean {
+    const vehicle = this.vehicles.get(vehicleId);
+    if (!vehicle || vehicle.currentJobId === null) return false;
+    if (vehicle.state !== "outbound" && vehicle.state !== "servicing")
+      return false;
+    intersections.removeVehicle(vehicle.id);
+    delete vehicle.queuedNodeId;
+    const start = vehicle.currentNodeId ?? vehicle.destinationNodeId;
+    const home = vehicle.homeNodeId;
+    if (!start || !home || !graph.getNode(start) || !graph.getNode(home)) {
+      this.resetIdle(vehicle);
+      return true;
+    }
+    if (start === home) {
+      this.resetIdle(vehicle);
+      return true;
+    }
+    const reroute = pathfinding.findRoute(graph, start, home, {
+      edgeCost: (edge) => this.edgeTravelTicks(vehicle, edge, edgeCost),
+      costKey: `service-recall:${vehicle.vehicleType}:${Math.floor(tick / 10)}`,
+    });
+    if (!reroute || reroute.edgeIds.length === 0) {
+      this.resetIdle(vehicle);
+      return true;
+    }
+    vehicle.state = "returning";
+    vehicle.edgeIds = [];
+    vehicle.returnEdgeIds = [...reroute.edgeIds];
+    vehicle.currentEdgeIndex = 0;
+    vehicle.edgeProgressTicks = 0;
+    vehicle.serviceRemainingTicks = 0;
+    return true;
+  }
+
+  /**
+   * Road-change route repair: a demolished road can strand edge ids in a
+   * vehicle's travelled outbound leg or its not-yet-driven return leg,
+   * which step()'s ensureValidRoute never rechecks (it only validates the
+   * route slice ahead of the current edge index), while a save validates
+   * every edge a vehicle names. Repairs run in sorted vehicle order and
+   * never touch dispatch/job state: no job is cancelled, completed, or
+   * reassigned here. Outbound vehicles reroute to their destination; one
+   * whose destination is unreachable from its current node fails its leg
+   * exactly as step()'s ensureValidRoute failure does (vehicle reset home
+   * idle, naming no edges — an empty leg would read as arrived and
+   * teleport it to the scene), and its job id is returned for the caller
+   * to disposition. Servicing vehicles keep their scene work
+   * with a cleared outbound leg and a rerouted return leg; returning
+   * vehicles reroute home (or, when no route home exists, clear the
+   * return leg and snap `currentNodeId` to the home node, so the next
+   * step's finishLeg completes the call); idle,
+   * recovering, and unavailable vehicles simply clear stale edge lists.
+   * Vehicles naming only live edges are untouched.
+   */
+  repairRoutesAfterRoadChange(
+    graph: TransportationGraph,
+    pathfinding: PathfindingSystem,
+    edgeCost: (edge: TransportationEdge) => number,
+    tick: number,
+    intersections: IntersectionSystem,
+  ): readonly string[] {
+    const failedOutboundJobIds: string[] = [];
+    for (const vehicle of [...this.vehicles.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    )) {
+      const namesMissingEdge = [
+        ...vehicle.edgeIds,
+        ...vehicle.returnEdgeIds,
+      ].some((edgeId) => !graph.getEdge(edgeId));
+      const queuedAtMissingNode =
+        vehicle.queuedNodeId !== undefined &&
+        !graph.getNode(vehicle.queuedNodeId);
+      if (!namesMissingEdge && !queuedAtMissingNode) continue;
+      intersections.removeVehicle(vehicle.id);
+      delete vehicle.queuedNodeId;
+      if (vehicle.state === "servicing") {
+        vehicle.edgeIds = [];
+        vehicle.returnEdgeIds = this.findRouteOrEmpty(
+          vehicle,
+          graph,
+          pathfinding,
+          edgeCost,
+          tick,
+          vehicle.destinationNodeId,
+          vehicle.homeNodeId,
+        );
+        continue;
+      }
+      if (vehicle.state === "outbound") {
+        const start = vehicle.currentNodeId ?? vehicle.homeNodeId;
+        const outboundRoute = this.findRouteOrEmpty(
+          vehicle,
+          graph,
+          pathfinding,
+          edgeCost,
+          tick,
+          start,
+          vehicle.destinationNodeId,
+        );
+        if (outboundRoute.length === 0) {
+          // Destination unreachable: fail the leg (vehicle reset home,
+          // naming no edges) instead of clearing it — step() reads an
+          // empty route at the current index as arrival and would
+          // teleport the vehicle to the scene it never reached.
+          const jobId = vehicle.currentJobId;
+          this.resetIdle(vehicle);
+          if (jobId !== null) failedOutboundJobIds.push(jobId);
+          continue;
+        }
+        vehicle.edgeIds = outboundRoute;
+        vehicle.returnEdgeIds = this.findRouteOrEmpty(
+          vehicle,
+          graph,
+          pathfinding,
+          edgeCost,
+          tick,
+          vehicle.destinationNodeId,
+          vehicle.homeNodeId,
+        );
+        vehicle.currentEdgeIndex = 0;
+        vehicle.edgeProgressTicks = 0;
+        continue;
+      }
+      if (vehicle.state === "returning") {
+        const start = vehicle.currentNodeId ?? vehicle.homeNodeId;
+        const rerouted = this.findRouteOrEmpty(
+          vehicle,
+          graph,
+          pathfinding,
+          edgeCost,
+          tick,
+          start,
+          vehicle.homeNodeId,
+        );
+        vehicle.edgeIds = [];
+        vehicle.returnEdgeIds = rerouted;
+        vehicle.currentEdgeIndex = 0;
+        vehicle.edgeProgressTicks = 0;
+        vehicle.serviceRemainingTicks = 0;
+        if (rerouted.length === 0 && vehicle.homeNodeId)
+          vehicle.currentNodeId = vehicle.homeNodeId;
+        continue;
+      }
+      vehicle.edgeIds = [];
+      vehicle.returnEdgeIds = [];
+      vehicle.currentEdgeIndex = 0;
+      vehicle.edgeProgressTicks = 0;
+    }
+    return failedOutboundJobIds;
+  }
+
+  private findRouteOrEmpty(
+    vehicle: MutableVehicle,
+    graph: TransportationGraph,
+    pathfinding: PathfindingSystem,
+    edgeCost: (edge: TransportationEdge) => number,
+    tick: number,
+    start: string | null,
+    end: string | null,
+  ): string[] {
+    if (!start || !end || !graph.getNode(start) || !graph.getNode(end))
+      return [];
+    const route = pathfinding.findRoute(graph, start, end, {
+      edgeCost: (edge) => this.edgeTravelTicks(vehicle, edge, edgeCost),
+      costKey: `service-road-repair:${vehicle.vehicleType}:${Math.floor(tick / 10)}`,
+    });
+    return route && route.edgeIds.length > 0 ? [...route.edgeIds] : [];
+  }
+
   dispatchVehicle(
     vehicleId: string,
     jobId: string,

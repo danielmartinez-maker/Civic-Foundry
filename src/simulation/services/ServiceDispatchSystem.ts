@@ -7,6 +7,20 @@ import type { TransportationEdge, TransportationGraph } from '../traffic/Transpo
 
 export type ServiceJobType = 'fire_response' | 'police_response' | 'medical_response' | 'garbage_collection';
 export type ServiceJobStatus = 'waiting' | 'assigned' | 'responding' | 'servicing' | 'returning' | 'completed' | 'failed';
+/**
+ * Explicit roadway destination for a crash-response job (3R.7), recorded once
+ * by the code that creates the crash incident: the crash that owns the job,
+ * the roadway segment (and lanes) it sits on, and the roadway anchor node its
+ * responder must travel to. Jobs without a roadway target are dispatched to
+ * their target building's road access nodes.
+ */
+export type RoadwayTarget = Readonly<{
+  crashId: string;
+  segmentId: string;
+  anchorNodeId: string;
+  laneIds: readonly string[];
+}>;
+
 export type ServiceJob = {
   id: string;
   type: ServiceJobType;
@@ -21,9 +35,36 @@ export type ServiceJob = {
   arrivalTick?: number;
   completionTick?: number;
   accumulatedDelayTicks: number;
+  roadwayTarget?: RoadwayTarget;
 };
 
 type MutableJob = ServiceJob;
+
+function copyRoadwayTarget(target: RoadwayTarget): RoadwayTarget {
+  return Object.freeze({
+    crashId: target.crashId,
+    segmentId: target.segmentId,
+    anchorNodeId: target.anchorNodeId,
+    laneIds: Object.freeze([...target.laneIds]),
+  });
+}
+
+function copyJob(job: ServiceJob): ServiceJob {
+  return {
+    ...job,
+    ...(job.roadwayTarget ? { roadwayTarget: copyRoadwayTarget(job.roadwayTarget) } : {}),
+  };
+}
+
+function roadwayTargetsEqual(left: RoadwayTarget, right: RoadwayTarget): boolean {
+  const leftLanes = [...left.laneIds].sort();
+  const rightLanes = [...right.laneIds].sort();
+  return left.crashId === right.crashId
+    && left.segmentId === right.segmentId
+    && left.anchorNodeId === right.anchorNodeId
+    && leftLanes.length === rightLanes.length
+    && leftLanes.every((laneId, index) => laneId === rightLanes[index]);
+}
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 
 const DEPARTMENT_BY_JOB: Readonly<Record<ServiceJobType, ServiceDepartment>> = Object.freeze({
@@ -41,30 +82,52 @@ export class ServiceDispatchSystem {
   private readonly jobs = new Map<string, MutableJob>();
   private nextJobId = 1;
 
-  createJob(type: ServiceJobType, targetBuildingId: string, tick: number, severity: number): string {
+  createJob(type: ServiceJobType, targetBuildingId: string, tick: number, severity: number, roadwayTarget?: RoadwayTarget): string {
     const id = `service-job:${this.nextJobId++}`;
     this.jobs.set(id, {
       id, type, department: DEPARTMENT_BY_JOB[type], targetBuildingId, createdTick: tick,
       severity: Math.max(0, Math.min(1, Number.isFinite(severity) ? severity : 0)), status: 'waiting', accumulatedDelayTicks: 0,
+      ...(roadwayTarget ? { roadwayTarget: copyRoadwayTarget(roadwayTarget) } : {}),
     });
     return id;
   }
 
   getJob(id: string): ServiceJob | undefined {
     const job = this.jobs.get(id);
-    return job ? { ...job } : undefined;
+    return job ? copyJob(job) : undefined;
   }
 
   listJobs(): ServiceJob[] {
-    return [...this.jobs.values()].map((job) => ({ ...job })).sort((a, b) => a.id.localeCompare(b.id));
+    return [...this.jobs.values()].map((job) => copyJob(job)).sort((a, b) => a.id.localeCompare(b.id));
   }
 
   getNextJobId(): number { return this.nextJobId; }
 
   restore(jobs: readonly ServiceJob[], nextJobId: number): void {
     this.jobs.clear();
-    for (const job of jobs) this.jobs.set(job.id, { ...job });
+    for (const job of jobs) this.jobs.set(job.id, copyJob(job));
     this.nextJobId = Math.max(1, Math.floor(nextJobId));
+  }
+
+  /**
+   * Cleanly cancels a job (3R.7): the crash roadway is gone or its crash record
+   * no longer exists, so no responder should keep travelling to it. The job
+   * becomes terminally failed; a vehicle already assigned to it is recalled by
+   * the caller (ServiceVehicleSystem.recallToHome) before the assignment is
+   * cleared here. Late vehicle events for a failed job are ignored, so the
+   * recalled vehicle's home arrival cannot resurrect it as completed.
+   */
+  cancelJob(jobId: string, tick: number): boolean {
+    const job = this.jobs.get(jobId);
+    if (!job || job.status === 'completed' || job.status === 'failed') return false;
+    job.status = 'failed';
+    job.completionTick = tick;
+    job.accumulatedDelayTicks = Math.max(job.accumulatedDelayTicks, tick - job.createdTick);
+    delete job.assignedFacilityId;
+    delete job.assignedVehicleId;
+    delete job.responseStartTick;
+    delete job.arrivalTick;
+    return true;
   }
 
   assignWaiting(
@@ -90,7 +153,12 @@ export class ServiceDispatchSystem {
         job.accumulatedDelayTicks = Math.max(job.accumulatedDelayTicks, tick - job.createdTick);
         continue;
       }
-      const targetNodes = this.accessNodes(graph, target.x, target.y);
+      // Explicit rule (3R.7): a job carrying a roadway target travels to that
+      // anchor node only; a job without one travels to the target building's
+      // road access nodes. There is no re-derivation of the owning crash.
+      const targetNodes = job.roadwayTarget
+        ? (graph.getNode(job.roadwayTarget.anchorNodeId) ? [job.roadwayTarget.anchorNodeId] : [])
+        : this.accessNodes(graph, target.x, target.y);
       if (targetNodes.length === 0) continue;
       let best: { facilityId: string; vehicleId: string; outbound: RouteResult; back: RouteResult; homeNode: string; targetNode: string; cost: number } | null = null;
       for (const facility of facilities.listFacilities().filter((candidate) => candidate.department === job.department)) {
@@ -132,6 +200,9 @@ export class ServiceDispatchSystem {
     for (const event of events) {
       const job = this.jobs.get(event.jobId);
       if (!job) continue;
+      // A cancelled job stays cancelled: its recalled vehicle still reports
+      // home arrival (or a failed return route), which must not resurrect it.
+      if (job.status === 'failed' || job.status === 'completed') continue;
       job.accumulatedDelayTicks = Math.max(job.accumulatedDelayTicks, tick - job.createdTick);
       if (event.type === 'arrived') {
         job.status = 'servicing';
@@ -161,5 +232,185 @@ export class ServiceDispatchSystem {
     return CARDINAL.map(([dx, dy]) => graph.findNodeAt(x + dx, y + dy)?.id)
       .filter((id): id is string => id !== undefined)
       .sort();
+  }
+}
+
+// ---- 3R.7 crash-response kernel invariant: crash-responders-consistent.
+
+/** Structural view of a service incident for the crash-response invariant. */
+export type CrashResponseServiceIncident = Readonly<{
+  id: string;
+  kind: string;
+  status: string;
+  serviceJobId: string;
+  roadwayTarget?: RoadwayTarget;
+}>;
+
+/** Structural view of a service vehicle for the crash-response invariant. */
+export type CrashResponseServiceVehicle = Readonly<{
+  id: string;
+  state: string;
+  currentJobId: string | null;
+}>;
+
+/** Structural view of a transportation incident for the crash-response invariant. */
+export type CrashResponseTransportationIncident = Readonly<{
+  id: string;
+  kind: string;
+  segmentId: string;
+  laneIds: readonly string[];
+  startTick: number;
+  endTick: number;
+  requiredResponse: string;
+}>;
+
+export type CrashResponseConsistencyInput = Readonly<{
+  tick: number;
+  jobs: readonly ServiceJob[];
+  serviceIncidents: readonly CrashResponseServiceIncident[];
+  transportationIncidents: readonly CrashResponseTransportationIncident[];
+  vehicles: readonly CrashResponseServiceVehicle[];
+}>;
+
+const CRASH_JOB_TYPE_BY_INCIDENT_KIND: Readonly<Record<string, string>> = Object.freeze({
+  fire: 'fire_response',
+  police: 'police_response',
+  medical: 'medical_response',
+});
+
+const ACTIVE_CRASH_JOB_STATUSES: ReadonlySet<string> = new Set([
+  'waiting', 'assigned', 'responding', 'servicing', 'returning',
+]);
+
+/** Terminal job statuses: a cancelled crash job is stored as failed. */
+const TERMINAL_CRASH_JOB_STATUSES: ReadonlySet<string> = new Set([
+  'failed', 'cancelled', 'completed',
+]);
+
+/**
+ * Vehicle states that are actively serving their job. A recalled vehicle
+ * keeps its (now terminal) job id while returning home, and a finished
+ * vehicle is reset idle with no job id, so only outbound/servicing may
+ * never reference a terminal job.
+ */
+const ACTIVELY_SERVING_VEHICLE_STATES: ReadonlySet<string> = new Set([
+  'outbound', 'servicing',
+]);
+
+/**
+ * Pure snapshot validator behind the `crash-responders-consistent` kernel
+ * invariant: every active crash-response job (one carrying a roadway target
+ * and not yet completed or failed) references exactly one service incident
+ * carrying the identical roadway target, no two active jobs claim the same
+ * crash, and — except for a returning vehicle whose crash already ended and
+ * may since have been pruned from history — the referenced transportation
+ * crash still exists with a matching segment, lanes and required response.
+ * Job status alone does not settle liveness: a terminal job still
+ * referenced by an outbound/servicing vehicle is rejected by name (only a
+ * returning or idle vehicle may hold a failed job, matching the recall
+ * semantics that keep `currentJobId` while driving home; a completed job
+ * may be held by no vehicle at all, since finishLeg resets the vehicle
+ * before dispatch marks the job completed), and any pair a vehicle is
+ * actively serving receives full target validation even if the job status
+ * has already flipped to returning; and a returning targeted job must be
+ * held by exactly one returning vehicle (held by none, it would stick in
+ * returning forever). It only reads the assembled snapshots and never
+ * re-derives a job's crash.
+ */
+export function validateCrashResponses(input: CrashResponseConsistencyInput): void {
+  if (!Number.isSafeInteger(input.tick) || input.tick < 0)
+    throw new Error("crash response tick must be a non-negative safe integer");
+
+  const jobIds = new Set<string>();
+  for (const job of input.jobs) {
+    if (jobIds.has(job.id)) throw new Error(`duplicate service job: ${job.id}`);
+    jobIds.add(job.id);
+  }
+  const serviceIncidentIds = new Set<string>();
+  for (const incident of input.serviceIncidents) {
+    if (serviceIncidentIds.has(incident.id)) throw new Error(`duplicate service incident: ${incident.id}`);
+    serviceIncidentIds.add(incident.id);
+  }
+  const crashById = new Map<string, CrashResponseTransportationIncident>();
+  for (const incident of input.transportationIncidents) {
+    if (crashById.has(incident.id)) throw new Error(`duplicate transportation incident: ${incident.id}`);
+    crashById.set(incident.id, incident);
+  }
+  const vehiclesByJobId = new Map<string, CrashResponseServiceVehicle[]>();
+  for (const vehicle of input.vehicles) {
+    if (vehicle.currentJobId === null) continue;
+    const held = vehiclesByJobId.get(vehicle.currentJobId);
+    if (held) held.push(vehicle);
+    else vehiclesByJobId.set(vehicle.currentJobId, [vehicle]);
+  }
+  // A completed job is never held in a genuine state (finishLeg resets the
+  // vehicle to idle with no job id before dispatch applies the completed
+  // event), so any vehicle referencing one — in any state — is rejected.
+  // The returning-hold exemption below applies to failed jobs only.
+  const jobById = new Map(input.jobs.map((job) => [job.id, job] as const));
+  for (const vehicle of [...input.vehicles].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (vehicle.currentJobId === null) continue;
+    const heldJob = jobById.get(vehicle.currentJobId);
+    if (heldJob?.status === 'completed')
+      throw new Error(`${heldJob.roadwayTarget ? 'crash response job' : 'service job'} ${heldJob.id} is a completed job still referenced by ${vehicle.state} vehicle ${vehicle.id}`);
+  }
+
+  const activeJobsByCrashId = new Map<string, string>();
+  for (const job of [...input.jobs].sort((a, b) => a.id.localeCompare(b.id))) {
+    const target = job.roadwayTarget;
+    if (!target) continue;
+    const servingVehicles = [...(vehiclesByJobId.get(job.id) ?? [])]
+      .filter((vehicle) => ACTIVELY_SERVING_VEHICLE_STATES.has(vehicle.state))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (TERMINAL_CRASH_JOB_STATUSES.has(job.status)) {
+      const vehicle = servingVehicles[0];
+      if (vehicle)
+        throw new Error(`crash response job ${job.id} is a terminal job (${job.status}) still referenced by ${vehicle.state} vehicle ${vehicle.id}`);
+      continue;
+    }
+    if (!ACTIVE_CRASH_JOB_STATUSES.has(job.status)) continue;
+    if (job.status === 'returning') {
+      // A returning targeted job is driven by exactly one returning
+      // vehicle; held by none (or by a vehicle in any other state, or by
+      // several), nothing will ever complete it and it would stick in
+      // returning forever.
+      const holders = vehiclesByJobId.get(job.id) ?? [];
+      const holder = holders[0];
+      if (holders.length !== 1 || !holder || holder.state !== 'returning')
+        throw new Error(`crash response job ${job.id} is returning but is not held by exactly one returning vehicle (found ${holders.length})`);
+    }
+    if (target.crashId.length === 0 || target.segmentId.length === 0 || target.anchorNodeId.length === 0
+      || target.laneIds.some((laneId) => laneId.length === 0)
+      || new Set(target.laneIds).size !== target.laneIds.length)
+      throw new Error(`crash response job ${job.id} has an invalid roadway target`);
+
+    const claimed = activeJobsByCrashId.get(target.crashId);
+    if (claimed !== undefined)
+      throw new Error(`duplicate active crash response job ${job.id} for crash ${target.crashId} (already claimed by ${claimed})`);
+    activeJobsByCrashId.set(target.crashId, job.id);
+
+    const claims = input.serviceIncidents.filter((incident) => incident.serviceJobId === job.id);
+    if (claims.length !== 1)
+      throw new Error(`crash response job ${job.id} must reference exactly one service incident (found ${claims.length})`);
+    const incident = claims[0]!;
+    if (!incident.roadwayTarget || !roadwayTargetsEqual(incident.roadwayTarget, target))
+      throw new Error(`crash response job ${job.id} roadway mismatch with service incident ${incident.id}`);
+    if (CRASH_JOB_TYPE_BY_INCIDENT_KIND[incident.kind] !== job.type)
+      throw new Error(`crash response job ${job.id} type ${job.type} does not match service incident ${incident.id} kind ${incident.kind}`);
+
+    const crash = crashById.get(target.crashId);
+    if (!crash) {
+      // A returning vehicle already serviced the scene; its crash may have
+      // ended and been pruned from history while it drives home. The
+      // exemption holds only while no vehicle is actively serving the job:
+      // an outbound/servicing vehicle makes the pair fully validated.
+      if (job.status !== 'returning' || servingVehicles.length > 0)
+        throw new Error(`crash response job ${job.id} references missing incident ${target.crashId}`);
+      continue;
+    }
+    const laneIdsMatch = [...crash.laneIds].sort().join("\n") === [...target.laneIds].sort().join("\n");
+    if (crash.kind !== 'crash' || crash.segmentId !== target.segmentId || !laneIdsMatch
+      || crash.requiredResponse !== incident.kind)
+      throw new Error(`crash response job ${job.id} roadway mismatch with incident ${crash.id}`);
   }
 }

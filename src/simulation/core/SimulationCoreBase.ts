@@ -63,12 +63,15 @@ import {
   MANAGED_PARKING_PREFIX,
   TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS,
   Transportation3RRuntime,
+  crashServiceSeverity,
   crashSeverityForIncident,
   deriveParkingFacilities,
   validateTransportation3R,
   type ParkingFacility,
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
+import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
+import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
 import {
   CivicInstitutionSystem,
@@ -197,7 +200,8 @@ const PARKING_DWELL_TICKS: Readonly<Record<TripPurpose, number>> =
   });
 const PARKING_SWEEP_INTERVAL_TICKS = 100;
 const PARKING_INVENTORY_INTERVAL_TICKS = 20;
-const CRASH_RESPONSE_RADIUS_CELLS = 6;
+/** Cadence of the crash-responders-consistent kernel invariant. */
+const CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS = 10;
 const CARDINAL_OFFSETS = Object.freeze([
   [0, -1],
   [1, 0],
@@ -459,6 +463,18 @@ export class SimulationCore extends LegacySimulationCore {
         });
       },
     });
+    this.kernel.invariants.register({
+      id: "crash-responders-consistent",
+      cadence: { every: CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS },
+      check: ({ tick }) =>
+        validateCrashResponses({
+          tick,
+          jobs: this.serviceDispatch.listJobs(),
+          serviceIncidents: this.incidents.listIncidents(),
+          transportationIncidents: this.transportation3R.incidents.snapshot().incidents,
+          vehicles: this.serviceVehicles.listVehicles(),
+        }),
+    });
     if (generatedHere) {
       const payload: WorldGeneratedPayload = {
         seed: this.world.seed,
@@ -478,10 +494,7 @@ export class SimulationCore extends LegacySimulationCore {
   override buildRoad(cells: readonly CellCoord[], type: RoadType) {
     const result = super.buildRoad(cells, type);
     if (result.ok) {
-      this.transportation3R.refreshNetwork(
-        this.roads,
-        this.transportationGraph,
-      );
+      this.settleCrashResponsesAfterRoadChange();
       this.rebuildCadastreFromLegacyState();
     }
     return result;
@@ -506,6 +519,14 @@ export class SimulationCore extends LegacySimulationCore {
     // own building id below, settling its finance project in the same call.
     const commitment = this.commitmentAt(x, y);
     const result = super.bulldozeAt(x, y);
+    // A removed road settles any crash response anchored on it in this same
+    // call — refresh, cancel, recall, resolve — so a save taken between
+    // ticks can never hold an active targeted pair whose crash or anchor
+    // cell is gone. (The tick-start reconcile alone would leave that pair
+    // live until the next tick, while serializeCore's network refresh
+    // would already have ended the crash record underneath it.)
+    if (result.ok && result.kind === "road")
+      this.settleCrashResponsesAfterRoadChange(true);
     if (result.ok && (result.kind === "road" || result.kind === "zone"))
       this.rebuildCadastreFromLegacyState();
     if (result.ok && result.kind === "building" && commitment)
@@ -536,12 +557,16 @@ export class SimulationCore extends LegacySimulationCore {
       ),
     );
     this.advanceParking();
-    for (const crash of this.transportation3R.generateCrashes({
+    const generatedCrashes = this.transportation3R.generateCrashes({
       seed: this.seed,
       tick: this.clock.tick,
       edgeMetrics: this.traffic.edgeMetrics,
-    }))
-      this.dispatchCrashResponse(crash);
+    });
+    // After generation, which advances and prunes crash records, so a job
+    // whose crash was just pruned or whose roadway was demolished is
+    // cancelled this tick rather than left travelling to a gone roadway.
+    this.reconcileCrashResponses();
+    for (const crash of generatedCrashes) this.dispatchCrashResponse(crash);
     this.transportation3R.updateCosts(
       this.transportationGraph,
       this.traffic.edgeMetrics,
@@ -638,7 +663,15 @@ export class SimulationCore extends LegacySimulationCore {
     parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
   }
 
-  /** 3R.7: crashes become service incidents at the nearest occupied building. */
+  /**
+   * 3R.7: crashes become service incidents anchored to the nearest occupied
+   * building, which only carries the incident record. The crash roadway
+   * target (crash id, segment, anchor node and lanes) is recorded explicitly
+   * on the incident and its job here, at creation; dispatch reads that field
+   * and never re-derives which crash an incident belongs to. When the segment
+   * has no anchor node in the current network no incident is created, rather
+   * than silently falling back to building dispatch.
+   */
   private dispatchCrashResponse(crash: TransportationIncident): void {
     if (
       crash.requiredResponse !== "police" &&
@@ -647,28 +680,147 @@ export class SimulationCore extends LegacySimulationCore {
       return;
     const anchor = this.transportation3R.segmentAnchorCell(crash.segmentId);
     if (!anchor) return;
-    let nearest: ReturnType<typeof this.buildings.occupied>[number] | undefined;
-    let nearestDistance = CRASH_RESPONSE_RADIUS_CELLS + 1;
-    for (const building of this.buildings.occupied()) {
-      const distance =
-        Math.abs(building.x - anchor.x) + Math.abs(building.y - anchor.y);
-      if (
-        distance < nearestDistance ||
-        (distance === nearestDistance && nearest && building.id < nearest.id)
-      ) {
-        nearest = building;
-        nearestDistance = distance;
-      }
-    }
+    const anchorNode = this.transportationGraph.findNodeAt(anchor.x, anchor.y);
+    if (!anchorNode) return;
+    const nearest = nearestOccupiedBuildingAt(
+      this.buildings.occupied(),
+      anchor.x,
+      anchor.y,
+    );
     if (!nearest) return;
     const severity = crashSeverityForIncident(crash);
     this.incidents.createIncident(
       crash.requiredResponse,
       nearest,
-      severity === "severe" ? 0.9 : severity === "major" ? 0.6 : 0.3,
+      severity ? crashServiceSeverity(severity) : 0.3,
       this.clock.tick,
       this.serviceDispatch,
+      {
+        crashId: crash.id,
+        segmentId: crash.segmentId,
+        anchorNodeId: anchorNode.id,
+        laneIds: [...crash.laneIds],
+      },
     );
+  }
+
+  /**
+   * 3R.7: reconciles crash-response jobs against the roadway network after
+   * the tick's crash generation (which prunes expired crash records). A job
+   * whose crash record is gone, whose segment vanished in a rebuild (for
+   * example a demolished road, whose incidents the rebuild has ended), or
+   * whose recorded segment no longer matches the crash is cancelled cleanly
+   * and its vehicle recalled home. Returning vehicles are left alone: they
+   * already serviced the scene and are driving home. A crash that merely
+   * expired on schedule keeps its responder, as before. Returns the
+   * cancelled job ids in (sorted) job order; the tick-start caller leaves
+   * linked-incident resolution to advance() later that tick, while the
+   * synchronous road-change caller resolves them immediately.
+   */
+  private reconcileCrashResponses(): readonly string[] {
+    const tick = this.clock.tick;
+    const crashesById = new Map(
+      this.transportation3R.incidents
+        .snapshot()
+        .incidents.map((incident) => [incident.id, incident] as const),
+    );
+    const segmentIds = new Set(
+      this.transportation3R.networkSnapshot().segments.map((segment) => segment.id),
+    );
+    const cancelledJobIds: string[] = [];
+    for (const job of this.serviceDispatch.listJobs()) {
+      const target = job.roadwayTarget;
+      if (!target) continue;
+      if (job.status === "returning" || job.status === "completed" || job.status === "failed") continue;
+      const crash = crashesById.get(target.crashId);
+      const roadwayGone =
+        !crash ||
+        crash.segmentId !== target.segmentId ||
+        !segmentIds.has(target.segmentId);
+      if (!roadwayGone) continue;
+      if (job.assignedVehicleId) {
+        this.serviceVehicles.recallToHome(
+          job.assignedVehicleId,
+          this.transportationGraph,
+          this.pathfinding,
+          (edge) => this.roadTravelTime(edge),
+          tick,
+          this.intersections,
+        );
+      }
+      if (this.serviceDispatch.cancelJob(job.id, tick)) cancelledJobIds.push(job.id);
+    }
+    return cancelledJobIds;
+  }
+
+  /**
+   * Synchronous settle after the roads change (a built or demolished road):
+   * refresh the rebuilt network first — which ends crashes on vanished
+   * segments — then run the same reconcile as the tick start and resolve
+   * each cancelled job's linked service incident as failed, in sorted job
+   * order, in this same call. No intervening tick (and no save) can observe
+   * an active targeted pair whose crash or anchor is gone. Finally every
+   * service vehicle whose routes name a demolished edge is repaired in
+   * sorted vehicle order (rerouted, or cleared to a valid leg) — this
+   * covers returning responders the reconcile deliberately leaves alone,
+   * and garbage/fire vehicles alike, so no service-vehicle save can name
+   * a demolished edge either (legacy TrafficSystem vehicles are not
+   * repaired here: they keep dead edge ids until the next tick's traffic
+   * step fails them, a pre-existing limitation outside this settle). An
+   * outbound vehicle whose destination is now unreachable
+   * has its leg failed by the repair (vehicle reset home); its job is
+   * then dispositioned here in sorted job order — a targeted crash job is
+   * cancelled and its incident resolved as failed, any other job takes
+   * the normal failed-event path back to waiting for redispatch. A road removal also settles
+   * dynamic routing costs (`settleDynamicRouting`): built roads only grow
+   * the topology, where source and restored cores rebuild identically on
+   * the next tick, but a removal leaves stale carriageway keys that
+   * hydration prunes without an epoch rebuild.
+   */
+  private settleCrashResponsesAfterRoadChange(settleDynamicRouting = false): void {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    const cancelledJobIds = this.reconcileCrashResponses();
+    for (const jobId of [...cancelledJobIds].sort((a, b) => a.localeCompare(b)))
+      this.incidents.resolveFailedJobIncident(jobId, this.clock.tick);
+    const failedOutboundJobIds = this.serviceVehicles.repairRoutesAfterRoadChange(
+      this.transportationGraph,
+      this.pathfinding,
+      (edge) => this.roadTravelTime(edge),
+      this.clock.tick,
+      this.intersections,
+    );
+    for (const jobId of [...failedOutboundJobIds].sort((a, b) => a.localeCompare(b))) {
+      const job = this.serviceDispatch.getJob(jobId);
+      if (!job) continue;
+      if (job.roadwayTarget) {
+        // The responder can never reach the crash roadway: cancel the
+        // targeted job and resolve its incident as failed, exactly like
+        // a reconcile cancellation — never a teleport arrival that
+        // shortens the crash or admits a patient.
+        if (this.serviceDispatch.cancelJob(jobId, this.clock.tick))
+          this.incidents.resolveFailedJobIncident(jobId, this.clock.tick);
+      } else {
+        // Untargeted jobs keep the normal failed-route path: the failed
+        // vehicle event returns the job to waiting for redispatch.
+        this.serviceDispatch.applyVehicleEvents(
+          [{ type: "failed", vehicleId: job.assignedVehicleId ?? "", jobId }],
+          this.clock.tick,
+        );
+      }
+    }
+    // On a removal, settle dynamic routing costs for the rebuilt topology
+    // now, instead of leaving stale carriageway keys for the next tick's
+    // updateCosts: hydration prunes those keys from a save and preserves
+    // the epoch, so a restored core would skip the epoch rebuild the
+    // source performs on its next tick and save -> load -> continue would
+    // diverge by one epoch. Settling here makes the saved routing state
+    // current for the new topology on both sides of the load.
+    if (settleDynamicRouting)
+      this.transportation3R.updateCosts(
+        this.transportationGraph,
+        this.traffic.edgeMetrics,
+        this.clock.tick,
+      );
   }
 
   /**
@@ -733,12 +885,37 @@ export class SimulationCore extends LegacySimulationCore {
     this.civicInstitutions.advanceIntake(this.clock.tick);
   }
 
-  /** An ambulance back at its clinic or hospital hands its patient to intake. */
+  /**
+   * An ambulance back at its clinic or hospital hands its patient to intake.
+   * applyVehicleEvents has already run for these events when this hook is
+   * called, so a genuine arrival reads servicing and a genuine homecoming
+   * reads completed. A cancelled (failed) job keeps its failed status
+   * through both: its recalled vehicle still reports home arrival, and an
+   * arrived event from a failed job must neither shorten a crash nor admit
+   * a patient for a call that never serviced the scene.
+   */
   protected override afterServiceVehicleEvents(events: readonly ServiceVehicleEvent[]): void {
     for (const event of events) {
-      if (event.type !== "completed") continue;
       const job = this.serviceDispatch.getJob(event.jobId);
-      if (!job || job.type !== "medical_response") continue;
+      if (!job) continue;
+      if (event.type === "arrived" && job.status === "servicing" && job.roadwayTarget) {
+        // 3R.7: the responder is on the crash roadway. Clearing the scene
+        // takes the same scene-service time the vehicle system just started,
+        // so the crash disruption ends at arrival plus that time (never
+        // later than its unstopped duration).
+        const vehicle = this.serviceVehicles.getVehicle(event.vehicleId);
+        const facility = vehicle ? this.services.getFacility(vehicle.facilityId) : undefined;
+        const sceneTicks = facility
+          ? Math.max(1, Math.round(this.civicInstitutions.sceneServiceTicks(facility, job.type, job.severity)))
+          : 10;
+        this.transportation3R.incidents.shortenIncident(
+          job.roadwayTarget.crashId,
+          this.clock.tick + sceneTicks,
+        );
+      }
+      if (event.type !== "completed") continue;
+      if (job.status !== "completed") continue;
+      if (job.type !== "medical_response") continue;
       const vehicle = this.serviceVehicles.getVehicle(event.vehicleId);
       if (vehicle) this.civicInstitutions.admitAmbulancePatient(vehicle.facilityId, this.clock.tick, job.severity);
     }

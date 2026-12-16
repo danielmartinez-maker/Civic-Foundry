@@ -74,6 +74,10 @@
 
 **Save V22** — construction-ledger persistence envelope (`saveVersion: 22`, `gameVersion: 0.22.0-construction-ledger`): Save V21 plus each development finance project's posted draw and capitalized interest balances in integer cents. Whether it is still the head envelope is whatever `serializeCore` in `src/save/save.ts` writes today.
 
+**Save V23** — persistence envelope (`saveVersion: 23`, `gameVersion: 0.23.0-crash-responders`): Save V22 plus the explicit crash roadway target recorded on crash-response incidents and their jobs, so responders travel to the crash segment; older incidents carry no target and keep building-access dispatch.
+
+**Roadway target** — the crash id, segment id, anchor node and lane ids recorded on a crash-response incident and its job when the response is created. Dispatch reads it directly instead of inferring which crash an incident belongs to, so it survives save/load and the crash record being pruned after the call.
+
 **Save V20** — Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.
 
 **Household cohort** — a weight of identical households sharing a home building, income band, tenure and household type. Its people are derived from the type's membership by age group.

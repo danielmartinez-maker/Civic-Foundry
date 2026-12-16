@@ -182,6 +182,23 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V23 and crash roadway targets
+
+`tests/transport2-network-store.test.ts` covers the explicit crash roadway target:
+
+- a crash-response incident and its job carry the recorded `{ crashId, segmentId, anchorNodeId, laneIds }`, exactly one job targets a crash, facility choice uses distance to the anchor (a station nearer the crash but farther from the anchored building wins), the responder's destination is the anchor node, and arrival ticks match the route to the anchor;
+- an incident without a roadway target keeps building-access dispatch;
+- the `crash-responders-consistent` validator rejects a job whose crash or service incident is missing, whose roadway disagrees with the crash record, a duplicate active job for one crash, a terminal job still referenced by an outbound/servicing vehicle, or a completed job referenced by any vehicle (a returning vehicle may still hold its cancelled/failed job, and a returning pair keeps the missing-crash/anchor exemptions only while no vehicle is actively serving it, but a crash record that is present is always compared);
+- in the live core the first assigned crash responder's destination is the crash anchor, never a building access node;
+- a responder arriving at the roadway shortens the crash to arrival plus scene service time, with the exact seeded ticks pinned (dispatch 10, arrival 27, scene 17, crash end 44 against an unstopped 60, call completion 59);
+- demolishing the crash roadway after dispatch cancels the job, resolves its incident, ends the crash, and returns the vehicle home idle; demolishing the anchor cell settles the same cancellation synchronously in the `bulldozeAt` call itself, so an immediate save reloads; a pruned crash record cancels its live job at the next tick, and demolishing the roadway while the responder is servicing recalls it home; demolishing a road behind a *returning* responder (police and fire vehicles both covered) repairs its routes without cancelling the serviced job, so the immediate save reloads and continues identically, and demolishing the anchor road itself while returning likewise loads (the present crash record is still compared, only anchor presence is excused);
+- known pre-existing limitation (not covered by the demolition tests above): legacy `TrafficSystem` vehicles are not route-repaired when a road is demolished, so bulldozing a road under traffic and saving before the next tick can still fail to load on stale traffic edge ids (`invalid traffic edge reference`); the synchronous repair covers service vehicles only;
+- `shortenIncident` never extends a crash (a later end is a no-op) and clamps an end at or before the start to `startTick + 1`; a failed tick rolls the whole authoritative state back, including crash-responder jobs and incidents with their roadway targets;
+- a recalled ambulance reaching home does not admit a patient for its cancelled job (only a job marked completed admits), while a genuinely completed medical response still hands exactly one patient to intake;
+- a mid-response V23 save round-trips deep-equal and continues identically to the unsaved run after load;
+- a genuine V22 save migrates to V23 with no roadway target and no invented responder job, keeping building-access dispatch;
+- forged V23 targets (missing crash incident, missing service incident, mismatched roadway segment, duplicate responder job, terminal job with a still-outbound vehicle, completed job still held by a returning vehicle, returning job held by no vehicle, forged lanes on a returning pair whose crash record is present) fail the load; a returning pair whose crash record was pruned, or whose anchor road was demolished while its present crash record still agrees, still loads.
+
 ## Save V22 and construction finance in the ledger
 
 `tests/economy-integration.test.ts` covers the construction-ledger posting:
@@ -339,8 +356,8 @@ Four existing live tests now allow for planning time before construction:
 Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
-saveVersion: 22
-gameVersion: 0.22.0-construction-ledger
+saveVersion: 23
+gameVersion: 0.23.0-crash-responders
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

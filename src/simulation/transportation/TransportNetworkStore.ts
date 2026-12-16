@@ -1177,6 +1177,28 @@ export class TransportationIncidentSystem {
     return removed;
   }
 
+  /**
+   * 3R.7: a responder has arrived at the crash roadway and finished clearing
+   * it on scene, so the incident's disruption ends earlier than its unstopped
+   * duration. Only ever shortens: a later endTick, a missing incident, or an
+   * end at/before the start tick (clamped to start + 1, the smallest
+   * representable window) leaves the incident unchanged. Returns true when
+   * the incident was shortened.
+   */
+  shortenIncident(incidentId: string, endTick: number): boolean {
+    const tick = safeTick(endTick, "incident shortened endTick");
+    const incident = this.incidents.get(incidentId);
+    if (!incident) return false;
+    const shortenedEndTick = Math.max(tick, incident.startTick + 1);
+    if (shortenedEndTick >= incident.endTick) return false;
+    this.incidents.set(
+      incidentId,
+      canonicalIncident({ ...incident, endTick: shortenedEndTick }),
+    );
+    this.version++;
+    return true;
+  }
+
   private activeView(): NonNullable<TransportationIncidentSystem["cache"]> {
     const cached = this.cache;
     if (
@@ -1461,6 +1483,11 @@ export function crashSeverityForIncident(
   if (incident.kind !== "crash") return null;
   const match = /:(minor|major|severe)$/.exec(incident.id);
   return match ? (match[1] as CrashSeverity) : null;
+}
+
+/** Service incident severity the live core assigns when a crash requests a response. */
+export function crashServiceSeverity(severity: CrashSeverity): number {
+  return severity === "severe" ? 0.9 : severity === "major" ? 0.6 : 0.3;
 }
 
 const NO_CAPACITY_REDUCTION: Readonly<Record<string, number>> = Object.freeze(
