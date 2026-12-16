@@ -63,7 +63,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | URB-03 | AVAILABLE | - | - | - | - | subdivision; land readjustment | - |
 | URB-04 | AVAILABLE | - | - | - | - | historic preservation; lifecycle feedback into rents/taxes | - |
 | URB-05 | AVAILABLE | - | - | - | - | nonresidential relocation | - |
-| TRN-01 | AVAILABLE | - | - | - | - | Road wear and resurfacing; actual weather coupling | - |
+| TRN-01 | CLAIMED | 79583 | Zonko | 2026-12-16T20:33:45.035Z | feature/trn-01-79583-pavement-maintenance | Complete road maintenance vertical slice: deterministic traffic and prevailing model wetness deteriorate pavement, condition drives existing crash-risk factor, paid resurfacing restores connected road segments without rebuilding topology, road inspection and player action, versioned save migration and replay/rollback evidence. Reserve V28 for this scope only when this claim is integrated and after final uniqueness recheck. Own TransportNetworkStore.ts, SimulationCoreBase.ts/SimulationCore.ts/AuthoritativeTransactionCheckpoint.ts, ToolController.ts, GameApp.ts road action only, Inspector.ts road branch only, save.ts/saveV9.ts and declared version manifests, associated transport/save/desktop tests, docs/architecture/save/roadmap. No separate weather system or new dependencies. | - |
 | TRN-02 | AVAILABLE | - | - | - | - | road hierarchy and design speeds; turn restrictions | - |
 | TRN-03 | AVAILABLE | - | - | - | - | reversible lanes; roundabouts | - |
 | TRN-04 | AVAILABLE | - | - | - | - | dedicated freight lanes; tolls | - |
