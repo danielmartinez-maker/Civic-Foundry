@@ -2,6 +2,16 @@
 
 The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This document explains the testing architecture and the domain contracts those commands prove.
 
+## UX-06: keyboard guidance and reduced-motion contract
+
+Primary build tools, simulation-speed buttons, dock tabs, and save/load actions expose descriptive tooltips on hover and keyboard focus. Each icon-only button retains a concise accessible name and links to a real off-screen description via `aria-describedby`; the visual popup uses the same content and does not intercept pointer events. No tooltip text is sourced from simulation state or interpreted as a command.
+
+Keyboard shortcuts act only when a form control, button, or editable text target does not own the keystroke. In particular, Space must activate a focused button without toggling the simulation, while Space from the map/document context retains the global pause/play shortcut.
+
+The OS `prefers-reduced-motion: reduce` preference removes decorative transition and animation durations, animated control displacement, and smooth scrolling. The GPU renderer already reads the same media query and disables vehicle interpolation; there is no competing preference or authoritative simulation mutation.
+
+**Automated coverage:** `tests/desktop_gpu_runtime.test.ts` checks the static accessibility contracts; `tests/smoke/phase6_smoke.py` checks hover/focus tooltips, Space-event ownership, and the reduced-motion presentation in Chromium. Run `npm run verify:fast`, `npm run verify`, then `npm run test:smoke:phase6` (or the equivalent portable smoke command listed in `package.json`).
+
 ## Verification commands
 
 ### Tier 1 — fast
