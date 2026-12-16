@@ -228,7 +228,10 @@ export class TransitOperationsSystem {
   }
   /** Read-only counterpart of snapshotLine: a never-dispatched line reports the same defaults without creating a ledger row. Presentation getters must be able to run between ticks without changing what a save holds. */
   peekLine(lineId: string): TransitLineOperationsSnapshot {
-    return this.describeLine(lineId, this.state.get(lineId) ?? DEFAULT_LINE_STATE);
+    return this.describeLine(
+      lineId,
+      this.state.get(lineId) ?? DEFAULT_LINE_STATE,
+    );
   }
   peekLineWithVehicles(
     lineId: string,
