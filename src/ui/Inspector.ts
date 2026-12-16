@@ -633,11 +633,12 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         // placement, save load or rollback there is none for this facility,
         // and zero flows would falsely read as an outage next to the
         // pass-derived service ratios shown elsewhere.
-        const passRow = core.waterSupply.lastPass()?.facilities.some((row) => row.facilityId === facility.id);
-        if (passRow) {
+        const waterPass = core.waterSupply.lastPass();
+        if (waterPass?.facilities.some((row) => row.facilityId === facility.id)) {
           lines.push(
             `Production: ${water.productionUnits} units/pass · Delivered: ${water.deliveredUnits} · Spilled: ${water.spilledUnits}`,
             `Zone demand: ${water.zoneDemandUnits} units · Zone delivered: ${water.zoneDeliveredUnits} units`,
+            `Backup water supplied: ${water.alternateDeliveredUnits} units (tick ${waterPass.tick})`,
           );
         } else {
           lines.push(`Water flows: pending next pass`);
