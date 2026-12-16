@@ -20,7 +20,7 @@ The project `opencode.json` already sets Muse Ember as the default model and def
 
 ## Workflow per slice
 
-The claim protocol in [the master specification](docs/MASTER_SPEC_AND_ROADMAP.md) is mandatory for orchestrators and workers. Before dispatching implementation, obtain an accepted claim for each independently owned roadmap item. Workers on the same item share the orchestrator's claim and explicitly partition files; independently owned items require separate PINs. Do not dispatch competing work while a claim is pending.
+The claim protocol in [the master specification](docs/MASTER_SPEC_AND_ROADMAP.md) is mandatory for orchestrators and workers. Before dispatching implementation, obtain an accepted claim for each independently owned roadmap item. Workers on the same item share the orchestrator's claim and explicitly partition files; independently owned items require separate PINs. Do not dispatch competing work while a claim is pending. A claimant with GitHub merge permission may self-merge its own valid claim-only PR after completing the canonical pre-merge checks and satisfying required CI/protection, then verify the claim and conflicts on main before dispatch. No separate orchestrator approval is required for that narrow operation.
 
 1. **Plan.** Read the roadmap entry and the previous slice commit. Write a short plan (the `writing-plans` skill), with tasks small enough for one worker each: one system, one save step, one UI panel, one docs pass.
 2. **Commit config first.** Worktree workers branch from the parent's last commit, so `AGENTS.md`, `opencode.json` and `.opencode/skills/` must be committed before you dispatch.
@@ -50,4 +50,4 @@ Report: use the STATUS / CHANGED / TESTS / VERIFY / NOTES format in AGENTS.md.
 
 - Free models make confident mistakes. Watch especially for: unstable iteration order, edits that bypass the owning system, save changes that reuse a version, tests weakened to pass, and claims of passing gates that were never run.
 - If a worker's tests pass but the diff is wrong, the task is not done.
-- Do not push, open PRs or merge without the user's go-ahead for that slice.
+- Do not push, open PRs or merge without the user's go-ahead for that slice, except that the canonical claim workflow expressly authorizes opening and self-merging a valid claim-only PR. Implementation PR merges still require authorization.
