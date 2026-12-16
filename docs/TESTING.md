@@ -72,6 +72,14 @@ Production and tests intentionally use separate compiler projects:
 
 Node strip-types execution is not treated as a replacement for test type safety. Both `npm run typecheck` and `npm run typecheck:tests` are required by the fast gate.
 
+## ANA-01 observed HUD analytics (read-only)
+
+`HudAnalyticsHistory` in `src/ui/Hud.ts` stores at most 48 observed snapshots keyed by simulation tick. It replaces samples from a repeated tick (such as a paused simulation with changed budget), discards its history on a clock rewind, and rejects nonfinite observations. It is a UI cache only: it does not modify the authoritative economy, population, treasury or transportation state, and it never changes the save envelope. Sampling happens when the HUD refreshes, not once per simulation tick, so skipped ticks are not interpolated.
+
+The City board presents the treasury, residents, employment and job-accessibility time series as bounded text sparklines with first/last observed values, tick windows, absolute changes and upstream source names. Recurring balance, job vacancies, unemployment and congestion are labeled contextual measurements, not established causes of a KPI change. The series can therefore identify temporal co-movement without falsely attributing causation.
+
+`tests/economy-presentation.test.ts` verifies repeated-tick replacement, rollback/reset on tick rewind, the 48-observation cap, detached snapshots, source provenance, no authoritative treasury mutation and actual HUD binding. A UI-only history does not survive reload, and a forward-tick replacement of the city is not distinguishable from continued observations without a future explicit session-reset hook.
+
 ## Test classes
 
 Civic Foundry tests are classified by contract rather than runner alone.
