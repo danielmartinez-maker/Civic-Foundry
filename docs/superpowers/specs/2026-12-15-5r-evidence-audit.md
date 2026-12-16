@@ -366,3 +366,16 @@ revision/epoch change (`MobilityScheduler.ts:840-866`) was not separately timed.
    mode-addition path is proven by trolleybus.
 5. **Ferries** — last: depends on water geography/terminals that the world layer does not
    yet model for transport, and on the stop/step-free and depot patterns being settled.
+
+## Resolution addendum (2026-12-15, branch `fix/5r-audit-followups`)
+
+| Finding | Outcome | Commits |
+|---|---|---|
+| F1 (P1, fare double-charge) | Resolved: the fare actually charged is recorded on the cohort at boarding (`paidFare`, proportional for splits, cleared while waiting) and refunded with its boardings weight when the run fails, so a requeued cohort's completed trip is charged once. Pre-existing cohorts without the field keep the previous no-refund behaviour; the field is optional, so no save version changed | `dfe145d2`; test `8386485d` |
+| F3 (P1, fleet save validation) | Resolved: fleet restore rejects non-mode units, run/line mismatches, fractional or inconsistent schedule counters, duplicate depot cells/arrival keys, ready units below dispatch condition and id-counter reuse; V12 hydration mirrors depot placement against zoning/utility cells and checks line references before committing. Genuine busy-city saves still round-trip | `804897df`; tests `8386485d` |
+| F4 (P1, atomic restores) | Resolved: queue, vehicle and operations restores are validate-then-commit (duplicate keys/cohorts, cohort/queue and cohort/vehicle mismatches, split/vehicle counter reuse rejected); `MobilityScheduler.restoreState` rolls all subsystems back on any rejection | `804897df`; tests `8386485d` |
+| F6 (P1, prepare cost) | Resolved: `sortedUnits` uses a locale-free code-unit/numeric-suffix comparator with the identical order for genuine `transit-unit:<n>` ids (retirement test plus a 1..1000 order probe); measured prepare at 480 units drops from ~99 ms to ~4 ms per call on the audit machine class, with a 1000 ms/20-call budget test | `ef8e0953`; tests `8386485d` |
+
+F2 (disable-line fleet reset) was deliberately not touched here — its enable/disable
+logic is owned by a parallel worker. All other findings (F5, F7–F12) remain open as
+written. `npm run verify:fast` on this branch: 983 passed, 0 failed, 1 skipped.
