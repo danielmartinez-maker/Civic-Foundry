@@ -1691,13 +1691,15 @@ export function validateTransitConsistency(
       // Residual-relative: genuine accounting never lowers the residual
       // (boarding, completion and failure refunds all preserve it; a transfer
       // alighting raises it), while a migrated ledger may start negative.
-      const residual =
-        line.boardings - line.completedPassengerWeight - onboard;
+      const residual = line.boardings - line.completedPassengerWeight - onboard;
       const baselineResidual =
         passengerBaseline.boardings -
         passengerBaseline.completedPassengerWeight -
         passengerBaseline.onboardWeight;
-      if (!approxWithin(residual, baselineResidual) && residual < baselineResidual)
+      if (
+        !approxWithin(residual, baselineResidual) &&
+        residual < baselineResidual
+      )
         fail(
           `transit line ${line.lineId} completed ${line.completedPassengerWeight} plus onboard ${onboard} exceeds boarded ${line.boardings} since its ledger baseline (residual ${residual} below baseline ${baselineResidual})`,
         );
