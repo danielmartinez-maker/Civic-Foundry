@@ -30,7 +30,7 @@ export function mapTransitOverlay(core: SimulationCore, mode: TransitOverlayMode
 
   const vehicles = core.mobility.vehicles.listVehicles();
   const routes = core.transit.listLines().map((line): TransitOverlayRoute => {
-    const operations = core.mobility.operations.snapshotLineWithVehicles(line.id, core.mobility.vehicles);
+    const operations = core.mobility.operations.peekLineWithVehicles(line.id, core.mobility.vehicles);
     const lineVehicles = vehicles.filter((vehicle) => vehicle.lineId === line.id && vehicle.state !== 'out_of_service');
     const onboard = lineVehicles.reduce((sum, vehicle) => sum + vehicle.onboard.reduce((inner, cohort) => inner + cohort.travelerWeight, 0), 0);
     const capacity = lineVehicles.reduce((sum, vehicle) => sum + vehicle.capacity, 0);
