@@ -546,7 +546,7 @@ export function inspectFreightGateway(core: SimulationCore, gatewayId: string): 
 export function inspectTransitLine(core: SimulationCore, lineId: string): Inspection {
   const line = core.transit.getLine(lineId);
   if (!line) return { kind: 'transit-line', title: 'Unknown transit line', lines: [`ID: ${lineId}`] };
-  const operations = core.mobility.operations.snapshotLineWithVehicles(line.id, core.mobility.vehicles);
+  const operations = core.mobility.operations.peekLineWithVehicles(line.id, core.mobility.vehicles);
   const stopNames = line.stopIds.map((stopId) => core.transit.getStop(stopId)?.id ?? stopId);
   return {
     kind: 'transit-line',

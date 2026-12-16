@@ -43,9 +43,11 @@ export type TransitPanelState = Readonly<{
 }>;
 
 export function collectTransitPanelState(core: SimulationCore): TransitPanelState {
-  const lines = core.transit.listLines().map((line): TransitPanelLineState => {
-    const operations = core.mobility.operations.snapshotLineWithVehicles(line.id, core.mobility.vehicles);
-    const fleet = core.transitFleet.lineView(line.id);
+  const networkLines = core.transit.listLines();
+  const fleetViews = core.transitFleet.peekLineViews(networkLines.map((line) => line.id));
+  const lines = networkLines.map((line): TransitPanelLineState => {
+    const operations = core.mobility.operations.peekLineWithVehicles(line.id, core.mobility.vehicles);
+    const fleet = fleetViews.get(line.id) ?? core.transitFleet.peekLineView(line.id);
     return Object.freeze({
       id: line.id,
       name: line.name,
@@ -102,6 +104,9 @@ export type TransitOperationsLineView = Readonly<{
   fleetReady: number;
   fleetInMaintenance: number;
   fleetCondition: number;
+  fleetUnits: number;
+  fleetLimit: number;
+  activeVehicles: number;
   unitShortfall: number;
   dispatchedRuns: number;
   missedRuns: number;
@@ -161,9 +166,11 @@ export function collectTransitOperations(core: SimulationCore): TransitOperation
     const key = `${queue.lineId}|${queue.stopId}`;
     waitingByLineAndStop.set(key, (waitingByLineAndStop.get(key) ?? 0) + queue.cohorts.reduce((sum, cohort) => sum + cohort.travelerWeight, 0));
   }
-  const lines = core.transit.listLines().map((networkLine): TransitOperationsLineView => {
+  const networkLines = core.transit.listLines();
+  const fleetViews = core.transitFleet.peekLineViews(networkLines.map((line) => line.id));
+  const lines = networkLines.map((networkLine): TransitOperationsLineView => {
     const operations = core.mobility.operations.peekLineWithVehicles(networkLine.id, core.mobility.vehicles);
-    const fleet = core.transitFleet.peekLineView(networkLine.id);
+    const fleet = fleetViews.get(networkLine.id) ?? core.transitFleet.peekLineView(networkLine.id);
     const waiting = networkLine.stopIds
       .map((stopId) => ({ stopId, waitingWeight: waitingByLineAndStop.get(`${networkLine.id}|${stopId}`) ?? 0 }))
       .filter((entry) => entry.waitingWeight > 0)
@@ -196,6 +203,9 @@ export function collectTransitOperations(core: SimulationCore): TransitOperation
       fleetReady: fleet.ready,
       fleetInMaintenance: fleet.inMaintenance,
       fleetCondition: fleet.meanCondition,
+      fleetUnits: fleet.units,
+      fleetLimit: operations.fleetLimit,
+      activeVehicles: operations.activeVehicles,
       unitShortfall: fleet.shortfall,
       dispatchedRuns: operations.dispatchedRuns,
       missedRuns: operations.missedRuns,
@@ -229,8 +239,8 @@ export function collectTransitOperations(core: SimulationCore): TransitOperation
   });
 }
 
-const operationsPercent = (value: number): string => `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
-const operationsNumber = (value: number): string => Number.isFinite(value) ? value.toFixed(value >= 100 || value <= -100 ? 0 : 1) : '0';
+const operationsPercent = (value: number): string => Number.isFinite(value) ? `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%` : '—';
+const operationsNumber = (value: number): string => Number.isFinite(value) ? value.toFixed(value >= 100 || value <= -100 ? 0 : 1) : '—';
 const operationsMoney = (value: number): string => `${value < 0 ? '−' : ''}$${operationsNumber(Math.abs(value))}`;
 
 /** Read-only Transit Operations panel: renders a collected view-model and holds no core reference, so it cannot mutate state. */
@@ -246,7 +256,7 @@ export class TransitOperationsPanel {
         : 'none waiting';
       return `<section class="transit-ops-line" data-testid="transit-operations-line" data-line-id="${escapeHtml(line.lineId)}">`
         + `<div class="transit-ops-heading"><strong>${escapeHtml(line.name)}</strong><span>${escapeHtml(line.mode)} · ${line.enabled ? 'running' : 'off'} · ${line.stopCount} stops</span></div>`
-        + row('Fleet', `${line.fleetInService} in service · ${line.fleetReady} ready · ${line.fleetInMaintenance} maintenance · ${Math.round(line.fleetCondition)}% condition`)
+        + row('Fleet', `${line.activeVehicles} active / ${line.fleetLimit} limit · ${line.fleetInService} in service · ${line.fleetReady} ready · ${line.fleetInMaintenance} maintenance · ${line.fleetUnits > 0 ? `${Math.round(line.fleetCondition)}% condition` : 'no fleet'}`)
         + row('Runs', `${line.dispatchedRuns} dispatched · ${line.missedRuns} missed · ${line.failedRuns} failed`)
         + row('On time', `${operationsPercent(line.onTimeShare)} · ${line.bunchedArrivals} bunched`)
         + row('Boardings', operationsNumber(line.boardings))

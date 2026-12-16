@@ -414,7 +414,7 @@ export class GameApp {
       this.renderTransitStatus();
       return;
     }
-    const operations = this.core.mobility.operations.snapshotLineWithVehicles(line.id, this.core.mobility.vehicles);
+    const operations = this.core.mobility.operations.peekLineWithVehicles(line.id, this.core.mobility.vehicles);
     this.required<HTMLInputElement>('[data-transit-headway]').value = String(line.headwayTicks);
     this.required<HTMLInputElement>('[data-transit-fare]').value = String(line.fare);
     this.required<HTMLInputElement>('[data-transit-fleet]').value = String(operations.fleetLimit);
@@ -424,7 +424,9 @@ export class GameApp {
   }
 
   private transitUnitShortfall(): number {
-    return this.core.transit.listLines().reduce((sum, line) => sum + this.core.transitFleet.lineView(line.id).shortfall, 0);
+    const lines = this.core.transit.listLines();
+    const views = this.core.transitFleet.peekLineViews(lines.map((line) => line.id));
+    return lines.reduce((sum, line) => sum + (views.get(line.id)?.shortfall ?? 0), 0);
   }
 
   private renderTransitStatus(): void {
