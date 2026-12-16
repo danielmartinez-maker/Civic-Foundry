@@ -581,6 +581,41 @@ test('wastewater snapshot restore round-trips and rejects corrupt input atomical
   }
 });
 
+test('wastewater restore rejects out-of-order records and extra keys atomically', () => {
+  const { wastewater, utilities } = wastewaterFixture(2);
+  const valid = wastewater.snapshot();
+  assert.equal(valid.facilities.length, 2);
+  const [first, second] = valid.facilities as Array<{ facilityId: string; pendingUnits: number }>;
+
+  const reversed = { facilities: [second, first] };
+  const beforeReversed = wastewater.snapshot();
+  assert.throws(() => wastewater.restore(reversed as never, utilities.listFacilities()), /out of order/);
+  assert.deepEqual(wastewater.snapshot(), beforeReversed);
+
+  const extraKey = {
+    facilities: [
+      { facilityId: first.facilityId, pendingUnits: 0, surplus: 1 },
+      { facilityId: second.facilityId, pendingUnits: 0 },
+    ],
+  };
+  const beforeExtra = wastewater.snapshot();
+  assert.throws(() => wastewater.restore(extraKey as never, utilities.listFacilities()), /unexpected keys/);
+  assert.deepEqual(wastewater.snapshot(), beforeExtra);
+
+  const missingKey = {
+    facilities: [
+      { facilityId: first.facilityId },
+      { facilityId: second.facilityId, pendingUnits: 0 },
+    ],
+  };
+  assert.throws(() => wastewater.restore(missingKey as never, utilities.listFacilities()), /unexpected keys/);
+  assert.deepEqual(wastewater.snapshot(), beforeExtra);
+
+  // The genuine sorted, exact-key snapshot still restores.
+  wastewater.restore(valid, utilities.listFacilities());
+  assert.deepEqual(wastewater.snapshot(), valid);
+});
+
 test('wastewater snapshot and facilityView are pure reads: no seeding or pruning on read paths', () => {
   const { wastewater, utilities } = wastewaterFixture();
   const buildings = Array.from({ length: 40 }, (_, i) => building(`b${i}`, 2 + (i % 36), 4, 'residential'));

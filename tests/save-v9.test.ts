@@ -1098,6 +1098,9 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       ["wastewater missing", /wastewater must be an object/, (payload) => {
         delete (payload as unknown as Record<string, unknown>)["wastewater"];
       }],
+      ["record with extra key", /unexpected keys/, (payload) => {
+        (mutableWastewater(payload).facilities[0] as unknown as Record<string, unknown>)["surplus"] = 1;
+      }],
       ["wrong V27 game version", /invalid V27 game version/, (payload) => {
         (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.27.0-bogus";
       }],
