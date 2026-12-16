@@ -12,6 +12,7 @@ import { LotSystem, type Lot } from "../../world/lots/LotSystem.ts";
 import {
   BuildingSystem,
   definitionForBuilding,
+  type Building,
 } from "../buildings/BuildingSystem.ts";
 import { PopulationSystem } from "../population/PopulationSystem.ts";
 import {
@@ -845,9 +846,19 @@ export class LegacySimulationCore {
     if (this.clock.tick % 50 === 0) this.evaluateCoreCityLoop();
   }
 
+  /** The compatibility oracle has no temperature-dependent load. The live city may provide one. */
+  protected coolingTemperaturesForUtilityPass(
+    _occupied: readonly Building[],
+  ): ((x: number, y: number) => number | undefined) | undefined {
+    return undefined;
+  }
+
   private evaluateServiceLoop(): void {
     const occupied = this.buildings.occupied();
-    this.utilitySnapshot = this.utilities.evaluate(occupied);
+    this.utilitySnapshot = this.utilities.evaluate(
+      occupied,
+      this.coolingTemperaturesForUtilityPass(occupied),
+    );
     this.lastServiceGeneratedWaste =
       this.clock.tick % 50 === 0
         ? this.wasteCollection.generate(occupied, this.clock.tick)
@@ -977,7 +988,10 @@ export class LegacySimulationCore {
 
   private evaluateCoreCityLoop(): void {
     const occupied = this.buildings.occupied();
-    this.utilitySnapshot = this.utilities.evaluate(occupied);
+    this.utilitySnapshot = this.utilities.evaluate(
+      occupied,
+      this.coolingTemperaturesForUtilityPass(occupied),
+    );
     if (
       !this.services
         .listFacilities()

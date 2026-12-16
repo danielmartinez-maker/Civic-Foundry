@@ -1,3 +1,4 @@
+import { PERSONHOOD_RULES } from "../../data/economy.ts";
 import type { RandomStreamRegistry } from "../../simulation/kernel/RandomStreamRegistry.ts";
 import { GeographyHierarchy } from "../geography/GeographyHierarchy.ts";
 import type { GeographyEntity } from "../geography/GeographyTypes.ts";
@@ -7,6 +8,7 @@ import { generateWorldComponents } from "../generation/WorldGenerator.ts";
 import type { ScenarioWorldDefinition } from "../generation/ScenarioWorldDefinition.ts";
 import {
   resolveWorldGenerationConfig,
+  type WorldFormPreset,
   type WorldGenerationConfig,
 } from "../generation/WorldGenerationConfig.ts";
 import { FloodModel } from "../hydrology/FloodModel.ts";
@@ -30,12 +32,48 @@ import {
   snapshotLegacyTerrain,
 } from "../terrain/LegacyTerrainAdapter.ts";
 import type { TerrainGrid } from "../terrain/TerrainGrid.ts";
-import type { TerrainSample } from "../terrain/TerrainTypes.ts";
 import type {
+  TerrainSample,
+  VegetationClass,
+} from "../terrain/TerrainTypes.ts";
+import type {
+  ClimateSeason,
   LegacyTerrainSnapshot,
+  LocalHeatExposure,
+  SeasonalWeather,
   WorldFoundationMode,
   WorldFoundationSnapshot,
 } from "./WorldFoundationTypes.ts";
+
+const CLIMATE_SEASONS: readonly ClimateSeason[] = [
+  "winter",
+  "spring",
+  "summer",
+  "autumn",
+];
+const TEMPERATURE_BASELINE_BY_PRESET_C: Readonly<
+  Record<WorldFormPreset, number>
+> = {
+  plain: 0,
+  river_valley: 0.4,
+  basin: 0.8,
+  rolling_uplands: -0.6,
+  ridge_edge: -1.2,
+  coastal_lowland: 0.5,
+};
+const LAND_COVER_OFFSET_C: Readonly<Record<VegetationClass, number>> = {
+  none: 0,
+  grass: -0.8,
+  forest: -2.5,
+  scrub: -0.5,
+  wetland: -3,
+};
+const DEVELOPED_COVER_OFFSET_C = 5;
+const WATER_COVER_OFFSET_C = -3.5;
+
+function roundTemperature(value: number): number {
+  return Math.round(value * 10) / 10 || 0;
+}
 
 function cloneFlood(result: FloodResult | null): FloodResult | null {
   return result === null
@@ -225,6 +263,72 @@ export class WorldFoundation {
       legacyCompatibility: compatibility,
       lastFloodResult: snapshot.lastFloodResult,
     });
+  }
+  /** Temperate northern climate at reference elevation; wetness is the city's existing road weather signal. */
+  seasonalWeather(tick: number, wetness: number): SeasonalWeather {
+    if (!Number.isInteger(tick) || tick < 0)
+      throw new RangeError("invalid climate tick");
+    if (!Number.isFinite(wetness) || wetness < 0 || wetness > 1)
+      throw new RangeError("invalid climate wetness");
+    const year = PERSONHOOD_RULES.ticksPerYear;
+    const quarter = year / CLIMATE_SEASONS.length;
+    const phase = tick % year;
+    const season = CLIMATE_SEASONS[Math.floor(phase / quarter)] ?? "winter";
+    const seasonalTemperature =
+      18 - 12 * Math.cos((2 * Math.PI * (phase - quarter / 2)) / year);
+    const regionalNormal =
+      TEMPERATURE_BASELINE_BY_PRESET_C[this.config.preset] +
+      (((this.seed >>> 0) % 9) - 4) * 0.25;
+    return {
+      season,
+      wetness,
+      referenceTemperatureC: roundTemperature(
+        seasonalTemperature + regionalNormal - 2 * wetness,
+      ),
+    };
+  }
+
+  /** Nine-cell cover average (fewer cells at the map edge) with an elevation correction at the sampled cell. */
+  heatExposureAt(
+    x: number,
+    y: number,
+    weather: SeasonalWeather,
+    isDeveloped: (x: number, y: number) => boolean,
+  ): LocalHeatExposure | null {
+    if (!this.terrain.inBounds(x, y)) return null;
+    let cells = 0,
+      developed = 0,
+      coverOffset = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx,
+          ny = y + dy;
+        if (!this.terrain.inBounds(nx, ny)) continue;
+        const sample = this.terrain.getPhysical(nx, ny);
+        cells++;
+        if (sample.surfaceWater !== "none") {
+          coverOffset += WATER_COVER_OFFSET_C;
+        } else if (isDeveloped(nx, ny)) {
+          developed++;
+          coverOffset += DEVELOPED_COVER_OFFSET_C;
+        } else {
+          coverOffset += LAND_COVER_OFFSET_C[sample.vegetationClass];
+        }
+      }
+    }
+    const landCoverOffsetC = roundTemperature(coverOffset / cells);
+    const elevationC = Math.min(
+      10,
+      Math.max(-10, -0.0065 * this.terrain.getPhysical(x, y).elevationMeters),
+    );
+    return {
+      weather,
+      landCoverOffsetC,
+      developedFraction: developed / cells,
+      airTemperatureC: roundTemperature(
+        weather.referenceTemperatureC + landCoverOffsetC + elevationC,
+      ),
+    };
   }
   terrainSampleAt(x: number, y: number): TerrainSample {
     const physical = this.terrain.getPhysical(x, y);
