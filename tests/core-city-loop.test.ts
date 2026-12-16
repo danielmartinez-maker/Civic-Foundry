@@ -311,6 +311,35 @@ test('live deficit core steps past many water invariants without throwing', () =
   assert.ok(core.waterSupply.lastPass());
 });
 
+test('water pass performance budget: topology rebuilds only on revision change', () => {
+  const budgetRun = (passCount: number): void => {
+    const terrain = flatTerrain(100, 100);
+    const treasury = new TreasurySystem(1_000_000);
+    const roads = new RoadSystem(terrain);
+    assert.equal(roads.placePath(Array.from({ length: 100 }, (_, i) => ({ x: i, y: 50 })), 'local', treasury).ok, true);
+    const utilities = new UtilitySystem(terrain, roads);
+    for (const x of [10, 20, 30]) assert.equal(utilities.placeFacility('water', x, 51, treasury).ok, true);
+    const system = new WaterSupplySystem(roads, utilities);
+    // 80 residential cottages (5 units each) = 400 demand; 3 facilities produce 450/pass.
+    const buildings = Array.from({ length: 80 }, (_, i) => building(`b${i}`, i, 49, 'residential'));
+    for (let i = 0; i < passCount; i++) {
+      const pass = system.advance((i + 1) * 10, buildings);
+      assert.equal(pass.deliveredUnits, 400, 'steady surplus meets all demand');
+      assert.equal(pass.unservedUnits, 0);
+      system.snapshot();
+    }
+    assert.equal(system.diagnostics().passes, passCount);
+    assert.equal(system.diagnostics().componentIndexBuilds, 1, 'no topology rebuilds in steady state');
+    assert.equal(roads.placePath([{ x: 0, y: 51 }], 'local', treasury).ok, true);
+    const afterExtension = system.advance((passCount + 1) * 10, buildings);
+    assert.equal(afterExtension.deliveredUnits, 400);
+    assert.equal(system.diagnostics().componentIndexBuilds, 2, 'exactly one rebuild after road extension');
+    assert.equal(system.diagnostics().passes, passCount + 1);
+  };
+  budgetRun(10);
+  budgetRun(100);
+});
+
 test('garbage backlog grows without landfill and clears with connected processing capacity', () => {
   const terrain = flatTerrain();
   const treasury = new TreasurySystem(100_000);
