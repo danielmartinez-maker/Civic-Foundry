@@ -388,6 +388,8 @@ export class TransitOperationsSystem {
         // boardings weight it was charged on) in the statistics. If the
         // treasury was already credited, MobilityScheduler's fiscal cursor
         // nets the refund against future fares (see consumeFiscalDelta).
+        const fareBefore = s.fareRevenue;
+        const boardingsBefore = s.boardings;
         if (e.fareRefund)
           s.fareRevenue = Math.max(0, s.fareRevenue - e.fareRefund);
         if (e.boardingsRefund)
@@ -396,10 +398,14 @@ export class TransitOperationsSystem {
         // boarded before the baseline fare took effect removes the fare it was
         // actually charged, which the baseline must absorb so that
         // fareRevenue - baseline matches boardings since the baseline x fare.
+        // Absorb only the amounts actually removed: when a restored ledger is
+        // smaller than the refund the Math.max(0, ...) clamp engages, and
+        // absorbing the full refund would drift the baseline off the ledger.
         const baseline = this.fareBaselines.get(e.lineId);
         if (baseline && (e.fareRefund || e.boardingsRefund))
           baseline.fareRevenue +=
-            -(e.fareRefund ?? 0) + (e.boardingsRefund ?? 0) * baseline.fare;
+            -(fareBefore - s.fareRevenue) +
+            (boardingsBefore - s.boardings) * baseline.fare;
       }
     }
   }
