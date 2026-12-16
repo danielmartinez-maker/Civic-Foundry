@@ -15,6 +15,7 @@ import type { FirmAccountsSnapshot } from '../simulation/economy/EconomySchedule
 import { validateHouseholdsAgainstHousing, type HouseholdSnapshot, type LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
 import { RealEstateRegistry, developmentPostedCentsAt, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 import { REAL_ESTATE_RULES } from '../data/economy.ts';
+import type { WaterSupplySnapshot } from '../simulation/utilities/UtilitySystem.ts';
 
 export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
   saveVersion: 9;
@@ -1856,4 +1857,64 @@ export function hydrateCoreV25(input: unknown): SimulationCore {
     saveVersion: 24,
     gameVersion: "0.24.0-signal-timing",
   });
+}
+
+// ---- Save V26: per-facility water storage levels (Phase 9.1).
+// `waterSupply` is a new top-level field listing every placed water
+// facility's storage (sorted by facility id, always emitted, empty when
+// none is placed). Pre-V26 saves carry no such field; migrated facilities
+// start with full storage, which keeps a surplus city tick-identical and
+// gives a deficit city one documented buffer discharge. Forged fields on
+// pre-V26 envelopes are stripped, never honoured. Current-version payloads
+// are validated whole by WaterSupplySystem.restore against the restored
+// facility list (unknown/duplicate/non-water ids, fractional/negative/
+// over-capacity storage all throw) before the candidate core is returned.
+export type SaveV26 = Omit<SaveV25, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 26;
+    gameVersion: "0.26.0-water-supply";
+    waterSupply: WaterSupplySnapshot;
+  }>;
+
+export function serializeCoreV26(
+  core: SimulationCore,
+  baseV25: SaveV25 = serializeCoreV25(core),
+): SaveV26 {
+  return Object.freeze({
+    ...baseV25,
+    saveVersion: 26,
+    gameVersion: "0.26.0-water-supply",
+    waterSupply: core.waterSupply.snapshot(),
+  });
+}
+
+/** Removes any waterSupply field so pre-V26 saves migrate with none (storage seeds full). */
+function stripWaterSupplyForMigration(input: unknown): unknown {
+  if (!isRecord(input)) return input;
+  const { waterSupply: _waterSupply, ...rest } = input;
+  return rest;
+}
+
+/**
+ * Loads V26. V25 and older saves migrate through hydrateCoreV25 with any
+ * `waterSupply` field stripped (the V25 curb-regulation precedent): their
+ * placed water facilities are restored facts and storage seeds full on
+ * first use, and a forged field on a pre-V26 envelope changes nothing.
+ */
+export function hydrateCoreV26(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 26)
+    return hydrateCoreV25(stripWaterSupplyForMigration(input));
+  if (input.gameVersion !== "0.26.0-water-supply")
+    throw new Error("invalid V26 game version");
+  if (!isRecord(input.waterSupply))
+    throw new Error("waterSupply must be an object");
+  const save = input as unknown as SaveV26;
+  const { waterSupply, ...withoutWaterSupply } = save;
+  const core = hydrateCoreV25({
+    ...withoutWaterSupply,
+    saveVersion: 25,
+    gameVersion: "0.25.0-curb-regulation",
+  });
+  core.waterSupply.restore(waterSupply, core.utilities.listFacilities());
+  return core;
 }
