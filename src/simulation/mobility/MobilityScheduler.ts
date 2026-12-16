@@ -327,36 +327,67 @@ export class MobilityScheduler {
   }
 
   restoreState(state: MobilitySchedulerStateSnapshot): void {
-    if (
-      !Number.isFinite(state.crowdingPenaltyTicks) ||
-      state.crowdingPenaltyTicks < 0 ||
-      !Number.isFinite(state.fiscalOperatingCursor) ||
-      state.fiscalOperatingCursor < 0 ||
-      !Number.isFinite(state.fiscalFareCursor) ||
-      state.fiscalFareCursor < 0
-    ) {
-      throw new Error("invalid mobility scheduler state");
+    // Atomic across the owned subsystems: snapshot the live state first and
+    // roll every part back if any subsystem rejects the candidate, so a
+    // failed restore commits nothing observable.
+    const backup = {
+      decisions: [...this.decisions],
+      crowdingPenaltyTicks: this.crowdingPenaltyTicks,
+      fiscalOperatingCursor: this.fiscalOperatingCursor,
+      fiscalFareCursor: this.fiscalFareCursor,
+      passengers: this.passengers.snapshot(),
+      vehicles: this.vehicles.snapshotState(),
+      operations: this.operations.snapshotState(),
+    };
+    try {
+      if (
+        !state ||
+        typeof state !== "object" ||
+        !Array.isArray(state.decisions) ||
+        !Number.isFinite(state.crowdingPenaltyTicks) ||
+        state.crowdingPenaltyTicks < 0 ||
+        !Number.isFinite(state.fiscalOperatingCursor) ||
+        state.fiscalOperatingCursor < 0 ||
+        !Number.isFinite(state.fiscalFareCursor) ||
+        state.fiscalFareCursor < 0
+      ) {
+        throw new Error("invalid mobility scheduler state");
+      }
+      this.decisions.length = 0;
+      this.decisions.push(
+        ...state.decisions.map((decision) =>
+          Object.freeze({
+            ...decision,
+            chosenCost:
+              decision.chosenCost === UNMET_COST_SENTINEL ||
+              decision.chosenCost === null ||
+              !Number.isFinite(decision.chosenCost)
+                ? Number.POSITIVE_INFINITY
+                : decision.chosenCost,
+          }),
+        ),
+      );
+      this.crowdingPenaltyTicks = state.crowdingPenaltyTicks;
+      this.fiscalOperatingCursor = state.fiscalOperatingCursor;
+      this.fiscalFareCursor = state.fiscalFareCursor;
+      this.passengers.restore(state.passengers);
+      this.vehicles.restoreState(state.vehicles);
+      this.operations.restoreState(state.operations);
+    } catch (error) {
+      this.decisions.length = 0;
+      this.decisions.push(...backup.decisions);
+      this.crowdingPenaltyTicks = backup.crowdingPenaltyTicks;
+      this.fiscalOperatingCursor = backup.fiscalOperatingCursor;
+      this.fiscalFareCursor = backup.fiscalFareCursor;
+      this.passengers.restore(backup.passengers);
+      this.vehicles.restoreState(backup.vehicles);
+      this.operations.restoreState(backup.operations);
+      this.journeyPlanner.clearCache();
+      this.multimodalGraph.sourceRoadRevision = -1;
+      this.multimodalGraph.sourceTransitRevision = -1;
+      this.multimodalGraph.sourceCostEpoch = -1;
+      throw error;
     }
-    this.decisions.length = 0;
-    this.decisions.push(
-      ...state.decisions.map((decision) =>
-        Object.freeze({
-          ...decision,
-          chosenCost:
-            decision.chosenCost === UNMET_COST_SENTINEL ||
-            decision.chosenCost === null ||
-            !Number.isFinite(decision.chosenCost)
-              ? Number.POSITIVE_INFINITY
-              : decision.chosenCost,
-        }),
-      ),
-    );
-    this.crowdingPenaltyTicks = state.crowdingPenaltyTicks;
-    this.fiscalOperatingCursor = state.fiscalOperatingCursor;
-    this.fiscalFareCursor = state.fiscalFareCursor;
-    this.passengers.restore(state.passengers);
-    this.vehicles.restoreState(state.vehicles);
-    this.operations.restoreState(state.operations);
     this.journeyPlanner.clearCache();
     this.multimodalGraph.sourceRoadRevision = -1;
     this.multimodalGraph.sourceTransitRevision = -1;

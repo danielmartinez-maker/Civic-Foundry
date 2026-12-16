@@ -653,19 +653,59 @@ export function hydrateCoreV12(input: unknown): SimulationCore {
     saveVersion: 11,
     gameVersion: "0.11.0-civic-institutions",
   });
+  validateTransitFleetAgainstCore(core, transitFleet);
   core.transitFleet.restore(transitFleet);
-  for (const depot of core.transitFleet.listDepots()) {
-    if (
-      !core.terrain.isBuildable(depot.x, depot.y) ||
-      core.roads.has(depot.x, depot.y) ||
-      core.buildings.getAt(depot.x, depot.y) ||
-      core.services.getAt(depot.x, depot.y) ||
-      core.transit.getStopAt(depot.x, depot.y)
-    )
-      throw new Error(`V12 transit depot occupies an invalid cell: ${depot.id}`);
-  }
   core.transitFleet.assertBoundTo(core.mobility.vehicles.listVehicles());
   return core;
+}
+
+/**
+ * Cross-checks the raw V12 fleet payload against the already-hydrated world
+ * before any of it is committed: depot cells mirror `placeTransitDepot`
+ * (buildable, no road, no zone, no building/service/stop/utility facility,
+ * and no second depot on the same cell), and every unit, run and schedule
+ * names a line that exists in the network, with unit modes matching their
+ * line's mode. Malformed entries are skipped here and reported by
+ * `TransitFleetSystem.restore`'s own shape validation.
+ */
+function validateTransitFleetAgainstCore(core: SimulationCore, fleet: TransitFleetSnapshot): void {
+  const raw = fleet as unknown as Record<string, unknown>;
+  const utilityCells = new Set(core.utilities.listFacilities().map((facility) => `${facility.x},${facility.y}`));
+  const depotCells = new Set<string>();
+  for (const entry of Array.isArray(raw.depots) ? raw.depots : []) {
+    if (!isRecord(entry) || !Number.isInteger(entry.x) || !Number.isInteger(entry.y)) continue;
+    const x = Number(entry.x);
+    const y = Number(entry.y);
+    const cell = `${x},${y}`;
+    if (depotCells.has(cell)) throw new Error(`V12 transit depot cell is duplicated: ${String(entry.id)}`);
+    depotCells.add(cell);
+    if (
+      !core.terrain.isBuildable(x, y) ||
+      core.roads.has(x, y) ||
+      core.zoning.get(x, y) ||
+      core.buildings.getAt(x, y) ||
+      core.services.getAt(x, y) ||
+      core.transit.getStopAt(x, y) ||
+      utilityCells.has(cell)
+    )
+      throw new Error(`V12 transit depot occupies an invalid cell: ${String(entry.id)}`);
+  }
+  const lines = new Map(core.transit.listLines().map((line) => [line.id, line] as const));
+  for (const entry of Array.isArray(raw.units) ? raw.units : []) {
+    if (!isRecord(entry) || typeof entry.lineId !== "string") continue;
+    const line = lines.get(entry.lineId);
+    if (!line) throw new Error(`V12 transit fleet unit references missing line: ${entry.lineId}`);
+    if (typeof entry.mode === "string" && entry.mode !== line.mode)
+      throw new Error(`V12 transit fleet unit mode does not match its line: ${String(entry.id)}`);
+  }
+  for (const entry of Array.isArray(raw.runs) ? raw.runs : []) {
+    if (!isRecord(entry) || typeof entry.lineId !== "string") continue;
+    if (!lines.has(entry.lineId)) throw new Error(`V12 transit run references missing line: ${entry.lineId}`);
+  }
+  for (const entry of Array.isArray(raw.schedules) ? raw.schedules : []) {
+    if (!isRecord(entry) || typeof entry.lineId !== "string") continue;
+    if (!lines.has(entry.lineId)) throw new Error(`V12 transit schedule references missing line: ${entry.lineId}`);
+  }
 }
 
 // ---- Save V13: 6R Economy 2.0 (sectors, firm accounts, economic ledger).

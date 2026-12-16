@@ -17,6 +17,7 @@ import type {
 import {
   TRANSIT_DEPOT_DEFINITIONS,
   TRANSIT_FLEET_RULES,
+  TRANSIT_MODE_DEFINITIONS,
   type TransitDepotType,
   type TransitMode,
 } from "../../data/transit.ts";
@@ -230,17 +231,43 @@ export class TransitOperationsSystem {
     });
   }
   restoreState(snapshot: TransitOperationsStateSnapshot): void {
-    this.state.clear();
+    // Validate-then-commit: every counter is checked against the candidate
+    // map first, so a forged snapshot throws with live counters untouched.
+    // Counts and ticks are integers; boardings, completed weight, fare
+    // revenue, delay and operating cost are weights/money and may be
+    // fractional, but must be finite and never negative.
+    if (!snapshot || typeof snapshot !== "object" || !Array.isArray(snapshot.lines))
+      throw new Error("invalid transit operations state");
+    const integerCount = (value: unknown): value is number =>
+      typeof value === "number" && Number.isInteger(value) && value >= 0;
+    const finiteAmount = (value: unknown): value is number =>
+      typeof value === "number" && Number.isFinite(value) && value >= 0;
+    const restored = new Map<string, LineState>();
     for (const line of snapshot.lines) {
       if (
-        !line.lineId ||
-        !Number.isFinite(line.operatingCost) ||
-        line.operatingCost < 0
+        !line ||
+        typeof line !== "object" ||
+        typeof line.lineId !== "string" ||
+        line.lineId.length === 0 ||
+        restored.has(line.lineId) ||
+        !integerCount(line.fleetLimit) ||
+        !integerCount(line.nextDispatchTick) ||
+        !integerCount(line.dispatchedRuns) ||
+        !integerCount(line.missedRuns) ||
+        !integerCount(line.failedRuns) ||
+        !integerCount(line.vehicleTicks) ||
+        !finiteAmount(line.boardings) ||
+        !finiteAmount(line.completedPassengerWeight) ||
+        !finiteAmount(line.fareRevenue) ||
+        !finiteAmount(line.delayTicks) ||
+        !finiteAmount(line.operatingCost)
       )
         throw new Error("invalid transit operations state");
       const { lineId, ...state } = line;
-      this.state.set(lineId, { ...state, wasEnabled: true });
+      restored.set(lineId, { ...state, wasEnabled: true });
     }
+    this.state.clear();
+    for (const [lineId, state] of restored) this.state.set(lineId, state);
   }
   private apply(events: readonly TransitVehicleEvent[]): void {
     for (const e of events) {
@@ -388,6 +415,12 @@ const UNIT_STATES: ReadonlySet<string> = new Set([
 ]);
 const finiteNonNegative = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
+const integerNonNegative = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
+const trailingIdNumber = (id: string): number => {
+  const match = /(\d+)$/.exec(id);
+  return match ? Number(match[1]) : 0;
+};
 
 /**
  * Vehicles are owned units stored at depots. A timetable slot departs only when a
@@ -791,7 +824,7 @@ export class TransitFleetSystem {
     if (!snapshot || typeof snapshot !== "object")
       throw new Error("transit fleet state must be an object");
     if (
-      !finiteNonNegative(snapshot.contractCapacity) ||
+      !integerNonNegative(snapshot.contractCapacity) ||
       !Number.isInteger(snapshot.nextDepotId) ||
       snapshot.nextDepotId < 1 ||
       !Number.isInteger(snapshot.nextUnitId) ||
@@ -808,15 +841,23 @@ export class TransitFleetSystem {
       if (!Array.isArray(snapshot[field]))
         throw new Error(`transit fleet ${field} must be an array`);
     const depots = new Map<string, TransitDepot>();
+    const depotCells = new Set<string>();
+    let maxDepotSuffix = 0;
     for (const depot of snapshot.depots) {
       if (
         typeof depot.id !== "string" ||
+        depot.id.length === 0 ||
         !(depot.type in TRANSIT_DEPOT_DEFINITIONS) ||
         !Number.isInteger(depot.x) ||
         !Number.isInteger(depot.y) ||
         depots.has(depot.id)
       )
         throw new Error("invalid transit depot");
+      const cell = `${depot.x},${depot.y}`;
+      if (depotCells.has(cell))
+        throw new Error(`duplicate transit depot cell: ${cell}`);
+      depotCells.add(cell);
+      maxDepotSuffix = Math.max(maxDepotSuffix, trailingIdNumber(depot.id));
       depots.set(
         depot.id,
         Object.freeze({
@@ -828,11 +869,16 @@ export class TransitFleetSystem {
       );
     }
     const units = new Map<string, MutableUnit>();
+    let maxUnitSuffix = 0;
     for (const unit of snapshot.units) {
       if (
         typeof unit.id !== "string" ||
+        unit.id.length === 0 ||
         units.has(unit.id) ||
         typeof unit.lineId !== "string" ||
+        unit.lineId.length === 0 ||
+        typeof unit.depotId !== "string" ||
+        !(unit.mode in TRANSIT_MODE_DEFINITIONS) ||
         !UNIT_STATES.has(unit.state)
       )
         throw new Error("invalid transit fleet unit");
@@ -843,15 +889,24 @@ export class TransitFleetSystem {
       if (
         !finiteNonNegative(unit.condition) ||
         unit.condition > 100 ||
-        !finiteNonNegative(unit.remainingTicks) ||
-        !finiteNonNegative(unit.serviceStartTick)
+        !integerNonNegative(unit.remainingTicks) ||
+        !integerNonNegative(unit.serviceStartTick)
       )
         throw new Error("invalid transit fleet unit values");
       if (
-        (unit.state === "in_service") !==
-        (typeof unit.vehicleId === "string")
+        unit.state === "ready" &&
+        unit.condition < TRANSIT_FLEET_RULES.minDispatchCondition
+      )
+        throw new Error(
+          "ready transit fleet unit is below the dispatch condition",
+        );
+      if (
+        unit.state === "in_service"
+          ? typeof unit.vehicleId !== "string" || unit.vehicleId.length === 0
+          : unit.vehicleId !== null
       )
         throw new Error("transit fleet unit service binding is inconsistent");
+      maxUnitSuffix = Math.max(maxUnitSuffix, trailingIdNumber(unit.id));
       units.set(unit.id, { ...unit });
     }
     const runs = new Map<string, TransitScheduledRun>();
@@ -860,9 +915,12 @@ export class TransitFleetSystem {
       if (
         !unit ||
         unit.vehicleId !== run.vehicleId ||
+        typeof run.lineId !== "string" ||
+        run.lineId.length === 0 ||
+        run.lineId !== unit.lineId ||
         runs.has(run.vehicleId) ||
-        !finiteNonNegative(run.slotTick) ||
-        !finiteNonNegative(run.departedTick) ||
+        !integerNonNegative(run.slotTick) ||
+        !integerNonNegative(run.departedTick) ||
         run.departedTick < run.slotTick
       )
         throw new Error("invalid transit scheduled run");
@@ -873,7 +931,9 @@ export class TransitFleetSystem {
         throw new Error("transit fleet unit has no scheduled run");
     const schedules = new Map<string, MutableSchedule>();
     for (const schedule of snapshot.schedules) {
-      const counters = [
+      // Counts and tick totals are integers; arrival lateness and
+      // left-behind weight accumulate fractional traveler weights/delays.
+      const integerCounters = [
         schedule.scheduledRuns,
         schedule.missedSlots,
         schedule.lateDepartures,
@@ -881,18 +941,25 @@ export class TransitFleetSystem {
         schedule.unitShortTicks,
         schedule.arrivals,
         schedule.onTimeArrivals,
-        schedule.arrivalLatenessTicks,
         schedule.bunchedArrivals,
         schedule.holdTicks,
-        schedule.leftBehindWeight,
         schedule.unitShortfall,
+      ];
+      const fractionalCounters = [
+        schedule.arrivalLatenessTicks,
+        schedule.leftBehindWeight,
       ];
       if (
         typeof schedule.lineId !== "string" ||
+        schedule.lineId.length === 0 ||
         schedules.has(schedule.lineId) ||
-        !counters.every(finiteNonNegative) ||
+        !integerCounters.every(integerNonNegative) ||
+        !fractionalCounters.every(finiteNonNegative) ||
+        schedule.onTimeArrivals > schedule.arrivals ||
+        schedule.missedSlots > schedule.scheduledRuns ||
+        schedule.bunchedArrivals > schedule.arrivals ||
         !Array.isArray(schedule.pendingSlots) ||
-        !schedule.pendingSlots.every(finiteNonNegative)
+        !schedule.pendingSlots.every(integerNonNegative)
       )
         throw new Error("invalid transit line schedule");
       schedules.set(schedule.lineId, {
@@ -905,11 +972,17 @@ export class TransitFleetSystem {
       if (
         typeof entry.key !== "string" ||
         !entry.key.includes("|") ||
-        !finiteNonNegative(entry.tick)
+        lastArrivals.has(entry.key) ||
+        !integerNonNegative(entry.tick)
       )
         throw new Error("invalid transit arrival record");
       lastArrivals.set(entry.key, entry.tick);
     }
+    if (
+      snapshot.nextDepotId <= maxDepotSuffix ||
+      snapshot.nextUnitId <= maxUnitSuffix
+    )
+      throw new Error("invalid transit fleet counters");
     this.depotRevisionValue++;
     this.depots.clear();
     for (const [id, depot] of depots) this.depots.set(id, depot);

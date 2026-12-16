@@ -47,13 +47,50 @@ export class TransitVehicleSystem {
   getVehicle(id: string): TransitVehicle | undefined { const v = this.vehicles.get(id); return v ? this.copy(v) : undefined; }
   snapshotState(): TransitVehicleStateSnapshot { return Object.freeze({ nextVehicleId: this.nextVehicleId, vehicles: Object.freeze(this.listVehicles()) }); }
   restoreState(state: TransitVehicleStateSnapshot): void {
+    // Validate-then-commit: a forged snapshot throws before any live vehicle is touched.
+    if (!state || typeof state !== 'object' || !Array.isArray(state.vehicles)) throw new Error('invalid transit vehicle state');
     if (!Number.isInteger(state.nextVehicleId) || state.nextVehicleId < 1) throw new Error('invalid transit vehicle id state');
-    this.vehicles.clear();
+    const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+    const finiteNonNegative = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+    const vehicles = new Map<string, MutableVehicle>();
+    const cohortIds = new Set<string>();
+    let maxVehicleSuffix = 0;
     for (const vehicle of state.vehicles) {
-      if (!Number.isFinite(vehicle.capacity) || vehicle.capacity <= 0 || !Number.isInteger(vehicle.stopIndex)) throw new Error('invalid transit vehicle state');
+      if (!vehicle || typeof vehicle !== 'object' || !nonEmpty(vehicle.id) || vehicles.has(vehicle.id)
+        || !nonEmpty(vehicle.lineId) || !(vehicle.mode in TRANSIT_MODE_DEFINITIONS)
+        || (vehicle.directionKey !== 'forward' && vehicle.directionKey !== 'reverse')
+        || (vehicle.state !== 'dwell' && vehicle.state !== 'moving' && vehicle.state !== 'out_of_service')
+        || typeof vehicle.stopServiced !== 'boolean'
+        || !Number.isInteger(vehicle.capacity) || vehicle.capacity <= 0
+        || !Number.isInteger(vehicle.stopIndex) || vehicle.stopIndex < 0
+        || !finiteNonNegative(vehicle.dwellRemainingTicks) || !finiteNonNegative(vehicle.dedicatedRemainingTicks)
+        || !finiteNonNegative(vehicle.delayTicks) || !Number.isInteger(vehicle.edgeProgressTicks) || vehicle.edgeProgressTicks < 0
+        || !Number.isInteger(vehicle.currentRoadEdgeIndex) || vehicle.currentRoadEdgeIndex < 0
+        || !Number.isInteger(vehicle.inServiceTicks) || vehicle.inServiceTicks < 0
+        || !Number.isInteger(vehicle.runStartedTick) || vehicle.runStartedTick < 0
+        || !Array.isArray(vehicle.roadEdgeIds) || vehicle.roadEdgeIds.some((edgeId) => !nonEmpty(edgeId))
+        || vehicle.currentRoadEdgeIndex > vehicle.roadEdgeIds.length
+        || !Array.isArray(vehicle.onboard)) throw new Error('invalid transit vehicle state');
+      for (const cohort of vehicle.onboard) {
+        if (!cohort || typeof cohort !== 'object' || !nonEmpty(cohort.id) || !nonEmpty(cohort.personTripId)
+          || !nonEmpty(cohort.alightingStopId) || !nonEmpty(cohort.destinationRoadNodeId)
+          || !Number.isFinite(cohort.travelerWeight) || cohort.travelerWeight <= 0
+          || !Number.isInteger(cohort.enqueuedTick) || cohort.enqueuedTick < 0
+          || (cohort.paidFare !== undefined && (!Number.isFinite(cohort.paidFare) || cohort.paidFare < 0))
+          || !Array.isArray(cohort.transferLegs)
+          || cohort.transferLegs.some((leg) => !leg || typeof leg !== 'object' || !nonEmpty(leg.lineId) || !nonEmpty(leg.directionKey) || !nonEmpty(leg.boardingStopId) || !nonEmpty(leg.alightingStopId))) throw new Error('invalid transit vehicle onboard cohort');
+        if (cohort.lineId !== vehicle.lineId) throw new Error(`onboard cohort ${cohort.id} does not belong to vehicle ${vehicle.id}`);
+        if (cohortIds.has(cohort.id)) throw new Error(`duplicate transit passenger cohort: ${cohort.id}`);
+        cohortIds.add(cohort.id);
+      }
+      const suffix = /(\d+)$/.exec(vehicle.id);
+      if (suffix) maxVehicleSuffix = Math.max(maxVehicleSuffix, Number(suffix[1]));
       const restored: MutableVehicle = { ...vehicle, onboard: vehicle.onboard.map((cohort) => ({ ...cohort, transferLegs: cohort.transferLegs.map((leg) => ({ ...leg })) })), roadEdgeIds: [...vehicle.roadEdgeIds] };
-      this.vehicles.set(restored.id, restored);
+      vehicles.set(restored.id, restored);
     }
+    if (state.nextVehicleId <= maxVehicleSuffix) throw new Error('transit vehicle id counter would reuse a live vehicle id');
+    this.vehicles.clear();
+    for (const [id, vehicle] of vehicles) this.vehicles.set(id, vehicle);
     this.nextVehicleId = state.nextVehicleId;
   }
   edgeLoads(): Record<string, number> {

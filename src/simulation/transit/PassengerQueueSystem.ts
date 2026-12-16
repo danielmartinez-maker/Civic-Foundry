@@ -45,9 +45,40 @@ export class PassengerQueueSystem {
   invalidateLine(lineId: string): TransitPassengerCohort[] { return this.removeMatching((queue) => queue.lineId === lineId || queue.cohorts.some((cohort) => cohort.transferLegs.some((leg) => leg.lineId === lineId))); }
   snapshot(): PassengerQueueSnapshot { return Object.freeze({ nextSplitId: this.nextSplitId, queues: Object.freeze([...this.queues.values()].sort((a, b) => queueKey(a.stopId, a.lineId, a.directionKey).localeCompare(queueKey(b.stopId, b.lineId, b.directionKey))).map((queue) => Object.freeze({ stopId: queue.stopId, lineId: queue.lineId, directionKey: queue.directionKey, cohorts: Object.freeze(queue.cohorts.map(cloneCohort)) }))) }); }
   restore(snapshot: PassengerQueueSnapshot): void {
+    // Validate-then-commit: build the candidate queues first so a forged
+    // snapshot throws with the live queues untouched.
+    if (!snapshot || typeof snapshot !== 'object' || !Array.isArray(snapshot.queues)) throw new Error('invalid passenger queue state');
+    if (!Number.isInteger(snapshot.nextSplitId) || snapshot.nextSplitId < 1) throw new Error('invalid passenger queue split id counter');
+    const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+    const queues = new Map<string, { stopId: string; lineId: string; directionKey: string; cohorts: TransitPassengerCohort[] }>();
+    const cohortIds = new Set<string>();
+    let maxSplitSuffix = 0;
+    for (const queue of snapshot.queues) {
+      if (!queue || typeof queue !== 'object' || !nonEmpty(queue.stopId) || !nonEmpty(queue.lineId) || !nonEmpty(queue.directionKey) || !Array.isArray(queue.cohorts)) throw new Error('invalid passenger queue');
+      const key = queueKey(queue.stopId, queue.lineId, queue.directionKey);
+      if (queues.has(key)) throw new Error(`duplicate passenger queue: ${key}`);
+      const cohorts: TransitPassengerCohort[] = [];
+      for (const cohort of queue.cohorts) {
+        if (!cohort || typeof cohort !== 'object' || !nonEmpty(cohort.id) || !nonEmpty(cohort.personTripId) || !nonEmpty(cohort.alightingStopId) || !nonEmpty(cohort.destinationRoadNodeId)
+          || !Number.isFinite(cohort.travelerWeight) || cohort.travelerWeight <= 0
+          || !Number.isInteger(cohort.enqueuedTick) || cohort.enqueuedTick < 0
+          || (cohort.paidFare !== undefined && (!Number.isFinite(cohort.paidFare) || cohort.paidFare < 0))
+          || !Array.isArray(cohort.transferLegs)
+          || cohort.transferLegs.some((leg) => !leg || typeof leg !== 'object' || !nonEmpty(leg.lineId) || !nonEmpty(leg.directionKey) || !nonEmpty(leg.boardingStopId) || !nonEmpty(leg.alightingStopId))) throw new Error('invalid passenger queue cohort');
+        if (cohort.lineId !== queue.lineId || cohort.directionKey !== queue.directionKey || cohort.boardingStopId !== queue.stopId) throw new Error(`passenger cohort ${cohort.id} does not belong to its queue`);
+        if (cohortIds.has(cohort.id)) throw new Error(`duplicate passenger cohort: ${cohort.id}`);
+        cohortIds.add(cohort.id);
+        const split = /^passenger-split:(\d+)$/.exec(cohort.id);
+        if (split) maxSplitSuffix = Math.max(maxSplitSuffix, Number(split[1]));
+        cohorts.push(unpaidCohort(cohort));
+      }
+      cohorts.sort((a, b) => a.enqueuedTick - b.enqueuedTick || a.id.localeCompare(b.id));
+      queues.set(key, { stopId: queue.stopId, lineId: queue.lineId, directionKey: queue.directionKey, cohorts });
+    }
+    if (snapshot.nextSplitId <= maxSplitSuffix) throw new Error('passenger queue split id counter would reuse a live split id');
     this.queues.clear();
-    for (const queue of snapshot.queues) { const cohorts = queue.cohorts.map(cloneCohort).sort((a, b) => a.enqueuedTick - b.enqueuedTick || a.id.localeCompare(b.id)); if (cohorts.some((cohort) => !Number.isFinite(cohort.travelerWeight) || cohort.travelerWeight <= 0)) throw new Error('invalid passenger queue weight'); this.queues.set(queueKey(queue.stopId, queue.lineId, queue.directionKey), { stopId: queue.stopId, lineId: queue.lineId, directionKey: queue.directionKey, cohorts }); }
-    this.nextSplitId = Math.max(1, Math.floor(snapshot.nextSplitId));
+    for (const [key, queue] of queues) this.queues.set(key, queue);
+    this.nextSplitId = snapshot.nextSplitId;
   }
   private removeMatching(predicate: (queue: { stopId: string; lineId: string; directionKey: string; cohorts: TransitPassengerCohort[] }) => boolean): TransitPassengerCohort[] {
     const removed: TransitPassengerCohort[] = [];
