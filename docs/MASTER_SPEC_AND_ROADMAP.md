@@ -80,7 +80,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | MOB-03 | AVAILABLE | - | - | - | - | commuter rail; intercity rail | - |
 | MOB-04 | AVAILABLE | - | - | - | - | ferries; cycling networks | - |
 | MOB-05 | AVAILABLE | - | - | - | - | step-free stations; integrated fares | - |
-| MOB-06 | AVAILABLE | - | - | - | - | timed transfers; depot scheduling | - |
+| MOB-06 | CLAIMED | 76969 | Zonko / Sol Mobility | 2026-12-16T20:54:14.470Z | feature/mob-06-76969-transfer-boarding | Timed connection window: support same-tick and later arrivals while doors remain open, preserve FIFO/capacity/transfer and fare conservation, and expose timetable slot and dispatch-readiness bottlenecks from the depot and line inspectors. Own TransitVehicleSystem.ts, PassengerQueueSystem.ts, TransitOperationsSystem.ts, only transit sections in Inspector.ts, existing transit tests and relevant docs; no new persisted fields, save version, new dependencies, or TransitPanel edits. | - |
 | MOB-07 | AVAILABLE | - | - | - | - | maintenance; platform capacity | - |
 | MOB-08 | AVAILABLE | - | - | - | - | intermodal terminals | - |
 | ECO-01 | AVAILABLE | - | - | - | - | Expand sector and occupation taxonomy; wage bargaining | - |
