@@ -280,6 +280,36 @@ test("shadow runner loads the stepped real estate registry snapshot", async () =
   }
 });
 
+test("shadow runner loads stepped property holdings and listings", async () => {
+  const core = await buildingCity(37);
+  let input: unknown;
+  const addon = {
+    ...fakeAddon(),
+    loadProjectionInput: (
+      _handle: NativeEngineHandle,
+      _domain: string,
+      json: string,
+    ) => {
+      input = JSON.parse(json);
+    },
+  };
+  const bridge = new NativeEngineBridge(addon);
+  const runner = new ShadowSimulationRunner(
+    { submit: () => {}, step: (ticks) => core.step(ticks) },
+    bridge,
+  );
+  try {
+    runner.step(1);
+    runner.loadReferenceProjections(core, ["propertymarkets"]);
+    assert.deepEqual(input, {
+      property: core.propertyMarket.snapshot(),
+      markets: core.propertyMarkets.snapshot(),
+    });
+  } finally {
+    bridge.dispose();
+  }
+});
+
 test(
   "native addon compares all stepped core projection hashes",
   { skip: !process.env.CIVIC_NATIVE_ADDON_PATH },
@@ -301,6 +331,7 @@ test(
       "population",
       "economy",
       "realestate",
+      "propertymarkets",
       "services",
     ] as const;
     const referenceHashes = () => ({
@@ -312,6 +343,7 @@ test(
       population: hashes.hashPopulation(core).value,
       economy: hashes.hashEconomy(core).value,
       realestate: hashes.hashRealEstate(core).value,
+      propertymarkets: hashes.hashPropertyMarkets(core).value,
       services: hashes.hashServices(core).value,
     });
     const runner = new ShadowSimulationRunner(
@@ -328,6 +360,41 @@ test(
     );
     try {
       runner.step(3);
+      const parcelId = core.buildings.listV2()[0]?.parcelIds[0];
+      assert.ok(parcelId);
+      if (!core.propertyMarket.ownerOf(parcelId))
+        core.propertyMarket.registerHolding({
+          parcelId,
+          ownerId: "owner:market",
+          reservationValue: 1250.5,
+        });
+      core.propertyMarkets.clear(
+        [
+          {
+            stock: {
+              buildingId: "building:lot:1,1",
+              unitType: "standard",
+              quality: "standard",
+              units: 4,
+              states: {
+                owner_occupied: 0,
+                rented: 0,
+                listed_for_rent: 0,
+                listed_for_sale: 4,
+                vacant: 0,
+                unavailable: 0,
+              },
+            },
+            postedRent: 1000,
+            impliedPricePerUnit: 100000,
+            ownerId: "owner:market",
+          },
+        ],
+        3,
+        core.realEstate,
+      );
+      assert.ok(core.propertyMarket.snapshot().holdings.length > 0);
+      assert.ok(core.propertyMarkets.snapshot().listings.length > 0);
       core.realEstate.postTransactions(
         [
           {

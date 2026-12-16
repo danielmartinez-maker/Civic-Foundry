@@ -53,6 +53,7 @@ export type ProjectionDomain =
   | "population"
   | "economy"
   | "realestate"
+  | "propertymarkets"
   | "services";
 
 export class ShadowSimulationRunner {
@@ -130,6 +131,12 @@ export class ShadowSimulationRunner {
           break;
         case "realestate":
           input = core.realEstate.snapshot();
+          break;
+        case "propertymarkets":
+          input = {
+            property: core.propertyMarket.snapshot(),
+            markets: core.propertyMarkets.snapshot(),
+          };
           break;
         case "services": {
           const institutions = core.civicInstitutions.snapshot();
