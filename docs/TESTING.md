@@ -312,7 +312,7 @@ Four existing live tests now allow for planning time before construction:
 - a full lender sends later loans elsewhere, and no lender exceeds its exposure;
 - a boom escalates hard costs and stretches only the finance schedule — the pro forma's `scheduleTicks` is `constructionTicks + delayTicks` and the finance project's completion is the commitment's completion tick plus `delayTicks`, while physical completion stays at the award's completion tick — crews run out and later awards are deferred, and crews free up at the finance completion tick;
 - projects settle as completed or cancelled in the tick their commitment is released or cancelled, repaying exactly their posted balances;
-- forged books are rejected;
+- forged books are rejected, including a snapshot whose overlapping projects exceed a contractor's crews at a start tick or whose summed loans exceed a lender's exposure limit, while disjoint projects admitted after earlier ones complete restore fine;
 - every live award has a pro forma, and the inspector and housing panel show the pipeline;
 - Save V17 round-trips and continues identically, V16 migrates without inventing pro formas, and the V7 oracle has no finance book.
 
@@ -333,7 +333,7 @@ Four existing live tests now allow for planning time before construction:
   - payments amortize the loan, and a loan is fully repaid at the end of its term;
   - departing owners pay off the newest loans;
   - the ledger stays at zero cents;
-- forged loans are rejected;
+- forged loans are rejected, including a payment below the first month's interest on principal, which would negative-amortize in service;
 - a live city finances or pays cash for every home sale, the inspector and housing panel show loans and owner costs, Save V16 round-trips and continues identically, and V15 migrates owners debt-free.
 
 ## Save V15 and 7R markets acceptance

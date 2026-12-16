@@ -610,6 +610,10 @@ import { serializeCoreV15 } from '../src/save/save.ts';
     assert.throws(()=>new MortgageBook().restore(dup as never),/loan id/);
     const band=structuredClone(b.snapshot()) as unknown as {loans:{band:string}[]}; band.loans[0]!.band='royal';
     assert.throws(()=>new MortgageBook().restore(band as never),/band/);
+    // A payment below the first month's interest would negative-amortize: balance grows
+    // past principal in service and the loan then fails its own restore balance check.
+    const underpaid=structuredClone(b.snapshot()) as unknown as {loans:{payment:number}[]}; underpaid.loans[0]!.payment=1;
+    assert.throws(()=>new MortgageBook().restore(underpaid as never),/payment/);
   });
 
   test('7R.5 live city finances home sales, saves as V16 and migrates owners as debt-free',()=>{
@@ -726,6 +730,28 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.throws(()=>new DevelopmentFinanceBook().restore(overLoan as never),/loan/);
     const counts=structuredClone(book.snapshot()) as unknown as {admitted:number}; counts.admitted=0;
     assert.throws(()=>new DevelopmentFinanceBook().restore(counts as never),/counts/);
+    // Aggregate caps: summed crews of overlapping projects cannot exceed the contractor's
+    // crews, and summed loans cannot exceed the lender's exposure limit. Disjoint projects
+    // (the second admitted after the first completes) may sum past a cap in the snapshot.
+    const pair=new DevelopmentFinanceBook();
+    assert.ok(pair.underwrite(input(300_000,80_000)).admitted);
+    assert.ok(pair.underwrite(input(300_000,80_000)).admitted);
+    assert.equal(pair.snapshot().projects[0]!.contractorId,'contractor:metro_construction');
+    const overCrews=structuredClone(pair.snapshot()) as unknown as {projects:{crews:number}[]};
+    overCrews.projects[0]!.crews=4; // 4 + 3 overlapping crews on a 6-crew contractor
+    assert.throws(()=>new DevelopmentFinanceBook().restore(overCrews as never),/crews/);
+    const sequential=new DevelopmentFinanceBook();
+    assert.ok(sequential.underwrite(input(300_000,80_000)).admitted);
+    assert.ok(sequential.underwrite(input(300_000,80_000)).admitted);
+    assert.ok(sequential.underwrite(input(300_000,80_000,{tick:400})).admitted,'crews are free again after completion');
+    const sequentialRestored=new DevelopmentFinanceBook();
+    sequentialRestored.restore(structuredClone(sequential.snapshot()));
+    assert.deepEqual(sequentialRestored.snapshot(),sequential.snapshot(),'disjoint projects summing past one contractor cap restore fine');
+    const overExposure=structuredClone(pair.snapshot()) as unknown as {projects:{proForma:{loan:number;totalCost:number}}[]};
+    const pension=DEVELOPMENT_FINANCE_RULES.lenders.find((lender)=>lender.id==='lender:pension_fund')!;
+    overExposure.projects[0]!.proForma.loan=pension.maxExposure+1;
+    overExposure.projects[0]!.proForma.totalCost=pension.maxExposure+1;
+    assert.throws(()=>new DevelopmentFinanceBook().restore(overExposure as never),/exposure/);
   });
 
   test('7R.6/7R.7 live awards are underwritten, saved, and the V7 oracle has no finance book',()=>{
