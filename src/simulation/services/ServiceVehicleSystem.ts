@@ -216,6 +216,99 @@ export class ServiceVehicleSystem {
     return true;
   }
 
+  /**
+   * Road-change route repair: a demolished road can strand edge ids in a
+   * vehicle's travelled outbound leg or its not-yet-driven return leg,
+   * which step()'s ensureValidRoute never rechecks (it only validates the
+   * route slice ahead of the current edge index), while a save validates
+   * every edge a vehicle names. Repairs run in sorted vehicle order and
+   * never touch dispatch/job state: no job is cancelled, completed, or
+   * reassigned here. Outbound vehicles reroute to their destination (or
+   * their outbound leg clears, and the next step's finishLeg services the
+   * scene at the destination); servicing vehicles keep their scene work
+   * with a cleared outbound leg and a rerouted return leg; returning
+   * vehicles reroute home (or clear the return leg standing at their home
+   * node, so the next step's finishLeg completes the call); idle,
+   * recovering, and unavailable vehicles simply clear stale edge lists.
+   * Vehicles naming only live edges are untouched.
+   */
+  repairRoutesAfterRoadChange(
+    graph: TransportationGraph,
+    pathfinding: PathfindingSystem,
+    edgeCost: (edge: TransportationEdge) => number,
+    tick: number,
+    intersections: IntersectionSystem,
+  ): void {
+    for (const vehicle of [...this.vehicles.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+      const namesMissingEdge = [...vehicle.edgeIds, ...vehicle.returnEdgeIds].some(
+        (edgeId) => !graph.getEdge(edgeId),
+      );
+      const queuedAtMissingNode =
+        vehicle.queuedNodeId !== undefined && !graph.getNode(vehicle.queuedNodeId);
+      if (!namesMissingEdge && !queuedAtMissingNode) continue;
+      intersections.removeVehicle(vehicle.id);
+      delete vehicle.queuedNodeId;
+      if (vehicle.state === "servicing") {
+        vehicle.edgeIds = [];
+        vehicle.returnEdgeIds = this.findRouteOrEmpty(
+          vehicle, graph, pathfinding, edgeCost, tick,
+          vehicle.destinationNodeId, vehicle.homeNodeId,
+        );
+        continue;
+      }
+      if (vehicle.state === "outbound") {
+        const start = vehicle.currentNodeId ?? vehicle.homeNodeId;
+        vehicle.edgeIds = this.findRouteOrEmpty(
+          vehicle, graph, pathfinding, edgeCost, tick,
+          start, vehicle.destinationNodeId,
+        );
+        vehicle.returnEdgeIds = this.findRouteOrEmpty(
+          vehicle, graph, pathfinding, edgeCost, tick,
+          vehicle.destinationNodeId, vehicle.homeNodeId,
+        );
+        vehicle.currentEdgeIndex = 0;
+        vehicle.edgeProgressTicks = 0;
+        continue;
+      }
+      if (vehicle.state === "returning") {
+        const start = vehicle.currentNodeId ?? vehicle.homeNodeId;
+        const rerouted = this.findRouteOrEmpty(
+          vehicle, graph, pathfinding, edgeCost, tick,
+          start, vehicle.homeNodeId,
+        );
+        vehicle.edgeIds = [];
+        vehicle.returnEdgeIds = rerouted;
+        vehicle.currentEdgeIndex = 0;
+        vehicle.edgeProgressTicks = 0;
+        vehicle.serviceRemainingTicks = 0;
+        if (rerouted.length === 0 && vehicle.homeNodeId)
+          vehicle.currentNodeId = vehicle.homeNodeId;
+        continue;
+      }
+      vehicle.edgeIds = [];
+      vehicle.returnEdgeIds = [];
+      vehicle.currentEdgeIndex = 0;
+      vehicle.edgeProgressTicks = 0;
+    }
+  }
+
+  private findRouteOrEmpty(
+    vehicle: MutableVehicle,
+    graph: TransportationGraph,
+    pathfinding: PathfindingSystem,
+    edgeCost: (edge: TransportationEdge) => number,
+    tick: number,
+    start: string | null,
+    end: string | null,
+  ): string[] {
+    if (!start || !end || !graph.getNode(start) || !graph.getNode(end)) return [];
+    const route = pathfinding.findRoute(graph, start, end, {
+      edgeCost: (edge) => this.edgeTravelTicks(vehicle, edge, edgeCost),
+      costKey: `service-road-repair:${vehicle.vehicleType}:${Math.floor(tick / 10)}`,
+    });
+    return route && route.edgeIds.length > 0 ? [...route.edgeIds] : [];
+  }
+
   dispatchVehicle(
     vehicleId: string,
     jobId: string,

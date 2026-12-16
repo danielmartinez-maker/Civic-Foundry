@@ -1965,6 +1965,87 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.deepEqual(restored.incidents.getIncident(incidentId)!.roadwayTarget, roadwayTarget);
   });
 
+  test("3R.7 bulldozing a road behind a returning responder repairs its routes so the save reloads and continues identically", () => {
+    const { core, incidentId, roadwayTarget } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "returning",
+      300,
+      "crash responder should have serviced the scene and be returning",
+    );
+    const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
+    assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.state, "returning");
+
+    // The road behind the returning vehicle is on both its travelled
+    // outbound edges and its return leg. Demolishing it must repair the
+    // vehicle's routes without cancelling the already-serviced job, or
+    // the next save names demolished edges and cannot be reloaded.
+    assert.equal(core.bulldozeAt(5, 8).kind, "road");
+    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "returning", "route repair does not cancel the serviced job");
+    assert.equal(core.incidents.getIncident(incidentId)!.status, "active", "route repair does not resolve the incident");
+    const repaired = core.serviceVehicles.getVehicle(vehicleId)!;
+    assert.equal(repaired.currentJobId, jobId);
+    for (const edgeId of [...repaired.edgeIds, ...repaired.returnEdgeIds])
+      assert.ok(core.transportationGraph.getEdge(edgeId), `repaired vehicle names a live edge (${edgeId})`);
+
+    const save = serializeCore(core);
+    const restored = hydrateCore(structuredClone(save));
+    assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "returning");
+    assert.deepEqual(restored.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
+    assert.equal(restored.serviceVehicles.getVehicle(vehicleId)!.currentJobId, jobId);
+
+    core.step(120);
+    restored.step(120);
+    assert.deepEqual(
+      serializeCore(restored),
+      serializeCore(core),
+      "save -> load -> continue matches the unsaved run after the route repair",
+    );
+    assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "completed");
+  });
+
+  test("3R.7 bulldozing a road behind a returning fire vehicle repairs its routes so the save reloads", () => {
+    const { core } = crashTargetCity();
+    assert.equal(core.placeServiceFacility("fire_station", 20, 7).ok, true);
+    const fireIncidentId = core.incidents.createIncident(
+      "fire",
+      core.buildings.getById("home")!,
+      0.5,
+      core.clock.tick,
+      core.serviceDispatch,
+    );
+    const fireJobId = core.incidents.getIncident(fireIncidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(fireJobId)?.status === "returning",
+      600,
+      "fire vehicle should have serviced the scene and be returning",
+    );
+    const vehicleId = core.serviceDispatch.getJob(fireJobId)!.assignedVehicleId!;
+    assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.vehicleType, "fire_engine");
+    assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.state, "returning");
+
+    assert.equal(core.bulldozeAt(16, 8).kind, "road");
+    assert.equal(core.serviceDispatch.getJob(fireJobId)!.status, "returning", "route repair does not cancel the fire job");
+    const repaired = core.serviceVehicles.getVehicle(vehicleId)!;
+    assert.equal(repaired.currentJobId, fireJobId);
+    for (const edgeId of [...repaired.edgeIds, ...repaired.returnEdgeIds])
+      assert.ok(core.transportationGraph.getEdge(edgeId), `repaired fire vehicle names a live edge (${edgeId})`);
+
+    const save = serializeCore(core);
+    const restored = hydrateCore(structuredClone(save));
+    assert.equal(restored.serviceDispatch.getJob(fireJobId)!.status, "returning");
+    assert.equal(restored.serviceVehicles.getVehicle(vehicleId)!.currentJobId, fireJobId);
+    core.step(60);
+    restored.step(60);
+    assert.deepEqual(
+      serializeCore(restored),
+      serializeCore(core),
+      "save -> load -> continue matches the unsaved run after the route repair",
+    );
+  });
+
   test("IntersectionControlSystem purges lastSteppedTicks for a junction removed on refresh", () => {
     const { runtime, graph, roads } = crossroads("local");
     const junctionId = runtime.junctionIdForLegacyNode("n:5,5");

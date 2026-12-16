@@ -759,13 +759,37 @@ export class SimulationCore extends LegacySimulationCore {
    * segments — then run the same reconcile as the tick start and resolve
    * each cancelled job's linked service incident as failed, in sorted job
    * order, in this same call. No intervening tick (and no save) can observe
-   * an active targeted pair whose crash or anchor is gone.
+   * an active targeted pair whose crash or anchor is gone. Finally every
+   * service vehicle whose routes name a demolished edge is repaired in
+   * sorted vehicle order (rerouted, or cleared to a valid leg) without
+   * cancelling its job — this covers returning responders the reconcile
+   * deliberately leaves alone, and garbage/fire vehicles alike, so no
+   * save can name a demolished edge either.
    */
   private settleCrashResponsesAfterRoadChange(): void {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
     const cancelledJobIds = this.reconcileCrashResponses();
     for (const jobId of [...cancelledJobIds].sort((a, b) => a.localeCompare(b)))
       this.incidents.resolveFailedJobIncident(jobId, this.clock.tick);
+    this.serviceVehicles.repairRoutesAfterRoadChange(
+      this.transportationGraph,
+      this.pathfinding,
+      (edge) => this.roadTravelTime(edge),
+      this.clock.tick,
+      this.intersections,
+    );
+    // Settle dynamic routing costs for the rebuilt topology now, instead
+    // of leaving stale carriageway keys for the next tick's updateCosts:
+    // hydration prunes those keys from a save and preserves the epoch, so
+    // a restored core would skip the epoch rebuild the source performs on
+    // its next tick and save -> load -> continue would diverge by one
+    // epoch. Settling here makes the saved routing state current for the
+    // new topology on both sides of the load.
+    this.transportation3R.updateCosts(
+      this.transportationGraph,
+      this.traffic.edgeMetrics,
+      this.clock.tick,
+    );
   }
 
   /**
