@@ -85,7 +85,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | MOB-08 | AVAILABLE | - | - | - | - | intermodal terminals | - |
 | ECO-01 | AVAILABLE | - | - | - | - | Expand sector and occupation taxonomy; wage bargaining | - |
 | ECO-02 | AVAILABLE | - | - | - | - | productivity and capital equipment; intermediate goods | - |
-| ECO-03 | AVAILABLE | - | - | - | - | inventory spoilage; business formation and exit | - |
+| ECO-03 | CLAIMED | 55565 | Zonko / Sol Economy | 2026-12-16T20:55:51.851Z | feature/eco-03-55565-business-entry-exit | Deterministic establishment startup, exit and re-letting: no pre-operation billing, immediate labor release on economic closure, bounded re-entry delay, Economy panel diagnostics, exact save continuation and ledger checks. Own src/data/economy.ts, FirmSystem.ts, BusinessLifecycleSystem.ts, EconomyScheduler.ts, EconomyPanel.ts, tests/economy-firms/lifecycle/integration, dedicated ECO03 doc and roadmap; no save schema change. Inventory spoilage remains an unclaimed remainder. | - |
 | ECO-04 | AVAILABLE | - | - | - | - | regional competition; business taxes | - |
 | ECO-05 | AVAILABLE | - | - | - | - | unemployment duration; training | - |
 | ECO-06 | AVAILABLE | - | - | - | - | inflation and price formation; input substitution | - |
