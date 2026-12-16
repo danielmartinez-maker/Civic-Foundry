@@ -93,9 +93,12 @@ and pure read paths that never seed/prune on read).
   component. An orphaned facility (no adjacent road) collects and treats
   nothing and its queue freezes, mirroring 9.1.
 - **D5 — Collection allocation:** a zone's collected total is allocated to
-  its facilities in facility-id order, each facility accepting up to
-  `treatmentCapacity + queueCapacity - pendingBefore` units this pass (so
-  its post-treatment queue can never overflow by construction). Zone inflow
+  its facilities treatment-first in facility-id order: round 1 fills each
+  facility's treatment space (`treatmentCapacity - pendingBefore`), round 2
+  fills queue space up to `treatmentCapacity + queueCapacity -
+  pendingBefore` total accepted this pass (so its post-treatment queue can
+  never overflow by construction, and no facility queues wastewater while a
+  sibling's treatment sits idle). Zone inflow
   no facility can accept is untreated discharge this pass. Per-building
   `collectedUnits` is apportioned from the zone collected total by largest
   remainder over inflow (existing `apportionWaterUnits`, ties by building

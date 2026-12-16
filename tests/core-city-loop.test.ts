@@ -419,18 +419,20 @@ test('wastewater per-building apportionment is largest-remainder exact over infl
   assert.equal(pass.perBuilding['c']?.treatedUnits, 96);
 });
 
-test('wastewater allocates zone collection to facilities in id order', () => {
+test('wastewater allocates zone collection treatment-first in facility id order', () => {
   const { wastewater } = wastewaterFixture(2);
   const buildings = Array.from({ length: 100 }, (_, i) => building(`b${i}`, 2 + (i % 36), 4, 'residential'));
   const delivered = Object.fromEntries(buildings.map((b) => [b.id, 5]));
   const pass = wastewater.advance(10, buildings, fakeWaterPass(delivered));
   assert.equal(pass.inflowUnits, 400);
   assert.equal(pass.facilities.length, 2);
-  assert.equal(pass.facilities[0]?.collectedUnits, 300);
+  // Round 1 fills treatment space (150 each); round 2 queues the remaining
+  // 100 at the first facility (its queue space comes first in id order).
+  assert.equal(pass.facilities[0]?.collectedUnits, 250);
   assert.equal(pass.facilities[0]?.treatedUnits, 150);
-  assert.equal(pass.facilities[0]?.pendingUnits, 150);
-  assert.equal(pass.facilities[1]?.collectedUnits, 100);
-  assert.equal(pass.facilities[1]?.treatedUnits, 100);
+  assert.equal(pass.facilities[0]?.pendingUnits, 100);
+  assert.equal(pass.facilities[1]?.collectedUnits, 150);
+  assert.equal(pass.facilities[1]?.treatedUnits, 150);
   assert.equal(pass.facilities[1]?.pendingUnits, 0);
   assert.equal(pass.untreatedDischargeUnits, 0);
 });
@@ -676,6 +678,41 @@ test('water pass performance budget: topology rebuilds only on revision change',
     assert.equal(roads.placePath([{ x: 0, y: 51 }], 'local', treasury).ok, true);
     const afterExtension = system.advance((passCount + 1) * 10, buildings);
     assert.equal(afterExtension.deliveredUnits, 400);
+    assert.equal(system.diagnostics().componentIndexBuilds, 2, 'exactly one rebuild after road extension');
+    assert.equal(system.diagnostics().passes, passCount + 1);
+  };
+  budgetRun(10);
+  budgetRun(100);
+});
+
+test('wastewater pass performance budget: topology rebuilds only on revision change', () => {
+  const budgetRun = (passCount: number): void => {
+    const terrain = flatTerrain(100, 100);
+    const treasury = new TreasurySystem(1_000_000);
+    const roads = new RoadSystem(terrain);
+    assert.equal(roads.placePath(Array.from({ length: 100 }, (_, i) => ({ x: i, y: 50 })), 'local', treasury).ok, true);
+    const utilities = new UtilitySystem(terrain, roads);
+    for (const x of [10, 20, 30]) assert.equal(utilities.placeFacility('water', x, 51, treasury).ok, true);
+    const system = new WastewaterSystem(roads, utilities);
+    // 80 residential cottages delivered 5 each => inflow 4 each = 320;
+    // 3 facilities treat 450/pass, so steady surplus treats all inflow.
+    const buildings = Array.from({ length: 80 }, (_, i) => building(`b${i}`, i, 49, 'residential'));
+    const delivered = Object.fromEntries(buildings.map((b) => [b.id, 5]));
+    for (let i = 0; i < passCount; i++) {
+      const pass = system.advance((i + 1) * 10, buildings, fakeWaterPass(delivered, (i + 1) * 10));
+      assert.equal(pass.inflowUnits, 320, 'steady return flow');
+      assert.equal(pass.collectedUnits, 320);
+      assert.equal(pass.treatedUnits, 320, 'steady surplus treats all inflow');
+      assert.equal(pass.dischargedUnits, 320);
+      assert.equal(pass.pendingUnits, 0);
+      assert.equal(pass.untreatedDischargeUnits, 0);
+      system.snapshot();
+    }
+    assert.equal(system.diagnostics().passes, passCount);
+    assert.equal(system.diagnostics().componentIndexBuilds, 1, 'no topology rebuilds in steady state');
+    assert.equal(roads.placePath([{ x: 0, y: 51 }], 'local', treasury).ok, true);
+    const afterExtension = system.advance((passCount + 1) * 10, buildings, fakeWaterPass(delivered, (passCount + 1) * 10));
+    assert.equal(afterExtension.treatedUnits, 320);
     assert.equal(system.diagnostics().componentIndexBuilds, 2, 'exactly one rebuild after road extension');
     assert.equal(system.diagnostics().passes, passCount + 1);
   };

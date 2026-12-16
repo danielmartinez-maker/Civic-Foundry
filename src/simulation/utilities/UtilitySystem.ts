@@ -737,18 +737,29 @@ export class WastewaterSystem {
       }
     }
 
-    // Allocate each zone's inflow to its facilities in id order; a facility
-    // accepts up to treatment + free queue space this pass (D5).
+    // Allocate each zone's inflow to its facilities treatment-first (D5):
+    // round 1 fills each facility's treatment space (net of its queued
+    // backlog) in id order, round 2 fills queue space in id order. A
+    // facility never accepts more than treatment + queue space this pass,
+    // so its post-treatment queue cannot overflow by construction.
     const collectedByFacility = new Map<string, number>();
     for (const component of [...zoneEntries.keys()].sort((a, b) => a - b)) {
       let remaining = zoneInflowTotals.get(component) ?? 0;
-      for (const facility of facilities) {
-        if (facilityZone.get(facility.id) !== component) continue;
+      const zoneFacilities = facilities.filter((facility) => facilityZone.get(facility.id) === component);
+      for (const facility of zoneFacilities) {
         const pendingBefore = this.pending.get(facility.id) ?? 0;
-        const acceptance = Math.max(0, treatmentCapacity + queueCapacity - pendingBefore);
-        const collected = Math.min(remaining, acceptance);
+        const treatmentSpace = Math.max(0, treatmentCapacity - pendingBefore);
+        const collected = Math.min(remaining, treatmentSpace);
         collectedByFacility.set(facility.id, collected);
         remaining -= collected;
+      }
+      for (const facility of zoneFacilities) {
+        const pendingBefore = this.pending.get(facility.id) ?? 0;
+        const acceptance = Math.max(0, treatmentCapacity + queueCapacity - pendingBefore);
+        const already = collectedByFacility.get(facility.id) ?? 0;
+        const extra = Math.min(remaining, Math.max(0, acceptance - already));
+        collectedByFacility.set(facility.id, already + extra);
+        remaining -= extra;
       }
     }
 
