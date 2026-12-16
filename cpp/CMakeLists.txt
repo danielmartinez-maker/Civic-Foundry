@@ -31,6 +31,7 @@ add_library(civic_engine STATIC
   engine/src/buildings/BuildingsProjection.cpp
   engine/src/transportation/TransportationProjection.cpp
   engine/src/population/PopulationProjection.cpp
+  engine/src/economy/EconomyProjection.cpp
   engine/src/persistence/SaveV9.cpp
   engine/src/bridge/civic_engine.cpp
 )
@@ -55,12 +56,14 @@ if(CIVIC_BUILD_TESTS)
     tests/parity/BuildingsProjectionTests.cpp
     tests/parity/TransportationProjectionTests.cpp
     tests/parity/PopulationProjectionTests.cpp
+    tests/parity/EconomyProjectionTests.cpp
   )
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-world")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_CADASTRE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-cadastre")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_BUILDINGS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-buildings")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_TRANSPORTATION_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-transportation")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_POPULATION_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-population")
+  target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_ECONOMY_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-economy")
   target_link_libraries(civic_engine_tests PRIVATE civic_engine GTest::gtest_main ${CIVIC_JSON_TARGET})
   civic_enable_warnings(civic_engine_tests)
   civic_enable_sanitizers(civic_engine_tests)

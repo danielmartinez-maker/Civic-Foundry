@@ -1,0 +1,116 @@
+{
+  "initial": {
+    "accounts": [],
+    "balances": {
+      "households": 0,
+      "landlords": 0,
+      "utilities": 0,
+      "lenders": 0,
+      "municipal": 0,
+      "region": 0
+    },
+    "flows": {
+      "revenue": 0,
+      "inputs": 0,
+      "payroll": 0,
+      "rent": 0,
+      "utilities": 0,
+      "logistics": 0,
+      "taxes": 0,
+      "interest": 0,
+      "capex": 0
+    },
+    "writtenOff": 0,
+    "insolvencies": 0
+  },
+  "after1200": {
+    "accounts": [
+      {
+        "firmId": "firm:1",
+        "sector": "steel_metals",
+        "cash": 0,
+        "debt": 48253,
+        "last": {
+          "revenue": 0,
+          "inputs": 4416,
+          "payroll": 616,
+          "rent": 400,
+          "utilities": 282,
+          "logistics": 880,
+          "taxes": 0,
+          "interest": 803,
+          "capex": 700
+        },
+        "cumulativeRevenue": 0,
+        "cumulativeProfit": -45733,
+        "cycles": 3
+      }
+    ],
+    "balances": {
+      "households": 1156,
+      "landlords": 1440,
+      "utilities": 528,
+      "lenders": -46752,
+      "municipal": 0,
+      "region": 43628
+    },
+    "flows": {
+      "revenue": 0,
+      "inputs": 38028,
+      "payroll": 1156,
+      "rent": 1440,
+      "utilities": 528,
+      "logistics": 3080,
+      "taxes": 0,
+      "interest": 1501,
+      "capex": 2520
+    },
+    "writtenOff": 0,
+    "insolvencies": 0
+  },
+  "after1500": {
+    "accounts": [
+      {
+        "firmId": "firm:2",
+        "sector": "steel_metals",
+        "cash": 0,
+        "debt": 0,
+        "last": {
+          "revenue": 0,
+          "inputs": 0,
+          "payroll": 0,
+          "rent": 0,
+          "utilities": 0,
+          "logistics": 0,
+          "taxes": 0,
+          "interest": 0,
+          "capex": 0
+        },
+        "cumulativeRevenue": 0,
+        "cumulativeProfit": 0,
+        "cycles": 0
+      }
+    ],
+    "balances": {
+      "households": 2003,
+      "landlords": 1760,
+      "utilities": 915,
+      "lenders": -55658,
+      "municipal": 0,
+      "region": 50980
+    },
+    "flows": {
+      "revenue": 0,
+      "inputs": 43500,
+      "payroll": 2003,
+      "rent": 1760,
+      "utilities": 915,
+      "logistics": 4400,
+      "taxes": 0,
+      "interest": 2466,
+      "capex": 3080
+    },
+    "writtenOff": 58124,
+    "insolvencies": 0
+  }
+}
