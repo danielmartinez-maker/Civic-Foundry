@@ -8,6 +8,7 @@
 #include <civic/economy/EconomyProjection.hpp>
 #include <civic/realestate/RealEstateProjection.hpp>
 #include <civic/propertymarkets/PropertyMarketsProjection.hpp>
+#include <civic/transit/TransitProjection.hpp>
 #include <civic/services/ServicesProjection.hpp>
 #include <json-c/json.h>
 
@@ -653,7 +654,7 @@ Result<DomainHash> NativeEngine::domainHash(std::string_view domain) const {
         return DomainHash{DomainOwnership::owned, 1, fnv1a64(*captured)};
     }
     static constexpr std::string_view unowned[] = {
-        "world", "cadastre", "buildings", "transportation", "population", "households", "economy", "realestate", "propertymarkets", "services"
+        "world", "cadastre", "buildings", "transportation", "population", "households", "economy", "realestate", "propertymarkets", "services", "transit"
     };
     if (std::ranges::find(unowned, domain) != std::end(unowned)) {
         const auto loaded = projection_hashes_.find(domain);
@@ -670,7 +671,7 @@ Result<void> NativeEngine::loadProjectionInput(std::string_view domain, std::str
     auto mutable_state = rejectIfFaulted();
     if (!mutable_state) return mutable_state;
     static constexpr std::string_view domains[] = {
-        "world", "cadastre", "buildings", "transportation", "population", "households", "economy", "realestate", "propertymarkets", "services"
+        "world", "cadastre", "buildings", "transportation", "population", "households", "economy", "realestate", "propertymarkets", "services", "transit"
     };
     if (std::ranges::find(domains, domain) == std::end(domains))
         return std::unexpected(make_error(ErrorCode::invalid_argument, "unknown projection domain"));
@@ -702,6 +703,7 @@ Result<void> NativeEngine::loadProjectionInput(std::string_view domain, std::str
         : domain == "economy" ? compute(projectEconomy, hashEconomy)
         : domain == "realestate" ? compute(projectRealEstate, hashRealEstate)
         : domain == "propertymarkets" ? compute(projectPropertyMarkets, hashPropertyMarkets)
+        : domain == "transit" ? compute(projectTransit, hashTransit)
         : compute(projectServices, hashServices);
     if (!result) return std::unexpected(result.error());
     projection_hashes_.insert_or_assign(std::string{domain}, *result);

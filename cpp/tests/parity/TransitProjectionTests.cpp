@@ -40,3 +40,22 @@ TEST(TransitProjection, MatchesTypeScriptFixtureHashes) {
         }
     }
 }
+
+TEST(TransitProjection, NormalizesNumbersAndPreservesSequenceWithoutMutation) {
+    JsonPtr input{json_tokener_parse(R"({"network":{"stops":["z","a"],"fare":-0.0000005},"fleet":{"condition":99.98},"operations":{"cost":0.06}})"), &json_object_put};
+    ASSERT_NE(input, nullptr);
+    const std::string before{json_object_to_json_string_ext(input.get(), JSON_C_TO_STRING_PLAIN)};
+    const auto projected = civic::projectTransit(input.get());
+    ASSERT_TRUE(projected.has_value());
+    EXPECT_EQ(*projected, R"({"fleet":{"condition":99980000},"network":{"fare":-1,"stops":["z","a"]},"operations":{"cost":60000}})");
+    EXPECT_EQ(before, json_object_to_json_string_ext(input.get(), JSON_C_TO_STRING_PLAIN));
+}
+
+TEST(TransitProjection, RejectsMissingSectionsAndUnsafeNumbers) {
+    JsonPtr missing{json_tokener_parse(R"({"network":{},"fleet":{}})"), &json_object_put};
+    ASSERT_NE(missing, nullptr);
+    EXPECT_FALSE(civic::projectTransit(missing.get()).has_value());
+    JsonPtr unsafe{json_tokener_parse(R"({"network":{"fare":9007199255},"fleet":{},"operations":{}})"), &json_object_put};
+    ASSERT_NE(unsafe, nullptr);
+    EXPECT_FALSE(civic::projectTransit(unsafe.get()).has_value());
+}

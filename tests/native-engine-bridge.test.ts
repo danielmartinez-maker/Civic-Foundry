@@ -280,6 +280,37 @@ test("shadow runner loads the stepped real estate registry snapshot", async () =
   }
 });
 
+test("shadow runner loads persisted transit snapshots", async () => {
+  const core = await buildingCity(37);
+  let input: unknown;
+  const addon = {
+    ...fakeAddon(),
+    loadProjectionInput: (
+      _handle: NativeEngineHandle,
+      _domain: string,
+      json: string,
+    ) => {
+      input = JSON.parse(json);
+    },
+  };
+  const bridge = new NativeEngineBridge(addon);
+  const runner = new ShadowSimulationRunner(
+    { submit: () => {}, step: (ticks) => core.step(ticks) },
+    bridge,
+  );
+  try {
+    runner.step(1);
+    runner.loadReferenceProjections(core, ["transit"]);
+    assert.deepEqual(input, {
+      network: core.transit.snapshot(),
+      fleet: core.transitFleet.snapshot(),
+      operations: core.mobility.operations.snapshotState(),
+    });
+  } finally {
+    bridge.dispose();
+  }
+});
+
 test("shadow runner loads stepped property holdings and listings", async () => {
   const core = await buildingCity(37);
   let input: unknown;
@@ -327,6 +358,7 @@ test(
       "cadastre",
       "buildings",
       "transportation",
+      "transit",
       "households",
       "population",
       "economy",
@@ -339,6 +371,11 @@ test(
       cadastre: hashes.hashCadastre(core.cadastre).value,
       buildings: hashes.hashBuildings(core.buildings).value,
       transportation: hashes.hashTransportation(core.transportation3R).value,
+      transit: hashes.hashTransit({
+        network: core.transit,
+        fleet: core.transitFleet,
+        operations: core.mobility.operations,
+      }).value,
       households: hashes.hashHouseholds(core).value,
       population: hashes.hashPopulation(core).value,
       economy: hashes.hashEconomy(core).value,

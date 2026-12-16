@@ -49,6 +49,7 @@ export type ProjectionDomain =
   | "cadastre"
   | "buildings"
   | "transportation"
+  | "transit"
   | "households"
   | "population"
   | "economy"
@@ -136,6 +137,13 @@ export class ShadowSimulationRunner {
           input = {
             property: core.propertyMarket.snapshot(),
             markets: core.propertyMarkets.snapshot(),
+          };
+          break;
+        case "transit":
+          input = {
+            network: core.transit.snapshot(),
+            fleet: core.transitFleet.snapshot(),
+            operations: core.mobility.operations.snapshotState(),
           };
           break;
         case "services": {
