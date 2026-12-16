@@ -308,6 +308,29 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - a Save V6 loaded through the current chain (`hydrateCore`) seeds housing placements and household cohorts during hydration, before any step: population, housed, unplaced and people totals match both the uninterrupted run and a current-envelope load of the same city at the same tick, and stay conserved (housed plus unplaced equals the population, people equal housed residents) after further ticks. The band/tenure split is the fresh seed placement, because V6 stored no placements to restore;
 - the version-pinned `hydrateCoreV6` envelope reader alone leaves housing uninitialized — no placements, cohorts or derived people at load despite a restored population — and forms them on the first tick-time housing sync after load, since seeding is the V7 migration link's step, not the V6 reader's.
 
+## Phase 8 household travel demand acceptance
+
+`tests/trip-demand-conservation.test.ts` covers the derivation and generator:
+
+- the commute table equals workers per person from household membership;
+- type-level car ownership and reduced mobility reproduce the legacy band averages (55/85/95% car ownership over non-reduced travelers, 6% reduced mobility) exactly at each band's legacy mix, and stay in range for every band and type;
+- a legacy-mix home derives unit commute and shopping multipliers in every band, generates trips deep-equal to the no-demand generator, and splits travelers segment-for-segment like the legacy formula;
+- a senior-only home emits no commute trips and shops below the flat legacy rate, family and single homes commute more, the employed pool total is conserved, and senior segments carry less car access and more reduced mobility;
+- derivation is deterministic and cohort input order does not matter, with buildings ordered by code unit (matching registry snapshot order, locale-independent);
+- quantised segment shares sum to 1 within half a quantum per cohort; `MobilityScheduler` normalises by the actual total, so mode weights stay exact.
+
+`tests/city-foundation.test.ts` covers the registry revision and the live core:
+
+- `HouseholdRegistry.revision()` bumps only when cohort types/weights change (effective reconcile, life-cycle month, restore, life-cycle restore), never on identity-skipped or no-change reconciles or money settling, and is absent from the persisted snapshot;
+- demand follows households restored or reconciled alone with placements and life-cycle tick untouched (no stale cache), and checkpoint rollback restores demand with the city byte-identically;
+- live-core multipliers are exactly 1 from formation until the first life-cycle month runs on formed households (seeded sites, tick 1 through tick 49), then drift;
+- `travelDemandSnapshot()` covers exactly the housed people once households form;
+- repeated reads return the identical cached object and perform zero registry-snapshot derivations, and a refresh after the registry changes performs at most one (counter wrapper on the public registry snapshot);
+- derived demand is deep-equal after save/load, and further ticks continue identically.
+
+`tests/save-v6.test.ts` pins the accepted pre-V20 limitation: a V6 load forms households at the legacy mix (demand exactly legacy at formation) while the uninterrupted run has drifted, so the two diverge only through household-type-dependent travel; from a current-version save, continuation is identical with no mirror.
+
+The exact decision-weight pins in `tests/transport2-network-store.test.ts` (3R.6 meter-rate tests) and the final-balance pins in `tests/economy-integration.test.ts` (7R.6 completion) were re-derived for this slice: life-cycle drift moves homes away from the legacy mix over hundreds of ticks, so weights and balances shift slightly; their direction, conservation and zero-sum assertions are unchanged. The 3R.7 seeded-crash pin moved with them (tick 2095 → 1035): measured on the same fixture, decision weight first differs at tick 100 (9.984 merged vs 10.000 on main) and the en-route vehicle count first differs at tick 500 (10 vs 11), so the fleet-seeded crash generation lands earlier; the test's assertions are unchanged.
 ## Save V19 and 7R redevelopment acceptance
 
 `tests/economy-integration.test.ts` covers the sixth 7R slice:

@@ -98,9 +98,75 @@ test("Save V6 resumes active firms freight and financial accruals identically", 
   // migration on the reference so the comparison isolates what V6 does encode.
   uninterrupted.transportation3R.parking.restore(loaded.transportation3R.parking.snapshot());
   uninterrupted.transportation3R.incidents.restore(loaded.transportation3R.incidents.snapshot());
+  // V6 also predates households (Save V20): migration forms them fresh at each
+  // band's legacy mix, and Phase 8 travel demand derives from them, so the
+  // reference's drifted household types cannot be recovered from a V6 save.
+  // Mirror the migrated registry (and life-cycle state) for the same reason.
+  uninterrupted.households.restore(loaded.households.snapshot());
+  uninterrupted.households.restoreLifeCycle(loaded.households.lifeCycleSnapshot());
   uninterrupted.step(700);
   loaded.step(700);
   assert.deepEqual(serializeCoreV6(loaded), serializeCoreV6(uninterrupted));
+});
+
+// Accepted limitation, stated in docs/ARCHITECTURE.md: a pre-V20 save carries no
+// household cohorts, so loading one forms them at each band's legacy mix and
+// Phase 8 travel demand starts at exactly legacy multipliers there, while the
+// uninterrupted run's households have life-cycle drift. The two cities then
+// diverge only through household-type-dependent travel (trip weights and
+// traveler segments). From a V20+ save cohorts persist, so no such divergence
+// exists and no mirror is needed.
+test("a pre-V20 save diverges from the uninterrupted run only through household-type-dependent travel", () => {
+  const uninterrupted = buildCity();
+  advanceUntilFreight(uninterrupted);
+  const save = serializeCoreV6(uninterrupted);
+  const loaded = hydrateCoreV6(structuredClone(save));
+
+  // The uninterrupted run's households have drifted off the legacy mix by now.
+  const referenceDemand = uninterrupted.travelDemandSnapshot();
+  assert.ok(referenceDemand.buildings.length > 0);
+  assert.ok(
+    referenceDemand.buildings.some(
+      (building) => building.commuteMultiplier !== 1 || building.shoppingMultiplier !== 1,
+    ),
+    "uninterrupted households have drifted off the legacy mix",
+  );
+
+  // A pre-V20 save carries no cohorts: the migrated core starts with none and
+  // forms them at the legacy mix on the first housing cycle after load (tick
+  // 310 in this fixture), so its demand starts at exactly legacy while the
+  // reference demand above already reflects drift. Their trips diverge from
+  // there; the resume test above proves everything V6 encodes is otherwise
+  // identical once both run from the same registry.
+  assert.equal(loaded.households.people(), 0, "no cohorts are carried by a V6 save");
+  for (let i = 0; i < 100 && loaded.households.people() === 0; i++) loaded.step(1);
+  assert.ok(loaded.households.people() > 0, "migrated households form on the first housing cycle");
+  const loadedDemand = loaded.travelDemandSnapshot();
+  assert.ok(loadedDemand.buildings.length > 0, "migrated households derive demand");
+  assert.ok(
+    loadedDemand.buildings.every(
+      (building) => building.commuteMultiplier === 1 && building.shoppingMultiplier === 1,
+    ),
+    "demand from migrated (legacy-mix) households is exactly legacy",
+  );
+  assert.notDeepEqual(loadedDemand, referenceDemand);
+  uninterrupted.step(700);
+  loaded.step(700);
+  assert.notDeepEqual(
+    loaded.travelDemandSnapshot(),
+    uninterrupted.travelDemandSnapshot(),
+    "drift paths stay different: the loaded city never recovers the reference's pre-save drift",
+  );
+
+  // From a current-version save the cohorts persist, so continuation needs no
+  // mirror and never diverges. (The native core carries this; a V6-migrated
+  // core's housing placements are rebuilt by migration and take a different
+  // init path, which is housing state, not household travel demand.)
+  const currentSave = serializeCore(uninterrupted);
+  const restored = hydrateCore(structuredClone(currentSave));
+  uninterrupted.step(300);
+  restored.step(300);
+  assert.deepEqual(serializeCore(restored), serializeCore(uninterrupted), "V20+ continuation is identical with no mirror");
 });
 
 test("bulldozing a road under moving freight settles the named vehicle so an immediate save reloads and continues identically", () => {

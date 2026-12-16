@@ -220,6 +220,32 @@ Three isolated runs of the budget test on 2026-12-15 (Windows workstation, Node 
 | 3 | 317.17 |
 | Median | 317.17 |
 
+## Phase 8 — household travel demand performance budget
+
+Recorded 2026-12-15. Scenario: the seed-9 city in `tests/city-foundation.test.ts` ("8.x live travel demand derives from households…") — roads, two residential lots, utilities, stepped until households form. A counting wrapper on the public `HouseholdRegistry.snapshot()` observes derivations: the live core's cache (keyed on the registry cohort revision plus placements identity — see ARCHITECTURE.md) recomputes by taking exactly one registry snapshot, so snapshot calls made through `travelDemandSnapshot()` count recomputes one-for-one, and the key read itself is a plain counter read with no snapshot copy. As with 3R/4R/7R, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts.
+
+### Asserted bounds
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| Derivations on repeated `travelDemandSnapshot()` reads with no tick between | 0 (identical cached object, `strictEqual`) | exactly 0 |
+| Derivations to refresh after ticks that changed the registry (placements and/or life-cycle month) | at most 1 around the refreshing read, then 0 on cached reads | ≤ 1 per registry change |
+| Empty city (no households) | 1 registry snapshot, empty demand, no per-building work | exactly the empty snapshot |
+
+One recompute is one registry snapshot (cohorts in sorted order) plus one accumulation pass over those cohorts in `deriveTravelDemand`, so recompute cost is O(cohorts) and happens at most once per placements change or life-cycle month — never per tick, and never per trip (segment lookups are map gets on the cached derivation). Known gap: the wrapper counts derivations that surface through `snapshot()`; a recompute triggered inside a tick (trip generation every 100 ticks) is bounded by the same ≤1-per-change rule but is not separately counted, exactly as the 4R budget notes for its pre-sync exception.
+
+### Local timing baseline (informational only, not asserted)
+
+Isolated runs on 2026-12-15 (Windows workstation, Node v24.23.0) of `deriveTravelDemand` over the fixture city's 42 cohorts, and of cached `travelDemandSnapshot()` reads:
+
+| Run | Derivation ×1000 (ms) | Cached reads ×1000 (ms) |
+| --- | --- | --- |
+| 1 | 110.14 | 0.96 |
+| 2 | 133.13 | 0.19 |
+| 3 | 112.79 | 0.16 |
+
+That is ~0.11 ms per recompute at 42 cohorts (scaling linearly in cohorts) against ~0.0002 ms per cached read; recomputes are bounded by registry changes, not by ticks or trips.
+
 ## Phase 9.1 — Water Supply performance budget
 
 Recorded 2026-12-15. Scenario: the budget fixture in `tests/core-city-loop.test.ts` ("water pass performance budget") — a 100×100 flat grid with one 100-cell road row, 80 occupied residential cottages (400 units of demand) on the row's frontage, and 3 placed water facilities on the same road component (450 units of production per pass, so the fixture is in steady surplus and every pass delivers exactly 400 units). Direct `WaterSupplySystem.advance` calls are timed/measured, so fixture setup is off the budget.

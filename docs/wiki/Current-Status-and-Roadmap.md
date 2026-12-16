@@ -125,11 +125,12 @@ Later tuning is likely to cover office firms for the catalogued service sectors 
 - Save V20 forms households from the placed residents when it migrates an older save.
 - Life cycle (8.2): each month young singles come of age, singles and couples retire, and grown children leave home to form young households. Couples and singles have children, and seniors die. Births and deaths happen in whole people and only where a home has room, and housing and the population change with them. Graduations are counted. The panel shows life events.
 - Save V21 migrates with no life events counted.
+- Travel demand (8.x): household composition drives trips, car access and reduced mobility as a pure derivation over the registry — no new persisted state and no save version change. Workers commute and seniors do not, families and single parents generate escort and school-run shopping trips, car ownership varies by household type within each income band, and reduced mobility follows age. Band averages at the legacy household mix (55/85/95% car ownership, 6% reduced mobility, flat shopping rate) are reproduced exactly, so cities at that mix — and the frozen V7 oracle — travel exactly as before. Demographics now drive travel demand.
 
 Still to come, from the Phase 8 design:
 
 - household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
-- demographics driving housing, labor, service and travel demand;
+- demographics driving housing, labor and service demand (travel demand landed above);
 - posting household savings and debt to the property ledger: household money is currently registry-local shadow balances, never posted to the ledger or the treasury (see Save V20 in `docs/ARCHITECTURE.md`), so it cannot yet drive ledger-backed demand.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews.
