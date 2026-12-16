@@ -8,6 +8,29 @@ test('crowding penalty can return marginal travelers to cars',()=>{const s=scena
 test('person accessibility changes demand only within existing bounded accessibility channel',()=>{const d=new DemandSystem();const base={population:100,housingCapacity:90,workforce:50,employed:45,totalJobs:60,powerRatio:1,waterRatio:1,garbageRatio:1,taxRates:{residential:.1,commercial:.1,industrial:.1},trafficJobAccessibility:.2,trafficCommercialAccessibility:.2,serviceQuality:.7,commercialServiceQuality:.7};const low=d.evaluate({...base,personAccessibility:.2}),high=d.evaluate({...base,personAccessibility:.9});assert.ok(high.residential>low.residential);assert.ok(high.residential-low.residential<=0.2);});
 test('transit fares and operating costs settle explicitly in municipal economy',()=>{const e=new EconomySystem();const treasury=new TreasurySystem(1000);const r=e.settle(treasury,{residential:0,commercial:0,industrial:0,total:100},0,0,80,30);assert.equal(r.transitOperatingCost,80);assert.equal(r.transitFareRevenue,30);assert.equal(r.netRecurringBalance,50);assert.equal(treasury.balance,1050);});
 test('mobility fiscal settlement consumes only new transit activity',()=>{const s=scenario(20,0,'brt'),m=new MobilityScheduler();for(let t=0;t<40;t++)m.tick({tick:t,roadGraph:s.graph,transit:s.transit,pathfinding:s.path,roadTravelTime:e=>e.freeFlowTicks,generateTrips:()=>[],submitCarTrip:()=>{}});const first=m.consumeFiscalDelta();const second=m.consumeFiscalDelta();assert.ok(first.operatingCost>0);assert.equal(second.operatingCost,0);assert.equal(second.fareRevenue,0);});
+test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal cursor, never credited twice',()=>{
+  const s=scenario(20,2,'bus'), m=new MobilityScheduler(), treasury=new TreasurySystem(100000), economy=new EconomySystem();
+  const stops=s.transit.listStops(); const tax={residential:0,commercial:0,industrial:0,total:0};
+  let creditedFares=0;
+  const settleStep=()=>{const d=m.consumeFiscalDelta(); creditedFares+=d.fareRevenue; economy.settle(treasury,tax,0,0,d.operatingCost,d.fareRevenue);};
+  const tick=(t:number)=>m.tick({tick:t,roadGraph:s.graph,transit:s.transit,pathfinding:s.path,roadTravelTime:e=>e.freeFlowTicks,generateTrips:()=>[],submitCarTrip:()=>{}});
+  assert.equal(m.passengers.enqueue(stops[0]!.id,s.line,'forward',{id:'transit-passenger:trip:1',personTripId:'trip:1',travelerWeight:10,lineId:s.line,directionKey:'forward',boardingStopId:stops[0]!.id,alightingStopId:stops[1]!.id,destinationRoadNodeId:'n:13,2',enqueuedTick:0,transferLegs:[]}),true);
+  tick(0);
+  assert.equal(m.operations.snapshotLine(s.line).fareRevenue,20,'fixture: the cohort pays $20 at boarding');
+  settleStep();
+  assert.equal(creditedFares,20,'fixture: the economy step credits the fare before the failure');
+  s.transit.setEnabled(s.line,false); tick(1);
+  assert.equal(m.operations.snapshotLine(s.line).fareRevenue,0,'the failed run refunds the fare in the statistics');
+  settleStep();
+  s.transit.setEnabled(s.line,true);
+  let completed=false;
+  for(let t=2;t<600&&!completed;t++){tick(t); completed=m.operations.snapshotLine(s.line).completedPassengerWeight>=10;}
+  assert.ok(completed,'fixture: the requeued cohort completes after re-enable');
+  settleStep();
+  assert.equal(m.operations.snapshotLine(s.line).fareRevenue,20);
+  assert.equal(creditedFares,20,'the treasury is credited exactly one $20 fare for the one completed trip');
+  assert.ok(treasury.balance>0,'fixture: settle ran against the real treasury throughout');
+});
 
 // ---- 5R slice 1: depots, owned fleet units and timetabled operations.
 {
@@ -33,6 +56,7 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     assert.equal(view.units, 2);
     assert.ok(view.lateDepartures > 0, 'a slot waited for a returning unit');
     assert.ok(view.missedSlots > 0, 'slots older than one headway are dropped');
+    assert.ok(view.missedSlots <= view.scheduledRuns, 'genuine producer invariant: a slot can be missed at most once');
     const roomier = scenario(20, 0, 'bus'); const wide = fleetScheduler(); wide.m.operations.setFleetLimit(roomier.line, 5);
     run(roomier, wide.m, 400);
     assert.ok(wide.m.operations.snapshotLine(roomier.line).dispatchedRuns > m.operations.snapshotLine(s.line).dispatchedRuns);
@@ -122,7 +146,7 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
   test('5R Save V12 round-trips fleet authority and continues identically', () => {
     const { core } = liveTransitCore(); core.placeTransitDepot('bus_depot', 5, 4); core.step(180);
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 25); assert.ok(save.transitFleet.units.length > 0); assert.ok(save.transitFleet.runs.length > 0);
+    assert.equal(save.saveVersion, 26); assert.ok(save.transitFleet.units.length > 0); assert.ok(save.transitFleet.runs.length > 0);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(120); restored.step(120);
@@ -174,7 +198,7 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     migrated.step(200);
     const view = migrated.transitFleet.lineView(line);
     assert.equal(view.shortfall, 0); assert.ok(view.scheduledRuns > 0);
-    assert.equal(serializeCore(migrated).saveVersion, 25);
+    assert.equal(serializeCore(migrated).saveVersion, 26);
   });
 
   test('5R Save V12 rejects forged fleet authority', () => {
@@ -270,6 +294,64 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     draft.nextUnitId = 2;
     assert.throws(() => fleet.restore(draft as never), 'a hovercraft unit must be rejected');
     assert.deepEqual(fleet.snapshot(), before);
+  });
+
+  test('5R audit: unit and depot listings use numeric id order', () => {
+    const fleet = new TransitFleetSystem();
+    fleet.restore({
+      contractCapacity: 6, nextDepotId: 11, nextUnitId: 12,
+      depots: [
+        { id: 'transit-depot:10', type: 'bus_depot', x: 2, y: 0 },
+        { id: 'transit-depot:2', type: 'bus_depot', x: 1, y: 0 },
+        { id: 'transit-depot:1', type: 'bus_depot', x: 0, y: 0 },
+      ],
+      units: [10, 2, 1, 11].map((n) => ({
+        id: `transit-unit:${n}`, depotId: CONTRACT_DEPOT_ID, lineId: 'transit-line:1', mode: 'bus' as const,
+        condition: 100, state: 'ready' as const, remainingTicks: 0, vehicleId: null, serviceStartTick: 0,
+      })),
+      runs: [],
+      schedules: [{
+        lineId: 'transit-line:1', pendingSlots: [], scheduledRuns: 3, missedSlots: 3, lateDepartures: 0,
+        departureLatenessTicks: 0, unitShortTicks: 0, arrivals: 0, onTimeArrivals: 0, arrivalLatenessTicks: 0,
+        bunchedArrivals: 0, holdTicks: 0, leftBehindWeight: 0, unitShortfall: 0,
+      }],
+      lastArrivals: [],
+    });
+    assert.deepEqual(fleet.listUnits().map((u) => u.id), ['transit-unit:1', 'transit-unit:2', 'transit-unit:10', 'transit-unit:11']);
+    assert.deepEqual(fleet.listDepots().map((d) => d.id), ['transit-depot:1', 'transit-depot:2', 'transit-depot:10']);
+  });
+
+  test('5R audit: a schedule with missedSlots equal to scheduledRuns restores (genuine boundary)', () => {
+    const fleet = new TransitFleetSystem();
+    fleet.restore({
+      contractCapacity: 6, nextDepotId: 1, nextUnitId: 1, depots: [], units: [], runs: [],
+      schedules: [{
+        lineId: 'transit-line:1', pendingSlots: [], scheduledRuns: 3, missedSlots: 3, lateDepartures: 0,
+        departureLatenessTicks: 0, unitShortTicks: 0, arrivals: 0, onTimeArrivals: 0, arrivalLatenessTicks: 0,
+        bunchedArrivals: 0, holdTicks: 0, leftBehindWeight: 0, unitShortfall: 0,
+      }],
+      lastArrivals: [],
+    });
+    assert.equal(fleet.lineView('transit-line:1').missedSlots, 3);
+  });
+
+  test('5R audit: fleet restore accepts an omitted vehicleId as null, but not on an in-service unit', () => {
+    const unit = {
+      id: 'transit-unit:1', depotId: CONTRACT_DEPOT_ID, lineId: 'transit-line:1', mode: 'bus' as const,
+      condition: 100, state: 'ready' as const, remainingTicks: 0, vehicleId: null as string | null, serviceStartTick: 0,
+    };
+    const omitted = structuredClone(unit);
+    delete (omitted as { vehicleId?: string | null }).vehicleId;
+    const fleet = new TransitFleetSystem();
+    fleet.restore({ contractCapacity: 6, nextDepotId: 1, nextUnitId: 2, depots: [], units: [omitted] as never, runs: [], schedules: [], lastArrivals: [] });
+    assert.equal(fleet.listUnits()[0]!.vehicleId, null, 'absent vehicleId normalizes to null (JSON round trips drop undefined)');
+    const omittedService = structuredClone({ ...unit, state: 'in_service' as const, vehicleId: 'transit-vehicle:1' });
+    delete (omittedService as { vehicleId?: string | null }).vehicleId;
+    assert.throws(() => new TransitFleetSystem().restore({
+      contractCapacity: 6, nextDepotId: 1, nextUnitId: 2, depots: [], units: [omittedService] as never,
+      runs: [{ vehicleId: 'transit-vehicle:1', unitId: 'transit-unit:1', lineId: 'transit-line:1', slotTick: 0, departedTick: 0 }],
+      schedules: [], lastArrivals: [],
+    }), 'an in-service unit without a vehicle binding is still rejected');
   });
 
   test('5R audit F6: fleet retirement follows numeric unit order, not plain string order', () => {

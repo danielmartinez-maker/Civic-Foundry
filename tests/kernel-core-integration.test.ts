@@ -17,6 +17,7 @@ test('SimulationCore exposes the Phase 0A compatibility system plus the live Urb
     'urban-fabric.lifecycle',
     'urban-fabric.market',
     'urban-fabric.renovation',
+    'water-supply',
   ]);
 });
 

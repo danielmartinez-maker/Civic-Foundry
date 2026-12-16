@@ -143,6 +143,34 @@ test('5R audit F4: a mobility restore that fails in operations rolls back queues
   assert.deepEqual(clone.operations.snapshotState(), beforeOperations, 'operations survive the failed restore');
 });
 
+test('5R audit F4: mobility rollback restores captured live state directly, even when it fails strict validation', () => {
+  const s = setup();
+  const source = new MobilityScheduler();
+  source.operations.setFleetLimit(s.line, 1);
+  const trip: MobilityPersonTrip = { id: 'person:t1', sourceTripId: 't1', originBuildingId: 'a', destinationBuildingId: 'b', originRoadNodeId: 'n:2,2', destinationRoadNodeId: 'n:8,2', departureTick: 20, travelerWeight: 12, purpose: 'commute' };
+  for (let tick = 0; tick <= 30; tick++) source.tick({ tick, roadGraph: s.graph, transit: s.transit, pathfinding: s.path, roadTravelTime: (edge) => edge.freeFlowTicks * 4, generateTrips: () => tick === 20 ? [trip] : [], submitCarTrip: () => {} });
+  const clone = new MobilityScheduler();
+  clone.restoreState(source.snapshotState());
+  // Live queue state the strict restore validator rejects (enqueue accepts it):
+  // an empty destination and a fractional enqueue tick.
+  const oddCohort = { ...cohort('odd:1', s.line, s.a, s.b, 4), destinationRoadNodeId: '', enqueuedTick: 1.5 };
+  assert.equal(clone.passengers.enqueue(s.a, s.line, 'forward', oddCohort), true, 'fixture: the odd cohort is live');
+  assert.throws(() => clone.passengers.restore(clone.passengers.snapshot()), /invalid passenger queue cohort/, 'fixture: the live snapshot indeed fails strict queue validation');
+  const beforePassengers = clone.passengers.snapshot();
+  const beforeVehicles = clone.vehicles.snapshotState();
+  const beforeOperations = clone.operations.snapshotState();
+  const forged = structuredClone(source.snapshotState()) as unknown as {
+    passengers: { nextSplitId: number; queues: unknown[] };
+    operations: { lines: { fleetLimit: number }[] };
+  };
+  forged.passengers.queues = [];
+  forged.operations.lines[0]!.fleetLimit = -3;
+  assert.throws(() => clone.restoreState(forged as never), /invalid transit operations state/, 'the original rejection is preserved, not replaced by a rollback validation error');
+  assert.deepEqual(clone.passengers.snapshot(), beforePassengers, 'the odd live cohort survives the failed restore');
+  assert.deepEqual(clone.vehicles.snapshotState(), beforeVehicles, 'vehicles survive the failed restore');
+  assert.deepEqual(clone.operations.snapshotState(), beforeOperations, 'operations survive the failed restore');
+});
+
 test('mobility scheduler preserves decision window and fiscal cursors across restore', () => {
   const s = setup();
   const mobility = new MobilityScheduler();

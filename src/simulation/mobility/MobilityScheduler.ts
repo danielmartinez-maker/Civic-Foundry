@@ -294,12 +294,16 @@ export class MobilityScheduler {
       0,
       snapshot.transitOperatingCost - this.fiscalOperatingCursor,
     );
-    const fareRevenue = Math.max(
-      0,
-      snapshot.transitFareRevenue - this.fiscalFareCursor,
-    );
     this.fiscalOperatingCursor = snapshot.transitOperatingCost;
-    this.fiscalFareCursor = snapshot.transitFareRevenue;
+    // Fare refunds (F1) can lower cumulative fare revenue below the cursor
+    // after the treasury was already credited. Leave the cursor above
+    // cumulative revenue in that case: the pending refund (cursor minus
+    // cumulative revenue, both persisted in saves) nets against future fare
+    // credits, so the same trip is never credited to the treasury twice.
+    // No negative delta is returned, so settlement never debits mid-flight.
+    const fareDue = snapshot.transitFareRevenue - this.fiscalFareCursor;
+    const fareRevenue = fareDue > 0 ? fareDue : 0;
+    if (fareDue > 0) this.fiscalFareCursor = snapshot.transitFareRevenue;
     return Object.freeze({ operatingCost, fareRevenue });
   }
 
@@ -374,14 +378,19 @@ export class MobilityScheduler {
       this.vehicles.restoreState(state.vehicles);
       this.operations.restoreState(state.operations);
     } catch (error) {
+      // Direct assignment of the captured snapshots, deliberately without
+      // re-validation: replaying through the strict restore validators could
+      // throw a second error (live state need not satisfy candidate-input
+      // rules), replacing the original rejection and leaving the rollback
+      // half-applied.
       this.decisions.length = 0;
       this.decisions.push(...backup.decisions);
       this.crowdingPenaltyTicks = backup.crowdingPenaltyTicks;
       this.fiscalOperatingCursor = backup.fiscalOperatingCursor;
       this.fiscalFareCursor = backup.fiscalFareCursor;
-      this.passengers.restore(backup.passengers);
-      this.vehicles.restoreState(backup.vehicles);
-      this.operations.restoreState(backup.operations);
+      this.passengers.restoreCaptured(backup.passengers);
+      this.vehicles.restoreCaptured(backup.vehicles);
+      this.operations.restoreCaptured(backup.operations);
       this.journeyPlanner.clearCache();
       this.multimodalGraph.sourceRoadRevision = -1;
       this.multimodalGraph.sourceTransitRevision = -1;

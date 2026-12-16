@@ -1,7 +1,7 @@
 import { TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../../data/transit.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
 import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
-import type { PassengerQueueSystem, TransitPassengerCohort, TransitTransferLeg } from './PassengerQueueSystem.ts';
+import { compareTransitIds, type PassengerQueueSystem, type TransitPassengerCohort, type TransitTransferLeg } from './PassengerQueueSystem.ts';
 import type { TransitLine, TransitNetworkSystem } from './TransitNetworkSystem.ts';
 
 export type TransitDirectionKey = 'forward' | 'reverse';
@@ -22,7 +22,7 @@ export type TransitVehicleStateSnapshot = Readonly<{ nextVehicleId: number; vehi
 export type TransitVehicleEvent = Readonly<{
   type: 'boarded' | 'passenger_completed' | 'run_completed' | 'run_failed';
   vehicleId: string; lineId: string; weight?: number; fareRevenue?: number; delayTicks?: number;
-  /** On run_failed: boarding fare (and the boarded weight it was charged on) to refund, so a requeued cohort's completed trip is charged once. */
+  /** On run_failed: boarding fare (and the boarded weight it was charged on) to refund in the statistics; the mobility fiscal cursor nets an already-credited refund against future fares, so the trip is never credited twice. */
   fareRefund?: number; boardingsRefund?: number;
 }>;
 /** 5R.3: called once a vehicle has boarded at a stop; returns extra holding ticks. */
@@ -91,6 +91,15 @@ export class TransitVehicleSystem {
     if (state.nextVehicleId <= maxVehicleSuffix) throw new Error('transit vehicle id counter would reuse a live vehicle id');
     this.vehicles.clear();
     for (const [id, vehicle] of vehicles) this.vehicles.set(id, vehicle);
+    this.nextVehicleId = state.nextVehicleId;
+  }
+  /** Rollback only: assigns a snapshot captured from this system directly, without re-validation (see PassengerQueueSystem.restoreCaptured). */
+  restoreCaptured(state: TransitVehicleStateSnapshot): void {
+    this.vehicles.clear();
+    for (const vehicle of state.vehicles) {
+      const restored: MutableVehicle = { ...vehicle, onboard: vehicle.onboard.map((cohort: TransitPassengerCohort) => ({ ...cohort, transferLegs: cohort.transferLegs.map((leg: TransitTransferLeg) => ({ ...leg })) })), roadEdgeIds: [...vehicle.roadEdgeIds] };
+      this.vehicles.set(restored.id, restored);
+    }
     this.nextVehicleId = state.nextVehicleId;
   }
   edgeLoads(): Record<string, number> {
@@ -206,7 +215,7 @@ export class TransitVehicleSystem {
     const fallbackStopId = line?.stopIds[Math.max(0, Math.min(v.stopIndex, line.stopIds.length - 1))];
     let fareRefund = 0; let boardingsRefund = 0;
     for (const cohort of v.onboard) if (cohort.paidFare !== undefined) { fareRefund += cohort.paidFare; boardingsRefund += cohort.travelerWeight; }
-    for (const cohort of [...v.onboard].sort((a, b) => a.id.localeCompare(b.id))) {
+    for (const cohort of [...v.onboard].sort((a, b) => compareTransitIds(a.id, b.id))) {
       const recoveryStopId = fallbackStopId ?? cohort.boardingStopId;
       const recovered: TransitPassengerCohort = {
         ...cohort,

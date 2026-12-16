@@ -1,11 +1,26 @@
-# Save Format — V25
+# Save Format — V26
 
 Current canonical persistence envelope:
 
-- `saveVersion: 25`
-- `gameVersion: "0.25.0-curb-regulation"`
+- `saveVersion: 26`
+- `gameVersion: "0.26.0-water-supply"`
 
-Save V25 is the curb-regulation format. It is the complete V24 envelope plus per-segment curb-regulation overrides inside the existing `transportation3R.parking` snapshot (no new top-level field); the version bump exists because that snapshot's shape changed. Save V24 remains the signal-timing format (below).
+Save V26 is the Phase 9.1 water-supply format. It is the complete V25 envelope plus a new top-level `waterSupply` field holding per-facility water storage levels. Save V25 remains the curb-regulation format (below).
+
+## Water supply V26 additions
+
+```ts
+waterSupply: {
+  facilities: Array<{
+    facilityId: string   // a placed `water` utility facility, sorted by facilityId
+    storageUnits: number // safe integer, 0..150 (storageCapacityPerFacility)
+  }>
+}
+```
+
+- **Ownership.** `WaterSupplySystem` (`src/simulation/utilities/UtilitySystem.ts`, live core only) owns the storage levels; `UtilitySystem` still owns facility existence and placement. The field is always emitted — `facilities: []` when no water facility is placed — unlike the omit-at-default fields below, because the envelope version itself changed.
+- **Validation.** Hydration validates the whole payload against the restored facility list before the candidate core is returned: `waterSupply` must be an object, `facilities` an array of records, every `facilityId` must name a placed **water** facility (unknown and non-water ids are corruption), ids must not repeat, the records must cover exactly the placed water facilities (a missing record is corruption, not a full-storage seed — only pre-V26 migration seeds full), and every `storageUnits` must be a safe integer within `0..150`. Fractional, negative or over-capacity values are rejected, never clamped. A forged payload fails the whole load and leaves nothing half-applied.
+- **Migration.** V25 and older saves carry no `waterSupply` (any such field on a pre-V26-labelled payload is stripped and ignored, mirroring the V25 curb-regulation rule); every placed water facility starts with full storage (150), so a migrated surplus city continues tick-identically to an uninterrupted run and a migrated deficit city gains one documented buffer discharge. Facilities placed or migrated start full; a facility whose road was demolished produces nothing and its storage freezes.
 
 ## Curb regulation overrides V25 additions
 
@@ -503,7 +518,7 @@ transitFleet: {
 - **Holding.** An on-time vehicle that reaches a stop less than half a headway after the previous one is held for up to 12 ticks. A late vehicle runs on.
 - **Fleet.** Units are procured into the first depot with free storage for the mode. A bus depot stores 12 bus, BRT or tram units and a rail yard 8 metro units, each with 2 maintenance bays. When no depot has room, the contract operator supplies a unit at 1.5× operating cost. Idle contract units move to a city depot once one has room. A unit below condition 60 waits for a free bay and spends 120 ticks in maintenance.
 - **Validation.** A unit at an unknown depot, a running unit without a run (or the reverse), a run whose vehicle does not exist, a running vehicle without a unit, or a depot on a road, building, service, stop, zoned or utility cell, an unbuildable cell, or a cell holding another depot fails the load. So do a unit whose mode is not a transit mode or does not match its line, a run or schedule naming a different or missing line, fractional or inconsistent schedule counters (`onTimeArrivals > arrivals`, `missedSlots > scheduledRuns`, `bunchedArrivals > arrivals`), duplicate arrival-history keys, a ready unit below the dispatch condition, and depot/unit/vehicle/split id counters that would reuse a live id. Queue, vehicle, operations and mobility restores validate before committing, so a rejected save leaves no partial state. These checks tighten the existing save versions without changing what a genuine save contains.
-- **Fares.** Each boarding charges its leg's fare once, including each planned transfer leg. Onboard cohorts record the fare actually charged for the leg being ridden (`paidFare`, proportional for split cohorts, cleared while waiting); when a run fails, that fare and the boardings weight it was charged on are refunded before the cohort is requeued, so a completed trip is charged exactly once. Cohorts boarded before this field existed have no `paidFare` and keep the previous no-refund behaviour if their run fails after loading. The runtime `transit-consistent` kernel invariant additionally checks the fare ledger against boardings since the fare in effect when they were charged; those fare baselines are in-memory only and are not part of this envelope — a restore leaves them clear and the next operations step re-establishes them from the restored ledger, so a fare changed before saving never makes the loaded ledger inconsistent.
+- **Fares.** Each boarding charges its leg's fare once, including each planned transfer leg. Onboard cohorts record the fare actually charged for the leg being ridden (`paidFare`, proportional for split cohorts, cleared while waiting); when a run fails, that fare and the boardings weight it was charged on are refunded in the fare statistics before the cohort is requeued. In treasury terms the refund is not debited back at the moment of failure: if the fare was already credited, the refund is netted against future fare revenue through the mobility fiscal cursor (the pending amount is cursor minus cumulative fare revenue, both persisted), so the completed trip is never credited twice, while a refund that is never replaced by later fares simply remains outstanding against future fare income rather than reducing the treasury immediately. Cohorts boarded before this field existed have no `paidFare` and keep the previous no-refund behaviour if their run fails after loading. The runtime `transit-consistent` kernel invariant additionally checks the fare ledger against boardings since the fare in effect when they were charged; those fare baselines are in-memory only and are not part of this envelope — a restore leaves them clear and the next operations step re-establishes them from the restored ledger, so a fare changed before saving never makes the loaded ledger inconsistent.
 
 - **Traveler choices (5R slice 2).** The persisted `transit.mobility.decisions` log can now hold the modes `walk` and `cycle`, as well as `car`, `transit` and `unmet`. Traveler segments are derived from housing allocations each time trips are generated, so they are not stored.
 

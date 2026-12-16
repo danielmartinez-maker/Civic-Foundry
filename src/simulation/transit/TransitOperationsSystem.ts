@@ -3,10 +3,11 @@ import type {
   TransportationGraph,
 } from "../traffic/TransportationGraph.ts";
 import type { PathfindingSystem } from "../traffic/PathfindingSystem.ts";
-import type {
-  PassengerQueueSystem,
-  PassengerQueueSnapshot,
-  TransitPassengerCohort,
+import {
+  compareTransitIds,
+  type PassengerQueueSystem,
+  type PassengerQueueSnapshot,
+  type TransitPassengerCohort,
 } from "./PassengerQueueSystem.ts";
 import type {
   TransitLine,
@@ -365,6 +366,14 @@ export class TransitOperationsSystem {
         fareRevenue: s.fareRevenue,
       });
   }
+  /** Rollback only: assigns a snapshot captured from this system directly, without re-validation (see PassengerQueueSystem.restoreCaptured). */
+  restoreCaptured(snapshot: TransitOperationsStateSnapshot): void {
+    this.state.clear();
+    for (const line of snapshot.lines) {
+      const { lineId, ...state } = line;
+      this.state.set(lineId, { ...state });
+    }
+  }
   private apply(events: readonly TransitVehicleEvent[]): void {
     for (const e of events) {
       const s = this.ensure(e.lineId);
@@ -376,8 +385,9 @@ export class TransitOperationsSystem {
       else if (e.type === "run_failed") {
         s.failedRuns++;
         // F1: a failed run refunds the fare charged at boarding (and the
-        // boardings weight it was charged on), so the requeued cohort's
-        // later completed trip is charged exactly once.
+        // boardings weight it was charged on) in the statistics. If the
+        // treasury was already credited, MobilityScheduler's fiscal cursor
+        // nets the refund against future fares (see consumeFiscalDelta).
         if (e.fareRefund)
           s.fareRevenue = Math.max(0, s.fareRevenue - e.fareRefund);
         if (e.boardingsRefund)
@@ -527,50 +537,6 @@ const trailingIdNumber = (id: string): number => {
   return match ? Number(match[1]) : 0;
 };
 /**
- * Locale-free order for fleet unit ids. Genuine ids are `transit-unit:<n>`,
- * for which this gives exactly the numeric-collation order (prefix, then
- * integer suffix, then the plain string as a tie-break) without constructing
- * a collator for every comparison.
- */
-const compareFleetUnitIds = (a: string, b: string): number => {
-  if (a === b) return 0;
-  let startA = a.length;
-  while (startA > 0) {
-    const code = a.charCodeAt(startA - 1);
-    if (code < 48 || code > 57) break;
-    startA--;
-  }
-  let startB = b.length;
-  while (startB > 0) {
-    const code = b.charCodeAt(startB - 1);
-    if (code < 48 || code > 57) break;
-    startB--;
-  }
-  const hasDigitsA = startA < a.length;
-  const hasDigitsB = startB < b.length;
-  if (hasDigitsA || hasDigitsB) {
-    const shared = Math.min(startA, startB);
-    for (let i = 0; i < shared; i++) {
-      const diff = a.charCodeAt(i) - b.charCodeAt(i);
-      if (diff !== 0) return diff;
-    }
-    if (startA !== startB) return startA - startB;
-    if (!hasDigitsA || !hasDigitsB) return hasDigitsA ? 1 : -1;
-    let digitsA = startA;
-    while (digitsA < a.length && a.charCodeAt(digitsA) === 48) digitsA++;
-    let digitsB = startB;
-    while (digitsB < b.length && b.charCodeAt(digitsB) === 48) digitsB++;
-    const lengthDiff = a.length - digitsA - (b.length - digitsB);
-    if (lengthDiff !== 0) return lengthDiff;
-    for (let i = 0; i < a.length - digitsA; i++) {
-      const diff = a.charCodeAt(digitsA + i) - b.charCodeAt(digitsB + i);
-      if (diff !== 0) return diff;
-    }
-  }
-  return a < b ? -1 : 1;
-};
-
-/**
  * Vehicles are owned units stored at depots. A timetable slot departs only when a
  * ready unit of the line is free; otherwise it waits (departing late) for up to one
  * headway and is then missed. Lateness therefore carries from run to run when a
@@ -605,12 +571,14 @@ export class TransitFleetSystem {
     return undefined;
   }
   listDepots(): TransitDepot[] {
-    return [...this.depots.values()].sort((a, b) => a.id.localeCompare(b.id));
+    return [...this.depots.values()].sort((a, b) =>
+      compareTransitIds(a.id, b.id),
+    );
   }
   listUnits(): TransitFleetUnit[] {
     return [...this.units.values()]
       .map((unit) => Object.freeze({ ...unit }))
-      .sort((a, b) => a.id.localeCompare(b.id));
+      .sort((a, b) => compareTransitIds(a.id, b.id));
   }
   getRun(vehicleId: string): TransitScheduledRun | undefined {
     return this.runs.get(vehicleId);
@@ -1048,14 +1016,18 @@ export class TransitFleetSystem {
         throw new Error(
           "ready transit fleet unit is below the dispatch condition",
         );
+      // An absent vehicleId (JSON round trips drop undefined) reads as null
+      // for a unit that is not in service; an in-service unit still needs its
+      // live binding.
+      const vehicleId = unit.vehicleId === undefined ? null : unit.vehicleId;
       if (
         unit.state === "in_service"
-          ? typeof unit.vehicleId !== "string" || unit.vehicleId.length === 0
-          : unit.vehicleId !== null
+          ? typeof vehicleId !== "string" || vehicleId.length === 0
+          : vehicleId !== null
       )
         throw new Error("transit fleet unit service binding is inconsistent");
       maxUnitSuffix = Math.max(maxUnitSuffix, trailingIdNumber(unit.id));
-      units.set(unit.id, { ...unit });
+      units.set(unit.id, { ...unit, vehicleId });
     }
     const runs = new Map<string, TransitScheduledRun>();
     for (const run of snapshot.runs) {
@@ -1163,7 +1135,7 @@ export class TransitFleetSystem {
 
   private sortedUnits(): MutableUnit[] {
     return [...this.units.values()].sort((a, b) =>
-      compareFleetUnitIds(a.id, b.id),
+      compareTransitIds(a.id, b.id),
     );
   }
   private unitsAt(depotId: string): number {
