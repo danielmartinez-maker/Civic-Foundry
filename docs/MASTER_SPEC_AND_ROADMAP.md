@@ -159,7 +159,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | INS-04 | AVAILABLE | - | - | - | - | regulators; competing objectives | - |
 | INS-05 | AVAILABLE | - | - | - | - | governance mandates; delegated budgets | - |
 | INS-06 | AVAILABLE | - | - | - | - | performance contracts; institutional failure and restructuring | - |
-| ANA-01 | CLAIMED | 88103 | ChatGPT-GPT-6 | 2026-12-16T16:58:15.646Z | feature/ana-01-88103-hud-trends-provenance | Bounded HUD tick-series and source-trace read model; src/ui/Hud.ts, tests/economy-presentation.test.ts, docs/TESTING.md, docs/MASTER_SPEC_AND_ROADMAP.md; no authoritative state or save change | - |
+| ANA-01 | REVIEW | 88103 | ChatGPT-GPT-6 | 2026-12-16T17:07:24.464Z | feature/ana-01-88103-hud-trends-provenance | Bounded HUD tick-series and source-trace read model; src/ui/Hud.ts, tests/economy-presentation.test.ts, docs/TESTING.md, docs/MASTER_SPEC_AND_ROADMAP.md; no authoritative state or save change | tests/economy-presentation.test.ts: 9 passed; verify:fast: 1219 passed, 0 failed, 1 skipped; Windows asset build blocked by absent Python; implementation PR pending |
 | ANA-02 | AVAILABLE | - | - | - | - | origin-destination matrices; fiscal forecasts | - |
 | ANA-03 | AVAILABLE | - | - | - | - | sensitivity analysis; project appraisal | - |
 | ANA-04 | AVAILABLE | - | - | - | - | distribution maps; comparison snapshots | - |
@@ -1295,6 +1295,8 @@ Domain acceptance: Every KPI links to source state, units, time window and prove
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every KPI links to source state, units, time window and provenance; analytical reads never mutate authoritative state.
+
+- ANA-01 implementation candidate (PIN 88103): UI-only rolling 48-observation history of treasury, residents, employment and job accessibility, collected from the existing HUD snapshot without adding an authoritative owner. Source paths and contemporaneous recurring balance, job capacity and congestion are shown as context, not misrepresented as proven causes. Existing save formats and simulation outcomes are unchanged. Evidence: `tests/economy-presentation.test.ts` (RED/GREEN, boundedness, repeat/rewind, read-only, HUD binding), `npm run verify:fast`; Windows asset-build validation requires a working Python executable. Full event-level causal attribution and cross-load session boundary resets remain future follow-up work, not an established capability.
 
 #### ANA-02 — origin-destination matrices / fiscal forecasts
 
