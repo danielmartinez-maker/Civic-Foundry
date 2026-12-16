@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  assessLandSuitability,
   calculateLandPreparationMultiplier,
   SOIL_PROPERTIES,
 } from "../src/world/terrain/SoilModel.ts";
@@ -158,5 +159,77 @@ test("TerrainField validates dimensions and physical values and returns isolated
   assert.deepEqual(
     TerrainField.restore(snapshot).snapshotAuthoritative(),
     snapshot,
+  );
+});
+
+test("land suitability has stable suitable, conditional and excluded outcomes", () => {
+  const ordinary = assessLandSuitability({
+    ...sample(),
+    floodSusceptibility: 0.1,
+  });
+  assert.deepEqual(ordinary, {
+    status: "suitable",
+    constraints: [],
+    rejectionReasons: [],
+  });
+  const engineered = assessLandSuitability({
+    ...sample({
+      soilClass: "peat",
+      bearingCapacityKpa: 35,
+      groundwaterDepthMeters: 0.5,
+      contaminationIndex: 0.65,
+    }),
+    floodSusceptibility: 0.8,
+  });
+  assert.equal(engineered.status, "conditional");
+  assert.deepEqual(engineered.rejectionReasons, []);
+  assert.deepEqual(engineered.constraints, [
+    "terrain-weak-bearing",
+    "terrain-shallow-groundwater",
+    "terrain-contamination",
+    "terrain-flood-exposure",
+  ]);
+  const water = assessLandSuitability({
+    ...sample({ surfaceWater: "lake", buildable: true }),
+    floodSusceptibility: 0,
+  });
+  assert.deepEqual(water, {
+    status: "excluded",
+    constraints: [],
+    rejectionReasons: ["terrain-surface-water"],
+  });
+  const slope = assessLandSuitability({
+    ...sample({ slope: 0.8, buildable: true }),
+    floodSusceptibility: 0,
+  });
+  assert.deepEqual(slope, {
+    status: "excluded",
+    constraints: ["terrain-steep-grading"],
+    rejectionReasons: ["terrain-steep-slope"],
+  });
+  const restricted = assessLandSuitability({
+    ...sample({ buildable: false }),
+    floodSusceptibility: 0,
+  });
+  assert.deepEqual(restricted.rejectionReasons, ["terrain-unbuildable"]);
+});
+
+test("land suitability rejects invalid hydrology inputs before reporting a classification", () => {
+  assert.throws(
+    () =>
+      assessLandSuitability({ ...sample(), floodSusceptibility: Number.NaN }),
+    /floodSusceptibility/,
+  );
+  assert.throws(
+    () => assessLandSuitability({ ...sample(), floodSusceptibility: 1.5 }),
+    /floodSusceptibility/,
+  );
+  assert.throws(
+    () =>
+      assessLandSuitability({
+        ...sample({ bearingCapacityKpa: -1 }),
+        floodSusceptibility: 0,
+      }),
+    /bearingCapacityKpa/,
   );
 });
