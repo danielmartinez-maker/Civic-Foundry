@@ -378,4 +378,14 @@ revision/epoch change (`MobilityScheduler.ts:840-866`) was not separately timed.
 
 F2 (disable-line fleet reset) was deliberately not touched here — its enable/disable
 logic is owned by a parallel worker. All other findings (F5, F7–F12) remain open as
-written. `npm run verify:fast` on this branch: 983 passed, 0 failed, 1 skipped.
+written.
+
+Update (same day): this branch merged `origin/main` (PR #216/#218) and then
+`origin/fix/transit-enable-save-divergence` (PR #220 pending). That branch removes the
+hidden `wasEnabled` ledger flag and re-anchors dispatch synchronously at the toggle
+call (`TransitNetworkSystem.onEnabledChange` → `applyEnabledTransition`); the
+`restoreState` conflict was resolved by keeping this branch's validate-then-commit
+candidate map over the unified `PersistedLineState`. Note that fix addresses the
+toggle/save ledger divergence, not audit F2 itself: `prepare` still deletes
+non-in-service units of disabled lines, so F2 remains open as written above.
+`npm run verify:fast` on the merged branch: 999 passed, 0 failed, 1 skipped.
