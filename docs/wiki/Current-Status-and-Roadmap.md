@@ -91,6 +91,8 @@ Still to come: taxi, trolleybus, tram and rail service variants, ferries, and st
 - Entrepreneurship (6R.5): founders weigh the market gap and the fit of idle local skills, and enter the sector their workers fit best. Profitable, fully staffed firms pay to expand, and half-empty firms contract, within half to twice their base capacity.
 - Supplier choice (6R.6): buyers pick the supplier with the lowest delivered price: seller price or import price, plus congested transport and a stock-risk premium.
 
+<- Acceptance-audit fixes (F1/F3/F4): idle-by-skill counts workers in their own tier, so substitution hires reduce the right supply tier and idle never goes negative; firm-account restore is atomic and rejects negative cash and missing accounts; every firm closure path winds the account up. No save-version change — stricter hydration only rejects states settlement can never produce.
+
 All six 6R slices are in place and awaiting the phase acceptance review. Evidence audit: [Phase 6R Acceptance Audit](../superpowers/specs/2026-12-15-6r-acceptance-audit.md).
 
 ### 7R — Real Estate Capitalism
