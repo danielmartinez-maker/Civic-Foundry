@@ -508,7 +508,10 @@ export const CURB_REGULATIONS: readonly CurbRegulation[] = Object.freeze([
 ]);
 
 export function isCurbRegulation(value: unknown): value is CurbRegulation {
-  return typeof value === "string" && (CURB_REGULATIONS as readonly string[]).includes(value);
+  return (
+    typeof value === "string" &&
+    (CURB_REGULATIONS as readonly string[]).includes(value)
+  );
 }
 
 /**
@@ -773,7 +776,9 @@ export class ParkingAuthoritySystem {
     regulation: CurbRegulation | null,
   ): void {
     if (typeof segmentId !== "string" || segmentId.length === 0)
-      throw new Error("parking curb override segmentId must be a non-empty string");
+      throw new Error(
+        "parking curb override segmentId must be a non-empty string",
+      );
     if (regulation === null) {
       this.curbOverrides.delete(segmentId);
       return;
@@ -790,7 +795,9 @@ export class ParkingAuthoritySystem {
   curbRegulationOverrides(): readonly CurbRegulationOverride[] {
     return Object.freeze(
       [...this.curbOverrides.entries()]
-        .map(([segmentId, regulation]) => Object.freeze({ segmentId, regulation }))
+        .map(([segmentId, regulation]) =>
+          Object.freeze({ segmentId, regulation }),
+        )
         .sort((a, b) => a.segmentId.localeCompare(b.segmentId)),
     );
   }
@@ -1125,11 +1132,15 @@ export class ParkingAuthoritySystem {
         regulation?: unknown;
       };
       if (typeof segmentId !== "string" || segmentId.length === 0)
-        throw new Error("parking curb override segmentId must be a non-empty string");
+        throw new Error(
+          "parking curb override segmentId must be a non-empty string",
+        );
       if (!isCurbRegulation(regulation))
         throw new Error(`unknown curb regulation: ${String(regulation)}`);
       if (curbOverrides.has(segmentId))
-        throw new Error(`duplicate parking curb override for segment: ${segmentId}`);
+        throw new Error(
+          `duplicate parking curb override for segment: ${segmentId}`,
+        );
       curbOverrides.set(segmentId, regulation);
     }
 
@@ -1701,11 +1712,15 @@ export class Transportation3RRuntime {
       // override on the same rebuild that purges junction state.
       this.roadTypeBySegment.clear();
       const typeByJunction = new Map(
-        projection.sourceRoadTypes.map((source) => [source.junctionId, source.roadType]),
+        projection.sourceRoadTypes.map((source) => [
+          source.junctionId,
+          source.roadType,
+        ]),
       );
       for (const junction of this.currentSnapshot.junctions) {
         const roadType = typeByJunction.get(junction.id);
-        if (roadType) this.roadTypeBySegment.set(`${junction.x},${junction.y}`, roadType);
+        if (roadType)
+          this.roadTypeBySegment.set(`${junction.x},${junction.y}`, roadType);
       }
       this.parking.purgeCurbRegulationOverrides(
         new Set(
@@ -2111,7 +2126,8 @@ export class Transportation3RRuntime {
     regulation: CurbRegulation | null,
   ): { ok: boolean; reason?: string } {
     const segmentId = this.segmentIdForLegacyNode(nodeId);
-    if (segmentId === undefined) return { ok: false, reason: "not a road segment" };
+    if (segmentId === undefined)
+      return { ok: false, reason: "not a road segment" };
     if (this.roadTypeBySegment.get(segmentId) === "arterial")
       return { ok: false, reason: "arterial streets carry no curb parking" };
     try {
@@ -2843,7 +2859,9 @@ export function validateTransportation3R(
   // segments. Only an absent field means no overrides.
   const rawCurbOverrides: unknown = parking.curbRegulationOverrides;
   if (rawCurbOverrides !== undefined && !Array.isArray(rawCurbOverrides)) {
-    throw new Error("transportation 3R curbRegulationOverrides must be an array");
+    throw new Error(
+      "transportation 3R curbRegulationOverrides must be an array",
+    );
   }
   const knownSegments = new Set(
     network.junctions.map((junction) => `${junction.x},${junction.y}`),
@@ -2851,14 +2869,18 @@ export function validateTransportation3R(
   const curbOverrideSegments = new Set<string>();
   for (const entry of rawCurbOverrides ?? []) {
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-      throw new Error("transportation 3R curb regulation override entry must be an object");
+      throw new Error(
+        "transportation 3R curb regulation override entry must be an object",
+      );
     }
     const { segmentId, regulation } = entry as {
       segmentId?: unknown;
       regulation?: unknown;
     };
     if (typeof segmentId !== "string" || segmentId.length === 0) {
-      throw new Error("transportation 3R curb regulation override segmentId must be a non-empty string");
+      throw new Error(
+        "transportation 3R curb regulation override segmentId must be a non-empty string",
+      );
     }
     if (!knownSegments.has(segmentId)) {
       throw new Error(
@@ -2872,7 +2894,9 @@ export function validateTransportation3R(
     }
     curbOverrideSegments.add(segmentId);
     if (!isCurbRegulation(regulation)) {
-      throw new Error(`transportation 3R unknown curb regulation: ${String(regulation)}`);
+      throw new Error(
+        `transportation 3R unknown curb regulation: ${String(regulation)}`,
+      );
     }
   }
 
