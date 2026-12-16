@@ -40,6 +40,133 @@ export const compareTransitIds = (a: string, b: string): number => {
   return a < b ? -1 : 1;
 };
 
+/**
+ * What a stop deletion (TransitNetworkSystem.removeStop) hands to the
+ * synchronous stop-removal settle: the removed stop itself plus, per line
+ * that served it, where it sat before deletion and the stops that remain.
+ * Structural on purpose so the queue and vehicle systems can consume the
+ * network's payload without importing each other's types.
+ */
+export type TransitStopRemovalContext = Readonly<{
+  stopId: string;
+  stop: Readonly<{ id: string; x: number; y: number }>;
+  affectedLines: readonly Readonly<{ lineId: string; removedIndex: number; stopIdsAfter: readonly string[] }>[];
+}>;
+export type TransitLineStopView = Readonly<{ stopIds: readonly string[] }>;
+export type TransitStopCoordView = Readonly<{ x: number; y: number }>;
+
+const affectedLineOf = (context: TransitStopRemovalContext, lineId: string) => context.affectedLines.find((line) => line.lineId === lineId);
+
+/**
+ * Nearest remaining stop on a line to the removed stop, measured in stops
+ * along the line (index distance from the removed stop's old position).
+ * Ties prefer the side the traveler is heading to (forward: the following
+ * stop, reverse: the preceding one); without a direction the following stop
+ * wins. For a line that never served the removed stop, nearest is Manhattan
+ * distance from the removed stop's cell, ties to the earlier stop on the
+ * line. Returns null when the line has no remaining stop.
+ */
+export function nearestRemainingStop(
+  context: TransitStopRemovalContext,
+  lineId: string,
+  line: TransitLineStopView | undefined,
+  getStop: (id: string) => TransitStopCoordView | undefined,
+  directionKey?: string,
+): string | null {
+  const affected = affectedLineOf(context, lineId);
+  if (affected) {
+    const after = affected.stopIdsAfter;
+    if (after.length === 0) return null;
+    let best: string | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    let bestIsAfter = false;
+    for (let afterIndex = 0; afterIndex < after.length; afterIndex++) {
+      const oldIndex = afterIndex < affected.removedIndex ? afterIndex : afterIndex + 1;
+      const distance = Math.abs(oldIndex - affected.removedIndex);
+      const isAfter = oldIndex > affected.removedIndex;
+      const preferAfter = directionKey !== 'reverse';
+      const winsTie = isAfter === preferAfter;
+      if (distance < bestDistance || (distance === bestDistance && winsTie && !bestIsAfter)) {
+        best = after[afterIndex]!;
+        bestDistance = distance;
+        bestIsAfter = isAfter;
+      }
+    }
+    return best;
+  }
+  if (!line || line.stopIds.length === 0) return null;
+  let best: string | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const stopId of line.stopIds) {
+    const stop = getStop(stopId);
+    if (!stop) continue;
+    const distance = Math.abs(stop.x - context.stop.x) + Math.abs(stop.y - context.stop.y);
+    if (distance < bestDistance) { best = stopId; bestDistance = distance; }
+  }
+  return best;
+}
+
+/**
+ * The next remaining stop in the direction of travel from the removed
+ * stop's old position: the stop that followed it (forward) or preceded it
+ * (reverse), falling back to the far remaining terminus when the removed
+ * stop was the terminus in that direction. For a line that never served the
+ * removed stop this is the nearest remaining stop. Null when no stop remains.
+ */
+export function nextStopInDirection(
+  context: TransitStopRemovalContext,
+  lineId: string,
+  line: TransitLineStopView | undefined,
+  getStop: (id: string) => TransitStopCoordView | undefined,
+  directionKey: string,
+): string | null {
+  const affected = affectedLineOf(context, lineId);
+  if (affected) {
+    const after = affected.stopIdsAfter;
+    if (after.length === 0) return null;
+    if (directionKey === 'reverse') return after[affected.removedIndex - 1] ?? after[0]!;
+    return after[affected.removedIndex] ?? after[after.length - 1]!;
+  }
+  return nearestRemainingStop(context, lineId, line, getStop, directionKey);
+}
+
+/**
+ * Re-targets the transfer legs that reference the removed stop onto the
+ * nearest remaining stop of each leg's own line. The first leg's boarding
+ * stop prefers `preferredFirstBoardingStopId` (the cohort's re-targeted
+ * alighting stop) when that stop serves the leg's line, so a transfer stays
+ * at one stop. A leg whose line is missing, has fewer than two stops left,
+ * or would degenerate to boarding == alighting truncates the leg list
+ * there: the cohort then completes at its current leg's alighting stop
+ * instead of transferring.
+ */
+export function retargetTransferLegs(
+  context: TransitStopRemovalContext,
+  network: { getLine: (id: string) => TransitLineStopView | undefined; getStop: (id: string) => TransitStopCoordView | undefined },
+  legs: readonly TransitTransferLeg[],
+  preferredFirstBoardingStopId?: string,
+): TransitTransferLeg[] {
+  const kept: TransitTransferLeg[] = [];
+  for (let index = 0; index < legs.length; index++) {
+    const leg = legs[index]!;
+    if (leg.boardingStopId !== context.stopId && leg.alightingStopId !== context.stopId) { kept.push({ ...leg }); continue; }
+    const legLine = network.getLine(leg.lineId);
+    if (!legLine || legLine.stopIds.length < 2) break;
+    let boardingStopId: string | null = leg.boardingStopId;
+    if (boardingStopId === context.stopId) {
+      const preferred = index === 0 ? preferredFirstBoardingStopId : undefined;
+      boardingStopId = preferred !== undefined && legLine.stopIds.includes(preferred)
+        ? preferred
+        : nearestRemainingStop(context, leg.lineId, legLine, (id) => network.getStop(id), leg.directionKey);
+    }
+    let alightingStopId: string | null = leg.alightingStopId;
+    if (alightingStopId === context.stopId) alightingStopId = nearestRemainingStop(context, leg.lineId, legLine, (id) => network.getStop(id), leg.directionKey);
+    if (!boardingStopId || !alightingStopId || boardingStopId === alightingStopId) break;
+    kept.push({ ...leg, boardingStopId, alightingStopId });
+  }
+  return kept;
+}
+
 export class PassengerQueueSystem {
   private readonly queues = new Map<string, { stopId: string; lineId: string; directionKey: string; cohorts: TransitPassengerCohort[] }>();
   private nextSplitId = 1;
@@ -73,6 +200,36 @@ export class PassengerQueueSystem {
   peek(stopId: string, lineId: string, directionKey: string): TransitPassengerCohort[] { return (this.queues.get(queueKey(stopId, lineId, directionKey))?.cohorts ?? []).map(cloneCohort); }
   waitingWeight(stopId: string, lineId: string, directionKey: string): number { return (this.queues.get(queueKey(stopId, lineId, directionKey))?.cohorts ?? []).reduce((sum, cohort) => sum + cohort.travelerWeight, 0); }
   totalWaitingWeight(): number { let total = 0; for (const queue of this.queues.values()) total += queue.cohorts.reduce((sum, cohort) => sum + cohort.travelerWeight, 0); return total; }
+  /**
+   * Stop-removal settle for waiting cohorts, run synchronously in the
+   * deletion call: every cohort queued at the removed stop is dropped
+   * (stranded — it has not boarded its leg yet, so no fare was charged and
+   * no refund is due; the caller accounts its weight as stranded). Cohorts
+   * queued elsewhere pass through `transform`, which re-targets legs that
+   * reference the removed stop or returns null to strand the cohort. The
+   * transform must keep each cohort in its own queue (same line, direction
+   * and boarding stop); violating that throws before anything commits.
+   * Returns the stranded cohorts in deterministic (enqueuedTick, id) order.
+   */
+  settleAfterStopRemoval(stopId: string, transform: (cohort: TransitPassengerCohort) => TransitPassengerCohort | null): { stranded: readonly TransitPassengerCohort[] } {
+    const candidates = new Map<string, { stopId: string; lineId: string; directionKey: string; cohorts: TransitPassengerCohort[] }>();
+    const stranded: TransitPassengerCohort[] = [];
+    for (const [key, queue] of [...this.queues.entries()].sort((a, b) => compareTransitIds(a[0], b[0]))) {
+      if (queue.stopId === stopId) { stranded.push(...queue.cohorts.map(cloneCohort)); continue; }
+      const cohorts: TransitPassengerCohort[] = [];
+      for (const cohort of queue.cohorts) {
+        const transformed = transform(cloneCohort(cohort));
+        if (transformed === null) { stranded.push(cloneCohort(cohort)); continue; }
+        if (transformed.lineId !== queue.lineId || transformed.directionKey !== queue.directionKey || transformed.boardingStopId !== queue.stopId) throw new Error(`stop-removal settle moved cohort ${transformed.id} out of its queue`);
+        cohorts.push(unpaidCohort(transformed));
+      }
+      if (cohorts.length > 0) candidates.set(key, { stopId: queue.stopId, lineId: queue.lineId, directionKey: queue.directionKey, cohorts });
+    }
+    this.queues.clear();
+    for (const [key, queue] of candidates) this.queues.set(key, queue);
+    stranded.sort((a, b) => a.enqueuedTick - b.enqueuedTick || compareTransitIds(a.id, b.id));
+    return { stranded };
+  }
   invalidateStop(stopId: string): TransitPassengerCohort[] { return this.removeMatching((queue) => queue.stopId === stopId || queue.cohorts.some((cohort) => cohort.alightingStopId === stopId || cohort.transferLegs.some((leg) => leg.boardingStopId === stopId || leg.alightingStopId === stopId))); }
   invalidateLine(lineId: string): TransitPassengerCohort[] { return this.removeMatching((queue) => queue.lineId === lineId || queue.cohorts.some((cohort) => cohort.transferLegs.some((leg) => leg.lineId === lineId))); }
   snapshot(): PassengerQueueSnapshot { return Object.freeze({ nextSplitId: this.nextSplitId, queues: Object.freeze([...this.queues.values()].sort((a, b) => compareTransitIds(queueKey(a.stopId, a.lineId, a.directionKey), queueKey(b.stopId, b.lineId, b.directionKey))).map((queue) => Object.freeze({ stopId: queue.stopId, lineId: queue.lineId, directionKey: queue.directionKey, cohorts: Object.freeze(queue.cohorts.map(cloneCohort)) }))) }); }
