@@ -634,3 +634,19 @@ test('Personhood P1 inspector lists residents capped at 25 and a read-only perso
   assert.ok(unknown.lines.some((line) => line.startsWith('Unknown person:')), 'unknown persons report instead of throwing');
   assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
 });
+
+test('Personhood P1 inspector on a pre-sync core shows no residents instead of throwing', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 100_000, seed: 3 });
+  core.buildRoad(Array.from({ length: 18 }, (_, i) => ({ x: i + 2, y: 8 })), 'collector');
+  core.buildings.restore([
+    { id: 'building:home', lotId: 'lot:home', x: 6, y: 7, zone: 'residential', definitionId: 'residential_fixture', status: 'occupied', constructionStartedTick: 0, completionTick: 0 },
+  ]);
+  core.population.restore(10);
+  const before = serializeCore(core);
+  const inspected = inspectCell(core, 6, 7);
+  assert.equal(inspected.kind, 'building');
+  assert.ok(!inspected.lines.some((line) => line.startsWith('Residents:')), 'no placements/cohorts yet, so no residents lines');
+  assert.deepEqual(core.personsInBuilding('building:home'), []);
+  assert.deepEqual(core.personReadModel().persons, [], 'pre-sync read model is empty, not an apportionment error');
+  assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
+});

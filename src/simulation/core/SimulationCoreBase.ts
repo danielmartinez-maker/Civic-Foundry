@@ -1560,12 +1560,17 @@ export class SimulationCore extends LegacySimulationCore {
     const revision = this.households.revision();
     const cache = this.personPlanCache;
     if (cache && cache.allocations === allocations && cache.revision === revision) return cache;
-    const plan = planPersons(
-      this.households.snapshot().cohorts,
-      allocations,
-      this.housingRelocation.snapshotState().unplaced,
-      this.population.population,
-    );
+    const cohorts = this.households.snapshot().cohorts;
+    const unplaced = this.housingRelocation.snapshotState().unplaced;
+    // Pre-sync cores (housing not yet initialized, e.g. a hand-restored fixture before
+    // the first tick) have no placements or cohorts to materialize from: the honest
+    // read is an empty plan, rebuilt for real once housing syncs (the placements
+    // identity and revision both change then). Inconsistent non-empty inputs still
+    // throw from planPersons.
+    const preSync = allocations.length === 0 && unplaced.length === 0 && cohorts.length === 0;
+    const plan = preSync
+      ? planPersons([], [], [], 0)
+      : planPersons(cohorts, allocations, unplaced, this.population.population);
     this.personPlanCache = { allocations, revision, plan, windows: new Map() };
     this.personViewMemo = null;
     this.personCacheBuilds++;
