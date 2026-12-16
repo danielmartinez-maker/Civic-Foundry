@@ -116,7 +116,9 @@ As with 3R, there are deliberately **no wall-clock assertions**: the gate is det
 | `restore()` with changed records | 1 recomputation on next view; restored staff visible | new object, then cached again |
 | Scripted sequence totals | 148 view calls, 19 computations (seed 21) | checkpoint call counts asserted exactly (30/37/100/104/106/146/147) |
 
-Checkout capture cost from audit follow-up F6's second half remains unbudgeted: no checkpoint-capture count or timing is asserted by this slice.
+| Checkpoint capture (`captureAuthoritativeTransactionCheckpoint`, 100 captures, 2 facilities) | 0 view computations; civic records copied exactly (one per facility); checkpoint restore returns the civic snapshot exactly | exactly 0 new computations; record count = facility count |
+
+Checkpoint capture timing (informational only, not asserted): three isolated runs of `tests/service-core-integration.test.ts` on 2026-12-15 (Windows workstation, Node v24.23.0), logging capture of the whole authoritative checkpoint 100 times on the 2-facility seed-21 city: 2.40 ms, 2.21 ms, 2.27 ms; median **2.27 ms per 100 whole-checkpoint captures**. The civic slice of that cost is the record copy asserted above; the rest is the other checkpointed systems, budgeted by their own slices.
 
 Known gaps: the distinct-object count observes computations that return through `view()`; there is no production counter for `computeView` calls that never surface, and the pre-sync exception above means the ≤1-per-facility bound applies once a facility record exists (after a sync, shift, snapshot or restore).
 
