@@ -18,6 +18,52 @@ const money = (value: number): string => Number.isFinite(value) ? `$${Math.round
 const titleCase = (value: string): string => value.split('-').map((part) => part.length > 0 ? part[0]!.toUpperCase() + part.slice(1) : part).join(' ');
 const average = (values: readonly number[]): number => values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
+const COMPARISON_BANDS = ['lower', 'middle', 'upper'] as const;
+
+export type HousingComparison = Readonly<{
+  tick: number;
+  housedResidents: number;
+  unplacedResidents: number;
+  costBurdenShare: number | null;
+  bands: Readonly<Record<HousingIncomeBand, Readonly<{ housed: number; unplaced: number }>>>;
+}>;
+
+/** Keep only the scalar values displayed; never retain the simulation snapshot. */
+export function captureHousingComparison(tick: number, relocation: HousingRelocationSnapshot): HousingComparison {
+  const band = (id: HousingIncomeBand) => ({
+    housed: relocation.byBand[id].housedResidents,
+    unplaced: relocation.byBand[id].unplacedResidents,
+  });
+  return {
+    tick,
+    housedResidents: relocation.housedResidents,
+    unplacedResidents: relocation.unplacedResidents,
+    costBurdenShare: relocation.housedResidents > 0 ? relocation.costBurdenedResidents / relocation.housedResidents : null,
+    bands: { lower: band('lower'), middle: band('middle'), upper: band('upper') },
+  };
+}
+
+export function renderHousingComparison(baseline: HousingComparison, current: HousingComparison): string {
+  const row = (label: string, from: number | null, to: number | null, share = false) => {
+    const scale = share ? 100 : 1;
+    const value = (n: number | null) => n === null ? 'Unavailable' : `${(n * scale).toFixed(1)}${share ? '%' : ''}`;
+    const delta = from === null || to === null ? null : (to - from) * scale;
+    const change = delta === null ? 'Unavailable' : `${Math.abs(delta) < 0.05 ? '0.0' : `${delta > 0 ? '+' : ''}${delta.toFixed(1)}`}${share ? ' pp' : ''}`;
+    return `<div class="economy-row"><span>${label}</span><strong>${value(from)} → ${value(to)} (${change})</strong></div>`;
+  };
+  const bands = COMPARISON_BANDS.map(id => {
+    const label = titleCase(id);
+    return row(`${label} income housed`, baseline.bands[id].housed, current.bands[id].housed) +
+      row(`${label} income unplaced`, baseline.bands[id].unplaced, current.bands[id].unplaced);
+  });
+  return `<p>Baseline tick ${baseline.tick} → Current tick ${current.tick} (change)</p>
+    <p>Source: Housing Relocation placements. Counts are residents; cost burden share is among housed residents. pp = percentage points.</p>
+    ${row('Housed residents', baseline.housedResidents, current.housedResidents)}
+    ${row('Unplaced residents', baseline.unplacedResidents, current.unplacedResidents)}
+    ${row('Cost burden share', baseline.costBurdenShare, current.costBurdenShare, true)}
+    ${bands.join('')}`;
+}
+
 /** 7R: the city's housing units, owners and property transfers. */
 export type RealEstateView = Readonly<{ units: readonly BuildingUnits[]; owners: Readonly<Record<OwnerKind, number>>; transfers: number; transferVolume: number; transferTaxes: number; markets?: PropertyMarketsView; mortgages?: MortgagesView; development?: DevelopmentFinanceView; planning?: PlanningView; redevelopment?: RedevelopmentView }>;
 

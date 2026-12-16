@@ -4,6 +4,8 @@ import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 import {
   LandHousingPanel,
+  captureHousingComparison,
+  renderHousingComparison,
   HouseholdsPeoplePanel,
   RealEstateFinancePanel,
   buildRealEstateFinanceView,
@@ -469,4 +471,43 @@ test('dashboard view models survive save and load unchanged', () => {
   const financeBefore = financeViewOf(financed);
   const financeRestored = hydrateCore(structuredClone(serializeCore(financed)));
   assert.deepEqual(financeViewOf(financeRestored), financeBefore, 'real-estate finance view is identical after save/load');
+});
+
+test('housing comparison reports actual placements and percentage-point deltas', () => {
+  const earlier = sampleRelocation();
+  const baseline = captureHousingComparison(10, earlier);
+  const current = captureHousingComparison(20, {
+    ...earlier, housedResidents: 100, unplacedResidents: 0, costBurdenedResidents: 40,
+    byBand: { ...earlier.byBand, lower: { ...earlier.byBand.lower, housedResidents: 45, unplacedResidents: 0 } },
+  });
+  const html = renderHousingComparison(baseline, current);
+  assert.match(html, /Baseline tick 10/);
+  assert.match(html, /Current tick 20/);
+  assert.match(html, /Housing Relocation/);
+  assert.match(html, /Housed residents[\s\S]*93\.0[\s\S]*100\.0[\s\S]*\+7\.0/);
+  assert.match(html, /Cost burden share[\s\S]*37\.6%[\s\S]*40\.0%[\s\S]*\+2\.4 pp/);
+  assert.match(html, /Lower income housed[\s\S]*45\.0/);
+  assert.match(html, /Lower income unplaced/);
+  assert.equal(baseline.housedResidents, 93);
+});
+
+test('empty housing baseline shows unavailable share, never a made-up zero percent', () => {
+  const baseline = captureHousingComparison(0, {
+    ...sampleRelocation(), housedResidents: 0, costBurdenedResidents: 0,
+  });
+  assert.equal(baseline.costBurdenShare, null);
+  const html = renderHousingComparison(baseline, captureHousingComparison(10, sampleRelocation()));
+  assert.match(html, /Cost burden share[\s\S]*Unavailable[\s\S]*37\.6%[\s\S]*Unavailable/);
+  assert.doesNotMatch(html, /NaN|Infinity/);
+});
+
+test('capturing and comparing a seeded city is deterministic and does not change its save', () => {
+  const city = housingCore();
+  const saved = serializeCore(city);
+  const capture = () => captureHousingComparison(city.clock.tick, city.housingRelocationSnapshot);
+  const baseline = capture();
+  assert.deepEqual(capture(), baseline);
+  assert.equal(baseline.housedResidents, city.housingRelocationSnapshot.housedResidents);
+  assert.match(renderHousingComparison(baseline, capture()), /0\.0 pp|Unavailable/);
+  assert.deepEqual(serializeCore(city), saved);
 });

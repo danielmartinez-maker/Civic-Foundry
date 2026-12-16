@@ -1,7 +1,7 @@
 import type { GameApp } from '../app/GameApp.ts';
 import { mapLandHousingOverlay, type LandHousingOverlayMode } from '../rendering/LandHousingOverlayLayer.ts';
 import { DevelopmentPolicyPanel } from './DevelopmentPolicyPanel.ts';
-import { LandHousingPanel, HouseholdsPeoplePanel, RealEstateFinancePanel, collectHouseholdsPeople, collectRealEstateFinance } from './LandHousingPanel.ts';
+import { LandHousingPanel, HouseholdsPeoplePanel, RealEstateFinancePanel, collectHouseholdsPeople, collectRealEstateFinance, captureHousingComparison, renderHousingComparison, type HousingComparison } from './LandHousingPanel.ts';
 
 const EXISTING_OVERLAY_SELECTORS = ['#overlay', '#service-overlay', '#transit-overlay', '#economy-overlay', '#urban-fabric-overlay'] as const;
 
@@ -10,6 +10,11 @@ export class LandHousingUiController {
   private readonly peoplePanel: HTMLElement;
   private readonly financePanel: HTMLElement;
   private readonly policyHost: HTMLElement;
+  private readonly comparisonOutput: HTMLElement;
+  private readonly comparisonStatus: HTMLElement;
+  private readonly pinBaseline: HTMLButtonElement;
+  private readonly clearBaseline: HTMLButtonElement;
+  private housingBaseline: { core: GameApp['core']; sample: HousingComparison } | null = null;
   private readonly select: HTMLSelectElement;
   private readonly overlayCanvas: HTMLCanvasElement;
   private readonly overlayContext: CanvasRenderingContext2D;
@@ -41,10 +46,34 @@ export class LandHousingUiController {
     layersHost.append(row);
     const housingHost = this.required<HTMLElement>('[data-dock-host="housing"]');
     housingHost.innerHTML = `<div data-testid="land-housing-panel" class="economy-summary"></div>
+      <section class="economy-summary" aria-label="Housing comparison">
+        <h3>Housing comparison</h3>
+        <button type="button" data-testid="pin-housing-baseline">Pin baseline</button>
+        <button type="button" data-testid="clear-housing-baseline" disabled>Clear baseline</button>
+        <p role="status" data-testid="housing-comparison-status">Pin a baseline to compare changes in this city.</p>
+        <div data-testid="housing-comparison"></div>
+      </section>
       <div data-testid="households-people-panel" class="economy-summary"></div>
       <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
       <div data-policy-host></div>`;
     this.panel = this.required('[data-testid="land-housing-panel"]');
+    this.comparisonOutput = this.required('[data-testid="housing-comparison"]');
+    this.comparisonStatus = this.required('[data-testid="housing-comparison-status"]');
+    this.pinBaseline = this.required('[data-testid="pin-housing-baseline"]');
+    this.clearBaseline = this.required('[data-testid="clear-housing-baseline"]');
+    this.pinBaseline.addEventListener('click', () => {
+      const core = this.app.core;
+      const sample = captureHousingComparison(core.clock.tick, core.housingRelocationSnapshot);
+      this.housingBaseline = { core, sample };
+      this.comparisonStatus.textContent = `Baseline pinned at tick ${sample.tick}. This comparison is kept for this city session only.`;
+      this.pinBaseline.textContent = 'Replace baseline';
+      this.clearBaseline.disabled = false;
+      this.updateComparison();
+    });
+    this.clearBaseline.addEventListener('click', () => {
+      this.resetComparison('Baseline cleared. Pin another baseline to compare changes.');
+      this.pinBaseline.focus();
+    });
     this.peoplePanel = this.required('[data-testid="households-people-panel"]');
     this.financePanel = this.required('[data-testid="real-estate-finance-panel"]');
     this.policyHost = this.required('[data-policy-host]');
@@ -94,6 +123,27 @@ export class LandHousingUiController {
     const core = this.app.core;
     this.peoplePanel.innerHTML = this.peopleRenderer.render(collectHouseholdsPeople(core));
     this.financePanel.innerHTML = this.financeRenderer.render(collectRealEstateFinance(core));
+    this.updateComparison();
+  }
+
+  private updateComparison(): void {
+    const baseline = this.housingBaseline;
+    if (!baseline) return;
+    const core = this.app.core;
+    if (core !== baseline.core || core.clock.tick < baseline.sample.tick) {
+      this.resetComparison('Baseline cleared after loading a city. Pin a new baseline to compare changes.');
+      return;
+    }
+    const current = captureHousingComparison(core.clock.tick, core.housingRelocationSnapshot);
+    this.comparisonOutput.innerHTML = renderHousingComparison(baseline.sample, current);
+  }
+
+  private resetComparison(message: string): void {
+    this.housingBaseline = null;
+    this.comparisonOutput.replaceChildren();
+    this.comparisonStatus.textContent = message;
+    this.pinBaseline.textContent = 'Pin baseline';
+    this.clearBaseline.disabled = true;
   }
 
   renderOverlay(): void {

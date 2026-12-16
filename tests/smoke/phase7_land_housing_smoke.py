@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import mimetypes
+import os
 import pathlib
 from urllib.parse import urlparse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
@@ -31,7 +32,11 @@ def main() -> None:
     errors: list[str] = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
+        browser = p.chromium.launch(
+            executable_path=os.environ.get("CIVIC_FOUNDRY_CHROMIUM"),
+            headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
         page = browser.new_page(viewport={"width": 1680, "height": 1050})
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.route("http://civic.test/**", route_asset)
@@ -153,20 +158,47 @@ def main() -> None:
         page.locator('[data-testid="land-housing-overlay"]').select_option("relocation-pressure")
         assert "Relocation pressure" in page.locator('#overlay-legend').inner_text()
 
-        save_load = page.evaluate("""
-        async () => {
-          const { serializeCore, hydrateCore } = await import('http://civic.test/src/save/save.js');
-          const app = window.__civicApp;
-          const save = serializeCore(app.core);
-          const before = JSON.stringify(save.housingState);
-          app.core = hydrateCore(structuredClone(save));
-          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-          const after = JSON.stringify(app.core.housingRelocation.snapshotState());
-          return {same: before === after, policy: app.core.developmentPolicySnapshot};
+        # The controls stay mounted during tick refresh, and a baseline does not become save data.
+        pin = page.get_by_test_id("pin-housing-baseline")
+        clear = page.get_by_test_id("clear-housing-baseline")
+        comparison = page.get_by_test_id("housing-comparison")
+        expect(clear).to_be_disabled()
+        before = page.evaluate("""async () => {
+          const { serializeCore } = await import('http://civic.test/src/save/save.js');
+          return JSON.stringify(serializeCore(window.__civicApp.core));
+        }""")
+        pin.focus()
+        page.keyboard.press("Enter")
+        expect(pin).to_have_text("Replace baseline")
+        expect(comparison).to_contain_text("Baseline tick 10")
+        expect(comparison).to_contain_text("Housing Relocation placements")
+        after = page.evaluate("""async () => {
+          const { serializeCore } = await import('http://civic.test/src/save/save.js');
+          return JSON.stringify(serializeCore(window.__civicApp.core));
+        }""")
+        assert before == after
+        page.evaluate("window.__civicApp.core.step(10)")
+        expect(comparison).to_contain_text("Baseline tick 10 → Current tick 20")
+        expect(pin).to_be_focused()
+        pin.press("Enter")
+        expect(comparison).to_contain_text("Baseline tick 20 → Current tick 20")
+        clear.press("Enter")
+        expect(comparison).to_be_empty()
+        expect(pin).to_be_focused()
+        pin.press("Enter")
+
+        saved_housing = page.evaluate("window.__civicApp.core.housingRelocation.snapshotState()")
+        page.get_by_test_id("save").click()
+        page.get_by_test_id("load").click()
+        expect(page.get_by_test_id("housing-comparison-status")).to_contain_text("Baseline cleared after loading a city")
+        save_load = {
+            "same": saved_housing == page.evaluate("window.__civicApp.core.housingRelocation.snapshotState()"),
+            "policy": page.evaluate("window.__civicApp.core.developmentPolicySnapshot"),
         }
-        """)
         assert save_load["same"] is True
         assert save_load["policy"]["lowerIncomeRelocationProtection"] == 0.9
+        expect(comparison).to_be_empty()
+        expect(clear).to_be_disabled()
 
         displacement = page.evaluate("""
         async () => {
