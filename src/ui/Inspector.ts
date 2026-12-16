@@ -85,6 +85,10 @@ function roadTransportLines(core: SimulationCore, x: number, y: number): string[
   const lines: string[] = [];
   const control = core.intersectionControlAt(x, y);
   if (control) lines.push(`Intersection: ${control === 'signal' ? 'traffic signals' : 'all-way stop'} (Traffic signal tool toggles)`);
+  if (control === 'signal') {
+    const timing = core.signalTimingAt(x, y);
+    if (timing) lines.push(`Signal cycle: ${timing.cycleTicks} ticks (H through ${timing.horizontalThroughTicks} · H left ${timing.horizontalLeftTicks} · V through ${timing.verticalThroughTicks} · V left ${timing.verticalLeftTicks} · offset ${timing.phaseOffsetTicks})`);
+  }
   const crash = core.transportation3R.transportMarkers().crashes.find((marker) => marker.x === x && marker.y === y);
   if (crash) lines.push(`Crash scene: ${crash.severity}${crash.severity === 'severe' ? ', road closed' : ', lanes blocked'}`);
   return lines;
