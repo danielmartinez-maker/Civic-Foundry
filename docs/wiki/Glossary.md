@@ -98,6 +98,10 @@
 
 **Household cohort** — a weight of identical households sharing a home building, income band, tenure and household type. Its people are derived from the type's membership by age group.
 
+**Personhood** — the programme making every detailed-city resident one persistent person (`person:N`, dense sequence, never reused) with exact age derived from `birthTick`, one household membership, a residence or unplaced status, and eventually employment assignment and a daily activity plan. It lands in slices P1–P5: P1 is a derived integer read model over today's fractional cohorts (largest-remainder per building/band/tenure, no save change); P2 makes persons the authority for household membership and life-cycle events (save version V28 or later — V27 is reserved by Phase 9.2 wastewater); P3 owns employment/commute assignment; P4 drives trips from activity plans; P5 adds needs, health and education. Design: `2026-12-15-personhood-design.md`.
+
+**Person (read model)** — P1's derived view of one resident: integer person apportioned from cohort weights by largest remainder, grouped into a derived household, with exact age, sex, education and status drawn by stateless hash of `(seed, sequence)` so any building materialises identically on demand. Derived, never persisted; cohort households (±1 child rounding on the 1.5-child `single_parent` template) retire when P2 makes persons authoritative.
+
 **Save V19** — Save V18 plus `redevelopmentSafeguards`, the 7R displacement checks, relocation aid and buyouts.
 
 **Save V18** — Save V17 plus `planning`, the 7R planning applications, permits and approvals.
