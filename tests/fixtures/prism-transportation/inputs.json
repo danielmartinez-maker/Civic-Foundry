@@ -1,0 +1,705 @@
+{
+  "initial": {
+    "network": {
+      "junctions": [
+        { "id": "j:legacy:0,2", "x": 0, "y": 2, "sourceLegacyCell": "0,2" },
+        { "id": "j:legacy:1,2", "x": 1, "y": 2, "sourceLegacyCell": "1,2" },
+        { "id": "j:legacy:2,2", "x": 2, "y": 2, "sourceLegacyCell": "2,2" },
+        { "id": "j:legacy:3,2", "x": 3, "y": 2, "sourceLegacyCell": "3,2" },
+        { "id": "j:legacy:4,2", "x": 4, "y": 2, "sourceLegacyCell": "4,2" }
+      ],
+      "segments": [
+        {
+          "id": "s:legacy:0,2>1,2",
+          "roadClass": "local",
+          "geometryRef": "legacy:0,2>1,2",
+          "startJunctionId": "j:legacy:0,2",
+          "endJunctionId": "j:legacy:1,2",
+          "lengthMeters": 10,
+          "speedLimitKph": 54,
+          "condition": 1,
+          "accessPolicyId": "legacy:all",
+          "carriagewayIds": [
+            "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2",
+            "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2"
+          ],
+          "sourceLegacyCells": ["0,2", "1,2"]
+        },
+        {
+          "id": "s:legacy:1,2>2,2",
+          "roadClass": "local",
+          "geometryRef": "legacy:1,2>2,2",
+          "startJunctionId": "j:legacy:1,2",
+          "endJunctionId": "j:legacy:2,2",
+          "lengthMeters": 10,
+          "speedLimitKph": 54,
+          "condition": 1,
+          "accessPolicyId": "legacy:all",
+          "carriagewayIds": [
+            "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+            "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2"
+          ],
+          "sourceLegacyCells": ["1,2", "2,2"]
+        },
+        {
+          "id": "s:legacy:2,2>3,2",
+          "roadClass": "local",
+          "geometryRef": "legacy:2,2>3,2",
+          "startJunctionId": "j:legacy:2,2",
+          "endJunctionId": "j:legacy:3,2",
+          "lengthMeters": 10,
+          "speedLimitKph": 54,
+          "condition": 1,
+          "accessPolicyId": "legacy:all",
+          "carriagewayIds": [
+            "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+            "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2"
+          ],
+          "sourceLegacyCells": ["2,2", "3,2"]
+        },
+        {
+          "id": "s:legacy:3,2>4,2",
+          "roadClass": "local",
+          "geometryRef": "legacy:3,2>4,2",
+          "startJunctionId": "j:legacy:3,2",
+          "endJunctionId": "j:legacy:4,2",
+          "lengthMeters": 10,
+          "speedLimitKph": 54,
+          "condition": 1,
+          "accessPolicyId": "legacy:all",
+          "carriagewayIds": [
+            "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+            "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2"
+          ],
+          "sourceLegacyCells": ["3,2", "4,2"]
+        }
+      ],
+      "carriageways": [
+        {
+          "id": "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2",
+          "segmentId": "s:legacy:0,2>1,2",
+          "direction": "forward",
+          "fromJunctionId": "j:legacy:0,2",
+          "toJunctionId": "j:legacy:1,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2:0"]
+        },
+        {
+          "id": "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2",
+          "segmentId": "s:legacy:0,2>1,2",
+          "direction": "backward",
+          "fromJunctionId": "j:legacy:1,2",
+          "toJunctionId": "j:legacy:0,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2:0"]
+        },
+        {
+          "id": "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "segmentId": "s:legacy:1,2>2,2",
+          "direction": "forward",
+          "fromJunctionId": "j:legacy:1,2",
+          "toJunctionId": "j:legacy:2,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2:0"]
+        },
+        {
+          "id": "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "segmentId": "s:legacy:1,2>2,2",
+          "direction": "backward",
+          "fromJunctionId": "j:legacy:2,2",
+          "toJunctionId": "j:legacy:1,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2:0"]
+        },
+        {
+          "id": "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "segmentId": "s:legacy:2,2>3,2",
+          "direction": "forward",
+          "fromJunctionId": "j:legacy:2,2",
+          "toJunctionId": "j:legacy:3,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2:0"]
+        },
+        {
+          "id": "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "segmentId": "s:legacy:2,2>3,2",
+          "direction": "backward",
+          "fromJunctionId": "j:legacy:3,2",
+          "toJunctionId": "j:legacy:2,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2:0"]
+        },
+        {
+          "id": "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+          "segmentId": "s:legacy:3,2>4,2",
+          "direction": "forward",
+          "fromJunctionId": "j:legacy:3,2",
+          "toJunctionId": "j:legacy:4,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2:0"]
+        },
+        {
+          "id": "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2",
+          "segmentId": "s:legacy:3,2>4,2",
+          "direction": "backward",
+          "fromJunctionId": "j:legacy:4,2",
+          "toJunctionId": "j:legacy:3,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2:0"]
+        }
+      ],
+      "lanes": [
+        {
+          "id": "l:c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2:0",
+          "carriagewayId": "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2:0",
+          "carriagewayId": "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2:0",
+          "carriagewayId": "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2:0",
+          "carriagewayId": "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2:0",
+          "carriagewayId": "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2:0",
+          "carriagewayId": "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2:0",
+          "carriagewayId": "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2:0",
+          "carriagewayId": "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        }
+      ],
+      "movements": [
+        {
+          "id": "m:j:legacy:1,2:c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2>c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "junctionId": "j:legacy:1,2",
+          "fromCarriagewayId": "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2",
+          "toCarriagewayId": "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "fromLaneIds": ["l:c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2:0"],
+          "toLaneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:1,2:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2>c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2",
+          "junctionId": "j:legacy:1,2",
+          "fromCarriagewayId": "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "toCarriagewayId": "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2",
+          "fromLaneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2:0"],
+          "toLaneIds": ["l:c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:2,2:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2>c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "junctionId": "j:legacy:2,2",
+          "fromCarriagewayId": "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "toCarriagewayId": "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "fromLaneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2:0"],
+          "toLaneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:2,2:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2>c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "junctionId": "j:legacy:2,2",
+          "fromCarriagewayId": "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "toCarriagewayId": "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "fromLaneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2:0"],
+          "toLaneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:3,2:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2>c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+          "junctionId": "j:legacy:3,2",
+          "fromCarriagewayId": "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "toCarriagewayId": "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+          "fromLaneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2:0"],
+          "toLaneIds": ["l:c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:3,2:c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2>c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "junctionId": "j:legacy:3,2",
+          "fromCarriagewayId": "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2",
+          "toCarriagewayId": "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "fromLaneIds": ["l:c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2:0"],
+          "toLaneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        }
+      ]
+    },
+    "control": {
+      "controls": [],
+      "queues": [],
+      "pendingReleased": [],
+      "serviceCredits": [],
+      "lastSteppedTicks": []
+    },
+    "routing": {
+      "costEpoch": 0,
+      "state": {
+        "travelTimeTicksByCarriageway": {},
+        "congestionPenaltyTicksByCarriageway": {},
+        "incidentPenaltyTicksByCarriageway": {},
+        "blockedCarriagewayIds": [],
+        "blockedMovementIds": []
+      }
+    },
+    "parking": { "facilities": [], "reservations": [] },
+    "incidents": { "currentTick": 0, "incidents": [] }
+  },
+  "afterTraffic": {
+    "network": {
+      "junctions": [
+        { "id": "j:legacy:0,2", "x": 0, "y": 2, "sourceLegacyCell": "0,2" },
+        { "id": "j:legacy:1,2", "x": 1, "y": 2, "sourceLegacyCell": "1,2" },
+        { "id": "j:legacy:2,2", "x": 2, "y": 2, "sourceLegacyCell": "2,2" },
+        { "id": "j:legacy:3,2", "x": 3, "y": 2, "sourceLegacyCell": "3,2" },
+        { "id": "j:legacy:4,2", "x": 4, "y": 2, "sourceLegacyCell": "4,2" }
+      ],
+      "segments": [
+        {
+          "id": "s:legacy:0,2>1,2",
+          "roadClass": "local",
+          "geometryRef": "legacy:0,2>1,2",
+          "startJunctionId": "j:legacy:0,2",
+          "endJunctionId": "j:legacy:1,2",
+          "lengthMeters": 10,
+          "speedLimitKph": 54,
+          "condition": 1,
+          "accessPolicyId": "legacy:all",
+          "carriagewayIds": [
+            "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2",
+            "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2"
+          ],
+          "sourceLegacyCells": ["0,2", "1,2"]
+        },
+        {
+          "id": "s:legacy:1,2>2,2",
+          "roadClass": "local",
+          "geometryRef": "legacy:1,2>2,2",
+          "startJunctionId": "j:legacy:1,2",
+          "endJunctionId": "j:legacy:2,2",
+          "lengthMeters": 10,
+          "speedLimitKph": 54,
+          "condition": 1,
+          "accessPolicyId": "legacy:all",
+          "carriagewayIds": [
+            "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+            "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2"
+          ],
+          "sourceLegacyCells": ["1,2", "2,2"]
+        },
+        {
+          "id": "s:legacy:2,2>3,2",
+          "roadClass": "local",
+          "geometryRef": "legacy:2,2>3,2",
+          "startJunctionId": "j:legacy:2,2",
+          "endJunctionId": "j:legacy:3,2",
+          "lengthMeters": 10,
+          "speedLimitKph": 54,
+          "condition": 1,
+          "accessPolicyId": "legacy:all",
+          "carriagewayIds": [
+            "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+            "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2"
+          ],
+          "sourceLegacyCells": ["2,2", "3,2"]
+        },
+        {
+          "id": "s:legacy:3,2>4,2",
+          "roadClass": "local",
+          "geometryRef": "legacy:3,2>4,2",
+          "startJunctionId": "j:legacy:3,2",
+          "endJunctionId": "j:legacy:4,2",
+          "lengthMeters": 10,
+          "speedLimitKph": 54,
+          "condition": 1,
+          "accessPolicyId": "legacy:all",
+          "carriagewayIds": [
+            "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+            "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2"
+          ],
+          "sourceLegacyCells": ["3,2", "4,2"]
+        }
+      ],
+      "carriageways": [
+        {
+          "id": "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2",
+          "segmentId": "s:legacy:0,2>1,2",
+          "direction": "forward",
+          "fromJunctionId": "j:legacy:0,2",
+          "toJunctionId": "j:legacy:1,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2:0"]
+        },
+        {
+          "id": "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2",
+          "segmentId": "s:legacy:0,2>1,2",
+          "direction": "backward",
+          "fromJunctionId": "j:legacy:1,2",
+          "toJunctionId": "j:legacy:0,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2:0"]
+        },
+        {
+          "id": "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "segmentId": "s:legacy:1,2>2,2",
+          "direction": "forward",
+          "fromJunctionId": "j:legacy:1,2",
+          "toJunctionId": "j:legacy:2,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2:0"]
+        },
+        {
+          "id": "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "segmentId": "s:legacy:1,2>2,2",
+          "direction": "backward",
+          "fromJunctionId": "j:legacy:2,2",
+          "toJunctionId": "j:legacy:1,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2:0"]
+        },
+        {
+          "id": "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "segmentId": "s:legacy:2,2>3,2",
+          "direction": "forward",
+          "fromJunctionId": "j:legacy:2,2",
+          "toJunctionId": "j:legacy:3,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2:0"]
+        },
+        {
+          "id": "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "segmentId": "s:legacy:2,2>3,2",
+          "direction": "backward",
+          "fromJunctionId": "j:legacy:3,2",
+          "toJunctionId": "j:legacy:2,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2:0"]
+        },
+        {
+          "id": "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+          "segmentId": "s:legacy:3,2>4,2",
+          "direction": "forward",
+          "fromJunctionId": "j:legacy:3,2",
+          "toJunctionId": "j:legacy:4,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2:0"]
+        },
+        {
+          "id": "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2",
+          "segmentId": "s:legacy:3,2>4,2",
+          "direction": "backward",
+          "fromJunctionId": "j:legacy:4,2",
+          "toJunctionId": "j:legacy:3,2",
+          "operatingClass": "local",
+          "laneIds": ["l:c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2:0"]
+        }
+      ],
+      "lanes": [
+        {
+          "id": "l:c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2:0",
+          "carriagewayId": "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2:0",
+          "carriagewayId": "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2:0",
+          "carriagewayId": "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2:0",
+          "carriagewayId": "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2:0",
+          "carriagewayId": "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2:0",
+          "carriagewayId": "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2:0",
+          "carriagewayId": "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        },
+        {
+          "id": "l:c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2:0",
+          "carriagewayId": "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2",
+          "ordinal": 0,
+          "kind": "through",
+          "permissions": 127,
+          "operatingState": "open",
+          "baseCapacityPerMinute": 60,
+          "freeFlowSpeedKph": 54
+        }
+      ],
+      "movements": [
+        {
+          "id": "m:j:legacy:1,2:c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2>c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "junctionId": "j:legacy:1,2",
+          "fromCarriagewayId": "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2",
+          "toCarriagewayId": "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "fromLaneIds": ["l:c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2:0"],
+          "toLaneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:1,2:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2>c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2",
+          "junctionId": "j:legacy:1,2",
+          "fromCarriagewayId": "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "toCarriagewayId": "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2",
+          "fromLaneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2:0"],
+          "toLaneIds": ["l:c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:2,2:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2>c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "junctionId": "j:legacy:2,2",
+          "fromCarriagewayId": "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2",
+          "toCarriagewayId": "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "fromLaneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2:0"],
+          "toLaneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:2,2:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2>c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "junctionId": "j:legacy:2,2",
+          "fromCarriagewayId": "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "toCarriagewayId": "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2",
+          "fromLaneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2:0"],
+          "toLaneIds": ["l:c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:3,2:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2>c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+          "junctionId": "j:legacy:3,2",
+          "fromCarriagewayId": "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2",
+          "toCarriagewayId": "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2",
+          "fromLaneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2:0"],
+          "toLaneIds": ["l:c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        },
+        {
+          "id": "m:j:legacy:3,2:c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2>c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "junctionId": "j:legacy:3,2",
+          "fromCarriagewayId": "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2",
+          "toCarriagewayId": "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2",
+          "fromLaneIds": ["l:c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2:0"],
+          "toLaneIds": ["l:c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2:0"],
+          "turnKind": "through",
+          "permissions": 127,
+          "allowed": true,
+          "basePenaltyTicks": 0
+        }
+      ]
+    },
+    "control": {
+      "controls": [],
+      "queues": [],
+      "pendingReleased": [],
+      "serviceCredits": [],
+      "lastSteppedTicks": []
+    },
+    "routing": {
+      "costEpoch": 2,
+      "state": {
+        "travelTimeTicksByCarriageway": {
+          "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2": 6.666666666666667,
+          "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2": 6.666666666666667,
+          "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2": 6.666666666666667,
+          "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2": 6.666666666666667,
+          "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2": 6.666666666666667,
+          "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2": 6.666666666666667,
+          "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2": 6.666666666666667,
+          "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2": 6.666666666666667
+        },
+        "congestionPenaltyTicksByCarriageway": {
+          "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2": 0,
+          "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2": 0,
+          "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2": 0,
+          "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2": 0,
+          "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2": 0,
+          "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2": 0,
+          "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2": 0,
+          "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2": 0
+        },
+        "incidentPenaltyTicksByCarriageway": {
+          "c:s:legacy:0,2>1,2:j:legacy:0,2>j:legacy:1,2": 0,
+          "c:s:legacy:0,2>1,2:j:legacy:1,2>j:legacy:0,2": 0,
+          "c:s:legacy:1,2>2,2:j:legacy:1,2>j:legacy:2,2": 0,
+          "c:s:legacy:1,2>2,2:j:legacy:2,2>j:legacy:1,2": 0,
+          "c:s:legacy:2,2>3,2:j:legacy:2,2>j:legacy:3,2": 0,
+          "c:s:legacy:2,2>3,2:j:legacy:3,2>j:legacy:2,2": 0,
+          "c:s:legacy:3,2>4,2:j:legacy:3,2>j:legacy:4,2": 0,
+          "c:s:legacy:3,2>4,2:j:legacy:4,2>j:legacy:3,2": 0
+        },
+        "blockedCarriagewayIds": [],
+        "blockedMovementIds": []
+      }
+    },
+    "parking": {
+      "facilities": [
+        {
+          "id": "inv:curb:building:lot:1,1",
+          "destinationId": "building:lot:1,1",
+          "capacity": 2,
+          "occupied": 0,
+          "legal": true,
+          "pricePerTrip": 0,
+          "baseSearchTicks": 6,
+          "curbRegulation": "none"
+        },
+        {
+          "id": "inv:lot:building:lot:1,1",
+          "destinationId": "building:lot:1,1",
+          "capacity": 3,
+          "occupied": 0,
+          "legal": true,
+          "pricePerTrip": 1,
+          "baseSearchTicks": 1,
+          "curbRegulation": "none"
+        }
+      ],
+      "reservations": []
+    },
+    "incidents": { "currentTick": 25, "incidents": [] }
+  }
+}
