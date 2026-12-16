@@ -58,6 +58,37 @@ def main() -> None:
         page.set_content(html, wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
 
+        # UX-06: Tool guidance must work on pointer hover and keyboard focus.
+        tool = page.locator('[data-testid="tool-road-local"]')
+        # Assistive descriptions must not alter the original visible control labels.
+        assert tool.inner_text().strip() == "R"
+        assert page.locator('[data-testid="tab-city"]').inner_text().strip() == "City"
+        assert page.locator('[data-testid="speed-0"]').inner_text().strip() == ""
+        assert tool.get_attribute("aria-describedby") == "tool-help-road-local"
+        assert "Drag across the map" in tool.get_attribute("data-tooltip")
+        assert "Drag across the map" in page.locator("#tool-help-road-local").text_content()
+        tool.hover()
+        assert page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]'), '::after').visibility""") == "visible"
+        tool.focus()
+        assert page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]'), '::after').visibility""") == "visible"
+        page.evaluate("() => window.__civicApp.core.clock.setSpeed(0)")
+        page.keyboard.press("Space")
+        assert page.evaluate("() => window.__civicApp.core.clock.speed") == 0, "Space on a focused tool must not pause/play the city"
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Space")
+        assert page.evaluate("() => window.__civicApp.core.clock.speed") == 1, "Space outside controls must still toggle playback"
+        page.evaluate("() => window.__civicApp.core.clock.setSpeed(0)")
+        page.emulate_media(reduced_motion="reduce")
+        assert page.evaluate("() => matchMedia('(prefers-reduced-motion: reduce)').matches")
+        tool.hover()
+        assert page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]')).transform""") == "none"
+        transition_durations = page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]')).transitionDuration""")
+        # The tile transitions two properties, so computed CSS returns a comma-separated
+        # duration list. Every one must be no longer than the 0.01ms reduced-motion cap.
+        durations = [float(duration.strip().removesuffix("s")) for duration in transition_durations.split(",")]
+        assert durations and all(0 <= duration <= 0.00002 for duration in durations), transition_durations
+        page.emulate_media(reduced_motion="no-preference")
+
         assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
         assert page.locator(".eyebrow").inner_text() == "Mobility & Transit"
         assert page.locator('[data-testid="save"]').inner_text().strip().upper() == "SAVE"
