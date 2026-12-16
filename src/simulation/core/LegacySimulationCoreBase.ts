@@ -34,6 +34,7 @@ import {
 } from "../economy/EconomySystem.ts";
 import type { CellCoord, ZoneType } from "./types.ts";
 import { clamp, clamp01 } from "./types.ts";
+import { ECONOMY_CADENCE } from "../../data/economy.ts";
 import type { RoadType } from "../../data/roads.ts";
 import type { UtilityFacilityType } from "../../data/utilities.ts";
 import {
@@ -722,7 +723,7 @@ export class LegacySimulationCore {
 
     const economyDomainSnapshot = this.economyDomain.tick({
       tick: this.clock.tick,
-      ...(this.clock.tick % 250 === 0
+      ...(this.clock.tick % ECONOMY_CADENCE.lifecycle === 0
         ? { buildings: this.buildings.occupied() }
         : {}),
       population: this.population.population,

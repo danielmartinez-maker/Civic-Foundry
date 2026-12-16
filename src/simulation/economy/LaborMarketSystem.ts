@@ -37,6 +37,10 @@ export type SkilledLaborContext = Readonly<{
 }>;
 type SkillCounts = Record<SkillTier, number>;
 export type FirmLaborView = Readonly<{ jobs: Readonly<SkillCounts>; filled: Readonly<SkillCounts>; overqualified: number; averageCommuteCells: number; occupation: Occupation }>;
+export type SkilledLaborDerivedSnapshot = Readonly<{
+  latest: SkilledLaborSnapshot | null;
+  byFirm: ReadonlyMap<string, FirmLaborView>;
+}>;
 export type SkilledLaborSnapshot = Readonly<{
   tick: number;
   /** Workers available per skill tier (worker tier). */
@@ -167,4 +171,19 @@ export class SkilledLaborMarket {
   /** Latest clearing, for display. Derived: recomputed every production cycle, never saved. */
   latest(): SkilledLaborSnapshot | null { return this.last; }
   firmView(firmId: string): FirmLaborView | undefined { return this.lastByFirm.get(firmId); }
+  /** Derived views for the transaction checkpoint: a failed tick must restore
+   * the clearing as it stood before the tick, not the failed tick's clearing.
+   * Never persisted in a save. Capture is by reference, O(1): allocateDetailed
+   * replaces `last`/`lastByFirm` wholesale with fresh frozen views and never
+   * mutates a published map or view (idleBySkill only swaps and restores the
+   * references), so a captured snapshot cannot change under the checkpoint.
+   * The kernel captures this every tick, so sorting/cloning per firm here
+   * would be pure per-tick overhead. Restore copies the map (rollback path). */
+  snapshotDerived(): SkilledLaborDerivedSnapshot {
+    return Object.freeze({ latest: this.last, byFirm: this.lastByFirm });
+  }
+  restoreDerived(snapshot: SkilledLaborDerivedSnapshot): void {
+    this.last = snapshot.latest;
+    this.lastByFirm = new Map(snapshot.byFirm);
+  }
 }
