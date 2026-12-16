@@ -14,3 +14,38 @@ test('active freight vehicle contributes vehicleWeight to its current road edge'
 test('freight load increases authoritative traffic travel time',()=>{const {core,start,end,route}=setup();const traffic=new TrafficSystem();traffic.refreshMetrics(core.transportationGraph,{});const base=traffic.getEdgeTravelTime(core.transportationGraph.getEdge(route.edgeIds[0]!)!);const freight=new FreightVehicleSystem();for(let i=0;i<20;i++)freight.dispatch({...shipment(start.id,end.id,3),id:`shipment:${i}`,orderId:`order:${i}`},route,0);traffic.refreshMetrics(core.transportationGraph,freight.edgeLoads());const loaded=traffic.getEdgeTravelTime(core.transportationGraph.getEdge(route.edgeIds[0]!)!);assert.ok(loaded>base);});
 
 test('completed vehicle releases all road load and emits delivered event',()=>{const {core,start,end,route}=setup();const freight=new FreightVehicleSystem();freight.dispatch(shipment(start.id,end.id,2),route,0);let delivered=false;for(let tick=1;tick<500&&!delivered;tick++){const events=freight.step(core.transportationGraph,e=>e.freeFlowTicks,tick);delivered=events.some(e=>e.type==='delivered');}assert.equal(delivered,true);assert.deepEqual(freight.edgeLoads(),{});});
+
+test('synchronous freight route repair emits needs-replan for a demolished edge ahead of the vehicle',()=>{
+ const {core,start,end,route}=setup();const freight=new FreightVehicleSystem();const vehicle=freight.dispatch(shipment(start.id,end.id,2),route,0);
+ assert.ok(core.roads.remove(5,2));core.transportationGraph.rebuildIfNeeded(core.roads);
+ const events=freight.repairRoutesAfterRoadChange(core.transportationGraph);
+ assert.equal(events.length,1);assert.equal(events[0]!.type,'needs-replan');assert.equal(events[0]!.vehicleId,vehicle.id);
+ assert.equal(events[0]!.currentNodeId,'n:4,2','replan context is the last live node before the demolished edge');
+ assert.equal(freight.getVehicle(vehicle.id),undefined,'repair removes the stranded vehicle synchronously');
+});
+
+test('synchronous freight route repair fails a vehicle whose current edge was demolished at its origin',()=>{
+ const {core,start,end,route}=setup();const freight=new FreightVehicleSystem();const vehicle=freight.dispatch(shipment(start.id,end.id,2),route,0);
+ assert.ok(core.roads.remove(0,2));core.transportationGraph.rebuildIfNeeded(core.roads);
+ const events=freight.repairRoutesAfterRoadChange(core.transportationGraph);
+ assert.equal(events.length,1);assert.equal(events[0]!.type,'failed');assert.equal(events[0]!.vehicleId,vehicle.id);
+ assert.equal(freight.getVehicle(vehicle.id),undefined);
+});
+
+test('synchronous freight route repair prunes only traversed edges demolished behind the vehicle',()=>{
+ const {core,start,end,route}=setup();const freight=new FreightVehicleSystem();const dispatched=freight.dispatch(shipment(start.id,end.id,2),route,0);
+ let tick=0;let before=freight.getVehicle(dispatched.id)!;
+ for(;tick<300&&before.currentEdgeIndex<3;tick++){freight.step(core.transportationGraph,e=>e.freeFlowTicks,tick);before=freight.getVehicle(dispatched.id)!;}
+ assert.ok(before.currentEdgeIndex>=3,'fixture vehicle is part-way along its route');
+ const match=/^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(before.routeEdgeIds[before.currentEdgeIndex]!)!;const behindX=Number(match[1])-Math.sign(Number(match[3])-Number(match[1]));
+ assert.ok(core.roads.remove(behindX,Number(match[2])));core.transportationGraph.rebuildIfNeeded(core.roads);
+ assert.ok(before.routeEdgeIds.slice(before.currentEdgeIndex).every(id=>core.transportationGraph.getEdge(id)),'fixture: only traversed edges are missing');
+ const events=freight.repairRoutesAfterRoadChange(core.transportationGraph);
+ assert.deepEqual(events,[],'repair does not fail a vehicle whose remaining route is intact');
+ const repaired=freight.getVehicle(dispatched.id);assert.ok(repaired);
+ assert.equal(repaired.currentEdgeIndex,0);
+ assert.equal(repaired.routeEdgeIds.length,before.routeEdgeIds.length-before.currentEdgeIndex);
+ assert.ok(repaired.routeEdgeIds.every(id=>core.transportationGraph.getEdge(id)),'repaired vehicle names only live edges');
+ let delivered=false;for(let next=tick+1;next<tick+500&&!delivered;next++){delivered=freight.step(core.transportationGraph,e=>e.freeFlowTicks,next).some(e=>e.type==='delivered');}
+ assert.equal(delivered,true,'the pruned vehicle delivers as it would have without the repair');
+});
