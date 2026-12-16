@@ -668,6 +668,8 @@ The supported current-load chain remains progressive:
 
 Older formats retain their explicit serializers/hydrators for migration tests and historical fixtures. A V7-or-earlier load receives the deterministic neutral World Foundation migration behavior established by V8, then the deterministic Urban Fabric migration required by V9, then the neutral Transportation 3R initialization required by V10, then the fully staffed Civic Institutions seeding required by V11.
 
+Housing follows the same progressive rule at the V7 link. Saves before V7 carry no housing placements (the housing system did not exist), so `hydrateCoreV7` seeds them fresh for such saves: `HousingRelocationSystem.initialize` places the saved aggregate population into the current tenure options, and the V20 link then forms households from those placements as new arrivals of their band. Seeded totals are conserved — housed plus unplaced residents equal the saved population, and household people equal the housed residents — but the per-building band/tenure split is the fresh seed placement, not a recovered history: drift a native run accumulates after its own first placement is not encoded in a pre-V7 save and cannot be reconstructed from it. The version-pinned `hydrateCoreV6` envelope reader alone does not seed: it returns the V6-era core with housing uninitialized (no placements, cohorts or derived people) until the first tick-time housing sync, because seeding is the V7 migration link's step. Production loads go through `hydrateCore` and therefore always pass that link.
+
 ## Derived and non-persisted state
 
 V11 — and every layer built on it — still excludes state that can be deterministically reconstructed or is presentation-only, including:
