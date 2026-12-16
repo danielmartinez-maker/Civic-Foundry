@@ -149,22 +149,24 @@ function validateCommitmentDefinition(definitionId: string): void {
   throw new Error(`unknown development definition: ${definitionId}`);
 }
 
+type ConstructionCancellation = Readonly<{ incompleteConstruction: boolean }>;
+
 export class DeveloperMarketSystem {
   private readonly developers = new Map<string, MutableDeveloperState>();
   private readonly commitments = new Map<string, DeveloperCommitment>();
   private bids: DevelopmentBid[] = [];
   private awards: DevelopmentAward[] = [];
-  private commitmentsRemovedListener: ((awardIds: readonly string[]) => void) | undefined;
+  private commitmentsRemovedListener: ((awardIds: readonly string[], cancellation?: ConstructionCancellation) => void) | undefined;
 
   /**
    * Registers the synchronous settlement hook for commitments leaving the market.
    * The listener runs inside the same tick (or call) that released or cancelled the
-   * commitments, after their removal, with their award ids; the live core settles
-   * each award's development finance project there, so no saved state can carry a
+   * commitments, after their removal, with their award ids and any observed
+   * construction cancellation. The live core settles each finance project there, so no saved state can carry a
    * finance project without a live commitment. `restoreState` does not fire the
    * listener: a wholesale restore is paired with the dependent systems' restores.
    */
-  onCommitmentsRemoved(listener: ((awardIds: readonly string[]) => void) | undefined): void {
+  onCommitmentsRemoved(listener: ((awardIds: readonly string[], cancellation?: ConstructionCancellation) => void) | undefined): void {
     this.commitmentsRemovedListener = listener;
   }
 
@@ -309,6 +311,27 @@ export class DeveloperMarketSystem {
     return this.lastAwards();
   }
 
+  /**
+   * Keep the immutable bid finish (the finance book validates its delay against
+   * it), moving only the release of tied-up capital for this exact award.
+   * Repeating a cutoff or submitting an older valid cutoff is a no-op.
+   */
+  deferCommitmentRelease(
+    award: Readonly<Pick<DevelopmentAward, 'awardId' | 'buildingId'>>,
+    releaseTick: number,
+  ): void {
+    const commitment = this.commitments.get(award.buildingId);
+    if (!commitment || commitment.awardId !== award.awardId) {
+      throw new Error(`missing commitment for construction schedule: ${award.awardId}`);
+    }
+    if (!Number.isSafeInteger(releaseTick) || releaseTick < commitment.completionTick) {
+      throw new Error('scheduled release must be an integer at or after nominal completion');
+    }
+    if (releaseTick > commitment.releaseTick) {
+      this.commitments.set(award.buildingId, Object.freeze({ ...commitment, releaseTick }));
+    }
+  }
+
   advance(tick: number): void {
     if (!Number.isInteger(tick) || tick < 0) throw new Error('tick must be a non-negative integer');
     const releasable = [...this.commitments.values()]
@@ -327,7 +350,7 @@ export class DeveloperMarketSystem {
     if (releasedAwardIds.length > 0) this.commitmentsRemovedListener?.(releasedAwardIds);
   }
 
-  cancelProject(buildingId: string, recoveryRatio = 0.50): boolean {
+  cancelProject(buildingId: string, recoveryRatio = 0.50, cancellation?: ConstructionCancellation): boolean {
     finite('recoveryRatio', recoveryRatio);
     if (recoveryRatio < 0 || recoveryRatio > 1) throw new Error('recoveryRatio must be within [0, 1]');
     const commitment = this.commitments.get(buildingId);
@@ -337,7 +360,7 @@ export class DeveloperMarketSystem {
     developer.availableCapital += commitment.equity * recoveryRatio;
     developer.committedCapital = Math.max(0, developer.committedCapital - commitment.equity);
     this.commitments.delete(commitment.buildingId);
-    this.commitmentsRemovedListener?.([commitment.awardId]);
+    this.commitmentsRemovedListener?.([commitment.awardId], cancellation);
     return true;
   }
 

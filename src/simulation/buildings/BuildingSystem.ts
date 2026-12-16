@@ -36,18 +36,18 @@ export class BuildingSystem {
 
   get legacyRevision(): number { return this.legacyRevisionValue; }
 
-  startDevelopment(tick: number, lot: Lot, award: DevelopmentAward): Building {
+  startDevelopment(tick: number, lot: Lot, award: DevelopmentAward, completionTick = award.completionTick): Building {
     if (!Number.isInteger(tick) || tick < 0) throw new Error('tick must be a non-negative integer');
     if (this.buildings.has(lot.id)) throw new Error(`lot already developed: ${lot.id}`);
     const definition = this.validateAwardForLot(tick, lot, award);
 
-    const building = this.buildingFromAward(tick, lot, award, definition);
+    const building = this.buildingFromAward(tick, lot, award, definition, completionTick);
     this.buildings.set(lot.id, building);
     this.legacyRevisionValue++;
     return { ...building };
   }
 
-  replaceDevelopment(tick: number, lot: Lot, award: DevelopmentAward): { removed: Building; replacement: Building } {
+  replaceDevelopment(tick: number, lot: Lot, award: DevelopmentAward, completionTick = award.completionTick): { removed: Building; replacement: Building } {
     if (!Number.isInteger(tick) || tick < 0) throw new Error('tick must be a non-negative integer');
     const existing = this.buildings.get(lot.id);
     if (!existing) throw new Error(`redevelopment requires an existing occupied building: ${lot.id}`);
@@ -66,7 +66,7 @@ export class BuildingSystem {
       throw new Error('redevelopment replacement must have higher intensity than the existing building');
     }
 
-    const replacement = this.buildingFromAward(tick, lot, award, definition);
+    const replacement = this.buildingFromAward(tick, lot, award, definition, completionTick);
     const removed = { ...existing };
     this.buildings.set(lot.id, replacement);
     this.legacyRevisionValue++;
@@ -177,7 +177,10 @@ export class BuildingSystem {
     return definition;
   }
 
-  private buildingFromAward(tick: number, lot: Lot, award: DevelopmentAward, definition: BuildingDefinition): Building {
+  private buildingFromAward(tick: number, lot: Lot, award: DevelopmentAward, definition: BuildingDefinition, completionTick: number): Building {
+    if (!Number.isSafeInteger(completionTick) || completionTick < award.completionTick) {
+      throw new Error('scheduled completion must be an integer at or after the awarded construction date');
+    }
     return {
       id: award.buildingId,
       lotId: lot.id,
@@ -187,7 +190,7 @@ export class BuildingSystem {
       definitionId: definition.id,
       status: 'construction',
       constructionStartedTick: tick,
-      completionTick: award.completionTick,
+      completionTick,
       developerId: award.developerId,
       projectCost: award.totalDevelopmentCost,
       requiredEquity: award.requiredEquity,

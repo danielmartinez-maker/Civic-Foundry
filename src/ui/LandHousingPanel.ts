@@ -380,12 +380,27 @@ export type DevelopmentProjectInput = Readonly<{
   proForma: Readonly<{ loan: number; scheduleTicks: number; delayTicks: number }>;
 }>;
 
+type ConstructionCalendarEntry = Readonly<{
+  awardId: string;
+  x: number;
+  y: number;
+  buildingLabel: string;
+  occupancyTick: number;
+  lenderTick: number;
+  releaseTick: number;
+  delayTicks: number;
+  finished: boolean;
+}>;
+
+const CONSTRUCTION_CALENDAR_LIMIT = 8;
+
 export type DeveloperLedgerInput = Readonly<{ cashCents: number; debtCents: number; constructionDebtCents: number }>;
 
 export type RealEstateFinanceInput = Readonly<{
   tick: number;
   development: Readonly<{ activeProjects: number; constructionLoans: number; crewsInUse: number; crewCapacity: number; escalation: number; admitted: number; completed: number; cancelled: number; deferredForContractors: number; refusedFinancing: number; refusedEquity: number }>;
   projects: readonly DevelopmentProjectInput[];
+  calendar?: readonly ConstructionCalendarEntry[];
   lenderExposure: ReadonlyMap<string, number>;
   crewsInUseByContractor: ReadonlyMap<string, number>;
   constructionDebt: number;
@@ -419,6 +434,7 @@ export type RealEstateFinanceView = Readonly<{
   contractors: readonly Readonly<{ id: string; label: string; crewsInUse: number; capacity: number; share: number }>[];
   mortgages: RealEstateFinanceInput['mortgages'];
   markets: PropertyMarketsView;
+  calendar: readonly ConstructionCalendarEntry[];
   planning: Readonly<{ applications: number; byStage: readonly Readonly<{ stage: PlanningStage; label: string; count: number }>[]; variances: number; lapsed: number; started: number; financingFailed: number }>;
   developers: Readonly<{ count: number; cash: number; debt: number; constructionDebt: number }>;
 }>;
@@ -484,6 +500,7 @@ export function buildRealEstateFinanceView(input: RealEstateFinanceInput): RealE
     contractors: Object.freeze(contractors),
     mortgages: input.mortgages,
     markets: input.markets,
+    calendar: Object.freeze([...(input.calendar ?? [])]),
     planning: Object.freeze({
       applications: input.planning.applications,
       byStage: Object.freeze(PLANNING_STAGES.map((stage) => Object.freeze({ stage, label: PLANNING_STAGE_LABELS[stage], count: input.planning.byStage[stage] }))),
@@ -511,10 +528,38 @@ export function buildRealEstateFinanceView(input: RealEstateFinanceInput): RealE
  */
 export function collectRealEstateFinance(core: SimulationCore): RealEstateFinanceView {
   const tick = core.clock.tick;
+  const projects = core.developmentFinance.snapshot().projects;
+  const commitments = new Map(core.developerMarket.listCommitments().map((item) => [item.awardId, item]));
+  const calendar: ConstructionCalendarEntry[] = [];
+  // Resolve addresses only for the first visible projects; no city-wide scan
+  // per project beyond this bounded calendar and no cached simulation state.
+  const ordered = [...projects].sort((a, b) =>
+    b.proForma.delayTicks - a.proForma.delayTicks ||
+    a.completionTick - b.completionTick ||
+    a.awardId.localeCompare(b.awardId),
+  );
+  for (const project of ordered.slice(0, CONSTRUCTION_CALENDAR_LIMIT)) {
+    const commitment = commitments.get(project.awardId);
+    if (!commitment) continue;
+    const building = core.developmentConstructionForCommitment(commitment);
+    if (!building) continue;
+    calendar.push(Object.freeze({
+      awardId: project.awardId,
+      x: building.x,
+      y: building.y,
+      buildingLabel: titleCase(building.definitionId.replaceAll('_', '-')),
+      occupancyTick: building.completionTick,
+      lenderTick: project.completionTick,
+      releaseTick: commitment.releaseTick,
+      delayTicks: project.proForma.delayTicks,
+      finished: building.status === 'occupied',
+    }));
+  }
   return buildRealEstateFinanceView({
     tick,
     development: core.developmentFinance.summary(tick),
-    projects: core.developmentFinance.snapshot().projects,
+    projects,
+    calendar,
     lenderExposure: core.developmentFinance.lenderExposure(),
     crewsInUseByContractor: core.developmentFinance.crewsInUse(tick),
     constructionDebt: core.developmentFinance.outstandingCents() / 100,
@@ -582,6 +627,9 @@ export class RealEstateFinancePanel {
       && markets.rentCollected === 0 && markets.saleVolume === 0
       && view.planning.applications === 0 && view.planning.started === 0 && view.planning.lapsed === 0
       && view.planning.variances === 0 && view.planning.financingFailed === 0;
-    return `<h3 class="dashboard-heading">Real estate &amp; construction finance</h3>${empty ? '<p class="dashboard-empty">No real-estate finance data yet.</p>' : ''}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>`;
+    const calendar = view.calendar.length > 0
+      ? `<h4 class="dashboard-heading">Construction calendar</h4><p>Up to eight open projects, longest financed delays first. Occupancy and lender dates can differ.</p><div class="economy-grid" data-testid="construction-calendar">${view.calendar.map((entry) => `<div class="economy-row" data-testid="construction-calendar-project"><span>${escapeHtml(entry.buildingLabel)} · (${entry.x}, ${entry.y})</span><strong>${entry.finished ? 'Construction finished' : 'Occupancy ETA'} tick ${integer(entry.occupancyTick)} · Lender schedule tick ${integer(entry.lenderTick)} · Equity release tick ${integer(entry.releaseTick)}${entry.delayTicks > 0 ? ` · ${integer(entry.delayTicks)} crew-delay ${entry.delayTicks === 1 ? 'tick' : 'ticks'}` : ''}</strong></div>`).join('')}</div>`
+      : '';
+    return `<h3 class="dashboard-heading">Real estate &amp; construction finance</h3>${empty ? '<p class="dashboard-empty">No real-estate finance data yet.</p>' : ''}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>${calendar}`;
   }
 }
