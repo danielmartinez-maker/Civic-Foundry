@@ -38,7 +38,6 @@ test('freight edge load participates in core traffic metrics',()=>{
 // ---- 6R Economy 2.0: sectors, firm accounts and the economic ledger.
 import { FIRM_ACCOUNT_RULES, SECTORS, SECTOR_IDS } from '../src/data/economy.ts';
 import { EconomyScheduler, EntrepreneurshipSystem, FirmAccountsSystem, sectorCandidates, sectorForFirm } from '../src/simulation/economy/EconomyScheduler.ts';
-import type { Building } from '../src/simulation/buildings/BuildingSystem.ts';
 import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
 import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.ts';
 import type { Firm } from '../src/simulation/economy/FirmSystem.ts';
@@ -139,6 +138,40 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
     assert.throws(()=>accounts.assertBoundTo([firm]),/no active firm/);
     assert.throws(()=>accounts.assertBoundTo([firm,{...other,status:'closed'}]),/no active firm/);
     assert.doesNotThrow(()=>accounts.assertBoundTo([firm,other]));
+  });
+
+  test('6R.3 F4 every firm closure path winds up the firm account: sync, building removal and lifecycle insolvency',()=>{
+    const building:Building={id:'b1',lotId:'l1',x:2,y:2,zone:'commercial',definitionId:'retail',status:'occupied',constructionStartedTick:0,completionTick:0};
+    const graph=new TransportationGraph(); const pathfinding=new PathfindingSystem();
+    const tick250=(scheduler:EconomyScheduler,buildings:readonly Building[])=>scheduler.tick({tick:250,buildings,population:0,graph,pathfinding,roadTravelTime:()=>1,utilityRatio:1,serviceRatio:1,personAccessibility:1,localDemand:0,width:10,height:10,taxRate:0.1});
+    const setup=()=>{
+      const scheduler=new EconomyScheduler(7); const accounts=new FirmAccountsSystem(); scheduler.setAccountsPolicy(accounts);
+      scheduler.firms.syncEligibleBuildings([building],0);
+      const forming=scheduler.firms.list()[0]!;
+      scheduler.firms.update(forming.id,{status:'operating',filledJobs:forming.jobCapacity,vacancies:0});
+      const operating=scheduler.firms.get(forming.id)!;
+      accounts.settle(operating,cycle(),context);
+      assert.ok(accounts.view(operating)!.debt>0,'the firm is settled into debt before it closes');
+      assert.equal(accounts.ledgerTotalCents(),0);
+      return {scheduler,accounts,firm:operating};
+    };
+    const assertWoundUp=(accounts:FirmAccountsSystem,firm:Firm,scheduler:EconomyScheduler)=>{
+      assert.equal(scheduler.firms.get(firm.id)!.status,'closed');
+      assert.equal(accounts.view(firm),undefined,'a closed firm keeps no account');
+      assert.ok(accounts.ledger().writtenOff>0,'its unpaid debt is written off');
+      assert.equal(accounts.ledgerTotalCents(),0);
+      assert.doesNotThrow(()=>accounts.assertBoundTo(scheduler.firms.list()),'no orphaned account remains');
+    };
+    // Path 1: the building leaves the eligible set and the scheduler sync closes the firm.
+    {const {scheduler,accounts,firm}=setup(); tick250(scheduler,[]); assertWoundUp(accounts,firm,scheduler); assert.equal(scheduler.snapshot().businessClosures,1);}
+    // Path 2: synchronous building removal.
+    {const {scheduler,accounts,firm}=setup(); scheduler.removeBuilding(building.id,250); assertWoundUp(accounts,firm,scheduler); assert.equal(scheduler.snapshot().businessClosures,1);}
+    // Path 3: lifecycle evaluation settles a catastrophic cycle and closes the firm as insolvent.
+    {const {scheduler,accounts,firm}=setup();
+     const state={...structuredClone(scheduler.snapshotState()),financials:[{firmId:firm.id,values:{revenue:0,inputCost:9000,wageCost:9000,utilityCost:0,taxCost:0,logisticsCost:0,shortagePenalty:0,operatingMargin:-18000}}]};
+     scheduler.restoreState(state);
+     tick250(scheduler,[building]);
+     assertWoundUp(accounts,firm,scheduler);}
   });
 
   test('6R live economy keeps one balanced account per active firm, closes insolvent firms, and leaves the V7 oracle untouched',()=>{
