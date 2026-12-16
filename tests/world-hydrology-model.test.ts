@@ -116,3 +116,68 @@ test("large hydrology fields build without argument limits and conserve watershe
     129600,
   );
 });
+
+test(
+  "large hydrology generation meets an explicitly configured time budget",
+  { skip: !process.env.CIVIC_HYDROLOGY_BUDGET_MS },
+  () => {
+    const { terrain, conditioned } = funnelTerrain(360, 360);
+    const start = performance.now();
+    const snapshot = HydrologyModel.build(
+      terrain,
+      conditioned,
+    ).snapshotAuthoritative();
+    assert.equal(snapshot.watershedIds.length, 360 * 360);
+    const elapsed = performance.now() - start;
+    assert.ok(
+      elapsed <= Number(process.env.CIVIC_HYDROLOGY_BUDGET_MS),
+      `hydrology took ${elapsed.toFixed(1)} ms`,
+    );
+  },
+);
+
+test("susceptibility matches the channel endpoint distance definition", () => {
+  for (const [width, height] of [
+    [7, 7],
+    [13, 9],
+    [3, 3],
+  ] as const) {
+    const { terrain, conditioned } = funnelTerrain(width, height);
+    const snapshot = HydrologyModel.build(
+      terrain,
+      conditioned,
+    ).snapshotAuthoritative();
+    const min = Math.min(...conditioned);
+    const range = Math.max(1e-9, Math.max(...conditioned) - min);
+    const maxAccumulation = Math.max(1, ...snapshot.flowAccumulation);
+    for (let index = 0; index < width * height; index++) {
+      let distance = Infinity;
+      for (const channel of snapshot.channels) {
+        for (const endpoint of [channel.fromIndex, channel.toIndex]) {
+          distance = Math.min(
+            distance,
+            Math.max(
+              Math.abs((index % width) - (endpoint % width)),
+              Math.abs(
+                Math.floor(index / width) - Math.floor(endpoint / width),
+              ),
+            ),
+          );
+        }
+      }
+      const channelFactor =
+        distance === 0 ? 1 : distance === 1 ? 0.65 : distance === 2 ? 0.3 : 0;
+      const value =
+        (Math.log1p(snapshot.flowAccumulation[index]!) /
+          Math.log1p(maxAccumulation)) *
+          0.52 +
+        (1 - (conditioned[index]! - min) / range) * 0.3 +
+        channelFactor * 0.18;
+      assert.equal(
+        snapshot.floodSusceptibility[index],
+        Number(Math.max(0, Math.min(1, value)).toFixed(6)),
+        `cell ${index} on ${width}x${height}`,
+      );
+    }
+  }
+});
