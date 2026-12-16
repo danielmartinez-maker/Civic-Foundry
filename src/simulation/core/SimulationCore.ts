@@ -272,6 +272,16 @@ export class SimulationCore extends SimulationCoreBase {
     }
   }
 
+  setTransitLineStops(lineId: string, stopIds: readonly string[]) {
+    const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
+    try {
+      return this.transit.setLineStops(lineId, stopIds);
+    } catch (error) {
+      restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
+      throw error;
+    }
+  }
+
   override paintZone(cells: readonly CellCoord[], zone: ZoneType): { painted: number } {
     const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
     try {

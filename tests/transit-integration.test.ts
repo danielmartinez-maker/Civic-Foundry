@@ -1,4 +1,9 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
+import { nearestSurvivorByOldIndex } from '../src/simulation/transit/PassengerQueueSystem.ts';
+test('reverse route reorder prefers the preceding surviving stop on an equal-distance tie', () => {
+  const transition = { lineId: 'line', stopIdsBefore: ['A', 'B', 'C', 'D'], stopIdsAfter: ['D', 'B', 'A'] };
+  assert.equal(nearestSurvivorByOldIndex(transition, 2, 'reverse'), 'B');
+});
 import { TerrainGrid } from '../src/world/terrain/TerrainGrid.ts'; import { RoadSystem } from '../src/world/roads/RoadSystem.ts'; import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts'; import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts'; import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.ts'; import { TransitNetworkSystem } from '../src/simulation/transit/TransitNetworkSystem.ts'; import { MobilityScheduler,type MobilityPersonTrip } from '../src/simulation/mobility/MobilityScheduler.ts'; import { DemandSystem } from '../src/simulation/demand/DemandSystem.ts'; import { EconomySystem } from '../src/simulation/economy/EconomySystem.ts';
 function scenario(headway=20,fare=0,mode:'bus'|'brt'|'tram'|'metro'='bus'){const terrain=TerrainGrid.generate(16,5,2),roads=new RoadSystem(terrain),treasury=new TreasurySystem(1e6);roads.placePath(Array.from({length:14},(_,i)=>({x:i+1,y:2})),'local',treasury);const graph=new TransportationGraph();graph.rebuildIfNeeded(roads);const transit=new TransitNetworkSystem(terrain,roads);const stopType=mode==='metro'?'metro_station':'surface_stop';const a=transit.placeStop(stopType,2,1,treasury).id!,b=transit.placeStop(stopType,13,1,treasury).id!;const line=transit.createLine(mode);transit.setLineStops(line,[a,b]);transit.setHeadway(line,headway);transit.setFare(line,fare);transit.setEnabled(line,true);return{graph,transit,line,path:new PathfindingSystem()};}
 const trip:MobilityPersonTrip={id:'p1',sourceTripId:'t1',originBuildingId:'a',destinationBuildingId:'b',originRoadNodeId:'n:2,2',destinationRoadNodeId:'n:13,2',departureTick:100,travelerWeight:20,purpose:'commute'};
@@ -1047,6 +1052,20 @@ test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     assert.deepEqual(serializeCore(twin), serializeCore(first), 'twin continuation after removal is identical');
     assert.deepEqual(serializeCore(restored), serializeCore(first), 'save -> load -> continue after removal matches the unsaved run');
     assert.doesNotThrow(() => validateTransitConsistency(transitConsistencyInput(restored)));
+  });
+
+  test('player route change rolls back the network when passenger settlement throws', () => {
+    const { core, line, stops } = stopRemovalCore();
+    const before = serializeCore(core);
+    const queues = core.mobility.passengers;
+    const original = queues.settleAfterStopListChange;
+    queues.settleAfterStopListChange = () => { throw new Error('injected settlement failure'); };
+    try {
+      assert.throws(() => new TransitPanelController(core).setLineStops(line, stops.slice(0, 3)), /injected settlement failure/);
+    } finally {
+      queues.settleAfterStopListChange = original;
+    }
+    assert.deepEqual(serializeCore(core), before);
   });
 
   test('stop removal settle: checkpoint rollback undoes a removal whose settle fails', async () => {

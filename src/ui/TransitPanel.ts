@@ -280,7 +280,7 @@ export class TransitPanelController {
   }
 
   setLineStops(lineId: string, stopIds: readonly string[]): TransitCommandResult {
-    return this.core.transit.setLineStops(lineId, stopIds);
+    return this.core.setTransitLineStops(lineId, stopIds);
   }
 
   appendStop(lineId: string, stopId: string): TransitCommandResult {

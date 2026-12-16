@@ -139,7 +139,7 @@ export function nearestSurvivorByOldIndex(transition: TransitLineStopTransition,
     else proxy = previousSurvivorOld >= 0 ? previousSurvivorOld + 0.5 : (Number.isFinite(firstSurvivorOld) ? firstSurvivorOld - 0.5 : fromOldIndex);
     const distance = Math.abs(proxy - fromOldIndex);
     const isAfter = proxy > fromOldIndex;
-    if (distance < bestDistance || (distance === bestDistance && isAfter === preferAfter && !bestIsAfter)) {
+    if (distance < bestDistance || (distance === bestDistance && isAfter === preferAfter && bestIsAfter !== preferAfter)) {
       best = stopId;
       bestDistance = distance;
       bestIsAfter = isAfter;

@@ -308,6 +308,28 @@ Isolated runs on 2026-12-15 (Windows workstation, Node v24.23.0) of `deriveTrave
 
 That is ~0.11 ms per recompute at 42 cohorts (scaling linearly in cohorts) against ~0.0002 ms per cached read; recomputes are bounded by registry changes, not by ticks or trips.
 
+## Personhood P1 — derived person read model performance budget
+
+Recorded 2026-12-15. Scenario: the synthetic budget in `tests/economy-integration.test.ts` ("Personhood P1 budget: 100k synthetic residents…") — 5,000 buildings × 20 residents (100,000 people), 4 cohorts per building (20,000 cohorts), fabricated directly as a materialisation input (no 100k-tick live city). Work is counted by the plan's own diagnostics (`cohortVisits`, `sortComparisons`) and by the live core's cumulative `personDiagnostics()` counters in `tests/city-foundation.test.ts`; there are deliberately **no wall-clock assertions**.
+
+### Asserted bounds
+
+| Counter | Measured | Asserted bound |
+| --- | --- | --- |
+| Cohort grouping visits in `planPersons` (one sorted pass through nested bucket maps) | 20,000 | exactly the cohort count (never buildings × cohorts) |
+| Sort comparisons across the plan's canonical sorts | 52,723 | < 1,000,000 (O(n log n); the synthetic input is near-sorted, so this is a ceiling, not a pin) |
+| Lazy one-bucket materialisation at 100k scale | 20 people (the bucket's exact apportionment) | exactly the bucket's integer people; identical to its slice of the citywide pass |
+| Citywide materialisation | 100,000 persons, `personsMaterialised` 100,000 in one call | exactly the population, once |
+| Live-core lazy first read (`personsInBuilding` on a cold seeded city) | `cacheBuilds` 1, `personsMaterialised` = that building's people only | 1 plan build, only that building's windows |
+| Repeated live reads (same tick/rate) | 0 new derivations, 0 new materialisations, memoised arrays `strictEqual` | exactly 0 |
+| Refresh after a registry-changing step | ≤ 1 registry snapshot derivation, exactly 1 plan rebuild (`cacheBuilds` +1) | ≤ 1 derivation, 1 rebuild per revision change |
+
+One plan build is one registry snapshot plus O(cohorts + buckets + households) apportionment/grouping (the §6.2 prefix sums); a bucket window is O(people in bucket); a tick/rate view rebuild over an already-materialised window is O(people in window) with no snapshot derivation and no re-materialisation. Nothing iterates persons per tick: the plan rebuilds only when the cohort revision or placements identity changes (at most once per life-cycle month in a steady city, plus placement changes), and windows only on first read per building. Known gaps: 250k/1M scale is the spec §9 stretch recording, not measured here and not claimed; `personAt` resolves its bucket by a linear scan of bucket seq windows (O(buckets) per cold read, ~5,000 at this scale), which a binary search can tighten if a future budget needs it.
+
+### Local timing baseline (informational only, not asserted)
+
+One local run on 2026-12-15 (Windows workstation, Node v24.23.0) of the budget test's plan-plus-first-bucket pass: 68.96 ms (`# PERSONHOOD_P1_BUDGET` log line), covering the 20,000-cohort plan build and one 20-person window.
+
 ## Phase 9.1 — Water Supply performance budget
 
 Recorded 2026-12-15. Scenario: the budget fixture in `tests/core-city-loop.test.ts` ("water pass performance budget") — a 100×100 flat grid with one 100-cell road row, 80 occupied residential cottages (400 units of demand) on the row's frontage, and 3 placed water facilities on the same road component (450 units of production per pass, so the fixture is in steady surplus and every pass delivers exactly 400 units). Direct `WaterSupplySystem.advance` calls are timed/measured, so fixture setup is off the budget.

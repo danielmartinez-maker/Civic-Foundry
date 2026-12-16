@@ -343,6 +343,25 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 `tests/save-v6.test.ts` pins the accepted pre-V20 limitation: a V6 load forms households at the legacy mix (demand exactly legacy at formation) while the uninterrupted run has drifted, so the two diverge only through household-type-dependent travel; from a current-version save, continuation is identical with no mirror.
 
 The exact decision-weight pins in `tests/transport2-network-store.test.ts` (3R.6 meter-rate tests) and the final-balance pins in `tests/economy-integration.test.ts` (7R.6 completion) were re-derived for this slice: life-cycle drift moves homes away from the legacy mix over hundreds of ticks, so weights and balances shift slightly; their direction, conservation and zero-sum assertions are unchanged. The 3R.7 seeded-crash pin moved with them (tick 2095 → 1035): measured on the same fixture, decision weight first differs at tick 100 (9.984 merged vs 10.000 on main) and the en-route vehicle count first differs at tick 500 (10 vs 11), so the fleet-seeded crash generation lands earlier; the test's assertions are unchanged.
+
+## Personhood P1 acceptance (derived persons)
+
+Spec: `docs/superpowers/specs/2026-12-15-personhood-design.md` (§5/§6.2/§8–§12); plan tasks 1–8 in `docs/superpowers/plans/2026-12-15-personhood-p1-derived-read-model.md`. No save version change (Save V26 remains head) and no kernel invariant in P1 — calibration identities are pinned by tests, the travel-demand precedent.
+
+`tests/economy-integration.test.ts` covers materialisation:
+
+- characterization (Task 1): `peopleSummary()` people/byAge/byStatus/byEducation/vehicles, cohort count and population pinned exactly on the seed-77 fixture at tick 1,000 before materialisation existed;
+- hash draws (Task 2): `personHashU01`/`personHashInt` deterministic over 1,000 seqs, in range, decorrelated across salts, `displayNameFor` pool-stable per seq;
+- apportionment (Task 3): `apportionBuckets` sums exactly, stays within 1 per bucket, breaks `.5/.5` ties by key ordinal, and zeroes at population 0; `materialisePersons` conserves the population exactly citywide (housed + unplaced), per-bucket counts equal the apportioned targets, unplaced residents get full `homeBuildingId: null` persons from the `residentShares` mix, input order never matters, and by-age totals stay within one per cohort of the float summary (§6.2 bound);
+- household grouping (Tasks 3–4 + review): a deterministic sweep over every household type × fractional weights asserts conservation, that no household holds a child without an adult, seniors appear only in all-senior households, reported types equal actual compositions, and per-cohort household counts stay within ±1 of the fractional weight (`planPersons`);
+- attributes (Task 4): every `ageGroup` equals `ageGroupOf(birthTick, tick)`, ages stay in group ranges (senior ≤ 94), status follows the rate rule exactly at rates 0 and 1 without renumbering or changing birthTicks/education, and names come from the pools;
+- validator (Task 4): `validatePersonReadModel` passes genuine models and rejects a dropped person, a duplicated sequence, an unknown home building, a member moved into another household, and an age group inconsistent with its birthTick;
+- budget (Task 7): the synthetic 100k-resident/5,000-building/20,000-cohort counts in the Personhood P1 section of `tests/kernel-performance-evidence.md`.
+
+`tests/city-foundation.test.ts` covers the live core (Task 5): cold diagnostics read zero; a lazy `personsInBuilding` first read builds one plan and materializes only that building, byte-identical to the same slice of the pure citywide pass and of `personReadModel()`; housed + unplaced persons equal the population with each building within 1 of its fractional housed residents (including a live fractional-allocation case past the 50-tick cadence); `personAt` round-trips the memoised view and resolves unknown/malformed ids to `undefined`; repeated reads return memoised arrays with zero new derivations/materialisations and at most one snapshot derivation plus exactly one plan rebuild after a registry-changing step (counting wrapper); reads leave `serializeCore` deep-equal and the registry revision unchanged; persons are identical after save/load and continue identically; checkpoint rollback restores persons with the city while the cache itself is never captured; twin seeded cores materialize identical people and work counters.
+
+`tests/presentation-contract.test.ts` covers the Inspector (Task 6): the `Residents: N people` line with rows capped at 25 (`name · age · lifeStage · status`) plus the `and N more` overflow, the read-only `inspectPerson` card (household members named from the same household, agreement with `personAt`, unknown ids reported not thrown), and serialize-before/after identity for both.
+
 ## Save V19 and 7R redevelopment acceptance
 
 `tests/economy-integration.test.ts` covers the sixth 7R slice:
@@ -499,6 +518,12 @@ The 5R tests are in `tests/transit-integration.test.ts`. They cover these accept
 - every cohort queued on a line dropping below two stops strands into the left-behind counter, referenced the dropped stop or not, in `tests/transit-integration.test.ts`;
 - an onboard cohort dropped because its line has no stop left is refunded its paid fare and boardings weight through the refund path (never counted as a failed run beyond the run's own failure), keeping the fare ledger consistent, in `tests/transit-integration.test.ts`;
 - the player's own commands settle: `TransitPanelController.removeStop` (which rewrites the line through `setLineStops`, leaving the stop itself in place) settles vehicles and queues synchronously in the command call, appending a stop leaves a moving run untouched, and reversing a route re-bases vehicles by stop id (adjacency-broken segments settle dwelling at their destination; rider references to still-served stops are unchanged) with the invariant active throughout, in `tests/transit-integration.test.ts`.
+
+## Seeded command fuzzer
+
+`tests/audit-hardening.test.ts` ends with a seeded, deterministic fuzzer over player commands. A tiny PRNG local to the test file (Mulberry32; never `Math.random`) picks from a weighted catalogue built from the public `SimulationCore` / `TransitPanelController` surface the UI calls — roads, zones, bulldoze, utilities, service facilities, transit stops/depots/lines (create, set stops, remove stop, enable/headway/fare/fleet incl. `applyLineConfig`), curb regulation, intersection control and signal timing, parking-meter rate, development policy, service funding, tax rates and site assembly — interleaved with ticks on a small flat starter city. After every mutation it requires: (1) a save taken right then loads and re-serializes byte-identically (hash-compared); (2) on a sampled subset, the restored core continues identically to the live core; (3) a command that reports failure (`ok: false`, a throw, or `painted: 0`) leaves the serialized core byte-identical — no partial mutation; (4) kernel invariants stay green (they throw during `step()`). A failure aborts with the seed and the full logged command history for minimisation. Regression tests minimised from fuzzer finds sit next to the fuzzer (a save taken right after removing a line stop under a vehicle, and building a road over a zoned cell).
+
+The default run is 3 seeds × 30 commands and takes a few seconds. Scale it locally (not in CI) with the `FUZZ_SEEDS` environment variable, e.g. PowerShell `$env:FUZZ_SEEDS="20"` or shell `FUZZ_SEEDS=20`, then run `node --experimental-strip-types --test --test-name-pattern="seeded command fuzzer" tests/audit-hardening.test.ts`.
 
 ## Save V11 and 4R acceptance
 
