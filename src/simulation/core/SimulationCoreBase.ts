@@ -1434,7 +1434,10 @@ export class SimulationCore extends LegacySimulationCore {
    * 9.2: run the conserved integer wastewater pass over the freshest water
    * pass. Runs after `water-supply` in the same tick. Writes nothing into
    * `utilitySnapshot`: in 9.2 wastewater has no legacy consumer, and
-   * untreated discharge is a reported Phase 10 input only.
+   * untreated discharge is a reported Phase 10 input only. The water pass
+   * handed over is always either this tick's fresh pass or null (fresh
+   * core, or just after a load/rollback cleared it — zero inflow); the
+   * wastewater system throws on any stale (mismatched-tick) pass.
    */
   advanceWastewater(tick: number): void {
     this.wastewater.advance(tick, this.buildings.occupied(), this.waterSupply.lastPass());

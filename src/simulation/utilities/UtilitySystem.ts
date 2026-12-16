@@ -616,7 +616,6 @@ export type WastewaterFacilityPassRow = Readonly<{
   collectedUnits: number;
   treatedUnits: number;
   dischargedUnits: number;
-  untreatedOverflowUnits: number;
   pendingUnits: number;
   zoneInflowUnits: number;
   zoneCollectedUnits: number;
@@ -671,16 +670,6 @@ export class WastewaterSystem {
       .sort((a, b) => compareIds(a.id, b.id));
   }
 
-  private syncFacilities(): UtilityFacility[] {
-    const facilities = this.waterFacilities();
-    const ids = new Set(facilities.map((facility) => facility.id));
-    for (const id of [...this.pending.keys()]) if (!ids.has(id)) this.pending.delete(id);
-    for (const facility of facilities) {
-      if (!this.pending.has(facility.id)) this.pending.set(facility.id, 0);
-    }
-    return facilities;
-  }
-
   private componentIndex(): RoadComponentIndex {
     const key = `${this.roads.geometryRevision}:${this.utilities.facilityRevision}`;
     if (this.cachedIndex === null || this.cacheKey !== key) {
@@ -693,7 +682,25 @@ export class WastewaterSystem {
 
   advance(tick: number, buildings: readonly Building[], waterPass: WaterSupplyPass | null): WastewaterPass {
     assertSafeUnitCount(tick, 'wastewater tick');
-    const facilities = this.syncFacilities();
+    // Stale-pass guard: the only legal passes are none (fresh core, just
+    // after a load/rollback cleared the water pass — zero inflow) or the
+    // water pass from this same tick. Anything else is a caller error and
+    // throws before any state is touched.
+    if (waterPass !== null) {
+      assertSafeUnitCount(waterPass.tick, 'wastewater water pass tick');
+      if (waterPass.tick !== tick) {
+        throw new Error(`stale water pass for wastewater pass at tick ${tick}: water pass tick ${waterPass.tick}`);
+      }
+    }
+    const facilities = this.waterFacilities();
+    // Atomic advance: new queues are computed into a local map (seeded from
+    // the stored levels, empty for facilities no pass has synced yet, and
+    // pruning facilities that no longer exist) and committed only after
+    // the whole pass has been built, so a throw anywhere above leaves
+    // queues, lastPass and the pass counter unchanged.
+    const nextPending = new Map<string, number>(
+      facilities.map((facility) => [facility.id, this.pending.get(facility.id) ?? 0] as const),
+    );
     const index = this.componentIndex();
     const treatmentCapacity = UTILITY_DEFINITIONS.water.capacity;
     const queueCapacity = WASTEWATER_RULES.queueCapacityPerFacility;
@@ -747,14 +754,14 @@ export class WastewaterSystem {
       let remaining = zoneInflowTotals.get(component) ?? 0;
       const zoneFacilities = facilities.filter((facility) => facilityZone.get(facility.id) === component);
       for (const facility of zoneFacilities) {
-        const pendingBefore = this.pending.get(facility.id) ?? 0;
+        const pendingBefore = nextPending.get(facility.id) ?? 0;
         const treatmentSpace = Math.max(0, treatmentCapacity - pendingBefore);
         const collected = Math.min(remaining, treatmentSpace);
         collectedByFacility.set(facility.id, collected);
         remaining -= collected;
       }
       for (const facility of zoneFacilities) {
-        const pendingBefore = this.pending.get(facility.id) ?? 0;
+        const pendingBefore = nextPending.get(facility.id) ?? 0;
         const acceptance = Math.max(0, treatmentCapacity + queueCapacity - pendingBefore);
         const already = collectedByFacility.get(facility.id) ?? 0;
         const extra = Math.min(remaining, Math.max(0, acceptance - already));
@@ -764,7 +771,7 @@ export class WastewaterSystem {
     }
 
     const processed = new Map<string, Readonly<{
-      collectedUnits: number; treatedUnits: number; untreatedOverflowUnits: number; pendingUnits: number;
+      collectedUnits: number; treatedUnits: number; pendingUnits: number;
     }>>();
     const zoneCollectedTotals = new Map<number, number>();
     const zoneTreatedTotals = new Map<number, number>();
@@ -774,11 +781,11 @@ export class WastewaterSystem {
     // stays facility-level accounting.
     const zoneTreatedCurrentTotals = new Map<number, number>();
     for (const facility of facilities) {
-      const pendingBefore = this.pending.get(facility.id) ?? 0;
+      const pendingBefore = nextPending.get(facility.id) ?? 0;
       const component = facilityZone.get(facility.id);
       if (component === undefined) {
         processed.set(facility.id, Object.freeze({
-          collectedUnits: 0, treatedUnits: 0, untreatedOverflowUnits: 0, pendingUnits: pendingBefore,
+          collectedUnits: 0, treatedUnits: 0, pendingUnits: pendingBefore,
         }));
         continue;
       }
@@ -787,10 +794,9 @@ export class WastewaterSystem {
       const treated = Math.min(treatmentCapacity, available);
       const remainder = available - treated;
       const pendingAfter = Math.min(queueCapacity, remainder);
-      const overflow = remainder - pendingAfter;
-      this.pending.set(facility.id, pendingAfter);
+      nextPending.set(facility.id, pendingAfter);
       processed.set(facility.id, Object.freeze({
-        collectedUnits: collected, treatedUnits: treated, untreatedOverflowUnits: overflow, pendingUnits: pendingAfter,
+        collectedUnits: collected, treatedUnits: treated, pendingUnits: pendingAfter,
       }));
       zoneCollectedTotals.set(component, (zoneCollectedTotals.get(component) ?? 0) + collected);
       zoneTreatedTotals.set(component, (zoneTreatedTotals.get(component) ?? 0) + treated);
@@ -799,7 +805,7 @@ export class WastewaterSystem {
 
     const rows: WastewaterFacilityPassRow[] = facilities.map((facility) => {
       const result = processed.get(facility.id) ?? {
-        collectedUnits: 0, treatedUnits: 0, untreatedOverflowUnits: 0, pendingUnits: this.pendingOf(facility.id),
+        collectedUnits: 0, treatedUnits: 0, pendingUnits: nextPending.get(facility.id) ?? 0,
       };
       const component = facilityZone.get(facility.id);
       return Object.freeze({
@@ -807,7 +813,6 @@ export class WastewaterSystem {
         collectedUnits: result.collectedUnits,
         treatedUnits: result.treatedUnits,
         dischargedUnits: result.treatedUnits,
-        untreatedOverflowUnits: result.untreatedOverflowUnits,
         pendingUnits: result.pendingUnits,
         zoneInflowUnits: component === undefined ? 0 : zoneInflowTotals.get(component) ?? 0,
         zoneCollectedUnits: component === undefined ? 0 : zoneCollectedTotals.get(component) ?? 0,
@@ -844,7 +849,6 @@ export class WastewaterSystem {
 
     const collectedTotal = rows.reduce((sum, row) => sum + row.collectedUnits, 0);
     const treatedTotal = rows.reduce((sum, row) => sum + row.treatedUnits, 0);
-    const overflowTotal = rows.reduce((sum, row) => sum + row.untreatedOverflowUnits, 0);
     const pass: WastewaterPass = Object.freeze({
       tick,
       perBuilding: Object.freeze(perBuilding),
@@ -853,10 +857,15 @@ export class WastewaterSystem {
       collectedUnits: collectedTotal,
       treatedUnits: treatedTotal,
       dischargedUnits: treatedTotal,
-      untreatedDischargeUnits: (totalInflow - collectedTotal) + overflowTotal,
+      // Zone excess is the only untreated discharge in 9.2: facility-level
+      // overflow cannot occur because acceptance is capped at treatment +
+      // queue space, so untreated discharge equals uncollected inflow.
+      untreatedDischargeUnits: totalInflow - collectedTotal,
       uncollectedUnits: totalInflow - collectedTotal,
       pendingUnits: rows.reduce((sum, row) => sum + row.pendingUnits, 0),
     });
+    // Commit queues and pass together, only now that nothing can throw.
+    this.pending = nextPending;
     this.lastPassValue = pass;
     this.lastPassTickValue = tick;
     this.passesValue++;
@@ -894,6 +903,9 @@ export class WastewaterSystem {
     for (const entry of rawFacilities as unknown[]) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('invalid wastewater facility record');
       const record = entry as { facilityId?: unknown; pendingUnits?: unknown };
+      // V27 compatibility: record order and additional keys were already
+      // accepted by the merged restore format. Restore only the authoritative
+      // facilityId/pendingUnits fields and validate their values atomically.
       if (typeof record.facilityId !== 'string' || !waterIds.has(record.facilityId)) {
         throw new Error(`wastewater record references unknown water facility: ${String(record.facilityId)}`);
       }
@@ -923,7 +935,7 @@ export class WastewaterSystem {
     if (row) return Object.freeze({ ...row, pendingUnits });
     return Object.freeze({
       facilityId, collectedUnits: 0, treatedUnits: 0, dischargedUnits: 0,
-      untreatedOverflowUnits: 0, pendingUnits, zoneInflowUnits: 0, zoneCollectedUnits: 0, zoneTreatedUnits: 0,
+      pendingUnits, zoneInflowUnits: 0, zoneCollectedUnits: 0, zoneTreatedUnits: 0,
     });
   }
 
@@ -1007,7 +1019,6 @@ export function validateWastewater(input: Readonly<{
   const seenRows = new Set<string>();
   let rowCollected = 0;
   let rowTreated = 0;
-  let rowOverflow = 0;
   let rowPendingAfter = 0;
   let pendingBeforeTotal = 0;
   let treatedCurrentTotal = 0;
@@ -1017,7 +1028,7 @@ export function validateWastewater(input: Readonly<{
     seenRows.add(row.facilityId);
     for (const [label, value] of [
       ['collected', row.collectedUnits], ['treated', row.treatedUnits], ['discharged', row.dischargedUnits],
-      ['untreated overflow', row.untreatedOverflowUnits], ['pending', row.pendingUnits],
+      ['pending', row.pendingUnits],
       ['zone inflow', row.zoneInflowUnits], ['zone collected', row.zoneCollectedUnits], ['zone treated', row.zoneTreatedUnits],
     ] as const) {
       assertSafeUnitCount(value, `wastewater pass ${label} for ${row.facilityId}`);
@@ -1029,12 +1040,9 @@ export function validateWastewater(input: Readonly<{
     }
     if (row.dischargedUnits !== row.treatedUnits) throw new Error(`wastewater discharged does not equal treated for facility ${row.facilityId}`);
     if (row.zoneCollectedUnits > row.zoneInflowUnits) throw new Error(`wastewater zone collected exceeds zone inflow for facility ${row.facilityId}`);
-    const pendingBefore = row.treatedUnits + row.pendingUnits + row.untreatedOverflowUnits - row.collectedUnits;
+    const pendingBefore = row.treatedUnits + row.pendingUnits - row.collectedUnits;
     if (!Number.isSafeInteger(pendingBefore) || pendingBefore < 0 || pendingBefore > queueCapacity) {
       throw new Error(`wastewater pass does not conserve for facility ${row.facilityId}`);
-    }
-    if (row.untreatedOverflowUnits > 0 && row.pendingUnits !== queueCapacity) {
-      throw new Error(`wastewater pass overflowed with non-full queue for facility ${row.facilityId}`);
     }
     if (row.treatedUnits > 0 && row.zoneInflowUnits === 0 && pendingBefore === 0) {
       throw new Error(`wastewater treated with no inflow or backlog for facility ${row.facilityId}`);
@@ -1043,7 +1051,6 @@ export function validateWastewater(input: Readonly<{
     treatedCurrentTotal += Math.max(0, row.treatedUnits - pendingBefore);
     rowCollected += row.collectedUnits;
     rowTreated += row.treatedUnits;
-    rowOverflow += row.untreatedOverflowUnits;
     rowPendingAfter += row.pendingUnits;
   }
   if (rowCollected !== pass.collectedUnits || rowTreated !== pass.treatedUnits) {
@@ -1056,8 +1063,10 @@ export function validateWastewater(input: Readonly<{
   if (pass.uncollectedUnits !== pass.inflowUnits - pass.collectedUnits) {
     throw new Error('wastewater uncollected does not reconcile with inflow and collected');
   }
-  if (pass.untreatedDischargeUnits !== pass.uncollectedUnits + rowOverflow) {
-    throw new Error('wastewater untreated discharge does not reconcile with uncollected and overflow');
+  // In 9.2 untreated discharge is exactly the uncollected zone excess:
+  // there is no facility-level overflow term.
+  if (pass.untreatedDischargeUnits !== pass.uncollectedUnits) {
+    throw new Error('wastewater untreated discharge does not reconcile with uncollected inflow');
   }
   if (pass.inflowUnits + pendingBeforeTotal !== pass.treatedUnits + rowPendingAfter + pass.untreatedDischargeUnits) {
     throw new Error('wastewater pass totals do not conserve');

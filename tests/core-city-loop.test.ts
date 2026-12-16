@@ -351,9 +351,10 @@ test('wastewater surplus collects and treats all inflow and queues nothing', () 
   assert.equal(pass.perBuilding['c']?.treatedUnits, 5);
   assert.equal(pass.facilities[0]?.zoneInflowUnits, 9);
   assert.equal(pass.facilities[0]?.facilityId, utilities.listFacilities()[0]?.id);
+  assert.equal('untreatedOverflowUnits' in (pass.facilities[0] ?? {}), false, 'no always-zero facility overflow field');
   const before = new Map([[pass.facilities[0]!.facilityId, 0]]);
   for (const row of pass.facilities) {
-    assert.equal((before.get(row.facilityId) ?? 0) + row.collectedUnits, row.treatedUnits + row.pendingUnits + row.untreatedOverflowUnits);
+    assert.equal((before.get(row.facilityId) ?? 0) + row.collectedUnits, row.treatedUnits + row.pendingUnits);
     assert.equal(row.dischargedUnits, row.treatedUnits);
   }
 });
@@ -391,6 +392,7 @@ test('wastewater zone excess beyond treatment plus queue discharges untreated', 
   assert.equal(pass.facilities[0]?.pendingUnits, 150);
   assert.equal(pass.uncollectedUnits, 100);
   assert.equal(pass.untreatedDischargeUnits, 100);
+  assert.equal(pass.untreatedDischargeUnits, pass.uncollectedUnits, 'zone excess is reported only as uncollected');
   assert.equal(pass.dischargedUnits, 150);
   // Per-building collected apportions 300 over inflow 4 each: exactly 3 each.
   for (const b of buildings) assert.equal(pass.perBuilding[b.id]?.collectedUnits, 3);
@@ -398,6 +400,32 @@ test('wastewater zone excess beyond treatment plus queue discharges untreated', 
 });
 
 test('wastewater per-building apportionment is largest-remainder exact over inflow', () => {
+  // Independent derivation, from first principles in integer arithmetic:
+  // floor shares of `total` over the weights, then one leftover unit each
+  // to the largest remainders (ties by building id). Nothing here calls
+  // the production apportionment helper.
+  const largestRemainder = (weights: Readonly<Record<string, number>>, total: number): Record<string, number> => {
+    const ids = Object.keys(weights).sort();
+    const totalWeight = ids.reduce((sum, id) => sum + (weights[id] ?? 0), 0);
+    const expected: Record<string, number> = {};
+    const remainders: Array<{ id: string; remainder: number }> = [];
+    let assigned = 0;
+    for (const id of ids) {
+      const weight = weights[id] ?? 0;
+      const numerator = weight * total;
+      const floor = Math.floor(numerator / totalWeight);
+      expected[id] = floor;
+      assigned += floor;
+      remainders.push({ id, remainder: numerator - floor * totalWeight });
+    }
+    remainders.sort((left, right) => right.remainder - left.remainder || (left.id < right.id ? -1 : 1));
+    for (let i = 0; i < total - assigned; i++) {
+      const target = remainders[i]!;
+      expected[target.id] = (expected[target.id] ?? 0) + 1;
+    }
+    return expected;
+  };
+
   const { wastewater } = wastewaterFixture();
   const buildings = [
     building('a', 4, 4, 'residential'),
@@ -409,14 +437,16 @@ test('wastewater per-building apportionment is largest-remainder exact over infl
   assert.equal(pass.inflowUnits, 530);
   assert.equal(pass.collectedUnits, 300);
   assert.equal(pass.treatedUnits, 150);
-  // collected 300 by inflow weights: floors 28/79/192, leftover to c (rem 240).
-  assert.equal(pass.perBuilding['a']?.collectedUnits, 28);
-  assert.equal(pass.perBuilding['b']?.collectedUnits, 79);
-  assert.equal(pass.perBuilding['c']?.collectedUnits, 193);
-  // treated 150 by inflow weights: floors 14/39/96, leftover to b (rem 330).
-  assert.equal(pass.perBuilding['a']?.treatedUnits, 14);
-  assert.equal(pass.perBuilding['b']?.treatedUnits, 40);
-  assert.equal(pass.perBuilding['c']?.treatedUnits, 96);
+  const weights = { a: 50, b: 140, c: 340 };
+  const expectedCollected = largestRemainder(weights, pass.collectedUnits);
+  const expectedTreated = largestRemainder(weights, pass.treatedUnits);
+  assert.equal(Object.values(expectedCollected).reduce((sum, value) => sum + value, 0), 300);
+  assert.equal(Object.values(expectedTreated).reduce((sum, value) => sum + value, 0), 150);
+  for (const b of buildings) {
+    assert.equal(pass.perBuilding[b.id]?.inflowUnits, weights[b.id as keyof typeof weights]);
+    assert.equal(pass.perBuilding[b.id]?.collectedUnits, expectedCollected[b.id], `collected for ${b.id}`);
+    assert.equal(pass.perBuilding[b.id]?.treatedUnits, expectedTreated[b.id], `treated for ${b.id}`);
+  }
 });
 
 test('wastewater allocates zone collection treatment-first in facility id order', () => {
@@ -452,6 +482,36 @@ test('orphan wastewater facility freezes its queue and collects nothing', () => 
   assert.equal(pass.untreatedDischargeUnits, 160);
 });
 
+test('wastewater advance is atomic: a late throw leaves queues, lastPass and counter unchanged', () => {
+  const { wastewater } = wastewaterFixture();
+  const buildings = [building('r', 4, 4, 'residential')];
+  const baseline = wastewater.advance(10, buildings, fakeWaterPass({ r: 5 }, 10));
+  const snapshotBefore = wastewater.snapshot();
+  assert.equal(wastewater.diagnostics().passes, 1);
+
+  // Injected late throw: the building's id getter throws on the read during
+  // per-building assembly, after facility processing has computed new
+  // queues. With a single building, id reads before assembly are the sort
+  // (1), the seen loop (3), the info loop (2) and the zone entry (1); the
+  // assembly read is the 8th.
+  let idReads = 0;
+  const evil = new Proxy(building('r', 4, 4, 'residential'), {
+    get(target, property, receiver) {
+      if (property === 'id') {
+        idReads += 1;
+        if (idReads >= 8) throw new Error('injected late throw');
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  // Delivered 500 => inflow 400, which would queue 150 if the pass committed.
+  assert.throws(() => wastewater.advance(20, [evil], fakeWaterPass({ r: 500 }, 20)), /injected late throw/);
+  assert.deepEqual(wastewater.snapshot(), snapshotBefore, 'queues unchanged after a failed advance');
+  assert.equal(wastewater.lastPass(), baseline, 'lastPass unchanged after a failed advance');
+  assert.equal(wastewater.diagnostics().passes, 1, 'pass counter unchanged after a failed advance');
+  assert.equal(wastewater.diagnostics().lastPassTick, 10);
+});
+
 test('wastewater with no water pass yet has zero inflow', () => {
   const { wastewater } = wastewaterFixture();
   const buildings = [building('r', 4, 4, 'residential')];
@@ -460,6 +520,40 @@ test('wastewater with no water pass yet has zero inflow', () => {
   assert.equal(pass.treatedUnits, 0);
   assert.equal(pass.perBuilding['r']?.deliveredWaterUnits, 0);
   assert.equal(pass.perBuilding['r']?.inflowUnits, 0);
+});
+
+test('wastewater advance rejects a stale water pass and leaves state unchanged', () => {
+  const { wastewater } = wastewaterFixture();
+  const buildings = [building('r', 4, 4, 'residential')];
+  const snapshotBefore = wastewater.snapshot();
+  // Earlier pass tick, later pass tick, and fractional pass tick all throw.
+  assert.throws(() => wastewater.advance(20, buildings, fakeWaterPass({ r: 5 }, 10)), /stale water pass/);
+  assert.throws(() => wastewater.advance(20, buildings, fakeWaterPass({ r: 5 }, 30)), /stale water pass/);
+  const fractional = { ...fakeWaterPass({ r: 5 }, 20), tick: 20.5 } as unknown as WaterSupplyPass;
+  assert.throws(() => wastewater.advance(20, buildings, fractional), /safe integer/);
+  assert.deepEqual(wastewater.snapshot(), snapshotBefore);
+  assert.equal(wastewater.lastPass(), null);
+  assert.equal(wastewater.diagnostics().passes, 0);
+  // A matching pass tick is accepted.
+  const pass = wastewater.advance(20, buildings, fakeWaterPass({ r: 5 }, 20));
+  assert.equal(pass.tick, 20);
+  assert.equal(pass.inflowUnits, 4);
+});
+
+test('rolled-back core shape: wastewater advance with a null water pass runs with zero inflow', () => {
+  const core = buildDeficitCore(SimulationCore);
+  core.step(50);
+  // Checkpoint/hydration restore clears the water lastPass; simulate that
+  // shape directly: advanceWastewater must tolerate null (zero inflow),
+  // which is the documented rule beside the stale-pass throw.
+  core.waterSupply.restore(core.waterSupply.snapshot(), core.utilities.listFacilities());
+  assert.equal(core.waterSupply.lastPass(), null);
+  core.advanceWastewater(50);
+  const pass = core.wastewater.lastPass();
+  assert.ok(pass);
+  assert.equal(pass.tick, 50);
+  assert.equal(pass.inflowUnits, 0);
+  assert.equal(pass.treatedUnits, 0);
 });
 
 test('wastewater inflow follows real delivered water: unconnected building returns nothing', () => {
@@ -515,6 +609,40 @@ test('wastewater snapshot restore round-trips and rejects corrupt input atomical
   }
 });
 
+test('wastewater restore preserves V27 compatibility with reordered records and extra keys', () => {
+  const { wastewater, utilities } = wastewaterFixture(2);
+  const valid = wastewater.snapshot();
+  assert.equal(valid.facilities.length, 2);
+  const facilityRecords = valid.facilities as Array<{ facilityId: string; pendingUnits: number }>;
+  const first = facilityRecords[0]!;
+  const second = facilityRecords[1]!;
+
+  const legacyCompatible = {
+    facilities: [
+      { facilityId: second.facilityId, pendingUnits: 7, legacyExtra: 'accepted' },
+      { facilityId: first.facilityId, pendingUnits: 3 },
+    ],
+  };
+  wastewater.restore(legacyCompatible as never, utilities.listFacilities());
+  assert.deepEqual(wastewater.snapshot().facilities, [
+    { facilityId: first.facilityId, pendingUnits: 3 },
+    { facilityId: second.facilityId, pendingUnits: 7 },
+  ]);
+
+  const missingKey = {
+    facilities: [
+      { facilityId: first.facilityId },
+      { facilityId: second.facilityId, pendingUnits: 0 },
+    ],
+  };
+  const beforeMissing = wastewater.snapshot();
+  assert.throws(() => wastewater.restore(missingKey as never, utilities.listFacilities()), /pending/);
+  assert.deepEqual(wastewater.snapshot(), beforeMissing);
+
+  wastewater.restore(valid, utilities.listFacilities());
+  assert.deepEqual(wastewater.snapshot(), valid);
+});
+
 test('wastewater snapshot and facilityView are pure reads: no seeding or pruning on read paths', () => {
   const { wastewater, utilities } = wastewaterFixture();
   const buildings = Array.from({ length: 40 }, (_, i) => building(`b${i}`, 2 + (i % 36), 4, 'residential'));
@@ -534,14 +662,13 @@ test('wastewater snapshot and facilityView are pure reads: no seeding or pruning
 test('wastewater component index caches by revision and rebuilds once after road change', () => {
   const { wastewater, roads, treasury } = wastewaterFixture();
   const buildings = [building('r', 4, 4, 'residential')];
-  const pass = fakeWaterPass({ r: 5 });
-  wastewater.advance(10, buildings, pass);
-  wastewater.advance(20, buildings, pass);
+  wastewater.advance(10, buildings, fakeWaterPass({ r: 5 }, 10));
+  wastewater.advance(20, buildings, fakeWaterPass({ r: 5 }, 20));
   assert.equal(wastewater.diagnostics().componentIndexBuilds, 1);
   assert.equal(wastewater.diagnostics().passes, 2);
   assert.equal(wastewater.diagnostics().lastPassTick, 20);
   assert.equal(roads.placePath([{ x: 38, y: 5 }], 'local', treasury).ok, true);
-  wastewater.advance(30, buildings, pass);
+  wastewater.advance(30, buildings, fakeWaterPass({ r: 5 }, 30));
   assert.equal(wastewater.diagnostics().componentIndexBuilds, 2);
   wastewater.snapshot();
   assert.equal(wastewater.diagnostics().componentIndexBuilds, 2);
@@ -552,7 +679,7 @@ type MutableWastewaterPass = {
   perBuilding: Record<string, { deliveredWaterUnits: number; inflowUnits: number; collectedUnits: number; treatedUnits: number }>;
   facilities: Array<{
     facilityId: string; collectedUnits: number; treatedUnits: number; dischargedUnits: number;
-    untreatedOverflowUnits: number; pendingUnits: number;
+    pendingUnits: number;
     zoneInflowUnits: number; zoneCollectedUnits: number; zoneTreatedUnits: number;
   }>;
   inflowUnits: number; collectedUnits: number; treatedUnits: number; dischargedUnits: number;
@@ -600,7 +727,7 @@ test('validateWastewater throws on every corrupt shape', () => {
     { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, pendingUnits: 3 }; }) },
     { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, dischargedUnits: 1 }; }) },
     { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, treatedUnits: 151, dischargedUnits: 151 }; f.treatedUnits = 151; f.dischargedUnits = 151; }) },
-    { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, untreatedOverflowUnits: 5 }; }) },
+    { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, collectedUnits: f.facilities[0]!.collectedUnits - 1 }; }) },
   ];
   for (const input of corruptInputs) assert.throws(() => validateWastewater(input));
 });

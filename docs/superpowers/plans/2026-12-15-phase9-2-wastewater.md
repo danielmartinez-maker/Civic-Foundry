@@ -110,8 +110,10 @@ and pure read paths that never seed/prune on read).
   total when a queue drains.
 - **D6 — Discharge/reuse boundary (Q10):** all treated effluent is
   **discharged** in 9.2 (`dischargedUnits === treatedUnits`); reuse share is
-  0 and deferred. Untreated discharge (zone excess plus any facility
-  overflow) is a reported pass output for Phase 10 only — it has **no**
+  0 and deferred. Untreated discharge is exactly the zone excess reported
+  as `uncollectedUnits` (facility-level overflow cannot occur by the D5
+  acceptance cap, so there is no overflow term) and is a reported pass
+  output for Phase 10 only — it has **no**
   effect on population, health, development gates or any ratio in 9.2.
 - **D7 — Cadence:** every 10 ticks as kernel system `wastewater` after
   `water-supply` (and transitively after `legacy-v7-city`); invariant
@@ -124,6 +126,18 @@ and pure read paths that never seed/prune on read).
   only from 9.1 delivered volumes), tariffs (Q8), regional boundary flows
   (Q14), stormwater/power/telecom (9.3–9.5).
 
+**Known limitation — zone choice (recorded in review of PR #236):** a
+building adjacent to two road components joins the component with the
+largest *total* treatment capacity, even if that zone's facilities have no
+free treatment or queue space this pass while the neighbouring zone's sit
+idle. Assignment is by capacity, never re-evaluated against free space, and
+there is no spillover re-assignment: inflow assigned to a saturated zone
+discharges untreated instead of travelling to the idle zone. This mirrors
+9.1's assignment by production capacity (the same zone a building's water
+came from need not be the zone with free wastewater capacity) and is
+accepted for 9.2; a free-space-aware assignment would be a later,
+separately-decided behaviour change.
+
 ## Design: owned state and the pass
 
 ```ts
@@ -135,7 +149,6 @@ export type WastewaterFacilityPassRow = Readonly<{
   collectedUnits: number;
   treatedUnits: number;
   dischargedUnits: number;        // == treatedUnits in 9.2 (D6)
-  untreatedOverflowUnits: number; // facility-level excess over the queue cap (0 by D5 construction)
   pendingUnits: number;           // queue after the pass
   zoneInflowUnits: number;
   zoneCollectedUnits: number;
@@ -153,7 +166,7 @@ export type WastewaterPass = Readonly<{
   collectedUnits: number;
   treatedUnits: number;
   dischargedUnits: number;
-  untreatedDischargeUnits: number; // (inflow - collected) + facility overflow
+  untreatedDischargeUnits: number; // == uncollectedUnits in 9.2 (zone excess only; no facility overflow term)
   uncollectedUnits: number;        // inflow - collected
   pendingUnits: number;            // sum of queue levels after the pass
 }>;
@@ -184,9 +197,10 @@ export const WASTEWATER_RULES = Object.freeze({
    facility `available = pendingBefore + collected`,
    `treated = min(treatmentCapacity, available)`,
    `pendingAfter = min(queueCapacity, available - treated)`,
-   `overflow = available - treated - pendingAfter`,
-   `discharged = treated`. Conservation per facility:
-   `pendingBefore + collected = treated + pendingAfter + overflow`.
+   `discharged = treated` (the D5 acceptance cap means `available - treated`
+   never exceeds the queue cap, so there is no facility overflow term).
+   Conservation per facility:
+   `pendingBefore + collected = treated + pendingAfter`.
 5. Apportion zone `collected`/`treated` to buildings by largest remainder
    over inflow. Zone excess (`zoneInflow - zoneCollected`) is untreated
    discharge. Totals conservation:
