@@ -73,7 +73,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | CIV-01 | AVAILABLE | - | - | - | - | Civic workers integrated into employment; school enrollment and graduation | - |
 | CIV-02 | AVAILABLE | - | - | - | - | service districts; procurement and asset replacement | - |
 | CIV-03 | AVAILABLE | - | - | - | - | fire prevention; mutual aid | - |
-| CIV-04 | AVAILABLE | - | - | - | - | ambulance triage; recycling markets | - |
+| CIV-04 | CLAIMED | 15424 | Zonko | 2026-12-16T20:08:05.258Z | feature/civ-04-15424-ambulance-queue-aging | Bounded ambulance triage: deterministic wait-time escalation from existing medical job severity and creation tick, shared queue explanation in healthcare inspector, no new job fields or save version. Preserve legacy FIFO mode and nonmedical priorities, routing and vehicle conservation. Own src/simulation/services/ServiceDispatchSystem.ts, src/ui/Inspector.ts (healthcare branch), tests/service-dispatch.test.ts, tests/service-presentation.test.ts, dedicated docs and this row; recycling out of scope. | - |
 | CIV-05 | AVAILABLE | - | - | - | - | hazardous waste; landfill closure and remediation | - |
 | MOB-01 | AVAILABLE | - | - | - | - | Taxi and ride-hailing; trolleybus | - |
 | MOB-02 | AVAILABLE | - | - | - | - | trams; metro | - |
