@@ -5,7 +5,7 @@ import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { CurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
 import { BUILDING_DEFINITIONS, BUILDING_DEFINITION_BY_ID } from '../data/buildings.ts';
-import { WATER_SUPPLY_RULES } from '../data/utilities.ts';
+import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from '../data/utilities.ts';
 import { SERVICE_DEFINITIONS } from '../data/services.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geometry.ts';
 import { ParcelInspector } from './ParcelInspector.ts';
@@ -527,6 +527,21 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
           );
         } else {
           lines.push(`Water flows: pending next pass`);
+        }
+      }
+      // 9.2: wastewater read-only lines. The pending line is a pure
+      // derivation (empty queue for a facility no pass has synced yet);
+      // flow lines describe the last pass only, mirroring the water lines
+      // above, so reads never create queue records.
+      const wastewater = core.wastewaterFacilityAt(x, y);
+      if (wastewater) {
+        lines.push(`Wastewater pending: ${wastewater.pendingUnits} / ${WASTEWATER_RULES.queueCapacityPerFacility} units`);
+        const passRow = core.wastewater.lastPass()?.facilities.some((row) => row.facilityId === facility.id);
+        if (passRow) {
+          lines.push(
+            `Wastewater collected: ${wastewater.collectedUnits} units · Treated: ${wastewater.treatedUnits} units · Discharged: ${wastewater.dischargedUnits} units`,
+            `Zone wastewater inflow: ${wastewater.zoneInflowUnits} units · Zone treated: ${wastewater.zoneTreatedUnits} units`,
+          );
         }
       }
     }

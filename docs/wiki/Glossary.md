@@ -84,6 +84,10 @@
 
 **Water supply** — the Phase 9.1 live-core integer water pass owned by `WaterSupplySystem`: each water facility produces its catalogue capacity per 10-tick pass into bounded storage (150 units), road-component zones deliver pro-rata by largest-remainder integer apportionment conserving exactly (excess over capacity spills), and per-building ratios ride `utilitySnapshot` as derived floats. The frozen V7 oracle keeps the legacy lumped model.
 
+**Save V27** — persistence envelope (`saveVersion: 27`, `gameVersion: 0.27.0-wastewater`): Save V26 plus the top-level `wastewater` field with each placed water facility's pending-queue level (always emitted, empty when none is placed); older saves migrate with every queue empty and continue unchanged on a surplus city.
+
+**Wastewater** — the Phase 9.2 live-core integer wastewater pass owned by `WastewaterSystem`: 80% of delivered water (`floor(delivered × 4/5)` per building) returns as inflow, is collected treatment-first into each water facility's bounded pending queue (150 units), treated at catalogue capacity and discharged, conserving exactly; inflow no facility can accept discharges untreated. Untreated discharge is a Phase 10 input only and changes no ratio in 9.2.
+
 **Curb regulation** — the rule governing a street segment's curb spaces (free, metered, permit, no parking, time-limited or loading), owned by `ParkingAuthoritySystem`. By default it is derived per building (retail and non-low commercial metered, high residential permit-priced, industrial time-limited, other residential/commercial free); a player override replaces it for the spaces on that one segment only, priced through the existing metered/permit table, and clearing the override restores the derived regulation.
 
 **Signal timing** — a junction's cycle length, its four phase durations (horizontal/vertical through and left) and its phase offset, all in integer ticks and owned by `IntersectionControlSystem`. The default timing (80 ticks, splits 30/10/30/10, offset 0) reproduces the original fixed cycle; the current phase is derived from the tick and the effective timing, never stored.

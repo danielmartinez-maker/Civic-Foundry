@@ -86,8 +86,8 @@ import {
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
-import { WaterSupplySystem, validateWaterSupply, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
-import { WATER_SUPPLY_RULES } from "../../data/utilities.ts";
+import { WastewaterSystem, WaterSupplySystem, validateWastewater, validateWaterSupply, type WastewaterFacilityPassRow, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
+import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from "../../data/utilities.ts";
 import {
   CivicInstitutionSystem,
   CIVIC_SHIFT_TICKS,
@@ -302,6 +302,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly households = new HouseholdRegistry();
   /** 9.1: per-facility water storage and the conserved integer supply pass (live core only). */
   readonly waterSupply: WaterSupplySystem;
+  /** 9.2: per-facility wastewater pending queues and the conserved integer collection/treatment pass (live core only). */
+  readonly wastewater: WastewaterSystem;
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -377,6 +379,7 @@ export class SimulationCore extends LegacySimulationCore {
     );
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
     this.waterSupply = new WaterSupplySystem(this.roads, this.utilities);
+    this.wastewater = new WastewaterSystem(this.roads, this.utilities);
     this.civicInstitutions = new CivicInstitutionSystem(this.services);
     this.services.setOperationsModel(this.civicInstitutions);
     this.serviceDispatch.setTriage(true);
@@ -558,6 +561,19 @@ export class SimulationCore extends LegacySimulationCore {
           facilities: this.utilities.listFacilities(),
           snapshot: this.waterSupply.snapshot(),
           lastPass: this.waterSupply.lastPass(),
+        });
+      },
+    });
+    this.kernel.invariants.register({
+      id: "wastewater-consistent",
+      cadence: { every: WASTEWATER_RULES.passIntervalTicks },
+      check: () => {
+        // Pure derivation as above: one record per placed facility, empty
+        // for facilities no pass has synced yet; it never writes state.
+        validateWastewater({
+          facilities: this.utilities.listFacilities(),
+          snapshot: this.wastewater.snapshot(),
+          lastPass: this.wastewater.lastPass(),
         });
       },
     });
@@ -1412,6 +1428,23 @@ export class SimulationCore extends LegacySimulationCore {
     const facility = this.utilities.listFacilities().find((candidate) => candidate.x === x && candidate.y === y);
     if (!facility || facility.type !== "water") return null;
     return this.waterSupply.facilityView(facility.id);
+  }
+
+  /**
+   * 9.2: run the conserved integer wastewater pass over the freshest water
+   * pass. Runs after `water-supply` in the same tick. Writes nothing into
+   * `utilitySnapshot`: in 9.2 wastewater has no legacy consumer, and
+   * untreated discharge is a reported Phase 10 input only.
+   */
+  advanceWastewater(tick: number): void {
+    this.wastewater.advance(tick, this.buildings.occupied(), this.waterSupply.lastPass());
+  }
+
+  /** 9.2: read-only wastewater state for the facility at a cell, or null when none. */
+  wastewaterFacilityAt(x: number, y: number): WastewaterFacilityPassRow | null {
+    const facility = this.utilities.listFacilities().find((candidate) => candidate.x === x && candidate.y === y);
+    if (!facility || facility.type !== "water") return null;
+    return this.wastewater.facilityView(facility.id);
   }
 
   /** 8.1: households follow the residents the housing system has placed. */

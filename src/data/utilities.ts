@@ -12,6 +12,13 @@ export const WATER_SUPPLY_RULES = Object.freeze({
   storageCapacityPerFacility: 150,
 });
 
+export const WASTEWATER_RULES = Object.freeze({
+  passIntervalTicks: 10,
+  returnNumerator: 4,
+  returnDenominator: 5,
+  queueCapacityPerFacility: 150,
+});
+
 export const UTILITY_DEFINITIONS: Readonly<Record<UtilityFacilityType, UtilityDefinition>> = Object.freeze({
   power: Object.freeze({ id: 'power', constructionCost: 18_000, operatingCost: 260, capacity: 180 }),
   water: Object.freeze({ id: 'water', constructionCost: 12_000, operatingCost: 170, capacity: 150 }),
