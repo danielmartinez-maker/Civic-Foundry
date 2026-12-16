@@ -74,6 +74,7 @@ Known gaps:
 
 - Traveler utility and active modes (5R.1, 5R.2): each trip is split into weighted segments by the income bands housed at its origin, by car access (55%, 85% and 95% car ownership for lower, middle and upper incomes) and into a 6% reduced-mobility share. Lower incomes weigh fares, fuel and parking four times as heavily as upper incomes. Each segment picks the cheapest of car, transit, walking (up to 12 cells, or 4 with reduced mobility) and cycling (up to 40 cells, not with reduced mobility). Reduced-mobility riders weigh waits, crowding, transfers and access walks more heavily.
 - Passenger queues (5R.5): a full vehicle leaves riders on the platform, and each line counts them. Their weight stays in the queue until a later vehicle boards them.
+- Integrity (audit follow-ups): the live core registers a `transit-consistent` kernel invariant over fleet, queue, vehicle, operations and fare state, and the transaction-checkpoint tests force a mid-tick failure with a live fleet (units running, queues non-empty, fares accruing) and require byte-identical rollback. Neither changed the save format.
 - Operations board (presentation only): the Transit dock shows each line's fleet (in service, ready, maintenance, condition), dispatched/missed/failed runs, on-time share, bunching, boardings, fare-versus-cost net, busiest waiting stops and a plain-language health hint, with a network net and worst-line summary. It reads authoritative snapshots through non-creating peek getters and never mutates state.
 
 Still to come: taxi, trolleybus, tram and rail service variants, ferries, and step-free station attributes.
@@ -89,6 +90,8 @@ Still to come: taxi, trolleybus, tram and rail service variants, ferries, and st
 
 - Entrepreneurship (6R.5): founders weigh the market gap and the fit of idle local skills, and enter the sector their workers fit best. Profitable, fully staffed firms pay to expand, and half-empty firms contract, within half to twice their base capacity.
 - Supplier choice (6R.6): buyers pick the supplier with the lowest delivered price: seller price or import price, plus congested transport and a stock-risk premium.
+
+<- Acceptance-audit fixes (F1/F3/F4): idle-by-skill counts workers in their own tier, so substitution hires reduce the right supply tier and idle never goes negative; firm-account restore is atomic and rejects negative cash and missing accounts; every firm closure path winds the account up. No save-version change — stricter hydration only rejects states settlement can never produce.
 
 All six 6R slices are in place and awaiting the phase acceptance review. Evidence audit: [Phase 6R Acceptance Audit](../superpowers/specs/2026-12-15-6r-acceptance-audit.md).
 

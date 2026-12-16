@@ -41,6 +41,23 @@ export function hydrateCoreV5(input: unknown): SimulationCore {
   validateMobilityReferences(core, transit.mobility);
   core.mobility.restoreState(transit.mobility);
   core.mobilitySnapshot = core.mobility.snapshot();
+  // The V5 envelope predates fleet authority, but the restored core is a live
+  // core: bind its in-flight vehicles to contract units exactly as the V12
+  // migration does, so the restored core satisfies the same fleet invariants
+  // (and a later chained migration finds every vehicle already bound). The V5
+  // envelope itself is unchanged and carries no fleet state. Fleet limits are
+  // peeked from the restored snapshot rather than operations.fleetLimit(),
+  // which would create ledger entries for lines that have none yet.
+  const restoredFleetLimits = new Map(
+    core.mobility.operations
+      .snapshotState()
+      .lines.map((line) => [line.lineId, line.fleetLimit] as const),
+  );
+  core.transitFleet.adoptLegacyFleet(
+    core.transit.listLines(),
+    (lineId) => restoredFleetLimits.get(lineId) ?? 2,
+    core.mobility.vehicles.listVehicles(),
+  );
 
   const loads: Record<string, number> = { ...core.serviceVehicles.edgeLoads() };
   for (const [edgeId, load] of Object.entries(core.mobility.vehicles.edgeLoads())) loads[edgeId] = (loads[edgeId] ?? 0) + load;

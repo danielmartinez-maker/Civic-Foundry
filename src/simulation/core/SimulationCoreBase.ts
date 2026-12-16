@@ -94,7 +94,11 @@ import type {
   TravelerSegment,
 } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
-import { TransitFleetSystem } from "../transit/TransitOperationsSystem.ts";
+import {
+  TRANSIT_INVARIANT_INTERVAL_TICKS,
+  TransitFleetSystem,
+  validateTransitConsistency,
+} from "../transit/TransitOperationsSystem.ts";
 import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem } from "../economy/EconomyScheduler.ts";
 import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSystem.ts";
 
@@ -493,6 +497,21 @@ export class SimulationCore extends LegacySimulationCore {
             })),
         });
       },
+    });
+    this.kernel.invariants.register({
+      id: "transit-consistent",
+      cadence: { every: TRANSIT_INVARIANT_INTERVAL_TICKS },
+      check: () =>
+        validateTransitConsistency({
+          network: this.transit.snapshot(),
+          fleet: this.transitFleet.snapshot(),
+          operations: this.mobility.operations.snapshotState(),
+          vehicles: this.mobility.vehicles.snapshotState(),
+          passengers: this.mobility.passengers.snapshot(),
+          fareBaselines: this.mobility.operations.fareBaselinesSnapshot(),
+          passengerBaselines:
+            this.mobility.operations.passengerBaselinesSnapshot(),
+        }),
     });
     this.kernel.invariants.register({
       id: "water-supply-consistent",
