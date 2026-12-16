@@ -130,8 +130,8 @@ def main() -> None:
           };
         }
         """)
-        assert save_reload["saveVersion"] == 24
-        assert save_reload["gameVersion"] == "0.24.0-signal-timing"
+        assert save_reload["saveVersion"] == 25
+        assert save_reload["gameVersion"] == "0.25.0-curb-regulation"
         assert save_reload["before"] == save_reload["after"]
 
         browser.close()
