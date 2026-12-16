@@ -104,6 +104,19 @@ test('nearest occupied building lookup has no radius limit', () => {
   assert.equal(nearestOccupiedBuildingAt([vacantNear, far], 0, 0)?.id, 'a-far');
 });
 
+test('nearest occupied building breaks ties by code-unit building id, not locale order', () => {
+  // Equidistant buildings: the smaller id wins regardless of input order.
+  const east = building('a1', 5, 0);
+  const west = building('b1', -5, 0);
+  assert.equal(nearestOccupiedBuildingAt([west, east], 0, 0)?.id, 'a1');
+  assert.equal(nearestOccupiedBuildingAt([east, west], 0, 0)?.id, 'a1');
+  // Code-unit order puts 'B' (66) before 'a' (97); localeCompare puts 'a' first.
+  const lower = building('a-building', 5, 0);
+  const upper = building('B-building', -5, 0);
+  assert.equal(nearestOccupiedBuildingAt([lower, upper], 0, 0)?.id, 'B-building');
+  assert.equal(nearestOccupiedBuildingAt([upper, lower], 0, 0)?.id, 'B-building');
+});
+
 test('one-ambulance clinic leaves excess medical incidents waiting', () => {
   const terrainCells: TerrainCell[] = Array.from({ length: 20 * 12 }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
   const terrain = new TerrainGrid(20, 12, terrainCells);

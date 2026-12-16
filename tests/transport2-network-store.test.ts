@@ -1412,6 +1412,16 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const job = core.serviceDispatch.getJob(found.jobId);
     assert.ok(job, "the crash incident carries a dispatch job");
     assert.deepEqual(job.roadwayTarget, incident.roadwayTarget);
+    assert.equal(
+      core.incidents.listIncidents().filter((candidate) => candidate.roadwayTarget?.crashId === found.crashId).length,
+      1,
+      "exactly one service incident targets the far crash",
+    );
+    assert.equal(
+      core.serviceDispatch.listJobs().filter((candidate) => candidate.roadwayTarget?.crashId === found.crashId).length,
+      1,
+      "exactly one dispatch job targets the far crash",
+    );
     const carrier = core.buildings.getById(found.targetBuildingId);
     assert.ok(carrier, "the incident is anchored to an occupied building record");
     assert.ok(
@@ -1428,6 +1438,46 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       serializeCore(restored),
       serializeCore(core),
       "save -> load -> continue matches the unsaved run",
+    );
+  });
+
+  test("3R.7 live core records an unanswered outcome when a crash generates with no occupied building anywhere", () => {
+    const core = farCrashCity();
+    // Seed 33 generates the anchor-(30,6) police crash at tick 2095 from
+    // vehicles already en route; clearing every building the tick before
+    // leaves the generation untouched but no occupied carrier building.
+    core.step(2094);
+    assert.equal(core.buildings.occupied().length, 8);
+    const unansweredBefore = core.incidents
+      .snapshotOutcomes()
+      .filter((outcome) => outcome.kind === "police" && !outcome.success && outcome.responseTicks === 1).length;
+    core.buildings.restore([]);
+    core.rebuildCadastreFromLegacyState();
+    assert.equal(core.buildings.occupied().length, 0);
+    core.step(1);
+    assert.equal(core.clock.tick, 2095);
+    const crash = core.transportation3R.incidents
+      .active()
+      .find((incident) => incident.id === "crash:2095:s:legacy:29,6>30,6:minor");
+    assert.ok(crash, "the seeded crash still generates at tick 2095 with no occupied buildings");
+    assert.equal(crash.requiredResponse, "police");
+    assert.equal(
+      core.incidents.listIncidents().some((incident) => incident.roadwayTarget?.crashId === crash.id),
+      false,
+      "no incident can be anchored without an occupied building",
+    );
+    assert.equal(
+      core.serviceDispatch.listJobs().some((job) => job.roadwayTarget?.crashId === crash.id),
+      false,
+      "no dispatch job targets the unanswerable crash",
+    );
+    const unansweredAfter = core.incidents
+      .snapshotOutcomes()
+      .filter((outcome) => outcome.kind === "police" && !outcome.success && outcome.responseTicks === 1);
+    assert.equal(
+      unansweredAfter.length,
+      unansweredBefore + 1,
+      "the crash is recorded exactly once as an unanswered (failed) police outcome, never silently dropped",
     );
   });
 
