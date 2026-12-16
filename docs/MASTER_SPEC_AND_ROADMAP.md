@@ -257,7 +257,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | UX-03 | AVAILABLE | - | - | - | - | planning tools; keyboard shortcuts | - |
 | UX-04 | AVAILABLE | - | - | - | - | search; notifications | - |
 | UX-05 | AVAILABLE | - | - | - | - | accessible contrast and patterns; scaling | - |
-| UX-06 | IN_PROGRESS | 52730 | ChatGPT-GPT-6 | 2026-12-16T16:19:26.107Z | feature/ux-06-52730-accessible-motion-tooltips | UI reduced-motion and accessible tooltips; src/app/GameApp.ts, src/styles.css, src/ui/Inspector.ts, existing UI/desktop tests, docs/TESTING.md; no simulation/save changes | - |
+| UX-06 | REVIEW | 52730 | ChatGPT-GPT-6 | 2026-12-16T17:13:08.024Z | feature/ux-06-52730-accessible-motion-tooltips | src/app/GameApp.ts; src/styles.css; tests/desktop_gpu_runtime.test.ts; tests/smoke/phase6_smoke.py; docs/TESTING.md; presentation-only, no save version | PR #249; https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/49855160886 success (verify:fast 1217 passed, 0 failed, 1 skipped; production build, browser/visual smokes, native MSVC/Clang); RED 5 passed/2 expected failures; GREEN focused 7 passed/0 failed |
 | UX-07 | AVAILABLE | - | - | - | - | tutorials; localization-ready layouts | - |
 | GAM-01 | AVAILABLE | - | - | - | - | Sandbox, campaign, historical scenarios, challenges, mayoral terms, achievement conditions, difficulty presets, onboarding, objective feedback, failure/recovery, save slots, scenario progression | - |
 | PRF-01 | AVAILABLE | - | - | - | - | Benchmark fixtures; CPU/GPU profiling | - |
