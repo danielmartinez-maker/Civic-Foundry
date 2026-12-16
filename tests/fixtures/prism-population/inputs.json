@@ -1,0 +1,172 @@
+{
+  "initial": {
+    "aggregate": { "population": 10 },
+    "households": {
+      "cohorts": [
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "couple",
+          "households": 0.7964601769911505,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "family",
+          "households": 1.2389380530973453,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "senior_couple",
+          "households": 0.5309734513274337,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "senior_single",
+          "households": 0.3539823008849558,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "single",
+          "households": 0.7079646017699116,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "single_parent",
+          "households": 0.3539823008849558,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "young_single",
+          "households": 0.44247787610619477,
+          "savings": 2600000,
+          "debt": 0
+        }
+      ],
+      "formedHouseholds": 4.424778761061948,
+      "lastSettledTick": -1
+    },
+    "lifeCycle": {
+      "carriedBirths": 0,
+      "carriedDeaths": 0,
+      "totals": {
+        "births": 0,
+        "deaths": 0,
+        "graduations": 0,
+        "cameOfAge": 0,
+        "retirements": 0,
+        "leftHome": 0
+      },
+      "lastMonthTick": -1
+    }
+  },
+  "afterLifeCycle": {
+    "aggregate": { "population": 10 },
+    "households": {
+      "cohorts": [
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "couple",
+          "households": 0.8005367092756474,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "family",
+          "households": 1.2332022287774502,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "senior_couple",
+          "households": 0.532632743362832,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "senior_single",
+          "households": 0.3554682012923164,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "single",
+          "households": 0.7133851020742614,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "single_parent",
+          "households": 0.35234349393641434,
+          "savings": 2600000,
+          "debt": 0
+        },
+        {
+          "buildingId": "building:lot:1,1",
+          "band": "middle",
+          "tenure": "renter",
+          "type": "young_single",
+          "households": 0.4511401414056282,
+          "savings": 2539789,
+          "debt": 0
+        }
+      ],
+      "formedHouseholds": 4.424778761061948,
+      "lastSettledTick": -1
+    },
+    "lifeCycle": {
+      "carriedBirths": 0.011946902654867256,
+      "carriedDeaths": 0.00471976401179941,
+      "totals": {
+        "births": 0,
+        "deaths": 0,
+        "graduations": 0.0032264011799410033,
+        "cameOfAge": 0.005267593763168985,
+        "retirements": 0.004804484478157045,
+        "leftHome": 0.013929859062602426
+      },
+      "lastMonthTick": 50
+    }
+  }
+}

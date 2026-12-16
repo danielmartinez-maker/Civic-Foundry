@@ -1,4 +1,4 @@
-import { HydrologyModel } from '../hydrology/HydrologyModel.ts';
+import type { HydrologyModel } from '../hydrology/HydrologyModel.ts';
 import { TerrainField } from './TerrainField.ts';
 import { TerrainGrid, type TerrainCell } from './TerrainGrid.ts';
 import type { LegacyTerrainSnapshot } from '../foundation/WorldFoundationTypes.ts';

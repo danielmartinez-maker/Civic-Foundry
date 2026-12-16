@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { serializeCoreV9 } from '../src/save/saveV9.ts';
-import { serializeCore } from '../src/save/save.ts';
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 
 function flatTerrain(width = 20, height = 12): TerrainGrid {
@@ -110,4 +110,69 @@ test('a failed tick rolls back Transportation 3R and civic institution state wit
   assert.deepEqual(after.transportation3R, before.transportation3R);
   assert.deepEqual(after, before);
   assert.equal(core.civicInstitutions.snapshot().lastShiftTick, 1, 'the tick-26 shift did not survive the rollback');
+});
+
+function populatedCoreJustBeforeLifeCycleCadence(): SimulationCore {
+  const core = servicedVacantCore();
+  for (let ticks = 0; ticks < 600 && core.households.people() === 0; ticks += 20) core.step(20);
+  assert.ok(core.households.people() > 0, 'expected the serviced city to gain residents');
+  while ((core.clock.tick + 1) % 50 !== 0) core.step(1);
+  return core;
+}
+
+test('a failed cadence-50 tick rolls back populated household, life-cycle, and population state', () => {
+  const core = populatedCoreJustBeforeLifeCycleCadence();
+  const twin = populatedCoreJustBeforeLifeCycleCadence();
+  assert.deepEqual(serializeCore(twin), serializeCore(core), 'twins start identical');
+  const cadenceTick = core.clock.tick + 1;
+  assert.equal(cadenceTick % 50, 0);
+  const beforeHouseholds = core.households.snapshot();
+  const beforeLifeCycle = core.households.lifeCycleSnapshot();
+  const beforePopulation = core.population.population;
+  const beforeTick = core.clock.tick;
+  const before = serializeCore(core);
+  assert.ok(beforeHouseholds.cohorts.length > 0, 'households are populated before the cadence tick');
+  assert.ok(beforeHouseholds.lastSettledTick < cadenceTick, 'household finance has not run for the cadence tick yet');
+  assert.ok(beforeLifeCycle.lastMonthTick < cadenceTick, 'the life cycle has not run for the cadence tick yet');
+
+  // Fail inside households.life-cycle, the last cadence-50 system: household finance has
+  // settled and lifeCycleMonth has already shifted the populated cohorts when the failure
+  // is thrown, so the rollback assertions below cannot pass vacuously. (Failing earlier,
+  // e.g. in incidents.advance inside the legacy tick, would leave the household systems
+  // of this tick unrun.) The at-failure captures start at the before-state, so a wrapper
+  // that never runs fails the assertions instead of passing silently.
+  let householdsAtFailure = beforeHouseholds;
+  let lifeCycleAtFailure = beforeLifeCycle;
+  let populationAtFailure = beforePopulation;
+  const originalLifeCycleMonth = core.households.lifeCycleMonth.bind(core.households);
+  core.households.lifeCycleMonth = (tick, room) => {
+    if (room === undefined) originalLifeCycleMonth(tick);
+    else originalLifeCycleMonth(tick, room);
+    householdsAtFailure = core.households.snapshot();
+    lifeCycleAtFailure = core.households.lifeCycleSnapshot();
+    populationAtFailure = core.population.population;
+    throw new Error('forced cadence-50 life-cycle failure');
+  };
+  assert.throws(() => core.step(1), /forced cadence-50 life-cycle failure/);
+  core.households.lifeCycleMonth = originalLifeCycleMonth;
+
+  assert.equal(householdsAtFailure.lastSettledTick, cadenceTick, 'household finance ran before the failure');
+  assert.equal(lifeCycleAtFailure.lastMonthTick, cadenceTick, 'the life cycle ran before the failure');
+  assert.notDeepEqual(householdsAtFailure, beforeHouseholds, 'populated cohorts changed before the failure');
+  assert.notDeepEqual(lifeCycleAtFailure, beforeLifeCycle, 'life-cycle state changed before the failure');
+  assert.notEqual(populationAtFailure, beforePopulation, 'the aggregate population changed before the failure');
+
+  assert.equal(core.clock.tick, beforeTick);
+  assert.deepEqual(core.households.snapshot(), beforeHouseholds, 'populated household registry is rolled back');
+  assert.deepEqual(core.households.lifeCycleSnapshot(), beforeLifeCycle, 'life-cycle snapshots are rolled back');
+  assert.equal(core.population.population, beforePopulation, 'aggregate population is rolled back');
+  assert.deepEqual(serializeCore(core), before);
+
+  // The kernel is fail-stop after a rollback, so the next successful tick runs on a core
+  // hydrated from the rolled-back state; it must match the uninterrupted twin exactly.
+  twin.step(1);
+  const continued = hydrateCore(structuredClone(serializeCore(core)));
+  continued.step(1);
+  assert.equal(continued.clock.tick, cadenceTick);
+  assert.deepEqual(serializeCore(continued), serializeCore(twin), 'the tick after rollback matches the uninterrupted twin');
 });

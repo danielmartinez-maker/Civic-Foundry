@@ -34,7 +34,7 @@ export class GarbageSystem {
     for (const building of occupied) {
       const component = components.adjacentComponent(building.x, building.y);
       if (component === undefined) continue;
-      let capacity = capacityByComponent.get(component) ?? 0;
+      const capacity = capacityByComponent.get(component) ?? 0;
       if (capacity <= 0) continue;
       const backlog = this.backlogByBuilding.get(building.id) ?? 0;
       const amount = Math.min(backlog, capacity);

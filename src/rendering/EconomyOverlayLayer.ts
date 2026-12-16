@@ -10,7 +10,7 @@ export function mapEconomyOverlay(core:SimulationCore,mode:EconomyOverlayMode):E
   const cells:EconomyOverlayCell[]=[];
   for(const firm of core.economyDomain.firms.list().filter(f=>f.status!=='closed')){
     const building=core.buildings.getById(firm.buildingId);if(!building)continue;const inventories=core.economyDomain.getFirmInventories(firm.id);
-    let value=0,label='';
+    let value:number,label:string;
     if(mode==='firm-health'){value=clamp01(firm.cashHealth);label=`${Math.round(value*100)}% health`;}
     else if(mode==='jobs'){value=firm.jobCapacity<=0?0:clamp01(firm.filledJobs/firm.jobCapacity);label=`${firm.filledJobs}/${firm.jobCapacity} jobs`;}
     else if(mode==='production'){const inv=firm.zone==='industrial'?inventories.manufactured_goods:inventories.consumer_goods;value=inv.storageCapacity<=0?0:clamp01(inv.onHand/inv.storageCapacity);label=`${inv.onHand.toFixed(1)} stock`;}

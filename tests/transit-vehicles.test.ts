@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
-import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
+import { TransportationGraph, type TransportationEdge } from '../src/simulation/traffic/TransportationGraph.ts';
 import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.ts';
 import { TrafficSystem } from '../src/simulation/traffic/TrafficSystem.ts';
 import { TransitNetworkSystem } from '../src/simulation/transit/TransitNetworkSystem.ts';
@@ -43,14 +43,14 @@ test('surface transit creates real road load that enters traffic metrics',()=>{
 
 test('bus is congestion-sensitive while metro is congestion-insulated',()=>{
  const bus=setup('bus'), metro=setup('metro'); const vb=new TransitVehicleSystem(), vm=new TransitVehicleSystem(); const ob=new TransitOperationsSystem(), om=new TransitOperationsSystem(); ob.setFleetLimit(bus.line,1); om.setFleetLimit(metro.line,1);
- const congested=(e:any)=>e.freeFlowTicks*4;
+ const congested=(e:TransportationEdge)=>e.freeFlowTicks*4;
  for(let tick=0;tick<120;tick++){ob.step(tick,bus.network,vb,bus.queues,bus.graph,bus.path,congested);om.step(tick,metro.network,vm,metro.queues,metro.graph,metro.path,congested);}
  assert.ok(ob.snapshotLine(bus.line).delayTicks>0); assert.equal(om.snapshotLine(metro.line).delayTicks,0);
 });
 
 test('BRT absorbs less congestion delay than ordinary bus',()=>{
  const bus=setup('bus'), brt=setup('brt'); const vb=new TransitVehicleSystem(), vr=new TransitVehicleSystem(); const ob=new TransitOperationsSystem(), or=new TransitOperationsSystem(); ob.setFleetLimit(bus.line,1); or.setFleetLimit(brt.line,1);
- const congested=(e:any)=>e.freeFlowTicks*4;
+ const congested=(e:TransportationEdge)=>e.freeFlowTicks*4;
  for(let tick=0;tick<120;tick++){ob.step(tick,bus.network,vb,bus.queues,bus.graph,bus.path,congested);or.step(tick,brt.network,vr,brt.queues,brt.graph,brt.path,congested);}
  assert.ok(or.snapshotLine(brt.line).delayTicks<ob.snapshotLine(bus.line).delayTicks);
 });

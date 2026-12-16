@@ -211,6 +211,21 @@ import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
     const duplicate=structuredClone(registry.snapshot()) as unknown as {cohorts:unknown[]}; duplicate.cohorts.push(duplicate.cohorts[0]);
     assert.throws(()=>new HouseholdRegistry().restore(duplicate as never),/duplicate/);
   });
+
+  test('8.1 a reconcile that throws leaves the snapshot and the identity mark unchanged',()=>{
+    const registry=new HouseholdRegistry();
+    registry.reconcile([allocation(10)]);
+    const before=registry.snapshot();
+    const invalid=[allocation(-1)];
+    assert.throws(()=>registry.reconcile(invalid),/invalid residents/);
+    assert.deepEqual(registry.snapshot(),before,'a failed reconcile changes no cohort');
+    // reconciledWith is private; its only observable effect is the identity skip, so a
+    // retry with the same array must throw again rather than silently skip the reconcile.
+    assert.throws(()=>registry.reconcile(invalid),/invalid residents/,'the same array is not identity-skipped after a failed reconcile');
+    assert.deepEqual(registry.snapshot(),before);
+    registry.reconcile([allocation(5)]);
+    near(registry.people(),5,'a corrected array still reconciles');
+  });
 }
 
 import { LIFE_CYCLE_RULES } from '../src/data/economy.ts';

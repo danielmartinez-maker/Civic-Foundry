@@ -1,9 +1,9 @@
 import type { ServiceVehicle, ServiceVehicleSystem } from '../simulation/services/ServiceVehicleSystem.ts';
 import type { TransportationGraph } from '../simulation/traffic/TransportationGraph.ts';
-import { AssetRegistry } from './assets/AssetRegistry.ts';
+import type { AssetRegistry } from './assets/AssetRegistry.ts';
 import { SpritePainter } from './assets/SpritePainter.ts';
 import { serviceVehicleVariantKey, vehicleOrientationFromWorldDelta } from './assets/VehicleVisuals.ts';
-import { IsometricCamera } from './isometric/IsometricCamera.ts';
+import type { IsometricCamera } from './isometric/IsometricCamera.ts';
 import type { WorldSize } from './isometric/IsometricProjection.ts';
 
 export type ServiceVehiclePosition = Readonly<{ x: number; y: number }>;

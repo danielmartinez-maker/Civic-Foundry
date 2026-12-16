@@ -23,7 +23,7 @@ test('SimulationCore owns tenure and relocation systems and exposes conserved ho
 test('housing core reconciliation remains conserved across a regular city cycle', () => {
   const core = new SimulationCore({ width: 16, height: 10, seed: 1702 });
   core.step(50);
-  const snapshot = (core as any).housingRelocationSnapshot;
+  const snapshot = core.housingRelocationSnapshot;
   assert.ok(snapshot);
   assert.equal(snapshot.housedResidents + snapshot.unplacedResidents, core.population.population);
 });

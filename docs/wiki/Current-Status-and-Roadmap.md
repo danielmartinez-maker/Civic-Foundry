@@ -14,7 +14,7 @@
 **Implemented.** Adds canonical cadastral parcels, dimensional zoning, buildable envelopes, `BuildingV2`, mixed-use massing, lifecycle, renovation/adaptive reuse, highest-and-best-use analysis, property market, site assembly, parcel mutation, cross-domain mutation coordination, and Save V9.
 
 ### Phase 3R — Transportation Engine 2.0
-**Implemented; acceptance review pending.** The 3R runtime is the routing authority for the live 3R core. It covers:
+**Implemented; acceptance review pending.** See the [Phase 3R acceptance audit](../superpowers/specs/2026-12-15-3r-acceptance-audit.md). The 3R runtime is the routing authority for the live 3R core. It covers:
 
 - lane-level network authority projected from roads;
 - turn movements, and stop or signal intersection control with movement-aware queues;

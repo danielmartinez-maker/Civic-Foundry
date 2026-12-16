@@ -120,7 +120,6 @@ export class IntersectionSystem {
       if (remaining <= 1e-9) break;
       if (candidate.entry.travelerWeight > remaining + 1e-9) {
         candidate.entry.travelerWeight -= remaining;
-        remaining = 0;
         break;
       }
       remaining -= candidate.entry.travelerWeight;
