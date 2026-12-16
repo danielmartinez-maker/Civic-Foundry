@@ -72,6 +72,25 @@ def validate_generated_svg(name: str, svg: str) -> list[str]:
     if len(sprites) != expected_count:
         errors.append(f'generated {name}: expected {expected_count} sprite groups, got {len(sprites)}')
 
+    # Terrain uses one shared diamond clip, translated into each logical frame.
+    # Other sheets use one pixel-aligned rectangular clip for each sprite slot.
+    if name == 'terrain':
+        terrain_clip = defs.find(f'{{{SVG_NS}}}clipPath[@id="tile"]')
+        diamond = terrain_clip.find(f'{{{SVG_NS}}}polygon') if terrain_clip is not None else None
+        if diamond is None or diamond.get('points') != '64,0 128,32 64,64 0,32':
+            errors.append('generated terrain: shared diamond clip has invalid geometry')
+        for index, sprite in enumerate(sprites):
+            x = index % columns * frame_width
+            y = index // columns * frame_height
+            children = list(sprite)
+            if (sprite.tag != f'{{{SVG_NS}}}g'
+                    or sprite.get('transform') != f'translate({x},{y})'
+                    or len(children) != 1
+                    or children[0].tag != f'{{{SVG_NS}}}g'
+                    or children[0].get('clip-path') != 'url(#tile)'):
+                errors.append(f'generated terrain: slot {index} must use translated diamond clip')
+        return errors
+
     clip_by_id: dict[str, ElementTree.Element] = {}
     for clip in defs.findall(f'{{{SVG_NS}}}clipPath'):
         clip_id = clip.get('id', '')
