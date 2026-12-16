@@ -7,6 +7,38 @@ const queueKey = (stopId: string, lineId: string, directionKey: string): string 
 const cloneCohort = (cohort: TransitPassengerCohort): TransitPassengerCohort => ({ ...cohort, transferLegs: cohort.transferLegs.map((leg) => ({ ...leg })) });
 /** A waiting cohort has not paid for its next leg yet, so any fare from a previous leg is dropped on enqueue. */
 const unpaidCohort = (cohort: TransitPassengerCohort): TransitPassengerCohort => { const stored = cloneCohort(cohort) as { -readonly [K in keyof TransitPassengerCohort]: TransitPassengerCohort[K] }; delete stored.paidFare; return stored; };
+/**
+ * Locale-free deterministic order for transit ids: code-unit prefix compare,
+ * then the trailing integer suffix numerically, then the plain string as a
+ * tie-break. For genuine ids (`transit-unit:<n>`, `transit-depot:<n>`,
+ * `transit-passenger:trip:<n>`, `passenger-split:<n>`) this is creation
+ * order, without constructing a collator per comparison or depending on the
+ * runtime default locale. Ids without trailing digits fall back to plain
+ * code-unit order.
+ */
+export const compareTransitIds = (a: string, b: string): number => {
+  if (a === b) return 0;
+  let startA = a.length;
+  while (startA > 0) { const code = a.charCodeAt(startA - 1); if (code < 48 || code > 57) break; startA--; }
+  let startB = b.length;
+  while (startB > 0) { const code = b.charCodeAt(startB - 1); if (code < 48 || code > 57) break; startB--; }
+  const hasDigitsA = startA < a.length;
+  const hasDigitsB = startB < b.length;
+  if (hasDigitsA || hasDigitsB) {
+    const shared = Math.min(startA, startB);
+    for (let i = 0; i < shared; i++) { const diff = a.charCodeAt(i) - b.charCodeAt(i); if (diff !== 0) return diff; }
+    if (startA !== startB) return startA - startB;
+    if (!hasDigitsA || !hasDigitsB) return hasDigitsA ? 1 : -1;
+    let digitsA = startA;
+    while (digitsA < a.length && a.charCodeAt(digitsA) === 48) digitsA++;
+    let digitsB = startB;
+    while (digitsB < b.length && b.charCodeAt(digitsB) === 48) digitsB++;
+    const lengthDiff = a.length - digitsA - (b.length - digitsB);
+    if (lengthDiff !== 0) return lengthDiff;
+    for (let i = 0; i < a.length - digitsA; i++) { const diff = a.charCodeAt(digitsA + i) - b.charCodeAt(digitsB + i); if (diff !== 0) return diff; }
+  }
+  return a < b ? -1 : 1;
+};
 
 export class PassengerQueueSystem {
   private readonly queues = new Map<string, { stopId: string; lineId: string; directionKey: string; cohorts: TransitPassengerCohort[] }>();
@@ -15,7 +47,7 @@ export class PassengerQueueSystem {
     if (!Number.isFinite(cohort.travelerWeight) || cohort.travelerWeight <= 0) return false;
     if (cohort.lineId !== lineId || cohort.directionKey !== directionKey || cohort.boardingStopId !== stopId) return false;
     const key = queueKey(stopId, lineId, directionKey); const queue = this.queues.get(key) ?? { stopId, lineId, directionKey, cohorts: [] };
-    queue.cohorts.push(unpaidCohort(cohort)); queue.cohorts.sort((a, b) => a.enqueuedTick - b.enqueuedTick || a.id.localeCompare(b.id)); this.queues.set(key, queue); return true;
+    queue.cohorts.push(unpaidCohort(cohort)); queue.cohorts.sort((a, b) => a.enqueuedTick - b.enqueuedTick || compareTransitIds(a.id, b.id)); this.queues.set(key, queue); return true;
   }
   board(stopId: string, lineId: string, directionKey: string, capacity: number): PassengerBoardingResult {
     const key = queueKey(stopId, lineId, directionKey); const queue = this.queues.get(key); let remaining = Math.max(0, Number.isFinite(capacity) ? capacity : 0); const boarded: TransitPassengerCohort[] = [];
@@ -43,7 +75,7 @@ export class PassengerQueueSystem {
   totalWaitingWeight(): number { let total = 0; for (const queue of this.queues.values()) total += queue.cohorts.reduce((sum, cohort) => sum + cohort.travelerWeight, 0); return total; }
   invalidateStop(stopId: string): TransitPassengerCohort[] { return this.removeMatching((queue) => queue.stopId === stopId || queue.cohorts.some((cohort) => cohort.alightingStopId === stopId || cohort.transferLegs.some((leg) => leg.boardingStopId === stopId || leg.alightingStopId === stopId))); }
   invalidateLine(lineId: string): TransitPassengerCohort[] { return this.removeMatching((queue) => queue.lineId === lineId || queue.cohorts.some((cohort) => cohort.transferLegs.some((leg) => leg.lineId === lineId))); }
-  snapshot(): PassengerQueueSnapshot { return Object.freeze({ nextSplitId: this.nextSplitId, queues: Object.freeze([...this.queues.values()].sort((a, b) => queueKey(a.stopId, a.lineId, a.directionKey).localeCompare(queueKey(b.stopId, b.lineId, b.directionKey))).map((queue) => Object.freeze({ stopId: queue.stopId, lineId: queue.lineId, directionKey: queue.directionKey, cohorts: Object.freeze(queue.cohorts.map(cloneCohort)) }))) }); }
+  snapshot(): PassengerQueueSnapshot { return Object.freeze({ nextSplitId: this.nextSplitId, queues: Object.freeze([...this.queues.values()].sort((a, b) => compareTransitIds(queueKey(a.stopId, a.lineId, a.directionKey), queueKey(b.stopId, b.lineId, b.directionKey))).map((queue) => Object.freeze({ stopId: queue.stopId, lineId: queue.lineId, directionKey: queue.directionKey, cohorts: Object.freeze(queue.cohorts.map(cloneCohort)) }))) }); }
   restore(snapshot: PassengerQueueSnapshot): void {
     // Validate-then-commit: build the candidate queues first so a forged
     // snapshot throws with the live queues untouched.
@@ -72,7 +104,7 @@ export class PassengerQueueSystem {
         if (split) maxSplitSuffix = Math.max(maxSplitSuffix, Number(split[1]));
         cohorts.push(unpaidCohort(cohort));
       }
-      cohorts.sort((a, b) => a.enqueuedTick - b.enqueuedTick || a.id.localeCompare(b.id));
+      cohorts.sort((a, b) => a.enqueuedTick - b.enqueuedTick || compareTransitIds(a.id, b.id));
       queues.set(key, { stopId: queue.stopId, lineId: queue.lineId, directionKey: queue.directionKey, cohorts });
     }
     if (snapshot.nextSplitId <= maxSplitSuffix) throw new Error('passenger queue split id counter would reuse a live split id');
@@ -88,7 +120,7 @@ export class PassengerQueueSystem {
   }
   private removeMatching(predicate: (queue: { stopId: string; lineId: string; directionKey: string; cohorts: TransitPassengerCohort[] }) => boolean): TransitPassengerCohort[] {
     const removed: TransitPassengerCohort[] = [];
-    for (const [key, queue] of [...this.queues.entries()].sort((a, b) => a[0].localeCompare(b[0]))) { if (!predicate(queue)) continue; removed.push(...queue.cohorts.map(cloneCohort)); this.queues.delete(key); }
-    return removed.sort((a, b) => a.enqueuedTick - b.enqueuedTick || a.id.localeCompare(b.id));
+    for (const [key, queue] of [...this.queues.entries()].sort((a, b) => compareTransitIds(a[0], b[0]))) { if (!predicate(queue)) continue; removed.push(...queue.cohorts.map(cloneCohort)); this.queues.delete(key); }
+    return removed.sort((a, b) => a.enqueuedTick - b.enqueuedTick || compareTransitIds(a.id, b.id));
   }
 }

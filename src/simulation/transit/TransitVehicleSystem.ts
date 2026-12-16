@@ -1,7 +1,7 @@
 import { TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../../data/transit.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
 import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
-import type { PassengerQueueSystem, TransitPassengerCohort, TransitTransferLeg } from './PassengerQueueSystem.ts';
+import { compareTransitIds, type PassengerQueueSystem, type TransitPassengerCohort, type TransitTransferLeg } from './PassengerQueueSystem.ts';
 import type { TransitLine, TransitNetworkSystem } from './TransitNetworkSystem.ts';
 
 export type TransitDirectionKey = 'forward' | 'reverse';
@@ -214,7 +214,7 @@ export class TransitVehicleSystem {
     const fallbackStopId = line?.stopIds[Math.max(0, Math.min(v.stopIndex, line.stopIds.length - 1))];
     let fareRefund = 0; let boardingsRefund = 0;
     for (const cohort of v.onboard) if (cohort.paidFare !== undefined) { fareRefund += cohort.paidFare; boardingsRefund += cohort.travelerWeight; }
-    for (const cohort of [...v.onboard].sort((a, b) => a.id.localeCompare(b.id))) {
+    for (const cohort of [...v.onboard].sort((a, b) => compareTransitIds(a.id, b.id))) {
       const recoveryStopId = fallbackStopId ?? cohort.boardingStopId;
       const recovered: TransitPassengerCohort = {
         ...cohort,
