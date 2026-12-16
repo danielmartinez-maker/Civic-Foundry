@@ -2020,6 +2020,48 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
   });
 
+  test("3R.7 a returning responder whose anchor road was demolished saves, loads and continues identically", () => {
+    const { core, incidentId, roadwayTarget } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "returning",
+      300,
+      "crash responder should have serviced the scene and be returning",
+    );
+    const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
+
+    // Demolish the anchor cell itself while the responder is returning
+    // home: the crash record stays in history (present, and still agreed
+    // with the target), the anchor cell is gone, and the vehicle's routes
+    // are repaired without cancelling the serviced job. The returning
+    // exemption skips only the anchor-presence check here, so the save
+    // loads and continuation matches the unsaved run.
+    assert.equal(core.bulldozeAt(6, 8).kind, "road");
+    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "returning");
+    assert.ok(
+      core.transportation3R.incidents
+        .snapshot()
+        .incidents.some((incident) => incident.id === roadwayTarget.crashId),
+      "crash record is still present after the anchor demolition",
+    );
+
+    const save = serializeCore(core);
+    const restored = hydrateCore(structuredClone(save));
+    assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "returning");
+    assert.deepEqual(restored.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
+    assert.equal(restored.serviceVehicles.getVehicle(vehicleId)!.currentJobId, jobId);
+
+    core.step(120);
+    restored.step(120);
+    assert.deepEqual(
+      serializeCore(restored),
+      serializeCore(core),
+      "save -> load -> continue matches the unsaved run after the anchor demolition",
+    );
+    assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "completed");
+  });
+
   test("Save V23 loads a returning crash response whose crash record was pruned", () => {
     const { core, incidentId, roadwayTarget } = crashTargetCity();
     const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
