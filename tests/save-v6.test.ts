@@ -116,7 +116,7 @@ test("bulldozing a road under moving freight settles the named vehicle so an imm
   for (const edgeId of vehicle.routeEdgeIds) {
     const match = /^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(edgeId);
     if (!match) continue;
-    for (const cell of [{ x: +match[1], y: +match[2] }, { x: +match[3], y: +match[4] }]) {
+    for (const cell of [{ x: Number(match[1]), y: Number(match[2]) }, { x: Number(match[3]), y: Number(match[4]) }]) {
       if (core.bulldozeAt(cell.x, cell.y).kind === "road") { demolished = true; break; }
     }
     if (demolished) break;

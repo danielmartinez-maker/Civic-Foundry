@@ -37,8 +37,8 @@ test('synchronous freight route repair prunes only traversed edges demolished be
  let tick=0;let before=freight.getVehicle(dispatched.id)!;
  for(;tick<300&&before.currentEdgeIndex<3;tick++){freight.step(core.transportationGraph,e=>e.freeFlowTicks,tick);before=freight.getVehicle(dispatched.id)!;}
  assert.ok(before.currentEdgeIndex>=3,'fixture vehicle is part-way along its route');
- const match=/^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(before.routeEdgeIds[before.currentEdgeIndex]!)!;const behindX=+match[1]-Math.sign(+match[3]-+match[1]);
- assert.ok(core.roads.remove(behindX,+match[2]));core.transportationGraph.rebuildIfNeeded(core.roads);
+ const match=/^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(before.routeEdgeIds[before.currentEdgeIndex]!)!;const behindX=Number(match[1])-Math.sign(Number(match[3])-Number(match[1]));
+ assert.ok(core.roads.remove(behindX,Number(match[2])));core.transportationGraph.rebuildIfNeeded(core.roads);
  assert.ok(before.routeEdgeIds.slice(before.currentEdgeIndex).every(id=>core.transportationGraph.getEdge(id)),'fixture: only traversed edges are missing');
  const events=freight.repairRoutesAfterRoadChange(core.transportationGraph);
  assert.deepEqual(events,[],'repair does not fail a vehicle whose remaining route is intact');

@@ -55,7 +55,7 @@ test('BRT absorbs less congestion delay than ordinary bus',()=>{
  assert.ok(or.snapshotLine(brt.line).delayTicks<ob.snapshotLine(bus.line).delayTicks);
 });
 
-function parseRoadEdge(edgeId:string):readonly [{x:number,y:number},{x:number,y:number}]|null{const m=/^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(edgeId);return m?[{x:+m[1],y:+m[2]},{x:+m[3],y:+m[4]}]:null;}
+function parseRoadEdge(edgeId:string):readonly [{x:number,y:number},{x:number,y:number}]|null{const m=/^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(edgeId);return m?[{x:Number(m[1]),y:Number(m[2])},{x:Number(m[3]),y:Number(m[4])}]:null;}
 
 test('synchronous transit route repair fails a moving run naming a demolished edge and requeues its passengers',()=>{
  const s=setup('bus'); const vehicles=new TransitVehicleSystem(); const ops=new TransitOperationsSystem(); ops.setFleetLimit(s.line,1);
