@@ -207,6 +207,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - an incident without a roadway target keeps building-access dispatch;
 - the `crash-responders-consistent` validator rejects a job whose crash or service incident is missing, whose roadway disagrees with the crash record, a duplicate active job for one crash, a terminal job still referenced by an outbound/servicing vehicle, or a completed job referenced by any vehicle (a returning vehicle may still hold its cancelled/failed job, and a returning pair keeps the missing-crash/anchor exemptions only while no vehicle is actively serving it, but a crash record that is present is always compared);
 - in the live core the first assigned crash responder's destination is the crash anchor, never a building access node;
+- a live crash whose anchor is more than 6 cells from every occupied building (seed 33, tick 2095, nearest building 7 cells away) creates exactly one service incident and exactly one dispatch job for that crash id, both carrying the roadway target to the anchor node and anchored to the nearest occupied building at any distance, and the dispatch round-trips and continues identically after save/load — the carrier building's distance never drops a crash (3R audit F1); a second live test clears every building the tick before the same seeded crash generates, pinning the real no-carrier fallback in `dispatchCrashResponse` (no incident/job for the crash, exactly one additional failed police outcome recorded); `tests/service-incidents.test.ts` pins the unanswered-outcome recording (score impact, save/restore shape, 128 cap), the radius-free nearest-occupied lookup and its code-unit tie-break; `tests/save-v9.test.ts` pins forged `incidentOutcomes` rejection at load (empty/bogus-kind/non-boolean/negative or fractional ticks/null/over-cap entries) with genuine outcomes at the cap round-tripping;
 - a responder arriving at the roadway shortens the crash to arrival plus scene service time, with the exact seeded ticks pinned (dispatch 10, arrival 27, scene 17, crash end 44 against an unstopped 60, call completion 59);
 - demolishing the crash roadway after dispatch cancels the job, resolves its incident, ends the crash, and returns the vehicle home idle; demolishing the anchor cell settles the same cancellation synchronously in the `bulldozeAt` call itself, so an immediate save reloads; a pruned crash record cancels its live job at the next tick, and demolishing the roadway while the responder is servicing recalls it home; demolishing a road behind a *returning* responder (police and fire vehicles both covered) repairs its routes without cancelling the serviced job, so the immediate save reloads and continues identically, and demolishing the anchor road itself while returning likewise loads (the present crash record is still compared, only anchor presence is excused);
 - bulldozing a road under traffic, transit or freight settles the named vehicles in the bulldoze call itself, so an immediate save reloads and continues identically — the former known limitation (legacy `TrafficSystem` vehicles kept dead edge ids until the next tick, so saving in between failed with `invalid traffic edge reference`) is now closed for service, legacy traffic, surface transit and freight vehicles: `tests/traffic-simulation.test.ts` pins the queued-vehicle outcome equivalence with the next traffic step, the traversed-edge prune behind a moving vehicle, and both core save -> load -> continue continuations (demolished edge ahead of the vehicle, and demolished road already traversed behind it); `tests/transit-vehicles.test.ts` and `tests/transit-integration.test.ts` pin the transit equivalent (passenger requeue, traversed prune, failed-run counting, fleet-unit release, and the core continuation); `tests/economy-freight-vehicles.test.ts` and `tests/save-v6.test.ts` pin the freight equivalent (`needs-replan` for an edge demolished ahead, `failed` at the origin, traversed prune still delivering, and the core continuation with cargo cancelled and the order waiting);
@@ -238,14 +239,15 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - coming of age, retirement and children leaving home keep each home's headcount;
 - births and deaths happen in whole people, change household members by births less deaths, fit in their homes, and carry fractions;
 - housing takes births and deaths in place and rejects unknown placements or negative residents;
-- forged life-cycle snapshots are rejected.
+- forged life-cycle snapshots are rejected, including life-event totals (such as 10^15) beyond what the elapsed months could accrue, with the month tick inflated to loosen the bound, and per-household savings beyond what the settled months could accrue.
 
 `tests/economy-integration.test.ts` runs a live city for 4,100 ticks:
 
 - whole births and deaths happen, and households still match housing;
 - the panel shows life events;
 - Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
-- V20 migration invents no events.
+- V20 migration invents no events;
+- forged household saves (a cohort in a nonexistent building, tripled cohort weight, empty cohorts over housed residents, 10^15 births, and the same totals with the last month tick — and the clock tick too — inflated to loosen the bound) are rejected through `hydrateCore` with the live core untouched, while a genuine save taken after months of life cycle round-trips and continues identically.
 
 ## Save V20 and Phase 8 household acceptance
 
@@ -257,13 +259,16 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - households emptied by housing leave;
 - households short of money draw savings down, borrow, then repay;
 - settling a month (`settleMonth`, via `settleHouseholds` on the live core) moves only registry savings/debt: the property-ledger snapshot and the treasury balance are unchanged (F7 — household money is registry-local shadow money, never posted);
-- snapshots round-trip and forged ones are rejected.
+- snapshots round-trip and forged ones are rejected;
+- the pure household-housing validator passes matching state and rejects offsetting cross-building mismatches, empty cohorts over housed residents, cohorts referencing no placement, and housed-plus-unplaced disagreement with the population.
 
 `tests/economy-integration.test.ts` checks the live city:
 
 - households follow housing every tick, and the panel and inspector show them;
 - Save V24 (the current envelope, carrying the V20 households field) round-trips and continues identically;
 - V19 migration forms households from the placed residents;
+- the `households-match-housing` invariant validates households per building against placements, plus housed plus unplaced against the population, every 50 ticks on the live core;
+- immediately after an outside-tick housing mutation (bulldozing a residential building, executing a site assembly), a save still loads and continues identically, because the mutation reconciles households synchronously;
 - the Phase 8 performance budget (F6): deterministic wrapper counters over 1,000 ticks — reconcile calls passing the identity skip, the cohort ceiling (≤ 7 per placement key, ≤ 42 per building) and the cohort/placement sort input sizes — with no wall-clock assertion (see the Phase 8 section of `tests/kernel-performance-evidence.md`).
 
 ## Save V19 and 7R redevelopment acceptance

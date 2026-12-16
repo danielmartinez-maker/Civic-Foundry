@@ -12,7 +12,7 @@ import { endActiveIncidentsWithMissingReferences } from '../simulation/transport
 import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
 import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import type { HouseholdSnapshot, LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
+import { validateHouseholdsAgainstHousing, type HouseholdSnapshot, type LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
 import { RealEstateRegistry, developmentPostedCentsAt, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
 import { REAL_ESTATE_RULES } from '../data/economy.ts';
 
@@ -1051,6 +1051,19 @@ export function hydrateCoreV20(input: unknown): SimulationCore {
     saveVersion: 19,
     gameVersion: "0.19.0-redevelopment",
   });
+  // Cross-validate the saved cohorts against the candidate's own housing placements
+  // and population before any of them is committed: a cohort in a building housing
+  // never placed, per-building people that disagree with placed residents, empty
+  // cohorts over housed residents, or housed plus unplaced residents that do not
+  // account for the population all reject the save and discard the candidate.
+  // V21 and later envelopes reach this same check through their delegation.
+  const housing = core.housingRelocation.snapshotState();
+  validateHouseholdsAgainstHousing({
+    allocations: housing.allocations,
+    cohorts: households.cohorts,
+    population: core.population.population,
+    unplacedResidents: housing.unplaced.reduce((sum, item) => sum + item.residents, 0),
+  });
   core.households.restore(households);
   return core;
 }
@@ -1085,6 +1098,21 @@ export function hydrateCoreV21(input: unknown): SimulationCore {
     throw new Error("invalid V21 game version");
   if (!isRecord(input.householdLifeCycle))
     throw new Error("householdLifeCycle must be an object");
+  // The last life-cycle month cannot be later than the save itself. Checking the
+  // raw clock tick here stops a forged huge month tick from loosening the totals
+  // bound in restoreLifeCycle (which also caps every total absolutely, so
+  // inflating the clock tick too still fails).
+  const clockTick = isRecord(input.clock) ? input.clock.tick : undefined;
+  const lastMonthTick = input.householdLifeCycle.lastMonthTick;
+  if (
+    typeof clockTick === "number" &&
+    Number.isSafeInteger(clockTick) &&
+    clockTick >= 0 &&
+    typeof lastMonthTick === "number" &&
+    Number.isSafeInteger(lastMonthTick) &&
+    lastMonthTick > clockTick
+  )
+    throw new Error("invalid life cycle month beyond save tick");
   const save = input as unknown as SaveV21;
   const { householdLifeCycle, ...withoutLifeCycle } = save;
   const core = hydrateCoreV20({

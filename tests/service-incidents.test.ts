@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { IncidentSystem } from '../src/simulation/services/IncidentSystem.ts';
+import { IncidentSystem, nearestOccupiedBuildingAt } from '../src/simulation/services/IncidentSystem.ts';
 import { ServiceDispatchSystem, type ServiceJob } from '../src/simulation/services/ServiceDispatchSystem.ts';
 import { ServiceVehicleSystem } from '../src/simulation/services/ServiceVehicleSystem.ts';
 import { ServiceFacilitySystem } from '../src/simulation/services/ServiceFacilitySystem.ts';
@@ -75,6 +75,46 @@ test('resolved police response reduces unresolved safety load and records a succ
   incidents.advance(30, [resolvedJob], [building('shop', 5, 5, 'commercial')]);
   assert.ok(incidents.unresolvedLoad('police') < before);
   assert.ok(incidents.recentOutcomeScore('police') > 0.5);
+});
+
+test('an unanswered crash response is recorded as a failed outcome', () => {
+  const incidents = new IncidentSystem(9);
+  assert.equal(incidents.recentOutcomeScore('police'), 0.5);
+  incidents.recordUnansweredCrashResponse('police');
+  incidents.recordUnansweredCrashResponse('medical');
+  assert.deepEqual(incidents.snapshotOutcomes(), [
+    { kind: 'police', success: false, responseTicks: 1 },
+    { kind: 'medical', success: false, responseTicks: 1 },
+  ]);
+  assert.equal(incidents.recentOutcomeScore('police'), 0);
+  const restored = new IncidentSystem(9);
+  restored.restore([], incidents.snapshotOutcomes(), incidents.getRandomState(), incidents.getNextIncidentId());
+  assert.deepEqual(restored.snapshotOutcomes(), incidents.snapshotOutcomes());
+  for (let i = 0; i < 200; i++) incidents.recordUnansweredCrashResponse('police');
+  assert.equal(incidents.snapshotOutcomes().length, 128);
+});
+
+test('nearest occupied building lookup has no radius limit', () => {
+  const near = building('b-near', 30, 0);
+  const far = building('a-far', 90, 0);
+  assert.equal(nearestOccupiedBuildingAt([far, near], 0, 0)?.id, 'b-near');
+  assert.equal(nearestOccupiedBuildingAt([far], 0, 0)?.id, 'a-far');
+  assert.equal(nearestOccupiedBuildingAt([], 0, 0), undefined);
+  const vacantNear: Building = { ...building('v', 2, 0), status: 'construction' };
+  assert.equal(nearestOccupiedBuildingAt([vacantNear, far], 0, 0)?.id, 'a-far');
+});
+
+test('nearest occupied building breaks ties by code-unit building id, not locale order', () => {
+  // Equidistant buildings: the smaller id wins regardless of input order.
+  const east = building('a1', 5, 0);
+  const west = building('b1', -5, 0);
+  assert.equal(nearestOccupiedBuildingAt([west, east], 0, 0)?.id, 'a1');
+  assert.equal(nearestOccupiedBuildingAt([east, west], 0, 0)?.id, 'a1');
+  // Code-unit order puts 'B' (66) before 'a' (97); localeCompare puts 'a' first.
+  const lower = building('a-building', 5, 0);
+  const upper = building('B-building', -5, 0);
+  assert.equal(nearestOccupiedBuildingAt([lower, upper], 0, 0)?.id, 'B-building');
+  assert.equal(nearestOccupiedBuildingAt([upper, lower], 0, 0)?.id, 'B-building');
 });
 
 test('one-ambulance clinic leaves excess medical incidents waiting', () => {

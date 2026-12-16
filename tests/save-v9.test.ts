@@ -649,6 +649,48 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     }
   });
 
+  test("Save V24 rejects forged incident outcomes but loads genuine ones", () => {
+    const core = transportationCore();
+    const valid = serializeCore(core);
+    const outcome = { kind: "police", success: false, responseTicks: 1 };
+
+    // Genuine-shaped outcomes (all three kinds, responseTicks 0 allowed) load
+    // and round-trip exactly.
+    const genuine = jsonClone(valid);
+    (genuine.services as { incidentOutcomes: unknown }).incidentOutcomes = [
+      { kind: "fire", success: true, responseTicks: 0 },
+      outcome,
+      { kind: "medical", success: true, responseTicks: 300 },
+      ...Array.from({ length: 125 }, () => ({ ...outcome })),
+    ];
+    assert.deepEqual(
+      serializeCore(hydrateCore(genuine)),
+      genuine,
+      "128 genuine outcomes at the cap load",
+    );
+
+    const forged: ReadonlyArray<readonly [string, unknown]> = [
+      ["empty object entry", [{}]],
+      ["bogus kind", [{ kind: "bogus", success: false, responseTicks: 1 }]],
+      ["non-boolean success and negative ticks", [{ kind: "police", success: "yes", responseTicks: -50 }]],
+      ["fractional ticks", [{ kind: "police", success: true, responseTicks: 1.5 }]],
+      ["null entry", [null]],
+      ["missing fields", [{ kind: "police" }]],
+      ["over the 128 cap", Array.from({ length: 129 }, () => ({ ...outcome }))],
+      ["outcomes not an array", "soon"],
+    ];
+    for (const [label, outcomes] of forged) {
+      const payload = jsonClone(valid);
+      (payload.services as { incidentOutcomes: unknown }).incidentOutcomes = outcomes;
+      assert.throws(() => hydrateCore(payload), /invalid incident outcome/, label);
+    }
+    assertCorruptRejected(core, (() => {
+      const payload = jsonClone(valid);
+      (payload.services as { incidentOutcomes: unknown }).incidentOutcomes = [{}];
+      return payload;
+    })(), valid, "forged incident outcome leaves no partial state");
+  });
+
   test("Save V21 rejects a parking reservation referencing a nonexistent facility", () => {
     const core = transportationCore();
     const valid = serializeCore(core);
