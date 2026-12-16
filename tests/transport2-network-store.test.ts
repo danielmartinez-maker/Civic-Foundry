@@ -546,6 +546,106 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     }
   });
 
+  test("3R.6 a per-segment curb override reprices only its own frontage spaces", () => {
+    const home = {
+      id: "b:home", zone: "residential" as const, intensity: "low" as const,
+      residentCapacity: 20, jobCapacity: 0, curbFrontageCells: 2,
+    };
+    // One frontage cell metered by the player, the other left at the derived
+    // default (free for low residential): two curb groups, same total spaces.
+    const mixed = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["metered", undefined] });
+    const curbGroups = mixed.filter((facility) => facility.id.startsWith("inv:curb:")).sort((a, b) => a.id.localeCompare(b.id));
+    assert.equal(curbGroups.length, 2, "mixed frontage regulation splits the curb inventory");
+    assert.deepEqual(
+      curbGroups.map((facility) => [facility.id, facility.capacity, facility.curbRegulation, facility.pricePerTrip]),
+      [
+        ["inv:curb:b:home#metered", 2, "metered", 1.5],
+        ["inv:curb:b:home#none", 2, "none", 0],
+      ],
+    );
+    // A uniform override keeps the single aggregate facility (and its id), so
+    // snapshots without mixed frontage stay byte-identical to the old shape.
+    const uniform = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["metered", "metered"] });
+    const uniformCurb = uniform.filter((facility) => facility.id.startsWith("inv:curb:"));
+    assert.equal(uniformCurb.length, 1);
+    assert.equal(uniformCurb[0]?.id, "inv:curb:b:home");
+    assert.equal(uniformCurb[0]?.capacity, 4);
+    assert.equal(uniformCurb[0]?.curbRegulation, "metered");
+    assert.equal(uniformCurb[0]?.pricePerTrip, 1.5);
+    // No-parking on every frontage cell removes the curb from legal parking;
+    // the priced lot is then the destination's only legal price.
+    const banned = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["no-parking", "no-parking"] });
+    const parking = new ParkingAuthoritySystem();
+    parking.syncManaged(MANAGED_PARKING_PREFIX, banned);
+    const state = parking.destinationState("b:home");
+    assert.equal(state.curbRegulations.includes("no-parking"), false, "no-parking curb is not legal parking");
+    assert.equal(state.pricePerTrip, 1, "destination falls back to the priced lot");
+    assert.equal(parking.reserve("b:home", "trip:curb"), "inv:lot:b:home");
+    // Permit pricing follows the meter rate like the derived permit curb.
+    const permitted = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["permit", "permit"] }, PARKING_METER_RATE_RANGE.max);
+    assert.equal(permitted.find((facility) => facility.id.startsWith("inv:curb:"))?.pricePerTrip, 0.5 * PARKING_METER_RATE_RANGE.max);
+  });
+
+  test("3R.6 ParkingAuthoritySystem owns curb overrides: snapshot, atomic restore, purge", () => {
+    const parking = new ParkingAuthoritySystem();
+    assert.equal(parking.snapshot().curbRegulationOverrides, undefined, "no overrides stay out of the snapshot");
+    parking.setCurbRegulationOverride("9,6", "metered");
+    parking.setCurbRegulationOverride("3,6", "no-parking");
+    assert.equal(parking.curbRegulationOverride("3,6"), "no-parking");
+    assert.equal(parking.curbRegulationOverride("4,6"), undefined);
+    assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "3,6", regulation: "no-parking" },
+      { segmentId: "9,6", regulation: "metered" },
+    ]);
+
+    const restored = new ParkingAuthoritySystem();
+    restored.restore(structuredClone(parking.snapshot()));
+    assert.deepEqual(restored.snapshot(), parking.snapshot(), "overrides round-trip through snapshot/restore");
+
+    // Clearing with null removes the override entirely.
+    parking.setCurbRegulationOverride("9,6", null);
+    assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "3,6", regulation: "no-parking" },
+    ]);
+
+    // An unknown regulation is rejected and changes nothing.
+    const before = parking.snapshot();
+    assert.throws(
+      () => parking.setCurbRegulationOverride("3,6", "free-form" as never),
+      /unknown curb regulation/,
+    );
+    assert.throws(() => parking.setCurbRegulationOverride("", "metered"), /segmentId/);
+    assert.deepEqual(parking.snapshot(), before, "rejected overrides change nothing");
+
+    // Corrupt snapshots fail whole: the previous state survives untouched.
+    const corrupt: ReadonlyArray<readonly [string, unknown]> = [
+      ["not an array", { segmentId: "3,6", regulation: "metered" }],
+      ["null field", null],
+      ["unknown regulation", [{ segmentId: "3,6", regulation: "sometimes" }]],
+      ["duplicate segment", [
+        { segmentId: "3,6", regulation: "metered" },
+        { segmentId: "3,6", regulation: "permit" },
+      ]],
+      ["empty segmentId", [{ segmentId: "", regulation: "metered" }]],
+      ["entry not an object", ["3,6"]],
+    ];
+    const restoredBefore = restored.snapshot();
+    for (const [label, overrides] of corrupt) {
+      const payload = structuredClone(parking.snapshot()) as unknown as Record<string, unknown>;
+      payload["curbRegulationOverrides"] = overrides;
+      assert.throws(() => restored.restore(payload as never), Error, label);
+      assert.deepEqual(restored.snapshot(), restoredBefore, `${label}: failed restore keeps prior overrides`);
+    }
+
+    // Purging against the surviving segments drops vanished streets only.
+    parking.setCurbRegulationOverride("9,6", "permit");
+    assert.equal(parking.purgeCurbRegulationOverrides(new Set(["9,6"])), 1);
+    assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
+      { segmentId: "9,6", regulation: "permit" },
+    ]);
+    assert.equal(parking.purgeCurbRegulationOverrides(new Set(["9,6"])), 0, "a second purge drops nothing");
+  });
+
   // Organic-city meter effect: no hand-placed buildings. Homes and a far-away
   // plant develop first; their long commute drops city accessibility enough
   // that later arterial parcels can only pencil out as low workshops. Those

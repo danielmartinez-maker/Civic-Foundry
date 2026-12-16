@@ -496,6 +496,31 @@ export class TransportNetworkStore {
 export type CurbRegulation =
   "none" | "metered" | "loading" | "permit" | "no-parking" | "time-limited";
 
+/** Every regulation the parking inventory can carry, in canonical order. */
+export const CURB_REGULATIONS: readonly CurbRegulation[] = Object.freeze([
+  "none",
+  "metered",
+  "loading",
+  "permit",
+  "no-parking",
+  "time-limited",
+]);
+
+export function isCurbRegulation(value: unknown): value is CurbRegulation {
+  return typeof value === "string" && (CURB_REGULATIONS as readonly string[]).includes(value);
+}
+
+/**
+ * A player-set curb regulation for one street segment. The segment id is the
+ * inspected road cell's stable key (`"x,y"`, the legacy projection's
+ * `sourceLegacyCell`): curb spaces are derived per frontage cell, so the cell
+ * stretch in front of a building is the segment a curb override governs.
+ */
+export type CurbRegulationOverride = Readonly<{
+  segmentId: string;
+  regulation: CurbRegulation;
+}>;
+
 export type ParkingFacility = Readonly<{
   id: string;
   destinationId: string;
@@ -519,6 +544,8 @@ export type ParkingAuthoritySnapshot = Readonly<{
   reservations: readonly ParkingReservation[];
   /** Citywide multiplier on priced managed parking (meters, lots, garages); absent = 1. */
   meterRateMultiplier?: number;
+  /** Player-set per-segment curb regulations; absent when none are set. */
+  curbRegulationOverrides?: readonly CurbRegulationOverride[];
 }>;
 
 export const PARKING_METER_RATE_RANGE = Object.freeze({ min: 0, max: 4 });
@@ -556,6 +583,8 @@ function canonicalFacility(input: ParkingFacility): ParkingFacility {
   const occupied = safeCount(input.occupied, "parking occupancy");
   if (occupied > capacity)
     throw new Error("parking occupancy cannot exceed capacity");
+  if (!isCurbRegulation(input.curbRegulation))
+    throw new Error(`unknown curb regulation: ${String(input.curbRegulation)}`);
   return Object.freeze({
     ...input,
     capacity,
@@ -593,6 +622,13 @@ export type ParkingInventoryBuilding = Readonly<{
   /** Adjacent road cells that allow curbside parking (local/collector). */
   curbFrontageCells: number;
   /**
+   * Player-set curb regulation per frontage cell, aligned with the counted
+   * frontage cells (the live core passes them in its cardinal-offset order).
+   * An absent entry uses the derived default regulation for this building.
+   * When present, the list defines the frontage cells.
+   */
+  curbFrontageRegulations?: readonly (CurbRegulation | undefined)[];
+  /**
    * True for retail destinations (the shop typology): their curb is metered
    * even at low intensity. Absent, low-intensity commercial counts as retail
    * (the only low commercial definition); the live core passes the typology
@@ -609,6 +645,20 @@ const OFF_STREET_RATIO = Object.freeze({ low: 0.6, medium: 0.3, high: 0.12 });
 const OFF_STREET_PRICE = Object.freeze({ low: 1, medium: 1, high: 4 });
 const OFF_STREET_SEARCH = Object.freeze({ low: 1, medium: 2, high: 1 });
 
+/** Price of one curb trip under a regulation, before the citywide meter rate. */
+function curbPricePerTrip(
+  regulation: CurbRegulation,
+  intensity: ParkingInventoryBuilding["intensity"],
+): number {
+  return regulation === "metered"
+    ? intensity === "high"
+      ? 3
+      : 1.5
+    : regulation === "permit"
+      ? 0.5
+      : 0;
+}
+
 /**
  * Derives the explicit 3R.6 parking inventory for one building: curb spaces
  * along its parking-legal frontage plus an off-street lot (low/medium
@@ -620,8 +670,13 @@ export function deriveParkingFacilities(
   meterRateMultiplier = 1,
 ): ParkingFacility[] {
   const facilities: ParkingFacility[] = [];
-  const curbCapacity = Math.max(0, Math.floor(building.curbFrontageCells)) * 2;
-  if (curbCapacity > 0) {
+  const frontageRegulations =
+    building.curbFrontageRegulations ??
+    Array.from(
+      { length: Math.max(0, Math.floor(building.curbFrontageCells)) },
+      () => undefined,
+    );
+  if (frontageRegulations.length > 0) {
     const commercial = building.zone === "commercial";
     // Retail (shop) destinations meter their curb at every intensity, so a
     // mall shopper always pays; other low commercial curb stays unregulated.
@@ -635,24 +690,32 @@ export function deriveParkingFacilities(
           : building.zone === "residential" && building.intensity === "high"
             ? "permit"
             : "none";
-    const price =
-      regulation === "metered"
-        ? building.intensity === "high"
-          ? 3
-          : 1.5
-        : regulation === "permit"
-          ? 0.5
-          : 0;
-    facilities.push({
-      id: `${MANAGED_PARKING_PREFIX}curb:${building.id}`,
-      destinationId: building.id,
-      capacity: curbCapacity,
-      occupied: 0,
-      legal: true,
-      pricePerTrip: price * meterRateMultiplier,
-      baseSearchTicks: 6,
-      curbRegulation: regulation,
-    });
+    // Group frontage cells by effective regulation (player override where one
+    // is set for that segment, otherwise this building's derived default), so
+    // a segment override reprices only its own spaces. Uniform frontage keeps
+    // the single historical aggregate facility and its id.
+    const groups = new Map<CurbRegulation, number>();
+    for (const override of frontageRegulations) {
+      const effective = override ?? regulation;
+      groups.set(effective, (groups.get(effective) ?? 0) + 1);
+    }
+    const entries = [...groups.entries()];
+    for (const [effective, cells] of entries) {
+      facilities.push({
+        id:
+          entries.length === 1
+            ? `${MANAGED_PARKING_PREFIX}curb:${building.id}`
+            : `${MANAGED_PARKING_PREFIX}curb:${building.id}#${effective}`,
+        destinationId: building.id,
+        capacity: cells * 2,
+        occupied: 0,
+        legal: true,
+        pricePerTrip:
+          curbPricePerTrip(effective, building.intensity) * meterRateMultiplier,
+        baseSearchTicks: 6,
+        curbRegulation: effective,
+      });
+    }
   }
   const demandBasis = building.residentCapacity * 0.5 + building.jobCapacity;
   const offStreet = Math.round(
@@ -679,6 +742,7 @@ export class ParkingAuthoritySystem {
   private readonly releaseTickByVehicle = new Map<string, number>();
   private readonly facilityCountByDestination = new Map<string, number>();
   private meterRate = 1;
+  private readonly curbOverrides = new Map<string, CurbRegulation>();
 
   get meterRateMultiplier(): number {
     return this.meterRate;
@@ -694,6 +758,51 @@ export class ParkingAuthoritySystem {
         `parking meter rate must be between ${PARKING_METER_RATE_RANGE.min} and ${PARKING_METER_RATE_RANGE.max}`,
       );
     this.meterRate = multiplier;
+  }
+
+  /**
+   * Sets (or with `null`, clears) the player curb regulation for one street
+   * segment. Owned here because the parking inventory is the only consumer;
+   * the live core syncs the managed inventory after a successful set, so the
+   * override reaches destination prices and reservations through the
+   * existing facilities, never around them.
+   */
+  setCurbRegulationOverride(
+    segmentId: string,
+    regulation: CurbRegulation | null,
+  ): void {
+    if (typeof segmentId !== "string" || segmentId.length === 0)
+      throw new Error("parking curb override segmentId must be a non-empty string");
+    if (regulation === null) {
+      this.curbOverrides.delete(segmentId);
+      return;
+    }
+    if (!isCurbRegulation(regulation))
+      throw new Error(`unknown curb regulation: ${String(regulation)}`);
+    this.curbOverrides.set(segmentId, regulation);
+  }
+
+  curbRegulationOverride(segmentId: string): CurbRegulation | undefined {
+    return this.curbOverrides.get(segmentId);
+  }
+
+  curbRegulationOverrides(): readonly CurbRegulationOverride[] {
+    return Object.freeze(
+      [...this.curbOverrides.entries()]
+        .map(([segmentId, regulation]) => Object.freeze({ segmentId, regulation }))
+        .sort((a, b) => a.segmentId.localeCompare(b.segmentId)),
+    );
+  }
+
+  /** Drops overrides for segments that no longer carry curb parking. */
+  purgeCurbRegulationOverrides(validSegmentIds: ReadonlySet<string>): number {
+    let purged = 0;
+    for (const segmentId of [...this.curbOverrides.keys()]) {
+      if (validSegmentIds.has(segmentId)) continue;
+      this.curbOverrides.delete(segmentId);
+      purged++;
+    }
+    return purged;
   }
 
   hasDestination(destinationId: string): boolean {
@@ -924,6 +1033,9 @@ export class ParkingAuthoritySystem {
   snapshot(): ParkingAuthoritySnapshot {
     return Object.freeze({
       ...(this.meterRate === 1 ? {} : { meterRateMultiplier: this.meterRate }),
+      ...(this.curbOverrides.size === 0
+        ? {}
+        : { curbRegulationOverrides: this.curbRegulationOverrides() }),
       facilities: Object.freeze(
         [...this.facilities.values()].sort((a, b) => a.id.localeCompare(b.id)),
       ),
@@ -998,6 +1110,27 @@ export class ParkingAuthoritySystem {
         );
       meterRate = multiplier;
     }
+    // Validate curb overrides before swapping any state in (atomic restore).
+    // Only an absent field means no overrides: a present non-array is corrupt.
+    const curbOverrides = new Map<string, CurbRegulation>();
+    const rawOverrides: unknown = snapshot.curbRegulationOverrides;
+    if (rawOverrides !== undefined && !Array.isArray(rawOverrides))
+      throw new Error("parking curbRegulationOverrides must be an array");
+    for (const entry of rawOverrides ?? []) {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry))
+        throw new Error("parking curb override entry must be an object");
+      const { segmentId, regulation } = entry as {
+        segmentId?: unknown;
+        regulation?: unknown;
+      };
+      if (typeof segmentId !== "string" || segmentId.length === 0)
+        throw new Error("parking curb override segmentId must be a non-empty string");
+      if (!isCurbRegulation(regulation))
+        throw new Error(`unknown curb regulation: ${String(regulation)}`);
+      if (curbOverrides.has(segmentId))
+        throw new Error(`duplicate parking curb override for segment: ${segmentId}`);
+      curbOverrides.set(segmentId, regulation);
+    }
 
     this.facilities.clear();
     this.facilityCountByDestination.clear();
@@ -1010,6 +1143,9 @@ export class ParkingAuthoritySystem {
     for (const [vehicleId, releaseTick] of releaseTicks)
       this.releaseTickByVehicle.set(vehicleId, releaseTick);
     this.meterRate = meterRate;
+    this.curbOverrides.clear();
+    for (const [segmentId, regulation] of curbOverrides)
+      this.curbOverrides.set(segmentId, regulation);
   }
 }
 
