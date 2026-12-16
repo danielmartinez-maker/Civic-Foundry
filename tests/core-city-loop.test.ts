@@ -351,9 +351,10 @@ test('wastewater surplus collects and treats all inflow and queues nothing', () 
   assert.equal(pass.perBuilding['c']?.treatedUnits, 5);
   assert.equal(pass.facilities[0]?.zoneInflowUnits, 9);
   assert.equal(pass.facilities[0]?.facilityId, utilities.listFacilities()[0]?.id);
+  assert.equal('untreatedOverflowUnits' in (pass.facilities[0] ?? {}), false, 'no always-zero facility overflow field');
   const before = new Map([[pass.facilities[0]!.facilityId, 0]]);
   for (const row of pass.facilities) {
-    assert.equal((before.get(row.facilityId) ?? 0) + row.collectedUnits, row.treatedUnits + row.pendingUnits + row.untreatedOverflowUnits);
+    assert.equal((before.get(row.facilityId) ?? 0) + row.collectedUnits, row.treatedUnits + row.pendingUnits);
     assert.equal(row.dischargedUnits, row.treatedUnits);
   }
 });
@@ -391,6 +392,7 @@ test('wastewater zone excess beyond treatment plus queue discharges untreated', 
   assert.equal(pass.facilities[0]?.pendingUnits, 150);
   assert.equal(pass.uncollectedUnits, 100);
   assert.equal(pass.untreatedDischargeUnits, 100);
+  assert.equal(pass.untreatedDischargeUnits, pass.uncollectedUnits, 'zone excess is reported only as uncollected');
   assert.equal(pass.dischargedUnits, 150);
   // Per-building collected apportions 300 over inflow 4 each: exactly 3 each.
   for (const b of buildings) assert.equal(pass.perBuilding[b.id]?.collectedUnits, 3);
@@ -615,7 +617,7 @@ type MutableWastewaterPass = {
   perBuilding: Record<string, { deliveredWaterUnits: number; inflowUnits: number; collectedUnits: number; treatedUnits: number }>;
   facilities: Array<{
     facilityId: string; collectedUnits: number; treatedUnits: number; dischargedUnits: number;
-    untreatedOverflowUnits: number; pendingUnits: number;
+    pendingUnits: number;
     zoneInflowUnits: number; zoneCollectedUnits: number; zoneTreatedUnits: number;
   }>;
   inflowUnits: number; collectedUnits: number; treatedUnits: number; dischargedUnits: number;
@@ -663,7 +665,7 @@ test('validateWastewater throws on every corrupt shape', () => {
     { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, pendingUnits: 3 }; }) },
     { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, dischargedUnits: 1 }; }) },
     { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, treatedUnits: 151, dischargedUnits: 151 }; f.treatedUnits = 151; f.dischargedUnits = 151; }) },
-    { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, untreatedOverflowUnits: 5 }; }) },
+    { facilities, snapshot, lastPass: tamper((f) => { f.facilities[0] = { ...f.facilities[0]!, collectedUnits: f.facilities[0]!.collectedUnits - 1 }; }) },
   ];
   for (const input of corruptInputs) assert.throws(() => validateWastewater(input));
 });

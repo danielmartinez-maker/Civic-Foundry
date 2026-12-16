@@ -110,8 +110,10 @@ and pure read paths that never seed/prune on read).
   total when a queue drains.
 - **D6 — Discharge/reuse boundary (Q10):** all treated effluent is
   **discharged** in 9.2 (`dischargedUnits === treatedUnits`); reuse share is
-  0 and deferred. Untreated discharge (zone excess plus any facility
-  overflow) is a reported pass output for Phase 10 only — it has **no**
+  0 and deferred. Untreated discharge is exactly the zone excess reported
+  as `uncollectedUnits` (facility-level overflow cannot occur by the D5
+  acceptance cap, so there is no overflow term) and is a reported pass
+  output for Phase 10 only — it has **no**
   effect on population, health, development gates or any ratio in 9.2.
 - **D7 — Cadence:** every 10 ticks as kernel system `wastewater` after
   `water-supply` (and transitively after `legacy-v7-city`); invariant
@@ -135,7 +137,6 @@ export type WastewaterFacilityPassRow = Readonly<{
   collectedUnits: number;
   treatedUnits: number;
   dischargedUnits: number;        // == treatedUnits in 9.2 (D6)
-  untreatedOverflowUnits: number; // facility-level excess over the queue cap (0 by D5 construction)
   pendingUnits: number;           // queue after the pass
   zoneInflowUnits: number;
   zoneCollectedUnits: number;
@@ -153,7 +154,7 @@ export type WastewaterPass = Readonly<{
   collectedUnits: number;
   treatedUnits: number;
   dischargedUnits: number;
-  untreatedDischargeUnits: number; // (inflow - collected) + facility overflow
+  untreatedDischargeUnits: number; // == uncollectedUnits in 9.2 (zone excess only; no facility overflow term)
   uncollectedUnits: number;        // inflow - collected
   pendingUnits: number;            // sum of queue levels after the pass
 }>;
@@ -184,9 +185,10 @@ export const WASTEWATER_RULES = Object.freeze({
    facility `available = pendingBefore + collected`,
    `treated = min(treatmentCapacity, available)`,
    `pendingAfter = min(queueCapacity, available - treated)`,
-   `overflow = available - treated - pendingAfter`,
-   `discharged = treated`. Conservation per facility:
-   `pendingBefore + collected = treated + pendingAfter + overflow`.
+   `discharged = treated` (the D5 acceptance cap means `available - treated`
+   never exceeds the queue cap, so there is no facility overflow term).
+   Conservation per facility:
+   `pendingBefore + collected = treated + pendingAfter`.
 5. Apportion zone `collected`/`treated` to buildings by largest remainder
    over inflow. Zone excess (`zoneInflow - zoneCollected`) is untreated
    discharge. Totals conservation:

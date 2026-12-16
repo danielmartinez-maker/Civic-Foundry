@@ -306,7 +306,7 @@ test('transaction checkpoint captures and restores wastewater pending queues exa
   }
   assert.ok(pass, 'wastewater pass runs after rollback');
   const row = pass.facilities[0]!;
-  assert.equal(capturedPending + row.collectedUnits, row.treatedUnits + row.pendingUnits + row.untreatedOverflowUnits);
+  assert.equal(capturedPending + row.collectedUnits, row.treatedUnits + row.pendingUnits);
 });
 
 test('transaction checkpoint captures and restores curb regulation overrides exactly', () => {
