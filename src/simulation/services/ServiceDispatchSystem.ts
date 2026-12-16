@@ -307,11 +307,13 @@ const ACTIVELY_SERVING_VEHICLE_STATES: ReadonlySet<string> = new Set([
  * crash still exists with a matching segment, lanes and required response.
  * Job status alone does not settle liveness: a terminal job still
  * referenced by an outbound/servicing vehicle is rejected by name (only a
- * returning or idle vehicle may hold a terminal job, matching the recall
- * semantics that keep `currentJobId` while driving home), and any pair a
- * vehicle is actively serving receives full target validation even if the
- * job status has already flipped to returning. It only reads the assembled
- * snapshots and never re-derives a job's crash.
+ * returning or idle vehicle may hold a failed job, matching the recall
+ * semantics that keep `currentJobId` while driving home; a completed job
+ * may be held by no vehicle at all, since finishLeg resets the vehicle
+ * before dispatch marks the job completed), and any pair a vehicle is
+ * actively serving receives full target validation even if the job status
+ * has already flipped to returning. It only reads the assembled snapshots
+ * and never re-derives a job's crash.
  */
 export function validateCrashResponses(input: CrashResponseConsistencyInput): void {
   if (!Number.isSafeInteger(input.tick) || input.tick < 0)
@@ -338,6 +340,17 @@ export function validateCrashResponses(input: CrashResponseConsistencyInput): vo
     const held = vehiclesByJobId.get(vehicle.currentJobId);
     if (held) held.push(vehicle);
     else vehiclesByJobId.set(vehicle.currentJobId, [vehicle]);
+  }
+  // A completed job is never held in a genuine state (finishLeg resets the
+  // vehicle to idle with no job id before dispatch applies the completed
+  // event), so any vehicle referencing one — in any state — is rejected.
+  // The returning-hold exemption below applies to failed jobs only.
+  const jobById = new Map(input.jobs.map((job) => [job.id, job] as const));
+  for (const vehicle of [...input.vehicles].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (vehicle.currentJobId === null) continue;
+    const heldJob = jobById.get(vehicle.currentJobId);
+    if (heldJob?.status === 'completed')
+      throw new Error(`${heldJob.roadwayTarget ? 'crash response job' : 'service job'} ${heldJob.id} is a completed job still referenced by ${vehicle.state} vehicle ${vehicle.id}`);
   }
 
   const activeJobsByCrashId = new Map<string, string>();

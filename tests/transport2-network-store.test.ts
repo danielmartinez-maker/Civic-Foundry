@@ -1117,8 +1117,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
           jobs: [{ ...job, status: "completed" as const }],
           vehicles: [{ ...servingVehicle, state: "servicing" }],
         }),
-      /terminal job .* servicing vehicle/,
-      "completed job with a servicing vehicle is rejected as terminal-and-serving",
+      /completed job .* servicing vehicle/,
+      "completed job with a servicing vehicle is rejected as completed-and-held",
     );
     assert.doesNotThrow(
       () =>
@@ -1130,6 +1130,31 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
           vehicles: [{ ...servingVehicle, state: "returning" }],
         }),
       "a recalled returning vehicle may still hold its cancelled job",
+    );
+    // A completed job is never held in a genuine state: finishLeg resets
+    // the vehicle (currentJobId null) before dispatch marks the job
+    // completed, so any vehicle still referencing a completed job — in
+    // any state, returning included — is a forgery. The returning-hold
+    // exemption above applies to failed (cancelled) jobs only.
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "completed" as const }],
+          vehicles: [{ ...servingVehicle, state: "returning" }],
+        }),
+      /completed job .* returning vehicle/,
+      "completed job held by a returning vehicle is rejected",
+    );
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "completed" as const }],
+          vehicles: [{ ...servingVehicle, state: "idle" }],
+        }),
+      /completed job .* idle vehicle/,
+      "completed job held by any vehicle is rejected",
     );
     // A pair a vehicle is actively serving gets full target validation
     // even when the job has already flipped to returning: with the vehicle
@@ -1965,6 +1990,33 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       () => hydrateCore(forged),
       /roadway mismatch with crash/,
       "returning pair with a present crash record is still compared against it",
+    );
+  });
+
+  test("Save V23 rejects a completed targeted job still held by a returning vehicle", () => {
+    const { core, incidentId } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "returning",
+      300,
+      "crash responder should have serviced the scene and be returning",
+    );
+    const save = serializeCore(core);
+    const forged = structuredClone(save);
+    // A genuine completed job is never held (finishLeg resets the vehicle
+    // first); a returning vehicle may only hold a failed/cancelled job.
+    Object.assign(forged.services.jobs.find((job) => job.id === jobId)!, { status: "completed" });
+    Object.assign(forged.services.incidents.find((incident) => incident.id === incidentId)!, { status: "resolved" });
+    assert.equal(
+      forged.services.vehicles.find((vehicle) => vehicle.currentJobId === jobId)!.state,
+      "returning",
+      "fixture vehicle is still returning at save time",
+    );
+    assert.throws(
+      () => hydrateCore(forged),
+      /completed job .* returning vehicle/,
+      "completed job held by a returning vehicle is rejected specifically",
     );
   });
 

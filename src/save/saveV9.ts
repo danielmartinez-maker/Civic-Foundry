@@ -1416,10 +1416,11 @@ const V23_TERMINAL_JOB_STATUSES: ReadonlySet<string> = new Set([
  * (calls already completed or cancelled) are shape- and agreement-checked
  * only, because their crash record may legitimately have been pruned from
  * history, or their roadway demolished, after the call ended — unless a
- * vehicle is still outbound or servicing for the job: a terminal job may
+ * vehicle is still outbound or servicing for the job: a failed job may
  * only be held by a returning vehicle (the recall keeps `currentJobId`
- * while driving home) or an idle one, so a live vehicle exposes a forged
- * terminal pair and is rejected by name. A returning pair with no vehicle
+ * while driving home) or an idle one, and a completed job may be held by
+ * no vehicle at all (finishLeg resets the vehicle first), so a live
+ * vehicle exposes a forged terminal pair and is rejected by name. A returning pair with no vehicle
  * actively serving it likewise keeps the runtime invariant's narrow
  * returning exemption: a pruned (missing) crash record is skipped and the
  * anchor cell may have been demolished, but a crash record that is
@@ -1460,6 +1461,16 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
           id: typeof vehicle.id === "string" && vehicle.id.length > 0 ? vehicle.id : "?",
           state: vehicle.state,
         });
+    }
+    // A completed job is never held in a genuine save (finishLeg resets
+    // the vehicle before dispatch marks it completed), so any vehicle
+    // referencing one — in any state — is rejected. The returning-hold
+    // exemption for terminal jobs applies to failed jobs only.
+    for (const vehicle of input.services.vehicles) {
+      if (!isRecord(vehicle) || typeof vehicle.currentJobId !== "string" || vehicle.currentJobId.length === 0) continue;
+      const heldJob = jobsById.get(vehicle.currentJobId);
+      if (heldJob?.status === "completed")
+        throw v23Invalid(`completed job ${vehicle.currentJobId} is still referenced by ${String(vehicle.state)} vehicle ${typeof vehicle.id === "string" && vehicle.id.length > 0 ? vehicle.id : "?"}`);
     }
   }
   const rejectTerminalJobActivelyServed = (job: Record<string, unknown>): void => {
