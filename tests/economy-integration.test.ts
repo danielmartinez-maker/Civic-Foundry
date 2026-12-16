@@ -329,7 +329,7 @@ import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
     assert.deepEqual(midOnly.idleBySkill([firm],80,{accessibility:1,utilityRatio:1}),{low:0,mid:30,high:0});
   });
 
-  test('6R.4 F1 idle feeding entrepreneurship is unchanged where matching needed no substitution',()=>{
+  test('6R.4 F1 idle feeding entrepreneurship: exact-tier counts unchanged, overqualified hires corrected',()=>{
     // Exact-tier matching only: 30 workers split 10/10/10 fill a machinery firm's
     // 3/5/2 jobs in their own tiers, so the idle counts are the ones the old
     // subtraction already produced.
@@ -337,13 +337,29 @@ import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
     const firm=firmAt('firm:1',2);
     exact.allocateDetailed([firm],60,inputs);
     assert.deepEqual(exact.idleBySkill([firm],60,{accessibility:1,utilityRatio:1}),{low:7,mid:5,high:8});
-    // The live wiring passes idleBySkill to entrepreneurship; fed these numbers its
-    // decision must match a system fed the same counts directly.
-    const forming=firmAt('firm:9',2,{status:'forming'});
-    const live=new EntrepreneurshipSystem((firms,population,ctx)=>exact.idleBySkill(firms,population,ctx));
-    const stub=new EntrepreneurshipSystem(()=>({low:7,mid:5,high:8}));
-    const input={population:60,accessibility:1,utilityRatio:1,tick:250};
-    assert.deepEqual(live.evaluate(forming,[firm],input),stub.evaluate(forming,[firm],input));
+    // Where substitution hires happen the old mixed-axis subtraction overstated the
+    // high-skill idle entrepreneurship sees. Reproduce it end to end: 10 high-skill
+    // workers fill a retail firm's 10 jobs, leaving nobody idle. The old counts
+    // (supply minus job-tier fills, from each firm's view) claim 10 idle high-skill
+    // workers; the live idleBySkill must say zero, and the formation opportunity
+    // scored from it must drop by exactly the labor-fit weight.
+    const over=market([{id:'home',x:0,y:0,lower:0,middle:0,upper:10}],{'firm:1':'retail'});
+    const retailFirm=firmAt('firm:1',2,{archetype:'retail_local',zone:'commercial'});
+    over.allocateDetailed([retailFirm],20,inputs);
+    const latest=over.latest()!;
+    const view=over.firmView('firm:1')!;
+    const oldIdle={low:latest.supply.low-view.filled.low,mid:latest.supply.mid-view.filled.mid,high:latest.supply.high-view.filled.high};
+    assert.deepEqual(oldIdle,{low:-7,mid:-3,high:10},'the old mixed-axis counts, for contrast');
+    const liveIdle=over.idleBySkill([retailFirm],20,{accessibility:1,utilityRatio:1});
+    assert.deepEqual(liveIdle,{low:0,mid:0,high:0});
+    const forming=firmAt('firm:9',2,{status:'forming',archetype:'assembly_manufacturing',zone:'industrial',jobCapacity:14});
+    const input={population:20,accessibility:1,utilityRatio:1,tick:250};
+    const live=new EntrepreneurshipSystem((firms,population,ctx)=>over.idleBySkill(firms,population,ctx)).evaluate(forming,[retailFirm],input);
+    const old=new EntrepreneurshipSystem(()=>oldIdle).evaluate(forming,[retailFirm],input);
+    assert.equal(live.sectorGap,0.5*marketGap('assembly_manufacturing',[retailFirm],20),'with nobody idle the labor fit is zero');
+    assert.equal(live.sectorGap,0.5);
+    assert.equal(old.sectorGap,1,'the old counts scored a perfect labor fit from phantom idle workers');
+    assert.ok(live.sectorGap<old.sectorGap);
   });
 
   test('6R.4 commuting range: workers beyond it are not hired, nearer homes are hired first',()=>{
