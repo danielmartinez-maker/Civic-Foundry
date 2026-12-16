@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import pathlib
+import re
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
@@ -111,6 +112,17 @@ def main() -> None:
         page.locator('[data-testid="economy-overlay"]').select_option("freight-routes")
         legend = page.locator('#overlay-legend').inner_text()
         assert "Freight routes" in legend
+
+        # 7R surface: the housing panel totals (units, owners, markets) after stepping.
+        page.locator('[data-testid="tab-housing"]').click()
+        assert page.locator('[data-testid="land-housing-panel"]').is_visible()
+        page.wait_for_function(
+            "() => { const text = document.querySelector('[data-testid=\"land-housing-panel\"]')?.textContent ?? ''; return text.includes('Housing units') && /\\d+ units/.test(text) && text.includes('Property transfers'); }"
+        )
+        housing_panel = page.locator('[data-testid="land-housing-panel"]').text_content()
+        assert housing_panel and re.search(r"Housing units\s*\d+ units", housing_panel)
+        assert "Property transfers" in housing_panel
+        page.locator('[data-testid="tab-economy"]').click()
 
         page.locator('[data-testid="save"]').click()
         page.wait_for_function(r"() => /Saved V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")

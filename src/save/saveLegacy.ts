@@ -16,7 +16,7 @@ import type { IntersectionSnapshot } from '../simulation/traffic/IntersectionSys
 import type { DepartmentFunding, ServiceFacility } from '../simulation/services/ServiceFacilitySystem.ts';
 import type { ServiceJob } from '../simulation/services/ServiceDispatchSystem.ts';
 import type { ServiceVehicle } from '../simulation/services/ServiceVehicleSystem.ts';
-import type { IncidentOutcome, ServiceIncident } from '../simulation/services/IncidentSystem.ts';
+import { MAX_INCIDENT_OUTCOMES, type IncidentOutcome, type ServiceIncident } from '../simulation/services/IncidentSystem.ts';
 import type { WasteCollectionSnapshot } from '../simulation/services/WasteCollectionSystem.ts';
 import type { ServiceDemandSnapshot } from '../simulation/services/ServiceDemandSystem.ts';
 import type { EducationSnapshot } from '../simulation/services/EducationSystem.ts';
@@ -253,6 +253,20 @@ function validateBase(save: AnySave): void {
 
 function validateServices(save: SaveV4, core: SimulationCore): void {
   if (!Array.isArray(save.services.facilities) || !Array.isArray(save.services.jobs) || !Array.isArray(save.services.vehicles) || !Array.isArray(save.services.incidents)) throw new Error('invalid service state');
+  // Incident outcomes feed recentOutcomeScore, so forged entries must not
+  // load: known kinds, boolean success, finite non-negative integer ticks,
+  // and at most the retained-outcome cap. Genuine outcomes (recorded by
+  // IncidentSystem.resolve/recordUnansweredCrashResponse in every version
+  // back to V4) always satisfy this; validate before any state is restored.
+  const outcomes: unknown = save.services.incidentOutcomes;
+  if (!Array.isArray(outcomes) || outcomes.length > MAX_INCIDENT_OUTCOMES) throw new Error('invalid incident outcomes');
+  for (const outcome of outcomes) {
+    if (typeof outcome !== 'object' || outcome === null) throw new Error('invalid incident outcome');
+    const record = outcome as { kind?: unknown; success?: unknown; responseTicks?: unknown };
+    if (record.kind !== 'fire' && record.kind !== 'police' && record.kind !== 'medical') throw new Error('invalid incident outcome kind');
+    if (typeof record.success !== 'boolean') throw new Error('invalid incident outcome success');
+    if (!Number.isInteger(record.responseTicks) || (record.responseTicks as number) < 0) throw new Error('invalid incident outcome responseTicks');
+  }
   const facilityIds = new Set(save.services.facilities.map((facility) => facility.id));
   const jobIds = new Set(save.services.jobs.map((job) => job.id));
   const vehicleIds = new Set(save.services.vehicles.map((vehicle) => vehicle.id));
