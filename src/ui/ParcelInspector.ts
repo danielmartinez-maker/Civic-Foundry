@@ -1,8 +1,11 @@
-import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
-import { districtForLegacyZone, getZoningDistrict } from '../simulation/zoning/ZoningDistrictCatalog.ts';
-import type { ZoningDistrict } from '../simulation/zoning/ZoningTypes.ts';
-import type { Parcel } from '../world/cadastre/CadastralTypes.ts';
-import { escapeHtml } from './escapeHtml.ts';
+import type { SimulationCore } from "../simulation/core/SimulationCore.ts";
+import {
+  districtForLegacyZone,
+  getZoningDistrict,
+} from "../simulation/zoning/ZoningDistrictCatalog.ts";
+import type { ZoningDistrict } from "../simulation/zoning/ZoningTypes.ts";
+import type { Parcel } from "../world/cadastre/CadastralTypes.ts";
+import { escapeHtml } from "./escapeHtml.ts";
 
 export class ParcelInspector {
   render(parcelId: string, core: SimulationCore): string {
@@ -13,69 +16,191 @@ export class ParcelInspector {
     const envelope = district
       ? core.buildableEnvelopes.evaluate(parcel.id, core.cadastre, district)
       : undefined;
-    const buildings = core.buildings.listV2()
+    const buildings = core.buildings
+      .listV2()
       .filter((building) => building.parcelIds.includes(parcel.id))
       .sort((left, right) => left.id.localeCompare(right.id));
     const primaryBuilding = buildings[0];
     const property = core.propertyMarket.snapshot();
-    const holding = property.holdings.find((item) => item.parcelId === parcel.id);
+    const holding = property.holdings.find(
+      (item) => item.parcelId === parcel.id,
+    );
     const latestTransaction = property.transactions
       .filter((transaction) => transaction.parcelIds.includes(parcel.id))
-      .sort((left, right) => left.tick - right.tick || left.id.localeCompare(right.id))
+      .sort(
+        (left, right) =>
+          left.tick - right.tick || left.id.localeCompare(right.id),
+      )
       .at(-1);
-    const lineage = core.cadastre.listLineage()
-      .filter((event) => event.sourceParcelIds.includes(parcel.id) || event.resultingParcelIds.includes(parcel.id));
+    const lineage = core.cadastre
+      .listLineage()
+      .filter(
+        (event) =>
+          event.sourceParcelIds.includes(parcel.id) ||
+          event.resultingParcelIds.includes(parcel.id),
+      );
 
-    const frontageMeters = envelope?.frontageMeters ?? frontageLength(parcel, core);
-    const buildingUses = buildings.length === 0
-      ? 'none'
-      : [...new Set(buildings.flatMap((building) => building.floors.flatMap((floor) => floor.uses.map((use) => use.use))))]
-        .sort()
-        .join(', ');
-    const realizedFAR = buildings.reduce((sum, building) => sum + building.realizedFAR, 0);
-    const averageCondition = buildings.length === 0
-      ? undefined
-      : buildings.reduce((sum, building) => sum + building.lifecycle.condition, 0) / buildings.length;
-    const effectiveAge = buildings.length === 0
-      ? undefined
-      : buildings.reduce((sum, building) => sum + building.lifecycle.effectiveAge, 0) / buildings.length;
-    const drivers = redevelopmentDrivers(buildings.length, realizedFAR, envelope?.effectiveFAR, averageCondition);
-    const constraints = envelope?.limitingConstraints.map((constraint) => constraint.code) ?? [];
+    const frontageMeters =
+      envelope?.frontageMeters ?? frontageLength(parcel, core);
+    const buildingUses =
+      buildings.length === 0
+        ? "none"
+        : [
+            ...new Set(
+              buildings.flatMap((building) =>
+                building.floors.flatMap((floor) =>
+                  floor.uses.map((use) => use.use),
+                ),
+              ),
+            ),
+          ]
+            .sort()
+            .join(", ");
+    const realizedFAR = buildings.reduce(
+      (sum, building) => sum + building.realizedFAR,
+      0,
+    );
+    const averageCondition =
+      buildings.length === 0
+        ? undefined
+        : buildings.reduce(
+            (sum, building) => sum + building.lifecycle.condition,
+            0,
+          ) / buildings.length;
+    const effectiveAge =
+      buildings.length === 0
+        ? undefined
+        : buildings.reduce(
+            (sum, building) => sum + building.lifecycle.effectiveAge,
+            0,
+          ) / buildings.length;
+    const drivers = redevelopmentDrivers(
+      buildings.length,
+      realizedFAR,
+      envelope?.effectiveFAR,
+      averageCondition,
+    );
+    const constraints =
+      envelope?.limitingConstraints.map((constraint) => constraint.code) ?? [];
 
     return [
       '<section class="parcel-inspector">',
       `<h3>Parcel ${text(parcel.id)}</h3>`,
-      '<dl>',
-      row('Area', `${parcel.areaM2.toFixed(1)} m²`),
-      row('Frontage', `${frontageMeters.toFixed(1)} m`),
-      row('District', district?.id ?? parcel.zoningDistrictId ?? 'unassigned'),
-      row('Allowed FAR', envelope ? envelope.allowedFAR.toFixed(2) : 'n/a'),
-      row('Effective FAR', envelope ? envelope.effectiveFAR.toFixed(2) : 'n/a'),
-      row('Height', envelope ? `${envelope.maxHeightMeters.toFixed(1)} m` : 'n/a'),
-      row('Coverage', envelope ? `${(envelope.effectiveCoverageRatio * 100).toFixed(0)}%` : 'n/a'),
-      row('Building uses', buildingUses),
-      row('Realized FAR', realizedFAR.toFixed(2)),
-      row('Condition', averageCondition === undefined ? 'vacant' : `${averageCondition.toFixed(0)}/100`),
-      row('Effective age', effectiveAge === undefined ? 'n/a' : effectiveAge.toFixed(1)),
-      row('Owner', holding?.ownerId ?? primaryBuilding?.ownerId ?? 'unassigned'),
-      row('Land value', latestTransaction ? money(latestTransaction.landValue) : holding ? money(holding.reservationValue) : 'n/a'),
-      row('Improvement value', latestTransaction ? money(latestTransaction.improvementValue) : primaryBuilding ? money(primaryBuilding.projectCost) : 'n/a'),
-      row('Redevelopment pressure', 'not evaluated'),
-      row('Positive drivers', drivers.length > 0 ? drivers.join('; ') : 'none'),
-      row('Constraints', constraints.length > 0 ? constraints.join(', ') : 'none'),
-      row('Lineage', lineageSummary(parcel.id, lineage)),
-      '</dl>',
-      '</section>',
-    ].join('');
+      "<dl>",
+      row("Area", `${parcel.areaM2.toFixed(1)} m²`),
+      row("Frontage", `${frontageMeters.toFixed(1)} m`),
+      row("Road frontage status", roadFrontageStatus(parcel, core)),
+      row("District", district?.id ?? parcel.zoningDistrictId ?? "unassigned"),
+      row("Allowed FAR", envelope ? envelope.allowedFAR.toFixed(2) : "n/a"),
+      row("Effective FAR", envelope ? envelope.effectiveFAR.toFixed(2) : "n/a"),
+      row(
+        "Height",
+        envelope ? `${envelope.maxHeightMeters.toFixed(1)} m` : "n/a",
+      ),
+      row(
+        "Coverage",
+        envelope
+          ? `${(envelope.effectiveCoverageRatio * 100).toFixed(0)}%`
+          : "n/a",
+      ),
+      row("Building uses", buildingUses),
+      row("Realized FAR", realizedFAR.toFixed(2)),
+      row(
+        "Condition",
+        averageCondition === undefined
+          ? "vacant"
+          : `${averageCondition.toFixed(0)}/100`,
+      ),
+      row(
+        "Effective age",
+        effectiveAge === undefined ? "n/a" : effectiveAge.toFixed(1),
+      ),
+      row(
+        "Owner",
+        holding?.ownerId ?? primaryBuilding?.ownerId ?? "unassigned",
+      ),
+      row(
+        "Land value",
+        latestTransaction
+          ? money(latestTransaction.landValue)
+          : holding
+            ? money(holding.reservationValue)
+            : "n/a",
+      ),
+      row(
+        "Improvement value",
+        latestTransaction
+          ? money(latestTransaction.improvementValue)
+          : primaryBuilding
+            ? money(primaryBuilding.projectCost)
+            : "n/a",
+      ),
+      row("Redevelopment pressure", "not evaluated"),
+      row("Positive drivers", drivers.length > 0 ? drivers.join("; ") : "none"),
+      row(
+        "Constraints",
+        constraints.length > 0 ? constraints.join(", ") : "none",
+      ),
+      row("Lineage", lineageSummary(parcel.id, lineage)),
+      "</dl>",
+      "</section>",
+    ].join("");
   }
 }
 
-function resolveDistrict(parcel: Parcel, core: SimulationCore): ZoningDistrict | undefined {
+function roadFrontageStatus(parcel: Parcel, core: SimulationCore): string {
+  if (parcel.frontageEdgeIds.length === 0) {
+    return "No recorded road frontage; this does not rule out other access. Review the parcel boundary and access easements.";
+  }
+  let present = 0;
+  let missing = 0;
+  let unknown = 0;
+  for (const id of parcel.frontageEdgeIds) {
+    const ref = core.cadastre.getEdge(id)?.roadRef;
+    const match = ref?.match(/^(-?\d+),(-?\d+)$/);
+    if (!match) {
+      unknown++;
+      continue;
+    }
+    const x = Number(match[1]);
+    const y = Number(match[2]);
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) {
+      unknown++;
+      continue;
+    }
+    if (core.roads.has(x, y)) present++;
+    else missing++;
+  }
+  const parts: string[] = [];
+  if (present)
+    parts.push(`Referenced road present: ${present} frontage edge(s)`);
+  if (missing)
+    parts.push(
+      `Referenced road missing: ${missing} frontage edge(s); inspect or restore the road`,
+    );
+  if (unknown)
+    parts.push(
+      `Road reference unrecognized: ${unknown} frontage edge(s); inspect cadastral data`,
+    );
+  parts.push(
+    "Based on current road cells and recorded frontage; this does not establish route connectivity or legal access.",
+  );
+  return parts.join(". ");
+}
+
+function resolveDistrict(
+  parcel: Parcel,
+  core: SimulationCore,
+): ZoningDistrict | undefined {
   const assignment = core.zoning.getParcelAssignment(parcel.id);
   if (assignment) return getZoningDistrict(assignment.districtId);
   const explicit = getZoningDistrict(parcel.zoningDistrictId);
   if (explicit) return explicit;
-  if (parcel.zoningDistrictId === 'residential' || parcel.zoningDistrictId === 'commercial' || parcel.zoningDistrictId === 'industrial') {
+  if (
+    parcel.zoningDistrictId === "residential" ||
+    parcel.zoningDistrictId === "commercial" ||
+    parcel.zoningDistrictId === "industrial"
+  ) {
     return districtForLegacyZone(parcel.zoningDistrictId);
   }
   return undefined;
@@ -99,24 +224,30 @@ function redevelopmentDrivers(
   condition: number | undefined,
 ): string[] {
   const drivers: string[] = [];
-  if (buildingCount === 0) drivers.push('vacant parcel');
+  if (buildingCount === 0) drivers.push("vacant parcel");
   if (effectiveFAR !== undefined && effectiveFAR - realizedFAR > 0.05) {
     drivers.push(`${(effectiveFAR - realizedFAR).toFixed(2)} unused FAR`);
   }
-  if (condition !== undefined && condition < 70) drivers.push('physical condition');
+  if (condition !== undefined && condition < 70)
+    drivers.push("physical condition");
   return drivers;
 }
 
 function lineageSummary(
   parcelId: string,
-  events: ReturnType<SimulationCore['cadastre']['listLineage']>,
+  events: ReturnType<SimulationCore["cadastre"]["listLineage"]>,
 ): string {
-  if (events.length === 0) return 'original parcel';
-  return events.map((event) => {
-    const direction = event.resultingParcelIds.includes(parcelId) ? 'from' : 'to';
-    const related = direction === 'from' ? event.sourceParcelIds : event.resultingParcelIds;
-    return `${event.kind} ${direction} ${related.join(', ')}`;
-  }).join('; ');
+  if (events.length === 0) return "original parcel";
+  return events
+    .map((event) => {
+      const direction = event.resultingParcelIds.includes(parcelId)
+        ? "from"
+        : "to";
+      const related =
+        direction === "from" ? event.sourceParcelIds : event.resultingParcelIds;
+      return `${event.kind} ${direction} ${related.join(", ")}`;
+    })
+    .join("; ");
 }
 
 function row(label: string, value: string): string {
