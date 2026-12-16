@@ -1196,3 +1196,26 @@ test('routed waste preserves the inherited 50-tick building generation cadence',
     assert.doesNotThrow(() => validateCivicInstitutions(input));
   });
 }
+
+test('CIV-03 live core generates more fires than the V7 oracle in an old unserved industrial district', () => {
+  const plants: Building[] = Array.from({ length: 200 }, (_, i) => ({
+    id: `plant:${i}`, lotId: `lot:${i}`, x: 2 + (i % 40), y: 2 + Math.floor(i / 40) * 3,
+    zone: 'industrial', definitionId: 'industrial_plant', status: 'occupied',
+    constructionStartedTick: 0, completionTick: 0,
+  }));
+  const run = (core: SimulationCore | LegacySimulationCore): number => {
+    core.buildRoad(Array.from({ length: 22 }, (_, i) => ({ x: i + 2, y: 9 })), 'collector');
+    core.buildings.restore(plants.map((building) => ({ ...building })));
+    // 40-year-old buildings: age contribution saturated, no fire station.
+    core.clock.restore(24_000, 1);
+    core.step(1_000);
+    return core.incidents.listIncidents().filter((incident) => incident.kind === 'fire').length;
+  };
+  const live = new SimulationCore({ terrain: flatTerrain(64, 40), seed: 42, startingFunds: 5_000_000 });
+  const legacy = new LegacySimulationCore({ terrain: flatTerrain(64, 40), seed: 42, startingFunds: 5_000_000 });
+  const liveFires = run(live);
+  const legacyFires = run(legacy);
+  assert.equal(live.fireRiskAt('plant:0')?.band, 'high');
+  assert.ok(liveFires > legacyFires, `live ${liveFires} > legacy ${legacyFires}`);
+  assert.equal(live.fireInspectionPriorities().length, 200);
+});

@@ -72,6 +72,26 @@ test('building inspector explains service access, quality issue, and detailed wa
   assert.ok(inspection.lines.includes('Collectible waste: 9.0'));
 });
 
+test('CIV-03 building inspector shows derived fire risk and top factors without mutating state', () => {
+  const core = seededCore();
+  const incidentsBefore = core.incidents.listIncidents();
+  const jobsBefore = core.serviceDispatch.listJobs();
+  const risk = core.fireRiskAt('building:home');
+  assert.ok(risk);
+  const inspection = inspectCell(core, 6, 7);
+  const band = `${risk.band[0]!.toUpperCase()}${risk.band.slice(1)}`;
+  assert.ok(
+    inspection.lines.includes(
+      `Fire risk: ${band} (${Math.round(risk.score * 100)}/100) · building age ${risk.ageYears.toFixed(1)} years`,
+    ),
+  );
+  assert.ok(inspection.lines.some((line) => line.startsWith('Top fire-risk factors: ')));
+  // The inspection queue ranks the only occupied building first.
+  assert.deepEqual(core.fireInspectionPriorities().map((entry) => entry.buildingId), ['building:home']);
+  assert.deepEqual(core.incidents.listIncidents(), incidentsBefore);
+  assert.deepEqual(core.serviceDispatch.listJobs(), jobsBefore);
+});
+
 test('service facility inspector exposes department funding, staffing, capacity, vehicles, jobs, and operating cost', () => {
   const core = seededCore();
   const inspection = inspectCell(core, 3, 7);

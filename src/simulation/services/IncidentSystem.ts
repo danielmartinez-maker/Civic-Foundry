@@ -1,6 +1,6 @@
 import { SeededRandom } from '../core/SeededRandom.ts';
 import type { Building } from '../buildings/BuildingSystem.ts';
-import type { ServiceDemandSnapshot } from './ServiceDemandSystem.ts';
+import { fireRiskChanceMultiplier, type FireRiskAssessment, type ServiceDemandSnapshot } from './ServiceDemandSystem.ts';
 import type { RoadwayTarget, ServiceDispatchSystem, ServiceJob, ServiceJobType } from './ServiceDispatchSystem.ts';
 
 export type IncidentKind = 'fire' | 'police' | 'medical';
@@ -90,7 +90,20 @@ export class IncidentSystem {
     this.random = new SeededRandom(seed ^ 0x4f2a9c17);
   }
 
-  generateFromDemand(tick: number, buildings: readonly Building[], demand: ServiceDemandSnapshot, dispatch: ServiceDispatchSystem): void {
+  /**
+   * CIV-03: when derived fire-risk assessments are supplied, the fire chance
+   * is scaled by `fireRiskChanceMultiplier` (0.5x-2x, neutral at score 1/3);
+   * a building with no assessment — or no map at all — keeps the historical
+   * chance exactly. Police and medical chances and the seeded draw order are
+   * unchanged either way.
+   */
+  generateFromDemand(
+    tick: number,
+    buildings: readonly Building[],
+    demand: ServiceDemandSnapshot,
+    dispatch: ServiceDispatchSystem,
+    fireRiskByBuilding?: ReadonlyMap<string, FireRiskAssessment>,
+  ): void {
     for (const building of [...buildings].sort((a, b) => a.id.localeCompare(b.id))) {
       if (building.status !== 'occupied') continue;
       const load = demand.perBuilding[building.id];
@@ -98,7 +111,9 @@ export class IncidentSystem {
       const exposures: Array<[IncidentKind, number]> = [['fire', load.fire], ['police', load.police], ['medical', load.healthcare]];
       for (const [kind, exposure] of exposures) {
         if (exposure <= 0 || this.hasActive(kind, building.id)) continue;
-        const chance = Math.min(0.4, Math.max(0, exposure) * 0.02);
+        const assessment = kind === 'fire' ? fireRiskByBuilding?.get(building.id) : undefined;
+        const riskMultiplier = assessment ? fireRiskChanceMultiplier(assessment.score) : 1;
+        const chance = Math.min(0.4, Math.max(0, exposure) * 0.02 * riskMultiplier);
         if (this.random.next() < chance) this.createIncident(kind, building, Math.min(1, Math.max(0.15, exposure)), tick, dispatch);
       }
     }

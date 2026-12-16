@@ -60,6 +60,9 @@ import {
 import { ServiceFacilitySystem } from "../services/ServiceFacilitySystem.ts";
 import {
   ServiceDemandSystem,
+  assessFireRisks,
+  rankFireInspectionPriorities,
+  type FireRiskAssessment,
   type ServiceDemandSnapshot,
   type UnresolvedServiceInputs,
 } from "../services/ServiceDemandSystem.ts";
@@ -494,6 +497,39 @@ export class LegacySimulationCore {
     return result;
   }
 
+  /**
+   * CIV-03 fire prevention read model: derived on read from authoritative
+   * state (occupancy, building age, active fire incidents, latest fire
+   * access) and never persisted. Generation uses the same derivation with
+   * the prior pass's access, matching the fire load's inputs.
+   */
+  fireRiskAt(buildingId: string): FireRiskAssessment | undefined {
+    return this.currentFireRiskAssessments().get(buildingId);
+  }
+
+  /** Occupied buildings ranked for fire inspection, highest risk first. */
+  fireInspectionPriorities(): readonly FireRiskAssessment[] {
+    return rankFireInspectionPriorities(this.currentFireRiskAssessments().values());
+  }
+
+  private currentFireRiskAssessments(): ReadonlyMap<string, FireRiskAssessment> {
+    const unresolvedByBuilding: Record<string, UnresolvedServiceInputs> = {};
+    for (const incident of this.incidents.listIncidents()) {
+      if (incident.kind !== "fire" || incident.status !== "active") continue;
+      const target = unresolvedByBuilding[incident.targetBuildingId] ?? {};
+      unresolvedByBuilding[incident.targetBuildingId] = {
+        ...target,
+        fire: (target.fire ?? 0) + incident.severity,
+      };
+    }
+    return assessFireRisks(this.buildings.occupied(), {
+      tick: this.clock.tick,
+      population: this.population.population,
+      unresolvedByBuilding,
+      accessByBuilding: this.serviceAccessByBuilding,
+    });
+  }
+
   setDevelopmentPolicy(patch: DevelopmentPolicyPatch): DevelopmentPolicyState {
     const state = this.developmentPolicy.update(patch);
     this.refreshHousingTenure();
@@ -679,6 +715,18 @@ export class LegacySimulationCore {
 
   protected reserveCarTrip(_trip: MobilityPersonTrip): boolean {
     return true;
+  }
+
+  /**
+   * CIV-03 hook: derived fire-risk assessments for incident generation. The
+   * V7 oracle returns none and keeps the historical fire chance exactly;
+   * the live core overrides with the prevention model.
+   */
+  protected fireRiskAssessmentsForGeneration(
+    _occupied: readonly Building[],
+    _unresolvedByBuilding: Readonly<Record<string, UnresolvedServiceInputs>>,
+  ): ReadonlyMap<string, FireRiskAssessment> | undefined {
+    return undefined;
   }
 
   /** 4R hook: the V7 oracle keeps funding-only services. */
@@ -902,6 +950,8 @@ export class LegacySimulationCore {
         occupied,
         this.serviceDemandSnapshot,
         this.serviceDispatch,
+        // CIV-03: live core supplies derived fire risk; oracle passes none.
+        this.fireRiskAssessmentsForGeneration(occupied, unresolvedByBuilding),
       );
     this.wasteCollection.createCollectionJobs(
       this.clock.tick,

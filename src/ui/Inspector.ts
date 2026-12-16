@@ -10,6 +10,7 @@ import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from '../data/utilities.ts';
 import { buildingCoolingPowerDemand } from '../simulation/utilities/UtilitySystem.ts';
 import type { LocalHeatExposure } from '../world/foundation/WorldFoundationTypes.ts';
 import { SERVICE_DEFINITIONS } from '../data/services.ts';
+import { FIRE_RISK_FACTOR_LABELS } from '../simulation/services/ServiceDemandSystem.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geometry.ts';
 import { ParcelInspector } from './ParcelInspector.ts';
 import { escapeHtml } from './escapeHtml.ts';
@@ -55,6 +56,21 @@ function institutionLines(
   return [];
 }
 
+/** CIV-03: read-only derived fire-risk rows for an occupied building. */
+function fireRiskLines(core: SimulationCore, buildingId: string): string[] {
+  const risk = core.fireRiskAt(buildingId);
+  if (!risk) return [];
+  const band = `${risk.band[0]?.toUpperCase() ?? ''}${risk.band.slice(1)}`;
+  const topFactors = risk.factors
+    .filter((factor) => factor.contribution > 0)
+    .slice(0, 2)
+    .map((factor) => FIRE_RISK_FACTOR_LABELS[factor.name]);
+  return [
+    `Fire risk: ${band} (${Math.round(risk.score * 100)}/100) · building age ${risk.ageYears.toFixed(1)} years`,
+    ...(topFactors.length > 0 ? [`Top fire-risk factors: ${topFactors.join(' · ')}`] : []),
+  ];
+}
+
 export type FirmInspectionDto = Readonly<{
   id: string; archetype: string; status: string; filledJobs: number; jobCapacity: number; vacancies: number; throughput?: number;
   inputShortage: number; logisticsCost: number; operatingMargin: number; cashHealth: number; distressReason?: string;
@@ -82,7 +98,64 @@ export type Inspection = Readonly<{
   title: string;
   lines: readonly string[];
   renewals?: readonly ServiceRenewalQuote[];
+  transitStopId?: string;
 }>;
+
+/** A network estimate for the selected pair, not a live departure promise. */
+export function inspectStopJourney(
+  core: SimulationCore,
+  originId: string,
+  destinationId: string,
+): readonly string[] {
+  if (
+    !core.transit.getStop(originId) ||
+    !core.transit.getStop(destinationId) ||
+    originId === destinationId
+  )
+    return ["Choose a different existing stop."];
+  const plan = core.mobility.previewStopJourney(
+    {
+      roadGraph: core.transportationGraph,
+      transit: core.transit,
+      tick: core.clock.tick,
+      costEpoch: core.transportation3R.dynamicRouting.costEpoch,
+      roadTravelTime: (edge) =>
+        core.transportation3R.incidentAdjustedEdgeCost(
+          edge,
+          core.traffic.getEdgeTravelTime(edge),
+        ),
+    },
+    originId,
+    destinationId,
+  );
+  if (!plan) return ["No route between these stops on the current network."];
+  if (plan.boardings === 0)
+    return [
+      `Walking connection only · ${plan.walkingTicks} ticks · no transit ride.`,
+    ];
+  const elapsed = plan.legs.reduce((sum, leg) => sum + leg.ticks, 0);
+  const location = (node: string): string => {
+    const stop = core.transit.getStop(node.slice("stop:".length));
+    return stop ? `(${stop.x}, ${stop.y})` : node;
+  };
+  const rows: string[] = [];
+  for (const leg of plan.legs) {
+    if (leg.kind === "board") {
+      const line = leg.lineId ? core.transit.getLine(leg.lineId) : undefined;
+      rows.push(
+        `Board ${line?.name ?? leg.lineId ?? "transit"} at ${location(leg.from)}`,
+      );
+    } else if (leg.kind === "alight") {
+      rows.push(`Get off at ${location(leg.to)}`);
+    }
+  }
+  return [
+    `Estimate: ${elapsed.toFixed(1)} ticks · ${Number(plan.expectedWaitTicks.toFixed(1))} ticks waiting · ${plan.inVehicleTicks.toFixed(1)} riding · ${plan.walkingTicks} walking`,
+    `Fare: $${plan.fare.toFixed(2)} · ${plan.transfers} ${plan.transfers === 1 ? "transfer" : "transfers"}`,
+    ...rows,
+    `Based on the network at tick ${core.clock.tick}, not a live arrival or capacity guarantee. Waits use half the scheduled headway.`,
+  ];
+}
 
 /** Personhood P1 person card: read-only derived person detail; unknown ids report instead of throwing. */
 export function inspectPerson(core: SimulationCore, personId: string): Inspection {
@@ -421,6 +494,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
     const capacity = nearbyVehicles.reduce((sum, vehicle) => sum + vehicle.capacity, 0);
     return {
       kind: 'transit-stop',
+      transitStopId: transitStop.id,
       title: transitStop.type === 'metro_station' ? 'Metro station' : 'Transit stop',
       lines: [
         `ID: ${transitStop.id}`,
@@ -603,6 +677,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Service quality: ${Math.round((core.neighborhoodSnapshot.perBuilding[building.id]?.combinedServiceQuality ?? 0) * 100)}%`,
         `Primary service issue: ${core.neighborhoodSnapshot.perBuilding[building.id]?.primaryIssue ?? 'none'}`,
         `Fire access: ${Math.round((core.serviceAccessByBuilding[building.id]?.fire ?? 0) * 100)}%`,
+        ...fireRiskLines(core, building.id),
         `Police access: ${Math.round((core.serviceAccessByBuilding[building.id]?.police ?? 0) * 100)}%`,
         `Healthcare access: ${Math.round((core.serviceAccessByBuilding[building.id]?.healthcare ?? 0) * 100)}%`,
         `Education access: ${Math.round((core.serviceAccessByBuilding[building.id]?.education ?? 0) * 100)}%`,
