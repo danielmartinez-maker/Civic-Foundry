@@ -5,6 +5,7 @@ import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { collectHudMetrics } from '../src/ui/Hud.ts';
 import { inspectCell } from '../src/ui/Inspector.ts';
 import { mapTrafficOverlay, type TrafficOverlayMode } from '../src/rendering/TrafficOverlayLayer.ts';
+import { serializeCore } from '../src/save/save.ts';
 
 function flatTerrain(width = 24, height = 14): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -54,6 +55,42 @@ test('cell inspector explains road and building state from authoritative systems
   assert.equal(inspected.kind, 'building');
   assert.ok(inspected.lines.some((line) => /power/i.test(line)));
   assert.ok(inspected.lines.some((line) => /water/i.test(line)));
+});
+
+test('cell inspector shows effective signal timing read-only', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
+  core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
+  core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), 'collector');
+  const timingLine = (x: number, y: number): string | undefined =>
+    inspectCell(core, x, y).lines.find((line) => line.startsWith('Signal cycle:'));
+
+  assert.equal(timingLine(7, 6), undefined, 'stop-controlled junction shows no timing line');
+  assert.deepEqual(core.setIntersectionControl(7, 6, 'signal'), { ok: true });
+  assert.equal(
+    timingLine(7, 6),
+    'Signal cycle: 80 ticks (H through 30 · H left 10 · V through 30 · V left 10 · offset 0)',
+  );
+  assert.equal(timingLine(3, 6), undefined, 'non-junction road cell shows no timing line');
+
+  assert.deepEqual(core.setIntersectionSignalTiming(7, 6, {
+    cycleTicks: 40,
+    horizontalThroughTicks: 15,
+    horizontalLeftTicks: 5,
+    verticalThroughTicks: 15,
+    verticalLeftTicks: 5,
+    phaseOffsetTicks: 3,
+  }), { ok: true });
+  assert.equal(
+    timingLine(7, 6),
+    'Signal cycle: 40 ticks (H through 15 · H left 5 · V through 15 · V left 5 · offset 3)',
+  );
+
+  const before = serializeCore(core);
+  inspectCell(core, 7, 6);
+  assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
+
+  assert.deepEqual(core.setIntersectionControl(7, 6, 'stop'), { ok: true });
+  assert.equal(timingLine(7, 6), undefined, 'stored timing on a stop junction stays hidden and inert');
 });
 
 test('traffic overlay mapping is deterministic and mode-specific', () => {

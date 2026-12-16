@@ -182,6 +182,22 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 This smoke is a permanent required component of `npm run test:smoke:portable`.
 
+## Save V24 and signal timing
+
+`tests/transport2-turn-movements.test.ts`, `tests/transport2-network-store.test.ts`, `tests/save-v9.test.ts`, `tests/native-engine-bridge.test.ts`, `tests/compound-mutation-rollback.test.ts` and `tests/presentation-contract.test.ts` cover per-junction signal timing:
+
+- the default timing is pinned tick-for-tick over ticks 0–79 for through, left (both axes) and right (both axes) movements — horizontal through `[0,30)`, horizontal left `[30,40)`, vertical through `[40,70)`, vertical left `[70,80)`, rights protected only in their own through window and permissive otherwise — before any refactoring, and `DEFAULT_SIGNAL_TIMING` deep-equals that table;
+- validation rejects every fractional/`NaN`/unsafe field, a zero duration, a cycle below 4, durations not summing to the cycle, and an offset outside `[0, cycle)`, in the shared validator, the setter, snapshot restore and save hydration;
+- a custom 40-tick cycle and a default cycle with offset 10 shift phase permissions exactly as specified, clearing with `null` restores the default phase table, and a rejected set leaves the previous override (and snapshot) untouched; the stored timing is a copy, immune to later mutation of the caller's object;
+- snapshot round-trips preserve timing, restore rejects duplicate/unknown-junction/bad-sum/forged entries atomically (target snapshot byte-identical afterwards), a missing field restores to no overrides, and `configure()` purges timing for a junction removed on refresh;
+- the live core facade (`setIntersectionSignalTiming`/`signalTimingAt`, and the runtime pair beneath it) returns the default, then the custom timing, refuses mid-block and two-leg cells with `{ ok: false }`, reports invalid timings without changing state, survives a legacy-shaped `intersections.restore({})`, and two seeded cores given the same timing step to deep-equal saves;
+- Save V24 round-trips custom timing under `transportation3R.intersections.signalTimings` and continues identically for 400 ticks after save/load; with no overrides the field stays out of the save; a V23 save migrates to the default timing and continues byte-identically (including a V23 save stripped of a custom timing, which continues like an uninterrupted default core, and a V23-labelled payload still carrying the field, which is stripped and ignored — even when forged);
+- forged V24 timings — unknown or duplicate junction, fractional `cycleTicks`, bad sum, offset at the cycle, negative duration, non-array `signalTimings`, non-object entry or timing, wrong game version — fail the load whole, leave a pre-existing core untouched, and the valid save still loads afterwards;
+- the Prism transportation projection treats the six timing fields as integers (a forged fractional timing throws `safe integer` instead of quantizing), a custom timing changes only the control hash and survives save/hydrate, and the committed `tests/fixtures/prism-transportation/hashes.json` fixture passes unmodified as the default-unchanged tripwire;
+- the `transportation-3r-consistent` validator throws on each corrupt timing shape (unknown junction, duplicate, bad sum, bad offset, fractional) and passes a valid custom timing on a stepped live core;
+- a captured transaction checkpoint restores the captured timing exactly after the timing is cleared or changed (and after a legacy-shaped intersections restore);
+- the Inspector shows the effective timing line (default and custom values) for signal junctions only, shows nothing for stop-controlled or non-junction road cells, and inspection leaves the serialized core deep-equal.
+
 ## Save V23 and crash roadway targets
 
 `tests/transport2-network-store.test.ts` covers the explicit crash roadway target:
@@ -356,8 +372,8 @@ Four existing live tests now allow for planning time before construction:
 Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
 
 ```text
-saveVersion: 23
-gameVersion: 0.23.0-crash-responders
+saveVersion: 24
+gameVersion: 0.24.0-signal-timing
 ```
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:

@@ -297,10 +297,89 @@ export type IntersectionCapacityContext = Readonly<{
   capacityMultiplierBySegment?: Readonly<Record<string, number>>;
 }>;
 
+export type SignalTiming = Readonly<{
+  cycleTicks: number;
+  horizontalThroughTicks: number;
+  horizontalLeftTicks: number;
+  verticalThroughTicks: number;
+  verticalLeftTicks: number;
+  phaseOffsetTicks: number;
+}>;
+
+export const DEFAULT_SIGNAL_TIMING: SignalTiming = Object.freeze({
+  cycleTicks: 80,
+  horizontalThroughTicks: 30,
+  horizontalLeftTicks: 10,
+  verticalThroughTicks: 30,
+  verticalLeftTicks: 10,
+  phaseOffsetTicks: 0,
+});
+
+const SIGNAL_TIMING_FIELDS = [
+  "cycleTicks",
+  "horizontalThroughTicks",
+  "horizontalLeftTicks",
+  "verticalThroughTicks",
+  "verticalLeftTicks",
+  "phaseOffsetTicks",
+] as const;
+
+/**
+ * Validates a candidate signal timing and returns a frozen copy holding
+ * exactly the six timing fields. Shared by the setter, snapshot restore,
+ * the 3R invariant and save hydration so every entry point applies the
+ * same integer/split/offset rules. Rejects rather than normalizes.
+ */
+export function validateSignalTiming(
+  value: unknown,
+  label: string,
+): SignalTiming {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new Error(`${label} must be an object`);
+  const record = value as Record<string, unknown>;
+  const fields = {} as Record<(typeof SIGNAL_TIMING_FIELDS)[number], number>;
+  for (const field of SIGNAL_TIMING_FIELDS) {
+    const entry = record[field];
+    if (typeof entry !== "number" || !Number.isSafeInteger(entry))
+      throw new Error(`${label}.${field} must be a safe integer`);
+    fields[field] = entry;
+  }
+  if (fields.cycleTicks < 4)
+    throw new Error(`${label}.cycleTicks must be at least 4`);
+  for (const field of [
+    "horizontalThroughTicks",
+    "horizontalLeftTicks",
+    "verticalThroughTicks",
+    "verticalLeftTicks",
+  ] as const) {
+    if (fields[field] < 1)
+      throw new Error(`${label}.${field} must be at least 1`);
+  }
+  const durationSum =
+    fields.horizontalThroughTicks +
+    fields.horizontalLeftTicks +
+    fields.verticalThroughTicks +
+    fields.verticalLeftTicks;
+  if (durationSum !== fields.cycleTicks)
+    throw new Error(`${label} durations must sum to cycleTicks`);
+  if (
+    fields.phaseOffsetTicks < 0 ||
+    fields.phaseOffsetTicks >= fields.cycleTicks
+  )
+    throw new Error(
+      `${label}.phaseOffsetTicks must satisfy 0 <= phaseOffsetTicks < cycleTicks`,
+    );
+  return Object.freeze({ ...fields });
+}
+
 export type IntersectionControlSnapshot = Readonly<{
   controls: readonly Readonly<{
     junctionId: JunctionId;
     controlType: IntersectionControlType;
+  }>[];
+  signalTimings?: readonly Readonly<{
+    junctionId: JunctionId;
+    timing: SignalTiming;
   }>[];
   queues: readonly Readonly<{
     movementId: TurnMovementId;
@@ -323,11 +402,7 @@ export type IntersectionControlSnapshot = Readonly<{
   }>[];
 }>;
 
-const SIGNAL_CYCLE_TICKS = 80;
 const ALL_WAY_STOP_LANE_SHARE = 0.5;
-const HORIZONTAL_THROUGH_END = 30;
-const HORIZONTAL_LEFT_END = 40;
-const VERTICAL_THROUGH_END = 70;
 const SIMULATION_TICKS_PER_MINUTE = 600;
 
 function requireFiniteNonNegative(value: number, label: string): void {
@@ -380,6 +455,7 @@ export class IntersectionControlSystem {
     JunctionId,
     IntersectionControlType
   >();
+  private readonly signalTimingOverrides = new Map<JunctionId, SignalTiming>();
   private readonly queues = new Map<
     TurnMovementId,
     MutableMovementQueueEntry[]
@@ -419,6 +495,10 @@ export class IntersectionControlSystem {
     for (const junctionId of [...this.controlOverrides.keys()]) {
       if (!this.junctionById.has(junctionId))
         this.controlOverrides.delete(junctionId);
+    }
+    for (const junctionId of [...this.signalTimingOverrides.keys()]) {
+      if (!this.junctionById.has(junctionId))
+        this.signalTimingOverrides.delete(junctionId);
     }
     for (const [junctionId, releases] of [...this.pendingReleased.entries()]) {
       for (const [vehicleId, movementId] of [...releases.entries()]) {
@@ -460,6 +540,33 @@ export class IntersectionControlSystem {
     return signalWarrant ? "signal" : "stop";
   }
 
+  /**
+   * Sets (or with `null`, clears) a junction's signal-timing override.
+   * Validation runs before any mutation, so a rejected timing leaves the
+   * previous override intact. Timing on a stop-controlled junction is
+   * stored but inert: the stop early-exit in movementPermission precedes
+   * phase math.
+   */
+  setSignalTiming(junctionId: JunctionId, timing: SignalTiming | null): void {
+    if (!this.junctionById.has(junctionId))
+      throw new Error(`unknown junction ${junctionId}`);
+    if (timing === null) {
+      this.signalTimingOverrides.delete(junctionId);
+      return;
+    }
+    const validated = validateSignalTiming(
+      timing,
+      `signal timing for junction ${junctionId}`,
+    );
+    this.signalTimingOverrides.set(junctionId, validated);
+  }
+
+  signalTiming(junctionId: JunctionId): SignalTiming {
+    if (!this.junctionById.has(junctionId))
+      throw new Error(`unknown junction ${junctionId}`);
+    return this.signalTimingOverrides.get(junctionId) ?? DEFAULT_SIGNAL_TIMING;
+  }
+
   movementPermission(
     movementId: TurnMovementId,
     tick: number,
@@ -468,9 +575,16 @@ export class IntersectionControlSystem {
     if (!movement.allowed) return "prohibited";
     if (this.controlType(movement.junctionId) === "stop") return "stop";
 
+    const timing =
+      this.signalTimingOverrides.get(movement.junctionId) ??
+      DEFAULT_SIGNAL_TIMING;
     const phase =
-      ((Math.floor(tick) % SIGNAL_CYCLE_TICKS) + SIGNAL_CYCLE_TICKS) %
-      SIGNAL_CYCLE_TICKS;
+      (((Math.floor(tick) - timing.phaseOffsetTicks) % timing.cycleTicks) +
+        timing.cycleTicks) %
+      timing.cycleTicks;
+    const horizontalThroughEnd = timing.horizontalThroughTicks;
+    const horizontalLeftEnd = horizontalThroughEnd + timing.horizontalLeftTicks;
+    const verticalThroughEnd = horizontalLeftEnd + timing.verticalThroughTicks;
     const axis = axisForApproach(
       movement,
       this.junctionById,
@@ -478,12 +592,12 @@ export class IntersectionControlSystem {
     );
     const throughGreen =
       axis === "horizontal"
-        ? phase < HORIZONTAL_THROUGH_END
-        : phase >= HORIZONTAL_LEFT_END && phase < VERTICAL_THROUGH_END;
+        ? phase < horizontalThroughEnd
+        : phase >= horizontalLeftEnd && phase < verticalThroughEnd;
     const protectedLeft =
       axis === "horizontal"
-        ? phase >= HORIZONTAL_THROUGH_END && phase < HORIZONTAL_LEFT_END
-        : phase >= VERTICAL_THROUGH_END;
+        ? phase >= horizontalThroughEnd && phase < horizontalLeftEnd
+        : phase >= verticalThroughEnd;
 
     if (movement.turnKind === "u-turn") return "prohibited";
     if (movement.turnKind === "left")
@@ -647,6 +761,20 @@ export class IntersectionControlSystem {
             Object.freeze({ junctionId, controlType }),
           ),
       ),
+      ...(this.signalTimingOverrides.size > 0
+        ? {
+            signalTimings: Object.freeze(
+              [...this.signalTimingOverrides.entries()]
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([junctionId, timing]) =>
+                  Object.freeze({
+                    junctionId,
+                    timing: Object.freeze({ ...timing }),
+                  }),
+                ),
+            ),
+          }
+        : {}),
       queues: Object.freeze(
         [...this.queues.entries()]
           .sort(([a], [b]) => a.localeCompare(b))
@@ -762,15 +890,44 @@ export class IntersectionControlSystem {
       requireFiniteNonNegative(item.tick, "last stepped tick");
       lastSteppedTicks.set(item.junctionId, item.tick);
     }
+    const signalTimings = new Map<JunctionId, SignalTiming>();
+    // Only an absent field means no overrides: a present null (or any other
+    // non-array) is a forged snapshot, never silently treated as empty.
+    const rawSignalTimings: unknown = snapshot.signalTimings;
+    if (rawSignalTimings !== undefined && !Array.isArray(rawSignalTimings))
+      throw new Error("signalTimings must be an array");
+    for (const item of rawSignalTimings ?? []) {
+      if (typeof item !== "object" || item === null || Array.isArray(item))
+        throw new Error("signal timing entry must be an object");
+      const entry = item as { junctionId?: unknown; timing?: unknown };
+      if (typeof entry.junctionId !== "string" || entry.junctionId.length === 0)
+        throw new Error("signal timing junctionId must be a non-empty string");
+      if (!this.junctionById.has(entry.junctionId as JunctionId))
+        throw new Error(`unknown junction ${entry.junctionId}`);
+      if (signalTimings.has(entry.junctionId as JunctionId))
+        throw new Error(
+          `duplicate signal timing for junction ${entry.junctionId}`,
+        );
+      signalTimings.set(
+        entry.junctionId as JunctionId,
+        validateSignalTiming(
+          entry.timing,
+          `signal timing for junction ${entry.junctionId}`,
+        ),
+      );
+    }
 
     // Every entry has validated, so nothing in the swap can throw.
     this.controlOverrides.clear();
+    this.signalTimingOverrides.clear();
     this.queues.clear();
     this.pendingReleased.clear();
     this.serviceCredits.clear();
     this.lastSteppedTicks.clear();
     for (const [junctionId, controlType] of controls)
       this.controlOverrides.set(junctionId, controlType);
+    for (const [junctionId, timing] of signalTimings)
+      this.signalTimingOverrides.set(junctionId, timing);
     for (const [movementId, queue] of queues)
       this.queues.set(movementId, queue);
     for (const [junctionId, releases] of pendingReleased)
@@ -1063,8 +1220,15 @@ export class MovementAwareIntersectionAdapter extends IntersectionSystem {
       }
     }
 
+    // Carry any 3R signal-timing overrides through: this legacy-shaped
+    // restore rebuilds the snapshot from queues only, and without this the
+    // timing map would be silently wiped by the swap below. Read after
+    // refreshNetwork so overrides for vanished junctions are already purged.
+    const currentSignalTimings =
+      this.runtime.intersections.snapshot().signalTimings;
     const converted: IntersectionControlSnapshot = Object.freeze({
       controls: Object.freeze([]),
+      ...(currentSignalTimings ? { signalTimings: currentSignalTimings } : {}),
       queues: Object.freeze(
         [...queues.entries()]
           .sort(([a], [b]) => a.localeCompare(b))

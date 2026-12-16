@@ -1257,6 +1257,57 @@ test("transport projection rejects non-finite network values", async () => {
   mutable.x = x;
 });
 
+test("transport projection carries signal timing integers and rejects fractional ones", async () => {
+  const { projectTransportation, hashTransportation } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
+  const core = await buildingCity(37);
+  const runtime = core.transportation3R;
+  runtime.refreshNetwork(core.roads, core.transportationGraph);
+  const junction = runtime.networkSnapshot().junctions[0];
+  assert.ok(junction);
+  const custom = {
+    cycleTicks: 40,
+    horizontalThroughTicks: 15,
+    horizontalLeftTicks: 5,
+    verticalThroughTicks: 15,
+    verticalLeftTicks: 5,
+    phaseOffsetTicks: 3,
+  };
+  const before = hashTransportation(runtime);
+  runtime.intersections.setSignalTiming(junction.id, custom);
+  const projected = projectTransportation(runtime) as unknown as {
+    control: {
+      signalTimings?: readonly Readonly<{
+        junctionId: string;
+        timing: Record<string, unknown>;
+      }>[];
+    };
+  };
+  assert.deepEqual(projected.control.signalTimings, [
+    { junctionId: junction.id, timing: custom },
+  ]);
+  const after = hashTransportation(runtime);
+  assert.notEqual(after.sections.control, before.sections.control);
+  for (const key of ["network", "routing", "parking", "incidents"] as const)
+    assert.equal(after.sections[key], before.sections[key]);
+
+  const restored = hydrateCore(structuredClone(serializeCore(core)));
+  assert.deepEqual(hashTransportation(restored.transportation3R), after);
+
+  // Forge a fractional timing past restore() validation (the setter, restore
+  // and hydration all reject one) to prove the projection itself enforces
+  // integer timing fields instead of quantizing them to six decimals.
+  const overrides = (
+    runtime.intersections as unknown as {
+      signalTimingOverrides: Map<string, Record<string, number>>;
+    }
+  ).signalTimingOverrides;
+  assert.ok(overrides.get(junction.id));
+  overrides.set(junction.id, { ...custom, cycleTicks: 40.5 });
+  assert.throws(() => projectTransportation(runtime), /safe integer/);
+});
+
 test("transport hashes match between seeded cores after traffic ticks", async () => {
   const { hashTransportation } =
     await import("../src/native/ShadowSimulationRunner.ts");

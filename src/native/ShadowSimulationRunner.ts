@@ -455,6 +455,12 @@ function normalizeTransportation(value: unknown, key = ""): unknown {
       "permissions",
       "capacity",
       "occupied",
+      "cycleTicks",
+      "horizontalThroughTicks",
+      "horizontalLeftTicks",
+      "verticalThroughTicks",
+      "verticalLeftTicks",
+      "phaseOffsetTicks",
     ].includes(key);
     if (integer && !Number.isSafeInteger(value))
       throw new Error("transportation " + key + " must be a safe integer");

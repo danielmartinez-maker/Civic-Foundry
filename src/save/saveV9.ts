@@ -5,7 +5,7 @@ import type { ParcelZoningAssignment } from '../simulation/zoning/ZoningTypes.ts
 import type { CadastralSnapshot } from '../world/cadastre/CadastralTypes.ts';
 import { hydrateCoreV8, type SaveV8, serializeCoreV8 } from './saveV8.ts';
 import type { DynamicRoutingSnapshot } from '../simulation/transportation/MovementAwarePathfindingSystem.ts';
-import type { IntersectionControlSnapshot } from '../simulation/traffic/IntersectionSystem.ts';
+import { validateSignalTiming, type IntersectionControlSnapshot } from '../simulation/traffic/IntersectionSystem.ts';
 import type { ParkingAuthoritySnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import type { TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
 import { endActiveIncidentsWithMissingReferences } from '../simulation/transportation/TransportNetworkStore.ts';
@@ -438,6 +438,38 @@ function validateTransportationReferences(
         `V10 intersection control references missing junction: ${control.junctionId}`,
       );
     }
+  }
+  // Signal timings (Save V24) validate like controls, not like the pruned
+  // lastSteppedTicks: junctions are rebuilt from the save's own roads first,
+  // so a timing naming a missing junction is an internally inconsistent
+  // save. Runs before any restore, so a forged payload commits nothing.
+  // Only an absent field means no overrides: a present null (or any other
+  // non-array) is corruption, never silently treated as empty.
+  const rawSignalTimings: unknown = state.intersections.signalTimings;
+  if (rawSignalTimings !== undefined && !Array.isArray(rawSignalTimings)) {
+    throw new Error("V24 signal timings must be an array");
+  }
+  const signalTimingJunctions = new Set<string>();
+  for (const entry of rawSignalTimings ?? []) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new Error("V24 signal timing entry must be an object");
+    }
+    const { junctionId, timing } = entry as { junctionId?: unknown; timing?: unknown };
+    if (typeof junctionId !== "string" || junctionId.length === 0) {
+      throw new Error("V24 signal timing junctionId must be a non-empty string");
+    }
+    if (!junctionIds.has(junctionId)) {
+      throw new Error(
+        `V24 signal timing references missing junction: ${junctionId}`,
+      );
+    }
+    if (signalTimingJunctions.has(junctionId)) {
+      throw new Error(
+        `V24 duplicate signal timing for junction: ${junctionId}`,
+      );
+    }
+    signalTimingJunctions.add(junctionId);
+    validateSignalTiming(timing, `V24 signal timing for junction ${junctionId}`);
   }
   for (const queue of state.intersections.queues) {
     if (!movementIds.has(queue.movementId)) {
@@ -1641,5 +1673,63 @@ export function hydrateCoreV23(input: unknown): SimulationCore {
     ...input,
     saveVersion: 22,
     gameVersion: "0.22.0-construction-ledger",
+  });
+}
+
+// ---- Save V24: per-junction signal timing overrides.
+// Timing rides inside the inherited transportation3R.intersections snapshot
+// (`signalTimings`, omitted when no junction carries an override), so the
+// envelope adds no new top-level field; the version bump exists because the
+// snapshot shape changed and an older hydrate would otherwise silently drop
+// timing on downgrade. Pre-V24 saves carry no such field and their junctions
+// use the default 80-tick timing (30/10/30/10, offset 0), which reproduces
+// the pre-V24 behaviour tick-for-tick. Forged timings are rejected in
+// validateTransportationReferences (missing/duplicate junction, shape) and
+// by the shared validateSignalTiming before any state is restored.
+export type SaveV24 = Omit<SaveV23, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 24;
+    gameVersion: "0.24.0-signal-timing";
+  }>;
+
+export function serializeCoreV24(
+  core: SimulationCore,
+  baseV23: SaveV23 = serializeCoreV23(core),
+): SaveV24 {
+  return Object.freeze({
+    ...baseV23,
+    saveVersion: 24,
+    gameVersion: "0.24.0-signal-timing",
+  });
+}
+
+/** Removes any signalTimings field so pre-V24 saves migrate with none. */
+function stripSignalTimingsForMigration(input: unknown): unknown {
+  if (!isRecord(input) || !isRecord(input.transportation3R)) return input;
+  if (!isRecord(input.transportation3R.intersections)) return input;
+  const { signalTimings: _signalTimings, ...intersections } =
+    input.transportation3R.intersections;
+  return {
+    ...input,
+    transportation3R: { ...input.transportation3R, intersections },
+  };
+}
+
+/**
+ * Loads V24. V23 and older saves migrate through hydrateCoreV23 with any
+ * `signalTimings` field stripped (the V23 roadway-target precedent): their
+ * intersection snapshots carry no such field in genuine saves, so every
+ * junction restores with the default timing and continues exactly as it
+ * did before, and a forged field on a pre-V24 envelope changes nothing.
+ */
+export function hydrateCoreV24(input: unknown): SimulationCore {
+  if (!isRecord(input) || input.saveVersion !== 24)
+    return hydrateCoreV23(stripSignalTimingsForMigration(input));
+  if (input.gameVersion !== "0.24.0-signal-timing")
+    throw new Error("invalid V24 game version");
+  return hydrateCoreV23({
+    ...input,
+    saveVersion: 23,
+    gameVersion: "0.23.0-crash-responders",
   });
 }

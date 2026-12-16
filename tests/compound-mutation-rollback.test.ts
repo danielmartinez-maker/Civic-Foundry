@@ -4,6 +4,7 @@ import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { serializeCoreV9 } from '../src/save/saveV9.ts';
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
+import { captureAuthoritativeTransactionCheckpoint, restoreAuthoritativeTransactionCheckpoint } from '../src/simulation/core/AuthoritativeTransactionCheckpoint.ts';
 
 function flatTerrain(width = 20, height = 12): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
@@ -110,6 +111,38 @@ test('a failed tick rolls back Transportation 3R and civic institution state wit
   assert.deepEqual(after.transportation3R, before.transportation3R);
   assert.deepEqual(after, before);
   assert.equal(core.civicInstitutions.snapshot().lastShiftTick, 1, 'the tick-26 shift did not survive the rollback');
+});
+
+test('transaction checkpoint captures and restores signal timing exactly', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(14, 12), startingFunds: 300_000, seed: 5 });
+  core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), 'collector');
+  core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), 'collector');
+  assert.deepEqual(core.setIntersectionControl(7, 6, 'signal'), { ok: true });
+  const custom = {
+    cycleTicks: 40,
+    horizontalThroughTicks: 15,
+    horizontalLeftTicks: 5,
+    verticalThroughTicks: 15,
+    verticalLeftTicks: 5,
+    phaseOffsetTicks: 3,
+  };
+  assert.deepEqual(core.setIntersectionSignalTiming(7, 6, custom), { ok: true });
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+
+  // The legacy-shaped intersections restore inside a checkpoint rollback must
+  // not wipe 3R timing on its own either.
+  core.intersections.restore({});
+  assert.deepEqual(core.signalTimingAt(7, 6), custom);
+
+  assert.deepEqual(core.setIntersectionSignalTiming(7, 6, null), { ok: true });
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.deepEqual(core.signalTimingAt(7, 6), custom, 'cleared timing rolls back to the captured timing');
+  assert.equal(core.intersectionControlAt(7, 6), 'signal');
+
+  const other = { ...custom, phaseOffsetTicks: 0 };
+  assert.deepEqual(core.setIntersectionSignalTiming(7, 6, other), { ok: true });
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.deepEqual(core.signalTimingAt(7, 6), custom, 'changed timing rolls back to the captured timing');
 });
 
 function populatedCoreJustBeforeLifeCycleCadence(): SimulationCore {
