@@ -16,6 +16,8 @@ In the live `SimulationCore`, Transportation Engine 2.0 (Phase 3R below) is now 
 
 The implemented 3R runtime — projected lane network, movement-aware stop/signal control with queues, dynamic routing, generalized car-versus-transit cost, explicit parking inventory and crash generation — is described in [Current Status & Roadmap](Current-Status-and-Roadmap.md). The subsections under "Target design" below describe the master design, **not implemented as written**, and do not describe the current runtime.
 
+One current-runtime caveat on crashes: pavement condition is modelled in the crash formula (`conditionFactor` in `TransportNetworkStore.generateCrashes`) but fed the constant 1 for every live segment by the legacy projection, because road wear is not simulated yet — so condition does not affect live crash odds. Wiring a road-condition value into the projection is future work. Crash dispatch itself never silently drops a crash: responders are sent to the recorded roadway anchor (the incident record is anchored to the nearest occupied building at any distance), a crash that cannot be dispatched at creation is recorded as a failed (unanswered) incident outcome, and a job no station can take waits and retries on the 10-tick service-loop cadence until its crash record ages out (at most `min(6, 1 + floor(segments/40))` active crashes; duration plus the 300-tick crash history) and it resolves failed.
+
 ### Target design — not implemented
 
 #### Road hierarchy

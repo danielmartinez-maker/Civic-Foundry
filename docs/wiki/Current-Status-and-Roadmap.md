@@ -21,7 +21,7 @@
 - dynamic routing with a cost epoch that invalidates on topology or cost change;
 - generalized travel cost for car versus transit;
 - an explicit parking inventory (3R.6): curb, lot and garage spaces with regulation, price, occupancy, dwell and cruising penalty, where scarcity removes the car option or raises its cost; off-street lots and garages always charge at least the low base rate and retail shop curb parking is metered, so the meter rate reaches lot-only and mall destinations, while low/medium residential and industrial curb parking stays free and high-intensity residential curb parking is permit-priced;
-- live crash generation (3R.7): crash odds respond to volume, speed, junction geometry, control type, pavement condition and wet weather; crashes cut capacity, close segments when severe, and dispatch exactly one police or medical responder to the crash roadway itself — the incident and its job carry the explicit target (crash id, segment, anchor node, lanes) recorded at creation (Save V23) — shortening the disruption by the responder's scene time on arrival, and cancelling cleanly with the vehicle recalled home if the roadway is demolished;
+- live crash generation (3R.7): crash odds respond to volume, speed, junction geometry, control type and wet weather — the crash formula also carries a pavement-condition factor, but every live segment is currently fed the constant 1 until road wear is simulated, so pavement condition does not yet affect live odds; crashes cut capacity, close segments when severe, and dispatch exactly one police or medical responder to the crash roadway itself — the incident and its job carry the explicit target (crash id, segment, anchor node, lanes) recorded at creation (Save V23), the incident record is anchored to the nearest occupied building at any distance, a crash that cannot be dispatched at creation (no occupied building anywhere, or no roadway anchor) is recorded as a failed (unanswered) incident outcome rather than silently dropped, and a job no station can take waits and retries on the 10-tick service-loop cadence until its crash record ages out (at most `min(6, 1 + floor(segments/40))` active crashes; duration plus the 300-tick crash history) and it resolves failed — shortening the disruption by the responder's scene time on arrival, and cancelling cleanly with the vehicle recalled home if the roadway is demolished;
 - Save V10 (now carried forward inside the head envelope written by `serializeCore` in `src/save/save.ts`).
 
 The frozen V7 compatibility oracle keeps the legacy behavior.
@@ -29,6 +29,7 @@ The frozen V7 compatibility oracle keeps the legacy behavior.
 Known gaps:
 
 - Weather is a deterministic synthetic wet/dry window, not a climate system.
+- Road wear is not simulated: segment pavement condition is modelled in the crash formula but fed a constant (1) by the live legacy projection, so it does not affect crash odds. Wiring a persisted road-condition/wear value into the projection is future work.
 - Players can switch any intersection of three or more roads between stop and signal control (Traffic signal tool, `S`) and set a citywide parking meter rate (City drawer). An all-way stop serves about half of one lane's saturation flow, shared across its queued approaches, so busy junctions need signals. Signal timing (cycle, splits, offsets) is per-junction configurable through the typed core command (`setIntersectionSignalTiming`, defaulting to the original 80-tick cycle), is shown in the Inspector, and can be edited there for an inspected signal junction (cycle length, the four phase durations and offset, with reset to the default) — invalid values are rejected by the simulation with its reason shown; per-street curb regulation is not yet player-editable.
 
 ### Desktop GPU Runtime
@@ -65,7 +66,7 @@ Known gaps:
 ## Next major phase
 
 ### 5R — Mobility & Transit
-**In progress.** Five slices are implemented in the live core:
+**In progress.** Five slices are implemented in the live core. See the [Phase 5R evidence audit](../superpowers/specs/2026-12-15-5r-evidence-audit.md) for the implemented-slice verdict and the remaining gap list:
 
 - Depots and fleet (5R.4): bus depots and rail yards store owned vehicle units and maintain them in bays. A finite regional contract operator covers early service at 1.5× operating cost.
 - Scheduled operations (5R.3): runs follow a timetable. A run without a free unit departs late, and one more than a headway late is missed, so lateness carries between runs. Arrival lateness, on-time share and bunching are tracked, and on-time vehicles hold to restore the headway. Enabling or disabling a line re-anchors its dispatch ledger in the toggle call itself, so a save taken right after the toggle loads and continues identically; this needed no save-format change, and older saves with a stale dispatch tick continue exactly as they did.
@@ -88,7 +89,7 @@ Still to come: taxi, trolleybus, tram and rail service variants, ferries, and st
 - Entrepreneurship (6R.5): founders weigh the market gap and the fit of idle local skills, and enter the sector their workers fit best. Profitable, fully staffed firms pay to expand, and half-empty firms contract, within half to twice their base capacity.
 - Supplier choice (6R.6): buyers pick the supplier with the lowest delivered price: seller price or import price, plus congested transport and a stock-risk premium.
 
-All six 6R slices are in place and awaiting the phase acceptance review.
+All six 6R slices are in place and awaiting the phase acceptance review. Evidence audit: [Phase 6R Acceptance Audit](../superpowers/specs/2026-12-15-6r-acceptance-audit.md).
 
 ### 7R — Real Estate Capitalism
 **Implemented, awaiting the phase acceptance review.** All slices are in the live core:
@@ -128,6 +129,9 @@ Still to come, from the Phase 8 design:
 - posting household savings and debt to the property ledger: household money is currently registry-local shadow balances, never posted to the ledger or the treasury (see Save V20 in `docs/ARCHITECTURE.md`), so it cannot yet drive ledger-backed demand.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for per-street curb regulation.
+
+### 9 — Metropolitan Infrastructure Networks
+**Design only.** Spec: [`2026-12-15-phase9-infrastructure-networks-design.md`](../superpowers/specs/2026-12-15-phase9-infrastructure-networks-design.md); first-slice plan (9.1 water supply): [`2026-12-15-phase9-1-water-supply.md`](../superpowers/plans/2026-12-15-phase9-1-water-supply.md). Not yet implemented; the transitional utility model above remains authoritative, and open product-owner questions are listed in the spec (§13).
 
 ## Long-range sequence
 
