@@ -132,6 +132,10 @@ Source policy, deterministic generation/validation, manifest/reference integrity
 
 No Rust workspace is present on current `main`. Prism-native/Rust checks remain branch-specific while Prism is a non-authoritative mirror/target program. They become a permanent mainline contract only after an accepted native workspace is integrated.
 
+## City dashboards (Housing dock presentation)
+
+The Households & People and Real-estate & construction finance dashboards are pure view models in `src/ui/LandHousingPanel.ts`, built only from existing read-only snapshots (people summary, household cohorts, the development finance, mortgage, market and planning summaries and snapshots, lender exposure, contractor crew use and the property ledger) and rendered by `LandHousingUiController` in the Housing dock through the `collectHouseholdsPeople` / `collectRealEstateFinance` entry points. `tests/land-housing-presentation.test.ts` asserts the builders and renderers for an empty city, a grown city after 600 ticks, a construction boom with projects under way (crew use above the 60% threshold, cost escalation, delay ticks, and posted construction debt equal on the finance book and the ledger), mirror fidelity against the live core summaries, deterministic rendering, and identical views after save/load. `tests/presentation-contract.test.ts` additionally builds both view-models through those same collect entry points on fresh and ticked cores and asserts `serializeCore` is unchanged after rendering, checks hand-computed fixtures (savings totals, income-band mixes, build stages, delay ticks, lender exposure shares and ledger aggregation), and covers escaped labels, empty-state text and non-finite values rendering as a dash. Life-cycle figures are cumulative totals labelled "since founding": the household registry persists no monthly history, so no last-12-months trend is shown; adding one would need a new save version.
+
 ## Current Urban Fabric acceptance
 
 The existing Node suite contains the accepted Urban Fabric and World Foundation contracts. Stack 7 does not weaken or replace them.

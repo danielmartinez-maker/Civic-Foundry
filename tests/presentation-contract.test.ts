@@ -19,6 +19,8 @@ import {
 import { mapTrafficOverlay, type TrafficOverlayMode } from '../src/rendering/TrafficOverlayLayer.ts';
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { collectTransitOperations, collectTransitPanelState, TransitOperationsPanel, transitLineHint, type TransitOperationsLineView, type TransitOperationsView } from '../src/ui/TransitPanel.ts';
+import { HouseholdsPeoplePanel, RealEstateFinancePanel, buildHouseholdsPeopleView, buildRealEstateFinanceView, collectHouseholdsPeople, collectRealEstateFinance, type HouseholdsPeopleView } from '../src/ui/LandHousingPanel.ts';
+import { DEVELOPMENT_FINANCE_RULES } from '../src/data/economy.ts';
 import type { TransitPassengerCohort } from '../src/simulation/transit/PassengerQueueSystem.ts';
 import { ageYearsOf } from '../src/simulation/population/PopulationSystem.ts';
 
@@ -619,6 +621,262 @@ test('transit operations panel marks empty fleet and non-finite numbers instead 
   assert.ok(html.includes('—'), 'non-finite numbers render a visible marker');
   assert.ok(!html.includes('NaN'), 'panel never prints NaN');
   assert.ok(!html.includes('Infinity'), 'panel never prints Infinity');
+});
+
+// ---- City dashboards (Households & People, Real-estate finance): the read-only discipline
+// mirrors Transit Operations — view-models are built through the collect entry points the
+// housing dock controller calls, rendering never changes serializeCore, and every number
+// below is either hand-computed from the fixture or mirrored from an authoritative getter.
+
+function handPeopleView(): HouseholdsPeopleView {
+  return buildHouseholdsPeopleView({
+    people: Object.freeze({
+      households: 10, people: 26, averageHouseholdSize: 2.6,
+      byType: Object.freeze({ young_single: 2, single: 3, couple: 0, family: 5, single_parent: 0, senior_single: 0, senior_couple: 0 }),
+      byAge: Object.freeze({ child: 4, youth: 2, adult: 16, senior: 4 }),
+      byEducation: Object.freeze({ basic: 6, secondary: 12, tertiary: 4 }),
+      byStatus: Object.freeze({ employed: 10, unemployed: 4, student: 7, retired: 5 }),
+      laborForce: 14, vehicles: 7, averageSavings: 950, householdsInDebt: 2, totalDebt: 5000,
+      lifeCycle: Object.freeze({ births: 3, deaths: 1, graduations: 2, cameOfAge: 4, retirements: 5, leftHome: 6 }),
+    }),
+    cohorts: Object.freeze([
+      Object.freeze({ buildingId: 'b:family-lower', band: 'lower' as const, tenure: 'renter' as const, type: 'family' as const, households: 2, savings: 10_000, debt: 0 }),
+      Object.freeze({ buildingId: 'b:family-upper', band: 'upper' as const, tenure: 'owner' as const, type: 'family' as const, households: 3, savings: 20_000, debt: 0 }),
+      Object.freeze({ buildingId: 'b:single', band: 'middle' as const, tenure: 'renter' as const, type: 'single' as const, households: 3, savings: 5_000, debt: 0 }),
+      Object.freeze({ buildingId: 'b:young', band: 'lower' as const, tenure: 'renter' as const, type: 'young_single' as const, households: 2, savings: 0, debt: 0 }),
+    ]),
+    unplacedResidents: 4,
+  });
+}
+
+test('households dashboard view-model matches a hand-computed fixture', () => {
+  const view = handPeopleView();
+  assert.equal(view.population, 26);
+  assert.equal(view.households, 10);
+  assert.equal(view.averageHouseholdSize, 2.6);
+  assert.equal(view.unplacedResidents, 4);
+  const family = view.types.find((type) => type.type === 'family')!;
+  assert.equal(family.households, 5);
+  assert.equal(family.share, 0.5, 'hand-computed: 5 of 10 households are families');
+  assert.deepEqual({ ...family.bandShares }, { lower: 0.4, middle: 0, upper: 0.6 }, 'hand-computed: 2 lower + 3 upper of 5 families');
+  const single = view.types.find((type) => type.type === 'single')!;
+  assert.equal(single.share, 0.3);
+  assert.deepEqual({ ...single.bandShares }, { lower: 0, middle: 1, upper: 0 });
+  // Hand-computed savings: 2*10000 + 3*20000 + 3*5000 + 2*0 = 95000 cents = $950.
+  assert.equal(view.savings.total, 950);
+  assert.equal(view.savings.average, 950);
+  assert.equal(view.savings.debtShare, 0.2, 'hand-computed: 2 of 10 households in debt');
+  assert.equal(view.savings.totalDebt, 5000);
+  assert.equal(view.byAge.find((item) => item.label === 'Children')!.share, 4 / 26);
+  assert.equal(view.byEducation.find((item) => item.label === 'Degree')!.share, 4 / 22, 'education shares use grown-ups (6+12+4) as the denominator');
+  assert.equal(view.byActivity.find((item) => item.label === 'Working')!.share, 10 / 26);
+  assert.equal(view.vehicles, 7);
+  assert.deepEqual({ ...view.lifeCycle }, { births: 3, deaths: 1, graduations: 2, cameOfAge: 4, retirements: 5, leftHome: 6 });
+
+  const html = new HouseholdsPeoplePanel().render(view);
+  assert.ok(html.includes('Life events since founding'), 'cumulative life events are labelled as since founding, not a monthly trend');
+  assert.ok(!html.includes('No households yet.'));
+});
+
+test('real-estate finance dashboard view-model matches a hand-computed fixture', () => {
+  const lender = DEVELOPMENT_FINANCE_RULES.lenders[0]!;
+  const contractor = DEVELOPMENT_FINANCE_RULES.contractors[0]!;
+  const view = buildRealEstateFinanceView({
+    tick: 100,
+    development: Object.freeze({
+      activeProjects: 2, constructionLoans: 300_000, crewsInUse: 15, crewCapacity: 18, escalation: 0.12,
+      admitted: 2, completed: 1, cancelled: 0, deferredForContractors: 1, refusedFinancing: 1, refusedEquity: 0,
+    }),
+    projects: Object.freeze([
+      Object.freeze({
+        startTick: 0, completionTick: 400, lenderId: lender.id, contractorId: contractor.id,
+        proForma: Object.freeze({ loan: 100_000, scheduleTicks: 400, delayTicks: 10 }),
+      }),
+      Object.freeze({
+        startTick: 80, completionTick: 90, lenderId: lender.id, contractorId: contractor.id,
+        proForma: Object.freeze({ loan: 200_000, scheduleTicks: 100, delayTicks: 30 }),
+      }),
+    ]),
+    lenderExposure: new Map([[lender.id, lender.maxExposure / 2]]),
+    crewsInUseByContractor: new Map([[contractor.id, 15]]),
+    constructionDebt: 12_345.67,
+    mortgages: Object.freeze({
+      activeLoans: 2, outstanding: 50_000, averageRate: 0.05, originated: 3, originatedVolume: 90_000,
+      cashPurchases: 1, rejectedApplications: Object.freeze({ lower: 1, middle: 0, upper: 0 }),
+      interestPaid: 1000, principalRepaid: 2000, prepaid: 1,
+    }),
+    markets: Object.freeze({
+      priceIndex: 1.25, averageRentPremium: 1.1, comparables: 4, leasesSigned: 5,
+      homesSold: 2, rentCollected: 3000, saleVolume: 400_000,
+    }),
+    planning: Object.freeze({
+      applications: 3,
+      byStage: Object.freeze({ concept: 1, zoning: 0, variance: 0, 'planning-review': 0, permit: 2, financing: 0 }),
+      variances: 1, expired: 2, started: 4, financingFailed: 1,
+    }),
+    developers: Object.freeze([
+      Object.freeze({ cashCents: 100_000, debtCents: 30_000, constructionDebtCents: 100_000 }),
+      Object.freeze({ cashCents: 150_000, debtCents: 70_000, constructionDebtCents: 234_500 }),
+    ]),
+  });
+
+  // Hand-computed stages at tick 100: project 1 is 100/400 = 25% through (mid-build),
+  // project 2 passed its completion tick 90 (past scheduled completion); delay 10+30 = 40.
+  assert.deepEqual(view.development.byStage.map((stage) => stage.count), [0, 1, 0, 1]);
+  assert.equal(view.development.delayTicks, 40);
+  assert.equal(view.development.crewShare, 15 / 18);
+  assert.equal(view.development.boomThreshold, DEVELOPMENT_FINANCE_RULES.boomThreshold);
+  assert.equal(view.development.inBoom, true, 'hand-computed: 15/18 crew use exceeds the 60% boom threshold');
+  assert.equal(view.development.constructionDebt, 12_345.67);
+  const exposed = view.lenders.find((item) => item.id === lender.id)!;
+  assert.equal(exposed.exposure, lender.maxExposure / 2);
+  assert.equal(exposed.share, 0.5, 'hand-computed: exposure is half the lender limit');
+  const crewed = view.contractors.find((item) => item.id === contractor.id)!;
+  assert.equal(crewed.crewsInUse, 15);
+  assert.equal(crewed.share, 15 / contractor.crews);
+  // Hand-computed ledger aggregation: (100000+150000)/100 cash, (30000+70000)/100 debt,
+  // (100000+234500)/100 construction debt.
+  assert.deepEqual({ ...view.developers }, { count: 2, cash: 2500, debt: 1000, constructionDebt: 3345 });
+  assert.equal(view.planning.lapsed, 2, 'lapsed mirrors the planning expired count');
+  assert.equal(view.markets.priceIndex, 1.25);
+  assert.equal(view.mortgages.outstanding, 50_000);
+
+  const html = new RealEstateFinancePanel().render(view);
+  assert.ok(html.includes('construction boom'));
+  assert.ok(!html.includes('No real-estate finance data yet.'));
+});
+
+test('finance dashboard does not claim an empty history when a permit lapsed', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(24, 14), startingFunds: 300_000, seed: 73 });
+  const view = collectRealEstateFinance(core);
+  const html = new RealEstateFinancePanel().render({ ...view, planning: { ...view.planning, lapsed: 1 } });
+  assert.ok(html.includes('1 lapsed'));
+  assert.ok(!html.includes('No real-estate finance data yet.'));
+});
+
+test('rendering the city dashboards through the housing dock entry points never mutates a fresh core', () => {
+  // The exact read entries LandHousingUiController.renderPanel calls for the dashboards.
+  const renderDashboards = (core: SimulationCore): string =>
+    new HouseholdsPeoplePanel().render(collectHouseholdsPeople(core))
+    + new RealEstateFinancePanel().render(collectRealEstateFinance(core));
+
+  const fresh = new SimulationCore({ terrain: flatTerrain(24, 14), startingFunds: 300_000, seed: 73 });
+  const before = serializeCore(fresh);
+  const html = renderDashboards(fresh);
+  assert.match(html, /<h3 class="dashboard-heading">Households &amp; People<\/h3>/);
+  assert.match(html, /<h3 class="dashboard-heading">Real estate &amp; construction finance<\/h3>/);
+  assert.deepEqual(serializeCore(fresh), before, 'building and rendering both dashboards changes nothing on a fresh core');
+  assert.ok(html.includes('No households yet.'), 'empty city shows the households empty state');
+  assert.ok(html.includes('No real-estate finance data yet.'), 'empty city shows the finance empty state');
+
+  // The peeked/collect defaults agree with the authoritative getters (checked after the
+  // no-mutation capture above, mirroring the transit operations contract).
+  const people = fresh.peopleSummary();
+  assert.equal(collectHouseholdsPeople(fresh).households, people.households);
+  assert.equal(collectHouseholdsPeople(fresh).population, people.people);
+  assert.equal(collectRealEstateFinance(fresh).development.activeProjects, fresh.developmentFinance.summary(fresh.clock.tick).activeProjects);
+  assert.equal(collectRealEstateFinance(fresh).development.constructionDebt, fresh.developmentFinance.outstandingCents() / 100);
+});
+
+test('rendering the city dashboards through the housing dock entry points never mutates a ticked core and mirrors authoritative getters', () => {
+  const renderDashboards = (core: SimulationCore): string =>
+    new HouseholdsPeoplePanel().render(collectHouseholdsPeople(core))
+    + new RealEstateFinancePanel().render(collectRealEstateFinance(core));
+
+  const core = managedCore();
+  const tick = core.clock.tick;
+  const before = serializeCore(core);
+  const html = renderDashboards(core);
+  assert.deepEqual(serializeCore(core), before, 'building and rendering both dashboards changes nothing after ticks');
+
+  const people = core.peopleSummary();
+  const peopleView = collectHouseholdsPeople(core);
+  assert.equal(peopleView.households, people.households);
+  assert.equal(peopleView.population, people.people);
+  assert.equal(peopleView.averageHouseholdSize, people.averageHouseholdSize);
+  assert.equal(peopleView.unplacedResidents, core.housingChoiceSnapshot.unplacedResidents);
+  assert.deepEqual({ ...peopleView.lifeCycle }, { ...core.households.lifeCycleTotals() });
+  assert.equal(peopleView.savings.average, people.averageSavings);
+  assert.equal(peopleView.savings.totalDebt, people.totalDebt);
+  assert.equal(peopleView.savings.householdsInDebt, people.householdsInDebt);
+
+  const finance = collectRealEstateFinance(core);
+  const summary = core.developmentFinance.summary(tick);
+  assert.equal(finance.development.activeProjects, summary.activeProjects);
+  assert.equal(finance.development.constructionLoans, summary.constructionLoans);
+  assert.equal(finance.development.crewsInUse, summary.crewsInUse);
+  assert.equal(finance.development.crewCapacity, summary.crewCapacity);
+  assert.equal(finance.development.escalation, summary.escalation);
+  assert.equal(finance.development.constructionDebt, core.developmentFinance.outstandingCents() / 100);
+  assert.deepEqual({ ...finance.mortgages }, { ...core.mortgages.summary() });
+  assert.equal(finance.markets.priceIndex, core.propertyMarkets.summary().priceIndex);
+  assert.equal(finance.markets.comparables, core.propertyMarkets.summary().comparables);
+  assert.equal(finance.planning.applications, core.planning.summary(tick).applications);
+  const ledgerConstructionDebt = core.realEstate.snapshot().owners
+    .filter((owner) => owner.kind === 'developer')
+    .reduce((sum, owner) => sum + owner.constructionDebtCents, 0) / 100;
+  assert.equal(finance.developers.constructionDebt, ledgerConstructionDebt);
+  assert.equal(html.includes('No households yet.'), !(people.households > 0), 'empty text appears exactly when there are no households');
+});
+
+test('city dashboard panels escape interpolated labels and render non-finite values as a dash', () => {
+  const peopleBase = handPeopleView();
+  const badPeople: HouseholdsPeopleView = Object.freeze({
+    ...peopleBase,
+    averageHouseholdSize: Number.NaN,
+    types: Object.freeze(peopleBase.types.map((type) => type.type === 'family'
+      ? Object.freeze({ ...type, label: '<script>alert(1)</script>' })
+      : type)),
+    savings: Object.freeze({ ...peopleBase.savings, total: Number.NaN, average: Number.POSITIVE_INFINITY }),
+    lifeCycle: Object.freeze({ ...peopleBase.lifeCycle, births: Number.NaN }),
+  });
+  const peopleHtml = new HouseholdsPeoplePanel().render(badPeople);
+  assert.ok(peopleHtml.includes('&lt;script&gt;'), 'household type labels are escaped');
+  assert.ok(!peopleHtml.includes('<script>'), 'no raw script tag reaches the panel');
+  assert.ok(peopleHtml.includes('—'), 'non-finite household values render a visible dash');
+  assert.ok(!peopleHtml.includes('NaN'), 'panel never prints NaN');
+  assert.ok(!peopleHtml.includes('Infinity'), 'panel never prints Infinity');
+
+  const financeBase = buildRealEstateFinanceView({
+    tick: 0,
+    development: Object.freeze({
+      activeProjects: 1, constructionLoans: 1000, crewsInUse: 3, crewCapacity: 18, escalation: 0.1,
+      admitted: 1, completed: 0, cancelled: 0, deferredForContractors: 0, refusedFinancing: 0, refusedEquity: 0,
+    }),
+    projects: Object.freeze([]),
+    lenderExposure: new Map(),
+    crewsInUseByContractor: new Map(),
+    constructionDebt: 0,
+    mortgages: Object.freeze({
+      activeLoans: 1, outstanding: 1000, averageRate: 0.05, originated: 1, originatedVolume: 1000,
+      cashPurchases: 0, rejectedApplications: Object.freeze({ lower: 0, middle: 0, upper: 0 }),
+      interestPaid: 0, principalRepaid: 0, prepaid: 0,
+    }),
+    markets: Object.freeze({
+      priceIndex: 1, averageRentPremium: 1, comparables: 1, leasesSigned: 0, homesSold: 0, rentCollected: 0, saleVolume: 0,
+    }),
+    planning: Object.freeze({
+      applications: 0,
+      byStage: Object.freeze({ concept: 0, zoning: 0, variance: 0, 'planning-review': 0, permit: 0, financing: 0 }),
+      variances: 0, expired: 0, started: 0, financingFailed: 0,
+    }),
+    developers: Object.freeze([]),
+  });
+  const badFinance = Object.freeze({
+    ...financeBase,
+    development: Object.freeze({ ...financeBase.development, constructionDebt: Number.NaN, escalation: Number.NaN, delayTicks: Number.POSITIVE_INFINITY }),
+    lenders: Object.freeze(financeBase.lenders.map((lender, index) => index === 0
+      ? Object.freeze({ ...lender, label: '<img src=x onerror=alert(1)>' })
+      : lender)),
+    mortgages: Object.freeze({ ...financeBase.mortgages, averageRate: Number.NaN }),
+    markets: Object.freeze({ ...financeBase.markets, priceIndex: Number.POSITIVE_INFINITY, averageRentPremium: Number.NaN }),
+  });
+  const financeHtml = new RealEstateFinancePanel().render(badFinance);
+  assert.ok(financeHtml.includes('&lt;img'), 'lender labels are escaped');
+  assert.ok(!financeHtml.includes('<img'), 'no raw img tag reaches the panel');
+  assert.ok(financeHtml.includes('—'), 'non-finite finance values render a visible dash');
+  assert.ok(!financeHtml.includes('NaN'), 'panel never prints NaN');
+  assert.ok(!financeHtml.includes('Infinity'), 'panel never prints Infinity');
 });
 
 test('tool controller routes player mutations through SimulationCore and bulldoze refreshes city geometry', () => {
