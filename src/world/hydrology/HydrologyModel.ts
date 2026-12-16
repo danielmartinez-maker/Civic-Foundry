@@ -1,4 +1,4 @@
-import { TerrainField } from '../terrain/TerrainField.ts';
+import type { TerrainField } from '../terrain/TerrainField.ts';
 import type { HydrologySample, HydrologySnapshot, ChannelSegment, WatershedRecord } from './HydrologyTypes.ts';
 import { DrainageGraph } from './DrainageGraph.ts';
 import { buildWatersheds } from './WatershedModel.ts';

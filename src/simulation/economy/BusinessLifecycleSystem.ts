@@ -19,7 +19,7 @@ export class BusinessLifecycleSystem{
     else if(consecutiveLossCycles>=LIFECYCLE.lossCyclesToClose&&cashHealth<=LIFECYCLE.closeHealth){status='closed';closureTick=tick;distressReason='sustained negative operating health';}
     else if(firm.status==='distressed'&&recovering>=LIFECYCLE.recoveryCyclesToOperate){status='operating';distressReason=undefined;}
     else if(cashHealth<=LIFECYCLE.distressHealth||consecutiveLossCycles>=2){status='distressed';distressReason=this.primaryConstraint(financials);}
-    const result:any={status,cashHealth,consecutiveLossCycles,consecutiveRecoveryCycles:recovering,lastOperatingMargin:margin};
+    const result:{status:FirmStatus;cashHealth:number;consecutiveLossCycles:number;consecutiveRecoveryCycles:number;lastOperatingMargin:number;closureTick?:number;distressReason?:string}={status,cashHealth,consecutiveLossCycles,consecutiveRecoveryCycles:recovering,lastOperatingMargin:margin};
     if(closureTick!==undefined)result.closureTick=closureTick;if(distressReason!==undefined)result.distressReason=distressReason;
     return result;
   }

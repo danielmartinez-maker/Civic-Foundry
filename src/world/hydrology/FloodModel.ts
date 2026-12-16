@@ -1,7 +1,7 @@
 import { SOIL_PROPERTIES } from '../terrain/SoilModel.ts';
-import { TerrainField } from '../terrain/TerrainField.ts';
+import type { TerrainField } from '../terrain/TerrainField.ts';
 import type { DesignStormEvent, FloodExternalSurface, FloodResult } from './HydrologyTypes.ts';
-import { HydrologyModel } from './HydrologyModel.ts';
+import type { HydrologyModel } from './HydrologyModel.ts';
 
 function clamp01(value:number):number{return Math.max(0,Math.min(1,value));}
 function validateEvent(event:DesignStormEvent):void{

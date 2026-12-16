@@ -14,7 +14,6 @@ function flatTerrain(width = 30, height = 18): TerrainGrid {
 function buildServiceCity(roadType: RoadType, seed = 123): SimulationCore {
   const core = new SimulationCore({ terrain: flatTerrain(), seed, startingFunds: 2_000_000 });
   assert.equal(core.buildRoad(Array.from({ length: 25 }, (_, i) => ({ x: i + 2, y: 9 })), roadType).ok, true);
-  const buildings = [] as Parameters<typeof core.buildings.restore>[0];
   const mutable = [] as Array<Parameters<typeof core.buildings.restore>[0][number]>;
   for (let i = 0; i < 8; i++) mutable.push({ id: `home:${i}`, lotId: `lot:home:${i}`, x: 14 + i, y: 8, zone: 'residential', definitionId: 'residential_cottage', status: 'occupied', constructionStartedTick: 0, completionTick: 0 });
   mutable.push({ id: 'shop:1', lotId: 'lot:shop:1', x: 22, y: 10, zone: 'commercial', definitionId: 'commercial_shop', status: 'occupied', constructionStartedTick: 0, completionTick: 0 });

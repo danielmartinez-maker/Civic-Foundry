@@ -1,4 +1,4 @@
-import { IsometricCamera } from './IsometricCamera.ts';
+import type { IsometricCamera } from './IsometricCamera.ts';
 import type { WorldSize } from './IsometricProjection.ts';
 
 export function fillCell(ctx: CanvasRenderingContext2D, camera: IsometricCamera, x: number, y: number, worldSize: WorldSize, fillStyle: string): void {

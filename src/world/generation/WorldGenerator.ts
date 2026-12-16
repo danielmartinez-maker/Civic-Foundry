@@ -1,4 +1,4 @@
-import { RandomStreamRegistry } from '../../simulation/kernel/RandomStreamRegistry.ts';
+import type { RandomStreamRegistry } from '../../simulation/kernel/RandomStreamRegistry.ts';
 import { generateAdministrativeHierarchy } from '../geography/AdministrativeBoundaryGenerator.ts';
 import { GeographyHierarchy } from '../geography/GeographyHierarchy.ts';
 import { normalizePolygon, pointInPolygon } from '../geometry/PolygonMath.ts';

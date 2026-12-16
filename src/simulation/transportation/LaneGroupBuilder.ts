@@ -2,7 +2,6 @@ import type {
   Lane,
   LaneGroup,
   TransportNetworkAuthority,
-  TurnMovement,
 } from './TransportNetworkTypes.ts';
 
 function isNormalTravelLane(lane: Lane): boolean {

@@ -1,9 +1,9 @@
 import type { FreightVehicle, FreightVehicleSystem } from '../simulation/economy/FreightVehicleSystem.ts';
 import type { TransportationGraph } from '../simulation/traffic/TransportationGraph.ts';
-import { AssetRegistry } from './assets/AssetRegistry.ts';
+import type { AssetRegistry } from './assets/AssetRegistry.ts';
 import { SpritePainter } from './assets/SpritePainter.ts';
 import { freightVehicleVariantKey, vehicleOrientationFromWorldDelta } from './assets/VehicleVisuals.ts';
-import { IsometricCamera } from './isometric/IsometricCamera.ts';
+import type { IsometricCamera } from './isometric/IsometricCamera.ts';
 import type { WorldSize } from './isometric/IsometricProjection.ts';
 
 export type FreightVehiclePosition = Readonly<{ x: number; y: number }>;

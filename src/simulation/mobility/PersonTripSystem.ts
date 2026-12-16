@@ -1,6 +1,6 @@
 import type { Building } from '../buildings/BuildingSystem.ts';
 import type { TransportationGraph } from '../traffic/TransportationGraph.ts';
-import { TripGenerationSystem, type TripPurpose } from '../traffic/TripGenerationSystem.ts';
+import type { TripGenerationSystem, TripPurpose } from '../traffic/TripGenerationSystem.ts';
 
 export type PersonTripCohort = Readonly<{
   id: string;
