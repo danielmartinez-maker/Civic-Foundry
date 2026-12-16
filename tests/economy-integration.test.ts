@@ -172,6 +172,27 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
      scheduler.restoreState(state);
      tick250(scheduler,[building]);
      assertWoundUp(accounts,firm,scheduler);}
+    // Paths 4/5: a forming firm never opened (no account, no formation counted), so
+    // closing it is not a business closure — on the sync path or the removal path.
+    const formingSetup=()=>{
+      const scheduler=new EconomyScheduler(7); const accounts=new FirmAccountsSystem(); scheduler.setAccountsPolicy(accounts);
+      scheduler.firms.syncEligibleBuildings([building],0);
+      const forming=scheduler.firms.list()[0]!;
+      assert.equal(forming.status,'forming');
+      return {scheduler,accounts,forming};
+    };
+    {const {scheduler,accounts,forming}=formingSetup(); tick250(scheduler,[]);
+     assert.equal(scheduler.firms.get(forming.id)!.status,'closed');
+     assert.equal(accounts.view(forming),undefined,'a forming firm never had an account');
+     assert.equal(scheduler.snapshot().businessClosures,0,'the sync path does not count a never-opened firm as a closure');
+     assert.equal(scheduler.snapshot().businessFormations,0);
+     assert.equal(accounts.ledgerTotalCents(),0);
+     assert.doesNotThrow(()=>accounts.assertBoundTo(scheduler.firms.list()));}
+    {const {scheduler,accounts,forming}=formingSetup(); scheduler.removeBuilding(building.id,250);
+     assert.equal(scheduler.firms.get(forming.id)!.status,'closed');
+     assert.equal(scheduler.snapshot().businessClosures,0,'the removal path agrees with the sync path');
+     assert.equal(scheduler.snapshot().businessFormations,0);
+     assert.equal(accounts.ledgerTotalCents(),0);}
   });
 
   test('6R live economy keeps one balanced account per active firm, closes insolvent firms, and leaves the V7 oracle untouched',()=>{
