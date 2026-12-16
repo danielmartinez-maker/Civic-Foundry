@@ -368,7 +368,10 @@ Four existing live tests now allow for planning time before construction:
 - buyers choose suppliers by delivered cost, congestion can flip the choice to imports, and thin stock carries a risk premium;
 - founders enter the sector idle local skills fit best, and saturated markets score lower;
 - expansion is paid in cash and capped, contraction is floored, and the ledger stays balanced;
-- skilled labor never exceeds the workers of a skill or the jobs of a tier, overqualified workers fill jobs below their skill but never above it, workers beyond commuting range are not hired, and the V7 oracle keeps its single labor pool.
+- skilled labor never exceeds the workers of a skill or the jobs of a tier, overqualified workers fill jobs below their skill but never above it, workers beyond commuting range are not hired, and the V7 oracle keeps its single labor pool;
+- idle-by-skill counts workers in their own tier (the audit reproduction: 40 high-skill workers filling a retail firm's 10 jobs leave `{0, 0, 30}` idle, never negative, with employed + idle == supply per tier), and entrepreneurship decisions are unchanged where matching needed no substitution;
+- firm-account restore is atomic and rejects negative cash, fractional or negative counters and duplicate firms without committing anything, the account binding is enforced in both directions, and forged V24 saves (negative cash, missing account, `writtenOff = -1`, duplicated account) fail the load while genuine multi-thousand-tick cities hydrate strictly;
+- every firm closure path — eligible-building sync, building removal and lifecycle insolvency — winds the account up: account gone, debt written off, ledger still zero.
 
 ## Save V12 and 5R acceptance
 
