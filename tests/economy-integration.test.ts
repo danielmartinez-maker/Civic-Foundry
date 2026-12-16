@@ -98,6 +98,49 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
     assert.ok(accounts.ledger().writtenOff>0); assert.equal(accounts.ledgerTotalCents(),0);
   });
 
+  test('6R.3 F3 firm accounts restore is atomic and rejects negative cash and invalid counters without committing anything',()=>{
+    const accounts=new FirmAccountsSystem(); const firm=firm6R();
+    accounts.settle(firm,cycle(),context); accounts.settle(firm,cycle({revenue:120}),context);
+    const genuine=accounts.snapshot();
+    // The forged accounts differ from the genuine ones, so a restore that commits
+    // before parsing writtenOff/insolvencies is caught by the snapshot comparison.
+    const badWriteOff=structuredClone(genuine) as unknown as {writtenOff:number;accounts:{cash:number}[];balances:{region:number}};
+    badWriteOff.writtenOff=-5; badWriteOff.accounts[0]!.cash+=100; badWriteOff.balances.region-=100;
+    assert.throws(()=>accounts.restore(badWriteOff as never),/writtenOff/);
+    assert.deepEqual(accounts.snapshot(),genuine,'a snapshot rejected for writtenOff commits nothing');
+    const badInsolvencies=structuredClone(genuine) as unknown as {insolvencies:number;accounts:{cash:number}[];balances:{region:number}};
+    badInsolvencies.insolvencies=-1; badInsolvencies.accounts[0]!.cash+=100; badInsolvencies.balances.region-=100;
+    assert.throws(()=>accounts.restore(badInsolvencies as never),/insolvencies/);
+    assert.deepEqual(accounts.snapshot(),genuine,'a snapshot rejected for insolvencies commits nothing');
+    // Negative cash, balanced by a forged named balance, is not a state settlement
+    // can produce: settlement always borrows back to zero within the same cycle.
+    const negativeCash=structuredClone(genuine) as unknown as {accounts:{cash:number}[];balances:{region:number}};
+    negativeCash.accounts[0]!.cash=-500; negativeCash.balances.region+=500;
+    assert.throws(()=>accounts.restore(negativeCash as never),/cash/);
+    assert.deepEqual(accounts.snapshot(),genuine,'negative cash is rejected atomically');
+    const fractional=structuredClone(genuine) as unknown as {accounts:{debt:number}[]}; fractional.accounts[0]!.debt=0.5;
+    assert.throws(()=>accounts.restore(fractional as never),/debt/);
+    const duplicate=structuredClone(genuine) as unknown as {accounts:unknown[]}; duplicate.accounts.push(structuredClone(duplicate.accounts[0]));
+    assert.throws(()=>accounts.restore(duplicate as never),/firm id/);
+    assert.deepEqual(accounts.snapshot(),genuine,'every rejected restore leaves the previous state untouched');
+    // The genuine snapshot still restores and round-trips exactly.
+    accounts.restore(structuredClone(genuine));
+    assert.deepEqual(accounts.snapshot(),genuine);
+    assert.equal(accounts.ledgerTotalCents(),0);
+  });
+
+  test('6R.3 F3 firm accounts bound check is two-directional: every active firm must hold an account',()=>{
+    const accounts=new FirmAccountsSystem();
+    const firm=firm6R(); const other=firm6R({id:'firm:2',buildingId:'b2'});
+    accounts.open(firm);
+    assert.doesNotThrow(()=>accounts.assertBoundTo([firm]));
+    assert.throws(()=>accounts.assertBoundTo([firm,other]),/has no firm account/,'an active firm with no account cannot erase its history silently');
+    accounts.open(other);
+    assert.throws(()=>accounts.assertBoundTo([firm]),/no active firm/);
+    assert.throws(()=>accounts.assertBoundTo([firm,{...other,status:'closed'}]),/no active firm/);
+    assert.doesNotThrow(()=>accounts.assertBoundTo([firm,other]));
+  });
+
   test('6R live economy keeps one balanced account per active firm, closes insolvent firms, and leaves the V7 oracle untouched',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(3000);
     assert.equal(core.firmAccounts.ledgerTotalCents(),0);
@@ -131,6 +174,18 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
     assert.throws(()=>hydrateCore(badSector),/invalid firm accounts sector/);
     const orphan=structuredClone(save) as unknown as {firmAccounts:{accounts:{firmId:string}[]}}; orphan.firmAccounts.accounts[0]!.firmId='firm:999';
     assert.throws(()=>hydrateCore(orphan),/no active firm/);
+    const negativeCash=structuredClone(save) as unknown as {firmAccounts:{accounts:{cash:number}[];balances:{region:number}}};
+    negativeCash.firmAccounts.accounts[0]!.cash=-500; negativeCash.firmAccounts.balances.region+=500;
+    assert.throws(()=>hydrateCore(negativeCash),/invalid firm accounts cash/,'a balanced snapshot with negative cash is still corrupt');
+    const badWriteOff=structuredClone(save) as unknown as {firmAccounts:{writtenOff:number}}; badWriteOff.firmAccounts.writtenOff=-1;
+    assert.throws(()=>hydrateCore(badWriteOff),/writtenOff/);
+    const duplicated=structuredClone(save) as unknown as {firmAccounts:{accounts:unknown[]}};
+    duplicated.firmAccounts.accounts.push(structuredClone(duplicated.firmAccounts.accounts[0]));
+    assert.throws(()=>hydrateCore(duplicated),/firm id/);
+    const missing=structuredClone(save) as unknown as {firmAccounts:{accounts:{cash:number}[];balances:{region:number}}};
+    const [removedAccount]=missing.firmAccounts.accounts.splice(0,1);
+    missing.firmAccounts.balances.region+=removedAccount!.cash;
+    assert.throws(()=>hydrateCore(missing),/has no firm account/,'deleting a firm account from a balanced save is rejected');
   });
 }
 

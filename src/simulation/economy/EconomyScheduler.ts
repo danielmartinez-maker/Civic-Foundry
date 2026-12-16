@@ -377,14 +377,16 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) throw new Error(`invalid firm accounts ${label}`);
       return value;
     };
-    if (!snapshot || !Array.isArray(snapshot.accounts) || typeof snapshot.balances !== 'object' || typeof snapshot.flows !== 'object') throw new Error('invalid firm accounts snapshot');
+    if (!snapshot || !Array.isArray(snapshot.accounts) || !snapshot.balances || typeof snapshot.balances !== 'object' || !snapshot.flows || typeof snapshot.flows !== 'object') throw new Error('invalid firm accounts snapshot');
     const accounts = new Map<string, AccountRecord>();
     for (const raw of snapshot.accounts as readonly Readonly<AccountRecord>[]) {
       if (typeof raw?.firmId !== 'string' || accounts.has(raw.firmId)) throw new Error('invalid firm accounts firm id');
       if (!SECTOR_IDS.includes(raw.sector) || SECTORS[raw.sector].operatesAs !== 'firm') throw new Error(`invalid firm accounts sector: ${String(raw.sector)}`);
       const last = blankLines();
       for (const line of STATEMENT_LINES) last[line] = integer(raw.last?.[line], `last.${line}`, 0);
-      accounts.set(raw.firmId, { firmId: raw.firmId, sector: raw.sector, cash: integer(raw.cash, 'cash'), debt: integer(raw.debt, 'debt', 0), last, cumulativeRevenue: integer(raw.cumulativeRevenue, 'cumulativeRevenue', 0), cumulativeProfit: integer(raw.cumulativeProfit, 'cumulativeProfit'), cycles: integer(raw.cycles, 'cycles', 0) });
+      // Cash may not stay negative after a settlement (settlement borrows back to
+      // zero in the same cycle), so a negative-cash snapshot is corrupt.
+      accounts.set(raw.firmId, { firmId: raw.firmId, sector: raw.sector, cash: integer(raw.cash, 'cash', 0), debt: integer(raw.debt, 'debt', 0), last, cumulativeRevenue: integer(raw.cumulativeRevenue, 'cumulativeRevenue', 0), cumulativeProfit: integer(raw.cumulativeProfit, 'cumulativeProfit'), cycles: integer(raw.cycles, 'cycles', 0) });
     }
     const balances = new Map<NamedAccount, number>(LEDGER_ACCOUNTS.map((name) => [name, integer(snapshot.balances[name], `balance ${name}`)]));
     const flows = blankLines();
@@ -393,20 +395,28 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     for (const value of balances.values()) total += value;
     for (const account of accounts.values()) total += account.cash;
     if (total !== 0) throw new Error('firm accounts ledger does not balance');
+    // Every field is parsed and validated above; only now is anything committed,
+    // so a rejected snapshot leaves the previous state untouched.
+    const writtenOff = integer(snapshot.writtenOff, 'writtenOff', 0);
+    const insolvencies = integer(snapshot.insolvencies, 'insolvencies', 0);
     this.accounts = accounts;
     this.balances = balances;
     this.flows = flows;
-    this.writtenOff = integer(snapshot.writtenOff, 'writtenOff', 0);
-    this.insolvencies = integer(snapshot.insolvencies, 'insolvencies', 0);
+    this.writtenOff = writtenOff;
+    this.insolvencies = insolvencies;
   }
 
-  /** Every account must belong to an active firm of the archetype its sector supports. */
+  /** Every account must belong to an active firm of the archetype its sector
+   * supports, and every active firm must hold an account. */
   assertBoundTo(firms: readonly Firm[]): void {
     const byId = new Map(firms.map((firm) => [firm.id, firm]));
     for (const account of this.accounts.values()) {
       const firm = byId.get(account.firmId);
       if (!firm || (firm.status !== 'operating' && firm.status !== 'distressed')) throw new Error(`firm account has no active firm: ${account.firmId}`);
       if (!SECTORS[account.sector].archetypes.includes(firm.archetype)) throw new Error(`firm account sector does not fit its firm: ${account.firmId}`);
+    }
+    for (const firm of firms) {
+      if ((firm.status === 'operating' || firm.status === 'distressed') && !this.accounts.has(firm.id)) throw new Error(`active firm has no firm account: ${firm.id}`);
     }
   }
 
