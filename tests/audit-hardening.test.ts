@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { SimulationClock } from '../src/simulation/core/SimulationClock.ts';
 import { SimulationKernel } from '../src/simulation/kernel/SimulationKernel.ts';
+import type { KernelStepContext } from '../src/simulation/kernel/KernelTypes.ts';
 import { IntersectionSystem } from '../src/simulation/traffic/IntersectionSystem.ts';
 import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
@@ -198,4 +200,327 @@ test('an immediate save after bulldozing an incident target sanitizes orphaned s
   assert.ok(!saved.services.waste.buildings.some((state) => state.buildingId === building.id));
   const restored = hydrateCurrent(structuredClone(saved));
   assert.equal(restored.buildings.getById(building.id), undefined);
+});
+
+// --- Whole-city soak -------------------------------------------------------
+// A fixed-seed, fully scripted sequence of player actions (the same public
+// SimulationCore APIs the UI drives) over several thousand ticks. After every
+// mutation the core is serialized and hydrated before the next step: the
+// restored core must deep-equal the source save and then continue identically
+// for a window of ticks. This is the shape of the bugs this suite exists to
+// keep out: saves unloadable right after a mutation, divergence after
+// save/load, rollback leaks, and invariant throws in normal play.
+
+const SOAK_SEED = 20261215;
+const SOAK_CONTINUE_TICKS = 10;
+const SOAK_FINAL_TICK = 3200;
+
+function soakTerrain(): TerrainGrid {
+  const cells: TerrainCell[] = Array.from({ length: 22 * 14 }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
+  return new TerrainGrid(22, 14, cells);
+}
+
+function assertSoakCheckpoint(core: SimulationCore, label: string, continueTicks: number): void {
+  const saved = serializeCurrent(core);
+  const restored = hydrateCurrent(structuredClone(saved));
+  assert.deepEqual(serializeCurrent(restored), saved, `${label}: a save taken right after the mutation must round-trip`);
+  if (continueTicks > 0) {
+    core.step(continueTicks);
+    restored.step(continueTicks);
+    assert.deepEqual(serializeCurrent(restored), serializeCurrent(core), `${label}: the restored core must continue identically`);
+  }
+}
+
+function stepSoakTo(core: SimulationCore, targetTick: number): void {
+  assert.ok(targetTick >= core.clock.tick, `soak target tick ${targetTick} is behind tick ${core.clock.tick}`);
+  while (core.clock.tick < targetTick) core.step(Math.min(100, targetTick - core.clock.tick));
+}
+
+function assertAllKernelInvariants(core: SimulationCore): void {
+  const invariants = core.kernel.invariants.list();
+  assert.ok(invariants.length > 0, 'expected the kernel to have registered invariants');
+  const context: KernelStepContext = {
+    tick: core.clock.tick,
+    commands: core.kernel.commands,
+    events: core.kernel.events,
+    random: core.kernel.random,
+    snapshots: core.kernel.snapshots,
+  };
+  for (const invariant of invariants) {
+    try {
+      invariant.check(context);
+    } catch (error) {
+      assert.fail(`kernel invariant ${invariant.id} failed at tick ${core.clock.tick}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+}
+
+const SOAK_SIGNAL_TIMING = {
+  cycleTicks: 40, horizontalThroughTicks: 15, horizontalLeftTicks: 5,
+  verticalThroughTicks: 15, verticalLeftTicks: 5, phaseOffsetTicks: 3,
+};
+const SOAK_SIGNAL_TIMING_ALT = {
+  cycleTicks: 60, horizontalThroughTicks: 25, horizontalLeftTicks: 5,
+  verticalThroughTicks: 20, verticalLeftTicks: 10, phaseOffsetTicks: 7,
+};
+
+/** Builds the soak city through player actions only; checkpoints after each mutation when asked. */
+function buildSoakCity(
+  core: SimulationCore,
+  onCheckpoint?: (label: string, continueTicks: number) => void,
+): Readonly<{ lineId: string; extraStopId: string }> {
+  const checkpoint = (label: string, continueTicks: number = SOAK_CONTINUE_TICKS): void => onCheckpoint?.(label, continueTicks);
+
+  assert.equal(core.buildRoad(Array.from({ length: 18 }, (_, i) => ({ x: i + 2, y: 7 })), 'collector').ok, true, 'collector spine');
+  checkpoint('collector spine built');
+  assert.equal(core.buildRoad(Array.from({ length: 9 }, (_, i) => ({ x: 8, y: i + 3 })), 'local').ok, true, 'cross street');
+  checkpoint('cross street built');
+  assert.equal(core.paintZone([{ x: 3, y: 6 }, { x: 5, y: 6 }, { x: 7, y: 6 }, { x: 9, y: 6 }], 'residential').painted, 4, 'residential lots');
+  checkpoint('residential zones painted');
+  assert.equal(core.paintZone([{ x: 11, y: 6 }, { x: 13, y: 6 }], 'commercial').painted, 2, 'commercial lots');
+  checkpoint('commercial zones painted');
+  assert.equal(core.paintZone([{ x: 15, y: 6 }, { x: 17, y: 6 }], 'industrial').painted, 2, 'industrial lots');
+  checkpoint('industrial zones painted');
+  assert.equal(core.placeUtility('power', 4, 8).ok, true, 'power utility');
+  checkpoint('power utility placed');
+  assert.equal(core.placeUtility('water', 9, 8).ok, true, 'water utility');
+  checkpoint('water utility placed');
+  assert.equal(core.placeUtility('landfill', 13, 8).ok, true, 'landfill utility');
+  checkpoint('landfill utility placed');
+  assert.equal(core.placeServiceFacility('fire_station', 15, 8).ok, true, 'fire station');
+  checkpoint('fire station placed');
+  assert.equal(core.placeServiceFacility('police_station', 6, 8).ok, true, 'police station');
+  checkpoint('police station placed');
+  assert.equal(core.placeServiceFacility('clinic', 16, 8).ok, true, 'clinic');
+  checkpoint('clinic placed');
+
+  const stopA = core.transit.placeStop('surface_stop', 3, 8, core.treasury);
+  assert.equal(stopA.ok, true, 'transit stop A');
+  checkpoint('transit stop A placed');
+  const stopB = core.transit.placeStop('surface_stop', 18, 8, core.treasury);
+  assert.equal(stopB.ok, true, 'transit stop B');
+  checkpoint('transit stop B placed');
+  const extraStop = core.transit.placeStop('surface_stop', 2, 8, core.treasury);
+  assert.equal(extraStop.ok, true, 'extra transit stop');
+  checkpoint('extra transit stop placed');
+
+  const lineId = core.transit.createLine('bus', 'Soak Line');
+  checkpoint('transit line created', 5);
+  assert.equal(core.transit.setLineStops(lineId, [stopA.id!, stopB.id!]).ok, true, 'transit line stops');
+  checkpoint('transit line stops set', 5);
+  core.transit.setHeadway(lineId, 25);
+  core.transit.setFare(lineId, 1.5);
+  assert.equal(core.transit.setEnabled(lineId, true), true, 'transit line enabled');
+  checkpoint('transit line enabled', 0);
+  // A save taken between the enable and the first enabled tick currently
+  // diverges after load (see the todo regression test below), so the soak
+  // steps one tick to materialize the dispatch ledger on both sides before
+  // any continuation checkpoint.
+  core.step(1);
+  checkpoint('transit line enabled, first tick run');
+
+  assert.equal(core.placeTransitDepot('bus_depot', 12, 8).ok, true, 'bus depot');
+  checkpoint('bus depot placed');
+  assert.deepEqual(core.setIntersectionControl(8, 7, 'signal'), { ok: true }, 'signal control');
+  checkpoint('intersection set to signal');
+  assert.deepEqual(core.setIntersectionSignalTiming(8, 7, SOAK_SIGNAL_TIMING), { ok: true }, 'signal timing');
+  checkpoint('signal timing set');
+  core.setParkingMeterRate(1.75);
+  checkpoint('parking meter rate set');
+
+  return Object.freeze({ lineId, extraStopId: extraStop.id! });
+}
+
+function soakEdgeCells(edgeId: string): readonly [{ x: number; y: number }, { x: number; y: number }] | null {
+  const match = /^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(edgeId);
+  return match ? [{ x: Number(match[1]), y: Number(match[2]) }, { x: Number(match[3]), y: Number(match[4]) }] : null;
+}
+
+/** Bulldozes a road cell named by a moving traffic or transit vehicle's remaining route. */
+function bulldozeRoadUnderMovingTraffic(core: SimulationCore): Readonly<{ description: string; x: number; y: number; roadType: string }> {
+  for (let attempt = 0; attempt <= 600; attempt++) {
+    const routes: readonly Readonly<{ description: string; edgeIds: readonly string[] }>[] = [
+      ...core.traffic.activeVehicles.map((vehicle) => ({
+        description: `traffic vehicle ${vehicle.id}`,
+        edgeIds: vehicle.edgeIds.slice(vehicle.currentEdgeIndex),
+      })),
+      ...core.mobility.vehicles.listVehicles()
+        .filter((vehicle) => vehicle.state === 'moving')
+        .map((vehicle) => ({
+          description: `transit vehicle ${vehicle.id}`,
+          edgeIds: vehicle.roadEdgeIds.slice(vehicle.currentRoadEdgeIndex),
+        })),
+    ];
+    for (const route of routes) {
+      for (const edgeId of route.edgeIds) {
+        for (const cell of soakEdgeCells(edgeId) ?? []) {
+          const roadType = core.roads.get(cell.x, cell.y)?.type ?? 'local';
+          const result = core.bulldozeAt(cell.x, cell.y);
+          if (result.ok && result.kind === 'road') return Object.freeze({ description: route.description, ...cell, roadType });
+        }
+      }
+    }
+    if (attempt < 600) core.step(1);
+  }
+  assert.fail('soak fixture never produced a moving vehicle whose road cell could be bulldozed');
+}
+
+function runWholeCitySoak(seed: number): string {
+  const core = new SimulationCore({ terrain: soakTerrain(), startingFunds: 1_000_000, seed });
+  const checkpoint = (label: string, continueTicks: number): void => assertSoakCheckpoint(core, label, continueTicks);
+  const { extraStopId } = buildSoakCity(core, checkpoint);
+
+  stepSoakTo(core, 700);
+
+  assert.equal(core.buildRoad(Array.from({ length: 5 }, (_, i) => ({ x: 19, y: 7 + i })), 'local').ok, true, 'branch road');
+  checkpoint('branch road built', 20);
+  const lotsBefore = core.lots.list().length;
+  assert.equal(core.paintZone([{ x: 18, y: 10 }, { x: 20, y: 10 }], 'industrial').painted, 2, 'new industrial lots');
+  assert.equal(core.lots.list().length, lotsBefore + 2, 'painting the branch lots places two lots');
+  checkpoint('new lots placed', 20);
+  assert.equal(core.placeServiceFacility('elementary_school', 11, 8).ok, true, 'school');
+  checkpoint('school placed', 20);
+  assert.deepEqual(core.setIntersectionControl(8, 7, 'stop'), { ok: true }, 'control to stop');
+  checkpoint('intersection set to stop', 20);
+  core.setParkingMeterRate(0.5);
+  checkpoint('parking meter rate lowered', 20);
+
+  stepSoakTo(core, 1400);
+
+  assert.deepEqual(core.setIntersectionControl(8, 7, 'signal'), { ok: true }, 'control back to signal');
+  checkpoint('intersection set back to signal', 20);
+  assert.deepEqual(core.setIntersectionSignalTiming(8, 7, SOAK_SIGNAL_TIMING_ALT), { ok: true }, 'alternate signal timing');
+  checkpoint('alternate signal timing set', 20);
+  core.setParkingMeterRate(3);
+  checkpoint('parking meter rate raised', 20);
+
+  const demolished = bulldozeRoadUnderMovingTraffic(core);
+  checkpoint(`road bulldozed under ${demolished.description}`, 30);
+  assert.equal(core.buildRoad([{ x: demolished.x, y: demolished.y }], demolished.roadType === 'collector' ? 'collector' : 'local').ok, true, 'demolished road rebuilt');
+  checkpoint('demolished road rebuilt', 30);
+
+  stepSoakTo(core, 2100);
+  assert.ok(core.buildings.occupied().length > 0, 'soak city must have an occupied building to bulldoze under traffic');
+
+  const buildingVictim = [...core.buildings.occupied()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0]!;
+  const buildingResult = core.bulldozeAt(buildingVictim.x, buildingVictim.y);
+  assert.equal(buildingResult.ok && buildingResult.kind === 'building', true, `bulldozing occupied building ${buildingVictim.id}`);
+  checkpoint('occupied building bulldozed', 30);
+
+  const removableLot = core.lots.list()
+    .filter((lot) => !core.buildings.getAt(lot.x, lot.y))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
+  assert.ok(removableLot, 'soak city must have an unbuilt lot to remove');
+  const lotsBeforeRemoval = core.lots.list().length;
+  const lotResult = core.bulldozeAt(removableLot.x, removableLot.y);
+  assert.equal(lotResult.ok && lotResult.kind === 'zone', true, `removing lot ${removableLot.id}`);
+  assert.equal(core.lots.list().length, lotsBeforeRemoval - 1, 'bulldozing the zone cell removes its lot');
+  checkpoint('lot removed', 30);
+
+  assert.equal(core.transit.removeStop(extraStopId), true, 'extra transit stop removed');
+  assert.equal(core.transit.getStop(extraStopId), undefined, 'removed stop is gone');
+  checkpoint('transit stop removed', 30);
+
+  assert.deepEqual(core.setIntersectionSignalTiming(8, 7, null), { ok: true }, 'signal timing cleared');
+  checkpoint('signal timing cleared', 20);
+  assert.deepEqual(core.setIntersectionControl(8, 7, 'stop'), { ok: true }, 'control to stop at end');
+  checkpoint('intersection set to stop at end', 20);
+
+  stepSoakTo(core, SOAK_FINAL_TICK);
+  assert.equal(core.clock.tick, SOAK_FINAL_TICK);
+  assert.ok(core.population.population > 0, 'soak city must still have residents at the end');
+  assert.ok(core.buildings.occupied().length > 0, 'soak city must still have occupied buildings at the end');
+  assertAllKernelInvariants(core);
+  return JSON.stringify(serializeCurrent(core));
+}
+
+test('whole-city soak: save-after-mutation round-trips, invariants hold, and two runs are byte-identical', () => {
+  const first = runWholeCitySoak(SOAK_SEED);
+  const second = runWholeCitySoak(SOAK_SEED);
+  assert.equal(second.length, first.length, 'independent soak runs must serialize to the same length');
+  assert.equal(
+    createHash('sha256').update(second).digest('hex'),
+    createHash('sha256').update(first).digest('hex'),
+    'independent soak runs from the same seed must produce byte-identical serializeCore output',
+  );
+});
+
+test('whole-city soak: a late failure in the tick after mutations rolls back fully and continues like the twin', () => {
+  const core = new SimulationCore({ terrain: soakTerrain(), startingFunds: 1_000_000, seed: SOAK_SEED });
+  buildSoakCity(core);
+  stepSoakTo(core, 175);
+
+  const twin = new SimulationCore({ terrain: soakTerrain(), startingFunds: 1_000_000, seed: SOAK_SEED });
+  buildSoakCity(twin);
+  stepSoakTo(twin, 175);
+  assert.deepEqual(serializeCurrent(twin), serializeCurrent(core), 'twins start identical');
+
+  // The failing tick (176) is a civic-shift tick, and the shift runs before
+  // incidents.advance inside the legacy tick, so the at-failure capture proves
+  // the rollback below is not vacuous.
+  const mutate = (target: SimulationCore): void => {
+    target.setParkingMeterRate(2.25);
+    assert.deepEqual(target.setIntersectionSignalTiming(8, 7, SOAK_SIGNAL_TIMING_ALT), { ok: true });
+  };
+  mutate(core);
+  mutate(twin);
+  assert.deepEqual(serializeCurrent(twin), serializeCurrent(core), 'twins identical after the mutations');
+
+  const before = serializeCurrent(core);
+  const beforeTick = core.clock.tick;
+  const beforeShiftTick = core.civicInstitutions.snapshot().lastShiftTick;
+  let tickAtFailure = -1;
+  let shiftTickAtFailure = -1;
+  const originalAdvance = core.incidents.advance.bind(core.incidents);
+  core.incidents.advance = (...args: Parameters<typeof core.incidents.advance>) => {
+    originalAdvance(...args);
+    tickAtFailure = core.clock.tick;
+    shiftTickAtFailure = core.civicInstitutions.snapshot().lastShiftTick;
+    throw new Error('forced late failure after soak mutations');
+  };
+  assert.throws(() => core.step(1), /forced late failure after soak mutations/);
+  core.incidents.advance = originalAdvance;
+
+  assert.equal(tickAtFailure, beforeTick + 1, 'the failing tick began');
+  assert.equal(shiftTickAtFailure, tickAtFailure, 'the civic shift of the failing tick ran before the failure');
+  assert.ok(shiftTickAtFailure > beforeShiftTick, 'civic state changed during the failing tick');
+  assert.equal(core.clock.tick, beforeTick, 'clock rolled back');
+  assert.deepEqual(serializeCurrent(core), before, 'the failed tick rolls back every mutation of the tick');
+  assert.throws(() => core.step(1), /faulted/i, 'the kernel stays fail-stop after the rollback');
+
+  // The faulted core cannot step again, so continuation runs on a core hydrated
+  // from the rolled-back state; it must match the uninterrupted twin exactly.
+  const continued = hydrateCurrent(structuredClone(serializeCurrent(core)));
+  twin.step(1);
+  continued.step(1);
+  assert.deepEqual(serializeCurrent(continued), serializeCurrent(twin), 'the tick after rollback matches the twin');
+  twin.step(30);
+  continued.step(30);
+  assert.deepEqual(serializeCurrent(continued), serializeCurrent(twin), 'continuation after rollback matches the twin');
+});
+
+test('save taken immediately after enabling a transit line continues identically', {
+  todo: 'Known bug: TransitOperationsSystem.restore() forces wasEnabled=true while the snapshot strips wasEnabled, so a line enabled between ticks resumes from a stale nextDispatchTick after load (src/simulation/transit/TransitOperationsSystem.ts:226,242). The proper fix persists wasEnabled, which needs a new save version.',
+}, () => {
+  const core = new SimulationCore({ terrain: flatTerrain(16, 8), startingFunds: 1_000_000, seed: 99 });
+  assert.equal(core.buildRoad(Array.from({ length: 14 }, (_, i) => ({ x: i + 1, y: 3 })), 'collector').ok, true);
+  const stopA = core.transit.placeStop('surface_stop', 2, 2, core.treasury).id!;
+  const stopB = core.transit.placeStop('surface_stop', 12, 2, core.treasury).id!;
+  const lineId = core.transit.createLine('bus', 'Mini');
+  assert.equal(core.transit.setLineStops(lineId, [stopA, stopB]).ok, true);
+  core.transit.setHeadway(lineId, 25);
+  core.step(3);
+  assert.equal(core.transit.setEnabled(lineId, true), true);
+
+  const saved = serializeCurrent(core);
+  const restored = hydrateCurrent(structuredClone(saved));
+  assert.deepEqual(serializeCurrent(restored), saved, 'immediate round-trip');
+  core.step(30);
+  restored.step(30);
+  // Hash comparison keeps the (currently expected) failure output readable.
+  assert.equal(
+    createHash('sha256').update(JSON.stringify(serializeCurrent(restored))).digest('hex'),
+    createHash('sha256').update(JSON.stringify(serializeCurrent(core))).digest('hex'),
+    'continuation after save/load',
+  );
 });
