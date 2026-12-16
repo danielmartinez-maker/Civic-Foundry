@@ -192,3 +192,21 @@ invariant for slices 2-6; their restoring validators carry the load (see F5).
 | Smoke tests | PARTIAL | Python unavailable here so smokes cannot run; `phase6_smoke.py:120-153`/`urban_fabric_smoke.py:133-134` assert only saveVersion/gameVersion 20 — no 7R surface (panel/inspector) is smoke-checked. Needs a Python-equipped run (F8) |
 | Documentation | PASS (wording nits §2.5) | ARCHITECTURE:196-218, SAVE_FORMAT:37-312, TESTING:202-289 per-slice acceptance, roadmap:94-114, Glossary Save V15/V17/V19 entries (:77-85) |
 | Verification evidence | PASS | `npm run verify:fast` at HEAD `8a49874a` (before this audit file): full chain exit 0 — cpp ledger/guard/parity/authority, format:check, lint, policy, architecture, both typechecks, `npm test` 744/744 pass, assets:policy pass |
+
+## 5. Resolution (follow-up pass on Save V24)
+
+Re-verified against origin/main at Save V24 before changing anything. Most findings were
+already closed by merged PRs; those are recorded here instead of being redone. No save
+version changed in this pass.
+
+| Finding | Outcome | Commit / evidence |
+|---|---|---|
+| F1 (P1 gate hole) | Already resolved | `830d6a77` (PR #167) cancels an unmatched award with full recovery; live test in `7R.8 live awards with no matching opportunity or developer...`. Re-verified in current `admitDevelopmentAwards`. |
+| F2 (P1 construction finance posting) | Already resolved | PR #185 (`e86f226a`, Save V22 ledger posting) and PR #189 (`91740513`, settle at release in the release tick). |
+| F3 (P1 aggregate restore checks) | Fixed in this pass | `36eba1fd`: `DevelopmentFinanceBook.restore` rejects overlapping crews past a contractor's capacity at any start tick and summed loans past a lender's exposure limit; `MortgageBook.restore` rejects a payment below the first month's interest on principal. Crew capacity is interval-aware (checked per start tick over projects then under way), because disjoint projects admitted after earlier ones complete legitimately sum past one cap inside a single snapshot — the boom test's own snapshot is such a case. The optional kernel-invariant extension was not taken: balance ≤ principal is already restore-enforced, and loans ≤ owned homes can be transiently false between residency changes and the payoff cycle that corrects it, so it stays a cycle rule, not an invariant. |
+| F4 (P1 counter divergence) | Already resolved | `63b2443d` (PR #190): sale counters/comparables gated on actual collection; `settle` records the clamped payment. |
+| F5 (P2 owner classification) | Already resolved | PR #193 (`1c3bd296`): `classifyOwner` derives kinds from id prefixes (`firm:`, `investor:`, `landlord:`, …); unknown prefixes throw. |
+| F6 (P2 permit lapse sweep) | Already resolved | `676fa69d` (PR #190): `advanceRealEstate` sweeps expired permits every registry pass. |
+| F7 (P2 performance budget) | Already resolved | `27fd2e34` (PR #187): deterministic 7R work-count budget recorded in `tests/kernel-performance-evidence.md`. |
+| F8 (P2 smokes/build) | Partially addressed in this pass | `f47bb6ec` adds 7R housing-panel assertions to `tests/smoke/phase6_smoke.py`. Still not run: this environment has no Python interpreter, so `npm run verify` / `verify:full` execution remains pending on a Python-equipped environment. |
+| F9 (P3 doc wording) | Already resolved | `647c84be` (PR #193) fixes the six §2.5 items; `8d3ad6c3` (PR #196) sweeps the remaining stale claims after V22. This pass adds the F3 restore rules to `ARCHITECTURE.md`, `SAVE_FORMAT.md`, `TESTING.md` and the roadmap 7R entry. |

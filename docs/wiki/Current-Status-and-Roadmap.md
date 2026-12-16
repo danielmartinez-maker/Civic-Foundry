@@ -21,7 +21,7 @@
 - dynamic routing with a cost epoch that invalidates on topology or cost change;
 - generalized travel cost for car versus transit;
 - an explicit parking inventory (3R.6): curb, lot and garage spaces with regulation, price, occupancy, dwell and cruising penalty, where scarcity removes the car option or raises its cost; off-street lots and garages always charge at least the low base rate and retail shop curb parking is metered, so the meter rate reaches lot-only and mall destinations, while low/medium residential and industrial curb parking stays free and high-intensity residential curb parking is permit-priced;
-- live crash generation (3R.7): crash odds respond to volume, speed, junction geometry, control type, pavement condition and wet weather; crashes cut capacity, close segments when severe, and dispatch exactly one police or medical responder to the crash roadway itself — the incident and its job carry the explicit target (crash id, segment, anchor node, lanes) recorded at creation (Save V23) — shortening the disruption by the responder's scene time on arrival, and cancelling cleanly with the vehicle recalled home if the roadway is demolished;
+- live crash generation (3R.7): crash odds respond to volume, speed, junction geometry, control type and wet weather — the crash formula also carries a pavement-condition factor, but every live segment is currently fed the constant 1 until road wear is simulated, so pavement condition does not yet affect live odds; crashes cut capacity, close segments when severe, and dispatch exactly one police or medical responder to the crash roadway itself — the incident and its job carry the explicit target (crash id, segment, anchor node, lanes) recorded at creation (Save V23), the incident record is anchored to the nearest occupied building at any distance, a crash that cannot be dispatched at creation (no occupied building anywhere, or no roadway anchor) is recorded as a failed (unanswered) incident outcome rather than silently dropped, and a job no station can take waits and retries on the 10-tick service-loop cadence until its crash record ages out (at most `min(6, 1 + floor(segments/40))` active crashes; duration plus the 300-tick crash history) and it resolves failed — shortening the disruption by the responder's scene time on arrival, and cancelling cleanly with the vehicle recalled home if the roadway is demolished;
 - Save V10 (now carried forward inside the head envelope written by `serializeCore` in `src/save/save.ts`).
 
 The frozen V7 compatibility oracle keeps the legacy behavior.
@@ -29,6 +29,7 @@ The frozen V7 compatibility oracle keeps the legacy behavior.
 Known gaps:
 
 - Weather is a deterministic synthetic wet/dry window, not a climate system.
+- Road wear is not simulated: segment pavement condition is modelled in the crash formula but fed a constant (1) by the live legacy projection, so it does not affect crash odds. Wiring a persisted road-condition/wear value into the projection is future work.
 - Players can switch any intersection of three or more roads between stop and signal control (Traffic signal tool, `S`) and set a citywide parking meter rate (City drawer). An all-way stop serves about half of one lane's saturation flow, shared across its queued approaches, so busy junctions need signals. Signal timing (cycle, splits, offsets) is per-junction configurable through the typed core command (`setIntersectionSignalTiming`, defaulting to the original 80-tick cycle), is shown in the Inspector, and can be edited there for an inspected signal junction (cycle length, the four phase durations and offset, with reset to the default) — invalid values are rejected by the simulation with its reason shown; per-street curb regulation is not yet player-editable.
 
 ### Desktop GPU Runtime
@@ -65,7 +66,7 @@ Known gaps:
 ## Next major phase
 
 ### 5R — Mobility & Transit
-**In progress.** Five slices are implemented in the live core:
+**In progress.** Five slices are implemented in the live core. See the [Phase 5R evidence audit](../superpowers/specs/2026-12-15-5r-evidence-audit.md) for the implemented-slice verdict and the remaining gap list:
 
 - Depots and fleet (5R.4): bus depots and rail yards store owned vehicle units and maintain them in bays. A finite regional contract operator covers early service at 1.5× operating cost.
 - Scheduled operations (5R.3): runs follow a timetable. A run without a free unit departs late, and one more than a headway late is missed, so lateness carries between runs. Arrival lateness, on-time share and bunching are tracked, and on-time vehicles hold to restore the headway.
@@ -88,7 +89,7 @@ Still to come: taxi, trolleybus, tram and rail service variants, ferries, and st
 - Entrepreneurship (6R.5): founders weigh the market gap and the fit of idle local skills, and enter the sector their workers fit best. Profitable, fully staffed firms pay to expand, and half-empty firms contract, within half to twice their base capacity.
 - Supplier choice (6R.6): buyers pick the supplier with the lowest delivered price: seller price or import price, plus congested transport and a stock-risk premium.
 
-All six 6R slices are in place and awaiting the phase acceptance review.
+All six 6R slices are in place and awaiting the phase acceptance review. Evidence audit: [Phase 6R Acceptance Audit](../superpowers/specs/2026-12-15-6r-acceptance-audit.md).
 
 ### 7R — Real Estate Capitalism
 **Implemented, awaiting the phase acceptance review.** All slices are in the live core:
@@ -99,10 +100,10 @@ All six 6R slices are in place and awaiting the phase acceptance review.
 - Rental market (7R.3): landlords post rents as a premium on the appraisal. They cut it when more than 8% of their rental units sit listed and raise it when fewer than 3% do. Households pay rent into the ledger every 50 ticks.
 - For-sale market (7R.4): homes that become owner-occupied sell between the buyer's offer and the seller's reservation price. Sales whose proceeds actually move to a registered owner feed a ring of the last 48 comparables (an ownerless increase feeds no comparable or sale counter), and the city price index is their median sale-to-appraisal ratio, blended toward 1 while there are fewer than eight comparables.
 - Save V15 migrates older saves with no listings and invents no leases or sales.
-- Mortgages (7R.5): buyers borrow a target loan-to-value for their income band. The loan is cut to keep the housing payment within 36% of income, and the down payment must fit their savings. A buyer turned down gives way to the next band up; a home nobody can finance is bought with cash. Loans are repaid monthly through the property ledger. The inspector shows a building's monthly owner cost as financing, tax, insurance and upkeep.
+- Mortgages (7R.5): buyers borrow a target loan-to-value for their income band. The loan is cut to keep the housing payment within 36% of income, and the down payment must fit their savings. A buyer turned down gives way to the next band up; a home nobody can finance is bought with cash. Loans are repaid monthly through the property ledger, and a restored loan must pay at least its first month's interest. The inspector shows a building's monthly owner cost as financing, tax, insurance and upkeep.
 - Save V16 migrates existing owners debt-free.
 - Developer finance (7R.6): every award that reaches financing carries a pro forma. It covers land, demolition, hard and soft costs, fees, interest carry, schedule and lease-up, net operating income, cap rate and value, the debt and equity split, coverage, IRR and equity multiple.
-- Lenders and contractors (7R.7): three lenders underwrite construction loans on loan-to-cost, debt-service coverage and exposure. Three contractors supply crews. When crews run out, the attempt is counted as deferred for contractors and the award is cancelled with full capital recovery, leaving the site open to a later bid. Above 60% crew use, costs escalate and the finance schedule stretches; physical construction keeps the V7 schedule.
+- Lenders and contractors (7R.7): three lenders underwrite construction loans on loan-to-cost, debt-service coverage and exposure. Three contractors supply crews. When crews run out, the attempt is counted as deferred for contractors and the award is cancelled with full capital recovery, leaving the site open to a later bid. Above 60% crew use, costs escalate and the finance schedule stretches; physical construction keeps the V7 schedule. Restored finance snapshots are checked against the crew and exposure caps in aggregate (overlapping crews per contractor, summed loans per lender).
 - Save V17 migrates projects under way without inventing pro formas.
 - Construction finance in the ledger: each registry pass posts cash draws for the loan net of its interest carry and capitalizes the carry into developer debt, and settling a project when its commitment is released, cancelled or bulldozed repays exactly the balances posted to it in integer cents in that tick, so completion debt equals the pro forma loan and the developer bears the carry. Save V22 persists the posted balances per project; a V21 save migrates them at zero and catches up once.
 - Planning and approval (7R.8): every project from the V18 migration on passes concept, a zoning check or variance hearing, planning review and permit before financing closes and construction starts; projects already under way at the migration keep going. Small by-right homes get administrative approval. The density bonus and the permitting reduction policies speed approvals up. Unused permits lapse 500 ticks after they issue and are swept on the 50-tick registry pass even when no new award arrives. An award with no matching opportunity or developer is cancelled with full recovery instead of being admitted past these gates.
@@ -116,7 +117,7 @@ Later tuning is likely to cover office firms for the catalogued service sectors 
 ### 8 — Households & People
 **In progress.** The first slice is implemented in the live core:
 
-- Households (8.1): residents live in weighted household cohorts: young singles, singles, couples, families, single parents, single seniors and senior couples, in each income band's own mix. Households follow the housing system's placements every tick, so their members always equal the housed residents. People are derived by age group, education and activity (school, work, looking for work, retired), and households keep cars by income. Each month households earn, pay living and housing costs, and save or borrow.
+- Households (8.1): residents live in weighted household cohorts: young singles, singles, couples, families, single parents, single seniors and senior couples, in each income band's own mix. Households follow the housing system's placements every tick, so their members always equal the housed residents — the residents the housing system actually placed; anyone it could not place (the unplaced) is in no cohort, so members can be fewer than the aggregate population. People are derived by age group, education and activity (school, work, looking for work, retired), and households keep cars by income. Each month households earn, pay living and housing costs, and save or borrow.
 - Save V20 forms households from the placed residents when it migrates an older save.
 - Life cycle (8.2): each month young singles come of age, singles and couples retire, and grown children leave home to form young households. Couples and singles have children, and seniors die. Births and deaths happen in whole people and only where a home has room, and housing and the population change with them. Graduations are counted. The panel shows life events.
 - Save V21 migrates with no life events counted.
@@ -125,9 +126,13 @@ Later tuning is likely to cover office firms for the catalogued service sectors 
 Still to come, from the Phase 8 design:
 
 - household formation, partnership and separation, and migration in and out of the city, with households rather than the aggregate count as the source of population;
-- demographics driving housing, labor and service demand.
+<- demographics driving housing, labor and service demand (travel demand landed above);
+- posting household savings and debt to the property ledger: household money is currently registry-local shadow balances, never posted to the ledger or the treasury (see Save V20 in `docs/ARCHITECTURE.md`), so it cannot yet drive ledger-backed demand.
 
 3R (Transportation Engine 2.0) and 4R are awaiting their acceptance reviews. 3R's remaining player-facing work is controls for per-street curb regulation.
+
+### 9 — Metropolitan Infrastructure Networks
+**Design only.** Spec: [`2026-12-15-phase9-infrastructure-networks-design.md`](../superpowers/specs/2026-12-15-phase9-infrastructure-networks-design.md); first-slice plan (9.1 water supply): [`2026-12-15-phase9-1-water-supply.md`](../superpowers/plans/2026-12-15-phase9-1-water-supply.md). Not yet implemented; the transitional utility model above remains authoritative, and open product-owner questions are listed in the spec (§13).
 
 ## Long-range sequence
 

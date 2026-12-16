@@ -50,7 +50,7 @@ services: {
 }
 ```
 
-- **Ownership.** `SimulationCoreBase.dispatchCrashResponse` records the target once, when the crash creates its incident and job; `ServiceDispatchSystem` reads the job field directly to route the responder to the anchor node. No saved state is inferred from tick, kind, severity or building position.
+- **Ownership.** `SimulationCoreBase.dispatchCrashResponse` records the target once, when the crash creates its incident and job; `ServiceDispatchSystem` reads the job field directly to route the responder to the anchor node. No saved state is inferred from tick, kind, severity or building position. The incident record is anchored to the nearest occupied building at any distance (the building only carries the record; its distance from the crash never drops the crash). When no occupied building exists anywhere, or the segment has no anchor, no incident or job is created and the unanswered response is instead recorded as a failed entry in the existing `services.incidentOutcomes` list — no new persisted state, so this needs no save-version change. A job that no station, vehicle or route can take stays `waiting` (retried on the 10-tick service-loop cadence) until its pruned crash record cancels it and the incident resolves as failed — a bounded wait: at most `min(6, 1 + floor(segments/40))` crashes are active at once, and records are pruned after their duration plus the 300-tick crash history. Hydration validates `services.incidentOutcomes` before restoring it (known kind `fire`/`police`/`medical`, boolean `success`, finite non-negative integer `responseTicks`, at most 128 entries); forged entries reject the load.
 - **Validation.** Hydration checks every target against the raw input before any candidate state is built: exact shape, crash id format and embedded tick/severity, `segmentId` equal to the crash segment, the anchor equal to one of that segment's endpoint cells, incident/job agreement (exactly one incident per targeted job, counting untargeted incidents too — a duplicate incident claiming a targeted job is rejected — with matching police/medical/fire job type), and no duplicate active claim on one crash. An active incident/job pair must additionally reference a transportation crash present in the save whose segment, lanes, start tick and required response match the target, with the anchor cell present among the save's road cells. Terminal pairs (completed or cancelled calls) are shape- and agreement-checked only, because their crash record may legitimately have been pruned after the call ended — unless a vehicle is still outbound or servicing for the job: a failed job may only be held by a returning vehicle (recall keeps `currentJobId` while driving home) or an idle one, and a completed job may be held by no vehicle at all (the vehicle system resets the vehicle before dispatch marks the job completed), so those forgeries are rejected by name. A returning pair that no vehicle is actively serving keeps the same narrow returning exemption as the runtime invariant: a pruned (missing) crash record is skipped and its anchor cell may have been demolished, but a crash record that is present is still compared in full (kind, segment, lanes, start tick and required response), and the returning targeted job must be held by exactly one returning vehicle (held by none or in another state, it would stick in returning forever). A forged target, a job whose incident is missing, a roadway mismatch or a duplicate responder job rejects the load and leaves nothing half-applied.
 - **Migration.** V22 and older saves carry no roadway target; any such field is stripped and their incidents keep building-access dispatch. No responder job is invented for a crash that is already open at migration — an existing crash with no job in a migrated save is valid.
 
@@ -112,8 +112,6 @@ Loading V20 or older starts with no carried fractions and no life events counted
 
 Save V20 is the households (Phase 8 slice 1) format. It is the complete V19 envelope plus one authoritative `households` field. Save V19 remains the explicit redevelopment format.
 
-## Households V20 additions
-
 ```ts
 households: {
   cohorts: Array<{                              // sorted by building, band, tenure and type
@@ -122,8 +120,8 @@ households: {
     tenure: 'renter' | 'owner'
     type: 'young_single' | 'single' | 'couple' | 'family' | 'single_parent' | 'senior_single' | 'senior_couple'
     households: number                          // weight: how many such households, > 0
-    savings: number                             // cents per household
-    debt: number                                // cents per household
+    savings: number                             // cents per household (registry-local shadow balance; never posted to the ledger)
+    debt: number                                // cents per household (registry-local shadow balance; never posted to the ledger)
   }>
   formedHouseholds: number                      // households that have arrived, weighted
   lastSettledTick: number                       // last monthly settlement, -1 before the first
@@ -131,8 +129,8 @@ households: {
 ```
 
 - **Membership (8.1).** Each household type has a fixed membership by age group: children (0-17), youth (18-24), adults (25-64) and seniors (65+). A family has two adults and two children, a single parent one adult and one and a half children, and a senior couple two seniors. People are not stored. Their age, education (by income band) and activity (school, work, looking for work, retired) are derived from household membership and the city's employment rate.
-- **Following housing.** Every tick, each building's households are brought in line with the residents the housing system placed there, by income band and tenure. New residents arrive as their band's mix of household types, with savings of the band's savings months of income. Residents leaving take a proportional share of every household type there. Household members always equal the housed residents.
-- **Money.** Every 50 ticks is one month. Each household earns its band's income: working households earn 35% of it with nobody employed, rising to all of it at full employment, and senior households earn 60% as a pension. Living costs take a band share of that income, and the household pays the building's posted rent or its owner cost. A surplus repays debt first and then goes to savings. A shortfall draws savings down and then becomes debt.
+- **Following housing.** Every tick, each building's households are brought in line with the residents the housing system placed there, by income band and tenure. New residents arrive as their band's mix of household types, with savings of the band's savings months of income. Residents leaving take a proportional share of every household type there. Household members always equal the housed residents — the residents the housing system placed. Residents it could not place (the unplaced) are in no cohort, so members can be fewer than the aggregate population.
+- **Money.** Every 50 ticks is one month. Each household earns its band's income: working households earn 35% of it with nobody employed, rising to all of it at full employment, and senior households earn 60% as a pension. Living costs take a band share of that income, and the household pays the building's posted rent or its owner cost. A surplus repays debt first and then goes to savings. A shortfall draws savings down and then becomes debt. These savings and debt balances are registry-local shadow money (Phase 8 audit decision F7): settling a month posts nothing to the property ledger — whose `households` account collects rent and sale proceeds separately — or to the treasury, and the registry rent a cohort pays is never reconciled with the ledger rent. Posting household savings and debt to the ledger is scoped to a later Phase 8 slice.
 - **Validation.** Unknown bands, tenures or household types, non-positive weights, negative or non-integer money, and duplicate cohorts fail the load.
 
 ### V19 → V20 migration
@@ -278,7 +276,7 @@ developmentFinance: {
   - the debt and equity split, coverage, equity multiple and an IRR over the schedule plus the 100-tick lease-up.
 - **Closing.** A project settles when its commitment leaves the developer market — released, cancelled or bulldozed — in that same tick (several releases in sorted award-id order), repaying exactly its posted balances: completed when the settlement tick reaches its finance completion tick, cancelled otherwise. The 50-tick registry pass's reconcile sweep is only a safety net, so no save can carry a project without a live commitment.
 - **Ledger posting since V22.** Construction finance is posted to the property ledger (see Development finance V22 additions above): cash draws and capitalized interest accrue to each developer's `constructionDebtCents`, never to general ledger debt. Developer equity stays the V7 developer capital, and physical construction keeps the award's schedule.
-- **Validation.** Unknown lenders or contractors, more crews than the contractor fields, a loan above total cost, non-finite pro forma values, or closed and open projects that outnumber admitted ones fail the load.
+- **Validation.** Unknown lenders or contractors, more crews than the contractor fields, a loan above total cost, non-finite pro forma values, or closed and open projects that outnumber admitted ones fail the load. Summed across projects, the crews of projects under way at any start tick must fit the contractor's crews, and the summed loans must fit each lender's exposure limit; projects whose intervals do not overlap may sum past a crew cap in one snapshot, since a later project is admitted only after the earlier crews free up.
 
 ### V16 → V17 migration
 
@@ -321,7 +319,7 @@ mortgages: {
 - **Service.** One market cycle (50 ticks) is one month. Each loan pays its level payment from `households` to `lenders` in the property ledger, splitting it into interest and principal. The last scheduled payment settles any cent rounding. Lenders fund new loans the other way, so the ledger still balances.
 - **Exits.** A building keeps no more loans than owner-occupied homes. When owners leave, the newest loans are paid off at resale.
 - **Owner cost.** The inspector breaks a building's monthly owner cost into financing (the average payment of its loans), property tax (0.75%), insurance (0.35%) and maintenance (0.4%) a year. Together these three are the V7 1.5% carrying rate.
-- **Validation.** Duplicate or out-of-sequence loan ids, unknown bands, a balance above principal and non-integer amounts fail the load.
+- **Validation.** Duplicate or out-of-sequence loan ids, unknown bands, a balance above principal, a payment below the first month's interest on the principal, and non-integer amounts fail the load.
 
 ### V15 → V16 migration
 

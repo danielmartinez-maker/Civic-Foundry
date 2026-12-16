@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import type { WorldFoundation } from "../src/world/foundation/WorldFoundation.ts";
 import type { CadastralSnapshot } from "../src/world/cadastre/CadastralTypes.ts";
 import {
@@ -37,6 +38,7 @@ function fakeAddon(): NativeEngineAddon & { calls: string[] } {
     loadV9: () => {
       calls.push("load");
     },
+    loadProjectionInput: () => {},
     saveV9: () => '{"saveVersion":9}',
     getSnapshot: () =>
       '{"hashVersion":1,"pendingCommands":[],"randomStreams":{},"seed":1,"speed":1,"tick":0}',
@@ -184,6 +186,99 @@ test("native shadow mode is opt-in and disabled by default-like values", () => {
     true,
   );
 });
+
+test("shadow runner sends raw stepped world state to the projection loader", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const core = new SimulationCore({ width: 4, height: 4, seed: 17 });
+  const inputs: unknown[] = [];
+  const addon = {
+    ...fakeAddon(),
+    loadProjectionInput: (
+      _handle: NativeEngineHandle,
+      _domain: string,
+      json: string,
+    ) => {
+      inputs.push(JSON.parse(json));
+    },
+  };
+  const bridge = new NativeEngineBridge(addon);
+  const runner = new ShadowSimulationRunner(
+    { submit: () => {}, step: (ticks) => core.step(ticks) },
+    bridge,
+  );
+  runner.step(1);
+  runner.loadReferenceProjections(core, ["world"]);
+  assert.deepEqual(inputs[0], core.world.snapshotAuthoritative());
+  bridge.dispose();
+});
+
+test(
+  "native addon compares all stepped core projection hashes",
+  { skip: !process.env.CIVIC_NATIVE_ADDON_PATH },
+  async () => {
+    const addonPath = process.env.CIVIC_NATIVE_ADDON_PATH;
+    assert.ok(addonPath);
+    const addon = createRequire(import.meta.url)(
+      addonPath,
+    ) as NativeEngineAddon;
+    const { SimulationCore } =
+      await import("../src/simulation/core/SimulationCore.ts");
+    const hashes = await import("../src/native/ShadowSimulationRunner.ts");
+    const core = new SimulationCore({ width: 8, height: 6, seed: 37 });
+    const bridge = new NativeEngineBridge(addon, { seed: 37 });
+    const domains = [
+      "world",
+      "cadastre",
+      "buildings",
+      "transportation",
+      "population",
+      "economy",
+      "services",
+    ] as const;
+    const referenceHashes = () => ({
+      world: hashes.hashWorldFoundation(core.world).value,
+      cadastre: hashes.hashCadastre(core.cadastre).value,
+      buildings: hashes.hashBuildings(core.buildings).value,
+      transportation: hashes.hashTransportation(core.transportation3R).value,
+      population: hashes.hashPopulation(core).value,
+      economy: hashes.hashEconomy(core).value,
+      services: hashes.hashServices(core).value,
+    });
+    const runner = new ShadowSimulationRunner(
+      {
+        submit: () => {},
+        step: (ticks) => core.step(ticks),
+        domainHash: (domain) => {
+          const value = referenceHashes()[domain as (typeof domains)[number]];
+          assert.notEqual(value, undefined);
+          return value;
+        },
+      },
+      bridge,
+    );
+    try {
+      runner.step(3);
+      assert.equal(bridge.domainHash("world").ownership, "unowned");
+      runner.loadReferenceProjections(core, ["world"]);
+      assert.equal(bridge.domainHash("economy").ownership, "unowned");
+      runner.loadReferenceProjections(core, domains);
+      for (const comparison of runner.compareDomains(domains)) {
+        assert.equal(comparison.native.ownership, "owned", comparison.domain);
+        assert.equal(
+          comparison.native.version,
+          comparison.domain === "world" ? 2 : 1,
+          comparison.domain,
+        );
+        assert.equal(comparison.matches, true, comparison.domain);
+      }
+      runner.step(1);
+      assert.equal(bridge.domainHash("world").ownership, "unowned");
+    } finally {
+      bridge.dispose();
+    }
+  },
+);
 
 test("shadow feature flag constructs a dev/test session only when explicitly enabled", () => {
   const reference = {
