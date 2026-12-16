@@ -469,3 +469,115 @@ export class WaterSupplySystem {
     });
   }
 }
+
+/**
+ * Pure kernel-invariant check over public snapshots only; throws on any
+ * conservation or coverage violation. Rows for facilities placed after the
+ * last pass are absent from `lastPass` by construction and are not required;
+ * snapshot records, by contrast, must exactly cover placed water facilities.
+ */
+export function validateWaterSupply(input: Readonly<{
+  facilities: readonly UtilityFacility[];
+  snapshot: WaterSupplySnapshot;
+  lastPass: WaterSupplyPass | null;
+}>): void {
+  const storageCapacity = WATER_SUPPLY_RULES.storageCapacityPerFacility;
+  const productionCapacity = UTILITY_DEFINITIONS.water.capacity;
+  const waterIds = new Set(input.facilities.filter((facility) => facility.type === 'water').map((facility) => facility.id));
+
+  const storageByFacility = new Map<string, number>();
+  for (const record of input.snapshot.facilities) {
+    if (!waterIds.has(record.facilityId)) throw new Error(`water supply record references missing facility: ${record.facilityId}`);
+    if (storageByFacility.has(record.facilityId)) throw new Error(`duplicate water supply record for facility: ${record.facilityId}`);
+    if (!Number.isSafeInteger(record.storageUnits) || record.storageUnits < 0 || record.storageUnits > storageCapacity) {
+      throw new Error(`water supply storage out of bounds for facility ${record.facilityId}: ${String(record.storageUnits)}`);
+    }
+    storageByFacility.set(record.facilityId, record.storageUnits);
+  }
+  for (const facilityId of waterIds) {
+    if (!storageByFacility.has(facilityId)) throw new Error(`water supply missing record for facility: ${facilityId}`);
+  }
+
+  const pass = input.lastPass;
+  if (pass === null) return;
+  assertSafeUnitCount(pass.tick, 'water pass tick');
+  assertSafeUnitCount(pass.productionUnits, 'water pass production');
+  assertSafeUnitCount(pass.deliveredUnits, 'water pass delivered');
+  assertSafeUnitCount(pass.unservedUnits, 'water pass unserved');
+  assertSafeUnitCount(pass.spilledUnits, 'water pass spilled');
+
+  let demandTotal = 0;
+  let buildingDeliveredTotal = 0;
+  for (const [buildingId, row] of Object.entries(pass.perBuilding)) {
+    assertSafeUnitCount(row.demandUnits, `water pass demand for ${buildingId}`);
+    assertSafeUnitCount(row.deliveredUnits, `water pass delivered for ${buildingId}`);
+    if (row.deliveredUnits > row.demandUnits) throw new Error(`water delivered exceeds demand for building ${buildingId}`);
+    if (row.demandUnits === 0 && row.deliveredUnits !== 0) throw new Error(`water delivered to zero-demand building ${buildingId}`);
+    const expectedRatio = row.demandUnits === 0 ? 1 : row.deliveredUnits / row.demandUnits;
+    if (!Number.isFinite(row.ratio) || Math.abs(row.ratio - expectedRatio) > 1e-9) {
+      // A zero-demand building may legitimately carry ratio 0 when unconnected.
+      if (!(row.demandUnits === 0 && row.ratio === 0)) throw new Error(`water ratio inconsistent for building ${buildingId}`);
+    }
+    demandTotal += row.demandUnits;
+    buildingDeliveredTotal += row.deliveredUnits;
+  }
+  if (buildingDeliveredTotal !== pass.deliveredUnits) {
+    throw new Error(`water pass building delivered ${buildingDeliveredTotal} does not match pass total ${pass.deliveredUnits}`);
+  }
+  if (demandTotal - buildingDeliveredTotal !== pass.unservedUnits) {
+    throw new Error('water pass unserved does not reconcile with building demand and delivery');
+  }
+
+  const seenRows = new Set<string>();
+  let rowProduction = 0;
+  let rowDelivered = 0;
+  let rowSpilled = 0;
+  let derivedStorageBefore = 0;
+  let storageAfterTotal = 0;
+  let anyZoneDelivered = false;
+  for (const row of pass.facilities) {
+    if (!waterIds.has(row.facilityId)) throw new Error(`water pass row references missing facility: ${row.facilityId}`);
+    if (seenRows.has(row.facilityId)) throw new Error(`duplicate water pass row for facility: ${row.facilityId}`);
+    seenRows.add(row.facilityId);
+    for (const [label, value] of [
+      ['production', row.productionUnits], ['delivered', row.deliveredUnits], ['spilled', row.spilledUnits],
+      ['storage', row.storageUnits], ['zone demand', row.zoneDemandUnits], ['zone delivered', row.zoneDeliveredUnits],
+    ] as const) {
+      assertSafeUnitCount(value, `water pass ${label} for ${row.facilityId}`);
+    }
+    if (row.productionUnits !== 0 && row.productionUnits !== productionCapacity) {
+      throw new Error(`water pass production for ${row.facilityId} is neither zero nor catalogue capacity`);
+    }
+    if (row.storageUnits > storageCapacity) throw new Error(`water pass storage above capacity for ${row.facilityId}`);
+    if (storageByFacility.get(row.facilityId) !== row.storageUnits) {
+      throw new Error(`water pass storage does not match snapshot for facility ${row.facilityId}`);
+    }
+    if (row.zoneDeliveredUnits > row.zoneDemandUnits) throw new Error(`water zone delivered exceeds zone demand for ${row.facilityId}`);
+    if (row.zoneDeliveredUnits > 0) {
+      anyZoneDelivered = true;
+      if (row.productionUnits === 0) throw new Error(`water zone delivered from non-producing facility ${row.facilityId}`);
+    }
+    const before = row.deliveredUnits + row.storageUnits + row.spilledUnits - row.productionUnits;
+    if (!Number.isSafeInteger(before) || before < 0 || before > storageCapacity) {
+      throw new Error(`water pass does not conserve for facility ${row.facilityId}`);
+    }
+    if (row.spilledUnits > 0 && row.storageUnits !== storageCapacity) {
+      throw new Error(`water pass spilled with non-full storage for facility ${row.facilityId}`);
+    }
+    derivedStorageBefore += before;
+    storageAfterTotal += row.storageUnits;
+    rowProduction += row.productionUnits;
+    rowDelivered += row.deliveredUnits;
+    rowSpilled += row.spilledUnits;
+  }
+  if (buildingDeliveredTotal > 0 && !anyZoneDelivered) {
+    throw new Error('water delivered to a building with no supplying zone');
+  }
+  if (rowProduction !== pass.productionUnits || rowDelivered !== pass.deliveredUnits || rowSpilled !== pass.spilledUnits) {
+    throw new Error('water pass totals do not match facility rows');
+  }
+  const deltaStorage = storageAfterTotal - derivedStorageBefore;
+  if (pass.productionUnits !== pass.deliveredUnits + deltaStorage + pass.spilledUnits) {
+    throw new Error('water pass totals do not conserve');
+  }
+}

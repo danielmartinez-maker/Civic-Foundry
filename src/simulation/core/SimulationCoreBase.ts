@@ -73,7 +73,8 @@ import {
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
-import { WaterSupplySystem, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
+import { WaterSupplySystem, validateWaterSupply, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
+import { WATER_SUPPLY_RULES } from "../../data/utilities.ts";
 import {
   CivicInstitutionSystem,
   CIVIC_SHIFT_TICKS,
@@ -464,6 +465,18 @@ export class SimulationCore extends LegacySimulationCore {
               facilityId: facility.id,
               enrolled: this.education.enrolledAt(facility.id),
             })),
+        });
+      },
+    });
+    this.kernel.invariants.register({
+      id: "water-supply-consistent",
+      cadence: { every: WATER_SUPPLY_RULES.passIntervalTicks },
+      check: () => {
+        // Snapshot first: it syncs one storage record per placed facility.
+        validateWaterSupply({
+          facilities: this.utilities.listFacilities(),
+          snapshot: this.waterSupply.snapshot(),
+          lastPass: this.waterSupply.lastPass(),
         });
       },
     });

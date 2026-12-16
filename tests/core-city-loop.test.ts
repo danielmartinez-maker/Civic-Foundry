@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EmploymentSystem } from '../src/simulation/employment/EmploymentSystem.ts';
 import { TaxSystem } from '../src/simulation/tax/TaxSystem.ts';
 import { DemandSystem } from '../src/simulation/demand/DemandSystem.ts';
-import { UtilitySystem, WaterSupplySystem, apportionWaterUnits } from '../src/simulation/utilities/UtilitySystem.ts';
+import { UtilitySystem, WaterSupplySystem, apportionWaterUnits, validateWaterSupply } from '../src/simulation/utilities/UtilitySystem.ts';
 import { GarbageSystem } from '../src/simulation/garbage/GarbageSystem.ts';
 import { EconomySystem } from '../src/simulation/economy/EconomySystem.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
@@ -96,6 +96,20 @@ function waterFixture(waterCount = 1) {
   const utilities = new UtilitySystem(terrain, roads);
   for (let i = 0; i < waterCount; i++) assert.equal(utilities.placeFacility('water', 6 + i * 3, 6, treasury).ok, true);
   return { terrain, treasury, roads, utilities, system: new WaterSupplySystem(roads, utilities) };
+}
+
+type MutableWaterPass = {
+  tick: number;
+  perBuilding: Record<string, { demandUnits: number; deliveredUnits: number; ratio: number }>;
+  facilities: Array<{
+    facilityId: string; productionUnits: number; deliveredUnits: number; spilledUnits: number;
+    storageUnits: number; zoneDemandUnits: number; zoneDeliveredUnits: number;
+  }>;
+  productionUnits: number; deliveredUnits: number; unservedUnits: number; spilledUnits: number;
+};
+
+function mutablePass(pass: ReturnType<WaterSupplySystem['advance']>): MutableWaterPass {
+  return structuredClone(pass) as unknown as MutableWaterPass;
 }
 
 function assertWaterConservation(pass: ReturnType<WaterSupplySystem['advance']>, storageBefore: ReadonlyMap<string, number>) {
@@ -244,6 +258,57 @@ test('water component index caches by revision and rebuilds once after road chan
   assert.equal(system.diagnostics().componentIndexBuilds, 2);
   system.snapshot();
   assert.equal(system.diagnostics().componentIndexBuilds, 2);
+});
+
+test('validateWaterSupply accepts valid surplus and deficit passes and a null pass', () => {
+  const { system, utilities } = waterFixture();
+  const small = [building('r', 4, 4, 'residential')];
+  const surplus = system.advance(10, small);
+  assert.doesNotThrow(() => validateWaterSupply({ facilities: utilities.listFacilities(), snapshot: system.snapshot(), lastPass: surplus }));
+  const big = Array.from({ length: 40 }, (_, i) => building(`r${i}`, 2 + (i % 36), 4, 'residential'));
+  const deficit = system.advance(20, big);
+  assert.doesNotThrow(() => validateWaterSupply({ facilities: utilities.listFacilities(), snapshot: system.snapshot(), lastPass: deficit }));
+  assert.doesNotThrow(() => validateWaterSupply({ facilities: utilities.listFacilities(), snapshot: system.snapshot(), lastPass: null }));
+});
+
+test('validateWaterSupply throws on every corrupt shape', () => {
+  const { system, utilities } = waterFixture();
+  const buildings = [building('r', 4, 4, 'residential'), building('c', 5, 4, 'commercial')];
+  const pass = system.advance(10, buildings);
+  const facilities = utilities.listFacilities();
+  const snapshot = system.snapshot();
+  const facilityId = snapshot.facilities[0]!.facilityId;
+  const corruptInputs: Array<Parameters<typeof validateWaterSupply>[0]> = [
+    { facilities, snapshot: { facilities: [{ facilityId: 'utility:999', storageUnits: 1 }] }, lastPass: null },
+    { facilities, snapshot: { facilities: [{ facilityId, storageUnits: 1 }, { facilityId, storageUnits: 2 }] }, lastPass: null },
+    { facilities, snapshot: { facilities: [{ facilityId, storageUnits: 151 }] }, lastPass: null },
+    { facilities, snapshot: { facilities: [{ facilityId, storageUnits: 1.5 }] }, lastPass: null },
+    { facilities, snapshot: { facilities: [] }, lastPass: null },
+    { facilities, snapshot, lastPass: { ...mutablePass(pass), spilledUnits: pass.spilledUnits + 1 } },
+    { facilities, snapshot, lastPass: (() => { const forged = mutablePass(pass); forged.perBuilding['r'] = { demandUnits: 5, deliveredUnits: 6, ratio: 6 / 5 }; return forged; })() },
+    { facilities, snapshot, lastPass: (() => { const forged = mutablePass(pass); forged.facilities[0] = { ...forged.facilities[0]!, spilledUnits: 10_000 }; return forged; })() },
+    { facilities, snapshot, lastPass: (() => { const forged = mutablePass(pass); forged.facilities[0] = { ...forged.facilities[0]!, storageUnits: 3 }; return forged; })() },
+  ];
+  for (const input of corruptInputs) assert.throws(() => validateWaterSupply(input));
+});
+
+test('validateWaterSupply throws when an unserved-zone building shows delivered units', () => {
+  const { system, utilities, roads } = waterFixture();
+  assert.ok(roads.remove(6, 5));
+  const buildingRow = building('r', 4, 4, 'residential');
+  const pass = system.advance(10, [buildingRow]);
+  const forged = mutablePass(pass);
+  forged.perBuilding['r'] = { demandUnits: 5, deliveredUnits: 1, ratio: 1 / 5 };
+  forged.deliveredUnits = 1;
+  forged.unservedUnits = 4;
+  assert.throws(() => validateWaterSupply({ facilities: utilities.listFacilities(), snapshot: system.snapshot(), lastPass: forged }));
+});
+
+test('live deficit core steps past many water invariants without throwing', () => {
+  const core = buildDeficitCore(SimulationCore);
+  assert.doesNotThrow(() => core.step(500));
+  assert.doesNotThrow(() => serializeCore(core));
+  assert.ok(core.waterSupply.lastPass());
 });
 
 test('garbage backlog grows without landfill and clears with connected processing capacity', () => {
