@@ -287,7 +287,7 @@ export class HudAnalyticsHistory {
     let context: string;
     if (metric === "treasury") {
       source = "core.treasury.balance";
-      context = `Recurring balance ${trendNumber("treasury", last.netRecurringBalance)}/tick (context, not attribution)`;
+      context = `Recurring balance ${trendNumber("treasury", last.netRecurringBalance)} at latest settlement (context, not attribution)`;
     } else if (metric === "population") {
       source = "core.population.population";
       context = "Residents in the active city";

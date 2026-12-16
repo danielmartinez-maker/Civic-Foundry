@@ -276,6 +276,7 @@ test("ANA-01 trends expose time window, quantitative change and source provenanc
   assert.match(history.summary("employment"), /core\.employmentSnapshot/);
   assert.match(history.summary("accessibility"), /core\.trafficSnapshot/);
   assert.match(history.summary("treasury"), /context, not attribution/);
+  assert.match(history.summary("treasury"), /at latest settlement/);
   assert.equal(core.treasury.balance, before);
   const detached = history.samples();
   assert.notEqual(detached[0], history.samples()[0]);
