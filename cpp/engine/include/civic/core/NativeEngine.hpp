@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -52,6 +53,7 @@ public:
     [[nodiscard]] Result<SnapshotBlob> snapshot() const;
     [[nodiscard]] Result<EventBlob> drainEvents();
     [[nodiscard]] Result<DomainHash> domainHash(std::string_view domain) const;
+    [[nodiscard]] Result<void> loadProjectionInput(std::string_view domain, std::string_view json);
     [[nodiscard]] Result<void> loadV9(std::string_view json);
     [[nodiscard]] Result<std::string> saveV9() const;
     [[nodiscard]] std::uint64_t tick() const noexcept { return clock_.tick(); }
@@ -76,6 +78,7 @@ private:
     SnapshotRegistry snapshots_;
     AuthoritativeTransactionCheckpoint transaction_checkpoint_;
     std::optional<SaveV9Dto> loaded_save_;
+    std::map<std::string, DomainHash, std::less<>> projection_hashes_;
     bool dirty_{true};
     std::optional<Error> fault_;
 };
