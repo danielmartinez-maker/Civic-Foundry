@@ -39,3 +39,28 @@ TEST(RealEstateProjection, MatchesTypeScriptFixtureHashes) {
         }
     }
 }
+
+TEST(RealEstateProjection, SortsOwnersWithoutMutatingSnapshot) {
+    JsonPtr input{json_tokener_parse(R"({"owners":[{"ownerId":"z","cash":-10},{"ownerId":"a","cash":10}],"balances":{"region":0},"lastPostedTransaction":0,"transfers":0,"transferVolume":0,"transferTaxes":0})"), &json_object_put};
+    ASSERT_NE(input, nullptr);
+    const std::string before{json_object_to_json_string_ext(input.get(), JSON_C_TO_STRING_PLAIN)};
+    const auto projection = civic::projectRealEstate(input.get());
+    ASSERT_TRUE(projection.has_value());
+    EXPECT_EQ(before, json_object_to_json_string_ext(input.get(), JSON_C_TO_STRING_PLAIN));
+    JsonPtr output{json_tokener_parse(projection->c_str()), &json_object_put};
+    ASSERT_NE(output, nullptr);
+    json_object* owners = nullptr;
+    json_object* id = nullptr;
+    ASSERT_TRUE(json_object_object_get_ex(output.get(), "owners", &owners));
+    ASSERT_TRUE(json_object_object_get_ex(json_object_array_get_idx(owners, 0U), "ownerId", &id));
+    EXPECT_STREQ(json_object_get_string(id), "a");
+}
+
+TEST(RealEstateProjection, RejectsFractionalAndUnsafeLedgerAmounts) {
+    for (const double amount : {1.5, 9007199254740992.0}) {
+        JsonPtr input{json_tokener_parse(R"({"owners":[],"balances":{},"lastPostedTransaction":0,"transfers":0,"transferVolume":0,"transferTaxes":0})"), &json_object_put};
+        ASSERT_NE(input, nullptr);
+        json_object_object_add(input.get(), "transferVolume", json_object_new_double(amount));
+        EXPECT_FALSE(civic::projectRealEstate(input.get()).has_value());
+    }
+}

@@ -252,6 +252,34 @@ test("shadow runner loads the stepped household snapshots and people total", asy
   }
 });
 
+test("shadow runner loads the stepped real estate registry snapshot", async () => {
+  const core = await buildingCity(37);
+  core.realEstate.registerOwner("owner:test", "landlord");
+  let input: unknown;
+  const addon = {
+    ...fakeAddon(),
+    loadProjectionInput: (
+      _handle: NativeEngineHandle,
+      _domain: string,
+      json: string,
+    ) => {
+      input = JSON.parse(json);
+    },
+  };
+  const bridge = new NativeEngineBridge(addon);
+  const runner = new ShadowSimulationRunner(
+    { submit: () => {}, step: (ticks) => core.step(ticks) },
+    bridge,
+  );
+  try {
+    runner.step(1);
+    runner.loadReferenceProjections(core, ["realestate"]);
+    assert.deepEqual(input, core.realEstate.snapshot());
+  } finally {
+    bridge.dispose();
+  }
+});
+
 test(
   "native addon compares all stepped core projection hashes",
   { skip: !process.env.CIVIC_NATIVE_ADDON_PATH },
@@ -272,6 +300,7 @@ test(
       "households",
       "population",
       "economy",
+      "realestate",
       "services",
     ] as const;
     const referenceHashes = () => ({
@@ -282,6 +311,7 @@ test(
       households: hashes.hashHouseholds(core).value,
       population: hashes.hashPopulation(core).value,
       economy: hashes.hashEconomy(core).value,
+      realestate: hashes.hashRealEstate(core).value,
       services: hashes.hashServices(core).value,
     });
     const runner = new ShadowSimulationRunner(
@@ -298,6 +328,23 @@ test(
     );
     try {
       runner.step(3);
+      core.realEstate.postTransactions(
+        [
+          {
+            id: `property:tx:${core.realEstate.snapshot().lastPostedTransaction + 1}`,
+            tick: 1,
+            parcelIds: ["parcel:1"],
+            buyerId: "owner:buyer",
+            sellerId: "owner:seller",
+            purpose: "sale",
+            price: 1000,
+            landValue: 1000,
+            improvementValue: 0,
+          },
+        ],
+        () => "household",
+      );
+      assert.ok(core.realEstate.snapshot().transferVolume > 0);
       core.households.reconcile([
         {
           buildingId: "building:lot:1,1",
