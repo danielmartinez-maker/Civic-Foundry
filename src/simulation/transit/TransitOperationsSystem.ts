@@ -421,6 +421,49 @@ const trailingIdNumber = (id: string): number => {
   const match = /(\d+)$/.exec(id);
   return match ? Number(match[1]) : 0;
 };
+/**
+ * Locale-free order for fleet unit ids. Genuine ids are `transit-unit:<n>`,
+ * for which this gives exactly the numeric-collation order (prefix, then
+ * integer suffix, then the plain string as a tie-break) without constructing
+ * a collator for every comparison.
+ */
+const compareFleetUnitIds = (a: string, b: string): number => {
+  if (a === b) return 0;
+  let startA = a.length;
+  while (startA > 0) {
+    const code = a.charCodeAt(startA - 1);
+    if (code < 48 || code > 57) break;
+    startA--;
+  }
+  let startB = b.length;
+  while (startB > 0) {
+    const code = b.charCodeAt(startB - 1);
+    if (code < 48 || code > 57) break;
+    startB--;
+  }
+  const hasDigitsA = startA < a.length;
+  const hasDigitsB = startB < b.length;
+  if (hasDigitsA || hasDigitsB) {
+    const shared = Math.min(startA, startB);
+    for (let i = 0; i < shared; i++) {
+      const diff = a.charCodeAt(i) - b.charCodeAt(i);
+      if (diff !== 0) return diff;
+    }
+    if (startA !== startB) return startA - startB;
+    if (!hasDigitsA || !hasDigitsB) return hasDigitsA ? 1 : -1;
+    let digitsA = startA;
+    while (digitsA < a.length && a.charCodeAt(digitsA) === 48) digitsA++;
+    let digitsB = startB;
+    while (digitsB < b.length && b.charCodeAt(digitsB) === 48) digitsB++;
+    const lengthDiff = a.length - digitsA - (b.length - digitsB);
+    if (lengthDiff !== 0) return lengthDiff;
+    for (let i = 0; i < a.length - digitsA; i++) {
+      const diff = a.charCodeAt(digitsA + i) - b.charCodeAt(digitsB + i);
+      if (diff !== 0) return diff;
+    }
+  }
+  return a < b ? -1 : 1;
+};
 
 /**
  * Vehicles are owned units stored at depots. A timetable slot departs only when a
@@ -1015,7 +1058,7 @@ export class TransitFleetSystem {
 
   private sortedUnits(): MutableUnit[] {
     return [...this.units.values()].sort((a, b) =>
-      a.id.localeCompare(b.id, "en", { numeric: true }),
+      compareFleetUnitIds(a.id, b.id),
     );
   }
   private unitsAt(depotId: string): number {
