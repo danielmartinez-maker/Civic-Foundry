@@ -3,7 +3,7 @@ import type { RoadSystem } from '../../world/roads/RoadSystem.ts';
 import type { TreasurySystem } from '../treasury/TreasurySystem.ts';
 import type { Building } from '../buildings/BuildingSystem.ts';
 import { definitionForBuilding } from '../buildings/BuildingSystem.ts';
-import { UTILITY_DEFINITIONS, WATER_SUPPLY_RULES, type UtilityFacilityType } from '../../data/utilities.ts';
+import { UTILITY_DEFINITIONS, WASTEWATER_RULES, WATER_SUPPLY_RULES, type UtilityFacilityType } from '../../data/utilities.ts';
 import { cellKey } from '../core/types.ts';
 
 export type UtilityFacility = Readonly<{ id: string; type: UtilityFacilityType; x: number; y: number }>;
@@ -606,5 +606,325 @@ export function validateWaterSupply(input: Readonly<{
   const deltaStorage = storageAfterTotal - derivedStorageBefore;
   if (pass.productionUnits !== pass.deliveredUnits + deltaStorage + pass.spilledUnits) {
     throw new Error('water pass totals do not conserve');
+  }
+}
+
+export type WastewaterFacilityState = Readonly<{ facilityId: string; pendingUnits: number }>;
+export type WastewaterSnapshot = Readonly<{ facilities: readonly WastewaterFacilityState[] }>;
+export type WastewaterFacilityPassRow = Readonly<{
+  facilityId: string;
+  collectedUnits: number;
+  treatedUnits: number;
+  dischargedUnits: number;
+  untreatedOverflowUnits: number;
+  pendingUnits: number;
+  zoneInflowUnits: number;
+  zoneCollectedUnits: number;
+  zoneTreatedUnits: number;
+}>;
+export type WastewaterPass = Readonly<{
+  tick: number;
+  perBuilding: Readonly<Record<string, Readonly<{
+    deliveredWaterUnits: number;
+    inflowUnits: number;
+    collectedUnits: number;
+    treatedUnits: number;
+  }>>>;
+  facilities: readonly WastewaterFacilityPassRow[];
+  inflowUnits: number;
+  collectedUnits: number;
+  treatedUnits: number;
+  dischargedUnits: number;
+  untreatedDischargeUnits: number;
+  uncollectedUnits: number;
+  pendingUnits: number;
+}>;
+export type WastewaterDiagnostics = Readonly<{ passes: number; componentIndexBuilds: number; lastPassTick: number | null }>;
+
+/** Return flow from delivered water: floor(delivered * 4 / 5), in integers. */
+function wastewaterReturnFlow(deliveredUnits: number): number {
+  return Number(
+    (BigInt(deliveredUnits) * BigInt(WASTEWATER_RULES.returnNumerator))
+    / BigInt(WASTEWATER_RULES.returnDenominator),
+  );
+}
+
+export class WastewaterSystem {
+  private readonly roads: RoadSystem;
+  private readonly utilities: UtilitySystem;
+  private pending = new Map<string, number>();
+  private cacheKey: string | null = null;
+  private cachedIndex: RoadComponentIndex | null = null;
+  private componentIndexBuildsValue = 0;
+  private passesValue = 0;
+  private lastPassValue: WastewaterPass | null = null;
+  private lastPassTickValue: number | null = null;
+
+  constructor(roads: RoadSystem, utilities: UtilitySystem) {
+    this.roads = roads;
+    this.utilities = utilities;
+  }
+
+  private waterFacilities(): UtilityFacility[] {
+    return this.utilities.listFacilities()
+      .filter((facility) => facility.type === 'water')
+      .sort((a, b) => compareIds(a.id, b.id));
+  }
+
+  private syncFacilities(): UtilityFacility[] {
+    const facilities = this.waterFacilities();
+    const ids = new Set(facilities.map((facility) => facility.id));
+    for (const id of [...this.pending.keys()]) if (!ids.has(id)) this.pending.delete(id);
+    for (const facility of facilities) {
+      if (!this.pending.has(facility.id)) this.pending.set(facility.id, 0);
+    }
+    return facilities;
+  }
+
+  private componentIndex(): RoadComponentIndex {
+    const key = `${this.roads.geometryRevision}:${this.utilities.facilityRevision}`;
+    if (this.cachedIndex === null || this.cacheKey !== key) {
+      this.cachedIndex = buildRoadComponentIndex(this.roads);
+      this.cacheKey = key;
+      this.componentIndexBuildsValue++;
+    }
+    return this.cachedIndex;
+  }
+
+  advance(tick: number, buildings: readonly Building[], waterPass: WaterSupplyPass | null): WastewaterPass {
+    assertSafeUnitCount(tick, 'wastewater tick');
+    const facilities = this.syncFacilities();
+    const index = this.componentIndex();
+    const treatmentCapacity = UTILITY_DEFINITIONS.water.capacity;
+    const queueCapacity = WASTEWATER_RULES.queueCapacityPerFacility;
+
+    const occupied = buildings.filter((building) => building.status === 'occupied')
+      .sort((a, b) => compareIds(a.id, b.id));
+    const seenBuildings = new Set<string>();
+    for (const building of occupied) {
+      if (seenBuildings.has(building.id)) throw new Error(`duplicate occupied building in wastewater pass: ${building.id}`);
+      seenBuildings.add(building.id);
+      const delivered = waterPass?.perBuilding[building.id]?.deliveredUnits ?? 0;
+      assertSafeUnitCount(delivered, `wastewater delivered water for ${building.id}`);
+    }
+
+    const facilityZone = new Map<string, number | undefined>();
+    const componentTreatment = new Map<number, number>();
+    for (const facility of facilities) {
+      const component = index.adjacentComponent(facility.x, facility.y);
+      facilityZone.set(facility.id, component);
+      if (component !== undefined) componentTreatment.set(component, (componentTreatment.get(component) ?? 0) + treatmentCapacity);
+    }
+
+    const buildingInfo = new Map<string, Readonly<{ deliveredWaterUnits: number; inflowUnits: number }>>();
+    const zoneEntries = new Map<number, Array<{ buildingId: string; inflowUnits: number }>>();
+    const zoneInflowTotals = new Map<number, number>();
+    let totalInflow = 0;
+    for (const building of occupied) {
+      const deliveredWaterUnits = waterPass?.perBuilding[building.id]?.deliveredUnits ?? 0;
+      const inflowUnits = wastewaterReturnFlow(deliveredWaterUnits);
+      totalInflow += inflowUnits;
+      buildingInfo.set(building.id, Object.freeze({ deliveredWaterUnits, inflowUnits }));
+      const candidates = index.adjacentComponents(building.x, building.y);
+      const best = candidates.length === 0
+        ? undefined
+        : [...candidates].sort((a, b) => (componentTreatment.get(b) ?? 0) - (componentTreatment.get(a) ?? 0) || a - b)[0];
+      if (best !== undefined) {
+        const entries = zoneEntries.get(best) ?? [];
+        entries.push({ buildingId: building.id, inflowUnits });
+        zoneEntries.set(best, entries);
+        zoneInflowTotals.set(best, (zoneInflowTotals.get(best) ?? 0) + inflowUnits);
+      }
+    }
+
+    // Allocate each zone's inflow to its facilities in id order; a facility
+    // accepts up to treatment + free queue space this pass (D5).
+    const collectedByFacility = new Map<string, number>();
+    for (const component of [...zoneEntries.keys()].sort((a, b) => a - b)) {
+      let remaining = zoneInflowTotals.get(component) ?? 0;
+      for (const facility of facilities) {
+        if (facilityZone.get(facility.id) !== component) continue;
+        const pendingBefore = this.pending.get(facility.id) ?? 0;
+        const acceptance = Math.max(0, treatmentCapacity + queueCapacity - pendingBefore);
+        const collected = Math.min(remaining, acceptance);
+        collectedByFacility.set(facility.id, collected);
+        remaining -= collected;
+      }
+    }
+
+    const processed = new Map<string, Readonly<{
+      collectedUnits: number; treatedUnits: number; untreatedOverflowUnits: number; pendingUnits: number;
+    }>>();
+    const zoneCollectedTotals = new Map<number, number>();
+    const zoneTreatedTotals = new Map<number, number>();
+    // FIFO attribution: treatment first drains the queued backlog, so only
+    // treatment beyond a facility's pendingBefore is attributed to this
+    // pass's inflow (and apportioned to buildings below). Backlog treatment
+    // stays facility-level accounting.
+    const zoneTreatedCurrentTotals = new Map<number, number>();
+    for (const facility of facilities) {
+      const pendingBefore = this.pending.get(facility.id) ?? 0;
+      const component = facilityZone.get(facility.id);
+      if (component === undefined) {
+        processed.set(facility.id, Object.freeze({
+          collectedUnits: 0, treatedUnits: 0, untreatedOverflowUnits: 0, pendingUnits: pendingBefore,
+        }));
+        continue;
+      }
+      const collected = collectedByFacility.get(facility.id) ?? 0;
+      const available = pendingBefore + collected;
+      const treated = Math.min(treatmentCapacity, available);
+      const remainder = available - treated;
+      const pendingAfter = Math.min(queueCapacity, remainder);
+      const overflow = remainder - pendingAfter;
+      this.pending.set(facility.id, pendingAfter);
+      processed.set(facility.id, Object.freeze({
+        collectedUnits: collected, treatedUnits: treated, untreatedOverflowUnits: overflow, pendingUnits: pendingAfter,
+      }));
+      zoneCollectedTotals.set(component, (zoneCollectedTotals.get(component) ?? 0) + collected);
+      zoneTreatedTotals.set(component, (zoneTreatedTotals.get(component) ?? 0) + treated);
+      zoneTreatedCurrentTotals.set(component, (zoneTreatedCurrentTotals.get(component) ?? 0) + Math.max(0, treated - pendingBefore));
+    }
+
+    const rows: WastewaterFacilityPassRow[] = facilities.map((facility) => {
+      const result = processed.get(facility.id) ?? {
+        collectedUnits: 0, treatedUnits: 0, untreatedOverflowUnits: 0, pendingUnits: this.pendingOf(facility.id),
+      };
+      const component = facilityZone.get(facility.id);
+      return Object.freeze({
+        facilityId: facility.id,
+        collectedUnits: result.collectedUnits,
+        treatedUnits: result.treatedUnits,
+        dischargedUnits: result.treatedUnits,
+        untreatedOverflowUnits: result.untreatedOverflowUnits,
+        pendingUnits: result.pendingUnits,
+        zoneInflowUnits: component === undefined ? 0 : zoneInflowTotals.get(component) ?? 0,
+        zoneCollectedUnits: component === undefined ? 0 : zoneCollectedTotals.get(component) ?? 0,
+        zoneTreatedUnits: component === undefined ? 0 : zoneTreatedTotals.get(component) ?? 0,
+      });
+    });
+
+    const collectedByBuilding = new Map<string, number>();
+    const treatedByBuilding = new Map<string, number>();
+    for (const component of [...zoneEntries.keys()].sort((a, b) => a - b)) {
+      const entries = (zoneEntries.get(component) ?? []).map((entry) => ({
+        buildingId: entry.buildingId, demandUnits: entry.inflowUnits,
+      }));
+      for (const [buildingId, units] of apportionWaterUnits(entries, zoneCollectedTotals.get(component) ?? 0)) {
+        collectedByBuilding.set(buildingId, units);
+      }
+      for (const [buildingId, units] of apportionWaterUnits(entries, zoneTreatedCurrentTotals.get(component) ?? 0)) {
+        treatedByBuilding.set(buildingId, units);
+      }
+    }
+
+    const perBuilding: Record<string, Readonly<{
+      deliveredWaterUnits: number; inflowUnits: number; collectedUnits: number; treatedUnits: number;
+    }>> = {};
+    for (const building of occupied) {
+      const info = buildingInfo.get(building.id) ?? { deliveredWaterUnits: 0, inflowUnits: 0 };
+      perBuilding[building.id] = Object.freeze({
+        deliveredWaterUnits: info.deliveredWaterUnits,
+        inflowUnits: info.inflowUnits,
+        collectedUnits: collectedByBuilding.get(building.id) ?? 0,
+        treatedUnits: treatedByBuilding.get(building.id) ?? 0,
+      });
+    }
+
+    const collectedTotal = rows.reduce((sum, row) => sum + row.collectedUnits, 0);
+    const treatedTotal = rows.reduce((sum, row) => sum + row.treatedUnits, 0);
+    const overflowTotal = rows.reduce((sum, row) => sum + row.untreatedOverflowUnits, 0);
+    const pass: WastewaterPass = Object.freeze({
+      tick,
+      perBuilding: Object.freeze(perBuilding),
+      facilities: Object.freeze(rows),
+      inflowUnits: totalInflow,
+      collectedUnits: collectedTotal,
+      treatedUnits: treatedTotal,
+      dischargedUnits: treatedTotal,
+      untreatedDischargeUnits: (totalInflow - collectedTotal) + overflowTotal,
+      uncollectedUnits: totalInflow - collectedTotal,
+      pendingUnits: rows.reduce((sum, row) => sum + row.pendingUnits, 0),
+    });
+    this.lastPassValue = pass;
+    this.lastPassTickValue = tick;
+    this.passesValue++;
+    return pass;
+  }
+
+  /** Stored queue level, or the empty starting level for a facility no pass has synced yet. Pure read. */
+  private pendingOf(facilityId: string): number {
+    return this.pending.get(facilityId) ?? 0;
+  }
+
+  /**
+   * Pure read: derives records from the current facility list without
+   * seeding or pruning the authoritative map (9.1 review fix). Seeding and
+   * pruning happen only in `advance`, so Inspector/invariant/serialize
+   * reads cannot mutate stored queues.
+   */
+  snapshot(): WastewaterSnapshot {
+    const facilities = this.waterFacilities();
+    return Object.freeze({
+      facilities: Object.freeze(facilities.map((facility) => Object.freeze({
+        facilityId: facility.id,
+        pendingUnits: this.pendingOf(facility.id),
+      }))),
+    });
+  }
+
+  restore(snapshot: WastewaterSnapshot, facilities: readonly UtilityFacility[]): void {
+    const input = snapshot as unknown;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('invalid wastewater snapshot');
+    const rawFacilities = (input as { facilities?: unknown }).facilities;
+    if (!Array.isArray(rawFacilities)) throw new Error('invalid wastewater snapshot: facilities must be an array');
+    const waterIds = new Set(facilities.filter((facility) => facility.type === 'water').map((facility) => facility.id));
+    const replacement = new Map<string, number>();
+    for (const entry of rawFacilities as unknown[]) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('invalid wastewater facility record');
+      const record = entry as { facilityId?: unknown; pendingUnits?: unknown };
+      if (typeof record.facilityId !== 'string' || !waterIds.has(record.facilityId)) {
+        throw new Error(`wastewater record references unknown water facility: ${String(record.facilityId)}`);
+      }
+      if (replacement.has(record.facilityId)) throw new Error(`duplicate wastewater record for facility: ${record.facilityId}`);
+      if (typeof record.pendingUnits !== 'number' || !Number.isSafeInteger(record.pendingUnits)
+        || record.pendingUnits < 0 || record.pendingUnits > WASTEWATER_RULES.queueCapacityPerFacility) {
+        throw new Error(`invalid wastewater pending for facility ${record.facilityId}: ${String(record.pendingUnits)}`);
+      }
+      replacement.set(record.facilityId, record.pendingUnits);
+    }
+    // Coverage must be exact, as in WaterSupplySystem.restore: an omitted
+    // record would silently reseed a facility's queue. Migration derives
+    // empty queues by not calling restore at all (pre-V27 envelopes).
+    for (const facilityId of [...waterIds].sort(compareIds)) {
+      if (!replacement.has(facilityId)) throw new Error(`wastewater missing record for facility: ${facilityId}`);
+    }
+    this.pending = replacement;
+    this.lastPassValue = null;
+    this.lastPassTickValue = null;
+  }
+
+  facilityView(facilityId: string): WastewaterFacilityPassRow | null {
+    const facilities = this.waterFacilities();
+    if (!facilities.some((facility) => facility.id === facilityId)) return null;
+    const pendingUnits = this.pendingOf(facilityId);
+    const row = this.lastPassValue?.facilities.find((candidate) => candidate.facilityId === facilityId);
+    if (row) return Object.freeze({ ...row, pendingUnits });
+    return Object.freeze({
+      facilityId, collectedUnits: 0, treatedUnits: 0, dischargedUnits: 0,
+      untreatedOverflowUnits: 0, pendingUnits, zoneInflowUnits: 0, zoneCollectedUnits: 0, zoneTreatedUnits: 0,
+    });
+  }
+
+  lastPass(): WastewaterPass | null {
+    return this.lastPassValue;
+  }
+
+  diagnostics(): WastewaterDiagnostics {
+    return Object.freeze({
+      passes: this.passesValue,
+      componentIndexBuilds: this.componentIndexBuildsValue,
+      lastPassTick: this.lastPassTickValue,
+    });
   }
 }

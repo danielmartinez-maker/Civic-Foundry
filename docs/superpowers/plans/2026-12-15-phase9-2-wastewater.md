@@ -97,9 +97,14 @@ and pure read paths that never seed/prune on read).
   `treatmentCapacity + queueCapacity - pendingBefore` units this pass (so
   its post-treatment queue can never overflow by construction). Zone inflow
   no facility can accept is untreated discharge this pass. Per-building
-  `collectedUnits` and `treatedUnits` are apportioned from the zone totals
-  by largest remainder over inflow (existing `apportionWaterUnits`, ties by
-  building id), so per-building sums are exact.
+  `collectedUnits` is apportioned from the zone collected total by largest
+  remainder over inflow (existing `apportionWaterUnits`, ties by building
+  id), so per-building sums are exact. Per-building `treatedUnits` uses FIFO
+  attribution: treatment first drains the queued backlog, and only treatment
+  beyond a facility's `pendingBefore` is attributed to this pass's inflow
+  (apportioned the same way); backlog treatment remains facility-level
+  accounting, so the per-building treated sum can be below the pass treated
+  total when a queue drains.
 - **D6 — Discharge/reuse boundary (Q10):** all treated effluent is
   **discharged** in 9.2 (`dischargedUnits === treatedUnits`); reuse share is
   0 and deferred. Untreated discharge (zone excess plus any facility
