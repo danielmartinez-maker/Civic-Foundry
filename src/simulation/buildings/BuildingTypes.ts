@@ -1,15 +1,15 @@
-import type { PolygonRing } from '../../world/cadastre/Geometry.ts';
-import type { UseType } from '../zoning/ZoningTypes.ts';
+import type { PolygonRing } from "../../world/cadastre/Geometry.ts";
+import type { UseType } from "../zoning/ZoningTypes.ts";
 
 export type BuildingV2Status =
-  | 'proposed'
-  | 'entitlement'
-  | 'demolition'
-  | 'construction'
-  | 'occupied'
-  | 'renovation'
-  | 'vacant'
-  | 'abandoned';
+  | "proposed"
+  | "entitlement"
+  | "demolition"
+  | "construction"
+  | "occupied"
+  | "renovation"
+  | "vacant"
+  | "abandoned";
 
 export type FloorUseAllocation = Readonly<{
   use: UseType;
@@ -52,18 +52,19 @@ export type BuildingEntitlement = Readonly<{
 }>;
 
 export type BuildingProjectPhase =
-  | 'none'
-  | 'entitlement'
-  | 'relocation'
-  | 'demolition'
-  | 'foundation'
-  | 'structure'
-  | 'enclosure'
-  | 'fit-out'
-  | 'lease-up';
+  | "none"
+  | "entitlement"
+  | "relocation"
+  | "demolition"
+  | "foundation"
+  | "structure"
+  | "enclosure"
+  | "fit-out"
+  | "lease-up";
 
-export type BuildingProjectKind = 'new-build' | 'renovation' | 'adaptive-reuse' | 'demolition';
-export type BuildingRenovationScope = 'light' | 'major' | 'gut';
+export type BuildingProjectKind =
+  "new-build" | "renovation" | "adaptive-reuse" | "demolition";
+export type BuildingRenovationScope = "light" | "major" | "gut";
 
 export type BuildingProjectState = Readonly<{
   phase: BuildingProjectPhase;
@@ -149,6 +150,12 @@ export type DevelopmentCandidate = Readonly<{
   coverageRatio: number;
   floors: readonly BuildingFloor[];
   uses: readonly UseType[];
+  /** Gross floor area by use, when known; weights the parking requirement. */
+  grossFloorAreaByUseM2?: Readonly<Partial<Record<UseType, number>>>;
+  /** Derived parking control: spaces required by the district rates. */
+  requiredParkingSpaces: number;
+  /** Derived parking control: surface spaces plus curb frontage credit. */
+  parkingSpaces: number;
   zoningLegal: boolean;
 }>;
 

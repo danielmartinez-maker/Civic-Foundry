@@ -3,7 +3,16 @@ import {
   districtForLegacyZone,
   getZoningDistrict,
 } from "../simulation/zoning/ZoningDistrictCatalog.ts";
-import type { ZoningDistrict } from "../simulation/zoning/ZoningTypes.ts";
+import type {
+  UseType,
+  ZoningDistrict,
+} from "../simulation/zoning/ZoningTypes.ts";
+import {
+  curbParkingSpaces,
+  providedParkingSpaces,
+  requiredParkingSpaces,
+} from "../simulation/zoning/ZoningComplianceSystem.ts";
+import { polygonArea } from "../world/cadastre/Geometry.ts";
 import type { Parcel } from "../world/cadastre/CadastralTypes.ts";
 import { escapeHtml } from "./escapeHtml.ts";
 
@@ -82,6 +91,27 @@ export class ParcelInspector {
     );
     const constraints =
       envelope?.limitingConstraints.map((constraint) => constraint.code) ?? [];
+    const parkingRows = envelope
+      ? [
+          row(
+            "Parking required (max envelope)",
+            `${envelope.requiredParkingSpaces} spaces`,
+          ),
+          row(
+            "Parking provided (max footprint)",
+            `${envelope.providedParkingSpacesAtMaxFootprint} spaces`,
+          ),
+          row(
+            "Parking provided (curb frontage)",
+            `${curbParkingSpaces(envelope.frontageMeters)} spaces`,
+          ),
+          row(
+            "Parking shortfall (max envelope)",
+            `${Math.max(0, envelope.requiredParkingSpaces - envelope.providedParkingSpacesAtMaxFootprint)} spaces`,
+          ),
+          ...existingParkingRows(buildings, envelope, parcel.areaM2),
+        ]
+      : [];
 
     return [
       '<section class="parcel-inspector">',
@@ -103,6 +133,7 @@ export class ParcelInspector {
           ? `${(envelope.effectiveCoverageRatio * 100).toFixed(0)}%`
           : "n/a",
       ),
+      ...parkingRows,
       row("Building uses", buildingUses),
       row("Realized FAR", realizedFAR.toFixed(2)),
       row(
@@ -260,4 +291,49 @@ function text(value: string): string {
 
 function money(value: number): string {
   return `$${value.toFixed(2)}`;
+}
+
+function existingParkingRows(
+  buildings: ReturnType<SimulationCore["buildings"]["listV2"]>,
+  envelope: ReturnType<SimulationCore["buildableEnvelopes"]["evaluate"]>,
+  parcelAreaM2: number,
+): string[] {
+  if (buildings.length === 0) return [];
+  const grossByUse: Partial<Record<UseType, number>> = {};
+  let grossFloorAreaM2 = 0;
+  let footprintAreaM2 = 0;
+  for (const building of buildings) {
+    grossFloorAreaM2 += building.grossFloorAreaM2;
+    footprintAreaM2 += polygonArea(building.footprint);
+    const scale =
+      building.usableFloorAreaM2 > 0
+        ? building.grossFloorAreaM2 / building.usableFloorAreaM2
+        : 0;
+    for (const floor of building.floors) {
+      for (const allocation of floor.uses) {
+        grossByUse[allocation.use] =
+          (grossByUse[allocation.use] ?? 0) + allocation.floorAreaM2 * scale;
+      }
+    }
+  }
+  const uses = Object.keys(grossByUse).sort() as UseType[];
+  const required = requiredParkingSpaces(
+    grossFloorAreaM2,
+    uses,
+    envelope.parkingSpacesPer100M2ByUse,
+    Object.freeze(grossByUse),
+  );
+  const provided = providedParkingSpaces(
+    parcelAreaM2,
+    footprintAreaM2,
+    envelope.frontageMeters,
+  );
+  return [
+    row("Parking required (existing buildings)", `${required} spaces`),
+    row("Parking provided (existing footprint)", `${provided} spaces`),
+    row(
+      "Parking shortfall (existing buildings)",
+      `${Math.max(0, required - provided)} spaces`,
+    ),
+  ];
 }

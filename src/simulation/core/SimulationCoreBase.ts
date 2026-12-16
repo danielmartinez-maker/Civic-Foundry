@@ -2824,6 +2824,7 @@ export class SimulationCore extends LegacySimulationCore {
         building,
         parcel,
         typology,
+        envelope.frontageMeters,
       );
       const compliance = this.zoningCompliance.evaluate(projection, envelope);
       const preferredPrimary = primaryLotIdByParcel.get(parcel.id);
