@@ -6,20 +6,25 @@ import type { PathfindingSystem } from "../traffic/PathfindingSystem.ts";
 import {
   compareTransitIds,
   type PassengerQueueSystem,
+  type PassengerQueueSnapshot,
+  type TransitPassengerCohort,
 } from "./PassengerQueueSystem.ts";
 import type {
   TransitLine,
   TransitNetworkSystem,
+  TransitNetworkSnapshot,
 } from "./TransitNetworkSystem.ts";
 import type {
   TransitStopHook,
   TransitVehicle,
   TransitVehicleEvent,
+  TransitVehicleStateSnapshot,
   TransitVehicleSystem,
 } from "./TransitVehicleSystem.ts";
 import {
   TRANSIT_DEPOT_DEFINITIONS,
   TRANSIT_FLEET_RULES,
+  TRANSIT_LIMITS,
   TRANSIT_MODE_DEFINITIONS,
   type TransitDepotType,
   type TransitMode,
@@ -28,7 +33,6 @@ import {
 export type TransitLineOperationsSnapshot = Readonly<{
   lineId: string;
   fleetLimit: number;
-  activeVehicles: number;
   dispatchedRuns: number;
   missedRuns: number;
   failedRuns: number;
@@ -41,6 +45,13 @@ export type TransitLineOperationsSnapshot = Readonly<{
   costRecovery: number;
   reliability: number;
 }>;
+/**
+ * The vehicle-aware variant: the base snapshot deliberately carries no
+ * active-vehicle count (it used to hard-code 0); only this snapshot, which is
+ * handed the live vehicle system, reports how many vehicles are running.
+ */
+export type TransitLineOperationsWithVehiclesSnapshot =
+  TransitLineOperationsSnapshot & Readonly<{ activeVehicles: number }>;
 type PersistedLineState = {
   fleetLimit: number;
   nextDispatchTick: number;
@@ -81,8 +92,54 @@ const COST_PER_TICK: Readonly<Record<TransitMode, number>> = Object.freeze({
   metro: 0.25,
 });
 
+/** How often the live core runs the `transit-consistent` kernel invariant. */
+export const TRANSIT_INVARIANT_INTERVAL_TICKS = 10;
+/**
+ * In-memory fare-ledger baseline for one line: the boardings/fareRevenue the
+ * ledger held when the line's current fare took effect for new boardings.
+ * Past boardings were charged at the fare then in effect, so the ledger can
+ * only match `boardings x fare` since this baseline — a fare change re-baselines
+ * instead of repricing trips already taken. Baselines are not persisted (they
+ * are absent from `TransitOperationsStateSnapshot`); a restore clears them and
+ * the next operations step re-establishes them from the restored ledger.
+ */
+export type TransitFareBaseline = Readonly<{
+  lineId: string;
+  fare: number;
+  boardings: number;
+  fareRevenue: number;
+}>;
+/**
+ * In-memory passenger-ledger baseline for one line: the boardings, completed
+ * weight and onboard weight the ledger held when its fare baseline was taken.
+ * Conservation is residual-relative (`boardings - completed - onboard` never
+ * drops below its baseline value), because a migrated ledger can legitimately
+ * start below zero residual — riders boarded before boarding accounting
+ * existed, or under a ledger that was zeroed by an old-version migration, are
+ * onboard against boardings of zero. Like fare baselines these are not
+ * persisted; a restore clears them and the next step re-establishes them.
+ */
+export type TransitPassengerBaseline = Readonly<{
+  lineId: string;
+  boardings: number;
+  completedPassengerWeight: number;
+  onboardWeight: number;
+}>;
+
 export class TransitOperationsSystem {
   private readonly state = new Map<string, PersistedLineState>();
+  private readonly fareBaselines = new Map<
+    string,
+    { fare: number; boardings: number; fareRevenue: number }
+  >();
+  private readonly passengerBaselines = new Map<
+    string,
+    {
+      boardings: number;
+      completedPassengerWeight: number;
+      onboardWeight: number;
+    }
+  >();
   private fleet: TransitFleetSystem | null = null;
   setFleetLimit(lineId: string, count: number): number {
     const s = this.ensure(lineId);
@@ -130,8 +187,31 @@ export class TransitOperationsSystem {
         lines,
         (lineId) => this.ensure(lineId).fleetLimit,
       );
+    let onboardByLine: Map<string, number> | null = null;
     for (const line of lines) {
       const s = this.ensure(line.id);
+      const fareBaseline = this.fareBaselines.get(line.id);
+      if (!fareBaseline || fareBaseline.fare !== line.fare) {
+        // Onboard weight is only needed when a baseline is (re)established,
+        // so the per-line map is computed lazily, at most once per step.
+        onboardByLine ??= new Map<string, number>();
+        if (onboardByLine.size === 0)
+          for (const vehicle of vehicles.listVehicles())
+            onboardByLine.set(
+              vehicle.lineId,
+              (onboardByLine.get(vehicle.lineId) ?? 0) +
+                vehicle.onboard.reduce(
+                  (sum, cohort) => sum + cohort.travelerWeight,
+                  0,
+                ),
+            );
+        this.establishBaselines(
+          line.id,
+          line.fare,
+          s,
+          onboardByLine.get(line.id) ?? 0,
+        );
+      }
       if (!line.enabled) {
         this.fleet?.clearPending(line.id);
         continue;
@@ -240,7 +320,7 @@ export class TransitOperationsSystem {
   peekLineWithVehicles(
     lineId: string,
     vehicles: TransitVehicleSystem,
-  ): TransitLineOperationsSnapshot {
+  ): TransitLineOperationsWithVehiclesSnapshot {
     return {
       ...this.peekLine(lineId),
       activeVehicles: vehicles.activeCount(lineId),
@@ -266,7 +346,6 @@ export class TransitOperationsSystem {
     return {
       lineId,
       fleetLimit: s.fleetLimit,
-      activeVehicles: 0,
       dispatchedRuns: s.dispatchedRuns,
       missedRuns: s.missedRuns,
       failedRuns: s.failedRuns,
@@ -283,7 +362,7 @@ export class TransitOperationsSystem {
   snapshotLineWithVehicles(
     lineId: string,
     vehicles: TransitVehicleSystem,
-  ): TransitLineOperationsSnapshot {
+  ): TransitLineOperationsWithVehiclesSnapshot {
     return {
       ...this.snapshotLine(lineId),
       activeVehicles: vehicles.activeCount(lineId),
@@ -343,6 +422,43 @@ export class TransitOperationsSystem {
     }
     this.state.clear();
     for (const [lineId, state] of restored) this.state.set(lineId, state);
+    // Baselines describe boardings since the fare in effect when they were
+    // taken; a restored ledger re-establishes them on the next step.
+    this.fareBaselines.clear();
+    this.passengerBaselines.clear();
+  }
+  /** Sorted in-memory fare baselines for the `transit-consistent` invariant. */
+  fareBaselinesSnapshot(): readonly TransitFareBaseline[] {
+    return Object.freeze(
+      [...this.fareBaselines.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([lineId, baseline]) => Object.freeze({ lineId, ...baseline })),
+    );
+  }
+  /** Sorted in-memory passenger baselines for the `transit-consistent` invariant. */
+  passengerBaselinesSnapshot(): readonly TransitPassengerBaseline[] {
+    return Object.freeze(
+      [...this.passengerBaselines.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([lineId, baseline]) => Object.freeze({ lineId, ...baseline })),
+    );
+  }
+  private establishBaselines(
+    lineId: string,
+    fare: number,
+    s: PersistedLineState,
+    onboardWeight: number,
+  ): void {
+    this.fareBaselines.set(lineId, {
+      fare,
+      boardings: s.boardings,
+      fareRevenue: s.fareRevenue,
+    });
+    this.passengerBaselines.set(lineId, {
+      boardings: s.boardings,
+      completedPassengerWeight: s.completedPassengerWeight,
+      onboardWeight,
+    });
   }
   /** Rollback only: assigns a snapshot captured from this system directly, without re-validation (see PassengerQueueSystem.restoreCaptured). */
   restoreCaptured(snapshot: TransitOperationsStateSnapshot): void {
@@ -366,10 +482,24 @@ export class TransitOperationsSystem {
         // boardings weight it was charged on) in the statistics. If the
         // treasury was already credited, MobilityScheduler's fiscal cursor
         // nets the refund against future fares (see consumeFiscalDelta).
+        const fareBefore = s.fareRevenue;
+        const boardingsBefore = s.boardings;
         if (e.fareRefund)
           s.fareRevenue = Math.max(0, s.fareRevenue - e.fareRefund);
         if (e.boardingsRefund)
           s.boardings = Math.max(0, s.boardings - e.boardingsRefund);
+        // Keep the fare baseline describing this ledger: a refund of a cohort
+        // boarded before the baseline fare took effect removes the fare it was
+        // actually charged, which the baseline must absorb so that
+        // fareRevenue - baseline matches boardings since the baseline x fare.
+        // Absorb only the amounts actually removed: when a restored ledger is
+        // smaller than the refund the Math.max(0, ...) clamp engages, and
+        // absorbing the full refund would drift the baseline off the ledger.
+        const baseline = this.fareBaselines.get(e.lineId);
+        if (baseline && (e.fareRefund || e.boardingsRefund))
+          baseline.fareRevenue +=
+            -(fareBefore - s.fareRevenue) +
+            (boardingsBefore - s.boardings) * baseline.fare;
       }
     }
   }
@@ -1227,4 +1357,491 @@ export class TransitFleetSystem {
     }
     return schedule;
   }
+}
+
+/** Snapshots assembled for the `transit-consistent` kernel invariant. */
+export type TransitConsistencyInput = Readonly<{
+  network: TransitNetworkSnapshot;
+  fleet: TransitFleetSnapshot;
+  operations: TransitOperationsStateSnapshot;
+  vehicles: TransitVehicleStateSnapshot;
+  passengers: PassengerQueueSnapshot;
+  /**
+   * In-memory fare baselines (`TransitOperationsSystem.fareBaselinesSnapshot`).
+   * A line without a baseline is checked from a zero baseline at its current
+   * fare, i.e. fareRevenue must equal boardings x fare outright.
+   */
+  fareBaselines?: readonly TransitFareBaseline[];
+  /**
+   * In-memory passenger baselines (`passengerBaselinesSnapshot`). When present
+   * for a line, conservation is residual-relative: `boardings - completed -
+   * onboard` may not drop below its baseline value, so a migrated ledger that
+   * starts with riders onboard against zero boardings is accounted from that
+   * baseline instead of failing outright. Without a baseline the absolute
+   * check applies (completed + onboard must not exceed boarded).
+   */
+  passengerBaselines?: readonly TransitPassengerBaseline[];
+}>;
+
+/**
+ * Pure snapshot validator behind the `transit-consistent` kernel invariant
+ * (5R audit F5): every unit, run, queue cohort and vehicle references an
+ * existing line and stop; units, runs and vehicles bind bijectively; depot
+ * storage and maintenance-bay counts stay within their definitions (and the
+ * contract operator within its capacity); schedule counters are consistent;
+ * passenger weight is accounted per line (boarded weight covers completed
+ * plus onboard weight — any surplus boarded weight alighted into a planned
+ * transfer leg, the only other exit from a vehicle; relative to the line's
+ * passenger baseline when one is supplied, so migrated ledgers that start
+ * with riders onboard against zero boardings are accounted from there); the fare ledger is
+ * never negative and matches boardings x fare since the line's fare baseline;
+ * and the unit/depot/vehicle id counters stay ahead of every live id.
+ * The 1e-6 relative tolerances follow the household validator precedent for
+ * fractional traveler weights accumulated in different orders.
+ */
+export function validateTransitConsistency(
+  input: TransitConsistencyInput,
+): void {
+  function fail(message: string): never {
+    throw new Error(message);
+  }
+  const approxWithin = (actual: number, expected: number): boolean =>
+    Math.abs(actual - expected) <=
+    1e-6 * Math.max(1, Math.abs(actual), Math.abs(expected)) + 1e-9;
+
+  const stopIds = new Set<string>();
+  for (const stop of input.network.stops) {
+    if (stopIds.has(stop.id)) fail(`duplicate transit stop: ${stop.id}`);
+    stopIds.add(stop.id);
+  }
+  const lineById = new Map<string, TransitLine>();
+  for (const line of input.network.lines) {
+    if (lineById.has(line.id)) fail(`duplicate transit line: ${line.id}`);
+    if (!(line.mode in TRANSIT_MODE_DEFINITIONS))
+      fail(`transit line ${line.id} has unknown mode: ${line.mode}`);
+    if (
+      !Number.isFinite(line.fare) ||
+      line.fare < 0 ||
+      line.fare > TRANSIT_LIMITS.maxFare
+    )
+      fail(
+        `transit line ${line.id} fare must be within 0..${TRANSIT_LIMITS.maxFare}`,
+      );
+    const seenStops = new Set<string>();
+    for (const stopId of line.stopIds) {
+      if (!stopIds.has(stopId))
+        fail(`transit line ${line.id} references unknown stop: ${stopId}`);
+      if (seenStops.has(stopId))
+        fail(`transit line ${line.id} repeats stop: ${stopId}`);
+      seenStops.add(stopId);
+    }
+    lineById.set(line.id, line);
+  }
+
+  const depotById = new Map<string, TransitDepot>();
+  const depotCells = new Set<string>();
+  let maxDepotSuffix = 0;
+  for (const depot of input.fleet.depots) {
+    if (depotById.has(depot.id)) fail(`duplicate transit depot: ${depot.id}`);
+    if (!(depot.type in TRANSIT_DEPOT_DEFINITIONS))
+      fail(`transit depot ${depot.id} has unknown type: ${depot.type}`);
+    const cell = `${depot.x},${depot.y}`;
+    if (depotCells.has(cell)) fail(`duplicate transit depot cell: ${cell}`);
+    depotCells.add(cell);
+    maxDepotSuffix = Math.max(maxDepotSuffix, trailingIdNumber(depot.id));
+    depotById.set(depot.id, depot);
+  }
+
+  const unitById = new Map<string, TransitFleetUnit>();
+  const claimedVehicles = new Map<string, string>();
+  const unitCountByDepot = new Map<string, number>();
+  const maintenanceCountByDepot = new Map<string, number>();
+  let maxUnitSuffix = 0;
+  for (const unit of input.fleet.units) {
+    if (unitById.has(unit.id)) fail(`duplicate transit fleet unit: ${unit.id}`);
+    const line = lineById.get(unit.lineId);
+    if (!line)
+      fail(
+        `transit fleet unit ${unit.id} references unknown line: ${unit.lineId}`,
+      );
+    if (!(unit.mode in TRANSIT_MODE_DEFINITIONS))
+      fail(`transit fleet unit ${unit.id} has unknown mode: ${unit.mode}`);
+    if (unit.mode !== line.mode)
+      fail(
+        `transit fleet unit ${unit.id} mode ${unit.mode} does not match line ${line.id} mode ${line.mode}`,
+      );
+    if (unit.depotId !== CONTRACT_DEPOT_ID && !depotById.has(unit.depotId))
+      fail(
+        `transit fleet unit ${unit.id} references unknown depot: ${unit.depotId}`,
+      );
+    if (
+      !Number.isFinite(unit.condition) ||
+      unit.condition < 0 ||
+      unit.condition > 100
+    )
+      fail(`transit fleet unit ${unit.id} condition must be within 0..100`);
+    if (!UNIT_STATES.has(unit.state))
+      fail(`transit fleet unit ${unit.id} has unknown state: ${unit.state}`);
+    if (
+      unit.state === "ready" &&
+      unit.condition < TRANSIT_FLEET_RULES.minDispatchCondition
+    )
+      fail(
+        `transit fleet unit ${unit.id} is ready below the dispatch condition ${TRANSIT_FLEET_RULES.minDispatchCondition}`,
+      );
+    if ((unit.state === "in_service") !== (unit.vehicleId !== null))
+      fail(`transit fleet unit ${unit.id} service binding is inconsistent`);
+    if (unit.vehicleId !== null) {
+      if (claimedVehicles.has(unit.vehicleId))
+        fail(
+          `transit vehicle ${unit.vehicleId} is claimed by multiple fleet units`,
+        );
+      claimedVehicles.set(unit.vehicleId, unit.id);
+    }
+    unitCountByDepot.set(
+      unit.depotId,
+      (unitCountByDepot.get(unit.depotId) ?? 0) + 1,
+    );
+    if (unit.state === "maintenance")
+      maintenanceCountByDepot.set(
+        unit.depotId,
+        (maintenanceCountByDepot.get(unit.depotId) ?? 0) + 1,
+      );
+    maxUnitSuffix = Math.max(maxUnitSuffix, trailingIdNumber(unit.id));
+    unitById.set(unit.id, unit);
+  }
+  for (const depot of input.fleet.depots) {
+    const definition = TRANSIT_DEPOT_DEFINITIONS[depot.type];
+    const stored = unitCountByDepot.get(depot.id) ?? 0;
+    if (stored > definition.storage)
+      fail(
+        `transit depot ${depot.id} stores ${stored} units exceeding storage ${definition.storage}`,
+      );
+    const inBays = maintenanceCountByDepot.get(depot.id) ?? 0;
+    if (inBays > definition.maintenanceBays)
+      fail(
+        `transit depot ${depot.id} has ${inBays} units in maintenance bays exceeding ${definition.maintenanceBays}`,
+      );
+  }
+  const contractUnits = unitCountByDepot.get(CONTRACT_DEPOT_ID) ?? 0;
+  if (contractUnits > input.fleet.contractCapacity)
+    fail(
+      `contract depot stores ${contractUnits} units exceeding contract capacity ${input.fleet.contractCapacity}`,
+    );
+  const contractInBays = maintenanceCountByDepot.get(CONTRACT_DEPOT_ID) ?? 0;
+  if (contractInBays > TRANSIT_FLEET_RULES.contractMaintenanceBays)
+    fail(
+      `contract depot has ${contractInBays} units in maintenance bays exceeding ${TRANSIT_FLEET_RULES.contractMaintenanceBays}`,
+    );
+
+  const cohortIds = new Set<string>();
+  const checkCohort = (cohort: TransitPassengerCohort, where: string): void => {
+    if (cohortIds.has(cohort.id))
+      fail(`duplicate passenger cohort: ${cohort.id}`);
+    cohortIds.add(cohort.id);
+    if (!lineById.has(cohort.lineId))
+      fail(
+        `${where} cohort ${cohort.id} references unknown line: ${cohort.lineId}`,
+      );
+    if (!stopIds.has(cohort.boardingStopId))
+      fail(
+        `${where} cohort ${cohort.id} references unknown stop: ${cohort.boardingStopId}`,
+      );
+    if (!stopIds.has(cohort.alightingStopId))
+      fail(
+        `${where} cohort ${cohort.id} references unknown stop: ${cohort.alightingStopId}`,
+      );
+    if (!Number.isFinite(cohort.travelerWeight) || cohort.travelerWeight <= 0)
+      fail(`${where} cohort ${cohort.id} traveler weight must be positive`);
+    for (const leg of cohort.transferLegs) {
+      if (!lineById.has(leg.lineId))
+        fail(
+          `${where} cohort ${cohort.id} transfer leg references unknown line: ${leg.lineId}`,
+        );
+      if (!stopIds.has(leg.boardingStopId))
+        fail(
+          `${where} cohort ${cohort.id} transfer leg references unknown stop: ${leg.boardingStopId}`,
+        );
+      if (!stopIds.has(leg.alightingStopId))
+        fail(
+          `${where} cohort ${cohort.id} transfer leg references unknown stop: ${leg.alightingStopId}`,
+        );
+    }
+  };
+
+  const vehicleById = new Map<string, TransitVehicle>();
+  let maxVehicleSuffix = 0;
+  for (const vehicle of input.vehicles.vehicles) {
+    if (vehicleById.has(vehicle.id))
+      fail(`duplicate transit vehicle: ${vehicle.id}`);
+    const line = lineById.get(vehicle.lineId);
+    if (!line)
+      fail(
+        `transit vehicle ${vehicle.id} references unknown line: ${vehicle.lineId}`,
+      );
+    if (!(vehicle.mode in TRANSIT_MODE_DEFINITIONS))
+      fail(`transit vehicle ${vehicle.id} has unknown mode: ${vehicle.mode}`);
+    if (vehicle.mode !== line.mode)
+      fail(
+        `transit vehicle ${vehicle.id} mode ${vehicle.mode} does not match line ${line.id} mode ${line.mode}`,
+      );
+    if (
+      !Number.isInteger(vehicle.stopIndex) ||
+      vehicle.stopIndex < 0 ||
+      vehicle.stopIndex >= line.stopIds.length
+    )
+      fail(
+        `transit vehicle ${vehicle.id} stop index ${vehicle.stopIndex} is outside line ${line.id} stops`,
+      );
+    for (const cohort of vehicle.onboard) {
+      if (cohort.lineId !== vehicle.lineId)
+        fail(
+          `onboard cohort ${cohort.id} does not belong to transit vehicle ${vehicle.id}`,
+        );
+      checkCohort(cohort, "onboard");
+    }
+    maxVehicleSuffix = Math.max(maxVehicleSuffix, trailingIdNumber(vehicle.id));
+    vehicleById.set(vehicle.id, vehicle);
+  }
+
+  const runByVehicle = new Map<string, TransitScheduledRun>();
+  for (const run of input.fleet.runs) {
+    if (runByVehicle.has(run.vehicleId))
+      fail(`duplicate transit scheduled run for vehicle: ${run.vehicleId}`);
+    const unit = unitById.get(run.unitId);
+    if (!unit)
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} references unknown unit: ${run.unitId}`,
+      );
+    if (!lineById.has(run.lineId))
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} references unknown line: ${run.lineId}`,
+      );
+    if (run.lineId !== unit.lineId)
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} line ${run.lineId} does not match its transit fleet unit ${unit.id}`,
+      );
+    if (unit.vehicleId !== run.vehicleId)
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} is not bound to transit fleet unit ${unit.id}`,
+      );
+    if (!vehicleById.has(run.vehicleId))
+      fail(
+        `transit scheduled run references unknown vehicle: ${run.vehicleId}`,
+      );
+    if (
+      !integerNonNegative(run.slotTick) ||
+      !integerNonNegative(run.departedTick) ||
+      run.departedTick < run.slotTick
+    )
+      fail(
+        `transit scheduled run for vehicle ${run.vehicleId} has invalid slot ticks`,
+      );
+    runByVehicle.set(run.vehicleId, run);
+  }
+  for (const unit of input.fleet.units)
+    if (unit.vehicleId !== null && !runByVehicle.has(unit.vehicleId))
+      fail(`transit fleet unit ${unit.id} in service has no scheduled run`);
+  for (const vehicle of input.vehicles.vehicles)
+    if (!runByVehicle.has(vehicle.id))
+      fail(`transit vehicle ${vehicle.id} has no fleet unit`);
+
+  const scheduleLines = new Set<string>();
+  for (const schedule of input.fleet.schedules) {
+    if (!lineById.has(schedule.lineId))
+      fail(`transit schedule references unknown line: ${schedule.lineId}`);
+    if (scheduleLines.has(schedule.lineId))
+      fail(`duplicate transit schedule for line: ${schedule.lineId}`);
+    scheduleLines.add(schedule.lineId);
+    const integerCounters = [
+      schedule.scheduledRuns,
+      schedule.missedSlots,
+      schedule.lateDepartures,
+      schedule.departureLatenessTicks,
+      schedule.unitShortTicks,
+      schedule.arrivals,
+      schedule.onTimeArrivals,
+      schedule.bunchedArrivals,
+      schedule.holdTicks,
+      schedule.unitShortfall,
+    ];
+    if (
+      !integerCounters.every(integerNonNegative) ||
+      !finiteNonNegative(schedule.arrivalLatenessTicks) ||
+      !finiteNonNegative(schedule.leftBehindWeight) ||
+      !Array.isArray(schedule.pendingSlots) ||
+      !schedule.pendingSlots.every(integerNonNegative)
+    )
+      fail(`invalid transit schedule counters for line: ${schedule.lineId}`);
+    if (schedule.onTimeArrivals > schedule.arrivals)
+      fail(
+        `transit schedule for line ${schedule.lineId} has on-time arrivals exceeding arrivals`,
+      );
+    if (schedule.missedSlots > schedule.scheduledRuns)
+      fail(
+        `transit schedule for line ${schedule.lineId} has missed slots exceeding scheduled runs`,
+      );
+    if (schedule.bunchedArrivals > schedule.arrivals)
+      fail(
+        `transit schedule for line ${schedule.lineId} has bunched arrivals exceeding arrivals`,
+      );
+  }
+
+  const arrivalKeys = new Set<string>();
+  for (const entry of input.fleet.lastArrivals) {
+    if (arrivalKeys.has(entry.key))
+      fail(`duplicate transit arrival record: ${entry.key}`);
+    arrivalKeys.add(entry.key);
+    const separator = entry.key.indexOf("|");
+    const lineId = separator >= 0 ? entry.key.slice(0, separator) : entry.key;
+    if (separator < 0 || !lineById.has(lineId))
+      fail(`transit arrival record references unknown line: ${entry.key}`);
+    if (!integerNonNegative(entry.tick))
+      fail(`transit arrival record for line ${lineId} has an invalid tick`);
+  }
+
+  for (const queue of input.passengers.queues) {
+    if (!stopIds.has(queue.stopId))
+      fail(`transit passenger queue references unknown stop: ${queue.stopId}`);
+    if (!lineById.has(queue.lineId))
+      fail(`transit passenger queue references unknown line: ${queue.lineId}`);
+    for (const cohort of queue.cohorts) {
+      if (
+        cohort.lineId !== queue.lineId ||
+        cohort.directionKey !== queue.directionKey ||
+        cohort.boardingStopId !== queue.stopId
+      )
+        fail(`passenger cohort ${cohort.id} does not belong to its queue`);
+      checkCohort(cohort, "queued");
+    }
+  }
+
+  const baselineByLine = new Map<string, TransitFareBaseline>();
+  for (const baseline of input.fareBaselines ?? []) {
+    if (baselineByLine.has(baseline.lineId))
+      fail(`duplicate transit fare baseline for line: ${baseline.lineId}`);
+    if (
+      !Number.isFinite(baseline.fare) ||
+      baseline.fare < 0 ||
+      !finiteNonNegative(baseline.boardings) ||
+      !finiteNonNegative(baseline.fareRevenue)
+    )
+      fail(`invalid transit fare baseline for line: ${baseline.lineId}`);
+    baselineByLine.set(baseline.lineId, baseline);
+  }
+  const passengerBaselineByLine = new Map<string, TransitPassengerBaseline>();
+  for (const baseline of input.passengerBaselines ?? []) {
+    if (passengerBaselineByLine.has(baseline.lineId))
+      fail(`duplicate transit passenger baseline for line: ${baseline.lineId}`);
+    if (
+      !finiteNonNegative(baseline.boardings) ||
+      !finiteNonNegative(baseline.completedPassengerWeight) ||
+      !finiteNonNegative(baseline.onboardWeight)
+    )
+      fail(`invalid transit passenger baseline for line: ${baseline.lineId}`);
+    passengerBaselineByLine.set(baseline.lineId, baseline);
+  }
+  const onboardByLine = new Map<string, number>();
+  for (const vehicle of input.vehicles.vehicles)
+    onboardByLine.set(
+      vehicle.lineId,
+      (onboardByLine.get(vehicle.lineId) ?? 0) +
+        vehicle.onboard.reduce((sum, cohort) => sum + cohort.travelerWeight, 0),
+    );
+  const operationsLines = new Set<string>();
+  for (const line of input.operations.lines) {
+    if (operationsLines.has(line.lineId))
+      fail(`duplicate transit operations state for line: ${line.lineId}`);
+    operationsLines.add(line.lineId);
+    const networkLine = lineById.get(line.lineId);
+    if (!networkLine)
+      fail(`transit operations state references unknown line: ${line.lineId}`);
+    const integerCounters = [
+      line.fleetLimit,
+      line.nextDispatchTick,
+      line.dispatchedRuns,
+      line.missedRuns,
+      line.failedRuns,
+      line.vehicleTicks,
+    ];
+    if (!integerCounters.every(integerNonNegative))
+      fail(`invalid transit operations counters for line: ${line.lineId}`);
+    if (!finiteNonNegative(line.fareRevenue))
+      fail(
+        `transit line ${line.lineId} fare ledger must be finite and never negative`,
+      );
+    const amounts = [
+      line.boardings,
+      line.completedPassengerWeight,
+      line.delayTicks,
+      line.operatingCost,
+    ];
+    if (!amounts.every(finiteNonNegative))
+      fail(`invalid transit operations amounts for line: ${line.lineId}`);
+    const baseline =
+      baselineByLine.get(line.lineId) ??
+      ({
+        lineId: line.lineId,
+        fare: networkLine.fare,
+        boardings: 0,
+        fareRevenue: 0,
+      } as const);
+    const expectedFareRevenue =
+      baseline.fareRevenue +
+      (line.boardings - baseline.boardings) * baseline.fare;
+    if (!approxWithin(line.fareRevenue, expectedFareRevenue))
+      fail(
+        `transit line ${line.lineId} fare ledger ${line.fareRevenue} does not match boardings x fare ${expectedFareRevenue}`,
+      );
+    const onboard = onboardByLine.get(line.lineId) ?? 0;
+    const passengerBaseline = passengerBaselineByLine.get(line.lineId);
+    if (passengerBaseline) {
+      // Residual-relative: genuine accounting never lowers the residual
+      // (boarding, completion and failure refunds all preserve it; a transfer
+      // alighting raises it), while a migrated ledger may start negative.
+      const residual = line.boardings - line.completedPassengerWeight - onboard;
+      const baselineResidual =
+        passengerBaseline.boardings -
+        passengerBaseline.completedPassengerWeight -
+        passengerBaseline.onboardWeight;
+      if (
+        !approxWithin(residual, baselineResidual) &&
+        residual < baselineResidual
+      )
+        fail(
+          `transit line ${line.lineId} completed ${line.completedPassengerWeight} plus onboard ${onboard} exceeds boarded ${line.boardings} since its ledger baseline (residual ${residual} below baseline ${baselineResidual})`,
+        );
+    } else if (
+      !approxWithin(line.boardings, line.completedPassengerWeight + onboard) &&
+      line.completedPassengerWeight + onboard > line.boardings
+    )
+      fail(
+        `transit line ${line.lineId} completed ${line.completedPassengerWeight} plus onboard ${onboard} exceeds boarded ${line.boardings}`,
+      );
+  }
+
+  if (
+    !Number.isInteger(input.fleet.nextUnitId) ||
+    input.fleet.nextUnitId < 1 ||
+    input.fleet.nextUnitId <= maxUnitSuffix
+  )
+    fail(
+      `transit fleet nextUnitId ${input.fleet.nextUnitId} would reuse a live unit id`,
+    );
+  if (
+    !Number.isInteger(input.fleet.nextDepotId) ||
+    input.fleet.nextDepotId < 1 ||
+    input.fleet.nextDepotId <= maxDepotSuffix
+  )
+    fail(
+      `transit fleet nextDepotId ${input.fleet.nextDepotId} would reuse a live depot id`,
+    );
+  if (
+    !Number.isInteger(input.vehicles.nextVehicleId) ||
+    input.vehicles.nextVehicleId < 1 ||
+    input.vehicles.nextVehicleId <= maxVehicleSuffix
+  )
+    fail(
+      `transit vehicle nextVehicleId ${input.vehicles.nextVehicleId} would reuse a live vehicle id`,
+    );
 }

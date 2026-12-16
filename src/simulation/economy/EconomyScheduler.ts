@@ -61,7 +61,7 @@ export class EconomyScheduler{
     const graphRevision=input.graphRevision??input.graph.revision;
     if(graphRevision!==this.lastGraphRevision){this.trade.rebuildGateways(input.graph,input.width,input.height);this.lastGraphRevision=graphRevision;}
     const events=this.freightVehicles.step(input.graph,input.roadTravelTime,input.tick);this.applyFreightEvents(events);
-    if(input.tick%ECONOMY_CADENCE.lifecycle===0&&input.buildings){this.cachedBuildings=new Map(input.buildings.map(b=>[b.id,{...b}]));this.firms.syncEligibleBuildings(input.buildings,input.tick);this.runLifecycle(input);}
+    if(input.tick%ECONOMY_CADENCE.lifecycle===0&&input.buildings){this.cachedBuildings=new Map(input.buildings.map(b=>[b.id,{...b}]));const openBefore=new Map(this.firms.list().filter(f=>f.status!=='closed').map(f=>[f.id,f.status] as const));this.firms.syncEligibleBuildings(input.buildings,input.tick);for(const firm of this.firms.list()){const before=openBefore.get(firm.id);if(before!==undefined&&firm.status==='closed')this.windUpClosedFirm(firm.id,before==='operating'||before==='distressed');}this.runLifecycle(input);}
     if(input.tick%ECONOMY_CADENCE.production===0){this.allocateLabor(input);this.runProduction(input);}
     if(input.tick%ECONOMY_CADENCE.replenishment===0){this.freightDemand.createReplenishmentOrders(this.firms.list(),this.inventories,input.tick);this.createExportOrders(input);this.dispatchWaitingOrders(input);}
     return this.snapshot(input.tick);
@@ -83,7 +83,7 @@ export class EconomyScheduler{
     return Object.freeze({activeFirms:active.length,formingFirms:list.filter(f=>f.status==='forming').length,distressedFirms:list.filter(f=>f.status==='distressed').length,closedFirms:list.filter(f=>f.status==='closed').length,employment:{...this.employment},industrialOutput:this.industrialOutput,wholesaleThroughput:this.wholesaleThroughput,retailSales:this.retailSales,shortageRate:shortage,freightVolumeInTransit:inTransit,averageFreightDelay:this.freightDeliveries===0?0:this.freightDelayTotal/this.freightDeliveries,averageLogisticsCost:this.logisticsShipments===0?0:this.logisticsCostTotal/this.logisticsShipments,queuedOrders:this.freightDemand.listOrders().filter(o=>o.status==='waiting').length,queueDelay:this.freightDemand.waitingAge(tick),cumulativeImports:this.trade.cumulativeImports,cumulativeExports:this.trade.cumulativeExports,cumulativeImportValue:this.trade.cumulativeImportValue,cumulativeExportValue:this.trade.cumulativeExportValue,businessFormations:this.businessFormations,businessClosures:this.businessClosures,aggregateFirmHealth:active.length===0?0:active.reduce((s,f)=>s+f.cashHealth,0)/active.length});
   }
 
-  removeBuilding(buildingId:string,tick:number):void{const firm=this.firms.getByBuildingId(buildingId);if(!firm)return;if(firm.status!=='closed')this.accountsPolicy?.close(firm.id);this.firms.update(firm.id,{status:'closed',closureTick:tick,filledJobs:0,vacancies:0,distressReason:'building removed'});this.cleanupClosedFirm(firm.id);this.financials.delete(firm.id);this.businessClosures++;}
+  removeBuilding(buildingId:string,tick:number):void{const firm=this.firms.getByBuildingId(buildingId);if(!firm)return;const opened=firm.status==='operating'||firm.status==='distressed';this.firms.update(firm.id,{status:'closed',closureTick:tick,filledJobs:0,vacancies:0,distressReason:'building removed'});this.windUpClosedFirm(firm.id,opened);}
   getFirmAtBuilding(buildingId:string):Firm|undefined{return this.firms.getByBuildingId(buildingId);}
   getFirmInventories(firmId:string){return this.inventories.listForFirm(firmId);}
   getFirmFinancials(firmId:string):FirmCycleFinancials{const values=this.financials.get(firmId)??this.blankFinancials();return{...values,operatingMargin:values.revenue-values.inputCost-values.wageCost-values.utilityCost-values.taxCost-values.logisticsCost-values.shortagePenalty};}
@@ -110,7 +110,7 @@ export class EconomyScheduler{
       const jobCapacity=closing.status!=='closed'?settlement?.jobCapacity:undefined;
       const update=jobCapacity!==undefined&&jobCapacity!==firm.jobCapacity?{...closing,jobCapacity,filledJobs:Math.min(firm.filledJobs,jobCapacity),vacancies:Math.max(0,jobCapacity-Math.min(firm.filledJobs,jobCapacity))}:closing;
       this.firms.update(firm.id,update);
-      if(update.status==='closed'){this.accountsPolicy?.close(firm.id);this.cleanupClosedFirm(firm.id);this.businessClosures++;this.financials.delete(firm.id);}else this.financials.set(firm.id,this.blankFinancials());
+      if(update.status==='closed')this.windUpClosedFirm(firm.id,true);else this.financials.set(firm.id,this.blankFinancials());
     }
   }
   private allocateLabor(input:EconomyTickInputs):void{const allocation=(this.laborPolicy??this.labor).allocateDetailed(this.firms.list(),input.population,{accessibility:input.personAccessibility,utilityRatio:input.utilityRatio,tick:input.tick});for(const firm of this.firms.list()){const filled=allocation.filledByFirm[firm.id]??0;if(firm.status==='operating'||firm.status==='distressed')this.firms.update(firm.id,{filledJobs:filled,vacancies:Math.max(0,firm.jobCapacity-filled)});}this.employment=allocation.snapshot;}
@@ -150,6 +150,16 @@ export class EconomyScheduler{
   inventoryValue(firmId:string):number{const held=this.inventories.listForFirm(firmId);return(Object.keys(held) as Commodity[]).reduce((sum,commodity)=>sum+Math.max(0,held[commodity].onHand)*ECONOMY_PRICES[commodity],0);}
   private accrual(firmId:string):MutableFinancials{return{...(this.financials.get(firmId)??this.blankFinancials())};}
   private blankFinancials():MutableFinancials{return{revenue:0,inputCost:0,wageCost:0,utilityCost:0,taxCost:0,logisticsCost:0,shortagePenalty:0,operatingMargin:0};}
+  /**
+   * The one wind-up every closure path runs: settle the firm's account through
+   * the accounts policy (cash repays lenders, remaining debt is written off),
+   * cancel its freight and drop its inventories and accrual financials. The
+   * firm record itself is closed by the caller before this runs. Only a firm
+   * that had opened (operating/distressed) counts as a business closure: a
+   * forming firm was never counted as a formation, so closing it must not
+   * count as a closure either.
+   */
+  private windUpClosedFirm(firmId:string,countClosure:boolean):void{this.accountsPolicy?.close(firmId);this.cleanupClosedFirm(firmId);this.financials.delete(firmId);if(countClosure)this.businessClosures++;}
   private cleanupClosedFirm(firmId:string):void{this.freightDemand.cancelForFirm(firmId);for(const vehicle of this.freightVehicles.listVehicles()){const s=vehicle.shipment;if(s.originId!==firmId&&s.destinationId!==firmId)continue;const token=this.inventories.getCargo(s.id);if(token){try{this.inventories.cancelCargo(token);}catch{/* intentional: token may already be settled; vehicle/order removal below proceeds regardless */}}this.freightVehicles.removeForShipment(s.id);this.freightDemand.cancel(s.orderId);}this.inventories.removeFirm(firmId);}
   private candidates(order:FreightOrder):FreightCandidate[]{if(order.destinationKind==='gateway'&&order.originFirmId){const inv=this.inventories.get(order.originFirmId,order.commodity);return[{kind:'firm',id:order.originFirmId,available:inv.onHand}];}const result:FreightCandidate[]=[];if(order.commodity!=='industrial_inputs'){for(const firm of this.firms.list().filter(f=>f.status==='operating'||f.status==='distressed')){if(firm.id===order.destinationId)continue;const available=this.inventories.get(firm.id,order.commodity).onHand;if(available>=order.quantity)result.push({kind:'firm',id:firm.id,available});}}for(const gateway of this.trade.listGateways())result.push({kind:'gateway',id:gateway.id,available:Infinity});return result;}
   private destinationNodes(order:FreightOrder,graph:TransportationGraph):string[]{if(order.destinationKind==='gateway'){const node=this.trade.getGateway(order.destinationId)?.nodeId;return node?[node]:[];}return this.accessNodesForFirm(this.firms.get(order.destinationId),graph);}
@@ -377,14 +387,16 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) throw new Error(`invalid firm accounts ${label}`);
       return value;
     };
-    if (!snapshot || !Array.isArray(snapshot.accounts) || typeof snapshot.balances !== 'object' || typeof snapshot.flows !== 'object') throw new Error('invalid firm accounts snapshot');
+    if (!snapshot || !Array.isArray(snapshot.accounts) || !snapshot.balances || typeof snapshot.balances !== 'object' || !snapshot.flows || typeof snapshot.flows !== 'object') throw new Error('invalid firm accounts snapshot');
     const accounts = new Map<string, AccountRecord>();
     for (const raw of snapshot.accounts as readonly Readonly<AccountRecord>[]) {
       if (typeof raw?.firmId !== 'string' || accounts.has(raw.firmId)) throw new Error('invalid firm accounts firm id');
       if (!SECTOR_IDS.includes(raw.sector) || SECTORS[raw.sector].operatesAs !== 'firm') throw new Error(`invalid firm accounts sector: ${String(raw.sector)}`);
       const last = blankLines();
       for (const line of STATEMENT_LINES) last[line] = integer(raw.last?.[line], `last.${line}`, 0);
-      accounts.set(raw.firmId, { firmId: raw.firmId, sector: raw.sector, cash: integer(raw.cash, 'cash'), debt: integer(raw.debt, 'debt', 0), last, cumulativeRevenue: integer(raw.cumulativeRevenue, 'cumulativeRevenue', 0), cumulativeProfit: integer(raw.cumulativeProfit, 'cumulativeProfit'), cycles: integer(raw.cycles, 'cycles', 0) });
+      // Cash may not stay negative after a settlement (settlement borrows back to
+      // zero in the same cycle), so a negative-cash snapshot is corrupt.
+      accounts.set(raw.firmId, { firmId: raw.firmId, sector: raw.sector, cash: integer(raw.cash, 'cash', 0), debt: integer(raw.debt, 'debt', 0), last, cumulativeRevenue: integer(raw.cumulativeRevenue, 'cumulativeRevenue', 0), cumulativeProfit: integer(raw.cumulativeProfit, 'cumulativeProfit'), cycles: integer(raw.cycles, 'cycles', 0) });
     }
     const balances = new Map<NamedAccount, number>(LEDGER_ACCOUNTS.map((name) => [name, integer(snapshot.balances[name], `balance ${name}`)]));
     const flows = blankLines();
@@ -393,20 +405,28 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     for (const value of balances.values()) total += value;
     for (const account of accounts.values()) total += account.cash;
     if (total !== 0) throw new Error('firm accounts ledger does not balance');
+    // Every field is parsed and validated above; only now is anything committed,
+    // so a rejected snapshot leaves the previous state untouched.
+    const writtenOff = integer(snapshot.writtenOff, 'writtenOff', 0);
+    const insolvencies = integer(snapshot.insolvencies, 'insolvencies', 0);
     this.accounts = accounts;
     this.balances = balances;
     this.flows = flows;
-    this.writtenOff = integer(snapshot.writtenOff, 'writtenOff', 0);
-    this.insolvencies = integer(snapshot.insolvencies, 'insolvencies', 0);
+    this.writtenOff = writtenOff;
+    this.insolvencies = insolvencies;
   }
 
-  /** Every account must belong to an active firm of the archetype its sector supports. */
+  /** Every account must belong to an active firm of the archetype its sector
+   * supports, and every active firm must hold an account. */
   assertBoundTo(firms: readonly Firm[]): void {
     const byId = new Map(firms.map((firm) => [firm.id, firm]));
     for (const account of this.accounts.values()) {
       const firm = byId.get(account.firmId);
       if (!firm || (firm.status !== 'operating' && firm.status !== 'distressed')) throw new Error(`firm account has no active firm: ${account.firmId}`);
       if (!SECTORS[account.sector].archetypes.includes(firm.archetype)) throw new Error(`firm account sector does not fit its firm: ${account.firmId}`);
+    }
+    for (const firm of firms) {
+      if ((firm.status === 'operating' || firm.status === 'distressed') && !this.accounts.has(firm.id)) throw new Error(`active firm has no firm account: ${firm.id}`);
     }
   }
 

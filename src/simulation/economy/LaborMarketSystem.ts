@@ -39,9 +39,15 @@ type SkillCounts = Record<SkillTier, number>;
 export type FirmLaborView = Readonly<{ jobs: Readonly<SkillCounts>; filled: Readonly<SkillCounts>; overqualified: number; averageCommuteCells: number; occupation: Occupation }>;
 export type SkilledLaborSnapshot = Readonly<{
   tick: number;
+  /** Workers available per skill tier (worker tier). */
   supply: Readonly<SkillCounts>;
+  /** Jobs offered per skill tier (job tier). */
   jobs: Readonly<SkillCounts>;
+  /** Workers employed per skill tier (worker tier): a worker filling a job at or
+   * below their skill counts here, so employed + idle == supply per tier. */
   employed: Readonly<SkillCounts>;
+  /** Jobs filled per skill tier (job tier): filled + open == jobs per tier. */
+  filled: Readonly<SkillCounts>;
   /** Jobs of each tier left open because no worker of that tier or above is idle anywhere. */
   skillShortageVacancies: Readonly<SkillCounts>;
   /** Jobs left open only because no qualified worker lived within commuting range. */
@@ -98,7 +104,7 @@ export class SkilledLaborMarket {
         .map((entry) => ({ entry, distance: cell && entry.pool.x !== null && entry.pool.y !== null ? Math.abs(cell.x - entry.pool.x) + Math.abs(cell.y - entry.pool.y) : 0 }))
         .filter((item) => item.distance <= LABOR_RULES.maxCommuteCells)
         .sort((a, b) => a.distance - b.distance || a.entry.pool.id.localeCompare(b.entry.pool.id));
-      return { firm, sector, jobs, filled: zeroSkills(), overqualified: 0, commute: 0, reachable };
+      return { firm, sector, jobs, filled: zeroSkills(), hiredByWorker: zeroSkills(), overqualified: 0, commute: 0, reachable };
     });
     const hire = (item: (typeof demand)[number], jobTier: SkillTier, workerTier: SkillTier) => {
       for (const { entry, distance } of item.reachable) {
@@ -108,6 +114,7 @@ export class SkilledLaborMarket {
         if (take <= 0) continue;
         entry.workers[workerTier] -= take;
         item.filled[jobTier] += take;
+        item.hiredByWorker[workerTier] += take;
         item.commute += take * distance;
         if (workerTier !== jobTier) item.overqualified += take;
       }
@@ -117,7 +124,7 @@ export class SkilledLaborMarket {
     for (const item of demand) for (const tier of SKILL_TIERS) for (const worker of LABOR_RULES.substitution[tier]) if (worker !== tier) hire(item, tier, worker);
 
     const filledByFirm: Record<string, number> = {};
-    const jobs = zeroSkills(); const employedBySkill = zeroSkills(); const shortage = zeroSkills();
+    const jobs = zeroSkills(); const filledByJobTier = zeroSkills(); const employedByWorkerTier = zeroSkills(); const shortage = zeroSkills();
     const byOccupation = Object.fromEntries(OCCUPATIONS.map((o) => [o, 0])) as Record<Occupation, number>;
     let outOfReach = 0; let commuteTotal = 0; let overqualified = 0;
     const unemployedAnywhere = zeroSkills();
@@ -129,7 +136,7 @@ export class SkilledLaborMarket {
       commuteTotal += item.commute; overqualified += item.overqualified;
       byOccupation[SECTOR_OCCUPATION[item.sector]] += filled;
       for (const tier of SKILL_TIERS) {
-        jobs[tier] += item.jobs[tier]; employedBySkill[tier] += item.filled[tier];
+        jobs[tier] += item.jobs[tier]; filledByJobTier[tier] += item.filled[tier]; employedByWorkerTier[tier] += item.hiredByWorker[tier];
         const open = item.jobs[tier] - item.filled[tier];
         if (open <= 0) continue;
         // Every reachable qualified worker was hired, so an open job means either no
@@ -142,11 +149,12 @@ export class SkilledLaborMarket {
     }
     const employed = Object.values(filledByFirm).reduce((a, b) => a + b, 0);
     const unemployed = Math.max(0, workforce - employed);
-    this.last = Object.freeze({ tick: inputs.tick ?? 0, supply, jobs, employed: employedBySkill, skillShortageVacancies: shortage, outOfReachVacancies: outOfReach, overqualified, averageCommuteCells: employed === 0 ? 0 : commuteTotal / employed, byOccupation });
+    this.last = Object.freeze({ tick: inputs.tick ?? 0, supply, jobs, employed: employedByWorkerTier, filled: filledByJobTier, skillShortageVacancies: shortage, outOfReachVacancies: outOfReach, overqualified, averageCommuteCells: employed === 0 ? 0 : commuteTotal / employed, byOccupation });
     const snapshot: EmploymentSnapshot = { workforce, totalJobs, employed, unemployed, vacancies: Math.max(0, totalJobs - employed), unemploymentRate: workforce === 0 ? 0 : unemployed / workforce };
     return { snapshot, filledByFirm: Object.freeze(filledByFirm) };
   }
-  /** Workers of each skill a clearing would leave idle, without changing the displayed clearing. */
+  /** Workers of each skill a clearing would leave idle, without changing the displayed clearing.
+   * Both counts are worker-tier, so idle is never negative and employed + idle == supply. */
   idleBySkill(firms: readonly Firm[], population: number, inputs: { accessibility: number; utilityRatio: number }): Readonly<SkillCounts> {
     const last = this.last;
     const byFirm = this.lastByFirm;
