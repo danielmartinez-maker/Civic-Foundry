@@ -1,4 +1,4 @@
-#include <civic/transportation/PopulationProjection.hpp>
+#include <civic/population/PopulationProjection.hpp>
 #include <gtest/gtest.h>
 #include <json-c/json.h>
 
