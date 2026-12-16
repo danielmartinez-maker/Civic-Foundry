@@ -274,8 +274,8 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
   test('5R audit F6: fleet retirement follows numeric unit order, not plain string order', () => {
     const fleet = new TransitFleetSystem();
     const units = Array.from({ length: 12 }, (_, i) => ({
-      id: `transit-unit:${i + 1}`, depotId: CONTRACT_DEPOT_ID, lineId: 'transit-line:1', mode: 'bus',
-      condition: 100, state: 'ready', remainingTicks: 0, vehicleId: null, serviceStartTick: 0,
+      id: `transit-unit:${i + 1}`, depotId: CONTRACT_DEPOT_ID, lineId: 'transit-line:1', mode: 'bus' as const,
+      condition: 100, state: 'ready' as const, remainingTicks: 0, vehicleId: null, serviceStartTick: 0,
     }));
     fleet.restore({
       contractCapacity: 12, nextDepotId: 1, nextUnitId: 13, depots: [], units, runs: [],

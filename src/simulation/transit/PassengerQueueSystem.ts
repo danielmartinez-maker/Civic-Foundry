@@ -6,7 +6,7 @@ export type PassengerBoardingResult = Readonly<{ boarded: readonly TransitPassen
 const queueKey = (stopId: string, lineId: string, directionKey: string): string => `${stopId}|${lineId}|${directionKey}`;
 const cloneCohort = (cohort: TransitPassengerCohort): TransitPassengerCohort => ({ ...cohort, transferLegs: cohort.transferLegs.map((leg) => ({ ...leg })) });
 /** A waiting cohort has not paid for its next leg yet, so any fare from a previous leg is dropped on enqueue. */
-const unpaidCohort = (cohort: TransitPassengerCohort): TransitPassengerCohort => { const stored = cloneCohort(cohort) as { paidFare?: number }; delete stored.paidFare; return stored; };
+const unpaidCohort = (cohort: TransitPassengerCohort): TransitPassengerCohort => { const stored = cloneCohort(cohort) as { -readonly [K in keyof TransitPassengerCohort]: TransitPassengerCohort[K] }; delete stored.paidFare; return stored; };
 
 export class PassengerQueueSystem {
   private readonly queues = new Map<string, { stopId: string; lineId: string; directionKey: string; cohorts: TransitPassengerCohort[] }>();
@@ -64,7 +64,7 @@ export class PassengerQueueSystem {
           || !Number.isInteger(cohort.enqueuedTick) || cohort.enqueuedTick < 0
           || (cohort.paidFare !== undefined && (!Number.isFinite(cohort.paidFare) || cohort.paidFare < 0))
           || !Array.isArray(cohort.transferLegs)
-          || cohort.transferLegs.some((leg) => !leg || typeof leg !== 'object' || !nonEmpty(leg.lineId) || !nonEmpty(leg.directionKey) || !nonEmpty(leg.boardingStopId) || !nonEmpty(leg.alightingStopId))) throw new Error('invalid passenger queue cohort');
+          || cohort.transferLegs.some((leg: TransitTransferLeg) => !leg || typeof leg !== 'object' || !nonEmpty(leg.lineId) || !nonEmpty(leg.directionKey) || !nonEmpty(leg.boardingStopId) || !nonEmpty(leg.alightingStopId))) throw new Error('invalid passenger queue cohort');
         if (cohort.lineId !== queue.lineId || cohort.directionKey !== queue.directionKey || cohort.boardingStopId !== queue.stopId) throw new Error(`passenger cohort ${cohort.id} does not belong to its queue`);
         if (cohortIds.has(cohort.id)) throw new Error(`duplicate passenger cohort: ${cohort.id}`);
         cohortIds.add(cohort.id);

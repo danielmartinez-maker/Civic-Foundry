@@ -236,7 +236,11 @@ export class TransitOperationsSystem {
     // Counts and ticks are integers; boardings, completed weight, fare
     // revenue, delay and operating cost are weights/money and may be
     // fractional, but must be finite and never negative.
-    if (!snapshot || typeof snapshot !== "object" || !Array.isArray(snapshot.lines))
+    if (
+      !snapshot ||
+      typeof snapshot !== "object" ||
+      !Array.isArray(snapshot.lines)
+    )
       throw new Error("invalid transit operations state");
     const integerCount = (value: unknown): value is number =>
       typeof value === "number" && Number.isInteger(value) && value >= 0;
@@ -282,8 +286,10 @@ export class TransitOperationsSystem {
         // F1: a failed run refunds the fare charged at boarding (and the
         // boardings weight it was charged on), so the requeued cohort's
         // later completed trip is charged exactly once.
-        if (e.fareRefund) s.fareRevenue = Math.max(0, s.fareRevenue - e.fareRefund);
-        if (e.boardingsRefund) s.boardings = Math.max(0, s.boardings - e.boardingsRefund);
+        if (e.fareRefund)
+          s.fareRevenue = Math.max(0, s.fareRevenue - e.fareRefund);
+        if (e.boardingsRefund)
+          s.boardings = Math.max(0, s.boardings - e.boardingsRefund);
       }
     }
   }

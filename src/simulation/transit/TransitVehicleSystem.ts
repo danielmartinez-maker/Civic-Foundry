@@ -1,7 +1,7 @@
 import { TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../../data/transit.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
 import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
-import type { PassengerQueueSystem, TransitPassengerCohort } from './PassengerQueueSystem.ts';
+import type { PassengerQueueSystem, TransitPassengerCohort, TransitTransferLeg } from './PassengerQueueSystem.ts';
 import type { TransitLine, TransitNetworkSystem } from './TransitNetworkSystem.ts';
 
 export type TransitDirectionKey = 'forward' | 'reverse';
@@ -68,7 +68,7 @@ export class TransitVehicleSystem {
         || !Number.isInteger(vehicle.currentRoadEdgeIndex) || vehicle.currentRoadEdgeIndex < 0
         || !Number.isInteger(vehicle.inServiceTicks) || vehicle.inServiceTicks < 0
         || !Number.isInteger(vehicle.runStartedTick) || vehicle.runStartedTick < 0
-        || !Array.isArray(vehicle.roadEdgeIds) || vehicle.roadEdgeIds.some((edgeId) => !nonEmpty(edgeId))
+        || !Array.isArray(vehicle.roadEdgeIds) || vehicle.roadEdgeIds.some((edgeId: string) => !nonEmpty(edgeId))
         || vehicle.currentRoadEdgeIndex > vehicle.roadEdgeIds.length
         || !Array.isArray(vehicle.onboard)) throw new Error('invalid transit vehicle state');
       for (const cohort of vehicle.onboard) {
@@ -78,14 +78,14 @@ export class TransitVehicleSystem {
           || !Number.isInteger(cohort.enqueuedTick) || cohort.enqueuedTick < 0
           || (cohort.paidFare !== undefined && (!Number.isFinite(cohort.paidFare) || cohort.paidFare < 0))
           || !Array.isArray(cohort.transferLegs)
-          || cohort.transferLegs.some((leg) => !leg || typeof leg !== 'object' || !nonEmpty(leg.lineId) || !nonEmpty(leg.directionKey) || !nonEmpty(leg.boardingStopId) || !nonEmpty(leg.alightingStopId))) throw new Error('invalid transit vehicle onboard cohort');
+          || cohort.transferLegs.some((leg: TransitTransferLeg) => !leg || typeof leg !== 'object' || !nonEmpty(leg.lineId) || !nonEmpty(leg.directionKey) || !nonEmpty(leg.boardingStopId) || !nonEmpty(leg.alightingStopId))) throw new Error('invalid transit vehicle onboard cohort');
         if (cohort.lineId !== vehicle.lineId) throw new Error(`onboard cohort ${cohort.id} does not belong to vehicle ${vehicle.id}`);
         if (cohortIds.has(cohort.id)) throw new Error(`duplicate transit passenger cohort: ${cohort.id}`);
         cohortIds.add(cohort.id);
       }
       const suffix = /(\d+)$/.exec(vehicle.id);
       if (suffix) maxVehicleSuffix = Math.max(maxVehicleSuffix, Number(suffix[1]));
-      const restored: MutableVehicle = { ...vehicle, onboard: vehicle.onboard.map((cohort) => ({ ...cohort, transferLegs: cohort.transferLegs.map((leg) => ({ ...leg })) })), roadEdgeIds: [...vehicle.roadEdgeIds] };
+      const restored: MutableVehicle = { ...vehicle, onboard: vehicle.onboard.map((cohort: TransitPassengerCohort) => ({ ...cohort, transferLegs: cohort.transferLegs.map((leg: TransitTransferLeg) => ({ ...leg })) })), roadEdgeIds: [...vehicle.roadEdgeIds] };
       vehicles.set(restored.id, restored);
     }
     if (state.nextVehicleId <= maxVehicleSuffix) throw new Error('transit vehicle id counter would reuse a live vehicle id');
