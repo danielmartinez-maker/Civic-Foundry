@@ -626,6 +626,22 @@ test('live transit toggles between ticks keep the dispatch ledger of the unfixed
   }, 're-enable before the next slot was due');
 });
 
+test('building a road over a zoned cell clears the zone so the save loads', () => {
+  // Minimised from the seeded command fuzzer (seed 1369396): paintZone then
+  // buildRoad over the same cell left zoning on a road cell, which save
+  // hydration rejects ("invalid restored zoning cell").
+  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 1_000_000, seed: 17 });
+  assert.equal(core.paintZone([{ x: 5, y: 3 }], 'residential').painted, 1);
+  assert.equal(core.buildRoad([{ x: 5, y: 3 }, { x: 6, y: 3 }], 'local').ok, true);
+  assert.equal(core.zoning.get(5, 3), undefined, 'the road replaces the zone on its cell');
+  const saved = serializeCurrent(core);
+  const restored = hydrateCurrent(structuredClone(saved));
+  assert.deepEqual(serializeCurrent(restored), saved, 'immediate round-trip');
+  core.step(30);
+  restored.step(30);
+  assert.deepEqual(serializeCurrent(restored), serializeCurrent(core), 'continuation after save/load');
+});
+
 test('save taken right after removing a line stop under a vehicle loads and continues identically', () => {
   // Minimised from the seeded command fuzzer (seed 1578854 on the pre-fix build):
   // removing a line stop between ticks used to strand vehicle stopIndex
