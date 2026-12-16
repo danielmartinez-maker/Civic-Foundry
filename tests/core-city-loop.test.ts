@@ -285,6 +285,8 @@ test('economy settles taxes and operating costs without making treasury negative
 });
 
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
+import { LegacySimulationCore } from '../src/simulation/core/LegacySimulationCore.ts';
+import { serializeCore } from '../src/save/save.ts';
 
 function buildManagedCore(withUtilities: boolean): SimulationCore {
   const core = new SimulationCore({ terrain: flatTerrain(20, 12), startingFunds: 150_000, seed: 17 });
@@ -299,6 +301,62 @@ function buildManagedCore(withUtilities: boolean): SimulationCore {
   }
   return core;
 }
+
+function buildDeficitCore<T extends SimulationCore | LegacySimulationCore>(CoreClass: new (options: ConstructorParameters<typeof SimulationCore>[0]) => T): T {
+  const core = new CoreClass({ terrain: flatTerrain(48, 12), startingFunds: 500_000, seed: 23 });
+  core.buildRoad(Array.from({ length: 44 }, (_, i) => ({ x: i + 2, y: 6 })), 'local');
+  const residentialCells = Array.from({ length: 40 }, (_, i) => ({ x: 3 + i, y: 5 }));
+  core.paintZone(residentialCells, 'residential');
+  assert.equal(core.placeUtility('water', 10, 7).ok, true);
+  const lots = core.lots.list().filter((lot) => lot.zone === 'residential');
+  assert.equal(lots.length, 40);
+  core.buildings.restore(lots.map((lot) => ({
+    id: `building:${lot.id}`, lotId: lot.id, x: lot.x, y: lot.y, zone: 'residential' as const,
+    definitionId: 'residential_cottage', status: 'occupied' as const,
+    constructionStartedTick: 0, completionTick: 0,
+  })));
+  return core;
+}
+
+test('live core water pass drains storage under deficit and writes the freshest snapshot ratios', () => {
+  const core = buildDeficitCore(SimulationCore);
+  core.step(50);
+  const pass = core.waterSupply.lastPass();
+  assert.ok(pass, 'water pass ran');
+  assert.ok(core.waterSupply.snapshot().facilities[0]!.storageUnits < 150, 'storage drained below capacity');
+  assert.equal(core.utilitySnapshot.water.served, pass.deliveredUnits);
+  assert.equal(core.utilitySnapshot.water.demand, 200);
+  assert.equal(core.utilitySnapshot.water.production, pass.productionUnits);
+  for (const building of core.buildings.occupied()) {
+    assert.equal(core.utilitySnapshot.perBuilding[building.id]?.water, pass.perBuilding[building.id]?.ratio);
+  }
+});
+
+test('legacy twin keeps legacy water ratios with the same seed and inputs', () => {
+  const legacy = buildDeficitCore(LegacySimulationCore);
+  legacy.step(50);
+  assert.equal(legacy.utilitySnapshot.water.demand, 200);
+  assert.equal(legacy.utilitySnapshot.water.serviceRatio, 150 / 200);
+});
+
+test('two live cores with the same seed and inputs stay deep-equal', () => {
+  const a = buildDeficitCore(SimulationCore);
+  const b = buildDeficitCore(SimulationCore);
+  a.step(500);
+  b.step(500);
+  assert.deepEqual(serializeCore(a), serializeCore(b));
+});
+
+test('waterSupplyFacilityAt returns the water view and null elsewhere', () => {
+  const core = buildManagedCore(true);
+  const waterFacility = core.utilities.listFacilities().find((facility) => facility.type === 'water');
+  assert.ok(waterFacility);
+  const view = core.waterSupplyFacilityAt(waterFacility.x, waterFacility.y);
+  assert.equal(view?.facilityId, waterFacility.id);
+  assert.equal(view?.storageUnits, 150);
+  assert.equal(core.waterSupplyFacilityAt(4, 7), null);
+  assert.equal(core.waterSupplyFacilityAt(0, 0), null);
+});
 
 test('SimulationCore city grows with managed services and stalls without them', () => {
   const managed = buildManagedCore(true);

@@ -73,6 +73,7 @@ import {
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
+import { WaterSupplySystem, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
 import {
   CivicInstitutionSystem,
   CIVIC_SHIFT_TICKS,
@@ -244,6 +245,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly redevelopmentSafeguards = new RedevelopmentSafeguards();
   /** 8.1: the city's residents as weighted household cohorts. */
   readonly households = new HouseholdRegistry();
+  /** 9.1: per-facility water storage and the conserved integer supply pass (live core only). */
+  readonly waterSupply: WaterSupplySystem;
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -318,6 +321,7 @@ export class SimulationCore extends LegacySimulationCore {
       this.queuedOutgoingEdge(vehicleId),
     );
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    this.waterSupply = new WaterSupplySystem(this.roads, this.utilities);
     this.civicInstitutions = new CivicInstitutionSystem(this.services);
     this.services.setOperationsModel(this.civicInstitutions);
     this.serviceDispatch.setTriage(true);
@@ -1153,6 +1157,44 @@ export class SimulationCore extends LegacySimulationCore {
   employmentRate(): number {
     const { employed, workforce } = this.employmentSnapshot;
     return workforce > 0 ? Math.min(1, employed / workforce) : 1;
+  }
+
+  /**
+   * 9.1: run the conserved integer water pass and write its totals into the
+   * water half of `utilitySnapshot`, keeping the legacy tick's power ratios.
+   * Runs after `legacy-v7-city` in the same tick, so end-of-tick readers see
+   * the pass values; consumers inside the legacy tick see the previous pass.
+   */
+  advanceWaterSupply(tick: number): void {
+    const occupied = this.buildings.occupied();
+    const pass = this.waterSupply.advance(tick, occupied);
+    const demand = occupied.reduce((sum, building) => sum + definitionForBuilding(building).waterDemand, 0);
+    const served = pass.deliveredUnits;
+    const perBuilding: Record<string, { power: number; water: number }> = {};
+    for (const building of occupied) {
+      perBuilding[building.id] = {
+        power: this.utilitySnapshot.perBuilding[building.id]?.power ?? 0,
+        water: pass.perBuilding[building.id]?.ratio ?? 0,
+      };
+    }
+    this.utilitySnapshot = {
+      power: this.utilitySnapshot.power,
+      water: {
+        production: pass.productionUnits,
+        demand,
+        served,
+        unserved: Math.max(0, demand - served),
+        serviceRatio: demand === 0 ? 1 : served / demand,
+      },
+      perBuilding,
+    };
+  }
+
+  /** 9.1: read-only water state for the facility at a cell, or null when none. */
+  waterSupplyFacilityAt(x: number, y: number): WaterFacilityPassRow | null {
+    const facility = this.utilities.listFacilities().find((candidate) => candidate.x === x && candidate.y === y);
+    if (!facility || facility.type !== "water") return null;
+    return this.waterSupply.facilityView(facility.id);
   }
 
   /** 8.1: households follow the residents the housing system has placed. */
