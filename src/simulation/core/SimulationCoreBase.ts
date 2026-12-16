@@ -12,7 +12,12 @@ import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
 import { DevelopmentFinanceBook, MortgageBook, PlanningPipeline, RedevelopmentSafeguards, type DisplacementCheck, PropertyMarkets, PropertyMarketSystem, RealEstateRegistry, residentialUnits, type BuildingUnits, type MarketBuildingInput } from "../development/PropertyMarketSystem.ts";
 import { REAL_ESTATE_RULES, TRAVEL_DEMAND_RULES, type OwnerKind } from "../../data/economy.ts";
 import { HOUSING_BAND_PROFILES } from "../housing/HousingEconomics.ts";
-import { HouseholdRegistry } from "../population/PopulationSystem.ts";
+import {
+  HouseholdRegistry,
+  materializePersons,
+  type MaterializedPersons,
+  type Person,
+} from "../population/PopulationSystem.ts";
 import type { DevelopmentPolicyPatch, DevelopmentPolicyState } from "../development/DevelopmentPolicySystem.ts";
 import type { HousingRelocationState } from "../housing/HousingRelocationSystem.ts";
 import { SiteAssemblySystem } from "../development/SiteAssemblySystem.ts";
@@ -231,6 +236,7 @@ const PARKING_DWELL_TICKS: Readonly<Record<TripPurpose, number>> =
     shopping: 120,
   });
 const PARKING_SWEEP_INTERVAL_TICKS = 100;
+const EMPTY_PERSON_LIST: readonly Person[] = Object.freeze([]);
 const PARKING_INVENTORY_INTERVAL_TICKS = 20;
 /** Cadence of the crash-responders-consistent kernel invariant. */
 const CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS = 10;
@@ -1422,6 +1428,60 @@ export class SimulationCore extends LegacySimulationCore {
   /** Phase 8: household-derived travel demand per home and citywide; cached until the registry changes. */
   travelDemandSnapshot(): TravelDemandSnapshot {
     return this.cachedTravelDemand().snapshot;
+  }
+
+  /**
+   * Personhood P1: the individual people materialized from the household cohorts and
+   * housing placements. Purely derived read-model state: `HouseholdRegistry` remains the
+   * only authority, this cache is never checkpointed or saved, and reading it changes
+   * nothing (see `materializePersons` for the rounding rule). Employment is omitted —
+   * the labor market exposes employed totals citywide and per firm, but no per-home
+   * building employment this derivation could read without inventing a matching.
+   */
+  personsSnapshot(): MaterializedPersons {
+    return this.cachedPersons().snapshot;
+  }
+
+  /** Personhood P1: the materialized people of one home building, in deterministic order. */
+  personsIn(buildingId: string): readonly Person[] {
+    return this.cachedPersons().byBuilding.get(buildingId) ?? EMPTY_PERSON_LIST;
+  }
+
+  /**
+   * Personhood P1 cache, keyed exactly like travel demand: the registry cohort revision
+   * plus the housing placements array identity. A restored registry bumps the revision
+   * and a restored placement set replaces the array, so save/load and checkpoint
+   * rollback — neither of which captures this cache — always recompute derived people
+   * from the restored cohorts, and repeated reads return the identical frozen snapshot.
+   * One recompute is one registry snapshot plus one materialization pass.
+   */
+  private personsCache: {
+    allocations: readonly unknown[];
+    revision: number;
+    snapshot: MaterializedPersons;
+    byBuilding: ReadonlyMap<string, readonly Person[]>;
+  } | null = null;
+
+  private cachedPersons(): {
+    snapshot: MaterializedPersons;
+    byBuilding: ReadonlyMap<string, readonly Person[]>;
+  } {
+    const allocations = this.housingRelocation.allocationsView();
+    const revision = this.households.revision();
+    const cache = this.personsCache;
+    if (cache && cache.allocations === allocations && cache.revision === revision) return cache;
+    const snapshot = materializePersons(this.households.snapshot(), allocations);
+    const grouped = new Map<string, Person[]>();
+    for (const person of snapshot.persons) {
+      const list = grouped.get(person.homeBuildingId) ?? [];
+      list.push(person);
+      grouped.set(person.homeBuildingId, list);
+    }
+    const byBuilding = new Map<string, readonly Person[]>(
+      [...grouped.entries()].map(([buildingId, list]) => [buildingId, Object.freeze(list)] as const),
+    );
+    this.personsCache = { allocations, revision, snapshot, byBuilding };
+    return this.personsCache;
   }
 
   /** The owner of a residential building's parcel, registered if it is not yet. */

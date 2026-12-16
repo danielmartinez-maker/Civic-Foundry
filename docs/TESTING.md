@@ -331,6 +331,17 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 `tests/save-v6.test.ts` pins the accepted pre-V20 limitation: a V6 load forms households at the legacy mix (demand exactly legacy at formation) while the uninterrupted run has drifted, so the two diverge only through household-type-dependent travel; from a current-version save, continuation is identical with no mirror.
 
 The exact decision-weight pins in `tests/transport2-network-store.test.ts` (3R.6 meter-rate tests) and the final-balance pins in `tests/economy-integration.test.ts` (7R.6 completion) were re-derived for this slice: life-cycle drift moves homes away from the legacy mix over hundreds of ticks, so weights and balances shift slightly; their direction, conservation and zero-sum assertions are unchanged. The 3R.7 seeded-crash pin moved with them (tick 2095 → 1035): measured on the same fixture, decision weight first differs at tick 100 (9.984 merged vs 10.000 on main) and the en-route vehicle count first differs at tick 500 (10 vs 11), so the fleet-seeded crash generation lands earlier; the test's assertions are unchanged.
+
+## Personhood P1 acceptance (derived persons)
+
+`tests/city-foundation.test.ts` covers the materialization and the live core:
+
+- `materializePersons` is deterministic under shuffled cohort/allocation order and across twin registries; person and household ids carry the cohort key with contiguous per-cohort ordinals, and age band and role agree with the household type's membership (`HOUSEHOLD_RULES.members`);
+- conservation: persons per building equal housed residents rounded, with the residual (`persons − housedResidents`) reported per building and citywide against the weighted cohort people — pinned on a fractional 10.4-resident building (10 persons, residual −0.4);
+- stability: changing or adding an unrelated building leaves another building's people byte-identical;
+- employment: omitted when no per-building counts are supplied (the live core's case); when supplied, only working-age people are marked, in deterministic order, and children and seniors carry no mark;
+- `validatePersonsAgainstHouseholds` passes genuine persons and rejects per-building drift beyond 1, duplicate person ids, a household id reused across cohorts, an age band the household type has none of, a role that does not follow the age band, and a person referencing an unknown cohort;
+- the live core: repeated `personsSnapshot()` reads return the identical cached object with zero registry-snapshot derivations and at most one recompute after the registry changes (counting wrapper on the public registry snapshot); materializing leaves `serializeCore` deep-equal and the registry revision unchanged; persons are identical after save/load and continue identically (Save V26, no new version); checkpoint rollback restores persons with the city while the cache itself is never captured; twin seeded cores materialize identical people; and the Inspector shows the read-only `People here:` line for a residential building. The `persons-match-households` invariant runs every 50 ticks on the live core, so every stepped fixture above also exercises it.
 ## Save V19 and 7R redevelopment acceptance
 
 `tests/economy-integration.test.ts` covers the sixth 7R slice:

@@ -514,6 +514,310 @@ export class HouseholdRegistry {
   }
 }
 
+// ---- Personhood P1: persons materialized from household cohorts (derived; no authority change).
+//
+// `HouseholdRegistry` stays the sole authority for residents. The persons below are a
+// read-model over its weighted cohorts plus the housing placements: materializing them
+// changes no registered state, persists nothing, and can be dropped without trace.
+
+/** Role of a person inside their household. Youth (18-24) are adult household members; `ageBand` keeps the finer distinction. */
+export type PersonRole = 'adult' | 'child' | 'senior';
+/**
+ * One materialized person of a household cohort. `id` is
+ * `person:<buildingId>:<band>:<tenure>:<type>:<index>` with a per-cohort ordinal, and
+ * `householdId` is `household:<buildingId>:<band>:<tenure>:<type>:<ordinal>`. Savings and
+ * debt stay household money and are never split per person. `employed` is present only when
+ * the caller supplies per-building employment (see `materializePersons`); the live core
+ * supplies none (the labor market exposes no per-home-building employment) and omits it.
+ */
+export type Person = Readonly<{
+  id: string;
+  householdId: string;
+  householdType: HouseholdType;
+  ageBand: AgeGroup;
+  role: PersonRole;
+  homeBuildingId: string;
+  band: HousingIncomeBand;
+  tenure: HousingTenure;
+  employed?: boolean;
+}>;
+
+/** Per-building rounding account: persons are `Math.round(housedResidents)` whenever the building has a placement. */
+export type MaterializedPersonBuilding = Readonly<{
+  buildingId: string;
+  housedResidents: number;
+  weightedPeople: number;
+  persons: number;
+  /** `persons - housedResidents`: the largest-remainder residual, reported rather than hidden. */
+  residual: number;
+}>;
+
+/** Everything materialized from one snapshot: the persons, the per-building residual account, and the citywide residual. */
+export type MaterializedPersons = Readonly<{
+  persons: readonly Person[];
+  buildings: readonly MaterializedPersonBuilding[];
+  totalPersons: number;
+  /** `totalPersons` minus every housed resident accounted for in `buildings`. */
+  roundingResidual: number;
+}>;
+
+export type MaterializePersonsOptions = Readonly<{
+  /**
+   * Employed residents per home building, when a caller can expose them read-only. The
+   * first that many working-age (youth/adult) people of each building, in deterministic
+   * person order, are marked `employed: true` and the rest `false`; children and seniors
+   * carry no mark. This is a display convention over derived people, never a labor
+   * matching outcome.
+   */
+  employedByBuildingId?: ReadonlyMap<string, number>;
+}>;
+
+const personRoleForAge = (ageBand: AgeGroup): PersonRole => (ageBand === 'child' ? 'child' : ageBand === 'senior' ? 'senior' : 'adult');
+const workingAge = (ageBand: AgeGroup): boolean => ageBand === 'youth' || ageBand === 'adult';
+/**
+ * Integer members of one age group in one materialized household. Fractional membership
+ * (single parents average 1.5 children) is spread by cumulative rounding, so their
+ * households alternate 2, 1, 2, 1... children and every household is whole.
+ */
+function membersInHousehold(type: HouseholdType, ageBand: AgeGroup, householdOrdinal: number): number {
+  const nominal = HOUSEHOLD_RULES.members[type][ageBand];
+  return Math.round((householdOrdinal + 1) * nominal) - Math.round(householdOrdinal * nominal);
+}
+
+/**
+ * Materializes the individual people of a household snapshot, deterministically and
+ * without touching authoritative state.
+ *
+ * Rounding (persons first, per building, so conservation holds by construction): a
+ * building's person target is its housed residents `Math.round`ed (half up), or its
+ * weighted cohort people rounded when it has no placement at all. Each cohort starts at
+ * the floor of its weighted people (`households × householdSize(type)`); the difference
+ * to the target is handed out one person at a time by largest fractional remainder,
+ * ties by sorted cohort key (and taken away, smallest remainder first, if a building's
+ * cohorts outweigh its placements). People of a cohort then fill households in
+ * `HOUSEHOLD_RULES` membership order (`AGE_GROUPS` order, fractional
+ * counts spread by cumulative rounding); rounding may leave a cohort's last household
+ * part-filled, which is the visible price of exact per-building conservation. Ids are
+ * per-cohort ordinals, so changing one building never renumbers another. The residual
+ * (`persons − housedResidents`, per building and citywide) is returned in the result.
+ * Input order never matters: cohorts, allocations and buildings are summed and emitted
+ * in sorted key order.
+ */
+export function materializePersons(snapshot: HouseholdSnapshot, allocations: readonly HouseholdAllocation[], options: MaterializePersonsOptions = {}): MaterializedPersons {
+  if (!snapshot || !Array.isArray(snapshot.cohorts)) throw new Error('invalid household snapshot for persons');
+  if (!Array.isArray(allocations)) throw new Error('invalid housing allocations for persons');
+  const employedByBuildingId = options.employedByBuildingId;
+  if (employedByBuildingId) {
+    for (const [buildingId, count] of employedByBuildingId) {
+      if (typeof buildingId !== 'string' || buildingId.length === 0) throw new Error('invalid person employment building');
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error(`invalid employed count for ${buildingId}`);
+    }
+  }
+  const housedByBuilding = new Map<string, number>();
+  const placedBuildings = new Set<string>();
+  for (const allocation of [...allocations].sort((a, b) => byKey(cohortKey(a), cohortKey(b)))) {
+    if (typeof allocation?.buildingId !== 'string' || allocation.buildingId.length === 0) throw new Error('invalid housing allocation building for persons');
+    if (!BANDS.includes(allocation.band)) throw new Error('invalid housing allocation band for persons');
+    if (!TENURES.includes(allocation.tenure)) throw new Error('invalid housing allocation tenure for persons');
+    if (typeof allocation.residents !== 'number' || !Number.isFinite(allocation.residents) || allocation.residents < 0) throw new Error(`invalid residents for ${allocation.buildingId}`);
+    placedBuildings.add(allocation.buildingId);
+    housedByBuilding.set(allocation.buildingId, (housedByBuilding.get(allocation.buildingId) ?? 0) + allocation.residents);
+  }
+  const cohorts = [...snapshot.cohorts].sort((a, b) => byKey(cohortKey(a), cohortKey(b)));
+  const cohortKeys = new Set<string>();
+  for (const cohort of cohorts) {
+    if (typeof cohort?.buildingId !== 'string' || cohort.buildingId.length === 0) throw new Error('invalid household building for persons');
+    if (!BANDS.includes(cohort.band)) throw new Error('invalid household band for persons');
+    if (!TENURES.includes(cohort.tenure)) throw new Error('invalid household tenure for persons');
+    if (!HOUSEHOLD_TYPES.includes(cohort.type)) throw new Error('invalid household type for persons');
+    if (typeof cohort.households !== 'number' || !Number.isFinite(cohort.households) || cohort.households <= 0) throw new Error('invalid household weight for persons');
+    const key = cohortKey(cohort);
+    if (cohortKeys.has(key)) throw new Error(`duplicate household cohort ${key}`);
+    cohortKeys.add(key);
+  }
+  const buildingIds = [...new Set([...housedByBuilding.keys(), ...cohorts.map((cohort) => cohort.buildingId)])].sort(byKey);
+  const persons: { -readonly [K in keyof Person]: Person[K] }[] = [];
+  const buildings: MaterializedPersonBuilding[] = [];
+  for (const buildingId of buildingIds) {
+    const housed = housedByBuilding.get(buildingId) ?? 0;
+    const placed = cohorts.filter((cohort) => cohort.buildingId === buildingId);
+    const exactPeople = placed.map((cohort) => cohort.households * householdSize(cohort.type));
+    const weightedPeople = exactPeople.reduce((sum, value) => sum + value, 0);
+    const target = placedBuildings.has(buildingId) ? Math.round(housed) : Math.round(weightedPeople);
+    const counts = exactPeople.map((value) => Math.floor(value));
+    let difference = target - counts.reduce((sum, value) => sum + value, 0);
+    if (placed.length > 0 && difference > 0) {
+      const order = placed.map((_, index) => index).sort((a, b) => (exactPeople[b]! - Math.floor(exactPeople[b]!)) - (exactPeople[a]! - Math.floor(exactPeople[a]!)) || byKey(cohortKey(placed[a]!), cohortKey(placed[b]!)));
+      let cursor = 0;
+      while (difference > 0) {
+        const slot = order[cursor % order.length]!;
+        counts[slot] = counts[slot]! + 1;
+        difference--;
+        cursor++;
+      }
+    } else if (placed.length > 0 && difference < 0) {
+      const order = placed.map((_, index) => index).sort((a, b) => (exactPeople[a]! - Math.floor(exactPeople[a]!)) - (exactPeople[b]! - Math.floor(exactPeople[b]!)) || byKey(cohortKey(placed[a]!), cohortKey(placed[b]!)));
+      let cursor = 0;
+      while (difference < 0) {
+        const index = order[cursor % order.length]!;
+        cursor++;
+        if (counts[index]! <= 0) {
+          if (counts.every((value) => value <= 0)) throw new Error(`cannot materialize ${target} persons for ${buildingId}`);
+          continue;
+        }
+        counts[index] = counts[index]! - 1;
+        difference++;
+      }
+    }
+    const buildingStart = persons.length;
+    for (const [cohortIndex, cohort] of placed.entries()) {
+      let remaining = counts[cohortIndex]!;
+      let personIndex = 0;
+      let householdOrdinal = 0;
+      while (remaining > 0) {
+        let generated = 0;
+        for (const ageBand of AGE_GROUPS) {
+          const members = membersInHousehold(cohort.type, ageBand, householdOrdinal);
+          for (let member = 0; member < members && remaining > 0; member++) {
+            const cohortPart = `${cohort.buildingId}:${cohort.band}:${cohort.tenure}:${cohort.type}`;
+            persons.push({
+              id: `person:${cohortPart}:${personIndex}`,
+              householdId: `household:${cohortPart}:${householdOrdinal}`,
+              householdType: cohort.type,
+              ageBand,
+              role: personRoleForAge(ageBand),
+              homeBuildingId: cohort.buildingId,
+              band: cohort.band,
+              tenure: cohort.tenure,
+            });
+            personIndex++;
+            remaining--;
+            generated++;
+          }
+          if (remaining === 0) break;
+        }
+        if (generated === 0) throw new Error(`household type ${cohort.type} has no members to materialize`);
+        householdOrdinal++;
+      }
+    }
+    const employedCount = employedByBuildingId?.get(buildingId);
+    if (employedCount !== undefined) {
+      let remainingEmployed = employedCount;
+      for (let index = buildingStart; index < persons.length; index++) {
+        const person = persons[index]!;
+        if (!workingAge(person.ageBand)) continue;
+        const employed = remainingEmployed > 0;
+        if (employed) remainingEmployed--;
+        person.employed = employed;
+      }
+    }
+    const count = persons.length - buildingStart;
+    buildings.push(Object.freeze({ buildingId, housedResidents: housed, weightedPeople, persons: count, residual: count - housed }));
+  }
+  const frozenPersons = persons.map((person) => Object.freeze(person));
+  const totalHoused = buildings.reduce((sum, row) => sum + row.housedResidents, 0);
+  return Object.freeze({
+    persons: Object.freeze(frozenPersons),
+    buildings: Object.freeze(buildings),
+    totalPersons: frozenPersons.length,
+    roundingResidual: frozenPersons.length - totalHoused,
+  });
+}
+
+/** Inputs to the pure persons–households check behind the `persons-match-households` invariant. */
+export type PersonsHouseholdsConsistencyInput = Readonly<{
+  allocations: readonly HouseholdAllocation[];
+  cohorts: readonly HouseholdCohort[];
+  persons: readonly Person[];
+}>;
+
+/**
+ * Pure validator for materialized persons, modelled on `validateHouseholdsAgainstHousing`:
+ * every person must reference a real cohort, carry the cohort's id prefix with a contiguous
+ * per-cohort ordinal and a household id used by that cohort alone, belong to an age band
+ * the household type actually has (with the matching role), and each building's persons
+ * must equal its housed residents within 1.
+ */
+export function validatePersonsAgainstHouseholds(input: PersonsHouseholdsConsistencyInput): void {
+  if (!input || !Array.isArray(input.allocations) || !Array.isArray(input.cohorts) || !Array.isArray(input.persons)) throw new Error('invalid persons consistency input');
+  const allocationKeys = new Set<string>();
+  const housedByBuilding = new Map<string, number>();
+  for (const allocation of [...input.allocations].sort((a, b) => byKey(cohortKey(a), cohortKey(b)))) {
+    if (typeof allocation?.buildingId !== 'string' || allocation.buildingId.length === 0) throw new Error('invalid housing allocation building');
+    if (!BANDS.includes(allocation.band)) throw new Error('invalid housing allocation band');
+    if (!TENURES.includes(allocation.tenure)) throw new Error('invalid housing allocation tenure');
+    if (typeof allocation.residents !== 'number' || !Number.isFinite(allocation.residents) || allocation.residents < 0) throw new Error(`invalid residents for ${allocation.buildingId}`);
+    const key = cohortKey(allocation);
+    if (allocationKeys.has(key)) throw new Error(`duplicate housing allocation: ${key}`);
+    allocationKeys.add(key);
+    housedByBuilding.set(allocation.buildingId, (housedByBuilding.get(allocation.buildingId) ?? 0) + allocation.residents);
+  }
+  const cohortKeys = new Set<string>();
+  for (const cohort of input.cohorts) {
+    if (typeof cohort?.buildingId !== 'string' || cohort.buildingId.length === 0) throw new Error('invalid household building');
+    if (!BANDS.includes(cohort.band)) throw new Error('invalid household band');
+    if (!TENURES.includes(cohort.tenure)) throw new Error('invalid household tenure');
+    if (!HOUSEHOLD_TYPES.includes(cohort.type)) throw new Error('invalid household type');
+    if (typeof cohort.households !== 'number' || !Number.isFinite(cohort.households) || cohort.households <= 0) throw new Error('invalid household weight');
+    const key = cohortKey(cohort);
+    if (cohortKeys.has(key)) throw new Error(`duplicate household cohort ${key}`);
+    cohortKeys.add(key);
+  }
+  const ordinal = (value: string, label: string): number => {
+    if (!/^(0|[1-9][0-9]*)$/.test(value)) throw new Error(`invalid ${label} ordinal ${value}`);
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed)) throw new Error(`invalid ${label} ordinal ${value}`);
+    return parsed;
+  };
+  const personIds = new Set<string>();
+  const householdCohort = new Map<string, string>();
+  const indexesByCohort = new Map<string, number[]>();
+  const personsByBuilding = new Map<string, number>();
+  for (const person of input.persons) {
+    if (typeof person?.id !== 'string' || person.id.length === 0) throw new Error('invalid person id');
+    if (personIds.has(person.id)) throw new Error(`duplicate person id ${person.id}`);
+    personIds.add(person.id);
+    if (typeof person.homeBuildingId !== 'string' || person.homeBuildingId.length === 0) throw new Error('invalid person home building');
+    if (!BANDS.includes(person.band)) throw new Error('invalid person band');
+    if (!TENURES.includes(person.tenure)) throw new Error('invalid person tenure');
+    if (!HOUSEHOLD_TYPES.includes(person.householdType)) throw new Error('invalid person household type');
+    const key = cohortKey({ buildingId: person.homeBuildingId, band: person.band, tenure: person.tenure, type: person.householdType });
+    if (!cohortKeys.has(key)) throw new Error(`person ${person.id} references unknown household cohort ${key}`);
+    const cohortPart = `${person.homeBuildingId}:${person.band}:${person.tenure}:${person.householdType}`;
+    const idPrefix = `person:${cohortPart}:`;
+    if (!person.id.startsWith(idPrefix)) throw new Error(`person ${person.id} does not carry its cohort key`);
+    const index = ordinal(person.id.slice(idPrefix.length), 'person');
+    indexesByCohort.set(key, [...(indexesByCohort.get(key) ?? []), index]);
+    if (typeof person.householdId !== 'string' || !person.householdId.startsWith(`household:${cohortPart}:`)) throw new Error(`person ${person.id} has an invalid household id ${person.householdId}`);
+    ordinal(person.householdId.slice(`household:${cohortPart}:`.length), 'household');
+    const existingCohort = householdCohort.get(person.householdId);
+    if (existingCohort !== undefined && existingCohort !== key) throw new Error(`household id ${person.householdId} is reused across cohorts ${existingCohort} and ${key}`);
+    householdCohort.set(person.householdId, key);
+    if (!AGE_GROUPS.includes(person.ageBand)) throw new Error(`person ${person.id} has an invalid age band`);
+    const householdType: HouseholdType = person.householdType;
+    const ageBand: AgeGroup = person.ageBand;
+    if (HOUSEHOLD_RULES.members[householdType][ageBand] <= 0) throw new Error(`person ${person.id} age band ${ageBand} is not a member age of ${householdType} households`);
+    if (person.role !== personRoleForAge(ageBand)) throw new Error(`person ${person.id} role ${person.role} does not follow age band ${ageBand}`);
+    if ('employed' in person) {
+      if (typeof person.employed !== 'boolean') throw new Error(`person ${person.id} has an invalid employed mark`);
+      if (!workingAge(person.ageBand)) throw new Error(`person ${person.id} carries an employed mark outside working age`);
+    }
+    personsByBuilding.set(person.homeBuildingId, (personsByBuilding.get(person.homeBuildingId) ?? 0) + 1);
+  }
+  for (const [key, indexes] of [...indexesByCohort.entries()].sort(([a], [b]) => byKey(a, b))) {
+    const sorted = [...indexes].sort((a, b) => a - b);
+    for (const [position, index] of sorted.entries()) {
+      if (index !== position) throw new Error(`person indexes for cohort ${key} are not contiguous from zero`);
+    }
+  }
+  const buildingIds = [...new Set([...housedByBuilding.keys(), ...personsByBuilding.keys()])].sort(byKey);
+  for (const buildingId of buildingIds) {
+    const housed = housedByBuilding.get(buildingId) ?? 0;
+    const count = personsByBuilding.get(buildingId) ?? 0;
+    if (Math.abs(count - housed) > 1 + 1e-9) throw new Error(`persons in ${buildingId} hold ${count} people but housing placed ${housed} residents (outside 1)`);
+  }
+}
+
 /** Inputs to the pure household–housing consistency check behind the `households-match-housing` invariant. */
 export type HouseholdsHousingConsistencyInput = Readonly<{
   allocations: readonly HouseholdAllocation[];

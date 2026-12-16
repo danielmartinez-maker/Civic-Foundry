@@ -94,6 +94,8 @@
 
 **Household cohort** — a weight of identical households sharing a home building, income band, tenure and household type. Its people are derived from the type's membership by age group.
 
+**Person** — Personhood P1's derived read-model individual materialized from one household cohort: a stable `person:<building>:<band>:<tenure>:<type>:<index>` id, its `household:<cohort>:<ordinal>` household, an age band (child, youth, adult or senior) and a household role (child, adult or senior). Persons are never persisted and own no state — the household registry stays the authority — and each building's persons equal its housed residents rounded, with the rounding residual reported.
+
 **Save V19** — Save V18 plus `redevelopmentSafeguards`, the 7R displacement checks, relocation aid and buyouts.
 
 **Save V18** — Save V17 plus `planning`, the 7R planning applications, permits and approvals.

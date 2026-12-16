@@ -26,7 +26,7 @@ import { CadastralGraph } from '../../world/cadastre/CadastralGraph.ts';
 import { CadastralMutationSystem } from '../../world/cadastre/CadastralMutationSystem.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../../world/cadastre/Geometry.ts';
 import type { Lot } from '../../world/lots/LotSystem.ts';
-import { validateHouseholdsAgainstHousing } from '../population/PopulationSystem.ts';
+import { validateHouseholdsAgainstHousing, validatePersonsAgainstHouseholds } from '../population/PopulationSystem.ts';
 
 export { withSimulationCoreHydrationOverride } from './SimulationCoreBase.ts';
 export type { SimulationCoreOptions } from './SimulationCoreBase.ts';
@@ -192,6 +192,11 @@ export class SimulationCore extends SimulationCoreBase {
       check: () => this.assertHouseholds(),
     });
     this.kernel.invariants.register({
+      id: 'persons-match-households',
+      cadence: { every: HOUSEHOLD_RULES.cadenceTicks },
+      check: () => this.assertPersons(),
+    });
+    this.kernel.invariants.register({
       id: 'urban-fabric-live-references',
       cadence: { every: URBAN_FABRIC_LIFECYCLE_CADENCE },
       check: () => this.assertUrbanFabricReferences(),
@@ -206,6 +211,15 @@ export class SimulationCore extends SimulationCoreBase {
       cohorts: this.households.snapshot().cohorts,
       population: this.population.population,
       unplacedResidents: housing.unplaced.reduce((sum, item) => sum + item.residents, 0),
+    });
+  }
+
+  /** Personhood P1 acceptance: the derived people match their cohorts and conserve housed residents per building. */
+  private assertPersons(): void {
+    validatePersonsAgainstHouseholds({
+      allocations: this.housingRelocation.snapshotState().allocations,
+      cohorts: this.households.snapshot().cohorts,
+      persons: this.personsSnapshot().persons,
     });
   }
 

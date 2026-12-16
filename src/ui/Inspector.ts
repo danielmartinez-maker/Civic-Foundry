@@ -1,6 +1,6 @@
 import { ARCHETYPES, DEVELOPMENT_FINANCE_RULES, OCCUPATION_LABELS, OWNER_KIND_LABELS, UNIT_STATES, UNIT_STATE_LABELS } from '../data/economy.ts';
 import { HOUSEHOLD_TYPE_LABELS, householdSize } from '../simulation/population/PopulationSystem.ts';
-import type { HouseholdType } from '../data/economy.ts';
+import { AGE_GROUPS, type HouseholdType } from '../data/economy.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { CurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
 import { ROAD_DEFINITIONS } from '../data/roads.ts';
@@ -368,6 +368,17 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         const mix = [...byType.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([type, count]) => `${count.toFixed(1)} ${HOUSEHOLD_TYPE_LABELS[type]}`).join(' · ');
         const savings = households.reduce((sum, cohort) => sum + cohort.households * cohort.savings, 0) / total / 100;
         housingLines.push(`Households: ${total.toFixed(1)} · ${people.toFixed(1)} people · ${mix}`, `Household savings: $${Math.round(savings).toLocaleString()} on average`);
+      }
+      const peopleHere = core.personsIn(building.id);
+      if (peopleHere.length > 0) {
+        const byAgeBand = new Map<string, number>();
+        for (const person of peopleHere) byAgeBand.set(person.ageBand, (byAgeBand.get(person.ageBand) ?? 0) + 1);
+        const ageMix = AGE_GROUPS.filter((ageBand) => byAgeBand.has(ageBand)).map((ageBand) => `${byAgeBand.get(ageBand)} ${ageBand}`).join(' · ');
+        const shown = peopleHere.slice(0, 3).map((person) => `${person.id} (${person.ageBand})`).join(' · ');
+        housingLines.push(
+          `People here: ${peopleHere.length} · ${ageMix}`,
+          `People here ids: ${shown}${peopleHere.length > 3 ? ' · …' : ''}`,
+        );
       }
       const stock = core.residentialUnitStock().find((item) => item.buildingId === building.id);
       if (stock)
