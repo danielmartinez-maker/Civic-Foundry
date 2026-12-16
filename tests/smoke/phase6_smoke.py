@@ -60,6 +60,10 @@ def main() -> None:
 
         # UX-06: Tool guidance must work on pointer hover and keyboard focus.
         tool = page.locator('[data-testid="tool-road-local"]')
+        # Assistive descriptions must not alter the original visible control labels.
+        assert tool.inner_text().strip() == "R"
+        assert page.locator('[data-testid="tab-city"]').inner_text().strip() == "City"
+        assert page.locator('[data-testid="speed-0"]').inner_text().strip() == ""
         assert tool.get_attribute("aria-describedby") == "tool-help-road-local"
         assert "Drag across the map" in tool.get_attribute("data-tooltip")
         assert "Drag across the map" in page.locator("#tool-help-road-local").text_content()
