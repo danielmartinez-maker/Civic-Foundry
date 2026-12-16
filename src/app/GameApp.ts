@@ -1,4 +1,4 @@
-import { SimulationCore } from '../simulation/core/SimulationCore.ts';
+import { SimulationCore, type ServiceRenewalQuote } from '../simulation/core/SimulationCore.ts';
 import type { CellCoord, SpeedMode, ZoneType } from '../simulation/core/types.ts';
 import { hydrateCore, serializeCore } from '../save/save.ts';
 import { GpuWorldRenderer, type CellSelection } from '../rendering/gpu/GpuWorldRenderer.ts';
@@ -598,10 +598,68 @@ export class GameApp {
       this.inspector.textContent = 'Pick Inspect (I), then click a cell.';
       return;
     }
-    this.renderInspection(inspectCell(this.core, this.selected.x, this.selected.y));
+    const inspection = inspectCell(this.core, this.selected.x, this.selected.y);
+    this.renderInspection(inspection);
+    if (inspection.renewals?.length) this.bindFacilityRenewals(inspection.renewals);
     this.bindRoadMaintenance();
     this.bindSignalTimingEditor();
     this.bindCurbRegulationEditor();
+  }
+
+  private bindFacilityRenewals(quotes: readonly ServiceRenewalQuote[]): void {
+    const core = this.core;
+    const section = document.createElement('section');
+    section.className = 'facility-renewal-editor';
+    const title = document.createElement('h4');
+    title.id = 'facility-renewal-heading';
+    title.tabIndex = -1;
+    title.textContent = 'Capital renewal';
+    section.setAttribute('aria-labelledby', title.id);
+    section.append(title);
+    const money = (cost: number): string => cost.toLocaleString('en-US', {
+      style: 'currency', currency: 'USD',
+      minimumFractionDigits: Number.isInteger(cost) ? 0 : 2,
+    });
+    for (const quote of quotes) {
+      const building = quote.asset === 'building';
+      const action = building ? 'Overhaul building' : 'Replace fleet';
+      const description = document.createElement('p');
+      description.id = `service-renewal-${quote.asset}-detail`;
+      if (!quote.eligible) {
+        description.textContent = `${action}: available at ${quote.threshold}% condition or below.`;
+        section.append(description);
+        continue;
+      }
+      const {before, after} = quote;
+      const effect = building
+        ? `Effective capacity ${before.effectiveCapacity.toFixed(1)} → ${after.effectiveCapacity.toFixed(1)}.`
+        : `Crewed vehicles ${before.vehiclesInService} → ${after.vehiclesInService}.`;
+      const recovery = before.recoveryTicks !== after.recoveryTicks
+        ? ` Future restocking: ${before.recoveryTicks} → ${after.recoveryTicks} ticks.` : '';
+      description.textContent = `${effect}${recovery}${quote.affordable ? '' : ' Insufficient funds.'}`;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'plate-btn';
+      button.dataset.testid = `service-renewal-${quote.asset}`;
+      button.setAttribute('aria-describedby', description.id);
+      button.textContent = `${action} for ${money(quote.cost)}`;
+      button.disabled = !quote.affordable;
+      button.addEventListener('click', () => {
+        if (core !== this.core) return;
+        const result = core.renewServiceFacilityAsset(quote);
+        const message = result.ok
+          ? `${building ? 'Building overhauled' : 'Fleet replaced'} for ${money(result.cost)}.`
+          : result.reason === 'quote changed'
+            ? 'Renewal quote changed. Review the updated terms.'
+            : `Renewal unavailable: ${result.reason}.`;
+        this.flash(message, result.ok ? 'ok' : 'error');
+        this.renderInspector();
+        const replacement = this.inspector.querySelector<HTMLButtonElement>(`[data-testid="service-renewal-${quote.asset}"]`);
+        (replacement && !replacement.disabled ? replacement : this.inspector.querySelector<HTMLElement>('#facility-renewal-heading'))?.focus();
+      });
+      section.append(description, button);
+    }
+    this.inspector.append(section);
   }
 
   /** The button commits only the amount shown in the inspector. */

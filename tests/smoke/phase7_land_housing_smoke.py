@@ -24,6 +24,57 @@ def route_asset(route, request):
     route.fulfill(status=200, body=path.read_bytes(), headers={"Content-Type": content_type})
 
 
+def assert_construction_calendar(page) -> None:
+    page.set_viewport_size({"width": 1024, "height": 650})
+    page.evaluate("""
+    async () => {
+      const { SimulationCore } = await import('http://civic.test/src/simulation/core/SimulationCore.js');
+      const { TerrainGrid } = await import('http://civic.test/src/world/terrain/TerrainGrid.js');
+      const width = 68, height = 30;
+      const cells = Array.from({length:width*height}, () => ({elevation:0.5,water:false,buildable:true,biome:'grass'}));
+      const core = new SimulationCore({terrain:new TerrainGrid(width,height,cells), startingFunds:8000000, seed:77});
+      core.setDevelopmentPolicy({densityBonus:1,permittingCostReduction:0.5});
+      core.buildRoad(Array.from({length:width}, (_,x) => ({x,y:12})), 'arterial');
+      for (const x of [4,10,16,22,28,34,40,46,52,58,64]) {
+        core.placeUtility(x % 4 === 0 ? 'water' : 'power',x,13);
+        core.placeUtility('landfill',x+1,13);
+      }
+      for (let x=3;x<width-3;x+=1) core.paintZone([{x,y:11}],x%4!==1?'residential':x%8===1?'industrial':'commercial');
+      const before = core.developerMarket.snapshotState();
+      core.developerMarket.restoreState({
+        commitments: before.commitments,
+        developers: before.developers.map(item => ({...item,availableCapital:20000000,maxConcurrentProjects:30,hurdleRate:0.01})),
+      });
+      core.step(50);
+      core.clock.setSpeed(0);
+      window.__civicApp.core = core;
+    }
+    """)
+    if not page.get_by_test_id("real-estate-finance-panel").is_visible():
+        page.get_by_test_id("tab-housing").click()
+    calendar = page.get_by_test_id("construction-calendar")
+    target = calendar.get_by_test_id("construction-calendar-project").filter(has_text="(62, 11)")
+    expect(target).to_contain_text("Occupancy ETA tick 139")
+    expect(target).to_contain_text("Lender schedule tick 122")
+    expect(target).to_contain_text("Equity release tick 239")
+    expect(target).to_contain_text("19 crew-delay ticks")
+    assert calendar.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+
+    page.evaluate("window.__civicApp.core.step(88)")
+    assert page.evaluate("window.__civicApp.core.buildings.getAt(62, 11).status") == "construction"
+    expect(target).to_contain_text("Occupancy ETA tick 139")
+    page.get_by_test_id("save").click()
+    page.get_by_test_id("load").click()
+    assert page.evaluate("window.__civicApp.core.clock.tick") == 138
+    expect(target).to_contain_text("Occupancy ETA tick 139")
+    page.evaluate("window.__civicApp.core.step(1)")
+    assert page.evaluate("window.__civicApp.core.buildings.getAt(62, 11).status") == "occupied"
+    # The drawer refreshes on a ten-tick display bucket; the simulation
+    # transition above happens on the exact earlier tick.
+    page.evaluate("window.__civicApp.core.step(1)")
+    expect(target).to_contain_text("Construction finished tick 139")
+
+
 def main() -> None:
     if not (DIST / "src/main.js").is_file():
         raise RuntimeError("dist build missing; run npm run build first")
@@ -223,6 +274,8 @@ def main() -> None:
         page.locator('[data-testid="traffic-overlay"]').select_option("congestion")
         assert page.locator('[data-testid="land-housing-overlay"]').input_value() == "none"
         assert "Congestion" in page.locator('#overlay-legend').inner_text()
+
+        assert_construction_calendar(page)
 
         browser.close()
 

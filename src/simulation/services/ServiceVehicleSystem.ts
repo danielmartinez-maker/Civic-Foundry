@@ -3,7 +3,10 @@ import {
   type ServiceDepartment,
   type ServiceVehicleType,
 } from "../../data/services.ts";
-import type { ServiceFacilitySystem } from "./ServiceFacilitySystem.ts";
+import type {
+  ServiceFacility,
+  ServiceFacilitySystem,
+} from "./ServiceFacilitySystem.ts";
 import type {
   RouteResult,
   PathfindingSystem,
@@ -92,43 +95,65 @@ export class ServiceVehicleSystem {
   syncFleet(facilities: ServiceFacilitySystem): void {
     const valid = new Set<string>();
     for (const facility of facilities.listFacilities()) {
-      const definition = SERVICE_DEFINITIONS[facility.type];
-      if (!definition.vehicleType) continue;
-      const active = facilities.activeVehicleCount(facility.id);
-      for (let i = 1; i <= definition.baseVehicleCount; i++) {
-        const id = `service-vehicle:${facility.id}:${i}`;
-        valid.add(id);
-        const existing = this.vehicles.get(id);
-        const shouldBeAvailable = i <= active;
-        if (!existing) {
-          this.vehicles.set(id, {
-            id,
-            facilityId: facility.id,
-            department: facility.department,
-            vehicleType: definition.vehicleType,
-            currentJobId: null,
-            edgeIds: [],
-            returnEdgeIds: [],
-            currentEdgeIndex: 0,
-            edgeProgressTicks: 0,
-            currentSpeed: 0,
-            state: shouldBeAvailable ? "idle" : "unavailable",
-            accumulatedDelayTicks: 0,
-            currentNodeId: null,
-            destinationNodeId: null,
-            homeNodeId: null,
-            serviceRemainingTicks: 0,
-          });
-        } else if (
-          existing.currentJobId === null &&
-          existing.state !== "recovering"
-        ) {
-          existing.state = shouldBeAvailable ? "idle" : "unavailable";
-        }
-      }
+      if (!SERVICE_DEFINITIONS[facility.type].vehicleType) continue;
+      this.syncFacility(
+        facility,
+        facilities.activeVehicleCount(facility.id),
+        valid,
+      );
     }
     for (const id of [...this.vehicles.keys()])
       if (!valid.has(id)) this.vehicles.delete(id);
+  }
+
+  /** Reconcile only this facility's slots. Busy and recovering units retain their identity and progress. */
+  syncFacilityAvailability(
+    facilityId: string,
+    facilities: ServiceFacilitySystem,
+  ): void {
+    const facility = facilities.getFacility(facilityId);
+    if (facility)
+      this.syncFacility(facility, facilities.activeVehicleCount(facilityId));
+  }
+
+  private syncFacility(
+    facility: ServiceFacility,
+    active: number,
+    valid?: Set<string>,
+  ): void {
+    const definition = SERVICE_DEFINITIONS[facility.type];
+    if (!definition.vehicleType) return;
+    for (let i = 1; i <= definition.baseVehicleCount; i++) {
+      const id = `service-vehicle:${facility.id}:${i}`;
+      valid?.add(id);
+      const existing = this.vehicles.get(id);
+      const shouldBeAvailable = i <= active;
+      if (!existing) {
+        this.vehicles.set(id, {
+          id,
+          facilityId: facility.id,
+          department: facility.department,
+          vehicleType: definition.vehicleType,
+          currentJobId: null,
+          edgeIds: [],
+          returnEdgeIds: [],
+          currentEdgeIndex: 0,
+          edgeProgressTicks: 0,
+          currentSpeed: 0,
+          state: shouldBeAvailable ? "idle" : "unavailable",
+          accumulatedDelayTicks: 0,
+          currentNodeId: null,
+          destinationNodeId: null,
+          homeNodeId: null,
+          serviceRemainingTicks: 0,
+        });
+      } else if (
+        existing.currentJobId === null &&
+        existing.state !== "recovering"
+      ) {
+        existing.state = shouldBeAvailable ? "idle" : "unavailable";
+      }
+    }
   }
 
   listVehicles(): ServiceVehicle[] {

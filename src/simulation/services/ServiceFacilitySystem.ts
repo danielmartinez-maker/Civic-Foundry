@@ -6,6 +6,7 @@ import {
   SERVICE_DEFINITIONS,
   type ServiceDepartment,
   type ServiceFacilityType,
+  type ServiceVehicleType,
 } from '../../data/services.ts';
 
 export type ServiceFacility = Readonly<{
@@ -192,6 +193,26 @@ export type FacilityOperationsRecord = Readonly<{
   fleetCondition: number;
 }>;
 
+export type ServiceRenewalAsset = "building" | "fleet";
+
+type ServiceRenewalImpact = Readonly<{
+  effectiveCapacity: number;
+  vehiclesInService: number;
+  recoveryTicks: number;
+}>;
+
+/** Current condition, signed-off price and projected operating effects; no persisted quote state. */
+export type ServiceRenewalAssessment = Readonly<{
+  facilityId: string;
+  asset: ServiceRenewalAsset;
+  condition: number;
+  threshold: number;
+  eligible: boolean;
+  cost: number;
+  before: ServiceRenewalImpact;
+  after: ServiceRenewalImpact;
+}>;
+
 /** Patients occupying staffed beds until their release tick (4R.2). */
 export type HealthcareStay = Readonly<{ facilityId: string; patients: number; releaseTick: number }>;
 /** Patients waiting at intake for a free staffed bed, in arrival order. */
@@ -315,6 +336,23 @@ const CONDITION_DECAY_PER_SHIFT = 0.6;
 const FLEET_DECAY_PER_SHIFT = 0.8;
 const MAINTENANCE_PER_SHIFT_AT_FULL_FUNDING = 0.75;
 const FLEET_OUT_OF_SERVICE_CONDITION = 40;
+const BUILDING_OVERHAUL_THRESHOLD = 80;
+const FLEET_REPLACEMENT_THRESHOLD = 70;
+/** One-time purchase price per existing fleet slot, in whole city dollars. */
+const FLEET_UNIT_REPLACEMENT_COST: Readonly<Record<ServiceVehicleType, number>> = Object.freeze({
+  fire_engine: 5_000,
+  patrol_car: 3_000,
+  ambulance: 5_500,
+  garbage_truck: 4_200,
+});
+
+/** Round the single quote to cents, without introducing a second municipal ledger. */
+function buildingOverhaulCost(constructionCost: number, condition: number): number {
+  // Restoring a fully worn shell costs half as much as a new building.
+  // Multiplying by the missing percentage (and by 100 cents per dollar) cancels the percent divisor.
+  return Math.round(constructionCost * 0.5 * (100 - condition)) / 100;
+}
+
 /** Schools: a classroom is designed for 24 pupils and can be crowded up to 32. */
 export const DESIGN_CLASS_SIZE = 24;
 export const MAX_CLASS_SIZE = 32;
@@ -489,9 +527,45 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
     return computed;
   }
 
-  private computeView(facility: ServiceFacility): FacilityOperationsView {
+  /** Pure capital-maintenance assessment for a live facility and an actual asset. */
+  assessRenewal(facilityId: string, asset: ServiceRenewalAsset): ServiceRenewalAssessment | null {
+    const facility = this.facilities.getFacility(facilityId);
+    if (!facility || (asset !== "building" && asset !== "fleet")) return null;
     const definition = SERVICE_DEFINITIONS[facility.type];
-    const record = this.records.get(facility.id) ?? openingRecord(facility);
+    if (asset === "fleet" && !definition.vehicleType) return null;
+    const current = this.records.get(facilityId) ?? openingRecord(facility);
+    const condition = asset === "building" ? current.condition : current.fleetCondition;
+    const threshold = asset === "building" ? BUILDING_OVERHAUL_THRESHOLD : FLEET_REPLACEMENT_THRESHOLD;
+    const eligible = condition <= threshold;
+    const restored = asset === "building" ? {...current, condition: 100} : {...current, fleetCondition: 100};
+    const impact = (record: FacilityOperationsRecord): ServiceRenewalImpact => {
+      const view = this.computeView(facility, record);
+      return Object.freeze({
+        effectiveCapacity: view.effectiveCapacity,
+        vehiclesInService: view.vehiclesInService,
+        recoveryTicks: this.recoveryTicksForView(facility, view),
+      });
+    };
+    const before = impact(current);
+    const cost = eligible
+      ? asset === "fleet" && definition.vehicleType
+        ? definition.baseVehicleCount * FLEET_UNIT_REPLACEMENT_COST[definition.vehicleType]
+        : buildingOverhaulCost(definition.constructionCost, condition)
+      : 0;
+    return Object.freeze({facilityId, asset, condition, threshold, eligible, cost, before, after: eligible ? impact(restored) : before});
+  }
+
+  /** Apply an authorized purchase without resetting staffing, queues or the wear cadence. */
+  renewAsset(facilityId: string, asset: ServiceRenewalAsset): void {
+    const assessment = this.assessRenewal(facilityId, asset);
+    const record = this.records.get(facilityId);
+    if (!assessment?.eligible || !record) throw new Error("facility asset is not eligible for renewal");
+    this.records.set(facilityId, Object.freeze(asset === "building" ? {...record, condition: 100} : {...record, fleetCondition: 100}));
+    this.invalidate();
+  }
+
+  private computeView(facility: ServiceFacility, record = this.records.get(facility.id) ?? openingRecord(facility)): FacilityOperationsView {
+    const definition = SERVICE_DEFINITIONS[facility.type];
     const staffingRatio = definition.staffingRequired > 0 ? clamp(record.staff / definition.staffingRequired, 0, MAX_STAFF_RATIO) : 1;
     const conditionFactor = 0.5 + 0.5 * (record.condition / 100);
     const effectiveness = round3(staffingRatio * conditionFactor);
@@ -594,9 +668,12 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
 
   /** 4R.4 resource recovery: restock, clean and refuel at base before the unit is available again. */
   recoveryTicks(facility: ServiceFacility): number {
+    return this.recoveryTicksForView(facility, this.view(facility));
+  }
+
+  private recoveryTicksForView(facility: ServiceFacility, view: FacilityOperationsView): number {
     const definition = SERVICE_DEFINITIONS[facility.type];
     if (facility.department === "garbage") return 0;
-    const view = this.view(facility);
     const crew = clamp(view.effectiveness, 0.5, MAX_STAFF_RATIO);
     const fleet = 0.5 + 0.5 * (view.fleetCondition / 100);
     return Math.round(definition.dispatchTurnaroundTicks / crew / fleet);
