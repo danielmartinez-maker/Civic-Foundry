@@ -1,11 +1,45 @@
-# Save Format — V24
+# Save Format — V26
 
 Current canonical persistence envelope:
 
-- `saveVersion: 24`
-- `gameVersion: "0.24.0-signal-timing"`
+- `saveVersion: 26`
+- `gameVersion: "0.26.0-water-supply"`
 
-Save V24 is the signal-timing format. It is the complete V23 envelope plus per-junction signal-timing overrides inside the existing `transportation3R.intersections` snapshot (no new top-level field); the version bump exists because that snapshot's shape changed. Save V23 remains the crash-responders format (below).
+Save V26 is the Phase 9.1 water-supply format. It is the complete V25 envelope plus a new top-level `waterSupply` field holding per-facility water storage levels. Save V25 remains the curb-regulation format (below).
+
+## Water supply V26 additions
+
+```ts
+waterSupply: {
+  facilities: Array<{
+    facilityId: string   // a placed `water` utility facility, sorted by facilityId
+    storageUnits: number // safe integer, 0..150 (storageCapacityPerFacility)
+  }>
+}
+```
+
+- **Ownership.** `WaterSupplySystem` (`src/simulation/utilities/UtilitySystem.ts`, live core only) owns the storage levels; `UtilitySystem` still owns facility existence and placement. The field is always emitted — `facilities: []` when no water facility is placed — unlike the omit-at-default fields below, because the envelope version itself changed.
+- **Validation.** Hydration validates the whole payload against the restored facility list before the candidate core is returned: `waterSupply` must be an object, `facilities` an array of records, every `facilityId` must name a placed **water** facility (unknown and non-water ids are corruption), ids must not repeat, the records must cover exactly the placed water facilities (a missing record is corruption, not a full-storage seed — only pre-V26 migration seeds full), and every `storageUnits` must be a safe integer within `0..150`. Fractional, negative or over-capacity values are rejected, never clamped. A forged payload fails the whole load and leaves nothing half-applied.
+- **Migration.** V25 and older saves carry no `waterSupply` (any such field on a pre-V26-labelled payload is stripped and ignored, mirroring the V25 curb-regulation rule); every placed water facility starts with full storage (150), so a migrated surplus city continues tick-identically to an uninterrupted run and a migrated deficit city gains one documented buffer discharge. Facilities placed or migrated start full; a facility whose road was demolished produces nothing and its storage freezes.
+
+## Curb regulation overrides V25 additions
+
+```ts
+transportation3R: {
+  parking: {
+    // ...every earlier field unchanged, plus only when some segment carries an override:
+    curbRegulationOverrides?: Array<{
+      segmentId: string                                  // street segment: the inspected road cell's "x,y" key
+      regulation: "none" | "metered" | "loading" | "permit" | "no-parking" | "time-limited"
+    }>
+  }
+}
+```
+
+- **Ownership.** `ParkingAuthoritySystem` owns the overrides beside the meter rate; no second store exists. A segment is one road cell — the stretch of street fronting the buildings whose curb spaces are derived from that cell (two spaces per frontage cell). Derivation groups a building's frontage cells by effective regulation (override where set, otherwise the building's derived default), so an override reprices only its own segment's spaces: metered and permit curb take the existing prices scaled by `meterRateMultiplier`, the other regulations are free, and `no-parking` removes the spaces from legal parking. Uniform frontage keeps the historical single `inv:curb:<building>` facility; mixed frontage splits into `inv:curb:<building>#<regulation>` groups with the same total capacity.
+- **Omitted at the default.** When no segment carries an override, `curbRegulationOverrides` is absent entirely — the same rule as `parking.meterRateMultiplier` at its default of 1 and `signalTimings` at no overrides — so pre-V25-shaped snapshots stay byte-identical.
+- **Validation.** Hydration validates entries in `validateTransportationReferences` before any restore: every `segmentId` must name a known, non-arterial road cell in the save's own roads (arterials carry no curb spaces), segments must not repeat, and every regulation must be in the enum above. Only an absent field means no overrides — a present null or other non-array is corruption. The parking restore re-validates the list atomically before swapping state. A forged override fails the whole load and leaves nothing half-applied.
+- **Migration.** V24 and older saves carry no `curbRegulationOverrides` (any such field on a pre-V25-labelled payload is stripped and ignored, mirroring the V24 signal-timing rule); every segment restores with its building-derived regulation, which reproduces the pre-V25 behaviour tick-for-tick, so a migrated save continues identically to an uninterrupted run. Overrides are also purged on a network rebuild when their segment is demolished or rebuilt as an arterial.
 
 ## Signal timings V24 additions
 
@@ -483,7 +517,8 @@ transitFleet: {
 - **Dispatch.** A timetable slot departs only when a ready unit of the line with condition of at least 25 is free. Otherwise it waits and leaves late. A slot older than one headway is missed. Lateness therefore carries from run to run when a round trip outlasts the headway.
 - **Holding.** An on-time vehicle that reaches a stop less than half a headway after the previous one is held for up to 12 ticks. A late vehicle runs on.
 - **Fleet.** Units are procured into the first depot with free storage for the mode. A bus depot stores 12 bus, BRT or tram units and a rail yard 8 metro units, each with 2 maintenance bays. When no depot has room, the contract operator supplies a unit at 1.5× operating cost. Idle contract units move to a city depot once one has room. A unit below condition 60 waits for a free bay and spends 120 ticks in maintenance.
-- **Validation.** A unit at an unknown depot, a running unit without a run (or the reverse), a run whose vehicle does not exist, a running vehicle without a unit, or a depot on a road, building, service, stop or unbuildable cell fails the load.
+- **Validation.** A unit at an unknown depot, a running unit without a run (or the reverse), a run whose vehicle does not exist, a running vehicle without a unit, or a depot on a road, building, service, stop, zoned or utility cell, an unbuildable cell, or a cell holding another depot fails the load. So do a unit whose mode is not a transit mode or does not match its line, a run or schedule naming a different or missing line, fractional or inconsistent schedule counters (`onTimeArrivals > arrivals`, `missedSlots > scheduledRuns`, `bunchedArrivals > arrivals`), duplicate arrival-history keys, a ready unit below the dispatch condition, and depot/unit/vehicle/split id counters that would reuse a live id. Queue, vehicle, operations and mobility restores validate before committing, so a rejected save leaves no partial state. These checks tighten the existing save versions without changing what a genuine save contains.
+- **Fares.** Each boarding charges its leg's fare once, including each planned transfer leg. Onboard cohorts record the fare actually charged for the leg being ridden (`paidFare`, proportional for split cohorts, cleared while waiting); when a run fails, that fare and the boardings weight it was charged on are refunded in the fare statistics before the cohort is requeued. In treasury terms the refund is not debited back at the moment of failure: if the fare was already credited, the refund is netted against future fare revenue through the mobility fiscal cursor (the pending amount is cursor minus cumulative fare revenue, both persisted), so the completed trip is never credited twice, while a refund that is never replaced by later fares simply remains outstanding against future fare income rather than reducing the treasury immediately. Cohorts boarded before this field existed have no `paidFare` and keep the previous no-refund behaviour if their run fails after loading. The runtime `transit-consistent` kernel invariant additionally checks the fare ledger against boardings since the fare in effect when they were charged; those fare baselines are in-memory only and are not part of this envelope — a restore leaves them clear and the next operations step re-establishes them from the restored ledger, so a fare changed before saving never makes the loaded ledger inconsistent.
 
 - **Traveler choices (5R slice 2).** The persisted `transit.mobility.decisions` log can now hold the modes `walk` and `cycle`, as well as `car`, `transit` and `unmet`. Traveler segments are derived from housing allocations each time trips are generated, so they are not stored.
 
@@ -542,7 +577,7 @@ transportation3R: {
 ```
 
 - **Network topology is not stored.** Junctions, carriageways, lanes and turn movements are a deterministic projection of the persisted roads. Hydration rebuilds the projection first, prunes stale transportation references out of old saves — active incidents whose segment or lane is gone end at the snapshot tick and stay as history, not-yet-started dangling incidents are removed entirely, ended incidents are kept as-is, `lastSteppedTicks` for demolished junctions are dropped, and dynamic-routing record and blocked keys for missing carriageways and movements are pruned with the cost epoch preserved — then validates the remaining carriageway, lane and junction references (intersection controls, queues, pending releases and service credits, and the pruned routing state) against the projection. A dangling reference that survives pruning fails the load.
-- **Parking (3R.6).** Managed inventory facilities (`inv:curb:*`, `inv:lot:*`, `inv:garage:*`) are re-derived from occupied buildings and their curb frontage every 20 ticks. Their occupancy is owned by reservations, so it is persisted. A reservation without `releaseTick` is a car still driving to its destination. A reservation with `releaseTick` is a parked car that leaves at that tick (dwell: 480 ticks for commutes, 120 for shopping). Earlier V10 saves, written before `releaseTick` existed, remain valid. The optional `parking.meterRateMultiplier` (0–4) stores the player's citywide parking meter rate; it is omitted when it is the default of 1. The meter rate scales every priced managed facility: off-street lots and garages charge a positive base price at every zone and intensity (low and medium lots 1 per trip, garages 4), retail shop curb parking is metered, high-intensity residential curb parking is permit-priced, and low/medium residential and industrial curb parking stays free — so raising the rate reaches lot-only and mall destinations too. These are derived values only, so the pricing needs no save version. Player-set stop or signal control is stored in `intersections`, as are player-set per-junction signal timings (`intersections.signalTimings`, Save V24), which are likewise omitted entirely when no junction carries an override.
+- **Parking (3R.6).** Managed inventory facilities (`inv:curb:*`, `inv:lot:*`, `inv:garage:*`) are re-derived from occupied buildings and their curb frontage every 20 ticks. Their occupancy is owned by reservations, so it is persisted. A reservation without `releaseTick` is a car still driving to its destination. A reservation with `releaseTick` is a parked car that leaves at that tick (dwell: 480 ticks for commutes, 120 for shopping). Earlier V10 saves, written before `releaseTick` existed, remain valid. The optional `parking.meterRateMultiplier` (0–4) stores the player's citywide parking meter rate; it is omitted when it is the default of 1. The meter rate scales every priced managed facility: off-street lots and garages charge a positive base price at every zone and intensity (low and medium lots 1 per trip, garages 4), retail shop curb parking is metered, high-intensity residential curb parking is permit-priced, and low/medium residential and industrial curb parking stays free — so raising the rate reaches lot-only and mall destinations too. These are derived values only, so the pricing needs no save version. Player-set stop or signal control is stored in `intersections`, as are player-set per-junction signal timings (`intersections.signalTimings`, Save V24), which are likewise omitted entirely when no junction carries an override. Player-set curb regulation is stored in `parking.curbRegulationOverrides` (Save V25, above), likewise omitted entirely when no segment carries an override; it changes only the derived curb facilities described here — priced through the same metered/permit table and exclusion of `no-parking` curb from legal spaces — never occupancy or reservations directly.
 - **Crashes (3R.7).** Generated crashes are ordinary incidents with ids `crash:<tick>:<segmentId>:<minor|major|severe>`. Crash rolls are a stateless hash of the seed, tick and edge id, so no extra RNG state is needed. Ended crashes are pruned 300 ticks after they end, keeping saves bounded.
 - **Mobility decisions.** An unmet trip has an infinite chosen cost in memory. Saves store it as `-1`, and hydration restores infinity. This keeps every persisted number finite.
 
@@ -632,6 +667,8 @@ The supported current-load chain remains progressive:
 `V3/V4/V5/V6 → V7 → V8 → V9 → V10 → V11 → …` — the chain continues to the head version `serializeCore` in `src/save/save.ts` writes today; that function's returned `saveVersion` is the authority, not this line.
 
 Older formats retain their explicit serializers/hydrators for migration tests and historical fixtures. A V7-or-earlier load receives the deterministic neutral World Foundation migration behavior established by V8, then the deterministic Urban Fabric migration required by V9, then the neutral Transportation 3R initialization required by V10, then the fully staffed Civic Institutions seeding required by V11.
+
+Housing follows the same progressive rule at the V7 link. Saves before V7 carry no housing placements (the housing system did not exist), so `hydrateCoreV7` seeds them fresh for such saves: `HousingRelocationSystem.initialize` places the saved aggregate population into the current tenure options, and the V20 link then forms households from those placements as new arrivals of their band. Seeded totals are conserved — housed plus unplaced residents equal the saved population, and household people equal the housed residents — but the per-building band/tenure split is the fresh seed placement, not a recovered history: drift a native run accumulates after its own first placement is not encoded in a pre-V7 save and cannot be reconstructed from it. The version-pinned `hydrateCoreV6` envelope reader alone does not seed: it returns the V6-era core with housing uninitialized (no placements, cohorts or derived people) until the first tick-time housing sync, because seeding is the V7 migration link's step. Production loads go through `hydrateCore` and therefore always pass that link.
 
 ## Derived and non-persisted state
 

@@ -10,17 +10,20 @@ import type { TransitMode } from '../data/transit.ts';
 import { collectHudMetrics, formatLoadedMessage, formatSavedMessage, formatSaveTitle, HudView } from '../ui/Hud.ts';
 import { crashSeverityForIncident } from '../simulation/transportation/TransportNetworkStore.ts';
 import {
+  applyCurbRegulationDraft,
   applySignalTimingDraft,
   inspectCell,
   inspectTransitLine,
   inspectTransitVehicle,
+  renderCurbRegulationEditor,
   renderSignalTimingEditor,
+  resetCurbRegulationDraft,
   resetSignalTimingDraft,
   type Inspection,
   type SignalTimingField,
 } from '../ui/Inspector.ts';
 import { ToolController, type ToolId } from '../ui/ToolController.ts';
-import { collectTransitPanelState, TransitPanelController } from '../ui/TransitPanel.ts';
+import { collectTransitOperations, collectTransitPanelState, TransitOperationsPanel, TransitPanelController } from '../ui/TransitPanel.ts';
 import { EconomyPanel } from '../ui/EconomyPanel.ts';
 import { escapeHtml } from '../ui/escapeHtml.ts';
 import { mapEconomyOverlay, type EconomyOverlayMode } from '../rendering/EconomyOverlayLayer.ts';
@@ -213,6 +216,8 @@ export class GameApp {
               <button class="action-btn" data-action="apply-transit-config" data-testid="apply-transit-config">Apply service settings</button>
               <div class="transit-inspect-actions"><button class="action-btn ghost" data-action="inspect-transit-line" data-testid="inspect-transit-line">Inspect line</button><select data-transit-vehicle data-testid="transit-vehicle"></select><button class="action-btn ghost" data-action="inspect-transit-vehicle" data-testid="inspect-transit-vehicle">Inspect vehicle</button></div>
               <div class="transit-summary" data-transit-summary data-testid="transit-summary">No transit lines.</div>
+              <h3>Operations</h3>
+              <div class="transit-operations" data-transit-operations data-testid="transit-operations-panel">No transit lines.</div>
             </div></section>
           <section class="dock-page" id="dock-economy" data-dock="economy" hidden><h2>Economy</h2><div data-economy-summary data-testid="economy-panel" class="economy-summary"></div></section>
           <section class="dock-page" id="dock-housing" data-dock="housing" hidden><h2>Housing</h2><div data-dock-host="housing"></div></section>
@@ -409,7 +414,7 @@ export class GameApp {
       this.renderTransitStatus();
       return;
     }
-    const operations = this.core.mobility.operations.snapshotLineWithVehicles(line.id, this.core.mobility.vehicles);
+    const operations = this.core.mobility.operations.peekLineWithVehicles(line.id, this.core.mobility.vehicles);
     this.required<HTMLInputElement>('[data-transit-headway]').value = String(line.headwayTicks);
     this.required<HTMLInputElement>('[data-transit-fare]').value = String(line.fare);
     this.required<HTMLInputElement>('[data-transit-fleet]').value = String(operations.fleetLimit);
@@ -419,7 +424,9 @@ export class GameApp {
   }
 
   private transitUnitShortfall(): number {
-    return this.core.transit.listLines().reduce((sum, line) => sum + this.core.transitFleet.lineView(line.id).shortfall, 0);
+    const lines = this.core.transit.listLines();
+    const views = this.core.transitFleet.peekLineViews(lines.map((line) => line.id));
+    return lines.reduce((sum, line) => sum + (views.get(line.id)?.shortfall ?? 0), 0);
   }
 
   private renderTransitStatus(): void {
@@ -433,6 +440,13 @@ export class GameApp {
     const vehicles = this.core.mobility.vehicles.listVehicles();
     vehicleSelect.innerHTML = vehicles.length > 0 ? vehicles.map((vehicle) => `<option value="${vehicle.id}">${vehicle.id} · ${vehicle.mode}</option>`).join('') : '<option value="">No active vehicles</option>';
     if (vehicles.some((vehicle) => vehicle.id === priorVehicle)) vehicleSelect.value = priorVehicle;
+    this.renderTransitOperationsPanel();
+  }
+
+  /** Read-only operations board under the transit editor; refreshed with the transit status so commands and ticks both show up. */
+  private renderTransitOperationsPanel(): void {
+    const panel = this.root.querySelector<HTMLElement>('[data-transit-operations]');
+    if (panel) panel.innerHTML = new TransitOperationsPanel().render(collectTransitOperations(this.core));
   }
 
   private renderEconomyPanel(): void {
@@ -573,6 +587,7 @@ export class GameApp {
     }
     this.renderInspection(inspectCell(this.core, this.selected.x, this.selected.y));
     this.bindSignalTimingEditor();
+    this.bindCurbRegulationEditor();
   }
 
   /** Appends the signal-timing editor (signal junctions only) and wires its buttons to the typed core command. */
@@ -607,6 +622,33 @@ export class GameApp {
     if (!this.selected) return;
     const result = resetSignalTimingDraft(this.core, this.selected.x, this.selected.y);
     this.flash(result.ok ? 'Signal timing reset to default.' : result.reason ?? 'Signal timing reset failed.', result.ok ? 'ok' : 'error');
+    this.renderInspector();
+  }
+
+  /** Appends the curb-regulation editor (parking-legal segments only) and wires its buttons to the typed core command. */
+  private bindCurbRegulationEditor(): void {
+    if (!this.selected) return;
+    const editor = renderCurbRegulationEditor(this.core, this.selected.x, this.selected.y);
+    if (!editor) return;
+    this.inspector.insertAdjacentHTML('beforeend', editor);
+    this.inspector.querySelector<HTMLButtonElement>('[data-action="apply-curb-regulation"]')
+      ?.addEventListener('click', () => this.applyCurbRegulationEditor());
+    this.inspector.querySelector<HTMLButtonElement>('[data-action="reset-curb-regulation"]')
+      ?.addEventListener('click', () => this.resetCurbRegulationEditor());
+  }
+
+  private applyCurbRegulationEditor(): void {
+    if (!this.selected) return;
+    const draft = this.inspector.querySelector<HTMLSelectElement>('[data-curb-regulation-field="regulation"]')?.value ?? '';
+    const result = applyCurbRegulationDraft(this.core, this.selected.x, this.selected.y, draft);
+    this.flash(result.ok ? 'Curb regulation applied.' : result.reason ?? 'Curb regulation rejected.', result.ok ? 'ok' : 'error');
+    this.renderInspector();
+  }
+
+  private resetCurbRegulationEditor(): void {
+    if (!this.selected) return;
+    const result = resetCurbRegulationDraft(this.core, this.selected.x, this.selected.y);
+    this.flash(result.ok ? 'Curb regulation reset to default.' : result.reason ?? 'Curb regulation reset failed.', result.ok ? 'ok' : 'error');
     this.renderInspector();
   }
 

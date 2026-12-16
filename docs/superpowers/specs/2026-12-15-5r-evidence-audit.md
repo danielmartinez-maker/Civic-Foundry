@@ -366,3 +366,46 @@ revision/epoch change (`MobilityScheduler.ts:840-866`) was not separately timed.
    mode-addition path is proven by trolleybus.
 5. **Ferries** — last: depends on water geography/terminals that the world layer does not
    yet model for transport, and on the stop/step-free and depot patterns being settled.
+
+## Resolution addendum (2026-12-15, branch `fix/5r-audit-followups`)
+
+| Finding | Outcome | Commits |
+|---|---|---|
+| F1 (P1, fare double-charge) | Resolved: the fare actually charged is recorded on the cohort at boarding (`paidFare`, proportional for splits, cleared while waiting) and refunded in the fare statistics with its boardings weight when the run fails. Treasury-side, a fare already credited is netted against future fare revenue through the persisted fiscal cursor rather than debited back at failure (review fix; the completed trip is never credited twice). Pre-existing cohorts without the field keep the previous no-refund behaviour; the field is optional, so no save version changed | `dfe145d2`; test `8386485d`; treasury review fix follows the test commit |
+| F3 (P1, fleet save validation) | Resolved: fleet restore rejects non-mode units, run/line mismatches, fractional or inconsistent schedule counters, duplicate depot cells/arrival keys, ready units below dispatch condition and id-counter reuse; V12 hydration mirrors depot placement against zoning/utility cells and checks line references before committing. Genuine busy-city saves still round-trip | `804897df`; tests `8386485d` |
+| F4 (P1, atomic restores) | Resolved: queue, vehicle and operations restores are validate-then-commit (duplicate keys/cohorts, cohort/queue and cohort/vehicle mismatches, split/vehicle counter reuse rejected); `MobilityScheduler.restoreState` rolls all subsystems back on any rejection | `804897df`; tests `8386485d` |
+| F6 (P1, prepare cost) | Resolved: `sortedUnits` uses a locale-free code-unit/numeric-suffix comparator with the identical order for genuine `transit-unit:<n>` ids (retirement test plus a 1..1000 order probe); measured prepare at 480 units drops from ~99 ms to ~4 ms per call on the audit machine class, with a 1000 ms/20-call budget test | `ef8e0953`; tests `8386485d` |
+
+| F5 (P1, invariant) | Resolved on `feature/5r-invariant-and-rollback`: `transit-consistent` registered live-only every 10 ticks in `SimulationCoreBase`; pure `validateTransitConsistency` checks line/stop/depot references for units, runs, cohorts and vehicles, the unit-run-vehicle bijection, depot storage/bay and contract-capacity bounds, schedule-counter relations, cohort uniqueness, per-line passenger accounting (boarded covers completed+onboard; surplus boarded weight is transfer alightings, not separable per line from snapshots), a never-negative fare ledger matching boardings×fare since the line's in-memory fare baseline (fare changes re-baseline rather than reprice; baselines are not persisted and re-establish after restore, so no save version changed), and `nextUnitId`/`nextDepotId`/`nextVehicleId` ahead of live ids. Tests: genuine busy city passes, 16 forged relations throw, long soak across fare change + reload never trips | tests `fa955732`; implementation `b3512180` (+ format `582647ec`) |
+| F9 (P2, checkpoint + presentation) | Resolved on the same branch: (a) `compound-mutation-rollback` gains a live-fleet fixture (depot, moving vehicle with riders, in-service unit, non-empty queues, accrued fares) proving mid-tick rollback of fleet/queues/vehicles/operations/mobility/fares byte-identically, with the wrapper asserting the fleet changed at failure; (b) `transit-presentation` asserts depot-inspector lines and every panel 5R field against authoritative state, and `snapshotLine` no longer hard-codes `activeVehicles: 0` (removed from the base snapshot type; only `snapshotLineWithVehicles` reports it) | (a) `8879f6e1`; (b) `d00d9fe7` |
+| F7 (P2, exact numbers — partial) | Partially resolved on the same branch: slot age==headway departs / +1 misses, reduced-walk 4-vs-5 and cycle 40-vs-41 boundaries, and exact origin-income shares (55%/95% after the 6% carve-out, fabricated lower-only/upper-only origins) are now tested. Still open as written: fuel/parking generalized-cost diffs, per-factor reduced-mobility isolation, and the left-behind-cohort completion trace | `8896febd` |
+
+F2 (disable-line fleet reset) was deliberately not touched here — its enable/disable
+logic is owned by a parallel worker. All other findings (F5, F7–F12) remain open as
+written; F5 and F9 have since been resolved as recorded in the table above.
+
+Update (same day): this branch merged `origin/main` (PR #216/#218) and then
+`origin/fix/transit-enable-save-divergence` (PR #220 pending). That branch removes the
+hidden `wasEnabled` ledger flag and re-anchors dispatch synchronously at the toggle
+call (`TransitNetworkSystem.onEnabledChange` → `applyEnabledTransition`); the
+`restoreState` conflict was resolved by keeping this branch's validate-then-commit
+candidate map over the unified `PersistedLineState`. Note that fix addresses the
+toggle/save ledger divergence, not audit F2 itself: `prepare` still deletes
+non-in-service units of disabled lines, so F2 remains open as written above.
+`npm run verify:fast` on the merged branch: 999 passed, 0 failed, 1 skipped.
+
+Update (same day, branch `feature/5r-invariant-and-rollback` from
+`origin/fix/5r-audit-followups`): F5, F9, and the boundary/origin-mix parts of F7
+are resolved as recorded above. F7's remaining items (fuel/parking diffs,
+per-factor reduced-mobility isolation, left-behind completion trace) and F2,
+F8, F10–F12 remain open. One pre-existing defect surfaced while designing F5
+was fixed on this branch (`86084261` test, then the one-line fix): deleting the
+stop a vehicle dwells unserviced at silently deleted the vehicle, losing its
+onboard riders and leaking the fleet run; `serviceStop` now fails such a run
+(requeue at the remaining terminus, fare/boardings refunded, fleet unit
+released) exactly like a missing-line failure. Still open for a follow-up
+settle slice: deleting a stop outright while cohorts queue for it or ride
+toward it leaves dangling stop references (the requeued cohort's alighting
+stop), which `transit-consistent` now fails loudly on — the
+road-demolition-style synchronous settle for stop removal does not exist yet,
+and neither does queue invalidation on stop deletion in the live core.

@@ -43,7 +43,7 @@ import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.t
 import type { Firm } from '../src/simulation/economy/FirmSystem.ts';
 import type { FirmCycleFinancials } from '../src/simulation/economy/BusinessLifecycleSystem.ts';
 import { LegacySimulationCore } from '../src/simulation/core/LegacySimulationCore.ts';
-import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.ts';
+import { hydrateCore, hydrateCoreV7, serializeCore, serializeCoreV12, serializeCoreV7 } from '../src/save/save.ts';
 {
   const firm6R=(p:Partial<Firm>={}):Firm=>({id:'firm:1',buildingId:'b1',zone:'commercial',archetype:'retail_local',status:'operating',jobCapacity:8,filledJobs:8,vacancies:0,productivity:1,cashHealth:0.7,consecutiveLossCycles:0,consecutiveRecoveryCycles:0,formationTick:0,lastOperatingMargin:0,...p} as Firm);
   const cycle=(p:Partial<FirmCycleFinancials>={}):FirmCycleFinancials=>({revenue:0,inputCost:0,wageCost:14,utilityCost:3,taxCost:0,logisticsCost:1,shortagePenalty:0,operatingMargin:0,...p});
@@ -121,6 +121,20 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
     assert.throws(()=>accounts.restore(fractional as never),/debt/);
     const duplicate=structuredClone(genuine) as unknown as {accounts:unknown[]}; duplicate.accounts.push(structuredClone(duplicate.accounts[0]));
     assert.throws(()=>accounts.restore(duplicate as never),/firm id/);
+    // Forged flows, balances and statement lines with otherwise valid accounts:
+    // the forged account differs, so any partial commit shows in the snapshot.
+    const badFlows=structuredClone(genuine) as unknown as {flows:{revenue:number};accounts:{cash:number}[];balances:{region:number}};
+    badFlows.flows.revenue=-1; badFlows.accounts[0]!.cash+=100; badFlows.balances.region-=100;
+    assert.throws(()=>accounts.restore(badFlows as never),/flow revenue/);
+    assert.deepEqual(accounts.snapshot(),genuine,'a snapshot rejected for flows commits nothing');
+    const badBalances=structuredClone(genuine) as unknown as {balances:{region:number};accounts:{cash:number}[]};
+    badBalances.balances.region=0.5; badBalances.accounts[0]!.cash+=100;
+    assert.throws(()=>accounts.restore(badBalances as never),/balance region/);
+    assert.deepEqual(accounts.snapshot(),genuine,'a snapshot rejected for balances commits nothing');
+    const badLastLine=structuredClone(genuine) as unknown as {accounts:{cash:number;last:{capex:number}}[];balances:{region:number}};
+    badLastLine.accounts[0]!.last.capex=1.5; badLastLine.accounts[0]!.cash+=100; badLastLine.balances.region-=100;
+    assert.throws(()=>accounts.restore(badLastLine as never),/last\.capex/);
+    assert.deepEqual(accounts.snapshot(),genuine,'a snapshot rejected for a statement line commits nothing');
     assert.deepEqual(accounts.snapshot(),genuine,'every rejected restore leaves the previous state untouched');
     // The genuine snapshot still restores and round-trips exactly.
     accounts.restore(structuredClone(genuine));
@@ -138,6 +152,42 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
     assert.throws(()=>accounts.assertBoundTo([firm]),/no active firm/);
     assert.throws(()=>accounts.assertBoundTo([firm,{...other,status:'closed'}]),/no active firm/);
     assert.doesNotThrow(()=>accounts.assertBoundTo([firm,other]));
+  });
+
+  test('6R.3 F3 restoring firms without an accounts policy never trips the account binding',()=>{
+    // Only operating/distressed firms need accounts: an empty ledger binds cleanly
+    // to a city whose firms are all forming or closed.
+    const accounts=new FirmAccountsSystem();
+    assert.doesNotThrow(()=>accounts.assertBoundTo([firm6R({status:'forming'}),firm6R({id:'firm:2',buildingId:'b2',status:'closed'})]));
+    assert.doesNotThrow(()=>accounts.assertBoundTo([]));
+    // The frozen V7 oracle restores operating firms with no accounts policy
+    // installed at all: its scheduler ticks (settlement skipped, closures wound
+    // up against a null policy) without ever consulting the binding — the binding
+    // is only asserted by the V13+ live hydrate, after restore/reconcile.
+    const legacyCity=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77});
+    legacyCity.buildRoad(Array.from({length:40},(_,x)=>({x,y:12})),'collector');
+    for(let x=4;x<=12;x++) legacyCity.paintZone([{x,y:11}],'residential');
+    for(let x=22;x<=27;x++) legacyCity.paintZone([{x,y:11}],'commercial');
+    for(let x=28;x<=34;x++) legacyCity.paintZone([{x,y:11}],'industrial');
+    for(const [x,y] of [[6,13],[10,13],[14,13]] as const) legacyCity.placeUtility('power',x,y);
+    for(const [x,y] of [[18,13],[22,13],[26,13]] as const) legacyCity.placeUtility('water',x,y);
+    for(const [x,y] of [[30,13],[33,13],[36,13]] as const) legacyCity.placeUtility('landfill',x,y);
+    legacyCity.step(1200);
+    assert.ok(legacyCity.economyDomain.firms.list().some(f=>f.status==='operating'||f.status==='distressed'),'the oracle city has operating firms');
+    assert.equal((legacyCity as unknown as Record<string,unknown>).firmAccounts,undefined,'the V7 oracle installs no firm accounts');
+    // Its V7 save hydrates into a live core with an empty accounts system; firms
+    // are restored, stepping opens accounts lazily at settlement, and the binding
+    // holds afterwards without ever having been consulted during the load.
+    const migrated=hydrateCoreV7(structuredClone(serializeCoreV7(legacyCity as unknown as SimulationCore)));
+    assert.ok(migrated.economyDomain.firms.list().some(f=>f.status==='operating'||f.status==='distressed'),'firms restored across the V7 load');
+    assert.equal(migrated.firmAccounts.snapshot().accounts.length,0,'no accounts before the first settlement');
+    assert.doesNotThrow(()=>migrated.step(600));
+    assert.doesNotThrow(()=>migrated.firmAccounts.assertBoundTo(migrated.economyDomain.firms.list()));
+    // A genuine early-city V24 load with no firms and no accounts hydrates strictly.
+    const early=buildBoundaryConnectedMixedUseCity(); early.step(200);
+    const restored=hydrateCore(structuredClone(serializeCore(early)));
+    assert.equal(restored.firmAccounts.snapshot().accounts.length,0);
+    assert.doesNotThrow(()=>restored.firmAccounts.assertBoundTo(restored.economyDomain.firms.list()));
   });
 
   test('6R.3 F4 every firm closure path winds up the firm account: sync, building removal and lifecycle insolvency',()=>{
@@ -172,6 +222,62 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
      scheduler.restoreState(state);
      tick250(scheduler,[building]);
      assertWoundUp(accounts,firm,scheduler);}
+    // Paths 4/5: a forming firm never opened (no account, no formation counted), so
+    // closing it is not a business closure — on the sync path or the removal path.
+    const formingSetup=()=>{
+      const scheduler=new EconomyScheduler(7); const accounts=new FirmAccountsSystem(); scheduler.setAccountsPolicy(accounts);
+      scheduler.firms.syncEligibleBuildings([building],0);
+      const forming=scheduler.firms.list()[0]!;
+      assert.equal(forming.status,'forming');
+      return {scheduler,accounts,forming};
+    };
+    {const {scheduler,accounts,forming}=formingSetup(); tick250(scheduler,[]);
+     assert.equal(scheduler.firms.get(forming.id)!.status,'closed');
+     assert.equal(accounts.view(forming),undefined,'a forming firm never had an account');
+     assert.equal(scheduler.snapshot().businessClosures,0,'the sync path does not count a never-opened firm as a closure');
+     assert.equal(scheduler.snapshot().businessFormations,0);
+     assert.equal(accounts.ledgerTotalCents(),0);
+     assert.doesNotThrow(()=>accounts.assertBoundTo(scheduler.firms.list()));}
+    {const {scheduler,accounts,forming}=formingSetup(); scheduler.removeBuilding(building.id,250);
+     assert.equal(scheduler.firms.get(forming.id)!.status,'closed');
+     assert.equal(scheduler.snapshot().businessClosures,0,'the removal path agrees with the sync path');
+     assert.equal(scheduler.snapshot().businessFormations,0);
+     assert.equal(accounts.ledgerTotalCents(),0);}
+  });
+
+  test('6R.3 F4 genuine play reaches closure only through removeBuilding: rezone cannot strand a firm, bulldoze winds up exactly once',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
+    const firm=core.economyDomain.firms.list().find(f=>f.status==='operating'||f.status==='distressed')!;
+    assert.ok(firm,'the city has an operating firm');
+    const building=core.buildings.getById(firm.buildingId)!;
+    assert.ok(core.firmAccounts.view(firm),'the operating firm holds an account');
+    // paintZone refuses occupied cells, so rezoning can never strand the firm
+    // into the eligible-building sync.
+    assert.equal(core.paintZone([{x:building.x,y:building.y}],'residential').painted,0);
+    core.step(250);
+    const afterRezone=core.economyDomain.firms.get(firm.id)!;
+    if(afterRezone.status==='operating'||afterRezone.status==='distressed') assert.ok(core.firmAccounts.view(afterRezone),'still-active firm still holds its account');
+    else assert.equal(core.firmAccounts.view(afterRezone),undefined,'a lifecycle-closed firm was wound up by the lifecycle, not orphaned by the sync');
+    assert.deepEqual(afterRezone.distressReason==='building removed',false,'the sync did not close it');
+    assert.doesNotThrow(()=>core.firmAccounts.assertBoundTo(core.economyDomain.firms.list()));
+    // Bulldozing is the genuine removal path: the account winds up synchronously,
+    // before any later sync could see the firm.
+    const closuresBefore=core.economyDomain.snapshot().businessClosures;
+    const wasOpened=afterRezone.status==='operating'||afterRezone.status==='distressed';
+    const result=core.bulldozeAt(building.x,building.y);
+    assert.equal(result.ok,true); assert.equal(result.kind,'building');
+    const closed=core.economyDomain.firms.get(firm.id)!;
+    assert.equal(closed.status,'closed');
+    assert.equal(core.firmAccounts.view(closed),undefined,'bulldozed firm keeps no account');
+    assert.equal(core.firmAccounts.ledgerTotalCents(),0);
+    assert.equal(core.economyDomain.snapshot().businessClosures,closuresBefore+(wasOpened?1:0),'exactly its own closure is counted, synchronously');
+    assert.doesNotThrow(()=>core.firmAccounts.assertBoundTo(core.economyDomain.firms.list()));
+    // Stepping past further lifecycle ticks: the sync sees an already-closed firm
+    // and winds nothing up a second time.
+    core.step(500);
+    assert.equal(core.economyDomain.firms.get(firm.id)!.status,'closed');
+    assert.equal(core.firmAccounts.view(closed),undefined);
+    assert.doesNotThrow(()=>core.firmAccounts.assertBoundTo(core.economyDomain.firms.list()));
   });
 
   test('6R live economy keeps one balanced account per active firm, closes insolvent firms, and leaves the V7 oracle untouched',()=>{
@@ -193,7 +299,7 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
     const core=buildBoundaryConnectedMixedUseCity(); core.step(600);
     const invariant=core.kernel.invariants.list().find((item)=>item.id==='economy-accounts-consistent');
     assert.ok(invariant,'live core registers the economy accounts invariant');
-    assert.equal(invariant.cadence.every,50,'invariant cadence matches the 50-tick production cadence');
+    assert.equal(invariant.cadence.every,250,'invariant cadence matches the 250-tick lifecycle cadence');
     const legacy=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77});
     assert.equal(legacy.kernel.invariants.list().some((item)=>item.id==='economy-accounts-consistent'),false,'the frozen V7 oracle keeps no economy accounts invariant');
     // The genuine city really exercises settlements and labor clearing.
@@ -203,8 +309,9 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
     assert.ok(input.labor&&input.labor.supply.low+input.labor.supply.mid+input.labor.supply.high>0,'labor clearing has supply');
     assert.doesNotThrow(()=>validateEconomyAccounts(input));
     assert.doesNotThrow(()=>invariant.check(invariantContext(core)),'the registered check passes on genuine state');
-    // Long soak: every due tick (every 50) runs the invariant inside step(); any
-    // trip would fault the kernel and throw here.
+    // Long soak: every due tick (every 250, after settlement and the production
+    // clearing of the same tick) runs the invariant inside step(); any trip
+    // would fault the kernel and throw here.
     core.step(2400);
     assert.equal(core.clock.tick,3000);
     assert.doesNotThrow(()=>invariant.check(invariantContext(core)),'invariant still passes after 3,000 ticks');
@@ -271,21 +378,24 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
 
   test('6R invariant throws when live account state is corrupted and faults the next due tick',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(600);
-    const forged=structuredClone(core.firmAccounts.snapshot()) as unknown as {accounts:{firmId:string;cash:number}[];balances:{region:number}};
-    const [removed]=forged.accounts.splice(0,1);
-    forged.balances.region+=removed!.cash;
+    // Orphan the account: restore accepts the forged snapshot (the ledger still
+    // balances and the sector is valid), and settlement cannot heal an orphan
+    // the way it lazily reopens a missing account, so the invariant still
+    // reports it at the next lifecycle tick.
+    const forged=structuredClone(core.firmAccounts.snapshot()) as unknown as {accounts:{firmId:string;cash:number}[]};
+    forged.accounts[0]!.firmId='firm:404';
     core.firmAccounts.restore(forged as never);
     const invariant=core.kernel.invariants.list().find((item)=>item.id==='economy-accounts-consistent');
     assert.ok(invariant);
-    assert.throws(()=>invariant.check(invariantContext(core)),/has 0 firm accounts, expected exactly one/,'the registered check rejects the corrupted live state');
-    assert.throws(()=>core.step(50),/invariant failed \[economy-accounts-consistent\] at tick 650/,'the kernel faults at the next due tick');
-    assert.equal(core.clock.tick,649,'the faulted tick rolls back');
+    assert.throws(()=>invariant.check(invariantContext(core)),/has no operating or distressed firm/,'the registered check rejects the corrupted live state');
+    assert.throws(()=>core.step(150),/invariant failed \[economy-accounts-consistent\] at tick 750/,'the kernel faults at the next lifecycle tick');
+    assert.equal(core.clock.tick,749,'the faulted tick rolls back');
   });
 
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
     const core=buildBoundaryConnectedMixedUseCity(); core.step(1200);
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 26); assert.equal(save.gameVersion,'0.26.0-water-supply');
     assert.ok(save.firmAccounts.accounts.length>0);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -391,7 +501,7 @@ import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
     assert.deepEqual(midOnly.idleBySkill([firm],80,{accessibility:1,utilityRatio:1}),{low:0,mid:30,high:0});
   });
 
-  test('6R.4 F1 idle feeding entrepreneurship is unchanged where matching needed no substitution',()=>{
+  test('6R.4 F1 idle feeding entrepreneurship: exact-tier counts unchanged, overqualified hires corrected',()=>{
     // Exact-tier matching only: 30 workers split 10/10/10 fill a machinery firm's
     // 3/5/2 jobs in their own tiers, so the idle counts are the ones the old
     // subtraction already produced.
@@ -399,13 +509,29 @@ import { LABOR_RULES, type SectorId } from '../src/data/economy.ts';
     const firm=firmAt('firm:1',2);
     exact.allocateDetailed([firm],60,inputs);
     assert.deepEqual(exact.idleBySkill([firm],60,{accessibility:1,utilityRatio:1}),{low:7,mid:5,high:8});
-    // The live wiring passes idleBySkill to entrepreneurship; fed these numbers its
-    // decision must match a system fed the same counts directly.
-    const forming=firmAt('firm:9',2,{status:'forming'});
-    const live=new EntrepreneurshipSystem((firms,population,ctx)=>exact.idleBySkill(firms,population,ctx));
-    const stub=new EntrepreneurshipSystem(()=>({low:7,mid:5,high:8}));
-    const input={population:60,accessibility:1,utilityRatio:1,tick:250};
-    assert.deepEqual(live.evaluate(forming,[firm],input),stub.evaluate(forming,[firm],input));
+    // Where substitution hires happen the old mixed-axis subtraction overstated the
+    // high-skill idle entrepreneurship sees. Reproduce it end to end: 10 high-skill
+    // workers fill a retail firm's 10 jobs, leaving nobody idle. The old counts
+    // (supply minus job-tier fills, from each firm's view) claim 10 idle high-skill
+    // workers; the live idleBySkill must say zero, and the formation opportunity
+    // scored from it must drop by exactly the labor-fit weight.
+    const over=market([{id:'home',x:0,y:0,lower:0,middle:0,upper:10}],{'firm:1':'retail'});
+    const retailFirm=firmAt('firm:1',2,{archetype:'retail_local',zone:'commercial'});
+    over.allocateDetailed([retailFirm],20,inputs);
+    const latest=over.latest()!;
+    const view=over.firmView('firm:1')!;
+    const oldIdle={low:latest.supply.low-view.filled.low,mid:latest.supply.mid-view.filled.mid,high:latest.supply.high-view.filled.high};
+    assert.deepEqual(oldIdle,{low:-7,mid:-3,high:10},'the old mixed-axis counts, for contrast');
+    const liveIdle=over.idleBySkill([retailFirm],20,{accessibility:1,utilityRatio:1});
+    assert.deepEqual(liveIdle,{low:0,mid:0,high:0});
+    const forming=firmAt('firm:9',2,{status:'forming',archetype:'assembly_manufacturing',zone:'industrial',jobCapacity:14});
+    const input={population:20,accessibility:1,utilityRatio:1,tick:250};
+    const live=new EntrepreneurshipSystem((firms,population,ctx)=>over.idleBySkill(firms,population,ctx)).evaluate(forming,[retailFirm],input);
+    const old=new EntrepreneurshipSystem(()=>oldIdle).evaluate(forming,[retailFirm],input);
+    assert.equal(live.sectorGap,0.5*marketGap('assembly_manufacturing',[retailFirm],20),'with nobody idle the labor fit is zero');
+    assert.equal(live.sectorGap,0.5);
+    assert.equal(old.sectorGap,1,'the old counts scored a perfect labor fit from phantom idle workers');
+    assert.ok(live.sectorGap<old.sectorGap);
   });
 
   test('6R.4 commuting range: workers beyond it are not hired, nearer homes are hired first',()=>{
@@ -621,7 +747,7 @@ import { serializeCoreV13 } from '../src/save/save.ts';
     assert.ok(html.includes('Housing units')&&html.includes('Property transfers'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.realEstate.transfers,1);
+    assert.equal(save.saveVersion, 26); assert.equal(save.realEstate.transfers,1);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -750,7 +876,7 @@ import { inspectCell } from '../src/ui/Inspector.ts';
     assert.ok(html.includes('Rental market')&&html.includes('Home sales'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 26); assert.equal(save.gameVersion,'0.26.0-water-supply');
     assert.deepEqual(save.propertyMarkets,core.propertyMarkets.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -864,7 +990,7 @@ import { serializeCoreV15 } from '../src/save/save.ts';
     assert.ok(html.includes('Mortgages')&&html.includes('Loans turned down'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 26); assert.equal(save.gameVersion,'0.26.0-water-supply');
     assert.deepEqual(save.mortgages,core.mortgages.snapshot());
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
@@ -1001,7 +1127,7 @@ import type { DevelopmentAward, DevelopmentFeasibilityResult } from '../src/simu
     assert.equal('developmentFinance' in new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}),false);
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 26); assert.equal(save.gameVersion,'0.26.0-water-supply');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);
@@ -1878,7 +2004,7 @@ import { serializeCoreV17 } from '../src/save/save.ts';
     assert.ok(html.includes('Planning applications')&&html.includes('Permits'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 26); assert.equal(save.gameVersion,'0.26.0-water-supply');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(400); restored.step(400);
@@ -2017,7 +2143,7 @@ import { serializeCoreV18 } from '../src/save/save.ts';
     assert.ok(html.includes('Redevelopment safeguards')&&html.includes('Displacement'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24);
+    assert.equal(save.saveVersion, 26);
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(200); restored.step(200);
@@ -2293,7 +2419,7 @@ import { serializeCoreV19 } from '../src/save/save.ts';
     assert.ok(html.includes('Households')&&html.includes('People by age')&&html.includes('Household money'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion, 24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 26); assert.equal(save.gameVersion,'0.26.0-water-supply');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(300); restored.step(300);
@@ -2321,7 +2447,7 @@ import { serializeCoreV20 } from '../src/save/save.ts';
     assert.ok(html.includes('Life events'));
 
     const save=serializeCore(core);
-    assert.equal(save.saveVersion,24); assert.equal(save.gameVersion,'0.24.0-signal-timing');
+    assert.equal(save.saveVersion, 26); assert.equal(save.gameVersion,'0.26.0-water-supply');
     const restored=hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored),save);
     core.step(600); restored.step(600);

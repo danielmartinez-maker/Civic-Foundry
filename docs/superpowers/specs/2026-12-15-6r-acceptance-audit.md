@@ -351,7 +351,8 @@ PR #222), again with no save-version change — no persisted state changed, so n
 save version was introduced.
 
 - **F2.** The live core registers the `economy-accounts-consistent` kernel invariant
-  every 50 ticks (the production cadence) in `SimulationCoreBase.ts`; the frozen V7
+  every 250 ticks (the lifecycle cadence, after that tick's settlement and
+  production clearing) in `SimulationCoreBase.ts`; the frozen V7
   oracle registers nothing. Its pure check `validateEconomyAccounts` in
   `EconomyScheduler.ts` is assembled from the firms list, the firm-accounts snapshot
   and the latest skilled-labor clearing, and throws when the ledger does not balance

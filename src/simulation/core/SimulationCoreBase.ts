@@ -69,12 +69,15 @@ import {
   crashSeverityForIncident,
   deriveParkingFacilities,
   validateTransportation3R,
+  type CurbRegulation,
   type ParkingFacility,
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import { definitionForBuilding } from "../buildings/BuildingSystem.ts";
+import { WaterSupplySystem, validateWaterSupply, type WaterFacilityPassRow } from "../utilities/UtilitySystem.ts";
+import { WATER_SUPPLY_RULES } from "../../data/utilities.ts";
 import {
   CivicInstitutionSystem,
   CIVIC_SHIFT_TICKS,
@@ -91,7 +94,11 @@ import type {
   TravelerSegment,
 } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
-import { TransitFleetSystem } from "../transit/TransitOperationsSystem.ts";
+import {
+  TRANSIT_INVARIANT_INTERVAL_TICKS,
+  TransitFleetSystem,
+  validateTransitConsistency,
+} from "../transit/TransitOperationsSystem.ts";
 import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem, validateEconomyAccounts } from "../economy/EconomyScheduler.ts";
 import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSystem.ts";
 
@@ -204,8 +211,8 @@ const PARKING_SWEEP_INTERVAL_TICKS = 100;
 const PARKING_INVENTORY_INTERVAL_TICKS = 20;
 /** Cadence of the crash-responders-consistent kernel invariant. */
 const CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS = 10;
-/** Cadence of the economy-accounts-consistent kernel invariant: the 50-tick production cadence at which the labor clearing refreshes. */
-const ECONOMY_ACCOUNTS_INVARIANT_INTERVAL_TICKS = 50;
+/** Cadence of the economy-accounts-consistent kernel invariant: the 250-tick lifecycle cadence, after settlement and the production clearing of the same tick have refreshed accounts and labor. */
+const ECONOMY_ACCOUNTS_INVARIANT_INTERVAL_TICKS = 250;
 const CARDINAL_OFFSETS = Object.freeze([
   [0, -1],
   [1, 0],
@@ -248,6 +255,8 @@ export class SimulationCore extends LegacySimulationCore {
   readonly redevelopmentSafeguards = new RedevelopmentSafeguards();
   /** 8.1: the city's residents as weighted household cohorts. */
   readonly households = new HouseholdRegistry();
+  /** 9.1: per-facility water storage and the conserved integer supply pass (live core only). */
+  readonly waterSupply: WaterSupplySystem;
   private unitStockCache: { tick: number; units: readonly BuildingUnits[] } | null = null;
   /** 6R.6: suppliers chosen by delivered cost over congested routes. */
   readonly supplierChoice: SupplierChoiceSystem;
@@ -322,6 +331,7 @@ export class SimulationCore extends LegacySimulationCore {
       this.queuedOutgoingEdge(vehicleId),
     );
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    this.waterSupply = new WaterSupplySystem(this.roads, this.utilities);
     this.civicInstitutions = new CivicInstitutionSystem(this.services);
     this.services.setOperationsModel(this.civicInstitutions);
     this.serviceDispatch.setTriage(true);
@@ -468,6 +478,21 @@ export class SimulationCore extends LegacySimulationCore {
       },
     });
     this.kernel.invariants.register({
+      id: "transit-consistent",
+      cadence: { every: TRANSIT_INVARIANT_INTERVAL_TICKS },
+      check: () =>
+        validateTransitConsistency({
+          network: this.transit.snapshot(),
+          fleet: this.transitFleet.snapshot(),
+          operations: this.mobility.operations.snapshotState(),
+          vehicles: this.mobility.vehicles.snapshotState(),
+          passengers: this.mobility.passengers.snapshot(),
+          fareBaselines: this.mobility.operations.fareBaselinesSnapshot(),
+          passengerBaselines:
+            this.mobility.operations.passengerBaselinesSnapshot(),
+        }),
+    });
+    this.kernel.invariants.register({
       id: "economy-accounts-consistent",
       cadence: { every: ECONOMY_ACCOUNTS_INVARIANT_INTERVAL_TICKS },
       check: () =>
@@ -476,6 +501,19 @@ export class SimulationCore extends LegacySimulationCore {
           accounts: this.firmAccounts.snapshot(),
           labor: this.skilledLabor.latest(),
         }),
+    });
+    this.kernel.invariants.register({
+      id: "water-supply-consistent",
+      cadence: { every: WATER_SUPPLY_RULES.passIntervalTicks },
+      check: () => {
+        // The snapshot is a pure derivation (one record per placed facility,
+        // full for facilities no pass has synced yet); it never writes state.
+        validateWaterSupply({
+          facilities: this.utilities.listFacilities(),
+          snapshot: this.waterSupply.snapshot(),
+          lastPass: this.waterSupply.lastPass(),
+        });
+      },
     });
     this.kernel.invariants.register({
       id: "crash-responders-consistent",
@@ -656,10 +694,11 @@ export class SimulationCore extends LegacySimulationCore {
     const facilities: ParkingFacility[] = [];
     for (const building of this.buildings.occupied()) {
       const definition = definitionForBuilding(building);
-      let curbFrontageCells = 0;
+      const frontageCells: { x: number; y: number }[] = [];
       for (const [dx, dy] of CARDINAL_OFFSETS) {
         const road = this.roads.get(building.x + dx, building.y + dy);
-        if (road && road.type !== "arterial") curbFrontageCells++;
+        if (road && road.type !== "arterial")
+          frontageCells.push({ x: building.x + dx, y: building.y + dy });
       }
       facilities.push(
         ...deriveParkingFacilities(
@@ -669,7 +708,11 @@ export class SimulationCore extends LegacySimulationCore {
             intensity: definition.intensity,
             residentCapacity: definition.residentCapacity,
             jobCapacity: definition.jobCapacity,
-            curbFrontageCells,
+            curbFrontageCells: frontageCells.length,
+            // Player curb overrides for the segment each frontage cell lies on.
+            curbFrontageRegulations: frontageCells.map((cell) =>
+              this.transportation3R.parking.curbRegulationOverride(`${cell.x},${cell.y}`),
+            ),
             // Retail (shop) typologies meter their curb at every intensity.
             retail: typologyForLegacyDefinition(definition.id).primaryUse === "retail",
           },
@@ -722,6 +765,33 @@ export class SimulationCore extends LegacySimulationCore {
     const parking = this.transportation3R.parking;
     parking.setMeterRateMultiplier(multiplier);
     parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+  }
+
+  /**
+   * Player control: set (or with `null`, clear) the curb parking regulation
+   * of the street segment on cell (x, y). The override is owned by the
+   * parking system and synced into the managed inventory immediately, so
+   * destination prices and reservations reflect it through the existing
+   * parking model; clearing restores each fronting building's derived
+   * regulation. Unknown segments, arterials and unknown regulations are
+   * rejected with `{ ok: false }` and change nothing.
+   */
+  setCurbRegulationAt(
+    x: number,
+    y: number,
+    regulation: CurbRegulation | null,
+  ): { ok: boolean; reason?: string } {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    const result = this.transportation3R.setCurbRegulationAt(`n:${x},${y}`, regulation);
+    if (result.ok)
+      this.transportation3R.parking.syncManaged(MANAGED_PARKING_PREFIX, this.parkingInventory());
+    return result;
+  }
+
+  /** The player curb override on cell (x, y), or null when none is set. */
+  curbRegulationOverrideAt(x: number, y: number): CurbRegulation | null {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.curbRegulationOverrideAt(`n:${x},${y}`);
   }
 
   /**
@@ -1214,6 +1284,44 @@ export class SimulationCore extends LegacySimulationCore {
   employmentRate(): number {
     const { employed, workforce } = this.employmentSnapshot;
     return workforce > 0 ? Math.min(1, employed / workforce) : 1;
+  }
+
+  /**
+   * 9.1: run the conserved integer water pass and write its totals into the
+   * water half of `utilitySnapshot`, keeping the legacy tick's power ratios.
+   * Runs after `legacy-v7-city` in the same tick, so end-of-tick readers see
+   * the pass values; consumers inside the legacy tick see the previous pass.
+   */
+  advanceWaterSupply(tick: number): void {
+    const occupied = this.buildings.occupied();
+    const pass = this.waterSupply.advance(tick, occupied);
+    const demand = occupied.reduce((sum, building) => sum + definitionForBuilding(building).waterDemand, 0);
+    const served = pass.deliveredUnits;
+    const perBuilding: Record<string, { power: number; water: number }> = {};
+    for (const building of occupied) {
+      perBuilding[building.id] = {
+        power: this.utilitySnapshot.perBuilding[building.id]?.power ?? 0,
+        water: pass.perBuilding[building.id]?.ratio ?? 0,
+      };
+    }
+    this.utilitySnapshot = {
+      power: this.utilitySnapshot.power,
+      water: {
+        production: pass.productionUnits,
+        demand,
+        served,
+        unserved: Math.max(0, demand - served),
+        serviceRatio: demand === 0 ? 1 : served / demand,
+      },
+      perBuilding,
+    };
+  }
+
+  /** 9.1: read-only water state for the facility at a cell, or null when none. */
+  waterSupplyFacilityAt(x: number, y: number): WaterFacilityPassRow | null {
+    const facility = this.utilities.listFacilities().find((candidate) => candidate.x === x && candidate.y === y);
+    if (!facility || facility.type !== "water") return null;
+    return this.waterSupply.facilityView(facility.id);
   }
 
   /** 8.1: households follow the residents the housing system has placed. */

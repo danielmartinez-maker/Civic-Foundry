@@ -61,7 +61,7 @@ export class EconomyScheduler{
     const graphRevision=input.graphRevision??input.graph.revision;
     if(graphRevision!==this.lastGraphRevision){this.trade.rebuildGateways(input.graph,input.width,input.height);this.lastGraphRevision=graphRevision;}
     const events=this.freightVehicles.step(input.graph,input.roadTravelTime,input.tick);this.applyFreightEvents(events);
-    if(input.tick%ECONOMY_CADENCE.lifecycle===0&&input.buildings){this.cachedBuildings=new Map(input.buildings.map(b=>[b.id,{...b}]));const openBefore=new Set(this.firms.list().filter(f=>f.status!=='closed').map(f=>f.id));this.firms.syncEligibleBuildings(input.buildings,input.tick);for(const firm of this.firms.list())if(openBefore.has(firm.id)&&firm.status==='closed')this.windUpClosedFirm(firm.id);this.runLifecycle(input);}
+    if(input.tick%ECONOMY_CADENCE.lifecycle===0&&input.buildings){this.cachedBuildings=new Map(input.buildings.map(b=>[b.id,{...b}]));const openBefore=new Map(this.firms.list().filter(f=>f.status!=='closed').map(f=>[f.id,f.status] as const));this.firms.syncEligibleBuildings(input.buildings,input.tick);for(const firm of this.firms.list()){const before=openBefore.get(firm.id);if(before!==undefined&&firm.status==='closed')this.windUpClosedFirm(firm.id,before==='operating'||before==='distressed');}this.runLifecycle(input);}
     if(input.tick%ECONOMY_CADENCE.production===0){this.allocateLabor(input);this.runProduction(input);}
     if(input.tick%ECONOMY_CADENCE.replenishment===0){this.freightDemand.createReplenishmentOrders(this.firms.list(),this.inventories,input.tick);this.createExportOrders(input);this.dispatchWaitingOrders(input);}
     return this.snapshot(input.tick);
@@ -83,7 +83,7 @@ export class EconomyScheduler{
     return Object.freeze({activeFirms:active.length,formingFirms:list.filter(f=>f.status==='forming').length,distressedFirms:list.filter(f=>f.status==='distressed').length,closedFirms:list.filter(f=>f.status==='closed').length,employment:{...this.employment},industrialOutput:this.industrialOutput,wholesaleThroughput:this.wholesaleThroughput,retailSales:this.retailSales,shortageRate:shortage,freightVolumeInTransit:inTransit,averageFreightDelay:this.freightDeliveries===0?0:this.freightDelayTotal/this.freightDeliveries,averageLogisticsCost:this.logisticsShipments===0?0:this.logisticsCostTotal/this.logisticsShipments,queuedOrders:this.freightDemand.listOrders().filter(o=>o.status==='waiting').length,queueDelay:this.freightDemand.waitingAge(tick),cumulativeImports:this.trade.cumulativeImports,cumulativeExports:this.trade.cumulativeExports,cumulativeImportValue:this.trade.cumulativeImportValue,cumulativeExportValue:this.trade.cumulativeExportValue,businessFormations:this.businessFormations,businessClosures:this.businessClosures,aggregateFirmHealth:active.length===0?0:active.reduce((s,f)=>s+f.cashHealth,0)/active.length});
   }
 
-  removeBuilding(buildingId:string,tick:number):void{const firm=this.firms.getByBuildingId(buildingId);if(!firm)return;this.firms.update(firm.id,{status:'closed',closureTick:tick,filledJobs:0,vacancies:0,distressReason:'building removed'});this.windUpClosedFirm(firm.id);}
+  removeBuilding(buildingId:string,tick:number):void{const firm=this.firms.getByBuildingId(buildingId);if(!firm)return;const opened=firm.status==='operating'||firm.status==='distressed';this.firms.update(firm.id,{status:'closed',closureTick:tick,filledJobs:0,vacancies:0,distressReason:'building removed'});this.windUpClosedFirm(firm.id,opened);}
   getFirmAtBuilding(buildingId:string):Firm|undefined{return this.firms.getByBuildingId(buildingId);}
   getFirmInventories(firmId:string){return this.inventories.listForFirm(firmId);}
   getFirmFinancials(firmId:string):FirmCycleFinancials{const values=this.financials.get(firmId)??this.blankFinancials();return{...values,operatingMargin:values.revenue-values.inputCost-values.wageCost-values.utilityCost-values.taxCost-values.logisticsCost-values.shortagePenalty};}
@@ -110,7 +110,7 @@ export class EconomyScheduler{
       const jobCapacity=closing.status!=='closed'?settlement?.jobCapacity:undefined;
       const update=jobCapacity!==undefined&&jobCapacity!==firm.jobCapacity?{...closing,jobCapacity,filledJobs:Math.min(firm.filledJobs,jobCapacity),vacancies:Math.max(0,jobCapacity-Math.min(firm.filledJobs,jobCapacity))}:closing;
       this.firms.update(firm.id,update);
-      if(update.status==='closed')this.windUpClosedFirm(firm.id);else this.financials.set(firm.id,this.blankFinancials());
+      if(update.status==='closed')this.windUpClosedFirm(firm.id,true);else this.financials.set(firm.id,this.blankFinancials());
     }
   }
   private allocateLabor(input:EconomyTickInputs):void{const allocation=(this.laborPolicy??this.labor).allocateDetailed(this.firms.list(),input.population,{accessibility:input.personAccessibility,utilityRatio:input.utilityRatio,tick:input.tick});for(const firm of this.firms.list()){const filled=allocation.filledByFirm[firm.id]??0;if(firm.status==='operating'||firm.status==='distressed')this.firms.update(firm.id,{filledJobs:filled,vacancies:Math.max(0,firm.jobCapacity-filled)});}this.employment=allocation.snapshot;}
@@ -154,9 +154,12 @@ export class EconomyScheduler{
    * The one wind-up every closure path runs: settle the firm's account through
    * the accounts policy (cash repays lenders, remaining debt is written off),
    * cancel its freight and drop its inventories and accrual financials. The
-   * firm record itself is closed by the caller before this runs.
+   * firm record itself is closed by the caller before this runs. Only a firm
+   * that had opened (operating/distressed) counts as a business closure: a
+   * forming firm was never counted as a formation, so closing it must not
+   * count as a closure either.
    */
-  private windUpClosedFirm(firmId:string):void{this.accountsPolicy?.close(firmId);this.cleanupClosedFirm(firmId);this.financials.delete(firmId);this.businessClosures++;}
+  private windUpClosedFirm(firmId:string,countClosure:boolean):void{this.accountsPolicy?.close(firmId);this.cleanupClosedFirm(firmId);this.financials.delete(firmId);if(countClosure)this.businessClosures++;}
   private cleanupClosedFirm(firmId:string):void{this.freightDemand.cancelForFirm(firmId);for(const vehicle of this.freightVehicles.listVehicles()){const s=vehicle.shipment;if(s.originId!==firmId&&s.destinationId!==firmId)continue;const token=this.inventories.getCargo(s.id);if(token){try{this.inventories.cancelCargo(token);}catch{/* intentional: token may already be settled; vehicle/order removal below proceeds regardless */}}this.freightVehicles.removeForShipment(s.id);this.freightDemand.cancel(s.orderId);}this.inventories.removeFirm(firmId);}
   private candidates(order:FreightOrder):FreightCandidate[]{if(order.destinationKind==='gateway'&&order.originFirmId){const inv=this.inventories.get(order.originFirmId,order.commodity);return[{kind:'firm',id:order.originFirmId,available:inv.onHand}];}const result:FreightCandidate[]=[];if(order.commodity!=='industrial_inputs'){for(const firm of this.firms.list().filter(f=>f.status==='operating'||f.status==='distressed')){if(firm.id===order.destinationId)continue;const available=this.inventories.get(firm.id,order.commodity).onHand;if(available>=order.quantity)result.push({kind:'firm',id:firm.id,available});}}for(const gateway of this.trade.listGateways())result.push({kind:'gateway',id:gateway.id,available:Infinity});return result;}
   private destinationNodes(order:FreightOrder,graph:TransportationGraph):string[]{if(order.destinationKind==='gateway'){const node=this.trade.getGateway(order.destinationId)?.nodeId;return node?[node]:[];}return this.accessNodesForFirm(this.firms.get(order.destinationId),graph);}
