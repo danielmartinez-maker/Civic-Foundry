@@ -783,9 +783,14 @@ export class SimulationCore extends LegacySimulationCore {
    * sorted vehicle order (rerouted, or cleared to a valid leg) — this
    * covers returning responders the reconcile deliberately leaves alone,
    * and garbage/fire vehicles alike, so no service-vehicle save can name
-   * a demolished edge either (legacy TrafficSystem vehicles are not
-   * repaired here: they keep dead edge ids until the next tick's traffic
-   * step fails them, a pre-existing limitation outside this settle). An
+   * a demolished edge either. Legacy traffic vehicles are settled the same
+   * way (`TrafficSystem.repairRoutesAfterRoadChange`, sorted by vehicle
+   * id): a vehicle whose remaining route names a demolished edge fails
+   * with the outcome the next tick's traffic step would record, and one
+   * naming only traversed edges keeps its trip with the prefix pruned —
+   * so no traffic-vehicle save can name a demolished edge either. The
+   * repair passes `clock.tick + 1` because the road change happens between
+   * ticks, and `+1` is the tick the next step would have run at. An
    * outbound vehicle whose destination is now unreachable
    * has its leg failed by the repair (vehicle reset home); its job is
    * then dispositioned here in sorted job order — a targeted crash job is
@@ -827,6 +832,15 @@ export class SimulationCore extends LegacySimulationCore {
         );
       }
     }
+    // Legacy traffic vehicles naming a demolished edge fail (or prune a
+    // traversed prefix) in this same call, with the outcome the next tick's
+    // traffic step would record — the road change happens between ticks, so
+    // the repair runs at the next tick's number.
+    this.traffic.repairRoutesAfterRoadChange(
+      this.transportationGraph,
+      this.intersections,
+      this.clock.tick + 1,
+    );
     // On a removal, settle dynamic routing costs for the rebuilt topology
     // now, instead of leaving stale carriageway keys for the next tick's
     // updateCosts: hydration prunes those keys from a save and preserves
