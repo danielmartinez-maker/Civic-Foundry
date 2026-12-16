@@ -145,7 +145,7 @@ test('transaction checkpoint captures and restores signal timing exactly', () =>
   assert.deepEqual(core.signalTimingAt(7, 6), custom, 'changed timing rolls back to the captured timing');
 });
 
-<function waterDeficitCore(): SimulationCore {
+function waterDeficitCore(): SimulationCore {
   const core = new SimulationCore({ terrain: flatTerrain(48, 12), startingFunds: 500_000, seed: 23 });
   assert.equal(core.buildRoad(Array.from({ length: 44 }, (_, i) => ({ x: i + 2, y: 6 })), 'local').ok, true);
   assert.equal(core.paintZone(Array.from({ length: 40 }, (_, i) => ({ x: 3 + i, y: 5 })), 'residential').painted, 40);
