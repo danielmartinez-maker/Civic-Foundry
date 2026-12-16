@@ -95,12 +95,36 @@ export type TransitFareBaseline = Readonly<{
   boardings: number;
   fareRevenue: number;
 }>;
+/**
+ * In-memory passenger-ledger baseline for one line: the boardings, completed
+ * weight and onboard weight the ledger held when its fare baseline was taken.
+ * Conservation is residual-relative (`boardings - completed - onboard` never
+ * drops below its baseline value), because a migrated ledger can legitimately
+ * start below zero residual — riders boarded before boarding accounting
+ * existed, or under a ledger that was zeroed by an old-version migration, are
+ * onboard against boardings of zero. Like fare baselines these are not
+ * persisted; a restore clears them and the next step re-establishes them.
+ */
+export type TransitPassengerBaseline = Readonly<{
+  lineId: string;
+  boardings: number;
+  completedPassengerWeight: number;
+  onboardWeight: number;
+}>;
 
 export class TransitOperationsSystem {
   private readonly state = new Map<string, PersistedLineState>();
   private readonly fareBaselines = new Map<
     string,
     { fare: number; boardings: number; fareRevenue: number }
+  >();
+  private readonly passengerBaselines = new Map<
+    string,
+    {
+      boardings: number;
+      completedPassengerWeight: number;
+      onboardWeight: number;
+    }
   >();
   private fleet: TransitFleetSystem | null = null;
   setFleetLimit(lineId: string, count: number): number {
@@ -149,9 +173,31 @@ export class TransitOperationsSystem {
         lines,
         (lineId) => this.ensure(lineId).fleetLimit,
       );
+    let onboardByLine: Map<string, number> | null = null;
     for (const line of lines) {
       const s = this.ensure(line.id);
-      this.establishFareBaseline(line.id, line.fare, s);
+      const fareBaseline = this.fareBaselines.get(line.id);
+      if (!fareBaseline || fareBaseline.fare !== line.fare) {
+        // Onboard weight is only needed when a baseline is (re)established,
+        // so the per-line map is computed lazily, at most once per step.
+        onboardByLine ??= new Map<string, number>();
+        if (onboardByLine.size === 0)
+          for (const vehicle of vehicles.listVehicles())
+            onboardByLine.set(
+              vehicle.lineId,
+              (onboardByLine.get(vehicle.lineId) ?? 0) +
+                vehicle.onboard.reduce(
+                  (sum, cohort) => sum + cohort.travelerWeight,
+                  0,
+                ),
+            );
+        this.establishBaselines(
+          line.id,
+          line.fare,
+          s,
+          onboardByLine.get(line.id) ?? 0,
+        );
+      }
       if (!line.enabled) {
         this.fleet?.clearPending(line.id);
         continue;
@@ -344,6 +390,7 @@ export class TransitOperationsSystem {
     // Baselines describe boardings since the fare in effect when they were
     // taken; a restored ledger re-establishes them on the next step.
     this.fareBaselines.clear();
+    this.passengerBaselines.clear();
   }
   /** Sorted in-memory fare baselines for the `transit-consistent` invariant. */
   fareBaselinesSnapshot(): readonly TransitFareBaseline[] {
@@ -353,18 +400,30 @@ export class TransitOperationsSystem {
         .map(([lineId, baseline]) => Object.freeze({ lineId, ...baseline })),
     );
   }
-  private establishFareBaseline(
+  /** Sorted in-memory passenger baselines for the `transit-consistent` invariant. */
+  passengerBaselinesSnapshot(): readonly TransitPassengerBaseline[] {
+    return Object.freeze(
+      [...this.passengerBaselines.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([lineId, baseline]) => Object.freeze({ lineId, ...baseline })),
+    );
+  }
+  private establishBaselines(
     lineId: string,
     fare: number,
     s: PersistedLineState,
+    onboardWeight: number,
   ): void {
-    const baseline = this.fareBaselines.get(lineId);
-    if (!baseline || baseline.fare !== fare)
-      this.fareBaselines.set(lineId, {
-        fare,
-        boardings: s.boardings,
-        fareRevenue: s.fareRevenue,
-      });
+    this.fareBaselines.set(lineId, {
+      fare,
+      boardings: s.boardings,
+      fareRevenue: s.fareRevenue,
+    });
+    this.passengerBaselines.set(lineId, {
+      boardings: s.boardings,
+      completedPassengerWeight: s.completedPassengerWeight,
+      onboardWeight,
+    });
   }
   /** Rollback only: assigns a snapshot captured from this system directly, without re-validation (see PassengerQueueSystem.restoreCaptured). */
   restoreCaptured(snapshot: TransitOperationsStateSnapshot): void {
@@ -1205,6 +1264,15 @@ export type TransitConsistencyInput = Readonly<{
    * fare, i.e. fareRevenue must equal boardings x fare outright.
    */
   fareBaselines?: readonly TransitFareBaseline[];
+  /**
+   * In-memory passenger baselines (`passengerBaselinesSnapshot`). When present
+   * for a line, conservation is residual-relative: `boardings - completed -
+   * onboard` may not drop below its baseline value, so a migrated ledger that
+   * starts with riders onboard against zero boardings is accounted from that
+   * baseline instead of failing outright. Without a baseline the absolute
+   * check applies (completed + onboard must not exceed boarded).
+   */
+  passengerBaselines?: readonly TransitPassengerBaseline[];
 }>;
 
 /**
@@ -1215,7 +1283,9 @@ export type TransitConsistencyInput = Readonly<{
  * contract operator within its capacity); schedule counters are consistent;
  * passenger weight is accounted per line (boarded weight covers completed
  * plus onboard weight — any surplus boarded weight alighted into a planned
- * transfer leg, the only other exit from a vehicle); the fare ledger is
+ * transfer leg, the only other exit from a vehicle; relative to the line's
+ * passenger baseline when one is supplied, so migrated ledgers that start
+ * with riders onboard against zero boardings are accounted from there); the fare ledger is
  * never negative and matches boardings x fare since the line's fare baseline;
  * and the unit/depot/vehicle id counters stay ahead of every live id.
  * The 1e-6 relative tolerances follow the household validator precedent for
@@ -1551,6 +1621,18 @@ export function validateTransitConsistency(
       fail(`invalid transit fare baseline for line: ${baseline.lineId}`);
     baselineByLine.set(baseline.lineId, baseline);
   }
+  const passengerBaselineByLine = new Map<string, TransitPassengerBaseline>();
+  for (const baseline of input.passengerBaselines ?? []) {
+    if (passengerBaselineByLine.has(baseline.lineId))
+      fail(`duplicate transit passenger baseline for line: ${baseline.lineId}`);
+    if (
+      !finiteNonNegative(baseline.boardings) ||
+      !finiteNonNegative(baseline.completedPassengerWeight) ||
+      !finiteNonNegative(baseline.onboardWeight)
+    )
+      fail(`invalid transit passenger baseline for line: ${baseline.lineId}`);
+    passengerBaselineByLine.set(baseline.lineId, baseline);
+  }
   const onboardByLine = new Map<string, number>();
   for (const vehicle of input.vehicles.vehicles)
     onboardByLine.set(
@@ -1604,7 +1686,22 @@ export function validateTransitConsistency(
         `transit line ${line.lineId} fare ledger ${line.fareRevenue} does not match boardings x fare ${expectedFareRevenue}`,
       );
     const onboard = onboardByLine.get(line.lineId) ?? 0;
-    if (
+    const passengerBaseline = passengerBaselineByLine.get(line.lineId);
+    if (passengerBaseline) {
+      // Residual-relative: genuine accounting never lowers the residual
+      // (boarding, completion and failure refunds all preserve it; a transfer
+      // alighting raises it), while a migrated ledger may start negative.
+      const residual =
+        line.boardings - line.completedPassengerWeight - onboard;
+      const baselineResidual =
+        passengerBaseline.boardings -
+        passengerBaseline.completedPassengerWeight -
+        passengerBaseline.onboardWeight;
+      if (!approxWithin(residual, baselineResidual) && residual < baselineResidual)
+        fail(
+          `transit line ${line.lineId} completed ${line.completedPassengerWeight} plus onboard ${onboard} exceeds boarded ${line.boardings} since its ledger baseline (residual ${residual} below baseline ${baselineResidual})`,
+        );
+    } else if (
       !approxWithin(line.boardings, line.completedPassengerWeight + onboard) &&
       line.completedPassengerWeight + onboard > line.boardings
     )

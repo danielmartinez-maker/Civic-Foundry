@@ -486,6 +486,8 @@ export class SimulationCore extends LegacySimulationCore {
           vehicles: this.mobility.vehicles.snapshotState(),
           passengers: this.mobility.passengers.snapshot(),
           fareBaselines: this.mobility.operations.fareBaselinesSnapshot(),
+          passengerBaselines:
+            this.mobility.operations.passengerBaselinesSnapshot(),
         }),
     });
     this.kernel.invariants.register({

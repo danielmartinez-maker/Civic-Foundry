@@ -421,6 +421,7 @@ test('5R audit F1 treasury: a fare refunded after payout nets through the fiscal
       vehicles: core.mobility.vehicles.snapshotState(),
       passengers: core.mobility.passengers.snapshot(),
       fareBaselines: core.mobility.operations.fareBaselinesSnapshot(),
+      passengerBaselines: core.mobility.operations.passengerBaselinesSnapshot(),
     };
   }
   function busyTransitCore() {
