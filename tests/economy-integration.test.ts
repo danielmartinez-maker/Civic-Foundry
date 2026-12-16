@@ -2047,6 +2047,23 @@ import { serializeCoreV19 } from '../src/save/save.ts';
   });
 }
 
+test('8.2 births claim death vacancies in a saturated live city',()=>{
+  const core=buildBoundaryConnectedMixedUseCity();
+  for(let month=0;month<200&&core.population.population<core.buildings.residentialCapacity();month++)core.step(50);
+  assert.ok(core.population.population>=core.buildings.residentialCapacity(),'the city saturates');
+  const atSaturation=core.households.lifeCycleTotals();
+  const vacancyAtSaturation=Math.max(0,core.buildings.residentialCapacity()-core.population.population);
+  const capacityAtSaturation=core.buildings.residentialCapacity();
+  core.step(20000);
+  const totals=core.households.lifeCycleTotals();
+  const births=totals.births-atSaturation.births;
+  const deaths=totals.deaths-atSaturation.deaths;
+  assert.ok(births>0,'births happen in a full city as deaths free room');
+  assert.ok(births<=deaths+vacancyAtSaturation+Math.max(0,core.buildings.residentialCapacity()-capacityAtSaturation),'births are bounded by the deaths and vacancies that made room for them');
+  const housed=core.housingRelocation.allocationsView().reduce((sum,item)=>sum+item.residents,0);
+  assert.ok(Math.abs(core.households.people()-housed)<1e-6,'households still match housing');
+});
+
 import { serializeCoreV20 } from '../src/save/save.ts';
 {
   test('8.2 a live city has whole births and deaths, keeps households matched, and saves as V22',()=>{
