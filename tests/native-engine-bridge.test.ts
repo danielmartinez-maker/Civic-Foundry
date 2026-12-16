@@ -2062,3 +2062,105 @@ test("households fixture records snapshots and reference hashes", async () => {
   assert.deepEqual({ initial, afterLifeCycle: snapshot() }, inputs);
   assert.deepEqual({ initial: initialHash, afterLifeCycle: hash() }, hashes);
 });
+
+test("real estate projection sorts owners and preserves ledger cents", async () => {
+  const { RealEstateRegistry } =
+    await import("../src/simulation/development/PropertyMarketSystem.ts");
+  const { projectRealEstate } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const realEstate = new RealEstateRegistry();
+  realEstate.registerOwner("owner:z", "landlord");
+  realEstate.registerOwner("owner:a", "household");
+  realEstate.postTransactions(
+    [
+      {
+        id: "property:tx:1",
+        tick: 1,
+        parcelIds: ["parcel:1"],
+        buyerId: "owner:a",
+        sellerId: "owner:z",
+        purpose: "sale",
+        price: 1000,
+        landValue: 1000,
+        improvementValue: 0,
+      },
+    ],
+    () => "household",
+  );
+  const projection = projectRealEstate({ realEstate });
+  assert.deepEqual(
+    projection.owners.map((owner) => owner.ownerId),
+    ["owner:a", "owner:z"],
+  );
+  assert.equal(projection.ledger.transferVolume, 100000);
+  assert.equal(projection.ledger.lastPostedTransaction, 1);
+  assert.equal(
+    Object.values(projection.ledger.balances).reduce((a, b) => a + b, 0) +
+      projection.owners.reduce((a, owner) => a + owner.cash, 0),
+    0,
+  );
+});
+
+test("real estate fixture records owner registry hashes before and after a sale", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { RealEstateRegistry } =
+    await import("../src/simulation/development/PropertyMarketSystem.ts");
+  const { hashRealEstate } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const realEstate = new RealEstateRegistry();
+  realEstate.registerOwner("owner:z", "landlord");
+  realEstate.registerOwner("owner:a", "household");
+  const hash = () => {
+    const result = hashRealEstate({ realEstate });
+    return Object.fromEntries(
+      Object.entries({ value: result.value, ...result.sections }).map(
+        ([key, value]) => [key, value.toString()],
+      ),
+    );
+  };
+  const initial = realEstate.snapshot();
+  const initialHash = hash();
+  realEstate.postTransactions(
+    [
+      {
+        id: "property:tx:1",
+        tick: 1,
+        parcelIds: ["parcel:1"],
+        buyerId: "owner:a",
+        sellerId: "owner:z",
+        purpose: "sale",
+        price: 1000,
+        landValue: 1000,
+        improvementValue: 0,
+      },
+    ],
+    () => "household",
+  );
+  const inputs: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-realestate/inputs.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const hashes: unknown = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-realestate/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual({ initial, afterSale: realEstate.snapshot() }, inputs);
+  assert.deepEqual({ initial: initialHash, afterSale: hash() }, hashes);
+});
+
+test("real estate projection rejects fractional and unsafe ledger cents", async () => {
+  const { RealEstateRegistry } =
+    await import("../src/simulation/development/PropertyMarketSystem.ts");
+  const { projectRealEstate } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const realEstate = new RealEstateRegistry();
+  const snapshot = realEstate.snapshot();
+  for (const transferVolume of [1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    realEstate.snapshot = () => ({ ...snapshot, transferVolume });
+    assert.throws(() => projectRealEstate({ realEstate }), /safe integer/);
+  }
+});
