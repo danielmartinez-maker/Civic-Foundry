@@ -167,7 +167,8 @@ export class TransitVehicleSystem {
   }
 
   private serviceStop(v: MutableVehicle, line: TransitLine, queues: PassengerQueueSystem, tick: number, events: TransitVehicleEvent[], stopHook?: TransitStopHook): boolean {
-    const currentStopId = line.stopIds[v.stopIndex]; if (!currentStopId) return true;
+    // The stop this vehicle dwells at was removed from the line: fail the run (requeue + refund) instead of silently deleting it and losing its riders.
+    const currentStopId = line.stopIds[v.stopIndex]; if (!currentStopId) { this.fail(v, line, queues, tick, events); return true; }
     const alight = queues.alight(v.onboard, currentStopId); v.onboard = alight.continuing;
     for (const cohort of alight.alighted) if (!queues.enqueueNextTransfer(cohort, tick)) events.push({ type:'passenger_completed', vehicleId:v.id, lineId:v.lineId, weight:cohort.travelerWeight });
     const atForwardTerminus = v.directionKey === 'forward' && v.stopIndex === line.stopIds.length - 1;
