@@ -58,6 +58,29 @@ def main() -> None:
         page.set_content(html, wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
 
+        # UX-06: Tool guidance must work on pointer hover and keyboard focus.
+        tool = page.locator('[data-testid="tool-road-local"]')
+        assert tool.get_attribute("aria-describedby") == "tool-help-road-local"
+        assert "Drag across the map" in tool.get_attribute("data-tooltip")
+        assert "Drag across the map" in page.locator("#tool-help-road-local").text_content()
+        tool.hover()
+        assert page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]'), '::after').visibility""") == "visible"
+        tool.focus()
+        assert page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]'), '::after').visibility""") == "visible"
+        page.evaluate("() => window.__civicApp.core.clock.setSpeed(0)")
+        page.keyboard.press("Space")
+        assert page.evaluate("() => window.__civicApp.core.clock.speed") == 0, "Space on a focused tool must not pause/play the city"
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("Space")
+        assert page.evaluate("() => window.__civicApp.core.clock.speed") == 1, "Space outside controls must still toggle playback"
+        page.evaluate("() => window.__civicApp.core.clock.setSpeed(0)")
+        page.emulate_media(reduced_motion="reduce")
+        assert page.evaluate("() => matchMedia('(prefers-reduced-motion: reduce)').matches")
+        tool.hover()
+        assert page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]')).transform""") == "none"
+        assert page.evaluate("""() => getComputedStyle(document.querySelector('[data-testid="tool-road-local"]')).transitionDuration""") in ("0.00001s", "0s")
+        page.emulate_media(reduced_motion="no-preference")
+
         assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
         assert page.locator(".eyebrow").inner_text() == "Mobility & Transit"
         assert page.locator('[data-testid="save"]').inner_text().strip().upper() == "SAVE"
