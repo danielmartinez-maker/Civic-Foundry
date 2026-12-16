@@ -36,6 +36,7 @@ add_library(civic_engine STATIC
   engine/src/realestate/RealEstateProjection.cpp
   engine/src/economy/EconomyProjection.cpp
   engine/src/services/ServicesProjection.cpp
+  engine/src/utilities/UtilitiesProjection.cpp
   engine/src/persistence/SaveV9.cpp
   engine/src/bridge/civic_engine.cpp
 )
@@ -65,6 +66,7 @@ if(CIVIC_BUILD_TESTS)
     tests/parity/RealEstateProjectionTests.cpp
     tests/parity/EconomyProjectionTests.cpp
     tests/parity/ServicesProjectionTests.cpp
+    tests/parity/UtilitiesProjectionTests.cpp
   )
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-world")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_CADASTRE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-cadastre")
@@ -76,6 +78,7 @@ if(CIVIC_BUILD_TESTS)
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_REALESTATE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-realestate")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_ECONOMY_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-economy")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_SERVICES_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-services")
+  target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_UTILITIES_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-utilities")
   target_link_libraries(civic_engine_tests PRIVATE civic_engine GTest::gtest_main ${CIVIC_JSON_TARGET})
   civic_enable_warnings(civic_engine_tests)
   civic_enable_sanitizers(civic_engine_tests)
