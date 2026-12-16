@@ -260,7 +260,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | UX-06 | CLAIMED | 52730 | ChatGPT-GPT-6 | 2026-12-16T16:19:26.107Z | feature/ux-06-52730-accessible-motion-tooltips | UI reduced-motion and accessible tooltips; src/app/GameApp.ts, src/styles.css, src/ui/Inspector.ts, existing UI/desktop tests, docs/TESTING.md; no simulation/save changes | - |
 | UX-07 | AVAILABLE | - | - | - | - | tutorials; localization-ready layouts | - |
 | GAM-01 | AVAILABLE | - | - | - | - | Sandbox, campaign, historical scenarios, challenges, mayoral terms, achievement conditions, difficulty presets, onboarding, objective feedback, failure/recovery, save slots, scenario progression | - |
-| PRF-01 | CLAIMED | 56873 | ChatGPT-GPT-6 | 2026-12-16T16:29:23.366Z | feature/prf-01-56873-benchmark-fixtures | CPU seeded scenario benchmark, camera replay GPU/frame diagnostics; scripts/benchmark-simulation.mjs, tests/kernel-simulation.test.ts, tests/perf/camera_replay.py, tests/perf/README.md, docs/PERFORMANCE_BENCHMARKS.md, roadmap; no save/state changes | - |
+| PRF-01 | IN_PROGRESS | 56873 | ChatGPT-GPT-6 | 2026-12-16T16:29:23.366Z | feature/prf-01-56873-benchmark-fixtures | CPU seeded scenario benchmark, camera replay GPU/frame diagnostics; scripts/benchmark-simulation.mjs, tests/kernel-simulation.test.ts, tests/perf/camera_replay.py, tests/perf/README.md, docs/PERFORMANCE_BENCHMARKS.md, roadmap; no save/state changes | - |
 | PRF-02 | AVAILABLE | - | - | - | - | memory and save budgets; spatial indexes | - |
 | PRF-03 | AVAILABLE | - | - | - | - | incremental recompute; parallel read-only jobs | - |
 | PRF-04 | AVAILABLE | - | - | - | - | deterministic reductions; soak tests | - |
