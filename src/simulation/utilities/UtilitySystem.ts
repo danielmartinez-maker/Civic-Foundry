@@ -683,6 +683,16 @@ export class WastewaterSystem {
 
   advance(tick: number, buildings: readonly Building[], waterPass: WaterSupplyPass | null): WastewaterPass {
     assertSafeUnitCount(tick, 'wastewater tick');
+    // Stale-pass guard: the only legal passes are none (fresh core, just
+    // after a load/rollback cleared the water pass — zero inflow) or the
+    // water pass from this same tick. Anything else is a caller error and
+    // throws before any state is touched.
+    if (waterPass !== null) {
+      assertSafeUnitCount(waterPass.tick, 'wastewater water pass tick');
+      if (waterPass.tick !== tick) {
+        throw new Error(`stale water pass for wastewater pass at tick ${tick}: water pass tick ${waterPass.tick}`);
+      }
+    }
     const facilities = this.waterFacilities();
     // Atomic advance: new queues are computed into a local map (seeded from
     // the stored levels, empty for facilities no pass has synced yet, and

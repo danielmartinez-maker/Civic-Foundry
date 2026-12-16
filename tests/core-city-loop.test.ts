@@ -492,6 +492,40 @@ test('wastewater with no water pass yet has zero inflow', () => {
   assert.equal(pass.perBuilding['r']?.inflowUnits, 0);
 });
 
+test('wastewater advance rejects a stale water pass and leaves state unchanged', () => {
+  const { wastewater } = wastewaterFixture();
+  const buildings = [building('r', 4, 4, 'residential')];
+  const snapshotBefore = wastewater.snapshot();
+  // Earlier pass tick, later pass tick, and fractional pass tick all throw.
+  assert.throws(() => wastewater.advance(20, buildings, fakeWaterPass({ r: 5 }, 10)), /stale water pass/);
+  assert.throws(() => wastewater.advance(20, buildings, fakeWaterPass({ r: 5 }, 30)), /stale water pass/);
+  const fractional = { ...fakeWaterPass({ r: 5 }, 20), tick: 20.5 } as unknown as WaterSupplyPass;
+  assert.throws(() => wastewater.advance(20, buildings, fractional), /safe integer/);
+  assert.deepEqual(wastewater.snapshot(), snapshotBefore);
+  assert.equal(wastewater.lastPass(), null);
+  assert.equal(wastewater.diagnostics().passes, 0);
+  // A matching pass tick is accepted.
+  const pass = wastewater.advance(20, buildings, fakeWaterPass({ r: 5 }, 20));
+  assert.equal(pass.tick, 20);
+  assert.equal(pass.inflowUnits, 4);
+});
+
+test('rolled-back core shape: wastewater advance with a null water pass runs with zero inflow', () => {
+  const core = buildDeficitCore(SimulationCore);
+  core.step(50);
+  // Checkpoint/hydration restore clears the water lastPass; simulate that
+  // shape directly: advanceWastewater must tolerate null (zero inflow),
+  // which is the documented rule beside the stale-pass throw.
+  core.waterSupply.restore(core.waterSupply.snapshot(), core.utilities.listFacilities());
+  assert.equal(core.waterSupply.lastPass(), null);
+  core.advanceWastewater(50);
+  const pass = core.wastewater.lastPass();
+  assert.ok(pass);
+  assert.equal(pass.tick, 50);
+  assert.equal(pass.inflowUnits, 0);
+  assert.equal(pass.treatedUnits, 0);
+});
+
 test('wastewater inflow follows real delivered water: unconnected building returns nothing', () => {
   const { wastewater, system } = wastewaterFixture();
   const buildings = [building('r', 4, 4, 'residential'), building('far', 2, 0, 'residential')];
@@ -564,14 +598,13 @@ test('wastewater snapshot and facilityView are pure reads: no seeding or pruning
 test('wastewater component index caches by revision and rebuilds once after road change', () => {
   const { wastewater, roads, treasury } = wastewaterFixture();
   const buildings = [building('r', 4, 4, 'residential')];
-  const pass = fakeWaterPass({ r: 5 });
-  wastewater.advance(10, buildings, pass);
-  wastewater.advance(20, buildings, pass);
+  wastewater.advance(10, buildings, fakeWaterPass({ r: 5 }, 10));
+  wastewater.advance(20, buildings, fakeWaterPass({ r: 5 }, 20));
   assert.equal(wastewater.diagnostics().componentIndexBuilds, 1);
   assert.equal(wastewater.diagnostics().passes, 2);
   assert.equal(wastewater.diagnostics().lastPassTick, 20);
   assert.equal(roads.placePath([{ x: 38, y: 5 }], 'local', treasury).ok, true);
-  wastewater.advance(30, buildings, pass);
+  wastewater.advance(30, buildings, fakeWaterPass({ r: 5 }, 30));
   assert.equal(wastewater.diagnostics().componentIndexBuilds, 2);
   wastewater.snapshot();
   assert.equal(wastewater.diagnostics().componentIndexBuilds, 2);
