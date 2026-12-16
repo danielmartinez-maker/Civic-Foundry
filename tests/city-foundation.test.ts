@@ -145,7 +145,7 @@ test('SimulationCore integrates roads, zoning, lots, development, and population
   assert.ok(core.population.population > 0);
 });
 
-import { HouseholdRegistry, householdIncome, householdSize, residentShares, startingSavings, type HouseholdAllocation } from '../src/simulation/population/PopulationSystem.ts';
+import { HouseholdRegistry, householdIncome, householdSize, residentShares, startingSavings, validateHouseholdsAgainstHousing, type HouseholdAllocation, type HouseholdCohort } from '../src/simulation/population/PopulationSystem.ts';
 import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
 {
   const allocation=(residents:number,overrides:Partial<HouseholdAllocation>={}):HouseholdAllocation=>({buildingId:'b1',band:'middle',tenure:'renter',residents,...overrides});
@@ -208,6 +208,8 @@ import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
     assert.throws(()=>new HouseholdRegistry().restore(forged as never),/household type/);
     const negative=structuredClone(registry.snapshot()) as unknown as {cohorts:{savings:number}[]}; negative.cohorts[0]!.savings=-5;
     assert.throws(()=>new HouseholdRegistry().restore(negative as never),/savings/);
+    const inflatedSavings=structuredClone(registry.snapshot()) as unknown as {cohorts:{savings:number}[]}; inflatedSavings.cohorts[0]!.savings=1e15;
+    assert.throws(()=>new HouseholdRegistry().restore(inflatedSavings as never),/invalid household savings/,'savings no settled month count could accrue fail');
     const duplicate=structuredClone(registry.snapshot()) as unknown as {cohorts:unknown[]}; duplicate.cohorts.push(duplicate.cohorts[0]);
     assert.throws(()=>new HouseholdRegistry().restore(duplicate as never),/duplicate/);
   });
@@ -225,6 +227,23 @@ import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
     assert.deepEqual(registry.snapshot(),before);
     registry.reconcile([allocation(5)]);
     near(registry.people(),5,'a corrected array still reconciles');
+  });
+
+  test('8.1 household-housing validator passes matching state and rejects per-building mismatches',()=>{
+    const cohort=(buildingId:string,households:number,overrides:Partial<HouseholdCohort>={}):HouseholdCohort=>({buildingId,band:'middle',tenure:'renter',type:'single',households,savings:0,debt:0,...overrides});
+    const homes=[allocation(10),allocation(10,{buildingId:'b2',band:'lower',tenure:'owner'})];
+    const matching=[cohort('b1',10),cohort('b2',10,{band:'lower',tenure:'owner'})];
+    assert.doesNotThrow(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:matching,population:20,unplacedResidents:0}),'matching cohorts pass');
+    assert.doesNotThrow(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:matching,population:25,unplacedResidents:5}),'housed plus unplaced may equal a larger population');
+    // Offsetting errors across buildings keep the citywide total right but fail per building.
+    const offsetting=[cohort('b1',12),cohort('b2',8,{band:'lower',tenure:'owner'})];
+    assert.equal(offsetting.reduce((sum,item)=>sum+item.households,0),20,'the citywide people total still matches');
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:offsetting,population:20,unplacedResidents:0}),/hold 12 people but housing placed 10/);
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:[],population:20,unplacedResidents:0}),/hold 0 people but housing placed 10/,'empty cohorts while residents are housed fail');
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:[...matching,cohort('b9',1)],population:21,unplacedResidents:0}),/references unknown housing allocation/,'a cohort in an unplaced building fails');
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:matching,population:99,unplacedResidents:0}),/does not equal population 99/,'housed plus unplaced must account for the population');
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:homes,cohorts:[...matching,matching[0]!],population:20,unplacedResidents:0}),/duplicate household cohort/);
+    assert.throws(()=>validateHouseholdsAgainstHousing({allocations:[...homes,homes[0]!],cohorts:matching,population:20,unplacedResidents:0}),/duplicate housing allocation/);
   });
 
   test('F7 settleMonth moves registry money only: no property-ledger balance and no treasury cash move',()=>{
@@ -292,6 +311,12 @@ import { HousingRelocationSystem } from '../src/simulation/housing/HousingReloca
     assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(forged as never),/carried deaths/);
     const negative=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{births:number}}; negative.totals.births=-1;
     assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(negative as never),/births/);
+    const inflated=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{births:number}}; inflated.totals.births=1e15;
+    assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflated as never),/invalid life cycle births/,'a total no city could accrue in one month fails');
+    const inflatedGraduations=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{graduations:number}}; inflatedGraduations.totals.graduations=1e15;
+    assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflatedGraduations as never),/invalid life cycle graduations/);
+    const inflatedWithMonth=structuredClone(full.lifeCycleSnapshot()) as unknown as {totals:{births:number};lastMonthTick:number}; inflatedWithMonth.totals.births=1e15; inflatedWithMonth.lastMonthTick=5e9;
+    assert.throws(()=>new HouseholdRegistry().restoreLifeCycle(inflatedWithMonth as never),/invalid life cycle births/,'inflating the month tick to loosen the bound still fails the absolute ceiling');
   });
 
   test('8.2 housing takes births and deaths in place, without queueing anyone',()=>{
