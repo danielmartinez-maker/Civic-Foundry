@@ -8,6 +8,7 @@ import {
   applySignalTimingDraft,
   curbRegulationDraftAt,
   inspectCell,
+  inspectPerson,
   renderCurbRegulationEditor,
   renderSignalTimingEditor,
   resetCurbRegulationDraft,
@@ -19,6 +20,7 @@ import { mapTrafficOverlay, type TrafficOverlayMode } from '../src/rendering/Tra
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { collectTransitOperations, collectTransitPanelState, TransitOperationsPanel, transitLineHint, type TransitOperationsLineView, type TransitOperationsView } from '../src/ui/TransitPanel.ts';
 import type { TransitPassengerCohort } from '../src/simulation/transit/PassengerQueueSystem.ts';
+import { ageYearsOf } from '../src/simulation/population/PopulationSystem.ts';
 
 function flatTerrain(width = 24, height = 14): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' as const }));
@@ -598,4 +600,37 @@ test('tool controller routes player mutations through SimulationCore and bulldoz
   tools.setTool('bulldoze');
   assert.equal(tools.applyCell(core, 3, 5).ok, true);
   assert.equal(core.roads.has(3, 5), false);
+});
+
+test('Personhood P1 inspector lists residents capped at 25 and a read-only person card, mutating nothing', () => {
+  const core = managedCore();
+  const building = core.buildings.occupied().find((item) => item.zone === 'residential' && core.personsInBuilding(item.id).length > 0);
+  assert.ok(building, 'fixture residential building has derived persons');
+  const residents = core.personsInBuilding(building.id);
+  const before = serializeCore(core);
+  const inspected = inspectCell(core, building.x, building.y);
+  assert.ok(inspected.lines.some((line) => line === `Residents: ${residents.length} people`), inspected.lines.join('\n'));
+  const rowPattern = /· (child|youth|adult|senior) · (student|employed|unemployed|retired)$/;
+  const rows = inspected.lines.filter((line) => rowPattern.test(line));
+  assert.equal(rows.length, Math.min(25, residents.length), 'resident rows capped at 25');
+  const first = residents[0]!;
+  const expectedFirstRow = `${first.displayName} · ${ageYearsOf(first.birthTick, core.clock.tick)} · ${first.ageGroup} · ${first.status}`;
+  assert.ok(rows.includes(expectedFirstRow), `first row ${expectedFirstRow} present`);
+  if (residents.length > 25) {
+    assert.ok(inspected.lines.some((line) => line === `and ${residents.length - 25} more`), 'overflow line names the hidden count');
+  }
+  const card = inspectPerson(core, first.id);
+  assert.equal(card.kind, 'person');
+  assert.equal(card.title, first.displayName);
+  assert.ok(card.lines.some((line) => line === `ID: ${first.id}`));
+  assert.ok(card.lines.some((line) => line === `Age: ${ageYearsOf(first.birthTick, core.clock.tick)} · ${first.ageGroup}`));
+  const housemates = residents.filter((member) => member.householdId === first.householdId);
+  const membersLine = card.lines.find((line) => line.startsWith('Household members:'));
+  assert.ok(membersLine, 'person card lists household members');
+  for (const member of housemates) assert.ok(membersLine.includes(member.displayName), `card names housemate ${member.displayName}`);
+  assert.equal(core.personAt(first.id)?.displayName, first.displayName, 'card agrees with the typed getter');
+  const unknown = inspectPerson(core, 'person:999999');
+  assert.equal(unknown.kind, 'person');
+  assert.ok(unknown.lines.some((line) => line.startsWith('Unknown person:')), 'unknown persons report instead of throwing');
+  assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
 });
