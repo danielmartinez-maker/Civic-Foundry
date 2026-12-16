@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { DrainageGraph } from "../src/world/hydrology/DrainageGraph.ts";
+import { buildWatersheds } from "../src/world/hydrology/WatershedModel.ts";
 import { HydrologyModel } from "../src/world/hydrology/HydrologyModel.ts";
 import { TerrainField } from "../src/world/terrain/TerrainField.ts";
 import type { TerrainPhysicalSample } from "../src/world/terrain/TerrainTypes.ts";
@@ -177,6 +179,59 @@ test("susceptibility matches the channel endpoint distance definition", () => {
         snapshot.floodSusceptibility[index],
         Number(Math.max(0, Math.min(1, value)).toFixed(6)),
         `cell ${index} on ${width}x${height}`,
+      );
+    }
+  }
+});
+
+test(
+  "watershed summaries meet an opt-in many-outlet time budget",
+  { skip: !process.env.CIVIC_WATERSHED_BUDGET_MS },
+  () => {
+    const size = 160;
+    const graph = DrainageGraph.build(
+      size,
+      size,
+      new Float64Array(size * size),
+      new Uint8Array(size * size).fill(1),
+    );
+    const start = performance.now();
+    const result = buildWatersheds(graph, 30);
+    assert.equal(result.watersheds.length, size * size);
+    assert.ok(
+      performance.now() - start <=
+        Number(process.env.CIVIC_WATERSHED_BUDGET_MS),
+      "many-outlet aggregation exceeded budget",
+    );
+  },
+);
+
+test("watershed summaries agree with membership and primary-channel reference", () => {
+  for (const [width, height] of [
+    [7, 7],
+    [13, 9],
+    [3, 3],
+  ] as const) {
+    const { terrain, conditioned } = funnelTerrain(width, height);
+    const snapshot = HydrologyModel.build(
+      terrain,
+      conditioned,
+    ).snapshotAuthoritative();
+    for (const watershed of snapshot.watersheds) {
+      const members = snapshot.watershedIds.filter((id) => id === watershed.id);
+      const candidates = snapshot.channels
+        .filter(
+          (channel) =>
+            snapshot.watershedIds[channel.fromIndex] === watershed.id,
+        )
+        .sort(
+          (a, b) => b.accumulation - a.accumulation || a.id.localeCompare(b.id),
+        );
+      assert.equal(watershed.memberCount, members.length);
+      assert.equal(watershed.primaryChannelId, candidates[0]?.id ?? null);
+      assert.equal(
+        watershed.upstreamAreaCells,
+        snapshot.flowAccumulation[watershed.outletIndex],
       );
     }
   }
