@@ -92,7 +92,7 @@ import type {
 } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
 import { TransitFleetSystem } from "../transit/TransitOperationsSystem.ts";
-import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem } from "../economy/EconomyScheduler.ts";
+import { EntrepreneurshipSystem, FirmAccountsSystem, SupplierChoiceSystem, validateEconomyAccounts } from "../economy/EconomyScheduler.ts";
 import { SkilledLaborMarket, type ResidencePool } from "../economy/LaborMarketSystem.ts";
 
 /** 5R.2 traveler utility: income sets car ownership and how much money weighs against time. */
@@ -204,6 +204,8 @@ const PARKING_SWEEP_INTERVAL_TICKS = 100;
 const PARKING_INVENTORY_INTERVAL_TICKS = 20;
 /** Cadence of the crash-responders-consistent kernel invariant. */
 const CRASH_RESPONDERS_INVARIANT_INTERVAL_TICKS = 10;
+/** Cadence of the economy-accounts-consistent kernel invariant: the 50-tick production cadence at which the labor clearing refreshes. */
+const ECONOMY_ACCOUNTS_INVARIANT_INTERVAL_TICKS = 50;
 const CARDINAL_OFFSETS = Object.freeze([
   [0, -1],
   [1, 0],
@@ -464,6 +466,16 @@ export class SimulationCore extends LegacySimulationCore {
             })),
         });
       },
+    });
+    this.kernel.invariants.register({
+      id: "economy-accounts-consistent",
+      cadence: { every: ECONOMY_ACCOUNTS_INVARIANT_INTERVAL_TICKS },
+      check: () =>
+        validateEconomyAccounts({
+          firms: this.economyDomain.firms.list(),
+          accounts: this.firmAccounts.snapshot(),
+          labor: this.skilledLabor.latest(),
+        }),
     });
     this.kernel.invariants.register({
       id: "crash-responders-consistent",

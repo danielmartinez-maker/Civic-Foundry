@@ -37,7 +37,7 @@ test('freight edge load participates in core traffic metrics',()=>{
 
 // ---- 6R Economy 2.0: sectors, firm accounts and the economic ledger.
 import { FIRM_ACCOUNT_RULES, SECTORS, SECTOR_IDS } from '../src/data/economy.ts';
-import { EconomyScheduler, EntrepreneurshipSystem, FirmAccountsSystem, sectorCandidates, sectorForFirm } from '../src/simulation/economy/EconomyScheduler.ts';
+import { EconomyScheduler, EntrepreneurshipSystem, FirmAccountsSystem, sectorCandidates, sectorForFirm, validateEconomyAccounts, type EconomyAccountsConsistencyInput } from '../src/simulation/economy/EconomyScheduler.ts';
 import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
 import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.ts';
 import type { Firm } from '../src/simulation/economy/FirmSystem.ts';
@@ -183,6 +183,103 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
     assert.ok(core.firmAccounts.ledger().flows.inputs>0,'materials purchases post to the ledger');
     const legacy=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77}) as unknown as Record<string,unknown>;
     assert.equal(legacy.firmAccounts,undefined,'the frozen V7 oracle keeps no firm accounts');
+  });
+
+  // ---- 6R kernel invariant: economy-accounts-consistent (audit F2).
+  const consistencyInput=(core:SimulationCore):EconomyAccountsConsistencyInput=>({firms:core.economyDomain.firms.list(),accounts:core.firmAccounts.snapshot(),labor:core.skilledLabor.latest()});
+  const invariantContext=(core:SimulationCore)=>({tick:core.clock.tick,commands:core.kernel.commands,events:core.kernel.events,random:core.kernel.random,snapshots:core.kernel.snapshots});
+
+  test('6R invariant economy-accounts-consistent is registered on the live core only and passes a long genuine soak',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(600);
+    const invariant=core.kernel.invariants.list().find((item)=>item.id==='economy-accounts-consistent');
+    assert.ok(invariant,'live core registers the economy accounts invariant');
+    assert.equal(invariant.cadence.every,50,'invariant cadence matches the 50-tick production cadence');
+    const legacy=new LegacySimulationCore({terrain:flat(),startingFunds:1_000_000,seed:77});
+    assert.equal(legacy.kernel.invariants.list().some((item)=>item.id==='economy-accounts-consistent'),false,'the frozen V7 oracle keeps no economy accounts invariant');
+    // The genuine city really exercises settlements and labor clearing.
+    const input=consistencyInput(core);
+    assert.ok(input.accounts.accounts.length>0,'settled firm accounts exist');
+    assert.ok(input.accounts.accounts.some((account)=>account.cycles>0),'at least one account has settled');
+    assert.ok(input.labor&&input.labor.supply.low+input.labor.supply.mid+input.labor.supply.high>0,'labor clearing has supply');
+    assert.doesNotThrow(()=>validateEconomyAccounts(input));
+    assert.doesNotThrow(()=>invariant.check(invariantContext(core)),'the registered check passes on genuine state');
+    // Long soak: every due tick (every 50) runs the invariant inside step(); any
+    // trip would fault the kernel and throw here.
+    core.step(2400);
+    assert.equal(core.clock.tick,3000);
+    assert.doesNotThrow(()=>invariant.check(invariantContext(core)),'invariant still passes after 3,000 ticks');
+    assert.equal(core.firmAccounts.ledgerTotalCents(),0);
+  });
+
+  test('6R invariant validator rejects corrupted accounts, firms and labor snapshots',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(600);
+    const genuine=consistencyInput(core);
+    assert.ok(genuine.accounts.accounts.length>0);
+    assert.ok(genuine.labor);
+    type DeepMutable<T>=T extends readonly unknown[]?DeepMutable<T[number]>[]:T extends object?{-readonly [K in keyof T]:DeepMutable<T[K]>}:T;
+  type MutableConsistencyInput=DeepMutable<Omit<EconomyAccountsConsistencyInput,'labor'>&{labor:NonNullable<EconomyAccountsConsistencyInput['labor']>}>;
+  const corrupted=()=>structuredClone(genuine) as unknown as MutableConsistencyInput;
+    const activeFirmId=genuine.accounts.accounts[0]!.firmId;
+
+    const duplicate=corrupted(); duplicate.accounts.accounts.push(structuredClone(duplicate.accounts.accounts[0]!));
+    assert.throws(()=>validateEconomyAccounts(duplicate),/has 2 firm accounts, expected exactly one/,'duplicate account for one firm');
+
+    const missing=corrupted(); const [removed]=missing.accounts.accounts.splice(0,1); missing.accounts.balances.region!+=removed!.cash;
+    assert.throws(()=>validateEconomyAccounts(missing),/has 0 firm accounts, expected exactly one/,'operating firm with no account');
+
+    const orphan=corrupted(); orphan.accounts.accounts[0]!.firmId='firm:404';
+    assert.throws(()=>validateEconomyAccounts(orphan),/has no operating or distressed firm/,'account with no active firm');
+
+    const negativeCash=corrupted(); negativeCash.accounts.accounts[0]!.cash=-1; negativeCash.accounts.balances.region!+=1;
+    assert.throws(()=>validateEconomyAccounts(negativeCash),/cash .* is not a non-negative safe integer/,'negative cash even when the ledger would balance');
+
+    const fractionCash=corrupted(); fractionCash.accounts.accounts[0]!.cash=0.5;
+    assert.throws(()=>validateEconomyAccounts(fractionCash),/cash .* is not a non-negative safe integer/,'fractional cash cents');
+
+    const nanCash=corrupted(); nanCash.accounts.accounts[0]!.cash=Number.NaN;
+    assert.throws(()=>validateEconomyAccounts(nanCash),/cash .* is not a non-negative safe integer/,'non-finite cash');
+
+    const negativeDebt=corrupted(); negativeDebt.accounts.accounts[0]!.debt=-5;
+    assert.throws(()=>validateEconomyAccounts(negativeDebt),/debt .* is not a non-negative safe integer/,'negative debt');
+
+    const unbalanced=corrupted(); unbalanced.accounts.balances.region!+=100;
+    assert.throws(()=>validateEconomyAccounts(unbalanced),/ledger total .* does not balance to zero/,'unbalanced ledger');
+
+    const wrongSector=corrupted();
+    const firmArchetype=wrongSector.firms.find((firm)=>firm.id===activeFirmId)!.archetype;
+    const wrongId=SECTOR_IDS.find((id)=>SECTORS[id].operatesAs==='firm'&&!SECTORS[id].archetypes.includes(firmArchetype as never))!;
+    wrongSector.accounts.accounts[0]!.sector=wrongId;
+    assert.throws(()=>validateEconomyAccounts(wrongSector),/sector .* does not fit/,'account sector that does not fit the firm archetype');
+
+    const overCapacity=corrupted(); overCapacity.firms.find((firm)=>firm.id===activeFirmId)!.jobCapacity=999;
+    assert.throws(()=>validateEconomyAccounts(overCapacity),/job capacity 999 outside/,'capacity above the 2x band');
+
+    const overFilled=corrupted(); const overFirm=overFilled.firms.find((firm)=>firm.id===activeFirmId)!; overFirm.filledJobs=overFirm.jobCapacity+1;
+    assert.throws(()=>validateEconomyAccounts(overFilled),/filled jobs .* exceed job capacity/,'filled jobs above capacity');
+
+    const employedOverSupply=corrupted(); employedOverSupply.labor.employed.low=employedOverSupply.labor.supply.low!+1;
+    assert.throws(()=>validateEconomyAccounts(employedOverSupply),/labor low employed .* exceeds supply/,'worker-tier employed above supply (negative idle)');
+
+    const filledOverJobs=corrupted(); filledOverJobs.labor.filled.high=filledOverJobs.labor.jobs.high!+1;
+    assert.throws(()=>validateEconomyAccounts(filledOverJobs),/labor high filled .* exceeds jobs/,'job-tier filled above jobs');
+
+    const negativeSupply=corrupted(); negativeSupply.labor.supply.mid=-1;
+    assert.throws(()=>validateEconomyAccounts(negativeSupply),/labor mid supply .* is not a non-negative safe integer/,'negative labor supply');
+
+    assert.doesNotThrow(()=>validateEconomyAccounts(genuine),'the uncorrupted snapshot still passes');
+  });
+
+  test('6R invariant throws when live account state is corrupted and faults the next due tick',()=>{
+    const core=buildBoundaryConnectedMixedUseCity(); core.step(600);
+    const forged=structuredClone(core.firmAccounts.snapshot()) as unknown as {accounts:{firmId:string;cash:number}[];balances:{region:number}};
+    const [removed]=forged.accounts.splice(0,1);
+    forged.balances.region+=removed!.cash;
+    core.firmAccounts.restore(forged as never);
+    const invariant=core.kernel.invariants.list().find((item)=>item.id==='economy-accounts-consistent');
+    assert.ok(invariant);
+    assert.throws(()=>invariant.check(invariantContext(core)),/has 0 firm accounts, expected exactly one/,'the registered check rejects the corrupted live state');
+    assert.throws(()=>core.step(50),/invariant failed \[economy-accounts-consistent\] at tick 650/,'the kernel faults at the next due tick');
+    assert.equal(core.clock.tick,649,'the faulted tick rolls back');
   });
 
   test('6R Save V13 round-trips the ledger, continues identically, migrates V12 without invented history and rejects forgeries',()=>{
