@@ -41,9 +41,9 @@ def main() -> None:
         page.set_content(html, wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
 
-        assert page.locator("h1").inner_text() == "CIVIC FOUNDRY"
-        assert "PHASE IV" in page.locator(".eyebrow").inner_text()
-        assert page.locator('[data-testid="save"]').inner_text() == "Save V4"
+        assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
+        assert page.locator(".eyebrow").inner_text() == "Mobility & Transit"
+        assert page.locator('[data-testid="save"]').inner_text().strip().upper() == "SAVE"
 
         setup = page.evaluate("""
         async () => {
@@ -70,6 +70,7 @@ def main() -> None:
             ['power', [[22,13],[25,13]]], ['water', [[28,13],[31,13]]],
             ['service-fire', [[4,13]]], ['service-police', [[7,13]]], ['service-clinic', [[10,13]]],
             ['service-school', [[13,13]]], ['service-landfill', [[16,13]]], ['service-recycling', [[19,13]]],
+            ['service-hospital', [[21,13]]],
           ]) {
             app.tools.setTool(tool);
             for (const [x,y] of coords) {
@@ -87,7 +88,12 @@ def main() -> None:
           app.core.incidents.createIncident('fire', target, 0.85, app.core.clock.tick, app.core.serviceDispatch);
           for (let i = 0; i < 80 && !app.core.serviceVehicles.listVehicles().some((vehicle) => vehicle.state === 'outbound'); i++) app.core.step(1);
           app.core.clock.setSpeed(0);
+          const hospital = app.core.services.listFacilities().find((facility) => facility.type === 'hospital');
+          if (!hospital) throw new Error('no hospital placed');
+          app.selected = {x: hospital.x, y: hospital.y};
+          app.renderInspector();
           return {
+            hospitalId: hospital.id,
             roads: app.core.roads.list().length,
             buildings: app.core.buildings.occupied().length,
             population: app.core.population.population,
@@ -104,7 +110,11 @@ def main() -> None:
         assert setup["roads"] == 34
         assert setup["buildings"] >= 10
         assert setup["population"] > 0
-        assert setup["facilities"] == 6
+        assert setup["facilities"] == 7
+        assert setup["hospitalId"]
+        inspector = page.locator('#inspector-content').inner_text()
+        assert setup["hospitalId"] in inspector
+        assert "Effective staffing:" in inspector and "Bottleneck:" in inspector
         assert setup["serviceVehicles"] >= 7
         assert setup["activeServiceVehicles"] > 0
         assert setup["jobs"] > 0
@@ -136,7 +146,12 @@ def main() -> None:
         }
         """)
         page.locator('[data-testid="save"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Saved V4')")
+        page.wait_for_function(r"() => /Saved V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
+        saved_raw = page.evaluate("() => localStorage.getItem('civic-foundry-save-v7')")
+        assert saved_raw
+        saved_obj = json.loads(saved_raw)
+        saved_notification = page.locator('#notification').text_content()
+        assert saved_notification and saved_notification.startswith(f"Saved V{saved_obj['saveVersion']} at tick ")
 
         mutated = page.evaluate("""
         () => {
@@ -152,7 +167,9 @@ def main() -> None:
         assert mutated["fireBudget"] == 50
 
         page.locator('[data-testid="load"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Loaded V4')")
+        page.wait_for_function(r"() => /Loaded V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
+        loaded_notification = page.locator('#notification').text_content()
+        assert loaded_notification and loaded_notification.startswith(f"Loaded V{saved_obj['saveVersion']} at tick ")
         restored = page.evaluate("""
         () => {
           const c = window.__civicApp.core;
