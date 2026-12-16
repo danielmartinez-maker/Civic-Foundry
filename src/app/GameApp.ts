@@ -9,7 +9,16 @@ import type { ServiceDepartment } from '../data/services.ts';
 import type { TransitMode } from '../data/transit.ts';
 import { collectHudMetrics, formatLoadedMessage, formatSavedMessage, formatSaveTitle, HudView } from '../ui/Hud.ts';
 import { crashSeverityForIncident } from '../simulation/transportation/TransportNetworkStore.ts';
-import { inspectCell, inspectTransitLine, inspectTransitVehicle, type Inspection } from '../ui/Inspector.ts';
+import {
+  applySignalTimingDraft,
+  inspectCell,
+  inspectTransitLine,
+  inspectTransitVehicle,
+  renderSignalTimingEditor,
+  resetSignalTimingDraft,
+  type Inspection,
+  type SignalTimingField,
+} from '../ui/Inspector.ts';
 import { ToolController, type ToolId } from '../ui/ToolController.ts';
 import { collectTransitPanelState, TransitPanelController } from '../ui/TransitPanel.ts';
 import { EconomyPanel } from '../ui/EconomyPanel.ts';
@@ -563,6 +572,42 @@ export class GameApp {
       return;
     }
     this.renderInspection(inspectCell(this.core, this.selected.x, this.selected.y));
+    this.bindSignalTimingEditor();
+  }
+
+  /** Appends the signal-timing editor (signal junctions only) and wires its buttons to the typed core command. */
+  private bindSignalTimingEditor(): void {
+    if (!this.selected) return;
+    const editor = renderSignalTimingEditor(this.core, this.selected.x, this.selected.y);
+    if (!editor) return;
+    this.inspector.insertAdjacentHTML('beforeend', editor);
+    this.inspector.querySelector<HTMLButtonElement>('[data-action="apply-signal-timing"]')
+      ?.addEventListener('click', () => this.applySignalTimingEditor());
+    this.inspector.querySelector<HTMLButtonElement>('[data-action="reset-signal-timing"]')
+      ?.addEventListener('click', () => this.resetSignalTimingEditor());
+  }
+
+  private applySignalTimingEditor(): void {
+    if (!this.selected) return;
+    const read = (field: SignalTimingField): string =>
+      this.inspector.querySelector<HTMLInputElement>(`[data-signal-timing-field="${field}"]`)?.value ?? '';
+    const result = applySignalTimingDraft(this.core, this.selected.x, this.selected.y, {
+      cycleTicks: read('cycleTicks'),
+      horizontalThroughTicks: read('horizontalThroughTicks'),
+      horizontalLeftTicks: read('horizontalLeftTicks'),
+      verticalThroughTicks: read('verticalThroughTicks'),
+      verticalLeftTicks: read('verticalLeftTicks'),
+      phaseOffsetTicks: read('phaseOffsetTicks'),
+    });
+    this.flash(result.ok ? 'Signal timing applied.' : result.reason ?? 'Signal timing rejected.', result.ok ? 'ok' : 'error');
+    this.renderInspector();
+  }
+
+  private resetSignalTimingEditor(): void {
+    if (!this.selected) return;
+    const result = resetSignalTimingDraft(this.core, this.selected.x, this.selected.y);
+    this.flash(result.ok ? 'Signal timing reset to default.' : result.reason ?? 'Signal timing reset failed.', result.ok ? 'ok' : 'error');
+    this.renderInspector();
   }
 
   private renderDebug(): void {
