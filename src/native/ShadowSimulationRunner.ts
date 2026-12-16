@@ -831,6 +831,53 @@ export function hashPropertyMarkets(core: PropertyMarketsReference) {
 
 type EconomyReference = Readonly<{ firmAccounts: FirmAccountsSystem }>;
 
+import type { TransitNetworkSystem } from "../simulation/transit/TransitNetworkSystem.ts";
+import type {
+  TransitFleetSystem,
+  TransitOperationsSystem,
+} from "../simulation/transit/TransitOperationsSystem.ts";
+
+type TransitReference = Readonly<{
+  network: Pick<TransitNetworkSystem, "snapshot">;
+  fleet: Pick<TransitFleetSystem, "snapshot">;
+  operations: Pick<TransitOperationsSystem, "snapshotState">;
+}>;
+
+// Transit amounts and conditions can be fractional. Fixed six-decimal units
+// avoid differences between JavaScript and native floating-point formatting.
+function normalizeTransit(value: unknown): unknown {
+  if (typeof value === "number") return quantize(value, 6, "transit number");
+  if (Array.isArray(value)) return value.map(normalizeTransit);
+  if (value !== null && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(object)
+        .sort()
+        .map((key) => [key, normalizeTransit(object[key])]),
+    );
+  }
+  return value;
+}
+
+/** Persisted transit network, fleet, and operating ledger in canonical form. */
+export function projectTransit(core: TransitReference) {
+  return normalizeTransit({
+    fleet: core.fleet.snapshot(),
+    network: core.network.snapshot(),
+    operations: core.operations.snapshotState(),
+  }) as Record<"fleet" | "network" | "operations", unknown>;
+}
+
+export function hashTransit(core: TransitReference) {
+  const projection = projectTransit(core);
+  const sections = {
+    fleet: hashJson(projection.fleet),
+    network: hashJson(projection.network),
+    operations: hashJson(projection.operations),
+  };
+  return { version: 1 as const, value: hashJson(projection), sections };
+}
+
 function normalizeEconomy(value: unknown, key = ""): unknown {
   if (typeof value === "number") {
     if (!Number.isSafeInteger(value))

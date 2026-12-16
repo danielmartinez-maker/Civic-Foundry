@@ -2383,3 +2383,102 @@ test("property market projection rejects cents outside the safe integer range", 
     /safe integer/,
   );
 });
+test("transit projection hashes persisted network, fleet, and operations deterministically", async () => {
+  const { hashTransit, projectTransit } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  const network = {
+    snapshot: () => ({
+      revision: 1,
+      nextStopId: 1,
+      nextLineId: 1,
+      stops: [],
+      lines: [],
+    }),
+  };
+  const fleet = {
+    snapshot: () => ({
+      contractCapacity: 2,
+      nextDepotId: 1,
+      nextUnitId: 1,
+      depots: [],
+      units: [],
+      runs: [],
+      schedules: [],
+      lastArrivals: [],
+    }),
+  };
+  const operations = { snapshotState: () => ({ lines: [] }) };
+  const reference = { network, fleet, operations };
+  const projection = projectTransit(reference);
+  assert.deepEqual(Object.keys(projection), ["fleet", "network", "operations"]);
+  const before = hashTransit(reference);
+  assert.deepEqual(hashTransit(reference), before);
+  assert.notEqual(before.value, 0n);
+  assert.notEqual(
+    hashTransit({
+      ...reference,
+      operations: {
+        snapshotState: () => ({
+          lines: [
+            {
+              lineId: "line:1",
+              fleetLimit: 1,
+              nextDispatchTick: 0,
+              dispatchedRuns: 0,
+              missedRuns: 0,
+              failedRuns: 0,
+              boardings: 0,
+              completedPassengerWeight: 0,
+              fareRevenue: 0,
+              delayTicks: 0,
+              vehicleTicks: 0,
+              operatingCost: 0,
+            },
+          ],
+        }),
+      },
+    }).value,
+    before.value,
+  );
+});
+
+test("transit fixtures reproduce TypeScript hashes for live and disabled fleets", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hashTransit } =
+    await import("../src/native/ShadowSimulationRunner.ts");
+  type Reference = Parameters<typeof hashTransit>[0];
+  type Input = {
+    network: ReturnType<Reference["network"]["snapshot"]>;
+    fleet: ReturnType<Reference["fleet"]["snapshot"]>;
+    operations: ReturnType<Reference["operations"]["snapshotState"]>;
+  };
+  const inputs = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-transit/inputs.json", import.meta.url),
+      "utf8",
+    ),
+  ) as Record<string, Input>;
+  const hashes = JSON.parse(
+    readFileSync(
+      new URL("./fixtures/prism-transit/hashes.json", import.meta.url),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  for (const name of ["liveFleet", "disabledLine"]) {
+    const input = inputs[name];
+    assert.ok(input);
+    const hash = hashTransit({
+      network: { snapshot: () => input.network },
+      fleet: { snapshot: () => input.fleet },
+      operations: { snapshotState: () => input.operations },
+    });
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries({ value: hash.value, ...hash.sections }).map(
+          ([key, value]) => [key, value.toString()],
+        ),
+      ),
+      hashes[name],
+    );
+  }
+});

@@ -30,6 +30,7 @@ add_library(civic_engine STATIC
   engine/src/cadastre/CadastreProjection.cpp
   engine/src/buildings/BuildingsProjection.cpp
   engine/src/transportation/TransportationProjection.cpp
+  engine/src/transit/TransitProjection.cpp
   engine/src/households/HouseholdsProjection.cpp
   engine/src/population/PopulationProjection.cpp
   engine/src/propertymarkets/PropertyMarketsProjection.cpp
@@ -59,6 +60,7 @@ if(CIVIC_BUILD_TESTS)
     tests/parity/CadastreProjectionTests.cpp
     tests/parity/BuildingsProjectionTests.cpp
     tests/parity/TransportationProjectionTests.cpp
+    tests/parity/TransitProjectionTests.cpp
     tests/parity/HouseholdsProjectionTests.cpp
     tests/parity/PopulationProjectionTests.cpp
     tests/parity/PropertyMarketsProjectionTests.cpp
@@ -70,6 +72,7 @@ if(CIVIC_BUILD_TESTS)
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_CADASTRE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-cadastre")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_BUILDINGS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-buildings")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_TRANSPORTATION_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-transportation")
+  target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_TRANSIT_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-transit")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_HOUSEHOLDS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-households")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_POPULATION_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-population")
   target_compile_definitions(civic_engine_tests PRIVATE CIVIC_PRISM_PROPERTYMARKETS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/prism-propertymarkets")
