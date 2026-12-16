@@ -1,0 +1,194 @@
+{
+  "liveFleet": {
+    "network": {
+      "revision": 6,
+      "nextStopId": 3,
+      "nextLineId": 2,
+      "stops": [
+        { "id": "transit-stop:1", "type": "surface_stop", "x": 2, "y": 1 },
+        { "id": "transit-stop:2", "type": "surface_stop", "x": 8, "y": 1 }
+      ],
+      "lines": [
+        {
+          "id": "transit-line:1",
+          "name": "Crosstown",
+          "mode": "bus",
+          "stopIds": ["transit-stop:1", "transit-stop:2"],
+          "headwayTicks": 20,
+          "fare": 2,
+          "enabled": true
+        }
+      ]
+    },
+    "fleet": {
+      "contractCapacity": 6,
+      "nextDepotId": 2,
+      "nextUnitId": 3,
+      "depots": [
+        { "id": "transit-depot:1", "type": "bus_depot", "x": 0, "y": 0 }
+      ],
+      "units": [
+        {
+          "id": "transit-unit:1",
+          "depotId": "transit-depot:1",
+          "lineId": "transit-line:1",
+          "mode": "bus",
+          "condition": 100,
+          "state": "in_service",
+          "remainingTicks": 0,
+          "vehicleId": "transit-vehicle:1",
+          "serviceStartTick": 0
+        },
+        {
+          "id": "transit-unit:2",
+          "depotId": "transit-depot:1",
+          "lineId": "transit-line:1",
+          "mode": "bus",
+          "condition": 100,
+          "state": "ready",
+          "remainingTicks": 0,
+          "vehicleId": null,
+          "serviceStartTick": 0
+        }
+      ],
+      "runs": [
+        {
+          "vehicleId": "transit-vehicle:1",
+          "unitId": "transit-unit:1",
+          "lineId": "transit-line:1",
+          "slotTick": 0,
+          "departedTick": 0
+        }
+      ],
+      "schedules": [
+        {
+          "lineId": "transit-line:1",
+          "pendingSlots": [],
+          "scheduledRuns": 1,
+          "missedSlots": 0,
+          "lateDepartures": 0,
+          "departureLatenessTicks": 0,
+          "unitShortTicks": 0,
+          "arrivals": 1,
+          "onTimeArrivals": 1,
+          "arrivalLatenessTicks": 0,
+          "bunchedArrivals": 0,
+          "holdTicks": 0,
+          "leftBehindWeight": 0,
+          "unitShortfall": 0
+        }
+      ],
+      "lastArrivals": [{ "key": "transit-line:1|forward|0", "tick": 0 }]
+    },
+    "operations": {
+      "lines": [
+        {
+          "lineId": "transit-line:1",
+          "fleetLimit": 2,
+          "nextDispatchTick": 20,
+          "dispatchedRuns": 1,
+          "missedRuns": 0,
+          "failedRuns": 0,
+          "boardings": 0,
+          "completedPassengerWeight": 0,
+          "fareRevenue": 0,
+          "delayTicks": 0,
+          "vehicleTicks": 1,
+          "operatingCost": 0.06
+        }
+      ]
+    }
+  },
+  "disabledLine": {
+    "network": {
+      "revision": 7,
+      "nextStopId": 3,
+      "nextLineId": 2,
+      "stops": [
+        { "id": "transit-stop:1", "type": "surface_stop", "x": 2, "y": 1 },
+        { "id": "transit-stop:2", "type": "surface_stop", "x": 8, "y": 1 }
+      ],
+      "lines": [
+        {
+          "id": "transit-line:1",
+          "name": "Crosstown",
+          "mode": "bus",
+          "stopIds": ["transit-stop:1", "transit-stop:2"],
+          "headwayTicks": 20,
+          "fare": 2,
+          "enabled": false
+        }
+      ]
+    },
+    "fleet": {
+      "contractCapacity": 6,
+      "nextDepotId": 2,
+      "nextUnitId": 3,
+      "depots": [
+        { "id": "transit-depot:1", "type": "bus_depot", "x": 0, "y": 0 }
+      ],
+      "units": [
+        {
+          "id": "transit-unit:1",
+          "depotId": "transit-depot:1",
+          "lineId": "transit-line:1",
+          "mode": "bus",
+          "condition": 99.98,
+          "state": "ready",
+          "remainingTicks": 0,
+          "vehicleId": null,
+          "serviceStartTick": 0
+        },
+        {
+          "id": "transit-unit:2",
+          "depotId": "transit-depot:1",
+          "lineId": "transit-line:1",
+          "mode": "bus",
+          "condition": 100,
+          "state": "ready",
+          "remainingTicks": 0,
+          "vehicleId": null,
+          "serviceStartTick": 0
+        }
+      ],
+      "runs": [],
+      "schedules": [
+        {
+          "lineId": "transit-line:1",
+          "pendingSlots": [],
+          "scheduledRuns": 1,
+          "missedSlots": 0,
+          "lateDepartures": 0,
+          "departureLatenessTicks": 0,
+          "unitShortTicks": 0,
+          "arrivals": 1,
+          "onTimeArrivals": 1,
+          "arrivalLatenessTicks": 0,
+          "bunchedArrivals": 0,
+          "holdTicks": 0,
+          "leftBehindWeight": 0,
+          "unitShortfall": 0
+        }
+      ],
+      "lastArrivals": [{ "key": "transit-line:1|forward|0", "tick": 0 }]
+    },
+    "operations": {
+      "lines": [
+        {
+          "lineId": "transit-line:1",
+          "fleetLimit": 2,
+          "nextDispatchTick": 20,
+          "dispatchedRuns": 1,
+          "missedRuns": 0,
+          "failedRuns": 1,
+          "boardings": 0,
+          "completedPassengerWeight": 0,
+          "fareRevenue": 0,
+          "delayTicks": 0,
+          "vehicleTicks": 2,
+          "operatingCost": 0.12
+        }
+      ]
+    }
+  }
+}
