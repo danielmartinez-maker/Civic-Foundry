@@ -737,6 +737,59 @@ test('waterSupplyFacilityAt returns the water view and null elsewhere', () => {
   assert.equal(core.waterSupplyFacilityAt(0, 0), null);
 });
 
+test('live core wastewater consumes the freshest water pass and leaves utilitySnapshot untouched', () => {
+  const core = buildDeficitCore(SimulationCore);
+  let sawPending = false;
+  for (let i = 0; i < 30; i++) {
+    core.step(1);
+    if ((core.wastewater.lastPass()?.pendingUnits ?? 0) > 0) sawPending = true;
+  }
+  assert.ok(sawPending, 'first-pass inflow above treatment queued pending wastewater');
+  core.step(20);
+  const waterPass = core.waterSupply.lastPass();
+  const wastewaterPass = core.wastewater.lastPass();
+  assert.ok(waterPass && wastewaterPass, 'both passes ran');
+  assert.equal(wastewaterPass.tick, waterPass.tick, 'wastewater ran after water-supply in the same tick');
+  const expectedInflow = Object.values(waterPass.perBuilding)
+    .reduce((sum, row) => sum + Math.floor(row.deliveredUnits * 4 / 5), 0);
+  assert.equal(wastewaterPass.inflowUnits, expectedInflow);
+  assert.equal(
+    wastewaterPass.inflowUnits,
+    Object.values(wastewaterPass.perBuilding).reduce((sum, row) => sum + row.inflowUnits, 0),
+  );
+
+  const snapshotBefore = structuredClone(core.utilitySnapshot);
+  core.advanceWastewater(waterPass.tick);
+  assert.deepEqual(core.utilitySnapshot, snapshotBefore, 'wastewater writes nothing into utilitySnapshot');
+});
+
+test('legacy twin has no wastewater system and keeps legacy ratios', () => {
+  const legacy = buildDeficitCore(LegacySimulationCore);
+  legacy.step(50);
+  assert.equal('wastewater' in legacy, false);
+  assert.equal(legacy.utilitySnapshot.water.serviceRatio, 150 / 200);
+});
+
+test('two live cores agree on wastewater snapshots', () => {
+  const a = buildDeficitCore(SimulationCore);
+  const b = buildDeficitCore(SimulationCore);
+  a.step(500);
+  b.step(500);
+  assert.deepEqual(a.wastewater.snapshot(), b.wastewater.snapshot());
+  assert.deepEqual(a.wastewater.lastPass(), b.wastewater.lastPass());
+});
+
+test('wastewaterFacilityAt returns the wastewater view at water cells and null elsewhere', () => {
+  const core = buildManagedCore(true);
+  const waterFacility = core.utilities.listFacilities().find((facility) => facility.type === 'water');
+  assert.ok(waterFacility);
+  const view = core.wastewaterFacilityAt(waterFacility.x, waterFacility.y);
+  assert.equal(view?.facilityId, waterFacility.id);
+  assert.equal(view?.pendingUnits, 0);
+  assert.equal(core.wastewaterFacilityAt(4, 7), null);
+  assert.equal(core.wastewaterFacilityAt(0, 0), null);
+});
+
 test('SimulationCore city grows with managed services and stalls without them', () => {
   const managed = buildManagedCore(true);
   const unmanaged = buildManagedCore(false);
