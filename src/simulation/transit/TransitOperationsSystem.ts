@@ -60,6 +60,20 @@ type PersistedLineState = {
 export type TransitOperationsStateSnapshot = Readonly<{
   lines: readonly Readonly<{ lineId: string } & PersistedLineState>[];
 }>;
+/** The ledger row ensure() would create, shared read-only by peekLine. */
+const DEFAULT_LINE_STATE: PersistedLineState = Object.freeze({
+  fleetLimit: 2,
+  nextDispatchTick: 0,
+  dispatchedRuns: 0,
+  missedRuns: 0,
+  failedRuns: 0,
+  boardings: 0,
+  completedPassengerWeight: 0,
+  fareRevenue: 0,
+  delayTicks: 0,
+  vehicleTicks: 0,
+  operatingCost: 0,
+});
 const COST_PER_TICK: Readonly<Record<TransitMode, number>> = Object.freeze({
   bus: 0.06,
   brt: 0.09,
@@ -214,8 +228,28 @@ export class TransitOperationsSystem {
     return this.ensure(lineId).fleetLimit;
   }
   snapshotLine(lineId: string): TransitLineOperationsSnapshot {
-    const s = this.ensure(lineId);
-    const active = 0;
+    return this.describeLine(lineId, this.ensure(lineId));
+  }
+  /** Read-only counterpart of snapshotLine: a never-dispatched line reports the same defaults without creating a ledger row. Presentation getters must be able to run between ticks without changing what a save holds. */
+  peekLine(lineId: string): TransitLineOperationsSnapshot {
+    return this.describeLine(
+      lineId,
+      this.state.get(lineId) ?? DEFAULT_LINE_STATE,
+    );
+  }
+  peekLineWithVehicles(
+    lineId: string,
+    vehicles: TransitVehicleSystem,
+  ): TransitLineOperationsSnapshot {
+    return {
+      ...this.peekLine(lineId),
+      activeVehicles: vehicles.activeCount(lineId),
+    };
+  }
+  private describeLine(
+    lineId: string,
+    s: PersistedLineState,
+  ): TransitLineOperationsSnapshot {
     const costRecovery =
       s.operatingCost <= 0
         ? s.fareRevenue > 0
@@ -232,7 +266,7 @@ export class TransitOperationsSystem {
     return {
       lineId,
       fleetLimit: s.fleetLimit,
-      activeVehicles: active,
+      activeVehicles: 0,
       dispatchedRuns: s.dispatchedRuns,
       missedRuns: s.missedRuns,
       failedRuns: s.failedRuns,
@@ -342,19 +376,7 @@ export class TransitOperationsSystem {
   private ensure(id: string): PersistedLineState {
     let s = this.state.get(id);
     if (!s) {
-      s = {
-        fleetLimit: 2,
-        nextDispatchTick: 0,
-        dispatchedRuns: 0,
-        missedRuns: 0,
-        failedRuns: 0,
-        boardings: 0,
-        completedPassengerWeight: 0,
-        fareRevenue: 0,
-        delayTicks: 0,
-        vehicleTicks: 0,
-        operatingCost: 0,
-      };
+      s = { ...DEFAULT_LINE_STATE };
       this.state.set(id, s);
     }
     return s;
@@ -458,6 +480,25 @@ type DispatchLedger = {
   missedRuns: number;
   fleetLimit: number;
 };
+/** Zeroed schedule counters: ensure() copies them per line (with a fresh pendingSlots array); peek views read them directly for schedule-less lines. */
+const DEFAULT_LINE_SCHEDULE: Readonly<
+  Omit<MutableSchedule, "lineId" | "pendingSlots">
+> &
+  Readonly<{ pendingSlots: readonly number[] }> = Object.freeze({
+  pendingSlots: Object.freeze([]),
+  scheduledRuns: 0,
+  missedSlots: 0,
+  lateDepartures: 0,
+  departureLatenessTicks: 0,
+  unitShortTicks: 0,
+  arrivals: 0,
+  onTimeArrivals: 0,
+  arrivalLatenessTicks: 0,
+  bunchedArrivals: 0,
+  holdTicks: 0,
+  leftBehindWeight: 0,
+  unitShortfall: 0,
+});
 const UNIT_STATES: ReadonlySet<string> = new Set([
   "ready",
   "in_service",
@@ -785,12 +826,48 @@ export class TransitFleetSystem {
   }
 
   lineView(lineId: string): TransitLineFleetView {
-    const schedule = this.ensure(lineId);
-    const units = this.sortedUnits().filter((unit) => unit.lineId === lineId);
+    return this.viewForLine(lineId, this.ensure(lineId));
+  }
+  /** Read-only counterpart of lineView: a line with no schedule yet reports zeroed counters (and its real units) without creating a schedule row, so presentation can read between ticks without changing what a save holds. */
+  peekLineView(lineId: string): TransitLineFleetView {
+    return this.viewForLine(lineId, this.schedules.get(lineId));
+  }
+  /** Grouped read-only views for many lines: units are sorted and grouped once instead of once per line. */
+  peekLineViews(
+    lineIds: readonly string[],
+  ): ReadonlyMap<string, TransitLineFleetView> {
+    const unitsByLine = new Map<string, MutableUnit[]>();
+    for (const unit of this.sortedUnits()) {
+      const units = unitsByLine.get(unit.lineId) ?? [];
+      units.push(unit);
+      unitsByLine.set(unit.lineId, units);
+    }
+    return new Map(
+      lineIds.map(
+        (lineId) =>
+          [
+            lineId,
+            this.viewForLine(
+              lineId,
+              this.schedules.get(lineId),
+              unitsByLine.get(lineId) ?? [],
+            ),
+          ] as const,
+      ),
+    );
+  }
+  private viewForLine(
+    lineId: string,
+    schedule: MutableSchedule | undefined,
+    units: readonly MutableUnit[] = this.sortedUnits().filter(
+      (unit) => unit.lineId === lineId,
+    ),
+  ): TransitLineFleetView {
+    const counters = schedule ?? DEFAULT_LINE_SCHEDULE;
     const departures =
-      schedule.scheduledRuns -
-      schedule.missedSlots -
-      schedule.pendingSlots.length;
+      counters.scheduledRuns -
+      counters.missedSlots -
+      counters.pendingSlots.length;
     return Object.freeze({
       lineId,
       units: units.length,
@@ -801,20 +878,20 @@ export class TransitFleetSystem {
       ).length,
       contractUnits: units.filter((unit) => unit.depotId === CONTRACT_DEPOT_ID)
         .length,
-      shortfall: schedule.unitShortfall,
-      pendingSlots: schedule.pendingSlots.length,
-      scheduledRuns: schedule.scheduledRuns,
-      missedSlots: schedule.missedSlots,
-      lateDepartures: schedule.lateDepartures,
+      shortfall: counters.unitShortfall,
+      pendingSlots: counters.pendingSlots.length,
+      scheduledRuns: counters.scheduledRuns,
+      missedSlots: counters.missedSlots,
+      lateDepartures: counters.lateDepartures,
       meanDepartureLateness:
-        departures <= 0 ? 0 : schedule.departureLatenessTicks / departures,
+        departures <= 0 ? 0 : counters.departureLatenessTicks / departures,
       onTimeShare:
-        schedule.arrivals <= 0
+        counters.arrivals <= 0
           ? 1
-          : schedule.onTimeArrivals / schedule.arrivals,
-      bunchedArrivals: schedule.bunchedArrivals,
-      holdTicks: schedule.holdTicks,
-      leftBehindWeight: schedule.leftBehindWeight,
+          : counters.onTimeArrivals / counters.arrivals,
+      bunchedArrivals: counters.bunchedArrivals,
+      holdTicks: counters.holdTicks,
+      leftBehindWeight: counters.leftBehindWeight,
       meanCondition:
         units.length <= 0
           ? 100
@@ -1100,22 +1177,7 @@ export class TransitFleetSystem {
   private ensure(lineId: string): MutableSchedule {
     let schedule = this.schedules.get(lineId);
     if (!schedule) {
-      schedule = {
-        lineId,
-        pendingSlots: [],
-        scheduledRuns: 0,
-        missedSlots: 0,
-        lateDepartures: 0,
-        departureLatenessTicks: 0,
-        unitShortTicks: 0,
-        arrivals: 0,
-        onTimeArrivals: 0,
-        arrivalLatenessTicks: 0,
-        bunchedArrivals: 0,
-        holdTicks: 0,
-        leftBehindWeight: 0,
-        unitShortfall: 0,
-      };
+      schedule = { lineId, ...DEFAULT_LINE_SCHEDULE, pendingSlots: [] };
       this.schedules.set(lineId, schedule);
     }
     return schedule;
