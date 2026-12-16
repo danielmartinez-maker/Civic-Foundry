@@ -121,6 +121,20 @@ import { hydrateCore, serializeCore, serializeCoreV12 } from '../src/save/save.t
     assert.throws(()=>accounts.restore(fractional as never),/debt/);
     const duplicate=structuredClone(genuine) as unknown as {accounts:unknown[]}; duplicate.accounts.push(structuredClone(duplicate.accounts[0]));
     assert.throws(()=>accounts.restore(duplicate as never),/firm id/);
+    // Forged flows, balances and statement lines with otherwise valid accounts:
+    // the forged account differs, so any partial commit shows in the snapshot.
+    const badFlows=structuredClone(genuine) as unknown as {flows:{revenue:number};accounts:{cash:number}[];balances:{region:number}};
+    badFlows.flows.revenue=-1; badFlows.accounts[0]!.cash+=100; badFlows.balances.region-=100;
+    assert.throws(()=>accounts.restore(badFlows as never),/flow revenue/);
+    assert.deepEqual(accounts.snapshot(),genuine,'a snapshot rejected for flows commits nothing');
+    const badBalances=structuredClone(genuine) as unknown as {balances:{region:number};accounts:{cash:number}[]};
+    badBalances.balances.region=0.5; badBalances.accounts[0]!.cash+=100;
+    assert.throws(()=>accounts.restore(badBalances as never),/balance region/);
+    assert.deepEqual(accounts.snapshot(),genuine,'a snapshot rejected for balances commits nothing');
+    const badLastLine=structuredClone(genuine) as unknown as {accounts:{cash:number;last:{capex:number}}[];balances:{region:number}};
+    badLastLine.accounts[0]!.last.capex=1.5; badLastLine.accounts[0]!.cash+=100; badLastLine.balances.region-=100;
+    assert.throws(()=>accounts.restore(badLastLine as never),/last\.capex/);
+    assert.deepEqual(accounts.snapshot(),genuine,'a snapshot rejected for a statement line commits nothing');
     assert.deepEqual(accounts.snapshot(),genuine,'every rejected restore leaves the previous state untouched');
     // The genuine snapshot still restores and round-trips exactly.
     accounts.restore(structuredClone(genuine));
