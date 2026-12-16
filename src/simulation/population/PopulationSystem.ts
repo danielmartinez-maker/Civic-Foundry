@@ -88,6 +88,38 @@ export const HOUSEHOLD_TYPE_LABELS: Readonly<Record<HouseholdType, string>> = Ob
 const BANDS: readonly HousingIncomeBand[] = Object.freeze(['lower', 'middle', 'upper']);
 const TENURES: readonly HousingTenure[] = Object.freeze(['renter', 'owner']);
 const cohortKey = (item: Readonly<{ buildingId: string; band: string; tenure: string; type?: string }>): string => `${item.buildingId}|${item.band}|${item.tenure}${item.type === undefined ? '' : `|${item.type}`}`;
+/** Code-unit comparison, so ordering is identical in every ICU locale. */
+const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** Shares `target` across items in proportion to their weights, capped per item. */
+function allocateProportionally(weights: readonly number[], caps: readonly number[], target: number): number[] {
+  const allocation = weights.map(() => 0);
+  if (!(target > 0)) return allocation;
+  const order = weights.map((_, index) => index).filter((index) => (weights[index] ?? 0) > 0).sort((a, b) => {
+    const ratioA = (caps[a] ?? 0) / (weights[a] ?? 1);
+    const ratioB = (caps[b] ?? 0) / (weights[b] ?? 1);
+    return ratioA < ratioB ? -1 : ratioA > ratioB ? 1 : a - b;
+  });
+  let remainingTarget = target;
+  let remainingWeight = order.reduce((sum, index) => sum + (weights[index] ?? 0), 0);
+  for (let position = 0; position < order.length; position++) {
+    if (!(remainingWeight > 0)) break;
+    const index = order[position]!;
+    const weight = weights[index] ?? 0;
+    const cap = caps[index] ?? 0;
+    const multiplier = remainingTarget / remainingWeight;
+    if (multiplier * weight <= cap) {
+      for (let rest = position; rest < order.length; rest++) {
+        const other = order[rest]!;
+        allocation[other] = multiplier * (weights[other] ?? 0);
+      }
+      break;
+    }
+    allocation[index] = cap;
+    remainingTarget -= cap;
+    remainingWeight -= weight;
+  }
+  return allocation;
+}
 /** People in one household of a type. */
 export const householdSize = (type: HouseholdType): number => AGE_GROUPS.reduce((sum, age) => sum + HOUSEHOLD_RULES.members[type][age], 0);
 const zeroRecord = <K extends string>(keys: readonly K[]): Record<K, number> => Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>;
@@ -226,14 +258,15 @@ export class HouseholdRegistry {
   }
 
   /** Moves households of one type in a home to other types, keeping their money per household. */
-  private shift(home: Home, from: HouseholdType, households: number, to: readonly Readonly<{ type: HouseholdType; per: number; savings?: number }>[]): void {
+  private shift(home: Home, from: HouseholdType, households: number, to: readonly Readonly<{ type: HouseholdType; per: number; savings?: number }>[]): number {
     const source = this.cohorts.get(cohortKey({ ...home, type: from }));
-    if (!source || households <= 0) return;
+    if (!source || households <= 0) return 0;
     const moved = Math.min(households, source.households);
     const { savings, debt } = source;
     source.households -= moved;
     if (source.households <= 1e-12) this.cohorts.delete(cohortKey({ ...home, type: from }));
     for (const target of to) this.add(home, target.type, moved * target.per, target.savings ?? savings, target.savings === undefined ? debt : 0);
+    return moved;
   }
 
   private add(home: Home, type: HouseholdType, households: number, savings: number, debt: number): void {
@@ -272,74 +305,105 @@ export class HouseholdRegistry {
       const cohort = this.cohorts.get(key)!;
       homes.set(cohortKey({ buildingId: cohort.buildingId, band: cohort.band, tenure: cohort.tenure }), { buildingId: cohort.buildingId, band: cohort.band, tenure: cohort.tenure });
     }
-    const ordered = [...homes.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, home]) => home);
-    // Births and deaths are drawn from the households living here at the start of the month.
-    const expected = ordered.map((home) => ({
-      home,
-      couples: this.weightOf(home, 'couple') * LIFE_CYCLE_RULES.coupleBirths * month,
-      singles: this.weightOf(home, 'single') * LIFE_CYCLE_RULES.singleBirths * month,
-      seniorSingles: this.weightOf(home, 'senior_single') * LIFE_CYCLE_RULES.seniorDeaths * month,
-      seniorCouples: this.weightOf(home, 'senior_couple') * seniorCouple * LIFE_CYCLE_RULES.seniorDeaths * month,
-    }));
+    const ordered = [...homes.entries()].sort((a, b) => compareCodeUnits(a[0], b[0])).map(([, home]) => home);
+    // Every life-cycle move this month is drawn from the households living here at the
+    // start of the month, so no move cascades into another move in the same month.
+    const expected = ordered.map((home) => {
+      const coupleWeight = this.weightOf(home, 'couple');
+      const singleWeight = this.weightOf(home, 'single');
+      return {
+        home,
+        coupleWeight,
+        singleWeight,
+        youngWeight: this.weightOf(home, 'young_single'),
+        familyWeight: this.weightOf(home, 'family'),
+        singleParentWeight: this.weightOf(home, 'single_parent'),
+        couples: coupleWeight * LIFE_CYCLE_RULES.coupleBirths * month,
+        singles: singleWeight * LIFE_CYCLE_RULES.singleBirths * month,
+        seniorSingles: this.weightOf(home, 'senior_single') * LIFE_CYCLE_RULES.seniorDeaths * month,
+        seniorCouples: this.weightOf(home, 'senior_couple') * seniorCouple * LIFE_CYCLE_RULES.seniorDeaths * month,
+      };
+    });
     const expectedBirths = expected.reduce((sum, item) => sum + item.couples * familyChildren + item.singles * parentChildren, 0);
     const expectedDeaths = expected.reduce((sum, item) => sum + item.seniorSingles + item.seniorCouples, 0);
     // No more than every eligible household can have a child or lose a member this month.
     const birthMultiple = this.eventMultiple('births', expectedBirths, 1 / (Math.max(LIFE_CYCLE_RULES.coupleBirths, LIFE_CYCLE_RULES.singleBirths) * month));
     const deaths = this.eventMultiple('deaths', expectedDeaths, 1 / (seniorCouple * LIFE_CYCLE_RULES.seniorDeaths * month));
     this.settleCarried('deaths', expectedDeaths, deaths * expectedDeaths);
-    // A home's children need room in their building: births beyond it do not happen, and the
-    // rest are scaled down to a whole number of people.
-    const planned = new Map<string, number>();
-    for (const item of expected) {
+    // A home's children need room in their building for their tenure. A senior death this
+    // month frees a place there, so planned deaths here count towards this month's room:
+    // a birth claimed against a death's place is in place before the next legacy refill
+    // can give that vacancy to a new arrival. Planned births are shared across homes in
+    // proportion to their expected births, capped by the room in their building and
+    // tenure and by the eligible households in each home, then scaled to a whole number.
+    const planned = expected.map((item) => (item.couples * familyChildren + item.singles * parentChildren) * birthMultiple);
+    const birthCaps = expected.map((item, index) => {
+      const people = planned[index] ?? 0;
+      if (people <= 0 || birthMultiple <= 0) return 0;
+      let capFactor = Number.POSITIVE_INFINITY;
+      if (item.coupleWeight > 0) capFactor = Math.min(capFactor, 1 / (LIFE_CYCLE_RULES.coupleBirths * month * birthMultiple));
+      if (item.singleWeight > 0) capFactor = Math.min(capFactor, 1 / (LIFE_CYCLE_RULES.singleBirths * month * birthMultiple));
+      return people * capFactor;
+    });
+    const buildingTenures = new Map<string, { buildingId: string; tenure: HousingTenure; homes: number[] }>();
+    expected.forEach((item, index) => {
       const key = `${item.home.buildingId}|${item.home.tenure}`;
-      planned.set(key, (planned.get(key) ?? 0) + (item.couples * familyChildren + item.singles * parentChildren) * birthMultiple);
-    }
-    const fit = new Map<string, number>();
-    let fitting = 0;
-    for (const [key, people] of [...planned.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-      const [buildingId, tenure] = key.split('|') as [string, HousingTenure];
-      const share = people > 0 ? Math.min(1, Math.max(0, room(buildingId, tenure)) / people) : 0;
-      fit.set(key, share);
-      fitting += people * share;
-    }
+      const entry = buildingTenures.get(key) ?? { buildingId: item.home.buildingId, tenure: item.home.tenure, homes: [] };
+      entry.homes.push(index);
+      buildingTenures.set(key, entry);
+    });
+    const orderedTenures = [...buildingTenures.entries()].sort((a, b) => compareCodeUnits(a[0], b[0])).map(([, entry]) => entry);
+    const plannedByTenure = orderedTenures.map((entry) => entry.homes.reduce((sum, index) => sum + (planned[index] ?? 0), 0));
+    const capsByTenure = orderedTenures.map((entry) => {
+      const deathsHere = entry.homes.reduce((sum, index) => {
+        const item = expected[index]!;
+        return sum + (item.seniorSingles + item.seniorCouples) * deaths;
+      }, 0);
+      const roomHere = room(entry.buildingId, entry.tenure);
+      const effectiveRoom = (Number.isFinite(roomHere) ? Math.max(0, roomHere) : Number.POSITIVE_INFINITY) + deathsHere;
+      const maxBirthsHere = entry.homes.reduce((sum, index) => sum + (birthCaps[index] ?? 0), 0);
+      return Math.min(effectiveRoom, maxBirthsHere);
+    });
+    const allocatable = orderedTenures.reduce((sum, _entry, index) => sum + ((plannedByTenure[index] ?? 0) > 0 ? (capsByTenure[index] ?? 0) : 0), 0);
+    const tenureAllocation = allocateProportionally(plannedByTenure, capsByTenure, Math.min(planned.reduce((sum, people) => sum + people, 0), allocatable));
+    const allocation = expected.map(() => 0);
+    orderedTenures.forEach((entry, index) => {
+      const shares = allocateProportionally(entry.homes.map((homeIndex) => planned[homeIndex] ?? 0), entry.homes.map((homeIndex) => birthCaps[homeIndex] ?? 0), tenureAllocation[index] ?? 0);
+      entry.homes.forEach((homeIndex, position) => {
+        allocation[homeIndex] = shares[position] ?? 0;
+      });
+    });
+    const fitting = allocation.reduce((sum, people) => sum + people, 0);
     const wholeBirths = Math.floor(fitting + 1e-9);
     const birthScale = fitting > 0 ? wholeBirths / fitting : 0;
     this.settleCarried('births', expectedBirths, wholeBirths);
     const changes: HouseholdAllocation[] = [];
-    for (const item of expected) {
+    for (let index = 0; index < expected.length; index++) {
+      const item = expected[index]!;
       const { home } = item;
-      const births = birthMultiple * (fit.get(`${home.buildingId}|${home.tenure}`) ?? 0) * birthScale;
-      const couples = item.couples * births;
-      const singles = item.singles * births;
-      this.shift(home, 'couple', couples, [{ type: 'family', per: 1 }]);
-      this.shift(home, 'single', singles, [{ type: 'single_parent', per: 1 }]);
-      const bornHere = couples * familyChildren + singles * parentChildren;
-      const seniorSingles = item.seniorSingles * deaths;
+      const plannedHere = planned[index] ?? 0;
+      const births = plannedHere > 0 ? birthMultiple * ((allocation[index] ?? 0) / plannedHere) * birthScale : 0;
+      const couplesMoved = this.shift(home, 'couple', item.couples * births, [{ type: 'family', per: 1 }]);
+      const singlesMoved = this.shift(home, 'single', item.singles * births, [{ type: 'single_parent', per: 1 }]);
+      const bornHere = couplesMoved * familyChildren + singlesMoved * parentChildren;
       // One death in a senior couple leaves a single senior.
-      const seniorCouples = item.seniorCouples * deaths;
-      this.shift(home, 'senior_single', seniorSingles, []);
-      this.shift(home, 'senior_couple', seniorCouples, [{ type: 'senior_single', per: 1 }]);
-      const diedHere = seniorSingles + seniorCouples;
+      const seniorSinglesMoved = this.shift(home, 'senior_single', item.seniorSingles * deaths, []);
+      const seniorCouplesMoved = this.shift(home, 'senior_couple', item.seniorCouples * deaths, [{ type: 'senior_single', per: 1 }]);
+      const diedHere = seniorSinglesMoved + seniorCouplesMoved;
       this.totals.births += bornHere;
       this.totals.deaths += diedHere;
       if (bornHere !== diedHere) changes.push(Object.freeze({ ...home, residents: bornHere - diedHere }));
 
-      const youth = this.weightOf(home, 'young_single');
-      this.totals.graduations += (youth * HOUSEHOLD_RULES.youthStudentShare * month) / LIFE_CYCLE_RULES.studyYears;
-      const cameOfAge = youth * LIFE_CYCLE_RULES.comingOfAge * month;
-      this.shift(home, 'young_single', cameOfAge, [{ type: 'single', per: 1 }]);
-      const retiringSingles = this.weightOf(home, 'single') * LIFE_CYCLE_RULES.retirement * month;
-      const retiringCouples = this.weightOf(home, 'couple') * LIFE_CYCLE_RULES.retirement * month;
-      this.shift(home, 'single', retiringSingles, [{ type: 'senior_single', per: 1 }]);
-      this.shift(home, 'couple', retiringCouples, [{ type: 'senior_couple', per: 1 }]);
+      this.totals.graduations += (item.youngWeight * HOUSEHOLD_RULES.youthStudentShare * month) / LIFE_CYCLE_RULES.studyYears;
+      const cameOfAgeMoved = this.shift(home, 'young_single', item.youngWeight * LIFE_CYCLE_RULES.comingOfAge * month, [{ type: 'single', per: 1 }]);
+      const retiringSinglesMoved = this.shift(home, 'single', item.singleWeight * LIFE_CYCLE_RULES.retirement * month, [{ type: 'senior_single', per: 1 }]);
+      const retiringCouplesMoved = this.shift(home, 'couple', item.coupleWeight * LIFE_CYCLE_RULES.retirement * month, [{ type: 'senior_couple', per: 1 }]);
       const leavingSavings = Math.round(startingSavings(home.band) * LIFE_CYCLE_RULES.leavingHomeSavingsShare);
-      const families = this.weightOf(home, 'family') * LIFE_CYCLE_RULES.childrenLeaveHome * month;
-      const singleParents = this.weightOf(home, 'single_parent') * LIFE_CYCLE_RULES.childrenLeaveHome * month;
-      this.shift(home, 'family', families, [{ type: 'couple', per: 1 }, { type: 'young_single', per: familyChildren, savings: leavingSavings }]);
-      this.shift(home, 'single_parent', singleParents, [{ type: 'single', per: 1 }, { type: 'young_single', per: parentChildren, savings: leavingSavings }]);
-      this.totals.cameOfAge += cameOfAge;
-      this.totals.retirements += retiringSingles + 2 * retiringCouples;
-      this.totals.leftHome += families * familyChildren + singleParents * parentChildren;
+      const familiesMoved = this.shift(home, 'family', item.familyWeight * LIFE_CYCLE_RULES.childrenLeaveHome * month, [{ type: 'couple', per: 1 }, { type: 'young_single', per: familyChildren, savings: leavingSavings }]);
+      const singleParentsMoved = this.shift(home, 'single_parent', item.singleParentWeight * LIFE_CYCLE_RULES.childrenLeaveHome * month, [{ type: 'single', per: 1 }, { type: 'young_single', per: parentChildren, savings: leavingSavings }]);
+      this.totals.cameOfAge += cameOfAgeMoved;
+      this.totals.retirements += retiringSinglesMoved + 2 * retiringCouplesMoved;
+      this.totals.leftHome += familiesMoved * familyChildren + singleParentsMoved * parentChildren;
     }
     this.lastMonthTick = tick;
     // Every month may shift cohort types/weights (coming of age, retirement,
@@ -454,7 +518,7 @@ export class HouseholdRegistry {
 
   /** The households living in one building, sorted by type. */
   householdsIn(buildingId: string): readonly HouseholdCohort[] {
-    return [...this.cohorts.values()].filter((cohort) => cohort.buildingId === buildingId).sort((a, b) => cohortKey(a).localeCompare(cohortKey(b))).map((cohort) => Object.freeze({ ...cohort }));
+    return [...this.cohorts.values()].filter((cohort) => cohort.buildingId === buildingId).sort((a, b) => compareCodeUnits(cohortKey(a), cohortKey(b))).map((cohort) => Object.freeze({ ...cohort }));
   }
 
   /** The city's people by age, education and activity, derived from household membership. */

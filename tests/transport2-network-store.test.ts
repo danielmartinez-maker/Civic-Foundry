@@ -449,16 +449,19 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // Re-derived for Phase 8 household travel demand: as life-cycle drift moves
     // homes away from the legacy household mix, trip weights and traveler
     // segments follow the cohorts, so decision weights shift slightly.
+    // Re-derived again for the Phase 8 audit F1/F5 fix (births claim death
+    // vacancies; every life-cycle move drawn from start-of-month weights),
+    // which changes that drift slightly and therefore these exact weights.
     const baselineCar = decisionWeight(baseline, "car");
     const baselineTransit = decisionWeight(baseline, "transit");
     const repricedCar = decisionWeight(repriced, "car");
     const repricedTransit = decisionWeight(repriced, "transit");
-    assert.equal(baselineCar, 36.61456581284273);
-    assert.equal(baselineTransit, 14.84900085382393);
-    assert.equal(repricedCar, 9.676654535738932);
-    assert.equal(repricedTransit, 41.78691213092774);
-    assert.equal(baseline.mobilitySnapshot.ridership, 2.8157782840290393);
-    assert.equal(repriced.mobilitySnapshot.ridership, 9.869178470351423);
+    assert.equal(baselineCar, 36.614617756511734);
+    assert.equal(baselineTransit, 14.84894891015493);
+    assert.equal(repricedCar, 9.676596729825656);
+    assert.equal(repricedTransit, 41.78696993684101);
+    assert.equal(baseline.mobilitySnapshot.ridership, 2.8157638828005815);
+    assert.equal(repriced.mobilitySnapshot.ridership, 9.86917648720602);
     assert.ok(repriced.mobilitySnapshot.carModeShare < baseline.mobilitySnapshot.carModeShare);
 
     // Direction: trips move car -> transit; none appear or vanish.
@@ -737,17 +740,20 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // Re-derived for Phase 8 household travel demand: as life-cycle drift moves
     // homes away from the legacy household mix, trip weights and traveler
     // segments follow the cohorts, so decision weights shift slightly.
+    // Re-derived again for the Phase 8 audit F1/F5 fix (births claim death
+    // vacancies; every life-cycle move drawn from start-of-month weights),
+    // which changes that drift slightly and therefore these exact weights.
     // Before the priced-lot decision both rates produced the baseline numbers.
-    assert.equal(baselineCar, 60.803211088392516);
-    assert.equal(baselineTransit, 16.849190331997278);
-    assert.equal(repricedCar, 55.90164209639087);
-    assert.equal(repricedTransit, 19.750759323998928);
+    assert.equal(baselineCar, 60.80331205068055);
+    assert.equal(baselineTransit, 16.849089369709272);
+    assert.equal(repricedCar, 55.90128425013351);
+    assert.equal(repricedTransit, 19.751117170256308);
     assert.equal(decisionWeight(baseline, "cycle"), 4.347598579610193);
     assert.equal(decisionWeight(repriced, "cycle"), 4.347598579610193);
-    assert.equal(baseline.mobilitySnapshot.ridership, 12.155988923408444);
-    assert.equal(repriced.mobilitySnapshot.ridership, 13.698976500367664);
-    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7415025742486895);
-    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.6987705262048859);
+    assert.equal(baseline.mobilitySnapshot.ridership, 12.155921270926045);
+    assert.equal(repriced.mobilitySnapshot.ridership, 13.698953332156705);
+    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7415038054961043);
+    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.6987660531266688);
     assert.ok(repricedCar < baselineCar, `car weight ${repricedCar} should fall below ${baselineCar} at the maximum meter rate`);
     assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit} at the maximum meter rate`);
     assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
