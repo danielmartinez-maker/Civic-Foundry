@@ -22,23 +22,30 @@ function validateArray(
   )
     throw new Error(`invalid hydrology ${name}`);
 }
-function channelDistanceFactor(
-  index: number,
+function channelProximity(
   width: number,
+  height: number,
   channels: readonly ChannelSegment[],
-): number {
-  if (channels.length === 0) return 0;
-  const x = index % width;
-  const y = Math.floor(index / width);
-  let best = Infinity;
+): Uint8Array {
+  const proximity = new Uint8Array(width * height);
   for (const channel of channels) {
-    for (const target of [channel.fromIndex, channel.toIndex]) {
-      const tx = target % width;
-      const ty = Math.floor(target / width);
-      best = Math.min(best, Math.max(Math.abs(x - tx), Math.abs(y - ty)));
+    for (const endpoint of [channel.fromIndex, channel.toIndex]) {
+      const x = endpoint % width;
+      const y = Math.floor(endpoint / width);
+      for (let dy = -2; dy <= 2; dy++) {
+        const targetY = y + dy;
+        if (targetY < 0 || targetY >= height) continue;
+        for (let dx = -2; dx <= 2; dx++) {
+          const targetX = x + dx;
+          if (targetX < 0 || targetX >= width) continue;
+          const value = 3 - Math.max(Math.abs(dx), Math.abs(dy));
+          const index = targetY * width + targetX;
+          if (value > proximity[index]!) proximity[index] = value;
+        }
+      }
     }
   }
-  return best <= 0 ? 1 : best === 1 ? 0.65 : best === 2 ? 0.3 : 0;
+  return proximity;
 }
 
 export class HydrologyModel {
@@ -102,6 +109,11 @@ export class HydrologyModel {
     let maxAccumulation = 1;
     for (const value of computed.flowAccumulation)
       maxAccumulation = Math.max(maxAccumulation, value);
+    const proximity = channelProximity(
+      terrain.width,
+      terrain.height,
+      computed.channels,
+    );
     const susceptibility: number[] = [];
     for (let index = 0; index < count; index++) {
       const accumulationFactor =
@@ -109,11 +121,14 @@ export class HydrologyModel {
         Math.log1p(maxAccumulation);
       const lowlandFactor =
         1 - (conditionedElevation[index]! - minElevation) / range;
-      const channelFactor = channelDistanceFactor(
-        index,
-        terrain.width,
-        computed.channels,
-      );
+      const channelFactor =
+        proximity[index] === 3
+          ? 1
+          : proximity[index] === 2
+            ? 0.65
+            : proximity[index] === 1
+              ? 0.3
+              : 0;
       susceptibility.push(
         Number(
           clamp01(
