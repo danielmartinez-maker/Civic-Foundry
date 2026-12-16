@@ -1,6 +1,11 @@
 import { app, BrowserWindow, Menu } from "electron";
+import { cpus, totalmem } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  evaluateHardwareProfile,
+  hardwareAdvisoryScript,
+} from "./hardware-tiers.mjs";
 
 // Application identity used by Windows for taskbar grouping, notifications and the installer.
 const APP_ID = "com.civicfoundry.desktop";
@@ -76,6 +81,28 @@ function runSmoke(window) {
   window.webContents.once("did-finish-load", () => void probe());
 }
 
+/** Read-only host diagnostics; never gate startup or expose Node APIs to the page. */
+function refreshHardwareAdvisory(window, gpuInfoReady) {
+  if (window.isDestroyed()) return;
+  let gpuFeatureStatus = {};
+  try {
+    gpuFeatureStatus = gpuInfoReady ? app.getGPUFeatureStatus() : {};
+  } catch {
+    // GPU diagnostics can be unavailable during early initialization.
+  }
+  const profile = evaluateHardwareProfile({
+    totalMemoryBytes: totalmem(),
+    logicalCpuCount: cpus().length,
+    gpuFeatureStatus,
+  });
+  console.info(`CIVIC_FOUNDRY_HARDWARE_PROFILE ${JSON.stringify(profile)}`);
+  void window.webContents
+    .executeJavaScript(hardwareAdvisoryScript(profile))
+    .catch((error) => {
+      console.warn("CIVIC_FOUNDRY_HARDWARE_ADVISORY_ERROR", String(error));
+    });
+}
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1600,
@@ -94,6 +121,18 @@ function createWindow() {
 
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
+  let gpuInfoReady = false;
+  const showHardwareProfile = () =>
+    refreshHardwareAdvisory(window, gpuInfoReady);
+  window.webContents.once("did-finish-load", showHardwareProfile);
+  const onGpuInfoUpdate = () => {
+    gpuInfoReady = true;
+    if (!window.isDestroyed() && !window.webContents.isLoadingMainFrame()) {
+      showHardwareProfile();
+    }
+  };
+  app.on("gpu-info-update", onGpuInfoUpdate);
+  window.on("closed", () => app.off("gpu-info-update", onGpuInfoUpdate));
   // Smoke runs show the window too: a hidden window never paints, so no sprites would be drawn.
   window.once("ready-to-show", () => window.show());
   if (SMOKE) runSmoke(window);

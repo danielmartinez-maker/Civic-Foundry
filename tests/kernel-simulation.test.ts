@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
+import { spawnSync } from 'node:child_process';
 import { SimulationClock } from '../src/simulation/core/SimulationClock.ts';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { SimulationKernel } from '../src/simulation/kernel/SimulationKernel.ts';
@@ -187,4 +188,66 @@ test('Phase 0A profiles per-tick kernel collection overhead without changing beh
   };
   assert.ok(Object.values(result).every((value) => Number.isFinite(value)));
   console.log('PHASE0A_KERNEL_HOT_PATH_PROFILE', JSON.stringify(result));
+});
+test('PRF-01 benchmark records replay-identical hashes and finite samples', () => {
+  const child = spawnSync(process.execPath, [
+    '--experimental-strip-types', 'scripts/benchmark-simulation.mjs',
+    '--fixture', 'baseline', '--seed', '42', '--runs', '2',
+    '--warmup', '2', '--ticks', '5',
+  ], { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  const report = JSON.parse(child.stdout) as {
+    schemaVersion: number;
+    fixture: string;
+    measuredTicks: number;
+    sampleCount: number;
+    samplesAgree: boolean;
+    samples: { run: number; elapsedMs: number; finalTick: number; saveHash: string }[];
+    summary: { medianMs: number; p95Ms: number };
+  };
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.fixture, 'baseline');
+  assert.equal(report.measuredTicks, 5);
+  assert.equal(report.sampleCount, 2);
+  assert.equal(report.samplesAgree, true);
+  assert.deepEqual(report.samples.map(sample => sample.finalTick), [7, 7]);
+  assert.equal(report.samples[0]?.saveHash, report.samples[1]?.saveHash);
+  assert.match(report.samples[0]?.saveHash ?? '', /^[0-9a-f]{64}$/);
+  assert.ok(report.samples.every(sample => Number.isFinite(sample.elapsedMs) && sample.elapsedMs >= 0));
+  assert.ok(Number.isFinite(report.summary.medianMs));
+  assert.ok(Number.isFinite(report.summary.p95Ms));
+});
+
+test('PRF-01 benchmark road-network fixture has a separately tracked workload', () => {
+  const child = spawnSync(process.execPath, [
+    '--experimental-strip-types', 'scripts/benchmark-simulation.mjs',
+    '--fixture', 'roads', '--seed', '77', '--runs', '1',
+    '--warmup', '0', '--ticks', '3',
+  ], { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  const report = JSON.parse(child.stdout) as {
+    fixture: string;
+    roadsPlaced: number;
+    dimensions: { width: number; height: number };
+    samples: { finalTick: number }[];
+  };
+  assert.equal(report.fixture, 'roads');
+  assert.ok(report.roadsPlaced > 0);
+  assert.ok(report.dimensions.width > 24 && report.dimensions.height > 16);
+  assert.equal(report.samples[0]?.finalTick, 3);
+});
+
+test('PRF-01 benchmark rejects invalid fixture, sample count and tick range', () => {
+  for (const args of [
+    ['--fixture', 'missing'],
+    ['--runs', '0'],
+    ['--ticks', '-1'],
+    ['--seed', 'NaN'],
+  ]) {
+    const child = spawnSync(process.execPath, [
+      '--experimental-strip-types', 'scripts/benchmark-simulation.mjs', ...args,
+    ], { encoding: 'utf8' });
+    assert.notEqual(child.status, 0);
+    assert.match(child.stderr, /invalid|unknown/i);
+  }
 });
