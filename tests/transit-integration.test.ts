@@ -128,6 +128,39 @@ test('mobility fiscal settlement consumes only new transit activity',()=>{const 
     assert.deepEqual(serializeCore(restored), serializeCore(core));
   });
 
+  test('bulldozing a road under a moving transit run settles it so an immediate save reloads and continues identically', () => {
+    const { core, line } = liveTransitCore();
+    let vehicle = core.mobility.vehicles.listVehicles().find((v) => v.state === 'moving' && v.roadEdgeIds.length > 0);
+    for (let ticks = 0; ticks < 300 && !vehicle; ticks++) { core.step(1); vehicle = core.mobility.vehicles.listVehicles().find((v) => v.state === 'moving' && v.roadEdgeIds.length > 0); }
+    assert.ok(vehicle, 'fixture has a moving surface transit run');
+    const vehicleId = vehicle.id;
+    assert.equal(core.mobility.operations.snapshotLine(line).failedRuns, 0);
+    let demolished = false;
+    for (const edgeId of vehicle.roadEdgeIds) {
+      const match = /^e:n:(-?\d+),(-?\d+)>n:(-?\d+),(-?\d+)$/.exec(edgeId);
+      if (!match) continue;
+      for (const cell of [{ x: Number(match[1]), y: Number(match[2]) }, { x: Number(match[3]), y: Number(match[4]) }]) {
+        if (core.bulldozeAt(cell.x, cell.y).kind === 'road') { demolished = true; break; }
+      }
+      if (demolished) break;
+    }
+    assert.ok(demolished, 'fixture demolishes a road cell named by the moving run');
+
+    // The settle happens in the bulldoze call itself, before any further tick.
+    assert.equal(core.mobility.vehicles.getVehicle(vehicleId), undefined, 'the named run fails in the bulldoze call');
+    assert.equal(core.mobility.operations.snapshotLine(line).failedRuns, 1, 'the failed run is counted in the bulldoze call');
+    assert.equal(core.transitFleet.listUnits().some((unit) => unit.vehicleId === vehicleId), false, 'the fleet unit is released in the bulldoze call');
+    for (const surviving of core.mobility.vehicles.listVehicles())
+      assert.ok(surviving.roadEdgeIds.every((edgeId) => core.transportationGraph.getEdge(edgeId)), `surviving run ${surviving.id} names only live edges`);
+
+    const save = serializeCore(core);
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(serializeCore(restored), save, 'a save taken right after the demolition round-trips');
+    core.step(120);
+    restored.step(120);
+    assert.deepEqual(serializeCore(restored), serializeCore(core), 'save -> load -> continue matches the unsaved run');
+  });
+
   test('5R V11 saves migrate existing lines to valid contract-operated service plans', () => {
     const { core, line } = liveTransitCore(); core.mobility.operations.setFleetLimit(line, 7); core.step(90);
     const legacy = structuredClone(serializeCoreV11(core)) as Record<string, unknown>;
