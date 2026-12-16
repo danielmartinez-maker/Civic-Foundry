@@ -952,14 +952,18 @@ export class TransitFleetSystem {
         throw new Error(
           "ready transit fleet unit is below the dispatch condition",
         );
+      // An absent vehicleId (JSON round trips drop undefined) reads as null
+      // for a unit that is not in service; an in-service unit still needs its
+      // live binding.
+      const vehicleId = unit.vehicleId === undefined ? null : unit.vehicleId;
       if (
         unit.state === "in_service"
-          ? typeof unit.vehicleId !== "string" || unit.vehicleId.length === 0
-          : unit.vehicleId !== null
+          ? typeof vehicleId !== "string" || vehicleId.length === 0
+          : vehicleId !== null
       )
         throw new Error("transit fleet unit service binding is inconsistent");
       maxUnitSuffix = Math.max(maxUnitSuffix, trailingIdNumber(unit.id));
-      units.set(unit.id, { ...unit });
+      units.set(unit.id, { ...unit, vehicleId });
     }
     const runs = new Map<string, TransitScheduledRun>();
     for (const run of snapshot.runs) {
