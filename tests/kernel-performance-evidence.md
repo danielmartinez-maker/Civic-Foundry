@@ -181,7 +181,7 @@ Three isolated runs of `tests/economy-integration.test.ts` on 2026-12-15 (Window
 | 3 | 5.97 | 4.27 |
 | Median | 5.97 | 4.27 |
 
-<## Phase 8 — Households & People performance budget
+## Phase 8 — Households & People performance budget
 
 Recorded 2026-12-15. Scenario: the seed-77 boundary-connected fixture in `tests/economy-integration.test.ts` ("Phase 8 household performance budget") — a freshly built city (one residential building materializes from the painted rows) with test-side wrappers installed on the public `HouseholdRegistry` methods (`reconcile`, `settleMonth`, `lifeCycleMonth`, `people`, `summary`) before the first tick, then `core.step(1000)`. No production counters were added, and `src/simulation/population/PopulationSystem.ts` was not touched (the wrappers observe the registry through the core).
 
@@ -222,7 +222,7 @@ Three isolated runs of the budget test on 2026-12-15 (Windows workstation, Node 
 
 ## Phase 8 — household travel demand performance budget
 
-Recorded 2026-12-15. Scenario: the seed-9 city in `tests/city-foundation.test.ts` ("8.x live travel demand derives from households…") — roads, two residential lots, utilities, stepped until households form. A counting wrapper on the public `HouseholdRegistry.snapshot()` observes derivations: the live core's cache recomputes by taking exactly one registry snapshot, so snapshot calls made through `travelDemandSnapshot()` count recomputes one-for-one. As with 3R/4R/7R, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts.
+Recorded 2026-12-15. Scenario: the seed-9 city in `tests/city-foundation.test.ts` ("8.x live travel demand derives from households…") — roads, two residential lots, utilities, stepped until households form. A counting wrapper on the public `HouseholdRegistry.snapshot()` observes derivations: the live core's cache (keyed on the registry cohort revision plus placements identity — see ARCHITECTURE.md) recomputes by taking exactly one registry snapshot, so snapshot calls made through `travelDemandSnapshot()` count recomputes one-for-one, and the key read itself is a plain counter read with no snapshot copy. As with 3R/4R/7R, there are deliberately **no wall-clock assertions**: the gate is deterministic work counts.
 
 ### Asserted bounds
 

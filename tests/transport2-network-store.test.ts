@@ -1553,9 +1553,13 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // vehicles already en route; clearing every building the tick before
     // leaves the generation untouched but no occupied carrier building.
     // Re-pinned from tick 2095 (anchor 30,6) when Phase 8 household travel
-    // demand merged: demand-driven trip weights change the en-route fleet,
-    // so the same seeded generation lands earlier; the mechanism and the
-    // unanswered-outcome assertion are unchanged.
+    // demand merged. Evidence on this fixture, both trees: multipliers are
+    // exactly 1 until the first life-cycle month (tick 50), decision weight
+    // first differs at tick 100 (9.984 merged vs 10.000 main), the en-route
+    // vehicle count first differs at tick 500 (10 vs 11), and each tree
+    // generates exactly one police crash by tick 2400 — generation is seeded
+    // from the en-route fleet, so it lands at 1035 here vs 2095 on main. The
+    // mechanism and the unanswered-outcome assertion are unchanged.
     core.step(1034);
     assert.equal(core.buildings.occupied().length, 8);
     const unansweredBefore = core.incidents
