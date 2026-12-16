@@ -43,7 +43,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
 | KRN-01 | AVAILABLE | - | - | - | - | Stable entity identifiers; save version allocation | - |
-| KRN-02 | AVAILABLE | - | - | - | - | RNG persistence audit; bounded event journal | - |
+| KRN-02 | CLAIMED | 86548 | ChatGPT-GPT-6 | 2026-12-16T16:45:03.436Z | feature/krn-02-86548-bounded-journal-rng-audit | Bounded deterministic event retention and RNG continuity audit; src/simulation/kernel/DomainEventJournal.ts, src/simulation/kernel/RandomStreamRegistry.ts, tests/kernel-command-event.test.ts, tests/kernel-core-integration.test.ts, docs/KRN02_RNG_JOURNAL.md, docs/MASTER_SPEC_AND_ROADMAP.md; no persisted state, save migration, dependencies or new TS files | - |
 | KRN-03 | CLAIMED | 64455 | Zonko | 2026-12-16T16:18:23Z | fix/krn-03-64455-atomic-save-rejection | Current-save adversarial corpus and atomic failed-load continuation through existing hydration; own tests/save-v9-adversarial.test.ts and dedicated fixtures/smoke, no save schema change | - |
 | KRN-04 | AVAILABLE | - | - | - | - | long-horizon replay; fault recovery | - |
 | WLD-01 | AVAILABLE | - | - | - | - | Large regional maps; terrain sculpting | - |
@@ -236,7 +236,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ENG-05 | AVAILABLE | - | - | - | - | native packaging | - |
 | GFX-01 | AVAILABLE | - | - | - | - | Retained chunks; batching | - |
 | GFX-02 | AVAILABLE | - | - | - | - | instancing; texture atlases | - |
-| GFX-03 | AVAILABLE | - | - | - | - | culling; LOD | - |
+| GFX-03 | CLAIMED | 53704 | ChatGPT-GPT-6 | 2026-12-16T16:55:43.180Z | feature/gfx-03-53704-precise-culling-lod | Pixel-accurate sprite and terrain culling, deterministic zoom LOD and observable counts; src/rendering/gpu/GpuWorldRenderer.ts, src/rendering/isometric/IsometricCulling.ts, tests/isometric-projection.test.ts, tests/desktop_gpu_runtime.test.ts, docs/ARCHITECTURE.md, docs/MASTER_SPEC_AND_ROADMAP.md; presentation-only, no saves | - |
 | GFX-04 | AVAILABLE | - | - | - | - | camera transitions; lighting/shadows | - |
 | GFX-05 | AVAILABLE | - | - | - | - | weather and seasons; water rendering | - |
 | GFX-06 | AVAILABLE | - | - | - | - | configurable depth of field; analytical overlays | - |
