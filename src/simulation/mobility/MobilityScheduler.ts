@@ -301,8 +301,7 @@ export class MobilityScheduler {
     // cumulative revenue, both persisted in saves) nets against future fare
     // credits, so the same trip is never credited to the treasury twice.
     // No negative delta is returned, so settlement never debits mid-flight.
-    const fareDue =
-      snapshot.transitFareRevenue - this.fiscalFareCursor;
+    const fareDue = snapshot.transitFareRevenue - this.fiscalFareCursor;
     const fareRevenue = fareDue > 0 ? fareDue : 0;
     if (fareDue > 0) this.fiscalFareCursor = snapshot.transitFareRevenue;
     return Object.freeze({ operatingCost, fareRevenue });
