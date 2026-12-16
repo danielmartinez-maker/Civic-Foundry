@@ -41,6 +41,7 @@ The network-backed dependency audit is intentionally separate from `verify:fast`
 | Clang ASan/UBSan suite | `ctest --test-dir cpp/build-clang --output-on-failure` after sanitizer configuration | `native-clang-sanitized` | Native/sanitizer | Yes for Stack 0 | Linux/Clang | Native correctness / UB |
 | Windows desktop launch/package | `npm run desktop:dist` + `node scripts/desktop-smoke.mjs release/win-unpacked/CivicFoundry.exe` | `Desktop Windows x64` / package | Platform | Yes | Windows x64 | Desktop host |
 | Desktop host smoke (development Electron) | `npm run test:desktop:smoke` | Local only | Platform | No | Electron | Desktop host |
+| PRF-06 hardware reference tiers | `node --experimental-strip-types --test tests/build_script.test.ts` | `acceptance` through `npm test` | Fast | Yes | Portable | Desktop hardware policy |
 
 ## Native migration prerequisites
 
