@@ -197,7 +197,7 @@ This smoke is a permanent required component of `npm run test:smoke:portable`.
 - a recalled ambulance reaching home does not admit a patient for its cancelled job (only a job marked completed admits), while a genuinely completed medical response still hands exactly one patient to intake;
 - a mid-response V23 save round-trips deep-equal and continues identically to the unsaved run after load;
 - a genuine V22 save migrates to V23 with no roadway target and no invented responder job, keeping building-access dispatch;
-- forged V23 targets (missing crash incident, missing service incident, mismatched roadway segment, duplicate responder job, terminal job with a still-outbound vehicle, completed job still held by a returning vehicle, forged lanes on a returning pair whose crash record is present) fail the load; a returning pair whose crash record was pruned, or whose anchor road was demolished while its present crash record still agrees, still loads.
+- forged V23 targets (missing crash incident, missing service incident, mismatched roadway segment, duplicate responder job, terminal job with a still-outbound vehicle, completed job still held by a returning vehicle, returning job held by no vehicle, forged lanes on a returning pair whose crash record is present) fail the load; a returning pair whose crash record was pruned, or whose anchor road was demolished while its present crash record still agrees, still loads.
 
 ## Save V22 and construction finance in the ledger
 

@@ -1166,8 +1166,41 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
           jobs: [{ ...job, status: "returning" as const }],
           transportationIncidents: [],
         }),
-      /references missing/,
-      "outbound vehicle makes a returning job fully validated",
+      /exactly one returning vehicle/,
+      "a returning job held by an outbound vehicle is not held by a returning vehicle",
+    );
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "returning" as const }],
+          vehicles: [],
+        }),
+      /exactly one returning vehicle/,
+      "a returning job held by no vehicle is rejected (it would stick in returning forever)",
+    );
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "returning" as const }],
+          vehicles: [{ ...servingVehicle, state: "idle" }],
+        }),
+      /exactly one returning vehicle/,
+      "a returning job held by an idle vehicle is rejected",
+    );
+    assert.throws(
+      () =>
+        validateCrashResponses({
+          ...valid,
+          jobs: [{ ...job, status: "returning" as const }],
+          vehicles: [
+            { ...servingVehicle, state: "returning" },
+            { ...servingVehicle, id: "service-vehicle:service:west:2", state: "returning" },
+          ],
+        }),
+      /exactly one returning vehicle/,
+      "a returning job held by two vehicles is rejected",
     );
     assert.doesNotThrow(
       () =>
@@ -2065,6 +2098,29 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "save -> load -> continue matches the unsaved run after the anchor demolition",
     );
     assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "completed");
+  });
+
+  test("Save V23 rejects a returning targeted job held by no vehicle", () => {
+    const { core, incidentId } = crashTargetCity();
+    const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
+    stepUntil(
+      core,
+      () => core.serviceDispatch.getJob(jobId)?.status === "returning",
+      300,
+      "crash responder should have serviced the scene and be returning",
+    );
+    const save = serializeCore(core);
+    const doctored = structuredClone(save);
+    const holder = doctored.services.vehicles.find(
+      (vehicle) => vehicle.currentJobId === jobId,
+    )!;
+    assert.equal(holder.state, "returning", "fixture vehicle is the returning holder");
+    Object.assign(holder, { currentJobId: null });
+    assert.throws(
+      () => hydrateCore(doctored),
+      /exactly one returning vehicle/,
+      "a returning targeted job with no returning holder is rejected at load",
+    );
   });
 
   test("Save V23 loads a returning crash response whose crash record was pruned", () => {

@@ -1424,7 +1424,9 @@ const V23_TERMINAL_JOB_STATUSES: ReadonlySet<string> = new Set([
  * actively serving it likewise keeps the runtime invariant's narrow
  * returning exemption: a pruned (missing) crash record is skipped and the
  * anchor cell may have been demolished, but a crash record that is
- * present is still compared in full.
+ * present is still compared in full, and a returning targeted job must be
+ * held by exactly one returning vehicle (held by none, it would stick in
+ * returning forever).
  */
 function validateV23RoadwayTargets(input: Record<string, unknown>): void {
   if (!isRecord(input.services) || !Array.isArray(input.services.incidents) || !Array.isArray(input.services.jobs))
@@ -1452,6 +1454,7 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
   // field is left for the delegated hydrator to reject; it cannot hide a
   // serving vehicle in a save that otherwise loads.
   const servingVehicleByJobId = new Map<string, Readonly<{ id: string; state: string }>>();
+  const heldVehiclesByJobId = new Map<string, Array<Readonly<{ id: string; state: string }>>>();
   if (Array.isArray(input.services.vehicles)) {
     for (const vehicle of input.services.vehicles) {
       if (!isRecord(vehicle) || typeof vehicle.currentJobId !== "string" || vehicle.currentJobId.length === 0) continue;
@@ -1468,6 +1471,13 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
     // exemption for terminal jobs applies to failed jobs only.
     for (const vehicle of input.services.vehicles) {
       if (!isRecord(vehicle) || typeof vehicle.currentJobId !== "string" || vehicle.currentJobId.length === 0) continue;
+      const held = heldVehiclesByJobId.get(vehicle.currentJobId);
+      const heldVehicle = {
+        id: typeof vehicle.id === "string" && vehicle.id.length > 0 ? vehicle.id : "?",
+        state: typeof vehicle.state === "string" ? vehicle.state : String(vehicle.state),
+      };
+      if (held) held.push(heldVehicle);
+      else heldVehiclesByJobId.set(vehicle.currentJobId, [heldVehicle]);
       const heldJob = jobsById.get(vehicle.currentJobId);
       if (heldJob?.status === "completed")
         throw v23Invalid(`completed job ${vehicle.currentJobId} is still referenced by ${String(vehicle.state)} vehicle ${typeof vehicle.id === "string" && vehicle.id.length > 0 ? vehicle.id : "?"}`);
@@ -1478,6 +1488,16 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
     const vehicle = servingVehicleByJobId.get(job.id);
     if (vehicle)
       throw v23Invalid(`terminal job ${job.id} (${String(job.status)}) is still referenced by ${vehicle.state} vehicle ${vehicle.id}`);
+  };
+  // A returning targeted job is driven by exactly one returning vehicle;
+  // held by none (or in any other state, or by several), nothing will ever
+  // complete it and it would stick in returning forever.
+  const rejectReturningJobWithoutReturningHolder = (job: Record<string, unknown>): void => {
+    if (job.status !== "returning" || typeof job.id !== "string") return;
+    const holders = heldVehiclesByJobId.get(job.id) ?? [];
+    const holder = holders[0];
+    if (holders.length !== 1 || !holder || holder.state !== "returning")
+      throw v23Invalid(`returning job ${job.id} must be held by exactly one returning vehicle (found ${holders.length})`);
   };
 
   const activeJobByCrash = new Map<string, string>();
@@ -1546,6 +1566,7 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
       throw v23Invalid("incident and job disagree");
     claimedByJob.set(incident.serviceJobId, target);
     rejectTerminalJobActivelyServed(job);
+    rejectReturningJobWithoutReturningHolder(job);
     const activelyServed = servingVehicleByJobId.has(incident.serviceJobId);
     const returningExempt = job.status === "returning" && !activelyServed;
     const active = !returningExempt
@@ -1560,6 +1581,7 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
     const target = parseV23RoadwayTarget(job.roadwayTarget);
     const claimed = typeof job.id === "string" ? claimedByJob.get(job.id) : undefined;
     rejectTerminalJobActivelyServed(job);
+    rejectReturningJobWithoutReturningHolder(job);
     const incidentCount = typeof job.id === "string" ? (incidentCountByJobId.get(job.id) ?? 0) : 0;
     if (incidentCount !== 1)
       throw v23Invalid(`job ${String(job.id)} must reference exactly one service incident (found ${incidentCount})`);

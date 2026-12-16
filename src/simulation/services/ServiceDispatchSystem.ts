@@ -312,8 +312,10 @@ const ACTIVELY_SERVING_VEHICLE_STATES: ReadonlySet<string> = new Set([
  * may be held by no vehicle at all, since finishLeg resets the vehicle
  * before dispatch marks the job completed), and any pair a vehicle is
  * actively serving receives full target validation even if the job status
- * has already flipped to returning. It only reads the assembled snapshots
- * and never re-derives a job's crash.
+ * has already flipped to returning; and a returning targeted job must be
+ * held by exactly one returning vehicle (held by none, it would stick in
+ * returning forever). It only reads the assembled snapshots and never
+ * re-derives a job's crash.
  */
 export function validateCrashResponses(input: CrashResponseConsistencyInput): void {
   if (!Number.isSafeInteger(input.tick) || input.tick < 0)
@@ -367,6 +369,16 @@ export function validateCrashResponses(input: CrashResponseConsistencyInput): vo
       continue;
     }
     if (!ACTIVE_CRASH_JOB_STATUSES.has(job.status)) continue;
+    if (job.status === 'returning') {
+      // A returning targeted job is driven by exactly one returning
+      // vehicle; held by none (or by a vehicle in any other state, or by
+      // several), nothing will ever complete it and it would stick in
+      // returning forever.
+      const holders = vehiclesByJobId.get(job.id) ?? [];
+      const holder = holders[0];
+      if (holders.length !== 1 || !holder || holder.state !== 'returning')
+        throw new Error(`crash response job ${job.id} is returning but is not held by exactly one returning vehicle (found ${holders.length})`);
+    }
     if (target.crashId.length === 0 || target.segmentId.length === 0 || target.anchorNodeId.length === 0
       || target.laneIds.some((laneId) => laneId.length === 0)
       || new Set(target.laneIds).size !== target.laneIds.length)
