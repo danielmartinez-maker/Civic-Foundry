@@ -18,6 +18,11 @@ export function submitCommands(
 ): void;
 export function step(handle: NativeHandle, ticks: number): void;
 export function loadV9(handle: NativeHandle, saveJson: string): void;
+export function loadProjectionInput(
+  handle: NativeHandle,
+  domain: string,
+  json: string,
+): void;
 export function saveV9(handle: NativeHandle): string;
 export function getSnapshot(handle: NativeHandle): string;
 export function getEvents(handle: NativeHandle): string;
