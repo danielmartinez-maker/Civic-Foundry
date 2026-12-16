@@ -148,6 +148,15 @@ test('movement generation is deterministic and independent of physical array ord
         operatingClass: "local",
         laneIds: ["l:south-out"],
       },
+      {
+        id: "c:north-out",
+        segmentId: "s:north",
+        direction: "forward",
+        fromJunctionId: "j:center",
+        toJunctionId: "j:north",
+        operatingClass: "local",
+        laneIds: ["l:north-out"],
+      },
     ],
     lanes: [
       {
@@ -190,6 +199,16 @@ test('movement generation is deterministic and independent of physical array ord
         baseCapacityPerMinute: 600,
         freeFlowSpeedKph: 30,
       },
+      {
+        id: "l:north-out",
+        carriagewayId: "c:north-out",
+        ordinal: 0,
+        kind: "through",
+        permissions: 127,
+        operatingState: "open",
+        baseCapacityPerMinute: 600,
+        freeFlowSpeedKph: 30,
+      },
     ],
     movements: [
       {
@@ -224,6 +243,42 @@ test('movement generation is deterministic and independent of physical array ord
         fromLaneIds: ["l:north-in"],
         toLaneIds: ["l:south-out"],
         turnKind: "through",
+        permissions: 127,
+        allowed: true,
+        basePenaltyTicks: 0,
+      },
+      {
+        id: "m:west-left",
+        junctionId: "j:center",
+        fromCarriagewayId: "c:west-in",
+        toCarriagewayId: "c:north-out",
+        fromLaneIds: ["l:west-in"],
+        toLaneIds: ["l:north-out"],
+        turnKind: "left",
+        permissions: 127,
+        allowed: true,
+        basePenaltyTicks: 0,
+      },
+      {
+        id: "m:north-left",
+        junctionId: "j:center",
+        fromCarriagewayId: "c:north-in",
+        toCarriagewayId: "c:east-out",
+        fromLaneIds: ["l:north-in"],
+        toLaneIds: ["l:east-out"],
+        turnKind: "left",
+        permissions: 127,
+        allowed: true,
+        basePenaltyTicks: 0,
+      },
+      {
+        id: "m:west-right",
+        junctionId: "j:center",
+        fromCarriagewayId: "c:west-in",
+        toCarriagewayId: "c:south-out",
+        fromLaneIds: ["l:west-in"],
+        toLaneIds: ["l:south-out"],
+        turnKind: "right",
         permissions: 127,
         allowed: true,
         basePenaltyTicks: 0,
@@ -381,6 +436,21 @@ test('movement generation is deterministic and independent of physical array ord
         tick >= 40 && tick < 70 ? "protected" : "permissive",
         `north-right at tick ${tick}`,
       );
+      assert.equal(
+        control.movementPermission("m:west-left", tick),
+        tick >= 30 && tick < 40 ? "protected" : "prohibited",
+        `west-left at tick ${tick}`,
+      );
+      assert.equal(
+        control.movementPermission("m:north-left", tick),
+        tick >= 70 ? "protected" : "prohibited",
+        `north-left at tick ${tick}`,
+      );
+      assert.equal(
+        control.movementPermission("m:west-right", tick),
+        tick < 30 ? "protected" : "permissive",
+        `west-right at tick ${tick}`,
+      );
     }
   });
 
@@ -430,6 +500,15 @@ test('movement generation is deterministic and independent of physical array ord
     assert.equal(control.movementPermission("m:north-through", 19), "prohibited");
     assert.equal(control.movementPermission("m:north-right", 20), "protected");
     assert.equal(control.movementPermission("m:north-right", 5), "permissive");
+    // Lefts are protected only in their own (custom) left windows, and a
+    // horizontal right is protected only in the horizontal-through window.
+    assert.equal(control.movementPermission("m:west-left", 15), "protected");
+    assert.equal(control.movementPermission("m:west-left", 14), "prohibited");
+    assert.equal(control.movementPermission("m:west-left", 20), "prohibited");
+    assert.equal(control.movementPermission("m:north-left", 35), "protected");
+    assert.equal(control.movementPermission("m:north-left", 34), "prohibited");
+    assert.equal(control.movementPermission("m:west-right", 5), "protected");
+    assert.equal(control.movementPermission("m:west-right", 15), "permissive");
     // A junction without an override still uses the default timing.
     assert.deepEqual(control.signalTiming("j:west"), DEFAULT_SIGNAL_TIMING);
 
@@ -437,6 +516,9 @@ test('movement generation is deterministic and independent of physical array ord
     assert.deepEqual(control.signalTiming("j:center"), DEFAULT_SIGNAL_TIMING);
     assert.equal(control.movementPermission("m:north-through", 20), "prohibited");
     assert.equal(control.movementPermission("m:west-through", 20), "protected");
+    assert.equal(control.movementPermission("m:west-left", 35), "protected");
+    assert.equal(control.movementPermission("m:north-left", 75), "protected");
+    assert.equal(control.movementPermission("m:west-right", 35), "permissive");
     assert.equal("signalTimings" in control.snapshot(), false);
   });
 
@@ -452,6 +534,12 @@ test('movement generation is deterministic and independent of physical array ord
     // tick 15 -> phase 5 (horizontal-through); tick 50 -> phase 40 (vertical-through).
     assert.equal(control.movementPermission("m:west-through", 15), "protected");
     assert.equal(control.movementPermission("m:north-through", 50), "protected");
+    // Lefts follow the shifted windows too: tick 45 -> phase 35 (horizontal-left),
+    // tick 5 -> phase 75 (vertical-left), tick 85 -> phase 75 again.
+    assert.equal(control.movementPermission("m:west-left", 45), "protected");
+    assert.equal(control.movementPermission("m:north-left", 5), "protected");
+    assert.equal(control.movementPermission("m:north-left", 85), "protected");
+    assert.equal(control.movementPermission("m:west-left", 15), "prohibited");
   });
 
   test("setSignalTiming validates before committing and copies the timing", () => {
