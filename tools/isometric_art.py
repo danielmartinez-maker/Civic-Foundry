@@ -2035,18 +2035,28 @@ _BLENDER_BUILDING_NAMES = frozenset((
 ))
 
 
-@lru_cache(maxsize=1)
-def _blender_building_frames() -> dict:
-    source = Path(__file__).with_name('blender_building_paths.json')
+_FACADE_SLOTS = {
+    'res_mid_walkup_01': {2: 'ochre_steps', 6: 'elm_court'},
+    'com_low_corner_01': {2: 'corner_bakery', 6: 'green_grocer'},
+    'ind_low_workshop_01': {2: 'machine_shop', 6: 'cooperage'},
+}
+
+
+@lru_cache(maxsize=2)
+def _blender_building_frames(facades: bool = False) -> dict:
+    source = Path(__file__).with_name('blender_facade_paths.json' if facades else 'blender_building_paths.json')
     payload = json.loads(source.read_text(encoding='utf-8'))
     frames = payload['frames']
-    if payload['format'] != 1 or payload['frame_anchor'] != [64, 160] or set(frames) != _BLENDER_BUILDING_NAMES:
+    names = set(_FACADE_SLOTS) if facades else _BLENDER_BUILDING_NAMES
+    if payload['format'] != 1 or payload['frame_anchor'] != [64, 160] or set(frames) != names:
         raise ValueError('Blender building projection does not match the structure atlas')
     span_re = re.compile(r'M(-?\d+),(-?\d+)h([1-9]\d*)v1h-([1-9]\d*)z')
-    for variants in frames.values():
-        if set(variants) != {'3', '7'}:
+    for key, variants in frames.items():
+        if set(variants) != ({'2', '6'} if facades else {'3', '7'}):
             raise ValueError('Blender building projection has unexpected atlas variants')
-        for image in variants.values():
+        for style, image in variants.items():
+            if facades and image['collection'] != _FACADE_SLOTS[key][int(style)]:
+                raise ValueError('unexpected modular facade collection')
             left, top, right, bottom = image['bounds']
             if not all(type(n) is int for n in (left, top, right, bottom)) or not (-64 < left < right < 64 and -160 < top < bottom < 32):
                 raise ValueError('Blender building projection leaves the structure slot')
@@ -2066,9 +2076,10 @@ def _blender_building_frames() -> dict:
     return frames
 
 
-def _draw_blender_building(c: Canvas, key: str, style: int) -> None:
-    image = _blender_building_frames()[key][str(style)]
-    c.sheet.body.append(f'<g data-blender-building="{key}" transform="translate({_f(c.ox)},{_f(c.oy)})">')
+def _draw_blender_building(c: Canvas, key: str, style: int, facades: bool = False) -> None:
+    image = _blender_building_frames(facades)[key][str(style)]
+    marker = f'data-modular-facade="{image["collection"]}"' if facades else f'data-blender-building="{key}"'
+    c.sheet.body.append(f'<g {marker} transform="translate({_f(c.ox)},{_f(c.oy)})">')
     for paint, alpha, data in image['layers']:
         c.sheet.body.append(f'<path d="{data}" fill="{paint}" opacity="{_f(alpha / 8)}"/>')
     c.sheet.body.append('</g>')
@@ -2079,7 +2090,9 @@ def buildings() -> str:
     for style in range(STYLE_COUNT):
         for i, (key, zone, intensity) in enumerate(BUILDINGS):
             def draw(c: Canvas) -> None:
-                if style in (3, 7) and key in _BLENDER_BUILDING_NAMES:
+                if style in _FACADE_SLOTS.get(key, {}):
+                    _draw_blender_building(c, key, style, facades=True)
+                elif style in (3, 7) and key in _BLENDER_BUILDING_NAMES:
                     _draw_blender_building(c, key, style)
                 elif style:
                     _new_building(c, zone, intensity, i % 3, style)
