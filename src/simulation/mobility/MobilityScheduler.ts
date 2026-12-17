@@ -18,6 +18,7 @@ import {
 } from "../transit/PassengerQueueSystem.ts";
 import {
   TransitVehicleSystem,
+  surfaceTravelTicks,
   type TransitVehicleStateSnapshot,
 } from "../transit/TransitVehicleSystem.ts";
 import {
@@ -170,6 +171,7 @@ export class MobilityScheduler {
   readonly vehicles = new TransitVehicleSystem();
   readonly operations = new TransitOperationsSystem();
 
+  private readonly activePathfinding = new PathfindingSystem();
   private readonly previewGraph = new MultimodalRoutingGraph();
   private readonly parcelPreviewGraph = new MultimodalRoutingGraph();
   private traces: readonly StreetJourney[] = Object.freeze([]);
@@ -272,7 +274,13 @@ export class MobilityScheduler {
       context.roadTravelTime,
     );
 
-    for (const trip of context.generateTrips()) this.routeTrip(trip, context);
+    const trips = context.generateTrips();
+    if (trips.length > 0) {
+      // Same-tick OD pairs share lookups without retaining stale closures or
+      // affecting car/transit routing counters.
+      this.activePathfinding.clearCache();
+      for (const trip of trips) this.routeTrip(trip, context);
+    }
     return this.snapshot();
   }
 
@@ -519,9 +527,12 @@ export class MobilityScheduler {
       });
       return;
     }
+    const segments = context.travelerSegments?.(trip) ?? [];
     if (start === end) {
+      // Shared frontage needs no vehicle. Preserve the frozen V7 aggregate
+      // classification for callers that do not supply traveler segments.
       this.record({
-        mode: "car",
+        mode: segments.length > 0 ? "walk" : "car",
         travelerWeight: trip.travelerWeight,
         purpose: trip.purpose,
         chosenCost: 0,
@@ -548,7 +559,6 @@ export class MobilityScheduler {
         costKey: `mobility-transit:${context.costEpoch ?? Math.floor(context.tick / 10)}`,
       },
     );
-    const segments = context.travelerSegments?.(trip) ?? [];
     if (segments.length > 0) {
       this.routeSegmentedTrip(
         trip,
@@ -654,8 +664,26 @@ export class MobilityScheduler {
       car: 3,
       unmet: 4,
     };
-    const cells = this.tripCells(start, end, carRoute);
-    let displayRoute = carRoute;
+    // Walking and cycling share the traversable street graph, but neither
+    // congestion nor the destination's parking supply sets their distance.
+    const originNode = context.roadGraph.getNode(start);
+    const destinationNode = context.roadGraph.getNode(end);
+    const lowerBound =
+      originNode && destinationNode
+        ? Math.abs(originNode.x - destinationNode.x) +
+          Math.abs(originNode.y - destinationNode.y)
+        : Infinity;
+    const activeRoute =
+      lowerBound <= ACTIVE_MODE_RULES.maxCycleCells
+        ? this.activePathfinding.findRoute(context.roadGraph, start, end, {
+            edgeCost: (edge) =>
+              Number.isFinite(context.roadTravelTime(edge))
+                ? edge.lengthCells
+                : Infinity,
+            costKey: "active-distance",
+          })
+        : null;
+    const cells = activeRoute?.totalCost ?? Number.POSITIVE_INFINITY;
     const crowding = this.crowdingPenaltyTicks + this.capacityPressureTicks();
     const totalShare = segments.reduce(
       (sum, segment) => sum + Math.max(0, segment.share),
@@ -783,15 +811,7 @@ export class MobilityScheduler {
         const weight = weightOf(mode);
         if (weight <= 0) continue;
         if (mode === "walk" || mode === "cycle") {
-          // A lack of destination parking can rule out driving on connected streets.
-          // Use an isolated lookup so live routing counters and costs are untouched.
-          displayRoute ??= new PathfindingSystem().findRoute(
-            context.roadGraph,
-            start,
-            end,
-            { edgeCost: (e) => e.lengthCells },
-          );
-          const nodes = displayRoute?.nodeIds ?? [];
+          const nodes = activeRoute?.nodeIds ?? [];
           const path = nodes.flatMap((id) => {
             const node = context.roadGraph.getNode(id);
             return node ? [Object.freeze({ x: node.x, y: node.y })] : [];
@@ -839,32 +859,6 @@ export class MobilityScheduler {
       }
       return;
     }
-  }
-
-  /** Street-grid length of a trip in cells: along the car route when there is one. */
-  private tripCells(
-    start: string,
-    end: string,
-    route: RouteResult | null,
-  ): number {
-    const at = (nodeId: string): readonly [number, number] | null => {
-      const match = /^n:(-?\d+),(-?\d+)$/.exec(nodeId);
-      return match ? [Number(match[1]), Number(match[2])] : null;
-    };
-    if (route && route.nodeIds.length > 1) {
-      let cells = 0;
-      for (let i = 1; i < route.nodeIds.length; i++) {
-        const a = at(route.nodeIds[i - 1] ?? "");
-        const b = at(route.nodeIds[i] ?? "");
-        if (a && b) cells += Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
-      }
-      if (cells > 0) return cells;
-    }
-    const a = at(start);
-    const b = at(end);
-    return a && b
-      ? (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])) * 1.25
-      : Number.POSITIVE_INFINITY;
   }
 
   private applyGeneralizedCost(
@@ -1029,8 +1023,9 @@ export class MobilityScheduler {
           start,
           end,
           {
-            edgeCost: context.roadTravelTime,
-            costKey: `mobility-segment:${context.costEpoch ?? Math.floor(context.tick / 10)}`,
+            edgeCost: (edge) =>
+              surfaceTravelTicks(mode, edge, context.roadTravelTime),
+            costKey: `mobility-segment:${mode}:${context.costEpoch ?? Math.floor(context.tick / 10)}`,
           },
         );
         if (!candidate) continue;
@@ -1044,14 +1039,7 @@ export class MobilityScheduler {
           route = candidate;
       }
     }
-    if (!route) return Number.POSITIVE_INFINITY;
-    const raw = route.totalCost;
-    const free = route.edgeIds.reduce(
-      (sum, edgeId) =>
-        sum + (context.roadGraph.getEdge(edgeId)?.freeFlowTicks ?? 0),
-      0,
-    );
-    return mode === "brt" ? free + (raw - free) * 0.35 : raw;
+    return route?.totalCost ?? Number.POSITIVE_INFINITY;
   }
 
   private accessNodes(
