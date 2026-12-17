@@ -54,6 +54,7 @@ import {
   TripGenerationSystem,
   type BuildingTravelDemand,
 } from "../traffic/TripGenerationSystem.ts";
+import type { ServiceJob } from "../services/ServiceDispatchSystem.ts";
 import { IntersectionSystem } from "../traffic/IntersectionSystem.ts";
 import { TrafficSystem } from "../traffic/TrafficSystem.ts";
 import {
@@ -528,7 +529,7 @@ export class LegacySimulationCore {
     FireRiskAssessment
   > {
     const unresolvedByBuilding: Record<string, UnresolvedServiceInputs> = {};
-    for (const incident of this.incidents.listIncidents()) {
+    for (const incident of this.incidents.listActiveIncidents()) {
       if (incident.kind !== "fire" || incident.status !== "active") continue;
       const target = unresolvedByBuilding[incident.targetBuildingId] ?? {};
       unresolvedByBuilding[incident.targetBuildingId] = {
@@ -788,11 +789,32 @@ export class LegacySimulationCore {
     return undefined;
   }
 
+  /** Keeps the frozen V7 behavior while opting the live city into service corrections. */
+  protected liveServiceReliability(): boolean {
+    return false;
+  }
+
+  protected serviceDemandUtilities(
+    _occupied: readonly Building[],
+  ): UtilitySnapshot["perBuilding"] {
+    return this.utilitySnapshot.perBuilding;
+  }
+
+  protected retireExpiredFireJob(_job: ServiceJob): void {}
+
   private runLegacyV7Tick(): void {
     this.refreshTransportationGraph();
     this.prepareTransportationRouting();
     this.advanceCivicInstitutions();
     this.serviceVehicles.syncFleet(this.services);
+    const liveServices = this.liveServiceReliability();
+    if (liveServices) {
+      for (const id of this.incidents.takeRestoredExpiredFireJobs()) {
+        const job = this.serviceDispatch.getJob(id);
+        if (job && job.status !== "completed" && job.status !== "failed")
+          this.retireExpiredFireJob(job);
+      }
+    }
 
     const serviceEvents = this.serviceVehicles.step(
       this.transportationGraph,
@@ -803,16 +825,25 @@ export class LegacySimulationCore {
     );
     this.serviceDispatch.applyVehicleEvents(serviceEvents, this.clock.tick);
     this.afterServiceVehicleEvents(serviceEvents);
-    this.wasteCollection.applyJobs(
-      this.serviceDispatch.listJobs(),
-      this.services,
-      this.clock.tick,
-    );
+    if (liveServices) {
+      this.wasteCollection.applyTrackedJobs(
+        this.serviceDispatch,
+        this.services,
+        this.clock.tick,
+      );
+    } else {
+      this.wasteCollection.applyJobs(
+        this.serviceDispatch.listJobs(),
+        this.services,
+        this.clock.tick,
+      );
+    }
     this.incidents.advance(
       this.clock.tick,
-      this.serviceDispatch.listJobs(),
+      (id) => this.serviceDispatch.getJob(id),
       this.buildings.occupied(),
       this.serviceDispatch,
+      liveServices ? (job) => this.retireExpiredFireJob(job) : undefined,
     );
 
     const economyDomainSnapshot = this.economyDomain.tick({
@@ -945,9 +976,7 @@ export class LegacySimulationCore {
         this.wasteCollection.getBuildingWaste(building.id)
           ?.currentCollectibleWaste ?? 0;
     const unresolvedByBuilding: Record<string, UnresolvedServiceInputs> = {};
-    for (const incident of this.incidents
-      .listIncidents()
-      .filter((item) => item.status === "active")) {
+    for (const incident of this.incidents.listActiveIncidents()) {
       const target = unresolvedByBuilding[incident.targetBuildingId] ?? {};
       const key = incident.kind === "medical" ? "healthcare" : incident.kind;
       unresolvedByBuilding[incident.targetBuildingId] = {
@@ -963,7 +992,7 @@ export class LegacySimulationCore {
         0,
         this.employmentSnapshot.workforce - this.employmentSnapshot.employed,
       ),
-      utilityByBuilding: this.utilitySnapshot.perBuilding,
+      utilityByBuilding: this.serviceDemandUtilities(occupied),
       wasteByBuilding,
       unresolvedByBuilding,
       priorAccessByBuilding: this.serviceAccessByBuilding,
@@ -992,11 +1021,24 @@ export class LegacySimulationCore {
       this.clock.tick,
     );
 
+    const liveServices = this.liveServiceReliability();
+    const roadPrice = (edge: TransportationEdge) => this.roadTravelTime(edge);
+    const coverageRoutes = liveServices
+      ? this.pathfinding.createWeightedRouteBatch(
+          this.transportationGraph,
+          occupied.flatMap((building) =>
+            this.serviceAccessibility.accessNodes(
+              this.transportationGraph,
+              building.x,
+              building.y,
+            ),
+          ),
+          roadPrice,
+        )
+      : undefined;
     const accessByBuilding: Record<string, BuildingServiceAccess> = {};
     const utilizationByFacility: Record<string, number> = {};
-    for (const job of this.serviceDispatch
-      .listJobs()
-      .filter((item) => !["completed", "failed"].includes(item.status))) {
+    for (const job of this.serviceDispatch.listActiveJobs()) {
       if (job.assignedFacilityId)
         utilizationByFacility[job.assignedFacilityId] =
           (utilizationByFacility[job.assignedFacilityId] ?? 0) + 1;
@@ -1018,10 +1060,14 @@ export class LegacySimulationCore {
           this.services,
           this.transportationGraph,
           this.pathfinding,
-          (edge) => this.roadTravelTime(edge),
+          roadPrice,
           {
             utilizationByFacility,
-            costKey: `service:${department}:${this.traffic.congestionEpoch}`,
+            ...(coverageRoutes
+              ? { routeLookup: coverageRoutes }
+              : {
+                  costKey: `service:${department}:${this.traffic.congestionEpoch}`,
+                }),
           },
         );
         access[department] = result.serviceAccess;
@@ -1035,8 +1081,9 @@ export class LegacySimulationCore {
       this.services,
       this.transportationGraph,
       this.pathfinding,
-      (edge) => this.roadTravelTime(edge),
+      roadPrice,
       this.schoolQualityModel(),
+      liveServices,
     );
     this.neighborhoodSnapshot = this.neighborhoodQuality.evaluate(occupied, {
       accessByBuilding: this.serviceAccessByBuilding,

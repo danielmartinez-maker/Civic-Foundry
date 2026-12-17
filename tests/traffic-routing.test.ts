@@ -226,3 +226,86 @@ test('intersection queues are FIFO and bounded by deterministic service capacity
     assert.equal(snapshot.unmetShare, 1);
   });
 }
+
+
+test("BUG-02 bounds epoch cache retention and keeps route/cost identity by graph and price", () => {
+  const { graph } = makeGraph();
+  const pathfinder = new PathfindingSystem();
+  const start = graph.findNodeAt(2, 5)!.id;
+  const end = graph.findNodeAt(6, 5)!.id;
+  const low = (edge: TransportationEdge) => edge.freeFlowTicks;
+  const high = (edge: TransportationEdge) => edge.freeFlowTicks * 2;
+  for (let epoch = 0; epoch < 4096; epoch++) {
+    const route = pathfinder.findRoute(graph, start, end, {
+      edgeCost: low,
+      costKey: `service:fire:${epoch}`,
+    });
+    assert.ok(route);
+  }
+  assert.ok(pathfinder.cachedRouteCount() <= 128);
+  const cheap = pathfinder.findRoute(graph, start, end, {
+    edgeCost: low,
+    costKey: "service:fire:4095",
+  });
+  assert.equal(pathfinder.diagnostics.cacheHits, 1);
+  const expensive = pathfinder.findRoute(graph, start, end, {
+    edgeCost: high,
+    costKey: "service:fire:4096",
+  });
+  assert.equal(expensive?.totalCost, cheap!.totalCost * 2);
+  const unrelated = makeGraph();
+  unrelated.graph.loadProjection({
+    nodes: unrelated.graph.nodes,
+    edges: [],
+    sourceRoadRevision: 100,
+  });
+  const blank = new TransportationGraph();
+  blank.loadProjection({
+    nodes: unrelated.graph.nodes,
+    edges: [],
+    sourceRoadRevision: 100,
+  });
+  assert.equal(blank.revision, graph.revision);
+  assert.equal(
+    pathfinder.findRoute(blank, start, end, {
+      edgeCost: high,
+      costKey: "service:fire:4096",
+    }),
+    null,
+  );
+});
+
+test("BUG-02 multi-target routing matches independent weighted routes and shares edge pricing", () => {
+  const { graph, roads } = makeGraph();
+  const reference = new PathfindingSystem();
+  const batch = new PathfindingSystem();
+  const start = graph.findNodeAt(2, 5)!.id;
+  const ends = [...graph.nodes.map((node) => node.id), "n:unknown"];
+  const free = (edge: TransportationEdge) => edge.freeFlowTicks;
+  const dynamic = (edge: TransportationEdge) =>
+    edge.from === "n:3,5" ? Infinity : 1 + (edge.freeFlowTicks % 1);
+  for (const cost of [free, dynamic]) {
+    let pricing = 0;
+    const routeTo = batch.createWeightedRouteBatch(graph, ends, (edge) => {
+      pricing++;
+      return cost(edge);
+    });
+    for (const id of ends) {
+      assert.deepEqual(
+        routeTo(start, id),
+        reference.findRoute(graph, start, id, { edgeCost: cost }),
+      );
+    }
+    assert.ok(pricing <= graph.edges.length);
+  }
+  const stale = batch.createWeightedRouteBatch(graph, ends, free);
+  assert.ok(
+    stale(
+      start,
+      ends.find((id) => id !== start)!,
+    ),
+  );
+  roads.remove(4, 5);
+  assert.ok(graph.rebuildIfNeeded(roads));
+  assert.throws(() => stale(start, start), /graph changed/);
+});
