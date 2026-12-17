@@ -150,12 +150,13 @@ export type StreetRoute = Readonly<{
   seed: number;
 }>;
 
-// Mobility decisions have no individual tracks. These are decorative trips on
-// uninterrupted frontages, never passengers or inputs to traffic accounting.
+// Decorative street life supplements tracked trips on uninterrupted frontages.
 export function streetRoutes(
   roads: readonly RoadCell[],
   buildings: readonly Pick<Building, "x" | "y" | "status">[],
+  crashes: readonly Pick<RoadCell, "x" | "y">[] = [],
 ): StreetRoute[] {
+  const blocked = new Set(crashes.map(({ x, y }) => `${x},${y}`));
   const grid = new Map(roads.map((r) => [`${r.x},${r.y}`, r]));
   const occupied = new Set(
     buildings
@@ -170,6 +171,7 @@ export function streetRoutes(
     [0, 1],
   ] as const) {
     const straight = (x: number, y: number) => {
+      if (blocked.has(`${x},${y}`)) return undefined;
       if (grid.has(`${x - dy},${y + dx}`) || grid.has(`${x + dy},${y - dx}`))
         return undefined;
       return grid.get(`${x},${y}`)?.type;
@@ -270,6 +272,18 @@ function curbWait(
     (((Math.floor(at) - control.phaseOffsetTicks - start) % cycle) + cycle) %
     cycle;
   return phase < length ? 0 : cycle - phase - (at - Math.floor(at));
+}
+
+// The atlas has through lamps only. Both stay red during protected turns.
+export function signalLights(
+  timing: SignalTiming,
+  tick: number,
+  turn: QuarterTurn,
+) {
+  const horizontal = turn % 2 === 0;
+  if (!curbWait(timing, horizontal, tick)) return "horizontal";
+  if (!curbWait(timing, !horizontal, tick)) return "vertical";
+  return "red";
 }
 
 export function journeyPose(

@@ -1,6 +1,6 @@
 # ART-04 / 90662: municipal motion cues
 
-The active ambulance and patrol sprites show a low-intensity alternating roof
+Under ART-04 / 78311, fire engines, ambulances and patrol cars show a low-intensity alternating roof
 light while outbound or at the scene. A refuse truck shows amber warning lamps
 while servicing. Returning or idle vehicles do not acquire active lights.
 

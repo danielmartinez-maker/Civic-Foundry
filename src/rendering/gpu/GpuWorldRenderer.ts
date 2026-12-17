@@ -63,6 +63,7 @@ import { vehicleCommands } from "../VehicleRenderer.ts";
 import {
   journeyPose,
   streetRoutes,
+  signalLights,
   streetPose,
   type StreetRoute,
   traveledVehicleProgress,
@@ -654,8 +655,13 @@ export class GpuWorldRenderer {
   private readonly streetSprites: Sprite[] = [];
   private streetBlocks: readonly { route: StreetRoute; bounds: Bounds }[] = [];
   private visibleRoutes: StreetRoute[] = [];
-  private streetTime = 0;
-  private lastStreetSample: number | undefined;
+  private motionTime = 0;
+  private reduced = false;
+  private readonly controls = new Map<
+    string,
+    TransportMarkers["junctions"][number]
+  >();
+  private blockedCells = new Set<string>();
   private lastStreetFrame = -1;
   private readonly shadowLayer = new Graphics();
   private readonly objectSprites = new GpuSpriteLayer(
@@ -670,8 +676,13 @@ export class GpuWorldRenderer {
     offset: number;
     frame: number;
   }[] = [];
-  private hoistTime = 0;
-  private lastHoistSample: number | undefined;
+  private readonly signals: {
+    sprite: Sprite;
+    graphic: Graphics;
+    node: string;
+    scale: number;
+    phase: ReturnType<typeof signalLights> | null;
+  }[] = [];
   private readonly vehicleSprites = new GpuSpriteLayer(
     new Container(),
     this.atlases,
@@ -916,6 +927,7 @@ export class GpuWorldRenderer {
     economyOverlayMode: EconomyOverlayMode = "none",
     urbanFabricOverlayMode?: UrbanFabricOverlayMode,
     selectedParcelId?: string | null,
+    tickFraction = 0,
   ): void {
     const size = this.worldSize(core);
     if (!this.initialized) return;
@@ -945,15 +957,18 @@ export class GpuWorldRenderer {
       this.objectSprites.cull(this.view, this.camera.zoom);
     }
     if (coreChanged) this.trackJourney(null);
+    const motionChanged = this.reduced !== this.reduceMotion.matches;
+    this.reduced = this.reduceMotion.matches;
+    // GameApp retains the sub-tick remainder while paused and clears it on load.
+    if (!this.reduced || coreChanged)
+      this.motionTime = (core.clock.tick + tickFraction) * 100;
     const streetChanged = this.syncStreetLife(
       core,
       size,
-      viewChanged || staticChanged,
-      core.clock.speed > 0 && !this.reduceMotion.matches,
+      viewChanged || staticChanged || motionChanged,
     );
-    const hoistsChanged = this.syncHoists(
-      core.clock.speed > 0 && !this.reduceMotion.matches,
-    );
+    const hoistsChanged = this.syncHoists();
+    const signalsChanged = this.syncSignals(core);
     const vehiclesChanged = this.syncVehicles(
       core,
       size,
@@ -1001,6 +1016,7 @@ export class GpuWorldRenderer {
       vehiclesChanged ||
       streetChanged ||
       hoistsChanged ||
+      signalsChanged ||
       serviceLightsChanged ||
       overlaysChanged ||
       selectionChanged
@@ -1404,11 +1420,16 @@ export class GpuWorldRenderer {
 
     if (
       roadsChanged ||
+      this.crashSignature !== crashes ||
       this.buildingRevision !== core.buildings.legacyRevision
     ) {
+      this.blockedCells = new Set(
+        markers.crashes.map(({ x, y }) => `${x},${y}`),
+      );
       this.streetBlocks = streetRoutes(
         core.roads.list(),
         core.buildings.list(),
+        markers.crashes,
       ).map((route) => {
         const { x, y, dx, dy, distance } = route;
         const a = this.camera.worldToLogical(x, y, size);
@@ -1433,7 +1454,12 @@ export class GpuWorldRenderer {
       this.serviceRevision = core.services.revision;
       this.utilityRevision = core.utilities.facilityRevision;
       this.depotRevision = core.transitFleet.depotRevision;
-      this.junctions = markers.junctions;
+      if (this.junctions !== markers.junctions) {
+        this.junctions = markers.junctions;
+        this.controls.clear();
+        for (const marker of markers.junctions)
+          this.controls.set(`n:${marker.x},${marker.y}`, marker);
+      }
       this.crashSignature = crashes;
       this.constructionStages = core.buildings
         .list()
@@ -1451,6 +1477,8 @@ export class GpuWorldRenderer {
       this.drawBuildingShadows(commands, size);
       for (const { graphic } of this.hoists) graphic.destroy();
       this.hoists.length = 0;
+      for (const { graphic } of this.signals) graphic.destroy();
+      this.signals.length = 0;
       // Interleave actors with retained object rows so only nearer facades occlude them.
       for (const band of this.streetBands) {
         band.layer.removeChildren();
@@ -1474,12 +1502,26 @@ export class GpuWorldRenderer {
         (command) => this.blockFallback(command, size),
         (sprite, entry, key) => {
           const height = craneHeight(entry);
-          if (height === undefined) return;
+          const signal =
+            entry.category === "transport" && entry.subcategory === "signal";
+          if (height === undefined && !signal) return;
           // Keep the rig immediately above its own site in depth order.
           const graphic = new Graphics();
           graphic.position.copyFrom(sprite.position);
           graphic.scale.set(SOURCE_ART_SCALE);
           this.objectSprites.container.addChild(graphic);
+          if (height === undefined) {
+            // Match the height variation in isometric_art._utility_variant.
+            const style = Number(/_v(\d+)_o/.exec(entry.assetId)?.[1] ?? 1) - 1;
+            this.signals.push({
+              sprite,
+              graphic,
+              node: key.replace("junction:", "n:"),
+              scale: style ? 0.8 + 0.035 * (style % 6) : 1,
+              phase: null,
+            });
+            return;
+          }
           this.hoists.push({
             sprite,
             graphic,
@@ -1657,7 +1699,6 @@ export class GpuWorldRenderer {
     core: SimulationCore,
     size: RendererWorldSize,
     refresh: boolean,
-    animate: boolean,
   ): boolean {
     if (refresh) {
       this.visibleRoutes = [];
@@ -1680,19 +1721,17 @@ export class GpuWorldRenderer {
       this.journeyTick = core.clock.tick;
       this.journeys = [];
       this.journeyLayer.clear();
-      const network = core.transportation3R;
       for (const trace of source) {
         const pose = journeyPose(
           trace,
           core.clock.tick,
           this.camera.quarterTurns,
-          (x, y) => core.roads.has(x, y),
+          (x, y) => core.roads.has(x, y) && !this.blockedCells.has(`${x},${y}`),
           (x, y) => {
-            const id = `n:${x},${y}`;
-            const control = network.junctionControlAt(id);
-            return control === "signal"
-              ? network.junctionSignalTimingAt(id)
-              : control;
+            const marker = this.controls.get(`n:${x},${y}`);
+            return marker?.control === "stop"
+              ? "stop"
+              : (marker?.timing ?? null);
           },
         );
         if (!pose) continue;
@@ -1710,12 +1749,7 @@ export class GpuWorldRenderer {
           .stroke({ width: 1.6, color: 0xffe16c });
       }
     }
-    const now =
-      animate && this.visibleRoutes.length ? performance.now() : undefined;
-    if (now !== undefined && this.lastStreetSample !== undefined)
-      this.streetTime += now - this.lastStreetSample;
-    this.lastStreetSample = now;
-    const frame = Math.floor(this.streetTime * 0.03);
+    const frame = Math.floor(this.motionTime * 0.03);
     if (!updateJourneys && frame === this.lastStreetFrame) return false;
     this.lastStreetFrame = frame;
     let used = 0;
@@ -1765,12 +1799,47 @@ export class GpuWorldRenderer {
     return used > 0 || updateJourneys;
   }
 
-  private syncHoists(animate: boolean): boolean {
-    const now = animate && this.hoists.length ? performance.now() : undefined;
-    if (now !== undefined && this.lastHoistSample !== undefined)
-      this.hoistTime = (this.hoistTime + now - this.lastHoistSample) % 10000;
-    this.lastHoistSample = now;
-    const frame = Math.floor(this.hoistTime * 0.024);
+  private syncSignals(core: SimulationCore): boolean {
+    let changed = false;
+    for (const signal of this.signals) {
+      const { sprite, graphic, node, scale } = signal;
+      graphic.visible = sprite.visible;
+      if (!sprite.visible) continue;
+      const timing = this.controls.get(node)?.timing;
+      const phase = timing
+        ? signalLights(timing, core.clock.tick, this.camera.quarterTurns)
+        : null;
+      if (phase === signal.phase) continue;
+      changed = true;
+      signal.phase = phase;
+      graphic.clear();
+      if (!phase) continue;
+      // Source-space lenses from transport_signal, including its front-face offset.
+      for (const [x, y, axis] of [
+        [-0.22, -0.44, "horizontal"],
+        [0.22, 0.44, "horizontal"],
+        [0.44, -0.22, "vertical"],
+      ] as const) {
+        const px = (x - y) * 64;
+        const py = (x + y + 0.052) * 32;
+        const green = phase === axis;
+        const lamp = py - (green ? 17.5 : 25.5) * scale;
+        const color = green ? 0x43ffae : 0xff493c;
+        graphic
+          .moveTo(px, py - 25.5 * scale)
+          .lineTo(px, py - 17.5 * scale)
+          .stroke({ width: 5, color: 0x18262e, cap: "round" })
+          .circle(px, lamp, 4)
+          .fill({ color, alpha: 0.28 })
+          .circle(px, lamp, 2.3)
+          .fill(color);
+      }
+    }
+    return changed;
+  }
+
+  private syncHoists(): boolean {
+    const frame = Math.floor((this.motionTime % 10000) * 0.024);
     let changed = false;
     for (const rig of this.hoists) {
       const { sprite, graphic, height, offset } = rig;

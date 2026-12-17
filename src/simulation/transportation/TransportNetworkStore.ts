@@ -1638,6 +1638,7 @@ export type JunctionMarker = Readonly<{
   x: number;
   y: number;
   control: "stop" | "signal";
+  timing: SignalTiming | null;
 }>;
 export type CrashMarker = Readonly<{
   id: string;
@@ -2370,13 +2371,18 @@ export class Transportation3RRuntime {
       junctions = Object.freeze(
         snapshot.junctions
           .filter((junction) => (legs.get(junction.id) ?? 0) >= 3)
-          .map((junction) =>
-            Object.freeze({
+          .map((junction) => {
+            const control = this.intersections.controlType(junction.id);
+            return Object.freeze({
               x: junction.x,
               y: junction.y,
-              control: this.intersections.controlType(junction.id),
-            }),
-          ),
+              control,
+              timing:
+                control === "signal"
+                  ? this.intersections.signalTiming(junction.id)
+                  : null,
+            });
+          }),
       );
       this.markerCache = {
         topologyRevision: snapshot.topologyRevision,
