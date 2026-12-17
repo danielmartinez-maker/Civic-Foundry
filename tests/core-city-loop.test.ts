@@ -127,13 +127,11 @@ function waterFixture(waterCount = 1) {
   return { terrain, treasury, roads, utilities, system: new WaterSupplySystem(roads, utilities) };
 }
 
+type WaterPassRow = WaterSupplyPass['facilities'][number];
 type MutableWaterPass = {
   tick: number;
   perBuilding: Record<string, { demandUnits: number; deliveredUnits: number; alternateDeliveredUnits: number; ratio: number }>;
-  facilities: Array<{
-    facilityId: string; productionUnits: number; deliveredUnits: number; alternateDeliveredUnits: number; spilledUnits: number;
-    storageUnits: number; zoneDemandUnits: number; zoneDeliveredUnits: number;
-  }>;
+  facilities: Array<{ -readonly [Key in keyof WaterPassRow]: WaterPassRow[Key] }>;
   productionUnits: number; deliveredUnits: number; alternateDeliveredUnits: number; unservedUnits: number; spilledUnits: number;
 };
 
@@ -1043,6 +1041,8 @@ import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { LegacySimulationCore } from '../src/simulation/core/LegacySimulationCore.ts';
 import { hydrateCore, serializeCore } from '../src/save/save.ts';
 import { inspectCell } from '../src/ui/Inspector.ts';
+import { collectHudMetrics } from '../src/ui/Hud.ts';
+import { normalizePolygon } from '../src/world/geometry/PolygonMath.ts';
 
 function buildManagedCore(withUtilities: boolean): SimulationCore {
   const core = new SimulationCore({ terrain: flatTerrain(20, 12), startingFunds: 150_000, seed: 17 });
@@ -1217,4 +1217,98 @@ test('SimulationCore city grows with managed services and stalls without them', 
   assert.equal(unmanaged.buildings.list().length, 0);
   assert.equal(unmanaged.utilities.listFacilities().length, 0);
   assert.equal(unmanaged.garbageSnapshot.backlog, 0);
+});
+
+function mappedWaterCore(): SimulationCore {
+  const width = 18;
+  const height = 12;
+  const sources = [{ x: 4, y: 8, elevationMeters: 50 }, { x: 13, y: 8, elevationMeters: 0 }];
+  const core = new SimulationCore({
+    width, height, seed: 17, startingFunds: 300_000,
+    worldConfig: { preset: 'plain', metersPerCell: 100 },
+    scenarioWorld: {
+      id: 'utl03-intake-fixture',
+      elevationOverrides: Array.from({ length: width * height }, (_, index) => {
+        const x = index % width;
+        const y = Math.floor(index / width);
+        return { x, y, elevationMeters: sources.find((source) => source.x === x && source.y === y)?.elevationMeters ?? 50 };
+      }),
+      permanentWaterPolygons: sources.map(({ x, y }) => ({
+        class: 'lake',
+        polygon: normalizePolygon([{ x, y }, { x: x + 1, y }, { x: x + 1, y: y + 1 }, { x, y: y + 1 }]),
+      })),
+    },
+  });
+  for (const start of [1, 10]) {
+    assert.equal(core.buildRoad(Array.from({ length: 7 }, (_, i) => ({ x: start + i, y: 5 })), 'local').ok, true);
+  }
+  assert.equal(core.placeUtility('water', 4, 6).ok, true);
+  assert.equal(core.placeUtility('water', 3, 6).ok, true);
+  assert.equal(core.placeUtility('water', 13, 6).ok, true);
+  assert.equal(core.paintZone([{ x: 10, y: 4 }], 'residential').painted, 1);
+  const lot = core.lots.list()[0];
+  assert.ok(lot);
+  core.buildings.restore([{
+    id: `building:${lot.id}`, lotId: lot.id, x: lot.x, y: lot.y, zone: 'residential',
+    definitionId: 'residential_cottage', status: 'occupied', constructionStartedTick: 0, completionTick: 0,
+  }]);
+  return core;
+}
+
+test('UTL-03 mapped intake shares a poor source cap, and a shutoff pump can draw reserve', () => {
+  const core = mappedWaterCore();
+  assert.equal(core.world.hydrology.sampleAt(4, 8).flowAccumulation, 26);
+  core.step(10);
+  const pass = core.waterSupply.lastPass();
+  assert.ok(pass);
+  const [first, sameIntake, lift] = pass.facilities;
+  assert.ok(first && sameIntake && lift);
+  assert.deepEqual(pass.facilities.map((row) => row.productionUnits), [50, 0, 0]);
+  assert.equal(first.intake?.kind, 'lake');
+  assert.equal(first.intake?.sourceYieldUnits, 50);
+  assert.equal(sameIntake.intake?.x, first.intake?.x);
+  assert.equal(sameIntake.intake?.y, first.intake?.y);
+  assert.equal(lift.connected, true);
+  assert.equal(lift.intake?.liftMeters, 50);
+  assert.equal(lift.intake?.pumpLimitUnits, 0);
+  assert.equal(lift.deliveredUnits, 5);
+  assert.equal(lift.storageUnits, 145);
+  assert.equal(core.utilitySnapshot.water.served, 5);
+  const before = serializeCore(core);
+  assert.deepEqual(collectHudMetrics(core).waterIntake, {
+    productionUnits: 50, ratedUnits: 450, mapped: 3, legacyRated: 0, offline: 0,
+  });
+  assert.deepEqual(serializeCore(core), before, 'reading water intake metrics does not change a save');
+  const forged = mutablePass(pass);
+  const competing = forged.facilities[1];
+  assert.ok(competing);
+  competing.productionUnits = 50;
+  assert.throws(() => validateWaterSupply({ facilities: core.utilities.listFacilities(), snapshot: core.waterSupply.snapshot(), lastPass: forged }), /intake budget/);
+});
+
+test('UTL-03 mapped production and stored reserve resume from an unchanged save envelope', () => {
+  const core = mappedWaterCore();
+  core.step(10);
+  const saved = serializeCore(core);
+  assert.deepEqual(Object.keys(saved.waterSupply.facilities[0] ?? {}).sort(), ['facilityId', 'storageUnits']);
+  const loaded = hydrateCore(structuredClone(saved));
+  assert.deepEqual(serializeCore(loaded), saved);
+  core.step(10);
+  loaded.step(10);
+  assert.deepEqual(loaded.waterSupply.lastPass(), core.waterSupply.lastPass());
+  assert.deepEqual(serializeCore(loaded), serializeCore(core));
+  // The public city command can break distribution without removing the
+  // protected sole frontage of either the plant or the building.
+  const reserve = loaded.waterSupplyFacilityAt(13, 6)?.storageUnits;
+  assert.equal(loaded.bulldozeAt(13, 5).reason, 'road is required frontage');
+  assert.equal(loaded.bulldozeAt(11, 5).ok, true);
+  loaded.step(10);
+  assert.equal(loaded.waterSupplyFacilityAt(13, 6)?.connected, true);
+  assert.equal(loaded.waterSupplyFacilityAt(13, 6)?.storageUnits, reserve);
+  assert.equal(loaded.utilitySnapshot.water.served, 0);
+  // Exercise the orphan compatibility path through the road owner's API.
+  assert.ok(loaded.roads.remove(13, 5));
+  loaded.step(10);
+  assert.equal(loaded.waterSupplyFacilityAt(13, 6)?.connected, false);
+  assert.equal(loaded.waterSupplyFacilityAt(13, 6)?.storageUnits, reserve);
 });

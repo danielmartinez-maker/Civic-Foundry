@@ -1,5 +1,6 @@
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { TaxRates } from '../simulation/tax/TaxSystem.ts';
+import { UTILITY_DEFINITIONS } from '../data/utilities.ts';
 
 export type HudMetrics = Readonly<{
   tick: number;
@@ -13,6 +14,13 @@ export type HudMetrics = Readonly<{
   unemploymentRate: number;
   powerRatio: number;
   waterRatio: number;
+  waterIntake: Readonly<{
+    productionUnits: number;
+    ratedUnits: number;
+    mapped: number;
+    legacyRated: number;
+    offline: number;
+  }> | null;
   garbageRatio: number;
   garbageBacklog: number;
   netRecurringBalance: number;
@@ -55,6 +63,15 @@ export type HudMetrics = Readonly<{
 }>;
 
 export function collectHudMetrics(core: SimulationCore): HudMetrics {
+  const water = core.waterSupply.lastPass();
+  let mapped = 0;
+  let legacyRated = 0;
+  let offline = 0;
+  for (const row of water?.facilities ?? []) {
+    if (!row.connected) offline++;
+    else if (row.intake) mapped++;
+    else legacyRated++;
+  }
   return {
     tick: core.clock.tick,
     treasury: core.treasury.balance,
@@ -67,6 +84,11 @@ export function collectHudMetrics(core: SimulationCore): HudMetrics {
     unemploymentRate: core.employmentSnapshot.unemploymentRate,
     powerRatio: core.utilitySnapshot.power.serviceRatio,
     waterRatio: core.utilitySnapshot.water.serviceRatio,
+    waterIntake: water ? {
+      productionUnits: water.productionUnits,
+      ratedUnits: water.facilities.length * UTILITY_DEFINITIONS.water.capacity,
+      mapped, legacyRated, offline,
+    } : null,
     garbageRatio: core.garbageSnapshot.serviceRatio,
     garbageBacklog: core.garbageSnapshot.backlog,
     netRecurringBalance: core.economySnapshot.netRecurringBalance,
@@ -149,7 +171,10 @@ export function formatSaveTitle(saveVersion: number): string {
 const STAT_GROUPS: readonly (readonly [title: string, stats: readonly (readonly [id: string, label: string])[]])[] = [
   ['Budget', [['treasury', 'Treasury'], ['net', 'Recurring balance']]],
   ['People', [['population', 'Population'], ['demand', 'Demand R / C / I'], ['jobs', 'Employed / jobs']]],
-  ['Utilities', [['power', 'Power'], ['water', 'Water'], ['garbage', 'Waste']]],
+  ['Utilities', [['power', 'Power'], ['water', 'Water'],
+    ['water-source-output', 'Water production / rated'],
+    ['water-source-count', 'Water works by source'],
+    ['garbage', 'Waste']]],
   ['Traffic', [['vehicles', 'Vehicles'], ['congestion', 'Congestion'], ['access', 'Job access'], ['commute', 'Average commute'], ['crashes', 'Road crashes'], ['parking', 'Parking occupied']]],
   ['Services', [['service', 'Service quality'], ['education', 'Education'], ['service-fleet', 'Service fleet'], ['service-jobs', 'Waiting calls'], ['civic-staff', 'Public staff'], ['patients', 'Patients waiting']]],
   ['Transit', [['transit-share', 'Transit share'], ['person-access', 'Person access'], ['ridership', 'Ridership'], ['transit-wait', 'Transit wait'], ['transit-reliability', 'Reliability'], ['transit-crowding', 'Crowding']]],
@@ -189,6 +214,9 @@ export class HudView {
     this.set('jobs', `${metrics.employed}/${metrics.jobs} · ${percent(metrics.unemploymentRate)} unemp.`);
     this.set('power', percent(metrics.powerRatio));
     this.set('water', percent(metrics.waterRatio));
+    const water = metrics.waterIntake;
+    this.set('water-source-output', water ? `${water.productionUnits.toLocaleString()} / ${water.ratedUnits.toLocaleString()} units` : 'Awaiting first pass');
+    this.set('water-source-count', water ? `${water.mapped} mapped · ${water.legacyRated} legacy-rated · ${water.offline} offline` : 'Awaiting first pass');
     this.set('garbage', `${percent(metrics.garbageRatio)} · ${metrics.garbageBacklog.toFixed(0)} backlog`);
     const sign = metrics.netRecurringBalance >= 0 ? '+' : '−';
     this.set('net', `${sign}$${Math.round(Math.abs(metrics.netRecurringBalance)).toLocaleString()}`);
