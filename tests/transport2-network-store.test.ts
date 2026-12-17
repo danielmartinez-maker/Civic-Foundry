@@ -1,133 +1,278 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { TransportNetworkStore, validateTransportAuthority } from '../src/simulation/transportation/TransportNetworkStore.ts';
-import { ALL_VEHICLE_PERMISSIONS, type TransportNetworkAuthority, VEHICLE_PERMISSION } from '../src/simulation/transportation/TransportNetworkTypes.ts';
-import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
-import { TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  TransportNetworkStore,
+  validateTransportAuthority,
+} from "../src/simulation/transportation/TransportNetworkStore.ts";
+import {
+  ALL_VEHICLE_PERMISSIONS,
+  type TransportNetworkAuthority,
+  VEHICLE_PERMISSION,
+} from "../src/simulation/transportation/TransportNetworkTypes.ts";
+import { TreasurySystem } from "../src/simulation/treasury/TreasurySystem.ts";
+import { TransportationGraph } from "../src/simulation/traffic/TransportationGraph.ts";
 import { GeneralizedTravelCostSystem } from "../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
-import { CRASH_EVALUATION_INTERVAL_TICKS, MANAGED_PARKING_PREFIX, PARKING_METER_RATE_RANGE, ParkingAuthoritySystem, Transportation3RRuntime, TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS, crashSeverityForIncident, deriveParkingFacilities, transportationWeatherWetness, validateTransportation3R, type Transportation3RConsistencyInput } from "../src/simulation/transportation/TransportNetworkStore.ts";
+import {
+  CRASH_EVALUATION_INTERVAL_TICKS,
+  MANAGED_PARKING_PREFIX,
+  PARKING_METER_RATE_RANGE,
+  ParkingAuthoritySystem,
+  Transportation3RRuntime,
+  TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS,
+  crashSeverityForIncident,
+  deriveParkingFacilities,
+  transportationWeatherWetness,
+  validateTransportation3R,
+  type Transportation3RConsistencyInput,
+} from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
 import { hydrateCore, serializeCore } from "../src/save/save.ts";
 import { serializeCoreV22 } from "../src/save/saveV9.ts";
 import { IncidentSystem } from "../src/simulation/services/IncidentSystem.ts";
-import { ServiceDispatchSystem, validateCrashResponses } from "../src/simulation/services/ServiceDispatchSystem.ts";
+import {
+  ServiceDispatchSystem,
+  validateCrashResponses,
+} from "../src/simulation/services/ServiceDispatchSystem.ts";
 import { ServiceFacilitySystem } from "../src/simulation/services/ServiceFacilitySystem.ts";
 import { ServiceVehicleSystem } from "../src/simulation/services/ServiceVehicleSystem.ts";
 import { PathfindingSystem } from "../src/simulation/traffic/PathfindingSystem.ts";
-import { DEFAULT_SIGNAL_TIMING, IntersectionSystem } from "../src/simulation/traffic/IntersectionSystem.ts";
+import {
+  DEFAULT_SIGNAL_TIMING,
+  IntersectionSystem,
+} from "../src/simulation/traffic/IntersectionSystem.ts";
 import type { Building } from "../src/simulation/buildings/BuildingSystem.ts";
-import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
-import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
-import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
-import { seedOccupiedParcelSites } from './support/parcelTrafficFixture.ts';
+import { RoadSystem } from "../src/world/roads/RoadSystem.ts";
+import {
+  type TerrainCell,
+  TerrainGrid,
+} from "../src/world/terrain/TerrainGrid.ts";
+import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import { seedOccupiedParcelSites } from "./support/parcelTrafficFixture.ts";
 
 function baseAuthority(): TransportNetworkAuthority {
   return {
     junctions: [
-      { id: 'j:b', x: 1, y: 0 },
-      { id: 'j:a', x: 0, y: 0 },
-      { id: 'j:c', x: 2, y: 0 },
+      { id: "j:b", x: 1, y: 0 },
+      { id: "j:a", x: 0, y: 0 },
+      { id: "j:c", x: 2, y: 0 },
     ],
     segments: [
       {
-        id: 's:b', roadClass: 'local', geometryRef: 'g:b', startJunctionId: 'j:b', endJunctionId: 'j:c',
-        lengthMeters: 10, speedLimitKph: 30, condition: 1, accessPolicyId: 'all', carriagewayIds: ['c:b'],
+        id: "s:b",
+        roadClass: "local",
+        geometryRef: "g:b",
+        startJunctionId: "j:b",
+        endJunctionId: "j:c",
+        lengthMeters: 10,
+        speedLimitKph: 30,
+        condition: 1,
+        accessPolicyId: "all",
+        carriagewayIds: ["c:b"],
       },
       {
-        id: 's:a', roadClass: 'local', geometryRef: 'g:a', startJunctionId: 'j:a', endJunctionId: 'j:b',
-        lengthMeters: 10, speedLimitKph: 30, condition: 1, accessPolicyId: 'all', carriagewayIds: ['c:a'],
+        id: "s:a",
+        roadClass: "local",
+        geometryRef: "g:a",
+        startJunctionId: "j:a",
+        endJunctionId: "j:b",
+        lengthMeters: 10,
+        speedLimitKph: 30,
+        condition: 1,
+        accessPolicyId: "all",
+        carriagewayIds: ["c:a"],
       },
     ],
     carriageways: [
-      { id: 'c:b', segmentId: 's:b', direction: 'forward', fromJunctionId: 'j:b', toJunctionId: 'j:c', operatingClass: 'local', laneIds: ['l:b'] },
-      { id: 'c:a', segmentId: 's:a', direction: 'forward', fromJunctionId: 'j:a', toJunctionId: 'j:b', operatingClass: 'local', laneIds: ['l:a'] },
+      {
+        id: "c:b",
+        segmentId: "s:b",
+        direction: "forward",
+        fromJunctionId: "j:b",
+        toJunctionId: "j:c",
+        operatingClass: "local",
+        laneIds: ["l:b"],
+      },
+      {
+        id: "c:a",
+        segmentId: "s:a",
+        direction: "forward",
+        fromJunctionId: "j:a",
+        toJunctionId: "j:b",
+        operatingClass: "local",
+        laneIds: ["l:a"],
+      },
     ],
     lanes: [
-      { id: 'l:b', carriagewayId: 'c:b', ordinal: 0, kind: 'through', permissions: ALL_VEHICLE_PERMISSIONS, operatingState: 'open', baseCapacityPerMinute: 60, freeFlowSpeedKph: 30 },
-      { id: 'l:a', carriagewayId: 'c:a', ordinal: 0, kind: 'through', permissions: ALL_VEHICLE_PERMISSIONS, operatingState: 'open', baseCapacityPerMinute: 60, freeFlowSpeedKph: 30 },
+      {
+        id: "l:b",
+        carriagewayId: "c:b",
+        ordinal: 0,
+        kind: "through",
+        permissions: ALL_VEHICLE_PERMISSIONS,
+        operatingState: "open",
+        baseCapacityPerMinute: 60,
+        freeFlowSpeedKph: 30,
+      },
+      {
+        id: "l:a",
+        carriagewayId: "c:a",
+        ordinal: 0,
+        kind: "through",
+        permissions: ALL_VEHICLE_PERMISSIONS,
+        operatingState: "open",
+        baseCapacityPerMinute: 60,
+        freeFlowSpeedKph: 30,
+      },
     ],
     movements: [
       {
-        id: 'm:a', junctionId: 'j:b', fromCarriagewayId: 'c:a', toCarriagewayId: 'c:b',
-        fromLaneIds: ['l:a'], toLaneIds: ['l:b'], turnKind: 'through', permissions: ALL_VEHICLE_PERMISSIONS,
-        allowed: true, basePenaltyTicks: 0,
+        id: "m:a",
+        junctionId: "j:b",
+        fromCarriagewayId: "c:a",
+        toCarriagewayId: "c:b",
+        fromLaneIds: ["l:a"],
+        toLaneIds: ["l:b"],
+        turnKind: "through",
+        permissions: ALL_VEHICLE_PERMISSIONS,
+        allowed: true,
+        basePenaltyTicks: 0,
       },
     ],
   };
 }
 
-test('store canonicalizes snapshots and no-op mutations do not inflate topology revision', () => {
+test("store canonicalizes snapshots and no-op mutations do not inflate topology revision", () => {
   const store = new TransportNetworkStore();
-  assert.deepEqual(store.replaceAuthority(baseAuthority()), { ok: true, changed: true });
+  assert.deepEqual(store.replaceAuthority(baseAuthority()), {
+    ok: true,
+    changed: true,
+  });
   const first = store.snapshot();
-  assert.deepEqual(first.junctions.map((item) => item.id), ['j:a', 'j:b', 'j:c']);
-  assert.deepEqual(first.segments.map((item) => item.id), ['s:a', 's:b']);
-  assert.deepEqual(first.carriageways.map((item) => item.id), ['c:a', 'c:b']);
-  assert.deepEqual(first.lanes.map((item) => item.id), ['l:a', 'l:b']);
+  assert.deepEqual(
+    first.junctions.map((item) => item.id),
+    ["j:a", "j:b", "j:c"],
+  );
+  assert.deepEqual(
+    first.segments.map((item) => item.id),
+    ["s:a", "s:b"],
+  );
+  assert.deepEqual(
+    first.carriageways.map((item) => item.id),
+    ["c:a", "c:b"],
+  );
+  assert.deepEqual(
+    first.lanes.map((item) => item.id),
+    ["l:a", "l:b"],
+  );
   const revision = first.topologyRevision;
-  assert.deepEqual(store.setLaneOperatingState('l:a', 'open'), { ok: true, changed: false });
+  assert.deepEqual(store.setLaneOperatingState("l:a", "open"), {
+    ok: true,
+    changed: false,
+  });
   assert.equal(store.snapshot().topologyRevision, revision);
-  assert.deepEqual(store.replaceAuthority(baseAuthority()), { ok: true, changed: false });
+  assert.deepEqual(store.replaceAuthority(baseAuthority()), {
+    ok: true,
+    changed: false,
+  });
   assert.equal(store.snapshot().topologyRevision, revision);
 });
 
-test('invalid authoritative replacement is rejected atomically', () => {
+test("invalid authoritative replacement is rejected atomically", () => {
   const store = new TransportNetworkStore();
   store.replaceAuthority(baseAuthority());
   const before = JSON.stringify(store.snapshot());
   const authority = baseAuthority();
   const invalid: TransportNetworkAuthority = {
     ...authority,
-    lanes: authority.lanes.map((lane) => lane.id === 'l:a' ? { ...lane, carriagewayId: 'missing' } : lane),
+    lanes: authority.lanes.map((lane) =>
+      lane.id === "l:a" ? { ...lane, carriagewayId: "missing" } : lane,
+    ),
   };
   const result = store.replaceAuthority(invalid);
   assert.equal(result.ok, false);
   assert.equal(result.changed, false);
-  assert.match(result.reason ?? '', /carriageway/i);
+  assert.match(result.reason ?? "", /carriageway/i);
   assert.equal(JSON.stringify(store.snapshot()), before);
 });
 
-test('validator rejects duplicate lane ordinals and invalid movement lane ownership', () => {
+test("validator rejects duplicate lane ordinals and invalid movement lane ownership", () => {
   const duplicateOrdinal = baseAuthority();
-  assert.throws(() => validateTransportAuthority({
-    ...duplicateOrdinal,
-    lanes: [...duplicateOrdinal.lanes, { ...duplicateOrdinal.lanes[0]!, id: 'l:b2' }],
-    carriageways: duplicateOrdinal.carriageways.map((item) => item.id === 'c:b' ? { ...item, laneIds: ['l:b', 'l:b2'] } : item),
-  }), /ordinal/i);
+  assert.throws(
+    () =>
+      validateTransportAuthority({
+        ...duplicateOrdinal,
+        lanes: [
+          ...duplicateOrdinal.lanes,
+          { ...duplicateOrdinal.lanes[0]!, id: "l:b2" },
+        ],
+        carriageways: duplicateOrdinal.carriageways.map((item) =>
+          item.id === "c:b" ? { ...item, laneIds: ["l:b", "l:b2"] } : item,
+        ),
+      }),
+    /ordinal/i,
+  );
 
   const wrongMovementLane = baseAuthority();
-  assert.throws(() => validateTransportAuthority({
-    ...wrongMovementLane,
-    movements: [{ ...wrongMovementLane.movements[0]!, fromLaneIds: ['l:b'] }],
-  }), /lane/i);
+  assert.throws(
+    () =>
+      validateTransportAuthority({
+        ...wrongMovementLane,
+        movements: [
+          { ...wrongMovementLane.movements[0]!, fromLaneIds: ["l:b"] },
+        ],
+      }),
+    /lane/i,
+  );
 });
 
-test('validator rejects impossible movement geometry and invalid numeric capacity', () => {
+test("validator rejects impossible movement geometry and invalid numeric capacity", () => {
   const wrongGeometry = baseAuthority();
-  assert.throws(() => validateTransportAuthority({
-    ...wrongGeometry,
-    movements: [{ ...wrongGeometry.movements[0]!, junctionId: 'j:c' }],
-  }), /junction|terminate|originate/i);
+  assert.throws(
+    () =>
+      validateTransportAuthority({
+        ...wrongGeometry,
+        movements: [{ ...wrongGeometry.movements[0]!, junctionId: "j:c" }],
+      }),
+    /junction|terminate|originate/i,
+  );
 
   const invalidCapacity = baseAuthority();
-  assert.throws(() => validateTransportAuthority({
-    ...invalidCapacity,
-    lanes: invalidCapacity.lanes.map((lane) => lane.id === 'l:a' ? { ...lane, baseCapacityPerMinute: -1 } : lane),
-  }), /capacity/i);
+  assert.throws(
+    () =>
+      validateTransportAuthority({
+        ...invalidCapacity,
+        lanes: invalidCapacity.lanes.map((lane) =>
+          lane.id === "l:a" ? { ...lane, baseCapacityPerMinute: -1 } : lane,
+        ),
+      }),
+    /capacity/i,
+  );
 });
 
-test('topology mutations increment revision only on change and cost epoch is independent', () => {
+test("topology mutations increment revision only on change and cost epoch is independent", () => {
   const store = new TransportNetworkStore();
   store.replaceAuthority(baseAuthority());
   const initialRevision = store.snapshot().topologyRevision;
 
-  assert.deepEqual(store.setLaneOperatingState('l:a', 'closed'), { ok: true, changed: true });
+  assert.deepEqual(store.setLaneOperatingState("l:a", "closed"), {
+    ok: true,
+    changed: true,
+  });
   assert.equal(store.snapshot().topologyRevision, initialRevision + 1);
-  assert.deepEqual(store.setLanePermissions('l:a', 1), { ok: true, changed: true });
+  assert.deepEqual(store.setLanePermissions("l:a", 1), {
+    ok: true,
+    changed: true,
+  });
   assert.equal(store.snapshot().topologyRevision, initialRevision + 2);
-  assert.deepEqual(store.setMovementAllowed('m:a', false), { ok: true, changed: true });
+  assert.deepEqual(store.setMovementAllowed("m:a", false), {
+    ok: true,
+    changed: true,
+  });
   assert.equal(store.snapshot().topologyRevision, initialRevision + 3);
-  assert.deepEqual(store.setMovementPermissions('m:a', 1), { ok: true, changed: true });
+  assert.deepEqual(store.setMovementPermissions("m:a", 1), {
+    ok: true,
+    changed: true,
+  });
   assert.equal(store.snapshot().topologyRevision, initialRevision + 4);
 
   const beforeEpochRevision = store.snapshot().topologyRevision;
@@ -136,10 +281,10 @@ test('topology mutations increment revision only on change and cost epoch is ind
   assert.equal(store.snapshot().topologyRevision, beforeEpochRevision);
 });
 
-test('snapshot restore preserves exact canonical bytes and revisions', () => {
+test("snapshot restore preserves exact canonical bytes and revisions", () => {
   const original = new TransportNetworkStore();
   original.replaceAuthority(baseAuthority());
-  original.setLaneOperatingState('l:a', 'closed');
+  original.setLaneOperatingState("l:a", "closed");
   original.advanceCostEpoch();
   const snapshot = original.snapshot();
 
@@ -160,7 +305,10 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     return new TerrainGrid(width, height, cells);
   }
 
-  function roadsWithDetour(): { roads: RoadSystem; graph: TransportationGraph } {
+  function roadsWithDetour(): {
+    roads: RoadSystem;
+    graph: TransportationGraph;
+  } {
     const roads = new RoadSystem(flat());
     const treasury = new TreasurySystem(100_000);
     assert.equal(
@@ -263,75 +411,172 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   } {
     const roads = new RoadSystem(grid(11, 11));
     const treasury = new TreasurySystem(1_000_000);
-    roads.placePath(Array.from({ length: 11 }, (_, x) => ({ x, y: 5 })), type, treasury);
-    roads.placePath(Array.from({ length: 11 }, (_, y) => ({ x: 5, y })), type, treasury);
+    roads.placePath(
+      Array.from({ length: 11 }, (_, x) => ({ x, y: 5 })),
+      type,
+      treasury,
+    );
+    roads.placePath(
+      Array.from({ length: 11 }, (_, y) => ({ x: 5, y })),
+      type,
+      treasury,
+    );
     const graph = new TransportationGraph();
     const runtime = new Transportation3RRuntime();
     runtime.refreshNetwork(roads, graph);
     return { runtime, graph, roads };
   }
 
-  function loadedMetrics(graph: TransportationGraph, vehicles: number, onlyInto?: string) {
-    return graph.edges.filter((edge) => onlyInto === undefined || edge.id.endsWith(`>${onlyInto}`)).map((edge) => ({
-      edgeId: edge.id,
-      weightedVehicles: vehicles,
-      utilization: 0.5,
-      congestion: 0.2,
-      averageSpeedCellsPerSecond: 1,
-      travelTimeTicks: edge.freeFlowTicks,
-    }));
+  function loadedMetrics(
+    graph: TransportationGraph,
+    vehicles: number,
+    onlyInto?: string,
+  ) {
+    return graph.edges
+      .filter(
+        (edge) => onlyInto === undefined || edge.id.endsWith(`>${onlyInto}`),
+      )
+      .map((edge) => ({
+        edgeId: edge.id,
+        weightedVehicles: vehicles,
+        utilization: 0.5,
+        congestion: 0.2,
+        averageSpeedCellsPerSecond: 1,
+        travelTimeTicks: edge.freeFlowTicks,
+      }));
   }
 
-  function crashCount(type: "local" | "arterial", vehicles: number, ticks: number, controlOverride?: "signal" | "stop"): number {
+  function crashCount(
+    type: "local" | "arterial",
+    vehicles: number,
+    ticks: number,
+    controlOverride?: "signal" | "stop",
+  ): number {
     const { runtime, graph } = crossroads(type);
     if (controlOverride) {
       const centre = runtime.junctionIdForLegacyNode("n:5,5");
       assert.ok(centre);
       runtime.intersections.setControlType(centre, controlOverride);
     }
-    const metrics = loadedMetrics(graph, vehicles, controlOverride ? "n:5,5" : undefined);
+    const metrics = loadedMetrics(
+      graph,
+      vehicles,
+      controlOverride ? "n:5,5" : undefined,
+    );
     const ids = new Set<string>();
     for (let tick = 0; tick < ticks; tick += 1) {
-      for (const crash of runtime.generateCrashes({ seed: 9, tick, edgeMetrics: metrics })) ids.add(crash.id);
+      for (const crash of runtime.generateCrashes({
+        seed: 9,
+        tick,
+        edgeMetrics: metrics,
+      }))
+        ids.add(crash.id);
       // Clear generated crashes so the active-crash cap does not mask risk differences.
-      for (const incident of runtime.incidents.active()) runtime.incidents.remove(incident.id);
+      for (const incident of runtime.incidents.active())
+        runtime.incidents.remove(incident.id);
     }
     return ids.size;
   }
 
-  function crashCountInWeatherWindows(windows: readonly number[], vehicles: number): number {
+  function crashCountInWeatherWindows(
+    windows: readonly number[],
+    vehicles: number,
+  ): number {
     const { runtime, graph } = crossroads("arterial");
     const metrics = loadedMetrics(graph, vehicles);
     let count = 0;
     for (const window of windows) {
-      for (let offset = 0; offset < 240; offset += CRASH_EVALUATION_INTERVAL_TICKS) {
+      for (
+        let offset = 0;
+        offset < 240;
+        offset += CRASH_EVALUATION_INTERVAL_TICKS
+      ) {
         const tick = window * 240 + offset;
-        count += runtime.generateCrashes({ seed: 9, tick, edgeMetrics: metrics }).length;
+        count += runtime.generateCrashes({
+          seed: 9,
+          tick,
+          edgeMetrics: metrics,
+        }).length;
         // Clear generated crashes so the active-crash cap does not mask risk differences.
-        for (const incident of runtime.incidents.active()) runtime.incidents.remove(incident.id);
+        for (const incident of runtime.incidents.active())
+          runtime.incidents.remove(incident.id);
       }
     }
     return count;
   }
 
   test("3R.6 parking inventory gives dense buildings fewer, pricier spaces per trip end", () => {
-    const low = deriveParkingFacilities({ id: "b:low", zone: "commercial", intensity: "low", residentCapacity: 0, jobCapacity: 40, curbFrontageCells: 2 });
-    const high = deriveParkingFacilities({ id: "b:high", zone: "commercial", intensity: "high", residentCapacity: 0, jobCapacity: 40, curbFrontageCells: 2 });
-    const arterialOnly = deriveParkingFacilities({ id: "b:art", zone: "residential", intensity: "low", residentCapacity: 10, jobCapacity: 0, curbFrontageCells: 0 });
-    const spaces = (list: readonly { capacity: number }[]) => list.reduce((sum, facility) => sum + facility.capacity, 0);
+    const low = deriveParkingFacilities({
+      id: "b:low",
+      zone: "commercial",
+      intensity: "low",
+      residentCapacity: 0,
+      jobCapacity: 40,
+      curbFrontageCells: 2,
+    });
+    const high = deriveParkingFacilities({
+      id: "b:high",
+      zone: "commercial",
+      intensity: "high",
+      residentCapacity: 0,
+      jobCapacity: 40,
+      curbFrontageCells: 2,
+    });
+    const arterialOnly = deriveParkingFacilities({
+      id: "b:art",
+      zone: "residential",
+      intensity: "low",
+      residentCapacity: 10,
+      jobCapacity: 0,
+      curbFrontageCells: 0,
+    });
+    const spaces = (list: readonly { capacity: number }[]) =>
+      list.reduce((sum, facility) => sum + facility.capacity, 0);
     assert.ok(spaces(high) < spaces(low));
-    assert.equal(high.find((facility) => facility.id.startsWith("inv:curb:"))?.curbRegulation, "metered");
-    assert.ok(high.some((facility) => facility.id.startsWith("inv:garage:") && facility.pricePerTrip > 0));
+    assert.equal(
+      high.find((facility) => facility.id.startsWith("inv:curb:"))
+        ?.curbRegulation,
+      "metered",
+    );
+    assert.ok(
+      high.some(
+        (facility) =>
+          facility.id.startsWith("inv:garage:") && facility.pricePerTrip > 0,
+      ),
+    );
     // Low-intensity commercial is the retail shop definition: its curb is metered
     // (maintainer decision, see the priced-lots tests below), not free.
-    assert.equal(low.find((facility) => facility.id.startsWith("inv:curb:"))?.curbRegulation, "metered");
-    assert.equal(arterialOnly.some((facility) => facility.id.startsWith("inv:curb:")), false);
+    assert.equal(
+      low.find((facility) => facility.id.startsWith("inv:curb:"))
+        ?.curbRegulation,
+      "metered",
+    );
+    assert.equal(
+      arterialOnly.some((facility) => facility.id.startsWith("inv:curb:")),
+      false,
+    );
   });
 
   test("3R.6 managed sync keeps held spaces, retires vanished facilities and ignores manual ones", () => {
     const parking = new ParkingAuthoritySystem();
-    parking.upsert({ id: "manual:lot", destinationId: "dest:m", capacity: 3, occupied: 1, legal: true, pricePerTrip: 0, baseSearchTicks: 1, curbRegulation: "none" });
-    const inventory = deriveParkingFacilities({ id: "dest:a", zone: "commercial", intensity: "medium", residentCapacity: 0, jobCapacity: 10, curbFrontageCells: 1 });
+    parking.upsert({
+      id: "manual:lot",
+      destinationId: "dest:m",
+      capacity: 3,
+      occupied: 1,
+      legal: true,
+      pricePerTrip: 0,
+      baseSearchTicks: 1,
+      curbRegulation: "none",
+    });
+    const inventory = deriveParkingFacilities({
+      id: "dest:a",
+      zone: "commercial",
+      intensity: "medium",
+      residentCapacity: 0,
+      jobCapacity: 10,
+      curbFrontageCells: 1,
+    });
     assert.ok(parking.syncManaged(MANAGED_PARKING_PREFIX, inventory) > 0);
     assert.equal(parking.syncManaged(MANAGED_PARKING_PREFIX, inventory), 0);
     assert.equal(parking.hasDestination("dest:a"), true);
@@ -339,11 +584,17 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(held);
 
     parking.syncManaged(MANAGED_PARKING_PREFIX, []);
-    const retired = parking.snapshot().facilities.find((facility) => facility.id === held);
+    const retired = parking
+      .snapshot()
+      .facilities.find((facility) => facility.id === held);
     assert.equal(retired?.legal, false);
     assert.equal(retired?.occupied, 1);
     assert.equal(parking.reserve("dest:a", "trip:2"), null);
-    assert.ok(parking.snapshot().facilities.some((facility) => facility.id === "manual:lot"));
+    assert.ok(
+      parking
+        .snapshot()
+        .facilities.some((facility) => facility.id === "manual:lot"),
+    );
 
     assert.equal(parking.scheduleRelease("trip:1", 50), true);
     assert.equal(parking.releaseDue(49), 0);
@@ -356,7 +607,16 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   test("3R.6 parked dwell survives snapshot restore and scarcity raises generalized car cost", () => {
     const parking = new ParkingAuthoritySystem();
     parking.syncManaged(MANAGED_PARKING_PREFIX, [
-      { id: "inv:curb:d", destinationId: "d", capacity: 2, occupied: 0, legal: true, pricePerTrip: 1.5, baseSearchTicks: 6, curbRegulation: "metered" },
+      {
+        id: "inv:curb:d",
+        destinationId: "d",
+        capacity: 2,
+        occupied: 0,
+        legal: true,
+        pricePerTrip: 1.5,
+        baseSearchTicks: 6,
+        curbRegulation: "metered",
+      },
     ]);
     const empty = parking.destinationState("d");
     parking.reserve("d", "trip:a");
@@ -374,7 +634,19 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     const costs = new GeneralizedTravelCostSystem();
     const carCost = (state: typeof empty) =>
-      costs.evaluate({ mode: "car", available: state.available > 0, inVehicleTimeTicks: 30, waitTimeTicks: 0, accessEgressTicks: 0, transferCount: 0, transferPenaltyTicks: 0, reliabilityPenaltyTicks: 0, parkingSearchTicks: state.searchPenaltyTicks, moneyCost: state.pricePerTrip, moneyWeightTicksPerCurrency: 4 })?.totalTicks ?? null;
+      costs.evaluate({
+        mode: "car",
+        available: state.available > 0,
+        inVehicleTimeTicks: 30,
+        waitTimeTicks: 0,
+        accessEgressTicks: 0,
+        transferCount: 0,
+        transferPenaltyTicks: 0,
+        reliabilityPenaltyTicks: 0,
+        parkingSearchTicks: state.searchPenaltyTicks,
+        moneyCost: state.pricePerTrip,
+        moneyWeightTicksPerCurrency: 4,
+      })?.totalTicks ?? null;
     assert.ok((carCost(half) ?? 0) > (carCost(empty) ?? 0));
     assert.equal(carCost(full), null);
   });
@@ -389,8 +661,17 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   // are high-intensity commercial: their cheapest legal space is the metered curb
   // at 3 currency at rate 1 (4x at the maximum), so the price term is live.
   function parkingModeShiftCore(meterRate: number): SimulationCore {
-    const core = new SimulationCore({ terrain: grid(48, 12), startingFunds: 2_000_000, seed: 33 });
-    assert.ok(core.buildRoad(Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })), "collector").ok);
+    const core = new SimulationCore({
+      terrain: grid(48, 12),
+      startingFunds: 2_000_000,
+      seed: 33,
+    });
+    assert.ok(
+      core.buildRoad(
+        Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })),
+        "collector",
+      ).ok,
+    );
     for (const x of [3, 6, 9]) core.paintZone([{ x, y: 5 }], "residential");
     for (const x of [41, 44]) core.paintZone([{ x, y: 5 }], "commercial");
     assert.ok(core.placeUtility("power", 13, 7).ok);
@@ -399,7 +680,10 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const stopIds = [3, 6, 9, 41, 44].map((x) => {
       const stop = core.transit.placeStop("surface_stop", x, 7, core.treasury);
       const stopId = stop.id;
-      if (!stop.ok || !stopId) throw new Error(`transit stop at ${x},7 failed: ${stop.reason ?? "no id"}`);
+      if (!stop.ok || !stopId)
+        throw new Error(
+          `transit stop at ${x},7 failed: ${stop.reason ?? "no id"}`,
+        );
       return stopId;
     });
     const line = core.transit.createLine("bus", "Crosstown");
@@ -407,18 +691,25 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     core.transit.setHeadway(line, 60);
     core.transit.setFare(line, 0);
     core.transit.setEnabled(line, true);
-    seedOccupiedParcelSites(core, [
-      { x: 3, y: 5, zone: "residential" },
-      { x: 6, y: 5, zone: "residential" },
-      { x: 9, y: 5, zone: "residential" },
-      { x: 41, y: 5, zone: "commercial", definitionId: "commercial_office" },
-      { x: 44, y: 5, zone: "commercial", definitionId: "commercial_office" },
-    ], 24);
+    seedOccupiedParcelSites(
+      core,
+      [
+        { x: 3, y: 5, zone: "residential" },
+        { x: 6, y: 5, zone: "residential" },
+        { x: 9, y: 5, zone: "residential" },
+        { x: 41, y: 5, zone: "commercial", definitionId: "commercial_office" },
+        { x: 44, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      ],
+      24,
+    );
     if (meterRate !== 1) core.setParkingMeterRate(meterRate);
     return core;
   }
 
-  function decisionWeight(core: SimulationCore, mode: "car" | "transit" | "cycle"): number {
+  function decisionWeight(
+    core: SimulationCore,
+    mode: "car" | "transit" | "cycle",
+  ): number {
     let weight = 0;
     for (const decision of core.mobility.snapshotState().decisions)
       if (decision.mode === mode) weight += decision.travelerWeight;
@@ -429,7 +720,10 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const baseline = parkingModeShiftCore(1);
     const repriced = parkingModeShiftCore(PARKING_METER_RATE_RANGE.max);
     assert.equal(baseline.transportation3R.parking.meterRateMultiplier, 1);
-    assert.equal(repriced.transportation3R.parking.meterRateMultiplier, PARKING_METER_RATE_RANGE.max);
+    assert.equal(
+      repriced.transportation3R.parking.meterRateMultiplier,
+      PARKING_METER_RATE_RANGE.max,
+    );
 
     baseline.step(700);
     repriced.step(700);
@@ -437,9 +731,14 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // Precondition: the commercial destinations really are priced, 3 at rate 1 and
     // 12 (3 x maximum) once repriced, so any choice difference is attributable to price.
     const destinationPrices = (core: SimulationCore) =>
-      core.buildings.occupied()
+      core.buildings
+        .occupied()
         .filter((building) => building.zone === "commercial")
-        .map((building) => core.transportation3R.parking.destinationState(building.id).pricePerTrip)
+        .map(
+          (building) =>
+            core.transportation3R.parking.destinationState(building.id)
+              .pricePerTrip,
+        )
         .sort((a, b) => a - b);
     assert.deepEqual(destinationPrices(baseline), [3, 3]);
     assert.deepEqual(destinationPrices(repriced), [12, 12]);
@@ -462,13 +761,29 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(repricedTransit, 41.78696993684101);
     assert.equal(baseline.mobilitySnapshot.ridership, 2.8157638828005815);
     assert.equal(repriced.mobilitySnapshot.ridership, 9.86917648720602);
-    assert.ok(repriced.mobilitySnapshot.carModeShare < baseline.mobilitySnapshot.carModeShare);
+    assert.ok(
+      repriced.mobilitySnapshot.carModeShare <
+        baseline.mobilitySnapshot.carModeShare,
+    );
 
     // Direction: trips move car -> transit; none appear or vanish.
-    assert.ok(repricedCar < baselineCar, `car weight ${repricedCar} should fall below ${baselineCar}`);
-    assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit}`);
-    assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
-    assert.ok(Math.abs(baselineCar + baselineTransit - (repricedCar + repricedTransit)) < 1e-9, "total trip weight is conserved");
+    assert.ok(
+      repricedCar < baselineCar,
+      `car weight ${repricedCar} should fall below ${baselineCar}`,
+    );
+    assert.ok(
+      repricedTransit > baselineTransit,
+      `transit weight ${repricedTransit} should rise above ${baselineTransit}`,
+    );
+    assert.ok(
+      repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership,
+    );
+    assert.ok(
+      Math.abs(
+        baselineCar + baselineTransit - (repricedCar + repricedTransit),
+      ) < 1e-9,
+      "total trip weight is conserved",
+    );
   });
 
   // Maintainer decision: parking prices apply in parking lots and in shopping
@@ -482,25 +797,58 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     for (const zone of zones) {
       for (const intensity of ["low", "medium", "high"] as const) {
         const building = {
-          id: "b:x", zone, intensity, residentCapacity: 20, jobCapacity: 20, curbFrontageCells: 0,
+          id: "b:x",
+          zone,
+          intensity,
+          residentCapacity: 20,
+          jobCapacity: 20,
+          curbFrontageCells: 0,
         } as const;
         const atOne = deriveParkingFacilities(building);
-        assert.equal(atOne.length, 1, `${zone}/${intensity} with no curb frontage has only its off-street facility`);
+        assert.equal(
+          atOne.length,
+          1,
+          `${zone}/${intensity} with no curb frontage has only its off-street facility`,
+        );
         const lot = atOne[0]!;
-        assert.ok(lot.id.startsWith("inv:lot:") || lot.id.startsWith("inv:garage:"), `${zone}/${intensity} facility is off-street`);
-        assert.equal(lot.pricePerTrip, expectedLotPrice[intensity], `${zone}/${intensity} off-street base price`);
-        const atFour = deriveParkingFacilities(building, PARKING_METER_RATE_RANGE.max);
-        assert.equal(atFour[0]?.pricePerTrip, expectedLotPrice[intensity] * PARKING_METER_RATE_RANGE.max, `${zone}/${intensity} off-street price scales with the meter rate`);
+        assert.ok(
+          lot.id.startsWith("inv:lot:") || lot.id.startsWith("inv:garage:"),
+          `${zone}/${intensity} facility is off-street`,
+        );
+        assert.equal(
+          lot.pricePerTrip,
+          expectedLotPrice[intensity],
+          `${zone}/${intensity} off-street base price`,
+        );
+        const atFour = deriveParkingFacilities(
+          building,
+          PARKING_METER_RATE_RANGE.max,
+        );
+        assert.equal(
+          atFour[0]?.pricePerTrip,
+          expectedLotPrice[intensity] * PARKING_METER_RATE_RANGE.max,
+          `${zone}/${intensity} off-street price scales with the meter rate`,
+        );
       }
     }
   });
 
   test("3R.6 retail destinations have no free legal parking", () => {
-    const shop = (meterRate: number, retail?: boolean) => deriveParkingFacilities({
-      id: "b:shop", zone: "commercial", intensity: "low", residentCapacity: 0, jobCapacity: 8, curbFrontageCells: 2,
-      ...(retail === undefined ? {} : { retail }),
-    }, meterRate);
-    const curbOf = (facilities: ReturnType<typeof shop>) => facilities.find((facility) => facility.id.startsWith("inv:curb:"));
+    const shop = (meterRate: number, retail?: boolean) =>
+      deriveParkingFacilities(
+        {
+          id: "b:shop",
+          zone: "commercial",
+          intensity: "low",
+          residentCapacity: 0,
+          jobCapacity: 8,
+          curbFrontageCells: 2,
+          ...(retail === undefined ? {} : { retail }),
+        },
+        meterRate,
+      );
+    const curbOf = (facilities: ReturnType<typeof shop>) =>
+      facilities.find((facility) => facility.id.startsWith("inv:curb:"));
 
     // Explicit retail flag (the live core passes it from the shop typology) and
     // the intensity fallback both meter the shop curb at the medium metered rate.
@@ -509,7 +857,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       assert.ok(curb);
       assert.equal(curb.curbRegulation, "metered");
       assert.equal(curb.pricePerTrip, 1.5);
-      assert.ok(facilities.length > 0 && facilities.every((facility) => facility.pricePerTrip > 0), "no free legal facility at a retail destination");
+      assert.ok(
+        facilities.length > 0 &&
+          facilities.every((facility) => facility.pricePerTrip > 0),
+        "no free legal facility at a retail destination",
+      );
     }
     // An explicitly non-retail low commercial building keeps free curb parking.
     const nonRetailCurb = curbOf(shop(1, false));
@@ -517,35 +869,77 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(nonRetailCurb?.pricePerTrip, 0);
 
     // The cheapest legal space (the lot at base 1) scales with the meter rate.
-    assert.equal(Math.min(...shop(1, true).map((facility) => facility.pricePerTrip)), 1);
-    assert.equal(Math.min(...shop(PARKING_METER_RATE_RANGE.max, true).map((facility) => facility.pricePerTrip)), PARKING_METER_RATE_RANGE.max);
+    assert.equal(
+      Math.min(...shop(1, true).map((facility) => facility.pricePerTrip)),
+      1,
+    );
+    assert.equal(
+      Math.min(
+        ...shop(PARKING_METER_RATE_RANGE.max, true).map(
+          (facility) => facility.pricePerTrip,
+        ),
+      ),
+      PARKING_METER_RATE_RANGE.max,
+    );
     const parking = new ParkingAuthoritySystem();
-    parking.syncManaged(MANAGED_PARKING_PREFIX, shop(PARKING_METER_RATE_RANGE.max, true));
-    assert.equal(parking.destinationState("b:shop").pricePerTrip, PARKING_METER_RATE_RANGE.max);
+    parking.syncManaged(
+      MANAGED_PARKING_PREFIX,
+      shop(PARKING_METER_RATE_RANGE.max, true),
+    );
+    assert.equal(
+      parking.destinationState("b:shop").pricePerTrip,
+      PARKING_METER_RATE_RANGE.max,
+    );
   });
 
   test("3R.6 residential and industrial curb parking stays as it was", () => {
-    const curbAt = (building: Parameters<typeof deriveParkingFacilities>[0], meterRate = 1) => {
-      const curb = deriveParkingFacilities(building, meterRate).find((facility) => facility.id.startsWith("inv:curb:"));
-      assert.ok(curb, `${building.zone}/${building.intensity} has curb facilities`);
+    const curbAt = (
+      building: Parameters<typeof deriveParkingFacilities>[0],
+      meterRate = 1,
+    ) => {
+      const curb = deriveParkingFacilities(building, meterRate).find(
+        (facility) => facility.id.startsWith("inv:curb:"),
+      );
+      assert.ok(
+        curb,
+        `${building.zone}/${building.intensity} has curb facilities`,
+      );
       return curb;
     };
     const home = (intensity: "low" | "medium" | "high") => ({
-      id: "b:home", zone: "residential" as const, intensity, residentCapacity: 20, jobCapacity: 0, curbFrontageCells: 2,
+      id: "b:home",
+      zone: "residential" as const,
+      intensity,
+      residentCapacity: 20,
+      jobCapacity: 0,
+      curbFrontageCells: 2,
     });
     assert.equal(curbAt(home("low")).curbRegulation, "none");
     assert.equal(curbAt(home("low")).pricePerTrip, 0);
     assert.equal(curbAt(home("medium")).pricePerTrip, 0);
     assert.equal(curbAt(home("high")).curbRegulation, "permit");
     assert.equal(curbAt(home("high")).pricePerTrip, 0.5);
-    assert.equal(curbAt(home("high"), PARKING_METER_RATE_RANGE.max).pricePerTrip, 2);
+    assert.equal(
+      curbAt(home("high"), PARKING_METER_RATE_RANGE.max).pricePerTrip,
+      2,
+    );
     // A residential destination still has a free legal curb space, so its
     // cheapest legal price stays zero even though its lot is now priced.
     const homeFacilities = deriveParkingFacilities(home("low"));
-    assert.equal(Math.min(...homeFacilities.map((facility) => facility.pricePerTrip)), 0);
+    assert.equal(
+      Math.min(...homeFacilities.map((facility) => facility.pricePerTrip)),
+      0,
+    );
 
     for (const intensity of ["low", "medium", "high"] as const) {
-      const works = { id: "b:works", zone: "industrial" as const, intensity, residentCapacity: 0, jobCapacity: 20, curbFrontageCells: 2 };
+      const works = {
+        id: "b:works",
+        zone: "industrial" as const,
+        intensity,
+        residentCapacity: 0,
+        jobCapacity: 20,
+        curbFrontageCells: 2,
+      };
       assert.equal(curbAt(works).curbRegulation, "time-limited");
       assert.equal(curbAt(works).pricePerTrip, 0);
       assert.equal(curbAt(works, PARKING_METER_RATE_RANGE.max).pricePerTrip, 0);
@@ -554,16 +948,34 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
   test("3R.6 a per-segment curb override reprices only its own frontage spaces", () => {
     const home = {
-      id: "b:home", zone: "residential" as const, intensity: "low" as const,
-      residentCapacity: 20, jobCapacity: 0, curbFrontageCells: 2,
+      id: "b:home",
+      zone: "residential" as const,
+      intensity: "low" as const,
+      residentCapacity: 20,
+      jobCapacity: 0,
+      curbFrontageCells: 2,
     };
     // One frontage cell metered by the player, the other left at the derived
     // default (free for low residential): two curb groups, same total spaces.
-    const mixed = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["metered", undefined] });
-    const curbGroups = mixed.filter((facility) => facility.id.startsWith("inv:curb:")).sort((a, b) => a.id.localeCompare(b.id));
-    assert.equal(curbGroups.length, 2, "mixed frontage regulation splits the curb inventory");
+    const mixed = deriveParkingFacilities({
+      ...home,
+      curbFrontageRegulations: ["metered", undefined],
+    });
+    const curbGroups = mixed
+      .filter((facility) => facility.id.startsWith("inv:curb:"))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    assert.equal(
+      curbGroups.length,
+      2,
+      "mixed frontage regulation splits the curb inventory",
+    );
     assert.deepEqual(
-      curbGroups.map((facility) => [facility.id, facility.capacity, facility.curbRegulation, facility.pricePerTrip]),
+      curbGroups.map((facility) => [
+        facility.id,
+        facility.capacity,
+        facility.curbRegulation,
+        facility.pricePerTrip,
+      ]),
       [
         ["inv:curb:b:home#metered", 2, "metered", 1.5],
         ["inv:curb:b:home#none", 2, "none", 0],
@@ -571,8 +983,13 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
     // A uniform override keeps the single aggregate facility (and its id), so
     // snapshots without mixed frontage stay byte-identical to the old shape.
-    const uniform = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["metered", "metered"] });
-    const uniformCurb = uniform.filter((facility) => facility.id.startsWith("inv:curb:"));
+    const uniform = deriveParkingFacilities({
+      ...home,
+      curbFrontageRegulations: ["metered", "metered"],
+    });
+    const uniformCurb = uniform.filter((facility) =>
+      facility.id.startsWith("inv:curb:"),
+    );
     assert.equal(uniformCurb.length, 1);
     assert.equal(uniformCurb[0]?.id, "inv:curb:b:home");
     assert.equal(uniformCurb[0]?.capacity, 4);
@@ -580,21 +997,43 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(uniformCurb[0]?.pricePerTrip, 1.5);
     // No-parking on every frontage cell removes the curb from legal parking;
     // the priced lot is then the destination's only legal price.
-    const banned = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["no-parking", "no-parking"] });
+    const banned = deriveParkingFacilities({
+      ...home,
+      curbFrontageRegulations: ["no-parking", "no-parking"],
+    });
     const parking = new ParkingAuthoritySystem();
     parking.syncManaged(MANAGED_PARKING_PREFIX, banned);
     const state = parking.destinationState("b:home");
-    assert.equal(state.curbRegulations.includes("no-parking"), false, "no-parking curb is not legal parking");
-    assert.equal(state.pricePerTrip, 1, "destination falls back to the priced lot");
+    assert.equal(
+      state.curbRegulations.includes("no-parking"),
+      false,
+      "no-parking curb is not legal parking",
+    );
+    assert.equal(
+      state.pricePerTrip,
+      1,
+      "destination falls back to the priced lot",
+    );
     assert.equal(parking.reserve("b:home", "trip:curb"), "inv:lot:b:home");
     // Permit pricing follows the meter rate like the derived permit curb.
-    const permitted = deriveParkingFacilities({ ...home, curbFrontageRegulations: ["permit", "permit"] }, PARKING_METER_RATE_RANGE.max);
-    assert.equal(permitted.find((facility) => facility.id.startsWith("inv:curb:"))?.pricePerTrip, 0.5 * PARKING_METER_RATE_RANGE.max);
+    const permitted = deriveParkingFacilities(
+      { ...home, curbFrontageRegulations: ["permit", "permit"] },
+      PARKING_METER_RATE_RANGE.max,
+    );
+    assert.equal(
+      permitted.find((facility) => facility.id.startsWith("inv:curb:"))
+        ?.pricePerTrip,
+      0.5 * PARKING_METER_RATE_RANGE.max,
+    );
   });
 
   test("3R.6 ParkingAuthoritySystem owns curb overrides: snapshot, atomic restore, purge", () => {
     const parking = new ParkingAuthoritySystem();
-    assert.equal(parking.snapshot().curbRegulationOverrides, undefined, "no overrides stay out of the snapshot");
+    assert.equal(
+      parking.snapshot().curbRegulationOverrides,
+      undefined,
+      "no overrides stay out of the snapshot",
+    );
     parking.setCurbRegulationOverride("9,6", "metered");
     parking.setCurbRegulationOverride("3,6", "no-parking");
     assert.equal(parking.curbRegulationOverride("3,6"), "no-parking");
@@ -606,7 +1045,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     const restored = new ParkingAuthoritySystem();
     restored.restore(structuredClone(parking.snapshot()));
-    assert.deepEqual(restored.snapshot(), parking.snapshot(), "overrides round-trip through snapshot/restore");
+    assert.deepEqual(
+      restored.snapshot(),
+      parking.snapshot(),
+      "overrides round-trip through snapshot/restore",
+    );
 
     // Clearing with null removes the override entirely.
     parking.setCurbRegulationOverride("9,6", null);
@@ -620,27 +1063,44 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       () => parking.setCurbRegulationOverride("3,6", "free-form" as never),
       /unknown curb regulation/,
     );
-    assert.throws(() => parking.setCurbRegulationOverride("", "metered"), /segmentId/);
-    assert.deepEqual(parking.snapshot(), before, "rejected overrides change nothing");
+    assert.throws(
+      () => parking.setCurbRegulationOverride("", "metered"),
+      /segmentId/,
+    );
+    assert.deepEqual(
+      parking.snapshot(),
+      before,
+      "rejected overrides change nothing",
+    );
 
     // Corrupt snapshots fail whole: the previous state survives untouched.
     const corrupt: ReadonlyArray<readonly [string, unknown]> = [
       ["not an array", { segmentId: "3,6", regulation: "metered" }],
       ["null field", null],
       ["unknown regulation", [{ segmentId: "3,6", regulation: "sometimes" }]],
-      ["duplicate segment", [
-        { segmentId: "3,6", regulation: "metered" },
-        { segmentId: "3,6", regulation: "permit" },
-      ]],
+      [
+        "duplicate segment",
+        [
+          { segmentId: "3,6", regulation: "metered" },
+          { segmentId: "3,6", regulation: "permit" },
+        ],
+      ],
       ["empty segmentId", [{ segmentId: "", regulation: "metered" }]],
       ["entry not an object", ["3,6"]],
     ];
     const restoredBefore = restored.snapshot();
     for (const [label, overrides] of corrupt) {
-      const payload = structuredClone(parking.snapshot()) as unknown as Record<string, unknown>;
+      const payload = structuredClone(parking.snapshot()) as unknown as Record<
+        string,
+        unknown
+      >;
       payload["curbRegulationOverrides"] = overrides;
       assert.throws(() => restored.restore(payload as never), Error, label);
-      assert.deepEqual(restored.snapshot(), restoredBefore, `${label}: failed restore keeps prior overrides`);
+      assert.deepEqual(
+        restored.snapshot(),
+        restoredBefore,
+        `${label}: failed restore keeps prior overrides`,
+      );
     }
 
     // Purging against the surviving segments drops vanished streets only.
@@ -649,7 +1109,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.deepEqual(parking.snapshot().curbRegulationOverrides, [
       { segmentId: "9,6", regulation: "permit" },
     ]);
-    assert.equal(parking.purgeCurbRegulationOverrides(new Set(["9,6"])), 0, "a second purge drops nothing");
+    assert.equal(
+      parking.purgeCurbRegulationOverrides(new Set(["9,6"])),
+      0,
+      "a second purge drops nothing",
+    );
   });
 
   // Organic-city meter effect: no hand-placed buildings. Homes and a far-away
@@ -659,18 +1123,34 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   // lot is the only parking a workshop trip end can use. Before the priced-lot
   // decision that lot was free, so both meter rates produced identical choices.
   function organicParkingCity(meterRate: number): SimulationCore {
-    const core = new SimulationCore({ terrain: grid(56, 24), startingFunds: 3_000_000, seed: 77 });
-    assert.ok(core.buildRoad(Array.from({ length: 56 }, (_, x) => ({ x, y: 12 })), "collector").ok);
-    core.buildRoad(Array.from({ length: 24 }, (_, y) => ({ x: 28, y })), "arterial");
+    const core = new SimulationCore({
+      terrain: grid(56, 24),
+      startingFunds: 3_000_000,
+      seed: 77,
+    });
+    assert.ok(
+      core.buildRoad(
+        Array.from({ length: 56 }, (_, x) => ({ x, y: 12 })),
+        "collector",
+      ).ok,
+    );
+    core.buildRoad(
+      Array.from({ length: 24 }, (_, y) => ({ x: 28, y })),
+      "arterial",
+    );
     for (let x = 4; x <= 11; x++) core.paintZone([{ x, y: 11 }], "residential");
     for (let x = 42; x <= 49; x++) core.paintZone([{ x, y: 11 }], "industrial");
     for (const x of [6, 12]) assert.ok(core.placeUtility("power", x, 13).ok);
     assert.ok(core.placeUtility("water", 18, 13).ok);
-    for (const x of [44, 50]) assert.ok(core.placeUtility("landfill", x, 13).ok);
-    for (const [type, x] of [["fire_station", 4], ["police_station", 8], ["clinic", 14], ["elementary_school", 17], ["recycling_center", 26]] as const)
-      assert.ok(core.placeServiceFacility(type, x, 13).ok);
+    for (const x of [44, 50])
+      assert.ok(core.placeUtility("landfill", x, 13).ok);
+    // Keep this small organic city workforce-large enough for the workshop
+    // scenario now that civic employees draw from the resident labor pool.
+    assert.ok(core.placeServiceFacility("fire_station", 4, 13).ok);
     core.step(1200);
-    const homes = core.buildings.occupied().filter((building) => building.zone === "residential");
+    const homes = core.buildings
+      .occupied()
+      .filter((building) => building.zone === "residential");
     assert.ok(homes.length > 0, "phase-1 homes developed organically");
 
     // An industrial tax holiday and fast permitting let low workshops pencil
@@ -686,13 +1166,24 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     }
     const stopIds: string[] = [];
     for (const home of homes) {
-      const stop = core.transit.placeStop("surface_stop", home.x, 13, core.treasury);
-      assert.ok(stop.ok && stop.id, `home stop at ${home.x},13: ${stop.reason ?? "no id"}`);
+      const stop = core.transit.placeStop(
+        "surface_stop",
+        home.x,
+        13,
+        core.treasury,
+      );
+      assert.ok(
+        stop.ok && stop.id,
+        `home stop at ${home.x},13: ${stop.reason ?? "no id"}`,
+      );
       stopIds.push(stop.id);
     }
     for (const y of parcelYs) {
       const stop = core.transit.placeStop("surface_stop", 29, y, core.treasury);
-      assert.ok(stop.ok && stop.id, `arterial stop at 29,${y}: ${stop.reason ?? "no id"}`);
+      assert.ok(
+        stop.ok && stop.id,
+        `arterial stop at 29,${y}: ${stop.reason ?? "no id"}`,
+      );
       stopIds.push(stop.id);
     }
     const line = core.transit.createLine("bus", "Arterial");
@@ -711,11 +1202,23 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const repriced = organicParkingCity(PARKING_METER_RATE_RANGE.max);
 
     const workshopsOf = (core: SimulationCore) =>
-      core.buildings.occupied().filter((building) => building.definitionId === "industrial_workshop");
+      core.buildings
+        .occupied()
+        .filter((building) => building.definitionId === "industrial_workshop");
     const plantOf = (core: SimulationCore) =>
-      core.buildings.occupied().find((building) => building.definitionId === "industrial_plant");
-    assert.equal(workshopsOf(baseline).length, 5, "five arterial workshops developed organically");
-    assert.equal(workshopsOf(repriced).length, 5, "five arterial workshops developed organically at the maximum rate");
+      core.buildings
+        .occupied()
+        .find((building) => building.definitionId === "industrial_plant");
+    assert.equal(
+      workshopsOf(baseline).length,
+      5,
+      "five arterial workshops developed organically",
+    );
+    assert.equal(
+      workshopsOf(repriced).length,
+      5,
+      "five arterial workshops developed organically at the maximum rate",
+    );
     const plant = plantOf(baseline);
     assert.ok(plant);
     assert.ok(plantOf(repriced));
@@ -723,66 +1226,117 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // Workshop trip ends have only their lot: priced 1 at rate 1, 4 at the
     // maximum. The plant keeps its free time-limited curb at both rates.
     const workshopPrices = (core: SimulationCore) =>
-      workshopsOf(core).map((building) => core.transportation3R.parking.destinationState(building.id).pricePerTrip).sort((a, b) => a - b);
+      workshopsOf(core)
+        .map(
+          (building) =>
+            core.transportation3R.parking.destinationState(building.id)
+              .pricePerTrip,
+        )
+        .sort((a, b) => a - b);
     assert.deepEqual(workshopPrices(baseline), [1, 1, 1, 1, 1]);
     assert.deepEqual(workshopPrices(repriced), [4, 4, 4, 4, 4]);
-    assert.equal(baseline.transportation3R.parking.destinationState(plant.id).pricePerTrip, 0);
-    assert.equal(repriced.transportation3R.parking.destinationState(plant.id).pricePerTrip, 0);
+    assert.equal(
+      baseline.transportation3R.parking.destinationState(plant.id).pricePerTrip,
+      0,
+    );
+    assert.equal(
+      repriced.transportation3R.parking.destinationState(plant.id).pricePerTrip,
+      0,
+    );
 
     const baselineCar = decisionWeight(baseline, "car");
     const baselineTransit = decisionWeight(baseline, "transit");
     const repricedCar = decisionWeight(repriced, "car");
     const repricedTransit = decisionWeight(repriced, "transit");
-    assert.ok(baselineCar > 0 && baselineTransit > 0, "both modes carry organic-city trips at rate 1");
+    assert.ok(
+      baselineCar > 0 && baselineTransit > 0,
+      "both modes carry organic-city trips at rate 1",
+    );
 
     // Exact decision weights and completed ridership for this seed (deterministic;
     // re-derive only when a tuning change is intended to move mode choice).
     // Re-derived for Phase 8 household travel demand: as life-cycle drift moves
     // homes away from the legacy household mix, trip weights and traveler
     // segments follow the cohorts, so decision weights shift slightly.
-    // Re-derived again for the Phase 8 audit F1/F5 fix (births claim death
-    // vacancies; every life-cycle move drawn from start-of-month weights),
-    // which changes that drift slightly and therefore these exact weights.
-    // Before the priced-lot decision both rates produced the baseline numbers.
-    assert.equal(baselineCar, 60.80331205068055);
-    assert.equal(baselineTransit, 16.849089369709272);
-    assert.equal(repricedCar, 55.90128425013351);
-    assert.equal(repricedTransit, 19.751117170256308);
-    assert.equal(decisionWeight(baseline, "cycle"), 4.347598579610193);
-    assert.equal(decisionWeight(repriced, "cycle"), 4.347598579610193);
-    assert.equal(baseline.mobilitySnapshot.ridership, 12.155921270926045);
-    assert.equal(repriced.mobilitySnapshot.ridership, 13.698953332156705);
-    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7415038054961043);
-    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.6987660531266688);
-    assert.ok(repricedCar < baselineCar, `car weight ${repricedCar} should fall below ${baselineCar} at the maximum meter rate`);
-    assert.ok(repricedTransit > baselineTransit, `transit weight ${repricedTransit} should rise above ${baselineTransit} at the maximum meter rate`);
-    assert.ok(repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership);
-    assert.ok(repriced.mobilitySnapshot.carModeShare < baseline.mobilitySnapshot.carModeShare);
+    // Re-derived after civic employees began reserving resident workforce:
+    // this fixture retains one civic institution so the private workshops can
+    // still develop organically from the small initial population.
+    assert.equal(baselineCar, 158.06369067682098);
+    assert.equal(baselineTransit, 39.86277221389577);
+    assert.equal(repricedCar, 142.89211011318872);
+    assert.equal(repricedTransit, 52.03435277752802);
+    assert.equal(decisionWeight(baseline, "cycle"), 15.073537109283283);
+    assert.equal(decisionWeight(repriced, "cycle"), 15.073537109283283);
+    assert.equal(baseline.mobilitySnapshot.ridership, 30.476436016329306);
+    assert.equal(repriced.mobilitySnapshot.ridership, 34.50773055833886);
+    assert.equal(baseline.mobilitySnapshot.carModeShare, 0.7420830548207558);
+    assert.equal(repriced.mobilitySnapshot.carModeShare, 0.6804386195866129);
+    assert.ok(
+      repricedCar < baselineCar,
+      `car weight ${repricedCar} should fall below ${baselineCar} at the maximum meter rate`,
+    );
+    assert.ok(
+      repricedTransit > baselineTransit,
+      `transit weight ${repricedTransit} should rise above ${baselineTransit} at the maximum meter rate`,
+    );
+    assert.ok(
+      repriced.mobilitySnapshot.ridership > baseline.mobilitySnapshot.ridership,
+    );
+    assert.ok(
+      repriced.mobilitySnapshot.carModeShare <
+        baseline.mobilitySnapshot.carModeShare,
+    );
   });
 
   test("3R.6 a pre-change save loads and picks up priced lots at the next inventory sync", () => {
-    const core = new SimulationCore({ terrain: grid(48, 12), startingFunds: 2_000_000, seed: 33 });
-    assert.ok(core.buildRoad(Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })), "collector").ok);
+    const core = new SimulationCore({
+      terrain: grid(48, 12),
+      startingFunds: 2_000_000,
+      seed: 33,
+    });
+    assert.ok(
+      core.buildRoad(
+        Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })),
+        "collector",
+      ).ok,
+    );
     for (const x of [41, 44]) core.paintZone([{ x, y: 5 }], "commercial");
     assert.ok(core.placeUtility("power", 13, 7).ok);
     assert.ok(core.placeUtility("water", 20, 7).ok);
     assert.ok(core.placeUtility("landfill", 30, 7).ok);
-    seedOccupiedParcelSites(core, [
-      { x: 41, y: 5, zone: "commercial", definitionId: "commercial_shop" },
-      { x: 44, y: 5, zone: "commercial", definitionId: "commercial_shop" },
-    ], 24);
+    seedOccupiedParcelSites(
+      core,
+      [
+        { x: 41, y: 5, zone: "commercial", definitionId: "commercial_shop" },
+        { x: 44, y: 5, zone: "commercial", definitionId: "commercial_shop" },
+      ],
+      24,
+    );
     core.step(100);
-    const shops = core.buildings.occupied().filter((building) => building.definitionId === "commercial_shop");
+    const shops = core.buildings
+      .occupied()
+      .filter((building) => building.definitionId === "commercial_shop");
     assert.equal(shops.length, 2);
     const shop = shops[0]!;
-    assert.equal(core.transportation3R.parking.destinationState(shop.id).pricePerTrip, 1);
+    assert.equal(
+      core.transportation3R.parking.destinationState(shop.id).pricePerTrip,
+      1,
+    );
 
     // Rewrite the facilities to their pre-change values (free lot, unregulated
     // free curb) as an older save would carry them. Values only: the save
     // version and field meanings are unchanged by this decision.
     const save = serializeCore(core);
     const tampered = structuredClone(save) as unknown as {
-      transportation3R: { parking: { facilities: { id: string; pricePerTrip: number; curbRegulation: string }[] } };
+      transportation3R: {
+        parking: {
+          facilities: {
+            id: string;
+            pricePerTrip: number;
+            curbRegulation: string;
+          }[];
+        };
+      };
     };
     for (const facility of tampered.transportation3R.parking.facilities) {
       facility.pricePerTrip = 0;
@@ -790,18 +1344,27 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     }
     const restored = hydrateCore(tampered);
     assert.equal(serializeCore(restored).saveVersion, save.saveVersion);
-    assert.equal(restored.transportation3R.parking.destinationState(shop.id).pricePerTrip, 0, "the old free prices load verbatim");
+    assert.equal(
+      restored.transportation3R.parking.destinationState(shop.id).pricePerTrip,
+      0,
+      "the old free prices load verbatim",
+    );
 
     const toNextSync = 20 - (restored.clock.tick % 20) || 20;
     restored.step(toNextSync + 20);
     const synced = restored.transportation3R.parking.snapshot().facilities;
-    const curb = synced.find((facility) => facility.id === `inv:curb:${shop.id}`);
+    const curb = synced.find(
+      (facility) => facility.id === `inv:curb:${shop.id}`,
+    );
     const lot = synced.find((facility) => facility.id === `inv:lot:${shop.id}`);
     assert.ok(curb && lot);
     assert.equal(curb.curbRegulation, "metered");
     assert.equal(curb.pricePerTrip, 1.5);
     assert.equal(lot.pricePerTrip, 1);
-    assert.equal(restored.transportation3R.parking.destinationState(shop.id).pricePerTrip, 1);
+    assert.equal(
+      restored.transportation3R.parking.destinationState(shop.id).pricePerTrip,
+      1,
+    );
   });
 
   test("3R.7 crash generation is deterministic and responds to volume, speed and control", () => {
@@ -810,23 +1373,43 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const busy = crashCount("local", 8, 4000);
     assert.ok(busy > quiet, `busy ${busy} quiet ${quiet}`);
     assert.ok(crashCount("arterial", 4, 4000) > crashCount("local", 4, 4000));
-    assert.ok(crashCount("local", 20, 6000, "stop") > crashCount("local", 20, 6000, "signal"));
-    const dry = Array.from({ length: 200 }, (_, window) => transportationWeatherWetness(3, window * 240));
-    assert.ok(dry.some((wetness) => wetness === 0) && dry.some((wetness) => wetness > 0.5));
+    assert.ok(
+      crashCount("local", 20, 6000, "stop") >
+        crashCount("local", 20, 6000, "signal"),
+    );
+    const dry = Array.from({ length: 200 }, (_, window) =>
+      transportationWeatherWetness(3, window * 240),
+    );
+    assert.ok(
+      dry.some((wetness) => wetness === 0) &&
+        dry.some((wetness) => wetness > 0.5),
+    );
   });
 
   test("3R.7 wet weather raises crash counts under identical arterial load", () => {
     const dryWindows: number[] = [];
     const wetWindows: number[] = [];
-    for (let window = 0; window < 1000 && (dryWindows.length < 40 || wetWindows.length < 40); window += 1) {
+    for (
+      let window = 0;
+      window < 1000 && (dryWindows.length < 40 || wetWindows.length < 40);
+      window += 1
+    ) {
       const wetness = transportationWeatherWetness(9, window * 240);
       if (wetness === 0 && dryWindows.length < 40) dryWindows.push(window);
       else if (wetness > 0.5 && wetWindows.length < 40) wetWindows.push(window);
     }
     assert.equal(dryWindows.length, 40);
     assert.equal(wetWindows.length, 40);
-    assert.ok(dryWindows.every((window) => transportationWeatherWetness(9, window * 240) === 0));
-    assert.ok(wetWindows.every((window) => transportationWeatherWetness(9, window * 240) > 0.5));
+    assert.ok(
+      dryWindows.every(
+        (window) => transportationWeatherWetness(9, window * 240) === 0,
+      ),
+    );
+    assert.ok(
+      wetWindows.every(
+        (window) => transportationWeatherWetness(9, window * 240) > 0.5,
+      ),
+    );
 
     const dry = crashCountInWeatherWindows(dryWindows, 8);
     const wet = crashCountInWeatherWindows(wetWindows, 8);
@@ -837,50 +1420,103 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   test("TRN-01 carries deterministic traffic wear, amplified by the existing wetness model", () => {
     const tick = 50;
     const seeds = Array.from({ length: 100 }, (_, seed) => seed);
-    const drySeed = seeds.find(seed => transportationWeatherWetness(seed, tick) === 0)!;
-    const wetSeed = seeds.find(seed => transportationWeatherWetness(seed, tick) > 0.5)!;
+    const drySeed = seeds.find(
+      (seed) => transportationWeatherWetness(seed, tick) === 0,
+    )!;
+    const wetSeed = seeds.find(
+      (seed) => transportationWeatherWetness(seed, tick) > 0.5,
+    )!;
     const dry = crossroads("arterial");
     const wet = crossroads("arterial");
     const first = dry.runtime.networkSnapshot().segments[0]!;
     const metrics = loadedMetrics(dry.graph, 8);
     assert.equal(dry.runtime.pavementCondition(first.id), 1);
-    dry.runtime.advancePavement({ seed: drySeed, tick: tick - 1, edgeMetrics: metrics });
+    dry.runtime.advancePavement({
+      seed: drySeed,
+      tick: tick - 1,
+      edgeMetrics: metrics,
+    });
     assert.deepEqual(dry.runtime.pavementSnapshot(), []);
     dry.runtime.advancePavement({ seed: drySeed, tick, edgeMetrics: metrics });
-    wet.runtime.advancePavement({ seed: wetSeed, tick, edgeMetrics: [...metrics].reverse() });
+    wet.runtime.advancePavement({
+      seed: wetSeed,
+      tick,
+      edgeMetrics: [...metrics].reverse(),
+    });
     assert.ok(dry.runtime.pavementCondition(first.id) < 1);
-    assert.ok(wet.runtime.pavementCondition(first.id) < dry.runtime.pavementCondition(first.id));
+    assert.ok(
+      wet.runtime.pavementCondition(first.id) <
+        dry.runtime.pavementCondition(first.id),
+    );
     const identical = crossroads("arterial");
-    identical.runtime.advancePavement({ seed: wetSeed, tick, edgeMetrics: metrics });
-    assert.deepEqual(identical.runtime.pavementSnapshot(), wet.runtime.pavementSnapshot());
-    assert.equal(wet.runtime.networkSnapshot().topologyRevision, dry.runtime.networkSnapshot().topologyRevision);
+    identical.runtime.advancePavement({
+      seed: wetSeed,
+      tick,
+      edgeMetrics: metrics,
+    });
+    assert.deepEqual(
+      identical.runtime.pavementSnapshot(),
+      wet.runtime.pavementSnapshot(),
+    );
+    assert.equal(
+      wet.runtime.networkSnapshot().topologyRevision,
+      dry.runtime.networkSnapshot().topologyRevision,
+    );
   });
 
   test("TRN-01 validates wear rows atomically and clears only demolished segments", () => {
     const { runtime, graph, roads } = crossroads("local");
     const first = runtime.networkSnapshot().segments[0]!;
     const other = runtime.networkSnapshot().segments.at(-1)!;
-    const rows = [{ segmentId: first.id, wearBasisPoints: 450 }, { segmentId: other.id, wearBasisPoints: 120 }];
+    const rows = [
+      { segmentId: first.id, wearBasisPoints: 450 },
+      { segmentId: other.id, wearBasisPoints: 120 },
+    ];
     runtime.restorePavement(rows);
     const saved = runtime.pavementSnapshot();
-    assert.throws(() => runtime.restorePavement([...rows, rows[0]]), /duplicate.*pavement/i);
-    assert.throws(() => runtime.restorePavement([{ segmentId: 'missing', wearBasisPoints: 20 }]), /unknown.*segment/i);
-    assert.throws(() => runtime.restorePavement([{ segmentId: first.id, wearBasisPoints: 10001 }]), /wear/i);
+    assert.throws(
+      () => runtime.restorePavement([...rows, rows[0]]),
+      /duplicate.*pavement/i,
+    );
+    assert.throws(
+      () =>
+        runtime.restorePavement([
+          { segmentId: "missing", wearBasisPoints: 20 },
+        ]),
+      /unknown.*segment/i,
+    );
+    assert.throws(
+      () =>
+        runtime.restorePavement([
+          { segmentId: first.id, wearBasisPoints: 10001 },
+        ]),
+      /wear/i,
+    );
     assert.deepEqual(runtime.pavementSnapshot(), saved);
-    const endpoint = runtime.networkSnapshot().junctions.find(junction => junction.id === first.startJunctionId)!;
+    const endpoint = runtime
+      .networkSnapshot()
+      .junctions.find((junction) => junction.id === first.startJunctionId)!;
     assert.ok(roads.remove(endpoint.x, endpoint.y));
     runtime.refreshNetwork(roads, graph);
-    assert.ok(runtime.pavementSnapshot().every(row => row.segmentId !== first.id));
+    assert.ok(
+      runtime.pavementSnapshot().every((row) => row.segmentId !== first.id),
+    );
     assert.equal(runtime.pavementCondition(other.id), 0.988);
   });
 
   test("TRN-01 worn pavement raises the existing seeded crash probability without altering topology", () => {
     const dry = crossroads("arterial");
     const worn = crossroads("arterial");
-    const edge = dry.graph.edges.find(item => item.id.endsWith(">n:5,5"))!;
-    const metrics = loadedMetrics(dry.graph, 40).filter(metric => metric.edgeId === edge.id);
-    worn.runtime.restorePavement(worn.runtime.networkSnapshot().segments.map(segment =>
-      ({ segmentId: segment.id, wearBasisPoints: 6000 })));
+    const edge = dry.graph.edges.find((item) => item.id.endsWith(">n:5,5"))!;
+    const metrics = loadedMetrics(dry.graph, 40).filter(
+      (metric) => metric.edgeId === edge.id,
+    );
+    worn.runtime.restorePavement(
+      worn.runtime.networkSnapshot().segments.map((segment) => ({
+        segmentId: segment.id,
+        wearBasisPoints: 6000,
+      })),
+    );
     const dryStart = dry.runtime.incidents.snapshot();
     const wornStart = worn.runtime.incidents.snapshot();
     let freshHits = 0;
@@ -888,13 +1524,28 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     for (let seed = 1; seed <= 1024; seed++) {
       dry.runtime.incidents.restore(dryStart);
       worn.runtime.incidents.restore(wornStart);
-      freshHits += dry.runtime.generateCrashes({ seed, tick: 50, edgeMetrics: metrics }).length;
-      wornHits += worn.runtime.generateCrashes({ seed, tick: 50, edgeMetrics: metrics }).length;
+      freshHits += dry.runtime.generateCrashes({
+        seed,
+        tick: 50,
+        edgeMetrics: metrics,
+      }).length;
+      wornHits += worn.runtime.generateCrashes({
+        seed,
+        tick: 50,
+        edgeMetrics: metrics,
+      }).length;
     }
-    assert.ok(freshHits > 0 && wornHits > freshHits, `fresh ${freshHits}, worn ${wornHits}`);
+    assert.ok(
+      freshHits > 0 && wornHits > freshHits,
+      `fresh ${freshHits}, worn ${wornHits}`,
+    );
     const snapshot = worn.runtime.pavementSnapshot();
     worn.runtime.advancePavement({ seed: 1, tick: 50, edgeMetrics: metrics });
-    assert.equal(worn.runtime.pavementSnapshot(), snapshot, "saturated wear is an unchanged cached checkpoint");
+    assert.equal(
+      worn.runtime.pavementSnapshot(),
+      snapshot,
+      "saturated wear is an unchanged cached checkpoint",
+    );
     assert.deepEqual(worn.graph.edges, dry.graph.edges);
   });
 
@@ -911,11 +1562,32 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(crash.kind, "crash");
     assert.ok(crashSeverityForIncident(crash));
     assert.ok(runtime.incidentCapacityMultipliers()[crash.segmentId]! < 1);
-    assert.ok(runtime.incidents.serviceRequests().some((request) => request.incidentId === crash.id));
-    for (let extra = 0; extra < 400; extra += 1) runtime.generateCrashes({ seed: 4, tick: tick + extra, edgeMetrics: metrics });
-    assert.ok(runtime.incidents.active().filter((incident) => incident.kind === "crash").length <= 6);
-    runtime.generateCrashes({ seed: 4, tick: crash.endTick + 400, edgeMetrics: [] });
-    assert.equal(runtime.incidents.snapshot().incidents.some((incident) => incident.id === crash.id), false);
+    assert.ok(
+      runtime.incidents
+        .serviceRequests()
+        .some((request) => request.incidentId === crash.id),
+    );
+    for (let extra = 0; extra < 400; extra += 1)
+      runtime.generateCrashes({
+        seed: 4,
+        tick: tick + extra,
+        edgeMetrics: metrics,
+      });
+    assert.ok(
+      runtime.incidents.active().filter((incident) => incident.kind === "crash")
+        .length <= 6,
+    );
+    runtime.generateCrashes({
+      seed: 4,
+      tick: crash.endTick + 400,
+      edgeMetrics: [],
+    });
+    assert.equal(
+      runtime.incidents
+        .snapshot()
+        .incidents.some((incident) => incident.id === crash.id),
+      false,
+    );
   });
 
   test("3R.7 bulldozing a road under a generated crash ends the incident at the current tick but keeps its history", () => {
@@ -932,9 +1604,13 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // Advance past the start tick so the crash is active at a later current tick.
     const currentTick = crash.startTick + 1;
     runtime.generateCrashes({ seed: 4, tick: currentTick, edgeMetrics: [] });
-    assert.ok(runtime.incidents.active().some((incident) => incident.id === crash.id));
+    assert.ok(
+      runtime.incidents.active().some((incident) => incident.id === crash.id),
+    );
 
-    const segment = runtime.networkSnapshot().segments.find((item) => item.id === crash.segmentId);
+    const segment = runtime
+      .networkSnapshot()
+      .segments.find((item) => item.id === crash.segmentId);
     assert.ok(segment);
     const [cell] = segment.sourceLegacyCells ?? [];
     assert.ok(cell);
@@ -942,11 +1618,21 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(roads.remove(Number(xText), Number(yText)));
 
     assert.ok(runtime.refreshNetwork(roads, graph));
-    const ended = runtime.incidents.snapshot().incidents.find((incident) => incident.id === crash.id);
+    const ended = runtime.incidents
+      .snapshot()
+      .incidents.find((incident) => incident.id === crash.id);
     assert.ok(ended, "ended crash stays in incident history for statistics");
     assert.equal(ended.endTick, currentTick);
-    assert.equal(runtime.incidents.active().some((incident) => incident.id === crash.id), false);
-    assert.equal(runtime.incidents.serviceRequests().some((request) => request.incidentId === crash.id), false);
+    assert.equal(
+      runtime.incidents.active().some((incident) => incident.id === crash.id),
+      false,
+    );
+    assert.equal(
+      runtime.incidents
+        .serviceRequests()
+        .some((request) => request.incidentId === crash.id),
+      false,
+    );
   });
 
   test("3R.7 bulldozing a road under a scheduled future crash removes it instead of leaving a dangling incident", () => {
@@ -967,7 +1653,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       requiredResponse: "police",
     });
     assert.equal(
-      runtime.incidents.active().some((incident) => incident.id === "incident:future-bulldozed"),
+      runtime.incidents
+        .active()
+        .some((incident) => incident.id === "incident:future-bulldozed"),
       false,
       "future incident is scheduled, not yet active",
     );
@@ -979,7 +1667,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     assert.ok(runtime.refreshNetwork(roads, graph));
     assert.equal(
-      runtime.incidents.snapshot().incidents.some((incident) => incident.id === "incident:future-bulldozed"),
+      runtime.incidents
+        .snapshot()
+        .incidents.some(
+          (incident) => incident.id === "incident:future-bulldozed",
+        ),
       false,
       "a future incident on a demolished road never happened, so it is removed rather than kept as history",
     );
@@ -988,7 +1680,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // active incident that fails the 3R invariant.
     runtime.incidents.advance(150);
     assert.equal(
-      runtime.incidents.active().some((incident) => incident.id === "incident:future-bulldozed"),
+      runtime.incidents
+        .active()
+        .some((incident) => incident.id === "incident:future-bulldozed"),
       false,
     );
     assert.doesNotThrow(() =>
@@ -1292,7 +1986,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
         validateCrashResponses({
           ...valid,
           jobs: [{ ...job, status: "failed" as const }],
-          serviceIncidents: [{ ...serviceIncident, status: "resolved" as const }],
+          serviceIncidents: [
+            { ...serviceIncident, status: "resolved" as const },
+          ],
           transportationIncidents: [],
           vehicles: [{ ...servingVehicle, state: "returning" }],
         }),
@@ -1363,7 +2059,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
           jobs: [{ ...job, status: "returning" as const }],
           vehicles: [
             { ...servingVehicle, state: "returning" },
-            { ...servingVehicle, id: "service-vehicle:service:west:2", state: "returning" },
+            {
+              ...servingVehicle,
+              id: "service-vehicle:service:west:2",
+              state: "returning",
+            },
           ],
         }),
       /exactly one returning vehicle/,
@@ -1506,29 +2206,54 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   // than 6 cells from any occupied building; seed 33 generates such a crash
   // at tick 2095 (anchor 30,6, nearest occupied building 7 cells away).
   function farCrashCity(): SimulationCore {
-    const core = new SimulationCore({ terrain: grid(48, 12), startingFunds: 2_000_000, seed: 33 });
-    assert.ok(core.buildRoad(Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })), "arterial").ok);
+    const core = new SimulationCore({
+      terrain: grid(48, 12),
+      startingFunds: 2_000_000,
+      seed: 33,
+    });
+    assert.ok(
+      core.buildRoad(
+        Array.from({ length: 48 }, (_, x) => ({ x, y: 6 })),
+        "arterial",
+      ).ok,
+    );
     for (const x of [18, 24, 30]) {
-      assert.ok(core.buildRoad([{ x, y: 4 }, { x, y: 5 }, { x, y: 6 }, { x, y: 7 }, { x, y: 8 }], "local").ok);
+      assert.ok(
+        core.buildRoad(
+          [
+            { x, y: 4 },
+            { x, y: 5 },
+            { x, y: 6 },
+            { x, y: 7 },
+            { x, y: 8 },
+          ],
+          "local",
+        ).ok,
+      );
       assert.equal(core.setIntersectionControl(x, 6, "stop").ok, true);
     }
     for (const x of [3, 6, 9, 12]) core.paintZone([{ x, y: 5 }], "residential");
-    for (const x of [36, 39, 42, 45]) core.paintZone([{ x, y: 5 }], "commercial");
+    for (const x of [36, 39, 42, 45])
+      core.paintZone([{ x, y: 5 }], "commercial");
     assert.ok(core.placeUtility("power", 13, 7).ok);
     assert.ok(core.placeUtility("water", 20, 7).ok);
     assert.ok(core.placeUtility("landfill", 32, 7).ok);
     assert.equal(core.placeServiceFacility("police_station", 2, 5).ok, true);
     assert.equal(core.placeServiceFacility("clinic", 46, 5).ok, true);
-    seedOccupiedParcelSites(core, [
-      { x: 3, y: 5, zone: "residential" },
-      { x: 6, y: 5, zone: "residential" },
-      { x: 9, y: 5, zone: "residential" },
-      { x: 12, y: 5, zone: "residential" },
-      { x: 36, y: 5, zone: "commercial", definitionId: "commercial_office" },
-      { x: 39, y: 5, zone: "commercial", definitionId: "commercial_office" },
-      { x: 42, y: 5, zone: "commercial", definitionId: "commercial_office" },
-      { x: 45, y: 5, zone: "commercial", definitionId: "commercial_office" },
-    ], 300);
+    seedOccupiedParcelSites(
+      core,
+      [
+        { x: 3, y: 5, zone: "residential" },
+        { x: 6, y: 5, zone: "residential" },
+        { x: 9, y: 5, zone: "residential" },
+        { x: 12, y: 5, zone: "residential" },
+        { x: 36, y: 5, zone: "commercial", definitionId: "commercial_office" },
+        { x: 39, y: 5, zone: "commercial", definitionId: "commercial_office" },
+        { x: 42, y: 5, zone: "commercial", definitionId: "commercial_office" },
+        { x: 45, y: 5, zone: "commercial", definitionId: "commercial_office" },
+      ],
+      300,
+    );
     return core;
   }
 
@@ -1548,11 +2273,19 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       core.step(1);
       const occupied = core.buildings.occupied();
       for (const crash of core.transportation3R.incidents.active()) {
-        if (crash.requiredResponse !== "police" && crash.requiredResponse !== "medical") continue;
+        if (
+          crash.requiredResponse !== "police" &&
+          crash.requiredResponse !== "medical"
+        )
+          continue;
         const anchor = core.transportation3R.segmentAnchorCell(crash.segmentId);
         if (!anchor) continue;
         const nearest = occupied.reduce(
-          (min, building) => Math.min(min, Math.abs(building.x - anchor.x) + Math.abs(building.y - anchor.y)),
+          (min, building) =>
+            Math.min(
+              min,
+              Math.abs(building.x - anchor.x) + Math.abs(building.y - anchor.y),
+            ),
           Number.POSITIVE_INFINITY,
         );
         if (nearest <= 6) continue;
@@ -1570,35 +2303,64 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
         break;
       }
     }
-    assert.ok(found, "seeded city should generate a far-from-buildings crash by tick 6000");
-    assert.ok(found.nearestDistance > 6, "the crash anchor is beyond the old 6-cell radius");
-    assert.ok(found.incidentId, `crash ${found.crashId} must never be silently dropped: a service incident exists`);
+    assert.ok(
+      found,
+      "seeded city should generate a far-from-buildings crash by tick 6000",
+    );
+    assert.ok(
+      found.nearestDistance > 6,
+      "the crash anchor is beyond the old 6-cell radius",
+    );
+    assert.ok(
+      found.incidentId,
+      `crash ${found.crashId} must never be silently dropped: a service incident exists`,
+    );
     const incident = core.incidents.getIncident(found.incidentId)!;
     assert.equal(incident.roadwayTarget?.crashId, found.crashId);
-    assert.equal(incident.roadwayTarget?.anchorNodeId, `n:${found.anchor.x},${found.anchor.y}`);
+    assert.equal(
+      incident.roadwayTarget?.anchorNodeId,
+      `n:${found.anchor.x},${found.anchor.y}`,
+    );
     const job = core.serviceDispatch.getJob(found.jobId);
     assert.ok(job, "the crash incident carries a dispatch job");
     assert.deepEqual(job.roadwayTarget, incident.roadwayTarget);
     assert.equal(
-      core.incidents.listIncidents().filter((candidate) => candidate.roadwayTarget?.crashId === found.crashId).length,
+      core.incidents
+        .listIncidents()
+        .filter(
+          (candidate) => candidate.roadwayTarget?.crashId === found.crashId,
+        ).length,
       1,
       "exactly one service incident targets the far crash",
     );
     assert.equal(
-      core.serviceDispatch.listJobs().filter((candidate) => candidate.roadwayTarget?.crashId === found.crashId).length,
+      core.serviceDispatch
+        .listJobs()
+        .filter(
+          (candidate) => candidate.roadwayTarget?.crashId === found.crashId,
+        ).length,
       1,
       "exactly one dispatch job targets the far crash",
     );
     const carrier = core.buildings.getById(found.targetBuildingId);
-    assert.ok(carrier, "the incident is anchored to an occupied building record");
     assert.ok(
-      Math.abs(carrier.x - found.anchor.x) + Math.abs(carrier.y - found.anchor.y) > 6,
+      carrier,
+      "the incident is anchored to an occupied building record",
+    );
+    assert.ok(
+      Math.abs(carrier.x - found.anchor.x) +
+        Math.abs(carrier.y - found.anchor.y) >
+        6,
       "the carrier building is beyond 6 cells — the roadway target, not the building, is the destination",
     );
 
     const save = serializeCore(core);
     const restored = hydrateCore(structuredClone(save));
-    assert.deepEqual(serializeCore(restored), save, "far-crash dispatch round-trips exactly");
+    assert.deepEqual(
+      serializeCore(restored),
+      save,
+      "far-crash dispatch round-trips exactly",
+    );
     core.step(120);
     restored.step(120);
     assert.deepEqual(
@@ -1610,45 +2372,57 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
   test("3R.7 live core records an unanswered outcome when a crash generates with no occupied building anywhere", () => {
     const core = farCrashCity();
-    // Seed 33 generates the anchor-(22,6) police crash at tick 1035 from
-    // vehicles already en route; clearing every building the tick before
-    // leaves the generation untouched but no occupied carrier building.
-    // Re-pinned from tick 2095 (anchor 30,6) when Phase 8 household travel
-    // demand merged. Evidence on this fixture, both trees: multipliers are
-    // exactly 1 until the first life-cycle month (tick 50), decision weight
-    // first differs at tick 100 (9.984 merged vs 10.000 main), the en-route
-    // vehicle count first differs at tick 500 (10 vs 11), and each tree
-    // generates exactly one police crash by tick 2400 — generation is seeded
-    // from the en-route fleet, so it lands at 1035 here vs 2095 on main. The
-    // mechanism and the unanswered-outcome assertion are unchanged.
-    core.step(1034);
+    // CIV-01 reserves resident workers for civic staffing, changing the
+    // seeded private-job and travel mix. With seed 33, the police crash on the
+    // 17,6 -> 18,6 segment is generated at tick 1295; clear the city one tick
+    // earlier so the crash generation runs without an occupied carrier.
+    core.step(1294);
     assert.equal(core.buildings.occupied().length, 8);
     const unansweredBefore = core.incidents
       .snapshotOutcomes()
-      .filter((outcome) => outcome.kind === "police" && !outcome.success && outcome.responseTicks === 1).length;
+      .filter(
+        (outcome) =>
+          outcome.kind === "police" &&
+          !outcome.success &&
+          outcome.responseTicks === 1,
+      ).length;
     core.buildings.restore([]);
     core.rebuildCadastreFromLegacyState();
     assert.equal(core.buildings.occupied().length, 0);
     core.step(1);
-    assert.equal(core.clock.tick, 1035);
+    assert.equal(core.clock.tick, 1295);
     const crash = core.transportation3R.incidents
       .active()
-      .find((incident) => incident.id === "crash:1035:s:legacy:21,6>22,6:minor");
-    assert.ok(crash, "the seeded crash still generates at tick 1035 with no occupied buildings");
+      .find(
+        (incident) => incident.id === "crash:1295:s:legacy:17,6>18,6:minor",
+      );
+    assert.ok(
+      crash,
+      "the seeded crash still generates at tick 1295 with no occupied buildings",
+    );
     assert.equal(crash.requiredResponse, "police");
     assert.equal(
-      core.incidents.listIncidents().some((incident) => incident.roadwayTarget?.crashId === crash.id),
+      core.incidents
+        .listIncidents()
+        .some((incident) => incident.roadwayTarget?.crashId === crash.id),
       false,
       "no incident can be anchored without an occupied building",
     );
     assert.equal(
-      core.serviceDispatch.listJobs().some((job) => job.roadwayTarget?.crashId === crash.id),
+      core.serviceDispatch
+        .listJobs()
+        .some((job) => job.roadwayTarget?.crashId === crash.id),
       false,
       "no dispatch job targets the unanswerable crash",
     );
     const unansweredAfter = core.incidents
       .snapshotOutcomes()
-      .filter((outcome) => outcome.kind === "police" && !outcome.success && outcome.responseTicks === 1);
+      .filter(
+        (outcome) =>
+          outcome.kind === "police" &&
+          !outcome.success &&
+          outcome.responseTicks === 1,
+      );
     assert.equal(
       unansweredAfter.length,
       unansweredBefore + 1,
@@ -1689,7 +2463,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
         completionTick: 0,
       },
     ]);
-    const facilityType = responseKind === "medical" ? "clinic" : "police_station";
+    const facilityType =
+      responseKind === "medical" ? "clinic" : "police_station";
     if (!options.singleEastFacility)
       assert.equal(core.placeServiceFacility(facilityType, 3, 7).ok, true);
     assert.equal(core.placeServiceFacility(facilityType, 18, 7).ok, true);
@@ -1863,29 +2638,54 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // active targeted pair pointing at a demolished anchor in a save.
     assert.equal(core.bulldozeAt(6, 8).kind, "road");
     const settledJob = core.serviceDispatch.getJob(jobId)!;
-    assert.equal(settledJob.status, "failed", "job is cancelled by the road removal itself");
+    assert.equal(
+      settledJob.status,
+      "failed",
+      "job is cancelled by the road removal itself",
+    );
     assert.equal(
       core.incidents.getIncident(incidentId)!.status,
       "resolved",
       "linked service incident is resolved by the road removal itself",
     );
     const recalled = core.serviceVehicles.getVehicle(vehicleId)!;
-    assert.equal(recalled.state, "returning", "vehicle is recalled home by the road removal itself");
+    assert.equal(
+      recalled.state,
+      "returning",
+      "vehicle is recalled home by the road removal itself",
+    );
     assert.equal(recalled.currentJobId, jobId);
 
     const save = serializeCore(core);
     const savedJob = save.services.jobs.find((job) => job.id === jobId)!;
-    assert.equal(savedJob.status, "failed", "no active targeted job reaches the save");
+    assert.equal(
+      savedJob.status,
+      "failed",
+      "no active targeted job reaches the save",
+    );
     const savedIncident = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
-    assert.equal(savedIncident.status, "resolved", "no active targeted incident reaches the save");
+    assert.equal(
+      savedIncident.status,
+      "resolved",
+      "no active targeted incident reaches the save",
+    );
 
     const restored = hydrateCore(structuredClone(save));
     assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "failed");
-    assert.deepEqual(restored.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
-    assert.equal(restored.incidents.getIncident(incidentId)!.status, "resolved");
-    assert.deepEqual(restored.incidents.getIncident(incidentId)!.roadwayTarget, roadwayTarget);
+    assert.deepEqual(
+      restored.serviceDispatch.getJob(jobId)!.roadwayTarget,
+      roadwayTarget,
+    );
+    assert.equal(
+      restored.incidents.getIncident(incidentId)!.status,
+      "resolved",
+    );
+    assert.deepEqual(
+      restored.incidents.getIncident(incidentId)!.roadwayTarget,
+      roadwayTarget,
+    );
   });
 
   test("3R.7 a recalled ambulance reaching home does not admit a patient for its cancelled job", () => {
@@ -1905,7 +2705,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "ambulance should be en route past (4,8)",
     );
     const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
-    const waitingBefore = core.civicInstitutions.healthcareTotals().waitingPatients;
+    const waitingBefore =
+      core.civicInstitutions.healthcareTotals().waitingPatients;
 
     // Demolishing the anchor road cancels the job and recalls the ambulance;
     // its home arrival still emits a vehicle "completed" event, which must
@@ -1957,7 +2758,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "crash record is pruned before the tick",
     );
     core.step(1);
-    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "failed", "pruned crash cancels the job");
+    assert.equal(
+      core.serviceDispatch.getJob(jobId)!.status,
+      "failed",
+      "pruned crash cancels the job",
+    );
     assert.equal(core.incidents.getIncident(incidentId)!.status, "resolved");
     assert.equal(
       core.serviceVehicles.getVehicle(vehicleId)!.currentJobId,
@@ -1976,7 +2781,10 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "crash responder should be servicing the scene",
     );
     const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
-    assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.state, "servicing");
+    assert.equal(
+      core.serviceVehicles.getVehicle(vehicleId)!.state,
+      "servicing",
+    );
     // A parallel street gives the servicing vehicle a route home once the
     // crash segment is demolished out from under the single-row fixture.
     assert.equal(
@@ -1987,10 +2795,18 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       true,
     );
     assert.equal(core.bulldozeAt(5, 8).kind, "road");
-    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "failed", "servicing job is cancelled by the road removal");
+    assert.equal(
+      core.serviceDispatch.getJob(jobId)!.status,
+      "failed",
+      "servicing job is cancelled by the road removal",
+    );
     assert.equal(core.incidents.getIncident(incidentId)!.status, "resolved");
     const recalled = core.serviceVehicles.getVehicle(vehicleId)!;
-    assert.equal(recalled.state, "returning", "servicing vehicle is recalled home, not left on scene");
+    assert.equal(
+      recalled.state,
+      "returning",
+      "servicing vehicle is recalled home, not left on scene",
+    );
     assert.equal(recalled.currentJobId, jobId);
     stepUntil(
       core,
@@ -1998,7 +2814,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       300,
       "recalled servicing vehicle should reach home",
     );
-    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "failed", "home arrival does not resurrect the cancelled job");
+    assert.equal(
+      core.serviceDispatch.getJob(jobId)!.status,
+      "failed",
+      "home arrival does not resurrect the cancelled job",
+    );
   });
 
   test("3R.7 shortenIncident never extends a crash and clamps a zero-length window to start+1", () => {
@@ -2015,15 +2835,39 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       requiredResponse: "police",
     });
     const endTick = (): number =>
-      incidents.snapshot().incidents.find((incident) => incident.id === "crash:10:s:legacy:1,5>2,5:minor")!.endTick;
-    assert.equal(incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 70), false, "ending at the current end is not a shortening");
-    assert.equal(incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 80), false, "a later end never extends the crash");
+      incidents
+        .snapshot()
+        .incidents.find(
+          (incident) => incident.id === "crash:10:s:legacy:1,5>2,5:minor",
+        )!.endTick;
+    assert.equal(
+      incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 70),
+      false,
+      "ending at the current end is not a shortening",
+    );
+    assert.equal(
+      incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 80),
+      false,
+      "a later end never extends the crash",
+    );
     assert.equal(endTick(), 70);
-    assert.equal(incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 5), true, "an end before the start shortens");
+    assert.equal(
+      incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 5),
+      true,
+      "an end before the start shortens",
+    );
     assert.equal(endTick(), 11, "zero-length window clamps to startTick + 1");
-    assert.equal(incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 50), false, "a later end never extends the clamped crash");
+    assert.equal(
+      incidents.shortenIncident("crash:10:s:legacy:1,5>2,5:minor", 50),
+      false,
+      "a later end never extends the clamped crash",
+    );
     assert.equal(endTick(), 11);
-    assert.equal(incidents.shortenIncident("crash:404:s:legacy:1,5>2,5:minor", 20), false, "a missing crash is unchanged");
+    assert.equal(
+      incidents.shortenIncident("crash:404:s:legacy:1,5>2,5:minor", 20),
+      false,
+      "a missing crash is unchanged",
+    );
   });
 
   test("3R.7 a failed tick rolls back crash responder jobs and incidents including roadway targets", () => {
@@ -2045,9 +2889,19 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     } finally {
       core.incidents.advance = originalAdvance;
     }
-    assert.deepEqual(serializeCore(core), before, "the failed tick leaves no partial authoritative state");
-    assert.deepEqual(core.incidents.getIncident(incidentId)!.roadwayTarget, roadwayTarget);
-    assert.deepEqual(core.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
+    assert.deepEqual(
+      serializeCore(core),
+      before,
+      "the failed tick leaves no partial authoritative state",
+    );
+    assert.deepEqual(
+      core.incidents.getIncident(incidentId)!.roadwayTarget,
+      roadwayTarget,
+    );
+    assert.deepEqual(
+      core.serviceDispatch.getJob(jobId)!.roadwayTarget,
+      roadwayTarget,
+    );
   });
 
   test("Save V23 carries the crash roadway target through load and a mid-response save continues identically", () => {
@@ -2060,8 +2914,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "crash responder should be dispatched",
     );
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 28);
-    assert.equal(save.gameVersion, "0.28.0-pavement-maintenance");
+    assert.equal(save.saveVersion, 29);
+    assert.equal(save.gameVersion, "0.29.0-civic-employment");
     const savedIncident = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
@@ -2124,7 +2978,7 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       }),
     };
     const restored = hydrateCore(migrated);
-    assert.equal(serializeCore(restored).saveVersion, 28);
+    assert.equal(serializeCore(restored).saveVersion, 29);
     const restoredIncident = restored.incidents.getIncident(incidentId)!;
     assert.equal(restoredIncident.roadwayTarget, undefined);
     assert.equal(
@@ -2213,7 +3067,10 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       (incident) => incident.id === incidentId,
     )!;
     const sourceTarget = sourceJob.roadwayTarget;
-    assert.ok(sourceTarget, "source job carries the roadway target to duplicate");
+    assert.ok(
+      sourceTarget,
+      "source job carries the roadway target to duplicate",
+    );
     duplicate.services = {
       ...duplicate.services,
       jobs: [
@@ -2249,12 +3106,21 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // state is committed) and the next load (no partial or leaked
     // hydration state): the forged input is unchanged, and the pristine
     // save still loads and round-trips exactly afterwards.
-    assert.deepEqual(missingCrash, missingCrashBefore, "a failed hydrate does not partially rewrite its input");
+    assert.deepEqual(
+      missingCrash,
+      missingCrashBefore,
+      "a failed hydrate does not partially rewrite its input",
+    );
     const restored = hydrateCore(structuredClone(save));
-    assert.deepEqual(serializeCore(restored), save, "a pristine save still round-trips after the failed hydrates");
+    assert.deepEqual(
+      serializeCore(restored),
+      save,
+      "a pristine save still round-trips after the failed hydrates",
+    );
     assert.deepEqual(
       restored.incidents.getIncident(incidentId)!.roadwayTarget,
-      save.services.incidents.find((incident) => incident.id === incidentId)!.roadwayTarget,
+      save.services.incidents.find((incident) => incident.id === incidentId)!
+        .roadwayTarget,
     );
     assert.deepEqual(
       restored.serviceDispatch.getJob(jobId)!.roadwayTarget,
@@ -2275,7 +3141,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const savedVehicle = save.services.vehicles.find(
       (vehicle) => vehicle.currentJobId === jobId,
     )!;
-    assert.equal(savedVehicle.state, "outbound", "fixture vehicle is actively serving at save time");
+    assert.equal(
+      savedVehicle.state,
+      "outbound",
+      "fixture vehicle is actively serving at save time",
+    );
 
     // The forgery: mark the pair terminal and resolved and point both
     // targets at a well-formed crash that does not exist, while the
@@ -2292,8 +3162,14 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       anchorNodeId: "n:6,8",
       laneIds: [...forgedJob.roadwayTarget!.laneIds],
     };
-    Object.assign(forgedJob, { status: "failed", roadwayTarget: missingTarget });
-    Object.assign(forgedIncident, { status: "resolved", roadwayTarget: missingTarget });
+    Object.assign(forgedJob, {
+      status: "failed",
+      roadwayTarget: missingTarget,
+    });
+    Object.assign(forgedIncident, {
+      status: "resolved",
+      roadwayTarget: missingTarget,
+    });
     assert.throws(
       () => hydrateCore(forged),
       /terminal job .* outbound vehicle/,
@@ -2312,13 +3188,18 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // A second incident with no roadway target of its own, claiming the
     // targeted job: counting only targeted incidents would let it pass
     // V23 and split the pair's ownership.
-    const duplicateIncident = structuredClone(sourceIncident) as unknown as Record<string, unknown>;
+    const duplicateIncident = structuredClone(
+      sourceIncident,
+    ) as unknown as Record<string, unknown>;
     delete duplicateIncident.roadwayTarget;
     duplicateIncident.id = "incident:9999";
     assert.equal(duplicateIncident.serviceJobId, jobId);
     forged.services = {
       ...forged.services,
-      incidents: [...forged.services.incidents, duplicateIncident as typeof sourceIncident],
+      incidents: [
+        ...forged.services.incidents,
+        duplicateIncident as typeof sourceIncident,
+      ],
     };
     assert.throws(
       () => hydrateCore(forged),
@@ -2346,7 +3227,10 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // crash record is present in the save, so the returning exemption may
     // skip only the missing-crash and anchor-presence checks, never the
     // comparison against the record that is there.
-    const forgedTarget = { ...forgedJob.roadwayTarget!, laneIds: ["lane:forged"] };
+    const forgedTarget = {
+      ...forgedJob.roadwayTarget!,
+      laneIds: ["lane:forged"],
+    };
     Object.assign(forgedJob, { roadwayTarget: forgedTarget });
     Object.assign(forgedIncident, { roadwayTarget: forgedTarget });
     assert.throws(
@@ -2369,10 +3253,18 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const forged = structuredClone(save);
     // A genuine completed job is never held (finishLeg resets the vehicle
     // first); a returning vehicle may only hold a failed/cancelled job.
-    Object.assign(forged.services.jobs.find((job) => job.id === jobId)!, { status: "completed" });
-    Object.assign(forged.services.incidents.find((incident) => incident.id === incidentId)!, { status: "resolved" });
+    Object.assign(
+      forged.services.jobs.find((job) => job.id === jobId)!,
+      { status: "completed" },
+    );
+    Object.assign(
+      forged.services.incidents.find((incident) => incident.id === incidentId)!,
+      { status: "resolved" },
+    );
     assert.equal(
-      forged.services.vehicles.find((vehicle) => vehicle.currentJobId === jobId)!.state,
+      forged.services.vehicles.find(
+        (vehicle) => vehicle.currentJobId === jobId,
+      )!.state,
       "returning",
       "fixture vehicle is still returning at save time",
     );
@@ -2412,8 +3304,14 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const save = serializeCore(core);
     const restored = hydrateCore(structuredClone(save));
     assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "returning");
-    assert.deepEqual(restored.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
-    assert.equal(restored.serviceVehicles.getVehicle(vehicleId)!.currentJobId, jobId);
+    assert.deepEqual(
+      restored.serviceDispatch.getJob(jobId)!.roadwayTarget,
+      roadwayTarget,
+    );
+    assert.equal(
+      restored.serviceVehicles.getVehicle(vehicleId)!.currentJobId,
+      jobId,
+    );
 
     core.step(120);
     restored.step(120);
@@ -2439,7 +3337,11 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const holder = doctored.services.vehicles.find(
       (vehicle) => vehicle.currentJobId === jobId,
     )!;
-    assert.equal(holder.state, "returning", "fixture vehicle is the returning holder");
+    assert.equal(
+      holder.state,
+      "returning",
+      "fixture vehicle is the returning holder",
+    );
     Object.assign(holder, { currentJobId: null });
     assert.throws(
       () => hydrateCore(doctored),
@@ -2470,8 +3372,14 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // history) instead of full active-target validation.
     const restored = hydrateCore(pruned);
     assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "returning");
-    assert.deepEqual(restored.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
-    assert.deepEqual(restored.incidents.getIncident(incidentId)!.roadwayTarget, roadwayTarget);
+    assert.deepEqual(
+      restored.serviceDispatch.getJob(jobId)!.roadwayTarget,
+      roadwayTarget,
+    );
+    assert.deepEqual(
+      restored.incidents.getIncident(incidentId)!.roadwayTarget,
+      roadwayTarget,
+    );
   });
 
   test("3R.7 bulldozing a road behind a returning responder repairs its routes so the save reloads and continues identically", () => {
@@ -2484,25 +3392,45 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "crash responder should have serviced the scene and be returning",
     );
     const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
-    assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.state, "returning");
+    assert.equal(
+      core.serviceVehicles.getVehicle(vehicleId)!.state,
+      "returning",
+    );
 
     // The road behind the returning vehicle is on both its travelled
     // outbound edges and its return leg. Demolishing it must repair the
     // vehicle's routes without cancelling the already-serviced job, or
     // the next save names demolished edges and cannot be reloaded.
     assert.equal(core.bulldozeAt(5, 8).kind, "road");
-    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "returning", "route repair does not cancel the serviced job");
-    assert.equal(core.incidents.getIncident(incidentId)!.status, "active", "route repair does not resolve the incident");
+    assert.equal(
+      core.serviceDispatch.getJob(jobId)!.status,
+      "returning",
+      "route repair does not cancel the serviced job",
+    );
+    assert.equal(
+      core.incidents.getIncident(incidentId)!.status,
+      "active",
+      "route repair does not resolve the incident",
+    );
     const repaired = core.serviceVehicles.getVehicle(vehicleId)!;
     assert.equal(repaired.currentJobId, jobId);
     for (const edgeId of [...repaired.edgeIds, ...repaired.returnEdgeIds])
-      assert.ok(core.transportationGraph.getEdge(edgeId), `repaired vehicle names a live edge (${edgeId})`);
+      assert.ok(
+        core.transportationGraph.getEdge(edgeId),
+        `repaired vehicle names a live edge (${edgeId})`,
+      );
 
     const save = serializeCore(core);
     const restored = hydrateCore(structuredClone(save));
     assert.equal(restored.serviceDispatch.getJob(jobId)!.status, "returning");
-    assert.deepEqual(restored.serviceDispatch.getJob(jobId)!.roadwayTarget, roadwayTarget);
-    assert.equal(restored.serviceVehicles.getVehicle(vehicleId)!.currentJobId, jobId);
+    assert.deepEqual(
+      restored.serviceDispatch.getJob(jobId)!.roadwayTarget,
+      roadwayTarget,
+    );
+    assert.equal(
+      restored.serviceVehicles.getVehicle(vehicleId)!.currentJobId,
+      jobId,
+    );
 
     core.step(120);
     restored.step(120);
@@ -2531,21 +3459,41 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       600,
       "fire vehicle should have serviced the scene and be returning",
     );
-    const vehicleId = core.serviceDispatch.getJob(fireJobId)!.assignedVehicleId!;
-    assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.vehicleType, "fire_engine");
-    assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.state, "returning");
+    const vehicleId =
+      core.serviceDispatch.getJob(fireJobId)!.assignedVehicleId!;
+    assert.equal(
+      core.serviceVehicles.getVehicle(vehicleId)!.vehicleType,
+      "fire_engine",
+    );
+    assert.equal(
+      core.serviceVehicles.getVehicle(vehicleId)!.state,
+      "returning",
+    );
 
     assert.equal(core.bulldozeAt(16, 8).kind, "road");
-    assert.equal(core.serviceDispatch.getJob(fireJobId)!.status, "returning", "route repair does not cancel the fire job");
+    assert.equal(
+      core.serviceDispatch.getJob(fireJobId)!.status,
+      "returning",
+      "route repair does not cancel the fire job",
+    );
     const repaired = core.serviceVehicles.getVehicle(vehicleId)!;
     assert.equal(repaired.currentJobId, fireJobId);
     for (const edgeId of [...repaired.edgeIds, ...repaired.returnEdgeIds])
-      assert.ok(core.transportationGraph.getEdge(edgeId), `repaired fire vehicle names a live edge (${edgeId})`);
+      assert.ok(
+        core.transportationGraph.getEdge(edgeId),
+        `repaired fire vehicle names a live edge (${edgeId})`,
+      );
 
     const save = serializeCore(core);
     const restored = hydrateCore(structuredClone(save));
-    assert.equal(restored.serviceDispatch.getJob(fireJobId)!.status, "returning");
-    assert.equal(restored.serviceVehicles.getVehicle(vehicleId)!.currentJobId, fireJobId);
+    assert.equal(
+      restored.serviceDispatch.getJob(fireJobId)!.status,
+      "returning",
+    );
+    assert.equal(
+      restored.serviceVehicles.getVehicle(vehicleId)!.currentJobId,
+      fireJobId,
+    );
     core.step(60);
     restored.step(60);
     assert.deepEqual(
@@ -2556,7 +3504,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   });
 
   test("3R.7 an outbound responder cut off by a demolished road fails instead of teleporting to the scene", () => {
-    const { core, incidentId, roadwayTarget } = crashTargetCity(77, "police", { singleEastFacility: true });
+    const { core, incidentId, roadwayTarget } = crashTargetCity(77, "police", {
+      singleEastFacility: true,
+    });
     const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
     stepUntil(
       core,
@@ -2577,29 +3527,43 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const crashEndTick = (): number | undefined =>
       core.transportation3R.incidents
         .snapshot()
-        .incidents.find((incident) => incident.id === roadwayTarget.crashId)?.endTick;
+        .incidents.find((incident) => incident.id === roadwayTarget.crashId)
+        ?.endTick;
     assert.equal(crashEndTick(), 60);
 
     // Demolishing the road between the responder and the crash isolates the
     // destination: the responder must fail and be recalled home, never
     // arriving by an empty-leg teleport at the scene.
     assert.equal(core.bulldozeAt(14, 8).kind, "road");
-    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "failed", "cut-off targeted job fails in the settle, not on scene");
+    assert.equal(
+      core.serviceDispatch.getJob(jobId)!.status,
+      "failed",
+      "cut-off targeted job fails in the settle, not on scene",
+    );
     assert.equal(core.incidents.getIncident(incidentId)!.status, "resolved");
     const settledVehicle = core.serviceVehicles.getVehicle(vehicleId)!;
     assert.equal(settledVehicle.state, "idle");
     assert.equal(settledVehicle.currentJobId, null);
-    assert.equal(settledVehicle.currentNodeId, settledVehicle.homeNodeId, "vehicle is recalled home");
+    assert.equal(
+      settledVehicle.currentNodeId,
+      settledVehicle.homeNodeId,
+      "vehicle is recalled home",
+    );
 
     const save = serializeCore(core);
     const restored = hydrateCore(structuredClone(save));
     core.step(60);
     restored.step(60);
-    assert.equal(crashEndTick(), 60, "crash is never shortened by a responder that never arrived");
+    assert.equal(
+      crashEndTick(),
+      60,
+      "crash is never shortened by a responder that never arrived",
+    );
     assert.equal(
       restored.transportation3R.incidents
         .snapshot()
-        .incidents.find((incident) => incident.id === roadwayTarget.crashId)?.endTick,
+        .incidents.find((incident) => incident.id === roadwayTarget.crashId)
+        ?.endTick,
       60,
     );
     assert.deepEqual(
@@ -2610,7 +3574,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   });
 
   test("3R.7 an outbound ambulance cut off by a demolished road fails without admitting a patient", () => {
-    const { core, incidentId, roadwayTarget } = crashTargetCity(77, "medical", { singleEastFacility: true });
+    const { core, incidentId, roadwayTarget } = crashTargetCity(77, "medical", {
+      singleEastFacility: true,
+    });
     const jobId = core.incidents.getIncident(incidentId)!.serviceJobId;
     assert.equal(core.serviceDispatch.getJob(jobId)!.type, "medical_response");
     stepUntil(
@@ -2626,13 +3592,21 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       "east ambulance should be en route past (17,8)",
     );
     const vehicleId = core.serviceDispatch.getJob(jobId)!.assignedVehicleId!;
-    const waitingBefore = core.civicInstitutions.healthcareTotals().waitingPatients;
+    const waitingBefore =
+      core.civicInstitutions.healthcareTotals().waitingPatients;
 
     assert.equal(core.bulldozeAt(14, 8).kind, "road");
-    assert.equal(core.serviceDispatch.getJob(jobId)!.status, "failed", "cut-off medical job fails in the settle");
+    assert.equal(
+      core.serviceDispatch.getJob(jobId)!.status,
+      "failed",
+      "cut-off medical job fails in the settle",
+    );
     assert.equal(core.incidents.getIncident(incidentId)!.status, "resolved");
     assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.state, "idle");
-    assert.equal(core.serviceVehicles.getVehicle(vehicleId)!.currentJobId, null);
+    assert.equal(
+      core.serviceVehicles.getVehicle(vehicleId)!.currentJobId,
+      null,
+    );
 
     const save = serializeCore(core);
     const restored = hydrateCore(structuredClone(save));
@@ -2641,7 +3615,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.equal(
       core.transportation3R.incidents
         .snapshot()
-        .incidents.find((incident) => incident.id === roadwayTarget.crashId)?.endTick,
+        .incidents.find((incident) => incident.id === roadwayTarget.crashId)
+        ?.endTick,
       60,
       "crash is never shortened by an ambulance that never arrived",
     );
@@ -2663,15 +3638,26 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.ok(junctionId);
     runtime.intersections.stepJunction(junctionId, 7);
     assert.ok(
-      runtime.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === junctionId && entry.tick === 7),
+      runtime.intersections
+        .snapshot()
+        .lastSteppedTicks.some(
+          (entry) => entry.junctionId === junctionId && entry.tick === 7,
+        ),
       "stepping the junction records its last stepped tick",
     );
 
     assert.ok(roads.remove(5, 5));
     assert.ok(runtime.refreshNetwork(roads, graph));
-    assert.equal(runtime.networkSnapshot().junctions.some((junction) => junction.id === junctionId), false);
     assert.equal(
-      runtime.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === junctionId),
+      runtime
+        .networkSnapshot()
+        .junctions.some((junction) => junction.id === junctionId),
+      false,
+    );
+    assert.equal(
+      runtime.intersections
+        .snapshot()
+        .lastSteppedTicks.some((entry) => entry.junctionId === junctionId),
       false,
       "lastSteppedTicks must not keep the removed junction",
     );
@@ -2689,21 +3675,28 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       verticalLeftTicks: 5,
       phaseOffsetTicks: 0,
     });
-    assert.deepEqual(runtime.intersections.snapshot().signalTimings, [{
-      junctionId,
-      timing: {
-        cycleTicks: 40,
-        horizontalThroughTicks: 15,
-        horizontalLeftTicks: 5,
-        verticalThroughTicks: 15,
-        verticalLeftTicks: 5,
-        phaseOffsetTicks: 0,
+    assert.deepEqual(runtime.intersections.snapshot().signalTimings, [
+      {
+        junctionId,
+        timing: {
+          cycleTicks: 40,
+          horizontalThroughTicks: 15,
+          horizontalLeftTicks: 5,
+          verticalThroughTicks: 15,
+          verticalLeftTicks: 5,
+          phaseOffsetTicks: 0,
+        },
       },
-    }]);
+    ]);
 
     assert.ok(roads.remove(5, 5));
     assert.ok(runtime.refreshNetwork(roads, graph));
-    assert.equal(runtime.networkSnapshot().junctions.some((junction) => junction.id === junctionId), false);
+    assert.equal(
+      runtime
+        .networkSnapshot()
+        .junctions.some((junction) => junction.id === junctionId),
+      false,
+    );
     assert.equal(
       runtime.intersections.snapshot().signalTimings,
       undefined,
@@ -2713,9 +3706,19 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
   test("live core exposes per-junction signal timing through typed commands", () => {
     const make = (): SimulationCore => {
-      const core = new SimulationCore({ terrain: grid(14, 12), startingFunds: 2_000_000, seed: 5 });
-      core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector");
-      core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), "collector");
+      const core = new SimulationCore({
+        terrain: grid(14, 12),
+        startingFunds: 2_000_000,
+        seed: 5,
+      });
+      core.buildRoad(
+        Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })),
+        "collector",
+      );
+      core.buildRoad(
+        Array.from({ length: 12 }, (_, y) => ({ x: 7, y })),
+        "collector",
+      );
       return core;
     };
     const custom = {
@@ -2730,73 +3733,140 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     assert.deepEqual(core.setIntersectionControl(7, 6, "signal"), { ok: true });
     assert.deepEqual(core.signalTimingAt(7, 6), DEFAULT_SIGNAL_TIMING);
 
-    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, custom), { ok: true });
+    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, custom), {
+      ok: true,
+    });
     assert.deepEqual(core.signalTimingAt(7, 6), custom);
 
-    const badSum = core.setIntersectionSignalTiming(7, 6, { ...custom, verticalLeftTicks: 4 });
+    const badSum = core.setIntersectionSignalTiming(7, 6, {
+      ...custom,
+      verticalLeftTicks: 4,
+    });
     assert.equal(badSum.ok, false);
     assert.match(badSum.reason ?? "", /sum/);
-    assert.deepEqual(core.signalTimingAt(7, 6), custom, "a rejected timing changes nothing");
-    const fractional = core.setIntersectionSignalTiming(7, 6, { ...custom, cycleTicks: 40.5 });
+    assert.deepEqual(
+      core.signalTimingAt(7, 6),
+      custom,
+      "a rejected timing changes nothing",
+    );
+    const fractional = core.setIntersectionSignalTiming(7, 6, {
+      ...custom,
+      cycleTicks: 40.5,
+    });
     assert.equal(fractional.ok, false);
     assert.match(fractional.reason ?? "", /safe integer/);
     assert.deepEqual(core.signalTimingAt(7, 6), custom);
 
-    assert.equal(core.setIntersectionSignalTiming(3, 6, custom).ok, false, "mid-block road cell takes no timing");
+    assert.equal(
+      core.setIntersectionSignalTiming(3, 6, custom).ok,
+      false,
+      "mid-block road cell takes no timing",
+    );
     assert.equal(core.signalTimingAt(3, 6), null);
-    assert.equal(core.setIntersectionSignalTiming(7, 7, custom).ok, false, "two-leg junction takes no timing");
+    assert.equal(
+      core.setIntersectionSignalTiming(7, 7, custom).ok,
+      false,
+      "two-leg junction takes no timing",
+    );
     assert.equal(core.signalTimingAt(7, 7), null);
-    assert.equal(core.setIntersectionSignalTiming(1, 1, custom).ok, false, "non-road cell takes no timing");
+    assert.equal(
+      core.setIntersectionSignalTiming(1, 1, custom).ok,
+      false,
+      "non-road cell takes no timing",
+    );
     assert.equal(core.signalTimingAt(1, 1), null);
 
     // The legacy-shaped intersections restore must not wipe 3R timing.
     core.intersections.restore({});
     assert.deepEqual(core.signalTimingAt(7, 6), custom);
 
-    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, null), { ok: true });
+    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, null), {
+      ok: true,
+    });
     assert.deepEqual(core.signalTimingAt(7, 6), DEFAULT_SIGNAL_TIMING);
 
     const a = make();
     const b = make();
     for (const twin of [a, b]) {
-      assert.deepEqual(twin.setIntersectionControl(7, 6, "signal"), { ok: true });
-      assert.deepEqual(twin.setIntersectionSignalTiming(7, 6, custom), { ok: true });
+      assert.deepEqual(twin.setIntersectionControl(7, 6, "signal"), {
+        ok: true,
+      });
+      assert.deepEqual(twin.setIntersectionSignalTiming(7, 6, custom), {
+        ok: true,
+      });
       twin.step(120);
     }
-    assert.deepEqual(serializeCore(a), serializeCore(b), "twin seeded cores with the same timing stay identical");
+    assert.deepEqual(
+      serializeCore(a),
+      serializeCore(b),
+      "twin seeded cores with the same timing stay identical",
+    );
   });
 
   test("3R.6 live core curb regulation command reprices one segment and rejects invalid input", () => {
     const core = parkingModeShiftCore(1);
-    const commercial = core.buildings.occupied().filter((building) => building.zone === "commercial");
-    assert.deepEqual(commercial.map((building) => building.x).sort((a, b) => a - b), [41, 44]);
+    const commercial = core.buildings
+      .occupied()
+      .filter((building) => building.zone === "commercial");
+    assert.deepEqual(
+      commercial.map((building) => building.x).sort((a, b) => a - b),
+      [41, 44],
+    );
     const office41 = commercial.find((building) => building.x === 41)!;
     const office44 = commercial.find((building) => building.x === 44)!;
     core.setParkingMeterRate(1); // syncs the managed inventory now, before any tick cadence would
-    assert.equal(core.transportation3R.parking.destinationState(office41.id).pricePerTrip, 3, "metered curb at rate 1 before the override");
-    assert.equal(core.curbRegulationOverrideAt(41, 6), null, "no override is set initially");
+    assert.equal(
+      core.transportation3R.parking.destinationState(office41.id).pricePerTrip,
+      3,
+      "metered curb at rate 1 before the override",
+    );
+    assert.equal(
+      core.curbRegulationOverrideAt(41, 6),
+      null,
+      "no override is set initially",
+    );
 
     // Free curb on the segment in front of one office only: its destination
     // price drops through the existing parking model; the other office is
     // untouched, and a parked trip reserves the now-free curb spaces.
     assert.deepEqual(core.setCurbRegulationAt(41, 6, "none"), { ok: true });
     assert.equal(core.curbRegulationOverrideAt(41, 6), "none");
-    assert.equal(core.transportation3R.parking.destinationState(office41.id).pricePerTrip, 0, "free segment makes the trip end free");
-    assert.equal(core.transportation3R.parking.destinationState(office44.id).pricePerTrip, 3, "the neighbouring segment keeps its derived price");
-    assert.equal(core.transportation3R.parking.reserve(office41.id, "trip:curb-test"), `inv:curb:${office41.id}`);
+    assert.equal(
+      core.transportation3R.parking.destinationState(office41.id).pricePerTrip,
+      0,
+      "free segment makes the trip end free",
+    );
+    assert.equal(
+      core.transportation3R.parking.destinationState(office44.id).pricePerTrip,
+      3,
+      "the neighbouring segment keeps its derived price",
+    );
+    assert.equal(
+      core.transportation3R.parking.reserve(office41.id, "trip:curb-test"),
+      `inv:curb:${office41.id}`,
+    );
 
     // Metered curb in front of a home reverses the outcome: free becomes priced.
-    const home = core.buildings.occupied().find((building) => building.zone === "residential" && building.x === 3)!;
-    const homePriceBefore = core.transportation3R.parking.destinationState(home.id).pricePerTrip;
+    const home = core.buildings
+      .occupied()
+      .find((building) => building.zone === "residential" && building.x === 3)!;
+    const homePriceBefore = core.transportation3R.parking.destinationState(
+      home.id,
+    ).pricePerTrip;
     assert.deepEqual(core.setCurbRegulationAt(3, 6, "metered"), { ok: true });
     assert.ok(
-      core.transportation3R.parking.destinationState(home.id).pricePerTrip > homePriceBefore,
+      core.transportation3R.parking.destinationState(home.id).pricePerTrip >
+        homePriceBefore,
       `metered segment raises the home trip-end price above ${homePriceBefore}`,
     );
 
     // Rejections carry a reason and change nothing.
     const before = serializeCore(core);
-    const unknownRegulation = core.setCurbRegulationAt(44, 6, "sometimes" as never);
+    const unknownRegulation = core.setCurbRegulationAt(
+      44,
+      6,
+      "sometimes" as never,
+    );
     assert.equal(unknownRegulation.ok, false);
     assert.match(unknownRegulation.reason ?? "", /unknown curb regulation/);
     const nonRoad = core.setCurbRegulationAt(41, 5, "metered");
@@ -2805,18 +3875,38 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const offRoad = core.setCurbRegulationAt(1, 1, "metered");
     assert.equal(offRoad.ok, false);
     assert.match(offRoad.reason ?? "", /not a road segment/);
-    assert.deepEqual(serializeCore(core), before, "rejected curb commands change nothing");
+    assert.deepEqual(
+      serializeCore(core),
+      before,
+      "rejected curb commands change nothing",
+    );
 
     // Clearing restores the derived regulation and price.
     assert.deepEqual(core.setCurbRegulationAt(41, 6, null), { ok: true });
     assert.equal(core.curbRegulationOverrideAt(41, 6), null);
-    assert.equal(core.transportation3R.parking.destinationState(office41.id).pricePerTrip, 3);
+    assert.equal(
+      core.transportation3R.parking.destinationState(office41.id).pricePerTrip,
+      3,
+    );
 
     // Arterial segments carry no curb parking, so they take no override.
-    const arterial = new SimulationCore({ terrain: grid(14, 12), startingFunds: 2_000_000, seed: 5 });
-    assert.ok(arterial.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "arterial").ok);
+    const arterial = new SimulationCore({
+      terrain: grid(14, 12),
+      startingFunds: 2_000_000,
+      seed: 5,
+    });
+    assert.ok(
+      arterial.buildRoad(
+        Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })),
+        "arterial",
+      ).ok,
+    );
     const arterialResult = arterial.setCurbRegulationAt(7, 6, "metered");
-    assert.equal(arterialResult.ok, false, "arterial segment takes no curb override");
+    assert.equal(
+      arterialResult.ok,
+      false,
+      "arterial segment takes no curb override",
+    );
     assert.match(arterialResult.reason ?? "", /arterial/);
     assert.equal(arterial.curbRegulationOverrideAt(7, 6), null);
 
@@ -2824,15 +3914,23 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const a = parkingModeShiftCore(1);
     const b = parkingModeShiftCore(1);
     for (const twin of [a, b]) {
-      assert.deepEqual(twin.setCurbRegulationAt(41, 6, "no-parking"), { ok: true });
+      assert.deepEqual(twin.setCurbRegulationAt(41, 6, "no-parking"), {
+        ok: true,
+      });
       twin.step(300);
     }
-    assert.deepEqual(serializeCore(a), serializeCore(b), "twin seeded cores with the same curb override stay identical");
+    assert.deepEqual(
+      serializeCore(a),
+      serializeCore(b),
+      "twin seeded cores with the same curb override stay identical",
+    );
   });
 
   test("3R.6 curb overrides are purged when their segment leaves the network", () => {
     const { runtime, graph, roads } = crossroads("local");
-    assert.deepEqual(runtime.setCurbRegulationAt("n:5,5", "metered"), { ok: true });
+    assert.deepEqual(runtime.setCurbRegulationAt("n:5,5", "metered"), {
+      ok: true,
+    });
     assert.equal(runtime.curbRegulationOverrideAt("n:5,5"), "metered");
     assert.deepEqual(runtime.parking.snapshot().curbRegulationOverrides, [
       { segmentId: "5,5", regulation: "metered" },
@@ -2848,22 +3946,48 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     );
 
     // Through the live core, bulldozing the road settles the purge in the call.
-    const core = new SimulationCore({ terrain: grid(14, 12), startingFunds: 2_000_000, seed: 5 });
-    assert.ok(core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector").ok);
+    const core = new SimulationCore({
+      terrain: grid(14, 12),
+      startingFunds: 2_000_000,
+      seed: 5,
+    });
+    assert.ok(
+      core.buildRoad(
+        Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })),
+        "collector",
+      ).ok,
+    );
     assert.deepEqual(core.setCurbRegulationAt(7, 6, "permit"), { ok: true });
     assert.equal(core.bulldozeAt(7, 6).kind, "road");
-    assert.equal(core.curbRegulationOverrideAt(7, 6), null, "bulldozed segment loses its override");
+    assert.equal(
+      core.curbRegulationOverrideAt(7, 6),
+      null,
+      "bulldozed segment loses its override",
+    );
   });
 
   test("an equal-cost road swap between updateCosts calls replaces stale dynamic routing keys", () => {
     const roads = new RoadSystem(grid(7, 5));
     const treasury = new TreasurySystem(100_000);
-    assert.equal(roads.placePath([{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }], "local", treasury).ok, true);
+    assert.equal(
+      roads.placePath(
+        [
+          { x: 1, y: 2 },
+          { x: 2, y: 2 },
+          { x: 3, y: 2 },
+        ],
+        "local",
+        treasury,
+      ).ok,
+      true,
+    );
     const graph = new TransportationGraph();
     const runtime = new Transportation3RRuntime();
     runtime.refreshNetwork(roads, graph);
     runtime.updateCosts(graph, [], 10);
-    const beforeKeys = Object.keys(runtime.dynamicRouting.snapshot().state.travelTimeTicksByCarriageway).sort();
+    const beforeKeys = Object.keys(
+      runtime.dynamicRouting.snapshot().state.travelTimeTicksByCarriageway,
+    ).sort();
     assert.ok(beforeKeys.length > 0);
     const routeBefore = runtime.findLegacyRoute(graph, "n:1,2", "n:3,2", {
       permissions: VEHICLE_PERMISSION.privateCar,
@@ -2873,13 +3997,35 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
 
     // Demolish the road and rebuild an identical one elsewhere, so carriageway
     // count and every cost value stay the same but carriageway ids change.
-    for (const cell of [{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }]) roads.remove(cell.x, cell.y);
-    assert.equal(roads.placePath([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }], "local", treasury).ok, true);
+    for (const cell of [
+      { x: 1, y: 2 },
+      { x: 2, y: 2 },
+      { x: 3, y: 2 },
+    ])
+      roads.remove(cell.x, cell.y);
+    assert.equal(
+      roads.placePath(
+        [
+          { x: 1, y: 1 },
+          { x: 2, y: 1 },
+          { x: 3, y: 1 },
+        ],
+        "local",
+        treasury,
+      ).ok,
+      true,
+    );
     assert.ok(runtime.refreshNetwork(roads, graph));
     runtime.updateCosts(graph, [], 10);
 
-    const currentCarriagewayIds = new Set(runtime.networkSnapshot().carriageways.map((carriageway) => carriageway.id));
-    const currentMovementIds = new Set(runtime.networkSnapshot().movements.map((movement) => movement.id));
+    const currentCarriagewayIds = new Set(
+      runtime
+        .networkSnapshot()
+        .carriageways.map((carriageway) => carriageway.id),
+    );
+    const currentMovementIds = new Set(
+      runtime.networkSnapshot().movements.map((movement) => movement.id),
+    );
     const state = runtime.dynamicRouting.snapshot().state;
     for (const record of [
       state.travelTimeTicksByCarriageway,
@@ -2887,18 +4033,34 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       state.incidentPenaltyTicksByCarriageway,
     ]) {
       for (const key of Object.keys(record))
-        assert.ok(currentCarriagewayIds.has(key), `dynamic routing key ${key} must exist in the rebuilt network`);
+        assert.ok(
+          currentCarriagewayIds.has(key),
+          `dynamic routing key ${key} must exist in the rebuilt network`,
+        );
     }
     for (const key of beforeKeys)
-      assert.equal(currentCarriagewayIds.has(key), false, `removed carriageway ${key} must not survive the swap`);
-    assert.ok(state.blockedCarriagewayIds.every((id) => currentCarriagewayIds.has(id)));
-    assert.ok(state.blockedMovementIds.every((id) => currentMovementIds.has(id)));
+      assert.equal(
+        currentCarriagewayIds.has(key),
+        false,
+        `removed carriageway ${key} must not survive the swap`,
+      );
+    assert.ok(
+      state.blockedCarriagewayIds.every((id) => currentCarriagewayIds.has(id)),
+    );
+    assert.ok(
+      state.blockedMovementIds.every((id) => currentMovementIds.has(id)),
+    );
 
     const routeOptions = {
       permissions: VEHICLE_PERMISSION.privateCar,
       destinationAccessible: true,
     };
-    const routeAfter = runtime.findLegacyRoute(graph, "n:1,1", "n:3,1", routeOptions);
+    const routeAfter = runtime.findLegacyRoute(
+      graph,
+      "n:1,1",
+      "n:3,1",
+      routeOptions,
+    );
     assert.ok(routeAfter);
     assert.deepEqual(routeAfter.nodeIds, ["n:1,1", "n:2,1", "n:3,1"]);
 
@@ -2908,7 +4070,10 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     runtime.updateCosts(graph, [], 11);
     assert.equal(runtime.dynamicRouting.costEpoch, epochBeforeRepeat);
     assert.deepEqual(runtime.dynamicRouting.snapshot(), snapshotBeforeRepeat);
-    assert.deepEqual(runtime.findLegacyRoute(graph, "n:1,1", "n:3,1", routeOptions), routeAfter);
+    assert.deepEqual(
+      runtime.findLegacyRoute(graph, "n:1,1", "n:3,1", routeOptions),
+      routeAfter,
+    );
   });
 }
 
@@ -3137,56 +4302,88 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       verticalLeftTicks: 5,
       phaseOffsetTicks: 3,
     };
-    const withTiming = (mutate: (input: DeepMutable<Transportation3RConsistencyInput>) => void) => {
+    const withTiming = (
+      mutate: (input: DeepMutable<Transportation3RConsistencyInput>) => void,
+    ) => {
       const input = corruptedInput();
       const junctionId = input.network.junctions[0]!.id;
-      input.intersections.signalTimings = [{ junctionId, timing: { ...timing } }];
+      input.intersections.signalTimings = [
+        { junctionId, timing: { ...timing } },
+      ];
       mutate(input);
       return input;
     };
     assert.doesNotThrow(() => validateTransportation3R(withTiming(() => {})));
     assert.throws(
-      () => validateTransportation3R(withTiming((input) => {
-        input.intersections.signalTimings![0]!.junctionId = "j:missing";
-      })),
+      () =>
+        validateTransportation3R(
+          withTiming((input) => {
+            input.intersections.signalTimings![0]!.junctionId = "j:missing";
+          }),
+        ),
       /signal timing references unknown junction: j:missing/,
     );
     assert.throws(
-      () => validateTransportation3R(withTiming((input) => {
-        input.intersections.signalTimings!.push({ ...input.intersections.signalTimings![0]! });
-      })),
+      () =>
+        validateTransportation3R(
+          withTiming((input) => {
+            input.intersections.signalTimings!.push({
+              ...input.intersections.signalTimings![0]!,
+            });
+          }),
+        ),
       /duplicate signal timing/,
     );
     assert.throws(
-      () => validateTransportation3R(withTiming((input) => {
-        input.intersections.signalTimings![0]!.timing.verticalLeftTicks = 4;
-      })),
+      () =>
+        validateTransportation3R(
+          withTiming((input) => {
+            input.intersections.signalTimings![0]!.timing.verticalLeftTicks = 4;
+          }),
+        ),
       /sum/,
     );
     assert.throws(
-      () => validateTransportation3R(withTiming((input) => {
-        input.intersections.signalTimings![0]!.timing.phaseOffsetTicks = 40;
-      })),
+      () =>
+        validateTransportation3R(
+          withTiming((input) => {
+            input.intersections.signalTimings![0]!.timing.phaseOffsetTicks = 40;
+          }),
+        ),
       /phaseOffsetTicks/,
     );
     assert.throws(
-      () => validateTransportation3R(withTiming((input) => {
-        input.intersections.signalTimings![0]!.timing.cycleTicks = 40.5;
-      })),
+      () =>
+        validateTransportation3R(
+          withTiming((input) => {
+            input.intersections.signalTimings![0]!.timing.cycleTicks = 40.5;
+          }),
+        ),
       /safe integer/,
     );
-    for (const [label, value] of [["null", null], ["object", {}], ["string", "soon"]] as const) {
+    for (const [label, value] of [
+      ["null", null],
+      ["object", {}],
+      ["string", "soon"],
+    ] as const) {
       assert.throws(
-        () => validateTransportation3R(withTiming((input) => {
-          (input.intersections as unknown as Record<string, unknown>)["signalTimings"] = value;
-        })),
+        () =>
+          validateTransportation3R(
+            withTiming((input) => {
+              (input.intersections as unknown as Record<string, unknown>)[
+                "signalTimings"
+              ] = value;
+            }),
+          ),
         /signalTimings must be an array/,
         label,
       );
     }
 
     const core = transportationCity();
-    assert.deepEqual(core.setIntersectionSignalTiming(18, 12, timing), { ok: true });
+    assert.deepEqual(core.setIntersectionSignalTiming(18, 12, timing), {
+      ok: true,
+    });
     core.step(150);
     assert.doesNotThrow(() => validateTransportation3R(consistencyInput(core)));
   });
@@ -3194,9 +4391,14 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   test("old-style save with a dangling active incident loads and is ended on restore", () => {
     const core = transportationCity();
     core.step(20);
-    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    const forged = structuredClone(
+      serializeCore(core),
+    ) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
     const currentTick = forged.transportation3R.incidents.currentTick;
-    assert.ok(currentTick > 0, "incident snapshot tick is past the forged incident start");
+    assert.ok(
+      currentTick > 0,
+      "incident snapshot tick is past the forged incident start",
+    );
     forged.transportation3R.incidents.incidents.push({
       id: "crash:old-save",
       kind: "crash",
@@ -3210,11 +4412,15 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     });
     const restored = hydrateCore(forged);
     const snapshot = restored.transportation3R.incidents.snapshot();
-    const ended = snapshot.incidents.find((incident) => incident.id === "crash:old-save");
+    const ended = snapshot.incidents.find(
+      (incident) => incident.id === "crash:old-save",
+    );
     assert.ok(ended, "dangling incident is kept as ended history, not dropped");
     assert.equal(ended.endTick, snapshot.currentTick);
     assert.equal(
-      restored.transportation3R.incidents.active().some((incident) => incident.id === "crash:old-save"),
+      restored.transportation3R.incidents
+        .active()
+        .some((incident) => incident.id === "crash:old-save"),
       false,
     );
   });
@@ -3222,7 +4428,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   test("old-style save with a dangling future incident loads and the incident is removed on restore", () => {
     const core = transportationCity();
     core.step(20);
-    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    const forged = structuredClone(
+      serializeCore(core),
+    ) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
     const currentTick = forged.transportation3R.incidents.currentTick;
     const futureStart = currentTick + 50;
     forged.transportation3R.incidents.incidents.push({
@@ -3236,7 +4444,8 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       traversalPenaltyTicks: 5,
       requiredResponse: "police",
     });
-    const validSegmentId = core.transportation3R.networkSnapshot().segments[0]!.id;
+    const validSegmentId =
+      core.transportation3R.networkSnapshot().segments[0]!.id;
     forged.transportation3R.incidents.incidents.push({
       id: "crash:future-missing-lane",
       kind: "crash",
@@ -3251,12 +4460,16 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     const restored = hydrateCore(forged);
     const snapshot = restored.transportation3R.incidents.snapshot();
     assert.equal(
-      snapshot.incidents.some((incident) => incident.id === "crash:future-missing-segment"),
+      snapshot.incidents.some(
+        (incident) => incident.id === "crash:future-missing-segment",
+      ),
       false,
       "future incident referencing a missing segment is removed on restore",
     );
     assert.equal(
-      snapshot.incidents.some((incident) => incident.id === "crash:future-missing-lane"),
+      snapshot.incidents.some(
+        (incident) => incident.id === "crash:future-missing-lane",
+      ),
       false,
       "future incident referencing a missing lane is removed on restore",
     );
@@ -3265,7 +4478,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
     // incident as a dangling active incident that fails the invariant.
     restored.transportation3R.incidents.advance(futureStart + 10);
     assert.equal(
-      restored.transportation3R.incidents.active().some((incident) => incident.id.startsWith("crash:future-")),
+      restored.transportation3R.incidents
+        .active()
+        .some((incident) => incident.id.startsWith("crash:future-")),
       false,
     );
     assert.doesNotThrow(() =>
@@ -3280,11 +4495,18 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   test("old-style save with a stale last stepped tick loads and is purged on restore", () => {
     const core = transportationCity();
     core.step(20);
-    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
-    forged.transportation3R.intersections.lastSteppedTicks.push({ junctionId: "j:missing", tick: 0 });
+    const forged = structuredClone(
+      serializeCore(core),
+    ) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    forged.transportation3R.intersections.lastSteppedTicks.push({
+      junctionId: "j:missing",
+      tick: 0,
+    });
     const restored = hydrateCore(forged);
     assert.equal(
-      restored.transportation3R.intersections.snapshot().lastSteppedTicks.some((entry) => entry.junctionId === "j:missing"),
+      restored.transportation3R.intersections
+        .snapshot()
+        .lastSteppedTicks.some((entry) => entry.junctionId === "j:missing"),
       false,
     );
   });
@@ -3292,15 +4514,31 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   test("old-style save with stale dynamic routing keys loads and is pruned on restore", () => {
     const core = transportationCity();
     core.step(20);
-    const forged = structuredClone(serializeCore(core)) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
-    forged.transportation3R.dynamicRouting.state.travelTimeTicksByCarriageway["c:missing"] = 1;
-    forged.transportation3R.dynamicRouting.state.congestionPenaltyTicksByCarriageway["c:missing"] = 1;
-    forged.transportation3R.dynamicRouting.state.blockedCarriagewayIds.push("c:missing");
-    forged.transportation3R.dynamicRouting.state.blockedMovementIds.push("m:missing");
+    const forged = structuredClone(
+      serializeCore(core),
+    ) as unknown as DeepMutable<ReturnType<typeof serializeCore>>;
+    forged.transportation3R.dynamicRouting.state.travelTimeTicksByCarriageway[
+      "c:missing"
+    ] = 1;
+    forged.transportation3R.dynamicRouting.state.congestionPenaltyTicksByCarriageway[
+      "c:missing"
+    ] = 1;
+    forged.transportation3R.dynamicRouting.state.blockedCarriagewayIds.push(
+      "c:missing",
+    );
+    forged.transportation3R.dynamicRouting.state.blockedMovementIds.push(
+      "m:missing",
+    );
     const restored = hydrateCore(forged);
     const state = restored.transportation3R.dynamicRouting.snapshot().state;
-    assert.equal(Object.hasOwn(state.travelTimeTicksByCarriageway, "c:missing"), false);
-    assert.equal(Object.hasOwn(state.congestionPenaltyTicksByCarriageway, "c:missing"), false);
+    assert.equal(
+      Object.hasOwn(state.travelTimeTicksByCarriageway, "c:missing"),
+      false,
+    );
+    assert.equal(
+      Object.hasOwn(state.congestionPenaltyTicksByCarriageway, "c:missing"),
+      false,
+    );
     assert.equal(state.blockedCarriagewayIds.includes("c:missing"), false);
     assert.equal(state.blockedMovementIds.includes("m:missing"), false);
   });
@@ -3604,7 +4842,9 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
   });
 
   test("3R validator: corrupt curb regulation overrides are rejected and valid ones pass", () => {
-    const withOverrides = (mutate: (input: DeepMutable<Transportation3RConsistencyInput>) => void) => {
+    const withOverrides = (
+      mutate: (input: DeepMutable<Transportation3RConsistencyInput>) => void,
+    ) => {
       const input = corruptedInput();
       const junction = input.network.junctions[0]!;
       input.parking.curbRegulationOverrides = [
@@ -3613,35 +4853,61 @@ test('snapshot restore preserves exact canonical bytes and revisions', () => {
       mutate(input);
       return input;
     };
-    assert.doesNotThrow(() => validateTransportation3R(withOverrides(() => {})));
+    assert.doesNotThrow(() =>
+      validateTransportation3R(withOverrides(() => {})),
+    );
     assert.throws(
-      () => validateTransportation3R(withOverrides((input) => {
-        input.parking.curbRegulationOverrides![0]!.segmentId = "999,999";
-      })),
+      () =>
+        validateTransportation3R(
+          withOverrides((input) => {
+            input.parking.curbRegulationOverrides![0]!.segmentId = "999,999";
+          }),
+        ),
       /curb regulation override references unknown segment: 999,999/,
     );
     assert.throws(
-      () => validateTransportation3R(withOverrides((input) => {
-        input.parking.curbRegulationOverrides!.push({ ...input.parking.curbRegulationOverrides![0]! });
-      })),
+      () =>
+        validateTransportation3R(
+          withOverrides((input) => {
+            input.parking.curbRegulationOverrides!.push({
+              ...input.parking.curbRegulationOverrides![0]!,
+            });
+          }),
+        ),
       /duplicate curb regulation override for segment/,
     );
     assert.throws(
-      () => validateTransportation3R(withOverrides((input) => {
-        (input.parking.curbRegulationOverrides![0] as { regulation: string }).regulation = "sometimes";
-      })),
+      () =>
+        validateTransportation3R(
+          withOverrides((input) => {
+            (
+              input.parking.curbRegulationOverrides![0] as {
+                regulation: string;
+              }
+            ).regulation = "sometimes";
+          }),
+        ),
       /unknown curb regulation: sometimes/,
     );
     assert.throws(
-      () => validateTransportation3R(withOverrides((input) => {
-        input.parking.curbRegulationOverrides = { segmentId: "5,5", regulation: "metered" } as never;
-      })),
+      () =>
+        validateTransportation3R(
+          withOverrides((input) => {
+            input.parking.curbRegulationOverrides = {
+              segmentId: "5,5",
+              regulation: "metered",
+            } as never;
+          }),
+        ),
       /curbRegulationOverrides must be an array/,
     );
     assert.throws(
-      () => validateTransportation3R(withOverrides((input) => {
-        input.parking.curbRegulationOverrides = [null] as never;
-      })),
+      () =>
+        validateTransportation3R(
+          withOverrides((input) => {
+            input.parking.curbRegulationOverrides = [null] as never;
+          }),
+        ),
       /curb regulation override entry must be an object/,
     );
   });

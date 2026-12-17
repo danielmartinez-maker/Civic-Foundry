@@ -1,12 +1,35 @@
-import { SERVICE_DEFINITIONS, type ServiceDepartment } from '../../data/services.ts';
-import type { Building } from '../buildings/BuildingSystem.ts';
-import type { ServiceFacilitySystem } from './ServiceFacilitySystem.ts';
-import type { ServiceVehicleEvent, ServiceVehicleSystem } from './ServiceVehicleSystem.ts';
-import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
-import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
+import {
+  SERVICE_DEFINITIONS,
+  type ServiceDepartment,
+} from "../../data/services.ts";
+import type { Building } from "../buildings/BuildingSystem.ts";
+import type { ServiceFacilitySystem } from "./ServiceFacilitySystem.ts";
+import type {
+  ServiceVehicleEvent,
+  ServiceVehicleSystem,
+} from "./ServiceVehicleSystem.ts";
+import type {
+  PathfindingSystem,
+  RouteResult,
+} from "../traffic/PathfindingSystem.ts";
+import type {
+  TransportationEdge,
+  TransportationGraph,
+} from "../traffic/TransportationGraph.ts";
 
-export type ServiceJobType = 'fire_response' | 'police_response' | 'medical_response' | 'garbage_collection';
-export type ServiceJobStatus = 'waiting' | 'assigned' | 'responding' | 'servicing' | 'returning' | 'completed' | 'failed';
+export type ServiceJobType =
+  | "fire_response"
+  | "police_response"
+  | "medical_response"
+  | "garbage_collection";
+export type ServiceJobStatus =
+  | "waiting"
+  | "assigned"
+  | "responding"
+  | "servicing"
+  | "returning"
+  | "completed"
+  | "failed";
 /**
  * Explicit roadway destination for a crash-response job (3R.7), recorded once
  * by the code that creates the crash incident: the crash that owns the job,
@@ -52,20 +75,32 @@ function copyRoadwayTarget(target: RoadwayTarget): RoadwayTarget {
 function copyJob(job: ServiceJob): ServiceJob {
   return {
     ...job,
-    ...(job.roadwayTarget ? { roadwayTarget: copyRoadwayTarget(job.roadwayTarget) } : {}),
+    ...(job.roadwayTarget
+      ? { roadwayTarget: copyRoadwayTarget(job.roadwayTarget) }
+      : {}),
   };
 }
 
-function roadwayTargetsEqual(left: RoadwayTarget, right: RoadwayTarget): boolean {
+function roadwayTargetsEqual(
+  left: RoadwayTarget,
+  right: RoadwayTarget,
+): boolean {
   const leftLanes = [...left.laneIds].sort();
   const rightLanes = [...right.laneIds].sort();
-  return left.crashId === right.crashId
-    && left.segmentId === right.segmentId
-    && left.anchorNodeId === right.anchorNodeId
-    && leftLanes.length === rightLanes.length
-    && leftLanes.every((laneId, index) => laneId === rightLanes[index]);
+  return (
+    left.crashId === right.crashId &&
+    left.segmentId === right.segmentId &&
+    left.anchorNodeId === right.anchorNodeId &&
+    leftLanes.length === rightLanes.length &&
+    leftLanes.every((laneId, index) => laneId === rightLanes[index])
+  );
 }
-const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
+const CARDINAL = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+] as const;
 const MEDICAL_FULL_WAIT_BOOST_TICKS = 300;
 
 function waitTicks(job: ServiceJob, tick: number): number {
@@ -73,20 +108,29 @@ function waitTicks(job: ServiceJob, tick: number): number {
 }
 
 function triagePriority(job: ServiceJob, tick: number): number {
-  return job.type === 'medical_response'
-    ? Math.min(1, job.severity + waitTicks(job, tick) / MEDICAL_FULL_WAIT_BOOST_TICKS)
+  return job.type === "medical_response"
+    ? Math.min(
+        1,
+        job.severity + waitTicks(job, tick) / MEDICAL_FULL_WAIT_BOOST_TICKS,
+      )
     : job.severity;
 }
 
 function compareTriage(a: ServiceJob, b: ServiceJob, tick: number): number {
-  return triagePriority(b, tick) - triagePriority(a, tick)
-    || a.createdTick - b.createdTick
-    || a.id.localeCompare(b.id);
+  return (
+    triagePriority(b, tick) - triagePriority(a, tick) ||
+    a.createdTick - b.createdTick ||
+    a.id.localeCompare(b.id)
+  );
 }
 
-const DEPARTMENT_BY_JOB: Readonly<Record<ServiceJobType, ServiceDepartment>> = Object.freeze({
-  fire_response: 'fire', police_response: 'police', medical_response: 'healthcare', garbage_collection: 'garbage',
-});
+const DEPARTMENT_BY_JOB: Readonly<Record<ServiceJobType, ServiceDepartment>> =
+  Object.freeze({
+    fire_response: "fire",
+    police_response: "police",
+    medical_response: "healthcare",
+    garbage_collection: "garbage",
+  });
 
 export class ServiceDispatchSystem {
   private triage = false;
@@ -99,12 +143,29 @@ export class ServiceDispatchSystem {
   private readonly jobs = new Map<string, MutableJob>();
   private nextJobId = 1;
 
-  createJob(type: ServiceJobType, targetBuildingId: string, tick: number, severity: number, roadwayTarget?: RoadwayTarget): string {
+  createJob(
+    type: ServiceJobType,
+    targetBuildingId: string,
+    tick: number,
+    severity: number,
+    roadwayTarget?: RoadwayTarget,
+  ): string {
     const id = `service-job:${this.nextJobId++}`;
     this.jobs.set(id, {
-      id, type, department: DEPARTMENT_BY_JOB[type], targetBuildingId, createdTick: tick,
-      severity: Math.max(0, Math.min(1, Number.isFinite(severity) ? severity : 0)), status: 'waiting', accumulatedDelayTicks: 0,
-      ...(roadwayTarget ? { roadwayTarget: copyRoadwayTarget(roadwayTarget) } : {}),
+      id,
+      type,
+      department: DEPARTMENT_BY_JOB[type],
+      targetBuildingId,
+      createdTick: tick,
+      severity: Math.max(
+        0,
+        Math.min(1, Number.isFinite(severity) ? severity : 0),
+      ),
+      status: "waiting",
+      accumulatedDelayTicks: 0,
+      ...(roadwayTarget
+        ? { roadwayTarget: copyRoadwayTarget(roadwayTarget) }
+        : {}),
     });
     return id;
   }
@@ -115,21 +176,42 @@ export class ServiceDispatchSystem {
   }
 
   listJobs(): ServiceJob[] {
-    return [...this.jobs.values()].map((job) => copyJob(job)).sort((a, b) => a.id.localeCompare(b.id));
+    return [...this.jobs.values()]
+      .map((job) => copyJob(job))
+      .sort((a, b) => a.id.localeCompare(b.id));
   }
 
   /** Top citywide waiting ambulance call before vehicle and road feasibility checks. */
-  peekMedicalTriage(tick: number): Readonly<{ priority: number; waitTicks: number }> | null {
+  peekMedicalTriage(
+    tick: number,
+  ): Readonly<{ priority: number; waitTicks: number }> | null {
     if (!this.triage) return null;
     let first: ServiceJob | undefined;
     for (const job of this.jobs.values()) {
-      if (job.type !== 'medical_response' || job.status !== 'waiting') continue;
+      if (job.type !== "medical_response" || job.status !== "waiting") continue;
       if (!first || compareTriage(job, first, tick) < 0) first = job;
     }
-    return first ? Object.freeze({ priority: triagePriority(first, tick), waitTicks: waitTicks(first, tick) }) : null;
+    return first
+      ? Object.freeze({
+          priority: triagePriority(first, tick),
+          waitTicks: waitTicks(first, tick),
+        })
+      : null;
   }
 
-  getNextJobId(): number { return this.nextJobId; }
+  getNextJobId(): number {
+    return this.nextJobId;
+  }
+
+  /** Remove dispatch history whose target building has been demolished. */
+  removeJobsForBuilding(buildingId: string): readonly string[] {
+    const removed = [...this.jobs.values()]
+      .filter((job) => job.targetBuildingId === buildingId)
+      .map((job) => job.id)
+      .sort((a, b) => a.localeCompare(b));
+    for (const jobId of removed) this.jobs.delete(jobId);
+    return Object.freeze(removed);
+  }
 
   restore(jobs: readonly ServiceJob[], nextJobId: number): void {
     this.jobs.clear();
@@ -147,10 +229,14 @@ export class ServiceDispatchSystem {
    */
   cancelJob(jobId: string, tick: number): boolean {
     const job = this.jobs.get(jobId);
-    if (!job || job.status === 'completed' || job.status === 'failed') return false;
-    job.status = 'failed';
+    if (!job || job.status === "completed" || job.status === "failed")
+      return false;
+    job.status = "failed";
     job.completionTick = tick;
-    job.accumulatedDelayTicks = Math.max(job.accumulatedDelayTicks, tick - job.createdTick);
+    job.accumulatedDelayTicks = Math.max(
+      job.accumulatedDelayTicks,
+      tick - job.createdTick,
+    );
     delete job.assignedFacilityId;
     delete job.assignedVehicleId;
     delete job.responseStartTick;
@@ -167,56 +253,120 @@ export class ServiceDispatchSystem {
     edgeCost: (edge: TransportationEdge) => number,
     tick: number,
   ): void {
-    const byBuilding = new Map(buildings.map((building) => [building.id, building]));
-    const waiting = [...this.jobs.values()].filter((candidate) => candidate.status === 'waiting');
+    const byBuilding = new Map(
+      buildings.map((building) => [building.id, building]),
+    );
+    const waiting = [...this.jobs.values()].filter(
+      (candidate) => candidate.status === "waiting",
+    );
     // Ambulance calls gain queue priority with waiting time; other live priorities are unchanged.
-    waiting.sort(this.triage
-      ? (a, b) => compareTriage(a, b, tick)
-      : (a, b) => a.id.localeCompare(b.id));
+    waiting.sort(
+      this.triage
+        ? (a, b) => compareTriage(a, b, tick)
+        : (a, b) => a.id.localeCompare(b.id),
+    );
     for (const job of waiting) {
       const target = byBuilding.get(job.targetBuildingId);
       if (!target) {
-        job.status = 'failed';
+        job.status = "failed";
         job.completionTick = tick;
-        job.accumulatedDelayTicks = Math.max(job.accumulatedDelayTicks, tick - job.createdTick);
+        job.accumulatedDelayTicks = Math.max(
+          job.accumulatedDelayTicks,
+          tick - job.createdTick,
+        );
         continue;
       }
       // Explicit rule (3R.7): a job carrying a roadway target travels to that
       // anchor node only; a job without one travels to the target building's
       // road access nodes. There is no re-derivation of the owning crash.
       const targetNodes = job.roadwayTarget
-        ? (graph.getNode(job.roadwayTarget.anchorNodeId) ? [job.roadwayTarget.anchorNodeId] : [])
+        ? graph.getNode(job.roadwayTarget.anchorNodeId)
+          ? [job.roadwayTarget.anchorNodeId]
+          : []
         : this.accessNodes(graph, target.x, target.y);
       if (targetNodes.length === 0) continue;
-      let best: { facilityId: string; vehicleId: string; outbound: RouteResult; back: RouteResult; homeNode: string; targetNode: string; cost: number } | null = null;
-      for (const facility of facilities.listFacilities().filter((candidate) => candidate.department === job.department)) {
+      let best: {
+        facilityId: string;
+        vehicleId: string;
+        outbound: RouteResult;
+        back: RouteResult;
+        homeNode: string;
+        targetNode: string;
+        cost: number;
+      } | null = null;
+      for (const facility of facilities
+        .listFacilities()
+        .filter((candidate) => candidate.department === job.department)) {
         const available = vehicles.availableVehicleIds(facility.id);
         if (available.length === 0) continue;
         const homeNodes = this.accessNodes(graph, facility.x, facility.y);
         if (homeNodes.length === 0) continue;
         const definition = SERVICE_DEFINITIONS[facility.type];
-        const routeCost = (edge: TransportationEdge) => this.responseEdgeCost(job.department, edge, edgeCost);
+        const routeCost = (edge: TransportationEdge) =>
+          this.responseEdgeCost(job.department, edge, edgeCost);
         const costKey = `service-dispatch:${job.department}:${Math.floor(tick / 10)}`;
         for (const homeNode of homeNodes) {
           for (const targetNode of targetNodes) {
-            const outbound = pathfinding.findRoute(graph, homeNode, targetNode, { edgeCost: routeCost, costKey });
-            const back = pathfinding.findRoute(graph, targetNode, homeNode, { edgeCost: routeCost, costKey });
-            if (!outbound || !back || outbound.edgeIds.length === 0 || back.edgeIds.length === 0) continue;
-            const cost = outbound.totalCost + definition.dispatchTurnaroundTicks / facilities.fundingEffectiveness(job.department);
-            const candidate = { facilityId: facility.id, vehicleId: available[0]!, outbound, back, homeNode, targetNode, cost };
-            if (!best || candidate.cost < best.cost - 1e-9
-              || (Math.abs(candidate.cost - best.cost) <= 1e-9 && `${candidate.facilityId}|${candidate.homeNode}|${candidate.targetNode}`.localeCompare(`${best.facilityId}|${best.homeNode}|${best.targetNode}`) < 0)) best = candidate;
+            const outbound = pathfinding.findRoute(
+              graph,
+              homeNode,
+              targetNode,
+              { edgeCost: routeCost, costKey },
+            );
+            const back = pathfinding.findRoute(graph, targetNode, homeNode, {
+              edgeCost: routeCost,
+              costKey,
+            });
+            if (
+              !outbound ||
+              !back ||
+              outbound.edgeIds.length === 0 ||
+              back.edgeIds.length === 0
+            )
+              continue;
+            const cost =
+              outbound.totalCost +
+              definition.dispatchTurnaroundTicks /
+                facilities.fundingEffectiveness(job.department);
+            const candidate = {
+              facilityId: facility.id,
+              vehicleId: available[0]!,
+              outbound,
+              back,
+              homeNode,
+              targetNode,
+              cost,
+            };
+            if (
+              !best ||
+              candidate.cost < best.cost - 1e-9 ||
+              (Math.abs(candidate.cost - best.cost) <= 1e-9 &&
+                `${candidate.facilityId}|${candidate.homeNode}|${candidate.targetNode}`.localeCompare(
+                  `${best.facilityId}|${best.homeNode}|${best.targetNode}`,
+                ) < 0)
+            )
+              best = candidate;
           }
         }
       }
       if (!best) continue;
-      job.status = 'assigned';
+      job.status = "assigned";
       job.assignedFacilityId = best.facilityId;
       job.assignedVehicleId = best.vehicleId;
       job.responseStartTick = tick;
-      if (vehicles.dispatchVehicle(best.vehicleId, job.id, best.outbound, best.back, best.homeNode, best.targetNode)) job.status = 'responding';
+      if (
+        vehicles.dispatchVehicle(
+          best.vehicleId,
+          job.id,
+          best.outbound,
+          best.back,
+          best.homeNode,
+          best.targetNode,
+        )
+      )
+        job.status = "responding";
       else {
-        job.status = 'waiting';
+        job.status = "waiting";
         delete job.assignedFacilityId;
         delete job.assignedVehicleId;
         delete job.responseStartTick;
@@ -224,24 +374,30 @@ export class ServiceDispatchSystem {
     }
   }
 
-  applyVehicleEvents(events: readonly ServiceVehicleEvent[], tick: number): void {
+  applyVehicleEvents(
+    events: readonly ServiceVehicleEvent[],
+    tick: number,
+  ): void {
     for (const event of events) {
       const job = this.jobs.get(event.jobId);
       if (!job) continue;
       // A cancelled job stays cancelled: its recalled vehicle still reports
       // home arrival (or a failed return route), which must not resurrect it.
-      if (job.status === 'failed' || job.status === 'completed') continue;
-      job.accumulatedDelayTicks = Math.max(job.accumulatedDelayTicks, tick - job.createdTick);
-      if (event.type === 'arrived') {
-        job.status = 'servicing';
+      if (job.status === "failed" || job.status === "completed") continue;
+      job.accumulatedDelayTicks = Math.max(
+        job.accumulatedDelayTicks,
+        tick - job.createdTick,
+      );
+      if (event.type === "arrived") {
+        job.status = "servicing";
         job.arrivalTick = tick;
-      } else if (event.type === 'returning') {
-        job.status = 'returning';
-      } else if (event.type === 'completed') {
-        job.status = 'completed';
+      } else if (event.type === "returning") {
+        job.status = "returning";
+      } else if (event.type === "completed") {
+        job.status = "completed";
         job.completionTick = tick;
-      } else if (event.type === 'failed') {
-        job.status = 'waiting';
+      } else if (event.type === "failed") {
+        job.status = "waiting";
         delete job.assignedFacilityId;
         delete job.assignedVehicleId;
         delete job.responseStartTick;
@@ -250,13 +406,21 @@ export class ServiceDispatchSystem {
     }
   }
 
-  private responseEdgeCost(department: ServiceDepartment, edge: TransportationEdge, edgeCost: (edge: TransportationEdge) => number): number {
+  private responseEdgeCost(
+    department: ServiceDepartment,
+    edge: TransportationEdge,
+    edgeCost: (edge: TransportationEdge) => number,
+  ): number {
     const raw = Math.max(edge.freeFlowTicks, edgeCost(edge));
-    if (department === 'garbage' || department === 'education') return raw;
+    if (department === "garbage" || department === "education") return raw;
     return edge.freeFlowTicks + (raw - edge.freeFlowTicks) * 0.55;
   }
 
-  private accessNodes(graph: TransportationGraph, x: number, y: number): string[] {
+  private accessNodes(
+    graph: TransportationGraph,
+    x: number,
+    y: number,
+  ): string[] {
     return CARDINAL.map(([dx, dy]) => graph.findNodeAt(x + dx, y + dy)?.id)
       .filter((id): id is string => id !== undefined)
       .sort();
@@ -300,19 +464,26 @@ export type CrashResponseConsistencyInput = Readonly<{
   vehicles: readonly CrashResponseServiceVehicle[];
 }>;
 
-const CRASH_JOB_TYPE_BY_INCIDENT_KIND: Readonly<Record<string, string>> = Object.freeze({
-  fire: 'fire_response',
-  police: 'police_response',
-  medical: 'medical_response',
-});
+const CRASH_JOB_TYPE_BY_INCIDENT_KIND: Readonly<Record<string, string>> =
+  Object.freeze({
+    fire: "fire_response",
+    police: "police_response",
+    medical: "medical_response",
+  });
 
 const ACTIVE_CRASH_JOB_STATUSES: ReadonlySet<string> = new Set([
-  'waiting', 'assigned', 'responding', 'servicing', 'returning',
+  "waiting",
+  "assigned",
+  "responding",
+  "servicing",
+  "returning",
 ]);
 
 /** Terminal job statuses: a cancelled crash job is stored as failed. */
 const TERMINAL_CRASH_JOB_STATUSES: ReadonlySet<string> = new Set([
-  'failed', 'cancelled', 'completed',
+  "failed",
+  "cancelled",
+  "completed",
 ]);
 
 /**
@@ -322,7 +493,8 @@ const TERMINAL_CRASH_JOB_STATUSES: ReadonlySet<string> = new Set([
  * never reference a terminal job.
  */
 const ACTIVELY_SERVING_VEHICLE_STATES: ReadonlySet<string> = new Set([
-  'outbound', 'servicing',
+  "outbound",
+  "servicing",
 ]);
 
 /**
@@ -345,7 +517,9 @@ const ACTIVELY_SERVING_VEHICLE_STATES: ReadonlySet<string> = new Set([
  * returning forever). It only reads the assembled snapshots and never
  * re-derives a job's crash.
  */
-export function validateCrashResponses(input: CrashResponseConsistencyInput): void {
+export function validateCrashResponses(
+  input: CrashResponseConsistencyInput,
+): void {
   if (!Number.isSafeInteger(input.tick) || input.tick < 0)
     throw new Error("crash response tick must be a non-negative safe integer");
 
@@ -356,12 +530,14 @@ export function validateCrashResponses(input: CrashResponseConsistencyInput): vo
   }
   const serviceIncidentIds = new Set<string>();
   for (const incident of input.serviceIncidents) {
-    if (serviceIncidentIds.has(incident.id)) throw new Error(`duplicate service incident: ${incident.id}`);
+    if (serviceIncidentIds.has(incident.id))
+      throw new Error(`duplicate service incident: ${incident.id}`);
     serviceIncidentIds.add(incident.id);
   }
   const crashById = new Map<string, CrashResponseTransportationIncident>();
   for (const incident of input.transportationIncidents) {
-    if (crashById.has(incident.id)) throw new Error(`duplicate transportation incident: ${incident.id}`);
+    if (crashById.has(incident.id))
+      throw new Error(`duplicate transportation incident: ${incident.id}`);
     crashById.set(incident.id, incident);
   }
   const vehiclesByJobId = new Map<string, CrashResponseServiceVehicle[]>();
@@ -376,11 +552,15 @@ export function validateCrashResponses(input: CrashResponseConsistencyInput): vo
   // event), so any vehicle referencing one — in any state — is rejected.
   // The returning-hold exemption below applies to failed jobs only.
   const jobById = new Map(input.jobs.map((job) => [job.id, job] as const));
-  for (const vehicle of [...input.vehicles].sort((a, b) => a.id.localeCompare(b.id))) {
+  for (const vehicle of [...input.vehicles].sort((a, b) =>
+    a.id.localeCompare(b.id),
+  )) {
     if (vehicle.currentJobId === null) continue;
     const heldJob = jobById.get(vehicle.currentJobId);
-    if (heldJob?.status === 'completed')
-      throw new Error(`${heldJob.roadwayTarget ? 'crash response job' : 'service job'} ${heldJob.id} is a completed job still referenced by ${vehicle.state} vehicle ${vehicle.id}`);
+    if (heldJob?.status === "completed")
+      throw new Error(
+        `${heldJob.roadwayTarget ? "crash response job" : "service job"} ${heldJob.id} is a completed job still referenced by ${vehicle.state} vehicle ${vehicle.id}`,
+      );
   }
 
   const activeJobsByCrashId = new Map<string, string>();
@@ -393,38 +573,61 @@ export function validateCrashResponses(input: CrashResponseConsistencyInput): vo
     if (TERMINAL_CRASH_JOB_STATUSES.has(job.status)) {
       const vehicle = servingVehicles[0];
       if (vehicle)
-        throw new Error(`crash response job ${job.id} is a terminal job (${job.status}) still referenced by ${vehicle.state} vehicle ${vehicle.id}`);
+        throw new Error(
+          `crash response job ${job.id} is a terminal job (${job.status}) still referenced by ${vehicle.state} vehicle ${vehicle.id}`,
+        );
       continue;
     }
     if (!ACTIVE_CRASH_JOB_STATUSES.has(job.status)) continue;
-    if (job.status === 'returning') {
+    if (job.status === "returning") {
       // A returning targeted job is driven by exactly one returning
       // vehicle; held by none (or by a vehicle in any other state, or by
       // several), nothing will ever complete it and it would stick in
       // returning forever.
       const holders = vehiclesByJobId.get(job.id) ?? [];
       const holder = holders[0];
-      if (holders.length !== 1 || !holder || holder.state !== 'returning')
-        throw new Error(`crash response job ${job.id} is returning but is not held by exactly one returning vehicle (found ${holders.length})`);
+      if (holders.length !== 1 || !holder || holder.state !== "returning")
+        throw new Error(
+          `crash response job ${job.id} is returning but is not held by exactly one returning vehicle (found ${holders.length})`,
+        );
     }
-    if (target.crashId.length === 0 || target.segmentId.length === 0 || target.anchorNodeId.length === 0
-      || target.laneIds.some((laneId) => laneId.length === 0)
-      || new Set(target.laneIds).size !== target.laneIds.length)
-      throw new Error(`crash response job ${job.id} has an invalid roadway target`);
+    if (
+      target.crashId.length === 0 ||
+      target.segmentId.length === 0 ||
+      target.anchorNodeId.length === 0 ||
+      target.laneIds.some((laneId) => laneId.length === 0) ||
+      new Set(target.laneIds).size !== target.laneIds.length
+    )
+      throw new Error(
+        `crash response job ${job.id} has an invalid roadway target`,
+      );
 
     const claimed = activeJobsByCrashId.get(target.crashId);
     if (claimed !== undefined)
-      throw new Error(`duplicate active crash response job ${job.id} for crash ${target.crashId} (already claimed by ${claimed})`);
+      throw new Error(
+        `duplicate active crash response job ${job.id} for crash ${target.crashId} (already claimed by ${claimed})`,
+      );
     activeJobsByCrashId.set(target.crashId, job.id);
 
-    const claims = input.serviceIncidents.filter((incident) => incident.serviceJobId === job.id);
+    const claims = input.serviceIncidents.filter(
+      (incident) => incident.serviceJobId === job.id,
+    );
     if (claims.length !== 1)
-      throw new Error(`crash response job ${job.id} must reference exactly one service incident (found ${claims.length})`);
+      throw new Error(
+        `crash response job ${job.id} must reference exactly one service incident (found ${claims.length})`,
+      );
     const incident = claims[0]!;
-    if (!incident.roadwayTarget || !roadwayTargetsEqual(incident.roadwayTarget, target))
-      throw new Error(`crash response job ${job.id} roadway mismatch with service incident ${incident.id}`);
+    if (
+      !incident.roadwayTarget ||
+      !roadwayTargetsEqual(incident.roadwayTarget, target)
+    )
+      throw new Error(
+        `crash response job ${job.id} roadway mismatch with service incident ${incident.id}`,
+      );
     if (CRASH_JOB_TYPE_BY_INCIDENT_KIND[incident.kind] !== job.type)
-      throw new Error(`crash response job ${job.id} type ${job.type} does not match service incident ${incident.id} kind ${incident.kind}`);
+      throw new Error(
+        `crash response job ${job.id} type ${job.type} does not match service incident ${incident.id} kind ${incident.kind}`,
+      );
 
     const crash = crashById.get(target.crashId);
     if (!crash) {
@@ -432,13 +635,23 @@ export function validateCrashResponses(input: CrashResponseConsistencyInput): vo
       // ended and been pruned from history while it drives home. The
       // exemption holds only while no vehicle is actively serving the job:
       // an outbound/servicing vehicle makes the pair fully validated.
-      if (job.status !== 'returning' || servingVehicles.length > 0)
-        throw new Error(`crash response job ${job.id} references missing incident ${target.crashId}`);
+      if (job.status !== "returning" || servingVehicles.length > 0)
+        throw new Error(
+          `crash response job ${job.id} references missing incident ${target.crashId}`,
+        );
       continue;
     }
-    const laneIdsMatch = [...crash.laneIds].sort().join("\n") === [...target.laneIds].sort().join("\n");
-    if (crash.kind !== 'crash' || crash.segmentId !== target.segmentId || !laneIdsMatch
-      || crash.requiredResponse !== incident.kind)
-      throw new Error(`crash response job ${job.id} roadway mismatch with incident ${crash.id}`);
+    const laneIdsMatch =
+      [...crash.laneIds].sort().join("\n") ===
+      [...target.laneIds].sort().join("\n");
+    if (
+      crash.kind !== "crash" ||
+      crash.segmentId !== target.segmentId ||
+      !laneIdsMatch ||
+      crash.requiredResponse !== incident.kind
+    )
+      throw new Error(
+        `crash response job ${job.id} roadway mismatch with incident ${crash.id}`,
+      );
   }
 }

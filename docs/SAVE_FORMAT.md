@@ -1,11 +1,11 @@
-# Save Format — V27
+# Save Format — V29
 
 Current canonical persistence envelope:
 
-- `saveVersion: 27`
-- `gameVersion: "0.27.0-wastewater"`
+- `saveVersion: 29`
+- `gameVersion: "0.29.0-civic-employment"`
 
-Save V27 is the Phase 9.2 wastewater format. It is the complete V26 envelope plus a new top-level `wastewater` field holding per-facility wastewater pending-queue levels. Save V26 remains the Phase 9.1 water-supply format (below).
+Save V29 extends V28 with `civicResidentStaff`, an array of `{ facilityId, residents }` sorted by facility ID. It contains one row per civic facility, with a nonnegative safe integer resident count no greater than that facility's staff. Hydration rejects missing, duplicate, unknown or invalid rows before returning the candidate core. Older saves ignore a forged field and attribute existing staff to regional recruitment; this preserves their staffing levels. Civic institutions own this attribution and the transaction checkpoint restores it on rollback. Save V27 remains the Phase 9.2 wastewater format, and Save V26 the Phase 9.1 water-supply format (below).
 
 ## Wastewater V27 additions
 

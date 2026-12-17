@@ -1,56 +1,75 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
-import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
-import { hydrateCore, serializeCore } from '../src/save/save.ts';
-import { hydrateCoreV9, serializeCoreV10, serializeCoreV9 } from '../src/save/saveV9.ts';
-import { deriveParkingFacilities, validateTransportation3R } from '../src/simulation/transportation/TransportNetworkStore.ts';
-import { serializeCoreV8 } from '../src/save/saveV8.ts';
-import { CadastralGraph } from '../src/world/cadastre/CadastralGraph.ts';
-import { CadastralMutationSystem } from '../src/world/cadastre/CadastralMutationSystem.ts';
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import {
+  type TerrainCell,
+  TerrainGrid,
+} from "../src/world/terrain/TerrainGrid.ts";
+import { hydrateCore, serializeCore } from "../src/save/save.ts";
+import {
+  hydrateCoreV9,
+  serializeCoreV10,
+  serializeCoreV9,
+  serializeCoreV28,
+} from "../src/save/saveV9.ts";
+import {
+  deriveParkingFacilities,
+  validateTransportation3R,
+} from "../src/simulation/transportation/TransportNetworkStore.ts";
+import { serializeCoreV8 } from "../src/save/saveV8.ts";
+import { CadastralGraph } from "../src/world/cadastre/CadastralGraph.ts";
+import { CadastralMutationSystem } from "../src/world/cadastre/CadastralMutationSystem.ts";
 
 function flatTerrain(width = 8, height = 6): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
     elevation: 0.5,
     water: false,
     buildable: true,
-    biome: 'grass' as const,
+    biome: "grass" as const,
   }));
   return new TerrainGrid(width, height, cells);
 }
 
 function urbanFabricCore(): SimulationCore {
-  const core = new SimulationCore({ terrain: flatTerrain(), seed: 91, startingFunds: 500_000 });
-  assert.equal(core.buildRoad([{ x: 2, y: 3 }], 'local').ok, true);
-  assert.equal(core.paintZone([{ x: 2, y: 2 }], 'residential').painted, 1);
-  core.buildings.restore([{
-    id: 'building:lot:2,2',
-    lotId: 'lot:2,2',
-    x: 2,
-    y: 2,
-    zone: 'residential',
-    definitionId: 'residential_cottage',
-    status: 'occupied',
-    constructionStartedTick: 0,
-    completionTick: 0,
-  }]);
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 91,
+    startingFunds: 500_000,
+  });
+  assert.equal(core.buildRoad([{ x: 2, y: 3 }], "local").ok, true);
+  assert.equal(core.paintZone([{ x: 2, y: 2 }], "residential").painted, 1);
+  core.buildings.restore([
+    {
+      id: "building:lot:2,2",
+      lotId: "lot:2,2",
+      x: 2,
+      y: 2,
+      zone: "residential",
+      definitionId: "residential_cottage",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    },
+  ]);
   core.rebuildCadastreFromLegacyState();
 
   const parcel = core.cadastre.listParcels()[0];
   assert.ok(parcel);
-  core.zoning.assignParcel(parcel.id, 'R5');
+  core.zoning.assignParcel(parcel.id, "R5");
   core.propertyMarket.restore({
-    holdings: [{ parcelId: parcel.id, ownerId: 'owner:a', reservationValue: 100_000 }],
+    holdings: [
+      { parcelId: parcel.id, ownerId: "owner:a", reservationValue: 100_000 },
+    ],
     transactions: [],
     nextTransactionId: 1,
   });
   core.propertyMarket.transact({
     tick: 3,
     parcelIds: [parcel.id],
-    buyerId: 'owner:b',
-    sellerId: 'owner:a',
-    purpose: 'sale',
+    buyerId: "owner:b",
+    sellerId: "owner:a",
+    purpose: "sale",
     price: 120_000,
     landValue: 80_000,
     improvementValue: 40_000,
@@ -59,20 +78,44 @@ function urbanFabricCore(): SimulationCore {
 }
 
 function runtimeMutationSaveCore(): SimulationCore {
-  const core = new SimulationCore({ terrain: flatTerrain(), seed: 93, startingFunds: 500_000 });
-  assert.equal(core.buildRoad([{ x: 2, y: 3 }, { x: 3, y: 3 }], 'local').ok, true);
-  assert.equal(core.paintZone([{ x: 2, y: 2 }, { x: 3, y: 2 }], 'residential').painted, 2);
-  core.buildings.restore([{
-    id: 'building:lot:2,2',
-    lotId: 'lot:2,2',
-    x: 2,
-    y: 2,
-    zone: 'residential',
-    definitionId: 'residential_cottage',
-    status: 'occupied',
-    constructionStartedTick: 0,
-    completionTick: 0,
-  }]);
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 93,
+    startingFunds: 500_000,
+  });
+  assert.equal(
+    core.buildRoad(
+      [
+        { x: 2, y: 3 },
+        { x: 3, y: 3 },
+      ],
+      "local",
+    ).ok,
+    true,
+  );
+  assert.equal(
+    core.paintZone(
+      [
+        { x: 2, y: 2 },
+        { x: 3, y: 2 },
+      ],
+      "residential",
+    ).painted,
+    2,
+  );
+  core.buildings.restore([
+    {
+      id: "building:lot:2,2",
+      lotId: "lot:2,2",
+      x: 2,
+      y: 2,
+      zone: "residential",
+      definitionId: "residential_cottage",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    },
+  ]);
   core.rebuildCadastreFromLegacyState();
 
   const building = core.buildings.listV2()[0];
@@ -81,20 +124,26 @@ function runtimeMutationSaveCore(): SimulationCore {
   assert.ok(parcelId);
   const parcel = core.cadastre.getParcel(parcelId);
   assert.ok(parcel);
-  assert.equal(parcel.areaM2, 800, 'fixture must create one two-cell parcel large enough for a legal split');
+  assert.equal(
+    parcel.areaM2,
+    800,
+    "fixture must create one two-cell parcel large enough for a legal split",
+  );
 
-  core.zoning.assignParcel(parcel.id, 'R5');
+  core.zoning.assignParcel(parcel.id, "R5");
   core.propertyMarket.restore({
-    holdings: [{ parcelId: parcel.id, ownerId: 'owner:a', reservationValue: 100_000 }],
+    holdings: [
+      { parcelId: parcel.id, ownerId: "owner:a", reservationValue: 100_000 },
+    ],
     transactions: [],
     nextTransactionId: 1,
   });
   core.propertyMarket.transact({
     tick: 3,
     parcelIds: [parcel.id],
-    buyerId: 'owner:b',
-    sellerId: 'owner:a',
-    purpose: 'sale',
+    buyerId: "owner:b",
+    sellerId: "owner:a",
+    purpose: "sale",
     price: 120_000,
     landValue: 80_000,
     improvementValue: 40_000,
@@ -102,37 +151,53 @@ function runtimeMutationSaveCore(): SimulationCore {
   return core;
 }
 
-test('Save V9 round-trip preserves Urban Fabric authority exactly', () => {
+test("Save V9 round-trip preserves Urban Fabric authority exactly", () => {
   const core = urbanFabricCore();
   const save = serializeCoreV9(core);
 
   assert.equal(save.saveVersion, 9);
-  assert.equal(save.gameVersion, '0.9.0-urban-fabric');
+  assert.equal(save.gameVersion, "0.9.0-urban-fabric");
   assert.deepEqual(save.urbanFabric, core.cadastre.snapshot());
-  assert.deepEqual(save.zoningV2.parcelAssignments, core.zoning.listParcelAssignments());
+  assert.deepEqual(
+    save.zoningV2.parcelAssignments,
+    core.zoning.listParcelAssignments(),
+  );
   assert.deepEqual(save.buildingsV2, core.buildings.listV2());
   assert.deepEqual(save.propertyMarket, core.propertyMarket.snapshot());
 
   const restored = hydrateCoreV9(structuredClone(save));
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
-  assert.deepEqual(restored.zoning.listParcelAssignments(), core.zoning.listParcelAssignments());
+  assert.deepEqual(
+    restored.zoning.listParcelAssignments(),
+    core.zoning.listParcelAssignments(),
+  );
   assert.deepEqual(restored.buildings.listV2(), core.buildings.listV2());
-  assert.deepEqual(restored.propertyMarket.snapshot(), core.propertyMarket.snapshot());
+  assert.deepEqual(
+    restored.propertyMarket.snapshot(),
+    core.propertyMarket.snapshot(),
+  );
 });
 
-test('Save V9 preserves historical property transactions across runtime parcel retirement', () => {
+test("Save V9 preserves historical property transactions across runtime parcel retirement", () => {
   const core = runtimeMutationSaveCore();
   const buildingBefore = core.buildings.listV2()[0];
   assert.ok(buildingBefore);
   const sourceParcelId = buildingBefore.parcelIds[0];
   assert.ok(sourceParcelId);
-  const transactionBefore = structuredClone(core.propertyMarket.listTransactions()[0]);
+  const transactionBefore = structuredClone(
+    core.propertyMarket.listTransactions()[0],
+  );
   assert.ok(transactionBefore);
 
   const parcelPolygon = core.cadastre.parcelPolygon(sourceParcelId);
-  const buildingMaxX = Math.max(...buildingBefore.footprint.map((point) => point.x));
+  const buildingMaxX = Math.max(
+    ...buildingBefore.footprint.map((point) => point.x),
+  );
   const parcelMaxX = Math.max(...parcelPolygon.map((point) => point.x));
-  assert.ok(parcelMaxX - buildingMaxX > 0.2, 'fixture must leave a safe split corridor beside the building');
+  assert.ok(
+    parcelMaxX - buildingMaxX > 0.2,
+    "fixture must leave a safe split corridor beside the building",
+  );
   const safeX = buildingMaxX + (parcelMaxX - buildingMaxX) / 2;
   const ys = parcelPolygon.map((point) => point.y);
 
@@ -140,11 +205,13 @@ test('Save V9 preserves historical property transactions across runtime parcel r
     { x: safeX, y: Math.min(...ys) },
     { x: safeX, y: Math.max(...ys) },
   ]);
-  assert.equal(mutation.committed, true, mutation.rejectionReasons.join('; '));
+  assert.equal(mutation.committed, true, mutation.rejectionReasons.join("; "));
   assert.equal(core.cadastre.getParcel(sourceParcelId), undefined);
   assert.ok(
-    core.cadastre.listLineage().some((event) => event.sourceParcelIds.includes(sourceParcelId)),
-    'retired source parcel must remain represented in cadastral lineage',
+    core.cadastre
+      .listLineage()
+      .some((event) => event.sourceParcelIds.includes(sourceParcelId)),
+    "retired source parcel must remain represented in cadastral lineage",
   );
 
   const save = serializeCoreV9(core);
@@ -152,11 +219,20 @@ test('Save V9 preserves historical property transactions across runtime parcel r
   assert.deepEqual(save.propertyMarket.transactions[0], transactionBefore);
 
   const restored = hydrateCoreV9(structuredClone(save));
-  assert.deepEqual(restored.propertyMarket.listTransactions()[0], transactionBefore);
+  assert.deepEqual(
+    restored.propertyMarket.listTransactions()[0],
+    transactionBefore,
+  );
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
   assert.deepEqual(restored.buildings.listV2(), core.buildings.listV2());
-  assert.deepEqual(restored.zoning.listParcelAssignments(), core.zoning.listParcelAssignments());
-  assert.deepEqual(restored.propertyMarket.snapshot(), core.propertyMarket.snapshot());
+  assert.deepEqual(
+    restored.zoning.listParcelAssignments(),
+    core.zoning.listParcelAssignments(),
+  );
+  assert.deepEqual(
+    restored.propertyMarket.snapshot(),
+    core.propertyMarket.snapshot(),
+  );
   assert.deepEqual(restored.lots.list(), core.lots.list());
 
   restored.step(10);
@@ -164,14 +240,18 @@ test('Save V9 preserves historical property transactions across runtime parcel r
     assert.ok(restored.cadastre.getParcel(assignment.parcelId));
   }
   for (const building of restored.buildings.listV2()) {
-    assert.ok(building.parcelIds.every((parcelId) => restored.cadastre.getParcel(parcelId)));
+    assert.ok(
+      building.parcelIds.every((parcelId) =>
+        restored.cadastre.getParcel(parcelId),
+      ),
+    );
   }
   for (const holding of restored.propertyMarket.snapshot().holdings) {
     assert.ok(restored.cadastre.getParcel(holding.parcelId));
   }
 });
 
-test('Save V9 continuation preserves canonical building lifecycle state after hydration', () => {
+test("Save V9 continuation preserves canonical building lifecycle state after hydration", () => {
   const core = urbanFabricCore();
   const building = core.buildings.listV2()[0];
   assert.ok(building);
@@ -198,11 +278,18 @@ test('Save V9 continuation preserves canonical building lifecycle state after hy
   assert.deepEqual(restored.buildings.listV2()[0]?.lifecycle, lifecycle);
 });
 
-test('Save V9 hydration rebuilds legacy lots from persisted cadastral topology', () => {
-  const core = new SimulationCore({ terrain: flatTerrain(), seed: 92, startingFunds: 500_000 });
-  assert.equal(core.buildRoad([{ x: 2, y: 3 }], 'local').ok, true);
-  assert.equal(core.paintZone([{ x: 2, y: 2 }], 'residential').painted, 1);
-  assert.deepEqual(core.lots.list().map((lot) => lot.id), ['lot:2,2']);
+test("Save V9 hydration rebuilds legacy lots from persisted cadastral topology", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 92,
+    startingFunds: 500_000,
+  });
+  assert.equal(core.buildRoad([{ x: 2, y: 3 }], "local").ok, true);
+  assert.equal(core.paintZone([{ x: 2, y: 2 }], "residential").painted, 1);
+  assert.deepEqual(
+    core.lots.list().map((lot) => lot.id),
+    ["lot:2,2"],
+  );
 
   const save = serializeCoreV9(core);
   const graph = new CadastralGraph(save.urbanFabric);
@@ -222,23 +309,29 @@ test('Save V9 hydration rebuilds legacy lots from persisted cadastral topology',
     x: (parcel.centroid.x - midpoint.x) * 0.5,
     y: (parcel.centroid.y - midpoint.y) * 0.5,
   };
-  const mutation = new CadastralMutationSystem(graph).dedicateRightOfWay(parcel.id, [
-    from,
-    to,
-    { x: to.x + inward.x, y: to.y + inward.y },
-    { x: from.x + inward.x, y: from.y + inward.y },
-  ]);
-  assert.equal(mutation.committed, true, mutation.rejectionReasons.join('; '));
+  const mutation = new CadastralMutationSystem(graph).dedicateRightOfWay(
+    parcel.id,
+    [
+      from,
+      to,
+      { x: to.x + inward.x, y: to.y + inward.y },
+      { x: from.x + inward.x, y: from.y + inward.y },
+    ],
+  );
+  assert.equal(mutation.committed, true, mutation.rejectionReasons.join("; "));
   const residual = graph.getParcel(mutation.resultingParcelIds[0]!);
   assert.ok(residual);
   assert.equal(residual.frontageEdgeIds.length, 0);
 
-  const restored = hydrateCoreV9({ ...structuredClone(save), urbanFabric: graph.snapshot() });
+  const restored = hydrateCoreV9({
+    ...structuredClone(save),
+    urbanFabric: graph.snapshot(),
+  });
   assert.deepEqual(restored.cadastre.snapshot(), graph.snapshot());
   assert.deepEqual(restored.lots.list(), []);
 });
 
-test('Save V8 migrates deterministically into Save V9 Urban Fabric state', () => {
+test("Save V8 migrates deterministically into Save V9 Urban Fabric state", () => {
   const source = urbanFabricCore();
   const v8 = serializeCoreV8(source);
   assert.equal(v8.saveVersion, 8);
@@ -256,18 +349,23 @@ test('Save V8 migrates deterministically into Save V9 Urban Fabric state', () =>
   assert.equal(serializeCoreV9(first).saveVersion, 9);
 });
 
-test('default save API advances to V13 while explicit V8 remains available', () => {
+test("default save API advances to V13 while explicit V8 remains available", () => {
   const core = urbanFabricCore();
   const current = serializeCore(core);
-  assert.equal(current.saveVersion, 28);
-  assert.equal(current.gameVersion, '0.28.0-pavement-maintenance');
+  assert.equal(current.saveVersion, 29);
+  assert.equal(current.gameVersion, "0.29.0-civic-employment");
   const restored = hydrateCore(structuredClone(current));
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
-  assert.deepEqual(restored.propertyMarket.snapshot(), core.propertyMarket.snapshot());
+  assert.deepEqual(
+    restored.propertyMarket.snapshot(),
+    core.propertyMarket.snapshot(),
+  );
   assert.equal(serializeCoreV8(core).saveVersion, 8);
 
-  const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: unknown };
-  assert.equal(packageJson.version, '0.28.0-pavement-maintenance');
+  const packageJson = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as { version?: unknown };
+  assert.equal(packageJson.version, "0.29.0-civic-employment");
 });
 
 // Folded from save-v10-transportation.test.ts: block-scoped so its helpers stay local.
@@ -333,8 +431,8 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("default save carries V10 Transportation 3R authority and round-trips it exactly", () => {
     const core = transportationCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 28);
-    assert.equal(save.gameVersion, "0.28.0-pavement-maintenance");
+    assert.equal(save.saveVersion, 29);
+    assert.equal(save.gameVersion, "0.29.0-civic-employment");
     assert.equal(save.transportation3R.incidents.incidents.length, 1);
     assert.equal(save.transportation3R.parking.facilities.length, 1);
     assert.ok(save.transportation3R.dynamicRouting.costEpoch > 0);
@@ -369,17 +467,36 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.ok(
       restored.transportation3R.networkSnapshot().carriageways.length > 0,
     );
-    assert.equal(serializeCore(restored).saveVersion, 28);
+    assert.equal(serializeCore(restored).saveVersion, 29);
   });
   test("player street controls (signals, parking meter rate) persist through V10 and reprice parking", () => {
-    const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
-    core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector");
-    core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), "collector");
+    const core = new SimulationCore({
+      terrain: flat(14, 12),
+      startingFunds: 2_000_000,
+      seed: 5,
+    });
+    core.buildRoad(
+      Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })),
+      "collector",
+    );
+    core.buildRoad(
+      Array.from({ length: 12 }, (_, y) => ({ x: 7, y })),
+      "collector",
+    );
     assert.equal(core.intersectionControlAt(7, 6), "stop");
     assert.deepEqual(core.setIntersectionControl(7, 6, "signal"), { ok: true });
 
     core.transportation3R.parking.syncManaged("inv:", [
-      { id: "inv:curb:b", destinationId: "b", capacity: 4, occupied: 0, legal: true, pricePerTrip: 3, baseSearchTicks: 6, curbRegulation: "metered" },
+      {
+        id: "inv:curb:b",
+        destinationId: "b",
+        capacity: 4,
+        occupied: 0,
+        legal: true,
+        pricePerTrip: 3,
+        baseSearchTicks: 6,
+        curbRegulation: "metered",
+      },
     ]);
     assert.throws(() => core.setParkingMeterRate(9), /between/);
     core.setParkingMeterRate(2);
@@ -392,11 +509,33 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.equal(restored.transportation3R.parking.meterRateMultiplier, 2);
     assert.deepEqual(serializeCore(restored), save);
 
-    const standard = deriveParkingFacilities({ id: "d", zone: "commercial", intensity: "high", residentCapacity: 0, jobCapacity: 30, curbFrontageCells: 1 });
-    const doubled = deriveParkingFacilities({ id: "d", zone: "commercial", intensity: "high", residentCapacity: 0, jobCapacity: 30, curbFrontageCells: 1 }, 2);
-    for (let i = 0; i < standard.length; i++) assert.equal(doubled[i]!.pricePerTrip, standard[i]!.pricePerTrip * 2);
+    const standard = deriveParkingFacilities({
+      id: "d",
+      zone: "commercial",
+      intensity: "high",
+      residentCapacity: 0,
+      jobCapacity: 30,
+      curbFrontageCells: 1,
+    });
+    const doubled = deriveParkingFacilities(
+      {
+        id: "d",
+        zone: "commercial",
+        intensity: "high",
+        residentCapacity: 0,
+        jobCapacity: 30,
+        curbFrontageCells: 1,
+      },
+      2,
+    );
+    for (let i = 0; i < standard.length; i++)
+      assert.equal(doubled[i]!.pricePerTrip, standard[i]!.pricePerTrip * 2);
     core.setParkingMeterRate(1);
-    assert.equal(serializeCore(core).transportation3R.parking.meterRateMultiplier, undefined, "default rate stays out of the save");
+    assert.equal(
+      serializeCore(core).transportation3R.parking.meterRateMultiplier,
+      undefined,
+      "default rate stays out of the save",
+    );
   });
 
   const CUSTOM_TIMING = {
@@ -409,22 +548,34 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   };
 
   function signalCrossCore(): SimulationCore {
-    const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
-    core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector");
-    core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), "collector");
+    const core = new SimulationCore({
+      terrain: flat(14, 12),
+      startingFunds: 2_000_000,
+      seed: 5,
+    });
+    core.buildRoad(
+      Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })),
+      "collector",
+    );
+    core.buildRoad(
+      Array.from({ length: 12 }, (_, y) => ({ x: 7, y })),
+      "collector",
+    );
     assert.deepEqual(core.setIntersectionControl(7, 6, "signal"), { ok: true });
     return core;
   }
 
   test("custom signal timing persists through Save V24 and continues identically", () => {
     const core = signalCrossCore();
-    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), { ok: true });
+    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), {
+      ok: true,
+    });
     const junctionId = core.transportation3R.junctionIdForLegacyNode("n:7,6");
     assert.ok(junctionId);
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 28);
-    assert.equal(save.gameVersion, "0.28.0-pavement-maintenance");
+    assert.equal(save.saveVersion, 29);
+    assert.equal(save.gameVersion, "0.29.0-civic-employment");
     assert.deepEqual(save.transportation3R.intersections.signalTimings, [
       { junctionId, timing: CUSTOM_TIMING },
     ]);
@@ -446,20 +597,32 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   });
 
   function curbRoadCore(): SimulationCore {
-    const core = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
-    core.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "collector");
-    core.buildRoad(Array.from({ length: 12 }, (_, y) => ({ x: 7, y })), "collector");
+    const core = new SimulationCore({
+      terrain: flat(14, 12),
+      startingFunds: 2_000_000,
+      seed: 5,
+    });
+    core.buildRoad(
+      Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })),
+      "collector",
+    );
+    core.buildRoad(
+      Array.from({ length: 12 }, (_, y) => ({ x: 7, y })),
+      "collector",
+    );
     return core;
   }
 
   test("custom curb regulation overrides persist through Save V25 and continue identically", () => {
     const core = curbRoadCore();
-    assert.deepEqual(core.setCurbRegulationAt(9, 6, "no-parking"), { ok: true });
+    assert.deepEqual(core.setCurbRegulationAt(9, 6, "no-parking"), {
+      ok: true,
+    });
     assert.deepEqual(core.setCurbRegulationAt(3, 6, "metered"), { ok: true });
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 28);
-    assert.equal(save.gameVersion, "0.28.0-pavement-maintenance");
+    assert.equal(save.saveVersion, 29);
+    assert.equal(save.gameVersion, "0.29.0-civic-employment");
     assert.deepEqual(save.transportation3R.parking.curbRegulationOverrides, [
       { segmentId: "3,6", regulation: "metered" },
       { segmentId: "9,6", regulation: "no-parking" },
@@ -478,8 +641,14 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("default curb regulation stays out of the V25 save", () => {
     const core = curbRoadCore();
     const save = serializeCore(core);
-    assert.equal(save.transportation3R.parking.curbRegulationOverrides, undefined);
-    assert.equal("curbRegulationOverrides" in save.transportation3R.parking, false);
+    assert.equal(
+      save.transportation3R.parking.curbRegulationOverrides,
+      undefined,
+    );
+    assert.equal(
+      "curbRegulationOverrides" in save.transportation3R.parking,
+      false,
+    );
   });
 
   test("a V24 save migrates to derived curb regulation and continues byte-identically", () => {
@@ -491,9 +660,12 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       gameVersion: "0.24.0-signal-timing",
     };
     const migrated = hydrateCore(v24);
-    assert.equal(serializeCore(migrated).saveVersion, 28);
+    assert.equal(serializeCore(migrated).saveVersion, 29);
     assert.equal(migrated.curbRegulationOverrideAt(3, 6), null);
-    assert.equal(serializeCore(migrated).transportation3R.parking.curbRegulationOverrides, undefined);
+    assert.equal(
+      serializeCore(migrated).transportation3R.parking.curbRegulationOverrides,
+      undefined,
+    );
 
     core.step(400);
     migrated.step(400);
@@ -504,8 +676,14 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     const custom = curbRoadCore();
     assert.deepEqual(custom.setCurbRegulationAt(3, 6, "metered"), { ok: true });
     const stripped = structuredClone(serializeCore(custom));
-    delete (stripped.transportation3R.parking as { curbRegulationOverrides?: unknown }).curbRegulationOverrides;
-    const v24 = { ...stripped, saveVersion: 24, gameVersion: "0.24.0-signal-timing" };
+    delete (
+      stripped.transportation3R.parking as { curbRegulationOverrides?: unknown }
+    ).curbRegulationOverrides;
+    const v24 = {
+      ...stripped,
+      saveVersion: 24,
+      gameVersion: "0.24.0-signal-timing",
+    };
     const migrated = hydrateCore(v24);
 
     const uninterrupted = curbRoadCore();
@@ -527,36 +705,84 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.ok(labelled.transportation3R.parking.curbRegulationOverrides);
     const migrated = hydrateCore(labelled);
     assert.equal(migrated.curbRegulationOverrideAt(3, 6), null);
-    assert.equal(serializeCore(migrated).transportation3R.parking.curbRegulationOverrides, undefined);
+    assert.equal(
+      serializeCore(migrated).transportation3R.parking.curbRegulationOverrides,
+      undefined,
+    );
 
     const forged = structuredClone(labelled);
-    const entries = forged.transportation3R.parking.curbRegulationOverrides as unknown as Array<{ regulation: unknown }>;
+    const entries = forged.transportation3R.parking
+      .curbRegulationOverrides as unknown as Array<{ regulation: unknown }>;
     entries[0]!.regulation = "sometimes";
     const migratedForged = hydrateCore(forged);
     assert.equal(migratedForged.curbRegulationOverrideAt(3, 6), null);
   });
 
   function waterDeficitCore(): SimulationCore {
-    const core = new SimulationCore({ terrain: flat(48, 12), startingFunds: 500_000, seed: 23 });
-    assert.equal(core.buildRoad(Array.from({ length: 44 }, (_, i) => ({ x: i + 2, y: 6 })), "local").ok, true);
-    assert.equal(core.paintZone(Array.from({ length: 40 }, (_, i) => ({ x: 3 + i, y: 5 })), "residential").painted, 40);
+    const core = new SimulationCore({
+      terrain: flat(48, 12),
+      startingFunds: 500_000,
+      seed: 23,
+    });
+    assert.equal(
+      core.buildRoad(
+        Array.from({ length: 44 }, (_, i) => ({ x: i + 2, y: 6 })),
+        "local",
+      ).ok,
+      true,
+    );
+    assert.equal(
+      core.paintZone(
+        Array.from({ length: 40 }, (_, i) => ({ x: 3 + i, y: 5 })),
+        "residential",
+      ).painted,
+      40,
+    );
     assert.equal(core.placeUtility("water", 10, 7).ok, true);
     assert.equal(core.placeUtility("power", 20, 7).ok, true);
     const lots = core.lots.list().filter((lot) => lot.zone === "residential");
     assert.equal(lots.length, 40);
-    core.buildings.restore(lots.map((lot) => ({
-      id: `building:${lot.id}`, lotId: lot.id, x: lot.x, y: lot.y, zone: "residential" as const,
-      definitionId: "residential_cottage", status: "occupied" as const,
-      constructionStartedTick: 0, completionTick: 0,
-    })));
+    core.buildings.restore(
+      lots.map((lot) => ({
+        id: `building:${lot.id}`,
+        lotId: lot.id,
+        x: lot.x,
+        y: lot.y,
+        zone: "residential" as const,
+        definitionId: "residential_cottage",
+        status: "occupied" as const,
+        constructionStartedTick: 0,
+        completionTick: 0,
+      })),
+    );
     return core;
   }
 
   function waterSurplusCore(): SimulationCore {
-    const core = new SimulationCore({ terrain: flat(20, 12), startingFunds: 300_000, seed: 73 });
-    core.buildRoad(Array.from({ length: 18 }, (_, i) => ({ x: i + 2, y: 7 })), "collector");
-    core.paintZone([{ x: 3, y: 6 }, { x: 4, y: 6 }, { x: 5, y: 6 }], "residential");
-    core.paintZone([{ x: 10, y: 6 }, { x: 11, y: 6 }], "commercial");
+    const core = new SimulationCore({
+      terrain: flat(20, 12),
+      startingFunds: 300_000,
+      seed: 73,
+    });
+    core.buildRoad(
+      Array.from({ length: 18 }, (_, i) => ({ x: i + 2, y: 7 })),
+      "collector",
+    );
+    core.paintZone(
+      [
+        { x: 3, y: 6 },
+        { x: 4, y: 6 },
+        { x: 5, y: 6 },
+      ],
+      "residential",
+    );
+    core.paintZone(
+      [
+        { x: 10, y: 6 },
+        { x: 11, y: 6 },
+      ],
+      "commercial",
+    );
     assert.equal(core.placeUtility("power", 4, 8).ok, true);
     assert.equal(core.placeUtility("water", 9, 8).ok, true);
     core.step(500);
@@ -566,17 +792,27 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("water storage persists through Save V26 and continues identically", () => {
     const core = waterDeficitCore();
     core.step(11);
-    const facilityId = core.utilities.listFacilities().find((f) => f.type === "water")!.id;
+    const facilityId = core.utilities
+      .listFacilities()
+      .find((f) => f.type === "water")!.id;
     const drained = core.waterSupply.snapshot().facilities[0]!.storageUnits;
-    assert.ok(drained < 150 && drained > 0, "storage partly drained before save");
+    assert.ok(
+      drained < 150 && drained > 0,
+      "storage partly drained before save",
+    );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 28);
-    assert.equal(save.gameVersion, "0.28.0-pavement-maintenance");
-    assert.deepEqual(save.waterSupply.facilities, [{ facilityId, storageUnits: drained }]);
+    assert.equal(save.saveVersion, 29);
+    assert.equal(save.gameVersion, "0.29.0-civic-employment");
+    assert.deepEqual(save.waterSupply.facilities, [
+      { facilityId, storageUnits: drained },
+    ]);
 
     const restored = hydrateCore(structuredClone(save));
-    assert.deepEqual(restored.waterSupply.snapshot(), core.waterSupply.snapshot());
+    assert.deepEqual(
+      restored.waterSupply.snapshot(),
+      core.waterSupply.snapshot(),
+    );
     assert.deepEqual(serializeCore(restored), save);
 
     core.step(400);
@@ -595,14 +831,21 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("a V25 save migrates to full water storage and continues byte-identically on a surplus city", () => {
     const core = waterSurplusCore();
     const save = serializeCore(core);
-    assert.equal(core.waterSupply.snapshot().facilities[0]!.storageUnits, 150, "surplus fixture keeps storage full");
+    assert.equal(
+      core.waterSupply.snapshot().facilities[0]!.storageUnits,
+      150,
+      "surplus fixture keeps storage full",
+    );
     const v25 = structuredClone(save) as unknown as Record<string, unknown>;
     delete v25["waterSupply"];
     v25["saveVersion"] = 25;
     v25["gameVersion"] = "0.25.0-curb-regulation";
     const migrated = hydrateCore(v25);
-    assert.equal(serializeCore(migrated).saveVersion, 28);
-    assert.equal(migrated.waterSupply.snapshot().facilities[0]!.storageUnits, 150);
+    assert.equal(serializeCore(migrated).saveVersion, 29);
+    assert.equal(
+      migrated.waterSupply.snapshot().facilities[0]!.storageUnits,
+      150,
+    );
 
     core.step(400);
     migrated.step(400);
@@ -616,15 +859,29 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       saveVersion: 25,
       gameVersion: "0.25.0-curb-regulation",
     };
-    type MutableWaterSupply = { facilities: Array<{ facilityId: string; storageUnits: number }> };
-    (labelled.waterSupply as unknown as MutableWaterSupply).facilities[0]!.storageUnits = 3;
+    type MutableWaterSupply = {
+      facilities: Array<{ facilityId: string; storageUnits: number }>;
+    };
+    (
+      labelled.waterSupply as unknown as MutableWaterSupply
+    ).facilities[0]!.storageUnits = 3;
     const migrated = hydrateCore(labelled);
-    assert.equal(migrated.waterSupply.snapshot().facilities[0]!.storageUnits, 150, "forged field stripped, storage starts full");
+    assert.equal(
+      migrated.waterSupply.snapshot().facilities[0]!.storageUnits,
+      150,
+      "forged field stripped, storage starts full",
+    );
 
     const forged = structuredClone(labelled);
-    (forged.waterSupply as unknown as MutableWaterSupply).facilities[0]!.storageUnits = 1.5;
+    (
+      forged.waterSupply as unknown as MutableWaterSupply
+    ).facilities[0]!.storageUnits = 1.5;
     const migratedForged = hydrateCore(forged);
-    assert.equal(migratedForged.waterSupply.snapshot().facilities[0]!.storageUnits, 150, "fractional forged field stripped, never honoured");
+    assert.equal(
+      migratedForged.waterSupply.snapshot().facilities[0]!.storageUnits,
+      150,
+      "fractional forged field stripped, never honoured",
+    );
   });
 
   test("a V25 surplus save with edge topology migrates tick-identically over a long run", () => {
@@ -634,30 +891,81 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     // and one occupied building fronts no road at all. (No catalogue
     // building has zero waterDemand, so the unconnected building — demand
     // counted citywide, delivered 0 — is the zero-delivery edge here.)
-    const core = new SimulationCore({ terrain: flat(24, 14), startingFunds: 500_000, seed: 31 });
-    assert.equal(core.buildRoad(Array.from({ length: 9 }, (_, i) => ({ x: 2 + i, y: 5 })), "local").ok, true);
-    assert.equal(core.buildRoad(Array.from({ length: 9 }, (_, i) => ({ x: 2 + i, y: 7 })), "local").ok, true);
-    core.paintZone([{ x: 3, y: 4 }, { x: 4, y: 4 }, { x: 5, y: 4 }], "residential");
-    core.paintZone([{ x: 3, y: 8 }, { x: 4, y: 8 }, { x: 5, y: 8 }], "residential");
+    const core = new SimulationCore({
+      terrain: flat(24, 14),
+      startingFunds: 500_000,
+      seed: 31,
+    });
+    assert.equal(
+      core.buildRoad(
+        Array.from({ length: 9 }, (_, i) => ({ x: 2 + i, y: 5 })),
+        "local",
+      ).ok,
+      true,
+    );
+    assert.equal(
+      core.buildRoad(
+        Array.from({ length: 9 }, (_, i) => ({ x: 2 + i, y: 7 })),
+        "local",
+      ).ok,
+      true,
+    );
+    core.paintZone(
+      [
+        { x: 3, y: 4 },
+        { x: 4, y: 4 },
+        { x: 5, y: 4 },
+      ],
+      "residential",
+    );
+    core.paintZone(
+      [
+        { x: 3, y: 8 },
+        { x: 4, y: 8 },
+        { x: 5, y: 8 },
+      ],
+      "residential",
+    );
     assert.equal(core.placeUtility("water", 5, 6).ok, true);
     assert.equal(core.placeUtility("power", 8, 6).ok, true);
     const lots = core.lots.list().filter((lot) => lot.zone === "residential");
     assert.ok(lots.length >= 6);
     core.buildings.restore([
       ...lots.map((lot) => ({
-        id: `building:${lot.id}`, lotId: lot.id, x: lot.x, y: lot.y, zone: "residential" as const,
-        definitionId: "residential_cottage", status: "occupied" as const,
-        constructionStartedTick: 0, completionTick: 0,
+        id: `building:${lot.id}`,
+        lotId: lot.id,
+        x: lot.x,
+        y: lot.y,
+        zone: "residential" as const,
+        definitionId: "residential_cottage",
+        status: "occupied" as const,
+        constructionStartedTick: 0,
+        completionTick: 0,
       })),
       {
-        id: "building:lot:unconnected", lotId: "lot:unconnected", x: 20, y: 1, zone: "residential" as const,
-        definitionId: "residential_cottage", status: "occupied" as const,
-        constructionStartedTick: 0, completionTick: 0,
+        id: "building:lot:unconnected",
+        lotId: "lot:unconnected",
+        x: 20,
+        y: 1,
+        zone: "residential" as const,
+        definitionId: "residential_cottage",
+        status: "occupied" as const,
+        constructionStartedTick: 0,
+        completionTick: 0,
       },
     ]);
     core.step(300);
-    assert.equal(core.waterSupply.snapshot().facilities[0]!.storageUnits, 150, "surplus fixture keeps storage full");
-    assert.ok(core.buildings.occupied().some((building) => building.lotId === "lot:unconnected"), "unconnected building survives stepping");
+    assert.equal(
+      core.waterSupply.snapshot().facilities[0]!.storageUnits,
+      150,
+      "surplus fixture keeps storage full",
+    );
+    assert.ok(
+      core.buildings
+        .occupied()
+        .some((building) => building.lotId === "lot:unconnected"),
+      "unconnected building survives stepping",
+    );
 
     const save = serializeCore(core);
     const v25 = structuredClone(save) as unknown as Record<string, unknown>;
@@ -665,27 +973,47 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     v25["saveVersion"] = 25;
     v25["gameVersion"] = "0.25.0-curb-regulation";
     const migrated = hydrateCore(v25);
-    assert.equal(migrated.waterSupply.snapshot().facilities[0]!.storageUnits, 150);
+    assert.equal(
+      migrated.waterSupply.snapshot().facilities[0]!.storageUnits,
+      150,
+    );
 
     core.step(2000);
     migrated.step(2000);
-    assert.deepEqual(serializeCore(migrated), serializeCore(core), "migrated V25 surplus run is tick-identical to the uninterrupted run");
+    assert.deepEqual(
+      serializeCore(migrated),
+      serializeCore(core),
+      "migrated V25 surplus run is tick-identical to the uninterrupted run",
+    );
   });
 
   test("wastewater pending persists through the current save and continues identically", () => {
     const core = waterDeficitCore();
-    for (let i = 0; i < 30 && (core.wastewater.snapshot().facilities[0]?.pendingUnits ?? 0) === 0; i++) core.step(1);
-    const facilityId = core.utilities.listFacilities().find((f) => f.type === "water")!.id;
+    for (
+      let i = 0;
+      i < 30 &&
+      (core.wastewater.snapshot().facilities[0]?.pendingUnits ?? 0) === 0;
+      i++
+    )
+      core.step(1);
+    const facilityId = core.utilities
+      .listFacilities()
+      .find((f) => f.type === "water")!.id;
     const pending = core.wastewater.snapshot().facilities[0]!.pendingUnits;
     assert.ok(pending > 0, "pending wastewater queued before save");
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 28);
-    assert.equal(save.gameVersion, "0.28.0-pavement-maintenance");
-    assert.deepEqual(save.wastewater.facilities, [{ facilityId, pendingUnits: pending }]);
+    assert.equal(save.saveVersion, 29);
+    assert.equal(save.gameVersion, "0.29.0-civic-employment");
+    assert.deepEqual(save.wastewater.facilities, [
+      { facilityId, pendingUnits: pending },
+    ]);
 
     const restored = hydrateCore(structuredClone(save));
-    assert.deepEqual(restored.wastewater.snapshot(), core.wastewater.snapshot());
+    assert.deepEqual(
+      restored.wastewater.snapshot(),
+      core.wastewater.snapshot(),
+    );
     assert.deepEqual(serializeCore(restored), save);
 
     core.step(400);
@@ -695,26 +1023,56 @@ test('default save API advances to V13 while explicit V8 remains available', () 
 
   test("the first wastewater pass after a current JSON reload settles the same backlog", () => {
     const core = waterDeficitCore();
-    for (let i = 0; i < 30 && (core.wastewater.lastPass()?.pendingUnits ?? 0) === 0; i++) core.step(1);
+    for (
+      let i = 0;
+      i < 30 && (core.wastewater.lastPass()?.pendingUnits ?? 0) === 0;
+      i++
+    )
+      core.step(1);
     const before = core.wastewater.lastPass();
-    assert.ok(before && before.pendingUnits > 0, "fixture saved with real queued wastewater");
+    assert.ok(
+      before && before.pendingUnits > 0,
+      "fixture saved with real queued wastewater",
+    );
 
-    const restored = hydrateCore(JSON.parse(JSON.stringify(serializeCore(core))));
-    assert.deepEqual(restored.wastewater.snapshot(), core.wastewater.snapshot());
-    for (let i = 0; i < 30 && core.wastewater.lastPass()?.tick === before.tick; i++) {
+    const restored = hydrateCore(
+      JSON.parse(JSON.stringify(serializeCore(core))),
+    );
+    assert.deepEqual(
+      restored.wastewater.snapshot(),
+      core.wastewater.snapshot(),
+    );
+    for (
+      let i = 0;
+      i < 30 && core.wastewater.lastPass()?.tick === before.tick;
+      i++
+    ) {
       core.step(1);
       restored.step(1);
     }
 
     const after = core.wastewater.lastPass();
     const water = core.waterSupply.lastPass();
-    assert.ok(after && after.tick > before.tick, "reached the next scheduled wastewater pass");
-    assert.ok(water && water.tick === after.tick, "wastewater used the water pass from the same tick");
-    assert.equal(after.inflowUnits, Object.values(water.perBuilding)
-      .reduce((sum, row) => sum + Math.floor(row.deliveredUnits * 4 / 5), 0));
+    assert.ok(
+      after && after.tick > before.tick,
+      "reached the next scheduled wastewater pass",
+    );
+    assert.ok(
+      water && water.tick === after.tick,
+      "wastewater used the water pass from the same tick",
+    );
+    assert.equal(
+      after.inflowUnits,
+      Object.values(water.perBuilding).reduce(
+        (sum, row) => sum + Math.floor((row.deliveredUnits * 4) / 5),
+        0,
+      ),
+    );
     assert.equal(
       before.pendingUnits + after.inflowUnits,
-      after.dischargedUnits + after.untreatedDischargeUnits + after.pendingUnits,
+      after.dischargedUnits +
+        after.untreatedDischargeUnits +
+        after.pendingUnits,
       "queued and incoming wastewater balance against all discharge and ending backlog",
     );
     assert.deepEqual(restored.wastewater.lastPass(), after);
@@ -732,13 +1090,17 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   test("a V26 save migrates to empty wastewater queues and continues byte-identically on a surplus city", () => {
     const core = waterSurplusCore();
     const save = serializeCore(core);
-    assert.equal(core.wastewater.snapshot().facilities[0]!.pendingUnits, 0, "surplus fixture keeps the queue empty");
+    assert.equal(
+      core.wastewater.snapshot().facilities[0]!.pendingUnits,
+      0,
+      "surplus fixture keeps the queue empty",
+    );
     const v26 = structuredClone(save) as unknown as Record<string, unknown>;
     delete v26["wastewater"];
     v26["saveVersion"] = 26;
     v26["gameVersion"] = "0.26.0-water-supply";
     const migrated = hydrateCore(v26);
-    assert.equal(serializeCore(migrated).saveVersion, 28);
+    assert.equal(serializeCore(migrated).saveVersion, 29);
     assert.equal(migrated.wastewater.snapshot().facilities[0]!.pendingUnits, 0);
 
     core.step(400);
@@ -753,15 +1115,29 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       saveVersion: 26,
       gameVersion: "0.26.0-water-supply",
     };
-    type MutableWastewater = { facilities: Array<{ facilityId: string; pendingUnits: number }> };
-    (labelled.wastewater as unknown as MutableWastewater).facilities[0]!.pendingUnits = 7;
+    type MutableWastewater = {
+      facilities: Array<{ facilityId: string; pendingUnits: number }>;
+    };
+    (
+      labelled.wastewater as unknown as MutableWastewater
+    ).facilities[0]!.pendingUnits = 7;
     const migrated = hydrateCore(labelled);
-    assert.equal(migrated.wastewater.snapshot().facilities[0]!.pendingUnits, 0, "forged field stripped, queue starts empty");
+    assert.equal(
+      migrated.wastewater.snapshot().facilities[0]!.pendingUnits,
+      0,
+      "forged field stripped, queue starts empty",
+    );
 
     const forged = structuredClone(labelled);
-    (forged.wastewater as unknown as MutableWastewater).facilities[0]!.pendingUnits = 1.5;
+    (
+      forged.wastewater as unknown as MutableWastewater
+    ).facilities[0]!.pendingUnits = 1.5;
     const migratedForged = hydrateCore(forged);
-    assert.equal(migratedForged.wastewater.snapshot().facilities[0]!.pendingUnits, 0, "fractional forged field stripped, never honoured");
+    assert.equal(
+      migratedForged.wastewater.snapshot().facilities[0]!.pendingUnits,
+      0,
+      "fractional forged field stripped, never honoured",
+    );
   });
 
   test("a V23 save migrates to default timing and continues byte-identically", () => {
@@ -773,7 +1149,7 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       gameVersion: "0.23.0-crash-responders",
     };
     const migrated = hydrateCore(v23);
-    assert.equal(serializeCore(migrated).saveVersion, 28);
+    assert.equal(serializeCore(migrated).saveVersion, 29);
     assert.deepEqual(migrated.signalTimingAt(7, 6), {
       cycleTicks: 80,
       horizontalThroughTicks: 30,
@@ -790,10 +1166,18 @@ test('default save API advances to V13 while explicit V8 remains available', () 
 
   test("a V23 save stripped of timing continues like an uninterrupted default core", () => {
     const custom = signalCrossCore();
-    assert.deepEqual(custom.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), { ok: true });
+    assert.deepEqual(custom.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), {
+      ok: true,
+    });
     const stripped = structuredClone(serializeCore(custom));
-    delete (stripped.transportation3R.intersections as { signalTimings?: unknown }).signalTimings;
-    const v23 = { ...stripped, saveVersion: 23, gameVersion: "0.23.0-crash-responders" };
+    delete (
+      stripped.transportation3R.intersections as { signalTimings?: unknown }
+    ).signalTimings;
+    const v23 = {
+      ...stripped,
+      saveVersion: 23,
+      gameVersion: "0.23.0-crash-responders",
+    };
     const migrated = hydrateCore(v23);
 
     const uninterrupted = signalCrossCore();
@@ -804,7 +1188,9 @@ test('default save API advances to V13 while explicit V8 remains available', () 
 
   test("a V23-labelled save carrying signalTimings ignores the field (pre-V24 semantics)", () => {
     const custom = signalCrossCore();
-    assert.deepEqual(custom.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), { ok: true });
+    assert.deepEqual(custom.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), {
+      ok: true,
+    });
     // Keep the timing field but relabel the envelope V23: pre-V24 semantics
     // have no such field, so it is stripped on migration (the V23 roadway
     // target precedent), never honoured and never rejected.
@@ -823,10 +1209,14 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       verticalLeftTicks: 10,
       phaseOffsetTicks: 0,
     });
-    assert.equal(serializeCore(migrated).transportation3R.intersections.signalTimings, undefined);
+    assert.equal(
+      serializeCore(migrated).transportation3R.intersections.signalTimings,
+      undefined,
+    );
 
     const forged = structuredClone(labelled);
-    const entries = forged.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
+    const entries = forged.transportation3R.intersections
+      .signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
     entries[0]!.timing["cycleTicks"] = 40.5;
     const migratedForged = hydrateCore(forged);
     assert.deepEqual(migratedForged.signalTimingAt(7, 6), {
@@ -840,24 +1230,59 @@ test('default save API advances to V13 while explicit V8 remains available', () 
   });
 
   test("live 3R crashes and parking inventory persist through V10 and continue identically", () => {
-    const core = new SimulationCore({ terrain: flat(40, 24), startingFunds: 2_000_000, seed: 77 });
-    core.buildRoad(Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })), "collector");
-    core.buildRoad(Array.from({ length: 24 }, (_, y) => ({ x: 18, y })), "arterial");
+    const core = new SimulationCore({
+      terrain: flat(40, 24),
+      startingFunds: 2_000_000,
+      seed: 77,
+    });
+    core.buildRoad(
+      Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })),
+      "collector",
+    );
+    core.buildRoad(
+      Array.from({ length: 24 }, (_, y) => ({ x: 18, y })),
+      "arterial",
+    );
     for (let x = 4; x <= 14; x++) core.paintZone([{ x, y: 11 }], "residential");
     for (let x = 20; x <= 27; x++) core.paintZone([{ x, y: 11 }], "commercial");
     for (let x = 28; x <= 36; x++) core.paintZone([{ x, y: 11 }], "industrial");
-    for (const [x, y] of [[6, 13], [10, 13], [14, 13]] as const) core.placeUtility("power", x, y);
-    for (const [x, y] of [[19, 13], [22, 13], [26, 13]] as const) core.placeUtility("water", x, y);
-    for (const [x, y] of [[30, 13], [33, 13], [36, 13]] as const) core.placeUtility("landfill", x, y);
+    for (const [x, y] of [
+      [6, 13],
+      [10, 13],
+      [14, 13],
+    ] as const)
+      core.placeUtility("power", x, y);
+    for (const [x, y] of [
+      [19, 13],
+      [22, 13],
+      [26, 13],
+    ] as const)
+      core.placeUtility("water", x, y);
+    for (const [x, y] of [
+      [30, 13],
+      [33, 13],
+      [36, 13],
+    ] as const)
+      core.placeUtility("landfill", x, y);
     core.step(1150);
 
     const parking = core.transportation3R.parking.snapshot();
-    const managed = parking.facilities.filter((facility) => facility.id.startsWith("inv:"));
+    const managed = parking.facilities.filter((facility) =>
+      facility.id.startsWith("inv:"),
+    );
     assert.ok(managed.length > 0);
     for (const building of core.buildings.occupied())
-      assert.equal(core.transportation3R.parking.hasDestination(building.id), true);
-    const crashes = core.transportation3R.incidents.active().filter((incident) => incident.kind === "crash");
-    assert.ok(crashes.length > 0, "seeded city should have a live crash at tick 1150");
+      assert.equal(
+        core.transportation3R.parking.hasDestination(building.id),
+        true,
+      );
+    const crashes = core.transportation3R.incidents
+      .active()
+      .filter((incident) => incident.kind === "crash");
+    assert.ok(
+      crashes.length > 0,
+      "seeded city should have a live crash at tick 1150",
+    );
 
     const save = serializeCore(core);
     const restored = hydrateCore(structuredClone(save));
@@ -905,60 +1330,153 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       const facility = payload.transportation3R.parking.facilities[0];
       assert.ok(facility);
       (facility as { occupied: unknown }).occupied = occupied;
-      assertCorruptRejected(core, payload, valid, `parking occupied=${occupied}`);
+      assertCorruptRejected(
+        core,
+        payload,
+        valid,
+        `parking occupied=${occupied}`,
+      );
     }
   });
 
   test("Save V24 rejects forged signal timings whole", () => {
     const core = signalCrossCore();
-    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), { ok: true });
+    assert.deepEqual(core.setIntersectionSignalTiming(7, 6, CUSTOM_TIMING), {
+      ok: true,
+    });
     const valid = serializeCore(core);
     assert.ok(valid.transportation3R.intersections.signalTimings);
 
-    const cases: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
-      ["unknown junction", /missing junction/, (payload) => {
-        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<Record<string, unknown>>;
-        entries[0]!["junctionId"] = "j:missing";
-      }],
-      ["duplicate junction", /duplicate/, (payload) => {
-        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<Record<string, unknown>>;
-        entries.push({ ...entries[0]! });
-      }],
-      ["fractional cycleTicks", /safe integer/, (payload) => {
-        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
-        entries[0]!.timing["cycleTicks"] = 40.5;
-      }],
-      ["durations not summing to cycle", /sum/, (payload) => {
-        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
-        entries[0]!.timing["verticalLeftTicks"] = 4;
-      }],
-      ["offset at cycle", /phaseOffsetTicks/, (payload) => {
-        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
-        entries[0]!.timing["phaseOffsetTicks"] = 40;
-      }],
-      ["negative duration", /at least 1/, (payload) => {
-        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<{ timing: Record<string, unknown> }>;
-        entries[0]!.timing["horizontalLeftTicks"] = -1;
-      }],
-      ["signalTimings not an array", /array/, (payload) => {
-        (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = { junctionId: "j:center" };
-      }],
-      ["signalTimings null", /array/, (payload) => {
-        (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = null;
-      }],
-      ["signalTimings a string", /array/, (payload) => {
-        (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = "soon";
-      }],
-      ["timing entry not an object", /object/, (payload) => {
-        (payload.transportation3R.intersections as unknown as Record<string, unknown>)["signalTimings"] = [null];
-      }],
-      ["timing not an object", /must be an object/, (payload) => {
-        const entries = payload.transportation3R.intersections.signalTimings as unknown as Array<Record<string, unknown>>;
-        entries[0]!["timing"] = 42;
-      }],
-      ["wrong current game version", /invalid V28 game version/, (payload) => {
-        (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.28.0-bogus";
-      }],
+    const cases: ReadonlyArray<
+      readonly [string, RegExp, (payload: CurrentSave) => void]
+    > = [
+      [
+        "unknown junction",
+        /missing junction/,
+        (payload) => {
+          const entries = payload.transportation3R.intersections
+            .signalTimings as unknown as Array<Record<string, unknown>>;
+          entries[0]!["junctionId"] = "j:missing";
+        },
+      ],
+      [
+        "duplicate junction",
+        /duplicate/,
+        (payload) => {
+          const entries = payload.transportation3R.intersections
+            .signalTimings as unknown as Array<Record<string, unknown>>;
+          entries.push({ ...entries[0]! });
+        },
+      ],
+      [
+        "fractional cycleTicks",
+        /safe integer/,
+        (payload) => {
+          const entries = payload.transportation3R.intersections
+            .signalTimings as unknown as Array<{
+            timing: Record<string, unknown>;
+          }>;
+          entries[0]!.timing["cycleTicks"] = 40.5;
+        },
+      ],
+      [
+        "durations not summing to cycle",
+        /sum/,
+        (payload) => {
+          const entries = payload.transportation3R.intersections
+            .signalTimings as unknown as Array<{
+            timing: Record<string, unknown>;
+          }>;
+          entries[0]!.timing["verticalLeftTicks"] = 4;
+        },
+      ],
+      [
+        "offset at cycle",
+        /phaseOffsetTicks/,
+        (payload) => {
+          const entries = payload.transportation3R.intersections
+            .signalTimings as unknown as Array<{
+            timing: Record<string, unknown>;
+          }>;
+          entries[0]!.timing["phaseOffsetTicks"] = 40;
+        },
+      ],
+      [
+        "negative duration",
+        /at least 1/,
+        (payload) => {
+          const entries = payload.transportation3R.intersections
+            .signalTimings as unknown as Array<{
+            timing: Record<string, unknown>;
+          }>;
+          entries[0]!.timing["horizontalLeftTicks"] = -1;
+        },
+      ],
+      [
+        "signalTimings not an array",
+        /array/,
+        (payload) => {
+          (
+            payload.transportation3R.intersections as unknown as Record<
+              string,
+              unknown
+            >
+          )["signalTimings"] = { junctionId: "j:center" };
+        },
+      ],
+      [
+        "signalTimings null",
+        /array/,
+        (payload) => {
+          (
+            payload.transportation3R.intersections as unknown as Record<
+              string,
+              unknown
+            >
+          )["signalTimings"] = null;
+        },
+      ],
+      [
+        "signalTimings a string",
+        /array/,
+        (payload) => {
+          (
+            payload.transportation3R.intersections as unknown as Record<
+              string,
+              unknown
+            >
+          )["signalTimings"] = "soon";
+        },
+      ],
+      [
+        "timing entry not an object",
+        /object/,
+        (payload) => {
+          (
+            payload.transportation3R.intersections as unknown as Record<
+              string,
+              unknown
+            >
+          )["signalTimings"] = [null];
+        },
+      ],
+      [
+        "timing not an object",
+        /must be an object/,
+        (payload) => {
+          const entries = payload.transportation3R.intersections
+            .signalTimings as unknown as Array<Record<string, unknown>>;
+          entries[0]!["timing"] = 42;
+        },
+      ],
+      [
+        "wrong current game version",
+        /invalid V29 game version/,
+        (payload) => {
+          (payload as unknown as Record<string, unknown>)["gameVersion"] =
+            "0.28.0-bogus";
+        },
+      ],
     ];
     for (const [label, pattern, mutate] of cases) {
       const payload = jsonClone(valid);
@@ -974,46 +1492,134 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     const valid = serializeCore(core);
     assert.ok(valid.transportation3R.parking.curbRegulationOverrides);
 
-    const cases: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
-      ["unknown segment", /missing segment/, (payload) => {
-        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
-        entries[0]!["segmentId"] = "999,999";
-      }],
-      ["non-road segment", /missing segment/, (payload) => {
-        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
-        entries[0]!["segmentId"] = "3,5";
-      }],
-      ["malformed segmentId", /missing segment/, (payload) => {
-        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
-        entries[0]!["segmentId"] = "3.5,6";
-      }],
-      ["duplicate segment", /duplicate/, (payload) => {
-        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
-        entries.push({ ...entries[0]! });
-      }],
-      ["unknown regulation", /unknown curb regulation/, (payload) => {
-        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
-        entries[0]!["regulation"] = "sometimes";
-      }],
-      ["curbRegulationOverrides not an array", /array/, (payload) => {
-        (payload.transportation3R.parking as unknown as Record<string, unknown>)["curbRegulationOverrides"] = { segmentId: "3,6", regulation: "metered" };
-      }],
-      ["curbRegulationOverrides null", /array/, (payload) => {
-        (payload.transportation3R.parking as unknown as Record<string, unknown>)["curbRegulationOverrides"] = null;
-      }],
-      ["curbRegulationOverrides a string", /array/, (payload) => {
-        (payload.transportation3R.parking as unknown as Record<string, unknown>)["curbRegulationOverrides"] = "metered";
-      }],
-      ["override entry not an object", /object/, (payload) => {
-        (payload.transportation3R.parking as unknown as Record<string, unknown>)["curbRegulationOverrides"] = [null];
-      }],
-      ["empty segmentId", /segmentId/, (payload) => {
-        const entries = payload.transportation3R.parking.curbRegulationOverrides as unknown as Array<Record<string, unknown>>;
-        entries[0]!["segmentId"] = "";
-      }],
-      ["wrong current game version", /invalid V28 game version/, (payload) => {
-        (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.28.0-bogus";
-      }],
+    const cases: ReadonlyArray<
+      readonly [string, RegExp, (payload: CurrentSave) => void]
+    > = [
+      [
+        "unknown segment",
+        /missing segment/,
+        (payload) => {
+          const entries = payload.transportation3R.parking
+            .curbRegulationOverrides as unknown as Array<
+            Record<string, unknown>
+          >;
+          entries[0]!["segmentId"] = "999,999";
+        },
+      ],
+      [
+        "non-road segment",
+        /missing segment/,
+        (payload) => {
+          const entries = payload.transportation3R.parking
+            .curbRegulationOverrides as unknown as Array<
+            Record<string, unknown>
+          >;
+          entries[0]!["segmentId"] = "3,5";
+        },
+      ],
+      [
+        "malformed segmentId",
+        /missing segment/,
+        (payload) => {
+          const entries = payload.transportation3R.parking
+            .curbRegulationOverrides as unknown as Array<
+            Record<string, unknown>
+          >;
+          entries[0]!["segmentId"] = "3.5,6";
+        },
+      ],
+      [
+        "duplicate segment",
+        /duplicate/,
+        (payload) => {
+          const entries = payload.transportation3R.parking
+            .curbRegulationOverrides as unknown as Array<
+            Record<string, unknown>
+          >;
+          entries.push({ ...entries[0]! });
+        },
+      ],
+      [
+        "unknown regulation",
+        /unknown curb regulation/,
+        (payload) => {
+          const entries = payload.transportation3R.parking
+            .curbRegulationOverrides as unknown as Array<
+            Record<string, unknown>
+          >;
+          entries[0]!["regulation"] = "sometimes";
+        },
+      ],
+      [
+        "curbRegulationOverrides not an array",
+        /array/,
+        (payload) => {
+          (
+            payload.transportation3R.parking as unknown as Record<
+              string,
+              unknown
+            >
+          )["curbRegulationOverrides"] = {
+            segmentId: "3,6",
+            regulation: "metered",
+          };
+        },
+      ],
+      [
+        "curbRegulationOverrides null",
+        /array/,
+        (payload) => {
+          (
+            payload.transportation3R.parking as unknown as Record<
+              string,
+              unknown
+            >
+          )["curbRegulationOverrides"] = null;
+        },
+      ],
+      [
+        "curbRegulationOverrides a string",
+        /array/,
+        (payload) => {
+          (
+            payload.transportation3R.parking as unknown as Record<
+              string,
+              unknown
+            >
+          )["curbRegulationOverrides"] = "metered";
+        },
+      ],
+      [
+        "override entry not an object",
+        /object/,
+        (payload) => {
+          (
+            payload.transportation3R.parking as unknown as Record<
+              string,
+              unknown
+            >
+          )["curbRegulationOverrides"] = [null];
+        },
+      ],
+      [
+        "empty segmentId",
+        /segmentId/,
+        (payload) => {
+          const entries = payload.transportation3R.parking
+            .curbRegulationOverrides as unknown as Array<
+            Record<string, unknown>
+          >;
+          entries[0]!["segmentId"] = "";
+        },
+      ],
+      [
+        "wrong current game version",
+        /invalid V29 game version/,
+        (payload) => {
+          (payload as unknown as Record<string, unknown>)["gameVersion"] =
+            "0.28.0-bogus";
+        },
+      ],
     ];
     for (const [label, pattern, mutate] of cases) {
       const payload = jsonClone(valid);
@@ -1024,14 +1630,34 @@ test('default save API advances to V13 while explicit V8 remains available', () 
 
     // An arterial cell carries no curb parking, so a forged override naming
     // one is rejected even though the cell is a known road.
-    const arterialCore = new SimulationCore({ terrain: flat(14, 12), startingFunds: 2_000_000, seed: 5 });
-    arterialCore.buildRoad(Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })), "arterial");
-    const arterialPayload = jsonClone(serializeCore(arterialCore)) as unknown as Record<string, unknown>;
-    (arterialPayload["transportation3R"] as Record<string, unknown>)["parking"] = {
-      ...((arterialPayload["transportation3R"] as Record<string, Record<string, unknown>>)["parking"] as Record<string, unknown>),
+    const arterialCore = new SimulationCore({
+      terrain: flat(14, 12),
+      startingFunds: 2_000_000,
+      seed: 5,
+    });
+    arterialCore.buildRoad(
+      Array.from({ length: 14 }, (_, x) => ({ x, y: 6 })),
+      "arterial",
+    );
+    const arterialPayload = jsonClone(
+      serializeCore(arterialCore),
+    ) as unknown as Record<string, unknown>;
+    (arterialPayload["transportation3R"] as Record<string, unknown>)[
+      "parking"
+    ] = {
+      ...((
+        arterialPayload["transportation3R"] as Record<
+          string,
+          Record<string, unknown>
+        >
+      )["parking"] as Record<string, unknown>),
       curbRegulationOverrides: [{ segmentId: "3,6", regulation: "metered" }],
     };
-    assert.throws(() => hydrateCore(arterialPayload), /arterial/, "arterial segment takes no curb override");
+    assert.throws(
+      () => hydrateCore(arterialPayload),
+      /arterial/,
+      "arterial segment takes no curb override",
+    );
   });
 
   test("current save rejects forged water supply whole", () => {
@@ -1039,44 +1665,117 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     const valid = serializeCore(core);
     assert.equal(valid.waterSupply.facilities.length, 1);
     const waterFacilityId = valid.waterSupply.facilities[0]!.facilityId;
-    const powerFacilityId = core.utilities.listFacilities().find((f) => f.type === "power")!.id;
+    const powerFacilityId = core.utilities
+      .listFacilities()
+      .find((f) => f.type === "power")!.id;
 
-    type MutableWaterSupply = { facilities: Array<{ facilityId: string; storageUnits: number }> };
-    const mutableWater = (payload: CurrentSave): MutableWaterSupply => payload.waterSupply as unknown as MutableWaterSupply;
-    const cases: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
-      ["unknown facility", /unknown water facility/, (payload) => {
-        mutableWater(payload).facilities[0] = { facilityId: "utility:999", storageUnits: 10 };
-      }],
-      ["duplicate facility", /duplicate/, (payload) => {
-        mutableWater(payload).facilities.push({ ...mutableWater(payload).facilities[0]! });
-      }],
-      ["non-water facility", /unknown water facility/, (payload) => {
-        mutableWater(payload).facilities[0] = { facilityId: powerFacilityId, storageUnits: 10 };
-      }],
-      ["missing facility record", /missing record/, (payload) => {
-        mutableWater(payload).facilities = [];
-      }],
-      ["fractional storage", /invalid water storage/, (payload) => {
-        mutableWater(payload).facilities[0] = { facilityId: waterFacilityId, storageUnits: 1.5 };
-      }],
-      ["negative storage", /invalid water storage/, (payload) => {
-        mutableWater(payload).facilities[0] = { facilityId: waterFacilityId, storageUnits: -1 };
-      }],
-      ["storage above capacity", /invalid water storage/, (payload) => {
-        mutableWater(payload).facilities[0] = { facilityId: waterFacilityId, storageUnits: 151 };
-      }],
-      ["facilities not an array", /facilities must be an array/, (payload) => {
-        (payload.waterSupply as unknown as Record<string, unknown>)["facilities"] = { facilityId: waterFacilityId, storageUnits: 10 };
-      }],
-      ["entry not an object", /facility record/, (payload) => {
-        (payload.waterSupply as unknown as Record<string, unknown>)["facilities"] = [42];
-      }],
-      ["waterSupply missing", /waterSupply must be an object/, (payload) => {
-        delete (payload as unknown as Record<string, unknown>)["waterSupply"];
-      }],
-      ["wrong current game version", /invalid V28 game version/, (payload) => {
-        (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.28.0-bogus";
-      }],
+    type MutableWaterSupply = {
+      facilities: Array<{ facilityId: string; storageUnits: number }>;
+    };
+    const mutableWater = (payload: CurrentSave): MutableWaterSupply =>
+      payload.waterSupply as unknown as MutableWaterSupply;
+    const cases: ReadonlyArray<
+      readonly [string, RegExp, (payload: CurrentSave) => void]
+    > = [
+      [
+        "unknown facility",
+        /unknown water facility/,
+        (payload) => {
+          mutableWater(payload).facilities[0] = {
+            facilityId: "utility:999",
+            storageUnits: 10,
+          };
+        },
+      ],
+      [
+        "duplicate facility",
+        /duplicate/,
+        (payload) => {
+          mutableWater(payload).facilities.push({
+            ...mutableWater(payload).facilities[0]!,
+          });
+        },
+      ],
+      [
+        "non-water facility",
+        /unknown water facility/,
+        (payload) => {
+          mutableWater(payload).facilities[0] = {
+            facilityId: powerFacilityId,
+            storageUnits: 10,
+          };
+        },
+      ],
+      [
+        "missing facility record",
+        /missing record/,
+        (payload) => {
+          mutableWater(payload).facilities = [];
+        },
+      ],
+      [
+        "fractional storage",
+        /invalid water storage/,
+        (payload) => {
+          mutableWater(payload).facilities[0] = {
+            facilityId: waterFacilityId,
+            storageUnits: 1.5,
+          };
+        },
+      ],
+      [
+        "negative storage",
+        /invalid water storage/,
+        (payload) => {
+          mutableWater(payload).facilities[0] = {
+            facilityId: waterFacilityId,
+            storageUnits: -1,
+          };
+        },
+      ],
+      [
+        "storage above capacity",
+        /invalid water storage/,
+        (payload) => {
+          mutableWater(payload).facilities[0] = {
+            facilityId: waterFacilityId,
+            storageUnits: 151,
+          };
+        },
+      ],
+      [
+        "facilities not an array",
+        /facilities must be an array/,
+        (payload) => {
+          (payload.waterSupply as unknown as Record<string, unknown>)[
+            "facilities"
+          ] = { facilityId: waterFacilityId, storageUnits: 10 };
+        },
+      ],
+      [
+        "entry not an object",
+        /facility record/,
+        (payload) => {
+          (payload.waterSupply as unknown as Record<string, unknown>)[
+            "facilities"
+          ] = [42];
+        },
+      ],
+      [
+        "waterSupply missing",
+        /waterSupply must be an object/,
+        (payload) => {
+          delete (payload as unknown as Record<string, unknown>)["waterSupply"];
+        },
+      ],
+      [
+        "wrong current game version",
+        /invalid V29 game version/,
+        (payload) => {
+          (payload as unknown as Record<string, unknown>)["gameVersion"] =
+            "0.28.0-bogus";
+        },
+      ],
     ];
     for (const [label, pattern, mutate] of cases) {
       const payload = jsonClone(valid);
@@ -1091,44 +1790,117 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     const valid = serializeCore(core);
     assert.equal(valid.wastewater.facilities.length, 1);
     const waterFacilityId = valid.wastewater.facilities[0]!.facilityId;
-    const powerFacilityId = core.utilities.listFacilities().find((f) => f.type === "power")!.id;
+    const powerFacilityId = core.utilities
+      .listFacilities()
+      .find((f) => f.type === "power")!.id;
 
-    type MutableWastewater = { facilities: Array<{ facilityId: string; pendingUnits: number }> };
-    const mutableWastewater = (payload: CurrentSave): MutableWastewater => payload.wastewater as unknown as MutableWastewater;
-    const cases: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
-      ["unknown facility", /unknown water facility/, (payload) => {
-        mutableWastewater(payload).facilities[0] = { facilityId: "utility:999", pendingUnits: 10 };
-      }],
-      ["duplicate facility", /duplicate/, (payload) => {
-        mutableWastewater(payload).facilities.push({ ...mutableWastewater(payload).facilities[0]! });
-      }],
-      ["non-water facility", /unknown water facility/, (payload) => {
-        mutableWastewater(payload).facilities[0] = { facilityId: powerFacilityId, pendingUnits: 10 };
-      }],
-      ["missing facility record", /missing record/, (payload) => {
-        mutableWastewater(payload).facilities = [];
-      }],
-      ["fractional pending", /invalid wastewater pending/, (payload) => {
-        mutableWastewater(payload).facilities[0] = { facilityId: waterFacilityId, pendingUnits: 1.5 };
-      }],
-      ["negative pending", /invalid wastewater pending/, (payload) => {
-        mutableWastewater(payload).facilities[0] = { facilityId: waterFacilityId, pendingUnits: -1 };
-      }],
-      ["pending above capacity", /invalid wastewater pending/, (payload) => {
-        mutableWastewater(payload).facilities[0] = { facilityId: waterFacilityId, pendingUnits: 151 };
-      }],
-      ["facilities not an array", /facilities must be an array/, (payload) => {
-        (payload.wastewater as unknown as Record<string, unknown>)["facilities"] = { facilityId: waterFacilityId, pendingUnits: 10 };
-      }],
-      ["entry not an object", /facility record/, (payload) => {
-        (payload.wastewater as unknown as Record<string, unknown>)["facilities"] = [42];
-      }],
-      ["wastewater missing", /wastewater must be an object/, (payload) => {
-        delete (payload as unknown as Record<string, unknown>)["wastewater"];
-      }],
-      ["wrong V28 game version", /invalid V28 game version/, (payload) => {
-        (payload as unknown as Record<string, unknown>)["gameVersion"] = "0.28.0-bogus";
-      }],
+    type MutableWastewater = {
+      facilities: Array<{ facilityId: string; pendingUnits: number }>;
+    };
+    const mutableWastewater = (payload: CurrentSave): MutableWastewater =>
+      payload.wastewater as unknown as MutableWastewater;
+    const cases: ReadonlyArray<
+      readonly [string, RegExp, (payload: CurrentSave) => void]
+    > = [
+      [
+        "unknown facility",
+        /unknown water facility/,
+        (payload) => {
+          mutableWastewater(payload).facilities[0] = {
+            facilityId: "utility:999",
+            pendingUnits: 10,
+          };
+        },
+      ],
+      [
+        "duplicate facility",
+        /duplicate/,
+        (payload) => {
+          mutableWastewater(payload).facilities.push({
+            ...mutableWastewater(payload).facilities[0]!,
+          });
+        },
+      ],
+      [
+        "non-water facility",
+        /unknown water facility/,
+        (payload) => {
+          mutableWastewater(payload).facilities[0] = {
+            facilityId: powerFacilityId,
+            pendingUnits: 10,
+          };
+        },
+      ],
+      [
+        "missing facility record",
+        /missing record/,
+        (payload) => {
+          mutableWastewater(payload).facilities = [];
+        },
+      ],
+      [
+        "fractional pending",
+        /invalid wastewater pending/,
+        (payload) => {
+          mutableWastewater(payload).facilities[0] = {
+            facilityId: waterFacilityId,
+            pendingUnits: 1.5,
+          };
+        },
+      ],
+      [
+        "negative pending",
+        /invalid wastewater pending/,
+        (payload) => {
+          mutableWastewater(payload).facilities[0] = {
+            facilityId: waterFacilityId,
+            pendingUnits: -1,
+          };
+        },
+      ],
+      [
+        "pending above capacity",
+        /invalid wastewater pending/,
+        (payload) => {
+          mutableWastewater(payload).facilities[0] = {
+            facilityId: waterFacilityId,
+            pendingUnits: 151,
+          };
+        },
+      ],
+      [
+        "facilities not an array",
+        /facilities must be an array/,
+        (payload) => {
+          (payload.wastewater as unknown as Record<string, unknown>)[
+            "facilities"
+          ] = { facilityId: waterFacilityId, pendingUnits: 10 };
+        },
+      ],
+      [
+        "entry not an object",
+        /facility record/,
+        (payload) => {
+          (payload.wastewater as unknown as Record<string, unknown>)[
+            "facilities"
+          ] = [42];
+        },
+      ],
+      [
+        "wastewater missing",
+        /wastewater must be an object/,
+        (payload) => {
+          delete (payload as unknown as Record<string, unknown>)["wastewater"];
+        },
+      ],
+      [
+        "wrong current game version",
+        /invalid V29 game version/,
+        (payload) => {
+          (payload as unknown as Record<string, unknown>)["gameVersion"] =
+            "0.28.0-bogus";
+        },
+      ],
     ];
     for (const [label, pattern, mutate] of cases) {
       const payload = jsonClone(valid);
@@ -1142,11 +1914,19 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     const core = waterSurplusCore();
     const valid = serializeCore(core);
     const compatible = jsonClone(valid);
-    (compatible.wastewater.facilities[0] as unknown as Record<string, unknown>)["legacyExtra"] = 1;
+    (compatible.wastewater.facilities[0] as unknown as Record<string, unknown>)[
+      "legacyExtra"
+    ] = 1;
 
     const restored = hydrateCore(compatible);
-    assert.deepEqual(restored.wastewater.snapshot(), core.wastewater.snapshot());
-    assert.deepEqual(serializeCore(restored).wastewater, core.wastewater.snapshot());
+    assert.deepEqual(
+      restored.wastewater.snapshot(),
+      core.wastewater.snapshot(),
+    );
+    assert.deepEqual(
+      serializeCore(restored).wastewater,
+      core.wastewater.snapshot(),
+    );
 
     const twoFacilityCore = waterSurplusCore();
     assert.equal(twoFacilityCore.placeUtility("water", 8, 8).ok, true);
@@ -1154,7 +1934,10 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     (reordered.wastewater as unknown as { facilities: unknown[] }).facilities =
       [...reordered.wastewater.facilities].reverse();
     const restoredReordered = hydrateCore(reordered);
-    assert.deepEqual(serializeCore(restoredReordered).wastewater, serializeCore(twoFacilityCore).wastewater);
+    assert.deepEqual(
+      serializeCore(restoredReordered).wastewater,
+      serializeCore(twoFacilityCore).wastewater,
+    );
   });
 
   test("Save V24 rejects forged incident outcomes but loads genuine ones", () => {
@@ -1180,8 +1963,14 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     const forged: ReadonlyArray<readonly [string, unknown]> = [
       ["empty object entry", [{}]],
       ["bogus kind", [{ kind: "bogus", success: false, responseTicks: 1 }]],
-      ["non-boolean success and negative ticks", [{ kind: "police", success: "yes", responseTicks: -50 }]],
-      ["fractional ticks", [{ kind: "police", success: true, responseTicks: 1.5 }]],
+      [
+        "non-boolean success and negative ticks",
+        [{ kind: "police", success: "yes", responseTicks: -50 }],
+      ],
+      [
+        "fractional ticks",
+        [{ kind: "police", success: true, responseTicks: 1.5 }],
+      ],
       ["null entry", [null]],
       ["missing fields", [{ kind: "police" }]],
       ["over the 128 cap", Array.from({ length: 129 }, () => ({ ...outcome }))],
@@ -1189,14 +1978,26 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     ];
     for (const [label, outcomes] of forged) {
       const payload = jsonClone(valid);
-      (payload.services as { incidentOutcomes: unknown }).incidentOutcomes = outcomes;
-      assert.throws(() => hydrateCore(payload), /invalid incident outcome/, label);
+      (payload.services as { incidentOutcomes: unknown }).incidentOutcomes =
+        outcomes;
+      assert.throws(
+        () => hydrateCore(payload),
+        /invalid incident outcome/,
+        label,
+      );
     }
-    assertCorruptRejected(core, (() => {
-      const payload = jsonClone(valid);
-      (payload.services as { incidentOutcomes: unknown }).incidentOutcomes = [{}];
-      return payload;
-    })(), valid, "forged incident outcome leaves no partial state");
+    assertCorruptRejected(
+      core,
+      (() => {
+        const payload = jsonClone(valid);
+        (payload.services as { incidentOutcomes: unknown }).incidentOutcomes = [
+          {},
+        ];
+        return payload;
+      })(),
+      valid,
+      "forged incident outcome leaves no partial state",
+    );
   });
 
   test("Save V21 rejects a parking reservation referencing a nonexistent facility", () => {
@@ -1205,15 +2006,31 @@ test('default save API advances to V13 while explicit V8 remains available', () 
 
     const missingFacility = jsonClone(valid);
     const reservations = missingFacility.transportation3R.parking
-      .reservations as unknown as Array<{ vehicleId: string; facilityId: string }>;
-    reservations.push({ vehicleId: "vehicle:corrupt", facilityId: "parking:missing" });
-    assertCorruptRejected(core, missingFacility, valid, "reservation references missing facility");
+      .reservations as unknown as Array<{
+      vehicleId: string;
+      facilityId: string;
+    }>;
+    reservations.push({
+      vehicleId: "vehicle:corrupt",
+      facilityId: "parking:missing",
+    });
+    assertCorruptRejected(
+      core,
+      missingFacility,
+      valid,
+      "reservation references missing facility",
+    );
 
     const emptyDestination = jsonClone(valid);
     const facility = emptyDestination.transportation3R.parking.facilities[0];
     assert.ok(facility);
     (facility as { destinationId: unknown }).destinationId = "";
-    assertCorruptRejected(core, emptyDestination, valid, "facility with empty destinationId");
+    assertCorruptRejected(
+      core,
+      emptyDestination,
+      valid,
+      "facility with empty destinationId",
+    );
   });
 
   // Maintainer ruling, superseding the original #177 expectation that
@@ -1232,11 +2049,22 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     const assertCleanedUp = (payload: unknown, label: string) => {
       const restored = hydrateCore(payload);
       const snapshot = restored.transportation3R.incidents.snapshot();
-      const incident = snapshot.incidents.find((item) => item.id === "incident:v10");
-      assert.ok(incident, `${label}: cleaned-up incident is kept as ended history`);
-      assert.equal(incident.endTick, snapshot.currentTick, `${label}: incident ends at the snapshot tick`);
+      const incident = snapshot.incidents.find(
+        (item) => item.id === "incident:v10",
+      );
+      assert.ok(
+        incident,
+        `${label}: cleaned-up incident is kept as ended history`,
+      );
       assert.equal(
-        restored.transportation3R.incidents.active().some((item) => item.id === "incident:v10"),
+        incident.endTick,
+        snapshot.currentTick,
+        `${label}: incident ends at the snapshot tick`,
+      );
+      assert.equal(
+        restored.transportation3R.incidents
+          .active()
+          .some((item) => item.id === "incident:v10"),
         false,
         `${label}: incident is no longer active`,
       );
@@ -1255,7 +2083,8 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     };
 
     const missingSegment = jsonClone(valid);
-    const segmentIncident = missingSegment.transportation3R.incidents.incidents[0];
+    const segmentIncident =
+      missingSegment.transportation3R.incidents.incidents[0];
     assert.ok(segmentIncident);
     (segmentIncident as { segmentId: unknown }).segmentId = "s:legacy:missing";
     assertCleanedUp(missingSegment, "incident references missing segment");
@@ -1304,7 +2133,12 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       const control = payload.transportation3R.intersections.controls[0];
       assert.ok(control);
       (control as { controlType: unknown }).controlType = controlType;
-      assertCorruptRejected(core, payload, valid, `signal controlType=${String(controlType)}`);
+      assertCorruptRejected(
+        core,
+        payload,
+        valid,
+        `signal controlType=${String(controlType)}`,
+      );
     }
   });
 
@@ -1313,9 +2147,15 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     const valid = serializeCore(core);
     for (const costEpoch of [1.5, 9007199254740992, "1", null] as const) {
       const payload = jsonClone(valid);
-      (payload.transportation3R.dynamicRouting as { costEpoch: unknown }).costEpoch =
-        costEpoch;
-      assertCorruptRejected(core, payload, valid, `routing costEpoch=${String(costEpoch)}`);
+      (
+        payload.transportation3R.dynamicRouting as { costEpoch: unknown }
+      ).costEpoch = costEpoch;
+      assertCorruptRejected(
+        core,
+        payload,
+        valid,
+        `routing costEpoch=${String(costEpoch)}`,
+      );
     }
   });
 
@@ -1326,63 +2166,102 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     assert.ok(movement);
     const junction = core.transportation3R.networkSnapshot().junctions[0];
     assert.ok(junction);
-    const corruptions: ReadonlyArray<readonly [string, (payload: CurrentSave) => void]> = [
-      ["parking pricePerTrip string", (p) => {
-        const f = p.transportation3R.parking.facilities[0];
-        assert.ok(f);
-        (f as { pricePerTrip: unknown }).pricePerTrip = "3";
-      }],
-      ["parking capacity null", (p) => {
-        const f = p.transportation3R.parking.facilities[0];
-        assert.ok(f);
-        (f as { capacity: unknown }).capacity = null;
-      }],
-      ["incident capacityMultiplier string", (p) => {
-        const i = p.transportation3R.incidents.incidents[0];
-        assert.ok(i);
-        (i as { capacityMultiplier: unknown }).capacityMultiplier = "0.5";
-      }],
-      ["incident traversalPenaltyTicks null", (p) => {
-        const i = p.transportation3R.incidents.incidents[0];
-        assert.ok(i);
-        (i as { traversalPenaltyTicks: unknown }).traversalPenaltyTicks = null;
-      }],
-      ["incident startTick string", (p) => {
-        const i = p.transportation3R.incidents.incidents[0];
-        assert.ok(i);
-        (i as { startTick: unknown }).startTick = "0";
-      }],
-      ["routing travel time null", (p) => {
-        const record = p.transportation3R.dynamicRouting.state
-          .travelTimeTicksByCarriageway as Record<string, unknown>;
-        const key = Object.keys(record)[0];
-        assert.ok(key);
-        record[key] = null;
-      }],
-      ["routing congestion penalty null", (p) => {
-        const record = p.transportation3R.dynamicRouting.state
-          .congestionPenaltyTicksByCarriageway as Record<string, unknown>;
-        const key = Object.keys(record)[0];
-        assert.ok(key);
-        record[key] = null;
-      }],
-      ["routing travel time string", (p) => {
-        const record = p.transportation3R.dynamicRouting.state
-          .travelTimeTicksByCarriageway as Record<string, unknown>;
-        const key = Object.keys(record)[0];
-        assert.ok(key);
-        record[key] = "4";
-      }],
-      ["intersection service credit null", (p) => {
-        const credits = p.transportation3R.intersections
-          .serviceCredits as unknown as Array<{ movementId: string; credit: unknown }>;
-        credits.push({ movementId: movement.id, credit: null });
-      }],
-      ["intersection last stepped tick string", (p) => {
-        const ticks = p.transportation3R.intersections
-          .lastSteppedTicks as unknown as Array<{ junctionId: string; tick: unknown }>;
-        ticks.push({ junctionId: junction.id, tick: "5" });
-      }],
+    const corruptions: ReadonlyArray<
+      readonly [string, (payload: CurrentSave) => void]
+    > = [
+      [
+        "parking pricePerTrip string",
+        (p) => {
+          const f = p.transportation3R.parking.facilities[0];
+          assert.ok(f);
+          (f as { pricePerTrip: unknown }).pricePerTrip = "3";
+        },
+      ],
+      [
+        "parking capacity null",
+        (p) => {
+          const f = p.transportation3R.parking.facilities[0];
+          assert.ok(f);
+          (f as { capacity: unknown }).capacity = null;
+        },
+      ],
+      [
+        "incident capacityMultiplier string",
+        (p) => {
+          const i = p.transportation3R.incidents.incidents[0];
+          assert.ok(i);
+          (i as { capacityMultiplier: unknown }).capacityMultiplier = "0.5";
+        },
+      ],
+      [
+        "incident traversalPenaltyTicks null",
+        (p) => {
+          const i = p.transportation3R.incidents.incidents[0];
+          assert.ok(i);
+          (i as { traversalPenaltyTicks: unknown }).traversalPenaltyTicks =
+            null;
+        },
+      ],
+      [
+        "incident startTick string",
+        (p) => {
+          const i = p.transportation3R.incidents.incidents[0];
+          assert.ok(i);
+          (i as { startTick: unknown }).startTick = "0";
+        },
+      ],
+      [
+        "routing travel time null",
+        (p) => {
+          const record = p.transportation3R.dynamicRouting.state
+            .travelTimeTicksByCarriageway as Record<string, unknown>;
+          const key = Object.keys(record)[0];
+          assert.ok(key);
+          record[key] = null;
+        },
+      ],
+      [
+        "routing congestion penalty null",
+        (p) => {
+          const record = p.transportation3R.dynamicRouting.state
+            .congestionPenaltyTicksByCarriageway as Record<string, unknown>;
+          const key = Object.keys(record)[0];
+          assert.ok(key);
+          record[key] = null;
+        },
+      ],
+      [
+        "routing travel time string",
+        (p) => {
+          const record = p.transportation3R.dynamicRouting.state
+            .travelTimeTicksByCarriageway as Record<string, unknown>;
+          const key = Object.keys(record)[0];
+          assert.ok(key);
+          record[key] = "4";
+        },
+      ],
+      [
+        "intersection service credit null",
+        (p) => {
+          const credits = p.transportation3R.intersections
+            .serviceCredits as unknown as Array<{
+            movementId: string;
+            credit: unknown;
+          }>;
+          credits.push({ movementId: movement.id, credit: null });
+        },
+      ],
+      [
+        "intersection last stepped tick string",
+        (p) => {
+          const ticks = p.transportation3R.intersections
+            .lastSteppedTicks as unknown as Array<{
+            junctionId: string;
+            tick: unknown;
+          }>;
+          ticks.push({ junctionId: junction.id, tick: "5" });
+        },
+      ],
     ];
     for (const [label, corrupt] of corruptions) {
       const payload = jsonClone(valid);
@@ -1400,10 +2279,16 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       valid.transportation3R.dynamicRouting.state.travelTimeTicksByCarriageway,
     )[0];
     assert.ok(carriagewayId);
-    assert.ok(text.includes(`"${carriagewayId}":4`), "travel-time JSON anchor must be present");
+    assert.ok(
+      text.includes(`"${carriagewayId}":4`),
+      "travel-time JSON anchor must be present",
+    );
     const parkingAnchor =
       '"id":"parking:v10","destinationId":"building:destination","capacity":2,"occupied":1,"legal":true,"pricePerTrip":3';
-    assert.ok(text.includes(parkingAnchor), "parking JSON anchor must be present");
+    assert.ok(
+      text.includes(parkingAnchor),
+      "parking JSON anchor must be present",
+    );
     const corruptions: ReadonlyArray<readonly [string, string]> = [
       [
         "parking capacity 1e400",
@@ -1432,8 +2317,16 @@ test('default save API advances to V13 while explicit V8 remains available', () 
       ],
     ];
     for (const [label, corruptText] of corruptions) {
-      assert.ok(corruptText.includes("1e400"), `${label}: JSON anchor must be replaced`);
-      assertCorruptRejected(core, JSON.parse(corruptText) as unknown, valid, label);
+      assert.ok(
+        corruptText.includes("1e400"),
+        `${label}: JSON anchor must be replaced`,
+      );
+      assertCorruptRejected(
+        core,
+        JSON.parse(corruptText) as unknown,
+        valid,
+        label,
+      );
     }
   });
 
@@ -1463,7 +2356,11 @@ test('default save API advances to V13 while explicit V8 remains available', () 
             {
               movementId: movement.id,
               entries: [
-                { vehicleId: "vehicle:forged", travelerWeight: 1, queuedTick: 1 },
+                {
+                  vehicleId: "vehicle:forged",
+                  travelerWeight: 1,
+                  queuedTick: 1,
+                },
               ],
             },
             {
@@ -1603,24 +2500,112 @@ test('default save API advances to V13 while explicit V8 remains available', () 
 // ---- V11 Civic Institutions persistence and migration.
 {
   function civicCore(): SimulationCore {
-    const core = new SimulationCore({ terrain: flatTerrain(24, 16), startingFunds: 2_000_000, seed: 31 });
-    core.buildRoad(Array.from({ length: 24 }, (_, x) => ({ x, y: 8 })), "collector");
+    const core = new SimulationCore({
+      terrain: flatTerrain(24, 16),
+      startingFunds: 2_000_000,
+      seed: 31,
+    });
+    core.buildRoad(
+      Array.from({ length: 24 }, (_, x) => ({ x, y: 8 })),
+      "collector",
+    );
     assert.equal(core.placeServiceFacility("fire_station", 4, 7).ok, true);
     assert.equal(core.placeServiceFacility("hospital", 12, 7).ok, true);
     core.setServiceFunding("healthcare", 60);
-    for (let shift = 0; shift < 30; shift++) core.civicInstitutions.advance(shift * 25, { unemployedResidents: 3 });
+    for (let shift = 0; shift < 30; shift++)
+      core.civicInstitutions.advance(shift * 25, { unemployedResidents: 3 });
     return core;
   }
+
+  test("Save V29 preserves civic resident staffing and rejects invalid attribution", () => {
+    const core = civicCore();
+    const expected = core.civicInstitutions.residentStaffSnapshot();
+    assert.ok(expected.some((row) => row.residents > 0));
+    const save = serializeCore(core);
+    assert.equal(save.saveVersion, 29);
+    assert.deepEqual(save.civicResidentStaff, expected);
+    const restored = hydrateCore(structuredClone(save));
+    assert.deepEqual(
+      restored.civicInstitutions.residentStaffSnapshot(),
+      expected,
+    );
+    assert.deepEqual(serializeCore(restored), save);
+    const forged = structuredClone(save);
+    const rows = forged.civicResidentStaff as {
+      facilityId: string;
+      residents: number;
+    }[];
+    rows[0]!.residents = -1;
+    assert.throws(() => hydrateCore(forged), /civic resident staffing/);
+  });
+
+  test("Save V28 migration treats unattributed civic staff as regional and ignores forged V29 data", () => {
+    const core = civicCore();
+    const old = serializeCoreV28(core);
+    const migrated = hydrateCore({
+      ...old,
+      civicResidentStaff: [{ facilityId: "forged", residents: 999 }],
+    });
+    assert.deepEqual(
+      migrated.civicInstitutions.snapshot(),
+      core.civicInstitutions.snapshot(),
+    );
+    assert.ok(
+      migrated.civicInstitutions
+        .residentStaffSnapshot()
+        .every((row) => row.residents === 0),
+    );
+    assert.equal(serializeCore(migrated).saveVersion, 29);
+  });
+
+  test("Save V29 rejects duplicate, missing, unknown and overstaffed resident references", () => {
+    const save = serializeCore(civicCore());
+    const bad = (rows: unknown) => ({
+      ...structuredClone(save),
+      civicResidentStaff: rows,
+    });
+    const rows = structuredClone(save.civicResidentStaff);
+    assert.throws(() => hydrateCore(bad([])), /civic resident staffing/);
+    assert.throws(
+      () => hydrateCore(bad([...rows, rows[0]])),
+      /civic resident staffing/,
+    );
+    assert.throws(
+      () => hydrateCore(bad([{ facilityId: "unknown", residents: 0 }])),
+      /civic resident staffing/,
+    );
+    assert.throws(
+      () =>
+        hydrateCore(
+          bad(
+            rows.map((row, i) =>
+              i === 0 ? { ...row, residents: 100000 } : row,
+            ),
+          ),
+        ),
+      /civic resident staffing/,
+    );
+  });
 
   test("Save V11 round-trips civic institution staffing and condition exactly", () => {
     const core = civicCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 28);
+    assert.equal(save.saveVersion, 29);
     assert.equal(save.civicInstitutions.facilities.length, 2);
-    const hospital = save.civicInstitutions.facilities.find((record) => record.facilityId === core.services.listFacilities().find((f) => f.type === "hospital")!.id)!;
-    assert.ok(hospital.staff < 40 && hospital.condition < 100, "underfunded hospital is short-staffed and wearing");
+    const hospital = save.civicInstitutions.facilities.find(
+      (record) =>
+        record.facilityId ===
+        core.services.listFacilities().find((f) => f.type === "hospital")!.id,
+    )!;
+    assert.ok(
+      hospital.staff < 40 && hospital.condition < 100,
+      "underfunded hospital is short-staffed and wearing",
+    );
     const restored = hydrateCore(structuredClone(save));
-    assert.deepEqual(restored.civicInstitutions.snapshot(), core.civicInstitutions.snapshot());
+    assert.deepEqual(
+      restored.civicInstitutions.snapshot(),
+      core.civicInstitutions.snapshot(),
+    );
     assert.deepEqual(serializeCore(restored), save);
     core.step(120);
     restored.step(120);
@@ -1636,42 +2621,92 @@ test('default save API advances to V13 while explicit V8 remains available', () 
     const v10 = serializeCoreV10(core, serializeCoreV9(core));
     assert.equal(v10.saveVersion, 10);
     const restored = hydrateCore(structuredClone(v10));
-    assert.deepEqual(restored.services.listFacilities(), core.services.listFacilities());
+    assert.deepEqual(
+      restored.services.listFacilities(),
+      core.services.listFacilities(),
+    );
     for (const facility of restored.services.listFacilities()) {
       const view = restored.civicInstitutions.view(facility);
       assert.equal(view.staff, view.staffingRequired);
       assert.equal(view.condition, 100);
       assert.equal(view.vehiclesInService, view.fleetSize);
     }
-    assert.equal(serializeCore(restored).saveVersion, 28);
+    assert.equal(serializeCore(restored).saveVersion, 29);
   });
 }
 
-
 // ---- V11 healthcare intake persistence (4R.2).
 test("Save V11 carries healthcare intake and waste logistics; a live city continues identically after load", () => {
-  const core = new SimulationCore({ terrain: flatTerrain(40, 24), startingFunds: 2_000_000, seed: 77 });
-  core.buildRoad(Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })), "collector");
-  core.buildRoad(Array.from({ length: 24 }, (_, y) => ({ x: 18, y })), "arterial");
+  const core = new SimulationCore({
+    terrain: flatTerrain(40, 24),
+    startingFunds: 2_000_000,
+    seed: 77,
+  });
+  core.buildRoad(
+    Array.from({ length: 40 }, (_, x) => ({ x, y: 12 })),
+    "collector",
+  );
+  core.buildRoad(
+    Array.from({ length: 24 }, (_, y) => ({ x: 18, y })),
+    "arterial",
+  );
   for (let x = 4; x <= 14; x++) core.paintZone([{ x, y: 11 }], "residential");
   for (let x = 20; x <= 27; x++) core.paintZone([{ x, y: 11 }], "commercial");
   for (let x = 28; x <= 36; x++) core.paintZone([{ x, y: 11 }], "industrial");
-  for (const [x, y] of [[6, 13], [10, 13], [14, 13]] as const) core.placeUtility("power", x, y);
-  for (const [x, y] of [[19, 13], [22, 13], [26, 13]] as const) core.placeUtility("water", x, y);
-  for (const [x, y] of [[30, 13], [33, 13], [36, 13]] as const) core.placeUtility("landfill", x, y);
+  for (const [x, y] of [
+    [6, 13],
+    [10, 13],
+    [14, 13],
+  ] as const)
+    core.placeUtility("power", x, y);
+  for (const [x, y] of [
+    [19, 13],
+    [22, 13],
+    [26, 13],
+  ] as const)
+    core.placeUtility("water", x, y);
+  for (const [x, y] of [
+    [30, 13],
+    [33, 13],
+    [36, 13],
+  ] as const)
+    core.placeUtility("landfill", x, y);
   assert.equal(core.placeServiceFacility("clinic", 16, 13).ok, true);
   assert.equal(core.placeServiceFacility("elementary_school", 12, 13).ok, true);
   assert.equal(core.placeServiceFacility("landfill", 24, 13).ok, true);
   core.step(1500);
-  const depot = core.services.listFacilities().find((facility) => facility.type === "landfill")!;
-  assert.ok(core.civicInstitutions.wasteView(depot).landfillUsed > 0, "trucks unloaded at their own depot");
-  assert.ok(core.wasteCollection.processedTotal >= core.civicInstitutions.wasteTotals().landfilled);
-  assert.ok(core.civicInstitutions.healthcareTotals().admitted >= 1, "an ambulance delivered a patient to the clinic");
-  const school = core.services.listFacilities().find((facility) => facility.type === "elementary_school")!;
+  const depot = core.services
+    .listFacilities()
+    .find((facility) => facility.type === "landfill")!;
+  assert.ok(
+    core.civicInstitutions.wasteView(depot).landfillUsed > 0,
+    "trucks unloaded at their own depot",
+  );
+  assert.ok(
+    core.wasteCollection.processedTotal >=
+      core.civicInstitutions.wasteTotals().landfilled,
+  );
+  assert.ok(
+    core.civicInstitutions.healthcareTotals().admitted >= 1,
+    "an ambulance delivered a patient to the clinic",
+  );
+  const school = core.services
+    .listFacilities()
+    .find((facility) => facility.type === "elementary_school")!;
   assert.ok(core.education.enrolledAt(school.id) > 0);
 
+  for (
+    let i = 0;
+    i < 1000 &&
+    (core.civicInstitutions.snapshot().healthcare?.stays.length ?? 0) === 0;
+    i++
+  )
+    core.step(1);
   const save = serializeCore(core);
-  assert.ok(save.civicInstitutions.healthcare!.stays.length >= 1);
+  assert.ok(
+    save.civicInstitutions.healthcare!.stays.length >= 1,
+    "an active stay is available for round-trip verification",
+  );
   assert.ok(save.civicInstitutions.waste!.landfilled > 0);
   const restored = hydrateCore(structuredClone(save));
   assert.deepEqual(serializeCore(restored), save);
@@ -1679,12 +2714,23 @@ test("Save V11 carries healthcare intake and waste logistics; a live city contin
   restored.step(200);
   assert.deepEqual(serializeCore(restored), serializeCore(core));
 
-  const legacyV11 = structuredClone(save) as { civicInstitutions: { healthcare?: unknown; waste?: unknown } };
+  const legacyV11 = structuredClone(save) as {
+    civicInstitutions: { healthcare?: unknown; waste?: unknown };
+  };
   delete legacyV11.civicInstitutions.healthcare;
   delete legacyV11.civicInstitutions.waste;
-  assert.equal(hydrateCore(legacyV11 as typeof save).civicInstitutions.healthcareTotals().admitted, 0, "V11 saves from before intake load empty");
+  assert.equal(
+    hydrateCore(legacyV11 as typeof save).civicInstitutions.healthcareTotals()
+      .admitted,
+    0,
+    "V11 saves from before intake load empty",
+  );
   const forged = structuredClone(save);
-  (forged.civicInstitutions.healthcare!.stays as unknown as Array<{ facilityId: string }>)[0]!.facilityId = school.id;
+  (
+    forged.civicInstitutions.healthcare!.stays as unknown as Array<{
+      facilityId: string;
+    }>
+  )[0]!.facilityId = school.id;
   assert.throws(() => hydrateCore(forged), /non-healthcare/);
 });
 
@@ -1700,18 +2746,41 @@ test("Save V11 carries healthcare intake and waste logistics; a live city contin
   }
 
   function civicSeededCore(): SimulationCore {
-    const core = new SimulationCore({ terrain: flatTerrain(24, 16), startingFunds: 2_000_000, seed: 37 });
-    core.buildRoad(Array.from({ length: 24 }, (_, x) => ({ x, y: 8 })), "collector");
+    const core = new SimulationCore({
+      terrain: flatTerrain(24, 16),
+      startingFunds: 2_000_000,
+      seed: 37,
+    });
+    core.buildRoad(
+      Array.from({ length: 24 }, (_, x) => ({ x, y: 8 })),
+      "collector",
+    );
     assert.equal(core.placeServiceFacility("fire_station", 2, 7).ok, true);
     assert.equal(core.placeServiceFacility("police_station", 4, 7).ok, true);
     assert.equal(core.placeServiceFacility("clinic", 6, 7).ok, true);
     assert.equal(core.placeServiceFacility("elementary_school", 8, 7).ok, true);
     assert.equal(core.placeServiceFacility("landfill", 10, 7).ok, true);
-    for (let shift = 0; shift < 3; shift++) core.civicInstitutions.advance(shift * 25, { unemployedResidents: 50, residents: 0 });
-    const clinic = core.services.listFacilities().find((facility) => facility.type === "clinic")!;
-    const landfill = core.services.listFacilities().find((facility) => facility.type === "landfill")!;
-    assert.equal(core.civicInstitutions.admitAmbulancePatient(clinic.id, 10, 0.5), true, "live waiting patient");
-    assert.equal(core.civicInstitutions.deliverWaste(landfill.id, 12), true, "live waste intake");
+    for (let shift = 0; shift < 3; shift++)
+      core.civicInstitutions.advance(shift * 25, {
+        unemployedResidents: 50,
+        residents: 0,
+      });
+    const clinic = core.services
+      .listFacilities()
+      .find((facility) => facility.type === "clinic")!;
+    const landfill = core.services
+      .listFacilities()
+      .find((facility) => facility.type === "landfill")!;
+    assert.equal(
+      core.civicInstitutions.admitAmbulancePatient(clinic.id, 10, 0.5),
+      true,
+      "live waiting patient",
+    );
+    assert.equal(
+      core.civicInstitutions.deliverWaste(landfill.id, 12),
+      true,
+      "live waste intake",
+    );
     return core;
   }
 
@@ -1739,35 +2808,75 @@ test("Save V11 carries healthcare intake and waste logistics; a live city contin
   test("current save rejects a civic institution record for an unknown facility or a duplicate record", () => {
     const core = civicSeededCore();
     const valid = serializeCore(core);
-    assert.equal(valid.civicInstitutions.facilities.length, 5, "one record per department facility");
+    assert.equal(
+      valid.civicInstitutions.facilities.length,
+      5,
+      "one record per department facility",
+    );
 
     const unknown = jsonClone(valid);
     const unknownRecord = unknown.civicInstitutions.facilities[0]!;
     (unknownRecord as { facilityId: unknown }).facilityId = "service:missing";
-    assertCivicCorruptRejected(core, unknown, valid, /unknown facility/, "civic record for unknown facility");
+    assertCivicCorruptRejected(
+      core,
+      unknown,
+      valid,
+      /unknown facility/,
+      "civic record for unknown facility",
+    );
 
     const duplicate = jsonClone(valid);
-    const records = duplicate.civicInstitutions.facilities as unknown as Array<Record<string, unknown>>;
+    const records = duplicate.civicInstitutions.facilities as unknown as Array<
+      Record<string, unknown>
+    >;
     records.push({ ...records[0] });
-    assertCivicCorruptRejected(core, duplicate, valid, /duplicate civic institution record/, "duplicate civic institution record");
+    assertCivicCorruptRejected(
+      core,
+      duplicate,
+      valid,
+      /duplicate civic institution record/,
+      "duplicate civic institution record",
+    );
   });
 
   test("current save rejects out-of-range conditions and fractional or negative staff", () => {
     const core = civicSeededCore();
     const valid = serializeCore(core);
-    const corruptions: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
-      ["condition 101", /condition must be within 0\.\.100/, (p) => {
-        (p.civicInstitutions.facilities[0] as { condition: unknown }).condition = 101;
-      }],
-      ["fleetCondition -1", /fleetCondition must be within 0\.\.100/, (p) => {
-        (p.civicInstitutions.facilities[0] as { fleetCondition: unknown }).fleetCondition = -1;
-      }],
-      ["fractional staff", /staff must be a non-negative integer/, (p) => {
-        (p.civicInstitutions.facilities[0] as { staff: unknown }).staff = 1.5;
-      }],
-      ["negative staff", /staff must be a non-negative integer/, (p) => {
-        (p.civicInstitutions.facilities[0] as { staff: unknown }).staff = -1;
-      }],
+    const corruptions: ReadonlyArray<
+      readonly [string, RegExp, (payload: CurrentSave) => void]
+    > = [
+      [
+        "condition 101",
+        /condition must be within 0\.\.100/,
+        (p) => {
+          (
+            p.civicInstitutions.facilities[0] as { condition: unknown }
+          ).condition = 101;
+        },
+      ],
+      [
+        "fleetCondition -1",
+        /fleetCondition must be within 0\.\.100/,
+        (p) => {
+          (
+            p.civicInstitutions.facilities[0] as { fleetCondition: unknown }
+          ).fleetCondition = -1;
+        },
+      ],
+      [
+        "fractional staff",
+        /staff must be a non-negative integer/,
+        (p) => {
+          (p.civicInstitutions.facilities[0] as { staff: unknown }).staff = 1.5;
+        },
+      ],
+      [
+        "negative staff",
+        /staff must be a non-negative integer/,
+        (p) => {
+          (p.civicInstitutions.facilities[0] as { staff: unknown }).staff = -1;
+        },
+      ],
     ];
     for (const [label, expected, corrupt] of corruptions) {
       const payload = jsonClone(valid);
@@ -1779,74 +2888,198 @@ test("Save V11 carries healthcare intake and waste logistics; a live city contin
   test("current save rejects waste above landfill volume and waste records on non-waste facilities", () => {
     const core = civicSeededCore();
     const valid = serializeCore(core);
-    const landfill = core.services.listFacilities().find((facility) => facility.type === "landfill")!;
-    const clinic = core.services.listFacilities().find((facility) => facility.type === "clinic")!;
-    assert.equal(valid.civicInstitutions.waste!.facilities[0]!.facilityId, landfill.id);
+    const landfill = core.services
+      .listFacilities()
+      .find((facility) => facility.type === "landfill")!;
+    const clinic = core.services
+      .listFacilities()
+      .find((facility) => facility.type === "clinic")!;
+    assert.equal(
+      valid.civicInstitutions.waste!.facilities[0]!.facilityId,
+      landfill.id,
+    );
 
     const overflow = jsonClone(valid);
-    (overflow.civicInstitutions.waste!.facilities[0] as { landfillUsed: unknown }).landfillUsed = 150_001;
-    assertCivicCorruptRejected(core, overflow, valid, /landfillUsed must be a finite non-negative amount/, "landfillUsed 150001");
+    (
+      overflow.civicInstitutions.waste!.facilities[0] as {
+        landfillUsed: unknown;
+      }
+    ).landfillUsed = 150_001;
+    assertCivicCorruptRejected(
+      core,
+      overflow,
+      valid,
+      /landfillUsed must be a finite non-negative amount/,
+      "landfillUsed 150001",
+    );
 
     const nonWaste = jsonClone(valid);
-    const wasteRecords = nonWaste.civicInstitutions.waste!.facilities as unknown as Array<Record<string, unknown>>;
-    wasteRecords.push({ facilityId: clinic.id, intake: 1, residue: 0, landfillUsed: 0 });
-    assertCivicCorruptRejected(core, nonWaste, valid, /non-waste facility/, "waste record on a clinic");
+    const wasteRecords = nonWaste.civicInstitutions.waste!
+      .facilities as unknown as Array<Record<string, unknown>>;
+    wasteRecords.push({
+      facilityId: clinic.id,
+      intake: 1,
+      residue: 0,
+      landfillUsed: 0,
+    });
+    assertCivicCorruptRejected(
+      core,
+      nonWaste,
+      valid,
+      /non-waste facility/,
+      "waste record on a clinic",
+    );
   });
 
   test("current save rejects healthcare waits, stays, or waiting groups that break intake rules", () => {
     const core = civicSeededCore();
     const valid = serializeCore(core);
-    const fire = core.services.listFacilities().find((facility) => facility.type === "fire_station")!;
-    const school = core.services.listFacilities().find((facility) => facility.type === "elementary_school")!;
-    const clinic = core.services.listFacilities().find((facility) => facility.type === "clinic")!;
-    assert.equal(valid.civicInstitutions.healthcare!.waiting.length, 1, "seeded waiting group");
+    const fire = core.services
+      .listFacilities()
+      .find((facility) => facility.type === "fire_station")!;
+    const school = core.services
+      .listFacilities()
+      .find((facility) => facility.type === "elementary_school")!;
+    const clinic = core.services
+      .listFacilities()
+      .find((facility) => facility.type === "clinic")!;
+    assert.equal(
+      valid.civicInstitutions.healthcare!.waiting.length,
+      1,
+      "seeded waiting group",
+    );
 
     const longWait = jsonClone(valid);
-    (longWait.civicInstitutions.healthcare as { recentWaitTicks: unknown }).recentWaitTicks = 241;
-    assertCivicCorruptRejected(core, longWait, valid, /recentWaitTicks must be within 0\.\.240/, "recentWaitTicks 241");
+    (
+      longWait.civicInstitutions.healthcare as { recentWaitTicks: unknown }
+    ).recentWaitTicks = 241;
+    assertCivicCorruptRejected(
+      core,
+      longWait,
+      valid,
+      /recentWaitTicks must be within 0\.\.240/,
+      "recentWaitTicks 241",
+    );
 
     const stayOnSchool = jsonClone(valid);
-    const stays = stayOnSchool.civicInstitutions.healthcare!.stays as unknown as Array<Record<string, unknown>>;
+    const stays = stayOnSchool.civicInstitutions.healthcare!
+      .stays as unknown as Array<Record<string, unknown>>;
     stays.push({ facilityId: school.id, patients: 1, releaseTick: 100 });
-    assertCivicCorruptRejected(core, stayOnSchool, valid, /non-healthcare/, "healthcare stay on a school");
+    assertCivicCorruptRejected(
+      core,
+      stayOnSchool,
+      valid,
+      /non-healthcare/,
+      "healthcare stay on a school",
+    );
 
     const waitingOnFire = jsonClone(valid);
-    (waitingOnFire.civicInstitutions.healthcare!.waiting[0] as { facilityId: unknown }).facilityId = fire.id;
-    assertCivicCorruptRejected(core, waitingOnFire, valid, /non-healthcare/, "waiting group on a fire station");
+    (
+      waitingOnFire.civicInstitutions.healthcare!.waiting[0] as {
+        facilityId: unknown;
+      }
+    ).facilityId = fire.id;
+    assertCivicCorruptRejected(
+      core,
+      waitingOnFire,
+      valid,
+      /non-healthcare/,
+      "waiting group on a fire station",
+    );
 
     const zeroPatients = jsonClone(valid);
-    (zeroPatients.civicInstitutions.healthcare!.waiting[0] as { patients: unknown }).patients = 0;
-    assertCivicCorruptRejected(core, zeroPatients, valid, /waiting group must hold patients/, "waiting group with 0 patients");
+    (
+      zeroPatients.civicInstitutions.healthcare!.waiting[0] as {
+        patients: unknown;
+      }
+    ).patients = 0;
+    assertCivicCorruptRejected(
+      core,
+      zeroPatients,
+      valid,
+      /waiting group must hold patients/,
+      "waiting group with 0 patients",
+    );
 
     const fractionalPatients = jsonClone(valid);
-    (fractionalPatients.civicInstitutions.healthcare!.waiting[0] as { patients: unknown }).patients = 1.5;
-    assertCivicCorruptRejected(core, fractionalPatients, valid, /patients must be a non-negative integer/, "waiting group with fractional patients");
+    (
+      fractionalPatients.civicInstitutions.healthcare!.waiting[0] as {
+        patients: unknown;
+      }
+    ).patients = 1.5;
+    assertCivicCorruptRejected(
+      core,
+      fractionalPatients,
+      valid,
+      /patients must be a non-negative integer/,
+      "waiting group with fractional patients",
+    );
 
     const emptyStay = jsonClone(valid);
-    const emptyStays = emptyStay.civicInstitutions.healthcare!.stays as unknown as Array<Record<string, unknown>>;
+    const emptyStays = emptyStay.civicInstitutions.healthcare!
+      .stays as unknown as Array<Record<string, unknown>>;
     emptyStays.push({ facilityId: clinic.id, patients: 0, releaseTick: 100 });
-    assertCivicCorruptRejected(core, emptyStay, valid, /stay must hold patients/, "healthcare stay with 0 patients");
+    assertCivicCorruptRejected(
+      core,
+      emptyStay,
+      valid,
+      /stay must hold patients/,
+      "healthcare stay with 0 patients",
+    );
   });
 
   test("current save rejects string or null values in civic numeric fields", () => {
     const core = civicSeededCore();
     const valid = serializeCore(core);
-    const corruptions: ReadonlyArray<readonly [string, RegExp, (payload: CurrentSave) => void]> = [
-      ["staff string", /staff must be a non-negative integer/, (p) => {
-        (p.civicInstitutions.facilities[0] as { staff: unknown }).staff = "12";
-      }],
-      ["condition null", /condition must be within 0\.\.100/, (p) => {
-        (p.civicInstitutions.facilities[0] as { condition: unknown }).condition = null;
-      }],
-      ["landfillUsed string", /landfillUsed must be a finite non-negative amount/, (p) => {
-        (p.civicInstitutions.waste!.facilities[0] as { landfillUsed: unknown }).landfillUsed = "0";
-      }],
-      ["waiting patients null", /patients must be a non-negative integer/, (p) => {
-        (p.civicInstitutions.healthcare!.waiting[0] as { patients: unknown }).patients = null;
-      }],
-      ["recentWaitTicks string", /recentWaitTicks must be within 0\.\.240/, (p) => {
-        (p.civicInstitutions.healthcare as { recentWaitTicks: unknown }).recentWaitTicks = "12";
-      }],
+    const corruptions: ReadonlyArray<
+      readonly [string, RegExp, (payload: CurrentSave) => void]
+    > = [
+      [
+        "staff string",
+        /staff must be a non-negative integer/,
+        (p) => {
+          (p.civicInstitutions.facilities[0] as { staff: unknown }).staff =
+            "12";
+        },
+      ],
+      [
+        "condition null",
+        /condition must be within 0\.\.100/,
+        (p) => {
+          (
+            p.civicInstitutions.facilities[0] as { condition: unknown }
+          ).condition = null;
+        },
+      ],
+      [
+        "landfillUsed string",
+        /landfillUsed must be a finite non-negative amount/,
+        (p) => {
+          (
+            p.civicInstitutions.waste!.facilities[0] as {
+              landfillUsed: unknown;
+            }
+          ).landfillUsed = "0";
+        },
+      ],
+      [
+        "waiting patients null",
+        /patients must be a non-negative integer/,
+        (p) => {
+          (
+            p.civicInstitutions.healthcare!.waiting[0] as { patients: unknown }
+          ).patients = null;
+        },
+      ],
+      [
+        "recentWaitTicks string",
+        /recentWaitTicks must be within 0\.\.240/,
+        (p) => {
+          (
+            p.civicInstitutions.healthcare as { recentWaitTicks: unknown }
+          ).recentWaitTicks = "12";
+        },
+      ],
     ];
     for (const [label, expected, corrupt] of corruptions) {
       const payload = jsonClone(valid);
@@ -1863,18 +3096,32 @@ test("Save V11 carries healthcare intake and waste logistics; a live city contin
     const before = institutions.snapshot();
 
     const badCondition = structuredClone(before);
-    const records = badCondition.facilities as unknown as Array<{ staff: number; condition: number }>;
+    const records = badCondition.facilities as unknown as Array<{
+      staff: number;
+      condition: number;
+    }>;
     records[0]!.staff += 1;
     records[1]!.condition = 101;
-    assert.throws(() => institutions.restore(badCondition), /condition must be within 0\.\.100/);
+    assert.throws(
+      () => institutions.restore(badCondition),
+      /condition must be within 0\.\.100/,
+    );
     assert.deepEqual(institutions.snapshot(), before);
 
     const badWaste = structuredClone(before);
-    const wasteFacilities = badWaste.waste!.facilities as unknown as Array<{ intake: number; landfillUsed: number }>;
-    const wasteRecords = badWaste.facilities as unknown as Array<{ staff: number }>;
+    const wasteFacilities = badWaste.waste!.facilities as unknown as Array<{
+      intake: number;
+      landfillUsed: number;
+    }>;
+    const wasteRecords = badWaste.facilities as unknown as Array<{
+      staff: number;
+    }>;
     wasteRecords[0]!.staff += 1;
     wasteFacilities[0]!.landfillUsed = 150_001;
-    assert.throws(() => institutions.restore(badWaste), /landfillUsed must be a finite non-negative amount/);
+    assert.throws(
+      () => institutions.restore(badWaste),
+      /landfillUsed must be a finite non-negative amount/,
+    );
     assert.deepEqual(institutions.snapshot(), before);
   });
 }
