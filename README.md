@@ -38,9 +38,11 @@ Current milestone status:
 The default persistence envelope written by `serializeCore` in `src/save/save.ts` remains (that function's `saveVersion` is the authority — update this block whenever a new save version lands):
 
 ```text
-saveVersion: 27
-gameVersion: 0.27.0-wastewater
+saveVersion: 29
+gameVersion: 0.29.0-civic-employment
 ```
+
+Civic facility inspectors distinguish resident employees from regional recruits. Resident civic employees share the workforce with private firms, so the employment summary counts them once; facility staffing adjusts when the resident workforce contracts. See [Civic employment](docs/CIV01_CIVIC_EMPLOYMENT.md).
 
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.
 

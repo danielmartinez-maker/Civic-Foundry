@@ -160,8 +160,8 @@ def main() -> None:
         saved_raw = page.evaluate("() => localStorage.getItem('civic-foundry-save-v7')")
         assert saved_raw
         saved_obj = json.loads(saved_raw)
-        assert saved_obj["saveVersion"] == 28
-        assert saved_obj["gameVersion"] == "0.28.0-pavement-maintenance"
+        assert saved_obj["saveVersion"] == 29
+        assert saved_obj["gameVersion"] == "0.29.0-civic-employment"
         saved_notification = page.locator('#notification').text_content()
         assert saved_notification and saved_notification.startswith(f"Saved V{saved_obj['saveVersion']} at tick ")
         assert len(saved_obj["economyDomain"]["firms"]["firms"]) > 0
@@ -195,7 +195,7 @@ def main() -> None:
         assert restored["roads"] == setup["roads"]
         assert restored["activeFirms"] == setup["activeFirms"]
         assert restored["freight"] == setup["freight"]
-        assert restored["saveVersion"] == 28
+        assert restored["saveVersion"] == 29
         loaded_notification = page.locator('#notification').text_content()
         assert loaded_notification and loaded_notification.startswith(f"Loaded V{saved_obj['saveVersion']} at tick ")
 

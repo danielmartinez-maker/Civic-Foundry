@@ -1,17 +1,67 @@
-import { ARCHETYPES, BUSINESS_DYNAMICS, ECONOMY_CADENCE, ECONOMY_PRICES, FIRM_ACCOUNT_RULES, LABOR_RULES, LEDGER_ACCOUNTS, LIFECYCLE, SECTORS, SECTOR_IDS, SKILL_TIERS, SUPPLIER_RULES, type Commodity, type FirmArchetype, type SectorId, type SkillTier } from '../../data/economy.ts';
-import type { Building } from '../buildings/BuildingSystem.ts';
-import type { EmploymentSnapshot } from '../employment/EmploymentSystem.ts';
-import { EmploymentSystem } from '../employment/EmploymentSystem.ts';
-import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
-import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
-import { FIRM_EXIT_REASON, FirmSystem, isFirmPremises, readEconomicFirmExit, type EconomicFirmExit, type Firm } from './FirmSystem.ts';
-import { LaborMarketSystem, apportion, type SkilledLaborSnapshot } from './LaborMarketSystem.ts';
-import { InventorySystem, type InventoryStateSnapshot } from './InventorySystem.ts';
-import { ProductionSystem } from './ProductionSystem.ts';
-import { TradeSystem, type TradeStateSnapshot } from './TradeSystem.ts';
-import { FreightDemandSystem, type FreightCandidate, type FreightDemandStateSnapshot, type FreightMatch, type FreightOrder } from './FreightDemandSystem.ts';
-import { FreightVehicleSystem, type FreightShipment, type FreightVehicleStateSnapshot } from './FreightVehicleSystem.ts';
-import { BusinessLifecycleSystem, type FirmCycleFinancials } from './BusinessLifecycleSystem.ts';
+import {
+  ARCHETYPES,
+  BUSINESS_DYNAMICS,
+  ECONOMY_CADENCE,
+  ECONOMY_PRICES,
+  FIRM_ACCOUNT_RULES,
+  LABOR_RULES,
+  LEDGER_ACCOUNTS,
+  LIFECYCLE,
+  SECTORS,
+  SECTOR_IDS,
+  SKILL_TIERS,
+  SUPPLIER_RULES,
+  type Commodity,
+  type FirmArchetype,
+  type SectorId,
+  type SkillTier,
+} from "../../data/economy.ts";
+import type { Building } from "../buildings/BuildingSystem.ts";
+import type { EmploymentSnapshot } from "../employment/EmploymentSystem.ts";
+import { EmploymentSystem } from "../employment/EmploymentSystem.ts";
+import type {
+  PathfindingSystem,
+  RouteResult,
+} from "../traffic/PathfindingSystem.ts";
+import type {
+  TransportationEdge,
+  TransportationGraph,
+} from "../traffic/TransportationGraph.ts";
+import {
+  FIRM_EXIT_REASON,
+  FirmSystem,
+  isFirmPremises,
+  readEconomicFirmExit,
+  type EconomicFirmExit,
+  type Firm,
+} from "./FirmSystem.ts";
+import {
+  LaborMarketSystem,
+  apportion,
+  type SkilledLaborSnapshot,
+} from "./LaborMarketSystem.ts";
+import {
+  InventorySystem,
+  type InventoryStateSnapshot,
+} from "./InventorySystem.ts";
+import { ProductionSystem } from "./ProductionSystem.ts";
+import { TradeSystem, type TradeStateSnapshot } from "./TradeSystem.ts";
+import {
+  FreightDemandSystem,
+  type FreightCandidate,
+  type FreightDemandStateSnapshot,
+  type FreightMatch,
+  type FreightOrder,
+} from "./FreightDemandSystem.ts";
+import {
+  FreightVehicleSystem,
+  type FreightShipment,
+  type FreightVehicleStateSnapshot,
+} from "./FreightVehicleSystem.ts";
+import {
+  BusinessLifecycleSystem,
+  type FirmCycleFinancials,
+} from "./BusinessLifecycleSystem.ts";
 
 export type BusinessTurnoverView = Readonly<{
   /** Occupied buildings missing a business during the interval after an economic exit. */
@@ -22,54 +72,166 @@ export type BusinessTurnoverView = Readonly<{
   > | null;
 }>;
 
-export type EconomyDomainSnapshot=Readonly<{
-  activeFirms:number;formingFirms:number;distressedFirms:number;closedFirms:number;
-  employment:EmploymentSnapshot;industrialOutput:number;wholesaleThroughput:number;retailSales:number;shortageRate:number;
-  freightVolumeInTransit:number;averageFreightDelay:number;averageLogisticsCost:number;queuedOrders:number;queueDelay:number;
-  cumulativeImports:number;cumulativeExports:number;cumulativeImportValue:number;cumulativeExportValue:number;
-  businessFormations:number;businessClosures:number;aggregateFirmHealth:number;businessTurnover?:BusinessTurnoverView;
+export type EconomyDomainSnapshot = Readonly<{
+  activeFirms: number;
+  formingFirms: number;
+  distressedFirms: number;
+  closedFirms: number;
+  employment: EmploymentSnapshot;
+  industrialOutput: number;
+  wholesaleThroughput: number;
+  retailSales: number;
+  shortageRate: number;
+  freightVolumeInTransit: number;
+  averageFreightDelay: number;
+  averageLogisticsCost: number;
+  queuedOrders: number;
+  queueDelay: number;
+  cumulativeImports: number;
+  cumulativeExports: number;
+  cumulativeImportValue: number;
+  cumulativeExportValue: number;
+  businessFormations: number;
+  businessClosures: number;
+  aggregateFirmHealth: number;
+  businessTurnover?: BusinessTurnoverView;
 }>;
-export type EconomySchedulerStateSnapshot=Readonly<{
-  firms:ReturnType<FirmSystem['snapshotState']>;inventories:InventoryStateSnapshot;trade:TradeStateSnapshot;orders:FreightDemandStateSnapshot;freightVehicles:FreightVehicleStateSnapshot;
-  nextShipmentId:number;lastGraphRevision:number;financials:readonly Readonly<{firmId:string;values:FirmCycleFinancials}>[];businessFormations:number;businessClosures:number;industrialOutput:number;wholesaleThroughput:number;retailSales:number;freightDelayTotal:number;freightDeliveries:number;logisticsCostTotal:number;logisticsShipments:number;employment:EmploymentSnapshot;
+export type EconomySchedulerStateSnapshot = Readonly<{
+  firms: ReturnType<FirmSystem["snapshotState"]>;
+  inventories: InventoryStateSnapshot;
+  trade: TradeStateSnapshot;
+  orders: FreightDemandStateSnapshot;
+  freightVehicles: FreightVehicleStateSnapshot;
+  nextShipmentId: number;
+  lastGraphRevision: number;
+  financials: readonly Readonly<{
+    firmId: string;
+    values: FirmCycleFinancials;
+  }>[];
+  businessFormations: number;
+  businessClosures: number;
+  industrialOutput: number;
+  wholesaleThroughput: number;
+  retailSales: number;
+  freightDelayTotal: number;
+  freightDeliveries: number;
+  logisticsCostTotal: number;
+  logisticsShipments: number;
+  employment: EmploymentSnapshot;
 }>;
-export type EconomyTickInputs=Readonly<{
+export type EconomyTickInputs = Readonly<{
   /** Revision that gates gateway rebuilds; defaults to graph.revision. */
-  graphRevision?:number;
-  tick:number;buildings?:readonly Building[];population:number;graph:TransportationGraph;pathfinding:PathfindingSystem;roadTravelTime:(edge:TransportationEdge)=>number;
-  utilityRatio:number;serviceRatio:number;personAccessibility:number;localDemand:number;width:number;height:number;taxRate:number;
+  graphRevision?: number;
+  tick: number;
+  buildings?: readonly Building[];
+  population: number;
+  graph: TransportationGraph;
+  pathfinding: PathfindingSystem;
+  roadTravelTime: (edge: TransportationEdge) => number;
+  utilityRatio: number;
+  serviceRatio: number;
+  personAccessibility: number;
+  localDemand: number;
+  width: number;
+  height: number;
+  taxRate: number;
 }>;
 
-type MutableFinancials={revenue:number;inputCost:number;wageCost:number;utilityCost:number;taxCost:number;logisticsCost:number;shortagePenalty:number;operatingMargin:number};
-type RoutedCandidate=Readonly<{originNode:string;destinationNode:string;route:RouteResult}>;
-const CARDINAL=[[0,-1],[1,0],[0,1],[-1,0]] as const;
+type MutableFinancials = {
+  revenue: number;
+  inputCost: number;
+  wageCost: number;
+  utilityCost: number;
+  taxCost: number;
+  logisticsCost: number;
+  shortagePenalty: number;
+  operatingMargin: number;
+};
+type RoutedCandidate = Readonly<{
+  originNode: string;
+  destinationNode: string;
+  route: RouteResult;
+}>;
+const CARDINAL = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+] as const;
 
-export class EconomyScheduler{
-  readonly firms:FirmSystem; readonly labor=new LaborMarketSystem(); readonly inventories=new InventorySystem(); readonly production=new ProductionSystem(); readonly trade=new TradeSystem(); readonly freightDemand=new FreightDemandSystem(); readonly freightVehicles=new FreightVehicleSystem(); readonly lifecycle=new BusinessLifecycleSystem();
-  private readonly employmentSystem=new EmploymentSystem(); private cachedBuildings=new Map<string,Building>(); private lastGraphRevision=-1; private nextShipmentId=1;
-  private financials=new Map<string,MutableFinancials>();
-  private industrialOutput=0; private wholesaleThroughput=0; private retailSales=0; private freightDelayTotal=0; private freightDeliveries=0; private logisticsCostTotal=0; private logisticsShipments=0; private businessFormations=0; private businessClosures=0;
-  private employment:EmploymentSnapshot;
-  private accountsPolicy:FirmAccountsPolicy|null=null;
-  constructor(seed:number){this.firms=new FirmSystem(seed);this.employment=this.employmentSystem.evaluate(0,0);}
+export class EconomyScheduler {
+  readonly firms: FirmSystem;
+  readonly labor = new LaborMarketSystem();
+  readonly inventories = new InventorySystem();
+  readonly production = new ProductionSystem();
+  readonly trade = new TradeSystem();
+  readonly freightDemand = new FreightDemandSystem();
+  readonly freightVehicles = new FreightVehicleSystem();
+  readonly lifecycle = new BusinessLifecycleSystem();
+  private readonly employmentSystem = new EmploymentSystem();
+  private cachedBuildings = new Map<string, Building>();
+  private lastGraphRevision = -1;
+  private nextShipmentId = 1;
+  private financials = new Map<string, MutableFinancials>();
+  private industrialOutput = 0;
+  private wholesaleThroughput = 0;
+  private retailSales = 0;
+  private freightDelayTotal = 0;
+  private freightDeliveries = 0;
+  private logisticsCostTotal = 0;
+  private logisticsShipments = 0;
+  private businessFormations = 0;
+  private businessClosures = 0;
+  private employment: EmploymentSnapshot;
+  private accountsPolicy: FirmAccountsPolicy | null = null;
+  constructor(seed: number) {
+    this.firms = new FirmSystem(seed);
+    this.employment = this.employmentSystem.evaluate(0, 0);
+  }
   /** 6R.3: live-only firm accounts. The frozen V7 oracle never installs one. */
-  setAccountsPolicy(policy:FirmAccountsPolicy|null):void{this.accountsPolicy=policy;}
-  private laborPolicy:Pick<LaborMarketSystem,'allocateDetailed'>|null=null;
+  setAccountsPolicy(policy: FirmAccountsPolicy | null): void {
+    this.accountsPolicy = policy;
+  }
+  private laborPolicy:
+    | (Pick<LaborMarketSystem, "allocateDetailed"> & {
+        requiresReallocation?: (population: number) => boolean;
+      })
+    | null = null;
   /** 6R.4: live-only skill-matched labor market. The frozen V7 oracle keeps the homogeneous pool. */
-  setLaborPolicy(policy:Pick<LaborMarketSystem,'allocateDetailed'>|null):void{this.laborPolicy=policy;}
-  private supplierPolicy:SupplierCostPolicy|null=null;
+  setLaborPolicy(
+    policy:
+      | (Pick<LaborMarketSystem, "allocateDetailed"> & {
+          requiresReallocation?: (population: number) => boolean;
+        })
+      | null,
+  ): void {
+    this.laborPolicy = policy;
+  }
+  private supplierPolicy: SupplierCostPolicy | null = null;
   /** 6R.6: live-only supplier choice by delivered cost. The V7 oracle picks the shortest route. */
-  setSupplierPolicy(policy:SupplierCostPolicy|null):void{this.supplierPolicy=policy;}
-  private entrepreneurshipPolicy:EntrepreneurshipPolicy|null=null;
+  setSupplierPolicy(policy: SupplierCostPolicy | null): void {
+    this.supplierPolicy = policy;
+  }
+  private entrepreneurshipPolicy: EntrepreneurshipPolicy | null = null;
   /** 6R.5: live-only entrepreneurs who weigh market gaps and local skills. */
-  setEntrepreneurshipPolicy(policy:EntrepreneurshipPolicy|null):void{this.entrepreneurshipPolicy=policy;}
+  setEntrepreneurshipPolicy(policy: EntrepreneurshipPolicy | null): void {
+    this.entrepreneurshipPolicy = policy;
+  }
 
-  tick(input:EconomyTickInputs):EconomyDomainSnapshot{
+  tick(input: EconomyTickInputs): EconomyDomainSnapshot {
     // Gateways rebuild when the network revision changes. Callers may key this to a persisted
     // revision (graphRevision); the frozen V7 oracle keeps the graph's in-memory counter.
-    const graphRevision=input.graphRevision??input.graph.revision;
-    if(graphRevision!==this.lastGraphRevision){this.trade.rebuildGateways(input.graph,input.width,input.height);this.lastGraphRevision=graphRevision;}
-    const events=this.freightVehicles.step(input.graph,input.roadTravelTime,input.tick);this.applyFreightEvents(events);
+    const graphRevision = input.graphRevision ?? input.graph.revision;
+    if (graphRevision !== this.lastGraphRevision) {
+      this.trade.rebuildGateways(input.graph, input.width, input.height);
+      this.lastGraphRevision = graphRevision;
+    }
+    const events = this.freightVehicles.step(
+      input.graph,
+      input.roadTravelTime,
+      input.tick,
+    );
+    this.applyFreightEvents(events);
     if (input.tick % ECONOMY_CADENCE.lifecycle === 0 && input.buildings) {
       this.cachedBuildings = new Map(
         input.buildings.map((building) => [building.id, { ...building }]),
@@ -86,8 +248,20 @@ export class EconomyScheduler{
         );
       this.runLifecycle(input);
     }
-    if(input.tick%ECONOMY_CADENCE.production===0){this.allocateLabor(input);this.runProduction(input);}
-    if(input.tick%ECONOMY_CADENCE.replenishment===0){this.freightDemand.createReplenishmentOrders(this.firms.list(),this.inventories,input.tick);this.createExportOrders(input);this.dispatchWaitingOrders(input);}
+    if (input.tick % ECONOMY_CADENCE.production === 0) {
+      this.allocateLabor(input);
+      this.runProduction(input);
+    } else if (this.laborPolicy?.requiresReallocation?.(input.population))
+      this.allocateLabor(input);
+    if (input.tick % ECONOMY_CADENCE.replenishment === 0) {
+      this.freightDemand.createReplenishmentOrders(
+        this.firms.list(),
+        this.inventories,
+        input.tick,
+      );
+      this.createExportOrders(input);
+      this.dispatchWaitingOrders(input);
+    }
     return this.snapshot(input.tick);
   }
 
@@ -98,7 +272,10 @@ export class EconomyScheduler{
    * cancelled and the order returned to waiting — so a save taken between
    * ticks never names a demolished freight edge.
    */
-  repairRoutesAfterRoadChange(graph:TransportationGraph):void{const events=this.freightVehicles.repairRoutesAfterRoadChange(graph);this.applyFreightEvents(events);}
+  repairRoutesAfterRoadChange(graph: TransportationGraph): void {
+    const events = this.freightVehicles.repairRoutesAfterRoadChange(graph);
+    this.applyFreightEvents(events);
+  }
 
   snapshot(tick = 0): EconomyDomainSnapshot {
     const list = this.firms.list();
@@ -204,12 +381,77 @@ export class EconomyScheduler{
     });
     this.windUpClosedFirm(firm.id, opened);
   }
-  getFirmAtBuilding(buildingId:string):Firm|undefined{return this.firms.getByBuildingId(buildingId);}
-  getFirmInventories(firmId:string){return this.inventories.listForFirm(firmId);}
-  getFirmFinancials(firmId:string):FirmCycleFinancials{const values=this.financials.get(firmId)??this.blankFinancials();return{...values,operatingMargin:values.revenue-values.inputCost-values.wageCost-values.utilityCost-values.taxCost-values.logisticsCost-values.shortagePenalty};}
-  snapshotState():EconomySchedulerStateSnapshot{return{firms:this.firms.snapshotState(),inventories:this.inventories.snapshotState(),trade:this.trade.snapshotState(),orders:this.freightDemand.snapshotState(),freightVehicles:this.freightVehicles.snapshotState(),nextShipmentId:this.nextShipmentId,lastGraphRevision:this.lastGraphRevision,financials:[...this.financials.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([firmId,values])=>({firmId,values:{...values}})),businessFormations:this.businessFormations,businessClosures:this.businessClosures,industrialOutput:this.industrialOutput,wholesaleThroughput:this.wholesaleThroughput,retailSales:this.retailSales,freightDelayTotal:this.freightDelayTotal,freightDeliveries:this.freightDeliveries,logisticsCostTotal:this.logisticsCostTotal,logisticsShipments:this.logisticsShipments,employment:{...this.employment}};}
-  restoreState(state:EconomySchedulerStateSnapshot):void{this.firms.restoreState(state.firms);this.inventories.restoreState(state.inventories);this.trade.restoreState(state.trade);this.freightDemand.restoreState(state.orders);this.freightVehicles.restoreState(state.freightVehicles);this.nextShipmentId=state.nextShipmentId;this.lastGraphRevision=state.lastGraphRevision;this.financials=new Map(state.financials.map(item=>[item.firmId,{...item.values}]));this.businessFormations=state.businessFormations;this.businessClosures=state.businessClosures;this.industrialOutput=state.industrialOutput;this.wholesaleThroughput=state.wholesaleThroughput;this.retailSales=state.retailSales;this.freightDelayTotal=state.freightDelayTotal;this.freightDeliveries=state.freightDeliveries;this.logisticsCostTotal=state.logisticsCostTotal;this.logisticsShipments=state.logisticsShipments;this.employment={...state.employment};}
-  restoreDerivedContext(buildings:readonly Building[]):void{this.cachedBuildings=new Map(buildings.map(building=>[building.id,{...building}]));}
+  getFirmAtBuilding(buildingId: string): Firm | undefined {
+    return this.firms.getByBuildingId(buildingId);
+  }
+  getFirmInventories(firmId: string) {
+    return this.inventories.listForFirm(firmId);
+  }
+  getFirmFinancials(firmId: string): FirmCycleFinancials {
+    const values = this.financials.get(firmId) ?? this.blankFinancials();
+    return {
+      ...values,
+      operatingMargin:
+        values.revenue -
+        values.inputCost -
+        values.wageCost -
+        values.utilityCost -
+        values.taxCost -
+        values.logisticsCost -
+        values.shortagePenalty,
+    };
+  }
+  snapshotState(): EconomySchedulerStateSnapshot {
+    return {
+      firms: this.firms.snapshotState(),
+      inventories: this.inventories.snapshotState(),
+      trade: this.trade.snapshotState(),
+      orders: this.freightDemand.snapshotState(),
+      freightVehicles: this.freightVehicles.snapshotState(),
+      nextShipmentId: this.nextShipmentId,
+      lastGraphRevision: this.lastGraphRevision,
+      financials: [...this.financials.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([firmId, values]) => ({ firmId, values: { ...values } })),
+      businessFormations: this.businessFormations,
+      businessClosures: this.businessClosures,
+      industrialOutput: this.industrialOutput,
+      wholesaleThroughput: this.wholesaleThroughput,
+      retailSales: this.retailSales,
+      freightDelayTotal: this.freightDelayTotal,
+      freightDeliveries: this.freightDeliveries,
+      logisticsCostTotal: this.logisticsCostTotal,
+      logisticsShipments: this.logisticsShipments,
+      employment: { ...this.employment },
+    };
+  }
+  restoreState(state: EconomySchedulerStateSnapshot): void {
+    this.firms.restoreState(state.firms);
+    this.inventories.restoreState(state.inventories);
+    this.trade.restoreState(state.trade);
+    this.freightDemand.restoreState(state.orders);
+    this.freightVehicles.restoreState(state.freightVehicles);
+    this.nextShipmentId = state.nextShipmentId;
+    this.lastGraphRevision = state.lastGraphRevision;
+    this.financials = new Map(
+      state.financials.map((item) => [item.firmId, { ...item.values }]),
+    );
+    this.businessFormations = state.businessFormations;
+    this.businessClosures = state.businessClosures;
+    this.industrialOutput = state.industrialOutput;
+    this.wholesaleThroughput = state.wholesaleThroughput;
+    this.retailSales = state.retailSales;
+    this.freightDelayTotal = state.freightDelayTotal;
+    this.freightDeliveries = state.freightDeliveries;
+    this.logisticsCostTotal = state.logisticsCostTotal;
+    this.logisticsShipments = state.logisticsShipments;
+    this.employment = { ...state.employment };
+  }
+  restoreDerivedContext(buildings: readonly Building[]): void {
+    this.cachedBuildings = new Map(
+      buildings.map((building) => [building.id, { ...building }]),
+    );
+  }
 
   private runLifecycle(input: EconomyTickInputs): void {
     const gateways = this.trade.listGateways();
@@ -331,43 +573,280 @@ export class EconomyScheduler{
       this.financials.set(firm.id, this.blankFinancials());
     }
   }
-  private allocateLabor(input:EconomyTickInputs):void{const allocation=(this.laborPolicy??this.labor).allocateDetailed(this.firms.list(),input.population,{accessibility:input.personAccessibility,utilityRatio:input.utilityRatio,tick:input.tick});for(const firm of this.firms.list()){const filled=allocation.filledByFirm[firm.id]??0;if(firm.status==='operating'||firm.status==='distressed')this.firms.update(firm.id,{filledJobs:filled,vacancies:Math.max(0,firm.jobCapacity-filled)});}this.employment=allocation.snapshot;}
-  private runProduction(input:EconomyTickInputs):void{for(const firm of this.firms.list().filter(f=>f.status==='operating'||f.status==='distressed')){const result=this.production.runFirmCycle(firm,this.inventories,{utilityRatio:input.utilityRatio,serviceRatio:input.serviceRatio,localDemand:input.localDemand});const acc=this.accrual(firm.id);acc.wageCost+=firm.filledJobs*ECONOMY_PRICES.wagePerJob;acc.utilityCost+=firm.filledJobs*ECONOMY_PRICES.utilityPerJob*(2-Math.max(0,Math.min(1,input.utilityRatio)));acc.shortagePenalty+=result.lostOutputFromInputShortage*2;if(firm.archetype==='retail_local'){const revenue=result.soldConsumerGoods*ECONOMY_PRICES.consumer_goods;this.retailSales+=revenue;acc.revenue+=revenue;}else if(firm.archetype==='wholesale_logistics')this.wholesaleThroughput+=result.throughput;else this.industrialOutput+=result.throughput;this.financials.set(firm.id,acc);}}
-  private createExportOrders(input:EconomyTickInputs):void{
-    const gateways=this.trade.listGateways().filter(gateway=>gateway.exportCapacity>0);if(gateways.length===0)return;
-    for(const firm of this.firms.list().filter(f=>f.status==='operating'&&(f.archetype==='light_manufacturing'||f.archetype==='assembly_manufacturing'))){
-      const inv=this.inventories.get(firm.id,'manufactured_goods');const existing=this.freightDemand.listOrders().some(o=>o.originFirmId===firm.id&&o.destinationKind==='gateway'&&(o.status==='waiting'||o.status==='dispatched'));const surplus=Math.max(0,inv.onHand-Math.max(5,inv.targetStock));
-      if(existing||surplus<5)continue;
-      const starts=this.accessNodesForFirm(firm,input.graph);let best:{gatewayId:string;cost:number}|null=null;
-      for(const gateway of gateways){for(const start of starts){const route=input.pathfinding.findRoute(input.graph,start,gateway.nodeId,{edgeCost:input.roadTravelTime,costKey:`freight:${Math.floor(input.tick/10)}`});if(!route)continue;const cost=this.routeCost(route,input);if(!best||cost<best.cost-1e-9||(Math.abs(cost-best.cost)<=1e-9&&gateway.id.localeCompare(best.gatewayId)<0))best={gatewayId:gateway.id,cost};}}
-      if(best)this.freightDemand.createExportOrder(firm.id,'manufactured_goods',Math.min(10,surplus),best.gatewayId,input.tick);
+  private allocateLabor(input: EconomyTickInputs): void {
+    const allocation = (this.laborPolicy ?? this.labor).allocateDetailed(
+      this.firms.list(),
+      input.population,
+      {
+        accessibility: input.personAccessibility,
+        utilityRatio: input.utilityRatio,
+        tick: input.tick,
+      },
+    );
+    for (const firm of this.firms.list()) {
+      const filled = allocation.filledByFirm[firm.id] ?? 0;
+      if (firm.status === "operating" || firm.status === "distressed")
+        this.firms.update(firm.id, {
+          filledJobs: filled,
+          vacancies: Math.max(0, firm.jobCapacity - filled),
+        });
+    }
+    this.employment = allocation.snapshot;
+  }
+  private runProduction(input: EconomyTickInputs): void {
+    for (const firm of this.firms
+      .list()
+      .filter((f) => f.status === "operating" || f.status === "distressed")) {
+      const result = this.production.runFirmCycle(firm, this.inventories, {
+        utilityRatio: input.utilityRatio,
+        serviceRatio: input.serviceRatio,
+        localDemand: input.localDemand,
+      });
+      const acc = this.accrual(firm.id);
+      acc.wageCost += firm.filledJobs * ECONOMY_PRICES.wagePerJob;
+      acc.utilityCost +=
+        firm.filledJobs *
+        ECONOMY_PRICES.utilityPerJob *
+        (2 - Math.max(0, Math.min(1, input.utilityRatio)));
+      acc.shortagePenalty += result.lostOutputFromInputShortage * 2;
+      if (firm.archetype === "retail_local") {
+        const revenue =
+          result.soldConsumerGoods * ECONOMY_PRICES.consumer_goods;
+        this.retailSales += revenue;
+        acc.revenue += revenue;
+      } else if (firm.archetype === "wholesale_logistics")
+        this.wholesaleThroughput += result.throughput;
+      else this.industrialOutput += result.throughput;
+      this.financials.set(firm.id, acc);
     }
   }
-  private dispatchWaitingOrders(input:EconomyTickInputs):void{
-    for(const order of this.freightDemand.listOrders().filter(o=>o.status==='waiting').sort((a,b)=>b.priority-a.priority||a.id.localeCompare(b.id))){
-      if(!this.freightVehicles.hasDispatchCapacity())break;
-      const destinationNodes=this.destinationNodes(order,input.graph);if(destinationNodes.length===0)continue;
-      const candidates=this.candidates(order);
-      const policy=this.supplierPolicy;
-      const choice=this.freightDemand.matchOrder(order,candidates,candidate=>{const routed=this.bestCandidateRoute(candidate,destinationNodes,input);if(!routed)return Infinity;const routeCost=this.routeCost(routed.route,input);return policy?policy.deliveredCost(order,candidate,routeCost):routeCost;});
-      if(!choice)continue;
-      const routed=this.bestCandidateRoute({kind:choice.originKind,id:choice.originId,available:choice.quantity},destinationNodes,input);if(!routed)continue;
+  private createExportOrders(input: EconomyTickInputs): void {
+    const gateways = this.trade
+      .listGateways()
+      .filter((gateway) => gateway.exportCapacity > 0);
+    if (gateways.length === 0) return;
+    for (const firm of this.firms
+      .list()
+      .filter(
+        (f) =>
+          f.status === "operating" &&
+          (f.archetype === "light_manufacturing" ||
+            f.archetype === "assembly_manufacturing"),
+      )) {
+      const inv = this.inventories.get(firm.id, "manufactured_goods");
+      const existing = this.freightDemand
+        .listOrders()
+        .some(
+          (o) =>
+            o.originFirmId === firm.id &&
+            o.destinationKind === "gateway" &&
+            (o.status === "waiting" || o.status === "dispatched"),
+        );
+      const surplus = Math.max(0, inv.onHand - Math.max(5, inv.targetStock));
+      if (existing || surplus < 5) continue;
+      const starts = this.accessNodesForFirm(firm, input.graph);
+      let best: { gatewayId: string; cost: number } | null = null;
+      for (const gateway of gateways) {
+        for (const start of starts) {
+          const route = input.pathfinding.findRoute(
+            input.graph,
+            start,
+            gateway.nodeId,
+            {
+              edgeCost: input.roadTravelTime,
+              costKey: `freight:${Math.floor(input.tick / 10)}`,
+            },
+          );
+          if (!route) continue;
+          const cost = this.routeCost(route, input);
+          if (
+            !best ||
+            cost < best.cost - 1e-9 ||
+            (Math.abs(cost - best.cost) <= 1e-9 &&
+              gateway.id.localeCompare(best.gatewayId) < 0)
+          )
+            best = { gatewayId: gateway.id, cost };
+        }
+      }
+      if (best)
+        this.freightDemand.createExportOrder(
+          firm.id,
+          "manufactured_goods",
+          Math.min(10, surplus),
+          best.gatewayId,
+          input.tick,
+        );
+    }
+  }
+  private dispatchWaitingOrders(input: EconomyTickInputs): void {
+    for (const order of this.freightDemand
+      .listOrders()
+      .filter((o) => o.status === "waiting")
+      .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))) {
+      if (!this.freightVehicles.hasDispatchCapacity()) break;
+      const destinationNodes = this.destinationNodes(order, input.graph);
+      if (destinationNodes.length === 0) continue;
+      const candidates = this.candidates(order);
+      const policy = this.supplierPolicy;
+      const choice = this.freightDemand.matchOrder(
+        order,
+        candidates,
+        (candidate) => {
+          const routed = this.bestCandidateRoute(
+            candidate,
+            destinationNodes,
+            input,
+          );
+          if (!routed) return Infinity;
+          const routeCost = this.routeCost(routed.route, input);
+          return policy
+            ? policy.deliveredCost(order, candidate, routeCost)
+            : routeCost;
+        },
+      );
+      if (!choice) continue;
+      const routed = this.bestCandidateRoute(
+        {
+          kind: choice.originKind,
+          id: choice.originId,
+          available: choice.quantity,
+        },
+        destinationNodes,
+        input,
+      );
+      if (!routed) continue;
       // The shipment's generalized cost stays the congested route cost, which logistics accounting uses.
-      const match=policy?{...choice,generalizedCost:this.routeCost(routed.route,input)}:choice;
-      if(policy)policy.recordChoice(order,choice.originKind,choice.originId,choice.generalizedCost);
-      this.dispatchMatch(order,match,routed,input);
+      const match = policy
+        ? { ...choice, generalizedCost: this.routeCost(routed.route, input) }
+        : choice;
+      if (policy)
+        policy.recordChoice(
+          order,
+          choice.originKind,
+          choice.originId,
+          choice.generalizedCost,
+        );
+      this.dispatchMatch(order, match, routed, input);
     }
   }
-  private dispatchMatch(order:FreightOrder,match:FreightMatch,routed:RoutedCandidate,input:EconomyTickInputs):void{
-    const shipmentId=`shipment:${this.nextShipmentId++}`;try{if(match.originKind==='firm')this.inventories.dispatchCargo(match.originId,match.commodity,match.quantity,shipmentId);else this.inventories.createExternalCargo(match.commodity,match.quantity,shipmentId);}catch{return;}
-    const shipment:FreightShipment={id:shipmentId,orderId:order.id,commodity:match.commodity,quantity:match.quantity,vehicleWeight:Math.max(1,match.quantity/10),originKind:match.originKind,originId:match.originId,destinationKind:match.destinationKind,destinationId:match.destinationId,originNodeId:routed.originNode,destinationNodeId:routed.destinationNode,createdTick:input.tick,generalizedCost:match.generalizedCost};
-    this.freightVehicles.dispatch(shipment,routed.route,input.tick);this.freightDemand.markDispatched(order.id,shipmentId);this.logisticsCostTotal+=match.generalizedCost;this.logisticsShipments++;const costTarget=match.destinationKind==='firm'?match.destinationId:(order.originFirmId??'');if(costTarget){const acc=this.accrual(costTarget);acc.logisticsCost+=match.generalizedCost*0.1;this.financials.set(costTarget,acc);}
+  private dispatchMatch(
+    order: FreightOrder,
+    match: FreightMatch,
+    routed: RoutedCandidate,
+    input: EconomyTickInputs,
+  ): void {
+    const shipmentId = `shipment:${this.nextShipmentId++}`;
+    try {
+      if (match.originKind === "firm")
+        this.inventories.dispatchCargo(
+          match.originId,
+          match.commodity,
+          match.quantity,
+          shipmentId,
+        );
+      else
+        this.inventories.createExternalCargo(
+          match.commodity,
+          match.quantity,
+          shipmentId,
+        );
+    } catch {
+      return;
+    }
+    const shipment: FreightShipment = {
+      id: shipmentId,
+      orderId: order.id,
+      commodity: match.commodity,
+      quantity: match.quantity,
+      vehicleWeight: Math.max(1, match.quantity / 10),
+      originKind: match.originKind,
+      originId: match.originId,
+      destinationKind: match.destinationKind,
+      destinationId: match.destinationId,
+      originNodeId: routed.originNode,
+      destinationNodeId: routed.destinationNode,
+      createdTick: input.tick,
+      generalizedCost: match.generalizedCost,
+    };
+    this.freightVehicles.dispatch(shipment, routed.route, input.tick);
+    this.freightDemand.markDispatched(order.id, shipmentId);
+    this.logisticsCostTotal += match.generalizedCost;
+    this.logisticsShipments++;
+    const costTarget =
+      match.destinationKind === "firm"
+        ? match.destinationId
+        : (order.originFirmId ?? "");
+    if (costTarget) {
+      const acc = this.accrual(costTarget);
+      acc.logisticsCost += match.generalizedCost * 0.1;
+      this.financials.set(costTarget, acc);
+    }
   }
-  private applyFreightEvents(events:ReturnType<FreightVehicleSystem['step']>):void{for(const event of events){const token=this.inventories.getCargo(event.shipment.id);if(!token)continue;if(event.type==='delivered'){if(event.shipment.destinationKind==='firm')this.inventories.receiveCargo(event.shipment.destinationId,token);else this.inventories.completeExport(token);if(event.shipment.originKind==='gateway')this.trade.recordImport(event.shipment.quantity,event.shipment.quantity*ECONOMY_PRICES[event.shipment.commodity]);if(event.shipment.destinationKind==='gateway')this.trade.recordExport(event.shipment.quantity,event.shipment.quantity*ECONOMY_PRICES[event.shipment.commodity]);if(event.shipment.originKind==='firm'){const acc=this.accrual(event.shipment.originId);acc.revenue+=event.shipment.quantity*ECONOMY_PRICES[event.shipment.commodity];this.financials.set(event.shipment.originId,acc);}if(event.shipment.destinationKind==='firm'){const acc=this.accrual(event.shipment.destinationId);acc.inputCost+=event.shipment.quantity*ECONOMY_PRICES[event.shipment.commodity];this.financials.set(event.shipment.destinationId,acc);}this.freightDemand.markDelivered(event.shipment.orderId);this.freightDelayTotal+=event.delayTicks;this.freightDeliveries++;}else{this.inventories.cancelCargo(token);this.freightDemand.retry(event.shipment.orderId);}}}
+  private applyFreightEvents(
+    events: ReturnType<FreightVehicleSystem["step"]>,
+  ): void {
+    for (const event of events) {
+      const token = this.inventories.getCargo(event.shipment.id);
+      if (!token) continue;
+      if (event.type === "delivered") {
+        if (event.shipment.destinationKind === "firm")
+          this.inventories.receiveCargo(event.shipment.destinationId, token);
+        else this.inventories.completeExport(token);
+        if (event.shipment.originKind === "gateway")
+          this.trade.recordImport(
+            event.shipment.quantity,
+            event.shipment.quantity * ECONOMY_PRICES[event.shipment.commodity],
+          );
+        if (event.shipment.destinationKind === "gateway")
+          this.trade.recordExport(
+            event.shipment.quantity,
+            event.shipment.quantity * ECONOMY_PRICES[event.shipment.commodity],
+          );
+        if (event.shipment.originKind === "firm") {
+          const acc = this.accrual(event.shipment.originId);
+          acc.revenue +=
+            event.shipment.quantity * ECONOMY_PRICES[event.shipment.commodity];
+          this.financials.set(event.shipment.originId, acc);
+        }
+        if (event.shipment.destinationKind === "firm") {
+          const acc = this.accrual(event.shipment.destinationId);
+          acc.inputCost +=
+            event.shipment.quantity * ECONOMY_PRICES[event.shipment.commodity];
+          this.financials.set(event.shipment.destinationId, acc);
+        }
+        this.freightDemand.markDelivered(event.shipment.orderId);
+        this.freightDelayTotal += event.delayTicks;
+        this.freightDeliveries++;
+      } else {
+        this.inventories.cancelCargo(token);
+        this.freightDemand.retry(event.shipment.orderId);
+      }
+    }
+  }
   /** Market value of the goods a firm holds: collateral against its working-capital debt. */
-  inventoryValue(firmId:string):number{const held=this.inventories.listForFirm(firmId);return(Object.keys(held) as Commodity[]).reduce((sum,commodity)=>sum+Math.max(0,held[commodity].onHand)*ECONOMY_PRICES[commodity],0);}
-  private accrual(firmId:string):MutableFinancials{return{...(this.financials.get(firmId)??this.blankFinancials())};}
-  private blankFinancials():MutableFinancials{return{revenue:0,inputCost:0,wageCost:0,utilityCost:0,taxCost:0,logisticsCost:0,shortagePenalty:0,operatingMargin:0};}
+  inventoryValue(firmId: string): number {
+    const held = this.inventories.listForFirm(firmId);
+    return (Object.keys(held) as Commodity[]).reduce(
+      (sum, commodity) =>
+        sum + Math.max(0, held[commodity].onHand) * ECONOMY_PRICES[commodity],
+      0,
+    );
+  }
+  private accrual(firmId: string): MutableFinancials {
+    return { ...(this.financials.get(firmId) ?? this.blankFinancials()) };
+  }
+  private blankFinancials(): MutableFinancials {
+    return {
+      revenue: 0,
+      inputCost: 0,
+      wageCost: 0,
+      utilityCost: 0,
+      taxCost: 0,
+      logisticsCost: 0,
+      shortagePenalty: 0,
+      operatingMargin: 0,
+    };
+  }
   /**
    * The one wind-up every closure path runs: settle the firm's account through
    * the accounts policy (cash repays lenders, remaining debt is written off),
@@ -377,14 +856,126 @@ export class EconomyScheduler{
    * forming firm was never counted as a formation, so closing it must not
    * count as a closure either.
    */
-  private windUpClosedFirm(firmId:string,countClosure:boolean):void{this.accountsPolicy?.close(firmId);this.cleanupClosedFirm(firmId);this.financials.delete(firmId);if(countClosure)this.businessClosures++;}
-  private cleanupClosedFirm(firmId:string):void{this.freightDemand.cancelForFirm(firmId);for(const vehicle of this.freightVehicles.listVehicles()){const s=vehicle.shipment;if(s.originId!==firmId&&s.destinationId!==firmId)continue;const token=this.inventories.getCargo(s.id);if(token){try{this.inventories.cancelCargo(token);}catch{/* intentional: token may already be settled; vehicle/order removal below proceeds regardless */}}this.freightVehicles.removeForShipment(s.id);this.freightDemand.cancel(s.orderId);}this.inventories.removeFirm(firmId);}
-  private candidates(order:FreightOrder):FreightCandidate[]{if(order.destinationKind==='gateway'&&order.originFirmId){const inv=this.inventories.get(order.originFirmId,order.commodity);return[{kind:'firm',id:order.originFirmId,available:inv.onHand}];}const result:FreightCandidate[]=[];if(order.commodity!=='industrial_inputs'){for(const firm of this.firms.list().filter(f=>f.status==='operating'||f.status==='distressed')){if(firm.id===order.destinationId)continue;const available=this.inventories.get(firm.id,order.commodity).onHand;if(available>=order.quantity)result.push({kind:'firm',id:firm.id,available});}}for(const gateway of this.trade.listGateways())result.push({kind:'gateway',id:gateway.id,available:Infinity});return result;}
-  private destinationNodes(order:FreightOrder,graph:TransportationGraph):string[]{if(order.destinationKind==='gateway'){const node=this.trade.getGateway(order.destinationId)?.nodeId;return node?[node]:[];}return this.accessNodesForFirm(this.firms.get(order.destinationId),graph);}
-  private candidateNodes(id:string,kind:'firm'|'gateway',graph:TransportationGraph):string[]{if(kind==='gateway'){const node=this.trade.getGateway(id)?.nodeId;return node?[node]:[];}return this.accessNodesForFirm(this.firms.get(id),graph);}
-  private accessNodesForFirm(firm:Firm|undefined,graph:TransportationGraph):string[]{if(!firm)return[];const building=this.cachedBuildings.get(firm.buildingId);if(!building)return[];return CARDINAL.map(([dx,dy])=>graph.findNodeAt(building.x+dx,building.y+dy)?.id).filter((id):id is string=>id!==undefined).sort();}
-  private bestCandidateRoute(candidate:FreightCandidate,destinationNodes:readonly string[],input:EconomyTickInputs):RoutedCandidate|null{const origins=this.candidateNodes(candidate.id,candidate.kind,input.graph);let best:RoutedCandidate|null=null;for(const originNode of origins){for(const destinationNode of destinationNodes){const route=input.pathfinding.findRoute(input.graph,originNode,destinationNode,{edgeCost:input.roadTravelTime,costKey:`freight:${Math.floor(input.tick/10)}`});if(!route)continue;if(!best||route.totalCost<best.route.totalCost-1e-9||(Math.abs(route.totalCost-best.route.totalCost)<=1e-9&&`${originNode}|${destinationNode}`.localeCompare(`${best.originNode}|${best.destinationNode}`)<0))best={originNode,destinationNode,route};}}return best;}
-  private routeCost(route:RouteResult,input:EconomyTickInputs):number{return route.edgeIds.reduce((s,id)=>{const edge=input.graph.getEdge(id);return s+(edge?input.roadTravelTime(edge):0);},0);}
+  private windUpClosedFirm(firmId: string, countClosure: boolean): void {
+    this.accountsPolicy?.close(firmId);
+    this.cleanupClosedFirm(firmId);
+    this.financials.delete(firmId);
+    if (countClosure) this.businessClosures++;
+  }
+  private cleanupClosedFirm(firmId: string): void {
+    this.freightDemand.cancelForFirm(firmId);
+    for (const vehicle of this.freightVehicles.listVehicles()) {
+      const s = vehicle.shipment;
+      if (s.originId !== firmId && s.destinationId !== firmId) continue;
+      const token = this.inventories.getCargo(s.id);
+      if (token) {
+        try {
+          this.inventories.cancelCargo(token);
+        } catch {
+          /* intentional: token may already be settled; vehicle/order removal below proceeds regardless */
+        }
+      }
+      this.freightVehicles.removeForShipment(s.id);
+      this.freightDemand.cancel(s.orderId);
+    }
+    this.inventories.removeFirm(firmId);
+  }
+  private candidates(order: FreightOrder): FreightCandidate[] {
+    if (order.destinationKind === "gateway" && order.originFirmId) {
+      const inv = this.inventories.get(order.originFirmId, order.commodity);
+      return [{ kind: "firm", id: order.originFirmId, available: inv.onHand }];
+    }
+    const result: FreightCandidate[] = [];
+    if (order.commodity !== "industrial_inputs") {
+      for (const firm of this.firms
+        .list()
+        .filter((f) => f.status === "operating" || f.status === "distressed")) {
+        if (firm.id === order.destinationId) continue;
+        const available = this.inventories.get(firm.id, order.commodity).onHand;
+        if (available >= order.quantity)
+          result.push({ kind: "firm", id: firm.id, available });
+      }
+    }
+    for (const gateway of this.trade.listGateways())
+      result.push({ kind: "gateway", id: gateway.id, available: Infinity });
+    return result;
+  }
+  private destinationNodes(
+    order: FreightOrder,
+    graph: TransportationGraph,
+  ): string[] {
+    if (order.destinationKind === "gateway") {
+      const node = this.trade.getGateway(order.destinationId)?.nodeId;
+      return node ? [node] : [];
+    }
+    return this.accessNodesForFirm(this.firms.get(order.destinationId), graph);
+  }
+  private candidateNodes(
+    id: string,
+    kind: "firm" | "gateway",
+    graph: TransportationGraph,
+  ): string[] {
+    if (kind === "gateway") {
+      const node = this.trade.getGateway(id)?.nodeId;
+      return node ? [node] : [];
+    }
+    return this.accessNodesForFirm(this.firms.get(id), graph);
+  }
+  private accessNodesForFirm(
+    firm: Firm | undefined,
+    graph: TransportationGraph,
+  ): string[] {
+    if (!firm) return [];
+    const building = this.cachedBuildings.get(firm.buildingId);
+    if (!building) return [];
+    return CARDINAL.map(
+      ([dx, dy]) => graph.findNodeAt(building.x + dx, building.y + dy)?.id,
+    )
+      .filter((id): id is string => id !== undefined)
+      .sort();
+  }
+  private bestCandidateRoute(
+    candidate: FreightCandidate,
+    destinationNodes: readonly string[],
+    input: EconomyTickInputs,
+  ): RoutedCandidate | null {
+    const origins = this.candidateNodes(
+      candidate.id,
+      candidate.kind,
+      input.graph,
+    );
+    let best: RoutedCandidate | null = null;
+    for (const originNode of origins) {
+      for (const destinationNode of destinationNodes) {
+        const route = input.pathfinding.findRoute(
+          input.graph,
+          originNode,
+          destinationNode,
+          {
+            edgeCost: input.roadTravelTime,
+            costKey: `freight:${Math.floor(input.tick / 10)}`,
+          },
+        );
+        if (!route) continue;
+        if (
+          !best ||
+          route.totalCost < best.route.totalCost - 1e-9 ||
+          (Math.abs(route.totalCost - best.route.totalCost) <= 1e-9 &&
+            `${originNode}|${destinationNode}`.localeCompare(
+              `${best.originNode}|${best.destinationNode}`,
+            ) < 0)
+        )
+          best = { originNode, destinationNode, route };
+      }
+    }
+    return best;
+  }
+  private routeCost(route: RouteResult, input: EconomyTickInputs): number {
+    return route.edgeIds.reduce((s, id) => {
+      const edge = input.graph.getEdge(id);
+      return s + (edge ? input.roadTravelTime(edge) : 0);
+    }, 0);
+  }
 }
 
 // ---- 6R.3 firm accounts and the economic ledger.
@@ -395,16 +986,34 @@ export class EconomyScheduler{
 // the municipality and the wider region. Negative cash is financed by lenders; a firm
 // whose debt passes its credit limit is insolvent and closes.
 /** inventoryValue: goods on hand at market value, which secures working-capital borrowing. */
-export type SettlementContext = Readonly<{ taxRate: number; productionCycles: number; inventoryValue: number }>;
+export type SettlementContext = Readonly<{
+  taxRate: number;
+  productionCycles: number;
+  inventoryValue: number;
+}>;
 export type FirmAccountsPolicy = {
   open(firm: Firm, sector?: SectorId): void;
   /** jobCapacity: the capacity the firm expands or contracts to, when it changes. */
-  settle(firm: Firm, values: FirmCycleFinancials, context: SettlementContext): Readonly<{ insolvent: boolean; jobCapacity?: number }>;
+  settle(
+    firm: Firm,
+    values: FirmCycleFinancials,
+    context: SettlementContext,
+  ): Readonly<{ insolvent: boolean; jobCapacity?: number }>;
   close(firmId: string): void;
 };
-export const STATEMENT_LINES = ['revenue', 'inputs', 'payroll', 'rent', 'utilities', 'logistics', 'taxes', 'interest', 'capex'] as const;
+export const STATEMENT_LINES = [
+  "revenue",
+  "inputs",
+  "payroll",
+  "rent",
+  "utilities",
+  "logistics",
+  "taxes",
+  "interest",
+  "capex",
+] as const;
 export type StatementLine = (typeof STATEMENT_LINES)[number];
-export type FirmStatement = Readonly<Record<StatementLine | 'profit', number>>;
+export type FirmStatement = Readonly<Record<StatementLine | "profit", number>>;
 type NamedAccount = (typeof LEDGER_ACCOUNTS)[number];
 type AccountRecord = {
   firmId: string;
@@ -428,7 +1037,14 @@ export type FirmAccountView = Readonly<{
   cumulativeProfit: number;
   cycles: number;
 }>;
-export type SectorSummary = Readonly<{ sector: SectorId; label: string; firms: number; cash: number; debt: number; lastProfit: number }>;
+export type SectorSummary = Readonly<{
+  sector: SectorId;
+  label: string;
+  firms: number;
+  cash: number;
+  debt: number;
+  lastProfit: number;
+}>;
 export type FirmAccountsSnapshot = Readonly<{
   accounts: readonly Readonly<AccountRecord>[];
   balances: Readonly<Record<NamedAccount, number>>;
@@ -437,42 +1053,103 @@ export type FirmAccountsSnapshot = Readonly<{
   insolvencies: number;
 }>;
 
-const blankLines = (): Record<StatementLine, number> => ({ revenue: 0, inputs: 0, payroll: 0, rent: 0, utilities: 0, logistics: 0, taxes: 0, interest: 0, capex: 0 });
-const cents = (value: number): number => (Number.isFinite(value) ? Math.max(0, Math.round(value * 100)) : 0);
-const profitOf = (lines: Record<StatementLine, number>): number => lines.revenue - lines.inputs - lines.payroll - lines.rent - lines.utilities - lines.logistics - lines.taxes - lines.interest;
-const COUNTERPARTY: Readonly<Record<Exclude<StatementLine, 'revenue'>, NamedAccount>> = { inputs: 'region', payroll: 'households', rent: 'landlords', utilities: 'utilities', logistics: 'region', taxes: 'municipal', interest: 'lenders', capex: 'region' };
-const PRODUCTION_CYCLES = ECONOMY_CADENCE.lifecycle / ECONOMY_CADENCE.production;
+const blankLines = (): Record<StatementLine, number> => ({
+  revenue: 0,
+  inputs: 0,
+  payroll: 0,
+  rent: 0,
+  utilities: 0,
+  logistics: 0,
+  taxes: 0,
+  interest: 0,
+  capex: 0,
+});
+const cents = (value: number): number =>
+  Number.isFinite(value) ? Math.max(0, Math.round(value * 100)) : 0;
+const profitOf = (lines: Record<StatementLine, number>): number =>
+  lines.revenue -
+  lines.inputs -
+  lines.payroll -
+  lines.rent -
+  lines.utilities -
+  lines.logistics -
+  lines.taxes -
+  lines.interest;
+const COUNTERPARTY: Readonly<
+  Record<Exclude<StatementLine, "revenue">, NamedAccount>
+> = {
+  inputs: "region",
+  payroll: "households",
+  rent: "landlords",
+  utilities: "utilities",
+  logistics: "region",
+  taxes: "municipal",
+  interest: "lenders",
+  capex: "region",
+};
+const PRODUCTION_CYCLES =
+  ECONOMY_CADENCE.lifecycle / ECONOMY_CADENCE.production;
 
 /** Stable FNV-1a hash: the same firm id always maps to the same sector. */
 function stableHash(text: string): number {
   let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  for (let i = 0; i < text.length; i++)
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
   return hash;
 }
-export function sectorCandidates(archetype: FirmArchetype): readonly SectorId[] {
-  return SECTOR_IDS.filter((id) => SECTORS[id].operatesAs === 'firm' && SECTORS[id].archetypes.includes(archetype));
+export function sectorCandidates(
+  archetype: FirmArchetype,
+): readonly SectorId[] {
+  return SECTOR_IDS.filter(
+    (id) =>
+      SECTORS[id].operatesAs === "firm" &&
+      SECTORS[id].archetypes.includes(archetype),
+  );
 }
 /** 6R.1 transitional mapping: a V7 firm joins a sector its current goods flows support. */
-export function sectorForFirm(firmId: string, archetype: FirmArchetype): SectorId {
+export function sectorForFirm(
+  firmId: string,
+  archetype: FirmArchetype,
+): SectorId {
   const candidates = sectorCandidates(archetype);
-  return candidates[stableHash(firmId) % candidates.length] ?? 'retail';
+  return candidates[stableHash(firmId) % candidates.length] ?? "retail";
 }
 
 export class FirmAccountsSystem implements FirmAccountsPolicy {
   private accounts = new Map<string, AccountRecord>();
-  private balances = new Map<NamedAccount, number>(LEDGER_ACCOUNTS.map((name) => [name, 0]));
+  private balances = new Map<NamedAccount, number>(
+    LEDGER_ACCOUNTS.map((name) => [name, 0]),
+  );
   private flows = blankLines();
   private writtenOff = 0;
   private insolvencies = 0;
 
   open(firm: Firm, sector?: SectorId): void {
     if (this.accounts.has(firm.id)) return;
-    const chosen = sector && SECTORS[sector].operatesAs === 'firm' && SECTORS[sector].archetypes.includes(firm.archetype) ? sector : sectorForFirm(firm.id, firm.archetype);
+    const chosen =
+      sector &&
+      SECTORS[sector].operatesAs === "firm" &&
+      SECTORS[sector].archetypes.includes(firm.archetype)
+        ? sector
+        : sectorForFirm(firm.id, firm.archetype);
     // No fabricated history: a new or migrated firm starts with zero cash, zero debt.
-    this.accounts.set(firm.id, { firmId: firm.id, sector: chosen, cash: 0, debt: 0, last: blankLines(), cumulativeRevenue: 0, cumulativeProfit: 0, cycles: 0 });
+    this.accounts.set(firm.id, {
+      firmId: firm.id,
+      sector: chosen,
+      cash: 0,
+      debt: 0,
+      last: blankLines(),
+      cumulativeRevenue: 0,
+      cumulativeProfit: 0,
+      cycles: 0,
+    });
   }
 
-  settle(firm: Firm, values: FirmCycleFinancials, context: SettlementContext): Readonly<{ insolvent: boolean; jobCapacity?: number }> {
+  settle(
+    firm: Firm,
+    values: FirmCycleFinancials,
+    context: SettlementContext,
+  ): Readonly<{ insolvent: boolean; jobCapacity?: number }> {
     this.open(firm);
     const account = this.accounts.get(firm.id)!;
     const sector = SECTORS[account.sector];
@@ -485,22 +1162,39 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     lines.utilities = cents(values.utilityCost * sector.energyIntensity);
     lines.logistics = cents(values.logisticsCost);
     lines.taxes = Math.round(lines.revenue * Math.max(0, context.taxRate));
-    lines.interest = Math.round(account.debt * FIRM_ACCOUNT_RULES.interestRatePerCycle);
+    lines.interest = Math.round(
+      account.debt * FIRM_ACCOUNT_RULES.interestRatePerCycle,
+    );
     lines.capex = cents(firm.jobCapacity * sector.capexPerJob * cycles);
-    this.transfer(firm.archetype === 'retail_local' ? 'households' : 'region', account, lines.revenue);
+    this.transfer(
+      firm.archetype === "retail_local" ? "households" : "region",
+      account,
+      lines.revenue,
+    );
     for (const line of STATEMENT_LINES) {
-      if (line === 'revenue') continue;
+      if (line === "revenue") continue;
       this.transfer(account, COUNTERPARTY[line], lines[line]);
     }
     for (const line of STATEMENT_LINES) this.flows[line] += lines[line];
     if (account.cash < 0) {
       const borrow = -account.cash;
-      this.transfer('lenders', account, borrow);
+      this.transfer("lenders", account, borrow);
       account.debt += borrow;
     } else {
-      const repay = Math.min(account.debt, Math.max(0, account.cash - this.payrollCents(firm, account.sector, FIRM_ACCOUNT_RULES.cashBufferPayrollCycles)));
+      const repay = Math.min(
+        account.debt,
+        Math.max(
+          0,
+          account.cash -
+            this.payrollCents(
+              firm,
+              account.sector,
+              FIRM_ACCOUNT_RULES.cashBufferPayrollCycles,
+            ),
+        ),
+      );
       if (repay > 0) {
-        this.transfer(account, 'lenders', repay);
+        this.transfer(account, "lenders", repay);
         account.debt -= repay;
       }
     }
@@ -508,13 +1202,22 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     account.cycles++;
     account.cumulativeRevenue += lines.revenue;
     account.cumulativeProfit += profitOf(lines);
-    const insolvent = account.debt > this.payrollCents(firm, account.sector, FIRM_ACCOUNT_RULES.creditLimitPayrollCycles) + cents(context.inventoryValue);
+    const insolvent =
+      account.debt >
+      this.payrollCents(
+        firm,
+        account.sector,
+        FIRM_ACCOUNT_RULES.creditLimitPayrollCycles,
+      ) +
+        cents(context.inventoryValue);
     if (insolvent) {
       this.insolvencies++;
       return { insolvent };
     }
     const jobCapacity = this.resize(firm, account);
-    return jobCapacity === undefined ? { insolvent } : { insolvent, jobCapacity };
+    return jobCapacity === undefined
+      ? { insolvent }
+      : { insolvent, jobCapacity };
   }
 
   /** Winds a closed firm up: cash repays lenders, unpaid debt is written off, the rest returns to owners. */
@@ -522,37 +1225,60 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     const account = this.accounts.get(firmId);
     if (!account) return;
     const repay = Math.min(Math.max(0, account.cash), account.debt);
-    this.transfer(account, 'lenders', repay);
+    this.transfer(account, "lenders", repay);
     account.debt -= repay;
     this.writtenOff += account.debt;
-    if (account.cash > 0) this.transfer(account, 'households', account.cash);
+    if (account.cash > 0) this.transfer(account, "households", account.cash);
     this.accounts.delete(firmId);
   }
 
   /** The sector a firm's account is in, or the stable transitional mapping before it has one. */
   sectorOf(firm: Firm): SectorId {
-    return this.accounts.get(firm.id)?.sector ?? sectorForFirm(firm.id, firm.archetype);
+    return (
+      this.accounts.get(firm.id)?.sector ??
+      sectorForFirm(firm.id, firm.archetype)
+    );
   }
 
   /** Opens zero-balance accounts for active firms and winds up accounts of firms that are gone. */
   reconcile(firms: readonly Firm[]): void {
-    const active = new Map(firms.filter((firm) => firm.status === 'operating' || firm.status === 'distressed').map((firm) => [firm.id, firm]));
-    for (const firmId of [...this.accounts.keys()].sort()) if (!active.has(firmId)) this.close(firmId);
-    for (const firm of [...active.values()].sort((a, b) => a.id.localeCompare(b.id))) this.open(firm);
+    const active = new Map(
+      firms
+        .filter(
+          (firm) => firm.status === "operating" || firm.status === "distressed",
+        )
+        .map((firm) => [firm.id, firm]),
+    );
+    for (const firmId of [...this.accounts.keys()].sort())
+      if (!active.has(firmId)) this.close(firmId);
+    for (const firm of [...active.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    ))
+      this.open(firm);
   }
 
   view(firm: Firm): FirmAccountView | undefined {
     const account = this.accounts.get(firm.id);
     if (!account) return undefined;
-    const last = Object.fromEntries(STATEMENT_LINES.map((line) => [line, account.last[line] / 100])) as Record<StatementLine, number>;
+    const last = Object.fromEntries(
+      STATEMENT_LINES.map((line) => [line, account.last[line] / 100]),
+    ) as Record<StatementLine, number>;
     return Object.freeze({
       firmId: account.firmId,
       sector: account.sector,
       sectorLabel: SECTORS[account.sector].label,
       cash: account.cash / 100,
       debt: account.debt / 100,
-      creditLimit: this.payrollCents(firm, account.sector, FIRM_ACCOUNT_RULES.creditLimitPayrollCycles) / 100,
-      lastCycle: Object.freeze({ ...last, profit: profitOf(account.last) / 100 }),
+      creditLimit:
+        this.payrollCents(
+          firm,
+          account.sector,
+          FIRM_ACCOUNT_RULES.creditLimitPayrollCycles,
+        ) / 100,
+      lastCycle: Object.freeze({
+        ...last,
+        profit: profitOf(account.last) / 100,
+      }),
       cumulativeRevenue: account.cumulativeRevenue / 100,
       cumulativeProfit: account.cumulativeProfit / 100,
       cycles: account.cycles,
@@ -560,9 +1286,17 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
   }
 
   sectorSummary(): readonly SectorSummary[] {
-    const totals = new Map<SectorId, { firms: number; cash: number; debt: number; lastProfit: number }>();
+    const totals = new Map<
+      SectorId,
+      { firms: number; cash: number; debt: number; lastProfit: number }
+    >();
     for (const account of this.accounts.values()) {
-      const total = totals.get(account.sector) ?? { firms: 0, cash: 0, debt: 0, lastProfit: 0 };
+      const total = totals.get(account.sector) ?? {
+        firms: 0,
+        cash: 0,
+        debt: 0,
+        lastProfit: 0,
+      };
       total.firms++;
       total.cash += account.cash;
       total.debt += account.debt;
@@ -571,15 +1305,53 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     }
     return SECTOR_IDS.filter((id) => totals.has(id)).map((id) => {
       const total = totals.get(id)!;
-      return Object.freeze({ sector: id, label: SECTORS[id].label, firms: total.firms, cash: total.cash / 100, debt: total.debt / 100, lastProfit: total.lastProfit / 100 });
+      return Object.freeze({
+        sector: id,
+        label: SECTORS[id].label,
+        firms: total.firms,
+        cash: total.cash / 100,
+        debt: total.debt / 100,
+        lastProfit: total.lastProfit / 100,
+      });
     });
   }
 
-  ledger(): Readonly<{ balances: Readonly<Record<NamedAccount, number>>; firmCash: number; total: number; flows: Readonly<Record<StatementLine, number>>; writtenOff: number; insolvencies: number; firmDebt: number }> {
-    const balances = Object.fromEntries(LEDGER_ACCOUNTS.map((name) => [name, (this.balances.get(name) ?? 0) / 100])) as Record<NamedAccount, number>;
-    const firmCash = [...this.accounts.values()].reduce((sum, account) => sum + account.cash, 0);
-    const firmDebt = [...this.accounts.values()].reduce((sum, account) => sum + account.debt, 0);
-    return Object.freeze({ balances, firmCash: firmCash / 100, firmDebt: firmDebt / 100, total: (this.ledgerTotalCents()) / 100, flows: Object.freeze(Object.fromEntries(STATEMENT_LINES.map((line) => [line, this.flows[line] / 100])) as Record<StatementLine, number>), writtenOff: this.writtenOff / 100, insolvencies: this.insolvencies });
+  ledger(): Readonly<{
+    balances: Readonly<Record<NamedAccount, number>>;
+    firmCash: number;
+    total: number;
+    flows: Readonly<Record<StatementLine, number>>;
+    writtenOff: number;
+    insolvencies: number;
+    firmDebt: number;
+  }> {
+    const balances = Object.fromEntries(
+      LEDGER_ACCOUNTS.map((name) => [
+        name,
+        (this.balances.get(name) ?? 0) / 100,
+      ]),
+    ) as Record<NamedAccount, number>;
+    const firmCash = [...this.accounts.values()].reduce(
+      (sum, account) => sum + account.cash,
+      0,
+    );
+    const firmDebt = [...this.accounts.values()].reduce(
+      (sum, account) => sum + account.debt,
+      0,
+    );
+    return Object.freeze({
+      balances,
+      firmCash: firmCash / 100,
+      firmDebt: firmDebt / 100,
+      total: this.ledgerTotalCents() / 100,
+      flows: Object.freeze(
+        Object.fromEntries(
+          STATEMENT_LINES.map((line) => [line, this.flows[line] / 100]),
+        ) as Record<StatementLine, number>,
+      ),
+      writtenOff: this.writtenOff / 100,
+      insolvencies: this.insolvencies,
+    });
   }
 
   /** Sum of every ledger balance in cents. Zero whenever the ledger is consistent. */
@@ -592,8 +1364,12 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
 
   snapshot(): FirmAccountsSnapshot {
     return {
-      accounts: [...this.accounts.values()].sort((a, b) => a.firmId.localeCompare(b.firmId)).map((account) => ({ ...account, last: { ...account.last } })),
-      balances: Object.fromEntries(LEDGER_ACCOUNTS.map((name) => [name, this.balances.get(name) ?? 0])) as Record<NamedAccount, number>,
+      accounts: [...this.accounts.values()]
+        .sort((a, b) => a.firmId.localeCompare(b.firmId))
+        .map((account) => ({ ...account, last: { ...account.last } })),
+      balances: Object.fromEntries(
+        LEDGER_ACCOUNTS.map((name) => [name, this.balances.get(name) ?? 0]),
+      ) as Record<NamedAccount, number>,
       flows: { ...this.flows },
       writtenOff: this.writtenOff,
       insolvencies: this.insolvencies,
@@ -601,32 +1377,74 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
   }
 
   restore(snapshot: FirmAccountsSnapshot): void {
-    const integer = (value: unknown, label: string, min = -Infinity): number => {
-      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) throw new Error(`invalid firm accounts ${label}`);
+    const integer = (
+      value: unknown,
+      label: string,
+      min = -Infinity,
+    ): number => {
+      if (
+        typeof value !== "number" ||
+        !Number.isSafeInteger(value) ||
+        value < min
+      )
+        throw new Error(`invalid firm accounts ${label}`);
       return value;
     };
-    if (!snapshot || !Array.isArray(snapshot.accounts) || !snapshot.balances || typeof snapshot.balances !== 'object' || !snapshot.flows || typeof snapshot.flows !== 'object') throw new Error('invalid firm accounts snapshot');
+    if (
+      !snapshot ||
+      !Array.isArray(snapshot.accounts) ||
+      !snapshot.balances ||
+      typeof snapshot.balances !== "object" ||
+      !snapshot.flows ||
+      typeof snapshot.flows !== "object"
+    )
+      throw new Error("invalid firm accounts snapshot");
     const accounts = new Map<string, AccountRecord>();
     for (const raw of snapshot.accounts as readonly Readonly<AccountRecord>[]) {
-      if (typeof raw?.firmId !== 'string' || accounts.has(raw.firmId)) throw new Error('invalid firm accounts firm id');
-      if (!SECTOR_IDS.includes(raw.sector) || SECTORS[raw.sector].operatesAs !== 'firm') throw new Error(`invalid firm accounts sector: ${String(raw.sector)}`);
+      if (typeof raw?.firmId !== "string" || accounts.has(raw.firmId))
+        throw new Error("invalid firm accounts firm id");
+      if (
+        !SECTOR_IDS.includes(raw.sector) ||
+        SECTORS[raw.sector].operatesAs !== "firm"
+      )
+        throw new Error(`invalid firm accounts sector: ${String(raw.sector)}`);
       const last = blankLines();
-      for (const line of STATEMENT_LINES) last[line] = integer(raw.last?.[line], `last.${line}`, 0);
+      for (const line of STATEMENT_LINES)
+        last[line] = integer(raw.last?.[line], `last.${line}`, 0);
       // Cash may not stay negative after a settlement (settlement borrows back to
       // zero in the same cycle), so a negative-cash snapshot is corrupt.
-      accounts.set(raw.firmId, { firmId: raw.firmId, sector: raw.sector, cash: integer(raw.cash, 'cash', 0), debt: integer(raw.debt, 'debt', 0), last, cumulativeRevenue: integer(raw.cumulativeRevenue, 'cumulativeRevenue', 0), cumulativeProfit: integer(raw.cumulativeProfit, 'cumulativeProfit'), cycles: integer(raw.cycles, 'cycles', 0) });
+      accounts.set(raw.firmId, {
+        firmId: raw.firmId,
+        sector: raw.sector,
+        cash: integer(raw.cash, "cash", 0),
+        debt: integer(raw.debt, "debt", 0),
+        last,
+        cumulativeRevenue: integer(
+          raw.cumulativeRevenue,
+          "cumulativeRevenue",
+          0,
+        ),
+        cumulativeProfit: integer(raw.cumulativeProfit, "cumulativeProfit"),
+        cycles: integer(raw.cycles, "cycles", 0),
+      });
     }
-    const balances = new Map<NamedAccount, number>(LEDGER_ACCOUNTS.map((name) => [name, integer(snapshot.balances[name], `balance ${name}`)]));
+    const balances = new Map<NamedAccount, number>(
+      LEDGER_ACCOUNTS.map((name) => [
+        name,
+        integer(snapshot.balances[name], `balance ${name}`),
+      ]),
+    );
     const flows = blankLines();
-    for (const line of STATEMENT_LINES) flows[line] = integer(snapshot.flows[line], `flow ${line}`, 0);
+    for (const line of STATEMENT_LINES)
+      flows[line] = integer(snapshot.flows[line], `flow ${line}`, 0);
     let total = 0;
     for (const value of balances.values()) total += value;
     for (const account of accounts.values()) total += account.cash;
-    if (total !== 0) throw new Error('firm accounts ledger does not balance');
+    if (total !== 0) throw new Error("firm accounts ledger does not balance");
     // Every field is parsed and validated above; only now is anything committed,
     // so a rejected snapshot leaves the previous state untouched.
-    const writtenOff = integer(snapshot.writtenOff, 'writtenOff', 0);
-    const insolvencies = integer(snapshot.insolvencies, 'insolvencies', 0);
+    const writtenOff = integer(snapshot.writtenOff, "writtenOff", 0);
+    const insolvencies = integer(snapshot.insolvencies, "insolvencies", 0);
     this.accounts = accounts;
     this.balances = balances;
     this.flows = flows;
@@ -640,11 +1458,22 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     const byId = new Map(firms.map((firm) => [firm.id, firm]));
     for (const account of this.accounts.values()) {
       const firm = byId.get(account.firmId);
-      if (!firm || (firm.status !== 'operating' && firm.status !== 'distressed')) throw new Error(`firm account has no active firm: ${account.firmId}`);
-      if (!SECTORS[account.sector].archetypes.includes(firm.archetype)) throw new Error(`firm account sector does not fit its firm: ${account.firmId}`);
+      if (
+        !firm ||
+        (firm.status !== "operating" && firm.status !== "distressed")
+      )
+        throw new Error(`firm account has no active firm: ${account.firmId}`);
+      if (!SECTORS[account.sector].archetypes.includes(firm.archetype))
+        throw new Error(
+          `firm account sector does not fit its firm: ${account.firmId}`,
+        );
     }
     for (const firm of firms) {
-      if ((firm.status === 'operating' || firm.status === 'distressed') && !this.accounts.has(firm.id)) throw new Error(`active firm has no firm account: ${firm.id}`);
+      if (
+        (firm.status === "operating" || firm.status === "distressed") &&
+        !this.accounts.has(firm.id)
+      )
+        throw new Error(`active firm has no firm account: ${firm.id}`);
     }
   }
 
@@ -659,28 +1488,62 @@ export class FirmAccountsSystem implements FirmAccountsPolicy {
     const step = rules.capacityStep;
     const max = Math.round(base * rules.maxCapacityScale);
     const min = Math.max(1, Math.round(base * rules.minCapacityScale));
-    if (firm.jobCapacity > min && firm.vacancies >= Math.ceil(firm.jobCapacity * rules.contractionVacancyShare)) {
+    if (
+      firm.jobCapacity > min &&
+      firm.vacancies >=
+        Math.ceil(firm.jobCapacity * rules.contractionVacancyShare)
+    ) {
       return Math.max(min, firm.jobCapacity - step);
     }
-    if (firm.jobCapacity >= max || firm.vacancies > 0 || firm.filledJobs < firm.jobCapacity || profitOf(account.last) <= 0) return undefined;
+    if (
+      firm.jobCapacity >= max ||
+      firm.vacancies > 0 ||
+      firm.filledJobs < firm.jobCapacity ||
+      profitOf(account.last) <= 0
+    )
+      return undefined;
     const added = Math.min(step, max - firm.jobCapacity);
-    const cost = cents(added * SECTORS[account.sector].capexPerJob * rules.expansionCapexMultiple);
-    const buffer = this.payrollCents({ ...firm, jobCapacity: firm.jobCapacity + added }, account.sector, rules.expansionCashBufferPayrollCycles);
+    const cost = cents(
+      added *
+        SECTORS[account.sector].capexPerJob *
+        rules.expansionCapexMultiple,
+    );
+    const buffer = this.payrollCents(
+      { ...firm, jobCapacity: firm.jobCapacity + added },
+      account.sector,
+      rules.expansionCashBufferPayrollCycles,
+    );
     if (account.cash < cost + buffer) return undefined;
-    this.transfer(account, 'region', cost);
+    this.transfer(account, "region", cost);
     this.flows.capex += cost;
     account.last.capex += cost;
     return firm.jobCapacity + added;
   }
 
-  private payrollCents(firm: Firm, sector: SectorId, payrollCycles: number): number {
-    return cents(firm.jobCapacity * ECONOMY_PRICES.wagePerJob * SECTORS[sector].wageMultiplier * PRODUCTION_CYCLES * payrollCycles);
+  private payrollCents(
+    firm: Firm,
+    sector: SectorId,
+    payrollCycles: number,
+  ): number {
+    return cents(
+      firm.jobCapacity *
+        ECONOMY_PRICES.wagePerJob *
+        SECTORS[sector].wageMultiplier *
+        PRODUCTION_CYCLES *
+        payrollCycles,
+    );
   }
-  private transfer(from: AccountRecord | NamedAccount, to: AccountRecord | NamedAccount, amount: number): void {
+  private transfer(
+    from: AccountRecord | NamedAccount,
+    to: AccountRecord | NamedAccount,
+    amount: number,
+  ): void {
     if (amount <= 0) return;
-    if (typeof from === 'string') this.balances.set(from, (this.balances.get(from) ?? 0) - amount);
+    if (typeof from === "string")
+      this.balances.set(from, (this.balances.get(from) ?? 0) - amount);
     else from.cash -= amount;
-    if (typeof to === 'string') this.balances.set(to, (this.balances.get(to) ?? 0) + amount);
+    if (typeof to === "string")
+      this.balances.set(to, (this.balances.get(to) ?? 0) + amount);
     else to.cash += amount;
   }
 }
@@ -706,10 +1569,15 @@ export type EconomyAccountsConsistencyInput = Readonly<{
   labor: SkilledLaborSnapshot | null;
 }>;
 
-export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput): void {
-  const fail = (message: string): never => { throw new Error(`economy accounts inconsistent: ${message}`); };
+export function validateEconomyAccounts(
+  input: EconomyAccountsConsistencyInput,
+): void {
+  const fail = (message: string): never => {
+    throw new Error(`economy accounts inconsistent: ${message}`);
+  };
   const nonNegativeInteger = (value: number, label: string): void => {
-    if (!Number.isSafeInteger(value) || value < 0) fail(`${label} ${value} is not a non-negative safe integer`);
+    if (!Number.isSafeInteger(value) || value < 0)
+      fail(`${label} ${value} is not a non-negative safe integer`);
   };
   const firmsById = new Map(input.firms.map((firm) => [firm.id, firm]));
   const accountCounts = new Map<string, number>();
@@ -717,21 +1585,36 @@ export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput):
   let ledgerTotal = 0;
   for (const name of LEDGER_ACCOUNTS) {
     const balance = input.accounts.balances[name];
-    if (!Number.isSafeInteger(balance)) fail(`ledger balance ${name} ${balance} is not a safe integer`);
+    if (!Number.isSafeInteger(balance))
+      fail(`ledger balance ${name} ${balance} is not a safe integer`);
     ledgerTotal += balance;
   }
   for (const account of input.accounts.accounts) {
-    accountCounts.set(account.firmId, (accountCounts.get(account.firmId) ?? 0) + 1);
+    accountCounts.set(
+      account.firmId,
+      (accountCounts.get(account.firmId) ?? 0) + 1,
+    );
     nonNegativeInteger(account.cash, `firm account ${account.firmId} cash`);
     nonNegativeInteger(account.debt, `firm account ${account.firmId} debt`);
     ledgerTotal += account.cash;
     const firm = firmsById.get(account.firmId);
-    if (!firm || (firm.status !== 'operating' && firm.status !== 'distressed')) throw new Error(`economy accounts inconsistent: firm account ${account.firmId} has no operating or distressed firm`);
+    if (!firm || (firm.status !== "operating" && firm.status !== "distressed"))
+      throw new Error(
+        `economy accounts inconsistent: firm account ${account.firmId} has no operating or distressed firm`,
+      );
     const sector = SECTORS[account.sector];
-    if (!sector || sector.operatesAs !== 'firm' || !sector.archetypes.includes(firm.archetype)) fail(`firm account ${account.firmId} sector ${account.sector} does not fit archetype ${firm.archetype}`);
+    if (
+      !sector ||
+      sector.operatesAs !== "firm" ||
+      !sector.archetypes.includes(firm.archetype)
+    )
+      fail(
+        `firm account ${account.firmId} sector ${account.sector} does not fit archetype ${firm.archetype}`,
+      );
     sectorByFirm.set(account.firmId, account.sector);
   }
-  if (ledgerTotal !== 0) fail(`ledger total ${ledgerTotal} cents does not balance to zero`);
+  if (ledgerTotal !== 0)
+    fail(`ledger total ${ledgerTotal} cents does not balance to zero`);
   for (const firm of input.firms) {
     // Older saves can contain archived payroll counts. Enforce release on
     // this boundary without rewriting those records during hydration.
@@ -742,16 +1625,26 @@ export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput):
     ) {
       fail(`newly closed firm ${firm.id} retains jobs or vacancies`);
     }
-    if (firm.status !== 'operating' && firm.status !== 'distressed') continue;
+    if (firm.status !== "operating" && firm.status !== "distressed") continue;
     const count = accountCounts.get(firm.id) ?? 0;
-    if (count !== 1) fail(`firm ${firm.id} has ${count} firm accounts, expected exactly one`);
+    if (count !== 1)
+      fail(`firm ${firm.id} has ${count} firm accounts, expected exactly one`);
     const base = ARCHETYPES[firm.archetype].jobCapacity;
-    const min = Math.max(1, Math.round(base * BUSINESS_DYNAMICS.minCapacityScale));
+    const min = Math.max(
+      1,
+      Math.round(base * BUSINESS_DYNAMICS.minCapacityScale),
+    );
     const max = Math.round(base * BUSINESS_DYNAMICS.maxCapacityScale);
     nonNegativeInteger(firm.jobCapacity, `firm ${firm.id} job capacity`);
-    if (firm.jobCapacity < min || firm.jobCapacity > max) fail(`firm ${firm.id} job capacity ${firm.jobCapacity} outside [${min}, ${max}]`);
+    if (firm.jobCapacity < min || firm.jobCapacity > max)
+      fail(
+        `firm ${firm.id} job capacity ${firm.jobCapacity} outside [${min}, ${max}]`,
+      );
     nonNegativeInteger(firm.filledJobs, `firm ${firm.id} filled jobs`);
-    if (firm.filledJobs > firm.jobCapacity) fail(`firm ${firm.id} filled jobs ${firm.filledJobs} exceed job capacity ${firm.jobCapacity}`);
+    if (firm.filledJobs > firm.jobCapacity)
+      fail(
+        `firm ${firm.id} filled jobs ${firm.filledJobs} exceed job capacity ${firm.jobCapacity}`,
+      );
   }
   const labor = input.labor;
   if (labor) {
@@ -760,8 +1653,14 @@ export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput):
       nonNegativeInteger(labor.employed[tier], `labor ${tier} employed`);
       nonNegativeInteger(labor.filled[tier], `labor ${tier} filled`);
       nonNegativeInteger(labor.jobs[tier], `labor ${tier} jobs`);
-      if (labor.employed[tier] > labor.supply[tier]) fail(`labor ${tier} employed ${labor.employed[tier]} exceeds supply ${labor.supply[tier]}`);
-      if (labor.filled[tier] > labor.jobs[tier]) fail(`labor ${tier} filled ${labor.filled[tier]} exceeds jobs ${labor.jobs[tier]}`);
+      if (labor.employed[tier] > labor.supply[tier])
+        fail(
+          `labor ${tier} employed ${labor.employed[tier]} exceeds supply ${labor.supply[tier]}`,
+        );
+      if (labor.filled[tier] > labor.jobs[tier])
+        fail(
+          `labor ${tier} filled ${labor.filled[tier]} exceeds jobs ${labor.jobs[tier]}`,
+        );
     }
     // Cross-system drift, only against a clearing made this very tick: at the
     // lifecycle cadence the production allocation runs after formation,
@@ -774,20 +1673,38 @@ export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput):
     // internal checks above. Every operating/distressed firm holds an account
     // at this point (checked above), so its sector is known.
     if (labor.tick === input.tick) {
-      const expectedJobs: Record<SkillTier, number> = { low: 0, mid: 0, high: 0 };
+      const expectedJobs: Record<SkillTier, number> = {
+        low: 0,
+        mid: 0,
+        high: 0,
+      };
       let expectedFilled = 0;
       for (const firm of input.firms) {
-        if (firm.status !== 'operating' && firm.status !== 'distressed') continue;
+        if (firm.status !== "operating" && firm.status !== "distressed")
+          continue;
         const sector = SECTORS[sectorByFirm.get(firm.id)!];
-        const split = apportion(firm.jobCapacity, SKILL_TIERS.map((tier) => [tier, sector.skills[tier]] as const));
-        for (const tier of SKILL_TIERS) expectedJobs[tier] += split.get(tier) ?? 0;
+        const split = apportion(
+          firm.jobCapacity,
+          SKILL_TIERS.map((tier) => [tier, sector.skills[tier]] as const),
+        );
+        for (const tier of SKILL_TIERS)
+          expectedJobs[tier] += split.get(tier) ?? 0;
         expectedFilled += firm.filledJobs;
       }
       for (const tier of SKILL_TIERS) {
-        if (labor.jobs[tier] !== expectedJobs[tier]) fail(`labor ${tier} jobs ${labor.jobs[tier]} does not match summed firm job capacity ${expectedJobs[tier]} at tick ${input.tick}`);
+        if (labor.jobs[tier] !== expectedJobs[tier])
+          fail(
+            `labor ${tier} jobs ${labor.jobs[tier]} does not match summed firm job capacity ${expectedJobs[tier]} at tick ${input.tick}`,
+          );
       }
-      const filledTotal = SKILL_TIERS.reduce((sum, tier) => sum + labor.filled[tier], 0);
-      if (filledTotal !== expectedFilled) fail(`labor filled total ${filledTotal} does not match summed firm filledJobs ${expectedFilled} at tick ${input.tick}`);
+      const filledTotal = SKILL_TIERS.reduce(
+        (sum, tier) => sum + labor.filled[tier],
+        0,
+      );
+      if (filledTotal !== expectedFilled)
+        fail(
+          `labor filled total ${filledTotal} does not match summed firm filledJobs ${expectedFilled} at tick ${input.tick}`,
+        );
     }
   }
 }
@@ -798,42 +1715,93 @@ export function validateEconomyAccounts(input: EconomyAccountsConsistencyInput):
 // transport over the congested route, and a risk premium when the seller's spare stock
 // barely covers the order. Congestion therefore changes who supplies whom.
 export type SupplierCostPolicy = {
-  deliveredCost(order: FreightOrder, candidate: FreightCandidate, routeCost: number): number;
-  recordChoice(order: FreightOrder, originKind: 'firm' | 'gateway', originId: string, deliveredCost: number): void;
+  deliveredCost(
+    order: FreightOrder,
+    candidate: FreightCandidate,
+    routeCost: number,
+  ): number;
+  recordChoice(
+    order: FreightOrder,
+    originKind: "firm" | "gateway",
+    originId: string,
+    deliveredCost: number,
+  ): void;
 };
-export type SupplierChoiceView = Readonly<{ originKind: 'firm' | 'gateway'; originId: string; unitDeliveredCost: number; tick: number }>;
-export type SupplierChoiceDerivedSnapshot = ReadonlyMap<string, SupplierChoiceView>;
+export type SupplierChoiceView = Readonly<{
+  originKind: "firm" | "gateway";
+  originId: string;
+  unitDeliveredCost: number;
+  tick: number;
+}>;
+export type SupplierChoiceDerivedSnapshot = ReadonlyMap<
+  string,
+  SupplierChoiceView
+>;
 
 export class SupplierChoiceSystem implements SupplierCostPolicy {
   private readonly sectorOfFirm: (firmId: string) => SectorId | undefined;
   private readonly now: () => number;
   private lastChoice = new Map<string, SupplierChoiceView>();
-  constructor(sectorOfFirm: (firmId: string) => SectorId | undefined, now: () => number) {
+  constructor(
+    sectorOfFirm: (firmId: string) => SectorId | undefined,
+    now: () => number,
+  ) {
     this.sectorOfFirm = sectorOfFirm;
     this.now = now;
   }
 
-  unitPrice(commodity: Commodity, candidate: Pick<FreightCandidate, 'kind' | 'id'>): number {
+  unitPrice(
+    commodity: Commodity,
+    candidate: Pick<FreightCandidate, "kind" | "id">,
+  ): number {
     const base = ECONOMY_PRICES[commodity];
-    if (candidate.kind === 'gateway') return base * SUPPLIER_RULES.importPriceMultiplier + ECONOMY_PRICES.gatewayHandlingPerUnit;
+    if (candidate.kind === "gateway")
+      return (
+        base * SUPPLIER_RULES.importPriceMultiplier +
+        ECONOMY_PRICES.gatewayHandlingPerUnit
+      );
     const sector = this.sectorOfFirm(candidate.id);
     return base * (sector ? SECTORS[sector].priceMultiplier : 1);
   }
 
-  deliveredCost(order: FreightOrder, candidate: FreightCandidate, routeCost: number): number {
+  deliveredCost(
+    order: FreightOrder,
+    candidate: FreightCandidate,
+    routeCost: number,
+  ): number {
     if (!Number.isFinite(routeCost) || routeCost < 0) return Infinity;
     const quantity = Math.max(1e-9, order.quantity);
     // Exports have one possible origin; their cost is just the route.
-    if (order.destinationKind === 'gateway') return routeCost;
-    const spare = Number.isFinite(candidate.available) ? Math.max(0, candidate.available - quantity) / quantity : Infinity;
-    const risk = Math.max(0, 1 - spare / SUPPLIER_RULES.comfortableStockMultiple) * SUPPLIER_RULES.inventoryRiskPerUnit;
-    const perUnit = this.unitPrice(order.commodity, candidate) + routeCost * SUPPLIER_RULES.transportPerUnitTick + risk;
+    if (order.destinationKind === "gateway") return routeCost;
+    const spare = Number.isFinite(candidate.available)
+      ? Math.max(0, candidate.available - quantity) / quantity
+      : Infinity;
+    const risk =
+      Math.max(0, 1 - spare / SUPPLIER_RULES.comfortableStockMultiple) *
+      SUPPLIER_RULES.inventoryRiskPerUnit;
+    const perUnit =
+      this.unitPrice(order.commodity, candidate) +
+      routeCost * SUPPLIER_RULES.transportPerUnitTick +
+      risk;
     return perUnit * quantity;
   }
 
-  recordChoice(order: FreightOrder, originKind: 'firm' | 'gateway', originId: string, deliveredCost: number): void {
-    if (order.destinationKind !== 'firm') return;
-    this.lastChoice.set(order.destinationId, Object.freeze({ originKind, originId, unitDeliveredCost: deliveredCost / Math.max(1e-9, order.quantity), tick: this.now() }));
+  recordChoice(
+    order: FreightOrder,
+    originKind: "firm" | "gateway",
+    originId: string,
+    deliveredCost: number,
+  ): void {
+    if (order.destinationKind !== "firm") return;
+    this.lastChoice.set(
+      order.destinationId,
+      Object.freeze({
+        originKind,
+        originId,
+        unitDeliveredCost: deliveredCost / Math.max(1e-9, order.quantity),
+        tick: this.now(),
+      }),
+    );
   }
 
   /** The supplier a firm last chose, for display. Derived and not saved. */
@@ -858,63 +1826,131 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
 // A forming firm's founder weighs the market gap for its line of business against
 // how well idle local workers fit each sector it could enter, then enters the sector
 // with the best labor fit. The opportunity replaces the transitional constant sector gap.
-export type EntrepreneurshipInputs = Readonly<{ population: number; accessibility: number; utilityRatio: number; tick: number }>;
+export type EntrepreneurshipInputs = Readonly<{
+  population: number;
+  accessibility: number;
+  utilityRatio: number;
+  tick: number;
+}>;
 export type EntrepreneurshipPolicy = {
-  evaluate(firm: Firm, firms: readonly Firm[], input: EntrepreneurshipInputs): Readonly<{ sectorGap: number; sector: SectorId }>;
+  evaluate(
+    firm: Firm,
+    firms: readonly Firm[],
+    input: EntrepreneurshipInputs,
+  ): Readonly<{ sectorGap: number; sector: SectorId }>;
 };
-export type IdleSkillSource = (firms: readonly Firm[], population: number, inputs: Readonly<{ accessibility: number; utilityRatio: number }>) => Readonly<Record<SkillTier, number>>;
+export type IdleSkillSource = (
+  firms: readonly Firm[],
+  population: number,
+  inputs: Readonly<{ accessibility: number; utilityRatio: number }>,
+) => Readonly<Record<SkillTier, number>>;
 
 export class EntrepreneurshipSystem implements EntrepreneurshipPolicy {
   private readonly idleSkills: IdleSkillSource;
-  private cache: { tick: number; firms: readonly Firm[]; idle: Readonly<Record<SkillTier, number>> } | null = null;
+  private cache: {
+    tick: number;
+    firms: readonly Firm[];
+    idle: Readonly<Record<SkillTier, number>>;
+  } | null = null;
   constructor(idleSkills: IdleSkillSource) {
     this.idleSkills = idleSkills;
   }
 
-  evaluate(firm: Firm, firms: readonly Firm[], input: EntrepreneurshipInputs): Readonly<{ sectorGap: number; sector: SectorId }> {
-    if (!this.cache || this.cache.tick !== input.tick || this.cache.firms !== firms) this.cache = { tick: input.tick, firms, idle: this.idleSkills(firms, input.population, input) };
+  evaluate(
+    firm: Firm,
+    firms: readonly Firm[],
+    input: EntrepreneurshipInputs,
+  ): Readonly<{ sectorGap: number; sector: SectorId }> {
+    if (
+      !this.cache ||
+      this.cache.tick !== input.tick ||
+      this.cache.firms !== firms
+    )
+      this.cache = {
+        tick: input.tick,
+        firms,
+        idle: this.idleSkills(firms, input.population, input),
+      };
     const idle = this.cache.idle;
     const candidates = sectorCandidates(firm.archetype);
-    let best: { sector: SectorId; fit: number } = { sector: candidates[0] ?? 'retail', fit: -1 };
+    let best: { sector: SectorId; fit: number } = {
+      sector: candidates[0] ?? "retail",
+      fit: -1,
+    };
     for (const sector of candidates) {
       const fit = laborFit(sector, firm.jobCapacity, idle);
       if (fit > best.fit + 1e-12) best = { sector, fit };
     }
     const rules = BUSINESS_DYNAMICS;
     const gap = marketGap(firm.archetype, firms, input.population);
-    const sectorGap = Math.max(0, Math.min(1, rules.marketGapWeight * gap + rules.laborFitWeight * Math.max(0, best.fit)));
+    const sectorGap = Math.max(
+      0,
+      Math.min(
+        1,
+        rules.marketGapWeight * gap +
+          rules.laborFitWeight * Math.max(0, best.fit),
+      ),
+    );
     return Object.freeze({ sectorGap, sector: best.sector });
   }
 }
 
 /** Share of a sector's jobs, weighted by skill, that idle qualified workers could fill. */
-export function laborFit(sector: SectorId, jobs: number, idle: Readonly<Record<SkillTier, number>>): number {
+export function laborFit(
+  sector: SectorId,
+  jobs: number,
+  idle: Readonly<Record<SkillTier, number>>,
+): number {
   let fit = 0;
   for (const tier of SKILL_TIERS) {
     const share = SECTORS[sector].skills[tier];
     if (share <= 0) continue;
     const needed = Math.max(1, jobs * share);
-    const qualified = LABOR_RULES.substitution[tier].reduce((sum, worker) => sum + Math.max(0, idle[worker]), 0);
+    const qualified = LABOR_RULES.substitution[tier].reduce(
+      (sum, worker) => sum + Math.max(0, idle[worker]),
+      0,
+    );
     fit += share * Math.min(1, qualified / needed);
   }
   return fit;
 }
 
 /** Unserved demand for a line of business, 0 (saturated) to 1 (wide open). */
-export function marketGap(archetype: FirmArchetype, firms: readonly Firm[], population: number): number {
-  const active = firms.filter((firm) => firm.status === 'operating' || firm.status === 'distressed');
+export function marketGap(
+  archetype: FirmArchetype,
+  firms: readonly Firm[],
+  population: number,
+): number {
+  const active = firms.filter(
+    (firm) => firm.status === "operating" || firm.status === "distressed",
+  );
   const clamp = (value: number) => Math.max(0, Math.min(1, value));
-  const jobsOf = (kinds: readonly FirmArchetype[]) => active.filter((firm) => kinds.includes(firm.archetype)).reduce((sum, firm) => sum + firm.jobCapacity, 0);
+  const jobsOf = (kinds: readonly FirmArchetype[]) =>
+    active
+      .filter((firm) => kinds.includes(firm.archetype))
+      .reduce((sum, firm) => sum + firm.jobCapacity, 0);
   const rules = BUSINESS_DYNAMICS;
-  if (archetype === 'retail_local') {
+  if (archetype === "retail_local") {
     const demand = Math.max(0, population) * rules.retailJobsPerResident;
-    return demand <= 0 ? 0 : clamp(1 - jobsOf(['retail_local']) / demand);
+    return demand <= 0 ? 0 : clamp(1 - jobsOf(["retail_local"]) / demand);
   }
-  if (archetype === 'wholesale_logistics') {
-    const retailers = active.filter((firm) => firm.archetype === 'retail_local').length;
-    const wholesalers = active.filter((firm) => firm.archetype === 'wholesale_logistics').length;
-    return retailers === 0 ? 0.3 : clamp(1 - wholesalers / Math.ceil(retailers / 2));
+  if (archetype === "wholesale_logistics") {
+    const retailers = active.filter(
+      (firm) => firm.archetype === "retail_local",
+    ).length;
+    const wholesalers = active.filter(
+      (firm) => firm.archetype === "wholesale_logistics",
+    ).length;
+    return retailers === 0
+      ? 0.3
+      : clamp(1 - wholesalers / Math.ceil(retailers / 2));
   }
-  const capacity = Math.max(0, population) * 0.5 * rules.industrialJobsPerWorker;
-  return capacity <= 0 ? 0.3 : clamp(1 - jobsOf(['light_manufacturing', 'assembly_manufacturing']) / capacity);
+  const capacity =
+    Math.max(0, population) * 0.5 * rules.industrialJobsPerWorker;
+  return capacity <= 0
+    ? 0.3
+    : clamp(
+        1 -
+          jobsOf(["light_manufacturing", "assembly_manufacturing"]) / capacity,
+      );
 }

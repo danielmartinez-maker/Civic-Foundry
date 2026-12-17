@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.28.0-pavement-maintenance",
+  "version": "0.29.0-civic-employment",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",

@@ -1,10 +1,19 @@
-import { SeededRandom } from '../core/SeededRandom.ts';
-import type { Building } from '../buildings/BuildingSystem.ts';
-import { fireRiskChanceMultiplier, type FireRiskAssessment, type ServiceDemandSnapshot } from './ServiceDemandSystem.ts';
-import type { RoadwayTarget, ServiceDispatchSystem, ServiceJob, ServiceJobType } from './ServiceDispatchSystem.ts';
+import { SeededRandom } from "../core/SeededRandom.ts";
+import type { Building } from "../buildings/BuildingSystem.ts";
+import {
+  fireRiskChanceMultiplier,
+  type FireRiskAssessment,
+  type ServiceDemandSnapshot,
+} from "./ServiceDemandSystem.ts";
+import type {
+  RoadwayTarget,
+  ServiceDispatchSystem,
+  ServiceJob,
+  ServiceJobType,
+} from "./ServiceDispatchSystem.ts";
 
-export type IncidentKind = 'fire' | 'police' | 'medical';
-export type IncidentStatus = 'active' | 'resolved';
+export type IncidentKind = "fire" | "police" | "medical";
+export type IncidentStatus = "active" | "resolved";
 
 export type ServiceIncident = Readonly<{
   id: string;
@@ -47,7 +56,9 @@ function copyRoadwayTarget(target: RoadwayTarget): RoadwayTarget {
 function copyIncident(incident: ServiceIncident): ServiceIncident {
   return {
     ...incident,
-    ...(incident.roadwayTarget ? { roadwayTarget: copyRoadwayTarget(incident.roadwayTarget) } : {}),
+    ...(incident.roadwayTarget
+      ? { roadwayTarget: copyRoadwayTarget(incident.roadwayTarget) }
+      : {}),
   };
 }
 
@@ -59,13 +70,20 @@ function copyIncident(incident: ServiceIncident): ServiceIncident {
  * while the responder travels to the recorded roadway anchor, so its
  * distance from the crash must not decide whether the crash is answered.
  */
-export function nearestOccupiedBuildingAt(buildings: readonly Building[], x: number, y: number): Building | undefined {
+export function nearestOccupiedBuildingAt(
+  buildings: readonly Building[],
+  x: number,
+  y: number,
+): Building | undefined {
   let nearest: Building | undefined;
   let nearestDistance = Number.POSITIVE_INFINITY;
   for (const building of buildings) {
-    if (building.status !== 'occupied') continue;
+    if (building.status !== "occupied") continue;
     const distance = Math.abs(building.x - x) + Math.abs(building.y - y);
-    if (distance < nearestDistance || (distance === nearestDistance && nearest && building.id < nearest.id)) {
+    if (
+      distance < nearestDistance ||
+      (distance === nearestDistance && nearest && building.id < nearest.id)
+    ) {
       nearest = building;
       nearestDistance = distance;
     }
@@ -73,12 +91,26 @@ export function nearestOccupiedBuildingAt(buildings: readonly Building[], x: num
   return nearest;
 }
 
-export type IncidentOutcome = Readonly<{ kind: IncidentKind; success: boolean; responseTicks: number }>;
+export type IncidentOutcome = Readonly<{
+  kind: IncidentKind;
+  success: boolean;
+  responseTicks: number;
+}>;
 
 /** Cap on retained incident outcomes, shared by recording, restore and save validation. */
 export const MAX_INCIDENT_OUTCOMES = 128;
-const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
-const JOB_BY_KIND: Readonly<Record<IncidentKind, ServiceJobType>> = Object.freeze({ fire: 'fire_response', police: 'police_response', medical: 'medical_response' });
+const CARDINAL = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+] as const;
+const JOB_BY_KIND: Readonly<Record<IncidentKind, ServiceJobType>> =
+  Object.freeze({
+    fire: "fire_response",
+    police: "police_response",
+    medical: "medical_response",
+  });
 
 export class IncidentSystem {
   private readonly random: SeededRandom;
@@ -104,65 +136,157 @@ export class IncidentSystem {
     dispatch: ServiceDispatchSystem,
     fireRiskByBuilding?: ReadonlyMap<string, FireRiskAssessment>,
   ): void {
-    for (const building of [...buildings].sort((a, b) => a.id.localeCompare(b.id))) {
-      if (building.status !== 'occupied') continue;
+    for (const building of [...buildings].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    )) {
+      if (building.status !== "occupied") continue;
       const load = demand.perBuilding[building.id];
       if (!load) continue;
-      const exposures: Array<[IncidentKind, number]> = [['fire', load.fire], ['police', load.police], ['medical', load.healthcare]];
+      const exposures: Array<[IncidentKind, number]> = [
+        ["fire", load.fire],
+        ["police", load.police],
+        ["medical", load.healthcare],
+      ];
       for (const [kind, exposure] of exposures) {
         if (exposure <= 0 || this.hasActive(kind, building.id)) continue;
-        const assessment = kind === 'fire' ? fireRiskByBuilding?.get(building.id) : undefined;
-        const riskMultiplier = assessment ? fireRiskChanceMultiplier(assessment.score) : 1;
-        const chance = Math.min(0.4, Math.max(0, exposure) * 0.02 * riskMultiplier);
-        if (this.random.next() < chance) this.createIncident(kind, building, Math.min(1, Math.max(0.15, exposure)), tick, dispatch);
+        const assessment =
+          kind === "fire" ? fireRiskByBuilding?.get(building.id) : undefined;
+        const riskMultiplier = assessment
+          ? fireRiskChanceMultiplier(assessment.score)
+          : 1;
+        const chance = Math.min(
+          0.4,
+          Math.max(0, exposure) * 0.02 * riskMultiplier,
+        );
+        if (this.random.next() < chance)
+          this.createIncident(
+            kind,
+            building,
+            Math.min(1, Math.max(0.15, exposure)),
+            tick,
+            dispatch,
+          );
       }
     }
   }
 
-  createIncident(kind: IncidentKind, building: Building, severity: number, tick: number, dispatch: ServiceDispatchSystem, roadwayTarget?: RoadwayTarget): string {
-    const normalized = Math.max(0, Math.min(1, Number.isFinite(severity) ? severity : 0));
+  createIncident(
+    kind: IncidentKind,
+    building: Building,
+    severity: number,
+    tick: number,
+    dispatch: ServiceDispatchSystem,
+    roadwayTarget?: RoadwayTarget,
+  ): string {
+    const normalized = Math.max(
+      0,
+      Math.min(1, Number.isFinite(severity) ? severity : 0),
+    );
     const id = `incident:${this.nextIncidentId++}`;
-    const serviceJobId = dispatch.createJob(JOB_BY_KIND[kind], building.id, tick, normalized, roadwayTarget);
+    const serviceJobId = dispatch.createJob(
+      JOB_BY_KIND[kind],
+      building.id,
+      tick,
+      normalized,
+      roadwayTarget,
+    );
     this.incidents.set(id, {
-      id, kind, targetBuildingId: building.id, createdTick: tick, severity: normalized,
-      intensity: kind === 'fire' ? 0.35 + normalized * 0.25 : normalized,
-      damage: 0, status: 'active', serviceJobId, spreadTriggered: false,
-      ...(roadwayTarget ? { roadwayTarget: copyRoadwayTarget(roadwayTarget) } : {}),
+      id,
+      kind,
+      targetBuildingId: building.id,
+      createdTick: tick,
+      severity: normalized,
+      intensity: kind === "fire" ? 0.35 + normalized * 0.25 : normalized,
+      damage: 0,
+      status: "active",
+      serviceJobId,
+      spreadTriggered: false,
+      ...(roadwayTarget
+        ? { roadwayTarget: copyRoadwayTarget(roadwayTarget) }
+        : {}),
     });
     return id;
   }
 
-  advance(tick: number, jobs: readonly ServiceJob[], buildings: readonly Building[], dispatch?: ServiceDispatchSystem): void {
+  advance(
+    tick: number,
+    jobs: readonly ServiceJob[],
+    buildings: readonly Building[],
+    dispatch?: ServiceDispatchSystem,
+  ): void {
     const jobById = new Map(jobs.map((job) => [job.id, job]));
-    const buildingById = new Map(buildings.map((building) => [building.id, building]));
-    for (const incident of [...this.incidents.values()].filter((item) => item.status === 'active').sort((a, b) => a.id.localeCompare(b.id))) {
+    const buildingById = new Map(
+      buildings.map((building) => [building.id, building]),
+    );
+    for (const incident of [...this.incidents.values()]
+      .filter((item) => item.status === "active")
+      .sort((a, b) => a.id.localeCompare(b.id))) {
       const linked = jobById.get(incident.serviceJobId);
-      if (!buildingById.has(incident.targetBuildingId) || !linked || linked.status === 'failed') {
+      if (
+        !buildingById.has(incident.targetBuildingId) ||
+        !linked ||
+        linked.status === "failed"
+      ) {
         this.resolve(incident, linked, tick, false);
         continue;
       }
-      if (incident.kind === 'fire') {
-        const responderActive = linked.status === 'servicing' || linked.status === 'returning' || linked.status === 'completed';
-        if (responderActive) incident.intensity = Math.max(0, incident.intensity - 0.05 * (0.5 + incident.severity));
-        else incident.intensity = Math.min(1.5, incident.intensity + 0.015 * (0.5 + incident.severity));
-        incident.damage = Math.min(1.5, incident.damage + incident.intensity * 0.0015);
+      if (incident.kind === "fire") {
+        const responderActive =
+          linked.status === "servicing" ||
+          linked.status === "returning" ||
+          linked.status === "completed";
+        if (responderActive)
+          incident.intensity = Math.max(
+            0,
+            incident.intensity - 0.05 * (0.5 + incident.severity),
+          );
+        else
+          incident.intensity = Math.min(
+            1.5,
+            incident.intensity + 0.015 * (0.5 + incident.severity),
+          );
+        incident.damage = Math.min(
+          1.5,
+          incident.damage + incident.intensity * 0.0015,
+        );
 
-        if (incident.intensity >= 0.75 && !incident.spreadTriggered && dispatch) {
+        if (
+          incident.intensity >= 0.75 &&
+          !incident.spreadTriggered &&
+          dispatch
+        ) {
           incident.spreadTriggered = true;
           const source = buildingById.get(incident.targetBuildingId);
           if (source) {
-            const adjacent = buildings.filter((building) => building.status === 'occupied'
-              && CARDINAL.some(([dx, dy]) => building.x === source.x + dx && building.y === source.y + dy))
+            const adjacent = buildings
+              .filter(
+                (building) =>
+                  building.status === "occupied" &&
+                  CARDINAL.some(
+                    ([dx, dy]) =>
+                      building.x === source.x + dx &&
+                      building.y === source.y + dy,
+                  ),
+              )
               .sort((a, b) => a.id.localeCompare(b.id));
             for (const building of adjacent) {
-              if (!this.hasActive('fire', building.id)) this.createIncident('fire', building, Math.max(0.2, incident.severity * 0.5), tick, dispatch);
+              if (!this.hasActive("fire", building.id))
+                this.createIncident(
+                  "fire",
+                  building,
+                  Math.max(0.2, incident.severity * 0.5),
+                  tick,
+                  dispatch,
+                );
             }
           }
         }
 
-        if (responderActive && incident.intensity <= 0.01) this.resolve(incident, linked, tick, true);
-        else if (incident.damage >= 1) this.resolve(incident, linked, tick, false);
-      } else if (linked.status === 'completed') {
+        if (responderActive && incident.intensity <= 0.01)
+          this.resolve(incident, linked, tick, true);
+        else if (incident.damage >= 1)
+          this.resolve(incident, linked, tick, false);
+      } else if (linked.status === "completed") {
         this.resolve(incident, linked, tick, true);
       }
     }
@@ -177,10 +301,15 @@ export class IncidentSystem {
    */
   resolveFailedJobIncident(serviceJobId: string, tick: number): boolean {
     const linked = [...this.incidents.values()]
-      .filter((incident) => incident.serviceJobId === serviceJobId && incident.status === 'active')
+      .filter(
+        (incident) =>
+          incident.serviceJobId === serviceJobId &&
+          incident.status === "active",
+      )
       .sort((a, b) => a.id.localeCompare(b.id));
     if (linked.length === 0) return false;
-    for (const incident of linked) this.resolve(incident, undefined, tick, false);
+    for (const incident of linked)
+      this.resolve(incident, undefined, tick, false);
     return true;
   }
 
@@ -196,50 +325,114 @@ export class IncidentSystem {
     this.recordOutcome(kind, false, 1);
   }
 
+  /** Remove incident records for a demolished target without changing recorded outcomes. */
+  removeForBuilding(
+    buildingId: string,
+    serviceJobIds: ReadonlySet<string>,
+  ): void {
+    for (const incident of [...this.incidents.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    )) {
+      if (
+        incident.targetBuildingId === buildingId ||
+        serviceJobIds.has(incident.serviceJobId)
+      )
+        this.incidents.delete(incident.id);
+    }
+  }
+
   getIncident(id: string): ServiceIncident | undefined {
     const incident = this.incidents.get(id);
     return incident ? copyIncident(incident) : undefined;
   }
 
   listIncidents(): ServiceIncident[] {
-    return [...this.incidents.values()].map((incident) => copyIncident(incident)).sort((a, b) => a.id.localeCompare(b.id));
+    return [...this.incidents.values()]
+      .map((incident) => copyIncident(incident))
+      .sort((a, b) => a.id.localeCompare(b.id));
   }
 
   unresolvedLoad(kind: IncidentKind): number {
-    return [...this.incidents.values()].filter((incident) => incident.kind === kind && incident.status === 'active').reduce((sum, incident) => sum + incident.severity, 0);
+    return [...this.incidents.values()]
+      .filter(
+        (incident) => incident.kind === kind && incident.status === "active",
+      )
+      .reduce((sum, incident) => sum + incident.severity, 0);
   }
 
   recentOutcomeScore(kind: IncidentKind): number {
     const relevant = this.outcomes.filter((outcome) => outcome.kind === kind);
     if (relevant.length === 0) return 0.5;
-    return relevant.reduce((sum, outcome) => sum + (outcome.success ? Math.max(0.5, 1 - outcome.responseTicks / 300) : 0), 0) / relevant.length;
+    return (
+      relevant.reduce(
+        (sum, outcome) =>
+          sum +
+          (outcome.success
+            ? Math.max(0.5, 1 - outcome.responseTicks / 300)
+            : 0),
+        0,
+      ) / relevant.length
+    );
   }
 
-  getRandomState(): number { return this.random.getState(); }
-  getNextIncidentId(): number { return this.nextIncidentId; }
+  getRandomState(): number {
+    return this.random.getState();
+  }
+  getNextIncidentId(): number {
+    return this.nextIncidentId;
+  }
 
-  restore(incidents: readonly ServiceIncident[], outcomes: readonly IncidentOutcome[], rngState: number, nextIncidentId: number): void {
+  restore(
+    incidents: readonly ServiceIncident[],
+    outcomes: readonly IncidentOutcome[],
+    rngState: number,
+    nextIncidentId: number,
+  ): void {
     this.incidents.clear();
-    for (const incident of incidents) this.incidents.set(incident.id, copyIncident(incident));
+    for (const incident of incidents)
+      this.incidents.set(incident.id, copyIncident(incident));
     this.outcomes.length = 0;
-    this.outcomes.push(...outcomes.slice(-MAX_INCIDENT_OUTCOMES).map((outcome) => ({ ...outcome })));
+    this.outcomes.push(
+      ...outcomes
+        .slice(-MAX_INCIDENT_OUTCOMES)
+        .map((outcome) => ({ ...outcome })),
+    );
     this.random.setState(rngState);
     this.nextIncidentId = Math.max(1, Math.floor(nextIncidentId));
   }
 
-  snapshotOutcomes(): IncidentOutcome[] { return this.outcomes.map((outcome) => ({ ...outcome })); }
-
-  private hasActive(kind: IncidentKind, buildingId: string): boolean {
-    return [...this.incidents.values()].some((incident) => incident.kind === kind && incident.targetBuildingId === buildingId && incident.status === 'active');
+  snapshotOutcomes(): IncidentOutcome[] {
+    return this.outcomes.map((outcome) => ({ ...outcome }));
   }
 
-  private resolve(incident: MutableIncident, job: ServiceJob | undefined, tick: number, success: boolean): void {
-    incident.status = 'resolved';
-    const responseTicks = Math.max(1, (job?.arrivalTick ?? job?.completionTick ?? tick) - incident.createdTick);
+  private hasActive(kind: IncidentKind, buildingId: string): boolean {
+    return [...this.incidents.values()].some(
+      (incident) =>
+        incident.kind === kind &&
+        incident.targetBuildingId === buildingId &&
+        incident.status === "active",
+    );
+  }
+
+  private resolve(
+    incident: MutableIncident,
+    job: ServiceJob | undefined,
+    tick: number,
+    success: boolean,
+  ): void {
+    incident.status = "resolved";
+    const responseTicks = Math.max(
+      1,
+      (job?.arrivalTick ?? job?.completionTick ?? tick) - incident.createdTick,
+    );
     this.recordOutcome(incident.kind, success, responseTicks);
   }
 
-  private recordOutcome(kind: IncidentKind, success: boolean, responseTicks: number): void {
+  private recordOutcome(
+    kind: IncidentKind,
+    success: boolean,
+    responseTicks: number,
+  ): void {
     this.outcomes.push({ kind, success, responseTicks });
     while (this.outcomes.length > MAX_INCIDENT_OUTCOMES) this.outcomes.shift();
   }

@@ -77,7 +77,7 @@ def main() -> None:
             copy_before = inspector.inner_text()
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V28")
+            expect(page.locator("#notification")).to_contain_text("Loaded V29")
             page.mouse.click(points["home"]["x"], points["home"]["y"])
             expect(inspector).to_have_text(copy_before, use_inner_text=True)
             assert page.evaluate("window.__civicApp.core.utilitySnapshot.power.demand") == points["demand"]

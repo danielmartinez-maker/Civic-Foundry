@@ -1,38 +1,72 @@
-import type { BuildingV2 } from '../simulation/buildings/BuildingTypes.ts';
-import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
-import type { PropertyMarketSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
-import type { ParcelZoningAssignment } from '../simulation/zoning/ZoningTypes.ts';
-import type { CadastralSnapshot } from '../world/cadastre/CadastralTypes.ts';
-import { hydrateCoreV8, type SaveV8, serializeCoreV8 } from './saveV8.ts';
-import type { DynamicRoutingSnapshot } from '../simulation/transportation/MovementAwarePathfindingSystem.ts';
-import { validateSignalTiming, type IntersectionControlSnapshot } from '../simulation/traffic/IntersectionSystem.ts';
-import type { ParkingAuthoritySnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
-import type { PavementWearRow, TransportationIncidentSnapshot } from '../simulation/transportation/TransportNetworkStore.ts';
-import { endActiveIncidentsWithMissingReferences, isCurbRegulation } from '../simulation/transportation/TransportNetworkStore.ts';
-import type { CivicInstitutionsSnapshot } from '../simulation/services/ServiceFacilitySystem.ts';
-import type { TransitFleetSnapshot } from '../simulation/transit/TransitOperationsSystem.ts';
-import type { FirmAccountsSnapshot } from '../simulation/economy/EconomyScheduler.ts';
-import { validateHouseholdsAgainstHousing, type HouseholdSnapshot, type LifeCycleSnapshot } from '../simulation/population/PopulationSystem.ts';
-import { RealEstateRegistry, developmentPostedCentsAt, developmentPostedTargetsCents, type DevelopmentFinanceSnapshot, type PlanningSnapshot, type RedevelopmentSnapshot, type MortgageSnapshot, type PropertyMarketsSnapshot, type RealEstateSnapshot } from '../simulation/development/PropertyMarketSystem.ts';
-import { REAL_ESTATE_RULES } from '../data/economy.ts';
-import type { WastewaterSnapshot, WaterSupplySnapshot } from '../simulation/utilities/UtilitySystem.ts';
+import type { BuildingV2 } from "../simulation/buildings/BuildingTypes.ts";
+import type { SimulationCore } from "../simulation/core/SimulationCore.ts";
+import type { PropertyMarketSnapshot } from "../simulation/development/PropertyMarketSystem.ts";
+import type { ParcelZoningAssignment } from "../simulation/zoning/ZoningTypes.ts";
+import type { CadastralSnapshot } from "../world/cadastre/CadastralTypes.ts";
+import { hydrateCoreV8, type SaveV8, serializeCoreV8 } from "./saveV8.ts";
+import type { DynamicRoutingSnapshot } from "../simulation/transportation/MovementAwarePathfindingSystem.ts";
+import {
+  validateSignalTiming,
+  type IntersectionControlSnapshot,
+} from "../simulation/traffic/IntersectionSystem.ts";
+import type { ParkingAuthoritySnapshot } from "../simulation/transportation/TransportNetworkStore.ts";
+import type {
+  PavementWearRow,
+  TransportationIncidentSnapshot,
+} from "../simulation/transportation/TransportNetworkStore.ts";
+import {
+  endActiveIncidentsWithMissingReferences,
+  isCurbRegulation,
+} from "../simulation/transportation/TransportNetworkStore.ts";
+import type { CivicInstitutionsSnapshot } from "../simulation/services/ServiceFacilitySystem.ts";
+import type { TransitFleetSnapshot } from "../simulation/transit/TransitOperationsSystem.ts";
+import type { FirmAccountsSnapshot } from "../simulation/economy/EconomyScheduler.ts";
+import {
+  validateHouseholdsAgainstHousing,
+  type HouseholdSnapshot,
+  type LifeCycleSnapshot,
+} from "../simulation/population/PopulationSystem.ts";
+import {
+  RealEstateRegistry,
+  developmentPostedCentsAt,
+  developmentPostedTargetsCents,
+  type DevelopmentFinanceSnapshot,
+  type PlanningSnapshot,
+  type RedevelopmentSnapshot,
+  type MortgageSnapshot,
+  type PropertyMarketsSnapshot,
+  type RealEstateSnapshot,
+} from "../simulation/development/PropertyMarketSystem.ts";
+import { REAL_ESTATE_RULES } from "../data/economy.ts";
+import type {
+  WastewaterSnapshot,
+  WaterSupplySnapshot,
+} from "../simulation/utilities/UtilitySystem.ts";
 
-export type SaveV9 = Omit<SaveV8, 'saveVersion' | 'gameVersion'> & Readonly<{
-  saveVersion: 9;
-  gameVersion: '0.9.0-urban-fabric';
-  urbanFabric: CadastralSnapshot;
-  zoningV2: Readonly<{ parcelAssignments: readonly ParcelZoningAssignment[] }>;
-  buildingsV2: readonly BuildingV2[];
-  propertyMarket: PropertyMarketSnapshot;
-}>;
+export type SaveV9 = Omit<SaveV8, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 9;
+    gameVersion: "0.9.0-urban-fabric";
+    urbanFabric: CadastralSnapshot;
+    zoningV2: Readonly<{
+      parcelAssignments: readonly ParcelZoningAssignment[];
+    }>;
+    buildingsV2: readonly BuildingV2[];
+    propertyMarket: PropertyMarketSnapshot;
+  }>;
 
-export function serializeCoreV9(core: SimulationCore, baseV8: SaveV8 = serializeCoreV8(core)): SaveV9 {
+export function serializeCoreV9(
+  core: SimulationCore,
+  baseV8: SaveV8 = serializeCoreV8(core),
+): SaveV9 {
   return {
     ...baseV8,
     saveVersion: 9,
-    gameVersion: '0.9.0-urban-fabric',
+    gameVersion: "0.9.0-urban-fabric",
     urbanFabric: core.cadastre.snapshot(),
-    zoningV2: Object.freeze({ parcelAssignments: core.zoning.listParcelAssignments() }),
+    zoningV2: Object.freeze({
+      parcelAssignments: core.zoning.listParcelAssignments(),
+    }),
     buildingsV2: core.buildings.listV2(),
     propertyMarket: core.propertyMarket.snapshot(),
   };
@@ -40,51 +74,86 @@ export function serializeCoreV9(core: SimulationCore, baseV8: SaveV8 = serialize
 
 export function hydrateCoreV9(input: unknown): SimulationCore {
   if (!isRecord(input) || input.saveVersion !== 9) return hydrateCoreV8(input);
-  if (input.gameVersion !== '0.9.0-urban-fabric') throw new Error('invalid V9 game version');
-  if (!isRecord(input.urbanFabric)) throw new Error('urbanFabric must be an object');
-  if (!isRecord(input.zoningV2) || !Array.isArray(input.zoningV2.parcelAssignments)) throw new Error('zoningV2 parcel assignments must be an array');
-  if (!Array.isArray(input.buildingsV2)) throw new Error('buildingsV2 must be an array');
-  if (!isRecord(input.propertyMarket)) throw new Error('propertyMarket must be an object');
+  if (input.gameVersion !== "0.9.0-urban-fabric")
+    throw new Error("invalid V9 game version");
+  if (!isRecord(input.urbanFabric))
+    throw new Error("urbanFabric must be an object");
+  if (
+    !isRecord(input.zoningV2) ||
+    !Array.isArray(input.zoningV2.parcelAssignments)
+  )
+    throw new Error("zoningV2 parcel assignments must be an array");
+  if (!Array.isArray(input.buildingsV2))
+    throw new Error("buildingsV2 must be an array");
+  if (!isRecord(input.propertyMarket))
+    throw new Error("propertyMarket must be an object");
   validateAdversarialState(input);
 
   const save = input as unknown as SaveV9;
   validateRawUrbanFabricReferences(save);
-  const { urbanFabric: _urbanFabric, zoningV2: _zoningV2, buildingsV2: _buildingsV2, propertyMarket: _propertyMarket, ...withoutUrbanFabric } = save;
-  const v8: SaveV8 = { ...withoutUrbanFabric, saveVersion: 8, gameVersion: '0.8.0-world-foundation' };
+  const {
+    urbanFabric: _urbanFabric,
+    zoningV2: _zoningV2,
+    buildingsV2: _buildingsV2,
+    propertyMarket: _propertyMarket,
+    ...withoutUrbanFabric
+  } = save;
+  const v8: SaveV8 = {
+    ...withoutUrbanFabric,
+    saveVersion: 8,
+    gameVersion: "0.8.0-world-foundation",
+  };
   const core = hydrateCoreV8(v8);
 
   core.cadastre.replaceSnapshot(save.urbanFabric);
   core.lots.rebuildFromCadastre(core.cadastre, (parcel) => {
     const zone = parcel.zoningDistrictId;
-    return zone === 'residential' || zone === 'commercial' || zone === 'industrial' ? zone : undefined;
+    return zone === "residential" ||
+      zone === "commercial" ||
+      zone === "industrial"
+      ? zone
+      : undefined;
   });
-  const historicalParcelIds = new Set(core.cadastre.listLineage().flatMap((event) => event.sourceParcelIds));
-  validateUrbanFabricReferences(core, save.zoningV2.parcelAssignments, save.buildingsV2, save.propertyMarket, historicalParcelIds);
+  const historicalParcelIds = new Set(
+    core.cadastre.listLineage().flatMap((event) => event.sourceParcelIds),
+  );
+  validateUrbanFabricReferences(
+    core,
+    save.zoningV2.parcelAssignments,
+    save.buildingsV2,
+    save.propertyMarket,
+    historicalParcelIds,
+  );
   core.zoning.restoreParcelAssignments(save.zoningV2.parcelAssignments);
   core.buildings.restoreV2(save.buildingsV2);
-  core.propertyMarket.restore(save.propertyMarket, { isHistoricalParcelId: (parcelId) => historicalParcelIds.has(parcelId) });
+  core.propertyMarket.restore(save.propertyMarket, {
+    isHistoricalParcelId: (parcelId) => historicalParcelIds.has(parcelId),
+  });
   return core;
 }
 
 function validateAdversarialState(root: Record<string, unknown>): void {
-  validateFiniteAndLocalIds(root, 'save');
+  validateFiniteAndLocalIds(root, "save");
   validateTransitState(root);
   validateEconomyState(root);
   validateUrbanFabricShape(root);
 }
 
 function validateFiniteAndLocalIds(value: unknown, path: string): void {
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new Error(`${path} contains non-finite number`);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value))
+      throw new Error(`${path} contains non-finite number`);
     return;
   }
   if (Array.isArray(value)) {
     const ids = new Set<string>();
     for (let index = 0; index < value.length; index++) {
       const item = value[index];
-      if (isRecord(item) && 'id' in item) {
-        if (typeof item.id !== 'string' || item.id.trim().length === 0) throw new Error(`${path}[${index}] has invalid id`);
-        if (ids.has(item.id)) throw new Error(`${path} contains duplicate id: ${item.id}`);
+      if (isRecord(item) && "id" in item) {
+        if (typeof item.id !== "string" || item.id.trim().length === 0)
+          throw new Error(`${path}[${index}] has invalid id`);
+        if (ids.has(item.id))
+          throw new Error(`${path} contains duplicate id: ${item.id}`);
         ids.add(item.id);
       }
       validateFiniteAndLocalIds(item, `${path}[${index}]`);
@@ -92,59 +161,96 @@ function validateFiniteAndLocalIds(value: unknown, path: string): void {
     return;
   }
   if (!isRecord(value)) return;
-  for (const [key, child] of Object.entries(value)) validateFiniteAndLocalIds(child, `${path}.${key}`);
+  for (const [key, child] of Object.entries(value))
+    validateFiniteAndLocalIds(child, `${path}.${key}`);
 }
 
 function validateUrbanFabricShape(root: Record<string, unknown>): void {
-  const urban = requireRecord(root.urbanFabric, 'urbanFabric');
-  const parcels = requireArray(urban.parcels, 'urbanFabric.parcels');
+  const urban = requireRecord(root.urbanFabric, "urbanFabric");
+  const parcels = requireArray(urban.parcels, "urbanFabric.parcels");
   const parcelIds = new Set<string>();
   for (const raw of parcels) {
-    const parcel = requireRecord(raw, 'urbanFabric parcel');
-    const id = requireNonEmptyString(parcel.id, 'urbanFabric parcel id');
+    const parcel = requireRecord(raw, "urbanFabric parcel");
+    const id = requireNonEmptyString(parcel.id, "urbanFabric parcel id");
     parcelIds.add(id);
   }
-  const zoning = requireRecord(root.zoningV2, 'zoningV2');
+  const zoning = requireRecord(root.zoningV2, "zoningV2");
   const assignmentKeys = new Set<string>();
-  for (const raw of requireArray(zoning.parcelAssignments, 'zoningV2.parcelAssignments')) {
-    const assignment = requireRecord(raw, 'zoning assignment');
-    const parcelId = requireNonEmptyString(assignment.parcelId, 'zoning assignment parcelId');
-    if (assignmentKeys.has(parcelId)) throw new Error(`duplicate parcel zoning assignment: ${parcelId}`);
+  for (const raw of requireArray(
+    zoning.parcelAssignments,
+    "zoningV2.parcelAssignments",
+  )) {
+    const assignment = requireRecord(raw, "zoning assignment");
+    const parcelId = requireNonEmptyString(
+      assignment.parcelId,
+      "zoning assignment parcelId",
+    );
+    if (assignmentKeys.has(parcelId))
+      throw new Error(`duplicate parcel zoning assignment: ${parcelId}`);
     assignmentKeys.add(parcelId);
   }
-  const property = requireRecord(root.propertyMarket, 'propertyMarket');
+  const property = requireRecord(root.propertyMarket, "propertyMarket");
   const holdingKeys = new Set<string>();
-  for (const raw of requireArray(property.holdings, 'propertyMarket.holdings')) {
-    const holding = requireRecord(raw, 'property holding');
-    const parcelId = requireNonEmptyString(holding.parcelId, 'property holding parcelId');
-    if (holdingKeys.has(parcelId)) throw new Error(`duplicate property holding: ${parcelId}`);
+  for (const raw of requireArray(
+    property.holdings,
+    "propertyMarket.holdings",
+  )) {
+    const holding = requireRecord(raw, "property holding");
+    const parcelId = requireNonEmptyString(
+      holding.parcelId,
+      "property holding parcelId",
+    );
+    if (holdingKeys.has(parcelId))
+      throw new Error(`duplicate property holding: ${parcelId}`);
     holdingKeys.add(parcelId);
   }
-  for (const raw of requireArray(root.buildingsV2, 'buildingsV2')) {
-    const building = requireRecord(raw, 'canonical building');
-    const parcelRefs = requireArray(building.parcelIds, `building ${String(building.id)} parcelIds`);
-    if (parcelRefs.length === 0) throw new Error(`building ${String(building.id)} has no parcels`);
+  for (const raw of requireArray(root.buildingsV2, "buildingsV2")) {
+    const building = requireRecord(raw, "canonical building");
+    const parcelRefs = requireArray(
+      building.parcelIds,
+      `building ${String(building.id)} parcelIds`,
+    );
+    if (parcelRefs.length === 0)
+      throw new Error(`building ${String(building.id)} has no parcels`);
     const unique = new Set<string>();
     for (const value of parcelRefs) {
-      const parcelId = requireNonEmptyString(value, `building ${String(building.id)} parcelId`);
-      if (unique.has(parcelId)) throw new Error(`building ${String(building.id)} has duplicate parcel: ${parcelId}`);
+      const parcelId = requireNonEmptyString(
+        value,
+        `building ${String(building.id)} parcelId`,
+      );
+      if (unique.has(parcelId))
+        throw new Error(
+          `building ${String(building.id)} has duplicate parcel: ${parcelId}`,
+        );
       unique.add(parcelId);
     }
   }
 }
 
 function validateRawUrbanFabricReferences(save: SaveV9): void {
-  const parcelIds = new Set(save.urbanFabric.parcels.map((parcel) => parcel.id));
-  const historicalIds = new Set(save.urbanFabric.lineage.flatMap((event) => event.sourceParcelIds));
+  const parcelIds = new Set(
+    save.urbanFabric.parcels.map((parcel) => parcel.id),
+  );
+  const historicalIds = new Set(
+    save.urbanFabric.lineage.flatMap((event) => event.sourceParcelIds),
+  );
   const requireParcel = (parcelId: string, source: string): void => {
-    if (!parcelIds.has(parcelId)) throw new Error(`${source} references missing parcel: ${parcelId}`);
+    if (!parcelIds.has(parcelId))
+      throw new Error(`${source} references missing parcel: ${parcelId}`);
   };
-  for (const assignment of save.zoningV2.parcelAssignments) requireParcel(assignment.parcelId, 'zoning assignment');
-  for (const building of save.buildingsV2) for (const parcelId of building.parcelIds) requireParcel(parcelId, `building ${building.id}`);
-  for (const holding of save.propertyMarket.holdings) requireParcel(holding.parcelId, 'property holding');
+  for (const assignment of save.zoningV2.parcelAssignments)
+    requireParcel(assignment.parcelId, "zoning assignment");
+  for (const building of save.buildingsV2)
+    for (const parcelId of building.parcelIds)
+      requireParcel(parcelId, `building ${building.id}`);
+  for (const holding of save.propertyMarket.holdings)
+    requireParcel(holding.parcelId, "property holding");
   for (const transaction of save.propertyMarket.transactions) {
     for (const parcelId of transaction.parcelIds) {
-      if (!parcelIds.has(parcelId) && !historicalIds.has(parcelId)) throw new Error(`property transaction ${transaction.id} references unknown parcel history: ${parcelId}`);
+      if (!parcelIds.has(parcelId) && !historicalIds.has(parcelId))
+        throw new Error(
+          `property transaction ${transaction.id} references unknown parcel history: ${parcelId}`,
+        );
     }
   }
 }
@@ -152,66 +258,144 @@ function validateRawUrbanFabricReferences(save: SaveV9): void {
 function validateTransitState(root: Record<string, unknown>): void {
   if (!isRecord(root.transit)) return;
   const transit = root.transit;
-  const network = requireRecord(transit.network, 'transit.network');
-  const mobility = requireRecord(transit.mobility, 'transit.mobility');
-  const stopIds = new Set(requireArray(network.stops, 'transit.network.stops').map((raw) => requireNonEmptyString(requireRecord(raw, 'transit stop').id, 'transit stop id')));
-  const lineRecords = requireArray(network.lines, 'transit.network.lines').map((raw) => requireRecord(raw, 'transit line'));
-  const lineIds = new Set(lineRecords.map((line) => requireNonEmptyString(line.id, 'transit line id')));
+  const network = requireRecord(transit.network, "transit.network");
+  const mobility = requireRecord(transit.mobility, "transit.mobility");
+  const stopIds = new Set(
+    requireArray(network.stops, "transit.network.stops").map((raw) =>
+      requireNonEmptyString(
+        requireRecord(raw, "transit stop").id,
+        "transit stop id",
+      ),
+    ),
+  );
+  const lineRecords = requireArray(network.lines, "transit.network.lines").map(
+    (raw) => requireRecord(raw, "transit line"),
+  );
+  const lineIds = new Set(
+    lineRecords.map((line) =>
+      requireNonEmptyString(line.id, "transit line id"),
+    ),
+  );
   for (const line of lineRecords) {
     const seenStops = new Set<string>();
-    for (const value of requireArray(line.stopIds, `transit line ${String(line.id)} stopIds`)) {
-      const stopId = requireNonEmptyString(value, 'transit line stop id');
-      if (!stopIds.has(stopId)) throw new Error(`transit line references missing stop: ${stopId}`);
-      if (seenStops.has(stopId)) throw new Error(`transit line contains duplicate stop: ${stopId}`);
+    for (const value of requireArray(
+      line.stopIds,
+      `transit line ${String(line.id)} stopIds`,
+    )) {
+      const stopId = requireNonEmptyString(value, "transit line stop id");
+      if (!stopIds.has(stopId))
+        throw new Error(`transit line references missing stop: ${stopId}`);
+      if (seenStops.has(stopId))
+        throw new Error(`transit line contains duplicate stop: ${stopId}`);
       seenStops.add(stopId);
     }
   }
 
-  const passengers = requireRecord(mobility.passengers, 'transit.mobility.passengers');
-  const vehicles = requireRecord(mobility.vehicles, 'transit.mobility.vehicles');
-  const operations = requireRecord(mobility.operations, 'transit.mobility.operations');
+  const passengers = requireRecord(
+    mobility.passengers,
+    "transit.mobility.passengers",
+  );
+  const vehicles = requireRecord(
+    mobility.vehicles,
+    "transit.mobility.vehicles",
+  );
+  const operations = requireRecord(
+    mobility.operations,
+    "transit.mobility.operations",
+  );
   const queueKeys = new Set<string>();
   const cohortIds = new Set<string>();
   const validateCohort = (raw: unknown, source: string): void => {
     const cohort = requireRecord(raw, source);
     const id = requireNonEmptyString(cohort.id, `${source} id`);
-    if (cohortIds.has(id)) throw new Error(`duplicate transit passenger cohort: ${id}`);
+    if (cohortIds.has(id))
+      throw new Error(`duplicate transit passenger cohort: ${id}`);
     cohortIds.add(id);
     const lineId = requireNonEmptyString(cohort.lineId, `${source} lineId`);
-    const boardingStopId = requireNonEmptyString(cohort.boardingStopId, `${source} boardingStopId`);
-    const alightingStopId = requireNonEmptyString(cohort.alightingStopId, `${source} alightingStopId`);
-    if (!lineIds.has(lineId) || !stopIds.has(boardingStopId) || !stopIds.has(alightingStopId)) throw new Error('invalid transit passenger reference');
-    for (const legRaw of requireArray(cohort.transferLegs, `${source} transferLegs`)) {
-      const leg = requireRecord(legRaw, 'transit transfer leg');
-      const legLineId = requireNonEmptyString(leg.lineId, 'transit transfer lineId');
-      const legBoard = requireNonEmptyString(leg.boardingStopId, 'transit transfer boardingStopId');
-      const legAlight = requireNonEmptyString(leg.alightingStopId, 'transit transfer alightingStopId');
-      if (!lineIds.has(legLineId) || !stopIds.has(legBoard) || !stopIds.has(legAlight)) throw new Error('invalid transit transfer reference');
+    const boardingStopId = requireNonEmptyString(
+      cohort.boardingStopId,
+      `${source} boardingStopId`,
+    );
+    const alightingStopId = requireNonEmptyString(
+      cohort.alightingStopId,
+      `${source} alightingStopId`,
+    );
+    if (
+      !lineIds.has(lineId) ||
+      !stopIds.has(boardingStopId) ||
+      !stopIds.has(alightingStopId)
+    )
+      throw new Error("invalid transit passenger reference");
+    for (const legRaw of requireArray(
+      cohort.transferLegs,
+      `${source} transferLegs`,
+    )) {
+      const leg = requireRecord(legRaw, "transit transfer leg");
+      const legLineId = requireNonEmptyString(
+        leg.lineId,
+        "transit transfer lineId",
+      );
+      const legBoard = requireNonEmptyString(
+        leg.boardingStopId,
+        "transit transfer boardingStopId",
+      );
+      const legAlight = requireNonEmptyString(
+        leg.alightingStopId,
+        "transit transfer alightingStopId",
+      );
+      if (
+        !lineIds.has(legLineId) ||
+        !stopIds.has(legBoard) ||
+        !stopIds.has(legAlight)
+      )
+        throw new Error("invalid transit transfer reference");
     }
   };
-  for (const raw of requireArray(passengers.queues, 'transit passenger queues')) {
-    const queue = requireRecord(raw, 'transit passenger queue');
-    const stopId = requireNonEmptyString(queue.stopId, 'transit queue stopId');
-    const lineId = requireNonEmptyString(queue.lineId, 'transit queue lineId');
-    const directionKey = requireNonEmptyString(queue.directionKey, 'transit queue directionKey');
+  for (const raw of requireArray(
+    passengers.queues,
+    "transit passenger queues",
+  )) {
+    const queue = requireRecord(raw, "transit passenger queue");
+    const stopId = requireNonEmptyString(queue.stopId, "transit queue stopId");
+    const lineId = requireNonEmptyString(queue.lineId, "transit queue lineId");
+    const directionKey = requireNonEmptyString(
+      queue.directionKey,
+      "transit queue directionKey",
+    );
     const key = `${stopId}|${lineId}|${directionKey}`;
-    if (queueKeys.has(key)) throw new Error(`duplicate transit passenger queue: ${key}`);
+    if (queueKeys.has(key))
+      throw new Error(`duplicate transit passenger queue: ${key}`);
     queueKeys.add(key);
-    if (!stopIds.has(stopId) || !lineIds.has(lineId)) throw new Error('invalid transit queue reference');
-    for (const cohort of requireArray(queue.cohorts, 'transit queue cohorts')) validateCohort(cohort, 'transit queue cohort');
+    if (!stopIds.has(stopId) || !lineIds.has(lineId))
+      throw new Error("invalid transit queue reference");
+    for (const cohort of requireArray(queue.cohorts, "transit queue cohorts"))
+      validateCohort(cohort, "transit queue cohort");
   }
-  for (const raw of requireArray(vehicles.vehicles, 'transit vehicles')) {
-    const vehicle = requireRecord(raw, 'transit vehicle');
-    const lineId = requireNonEmptyString(vehicle.lineId, 'transit vehicle lineId');
-    if (!lineIds.has(lineId)) throw new Error('invalid transit vehicle line reference');
-    for (const cohort of requireArray(vehicle.onboard, 'transit vehicle onboard')) validateCohort(cohort, 'onboard transit cohort');
+  for (const raw of requireArray(vehicles.vehicles, "transit vehicles")) {
+    const vehicle = requireRecord(raw, "transit vehicle");
+    const lineId = requireNonEmptyString(
+      vehicle.lineId,
+      "transit vehicle lineId",
+    );
+    if (!lineIds.has(lineId))
+      throw new Error("invalid transit vehicle line reference");
+    for (const cohort of requireArray(
+      vehicle.onboard,
+      "transit vehicle onboard",
+    ))
+      validateCohort(cohort, "onboard transit cohort");
   }
   const operationLines = new Set<string>();
-  for (const raw of requireArray(operations.lines, 'transit operation lines')) {
-    const row = requireRecord(raw, 'transit operation line');
-    const lineId = requireNonEmptyString(row.lineId, 'transit operation lineId');
-    if (!lineIds.has(lineId)) throw new Error('invalid transit operations line reference');
-    if (operationLines.has(lineId)) throw new Error(`duplicate transit operations line: ${lineId}`);
+  for (const raw of requireArray(operations.lines, "transit operation lines")) {
+    const row = requireRecord(raw, "transit operation line");
+    const lineId = requireNonEmptyString(
+      row.lineId,
+      "transit operation lineId",
+    );
+    if (!lineIds.has(lineId))
+      throw new Error("invalid transit operations line reference");
+    if (operationLines.has(lineId))
+      throw new Error(`duplicate transit operations line: ${lineId}`);
     operationLines.add(lineId);
   }
 }
@@ -219,42 +403,87 @@ function validateTransitState(root: Record<string, unknown>): void {
 function validateEconomyState(root: Record<string, unknown>): void {
   if (!isRecord(root.economyDomain)) return;
   const economy = root.economyDomain;
-  const inventories = requireRecord(economy.inventories, 'economyDomain.inventories');
+  const inventories = requireRecord(
+    economy.inventories,
+    "economyDomain.inventories",
+  );
   const inventoryKeys = new Set<string>();
-  for (const raw of requireArray(inventories.records, 'economy inventory records')) {
-    const row = requireRecord(raw, 'economy inventory record');
-    const firmId = requireNonEmptyString(row.firmId, 'economy inventory firmId');
-    const commodity = requireNonEmptyString(row.commodity, 'economy inventory commodity');
+  for (const raw of requireArray(
+    inventories.records,
+    "economy inventory records",
+  )) {
+    const row = requireRecord(raw, "economy inventory record");
+    const firmId = requireNonEmptyString(
+      row.firmId,
+      "economy inventory firmId",
+    );
+    const commodity = requireNonEmptyString(
+      row.commodity,
+      "economy inventory commodity",
+    );
     const key = `${firmId}|${commodity}`;
-    if (inventoryKeys.has(key)) throw new Error(`duplicate economy inventory record: ${key}`);
+    if (inventoryKeys.has(key))
+      throw new Error(`duplicate economy inventory record: ${key}`);
     inventoryKeys.add(key);
   }
   const shipmentIds = new Set<string>();
-  for (const raw of requireArray(inventories.cargo, 'economy cargo')) {
-    const cargo = requireRecord(raw, 'economy cargo row');
-    const token = requireRecord(cargo.token, 'economy cargo token');
-    const shipmentId = requireNonEmptyString(token.shipmentId, 'economy cargo shipmentId');
-    if (shipmentIds.has(shipmentId)) throw new Error(`duplicate economy cargo shipment: ${shipmentId}`);
+  for (const raw of requireArray(inventories.cargo, "economy cargo")) {
+    const cargo = requireRecord(raw, "economy cargo row");
+    const token = requireRecord(cargo.token, "economy cargo token");
+    const shipmentId = requireNonEmptyString(
+      token.shipmentId,
+      "economy cargo shipmentId",
+    );
+    if (shipmentIds.has(shipmentId))
+      throw new Error(`duplicate economy cargo shipment: ${shipmentId}`);
     shipmentIds.add(shipmentId);
   }
   const financialFirmIds = new Set<string>();
-  for (const raw of requireArray(economy.financials, 'economy financials')) {
-    const row = requireRecord(raw, 'economy financial row');
-    const firmId = requireNonEmptyString(row.firmId, 'economy financial firmId');
-    if (financialFirmIds.has(firmId)) throw new Error(`duplicate economy financial firm reference: ${firmId}`);
+  for (const raw of requireArray(economy.financials, "economy financials")) {
+    const row = requireRecord(raw, "economy financial row");
+    const firmId = requireNonEmptyString(
+      row.firmId,
+      "economy financial firmId",
+    );
+    if (financialFirmIds.has(firmId))
+      throw new Error(`duplicate economy financial firm reference: ${firmId}`);
     financialFirmIds.add(firmId);
   }
 }
 
-function validateUrbanFabricReferences(core: SimulationCore, assignments: readonly ParcelZoningAssignment[], buildings: readonly BuildingV2[], propertyMarket: PropertyMarketSnapshot, historicalParcelIds: ReadonlySet<string>): void {
-  const requireParcel = (parcelId: string, source: string): void => { if (!core.cadastre.getParcel(parcelId)) throw new Error(`${source} references missing parcel: ${parcelId}`); };
-  const requireHistoricalParcel = (parcelId: string, source: string): void => {
-    if (!core.cadastre.getParcel(parcelId) && !historicalParcelIds.has(parcelId)) throw new Error(`${source} references unknown parcel history: ${parcelId}`);
+function validateUrbanFabricReferences(
+  core: SimulationCore,
+  assignments: readonly ParcelZoningAssignment[],
+  buildings: readonly BuildingV2[],
+  propertyMarket: PropertyMarketSnapshot,
+  historicalParcelIds: ReadonlySet<string>,
+): void {
+  const requireParcel = (parcelId: string, source: string): void => {
+    if (!core.cadastre.getParcel(parcelId))
+      throw new Error(`${source} references missing parcel: ${parcelId}`);
   };
-  for (const assignment of assignments) requireParcel(assignment.parcelId, 'zoning assignment');
-  for (const building of buildings) for (const parcelId of building.parcelIds) requireParcel(parcelId, `building ${building.id}`);
-  for (const holding of propertyMarket.holdings) requireParcel(holding.parcelId, 'property holding');
-  for (const transaction of propertyMarket.transactions) for (const parcelId of transaction.parcelIds) requireHistoricalParcel(parcelId, `property transaction ${transaction.id}`);
+  const requireHistoricalParcel = (parcelId: string, source: string): void => {
+    if (
+      !core.cadastre.getParcel(parcelId) &&
+      !historicalParcelIds.has(parcelId)
+    )
+      throw new Error(
+        `${source} references unknown parcel history: ${parcelId}`,
+      );
+  };
+  for (const assignment of assignments)
+    requireParcel(assignment.parcelId, "zoning assignment");
+  for (const building of buildings)
+    for (const parcelId of building.parcelIds)
+      requireParcel(parcelId, `building ${building.id}`);
+  for (const holding of propertyMarket.holdings)
+    requireParcel(holding.parcelId, "property holding");
+  for (const transaction of propertyMarket.transactions)
+    for (const parcelId of transaction.parcelIds)
+      requireHistoricalParcel(
+        parcelId,
+        `property transaction ${transaction.id}`,
+      );
 }
 
 function requireRecord(value: unknown, name: string): Record<string, unknown> {
@@ -266,11 +495,12 @@ function requireArray(value: unknown, name: string): unknown[] {
   return value;
 }
 function requireNonEmptyString(value: unknown, name: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) throw new Error(`${name} must be a non-empty string`);
+  if (typeof value !== "string" || value.trim().length === 0)
+    throw new Error(`${name} must be a non-empty string`);
   return value;
 }
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // ---- Folded from saveV10.ts (TypeScript file count is frozen during the C++ migration).
@@ -325,16 +555,15 @@ export function hydrateCoreV10(input: unknown): SimulationCore {
   };
   const core = hydrateCoreV9(v9);
   core.transportation3R.refreshNetwork(core.roads, core.transportationGraph);
-  const transportation3R = pruneStaleTransportationSaveState(core, save.transportation3R);
+  const transportation3R = pruneStaleTransportationSaveState(
+    core,
+    save.transportation3R,
+  );
   validateTransportationReferences(core, transportation3R);
   core.transportation3R.incidents.restore(transportation3R.incidents);
   core.transportation3R.parking.restore(transportation3R.parking);
-  core.transportation3R.dynamicRouting.restore(
-    transportation3R.dynamicRouting,
-  );
-  core.transportation3R.intersections.restore(
-    transportation3R.intersections,
-  );
+  core.transportation3R.dynamicRouting.restore(transportation3R.dynamicRouting);
+  core.transportation3R.intersections.restore(transportation3R.intersections);
   return core;
 }
 
@@ -375,27 +604,39 @@ function pruneStaleTransportationSaveState(
     junctionIds.has(item.junctionId),
   );
   const filterRoutingRecord = (record: Readonly<Record<string, number>>) => {
-    const entries = Object.entries(record).filter(([id]) => carriagewayIds.has(id));
+    const entries = Object.entries(record).filter(([id]) =>
+      carriagewayIds.has(id),
+    );
     return {
       record: Object.freeze(Object.fromEntries(entries)),
       changed: entries.length !== Object.keys(record).length,
     };
   };
-  const travel = filterRoutingRecord(state.dynamicRouting.state.travelTimeTicksByCarriageway);
-  const congestion = filterRoutingRecord(state.dynamicRouting.state.congestionPenaltyTicksByCarriageway);
-  const incidentPenalty = filterRoutingRecord(state.dynamicRouting.state.incidentPenaltyTicksByCarriageway);
-  const blockedCarriagewayIds = state.dynamicRouting.state.blockedCarriagewayIds.filter((id) =>
-    carriagewayIds.has(id),
+  const travel = filterRoutingRecord(
+    state.dynamicRouting.state.travelTimeTicksByCarriageway,
   );
-  const blockedMovementIds = state.dynamicRouting.state.blockedMovementIds.filter((id) =>
-    movementIds.has(id),
+  const congestion = filterRoutingRecord(
+    state.dynamicRouting.state.congestionPenaltyTicksByCarriageway,
   );
+  const incidentPenalty = filterRoutingRecord(
+    state.dynamicRouting.state.incidentPenaltyTicksByCarriageway,
+  );
+  const blockedCarriagewayIds =
+    state.dynamicRouting.state.blockedCarriagewayIds.filter((id) =>
+      carriagewayIds.has(id),
+    );
+  const blockedMovementIds =
+    state.dynamicRouting.state.blockedMovementIds.filter((id) =>
+      movementIds.has(id),
+    );
   const dynamicRoutingChanged =
     travel.changed ||
     congestion.changed ||
     incidentPenalty.changed ||
-    blockedCarriagewayIds.length !== state.dynamicRouting.state.blockedCarriagewayIds.length ||
-    blockedMovementIds.length !== state.dynamicRouting.state.blockedMovementIds.length;
+    blockedCarriagewayIds.length !==
+      state.dynamicRouting.state.blockedCarriagewayIds.length ||
+    blockedMovementIds.length !==
+      state.dynamicRouting.state.blockedMovementIds.length;
   return Object.freeze({
     intersections:
       lastSteppedTicks.length === state.intersections.lastSteppedTicks.length
@@ -455,9 +696,14 @@ function validateTransportationReferences(
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
       throw new Error("V24 signal timing entry must be an object");
     }
-    const { junctionId, timing } = entry as { junctionId?: unknown; timing?: unknown };
+    const { junctionId, timing } = entry as {
+      junctionId?: unknown;
+      timing?: unknown;
+    };
     if (typeof junctionId !== "string" || junctionId.length === 0) {
-      throw new Error("V24 signal timing junctionId must be a non-empty string");
+      throw new Error(
+        "V24 signal timing junctionId must be a non-empty string",
+      );
     }
     if (!junctionIds.has(junctionId)) {
       throw new Error(
@@ -470,7 +716,10 @@ function validateTransportationReferences(
       );
     }
     signalTimingJunctions.add(junctionId);
-    validateSignalTiming(timing, `V24 signal timing for junction ${junctionId}`);
+    validateSignalTiming(
+      timing,
+      `V24 signal timing for junction ${junctionId}`,
+    );
   }
   for (const queue of state.intersections.queues) {
     if (!movementIds.has(queue.movementId)) {
@@ -566,20 +815,33 @@ function validateTransportationReferences(
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
       throw new Error("V25 curb regulation override entry must be an object");
     }
-    const { segmentId, regulation } = entry as { segmentId?: unknown; regulation?: unknown };
+    const { segmentId, regulation } = entry as {
+      segmentId?: unknown;
+      regulation?: unknown;
+    };
     if (typeof segmentId !== "string" || segmentId.length === 0) {
-      throw new Error("V25 curb regulation override segmentId must be a non-empty string");
+      throw new Error(
+        "V25 curb regulation override segmentId must be a non-empty string",
+      );
     }
     const match = /^(\d+),(\d+)$/.exec(segmentId);
-    const road = match ? core.roads.get(Number(match[1]), Number(match[2])) : undefined;
+    const road = match
+      ? core.roads.get(Number(match[1]), Number(match[2]))
+      : undefined;
     if (!road) {
-      throw new Error(`V25 curb regulation override references missing segment: ${segmentId}`);
+      throw new Error(
+        `V25 curb regulation override references missing segment: ${segmentId}`,
+      );
     }
     if (road.type === "arterial") {
-      throw new Error(`V25 curb regulation override references arterial segment: ${segmentId}`);
+      throw new Error(
+        `V25 curb regulation override references arterial segment: ${segmentId}`,
+      );
     }
     if (curbOverrideSegments.has(segmentId)) {
-      throw new Error(`V25 duplicate curb regulation override for segment: ${segmentId}`);
+      throw new Error(
+        `V25 duplicate curb regulation override for segment: ${segmentId}`,
+      );
     }
     curbOverrideSegments.add(segmentId);
     if (!isCurbRegulation(regulation)) {
@@ -594,7 +856,6 @@ function validateTransportationReferences(
   // history even when the road they named has been demolished. Old saves
   // therefore load and are cleaned up on restore instead of being rejected.
 }
-
 
 // ---- Save V11: 4R Civic Institutions (folded here; the TypeScript file count is frozen).
 export type SaveV11 = Omit<SaveV10, "saveVersion" | "gameVersion"> &
@@ -706,16 +967,31 @@ export function hydrateCoreV12(input: unknown): SimulationCore {
  * line's mode. Malformed entries are skipped here and reported by
  * `TransitFleetSystem.restore`'s own shape validation.
  */
-function validateTransitFleetAgainstCore(core: SimulationCore, fleet: TransitFleetSnapshot): void {
+function validateTransitFleetAgainstCore(
+  core: SimulationCore,
+  fleet: TransitFleetSnapshot,
+): void {
   const raw = fleet as unknown as Record<string, unknown>;
-  const utilityCells = new Set(core.utilities.listFacilities().map((facility) => `${facility.x},${facility.y}`));
+  const utilityCells = new Set(
+    core.utilities
+      .listFacilities()
+      .map((facility) => `${facility.x},${facility.y}`),
+  );
   const depotCells = new Set<string>();
   for (const entry of Array.isArray(raw.depots) ? raw.depots : []) {
-    if (!isRecord(entry) || !Number.isInteger(entry.x) || !Number.isInteger(entry.y)) continue;
+    if (
+      !isRecord(entry) ||
+      !Number.isInteger(entry.x) ||
+      !Number.isInteger(entry.y)
+    )
+      continue;
     const x = Number(entry.x);
     const y = Number(entry.y);
     const cell = `${x},${y}`;
-    if (depotCells.has(cell)) throw new Error(`V12 transit depot cell is duplicated: ${String(entry.id)}`);
+    if (depotCells.has(cell))
+      throw new Error(
+        `V12 transit depot cell is duplicated: ${String(entry.id)}`,
+      );
     depotCells.add(cell);
     if (
       !core.terrain.isBuildable(x, y) ||
@@ -726,23 +1002,38 @@ function validateTransitFleetAgainstCore(core: SimulationCore, fleet: TransitFle
       core.transit.getStopAt(x, y) ||
       utilityCells.has(cell)
     )
-      throw new Error(`V12 transit depot occupies an invalid cell: ${String(entry.id)}`);
+      throw new Error(
+        `V12 transit depot occupies an invalid cell: ${String(entry.id)}`,
+      );
   }
-  const lines = new Map(core.transit.listLines().map((line) => [line.id, line] as const));
+  const lines = new Map(
+    core.transit.listLines().map((line) => [line.id, line] as const),
+  );
   for (const entry of Array.isArray(raw.units) ? raw.units : []) {
     if (!isRecord(entry) || typeof entry.lineId !== "string") continue;
     const line = lines.get(entry.lineId);
-    if (!line) throw new Error(`V12 transit fleet unit references missing line: ${entry.lineId}`);
+    if (!line)
+      throw new Error(
+        `V12 transit fleet unit references missing line: ${entry.lineId}`,
+      );
     if (typeof entry.mode === "string" && entry.mode !== line.mode)
-      throw new Error(`V12 transit fleet unit mode does not match its line: ${String(entry.id)}`);
+      throw new Error(
+        `V12 transit fleet unit mode does not match its line: ${String(entry.id)}`,
+      );
   }
   for (const entry of Array.isArray(raw.runs) ? raw.runs : []) {
     if (!isRecord(entry) || typeof entry.lineId !== "string") continue;
-    if (!lines.has(entry.lineId)) throw new Error(`V12 transit run references missing line: ${entry.lineId}`);
+    if (!lines.has(entry.lineId))
+      throw new Error(
+        `V12 transit run references missing line: ${entry.lineId}`,
+      );
   }
   for (const entry of Array.isArray(raw.schedules) ? raw.schedules : []) {
     if (!isRecord(entry) || typeof entry.lineId !== "string") continue;
-    if (!lines.has(entry.lineId)) throw new Error(`V12 transit schedule references missing line: ${entry.lineId}`);
+    if (!lines.has(entry.lineId))
+      throw new Error(
+        `V12 transit schedule references missing line: ${entry.lineId}`,
+      );
   }
 }
 
@@ -821,7 +1112,11 @@ export function serializeCoreV14(
 export function hydrateCoreV14(input: unknown): SimulationCore {
   if (!isRecord(input) || input.saveVersion !== 14) {
     const migrated = hydrateCoreV13(input);
-    migrated.realEstate.adoptHistory(RealEstateRegistry.latestSequence(migrated.propertyMarket.listTransactions()));
+    migrated.realEstate.adoptHistory(
+      RealEstateRegistry.latestSequence(
+        migrated.propertyMarket.listTransactions(),
+      ),
+    );
     migrated.advanceRealEstate();
     return migrated;
   }
@@ -867,7 +1162,8 @@ export function serializeCoreV15(
  * counting it as leases or sales, so no market history is invented.
  */
 export function hydrateCoreV15(input: unknown): SimulationCore {
-  if (!isRecord(input) || input.saveVersion !== 15) return hydrateCoreV14(input);
+  if (!isRecord(input) || input.saveVersion !== 15)
+    return hydrateCoreV14(input);
   if (input.gameVersion !== "0.15.0-property-markets")
     throw new Error("invalid V15 game version");
   if (!isRecord(input.propertyMarkets))
@@ -908,7 +1204,8 @@ export function serializeCoreV16(
  * are owned outright, so no debt is invented. Only sales from then on are financed.
  */
 export function hydrateCoreV16(input: unknown): SimulationCore {
-  if (!isRecord(input) || input.saveVersion !== 16) return hydrateCoreV15(input);
+  if (!isRecord(input) || input.saveVersion !== 16)
+    return hydrateCoreV15(input);
   if (input.gameVersion !== "0.16.0-mortgages")
     throw new Error("invalid V16 game version");
   if (!isRecord(input.mortgages))
@@ -950,7 +1247,8 @@ export function serializeCoreV17(
  * awards from the migration on are underwritten.
  */
 export function hydrateCoreV17(input: unknown): SimulationCore {
-  if (!isRecord(input) || input.saveVersion !== 17) return hydrateCoreV16(input);
+  if (!isRecord(input) || input.saveVersion !== 17)
+    return hydrateCoreV16(input);
   if (input.gameVersion !== "0.17.0-development-finance")
     throw new Error("invalid V17 game version");
   if (!isRecord(input.developmentFinance))
@@ -991,11 +1289,11 @@ export function serializeCoreV18(
  * already under way keep going, and every award from the migration on needs a permit.
  */
 export function hydrateCoreV18(input: unknown): SimulationCore {
-  if (!isRecord(input) || input.saveVersion !== 18) return hydrateCoreV17(input);
+  if (!isRecord(input) || input.saveVersion !== 18)
+    return hydrateCoreV17(input);
   if (input.gameVersion !== "0.18.0-planning")
     throw new Error("invalid V18 game version");
-  if (!isRecord(input.planning))
-    throw new Error("planning must be an object");
+  if (!isRecord(input.planning)) throw new Error("planning must be an object");
   const save = input as unknown as SaveV18;
   const { planning, ...withoutPlanning } = save;
   const core = hydrateCoreV17({
@@ -1032,7 +1330,8 @@ export function serializeCoreV19(
  * displacement is invented, and redevelopments from the migration on are screened and settled.
  */
 export function hydrateCoreV19(input: unknown): SimulationCore {
-  if (!isRecord(input) || input.saveVersion !== 19) return hydrateCoreV18(input);
+  if (!isRecord(input) || input.saveVersion !== 19)
+    return hydrateCoreV18(input);
   if (input.gameVersion !== "0.19.0-redevelopment")
     throw new Error("invalid V19 game version");
   if (!isRecord(input.redevelopmentSafeguards))
@@ -1100,7 +1399,10 @@ export function hydrateCoreV20(input: unknown): SimulationCore {
     allocations: housing.allocations,
     cohorts: households.cohorts,
     population: core.population.population,
-    unplacedResidents: housing.unplaced.reduce((sum, item) => sum + item.residents, 0),
+    unplacedResidents: housing.unplaced.reduce(
+      (sum, item) => sum + item.residents,
+      0,
+    ),
   });
   core.households.restore(households);
   return core;
@@ -1131,7 +1433,8 @@ export function serializeCoreV21(
  * counted; the life cycle starts at the next month.
  */
 export function hydrateCoreV21(input: unknown): SimulationCore {
-  if (!isRecord(input) || input.saveVersion !== 21) return hydrateCoreV20(input);
+  if (!isRecord(input) || input.saveVersion !== 21)
+    return hydrateCoreV20(input);
   if (input.gameVersion !== "0.21.0-life-cycle")
     throw new Error("invalid V21 game version");
   if (!isRecord(input.householdLifeCycle))
@@ -1220,10 +1523,21 @@ function validateV22PostedBalances(
     throw new Error("invalid real estate construction debt");
   const postedByDeveloper = new Map<string, number>();
   const lastPassTick = tick - (tick % REAL_ESTATE_RULES.cadenceTicks);
-  const commitmentsByAwardId = new Map<string, { developerId: string; awardTick: number; completionTick: number }>();
-  if (isRecord(developmentMarket) && Array.isArray(developmentMarket.commitments)) {
+  const commitmentsByAwardId = new Map<
+    string,
+    { developerId: string; awardTick: number; completionTick: number }
+  >();
+  if (
+    isRecord(developmentMarket) &&
+    Array.isArray(developmentMarket.commitments)
+  ) {
     for (const raw of developmentMarket.commitments) {
-      if (!isRecord(raw) || typeof raw.awardId !== "string" || raw.awardId.length === 0) continue;
+      if (
+        !isRecord(raw) ||
+        typeof raw.awardId !== "string" ||
+        raw.awardId.length === 0
+      )
+        continue;
       if (
         typeof raw.developerId !== "string" ||
         raw.developerId.length === 0 ||
@@ -1236,7 +1550,9 @@ function validateV22PostedBalances(
       )
         continue;
       if (commitmentsByAwardId.has(raw.awardId))
-        throw new Error(`invalid development market commitment duplicate award ${raw.awardId}`);
+        throw new Error(
+          `invalid development market commitment duplicate award ${raw.awardId}`,
+        );
       commitmentsByAwardId.set(raw.awardId, {
         developerId: raw.developerId,
         awardTick: raw.awardTick,
@@ -1244,7 +1560,18 @@ function validateV22PostedBalances(
       });
     }
   }
-  const projectPostings: { awardId: string; developerId: string; startTick: number; completionTick: number; scheduleTicks: number; delayTicks: number; postedDrawCents: number; postedInterestCents: number; progressDrawCents: number; progressInterestCents: number }[] = [];
+  const projectPostings: {
+    awardId: string;
+    developerId: string;
+    startTick: number;
+    completionTick: number;
+    scheduleTicks: number;
+    delayTicks: number;
+    postedDrawCents: number;
+    postedInterestCents: number;
+    progressDrawCents: number;
+    progressInterestCents: number;
+  }[] = [];
   for (const raw of developmentFinance.projects) {
     if (!isRecord(raw) || !isRecord(raw.proForma))
       throw new Error("invalid development finance posted balance");
@@ -1284,7 +1611,11 @@ function validateV22PostedBalances(
     const loanCents = Math.max(0, Math.round(loan * 100));
     const targets = developmentPostedTargetsCents({ loan, interestCarry });
     const posted = (value: unknown): number => {
-      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+      if (
+        typeof value !== "number" ||
+        !Number.isSafeInteger(value) ||
+        value < 0
+      )
         throw new Error("invalid development finance posted balance");
       return value;
     };
@@ -1318,7 +1649,11 @@ function validateV22PostedBalances(
   }
   const constructionByOwner = new Map<string, number>();
   for (const raw of realEstate.owners) {
-    if (!isRecord(raw) || typeof raw.ownerId !== "string" || raw.ownerId.length === 0)
+    if (
+      !isRecord(raw) ||
+      typeof raw.ownerId !== "string" ||
+      raw.ownerId.length === 0
+    )
       throw new Error("invalid real estate construction debt");
     const value = raw.constructionDebtCents;
     if (
@@ -1345,20 +1680,35 @@ function validateV22PostedBalances(
   for (const posting of projectPostings) {
     const commitment = commitmentsByAwardId.get(posting.awardId);
     if (!commitment)
-      throw new Error(`invalid development finance project ${posting.awardId} has no live developer commitment`);
+      throw new Error(
+        `invalid development finance project ${posting.awardId} has no live developer commitment`,
+      );
     if (posting.startTick !== commitment.awardTick)
-      throw new Error(`invalid development finance project ${posting.awardId} startTick ${posting.startTick} does not match commitment awardTick ${commitment.awardTick}`);
+      throw new Error(
+        `invalid development finance project ${posting.awardId} startTick ${posting.startTick} does not match commitment awardTick ${commitment.awardTick}`,
+      );
     if (posting.developerId !== commitment.developerId)
-      throw new Error(`invalid development finance project ${posting.awardId} developerId ${posting.developerId} does not match commitment developerId ${commitment.developerId}`);
-    if (posting.completionTick !== commitment.completionTick + posting.delayTicks)
-      throw new Error(`invalid development finance project ${posting.awardId} completionTick ${posting.completionTick} does not match commitment completionTick ${commitment.completionTick} plus delayTicks ${posting.delayTicks}`);
+      throw new Error(
+        `invalid development finance project ${posting.awardId} developerId ${posting.developerId} does not match commitment developerId ${commitment.developerId}`,
+      );
+    if (
+      posting.completionTick !==
+      commitment.completionTick + posting.delayTicks
+    )
+      throw new Error(
+        `invalid development finance project ${posting.awardId} completionTick ${posting.completionTick} does not match commitment completionTick ${commitment.completionTick} plus delayTicks ${posting.delayTicks}`,
+      );
     if (posting.scheduleTicks !== posting.completionTick - posting.startTick)
-      throw new Error(`invalid development finance project ${posting.awardId} proForma.scheduleTicks ${posting.scheduleTicks} does not match completionTick - startTick ${posting.completionTick - posting.startTick}`);
+      throw new Error(
+        `invalid development finance project ${posting.awardId} proForma.scheduleTicks ${posting.scheduleTicks} does not match completionTick - startTick ${posting.completionTick - posting.startTick}`,
+      );
     if (
       posting.postedDrawCents + posting.postedInterestCents > 0 &&
       !constructionByOwner.has(posting.developerId)
     )
-      throw new Error(`construction finance developer ${posting.developerId} for project ${posting.awardId} is not a real estate owner`);
+      throw new Error(
+        `construction finance developer ${posting.developerId} for project ${posting.awardId} is not a real estate owner`,
+      );
   }
   // No wholly-unposted exemption and no bound-only tier: a save that zeroes every
   // posted balance and every construction debt while a project is past its start is a
@@ -1380,7 +1730,11 @@ function validateV22PostedBalances(
         posting.postedInterestCents,
     );
   }
-  const constructionMismatch = (ownerId: string, constructionDebt: number, postedTotal: number): void => {
+  const constructionMismatch = (
+    ownerId: string,
+    constructionDebt: number,
+    postedTotal: number,
+  ): void => {
     if (constructionDebt !== postedTotal)
       throw new Error(
         `construction debt for ${ownerId} of ${constructionDebt} cents does not equal posted construction balances of ${postedTotal} cents`,
@@ -1417,14 +1771,24 @@ export function hydrateCoreV22(input: unknown): SimulationCore {
     const tick = migrated.clock.tick;
     const lastPassTick = tick - (tick % REAL_ESTATE_RULES.cadenceTicks);
     const liveAwardIds = new Set(
-      migrated.developerMarket.listCommitments().map((commitment) => commitment.awardId),
+      migrated.developerMarket
+        .listCommitments()
+        .map((commitment) => commitment.awardId),
     );
-    migrated.developmentFinance.advance(lastPassTick, migrated.realEstate, liveAwardIds);
+    migrated.developmentFinance.advance(
+      lastPassTick,
+      migrated.realEstate,
+      liveAwardIds,
+    );
     // A V21 save taken under the old pass-only settlement can hold a project whose
     // commitment already left, at zero posted balances: settle it now, at load, so the
     // migrated core is the strict-valid state a native V22 run carries and re-saving
     // it before the next registry pass cannot resurrect the orphan.
-    migrated.developmentFinance.reconcile(liveAwardIds, tick, migrated.realEstate);
+    migrated.developmentFinance.reconcile(
+      liveAwardIds,
+      tick,
+      migrated.realEstate,
+    );
     return migrated;
   }
   if (input.gameVersion !== "0.22.0-construction-ledger")
@@ -1467,7 +1831,8 @@ export function serializeCoreV23(
   });
 }
 
-const V23_CRASH_ID = /^crash:(\d+):(s:legacy:-?\d+,-?\d+>-?\d+,-?\d+):(minor|major|severe)$/;
+const V23_CRASH_ID =
+  /^crash:(\d+):(s:legacy:-?\d+,-?\d+>-?\d+,-?\d+):(minor|major|severe)$/;
 const V23_ANCHOR_NODE = /^n:(-?\d+),(-?\d+)$/;
 
 type V23RoadwayTarget = Readonly<{
@@ -1498,14 +1863,21 @@ function parseV23RoadwayTarget(raw: unknown): V23RoadwayTarget {
     keys[2] !== "laneIds" ||
     keys[3] !== "segmentId"
   )
-    throw v23Invalid("target must carry exactly crashId, segmentId, anchorNodeId and laneIds");
+    throw v23Invalid(
+      "target must carry exactly crashId, segmentId, anchorNodeId and laneIds",
+    );
   const { crashId, segmentId, anchorNodeId, laneIds } = raw;
   if (
-    typeof crashId !== "string" || crashId.length === 0 ||
-    typeof segmentId !== "string" || segmentId.length === 0 ||
-    typeof anchorNodeId !== "string" || anchorNodeId.length === 0 ||
+    typeof crashId !== "string" ||
+    crashId.length === 0 ||
+    typeof segmentId !== "string" ||
+    segmentId.length === 0 ||
+    typeof anchorNodeId !== "string" ||
+    anchorNodeId.length === 0 ||
     !Array.isArray(laneIds) ||
-    laneIds.some((laneId) => typeof laneId !== "string" || laneId.length === 0) ||
+    laneIds.some(
+      (laneId) => typeof laneId !== "string" || laneId.length === 0,
+    ) ||
     new Set(laneIds).size !== laneIds.length
   )
     throw v23Invalid("target fields are malformed");
@@ -1517,30 +1889,51 @@ function parseV23RoadwayTarget(raw: unknown): V23RoadwayTarget {
   if (segmentId !== crash[2])
     throw v23Invalid("segmentId does not match the crash segment");
   const endpoints = crash[2].slice("s:legacy:".length).split(">");
-  if (`${anchor[1]},${anchor[2]}` !== endpoints[0] && `${anchor[1]},${anchor[2]}` !== endpoints[1])
+  if (
+    `${anchor[1]},${anchor[2]}` !== endpoints[0] &&
+    `${anchor[1]},${anchor[2]}` !== endpoints[1]
+  )
     throw v23Invalid("anchor is not on the crash segment");
-  return Object.freeze({ crashId, segmentId, anchorNodeId, laneIds: Object.freeze([...laneIds]), tick });
+  return Object.freeze({
+    crashId,
+    segmentId,
+    anchorNodeId,
+    laneIds: Object.freeze([...laneIds]),
+    tick,
+  });
 }
 
-function v23TargetsEqual(left: V23RoadwayTarget, right: V23RoadwayTarget): boolean {
-  return left.crashId === right.crashId &&
+function v23TargetsEqual(
+  left: V23RoadwayTarget,
+  right: V23RoadwayTarget,
+): boolean {
+  return (
+    left.crashId === right.crashId &&
     left.segmentId === right.segmentId &&
     left.anchorNodeId === right.anchorNodeId &&
-    [...left.laneIds].sort().join("\n") === [...right.laneIds].sort().join("\n");
+    [...left.laneIds].sort().join("\n") === [...right.laneIds].sort().join("\n")
+  );
 }
 
-const V23_JOB_TYPE_BY_INCIDENT_KIND: Readonly<Record<string, string>> = Object.freeze({
-  fire: "fire_response",
-  police: "police_response",
-  medical: "medical_response",
-});
+const V23_JOB_TYPE_BY_INCIDENT_KIND: Readonly<Record<string, string>> =
+  Object.freeze({
+    fire: "fire_response",
+    police: "police_response",
+    medical: "medical_response",
+  });
 
 const V23_ACTIVE_JOB_STATUSES: ReadonlySet<string> = new Set([
-  "waiting", "assigned", "responding", "servicing", "returning",
+  "waiting",
+  "assigned",
+  "responding",
+  "servicing",
+  "returning",
 ]);
 
 const V23_TERMINAL_JOB_STATUSES: ReadonlySet<string> = new Set([
-  "failed", "cancelled", "completed",
+  "failed",
+  "cancelled",
+  "completed",
 ]);
 
 /**
@@ -1567,39 +1960,68 @@ const V23_TERMINAL_JOB_STATUSES: ReadonlySet<string> = new Set([
  * returning forever).
  */
 function validateV23RoadwayTargets(input: Record<string, unknown>): void {
-  if (!isRecord(input.services) || !Array.isArray(input.services.incidents) || !Array.isArray(input.services.jobs))
+  if (
+    !isRecord(input.services) ||
+    !Array.isArray(input.services.incidents) ||
+    !Array.isArray(input.services.jobs)
+  )
     throw v23Invalid("services must carry incidents and jobs");
   if (!isRecord(input.roads) || !Array.isArray(input.roads.cells))
     throw v23Invalid("roads must carry cells");
-  if (!isRecord(input.transportation3R) || !isRecord(input.transportation3R.incidents) || !Array.isArray(input.transportation3R.incidents.incidents))
+  if (
+    !isRecord(input.transportation3R) ||
+    !isRecord(input.transportation3R.incidents) ||
+    !Array.isArray(input.transportation3R.incidents.incidents)
+  )
     throw v23Invalid("transportation incidents must carry incidents");
 
   const roadCellKeys = new Set<string>();
   for (const cell of input.roads.cells) {
-    if (isRecord(cell) && Number.isSafeInteger(cell.x) && Number.isSafeInteger(cell.y))
+    if (
+      isRecord(cell) &&
+      Number.isSafeInteger(cell.x) &&
+      Number.isSafeInteger(cell.y)
+    )
       roadCellKeys.add(`${cell.x},${cell.y}`);
   }
   const crashesById = new Map<string, Record<string, unknown>>();
   for (const crash of input.transportation3R.incidents.incidents) {
-    if (isRecord(crash) && typeof crash.id === "string" && crash.id.length > 0) crashesById.set(crash.id, crash);
+    if (isRecord(crash) && typeof crash.id === "string" && crash.id.length > 0)
+      crashesById.set(crash.id, crash);
   }
   const jobsById = new Map<string, Record<string, unknown>>();
   for (const job of input.services.jobs) {
-    if (isRecord(job) && typeof job.id === "string" && job.id.length > 0) jobsById.set(job.id, job);
+    if (isRecord(job) && typeof job.id === "string" && job.id.length > 0)
+      jobsById.set(job.id, job);
   }
   // Vehicles still actively serving a job, first by save order (genuine
   // saves list vehicles in id order). A missing or malformed vehicles
   // field is left for the delegated hydrator to reject; it cannot hide a
   // serving vehicle in a save that otherwise loads.
-  const servingVehicleByJobId = new Map<string, Readonly<{ id: string; state: string }>>();
-  const heldVehiclesByJobId = new Map<string, Array<Readonly<{ id: string; state: string }>>>();
+  const servingVehicleByJobId = new Map<
+    string,
+    Readonly<{ id: string; state: string }>
+  >();
+  const heldVehiclesByJobId = new Map<
+    string,
+    Array<Readonly<{ id: string; state: string }>>
+  >();
   if (Array.isArray(input.services.vehicles)) {
     for (const vehicle of input.services.vehicles) {
-      if (!isRecord(vehicle) || typeof vehicle.currentJobId !== "string" || vehicle.currentJobId.length === 0) continue;
-      if (vehicle.state !== "outbound" && vehicle.state !== "servicing") continue;
+      if (
+        !isRecord(vehicle) ||
+        typeof vehicle.currentJobId !== "string" ||
+        vehicle.currentJobId.length === 0
+      )
+        continue;
+      if (vehicle.state !== "outbound" && vehicle.state !== "servicing")
+        continue;
       if (!servingVehicleByJobId.has(vehicle.currentJobId))
         servingVehicleByJobId.set(vehicle.currentJobId, {
-          id: typeof vehicle.id === "string" && vehicle.id.length > 0 ? vehicle.id : "?",
+          id:
+            typeof vehicle.id === "string" && vehicle.id.length > 0
+              ? vehicle.id
+              : "?",
           state: vehicle.state,
         });
     }
@@ -1608,38 +2030,66 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
     // referencing one — in any state — is rejected. The returning-hold
     // exemption for terminal jobs applies to failed jobs only.
     for (const vehicle of input.services.vehicles) {
-      if (!isRecord(vehicle) || typeof vehicle.currentJobId !== "string" || vehicle.currentJobId.length === 0) continue;
+      if (
+        !isRecord(vehicle) ||
+        typeof vehicle.currentJobId !== "string" ||
+        vehicle.currentJobId.length === 0
+      )
+        continue;
       const held = heldVehiclesByJobId.get(vehicle.currentJobId);
       const heldVehicle = {
-        id: typeof vehicle.id === "string" && vehicle.id.length > 0 ? vehicle.id : "?",
-        state: typeof vehicle.state === "string" ? vehicle.state : String(vehicle.state),
+        id:
+          typeof vehicle.id === "string" && vehicle.id.length > 0
+            ? vehicle.id
+            : "?",
+        state:
+          typeof vehicle.state === "string"
+            ? vehicle.state
+            : String(vehicle.state),
       };
       if (held) held.push(heldVehicle);
       else heldVehiclesByJobId.set(vehicle.currentJobId, [heldVehicle]);
       const heldJob = jobsById.get(vehicle.currentJobId);
       if (heldJob?.status === "completed")
-        throw v23Invalid(`completed job ${vehicle.currentJobId} is still referenced by ${String(vehicle.state)} vehicle ${typeof vehicle.id === "string" && vehicle.id.length > 0 ? vehicle.id : "?"}`);
+        throw v23Invalid(
+          `completed job ${vehicle.currentJobId} is still referenced by ${String(vehicle.state)} vehicle ${typeof vehicle.id === "string" && vehicle.id.length > 0 ? vehicle.id : "?"}`,
+        );
     }
   }
-  const rejectTerminalJobActivelyServed = (job: Record<string, unknown>): void => {
-    if (typeof job.id !== "string" || !V23_TERMINAL_JOB_STATUSES.has(job.status as string)) return;
+  const rejectTerminalJobActivelyServed = (
+    job: Record<string, unknown>,
+  ): void => {
+    if (
+      typeof job.id !== "string" ||
+      !V23_TERMINAL_JOB_STATUSES.has(job.status as string)
+    )
+      return;
     const vehicle = servingVehicleByJobId.get(job.id);
     if (vehicle)
-      throw v23Invalid(`terminal job ${job.id} (${String(job.status)}) is still referenced by ${vehicle.state} vehicle ${vehicle.id}`);
+      throw v23Invalid(
+        `terminal job ${job.id} (${String(job.status)}) is still referenced by ${vehicle.state} vehicle ${vehicle.id}`,
+      );
   };
   // A returning targeted job is driven by exactly one returning vehicle;
   // held by none (or in any other state, or by several), nothing will ever
   // complete it and it would stick in returning forever.
-  const rejectReturningJobWithoutReturningHolder = (job: Record<string, unknown>): void => {
+  const rejectReturningJobWithoutReturningHolder = (
+    job: Record<string, unknown>,
+  ): void => {
     if (job.status !== "returning" || typeof job.id !== "string") return;
     const holders = heldVehiclesByJobId.get(job.id) ?? [];
     const holder = holders[0];
     if (holders.length !== 1 || !holder || holder.state !== "returning")
-      throw v23Invalid(`returning job ${job.id} must be held by exactly one returning vehicle (found ${holders.length})`);
+      throw v23Invalid(
+        `returning job ${job.id} must be held by exactly one returning vehicle (found ${holders.length})`,
+      );
   };
 
   const activeJobByCrash = new Map<string, string>();
-  const registerActiveCrash = (target: V23RoadwayTarget, jobId: string): void => {
+  const registerActiveCrash = (
+    target: V23RoadwayTarget,
+    jobId: string,
+  ): void => {
     const claimedBy = activeJobByCrash.get(target.crashId);
     if (claimedBy !== undefined && claimedBy !== jobId)
       throw v23Invalid(`duplicate crash responder job for ${target.crashId}`);
@@ -1647,10 +2097,15 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
   };
   // Compares a target against its crash record when the record is present;
   // returns false when the record is missing (pruned) instead of throwing.
-  const validatePresentCrashTarget = (target: V23RoadwayTarget, kind: string): boolean => {
+  const validatePresentCrashTarget = (
+    target: V23RoadwayTarget,
+    kind: string,
+  ): boolean => {
     const crash = crashesById.get(target.crashId);
     if (!crash) return false;
-    const crashLaneIds = Array.isArray(crash.laneIds) ? [...crash.laneIds].sort() : [];
+    const crashLaneIds = Array.isArray(crash.laneIds)
+      ? [...crash.laneIds].sort()
+      : [];
     if (
       crash.kind !== "crash" ||
       crash.segmentId !== target.segmentId ||
@@ -1661,18 +2116,26 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
       throw v23Invalid(`roadway mismatch with crash ${target.crashId}`);
     return true;
   };
-  const validateActiveTarget = (target: V23RoadwayTarget, kind: string): void => {
+  const validateActiveTarget = (
+    target: V23RoadwayTarget,
+    kind: string,
+  ): void => {
     if (!validatePresentCrashTarget(target, kind))
       throw v23Invalid(`missing incident ${target.crashId}`);
     const anchor = V23_ANCHOR_NODE.exec(target.anchorNodeId)!;
     if (!roadCellKeys.has(`${anchor[1]},${anchor[2]}`))
-      throw v23Invalid(`anchor node missing from rebuilt network for crash ${target.crashId}`);
+      throw v23Invalid(
+        `anchor node missing from rebuilt network for crash ${target.crashId}`,
+      );
   };
   // Returning pairs (no vehicle actively serving) keep only the runtime
   // invariant's exemptions: a pruned crash record is skipped, and the
   // anchor cell may be demolished — but a crash record that is present is
   // still compared in full.
-  const validateReturningTarget = (target: V23RoadwayTarget, kind: string): void => {
+  const validateReturningTarget = (
+    target: V23RoadwayTarget,
+    kind: string,
+  ): void => {
     validatePresentCrashTarget(target, kind);
   };
 
@@ -1683,9 +2146,15 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
   // hydrator to reject; they cannot be counted.)
   const incidentCountByJobId = new Map<string, number>();
   for (const incident of input.services.incidents) {
-    if (!isRecord(incident) || typeof incident.serviceJobId !== "string" || incident.serviceJobId.length === 0) continue;
+    if (
+      !isRecord(incident) ||
+      typeof incident.serviceJobId !== "string" ||
+      incident.serviceJobId.length === 0
+    )
+      continue;
     const count = (incidentCountByJobId.get(incident.serviceJobId) ?? 0) + 1;
-    if (count > 1) throw v23Invalid(`duplicate claim on job ${incident.serviceJobId}`);
+    if (count > 1)
+      throw v23Invalid(`duplicate claim on job ${incident.serviceJobId}`);
     incidentCountByJobId.set(incident.serviceJobId, count);
   }
 
@@ -1693,8 +2162,13 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
   for (const incident of input.services.incidents) {
     if (!isRecord(incident) || incident.roadwayTarget === undefined) continue;
     const target = parseV23RoadwayTarget(incident.roadwayTarget);
-    const expectedJobType = V23_JOB_TYPE_BY_INCIDENT_KIND[incident.kind as string];
-    if (!expectedJobType || typeof incident.serviceJobId !== "string" || incident.serviceJobId.length === 0)
+    const expectedJobType =
+      V23_JOB_TYPE_BY_INCIDENT_KIND[incident.kind as string];
+    if (
+      !expectedJobType ||
+      typeof incident.serviceJobId !== "string" ||
+      incident.serviceJobId.length === 0
+    )
       throw v23Invalid("incident kind or linked job id");
     const job = jobsById.get(incident.serviceJobId);
     if (!job || job.type !== expectedJobType)
@@ -1707,22 +2181,30 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
     rejectReturningJobWithoutReturningHolder(job);
     const activelyServed = servingVehicleByJobId.has(incident.serviceJobId);
     const returningExempt = job.status === "returning" && !activelyServed;
-    const active = !returningExempt
-      && (activelyServed || incident.status === "active" || V23_ACTIVE_JOB_STATUSES.has(job.status as string));
+    const active =
+      !returningExempt &&
+      (activelyServed ||
+        incident.status === "active" ||
+        V23_ACTIVE_JOB_STATUSES.has(job.status as string));
     if (active) validateActiveTarget(target, incident.kind as string);
-    else if (returningExempt) validateReturningTarget(target, incident.kind as string);
+    else if (returningExempt)
+      validateReturningTarget(target, incident.kind as string);
     if (active || V23_ACTIVE_JOB_STATUSES.has(job.status as string))
       registerActiveCrash(target, incident.serviceJobId);
   }
   for (const job of input.services.jobs) {
     if (!isRecord(job) || job.roadwayTarget === undefined) continue;
     const target = parseV23RoadwayTarget(job.roadwayTarget);
-    const claimed = typeof job.id === "string" ? claimedByJob.get(job.id) : undefined;
+    const claimed =
+      typeof job.id === "string" ? claimedByJob.get(job.id) : undefined;
     rejectTerminalJobActivelyServed(job);
     rejectReturningJobWithoutReturningHolder(job);
-    const incidentCount = typeof job.id === "string" ? (incidentCountByJobId.get(job.id) ?? 0) : 0;
+    const incidentCount =
+      typeof job.id === "string" ? (incidentCountByJobId.get(job.id) ?? 0) : 0;
     if (incidentCount !== 1)
-      throw v23Invalid(`job ${String(job.id)} must reference exactly one service incident (found ${incidentCount})`);
+      throw v23Invalid(
+        `job ${String(job.id)} must reference exactly one service incident (found ${incidentCount})`,
+      );
     if (!claimed)
       throw v23Invalid(`job ${String(job.id)} has no matching incident`);
     if (!v23TargetsEqual(claimed, target))
@@ -1732,11 +2214,11 @@ function validateV23RoadwayTargets(input: Record<string, unknown>): void {
         (candidate) => V23_JOB_TYPE_BY_INCIDENT_KIND[candidate] === job.type,
       );
       if (!kind) throw v23Invalid("job type cannot carry a roadway target");
-      const activelyServed = typeof job.id === "string" && servingVehicleByJobId.has(job.id);
+      const activelyServed =
+        typeof job.id === "string" && servingVehicleByJobId.has(job.id);
       if (job.status === "returning" && !activelyServed)
         validateReturningTarget(target, kind);
-      else
-        validateActiveTarget(target, kind);
+      else validateActiveTarget(target, kind);
       registerActiveCrash(target, job.id as string);
     }
   }
@@ -2047,12 +2529,54 @@ export function hydrateCoreV28(input: unknown): SimulationCore {
   if (input.saveVersion !== 28) return hydrateCoreV27(withoutPavementWear);
   if (input.gameVersion !== "0.28.0-pavement-maintenance")
     throw new Error("invalid V28 game version");
-  if (!Array.isArray(pavementWear)) throw new Error("pavementWear must be an array");
+  if (!Array.isArray(pavementWear))
+    throw new Error("pavementWear must be an array");
   const core = hydrateCoreV27({
     ...withoutPavementWear,
     saveVersion: 27,
     gameVersion: "0.27.0-wastewater",
   });
   core.transportation3R.restorePavement(pavementWear);
+  return core;
+}
+
+// ---- Save V29: resident attribution for civic facility employees.
+export type SaveV29 = Omit<SaveV28, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 29;
+    gameVersion: "0.29.0-civic-employment";
+    civicResidentStaff: readonly Readonly<{
+      facilityId: string;
+      residents: number;
+    }>[];
+  }>;
+
+export function serializeCoreV29(
+  core: SimulationCore,
+  baseV28: SaveV28 = serializeCoreV28(core),
+): SaveV29 {
+  return Object.freeze({
+    ...baseV28,
+    saveVersion: 29,
+    gameVersion: "0.29.0-civic-employment",
+    civicResidentStaff: core.civicInstitutions.residentStaffSnapshot(),
+  });
+}
+
+/** Older saves did not identify employee origin; migrate their headcount as regional. */
+export function hydrateCoreV29(input: unknown): SimulationCore {
+  if (!isRecord(input)) return hydrateCoreV28(input);
+  const { civicResidentStaff, ...withoutCivicResidentStaff } = input;
+  if (input.saveVersion !== 29)
+    return hydrateCoreV28(withoutCivicResidentStaff);
+  if (input.gameVersion !== "0.29.0-civic-employment")
+    throw new Error("invalid V29 game version");
+  const core = hydrateCoreV28({
+    ...withoutCivicResidentStaff,
+    saveVersion: 28,
+    gameVersion: "0.28.0-pavement-maintenance",
+  });
+  core.civicInstitutions.restoreResidentStaff(civicResidentStaff);
+  core.skilledLabor.adoptCivicBaseline();
   return core;
 }

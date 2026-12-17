@@ -179,6 +179,23 @@ export class ServiceVehicleSystem {
     }
   }
 
+  /** Reset vehicles assigned to jobs removed with their target buildings. */
+  removeJobs(
+    jobIds: readonly string[],
+    intersections: IntersectionSystem,
+  ): void {
+    if (jobIds.length === 0) return;
+    const removed = new Set(jobIds);
+    for (const vehicle of [...this.vehicles.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    )) {
+      if (vehicle.currentJobId === null || !removed.has(vehicle.currentJobId))
+        continue;
+      intersections.removeVehicle(vehicle.id);
+      this.resetIdle(vehicle);
+    }
+  }
+
   availableVehicleIds(facilityId: string): string[] {
     return [...this.vehicles.values()]
       .filter(

@@ -1,18 +1,30 @@
-import type { SimulationCore as SimulationCoreBase } from './SimulationCoreBase.ts';
-import type { Parcel } from '../../world/cadastre/CadastralTypes.ts';
-import type { ZoneType } from './types.ts';
+import type { SimulationCore as SimulationCoreBase } from "./SimulationCoreBase.ts";
+import type { Parcel } from "../../world/cadastre/CadastralTypes.ts";
+import type { ZoneType } from "./types.ts";
 
 function legacyZoneForParcel(parcel: Parcel): ZoneType | undefined {
   const zone = parcel.zoningDistrictId;
-  return zone === 'residential' || zone === 'commercial' || zone === 'industrial' ? zone : undefined;
+  return zone === "residential" ||
+    zone === "commercial" ||
+    zone === "industrial"
+    ? zone
+    : undefined;
 }
 
-export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBase) {
+export function captureAuthoritativeTransactionCheckpoint(
+  core: SimulationCoreBase,
+) {
   const waste = core.wasteCollection.snapshot();
   return Object.freeze({
     randomState: core.random.getState(),
-    treasury: Object.freeze({ balance: core.treasury.balance, transactions: core.treasury.transactions.map((tx) => ({ ...tx })) }),
-    roads: Object.freeze({ revision: core.roads.revision, cells: core.roads.list() }),
+    treasury: Object.freeze({
+      balance: core.treasury.balance,
+      transactions: core.treasury.transactions.map((tx) => ({ ...tx })),
+    }),
+    roads: Object.freeze({
+      revision: core.roads.revision,
+      cells: core.roads.list(),
+    }),
     zoning: core.zoning.list(),
     parcelAssignments: core.zoning.listParcelAssignments(),
     cadastre: core.cadastre.snapshot(),
@@ -21,7 +33,10 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
     propertyMarket: core.propertyMarket.snapshot(),
     population: core.population.population,
     taxRates: core.taxes.getRates(),
-    utilities: Object.freeze({ facilities: core.utilities.listFacilities(), nextId: core.utilities.getNextId() }),
+    utilities: Object.freeze({
+      facilities: core.utilities.listFacilities(),
+      nextId: core.utilities.getNextId(),
+    }),
     garbageBacklog: core.garbage.snapshotBacklog(),
     economy: { ...core.economy.lastSettlement },
     employmentSnapshot: { ...core.employmentSnapshot },
@@ -30,7 +45,10 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
     demandSnapshot: { ...core.demandSnapshot },
     taxRevenue: { ...core.taxRevenue },
     economySnapshot: { ...core.economySnapshot },
-    tripGeneration: Object.freeze({ rngState: core.tripGeneration.getRandomState(), nextTripId: core.tripGeneration.getNextTripId() }),
+    tripGeneration: Object.freeze({
+      rngState: core.tripGeneration.getRandomState(),
+      nextTripId: core.tripGeneration.getNextTripId(),
+    }),
     traffic: core.traffic.snapshotState(),
     intersections: core.intersections.snapshot(),
     services: Object.freeze({
@@ -50,7 +68,9 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
         processingQueue: waste.processingQueue,
         processedTotal: waste.processedTotal,
         jobCargo: waste.jobCargo.map(([id, value]) => [id, value] as const),
-        jobAssignments: waste.jobAssignments.map(([buildingId, jobId]) => [buildingId, jobId] as const),
+        jobAssignments: waste.jobAssignments.map(
+          ([buildingId, jobId]) => [buildingId, jobId] as const,
+        ),
       }),
     }),
     serviceDemandSnapshot: structuredClone(core.serviceDemandSnapshot),
@@ -73,6 +93,7 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
       pavement: core.transportation3R.pavementSnapshot(),
     },
     civicInstitutions: core.civicInstitutions.snapshot(),
+    civicResidentStaff: core.civicInstitutions.residentStaffSnapshot(),
     transitFleet: core.transitFleet.snapshot(),
     firmAccounts: core.firmAccounts.snapshot(),
     skilledLabor: core.skilledLabor.snapshotDerived(),
@@ -90,14 +111,18 @@ export function captureAuthoritativeTransactionCheckpoint(core: SimulationCoreBa
   });
 }
 
-export type AuthoritativeTransactionCheckpoint = ReturnType<typeof captureAuthoritativeTransactionCheckpoint>;
+export type AuthoritativeTransactionCheckpoint = ReturnType<
+  typeof captureAuthoritativeTransactionCheckpoint
+>;
 
 export function restoreAuthoritativeTransactionCheckpoint(
   core: SimulationCoreBase,
   checkpoint: AuthoritativeTransactionCheckpoint,
 ): void {
   core.random.setState(checkpoint.randomState);
-  core.treasury.restore(checkpoint.treasury.balance, [...checkpoint.treasury.transactions]);
+  core.treasury.restore(checkpoint.treasury.balance, [
+    ...checkpoint.treasury.transactions,
+  ]);
   core.roads.restore(checkpoint.roads.cells, checkpoint.roads.revision);
   core.zoning.restore(checkpoint.zoning);
   core.cadastre.replaceSnapshot(checkpoint.cadastre);
@@ -105,36 +130,72 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.zoning.restoreParcelAssignments(checkpoint.parcelAssignments);
   core.buildings.restore(checkpoint.buildings);
   core.buildings.restoreV2(checkpoint.buildingsV2);
-  const historicalParcelIds = new Set(core.cadastre.listLineage().flatMap((event) => event.sourceParcelIds));
-  core.propertyMarket.restore(checkpoint.propertyMarket, { isHistoricalParcelId: (parcelId) => historicalParcelIds.has(parcelId) });
+  const historicalParcelIds = new Set(
+    core.cadastre.listLineage().flatMap((event) => event.sourceParcelIds),
+  );
+  core.propertyMarket.restore(checkpoint.propertyMarket, {
+    isHistoricalParcelId: (parcelId) => historicalParcelIds.has(parcelId),
+  });
   core.population.restore(checkpoint.population);
   core.taxes.restoreRates(checkpoint.taxRates);
-  core.utilities.restore(checkpoint.utilities.facilities, checkpoint.utilities.nextId);
+  core.utilities.restore(
+    checkpoint.utilities.facilities,
+    checkpoint.utilities.nextId,
+  );
   core.garbage.restoreBacklog(checkpoint.garbageBacklog);
   core.economy.restore(checkpoint.economy);
   core.employmentSnapshot = { ...checkpoint.employmentSnapshot };
   core.utilitySnapshot = structuredClone(checkpoint.utilitySnapshot);
-  core.waterSupply.restore(checkpoint.waterSupply, core.utilities.listFacilities());
-  core.wastewater.restore(checkpoint.wastewater, core.utilities.listFacilities());
+  core.waterSupply.restore(
+    checkpoint.waterSupply,
+    core.utilities.listFacilities(),
+  );
+  core.wastewater.restore(
+    checkpoint.wastewater,
+    core.utilities.listFacilities(),
+  );
   core.garbageSnapshot = { ...checkpoint.garbageSnapshot };
   core.demandSnapshot = { ...checkpoint.demandSnapshot };
   core.taxRevenue = { ...checkpoint.taxRevenue };
   core.economySnapshot = { ...checkpoint.economySnapshot };
   core.transportationGraph.rebuildIfNeeded(core.roads);
-  core.tripGeneration.restoreRandomState(checkpoint.tripGeneration.rngState, checkpoint.tripGeneration.nextTripId);
+  core.tripGeneration.restoreRandomState(
+    checkpoint.tripGeneration.rngState,
+    checkpoint.tripGeneration.nextTripId,
+  );
   core.traffic.restoreState(checkpoint.traffic);
   core.intersections.restore(checkpoint.intersections);
-  core.services.restore(checkpoint.services.facilities, checkpoint.services.funding, checkpoint.services.nextFacilityId, checkpoint.services.fiscalPaymentRatio);
-  core.serviceDispatch.restore(checkpoint.services.jobs, checkpoint.services.nextJobId);
+  core.services.restore(
+    checkpoint.services.facilities,
+    checkpoint.services.funding,
+    checkpoint.services.nextFacilityId,
+    checkpoint.services.fiscalPaymentRatio,
+  );
+  core.serviceDispatch.restore(
+    checkpoint.services.jobs,
+    checkpoint.services.nextJobId,
+  );
   core.serviceVehicles.restore(checkpoint.services.vehicles);
   core.civicInstitutions.restore(checkpoint.civicInstitutions);
+  core.civicInstitutions.restoreResidentStaff(checkpoint.civicResidentStaff);
   core.transportation3R.refreshNetwork(core.roads, core.transportationGraph);
-  core.transportation3R.incidents.restore(checkpoint.transportation3R.incidents);
+  core.transportation3R.incidents.restore(
+    checkpoint.transportation3R.incidents,
+  );
   core.transportation3R.parking.restore(checkpoint.transportation3R.parking);
   core.transportation3R.restorePavement(checkpoint.transportation3R.pavement);
-  core.transportation3R.dynamicRouting.restore(checkpoint.transportation3R.dynamicRouting);
-  core.transportation3R.intersections.restore(checkpoint.transportation3R.intersections);
-  core.incidents.restore(checkpoint.services.incidents, checkpoint.services.incidentOutcomes, checkpoint.services.incidentRngState, checkpoint.services.nextIncidentId);
+  core.transportation3R.dynamicRouting.restore(
+    checkpoint.transportation3R.dynamicRouting,
+  );
+  core.transportation3R.intersections.restore(
+    checkpoint.transportation3R.intersections,
+  );
+  core.incidents.restore(
+    checkpoint.services.incidents,
+    checkpoint.services.incidentOutcomes,
+    checkpoint.services.incidentRngState,
+    checkpoint.services.nextIncidentId,
+  );
   core.wasteCollection.restore(
     checkpoint.services.waste.buildings,
     checkpoint.services.waste.processingQueue,
@@ -142,10 +203,14 @@ export function restoreAuthoritativeTransactionCheckpoint(
     checkpoint.services.waste.jobCargo,
     checkpoint.services.waste.jobAssignments,
   );
-  core.serviceDemandSnapshot = structuredClone(checkpoint.serviceDemandSnapshot);
+  core.serviceDemandSnapshot = structuredClone(
+    checkpoint.serviceDemandSnapshot,
+  );
   core.educationSnapshot = { ...checkpoint.educationSnapshot };
   core.neighborhoodSnapshot = structuredClone(checkpoint.neighborhoodSnapshot);
-  core.serviceAccessByBuilding = structuredClone(checkpoint.serviceAccessByBuilding);
+  core.serviceAccessByBuilding = structuredClone(
+    checkpoint.serviceAccessByBuilding,
+  );
   core.lastServiceGeneratedWaste = checkpoint.lastServiceGeneratedWaste;
   core.transit.restore(checkpoint.transit);
   core.mobility.restoreState(checkpoint.mobility);
@@ -172,8 +237,18 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.households.restoreLifeCycle(checkpoint.householdLifeCycle);
 
   const loads: Record<string, number> = { ...core.serviceVehicles.edgeLoads() };
-  for (const [edgeId, load] of Object.entries(core.mobility.vehicles.edgeLoads())) loads[edgeId] = (loads[edgeId] ?? 0) + load;
-  for (const [edgeId, load] of Object.entries(core.economyDomain.freightVehicles.edgeLoads())) loads[edgeId] = (loads[edgeId] ?? 0) + load;
+  for (const [edgeId, load] of Object.entries(
+    core.mobility.vehicles.edgeLoads(),
+  ))
+    loads[edgeId] = (loads[edgeId] ?? 0) + load;
+  for (const [edgeId, load] of Object.entries(
+    core.economyDomain.freightVehicles.edgeLoads(),
+  ))
+    loads[edgeId] = (loads[edgeId] ?? 0) + load;
   core.traffic.refreshMetrics(core.transportationGraph, loads);
-  core.trafficSnapshot = core.trafficAnalytics.evaluate(core.traffic.edgeMetrics, core.traffic.recentOutcomes, core.traffic.activeVehicles.length);
+  core.trafficSnapshot = core.trafficAnalytics.evaluate(
+    core.traffic.edgeMetrics,
+    core.traffic.recentOutcomes,
+    core.traffic.activeVehicles.length,
+  );
 }

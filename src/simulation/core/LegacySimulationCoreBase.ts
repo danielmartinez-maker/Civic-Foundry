@@ -50,7 +50,10 @@ import {
   PathfindingSystem,
   type RouteResult,
 } from "../traffic/PathfindingSystem.ts";
-import { TripGenerationSystem, type BuildingTravelDemand } from "../traffic/TripGenerationSystem.ts";
+import {
+  TripGenerationSystem,
+  type BuildingTravelDemand,
+} from "../traffic/TripGenerationSystem.ts";
 import { IntersectionSystem } from "../traffic/IntersectionSystem.ts";
 import { TrafficSystem } from "../traffic/TrafficSystem.ts";
 import {
@@ -68,7 +71,10 @@ import {
 } from "../services/ServiceDemandSystem.ts";
 import { ServiceAccessibilitySystem } from "../services/ServiceAccessibilitySystem.ts";
 import { ServiceDispatchSystem } from "../services/ServiceDispatchSystem.ts";
-import { ServiceVehicleSystem, type ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
+import {
+  ServiceVehicleSystem,
+  type ServiceVehicleEvent,
+} from "../services/ServiceVehicleSystem.ts";
 import { IncidentSystem } from "../services/IncidentSystem.ts";
 import { WasteCollectionSystem } from "../services/WasteCollectionSystem.ts";
 import {
@@ -509,10 +515,15 @@ export class LegacySimulationCore {
 
   /** Occupied buildings ranked for fire inspection, highest risk first. */
   fireInspectionPriorities(): readonly FireRiskAssessment[] {
-    return rankFireInspectionPriorities(this.currentFireRiskAssessments().values());
+    return rankFireInspectionPriorities(
+      this.currentFireRiskAssessments().values(),
+    );
   }
 
-  private currentFireRiskAssessments(): ReadonlyMap<string, FireRiskAssessment> {
+  private currentFireRiskAssessments(): ReadonlyMap<
+    string,
+    FireRiskAssessment
+  > {
     const unresolvedByBuilding: Record<string, UnresolvedServiceInputs> = {};
     for (const incident of this.incidents.listIncidents()) {
       if (incident.kind !== "fire" || incident.status !== "active") continue;
@@ -617,6 +628,7 @@ export class LegacySimulationCore {
       this.housingRelocation.displaceBuilding(buildingBeforeRemoval.id);
     const building = this.buildings.removeAt(x, y);
     if (building) {
+      this.afterBuildingRemoved(building.id);
       this.economyDomain.removeBuilding(building.id, this.clock.tick);
       this.developerMarket.cancelProject(building.id, 0.5, {
         incompleteConstruction: building.status === "construction",
@@ -709,7 +721,8 @@ export class LegacySimulationCore {
    * Phase 8 hook: per-home household-derived travel demand, fed to trip
    * generation. The V7 oracle returns none and keeps aggregate demand.
    */
-  protected tripTravelDemand(): ReadonlyMap<string, BuildingTravelDemand> | undefined {
+  protected tripTravelDemand():
+    ReadonlyMap<string, BuildingTravelDemand> | undefined {
     return undefined;
   }
 
@@ -746,12 +759,20 @@ export class LegacySimulationCore {
     return awards;
   }
 
-  protected postedAskingRent(_buildingId: string, appraisedRent: number): number {
+  protected postedAskingRent(
+    _buildingId: string,
+    appraisedRent: number,
+  ): number {
     return appraisedRent;
   }
 
   /** 4R hook: completed service trips (e.g. ambulance hand-offs); none in the V7 oracle. */
-  protected afterServiceVehicleEvents(_events: readonly ServiceVehicleEvent[]): void {}
+  protected afterServiceVehicleEvents(
+    _events: readonly ServiceVehicleEvent[],
+  ): void {}
+
+  /** Live-core hook for derived service state when a building is removed. */
+  protected afterBuildingRemoved(_buildingId: string): void {}
 
   /** 4R hook: the medical outcome score the neighborhood model reads. */
   protected healthcareOutcomeScore(): number {
@@ -759,7 +780,8 @@ export class LegacySimulationCore {
   }
 
   /** 4R hook: per-school education quality from class size; the V7 oracle has none. */
-  protected schoolQualityModel(): ((schoolId: string, enrolled: number) => number) | undefined {
+  protected schoolQualityModel():
+    ((schoolId: string, enrolled: number) => number) | undefined {
     return undefined;
   }
 
@@ -1186,7 +1208,10 @@ export class LegacySimulationCore {
       const compatibilityAward = this.compatibilityAwardForLot(award, lot);
       const housingBeforeAward = this.housingRelocation.snapshotState();
       try {
-        const completionTick = this.scheduleAdmittedDevelopment(award, compatibilityAward);
+        const completionTick = this.scheduleAdmittedDevelopment(
+          award,
+          compatibilityAward,
+        );
         if (redevelopmentLotIds.has(award.lotId)) {
           const existing = this.buildings
             .occupied()
@@ -1199,6 +1224,7 @@ export class LegacySimulationCore {
             compatibilityAward,
             completionTick,
           );
+          this.afterBuildingRemoved(removed.id);
           this.economyDomain.removeBuilding(removed.id, this.clock.tick);
           if (removed.zone === "residential") {
             this.refreshLandHousingMarket();

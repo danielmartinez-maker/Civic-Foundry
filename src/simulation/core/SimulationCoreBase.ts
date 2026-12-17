@@ -172,6 +172,7 @@ import {
 } from "../economy/EconomyScheduler.ts";
 import {
   SkilledLaborMarket,
+  validateCivicEmployment,
   type ResidencePool,
 } from "../economy/LaborMarketSystem.ts";
 
@@ -494,6 +495,7 @@ export class SimulationCore extends LegacySimulationCore {
         return building ? { x: building.x, y: building.y } : undefined;
       },
       sectorOf: (firm) => this.firmAccounts.sectorOf(firm),
+      civicResidentStaff: () => this.civicInstitutions.residentStaffTotal(),
     });
     this.economyDomain.setLaborPolicy(this.skilledLabor);
     this.supplierChoice = new SupplierChoiceSystem(
@@ -651,6 +653,18 @@ export class SimulationCore extends LegacySimulationCore {
           tick,
           firms: this.economyDomain.firms.list(),
           accounts: this.firmAccounts.snapshot(),
+          labor: this.skilledLabor.latest(),
+        }),
+    });
+    this.kernel.invariants.register({
+      id: "civic-employment-consistent",
+      cadence: { every: ECONOMY_CADENCE.production },
+      check: ({ tick }) =>
+        validateCivicEmployment({
+          tick,
+          residentStaff: this.civicInstitutions.residentStaffTotal(),
+          employment: this.employmentSnapshot,
+          firms: this.economyDomain.firms.list(),
           labor: this.skilledLabor.latest(),
         }),
     });
@@ -1325,6 +1339,16 @@ export class SimulationCore extends LegacySimulationCore {
       residents: this.population.population,
     });
     this.civicInstitutions.advanceIntake(this.clock.tick);
+  }
+
+  /** Keep live service state aligned with save cleanup when a target is removed. */
+  protected override afterBuildingRemoved(buildingId: string): void {
+    const orphanedJobIds =
+      this.serviceDispatch.removeJobsForBuilding(buildingId);
+    const orphanedJobSet = new Set(orphanedJobIds);
+    this.serviceVehicles.removeJobs(orphanedJobIds, this.intersections);
+    this.incidents.removeForBuilding(buildingId, orphanedJobSet);
+    this.wasteCollection.removeBuilding(buildingId, orphanedJobIds);
   }
 
   /**
