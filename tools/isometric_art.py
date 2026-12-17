@@ -974,6 +974,48 @@ def _dash_segments(start: float, end: float, dash: float = 0.09, gap: float = 0.
     return segs
 
 
+_BLENDER_ROAD_INLAY_TONES = {
+    'patch': (.76, .82), 'repair': (1.22, .84), 'crack': (.49, .94),
+    'rubber': (.51, 1.0), 'metal': (1.52, .92),
+}
+
+
+@lru_cache(maxsize=1)
+def _blender_road_inlays() -> dict:
+    source = Path(__file__).with_name('blender_road_details.json')
+    payload = json.loads(source.read_text(encoding='utf-8'))
+    frames = payload['frames']
+    if payload['format'] != 1 or payload['units_per_tile'] != 10000 or set(frames) != set(ROAD_HALF):
+        raise ValueError('Blender road inlays do not match the runtime road atlas')
+    for cls, h in ROAD_HALF.items():
+        if len(frames[cls]) != 16:
+            raise ValueError('Blender road inlays must cover all cardinal masks')
+        h0 = h - .004
+        for mask, faces in enumerate(frames[cls]):
+            rects = [(-h0, -h0, h0, h0)]
+            for key, bounds in ((1, (-h0, -.47, h0, 0)), (2, (0, -h0, .47, h0)),
+                                (4, (-h0, 0, h0, .47)), (8, (-.47, -h0, 0, h0))):
+                if mask & key:
+                    rects.append(bounds)
+            for kind, ordinates in faces:
+                if kind not in _BLENDER_ROAD_INLAY_TONES or len(ordinates) % 2 or not 6 <= len(ordinates) <= 64:
+                    raise ValueError('Malformed Blender road inlay polygon')
+                if not all(type(n) is int for n in ordinates):
+                    raise ValueError('Malformed Blender road inlay coordinates')
+                points = list(zip(ordinates[::2], ordinates[1::2]))
+                if not any(all(x0 <= x/10000 <= x1 and y0 <= y/10000 <= y1 for x, y in points)
+                           for x0, y0, x1, y1 in rects):
+                    raise ValueError('Blender road inlay leaves the allowed asphalt footprint')
+    return frames
+
+
+def _draw_blender_road_inlays(c: Canvas, cls: str, mask: int, asphalt: str) -> None:
+    for kind, ordinates in _blender_road_inlays()[cls][mask]:
+        tone, opacity = _BLENDER_ROAD_INLAY_TONES[kind]
+        points = [(x / 10000, y / 10000, 0) for x, y in zip(ordinates[::2], ordinates[1::2])]
+        c.poly(points, shade(asphalt, tone), opacity, extra=f' data-blender-road-detail="{kind}"')
+
+
 def roads() -> str:
     sh = Sheet('roads')
     arms = {1: (0, -1), 2: (1, 0), 4: (0, 1), 8: (-1, 0)}
@@ -1017,6 +1059,8 @@ def roads() -> str:
                     if style in (3, 6, 9):
                         cx, cy = c.P(h * .63, -h * .55)
                         c.emit(f'<ellipse cx="{_f(cx)}" cy="{_f(cy)}" rx="3.6" ry="1.8" fill="#333d40" stroke="#9fa6a4" stroke-width=".6"/>')
+                if style in (3, 6, 9):
+                    _draw_blender_road_inlays(c, cls, mask, asphalt)
                 # curbs: every asphalt boundary that is not a tile-edge cut
                 segs: list[tuple[tuple[float, float], tuple[float, float]]] = []
                 # north side of centre square / north arm sides
@@ -1934,12 +1978,59 @@ def _new_building(c: Canvas, zone: str, intensity: str, family: int, style: int)
     drawer(c, intensity, family, style, *palette)
 
 
+_BLENDER_BUILDING_NAMES = frozenset((
+    'res_mid_courtyard_01', 'res_mid_rowhouse_01', 'com_low_corner_01',
+    'com_low_strip_01', 'com_mid_block_01',
+))
+
+
+@lru_cache(maxsize=1)
+def _blender_building_frames() -> dict:
+    source = Path(__file__).with_name('blender_building_paths.json')
+    payload = json.loads(source.read_text(encoding='utf-8'))
+    frames = payload['frames']
+    if payload['format'] != 1 or payload['frame_anchor'] != [64, 160] or set(frames) != _BLENDER_BUILDING_NAMES:
+        raise ValueError('Blender building projection does not match the structure atlas')
+    span_re = re.compile(r'M(-?\d+),(-?\d+)h([1-9]\d*)v1h-([1-9]\d*)z')
+    for variants in frames.values():
+        if set(variants) != {'3', '7'}:
+            raise ValueError('Blender building projection has unexpected atlas variants')
+        for image in variants.values():
+            left, top, right, bottom = image['bounds']
+            if not all(type(n) is int for n in (left, top, right, bottom)) or not (-64 < left < right < 64 and -160 < top < bottom < 32):
+                raise ValueError('Blender building projection leaves the structure slot')
+            if not 1 <= len(image['layers']) <= 192:
+                raise ValueError('Blender building projection has an invalid layer count')
+            for paint, alpha, data in image['layers']:
+                if not re.fullmatch(r'#[0-9a-f]{6}', paint) or type(alpha) is not int or not 1 <= alpha <= 8:
+                    raise ValueError('Blender building projection has invalid paint')
+                position = 0
+                for span in span_re.finditer(data):
+                    x, y, width, back = map(int, span.groups())
+                    if span.start() != position or width != back or not (left <= x < x + width <= right and top <= y < bottom):
+                        raise ValueError('Blender building span exceeds its pixel bounds')
+                    position = span.end()
+                if position == 0 or position != len(data):
+                    raise ValueError('Blender building projection has an invalid span')
+    return frames
+
+
+def _draw_blender_building(c: Canvas, key: str, style: int) -> None:
+    image = _blender_building_frames()[key][str(style)]
+    c.sheet.body.append(f'<g data-blender-building="{key}" transform="translate({_f(c.ox)},{_f(c.oy)})">')
+    for paint, alpha, data in image['layers']:
+        c.sheet.body.append(f'<path d="{data}" fill="{paint}" opacity="{_f(alpha / 8)}"/>')
+    c.sheet.body.append('</g>')
+
+
 def buildings() -> str:
     sh = Sheet('buildings')
     for style in range(STYLE_COUNT):
         for i, (key, zone, intensity) in enumerate(BUILDINGS):
             def draw(c: Canvas) -> None:
-                if style:
+                if style in (3, 7) and key in _BLENDER_BUILDING_NAMES:
+                    _draw_blender_building(c, key, style)
+                elif style:
                     _new_building(c, zone, intensity, i % 3, style)
                 else:
                     BUILDING_DRAWERS[key](c)
@@ -2608,9 +2699,14 @@ def _blender_fleet_frames() -> dict:
     payload = json.loads(source.read_text(encoding='utf-8'))
     if payload['format'] != 1 or payload['frame_anchor'] != [64, 70] or set(payload['frames']) != _BLENDER_FLEET_NAMES:
         raise ValueError('Blender fleet projection does not match the checked atlas source contract')
-    if any(len(frames) != 4 for frames in payload['frames'].values()):
+    validate_blender_vehicle_frames(payload['frames'])
+    return payload['frames']
+
+
+def validate_blender_vehicle_frames(frames_by_design: dict) -> None:
+    if any(len(frames) != 4 for frames in frames_by_design.values()):
         raise ValueError('Blender fleet projection requires all four vehicle quarters')
-    for frames in payload['frames'].values():
+    for frames in frames_by_design.values():
         for frame in frames:
             left, top, right, bottom = frame['bounds']
             if not all(type(n) is int for n in (left, top, right, bottom)) or not (-39 < left < right < 39 and -42 < top < bottom < 20):
@@ -2628,13 +2724,36 @@ def _blender_fleet_frames() -> dict:
                     position = span.end()
                 if position == 0 or position != len(data):
                     raise ValueError('Blender fleet frame contains an invalid run')
-    return payload['frames']
+
+@lru_cache(maxsize=1)
+def _blender_transport_frames() -> tuple[dict, dict]:
+    source = Path(__file__).with_name('blender_transport_paths.json')
+    data = json.loads(source.read_text(encoding='utf-8'))
+    expected = {'sedan','suv','delivery_van','box_truck','freight_truck','bus','brt','tram'}
+    slots, designs = data['slots'], data['designs']
+    if data['format'] != 1 or data['frame_anchor'] != [40, 43] or set(slots) != expected:
+        raise ValueError('Blender transport projection does not match the runtime atlas')
+    if any(len(slot) != STYLE_COUNT or any(name not in designs for name in slot) for slot in slots.values()):
+        raise ValueError('Blender transport projection is missing assigned stock slots')
+    if set(designs) != {name for styles in slots.values() for name in styles}:
+        raise ValueError('Blender transport contains unassigned source designs')
+    validate_blender_vehicle_frames(designs)
+    return slots, designs
 
 
 def draw_blender_fleet_frame(c: Canvas, family: str, orientation: int, style: int) -> None:
     q = _BLENDER_HEADING_TO_QUARTER[orientation]
-    sx, sy, tone = _BLENDER_FLEET_STYLES[style]
-    image = _blender_fleet_frames()[family][q]
+    slots, designs = _blender_transport_frames()
+    if family in slots:
+        # Small production paint/ride-height differences retain the operator's
+        # hue and keep existing style slots distinct at game zoom.
+        sx = 1.0 - (style // 4) * .021
+        sy = 1.0 + (style // 4) * .014
+        tone = (1.0, .945, .89)[style // 4]
+        image = designs[slots[family][style]][q]
+    else:
+        sx, sy, tone = _BLENDER_FLEET_STYLES[style]
+        image = _blender_fleet_frames()[family][q]
     left, top, right, bottom = image['bounds']
     if not (-39 < left * sx < right * sx < 39 and -42 < top * sy < bottom * sy < 20):
         raise ValueError(f'{family} quarter {q} violates the vehicle atlas slot bounds')
@@ -2648,6 +2767,7 @@ def draw_blender_fleet_frame(c: Canvas, family: str, orientation: int, style: in
 
 def vehicles() -> str:
     sh = Sheet('vehicles')
+    transport_slots, _ = _blender_transport_frames()
     for style in range(STYLE_COUNT):
         for fi, (family, color) in enumerate(VEHICLE_FAMILIES):
             if style:
@@ -2658,7 +2778,7 @@ def vehicles() -> str:
                 x, y = slot_origin(sh.name, slot)
                 c = Canvas(sh, x + 40, y + 43)
                 sh.body.append(sh.slot(x, y, 80, 64))
-                if family in _BLENDER_FLEET_NAMES and style in _BLENDER_FLEET_STYLES:
+                if family in transport_slots or (family in _BLENDER_FLEET_NAMES and style in _BLENDER_FLEET_STYLES):
                     draw_blender_fleet_frame(c, family, orientation, style)
                 else:
                     draw_vehicle(c, 0.0, 0.0, orientation, family, color, style=style)

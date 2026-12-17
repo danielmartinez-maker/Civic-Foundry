@@ -101,18 +101,36 @@ test("Blender fleet slots use four correctly mapped directions and preserve the 
     "root = E.fromstring(svg)",
     "assert (root.attrib['width'], root.attrib['height']) == ('3840', '640')",
     "slots = list(root)[1:]",
+    "transport = {0: 'sedan', 1: 'suv', 2: 'delivery_van', 3: 'box_truck', 4: 'freight_truck', 5: 'bus', 6: 'brt', 7: 'tram'}",
     "expected = {9: 'police', 10: 'ambulance', 11: 'garbage_truck'}",
     "for i, slot in enumerate(slots):",
     "    style, tail = divmod(i, 48)",
     "    family, orientation = divmod(tail, 4)",
     "    groups = [g for g in slot if g.get('data-blender-vehicle')]",
-    "    want = family in expected and style in (0, 4, 8)",
+    "    want = family in transport or (family in expected and style in (0, 4, 8))",
     "    assert len(groups) == int(want), (i, len(groups), want)",
     "    if want:",
     "        group = groups[0]",
-    "        assert group.attrib['data-blender-vehicle'] == expected[family]",
+    "        assert group.attrib['data-blender-vehicle'] == (transport | expected)[family]",
     "        assert group.attrib['data-blender-quarter'] == str((0, 3, 2, 1)[orientation])",
     "        assert len(list(group)) >= 10",
+  ].join("\n");
+  execFileSync("python", ["-c", program], { encoding: "utf8" });
+});
+
+test("mapped Blender ground and building art stays inside its existing clip slots", () => {
+  const program = [
+    "import sys, xml.etree.ElementTree as E",
+    "sys.path.insert(0, 'tools')",
+    "from isometric_art import roads, buildings",
+    "from render_isometric_atlases import validate_generated_svg",
+    "for name, svg, attr, total in [('roads', roads(), 'data-blender-road-detail', 192), ('buildings', buildings(), 'data-blender-building', 10)]:",
+    "    assert not validate_generated_svg(name, svg)",
+    "    slots = list(E.fromstring(svg))[1:]",
+    "    actual = [i for i, slot in enumerate(slots) if any(attr in node.attrib for node in slot.iter())]",
+    "    assert len(actual) == total, (name, actual)",
+    "    if name == 'roads': assert {i//64 for i in actual} == {3,6,9}",
+    "    else: assert actual == [84,86,90,91,93,192,194,198,199,201]",
   ].join("\n");
   execFileSync("python", ["-c", program], { encoding: "utf8" });
 });
