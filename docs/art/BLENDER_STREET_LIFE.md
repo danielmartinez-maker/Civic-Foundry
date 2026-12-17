@@ -2,7 +2,15 @@
 
 ART-04 / 19793 adds pedestrians and cyclists to occupied local and collector streets. They are ambient figures. Mobility decisions record aggregate mode choices without individual tracks. The renderer reads roads and occupied buildings and never creates people, journeys, fares or traffic. Save V29 is unchanged.
 
-## Where actors appear
+## Track a live journey
+
+Use Inspect on a road, then choose a walking or cycling trip from the selector. The cyan line marks its route and the yellow ring follows it. The road panel shows the trip ID, purpose, buildings, traveler weight, status and current route cell. Choosing the blank option or inspecting another cell clears the highlight.
+
+ART-04 / 61961 reads the latest 128 routed walk and cycle choices from the mobility scheduler. One trace represents the travelers assigned to one mode within a person trip. It does not identify individual residents. The renderer uses the existing connected street path, or a separate shortest-distance street lookup when a car route was unavailable. Trips without a connected path or beyond the 40-cell display budget are omitted. These transient traces clear on restore and can be displaced by newer trips. They are separate from the ambient figures described below.
+
+Tracked figures turn at corners and enter intermediate signalized intersections during the parallel through phase. A stop adds a three-tick pause. Once started, a crossing finishes even when the light changes. These are visual estimates derived from departure tick, mode speed and current controls. They do not reserve intersections or change trip costs. The marker and inspector remain available with reduced motion. A missing road removes the route from view.
+
+## Where ambient actors appear
 
 Straight runs end at road gaps, intersections, bends and road class changes. Each stretch of two to six cells with occupied frontage gets a walker on each developed sidewalk. Stretches of three or more cells also get a cyclist on the roadway near the curb. The figures fade at the ends of the stretch. They do not cross intersections. Direction, clothing and starting phase come from a stable hash of the block. The camera changes the sprite heading while world positions stay fixed.
 

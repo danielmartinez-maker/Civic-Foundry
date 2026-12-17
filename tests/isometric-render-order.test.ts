@@ -456,3 +456,115 @@ test("vertical frontages keep distinct outfits and stop before intersections", a
     assert.equal(new Set(outfits).size, 3);
   }
 });
+
+test("journeys hold at the curb, respect signal offsets and clear on arrival or a broken route", async () => {
+  const { journeyPose } =
+    await import("../src/rendering/assets/VehicleVisuals.ts");
+  const { DEFAULT_SIGNAL_TIMING } =
+    await import("../src/simulation/traffic/IntersectionSystem.ts");
+  const trace = {
+    id: "person-1",
+    mode: "walk" as const,
+    originBuildingId: "home",
+    destinationBuildingId: "work",
+    purpose: "commute" as const,
+    travelerWeight: 2,
+    departureTick: 30,
+    path: [
+      { x: 0, y: 1 },
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ],
+  };
+  const sample = (tick: number, turn: 0 | 1 = 0) =>
+    journeyPose(
+      trace,
+      tick,
+      turn,
+      () => true,
+      () => DEFAULT_SIGNAL_TIMING,
+    );
+  assert.equal(sample(29), null);
+  assert.equal(sample(39)?.status, "waiting");
+  assert.equal(sample(79)?.x, 0.5);
+  assert.equal(sample(80)?.status, "crossing");
+  assert.equal(sample(89)?.x, 1);
+  assert.equal(sample(89, 1)?.y, sample(89)?.y);
+  assert.notEqual(sample(89, 1)?.assetId, sample(89)?.assetId);
+  assert.equal(sample(107), null);
+  assert.equal(
+    journeyPose(
+      trace,
+      45,
+      0,
+      (x) => x !== 2,
+      () => null,
+    ),
+    null,
+  );
+  assert.equal(
+    journeyPose(
+      trace,
+      39,
+      0,
+      () => true,
+      () => ({ ...DEFAULT_SIGNAL_TIMING, phaseOffsetTicks: 39 }),
+    )?.status,
+    "crossing",
+  );
+  assert.equal(
+    journeyPose(
+      trace,
+      39,
+      0,
+      () => true,
+      () => "stop",
+    )?.status,
+    "waiting",
+  );
+  assert.equal(
+    journeyPose(
+      trace,
+      42,
+      0,
+      () => true,
+      () => "stop",
+    )?.status,
+    "crossing",
+  );
+});
+
+test("a cycling journey can turn, wait for vertical green and finish on the new street", async () => {
+  const { journeyPose } =
+    await import("../src/rendering/assets/VehicleVisuals.ts");
+  const { DEFAULT_SIGNAL_TIMING } =
+    await import("../src/simulation/traffic/IntersectionSystem.ts");
+  const trace = {
+    id: "turn",
+    mode: "cycle" as const,
+    originBuildingId: "a",
+    destinationBuildingId: "b",
+    purpose: "shopping" as const,
+    travelerWeight: 1,
+    departureTick: 0,
+    path: [
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ],
+  };
+  const pose = (tick: number) =>
+    journeyPose(
+      trace,
+      tick,
+      0,
+      () => true,
+      () => DEFAULT_SIGNAL_TIMING,
+    );
+  assert.equal(pose(5)?.status, "waiting");
+  assert.equal(pose(39)?.y, 0.5);
+  assert.equal(pose(40)?.status, "crossing");
+  assert.ok(pose(40)?.assetId.endsWith("_o1"));
+  assert.ok(pose(47)?.assetId.endsWith("_o0"));
+  assert.equal(pose(54), null);
+});

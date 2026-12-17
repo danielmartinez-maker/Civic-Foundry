@@ -38,6 +38,21 @@ export type MobilityPersonTrip = Readonly<{
   purpose: "commute" | "shopping";
 }>;
 
+/** Recent display traces only. Trip weights and outcomes remain in the decision ledger. */
+export type StreetJourney = Pick<
+  MobilityPersonTrip,
+  | "id"
+  | "originBuildingId"
+  | "destinationBuildingId"
+  | "purpose"
+  | "departureTick"
+  | "travelerWeight"
+> &
+  Readonly<{
+    mode: "walk" | "cycle";
+    path: readonly Readonly<{ x: number; y: number }>[];
+  }>;
+
 export type MobilityTickContext = Readonly<{
   tick: number;
   roadGraph: TransportationGraph;
@@ -157,6 +172,11 @@ export class MobilityScheduler {
 
   private readonly previewGraph = new MultimodalRoutingGraph();
   private readonly parcelPreviewGraph = new MultimodalRoutingGraph();
+  private traces: readonly StreetJourney[] = Object.freeze([]);
+  streetJourneys(): readonly StreetJourney[] {
+    return this.traces;
+  }
+
   private readonly decisions: MobilityDecision[] = [];
   private crowdingPenaltyTicks = 0;
   private fiscalOperatingCursor = 0;
@@ -452,6 +472,7 @@ export class MobilityScheduler {
       this.passengers.restore(state.passengers);
       this.vehicles.restoreState(state.vehicles);
       this.operations.restoreState(state.operations);
+      this.traces = Object.freeze([]);
     } catch (error) {
       // Direct assignment of the captured snapshots, deliberately without
       // re-validation: replaying through the strict restore validators could
@@ -634,6 +655,7 @@ export class MobilityScheduler {
       unmet: 4,
     };
     const cells = this.tripCells(start, end, carRoute);
+    let displayRoute = carRoute;
     const crowding = this.crowdingPenaltyTicks + this.capacityPressureTicks();
     const totalShare = segments.reduce(
       (sum, segment) => sum + Math.max(0, segment.share),
@@ -760,6 +782,45 @@ export class MobilityScheduler {
       ] as const) {
         const weight = weightOf(mode);
         if (weight <= 0) continue;
+        if (mode === "walk" || mode === "cycle") {
+          // A lack of destination parking can rule out driving on connected streets.
+          // Use an isolated lookup so live routing counters and costs are untouched.
+          displayRoute ??= new PathfindingSystem().findRoute(
+            context.roadGraph,
+            start,
+            end,
+            { edgeCost: (e) => e.lengthCells },
+          );
+          const nodes = displayRoute?.nodeIds ?? [];
+          const path = nodes.flatMap((id) => {
+            const node = context.roadGraph.getNode(id);
+            return node ? [Object.freeze({ x: node.x, y: node.y })] : [];
+          });
+          if (
+            path.length > 1 &&
+            path.length === nodes.length &&
+            path.length <= ACTIVE_MODE_RULES.maxCycleCells + 1
+          ) {
+            const {
+              id,
+              originBuildingId,
+              destinationBuildingId,
+              purpose,
+              departureTick,
+            } = trip;
+            const trace: StreetJourney = Object.freeze({
+              id,
+              originBuildingId,
+              destinationBuildingId,
+              purpose,
+              departureTick,
+              mode,
+              travelerWeight: weight,
+              path: Object.freeze(path),
+            });
+            this.traces = Object.freeze([...this.traces.slice(-127), trace]);
+          }
+        }
         let costSum = 0;
         let waitSum = 0;
         picks.forEach((pick, index) => {

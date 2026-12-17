@@ -1,3 +1,9 @@
+import {
+  ACTIVE_MODE_RULES,
+  type StreetJourney,
+} from "../../simulation/mobility/MobilityScheduler.ts";
+import type { SignalTiming } from "../../simulation/traffic/IntersectionSystem.ts";
+
 import type { AssetOrientation } from "./AssetTypes.ts";
 import type { QuarterTurn } from "../isometric/IsometricProjection.ts";
 import type { RoadCell } from "../../world/roads/RoadSystem.ts";
@@ -242,4 +248,107 @@ export function streetPose(
     alpha: Math.min(1, time / 350, (duration - time) / 350),
     assetId: `street_${mode}_${seed % 3}_${frame}_o${heading}`,
   };
+}
+
+// A crossing starts on the corresponding through phase. Once in the road,
+// finish crossing even if the signal changes. Stops get a short visual pause.
+function curbWait(
+  control: SignalTiming | "stop" | null,
+  horizontal: boolean,
+  at: number,
+) {
+  if (!control) return 0;
+  if (control === "stop") return 3;
+  const start = horizontal
+    ? 0
+    : control.horizontalThroughTicks + control.horizontalLeftTicks;
+  const length = horizontal
+    ? control.horizontalThroughTicks
+    : control.verticalThroughTicks;
+  const cycle = control.cycleTicks;
+  const phase =
+    (((Math.floor(at) - control.phaseOffsetTicks - start) % cycle) + cycle) %
+    cycle;
+  return phase < length ? 0 : cycle - phase - (at - Math.floor(at));
+}
+
+export function journeyPose(
+  trace: StreetJourney,
+  tick: number,
+  turn: QuarterTurn,
+  road: (x: number, y: number) => boolean,
+  control: (x: number, y: number) => SignalTiming | "stop" | null,
+) {
+  const { path, mode, departureTick } = trace;
+  if (
+    tick < departureTick ||
+    path.length < 2 ||
+    path.some(({ x, y }) => !road(x, y))
+  )
+    return null;
+  const walk = mode === "walk";
+  const step = walk
+    ? ACTIVE_MODE_RULES.walkTicksPerCell
+    : ACTIVE_MODE_RULES.cycleTicksPerCell;
+  const offset = walk ? 0.415 : 0.21;
+  let at = departureTick;
+  for (let i = 0; i < path.length; i++) {
+    const cell = path[i];
+    if (!cell) return null;
+    const prev = path[i - 1],
+      next = path[i + 1];
+    const incoming = prev
+      ? { x: cell.x - prev.x, y: cell.y - prev.y }
+      : undefined;
+    const outgoing = next
+      ? { x: next.x - cell.x, y: next.y - cell.y }
+      : undefined;
+    const a = incoming ?? outgoing,
+      b = outgoing ?? incoming;
+    if (
+      !a ||
+      !b ||
+      Math.abs(a.x) + Math.abs(a.y) !== 1 ||
+      Math.abs(b.x) + Math.abs(b.y) !== 1
+    )
+      return null;
+    const junction = prev && next ? control(cell.x, cell.y) : null;
+    const enter = at + curbWait(junction, a.x !== 0, at);
+    const duration = prev && next ? step : step / 2;
+    if (tick < enter + duration) {
+      const waiting = tick < enter;
+      const t = Math.max(0, (tick - enter) / duration);
+      const from = {
+        x: cell.x - a.y * offset - a.x * (prev ? 0.5 : 0),
+        y: cell.y + a.x * offset - a.y * (prev ? 0.5 : 0),
+      };
+      const to = {
+        x: cell.x - b.y * offset + b.x * (next ? 0.5 : 0),
+        y: cell.y + b.x * offset + b.y * (next ? 0.5 : 0),
+      };
+      const corner = a.x !== b.x || a.y !== b.y;
+      const pivot = corner
+        ? { x: a.x ? to.x : from.x, y: a.y ? to.y : from.y }
+        : { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+      const [p, q, dir, f] =
+        t < 0.5
+          ? ([from, pivot, a, t * 2] as const)
+          : ([pivot, to, b, t * 2 - 1] as const);
+      const heading = vehicleOrientationFromWorldDelta(dir.x, dir.y, turn);
+      const frame = waiting
+        ? 0
+        : Math.floor(((tick - enter) * 10) / (walk ? 9 : 7)) % 10;
+      return {
+        trace,
+        index: i,
+        x: p.x + (q.x - p.x) * f,
+        y: p.y + (q.y - p.y) * f,
+        alpha: 1,
+        status: waiting ? "waiting" : junction ? "crossing" : "moving",
+        assetId: `street_${mode}_${visualHash32(trace.id) % 3}_${frame}_o${heading}`,
+      };
+    }
+    at = enter + duration;
+  }
+  return null;
 }

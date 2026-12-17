@@ -4293,6 +4293,20 @@ test("5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     });
     assert.equal(middle.byMode("cycle"), 20);
     assert.equal(middle.car, 0);
+    for (const r of [short, middle]) {
+      const before = r.m.snapshotState();
+      const [trace] = r.m.streetJourneys();
+      assert.ok(trace);
+      assert.equal(trace.id, trip.id);
+      assert.equal(trace.mode, r === short ? "walk" : "cycle");
+      assert.equal(trace.travelerWeight, 20);
+      assert.equal(trace.path.length, r === short ? 4 : 12);
+      assert.deepEqual(trace.path[0], { x: 2, y: 2 });
+      assert.deepEqual(r.m.snapshotState(), before);
+      assert.ok(Object.isFrozen(trace.path));
+      r.m.restoreState(before);
+      assert.deepEqual(r.m.streetJourneys(), []);
+    }
     const reduced = segmentedRun({
       enabled: false,
       segments: [{ ...carFree[0]!, reducedMobility: true }],
@@ -4591,3 +4605,38 @@ test("5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     );
   });
 }
+
+test("active journey history is bounded and independent of parking and live route counters", () => {
+  const s = scenario();
+  s.transit.setEnabled(s.line, false);
+  const m = new MobilityScheduler();
+  const before = { ...s.path.diagnostics };
+  m.tick({
+    tick: 100,
+    roadGraph: s.graph,
+    transit: s.transit,
+    pathfinding: s.path,
+    roadTravelTime: (e) => e.freeFlowTicks,
+    routeCar: () => null,
+    generateTrips: () =>
+      Array.from({ length: 130 }, (_, i) => ({
+        ...trip,
+        id: "walker-" + i,
+        destinationRoadNodeId: "n:4,2",
+      })),
+    submitCarTrip: () => assert.fail("no car available"),
+    travelerSegments: () => [
+      {
+        key: "no-car",
+        share: 1,
+        moneyWeightTicksPerCurrency: 4,
+        carAvailable: false,
+        reducedMobility: false,
+      },
+    ],
+  });
+  assert.equal(m.streetJourneys().length, 128);
+  assert.equal(m.streetJourneys()[0]?.id, "walker-2");
+  assert.equal(m.streetJourneys().at(-1)?.mode, "walk");
+  assert.deepEqual(s.path.diagnostics, before);
+});
