@@ -1502,3 +1502,49 @@ kbd {
   font-size: 18px;
   font-weight: 700;
 }
+
+/* Keep the whole tool strip on screen at the desktop minimum. Smaller browser
+   windows can wrap complete groups without clipping their focus or tooltips. */
+@media (max-width: 1280px) {
+  .build-dock {
+    width: calc(100% - 20px);
+  }
+
+  .build-bar {
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px;
+    padding-inline: 10px;
+  }
+
+  .tool-group {
+    padding-inline: 4px;
+  }
+
+  .tool-group-tiles {
+    gap: 4px;
+  }
+
+  .tool-tile {
+    width: 36px;
+    height: 36px;
+  }
+
+  .tool-caption {
+    max-width: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .tool-caption span {
+    display: inline;
+  }
+}
+
+.canvas-wrap canvas:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: -3px;
+}
