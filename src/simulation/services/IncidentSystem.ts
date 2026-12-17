@@ -5,11 +5,13 @@ import {
   type FireRiskAssessment,
   type ServiceDemandSnapshot,
 } from "./ServiceDemandSystem.ts";
-import type {
-  RoadwayTarget,
-  ServiceDispatchSystem,
-  ServiceJob,
-  ServiceJobType,
+import {
+  terminalServiceRows,
+  type TerminalServiceHistory,
+  type RoadwayTarget,
+  type ServiceDispatchSystem,
+  type ServiceJob,
+  type ServiceJobType,
 } from "./ServiceDispatchSystem.ts";
 
 export type IncidentKind = "fire" | "police" | "medical";
@@ -115,8 +117,12 @@ const JOB_BY_KIND: Readonly<Record<IncidentKind, ServiceJobType>> =
 export class IncidentSystem {
   private readonly random: SeededRandom;
   private readonly incidents = new Map<string, MutableIncident>();
+  private readonly activeIncidentIds = new Set<string>();
+  private terminalHistory: TerminalServiceHistory<ServiceIncident> | null =
+    null;
   private readonly outcomes: IncidentOutcome[] = [];
   private nextIncidentId = 1;
+  private restoredExpiredFireJobs: string[] = [];
 
   constructor(seed: number) {
     this.random = new SeededRandom(seed ^ 0x4f2a9c17);
@@ -193,6 +199,7 @@ export class IncidentSystem {
       roadwayTarget,
     );
     this.nextIncidentId++;
+    this.activeIncidentIds.add(id);
     this.incidents.set(id, {
       id,
       kind,
@@ -213,18 +220,24 @@ export class IncidentSystem {
 
   advance(
     tick: number,
-    jobs: readonly ServiceJob[],
+    jobs: readonly ServiceJob[] | ((id: string) => ServiceJob | undefined),
     buildings: readonly Building[],
     dispatch?: ServiceDispatchSystem,
+    onFireExpired?: (job: ServiceJob) => void,
   ): void {
-    const jobById = new Map(jobs.map((job) => [job.id, job]));
+    if (this.activeIncidentIds.size === 0) return;
+    const jobById =
+      typeof jobs === "function"
+        ? jobs
+        : (() => {
+            const indexed = new Map(jobs.map((job) => [job.id, job]));
+            return (id: string) => indexed.get(id);
+          })();
     const buildingById = new Map(
       buildings.map((building) => [building.id, building]),
     );
-    for (const incident of [...this.incidents.values()]
-      .filter((item) => item.status === "active")
-      .sort((a, b) => a.id.localeCompare(b.id))) {
-      const linked = jobById.get(incident.serviceJobId);
+    for (const incident of this.activeRecords()) {
+      const linked = jobById(incident.serviceJobId);
       if (
         !buildingById.has(incident.targetBuildingId) ||
         !linked ||
@@ -287,8 +300,10 @@ export class IncidentSystem {
 
         if (responderActive && incident.intensity <= 0.01)
           this.resolve(incident, linked, tick, true);
-        else if (incident.damage >= 1)
+        else if (incident.damage >= 1) {
           this.resolve(incident, linked, tick, false);
+          if (linked.status !== "completed") onFireExpired?.(linked);
+        }
       } else if (linked.status === "completed") {
         this.resolve(incident, linked, tick, true);
       }
@@ -303,13 +318,9 @@ export class IncidentSystem {
    * that same tick. Returns true when an active incident was resolved.
    */
   resolveFailedJobIncident(serviceJobId: string, tick: number): boolean {
-    const linked = [...this.incidents.values()]
-      .filter(
-        (incident) =>
-          incident.serviceJobId === serviceJobId &&
-          incident.status === "active",
-      )
-      .sort((a, b) => a.id.localeCompare(b.id));
+    const linked = this.activeRecords().filter(
+      (incident) => incident.serviceJobId === serviceJobId,
+    );
     if (linked.length === 0) return false;
     for (const incident of linked)
       this.resolve(incident, undefined, tick, false);
@@ -333,14 +344,23 @@ export class IncidentSystem {
     buildingId: string,
     serviceJobIds: ReadonlySet<string>,
   ): void {
+    let removedTerminal = false;
     for (const incident of [...this.incidents.values()].sort((a, b) =>
       a.id.localeCompare(b.id),
     )) {
       if (
         incident.targetBuildingId === buildingId ||
         serviceJobIds.has(incident.serviceJobId)
-      )
+      ) {
+        if (!this.activeIncidentIds.delete(incident.id)) removedTerminal = true;
         this.incidents.delete(incident.id);
+      }
+    }
+    if (removedTerminal) {
+      this.terminalHistory = null;
+      for (const incident of this.incidents.values())
+        if (!this.activeIncidentIds.has(incident.id))
+          this.recordTerminal(incident);
     }
   }
 
@@ -355,12 +375,61 @@ export class IncidentSystem {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
+  private activeRecords(): MutableIncident[] {
+    return [...this.activeIncidentIds]
+      .sort((a, b) => a.localeCompare(b))
+      .map((id) => this.incidents.get(id)!);
+  }
+
+  listActiveIncidents(): ServiceIncident[] {
+    return this.activeRecords().map(copyIncident);
+  }
+
+  checkpointIncidents(): Readonly<{
+    active: readonly ServiceIncident[];
+    terminal: TerminalServiceHistory<ServiceIncident> | null;
+  }> {
+    return Object.freeze({
+      active: Object.freeze(
+        [...this.activeIncidentIds].map((id) =>
+          Object.freeze(copyIncident(this.incidents.get(id)!)),
+        ),
+      ),
+      terminal: this.terminalHistory,
+    });
+  }
+
+  restoreCheckpointIncidents(
+    checkpoint: ReturnType<IncidentSystem["checkpointIncidents"]>,
+    outcomes: readonly IncidentOutcome[],
+    rngState: number,
+    nextId: number,
+  ): void {
+    this.restore(
+      [...terminalServiceRows(checkpoint.terminal), ...checkpoint.active],
+      outcomes,
+      rngState,
+      nextId,
+    );
+    this.terminalHistory = checkpoint.terminal;
+  }
+
+  private recordTerminal(incident: ServiceIncident): void {
+    this.activeIncidentIds.delete(incident.id);
+    this.terminalHistory = Object.freeze({
+      row: Object.freeze(copyIncident(incident)),
+      previous: this.terminalHistory,
+    });
+  }
+
   unresolvedLoad(kind: IncidentKind): number {
-    return [...this.incidents.values()]
-      .filter(
-        (incident) => incident.kind === kind && incident.status === "active",
-      )
-      .reduce((sum, incident) => sum + incident.severity, 0);
+    let sum = 0;
+    // Insertion order preserves the original summation order.
+    for (const id of this.activeIncidentIds) {
+      const incident = this.incidents.get(id)!;
+      if (incident.kind === kind) sum += incident.severity;
+    }
+    return sum;
   }
 
   recentOutcomeScore(kind: IncidentKind): number {
@@ -406,8 +475,23 @@ export class IncidentSystem {
         throw new Error("invalid incident ID counter");
     }
     this.incidents.clear();
-    for (const incident of incidents)
+    this.activeIncidentIds.clear();
+    this.terminalHistory = null;
+    this.restoredExpiredFireJobs = [];
+    for (const incident of incidents) {
       this.incidents.set(incident.id, copyIncident(incident));
+      if (incident.status === "active") this.activeIncidentIds.add(incident.id);
+      else {
+        this.recordTerminal(incident);
+        if (
+          incident.kind === "fire" &&
+          incident.damage >= 1 &&
+          incident.intensity > 0.01
+        )
+          this.restoredExpiredFireJobs.push(incident.serviceJobId);
+      }
+    }
+    this.restoredExpiredFireJobs.sort((a, b) => a.localeCompare(b));
     this.outcomes.length = 0;
     this.outcomes.push(
       ...outcomes
@@ -418,17 +502,24 @@ export class IncidentSystem {
     this.nextIncidentId = nextIncidentId;
   }
 
+  /** Old saves can contain a resolved fire whose dispatch job never retired. */
+  takeRestoredExpiredFireJobs(): readonly string[] {
+    const pending = this.restoredExpiredFireJobs;
+    this.restoredExpiredFireJobs = [];
+    return pending;
+  }
+
   snapshotOutcomes(): IncidentOutcome[] {
     return this.outcomes.map((outcome) => ({ ...outcome }));
   }
 
   private hasActive(kind: IncidentKind, buildingId: string): boolean {
-    return [...this.incidents.values()].some(
-      (incident) =>
-        incident.kind === kind &&
-        incident.targetBuildingId === buildingId &&
-        incident.status === "active",
-    );
+    for (const id of this.activeIncidentIds) {
+      const incident = this.incidents.get(id)!;
+      if (incident.kind === kind && incident.targetBuildingId === buildingId)
+        return true;
+    }
+    return false;
   }
 
   private resolve(
@@ -438,6 +529,7 @@ export class IncidentSystem {
     success: boolean,
   ): void {
     incident.status = "resolved";
+    this.recordTerminal(incident);
     const responseTicks = Math.max(
       1,
       (job?.arrivalTick ?? job?.completionTick ?? tick) - incident.createdTick,

@@ -133,6 +133,7 @@ import {
   validateWaterSupply,
   type WastewaterFacilityPassRow,
   type WaterFacilityPassRow,
+  type UtilitySnapshot,
 } from "../utilities/UtilitySystem.ts";
 import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from "../../data/utilities.ts";
 import {
@@ -140,6 +141,7 @@ import {
   CIVIC_SHIFT_TICKS,
   validateCivicInstitutions,
 } from "../services/ServiceFacilitySystem.ts";
+import type { ServiceJob } from "../services/ServiceDispatchSystem.ts";
 import type { ServiceVehicleEvent } from "../services/ServiceVehicleSystem.ts";
 import {
   buildTravelerSegments,
@@ -467,6 +469,7 @@ export class SimulationCore extends LegacySimulationCore {
     this.civicInstitutions = new CivicInstitutionSystem(this.services);
     this.services.setOperationsModel(this.civicInstitutions);
     this.serviceDispatch.setTriage(true);
+    this.serviceDispatch.setLocalResponse(true);
     this.wasteCollection.setLogisticsPolicy({
       deliver: (facilityId, cargo) =>
         this.civicInstitutions.deliverWaste(facilityId, cargo),
@@ -1142,7 +1145,7 @@ export class SimulationCore extends LegacySimulationCore {
         .segments.map((segment) => segment.id),
     );
     const cancelledJobIds: string[] = [];
-    for (const job of this.serviceDispatch.listJobs()) {
+    for (const job of this.serviceDispatch.listActiveJobs()) {
       const target = job.roadwayTarget;
       if (!target) continue;
       if (
@@ -1770,11 +1773,46 @@ export class SimulationCore extends LegacySimulationCore {
     return workforce > 0 ? Math.min(1, employed / workforce) : 1;
   }
 
+  protected override liveServiceReliability(): boolean {
+    return true;
+  }
+
+  protected override retireExpiredFireJob(job: ServiceJob): void {
+    if (job.assignedVehicleId) {
+      this.serviceVehicles.recallToHome(
+        job.assignedVehicleId,
+        this.transportationGraph,
+        this.pathfinding,
+        (edge) => this.roadTravelTime(edge),
+        this.clock.tick,
+        this.intersections,
+      );
+    }
+    this.serviceDispatch.cancelJob(job.id, this.clock.tick);
+  }
+
+  protected override serviceDemandUtilities(
+    occupied: readonly Building[],
+  ): UtilitySnapshot["perBuilding"] {
+    // Derive from the conserved owner once at the current service cadence;
+    // lastPass is deliberately transient and not restored from saves.
+    const measured = this.waterSupply.preview(this.clock.tick, occupied);
+    const availability: Record<string, { power: number; water: number }> = {};
+    for (const building of occupied) {
+      availability[building.id] = {
+        power: this.utilitySnapshot.perBuilding[building.id]?.power ?? 0,
+        water: measured.perBuilding[building.id]?.ratio ?? 0,
+      };
+    }
+    return availability;
+  }
+
   /**
    * 9.1: run the conserved integer water pass and write its totals into the
    * water half of `utilitySnapshot`, keeping the legacy tick's power ratios.
    * Runs after `legacy-v7-city` in the same tick, so end-of-tick readers see
-   * the pass values; consumers inside the legacy tick see the previous pass.
+   * the pass values; live service demand previews the allocation without
+   * consuming storage. Rated suitability remains a separate legacy input.
    */
   advanceWaterSupply(tick: number): void {
     const occupied = this.buildings.occupied();

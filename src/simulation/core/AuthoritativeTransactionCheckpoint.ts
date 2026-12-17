@@ -56,10 +56,10 @@ export function captureAuthoritativeTransactionCheckpoint(
       funding: core.services.fundingSnapshot(),
       fiscalPaymentRatio: core.services.getFiscalPaymentRatio(),
       nextFacilityId: core.services.getNextId(),
-      jobs: core.serviceDispatch.listJobs(),
+      jobs: core.serviceDispatch.checkpointJobs(),
       nextJobId: core.serviceDispatch.getNextJobId(),
       vehicles: core.serviceVehicles.listVehicles(),
-      incidents: core.incidents.listIncidents(),
+      incidents: core.incidents.checkpointIncidents(),
       incidentOutcomes: core.incidents.snapshotOutcomes(),
       incidentRngState: core.incidents.getRandomState(),
       nextIncidentId: core.incidents.getNextIncidentId(),
@@ -172,7 +172,7 @@ export function restoreAuthoritativeTransactionCheckpoint(
     checkpoint.services.nextFacilityId,
     checkpoint.services.fiscalPaymentRatio,
   );
-  core.serviceDispatch.restore(
+  core.serviceDispatch.restoreCheckpointJobs(
     checkpoint.services.jobs,
     checkpoint.services.nextJobId,
   );
@@ -191,7 +191,7 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.transportation3R.intersections.restore(
     checkpoint.transportation3R.intersections,
   );
-  core.incidents.restore(
+  core.incidents.restoreCheckpointIncidents(
     checkpoint.services.incidents,
     checkpoint.services.incidentOutcomes,
     checkpoint.services.incidentRngState,

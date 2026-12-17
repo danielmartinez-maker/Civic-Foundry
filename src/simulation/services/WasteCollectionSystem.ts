@@ -137,6 +137,23 @@ export class WasteCollectionSystem {
     return ids;
   }
 
+  applyTrackedJobs(
+    dispatch: ServiceDispatchSystem,
+    facilities: ServiceFacilitySystem,
+    tick: number,
+  ): void {
+    const ids = new Set([
+      ...this.jobByBuilding.values(),
+      ...this.cargoByJob.keys(),
+    ]);
+    const jobs: ServiceJob[] = [];
+    for (const id of ids) {
+      const job = dispatch.getJob(id);
+      if (job) jobs.push(job);
+    }
+    this.applyJobs(jobs, facilities, tick);
+  }
+
   applyJobs(
     jobs: readonly ServiceJob[],
     facilities: ServiceFacilitySystem,

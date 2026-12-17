@@ -2,7 +2,7 @@ import type { Building } from '../buildings/BuildingSystem.ts';
 import { definitionForBuilding } from '../buildings/BuildingSystem.ts';
 import type { ServiceFacilitySystem } from './ServiceFacilitySystem.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
-import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
+import type { PathfindingSystem, RouteLookup, RouteResult } from '../traffic/PathfindingSystem.ts';
 
 export type EducationSnapshot = Readonly<{
   eligibleStudents: number;
@@ -35,6 +35,7 @@ export class EducationSystem {
     edgeCost: (edge: TransportationEdge) => number,
     /** 4R.3: per-school quality from class size; omitted by the V7 oracle. */
     schoolQuality?: (schoolId: string, enrolled: number) => number,
+    batchRoutes = false,
   ): EducationSnapshot {
     this.enrollment = new Map();
     const homes = buildings.filter((building) => building.status === 'occupied' && building.zone === 'residential').sort((a, b) => a.id.localeCompare(b.id));
@@ -44,6 +45,10 @@ export class EducationSystem {
 
     const allocations = this.allocateStudents(homes, students);
     const schools = facilities.listFacilities().filter((facility) => facility.type === 'elementary_school').sort((a, b) => a.id.localeCompare(b.id));
+    const schoolNodes = new Map(schools.map((school) => [school.id, this.accessNodes(graph, school.x, school.y)]));
+    const routeLookup = batchRoutes
+      ? pathfinding.createWeightedRouteBatch(graph, [...schoolNodes.values()].flat(), edgeCost)
+      : undefined;
     const remainingSeats = new Map(schools.map((school) => [school.id, Math.max(0, facilities.effectiveCapacity(school.id))] as const));
     const reachableSchoolIds = new Set<string>();
     let reachableStudents = 0;
@@ -57,8 +62,7 @@ export class EducationSystem {
       if (homeNodes.length === 0) continue;
       const choices: Array<{ schoolId: string; route: RouteResult }> = [];
       for (const school of schools) {
-        const schoolNodes = this.accessNodes(graph, school.x, school.y);
-        const route = this.bestRoute(graph, pathfinding, homeNodes, schoolNodes, edgeCost);
+        const route = this.bestRoute(graph, pathfinding, homeNodes, schoolNodes.get(school.id)!, edgeCost, routeLookup);
         if (!route) continue;
         reachableSchoolIds.add(school.id);
         choices.push({ schoolId: school.id, route });
@@ -114,11 +118,12 @@ export class EducationSystem {
     starts: readonly string[],
     ends: readonly string[],
     edgeCost: (edge: TransportationEdge) => number,
+    routeLookup?: RouteLookup,
   ): RouteResult | null {
     let best: RouteResult | null = null;
     for (const start of starts) {
       for (const end of ends) {
-        const route = pathfinding.findRoute(graph, start, end, { edgeCost });
+        const route = routeLookup ? routeLookup(start, end) : pathfinding.findRoute(graph, start, end, { edgeCost });
         if (!route) continue;
         if (!best || route.totalCost < best.totalCost - 1e-9
           || (Math.abs(route.totalCost - best.totalCost) <= 1e-9 && route.edgeIds.join('|').localeCompare(best.edgeIds.join('|')) < 0)) best = route;
