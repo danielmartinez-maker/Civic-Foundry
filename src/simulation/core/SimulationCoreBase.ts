@@ -1269,9 +1269,13 @@ export class SimulationCore extends LegacySimulationCore {
     );
     // Freight vehicles naming a demolished edge emit the needs-replan /
     // failed event their next economy step would produce on reaching it,
-    // applied by the economy domain (cargo cancelled, order waiting) in
-    // this same call; a vehicle naming only traversed edges prunes them.
-    this.economyDomain.repairRoutesAfterRoadChange(this.transportationGraph);
+    // applied by the economy domain in this same call. This also settles
+    // removed freight gates before a player can save the changed topology.
+    this.economyDomain.repairRoutesAfterRoadChange(
+      this.transportationGraph,
+      this.terrain.width,
+      this.terrain.height,
+    );
     // On a removal, settle dynamic routing costs for the rebuilt topology
     // now, instead of leaving stale carriageway keys for the next tick's
     // updateCosts: hydration prunes those keys from a save and preserves
@@ -2805,6 +2809,9 @@ export class SimulationCore extends LegacySimulationCore {
   }
 
   runDesignStorm(event: DesignStormEvent): FloodResult {
+    // The synchronous world owner validates and computes before publishing
+    // diagnostics. A rejected model run cannot leave an unmatched start.
+    const result = this.world.runDesignStorm(event);
     const started: FloodEventStartedPayload = {
       eventId: event.id,
       rainfallMm: event.rainfallMm,
@@ -2815,7 +2822,6 @@ export class SimulationCore extends LegacySimulationCore {
       source: "world",
       payload: started,
     });
-    const result = this.world.runDesignStorm(event);
     const resolved: FloodEventResolvedPayload = {
       eventId: result.eventId,
       floodedCells: result.depthMeters.filter((depth) => depth > 0).length,
