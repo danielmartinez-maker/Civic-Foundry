@@ -57,6 +57,7 @@ def main() -> None:
                 constructionStartedTick:0, completionTick:0 }]);
               core.step(1);
               app.tools.setTool('inspect');
+              app.focusMapCell(10, 7);
               await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
               const canvas = document.querySelector('#world').getBoundingClientRect();
               const point = (x,y) => {
@@ -66,11 +67,14 @@ def main() -> None:
               return { open:point(7,7), home:point(10,7), demand:core.utilitySnapshot.power.demand };
             }""")
             assert points["demand"] > 6, points
-            page.mouse.click(points["open"]["x"], points["open"]["y"])
+            is_canvas = "p => document.elementFromPoint(p.x, p.y)?.id === 'world'"
+            assert page.evaluate(is_canvas, points["open"]), points["open"]
+            page.mouse.click(**points["open"])
             inspector = page.locator("#inspector-content")
             expect(inspector).to_contain_text("Season: summer")
             expect(inspector).to_contain_text("Developed: 0%")
-            page.mouse.click(points["home"]["x"], points["home"]["y"])
+            assert page.evaluate(is_canvas, points["home"]), points["home"]
+            page.mouse.click(**points["home"])
             expect(inspector).to_contain_text("Developed: 44%")
             expect(inspector).to_contain_text("Cooling load: +")
             expect(inspector).to_contain_text("Power service: 100%")
@@ -78,7 +82,16 @@ def main() -> None:
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
             expect(page.locator("#notification")).to_contain_text("Loaded V29")
-            page.mouse.click(points["home"]["x"], points["home"]["y"])
+            reloaded_home = page.evaluate("""async () => {
+              const app = window.__civicApp;
+              app.focusMapCell(10, 7);
+              await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              const hit = app.renderer.worldToCanvas(10, 7, app.core);
+              const canvas = document.querySelector('#world').getBoundingClientRect();
+              return {x:canvas.left + hit.x, y:canvas.top + hit.y};
+            }""")
+            assert page.evaluate(is_canvas, reloaded_home), reloaded_home
+            page.mouse.click(**reloaded_home)
             expect(inspector).to_have_text(copy_before, use_inner_text=True)
             assert page.evaluate("window.__civicApp.core.utilitySnapshot.power.demand") == points["demand"]
             print("ENV01_SEASONAL_HEAT_SMOKE_PASS", width, height)
