@@ -573,3 +573,32 @@ test("ENV-07 comparison leaves Save V29 and the next utility pass bit-identical"
   twin.step(10);
   assert.deepEqual(serializeCore(core), serializeCore(twin));
 });
+
+test("#439 rejected design storms leave existing results and journal untouched", () => {
+  const core = new SimulationCore({ width: 8, height: 8, seed: 11 });
+  core.runDesignStorm({ id: "valid", rainfallMm: 40, durationHours: 2 });
+  const journal = core.kernel.events.list();
+  const world = core.world.snapshotAuthoritative();
+  for (const event of [
+    { id: "negative rain", rainfallMm: -1, durationHours: 2 },
+    { id: "invalid duration", rainfallMm: 40, durationHours: Infinity },
+    {
+      id: "invalid saturation",
+      rainfallMm: 40,
+      durationHours: 2,
+      saturationFactor: 2,
+    },
+    { id: " ", rainfallMm: 40, durationHours: 2 },
+  ]) {
+    assert.throws(() => core.runDesignStorm(event));
+    assert.deepEqual(core.kernel.events.list(), journal);
+    assert.deepEqual(core.world.snapshotAuthoritative(), world);
+  }
+  core.runDesignStorm({ id: "next", rainfallMm: 50, durationHours: 2 });
+  const added = core.kernel.events.list().slice(journal.length);
+  assert.deepEqual(
+    added.map((event) => event.type),
+    ["FloodEventStarted", "FloodEventResolved"],
+  );
+  assert.equal(added[0]?.sequence, (journal.at(-1)?.sequence ?? 0) + 1);
+});

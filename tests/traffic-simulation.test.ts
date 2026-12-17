@@ -361,3 +361,49 @@ test('bulldozing a road already traversed behind a traffic vehicle prunes its tr
     'the pruned vehicle completes its trip',
   );
 });
+
+test("#424 weighted traffic keeps bit-exact penalties, route costs and progress across a reload", () => {
+  const live = new SimulationCore({
+    terrain: flatTerrain(24, 16),
+    seed: 42,
+    startingFunds: 2_000_000,
+  });
+  assert.ok(
+    live.buildRoad(
+      Array.from({ length: 20 }, (_, i) => ({ x: i + 2, y: 8 })),
+      "collector",
+    ).ok,
+  );
+  const graph = live.transportationGraph;
+  const start = graph.findNodeAt(2, 8);
+  const end = graph.findNodeAt(21, 8);
+  assert.ok(start && end);
+  const route = live.pathfinding.findRoute(graph, start.id, end.id);
+  assert.ok(route);
+  const weights = [
+    14.001, 13.681, 10.561, 4.641, 14.921, 3.400999999999, 8.081000000001,
+    9.961000000002, 9.041000000002, 5.321000000002, 17.801000000001,
+  ];
+  for (const [i, weight] of weights.entries())
+    assert.ok(live.traffic.submitTrip(trip(`fixture_${i}`, weight), route, 0));
+  const loaded = hydrateCore(structuredClone(serializeCore(live)));
+  for (let tick = 1; tick <= 20; tick++) {
+    live.step(1);
+    loaded.step(1);
+    assert.deepEqual(
+      live.transportation3R.dynamicRouting.snapshot(),
+      loaded.transportation3R.dynamicRouting.snapshot(),
+      `routing costs at tick ${tick}`,
+    );
+    assert.deepEqual(
+      live.traffic.edgeMetrics,
+      loaded.traffic.edgeMetrics,
+      `edge loads at tick ${tick}`,
+    );
+    assert.deepEqual(
+      live.traffic.snapshotState(),
+      loaded.traffic.snapshotState(),
+      `vehicle progress at tick ${tick}`,
+    );
+  }
+});
