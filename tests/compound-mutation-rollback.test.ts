@@ -394,9 +394,8 @@ test('a failed cadence-50 tick rolls back populated household, life-cycle, and p
   let lifeCycleAtFailure = beforeLifeCycle;
   let populationAtFailure = beforePopulation;
   const originalLifeCycleMonth = core.households.lifeCycleMonth.bind(core.households);
-  core.households.lifeCycleMonth = (tick, room) => {
-    if (room === undefined) originalLifeCycleMonth(tick);
-    else originalLifeCycleMonth(tick, room);
+  core.households.lifeCycleMonth = (tick, room, opportunity) => {
+    originalLifeCycleMonth(tick, room, opportunity);
     householdsAtFailure = core.households.snapshot();
     lifeCycleAtFailure = core.households.lifeCycleSnapshot();
     populationAtFailure = core.population.population;
