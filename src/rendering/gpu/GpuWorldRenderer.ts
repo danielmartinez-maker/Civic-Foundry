@@ -746,6 +746,28 @@ export class GpuWorldRenderer {
     this.urbanFabricSelectedParcelId = selectedParcelId;
   }
 
+  focusCell(
+    x: number,
+    y: number,
+    core: SimulationCore,
+    animate: boolean,
+  ): void {
+    const { width, height } = this.canvas.getBoundingClientRect();
+    const anchor = { x: width / 2, y: height / 2 };
+    this.camera.focusOn(
+      { x, y },
+      this.worldSize(core),
+      anchor,
+      animate && this.previousCore === core && !this.reduceMotion.matches
+        ? performance.now()
+        : undefined,
+    );
+  }
+
+  cancelFocus(): void {
+    this.camera.cancelFocus();
+  }
+
   pan(dx: number, dy: number): void {
     this.camera.pan(dx, dy);
   }
@@ -856,6 +878,17 @@ export class GpuWorldRenderer {
 
     const coreChanged = core !== this.previousCore;
     this.previousCore = core;
+    if (coreChanged) {
+      this.camera.cancelFocus();
+    } else if (this.camera.focusInProgress) {
+      const { width, height } = this.canvas.getBoundingClientRect();
+      this.camera.advanceFocus(
+        performance.now(),
+        size,
+        { x: width / 2, y: height / 2 },
+        this.reduceMotion.matches,
+      );
+    }
     const terrainChanged = this.syncTerrain(core, size);
     const viewChanged = this.syncView(terrainChanged);
     const staticChanged = this.syncStaticScene(

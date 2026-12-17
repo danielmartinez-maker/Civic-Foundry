@@ -508,6 +508,7 @@ export class GameApp {
       this.renderer.zoomBy(event.deltaY < 0 ? 1.12 : 0.89, event.clientX - rect.left, event.clientY - rect.top);
     }, { passive: false });
     canvas.addEventListener('pointerdown', (event) => {
+      if (event.button >= 0 && event.button <= 2) this.renderer.cancelFocus();
       if (event.button === 1 || event.button === 2) {
         this.panPointer = { x: event.clientX, y: event.clientY };
         canvas.setPointerCapture(event.pointerId);
@@ -564,20 +565,12 @@ export class GameApp {
     this.renderInspector();
   }
 
-  private focusMapCell(x: number, y: number): void {
-    const canvas = this.required<HTMLCanvasElement>("#world");
-    const bounds = canvas.getBoundingClientRect();
-    const point = this.renderer.worldToCanvas(x, y, this.core);
-    this.renderer.pan(
-      bounds.width * 0.5 - point.x,
-      bounds.height * 0.5 - point.y,
-    );
-  }
-
-  private centerMap(): void {
-    this.focusMapCell(
+  private centerMap(animate = false): void {
+    this.renderer.focusCell(
       Math.floor(this.core.terrain.width / 2),
       Math.floor(this.core.terrain.height / 2),
+      this.core,
+      animate,
     );
   }
 
@@ -597,7 +590,7 @@ export class GameApp {
     if (!gate) return;
     this.nextConnection = index + 1;
     this.selected = { x: gate.x, y: gate.y };
-    this.focusMapCell(gate.x, gate.y);
+    this.renderer.focusCell(gate.x, gate.y, this.core, true);
     this.renderInspector();
     this.flash(
       `Outside road connection ${index + 1} of ${gates.length}.`,
@@ -607,6 +600,7 @@ export class GameApp {
 
   private keydown(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (event.key === 'Escape') this.renderer.cancelFocus();
     // Focused controls own Space and letter keys; do not hijack their native actions.
     if (event.target instanceof Element && event.target.closest('button, input, select, textarea, [contenteditable="true"], [role="textbox"]')) return;
     const key = event.key.toLowerCase();
@@ -614,7 +608,7 @@ export class GameApp {
     if (shortcut[key]) this.selectTool(shortcut[key]);
     if (key === 'home') {
       event.preventDefault();
-      this.centerMap();
+      this.centerMap(true);
     }
     if (key === 'q') this.renderer.rotate(-1);
     if (key === 'e') this.renderer.rotate(1);
