@@ -260,3 +260,28 @@ test("Blender walk and pedal cycles are distinct in all four headings", () => {
     ].join("\n"),
   ]);
 });
+
+test("modular facades replace exactly six named building-art slots", () => {
+  const program = [
+    "import sys, xml.etree.ElementTree as E",
+    "sys.path.insert(0, 'tools')",
+    "from isometric_art import buildings",
+    "from render_isometric_atlases import validate_generated_svg",
+    "svg = buildings()",
+    "assert not validate_generated_svg('buildings', svg)",
+    "slots = list(E.fromstring(svg))[1:]",
+    "expected = {58:'ochre_steps',63:'corner_bakery',72:'machine_shop',166:'elm_court',171:'green_grocer',180:'cooperage'}",
+    "actual = {i:g for i,s in enumerate(slots) for g in s if 'data-modular-facade' in g.attrib}",
+    "assert {i:g.get('data-modular-facade') for i,g in actual.items()} == expected, tuple(actual)",
+    "assert len(slots) == 270",
+    "for i,g in actual.items():",
+    "    x, y = i % 32 * 128 + 64, i // 32 * 192 + 160",
+    "    assert g.attrib['transform'] == f'translate({x},{y})'",
+    "    assert len(g) >= 8 and all(p.tag.endswith('path') and p.get('d') for p in g)",
+    "    import re",
+    "    spans = [tuple(map(int,v)) for p in g for v in re.findall(r'M(-?[0-9]+),(-?[0-9]+)h([0-9]+)',p.get('d'))]",
+    "    assert 106 <= max(x+w for x,y,w in spans)-min(x for x,y,w in spans) <= 118, 'undersized or oversized lot'",
+    "assert len({tuple(p.attrib['d'] for p in g) for g in actual.values()}) == len(expected)",
+  ].join("\n");
+  execFileSync("python", ["-c", program], { encoding: "utf8" });
+});
