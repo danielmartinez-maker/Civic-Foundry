@@ -162,6 +162,7 @@ export class GameApp {
   private panPointer: { x: number; y: number } | null = null;
   private lastFrame = performance.now();
   private tickAccumulator = 0;
+  private simulationPausedAfterFailure = false;
   private fallbackSave: string | null = null;
   private sessionOnlySave = false;
   private saveSequence = 0;
@@ -320,8 +321,7 @@ export class GameApp {
     this.root.querySelector('[data-action="save"]')?.addEventListener('click', () => this.save());
     this.root.querySelector('[data-action="load"]')?.addEventListener('click', () => this.load());
     this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((button) => button.addEventListener('click', () => {
-      this.core.clock.setSpeed(Number(button.dataset.speed) as SpeedMode);
-      this.updateSpeedButtons();
+      this.setSimulationSpeed(Number(button.dataset.speed) as SpeedMode);
     }));
     this.root.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((input) => input.addEventListener('change', () => {
       this.core.taxes.setRate(input.dataset.tax as ZoneType, Number(input.value) / 100);
@@ -710,8 +710,7 @@ export class GameApp {
     if (key === 'e') this.renderer.rotate(1);
     if (event.code === 'Space') {
       event.preventDefault();
-      this.core.clock.setSpeed(this.core.clock.speed === 0 ? 1 : 0);
-      this.updateSpeedButtons();
+      this.setSimulationSpeed(this.core.clock.speed === 0 ? 1 : 0);
     }
     const pan = 28;
     if (event.key === 'ArrowLeft') this.renderer.pan(pan, 0);
@@ -736,15 +735,36 @@ export class GameApp {
     this.root.querySelector<HTMLElement>('.build-dock')?.setAttribute('data-active-group', spec?.[3] ?? 'inspect');
   }
 
+  private setSimulationSpeed(speed: SpeedMode): void {
+    if (speed !== 0 && this.simulationPausedAfterFailure) {
+      this.flash('Simulation paused after an error. Use Load to restore your last save.', 'error');
+      return;
+    }
+    this.core.clock.setSpeed(speed);
+    this.updateSpeedButtons();
+  }
+
   private frame(time: number): void {
+    // Keep one scheduled frame even if a failed tick leaves unreadable city state.
+    requestAnimationFrame((next) => this.frame(next));
     const delta = Math.min(250, time - this.lastFrame);
     this.lastFrame = time;
+    if (this.simulationPausedAfterFailure) return;
     if (this.core.clock.speed > 0) {
       this.tickAccumulator += delta * 0.01 * this.core.clock.speed;
       const ticks = Math.floor(this.tickAccumulator);
       if (ticks > 0) {
         this.tickAccumulator -= ticks;
-        this.core.step(ticks);
+        try {
+          this.core.step(ticks);
+        } catch (error) {
+          console.error('Civic Foundry simulation tick failed:', error);
+          this.simulationPausedAfterFailure = true;
+          this.tickAccumulator = 0;
+          this.setSimulationSpeed(0);
+          this.flash('Simulation paused after an error. Use Load to restore your last save.', 'error');
+          return;
+        }
         this.announceCrashes();
       }
     }
@@ -763,7 +783,6 @@ export class GameApp {
     }
     this.renderDebug();
     this.renderServiceAlerts();
-    requestAnimationFrame((next) => this.frame(next));
   }
 
   private streetPanel?: {
@@ -1118,6 +1137,10 @@ export class GameApp {
   }
 
   private async save(): Promise<void> {
+    if (this.simulationPausedAfterFailure) {
+      this.flash('Save was kept unchanged. Use Load to recover from the simulation error.', 'error');
+      return;
+    }
     const saved = serializeCore(this.core);
     const json = JSON.stringify(saved);
     const tick = this.core.clock.tick;
@@ -1160,6 +1183,8 @@ export class GameApp {
       if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
       this.cancelZone();
       this.core = hydrateCore(parsed);
+      if (this.simulationPausedAfterFailure) this.core.clock.setSpeed(0);
+      this.simulationPausedAfterFailure = false;
       this.tickAccumulator = 0;
       this.nextConnection = 0;
       this.selected = null;

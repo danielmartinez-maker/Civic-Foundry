@@ -60,11 +60,13 @@ def main() -> None:
                 window.setFixtureCondition(60);
                 if (!app.core.treasury.tryDebit(app.core.treasury.balance - 12000, 'fixture: earmarked funds')) throw Error('fixture cash');
                 app.tools.setTool('inspect');
+                app.focusMapCell(11, 6);
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 const point = app.renderer.worldToCanvas(11, 6, app.core);
-                const canvas = document.querySelector('#world').getBoundingClientRect();
-                return {x:canvas.left + point.x, y:canvas.top + point.y, id};
+                const rect = document.querySelector('#world').getBoundingClientRect();
+                return {x:rect.left + point.x, y:rect.top + point.y, id};
             }""")
+            assert page.evaluate("p => document.elementFromPoint(p.x, p.y)?.id === 'world'", hit), hit
             page.mouse.click(hit["x"], hit["y"])
             inspector = page.locator("#inspector-content")
             overhaul = page.get_by_test_id("service-renewal-building")
@@ -90,6 +92,7 @@ def main() -> None:
             assert page.evaluate("window.__civicApp.core.treasury.balance") == 7_900
 
             page.evaluate("window.__civicApp.core.treasury.credit(3000, 'fixture: budget allocation')")
+            assert page.evaluate("p => document.elementFromPoint(p.x, p.y)?.id === 'world'", hit), hit
             page.mouse.click(hit["x"], hit["y"])
             expect(replace).to_be_enabled()
             replace.press("Enter")

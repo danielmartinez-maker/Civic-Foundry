@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu } from "electron";
+import { app, BrowserWindow, dialog, Menu } from "electron";
 import { cpus, totalmem } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,17 +23,40 @@ function runSmoke(window) {
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
   });
-  window.webContents.on("render-process-gone", (_event, details) => {
-    errors.push(`renderer gone: ${details.reason}`);
-  });
+  const emptyState = {
+    canvas: false,
+    controls: 0,
+    assetsReady: false,
+    assetDiagnostics: [],
+  };
+  let finished = false;
+  let timer;
+  const finish = (state) => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    const ok =
+      state.canvas &&
+      state.controls > 0 &&
+      state.assetsReady &&
+      errors.length === 0 &&
+      state.assetDiagnostics.length === 0 &&
+      (state.assetStats?.terrainSprites ?? 0) > 0;
+    console.log(
+      `CIVIC_FOUNDRY_DESKTOP_SMOKE_${ok ? "PASS" : "FAIL"} ${JSON.stringify({
+        version: app.getVersion(),
+        arch: process.arch,
+        packaged: app.isPackaged,
+        ...state,
+        errors,
+      })}`,
+    );
+    app.exit(ok ? 0 : 1);
+  };
   const started = Date.now();
   const probe = async () => {
-    let state = {
-      canvas: false,
-      controls: 0,
-      assetsReady: false,
-      assetDiagnostics: [],
-    };
+    if (finished) return;
+    let state = emptyState;
     try {
       // Atlas preload is asynchronous; the renderer exposes its diagnostics once loading settles.
       state = await window.webContents.executeJavaScript(`(async () => {
@@ -57,28 +80,20 @@ function runSmoke(window) {
     } catch (error) {
       errors.push(String(error));
     }
+    if (finished) return;
     const ready = state.canvas && state.controls > 0 && state.assetsReady;
     if (ready || errors.length > 0 || Date.now() - started > SMOKE_TIMEOUT_MS) {
-      const ok =
-        ready &&
-        errors.length === 0 &&
-        state.assetDiagnostics.length === 0 &&
-        (state.assetStats?.terrainSprites ?? 0) > 0;
-      console.log(
-        `CIVIC_FOUNDRY_DESKTOP_SMOKE_${ok ? "PASS" : "FAIL"} ${JSON.stringify({
-          version: app.getVersion(),
-          arch: process.arch,
-          packaged: app.isPackaged,
-          ...state,
-          errors,
-        })}`,
-      );
-      app.exit(ok ? 0 : 1);
+      finish(state);
       return;
     }
-    setTimeout(probe, 250);
+    timer = setTimeout(probe, 250);
   };
   window.webContents.once("did-finish-load", () => void probe());
+  return (failure) => {
+    if (finished) return;
+    errors.push(failure);
+    finish(emptyState);
+  };
 }
 
 /** Read-only host diagnostics; never gate startup or expose Node APIs to the page. */
@@ -134,9 +149,33 @@ function createWindow() {
   app.on("gpu-info-update", onGpuInfoUpdate);
   window.on("closed", () => app.off("gpu-info-update", onGpuInfoUpdate));
   // Smoke runs show the window too: a hidden window never paints, so no sprites would be drawn.
-  window.once("ready-to-show", () => window.show());
-  if (SMOKE) runSmoke(window);
-  void window.loadFile(join(root, "dist", "index.html"));
+  let startupFailed = false;
+  window.once("ready-to-show", () => {
+    if (!startupFailed) window.show();
+  });
+  const failSmoke = SMOKE ? runSmoke(window) : null;
+  const showFailure = (reason, detail) => {
+    if (startupFailed || window.isDestroyed()) return;
+    startupFailed = true;
+    if (failSmoke) {
+      failSmoke(`${reason}: ${detail}`);
+      return;
+    }
+    console.error(`CIVIC_FOUNDRY_DESKTOP_FAILURE ${reason}: ${detail}`);
+    const guidance =
+      reason === "asset load failed"
+        ? "Civic Foundry could not load its game files. Reopen the game. If this continues, repair or reinstall it without removing user data."
+        : "The game window stopped unexpectedly. Reopen Civic Foundry and use Load to continue from your last save.";
+    dialog.showErrorBox("Civic Foundry", guidance);
+    // Quit normally rather than repeatedly relaunching a damaged install.
+    app.quit();
+  };
+  window.webContents.on("render-process-gone", (_event, details) => {
+    showFailure("renderer gone", details.reason);
+  });
+  void window.loadFile(join(root, "dist", "index.html")).catch((error) => {
+    showFailure("asset load failed", String(error));
+  });
   return window;
 }
 

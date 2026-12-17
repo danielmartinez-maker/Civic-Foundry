@@ -50,7 +50,7 @@ The executable JSON contracts are recorded in:
 
 ## Shadow activation
 
-Native shadow execution is opt-in. `createShadowSimulationSessionIfEnabled` constructs the native bridge only when `__CIVIC_NATIVE_SHADOW__` resolves to an enabled value (`true`, `"1"`, `"true"`, or `"on"`). Default-like or absent values leave the production TypeScript runtime unchanged.
+Native shadow execution is opt-in. `createShadowSimulationSessionIfEnabled` constructs the native bridge only when `__CIVIC_NATIVE_SHADOW__` resolves to an enabled value (`true`, `"1"`, `"true"`, or `"on"`). Default-like or absent values leave the production TypeScript runtime unchanged. If either side throws during a paired step, the runner refuses further work and hash comparisons: it cannot establish that both sides still describe the same tick. Dispose it and rebuild both runtimes from the same authoritative checkpoint.
 
 ## Persistence
 
@@ -58,4 +58,4 @@ Native Save V9 parsing validates the current envelope, rejects non-finite numeri
 
 ## Domain hashes
 
-Hash protocol version `1` sorts JSON object keys, preserves array order, and canonicalizes semantic state before FNV-1a-64 hashing. Equivalent command payload objects therefore hash identically regardless of input property order. Stack 0 owns only `kernel`. `world`, `cadastre`, `buildings`, `transportation`, `population`, `economy`, and `services` explicitly report `unowned` until later stacks transfer authority.
+Hash protocol version `1` sorts JSON object keys, preserves array order, and canonicalizes semantic state before FNV-1a-64 hashing. Equivalent command payload objects therefore hash identically regardless of input property order. The kernel hash is always owned at version 1. A projection with no loaded input reports `unowned` at version 1; a loaded World projection reports an owned version 2 hash, while all other supported loaded projections report owned version 1 hashes. The executable schema lists the exact domain, ownership and version combinations. Ownership here is ownership of the diagnostic hash, not gameplay authority or evidence of independent replay.
