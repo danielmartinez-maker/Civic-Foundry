@@ -52,9 +52,10 @@ export class UrbanFabricUiController {
     this.select.addEventListener('change', () => {
       this.mode = this.select.value as UrbanFabricOverlayMode;
       if (this.mode !== 'none') this.disableCompetingOverlays();
-      if (this.mode === 'none') this.selectedParcelId = null;
+      this.selectedParcelId = this.mode === 'none' ? null : this.parcelDetailsHost()?.dataset.parcelInspection ?? null;
       this.app.renderer.setUrbanFabricOverlay(this.mode, this.selectedParcelId);
       this.legend.textContent = LEGENDS[this.mode];
+      this.renderParcelDetails();
     });
 
     for (const selector of EXCLUSIVE_OVERLAY_SELECTORS) {
@@ -66,6 +67,7 @@ export class UrbanFabricUiController {
         this.selectedParcelId = null;
         this.select.value = 'none';
         this.app.renderer.setUrbanFabricOverlay('none');
+        this.renderParcelDetails();
       });
     }
 
@@ -74,9 +76,22 @@ export class UrbanFabricUiController {
       const cell = this.app.renderer.canvasToCell(event.clientX, event.clientY, this.app.core);
       this.selectedParcelId = cell ? this.app.tools.parcelIdAt(this.app.core, cell.x, cell.y) : null;
       this.app.renderer.setUrbanFabricOverlay(this.mode, this.selectedParcelId);
-      if (!this.selectedParcelId || this.app.tools.activeTool !== 'inspect') return;
-      this.inspector.innerHTML = new ParcelInspector().render(this.selectedParcelId, this.app.core);
+      if (this.app.tools.activeTool === 'inspect') this.renderParcelDetails();
     });
+  }
+
+  private renderParcelDetails(): void {
+    // GameApp owns the Inspector and creates a host for the currently inspected
+    // parcel. Only this optional section is refreshed when layers change.
+    const host = this.parcelDetailsHost();
+    if (!host) return;
+    const parcelId = host.dataset.parcelInspection;
+    host.hidden = this.mode === 'none' || !parcelId;
+    host.innerHTML = !host.hidden && parcelId ? new ParcelInspector().render(parcelId, this.app.core) : '';
+  }
+
+  private parcelDetailsHost(): HTMLElement | null {
+    return this.inspector.querySelector<HTMLElement>('[data-parcel-inspection]');
   }
 
   private disableCompetingOverlays(): void {
