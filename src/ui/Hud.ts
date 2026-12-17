@@ -1,5 +1,14 @@
+import { buildingCoolingPowerDemand } from "../simulation/utilities/UtilitySystem.ts";
+import {
+  CLIMATE_SCENARIOS,
+  MAX_CLIMATE_SCENARIO_YEARS,
+  compareClimateScenario,
+  type ClimateScenarioComparison,
+  type ClimateScenarioId,
+} from "../world/foundation/WorldFoundation.ts";
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { TaxRates } from '../simulation/tax/TaxSystem.ts';
+import { UTILITY_DEFINITIONS } from '../data/utilities.ts';
 
 export type HudMetrics = Readonly<{
   tick: number;
@@ -13,6 +22,13 @@ export type HudMetrics = Readonly<{
   unemploymentRate: number;
   powerRatio: number;
   waterRatio: number;
+  waterIntake: Readonly<{
+    productionUnits: number;
+    ratedUnits: number;
+    mapped: number;
+    legacyRated: number;
+    offline: number;
+  }> | null;
   garbageRatio: number;
   garbageBacklog: number;
   netRecurringBalance: number;
@@ -55,6 +71,15 @@ export type HudMetrics = Readonly<{
 }>;
 
 export function collectHudMetrics(core: SimulationCore): HudMetrics {
+  const water = core.waterSupply.lastPass();
+  let mapped = 0;
+  let legacyRated = 0;
+  let offline = 0;
+  for (const row of water?.facilities ?? []) {
+    if (!row.connected) offline++;
+    else if (row.intake) mapped++;
+    else legacyRated++;
+  }
   return {
     tick: core.clock.tick,
     treasury: core.treasury.balance,
@@ -67,6 +92,11 @@ export function collectHudMetrics(core: SimulationCore): HudMetrics {
     unemploymentRate: core.employmentSnapshot.unemploymentRate,
     powerRatio: core.utilitySnapshot.power.serviceRatio,
     waterRatio: core.utilitySnapshot.water.serviceRatio,
+    waterIntake: water ? {
+      productionUnits: water.productionUnits,
+      ratedUnits: water.facilities.length * UTILITY_DEFINITIONS.water.capacity,
+      mapped, legacyRated, offline,
+    } : null,
     garbageRatio: core.garbageSnapshot.serviceRatio,
     garbageBacklog: core.garbageSnapshot.backlog,
     netRecurringBalance: core.economySnapshot.netRecurringBalance,
@@ -149,7 +179,10 @@ export function formatSaveTitle(saveVersion: number): string {
 const STAT_GROUPS: readonly (readonly [title: string, stats: readonly (readonly [id: string, label: string])[]])[] = [
   ['Budget', [['treasury', 'Treasury'], ['net', 'Recurring balance']]],
   ['People', [['population', 'Population'], ['demand', 'Demand R / C / I'], ['jobs', 'Employed / jobs']]],
-  ['Utilities', [['power', 'Power'], ['water', 'Water'], ['garbage', 'Waste']]],
+  ['Utilities', [['power', 'Power'], ['water', 'Water'],
+    ['water-source-output', 'Water production / rated'],
+    ['water-source-count', 'Water works by source'],
+    ['garbage', 'Waste']]],
   ['Traffic', [['vehicles', 'Vehicles'], ['congestion', 'Congestion'], ['access', 'Job access'], ['commute', 'Average commute'], ['crashes', 'Road crashes'], ['parking', 'Parking occupied']]],
   ['Services', [['service', 'Service quality'], ['education', 'Education'], ['service-fleet', 'Service fleet'], ['service-jobs', 'Waiting calls'], ['civic-staff', 'Public staff'], ['patients', 'Patients waiting']]],
   ['Transit', [['transit-share', 'Transit share'], ['person-access', 'Person access'], ['ridership', 'Ridership'], ['transit-wait', 'Transit wait'], ['transit-reliability', 'Reliability'], ['transit-crowding', 'Crowding']]],
@@ -189,6 +222,9 @@ export class HudView {
     this.set('jobs', `${metrics.employed}/${metrics.jobs} · ${percent(metrics.unemploymentRate)} unemp.`);
     this.set('power', percent(metrics.powerRatio));
     this.set('water', percent(metrics.waterRatio));
+    const water = metrics.waterIntake;
+    this.set('water-source-output', water ? `${water.productionUnits.toLocaleString()} / ${water.ratedUnits.toLocaleString()} units` : 'Awaiting first pass');
+    this.set('water-source-count', water ? `${water.mapped} mapped · ${water.legacyRated} legacy-rated · ${water.offline} offline` : 'Awaiting first pass');
     this.set('garbage', `${percent(metrics.garbageRatio)} · ${metrics.garbageBacklog.toFixed(0)} backlog`);
     const sign = metrics.netRecurringBalance >= 0 ? '+' : '−';
     this.set('net', `${sign}$${Math.round(Math.abs(metrics.netRecurringBalance)).toLocaleString()}`);
@@ -237,4 +273,141 @@ export class HudView {
       if (element.textContent !== value) element.textContent = value;
     }
   }
+}
+
+/** Compare warming over one unchanged city tile and today's building stock. */
+export function collectClimateScenarioPreview(
+  core: SimulationCore,
+  x: number,
+  y: number,
+  horizonYears: number,
+  scenario: ClimateScenarioId,
+):
+  | (ClimateScenarioComparison & {
+      cooling: Readonly<{ baseline: number; warmed: number }> | null;
+    })
+  | null {
+  const comparison = compareClimateScenario(
+    core.clock.tick,
+    horizonYears,
+    scenario,
+    (tick) => core.heatExposureAt(x, y, tick),
+  );
+  if (!comparison) return null;
+  const building = core.buildings.getAt(x, y);
+  const cooling =
+    building?.status === "occupied" && building.zone !== "industrial"
+      ? {
+          baseline: buildingCoolingPowerDemand(
+            building,
+            comparison.baseline.airTemperatureC,
+          ),
+          warmed: buildingCoolingPowerDemand(
+            building,
+            comparison.warmed.airTemperatureC,
+          ),
+        }
+      : null;
+  return { ...comparison, cooling };
+}
+
+export function installClimateScenarioPreview(
+  root: HTMLElement,
+  getCore: () => SimulationCore,
+): void {
+  const cityHeading = root.querySelector("#dock-city > h2");
+  if (!cityHeading) throw new Error("Missing City drawer");
+  const section = document.createElement("details");
+  section.className = "panel-section";
+  section.innerHTML = `
+    <summary data-testid="climate-scenario-toggle">Climate scenario</summary>
+    <p class="legend">Illustrative warming, not a forecast. Today's land cover and buildings are held fixed.</p>
+    <form class="transit-panel" aria-label="Climate scenario comparison">
+      <label class="field-row"><span>Tile X</span><input name="x" type="number" value="0" min="0" step="1" required></label>
+      <label class="field-row"><span>Tile Y</span><input name="y" type="number" value="0" min="0" step="1" required></label>
+      <label class="field-row"><span>Horizon</span><select name="horizon">
+        <option value="0">Now</option><option value="10">10 years</option><option value="25" selected>25 years</option><option value="${MAX_CLIMATE_SCENARIO_YEARS}">${MAX_CLIMATE_SCENARIO_YEARS} years</option>
+      </select></label>
+      <label class="field-row"><span>Path</span><select name="scenario">
+        ${CLIMATE_SCENARIOS.map(
+          ({ id, label, warmingPerYearC }) =>
+            `<option value="${id}"${id === "moderate" ? " selected" : ""}>${label} (+${(warmingPerYearC * MAX_CLIMATE_SCENARIO_YEARS).toFixed(0)} °C in ${MAX_CLIMATE_SCENARIO_YEARS} years)</option>`,
+        ).join("")}
+      </select></label>
+      <button class="action-btn" type="submit">Compare warming</button>
+    </form>
+    <div class="legend" role="status" aria-atomic="true" data-testid="climate-scenario-result"></div>
+  `;
+  const form = section.querySelector("form");
+  const result = section.querySelector(
+    '[data-testid="climate-scenario-result"]',
+  );
+  if (!form || !result) throw new Error("Missing climate scenario controls");
+  const show = (lines: readonly string[]) => {
+    if (
+      result.childNodes.length === lines.length &&
+      lines.every(
+        (line, index) => result.childNodes[index]?.textContent === line,
+      )
+    )
+      return;
+    result.replaceChildren(
+      ...lines.map((line) => {
+        const row = document.createElement("p");
+        row.textContent = line;
+        return row;
+      }),
+    );
+  };
+  form.addEventListener("input", () => {
+    if (result.hasChildNodes())
+      show(["Run the comparison again to use the new inputs."]);
+  });
+  root.querySelector('[data-action="load"]')?.addEventListener("click", () => {
+    if (result.hasChildNodes())
+      show(["Run a new comparison after loading a city."]);
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const rule = CLIMATE_SCENARIOS.find(
+      ({ id }) => id === data.get("scenario"),
+    );
+    if (!rule) return;
+    const x = Number(data.get("x"));
+    const y = Number(data.get("y"));
+    const comparison = collectClimateScenarioPreview(
+      getCore(),
+      x,
+      y,
+      Number(data.get("horizon")),
+      rule.id,
+    );
+    if (!comparison) {
+      show([
+        "That tile is outside the map. Enter coordinates from the Inspector.",
+      ]);
+      return;
+    }
+    const {
+      anchorTick,
+      targetTick,
+      horizonYears,
+      warmingC,
+      baseline,
+      warmed,
+      cooling,
+    } = comparison;
+    const pairedTemperature = (first: number, second: number) =>
+      `${first.toFixed(1)} → ${second.toFixed(1)} °C`;
+    show([
+      `Tile (${x}, ${y}) at tick ${targetTick}, ${horizonYears} years from tick ${anchorTick}. ${baseline.weather.season}, ${Math.round(baseline.weather.wetness * 100)}% surface wetness in both paths.`,
+      `Unforced baseline → ${rule.label} (+${warmingC.toFixed(1)} °C imposed warming).`,
+      `Regional air: ${pairedTemperature(baseline.weather.referenceTemperatureC, warmed.weather.referenceTemperatureC)}. Local air: ${pairedTemperature(baseline.airTemperatureC, warmed.airTemperatureC)}.`,
+      cooling
+        ? `Modeled cooling demand: ${cooling.baseline.toFixed(2)} → ${cooling.warmed.toFixed(2)} power units. No grid allocation is run.`
+        : "No occupied home or business on this tile to estimate cooling demand.",
+    ]);
+  });
+  cityHeading.after(section);
 }

@@ -182,3 +182,62 @@ test("Blender pocket recreation fills forty isolated atlas slots", () => {
   ].join("\n");
   execFileSync("python", ["-c", program], { encoding: "utf8" });
 });
+
+test("Blender terrain decals occupy only the eighteen selected land slots", () => {
+  const program = [
+    "import hashlib, sys, xml.etree.ElementTree as E",
+    "sys.path.insert(0, 'tools')",
+    "from isometric_art import terrain",
+    "from render_isometric_atlases import validate_generated_svg",
+    "svg = terrain()",
+    "assert not validate_generated_svg('terrain', svg) and svg == terrain()",
+    "root = E.fromstring(svg)",
+    "assert (root.attrib['width'], root.attrib['height']) == ('1024', '640')",
+    "slots = list(root)[1:]",
+    "marked = {i: [g for g in slot.iter() if 'data-blender-terrain-decal' in g.attrib] for i, slot in enumerate(slots)}",
+    "wanted = {8 * style + i for style in (2, 5, 8) for i in range(6)}",
+    "assert {i for i, groups in marked.items() if groups} == wanted, 'eighteen biome decal slots are missing or misplaced'",
+    "looks = set()",
+    "for i in sorted(wanted):",
+    "    group, = marked[i]",
+    "    assert group.get('data-blender-terrain-decal') == ('meadow', 'forest', 'scree')[(i % 8) // 2]",
+    "    faces = list(group)",
+    "    assert 8 <= len(faces) <= 96",
+    "    for face in faces:",
+    "        assert face.tag.endswith('polygon')",
+    "        for pair in face.attrib['points'].split():",
+    "            x, y = map(float, pair.split(','))",
+    "            assert abs(x - 64) / 64 + abs(y - 32) / 32 <= .94",
+    "    looks.add(tuple(face.attrib['points'] for face in faces))",
+    "assert len(looks) == 18",
+    "untouched = ''.join(E.canonicalize(E.tostring(slot, encoding='unicode'), rewrite_prefixes=True) for i, slot in enumerate(slots) if i not in wanted).encode()",
+    "assert hashlib.sha256(untouched).hexdigest() == '3004a2305549f094fe295a5697f3a8b44efa78f0065c4d43a9b28edee35ded6a'",
+  ].join("\n");
+  execFileSync("python", ["-c", program], { encoding: "utf8" });
+});
+
+test("terrain decal validation refuses out-of-bounds, unsafe and degenerate faces", () => {
+  const program = [
+    "from copy import deepcopy",
+    "import json, sys",
+    "from pathlib import Path",
+    "sys.path.insert(0, 'tools')",
+    "from isometric_art import _validate_terrain_decals",
+    "valid = json.loads(Path('tools/blender_terrain_decals.json').read_text(encoding='utf-8'))",
+    "for paint, opacity, points, reason in [",
+    "  ('#aa8866', .8, '0,0 64,30 62,32', 'inset diamond'),",
+    "  ('url(https://example.com/x)', .8, '64,30 62,32 65,32', 'invalid face'),",
+    "  ('#aa8866', float('nan'), '64,30 62,32 65,32', 'invalid face'),",
+    "  ('#aa8866', .8, '62,32 64,32 65,32', 'degenerate'),",
+    "]:",
+    "    bad = deepcopy(valid)",
+    "    bad['frames']['16'][0] = [paint, opacity, points]",
+    "    try:",
+    "        _validate_terrain_decals(bad)",
+    "    except ValueError as exc:",
+    "        assert reason in str(exc), str(exc)",
+    "    else:",
+    "        raise AssertionError(f'projection accepted {reason}')",
+  ].join("\n");
+  execFileSync("python", ["-c", program], { encoding: "utf8" });
+});

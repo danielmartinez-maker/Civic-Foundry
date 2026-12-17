@@ -456,7 +456,13 @@ export class SimulationCore extends LegacySimulationCore {
       this.queuedOutgoingEdge(vehicleId),
     );
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
-    this.waterSupply = new WaterSupplySystem(this.roads, this.utilities);
+    this.waterSupply = new WaterSupplySystem(
+      this.roads,
+      this.utilities,
+      world.mode === "generated-1r"
+        ? { terrain: world.terrain, hydrology: world.hydrology }
+        : undefined,
+    );
     this.wastewater = new WastewaterSystem(this.roads, this.utilities);
     this.civicInstitutions = new CivicInstitutionSystem(this.services);
     this.services.setOperationsModel(this.civicInstitutions);

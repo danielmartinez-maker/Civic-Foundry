@@ -194,3 +194,93 @@ test("zoom level of detail only hides decorative sprites and does not mutate cul
       "repeated calculations are stable",
     );
 });
+
+function assertCanvasPoint(
+  actual: { x: number; y: number },
+  expected: { x: number; y: number },
+): void {
+  assert.ok(
+    Math.abs(actual.x - expected.x) < 1e-8 &&
+      Math.abs(actual.y - expected.y) < 1e-8,
+    `expected (${expected.x}, ${expected.y}), got (${actual.x}, ${actual.y})`,
+  );
+}
+
+test("map focus eases between positions and uses the current viewport center", () => {
+  const camera = new IsometricCamera();
+  const target = { x: 12, y: 7 };
+  const center = { x: 600, y: 360 };
+  camera.rotate(1);
+  camera.zoomBy(1.3, center.x, center.y);
+  const before = camera.worldToCanvas(target.x, target.y, size);
+  assert.equal(
+    typeof camera.focusOn,
+    "function",
+    "camera must support map focus",
+  );
+  camera.focusOn(target, size, center, 100);
+  assertCanvasPoint(camera.worldToCanvas(target.x, target.y, size), before);
+  camera.advanceFocus(240, size, center);
+  assertCanvasPoint(camera.worldToCanvas(target.x, target.y, size), {
+    x: (before.x + center.x) / 2,
+    y: (before.y + center.y) / 2,
+  });
+
+  const resized = { x: 420, y: 275 };
+  camera.advanceFocus(450, size, resized);
+  assert.equal(camera.focusInProgress, false);
+  const end = camera.worldToCanvas(target.x, target.y, size);
+  assertCanvasPoint(end, resized);
+  assert.deepEqual(camera.canvasToCell(end.x, end.y, size), target);
+  assert.equal(camera.zoom, 1.3);
+  assert.equal(camera.quarterTurns, 1);
+
+  const finished = camera.panOffset;
+  camera.advanceFocus(600, size, center);
+  assert.deepEqual(
+    camera.panOffset,
+    finished,
+    "idle focus cannot move the view",
+  );
+});
+
+test("retargeted focus starts without a jump and reduced motion snaps to its destination", () => {
+  const camera = new IsometricCamera();
+  const center = { x: 560, y: 350 };
+  camera.focusOn({ x: 26, y: 3 }, size, center, 100);
+  camera.advanceFocus(240, size, center);
+  const beforeRetarget = camera.panOffset;
+  const next = { x: 10, y: 12 };
+  camera.focusOn(next, size, center, 240);
+  assert.deepEqual(camera.panOffset, beforeRetarget);
+  camera.advanceFocus(250, size, center, true);
+  assert.equal(camera.focusInProgress, false);
+  assertCanvasPoint(camera.worldToCanvas(next.x, next.y, size), center);
+
+  const snap = { x: 1, y: 1 };
+  camera.focusOn(snap, size, center);
+  assert.equal(camera.focusInProgress, false);
+  assertCanvasPoint(camera.worldToCanvas(snap.x, snap.y, size), center);
+});
+
+test("manual pan, zoom, rotation and cancellation leave no focus motion behind", () => {
+  const target = { x: 26, y: 3 };
+  const center = { x: 560, y: 350 };
+  for (const interrupt of [
+    (camera: IsometricCamera) => camera.pan(28, -4),
+    (camera: IsometricCamera) => camera.zoomBy(1.12, center.x, center.y),
+    (camera: IsometricCamera) =>
+      camera.rotateAroundCanvasPoint(1, size, center),
+    (camera: IsometricCamera) => camera.cancelFocus(),
+  ]) {
+    const camera = new IsometricCamera();
+    camera.focusOn(target, size, center, 100);
+    camera.advanceFocus(240, size, center);
+    assert.equal(camera.focusInProgress, true);
+    interrupt(camera);
+    assert.equal(camera.focusInProgress, false);
+    const stopped = camera.worldToCanvas(target.x, target.y, size);
+    camera.advanceFocus(700, size, center);
+    assert.deepEqual(camera.worldToCanvas(target.x, target.y, size), stopped);
+  }
+});

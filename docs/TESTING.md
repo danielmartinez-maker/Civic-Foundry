@@ -656,3 +656,30 @@ A tranche may be called green only after:
 ### TRN-07 stop journey estimates
 
 The transit routing and presentation tests cover direct and two-line trips, a walking-only connection, missing endpoints, line disablement and road removal without waiting for a simulation tick. They also assert that requesting an estimate does not alter the save, active routing diagnostics, or the next five simulation ticks, and that a reloaded city can make the same estimate. The optional player-control smoke is `python3 tests/smoke/trn07_stop_journey_smoke.py` after `npm run build`; it exercises the actual map Inspector, keyboard submission and prompt route invalidation at two viewport sizes.
+
+### KRN-04 current-save replay and recovery audit
+
+Run the bounded synthetic city audit from the repository root:
+
+```sh
+node --experimental-strip-types scripts/audit-simulation-replay.mjs --seed 73 --ticks 2000
+```
+
+Two independently initialized mixed neighborhoods use the same ordered commands
+and different step batch sizes. They exercise live housing, municipal service,
+utilities, and a bus line. The replay lane round-trips through the current JSON
+save envelope at selected boundaries. It also fails a late invariant after
+enqueueing a probe command, journaling a probe event, and drawing on a probe
+random stream. The audit requires the clock, full save, command queue, journal,
+and random streams to return to their pre-tick state. It reloads the rolled-back
+save into a clean runtime, retries the failing tick and continues against the
+uninterrupted control.
+
+The report includes the seed, command milestones, matched canonical SHA-256
+save hashes, tested save version, rollback tick, and final observations. It is
+repeatable without wall-clock timings. A mismatch exits nonzero and reports the
+first divergent checkpoint and JSON Pointer path. Use `--fault-tick N` to select
+another failure boundary; `--ticks` is bounded to 20,000. This is a synthetic,
+same-build regression audit, not a cross-version golden, a general player
+command-log importer, or proof of every possible failure. It does not read or
+write player saves.
