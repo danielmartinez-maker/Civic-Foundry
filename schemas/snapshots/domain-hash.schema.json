@@ -5,20 +5,83 @@
   "required": ["domain", "ownership", "version", "value"],
   "properties": {
     "domain": {
-      "enum": [
-        "kernel",
-        "world",
-        "cadastre",
-        "buildings",
-        "transportation",
-        "population",
-        "economy",
-        "services"
-      ]
+      "type": "string"
     },
-    "ownership": { "enum": ["owned", "unowned"] },
-    "version": { "const": 1 },
-    "value": { "type": "string", "pattern": "^[0-9]+$" }
+    "ownership": {
+      "enum": ["owned", "unowned"]
+    },
+    "version": {
+      "type": "integer"
+    },
+    "value": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "domain": {
+          "enum": ["kernel"]
+        },
+        "ownership": {
+          "enum": ["owned"]
+        },
+        "version": {
+          "const": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "domain": {
+          "enum": [
+            "cadastre",
+            "buildings",
+            "transportation",
+            "population",
+            "households",
+            "economy",
+            "realestate",
+            "propertymarkets",
+            "services",
+            "utilities"
+          ]
+        },
+        "ownership": {
+          "enum": ["owned", "unowned"]
+        },
+        "version": {
+          "const": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "domain": {
+          "enum": ["world"]
+        },
+        "ownership": {
+          "enum": ["unowned"]
+        },
+        "version": {
+          "const": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "domain": {
+          "enum": ["world"]
+        },
+        "ownership": {
+          "enum": ["owned"]
+        },
+        "version": {
+          "const": 2
+        }
+      }
+    }
+  ]
 }

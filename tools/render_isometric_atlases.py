@@ -154,14 +154,14 @@ def raster_band(page, svg: str, width: int, height: int) -> bytes:
     return page.screenshot(omit_background=True, timeout=90_000)
 
 
-def render() -> None:
+def render(output: Path = OUTPUT) -> None:
     try:
         from PIL import Image
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
         raise SystemExit('Pillow and Python Playwright are required for atlas rasterization.') from exc
 
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
         executable = os.environ.get('CIVIC_FOUNDRY_CHROMIUM')
         browser = playwright.chromium.launch(headless=True, **({'executable_path': executable} if executable else {}))
@@ -187,7 +187,7 @@ def render() -> None:
                            f'viewBox="0 {y} {width} {band_height}">{shared_defs}{body}</svg>')
                     with Image.open(BytesIO(raster_band(page, svg, width, band_height))) as band:
                         packed.paste(band, (0, y))
-                packed.save(OUTPUT / f'{name}.png')
+                packed.save(output / f'{name}.png')
         finally:
             browser.close()
 
@@ -195,6 +195,7 @@ def render() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description='Validate or rasterize Civic Foundry isometric atlas sources.')
     parser.add_argument('--check', action='store_true', help='validate source contracts without launching Chromium')
+    parser.add_argument('--output-dir', type=Path, default=OUTPUT, help='directory for the rendered PNG atlases')
     args = parser.parse_args()
     errors = check_sources()
     if errors:
@@ -204,8 +205,8 @@ def main() -> int:
     if args.check:
         print(f'validated {len(SHEETS)} isometric atlas contracts and procedural source sheets')
         return 0
-    render()
-    print(f'rendered {len(SHEETS)} PNG atlases to {OUTPUT.relative_to(ROOT)}')
+    render(args.output_dir)
+    print(f'rendered {len(SHEETS)} PNG atlases to {args.output_dir}')
     return 0
 
 

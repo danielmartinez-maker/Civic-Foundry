@@ -45,6 +45,7 @@ def main() -> None:
               city.step(1);
               app.renderTransitPanel(line);
               app.tools.setTool('inspect');
+              app.focusMapCell(12, 8);
               await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
               const toScreen = (x, y) => {
                 const p = app.renderer.worldToCanvas(x, y, city);
@@ -54,8 +55,11 @@ def main() -> None:
               return {stop: toScreen(11, 7), depot: toScreen(13, 9)};
             }""")
             inspector = page.locator("#inspector-content")
+            is_canvas = "p => document.elementFromPoint(p.x, p.y)?.id === 'world'"
+            assert page.evaluate(is_canvas, hits["stop"]), hits["stop"]
             page.mouse.click(**hits["stop"])
             expect(inspector).to_contain_text("Boarding: Crosstown · forward · closes in 6 ticks")
+            assert page.evaluate(is_canvas, hits["depot"]), hits["depot"]
             page.mouse.click(**hits["depot"])
             expect(inspector).to_contain_text("Line dispatch (all depots and contract units)")
             expect(inspector).to_contain_text("Next scheduled dispatch: tick 31")
