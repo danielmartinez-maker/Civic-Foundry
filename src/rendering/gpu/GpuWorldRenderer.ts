@@ -11,7 +11,7 @@ import {
 } from "pixi.js";
 import type { Building } from "../../simulation/buildings/BuildingSystem.ts";
 import type { SimulationCore } from "../../simulation/core/SimulationCore.ts";
-import type { WorldPoint } from "../../world/cadastre/Geometry.ts";
+import { LEGACY_CELL_SIZE_METERS, type WorldPoint } from "../../world/cadastre/Geometry.ts";
 import {
   mapEconomyOverlay,
   type EconomyOverlayMode,
@@ -853,6 +853,10 @@ export class GpuWorldRenderer {
   }
 
   worldMetersToCanvas(point: WorldPoint, core: SimulationCore): GpuPoint {
+    return this.worldToCanvas(point.x / LEGACY_CELL_SIZE_METERS, point.y / LEGACY_CELL_SIZE_METERS, core);
+  }
+
+  parcelMetersToCanvas(point: WorldPoint, core: SimulationCore): GpuPoint {
     const cell = parcelMetersToCellPoint(point);
     return this.worldToCanvas(cell.x, cell.y, core);
   }
@@ -1986,7 +1990,7 @@ export class GpuWorldRenderer {
       if (parcel && selectedParcelId) {
         const points = core.cadastre
           .parcelPolygon(selectedParcelId)
-          .map((point) => this.worldMetersToCanvas(point, core));
+          .map((point) => this.parcelMetersToCanvas(point, core));
         if (points.length >= 3)
           this.strokePolygon(this.parcelOutline, points, "#ffe7f7", 3, 0.95);
       }

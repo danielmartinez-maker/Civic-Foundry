@@ -84,7 +84,7 @@ def pick_parcel(page, x, y):
           const tile = r.canvas.getBoundingClientRect();
           const center = r.worldToCanvas(x, y, c);
           return [id, {left:tile.left, top:tile.top}, center,
-            c.cadastre.parcelPolygon(id).map(p => r.worldMetersToCanvas(p, c))];
+            c.cadastre.parcelPolygon(id).map(p => r.parcelMetersToCanvas(p, c))];
         }""",
         [x, y],
     )

@@ -88,9 +88,9 @@ export function mapTransitOverlay(core: SimulationCore, mode: TransitOverlayMode
     none: 'Transit overlay off.',
     routes: 'Transit routes: schematic links between stops. Blue bus, teal BRT, amber tram, violet metro; thick lines are enabled.',
     ridership: `Ridership: 0 → ${Math.max(1, Math.ceil(maxRidership))} completed weighted riders per line.`,
-    crowding: 'Vehicle crowding: green is empty, red is full.',
+    crowding: 'Vehicle crowding: 0% empty (green) → 100% full (red).',
     wait: `Passenger wait: 0 → ${Math.max(1, Math.ceil(maxWait))} ticks at stops; larger, redder markers mean longer waits.`,
-    reliability: 'Line reliability: red is severe delay, green is on time.',
+    reliability: 'Line reliability: 0% severe delay (red) → 100% on time (green).',
     'mode-share': `Transit mode share: 0% → 100%; current ${pct(core.mobilitySnapshot.transitModeShare)} (citywide; no map breakdown).`,
     accessibility: `Person accessibility: 0% → 100%; current ${pct(core.mobilitySnapshot.personAccessibility)} (citywide; no map breakdown).`,
   };

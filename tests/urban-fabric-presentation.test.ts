@@ -113,6 +113,19 @@ test("meter coordinates project consistently with legacy cell coordinates", () =
   assert.deepEqual(meters, cells);
 });
 
+test("parcel meter edges project around the legacy cell center", () => {
+  const core = coreFixture();
+  const renderer = new WorldRenderer(canvasStub());
+  assert.deepEqual(
+    renderer.parcelMetersToCanvas({ x: 30, y: 50 }, core),
+    renderer.worldToCanvas(1, 2, core),
+  );
+  assert.deepEqual(
+    renderer.parcelMetersToCanvas({ x: 20, y: 40 }, core),
+    renderer.worldToCanvas(0.5, 1.5, core),
+  );
+});
+
 test("parcel inspector exposes zoning capacity condition and redevelopment drivers", () => {
   const core = coreFixture();
   const parcel = core.cadastre.listParcels()[0]!;
