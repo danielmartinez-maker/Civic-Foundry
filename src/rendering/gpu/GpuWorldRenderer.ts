@@ -54,6 +54,13 @@ import { roadCommands, terrainCommands } from "../passes/GroundRenderPass.ts";
 import { objectCommands } from "../passes/ObjectRenderPass.ts";
 import type { BlockStyle, SpriteCommand } from "../passes/RenderOrder.ts";
 import { vehicleCommands } from "../VehicleRenderer.ts";
+import {
+  SERVICE_LIGHT_MIN_ZOOM,
+  serviceLightCommands,
+  serviceLightSample,
+  type ServiceLightKind,
+  serviceLightTimeFrame,
+} from "../ServiceVehicleRenderer.ts";
 
 export type GpuPoint = Readonly<{ x: number; y: number }>;
 export type CellSelection = Readonly<{ x: number; y: number }> | null;
@@ -613,6 +620,7 @@ export class GpuWorldRenderer {
     this.atlases,
   );
   private readonly vehicleLayer = new Graphics();
+  private readonly serviceLightLayer = new Graphics();
   private readonly overlayTint = new Graphics();
   private readonly stopAccessLayer = new Graphics();
   private readonly parcelOutline = new Graphics();
@@ -662,6 +670,13 @@ export class GpuWorldRenderer {
   private vehicleMotionStarted = 0;
   private vehicleMotionDuration = 0;
   private vehicleMarkerZoom = 0;
+  private serviceLightsSource: readonly SpriteCommand[] | null = null;
+  private serviceLightTargets: readonly {
+    command: SpriteCommand;
+    kind: ServiceLightKind;
+  }[] = [];
+  private serviceLightFrame = -2;
+  private serviceLightsVisible = false;
   private overlayColor: string | null = null;
   private stopAccessKey: Readonly<{
     core: SimulationCore;
@@ -842,6 +857,12 @@ export class GpuWorldRenderer {
       coreChanged || terrainChanged,
       staticChanged,
     );
+    const serviceLightsChanged = this.syncServiceLights(
+      core,
+      size,
+      vehiclesChanged || viewChanged,
+      core.clock.speed > 0 && !this.reduceMotion.matches,
+    );
     const overlaysChanged = this.syncOverlay(
       core,
       size,
@@ -875,6 +896,7 @@ export class GpuWorldRenderer {
       terrainChanged ||
       staticChanged ||
       vehiclesChanged ||
+      serviceLightsChanged ||
       overlaysChanged ||
       selectionChanged
     ) {
@@ -907,6 +929,7 @@ export class GpuWorldRenderer {
       this.objectSprites.container,
       this.vehicleSprites.container,
       this.vehicleLayer,
+      this.serviceLightLayer,
       this.overlayTint,
       this.stopAccessLayer,
     );
@@ -1441,6 +1464,64 @@ export class GpuWorldRenderer {
       this.drawVehicleMarkers(size);
     }
     return changed;
+  }
+
+  private syncServiceLights(
+    core: SimulationCore,
+    size: RendererWorldSize,
+    positionChanged: boolean,
+    animate: boolean,
+  ): boolean {
+    const sourceChanged = this.serviceLightsSource !== this.vehicleCommands;
+    if (sourceChanged) {
+      this.serviceLightsSource = this.vehicleCommands;
+      const cues = serviceLightCommands(core.serviceVehicles.listVehicles());
+      this.serviceLightTargets = this.vehicleCommands.flatMap((command) => {
+        const kind = cues.get(command.key);
+        return kind === undefined ? [] : [{ command, kind }];
+      });
+    }
+    const enabled =
+      this.camera.zoom >= SERVICE_LIGHT_MIN_ZOOM &&
+      this.serviceLightTargets.length > 0;
+    if (!enabled) {
+      if (!this.serviceLightsVisible) return false;
+      this.serviceLightLayer.clear();
+      this.serviceLightsVisible = false;
+      return true;
+    }
+    const frame = animate ? serviceLightTimeFrame(performance.now()) : -1;
+    if (
+      !sourceChanged &&
+      !positionChanged &&
+      frame === this.serviceLightFrame &&
+      this.serviceLightsVisible
+    )
+      return false;
+    const previouslyVisible = this.serviceLightsVisible;
+    this.serviceLightFrame = frame;
+    this.serviceLightLayer.clear();
+    this.serviceLightsVisible = false;
+    for (const { command, kind } of this.serviceLightTargets) {
+      // Interpolated sprite coordinates keep the glow attached between ticks.
+      const position =
+        this.vehicleSprites.sprite(command.key) ??
+        this.logicalPoint(command, size);
+      if (
+        position.x < this.view.left - 20 ||
+        position.x > this.view.right + 20 ||
+        position.y < this.view.top - 20 ||
+        position.y > this.view.bottom + 20
+      )
+        continue;
+      for (const lobe of serviceLightSample(kind, frame)) {
+        this.serviceLightLayer
+          .circle(position.x + lobe.x, position.y + lobe.y, 1.12)
+          .fill({ color: lobe.color, alpha: lobe.alpha });
+      }
+      this.serviceLightsVisible = true;
+    }
+    return previouslyVisible || this.serviceLightsVisible;
   }
 
   private drawVehicleMarkers(size: RendererWorldSize): void {
