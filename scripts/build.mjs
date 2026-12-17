@@ -1,16 +1,9 @@
-import { access, copyFile, mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { access, copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
-
-export async function prepareDist(root = repositoryRoot) {
-  const dist = join(root, "dist");
-  await rm(dist, { recursive: true, force: true });
-  await mkdir(dist, { recursive: true });
-  return dist;
-}
 
 async function pathExists(path) {
   try {
@@ -21,14 +14,13 @@ async function pathExists(path) {
   }
 }
 
-async function copyStaticFiles(root) {
-  const dist = join(root, "dist");
+async function copyStaticFiles(root, dist) {
   await copyFile(join(root, "index.html"), join(dist, "index.html"));
   await copyFile(join(root, "src", "styles.css"), join(dist, "styles.css"));
 }
 
-async function copyOptionalVendorFiles(root) {
-  const vendor = join(root, "dist", "vendor");
+async function copyOptionalVendorFiles(root, dist) {
+  const vendor = join(dist, "vendor");
   await mkdir(vendor, { recursive: true });
 
   const clipperSource = join(
@@ -63,8 +55,8 @@ const HUD_FONTS = [
   ],
 ];
 
-async function copyHudFonts(root) {
-  const fonts = join(root, "dist", "fonts");
+async function copyHudFonts(root, dist) {
+  const fonts = join(dist, "fonts");
   await mkdir(fonts, { recursive: true });
   for (const [pkg, file] of HUD_FONTS) {
     const source = join(root, "node_modules", ...pkg.split("/"), "files", file);
@@ -100,11 +92,11 @@ function runCommand(command, args, { cwd, label }) {
   });
 }
 
-async function runTypeScriptCompiler(root) {
+async function runTypeScriptCompiler(root, dist) {
   const compiler = join(root, "node_modules", "typescript", "bin", "tsc");
   await runCommand(
     process.execPath,
-    [compiler, "-p", join(root, "tsconfig.json")],
+    [compiler, "-p", join(root, "tsconfig.json"), "--outDir", dist],
     {
       cwd: root,
       label: "TypeScript compilation",
@@ -112,17 +104,18 @@ async function runTypeScriptCompiler(root) {
   );
 }
 
-async function runAtlasRenderer(root) {
+async function runAtlasRenderer(root, dist) {
   const script = join(root, "tools", "render_isometric_atlases.py");
+  const atlasArgs = [script, "--output-dir", join(dist, "assets", "atlases")];
   const candidates =
     process.platform === "win32"
       ? [
-          ["python", [script]],
-          ["py", ["-3", script]],
+          ["python", atlasArgs],
+          ["py", ["-3", ...atlasArgs]],
         ]
       : [
-          ["python3", [script]],
-          ["python", [script]],
+          ["python3", atlasArgs],
+          ["python", atlasArgs],
         ];
 
   let lastMissingCommandError = null;
@@ -150,12 +143,57 @@ async function runAtlasRenderer(root) {
 }
 
 export async function build(root = repositoryRoot) {
-  await prepareDist(root);
-  await runTypeScriptCompiler(root);
-  await copyStaticFiles(root);
-  await copyOptionalVendorFiles(root);
-  await copyHudFonts(root);
-  await runAtlasRenderer(root);
+  root = resolve(root);
+  const dist = join(root, "dist");
+  // Both renames stay on the same filesystem. Nothing touches the last good
+  // build until the compiler, copies, atlas validation and rasterization pass.
+  const stage = await mkdtemp(join(root, ".dist-build-"));
+  const next = join(stage, "next");
+  const previous = join(stage, "previous");
+  let preserveBackup = false;
+  try {
+    await mkdir(next);
+    await runTypeScriptCompiler(root, next);
+    await copyStaticFiles(root, next);
+    await copyOptionalVendorFiles(root, next);
+    await copyHudFonts(root, next);
+    await runAtlasRenderer(root, next);
+
+    let hadPrevious = false;
+    try {
+      await rename(dist, previous);
+      hadPrevious = true;
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
+    try {
+      await rename(next, dist);
+    } catch (promotionError) {
+      if (hadPrevious) {
+        try {
+          await rename(previous, dist);
+        } catch (restoreError) {
+          preserveBackup = true;
+          throw new AggregateError(
+            [promotionError, restoreError],
+            `Could not restore dist; previous build remains at ${previous}`,
+          );
+        }
+      }
+      throw promotionError;
+    }
+  } finally {
+    if (!preserveBackup) {
+      try {
+        await rm(stage, { recursive: true, force: true });
+      } catch (error) {
+        // Cleanup cannot invalidate the promoted build or hide a build error.
+        console.warn(
+          `Could not remove build staging at ${stage}: ${String(error)}`,
+        );
+      }
+    }
+  }
 }
 
 if (
