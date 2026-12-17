@@ -497,7 +497,14 @@ export class GameApp {
     if (panel) panel.innerHTML = new EconomyPanel().render(this.core.economyDomain.snapshot(this.core.clock.tick), this.core.firmAccounts, this.core.skilledLabor.latest(), this.core.economyDomain.firms.list());
   }
 
+  private clearStreetTracking(): void {
+    if (!this.streetPanel) return;
+    delete this.streetPanel;
+    this.renderer.trackJourney(null);
+  }
+
   private renderInspection(inspection: Inspection): void {
+    this.clearStreetTracking();
     this.inspector.innerHTML = `<h3>${escapeHtml(inspection.title)}</h3>${inspection.lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}`;
   }
 
@@ -657,6 +664,7 @@ export class GameApp {
     }
     this.hud.update(collectHudMetrics(this.core));
     this.renderer.draw(this.core, this.overlayMode, this.selected, this.previewPath, this.serviceOverlayMode, this.transitOverlayMode, this.economyOverlayMode);
+    this.updateStreetInspector();
     if (Math.floor(this.core.clock.tick / 10) !== this.lastTransitStatusTick) {
       this.lastTransitStatusTick = Math.floor(this.core.clock.tick / 10);
       this.renderTransitStatus();
@@ -672,13 +680,60 @@ export class GameApp {
     requestAnimationFrame((next) => this.frame(next));
   }
 
+  private streetPanel?: {
+    select: HTMLSelectElement;
+    detail: HTMLElement;
+    source?: ReturnType<GpuWorldRenderer['streetJourneys']>;
+  };
+
+  private updateStreetInspector(): void {
+    const panel = this.streetPanel;
+    if (!panel || !this.selected) return;
+    const source = this.renderer.streetJourneys();
+    if (panel.source === source) return;
+    panel.source = source;
+    const { select, detail } = panel;
+    const { x, y } = this.selected;
+    const current = select.value;
+    const poses = source.filter(({ trace }) => trace.path.some(p => p.x === x && p.y === y));
+    const keys = poses.map(({ trace }) => `${trace.id}/${trace.mode}`);
+    if (select.length !== keys.length + 1 || keys.some((key, i) => select.options[i + 1]?.value !== key)) {
+      select.replaceChildren(new Option('Track a journey', ''));
+      poses.forEach(({ trace }, i) => select.add(new Option(`${trace.mode === 'walk' ? 'Walk' : 'Bike'} - ${trace.id}`, keys[i])));
+      select.value = keys.includes(current) ? current : '';
+      if (current && !select.value) this.renderer.trackJourney(null);
+    }
+    const pose = poses.find(({ trace }) => `${trace.id}/${trace.mode}` === select.value);
+    select.disabled = !poses.length;
+    if (!pose) {
+      detail.textContent = poses.length ? `${poses.length} live journeys use this street.` : 'No live walking or cycling trips here.';
+      return;
+    }
+    const { trace, index, status } = pose;
+    detail.textContent = `${trace.purpose} \u00b7 ${trace.originBuildingId} \u2192 ${trace.destinationBuildingId} \u00b7 weight ${Number(trace.travelerWeight.toFixed(2))} \u00b7 ${status} \u00b7 cell ${index + 1}/${trace.path.length}`;
+  }
+
   private renderInspector(): void {
+    this.clearStreetTracking();
     if (!this.selected) {
       this.inspector.textContent = 'Pick Inspect (I), then click a cell.';
       return;
     }
     const inspection = inspectCell(this.core, this.selected.x, this.selected.y);
     this.renderInspection(inspection);
+    if (this.core.roads.has(this.selected.x, this.selected.y)) {
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', 'Track walking or cycling journey');
+      const detail = document.createElement('p');
+      this.streetPanel = { select, detail };
+      select.addEventListener('change', () => {
+        this.renderer.trackJourney(select.value || null);
+        if (this.streetPanel) delete this.streetPanel.source;
+        this.updateStreetInspector();
+      });
+      this.inspector.prepend(select, detail);
+      this.updateStreetInspector();
+    }
     const parcelId = this.tools.parcelIdAt(this.core, this.selected.x, this.selected.y);
     if (parcelId) this.bindParcelJourney(parcelId);
     if (inspection.transitStopId) this.bindStopJourney(inspection.transitStopId);
