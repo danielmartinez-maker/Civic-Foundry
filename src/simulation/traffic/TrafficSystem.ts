@@ -72,6 +72,7 @@ export type TrafficStateSnapshot = Readonly<{
 
 export class TrafficSystem {
   private readonly vehicles = new Map<string, MutableTrafficVehicle>();
+  private orderedVehicles: readonly MutableTrafficVehicle[] | undefined;
   private readonly outcomes: TripOutcome[] = [];
   private nextVehicleId = 1;
   edgeMetrics: EdgeTrafficMetric[] = [];
@@ -80,9 +81,15 @@ export class TrafficSystem {
   congestionEpoch = 0;
 
   get activeVehicles(): TrafficVehicle[] {
-    return [...this.vehicles.values()]
-      .map((vehicle) => this.copyVehicle(vehicle))
-      .sort((a, b) => a.id.localeCompare(b.id));
+    return this.sortedVehicles().map((vehicle) => this.copyVehicle(vehicle));
+  }
+
+  private sortedVehicles(): readonly MutableTrafficVehicle[] {
+    // Fractional weights must accumulate in the same order before and after
+    // hydration. Keep only a derived cache, invalidated by membership edits.
+    return (this.orderedVehicles ??= [...this.vehicles.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    ));
   }
 
   get recentOutcomes(): readonly TripOutcome[] {
@@ -116,6 +123,7 @@ export class TrafficSystem {
     if (this.nextVehicleId >= Number.MAX_SAFE_INTEGER)
       throw new Error("traffic vehicle ID space exhausted");
     const id = `vehicle:${this.nextVehicleId++}`;
+    this.orderedVehicles = undefined;
     this.vehicles.set(id, {
       id,
       tripId: trip.id,
@@ -167,9 +175,9 @@ export class TrafficSystem {
       this.edgeMetrics.map((metric) => [metric.edgeId, metric]),
     );
 
-    const moving = [...this.vehicles.values()]
-      .filter((vehicle) => vehicle.status === "moving")
-      .sort((a, b) => a.id.localeCompare(b.id));
+    const moving = this.sortedVehicles().filter(
+      (vehicle) => vehicle.status === "moving",
+    );
     for (const vehicle of moving) {
       const edgeId = vehicle.edgeIds[vehicle.currentEdgeIndex];
       if (!edgeId) {
@@ -240,9 +248,7 @@ export class TrafficSystem {
     intersections: IntersectionSystem,
     tick: number,
   ): void {
-    for (const vehicle of [...this.vehicles.values()].sort((a, b) =>
-      a.id.localeCompare(b.id),
-    )) {
+    for (const vehicle of this.sortedVehicles()) {
       const namesMissingEdge = vehicle.edgeIds.some(
         (edgeId) => !graph.getEdge(edgeId),
       );
@@ -298,6 +304,7 @@ export class TrafficSystem {
       )
         throw new Error("invalid traffic vehicle ID counter");
     }
+    this.orderedVehicles = undefined;
     this.vehicles.clear();
     for (const vehicle of state.vehicles) {
       const restored: MutableTrafficVehicle = {
@@ -339,7 +346,7 @@ export class TrafficSystem {
     extraEdgeLoads: Readonly<Record<string, number>> = {},
   ): EdgeTrafficMetric[] {
     const weightByEdge = new Map<string, number>();
-    for (const vehicle of this.vehicles.values()) {
+    for (const vehicle of this.sortedVehicles()) {
       const edgeId = vehicle.edgeIds[vehicle.currentEdgeIndex];
       if (!edgeId || !graph.getEdge(edgeId)) continue;
       weightByEdge.set(
@@ -402,6 +409,7 @@ export class TrafficSystem {
   }
 
   private complete(vehicle: MutableTrafficVehicle, tick: number): void {
+    this.orderedVehicles = undefined;
     this.vehicles.delete(vehicle.id);
     this.completedTrips++;
     this.recordOutcome({
@@ -423,6 +431,7 @@ export class TrafficSystem {
     tick: number,
   ): void {
     intersections.removeVehicle(vehicle.id);
+    this.orderedVehicles = undefined;
     this.vehicles.delete(vehicle.id);
     this.failedTrips++;
     this.recordOutcome({

@@ -65,7 +65,6 @@ function validateEconomyReferences(core: SimulationCore, state: EconomyScheduler
   for (const firm of state.firms.firms) {
     const building = buildings.get(firm.buildingId);
     if (firm.status !== 'closed' && (!building || building.zone !== firm.zone)) throw new Error('invalid economy firm building reference');
-    if (building && building.zone !== firm.zone) throw new Error('invalid economy firm building reference');
   }
   const financialFirmIds = new Set<string>();
   for (const row of state.financials) {
@@ -86,7 +85,24 @@ function validateEconomyReferences(core: SimulationCore, state: EconomyScheduler
   }
   for (const order of state.orders.orders) {
     if (order.destinationKind === 'firm' && !firmIds.has(order.destinationId)) throw new Error('invalid freight order firm reference');
-    if (order.destinationKind === 'gateway' && !gatewayIds.has(order.destinationId)) throw new Error('invalid freight order gateway reference');
+    if (order.destinationKind === 'gateway' && !gatewayIds.has(order.destinationId)) {
+      // Terminal orders are history, so their destination may be a removed
+      // boundary road. Live orders must still reference an existing gateway.
+      const match = /^gateway:(0|[1-9]\d*):(0|[1-9]\d*)$/.exec(
+        order.destinationId,
+      );
+      const x = Number(match?.[1]);
+      const y = Number(match?.[2]);
+      const { width, height } = core.terrain;
+      const historicGate =
+        x >= 0 &&
+        x < width &&
+        y >= 0 &&
+        y < height &&
+        (x === 0 || x === width - 1 || y === 0 || y === height - 1);
+      if ((order.status !== "delivered" && order.status !== "cancelled") || !historicGate)
+        throw new Error("invalid freight order gateway reference");
+    }
     if (order.originFirmId && !firmIds.has(order.originFirmId)) throw new Error('invalid freight order origin firm reference');
   }
   for (const vehicle of state.freightVehicles.vehicles) {

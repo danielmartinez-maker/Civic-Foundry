@@ -221,11 +221,12 @@ export class EconomyScheduler {
   tick(input: EconomyTickInputs): EconomyDomainSnapshot {
     // Gateways rebuild when the network revision changes. Callers may key this to a persisted
     // revision (graphRevision); the frozen V7 oracle keeps the graph's in-memory counter.
-    const graphRevision = input.graphRevision ?? input.graph.revision;
-    if (graphRevision !== this.lastGraphRevision) {
-      this.trade.rebuildGateways(input.graph, input.width, input.height);
-      this.lastGraphRevision = graphRevision;
-    }
+    this.refreshGateways(
+      input.graph,
+      input.width,
+      input.height,
+      input.graphRevision ?? input.graph.revision,
+    );
     const events = this.freightVehicles.step(
       input.graph,
       input.roadTravelTime,
@@ -269,12 +270,53 @@ export class EconomyScheduler {
    * Synchronous road-change settle for freight vehicles: repairs every
    * vehicle naming a demolished edge (see FreightVehicleSystem) and applies
    * the resulting events exactly as tick() applies step events — cargo
-   * cancelled and the order returned to waiting — so a save taken between
-   * ticks never names a demolished freight edge.
+   * cancelled and the order returned to waiting unless its gate disappeared.
+   * Reconcile the boundary endpoints too, even if an inbound vehicle has
+   * already passed every demolished edge.
    */
-  repairRoutesAfterRoadChange(graph: TransportationGraph): void {
+  repairRoutesAfterRoadChange(
+    graph: TransportationGraph,
+    width: number,
+    height: number,
+  ): void {
+    this.refreshGateways(graph, width, height, graph.sourceRoadRevision);
     const events = this.freightVehicles.repairRoutesAfterRoadChange(graph);
     this.applyFreightEvents(events);
+  }
+
+  private refreshGateways(
+    graph: TransportationGraph,
+    width: number,
+    height: number,
+    revision: number,
+  ): void {
+    if (revision === this.lastGraphRevision) return;
+    this.trade.rebuildGateways(graph, width, height);
+    this.lastGraphRevision = revision;
+    const gateways = new Set(this.trade.listGateways().map(({ id }) => id));
+    // Retire unavailable exports instead of pinning demand to an invalid destination.
+    // The ordinary replenishment cadence can then quote an accessible gate.
+    for (const vehicle of this.freightVehicles.listVehicles()) {
+      const shipment = vehicle.shipment;
+      if (
+        (shipment.originKind !== "gateway" ||
+          gateways.has(shipment.originId)) &&
+        (shipment.destinationKind !== "gateway" ||
+          gateways.has(shipment.destinationId))
+      )
+        continue;
+      const cargo = this.inventories.getCargo(shipment.id);
+      if (cargo) this.inventories.cancelCargo(cargo);
+      this.freightVehicles.removeForShipment(shipment.id);
+      this.freightDemand.retry(shipment.orderId);
+    }
+    for (const order of this.freightDemand.listActiveOrders()) {
+      if (
+        order.destinationKind === "gateway" &&
+        !gateways.has(order.destinationId)
+      )
+        this.freightDemand.cancel(order.id);
+    }
   }
 
   snapshot(tick = 0): EconomyDomainSnapshot {
@@ -310,9 +352,7 @@ export class EconomyScheduler {
         this.logisticsShipments === 0
           ? 0
           : this.logisticsCostTotal / this.logisticsShipments,
-      queuedOrders: this.freightDemand
-        .listOrders()
-        .filter((o) => o.status === "waiting").length,
+      queuedOrders: this.freightDemand.waitingCount(),
       queueDelay: this.freightDemand.waitingAge(tick),
       cumulativeImports: this.trade.cumulativeImports,
       cumulativeExports: this.trade.cumulativeExports,
@@ -645,14 +685,7 @@ export class EconomyScheduler {
             f.archetype === "assembly_manufacturing"),
       )) {
       const inv = this.inventories.get(firm.id, "manufactured_goods");
-      const existing = this.freightDemand
-        .listOrders()
-        .some(
-          (o) =>
-            o.originFirmId === firm.id &&
-            o.destinationKind === "gateway" &&
-            (o.status === "waiting" || o.status === "dispatched"),
-        );
+      const existing = this.freightDemand.hasActiveExport(firm.id);
       const surplus = Math.max(0, inv.onHand - Math.max(5, inv.targetStock));
       if (existing || surplus < 5) continue;
       const starts = this.accessNodesForFirm(firm, input.graph);
@@ -691,7 +724,7 @@ export class EconomyScheduler {
   }
   private dispatchWaitingOrders(input: EconomyTickInputs): void {
     for (const order of this.freightDemand
-      .listOrders()
+      .listActiveOrders()
       .filter((o) => o.status === "waiting")
       .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))) {
       if (!this.freightVehicles.hasDispatchCapacity()) break;

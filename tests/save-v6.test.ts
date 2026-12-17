@@ -5,6 +5,8 @@ import { hydrateCore, hydrateCoreV6, serializeCore, serializeCoreV5, serializeCo
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
 import { TerrainGrid, type TerrainCell } from "../src/world/terrain/TerrainGrid.ts";
 
+import { seedOccupiedParcelSites } from "./support/parcelTrafficFixture.ts";
+
 function flat(width = 40, height = 24) {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
     elevation: 0.5,
@@ -314,4 +316,182 @@ test("Save V6 rejects freight routes referencing missing road edges", () => {
     },
   };
   assert.throws(() => hydrateCoreV6(corrupted), /freight.*road|road.*freight/i);
+});
+
+function industrialGateways(): {
+  core: SimulationCore;
+  firmId: string;
+  buildingId: string;
+} {
+  const core = new SimulationCore({
+    terrain: flat(14, 8),
+    startingFunds: 3_000_000,
+    seed: 17,
+  });
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 14 }, (_, x) => ({ x, y: 4 })),
+      "collector",
+    ).ok,
+  );
+  assert.equal(core.paintZone([{ x: 3, y: 3 }], "industrial").painted, 1);
+  assert.ok(core.placeUtility("power", 4, 3).ok);
+  assert.ok(core.placeUtility("water", 5, 3).ok);
+  seedOccupiedParcelSites(core, [{ x: 3, y: 3, zone: "industrial" }], 0);
+  core.step(250);
+  const firm = core.economyDomain.firms
+    .list()
+    .find((row) => row.zone === "industrial");
+  assert.ok(firm);
+  return { core, firmId: firm.id, buildingId: firm.buildingId };
+}
+
+test("#422 removed freight gate settles export cargo and permits immediate load and redispatch", () => {
+  const { core, firmId } = industrialGateways();
+  const economy = core.economyDomain;
+  economy.inventories.seed(firmId, "manufactured_goods", 35);
+  // Keep the fixture healthy enough to place its next export; this test isolates
+  // route removal from the unrelated first-cycle cost of restocking at a gate.
+  economy.inventories.seed(firmId, "industrial_inputs", 40);
+  core.step(50);
+  const exportOrder = economy.freightDemand
+    .listOrders()
+    .find(
+      (order) =>
+        order.destinationKind === "gateway" && order.status === "dispatched",
+    );
+  assert.ok(exportOrder?.assignedShipmentId);
+  const gate = economy.trade.getGateway(exportOrder.destinationId);
+  assert.ok(gate);
+  const onHand = economy.inventories.get(firmId, "manufactured_goods").onHand;
+  const exports = economy.trade.cumulativeExports;
+  const treasury = core.treasury.balance;
+  assert.deepEqual(
+    serializeCore(hydrateCore(structuredClone(serializeCore(core))))
+      .economyDomain,
+    serializeCore(core).economyDomain,
+  );
+  assert.equal(core.bulldozeAt(gate.x, gate.y).kind, "road");
+  assert.equal(economy.trade.getGateway(gate.id), undefined);
+  assert.equal(
+    economy.freightDemand.getOrder(exportOrder.id)?.status,
+    "cancelled",
+  );
+  assert.equal(
+    economy.inventories.getCargo(exportOrder.assignedShipmentId),
+    undefined,
+  );
+  assert.equal(
+    economy.inventories.get(firmId, "manufactured_goods").onHand,
+    onHand + exportOrder.quantity,
+  );
+  assert.equal(economy.trade.cumulativeExports, exports);
+  assert.ok(
+    core.treasury.balance <= treasury,
+    "normal road edit can only debit city cash",
+  );
+  const after = serializeCore(core);
+  const clean = hydrateCore(structuredClone(after));
+  assert.deepEqual(serializeCore(clean), after);
+  const corrupt = {
+    ...after,
+    economyDomain: {
+      ...after.economyDomain,
+      orders: {
+        ...after.economyDomain.orders,
+        orders: after.economyDomain.orders.orders.map((order) =>
+          order.id === exportOrder.id ? { ...order, status: "waiting" } : order,
+        ),
+      },
+    },
+  };
+  assert.throws(
+    () => hydrateCore(corrupt),
+    /invalid freight order gateway reference/,
+  );
+  core.step(300);
+  clean.step(300);
+  assert.deepEqual(serializeCore(clean), serializeCore(core));
+  assert.ok(
+    economy.freightDemand
+      .listOrders()
+      .some(
+        (order) =>
+          order.originFirmId === firmId &&
+          order.destinationKind === "gateway" &&
+          order.destinationId !== gate.id &&
+          order.status === "delivered",
+      ),
+  );
+});
+
+test("#432 closed firm history survives occupied residential construction at the same legacy lot ID", () => {
+  const { core, firmId, buildingId } = industrialGateways();
+  assert.equal(core.bulldozeAt(3, 3).kind, "building");
+  assert.equal(core.paintZone([{ x: 3, y: 3 }], "residential").painted, 1);
+  for (let i = 0; i < 300 && !core.buildings.getAt(3, 3); i++) core.step(10);
+  const replacement = core.buildings.getAt(3, 3);
+  assert.equal(replacement?.zone, "residential");
+  assert.equal(replacement.id, buildingId);
+  const closedFirm = core.economyDomain.firms.get(firmId);
+  assert.equal(closedFirm?.status, "closed");
+  assert.equal(core.economyDomain.firms.getByBuildingId(buildingId), undefined);
+  const after = serializeCore(core);
+  const loaded = hydrateCore(structuredClone(after));
+  assert.deepEqual(loaded.economyDomain.firms.get(firmId), closedFirm);
+  assert.deepEqual(serializeCore(loaded), after);
+  const invalidActive = {
+    ...after,
+    economyDomain: {
+      ...after.economyDomain,
+      firms: {
+        ...after.economyDomain.firms,
+        firms: after.economyDomain.firms.firms.map((firm) =>
+          firm.id === firmId ? { ...firm, status: "operating" } : firm,
+        ),
+      },
+    },
+  };
+  assert.throws(
+    () => hydrateCore(invalidActive),
+    /invalid economy firm building reference/,
+  );
+  core.step(50);
+  loaded.step(50);
+  assert.deepEqual(serializeCore(loaded), serializeCore(core));
+});
+
+test("#438 large treasury ledger round-trips and keeps order through late tick rollback", () => {
+  const core = new SimulationCore({
+    terrain: flat(8, 8),
+    startingFunds: 3_000_000,
+    seed: 17,
+  });
+  for (let i = 0; i < 160_000; i++)
+    core.treasury.credit(i % 3, `Ledger fixture ${i}`);
+  const before = serializeCore(core);
+  const loaded = hydrateCore(structuredClone(before));
+  assert.equal(loaded.treasury.balance, core.treasury.balance);
+  assert.deepEqual(loaded.treasury.transactions, core.treasury.transactions);
+  const ledger = loaded.treasury.transactions;
+  const injected = new Error("late treasury fixture failure");
+  loaded.kernel.invariants.register({
+    id: "zz-long-treasury-fixture",
+    cadence: { every: 1 },
+    check: () => {
+      loaded.treasury.credit(25, "must be rolled back");
+      throw injected;
+    },
+  });
+  assert.throws(
+    () => loaded.step(1),
+    (error) => error instanceof Error && error.cause === injected,
+  );
+  assert.equal(loaded.clock.tick, core.clock.tick);
+  assert.equal(
+    loaded.treasury.transactions,
+    ledger,
+    "rollback preserves public ledger identity",
+  );
+  assert.deepEqual(serializeCore(loaded), before);
 });

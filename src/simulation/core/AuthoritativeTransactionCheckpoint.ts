@@ -120,9 +120,10 @@ export function restoreAuthoritativeTransactionCheckpoint(
   checkpoint: AuthoritativeTransactionCheckpoint,
 ): void {
   core.random.setState(checkpoint.randomState);
-  core.treasury.restore(checkpoint.treasury.balance, [
-    ...checkpoint.treasury.transactions,
-  ]);
+  core.treasury.restore(
+    checkpoint.treasury.balance,
+    checkpoint.treasury.transactions,
+  );
   core.roads.restore(checkpoint.roads.cells, checkpoint.roads.revision);
   core.zoning.restore(checkpoint.zoning);
   core.cadastre.replaceSnapshot(checkpoint.cadastre);
