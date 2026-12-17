@@ -61,6 +61,9 @@ import {
 import type { BlockStyle, SpriteCommand } from "../passes/RenderOrder.ts";
 import { vehicleCommands } from "../VehicleRenderer.ts";
 import {
+  streetRoutes,
+  streetPose,
+  type StreetRoute,
   traveledVehicleProgress,
   vehicleMotionFrame,
   type VehicleMotionProfile,
@@ -627,6 +630,14 @@ export class GpuWorldRenderer {
     true,
   );
   private readonly roadLayer = new Graphics();
+  private readonly streetBands: { beforeY: number; layer: Container }[] = [];
+  private readonly frontStreetLayer = new Container();
+  private readonly streetSprites: Sprite[] = [];
+  private streetBlocks: readonly { route: StreetRoute; bounds: Bounds }[] = [];
+  private visibleRoutes: StreetRoute[] = [];
+  private streetTime = 0;
+  private lastStreetSample: number | undefined;
+  private lastStreetFrame = -1;
   private readonly shadowLayer = new Graphics();
   private readonly objectSprites = new GpuSpriteLayer(
     new Container(),
@@ -914,6 +925,11 @@ export class GpuWorldRenderer {
       this.roadSprites.cull(this.view, this.camera.zoom);
       this.objectSprites.cull(this.view, this.camera.zoom);
     }
+    const streetChanged = this.syncStreetLife(
+      size,
+      viewChanged || staticChanged,
+      core.clock.speed > 0 && !this.reduceMotion.matches,
+    );
     const hoistsChanged = this.syncHoists(
       core.clock.speed > 0 && !this.reduceMotion.matches,
     );
@@ -962,6 +978,7 @@ export class GpuWorldRenderer {
       terrainChanged ||
       staticChanged ||
       vehiclesChanged ||
+      streetChanged ||
       hoistsChanged ||
       serviceLightsChanged ||
       overlaysChanged ||
@@ -994,6 +1011,7 @@ export class GpuWorldRenderer {
       this.roadLayer,
       this.shadowLayer,
       this.objectSprites.container,
+      this.frontStreetLayer,
       this.vehicleSprites.container,
       this.vehicleLayer,
       this.serviceLightLayer,
@@ -1362,6 +1380,32 @@ export class GpuWorldRenderer {
       }
     }
 
+    if (
+      roadsChanged ||
+      this.buildingRevision !== core.buildings.legacyRevision
+    ) {
+      this.streetBlocks = streetRoutes(
+        core.roads.list(),
+        core.buildings.list(),
+      ).map((route) => {
+        const { x, y, dx, dy, distance } = route;
+        const a = this.camera.worldToLogical(x, y, size);
+        const b = this.camera.worldToLogical(
+          x + dx * distance,
+          y + dy * distance,
+          size,
+        );
+        return {
+          route,
+          bounds: {
+            left: Math.min(a.x, b.x) - 6,
+            right: Math.max(a.x, b.x) + 6,
+            top: Math.min(a.y, b.y) - 12,
+            bottom: Math.max(a.y, b.y) + 5,
+          },
+        };
+      });
+    }
     if (objectsChanged) {
       this.buildingRevision = core.buildings.legacyRevision;
       this.serviceRevision = core.services.revision;
@@ -1385,9 +1429,26 @@ export class GpuWorldRenderer {
       this.drawBuildingShadows(commands, size);
       for (const { graphic } of this.hoists) graphic.destroy();
       this.hoists.length = 0;
+      // Interleave actors with retained object rows so only nearer facades occlude them.
+      for (const band of this.streetBands) {
+        band.layer.removeChildren();
+        band.layer.destroy();
+      }
+      this.streetBands.length = 0;
       this.objectSprites.sync(
         commands,
-        (command) => this.logicalPoint(command, size),
+        (command) => {
+          const at = this.logicalPoint(command, size);
+          if (
+            this.streetBlocks.length &&
+            at.y > (this.streetBands.at(-1)?.beforeY ?? -Infinity)
+          ) {
+            const layer = new Container();
+            this.objectSprites.container.addChild(layer);
+            this.streetBands.push({ beforeY: at.y, layer });
+          }
+          return at;
+        },
         (command) => this.blockFallback(command, size),
         (sprite, entry, key) => {
           const height = craneHeight(entry);
@@ -1568,6 +1629,59 @@ export class GpuWorldRenderer {
       this.drawVehicleMarkers(size);
     }
     return changed;
+  }
+
+  private syncStreetLife(
+    size: RendererWorldSize,
+    refresh: boolean,
+    animate: boolean,
+  ): boolean {
+    if (refresh) {
+      this.visibleRoutes = [];
+      if (this.camera.zoom >= 0.7) {
+        for (const { route, bounds } of this.streetBlocks) {
+          if (intersects(bounds, this.view)) this.visibleRoutes.push(route);
+          if (this.visibleRoutes.length === 96) break;
+        }
+      }
+    }
+    const now =
+      animate && this.visibleRoutes.length ? performance.now() : undefined;
+    if (now !== undefined && this.lastStreetSample !== undefined)
+      this.streetTime += now - this.lastStreetSample;
+    this.lastStreetSample = now;
+    const frame = Math.floor(this.streetTime * 0.03);
+    if (!refresh && frame === this.lastStreetFrame) return false;
+    this.lastStreetFrame = frame;
+    let used = 0;
+    for (const route of this.visibleRoutes) {
+      const pose = streetPose(
+        route,
+        (frame * 1000) / 30,
+        this.camera.quarterTurns,
+      );
+      const art = this.atlases.texture(pose.assetId);
+      if (!art) continue;
+      let sprite = this.streetSprites[used++];
+      if (!sprite) {
+        sprite = new Sprite(art.texture);
+        sprite.scale.set(SOURCE_ART_SCALE);
+        sprite.anchor.set(art.anchor.x, art.anchor.y);
+        this.streetSprites.push(sprite);
+      }
+      sprite.texture = art.texture;
+      sprite.position.copyFrom(
+        this.camera.worldToLogical(pose.x, pose.y, size),
+      );
+      const parent =
+        this.streetBands.find((band) => sprite.y < band.beforeY)?.layer ??
+        this.frontStreetLayer;
+      if (sprite.parent !== parent) parent.addChild(sprite);
+      sprite.alpha = pose.alpha;
+      sprite.visible = true;
+    }
+    for (const sprite of this.streetSprites.slice(used)) sprite.visible = false;
+    return used > 0 || refresh;
   }
 
   private syncHoists(animate: boolean): boolean {

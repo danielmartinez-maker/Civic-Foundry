@@ -75,8 +75,8 @@ test("manifest validation reports duplicate IDs and invalid geometry", () => {
 
 test("expanded atlas contains at least ten visual families per original family and unique slots", () => {
   const { entries } = PASS_A_ASSET_MANIFEST;
-  assert.equal(entries.length, 1910);
-  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1550);
+  assert.equal(entries.length, 2150);
+  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1610);
   const slots = entries.map(
     ({ atlasId, sourceRect: { x, y } }) => `${atlasId}:${x}:${y}`,
   );
@@ -430,4 +430,23 @@ test("Blender transport projection keeps every runtime heading and all current s
       );
     }
   }
+});
+
+test("street animation covers ten distinct poses per mode and direction after the original fleet", () => {
+  const actors = PASS_A_ASSET_MANIFEST.entries.filter(
+    (e) => e.category === "street-actor",
+  );
+  assert.equal(actors.length, 240);
+  for (const outfit of [0, 1, 2])
+    for (const mode of ["walk", "cycle"])
+      for (let turn = 0; turn < 4; turn++) {
+        for (let frame = 0; frame < 10; frame++) {
+          const entry = actors.find(
+            (e) => e.assetId === `street_${mode}_${outfit}_${frame}_o${turn}`,
+          );
+          assert.ok(
+            entry && entry.orientation === turn && entry.sourceRect.y >= 640,
+          );
+        }
+      }
 });

@@ -99,8 +99,9 @@ test("Blender fleet slots use four correctly mapped directions and preserve the 
     "assert not validate_generated_svg('vehicles', svg)",
     "assert '<image' not in svg and svg == vehicles()",
     "root = E.fromstring(svg)",
-    "assert (root.attrib['width'], root.attrib['height']) == ('3840', '640')",
-    "slots = list(root)[1:]",
+    "assert (root.attrib['width'], root.attrib['height']) == ('3840', '960')",
+    "slots = list(root)[1:481]",
+    "assert len(slots) == 480",
     "transport = {0: 'sedan', 1: 'suv', 2: 'delivery_van', 3: 'box_truck', 4: 'freight_truck', 5: 'bus', 6: 'brt', 7: 'tram'}",
     "expected = {9: 'police', 10: 'ambulance', 11: 'garbage_truck'}",
     "for i, slot in enumerate(slots):",
@@ -240,4 +241,22 @@ test("terrain decal validation refuses out-of-bounds, unsafe and degenerate face
     "        raise AssertionError(f'projection accepted {reason}')",
   ].join("\n");
   execFileSync("python", ["-c", program], { encoding: "utf8" });
+});
+
+test("Blender walk and pedal cycles are distinct in all four headings", () => {
+  execFileSync("python", [
+    "-c",
+    [
+      "import sys, xml.etree.ElementTree as E",
+      "sys.path.insert(0, 'tools')",
+      "from isometric_art import vehicles",
+      "actors = list(E.fromstring(vehicles()))[481:]",
+      "assert len(actors) == 240, len(actors)",
+      "for mode in range(6):",
+      "    for heading in range(4):",
+      "        frames = [slot[0] for slot in actors[mode*40+heading:mode*40+40:4]]",
+      "        assert all(f.get('data-mode') == ('walk','cycle')[mode%2] for f in frames)",
+      "        assert len({E.tostring(f[0]) for f in frames}) == 10",
+    ].join("\n"),
+  ]);
 });
