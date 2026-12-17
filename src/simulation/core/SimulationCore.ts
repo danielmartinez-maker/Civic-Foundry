@@ -99,6 +99,59 @@ export class SimulationCore extends SimulationCoreBase {
     this.registerUrbanFabricSystems();
   }
 
+  /** New-game setup only. Save hydration always supplies its own world and roads. */
+  static createStarterCity(): SimulationCore {
+    const width = 120;
+    const height = 72;
+    const funds = 250_000;
+    const core = new SimulationCore({
+      width,
+      height,
+      seed: 42,
+      startingFunds: funds,
+      worldConfig: { preset: "coastal_lowland" },
+    });
+    const spineX = 56;
+    const mainStreetY = 36;
+    const line = (
+      x: number,
+      y: number,
+      length: number,
+      vertical = false,
+    ): CellCoord[] =>
+      Array.from({ length }, (_, i) =>
+        vertical ? { x, y: y + i } : { x: x + i, y },
+      );
+    const roads: ReadonlyArray<readonly [RoadType, readonly CellCoord[]]> = [
+      ["arterial", line(spineX, 0, height, true)],
+      ["collector", line(44, mainStreetY, 26)],
+      ["local", line(48, 31, 17)],
+      ["local", line(48, 41, 17)],
+      ["local", line(48, 31, 11, true)],
+      ["local", line(64, 31, 11, true)],
+    ];
+    for (const [type, path] of roads) {
+      const result = core.buildRoad(path, type);
+      if (!result.ok)
+        throw new Error(
+          `Starter ${type} road could not be placed: ${result.reason}`,
+        );
+    }
+    // Existing construction transactions are retained; the starter grant pays
+    // their actual terrain-adjusted cost, leaving the existing player budget.
+    core.treasury.credit(
+      funds - core.treasury.balance,
+      "Regional starter roads grant",
+    );
+    core.refreshTransportationGraph();
+    core.economyDomain.trade.rebuildGateways(
+      core.transportationGraph,
+      width,
+      height,
+    );
+    return core;
+  }
+
   /** Non-persisted diagnostics of the live Urban Fabric passes (see `UrbanFabricLiveSnapshot`). */
   get urbanFabricLive(): UrbanFabricLiveSnapshot {
     return this.urbanFabricLoop.snapshot();

@@ -1,7 +1,9 @@
 import type { SimulationCore } from '../../simulation/core/SimulationCore.ts';
 import type { AssetRegistry } from '../assets/AssetRegistry.ts';
 import type { AssetManifestEntry } from '../assets/AssetTypes.ts';
-import { roadConnectivityMask, rotateRoadMask } from '../assets/RoadAutotile.ts';
+import {
+  ROAD_EAST, ROAD_NORTH, ROAD_SOUTH, ROAD_WEST, roadConnectivityMask, rotateRoadMask,
+} from '../assets/RoadAutotile.ts';
 import { SpritePainter } from '../assets/SpritePainter.ts';
 import { artVariantKey, PASS_A_STYLE_COUNT } from '../assets/PassAAssetManifest.ts';
 import { selectCoordinateVariantEntry, visualHash32 } from '../assets/VariantSelector.ts';
@@ -50,7 +52,17 @@ export function roadCommands(core: SimulationCore, turn: QuarterTurn): SpriteCom
   const roadByCell = new Map(roads.map((road) => [`${road.x},${road.y}`, road] as const));
   const lookup = (x: number, y: number) => roadByCell.get(`${x},${y}`)?.type;
   return sortSpriteCommands(roads.map((road): SpriteCommand => {
-    const mask = rotateRoadMask(roadConnectivityMask(road.x, road.y, lookup), turn);
+      // The trade graph treats edge road nodes as outside gateways. Draw the
+      // outward socket without creating road cells or changing graph topology.
+      const outside =
+        (road.y === 0 ? ROAD_NORTH : 0) |
+        (road.x === size.width - 1 ? ROAD_EAST : 0) |
+        (road.y === size.height - 1 ? ROAD_SOUTH : 0) |
+        (road.x === 0 ? ROAD_WEST : 0);
+      const mask = rotateRoadMask(
+        roadConnectivityMask(road.x, road.y, lookup) | outside,
+        turn,
+      );
     const rotated = rotateWorldPoint(road.x, road.y, size, turn);
     return {
       key: `road:${road.x},${road.y}`,

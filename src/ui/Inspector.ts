@@ -1104,10 +1104,16 @@ export function inspectCell(
           metrics.length;
     const definition = ROAD_DEFINITIONS[road.type];
     const pavement = core.pavementMaintenanceAt(x, y);
+    const outside = core.economyDomain.trade.getGateway(`gateway:${x}:${y}`);
     return {
       kind: "road",
       title: `${road.type[0]?.toUpperCase() ?? ""}${road.type.slice(1)} road`,
       lines: [
+        ...(outside
+          ? [
+              `Outside road connection: regional freight gateway · Import capacity ${outside.importCapacity} · Export capacity ${outside.exportCapacity}`,
+            ]
+          : []),
         `Capacity: ${definition.weightedVehicleCapacityPerMinute} weighted vehicles/min`,
         `Free-flow speed: ${definition.freeFlowSpeedCellsPerSecond.toFixed(1)} cells/s`,
         `Traffic volume: ${avg((metric) => metric.weightedVehicles).toFixed(1)}`,
