@@ -6,7 +6,7 @@ import { mapZoningEnvelope } from "../src/rendering/ZoningEnvelopeLayer.ts";
 import { WorldRenderer } from "../src/rendering/WorldRenderer.ts";
 import { OverlayRenderPass } from "../src/rendering/passes/OverlayRenderPass.ts";
 import { IsometricCamera } from "../src/rendering/isometric/IsometricCamera.ts";
-import { inspectParcelAt } from "../src/ui/Inspector.ts";
+import { inspectParcelAt, inspectParcelJourney } from "../src/ui/Inspector.ts";
 import { ParcelInspector } from "../src/ui/ParcelInspector.ts";
 import { ToolController } from "../src/ui/ToolController.ts";
 import {
@@ -195,6 +195,52 @@ test("inspect tool resolves the canonical parcel beneath a legacy cell", () => {
 
   assert.equal(tools.parcelIdAt(core, 3, 3), parcel.id);
   assert.equal(tools.parcelIdAt(core, 0, 0), null);
+});
+
+test("TRN-07 parcel journey uses real frontage and stays read-only", () => {
+  const core = coreFixture();
+  assert.equal(
+    core.buildRoad(
+      [
+        { x: 4, y: 4 },
+        { x: 5, y: 4 },
+      ],
+      "local",
+    ).ok,
+    true,
+  );
+  assert.equal(core.paintZone([{ x: 5, y: 3 }], "residential").painted, 1);
+  core.step(1);
+  const tools = new ToolController();
+  const origin = tools.parcelIdAt(core, 3, 3);
+  const destination = tools.parcelIdAt(core, 5, 3);
+  assert.ok(origin && destination && origin !== destination);
+  const before = serializeCore(core);
+  const rows = inspectParcelJourney(core, origin, destination);
+  assert.match(rows.join(" "), /walking/i);
+  assert.match(rows.join(" "), /36/);
+  assert.deepEqual(serializeCore(core), before);
+  assert.match(
+    inspectParcelJourney(core, origin, "missing").join(" "),
+    /parcel/i,
+  );
+  assert.match(
+    inspectParcelJourney(core, origin, origin).join(" "),
+    /different/i,
+  );
+  const snapshot = core.cadastre.snapshot();
+  core.cadastre.replaceSnapshot({
+    ...snapshot,
+    parcels: snapshot.parcels.map((parcel) =>
+      parcel.id === destination
+        ? { ...parcel, frontageEdgeIds: [], accessEdgeIds: [] }
+        : parcel,
+    ),
+  });
+  assert.match(
+    inspectParcelJourney(core, origin, destination).join(" "),
+    /no road frontage/i,
+  );
 });
 
 test("inspector routes a clicked parcel to canonical parcel details", () => {

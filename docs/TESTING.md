@@ -2,6 +2,10 @@
 
 The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This document explains the testing architecture and the domain contracts those commands prove.
 
+## TRN-07: parcel journey estimates
+
+`tests/transit-routing.test.ts` covers street walking, multi-frontage selection, transit, closures and unchanged live mobility. `tests/urban-fabric-presentation.test.ts` checks real parcel frontage, missing frontage and unchanged serialized state. `tests/smoke/trn07_stop_journey_smoke.py` exercises the parcel form and save neutrality in Chromium at 1600×1000 and 1024×650. See [Parcel journey estimates](TRN07_PARCEL_JOURNEYS.md).
+
 ## KRN-01: issued ID counters
 
 `tests/save-v9-adversarial.test.ts` checks that utility, service facility, job and incident counters reject malformed or stale values during hydration and direct restore, preserve the original state on failure, accept valid gaps, and stop safely at ID exhaustion. It also checks that a failed job allocation does not consume an incident ID. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).

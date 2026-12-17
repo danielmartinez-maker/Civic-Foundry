@@ -17,21 +17,38 @@ export class JourneyPlanner {
   private cachedRevision = -1;
 
   plan(graph: MultimodalRoutingGraph, startNodeId: string, endNodeId: string, options: JourneyPlannerOptions): JourneyPlan | null {
+    return this.search(graph, startNodeId, endNodeId, options);
+  }
+
+  /** One search for the best route between any of the supplied endpoints. */
+  planAny(graph: MultimodalRoutingGraph, startNodeIds: readonly string[], endNodeIds: readonly string[], options: JourneyPlannerOptions): JourneyPlan | null {
+    return this.search(graph, startNodeIds, endNodeIds, options);
+  }
+
+  private search(graph: MultimodalRoutingGraph, origin: string | readonly string[], destination: string | readonly string[], options: JourneyPlannerOptions): JourneyPlan | null {
     this.diagnostics.requests++;
     if (this.cachedRevision !== graph.revision) { this.cache.clear(); this.cachedRevision = graph.revision; }
-    if (!graph.hasNode(startNodeId) || !graph.hasNode(endNodeId)) { this.diagnostics.cacheMisses++; return null; }
+    const single = typeof origin === 'string' && typeof destination === 'string';
+    const starts = typeof origin === 'string' ? null : [...new Set(origin)].filter(id => graph.hasNode(id)).sort();
+    const ends = typeof destination === 'string' ? null : [...new Set(destination)].filter(id => graph.hasNode(id)).sort();
+    if ((typeof origin === 'string' ? !graph.hasNode(origin) : !starts?.length) || (typeof destination === 'string' ? !graph.hasNode(destination) : !ends?.length)) { this.diagnostics.cacheMisses++; return null; }
     const transferPenalty = Math.max(0, options.transferPenaltyTicks ?? 20);
     const fareWeight = Math.max(0, options.fareWeightTicksPerCurrency ?? 4);
     const parking = Math.max(0, options.parkingImpedanceTicks ?? 0);
-    const cacheKey = `${graph.revision}|${options.costKey ?? ''}|${options.mode}|${transferPenalty}|${fareWeight}|${parking}|${startNodeId}|${endNodeId}`;
+    const cacheKey = single ? `${graph.revision}|${options.costKey ?? ''}|${options.mode}|${transferPenalty}|${fareWeight}|${parking}|${origin}|${destination}` : JSON.stringify([graph.revision, options.costKey ?? '', options.mode, transferPenalty, fareWeight, parking, starts, ends]);
     if (this.cache.has(cacheKey)) { this.diagnostics.cacheHits++; return this.cache.get(cacheKey) ?? null; }
     this.diagnostics.cacheMisses++;
 
-    const startKey = stateKey(startNodeId, 0);
-    const best = new Map<string, number>([[startKey, 0]]);
-    const states = new Map<string, State>([[startKey, { nodeId: startNodeId, boardings: 0 }]]);
+    const startKey = typeof origin === 'string' ? stateKey(origin, 0) : null;
+    const startKeys = starts ? new Set(starts.map(id => stateKey(id, 0))) : null;
+    const endSet = ends ? new Set(ends) : null;
+    const best = new Map<string, number>();
+    const states = new Map<string, State>();
     const previous = new Map<string, Prior>();
-    const open: QueueEntry[] = [{ nodeId: startNodeId, boardings: 0, cost: 0 }];
+    const open: QueueEntry[] = [];
+    const seed = (id: string): void => { const key = stateKey(id, 0); best.set(key, 0); states.set(key, { nodeId: id, boardings: 0 }); open.push({ nodeId: id, boardings: 0, cost: 0 }); };
+    if (typeof origin === 'string') seed(origin);
+    else for (const id of starts ?? []) seed(id);
     let finalKey: string | null = null;
     let finalCost = Number.POSITIVE_INFINITY;
 
@@ -42,7 +59,7 @@ export class JourneyPlanner {
       const currentKey = stateKey(current.nodeId, current.boardings);
       const known = best.get(currentKey);
       if (known === undefined || current.cost > known + 1e-9) continue;
-      if (current.nodeId === endNodeId) {
+      if (endSet ? endSet.has(current.nodeId) : current.nodeId === destination) {
         const cost = current.cost + (options.mode === 'car' ? parking : 0);
         if (cost < finalCost - 1e-9 || (Math.abs(cost - finalCost) <= 1e-9 && currentKey.localeCompare(finalKey ?? '\uffff') < 0)) { finalCost = cost; finalKey = currentKey; }
         continue;
@@ -74,7 +91,7 @@ export class JourneyPlanner {
     const finalState = states.get(cursor);
     if (!finalState) return null;
     reversedNodes.push(finalState.nodeId);
-    while (cursor !== startKey) {
+    while (startKeys ? !startKeys.has(cursor) : cursor !== startKey) {
       const prior = previous.get(cursor);
       if (!prior) { this.cache.set(cacheKey, null); return null; }
       reversedEdges.push(prior.edge); cursor = prior.stateKey;

@@ -13,6 +13,7 @@ import {
   applyCurbRegulationDraft,
   applySignalTimingDraft,
   inspectCell,
+  inspectParcelJourney,
   inspectStopJourney,
   inspectTransitLine,
   inspectTransitVehicle,
@@ -675,11 +676,55 @@ export class GameApp {
     }
     const inspection = inspectCell(this.core, this.selected.x, this.selected.y);
     this.renderInspection(inspection);
+    const parcelId = this.tools.parcelIdAt(this.core, this.selected.x, this.selected.y);
+    if (parcelId) this.bindParcelJourney(parcelId);
     if (inspection.transitStopId) this.bindStopJourney(inspection.transitStopId);
     if (inspection.renewals?.length) this.bindFacilityRenewals(inspection.renewals);
     this.bindRoadMaintenance();
     this.bindSignalTimingEditor();
     this.bindCurbRegulationEditor();
+  }
+
+  private bindParcelJourney(originId: string): void {
+    const form = document.createElement("form");
+    form.setAttribute("aria-label", "Parcel journey estimate");
+    const title = document.createElement("h4");
+    title.textContent = "Estimate a parcel journey";
+    const inputs = (["x", "y"] as const).map(axis => {
+      const label = document.createElement("label");
+      label.className = "field-row";
+      const input = document.createElement("input");
+      input.type = "number";
+      input.required = true;
+      input.min = "0";
+      input.step = "1";
+      input.max = String((axis === "x" ? this.core.terrain.width : this.core.terrain.height) - 1);
+      input.dataset.testid = `parcel-journey-${axis}`;
+      label.append(`Destination ${axis.toUpperCase()}`, input);
+      return { label, input };
+    });
+    const button = document.createElement("button");
+    button.type = "submit";
+    button.className = "action-btn";
+    button.textContent = "Estimate journey";
+    const result = document.createElement("div");
+    result.setAttribute("role", "status");
+    result.setAttribute("aria-atomic", "true");
+    result.dataset.testid = "parcel-journey-result";
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const x = Number(inputs[0]?.input.value);
+      const y = Number(inputs[1]?.input.value);
+      const destination = this.tools.parcelIdAt(this.core, x, y);
+      const rows = destination ? inspectParcelJourney(this.core, originId, destination) : ["No parcel at the destination cell."];
+      result.replaceChildren(...rows.map(line => {
+        const paragraph = document.createElement("p");
+        paragraph.textContent = line;
+        return paragraph;
+      }));
+    });
+    form.append(title, ...inputs.map(item => item.label), button, result);
+    this.inspector.append(form);
   }
 
   private bindStopJourney(originId: string): void {
