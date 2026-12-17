@@ -7,7 +7,7 @@ import { resolveDepressions } from '../hydrology/DepressionResolver.ts';
 import { HydrologyModel } from '../hydrology/HydrologyModel.ts';
 import { calculateLandPreparationMultiplier, SOIL_PROPERTIES } from '../terrain/SoilModel.ts';
 import { TerrainField } from '../terrain/TerrainField.ts';
-import { generatePhysicalTerrain } from '../terrain/TerrainGenerator.ts';
+import { generatePhysicalTerrainSamples } from '../terrain/TerrainGenerator.ts';
 import type { TerrainPhysicalSample } from '../terrain/TerrainTypes.ts';
 import type { ScenarioWorldDefinition } from './ScenarioWorldDefinition.ts';
 import { resolveWorldGenerationConfig, type WorldGenerationConfig } from './WorldGenerationConfig.ts';
@@ -39,13 +39,13 @@ export function generateWorldComponents(seed:number, config:WorldGenerationConfi
   const root=rootFor(effective,scenario);
   validateRoot(root,effective);
 
-  const generated=generatePhysicalTerrain(effective,{
+  // Preserve the input permissions; TerrainField evaluates slope/water only after all overrides.
+  const samples:MutableTerrainSample[]=generatePhysicalTerrainSamples(effective,{
     topography:registry.stream('world.topography'),
     soils:registry.stream('world.soils'),
     groundwater:registry.stream('world.groundwater'),
     vegetation:registry.stream('world.vegetation'),
   });
-  const samples:MutableTerrainSample[]=generated.snapshotAuthoritative().samples.map((sample)=>({...sample}));
   const point=(x:number,y:number)=>({x:x+0.5,y:y+0.5});
 
   for (const override of scenario?.elevationOverrides ?? []) {

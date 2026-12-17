@@ -15,15 +15,27 @@ import {
   LEGACY_CELL_SIZE_METERS,
   type WorldPoint,
 } from "../../world/cadastre/Geometry.ts";
-import type { EconomyOverlayMode } from "../EconomyOverlayLayer.ts";
-import type { ServiceOverlayMode } from "../ServiceOverlayLayer.ts";
-import type { TrafficOverlayMode } from "../TrafficOverlayLayer.ts";
+import {
+  mapEconomyOverlay,
+  type EconomyOverlayMode,
+} from "../EconomyOverlayLayer.ts";
+import {
+  mapServiceOverlay,
+  type ServiceOverlayMode,
+} from "../ServiceOverlayLayer.ts";
+import {
+  mapTrafficOverlay,
+  type TrafficOverlayMode,
+} from "../TrafficOverlayLayer.ts";
 import {
   mapTransitOverlay,
   stopAccessColor,
   type TransitOverlayMode,
 } from "../TransitOverlayLayer.ts";
-import type { UrbanFabricOverlayMode } from "../CadastralOverlayLayer.ts";
+import {
+  parcelMetersToCellPoint,
+  type UrbanFabricOverlayMode,
+} from "../CadastralOverlayLayer.ts";
 import { PASS_A_ASSET_MANIFEST } from "../assets/PassAAssetManifest.ts";
 import {
   craneHeight,
@@ -253,13 +265,9 @@ const BLOCK_PALETTES: Readonly<Record<BlockStyle, BlockPalette>> =
     }),
   });
 
-const OVERLAY_COLORS = Object.freeze({
-  traffic: "#ef6f6c",
-  service: "#5bc0be",
-  transit: "#8f7ee7",
-  economy: "#f3bd59",
-  urbanFabric: "#df78c8",
-});
+function overlayRatio(value: number, maximum = 1): number {
+  return Math.max(0, Math.min(1, Number.isFinite(value) ? value / maximum : 0));
+}
 
 type GpuSpriteTexture = Readonly<{
   entry: AssetManifestEntry;
@@ -689,7 +697,7 @@ export class GpuWorldRenderer {
   );
   private readonly vehicleLayer = new Graphics();
   private readonly serviceLightLayer = new Graphics();
-  private readonly overlayTint = new Graphics();
+  private readonly analyticsLayer = new Graphics();
   private readonly stopAccessLayer = new Graphics();
   private readonly parcelOutline = new Graphics();
   private readonly selectionLayer = new Graphics();
@@ -748,7 +756,7 @@ export class GpuWorldRenderer {
   }[] = [];
   private serviceLightFrame = -2;
   private serviceLightsVisible = false;
-  private overlayColor: string | null = null;
+  private analyticsKey: readonly unknown[] = [];
   private stopAccessKey: Readonly<{
     core: SimulationCore;
     roadRevision: number;
@@ -853,6 +861,11 @@ export class GpuWorldRenderer {
       point.y / LEGACY_CELL_SIZE_METERS,
       core,
     );
+  }
+
+  parcelMetersToCanvas(point: WorldPoint, core: SimulationCore): GpuPoint {
+    const cell = parcelMetersToCellPoint(point);
+    return this.worldToCanvas(cell.x, cell.y, core);
   }
 
   canvasToCell(
@@ -984,7 +997,6 @@ export class GpuWorldRenderer {
     const overlaysChanged = this.syncOverlay(
       core,
       size,
-      terrainChanged,
       viewChanged || coreChanged || terrainChanged,
       overlayMode,
       serviceOverlayMode,
@@ -1053,7 +1065,7 @@ export class GpuWorldRenderer {
       this.vehicleLayer,
       this.serviceLightLayer,
       this.journeyLayer,
-      this.overlayTint,
+      this.analyticsLayer,
       this.stopAccessLayer,
     );
     this.application.stage.addChild(
@@ -1957,7 +1969,6 @@ export class GpuWorldRenderer {
   private syncOverlay(
     core: SimulationCore,
     size: RendererWorldSize,
-    boundsChanged: boolean,
     viewChanged: boolean,
     traffic: TrafficOverlayMode,
     service: ServiceOverlayMode,
@@ -1966,37 +1977,14 @@ export class GpuWorldRenderer {
     urbanFabric: UrbanFabricOverlayMode,
     selectedParcelId: string | null,
   ): boolean {
-    const activeColor =
-      traffic !== "none"
-        ? OVERLAY_COLORS.traffic
-        : service !== "none"
-          ? OVERLAY_COLORS.service
-          : transit !== "none" && transit !== "access"
-            ? OVERLAY_COLORS.transit
-            : economy !== "none"
-              ? OVERLAY_COLORS.economy
-              : urbanFabric !== "none"
-                ? OVERLAY_COLORS.urbanFabric
-                : null;
-    const tintChanged =
-      activeColor !== this.overlayColor ||
-      (activeColor !== null && boundsChanged);
-    if (tintChanged) {
-      this.overlayColor = activeColor;
-      this.overlayTint.clear();
-      if (activeColor) {
-        // The existing wash covers every tile uniformly. The union of their
-        // diamonds is exactly this quadrilateral, at any camera rotation.
-        const points = this.logicalRect(
-          -0.5,
-          -0.5,
-          size.width - 0.5,
-          size.height - 0.5,
-          size,
-        );
-        this.fillPolygon(this.overlayTint, points, activeColor, 0.055);
-      }
-    }
+    const analyticsChanged = this.syncAnalytics(
+      core,
+      size,
+      traffic,
+      service,
+      transit,
+      economy,
+    );
     const parcel =
       urbanFabric !== "none" && selectedParcelId
         ? core.cadastre.getParcel(selectedParcelId)
@@ -2009,13 +1997,325 @@ export class GpuWorldRenderer {
       if (parcel && selectedParcelId) {
         const points = core.cadastre
           .parcelPolygon(selectedParcelId)
-          .map((point) => this.worldMetersToCanvas(point, core));
+          .map((point) => this.parcelMetersToCanvas(point, core));
         if (points.length >= 3)
           this.strokePolygon(this.parcelOutline, points, "#ffe7f7", 3, 0.95);
       }
     }
     const accessChanged = this.syncStopAccess(core, size, transit === "access");
-    return tintChanged || outlineChanged || accessChanged;
+    return analyticsChanged || outlineChanged || accessChanged;
+  }
+
+  private syncAnalytics(
+    core: SimulationCore,
+    size: RendererWorldSize,
+    traffic: TrafficOverlayMode,
+    service: ServiceOverlayMode,
+    transit: TransitOverlayMode,
+    economy: EconomyOverlayMode,
+  ): boolean {
+    const transitActive =
+      transit !== "none" &&
+      transit !== "access" &&
+      transit !== "mode-share" &&
+      transit !== "accessibility";
+    const active =
+      traffic !== "none" ||
+      service !== "none" ||
+      transitActive ||
+      economy !== "none";
+    if (!active) {
+      if (this.analyticsKey.length === 0) return false;
+      this.analyticsKey = [];
+      this.analyticsLayer.clear();
+      return true;
+    }
+
+    // The graphics live in logical space; pan/zoom only changes the existing
+    // world container. Refresh for simulation data, topology or a new turn.
+    const key = [
+      core,
+      this.camera.quarterTurns,
+      traffic,
+      service,
+      transit,
+      economy,
+      core.transportationGraph.revision,
+      core.transit.revision,
+      core.buildings.legacyRevision,
+      core.services.revision,
+      core.clock.tick,
+      core.traffic.edgeMetrics,
+      core.neighborhoodSnapshot,
+    ];
+    if (
+      this.analyticsKey.length === key.length &&
+      this.analyticsKey.every((value, index) => value === key[index])
+    )
+      return false;
+    this.analyticsKey = key;
+    this.analyticsLayer.clear();
+    if (transitActive) this.drawAnalyticTransit(core, size, transit);
+    if (service !== "none") {
+      for (const item of mapServiceOverlay(core, service).cells) {
+        const color = `hsl(${Math.round(120 * item.value)},82%,52%)`;
+        this.fillPolygon(
+          this.analyticsLayer,
+          this.logicalDiamond(item.x, item.y, size),
+          color,
+          0.62,
+        );
+      }
+    }
+    if (traffic !== "none") this.drawAnalyticTraffic(core, size, traffic);
+    if (economy !== "none") this.drawAnalyticEconomy(core, size, economy);
+    return true;
+  }
+
+  private drawAnalyticTraffic(
+    core: SimulationCore,
+    size: RendererWorldSize,
+    mode: Exclude<TrafficOverlayMode, "none">,
+  ): void {
+    const graph = core.transportationGraph;
+    const snapshot = mapTrafficOverlay(
+      graph,
+      core.traffic.edgeMetrics,
+      core.trafficSnapshot,
+      mode,
+    );
+    let maxSpeed = 1;
+    let maxVolume = 1;
+    for (const edge of graph.edges)
+      maxSpeed = Math.max(maxSpeed, edge.freeFlowSpeedCellsPerSecond);
+    for (const item of snapshot.edges)
+      maxVolume = Math.max(maxVolume, item.value);
+    for (const item of snapshot.edges) {
+      if (mode === "bottlenecks" && item.value <= 0) continue;
+      const from = graph.getNode(item.from);
+      const to = graph.getNode(item.to);
+      if (!from || !to) continue;
+      const normalized = overlayRatio(
+        item.value,
+        mode === "speed" ? maxSpeed : mode === "volume" ? maxVolume : 1,
+      );
+      const hue =
+        mode === "speed"
+          ? 28 + 170 * normalized
+          : mode === "volume"
+            ? 36 + 250 * normalized
+            : 120 - 120 * normalized;
+      const color =
+        mode === "bottlenecks" ? "#ff5b5b" : `hsl(${Math.round(hue)},85%,57%)`;
+      // Directed edges use opposite sides of the road instead of drawing one
+      // opaque direction over the other.
+      this.analyticSegment(
+        size,
+        from,
+        to,
+        color,
+        mode === "bottlenecks" ? 4 : 2.7,
+        0.9,
+        2.4,
+      );
+    }
+  }
+
+  private drawAnalyticTransit(
+    core: SimulationCore,
+    size: RendererWorldSize,
+    mode: TransitOverlayMode,
+  ): void {
+    const snapshot = mapTransitOverlay(core, mode);
+    const routeMax = snapshot.routes.reduce(
+      (max, route) => Math.max(max, route.value),
+      1,
+    );
+    const stopMax = snapshot.stops.reduce(
+      (max, stop) => Math.max(max, stop.value),
+      1,
+    );
+    if (mode !== "wait") {
+      for (const route of snapshot.routes) {
+        const line = core.transit.getLine(route.lineId);
+        if (!line) continue;
+        const ratio = overlayRatio(
+          route.value,
+          mode === "ridership" ? routeMax : 1,
+        );
+        const color =
+          mode === "crowding"
+            ? `hsl(${Math.round(120 * (1 - ratio))},85%,57%)`
+            : mode === "reliability"
+              ? `hsl(${Math.round(120 * ratio)},85%,57%)`
+              : route.mode === "tram"
+                ? "#ffb65f"
+                : route.mode === "metro"
+                  ? "#bb8cff"
+                  : route.mode === "brt"
+                    ? "#59d8c4"
+                    : "#68a8ff";
+        const width =
+          mode === "routes"
+            ? line.enabled
+              ? 5
+              : 2
+            : mode === "ridership"
+              ? 2 + 5 * ratio
+              : 4;
+        const dash =
+          route.mode === "tram"
+            ? ([3, 4] as const)
+            : route.mode === "metro"
+              ? ([12, 4] as const)
+              : route.mode === "brt"
+                ? ([9, 4] as const)
+                : undefined;
+        // As in the Canvas pass, connect consecutive published stops. This is
+        // a schematic route line, not a claim about the path between stops.
+        for (let index = 1; index < route.stopIds.length; index++) {
+          const from = core.transit.getStop(route.stopIds[index - 1]!);
+          const to = core.transit.getStop(route.stopIds[index]!);
+          if (from && to)
+            this.analyticSegment(
+              size,
+              from,
+              to,
+              color,
+              width,
+              line.enabled ? 0.95 : 0.4,
+              0,
+              dash,
+            );
+        }
+      }
+    }
+    for (const stop of snapshot.stops) {
+      const p = this.camera.worldToLogical(stop.x, stop.y, size);
+      const ratio = overlayRatio(stop.value, stopMax);
+      const radius = mode === "wait" ? 3.5 + 6 * ratio : 4;
+      const metro = core.transit.getStop(stop.stopId)?.type === "metro_station";
+      const marker = metro
+        ? this.analyticsLayer.rect(
+            p.x - radius,
+            p.y - radius,
+            radius * 2,
+            radius * 2,
+          )
+        : this.analyticsLayer.circle(p.x, p.y, radius);
+      marker
+        .fill({
+          color:
+            mode === "wait"
+              ? `hsl(${Math.round(120 * (1 - ratio))},85%,58%)`
+              : metro
+                ? "#c8a6ff"
+                : "#dcebf2",
+        })
+        .stroke({ color: "#12191d", width: 1.5 });
+    }
+  }
+
+  private drawAnalyticEconomy(
+    core: SimulationCore,
+    size: RendererWorldSize,
+    mode: Exclude<EconomyOverlayMode, "none">,
+  ): void {
+    const snapshot = mapEconomyOverlay(core, mode);
+    for (const item of snapshot.cells) {
+      this.fillPolygon(
+        this.analyticsLayer,
+        this.logicalDiamond(item.x, item.y, size),
+        "#eeb149",
+        0.18 + overlayRatio(item.value) * 0.5,
+      );
+    }
+    const graph = core.transportationGraph;
+    const routeMax = snapshot.routes.reduce(
+      (max, route) => Math.max(max, route.value),
+      1,
+    );
+    for (const route of snapshot.routes) {
+      const ratio = overlayRatio(route.value, routeMax);
+      for (const id of route.edgeIds) {
+        const edge = graph.getEdge(id);
+        if (!edge) continue;
+        const from = graph.getNode(edge.from);
+        const to = graph.getNode(edge.to);
+        if (from && to)
+          this.analyticSegment(
+            size,
+            from,
+            to,
+            mode === "logistics-delay"
+              ? `hsl(${Math.round(120 * (1 - ratio))},85%,57%)`
+              : "#d9a64a",
+            mode === "freight-volume" ? 2 + ratio * 5 : 3,
+            0.86,
+            0,
+            mode === "freight-routes" ? [7, 4] : undefined,
+          );
+      }
+    }
+    const gatewayMax = snapshot.gateways.reduce(
+      (max, gateway) => Math.max(max, gateway.value),
+      1,
+    );
+    for (const gateway of snapshot.gateways) {
+      const p = this.camera.worldToLogical(gateway.x, gateway.y, size);
+      const r =
+        mode === "trade-flow"
+          ? 4 + overlayRatio(gateway.value, gatewayMax) * 8
+          : 7;
+      this.fillPolygon(
+        this.analyticsLayer,
+        [
+          { x: p.x, y: p.y - r },
+          { x: p.x + r, y: p.y },
+          { x: p.x, y: p.y + r },
+          { x: p.x - r, y: p.y },
+        ],
+        "#f1c36e",
+        0.96,
+        "#151b1f",
+        0.85,
+        1.5,
+      );
+    }
+  }
+
+  private analyticSegment(
+    size: RendererWorldSize,
+    from: CellCoord,
+    to: CellCoord,
+    color: string,
+    width: number,
+    alpha: number,
+    side = 0,
+    dash?: readonly [number, number],
+  ): void {
+    const a = this.camera.worldToLogical(from.x, from.y, size);
+    const b = this.camera.worldToLogical(to.x, to.y, size);
+    const dx = b.x - a.x,
+      dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) return;
+    const x = a.x - (dy / length) * side,
+      y = a.y + (dx / length) * side;
+    const g = this.analyticsLayer;
+    if (dash) {
+      for (let start = 0; start < length; start += dash[0] + dash[1]) {
+        const low = start / length;
+        const high = Math.min(length, start + dash[0]) / length;
+        g.moveTo(x + dx * low, y + dy * low).lineTo(
+          x + dx * high,
+          y + dy * high,
+        );
+      }
+    } else {
+      g.moveTo(x, y).lineTo(x + dx, y + dy);
+    }
+    g.stroke({ color, width, alpha });
   }
 
   private syncStopAccess(

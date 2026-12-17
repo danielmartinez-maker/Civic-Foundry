@@ -1,6 +1,6 @@
 import type { SimulationCore } from '../../simulation/core/SimulationCore.ts';
-import { LEGACY_CELL_SIZE_METERS, type PolygonRing, type WorldPoint } from '../../world/cadastre/Geometry.ts';
-import { mapCadastralOverlay, type UrbanFabricOverlayMode } from '../CadastralOverlayLayer.ts';
+import type { PolygonRing, WorldPoint } from '../../world/cadastre/Geometry.ts';
+import { mapCadastralOverlay, parcelMetersToCellPoint, type UrbanFabricOverlayMode } from '../CadastralOverlayLayer.ts';
 import { mapEconomyOverlay, type EconomyOverlayMode } from '../EconomyOverlayLayer.ts';
 import { mapServiceOverlay, type ServiceOverlayMode } from '../ServiceOverlayLayer.ts';
 import { mapTrafficOverlay, type TrafficOverlayMode } from '../TrafficOverlayLayer.ts';
@@ -134,12 +134,16 @@ export class OverlayRenderPass {
     ctx.restore();
   }
 
-  private projectMeters(camera: IsometricCamera, core: SimulationCore, point: WorldPoint): Readonly<{ x: number; y: number }> {
-    return camera.worldToCanvas(
-      point.x / LEGACY_CELL_SIZE_METERS,
-      point.y / LEGACY_CELL_SIZE_METERS,
-      { width: core.terrain.width, height: core.terrain.height },
-    );
+  private projectMeters(
+    camera: IsometricCamera,
+    core: SimulationCore,
+    point: WorldPoint,
+  ): Readonly<{ x: number; y: number }> {
+    const cell = parcelMetersToCellPoint(point);
+    return camera.worldToCanvas(cell.x, cell.y, {
+      width: core.terrain.width,
+      height: core.terrain.height,
+    });
   }
 
   private drawTransit(ctx: CanvasRenderingContext2D, core: SimulationCore, camera: IsometricCamera, mode: TransitOverlayMode): void {

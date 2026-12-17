@@ -150,6 +150,19 @@ export function generatePhysicalTerrain(
   config: WorldGenerationConfig,
   streams: TerrainGenerationStreams,
 ): TerrainField {
+  return TerrainField.fromSamples(
+    config.width,
+    config.height,
+    config.metersPerCell,
+    generatePhysicalTerrainSamples(config, streams),
+  );
+}
+
+/** Unconditioned terrain inputs; buildable is the input permission, not the derived slope limit. */
+export function generatePhysicalTerrainSamples(
+  config: WorldGenerationConfig,
+  streams: TerrainGenerationStreams,
+): TerrainPhysicalSample[] {
   const octaves = makeOctaves(streams.topography);
   const riverPhase = streams.topography.next() * Math.PI * 2;
   const elevation: number[] = [];
@@ -259,10 +272,5 @@ export function generatePhysicalTerrain(
       });
     }
   }
-  return TerrainField.fromSamples(
-    config.width,
-    config.height,
-    config.metersPerCell,
-    samples,
-  );
+  return samples;
 }

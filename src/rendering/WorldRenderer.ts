@@ -7,7 +7,10 @@ import type { TrafficOverlayMode } from "./TrafficOverlayLayer.ts";
 import type { ServiceOverlayMode } from "./ServiceOverlayLayer.ts";
 import type { TransitOverlayMode } from "./TransitOverlayLayer.ts";
 import type { EconomyOverlayMode } from "./EconomyOverlayLayer.ts";
-import type { UrbanFabricOverlayMode } from "./CadastralOverlayLayer.ts";
+import {
+  parcelMetersToCellPoint,
+  type UrbanFabricOverlayMode,
+} from "./CadastralOverlayLayer.ts";
 import { VehicleRenderer } from "./VehicleRenderer.ts";
 import { ServiceVehicleRenderer } from "./ServiceVehicleRenderer.ts";
 import { TransitVehicleRenderer } from "./TransitVehicleRenderer.ts";
@@ -121,6 +124,11 @@ export class WorldRenderer {
       point.y / LEGACY_CELL_SIZE_METERS,
       core,
     );
+  }
+
+  parcelMetersToCanvas(point: WorldPoint, core: SimulationCore): CanvasPoint {
+    const cell = parcelMetersToCellPoint(point);
+    return this.worldToCanvas(cell.x, cell.y, core);
   }
 
   canvasToCell(
