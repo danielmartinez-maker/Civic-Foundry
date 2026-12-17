@@ -61,6 +61,7 @@ import {
 import type { BlockStyle, SpriteCommand } from "../passes/RenderOrder.ts";
 import { vehicleCommands } from "../VehicleRenderer.ts";
 import {
+  journeyPose,
   streetRoutes,
   streetPose,
   type StreetRoute,
@@ -630,6 +631,24 @@ export class GpuWorldRenderer {
     true,
   );
   private readonly roadLayer = new Graphics();
+  private readonly journeyLayer = new Graphics();
+  private journeyTick = -1;
+  private journeySource: ReturnType<
+    SimulationCore["mobility"]["streetJourneys"]
+  > | null = null;
+  private journeys: NonNullable<ReturnType<typeof journeyPose>>[] = [];
+  private tracked: string | null = null;
+  private trackingDirty = false;
+
+  streetJourneys(): readonly NonNullable<ReturnType<typeof journeyPose>>[] {
+    return this.journeys;
+  }
+
+  trackJourney(key: string | null): void {
+    this.tracked = key;
+    this.trackingDirty = true;
+  }
+
   private readonly streetBands: { beforeY: number; layer: Container }[] = [];
   private readonly frontStreetLayer = new Container();
   private readonly streetSprites: Sprite[] = [];
@@ -925,7 +944,9 @@ export class GpuWorldRenderer {
       this.roadSprites.cull(this.view, this.camera.zoom);
       this.objectSprites.cull(this.view, this.camera.zoom);
     }
+    if (coreChanged) this.trackJourney(null);
     const streetChanged = this.syncStreetLife(
+      core,
       size,
       viewChanged || staticChanged,
       core.clock.speed > 0 && !this.reduceMotion.matches,
@@ -1015,6 +1036,7 @@ export class GpuWorldRenderer {
       this.vehicleSprites.container,
       this.vehicleLayer,
       this.serviceLightLayer,
+      this.journeyLayer,
       this.overlayTint,
       this.stopAccessLayer,
     );
@@ -1632,6 +1654,7 @@ export class GpuWorldRenderer {
   }
 
   private syncStreetLife(
+    core: SimulationCore,
     size: RendererWorldSize,
     refresh: boolean,
     animate: boolean,
@@ -1645,21 +1668,79 @@ export class GpuWorldRenderer {
         }
       }
     }
+    const source = core.mobility.streetJourneys();
+    const updateJourneys =
+      refresh ||
+      this.trackingDirty ||
+      this.journeySource !== source ||
+      (this.journeys.length > 0 && this.journeyTick !== core.clock.tick);
+    if (updateJourneys) {
+      this.trackingDirty = false;
+      this.journeySource = source;
+      this.journeyTick = core.clock.tick;
+      this.journeys = [];
+      this.journeyLayer.clear();
+      const network = core.transportation3R;
+      for (const trace of source) {
+        const pose = journeyPose(
+          trace,
+          core.clock.tick,
+          this.camera.quarterTurns,
+          (x, y) => core.roads.has(x, y),
+          (x, y) => {
+            const id = `n:${x},${y}`;
+            const control = network.junctionControlAt(id);
+            return control === "signal"
+              ? network.junctionSignalTimingAt(id)
+              : control;
+          },
+        );
+        if (!pose) continue;
+        this.journeys.push(pose);
+        if (this.tracked !== `${trace.id}/${trace.mode}`) continue;
+        trace.path.forEach(({ x, y }, i) => {
+          const point = this.camera.worldToLogical(x, y, size);
+          if (i === 0) this.journeyLayer.moveTo(point.x, point.y);
+          else this.journeyLayer.lineTo(point.x, point.y);
+        });
+        const marker = this.camera.worldToLogical(pose.x, pose.y, size);
+        this.journeyLayer
+          .stroke({ width: 2, color: 0x23e5ef, alpha: 0.85 })
+          .circle(marker.x, marker.y - 4, 8)
+          .stroke({ width: 1.6, color: 0xffe16c });
+      }
+    }
     const now =
       animate && this.visibleRoutes.length ? performance.now() : undefined;
     if (now !== undefined && this.lastStreetSample !== undefined)
       this.streetTime += now - this.lastStreetSample;
     this.lastStreetSample = now;
     const frame = Math.floor(this.streetTime * 0.03);
-    if (!refresh && frame === this.lastStreetFrame) return false;
+    if (!updateJourneys && frame === this.lastStreetFrame) return false;
     this.lastStreetFrame = frame;
     let used = 0;
+    const poses: ReturnType<typeof streetPose>[] = [];
+    if (!this.reduceMotion.matches && this.camera.zoom >= 0.7) {
+      for (const pose of this.journeys) {
+        const { x, y } = this.camera.worldToLogical(pose.x, pose.y, size);
+        if (
+          x < this.view.left - 6 ||
+          x > this.view.right + 6 ||
+          y < this.view.top - 5 ||
+          y > this.view.bottom + 12
+        )
+          continue;
+        poses.push(pose);
+        if (poses.length === 96) break;
+      }
+    }
     for (const route of this.visibleRoutes) {
-      const pose = streetPose(
-        route,
-        (frame * 1000) / 30,
-        this.camera.quarterTurns,
+      if (poses.length === 96) break;
+      poses.push(
+        streetPose(route, (frame * 1000) / 30, this.camera.quarterTurns),
       );
+    }
+    for (const pose of poses) {
       const art = this.atlases.texture(pose.assetId);
       if (!art) continue;
       let sprite = this.streetSprites[used++];
@@ -1681,7 +1762,7 @@ export class GpuWorldRenderer {
       sprite.visible = true;
     }
     for (const sprite of this.streetSprites.slice(used)) sprite.visible = false;
-    return used > 0 || refresh;
+    return used > 0 || updateJourneys;
   }
 
   private syncHoists(animate: boolean): boolean {
