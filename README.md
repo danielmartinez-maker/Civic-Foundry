@@ -90,6 +90,12 @@ The preserved playable layer currently includes treasury/taxation, roads and pat
 
 These systems must remain playable until their replacements pass parity, determinism, persistence, performance, and player-facing acceptance gates. Repository cleanup must not remove a compatibility seam merely because a future replacement exists.
 
+### Zoning a block
+
+Choose Residential (1), Commercial (2) or Industrial (3). Click a tile or drag a rectangle in either direction. The highlighted tiles are candidates for change. Release to apply or press Escape to cancel. Roads, water, occupied lots and tiles already assigned to that use are skipped. A protected parcel can still reject the entire transaction.
+
+For keyboard zoning, select a starting tile with Inspect or use the map center. Choose a zone with its number key, hold Shift and press the arrow keys to extend the selection, then press Enter. The preview follows camera rotation. The city rechecks availability at commit and reports how many cells changed.
+
 ## Toolchain
 
 The repository baseline uses:

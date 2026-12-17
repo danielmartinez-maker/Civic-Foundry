@@ -942,3 +942,61 @@ test('Personhood P1 inspector on a pre-sync core shows no residents instead of t
   assert.deepEqual(core.personReadModel().persons, [], 'pre-sync read model is empty, not an apportionment error');
   assert.deepEqual(serializeCore(core), before, 'inspection mutates nothing');
 });
+
+test('rectangle zoning previews only changes, skips obstacles and applies in either direction', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(12, 10), startingFunds: 100_000, seed: 9 });
+  const tools = new ToolController();
+  const a = { x: 2, y: 4 },
+    b = { x: 4, y: 6 };
+  assert.equal(
+    core.buildRoad(
+      [2, 3, 4].map((x) => ({ x, y: 5 })),
+      'local',
+    ).ok,
+    true,
+  );
+  assert.equal(core.placeUtility('power', 3, 6).ok, true);
+  core.paintZone([a], 'residential');
+  core.paintZone([b], 'industrial');
+  tools.setTool('zone-residential');
+  const before = serializeCore(core);
+  const preview = tools.zoneArea(core, b, a);
+  assert.deepEqual(preview, tools.zoneArea(core, a, b));
+  assert.deepEqual(preview.cells, [
+    { x: 3, y: 4 },
+    { x: 4, y: 4 },
+    { x: 2, y: 6 },
+    { x: 4, y: 6 },
+  ]);
+  assert.equal(preview.skipped, 5);
+  assert.deepEqual(serializeCore(core), before);
+  const applied = tools.applyZoneArea(core, b, a);
+  assert.deepEqual(applied, { painted: 4, skipped: 5 });
+  assert.deepEqual(tools.applyZoneArea(core, a, b), { painted: 0, skipped: 9 });
+  assert.equal(core.zoning.get(3, 6), undefined);
+  assert.equal(core.zoning.get(4, 5), undefined);
+  assert.equal(core.zoning.get(4, 6), 'residential');
+  const saved = serializeCore(core);
+  assert.deepEqual(serializeCore(hydrateCore(structuredClone(saved))), saved);
+  tools.setTool('inspect');
+  assert.equal(tools.applyZoneArea(core, a, b).painted, 0);
+  assert.deepEqual(serializeCore(core), saved);
+});
+
+test('area zoning clips to the map, rejects water and rechecks occupancy after preview', () => {
+  const cells = Array.from({ length: 120 }, (_, i) => ({
+    elevation: 0.5,
+    water: i === 0,
+    buildable: i !== 0,
+    biome: i === 0 ? ('water' as const) : ('grass' as const),
+  }));
+  const core = new SimulationCore({ terrain: new TerrainGrid(12, 10, cells), startingFunds: 100_000, seed: 9 });
+  const tools = new ToolController();
+  tools.setTool('zone-commercial');
+  const corner = { x: 1, y: 1 };
+  assert.equal(tools.zoneArea(core, { x: -5, y: -5 }, corner).cells.length, 3);
+  assert.equal(core.buildRoad([corner], 'local').ok, true);
+  assert.deepEqual(tools.applyZoneArea(core, { x: 0, y: 0 }, corner), { painted: 2, skipped: 2 });
+  assert.equal(core.zoning.get(0, 0), undefined);
+  assert.equal(core.zoning.get(1, 1), undefined);
+});
