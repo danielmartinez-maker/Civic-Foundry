@@ -138,6 +138,7 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
   const trees = assets.query({ category: 'vegetation', subcategory: 'large' });
   const vergeStyles = (['young', 'mature', 'shrub'] as const)
     .map((subcategory) => assets.query({ category: 'vegetation', subcategory }));
+  const streetFurniture = assets.query({ category: 'street-furniture' });
   for (let y = 0; y < size.height; y += 1) {
     for (let x = 0; x < size.width; x += 1) {
       const cell = core.terrain.get(x, y);
@@ -145,18 +146,20 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
       if (occupied.has(`${x},${y}`)) continue;
       const verge = cell.biome !== 'forest';
       const placement = verge ? visualHash32(`verge|${x},${y}`) % 15 : 0;
-      if (placement >= vergeStyles.length) continue;
-      const candidates = verge ? vergeStyles[placement]! : trees;
-      const entry = selectCoordinateVariantEntry(verge ? 'street-planting' : 'forest-tree', x, y, candidates);
+      const furnished = verge && placement === 3;
+      const candidates = furnished ? streetFurniture : verge ? vergeStyles[placement] : trees;
+      if (!candidates) continue;
+      const entry = selectCoordinateVariantEntry(furnished ? 'street-furniture' : verge ? 'street-planting' : 'forest-tree', x, y, candidates);
+      const key = `${furnished ? 'furniture' : 'tree'}:${x},${y}`;
       if (!entry) continue;
       const rotated = rotateWorldPoint(x, y, size, turn);
       commands.push({
-        key: `tree:${x},${y}`,
+        key,
         assetId: entry.assetId,
         x, y,
-        depth: makeDepthKey('objects', rotated.x, rotated.y, 0, `tree:${x},${y}`),
+        depth: makeDepthKey('objects', rotated.x, rotated.y, 0, key),
         fallback: NO_FALLBACK,
-        label: 'T',
+        label: furnished ? 'F' : 'T',
       });
     }
   }
