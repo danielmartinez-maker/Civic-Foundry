@@ -305,6 +305,16 @@ export function inspectParcelJourney(
     return [
       "A parcel has no road frontage connected to the current road network.",
     ];
+  const bicycle = core.transportation3R.previewBicycleJourney(
+    core.transportationGraph,
+    origins,
+    destinations,
+  );
+  const bicycleRow = bicycle
+    ? bicycle.distanceMeters === 0
+      ? "Cycling: both parcels share an eligible road frontage."
+      : `Cycling: ${bicycle.distanceMeters.toFixed(0)} m · ${bicycle.estimatedTicks.toFixed(1)} ticks on local and collector streets.`
+    : "Cycling: no connected local or collector route between the frontages.";
   const plan = core.mobility.previewRoadJourney(
     {
       roadGraph: core.transportationGraph,
@@ -321,7 +331,10 @@ export function inspectParcelJourney(
     destinations,
   );
   if (!plan)
-    return ["No route between these parcel frontages on the current network."];
+    return [
+      "No walking or transit route between these parcel frontages on the current network.",
+      bicycleRow,
+    ];
   const elapsed = plan.legs.reduce((sum, leg) => sum + leg.ticks, 0);
   const rows = [
     `Estimate: ${elapsed.toFixed(1)} ticks · ${plan.walkingTicks} walking · ${plan.expectedWaitTicks.toFixed(1)} waiting · ${plan.inVehicleTicks.toFixed(1)} riding`,
@@ -339,6 +352,8 @@ export function inspectParcelJourney(
     );
   }
   rows.push(
+    bicycleRow,
+    "Cycling is a shared-street estimate; dedicated lanes and road safety are not assessed.",
     "Frontage-to-frontage estimate; street walking is assumed and step-free access is not assessed.",
   );
   return rows;
