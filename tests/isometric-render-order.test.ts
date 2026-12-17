@@ -11,6 +11,7 @@ import {
 } from "../src/rendering/passes/GroundRenderPass.ts";
 import {
   objectCommands,
+  recreationZoningSignature,
   staticSceneSignature,
 } from "../src/rendering/passes/ObjectRenderPass.ts";
 import { vehicleCommands } from "../src/rendering/VehicleRenderer.ts";
@@ -351,6 +352,9 @@ test("pocket recreation is stable, does not mutate saves, and makes room for zon
   for (const turn of [1, 2, 3] as const) assert.deepEqual(scenery(turn), first);
   assert.equal(JSON.stringify(serializeCore(core)), saved);
 
+  const unchanged = recreationZoningSignature(core);
+  assert.equal(core.paintZone([{ x: 1, y: 1 }], "residential").painted, 1);
+  assert.equal(recreationZoningSignature(core), unchanged);
   const [zone, road] = first;
   assert.ok(zone && road);
   const sig = staticSceneSignature(core, 0);
@@ -359,7 +363,11 @@ test("pocket recreation is stable, does not mutate saves, and makes room for zon
     1,
   );
   assert.notEqual(staticSceneSignature(core, 0), sig);
+  assert.notEqual(recreationZoningSignature(core), unchanged);
   assert.ok(!scenery(0).some((c) => c.key === zone.key));
+  core.zoning.clear(zone.x, zone.y);
+  assert.equal(recreationZoningSignature(core), unchanged);
+  assert.ok(scenery(0).some((c) => c.key === zone.key));
   assert.ok(core.buildRoad([{ x: road.x, y: road.y }], "local").ok);
   assert.ok(!scenery(0).some((c) => c.key === road.key));
 });

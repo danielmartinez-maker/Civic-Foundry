@@ -51,7 +51,10 @@ import {
   type Point,
 } from "../isometric/IsometricProjection.ts";
 import { roadCommands, terrainCommands } from "../passes/GroundRenderPass.ts";
-import { objectCommands } from "../passes/ObjectRenderPass.ts";
+import {
+  objectCommands,
+  recreationZoningSignature,
+} from "../passes/ObjectRenderPass.ts";
 import type { BlockStyle, SpriteCommand } from "../passes/RenderOrder.ts";
 import { vehicleCommands } from "../VehicleRenderer.ts";
 import {
@@ -659,6 +662,7 @@ export class GpuWorldRenderer {
   private viewWidth = 0;
   private viewHeight = 0;
   private zoneRevision = -1;
+  private recreationZones = "";
   private roadRevision = -1;
   private buildingRevision = -1;
   private serviceRevision = -1;
@@ -1248,9 +1252,15 @@ export class GpuWorldRenderer {
         ({ building, stage }) => constructionStageFor(building, tick) !== stage,
       );
     this.constructionTick = tick;
+    const recreationZones =
+      roadsChanged || zoningChanged
+        ? recreationZoningSignature(core)
+        : this.recreationZones;
+    const recreationChanged = this.recreationZones !== recreationZones;
+    this.recreationZones = recreationZones;
     const objectsChanged =
       roadsChanged ||
-      zoningChanged ||
+      recreationChanged ||
       stageChanged ||
       this.buildingRevision !== core.buildings.legacyRevision ||
       this.serviceRevision !== core.services.revision ||
