@@ -44,6 +44,7 @@ export class TransitVehicleSystem {
 
   dispatchRun(line: TransitLine, tick: number): string | null {
     if (!line.enabled || line.stopIds.length < 2) return null;
+    if (this.nextVehicleId >= Number.MAX_SAFE_INTEGER) return null;
     const definition = TRANSIT_MODE_DEFINITIONS[line.mode];
     const id = `transit-vehicle:${this.nextVehicleId++}`;
     this.vehicles.set(id, { id, lineId: line.id, mode: line.mode, directionKey: 'forward', stopIndex: 0, state: 'dwell', capacity: definition.vehicleCapacity, onboard: [], dwellRemainingTicks: 0, stopServiced: false, roadEdgeIds: [], currentRoadEdgeIndex: 0, edgeProgressTicks: 0, dedicatedRemainingTicks: 0, delayTicks: 0, inServiceTicks: 0, runStartedTick: tick, hasDepartedOrigin: false });
@@ -57,7 +58,7 @@ export class TransitVehicleSystem {
   restoreState(state: TransitVehicleStateSnapshot): void {
     // Validate-then-commit: a forged snapshot throws before any live vehicle is touched.
     if (!state || typeof state !== 'object' || !Array.isArray(state.vehicles)) throw new Error('invalid transit vehicle state');
-    if (!Number.isInteger(state.nextVehicleId) || state.nextVehicleId < 1) throw new Error('invalid transit vehicle id state');
+    if (!Number.isSafeInteger(state.nextVehicleId) || state.nextVehicleId < 1) throw new Error('invalid transit vehicle id state');
     const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
     const finiteNonNegative = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
     const vehicles = new Map<string, MutableVehicle>();

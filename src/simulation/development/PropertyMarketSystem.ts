@@ -107,6 +107,7 @@ export class PropertyMarketSystem {
   }
 
   transact(input: PropertyTransactionInput): PropertyTransaction {
+    if (this.nextTransactionId >= Number.MAX_SAFE_INTEGER) throw new Error('property transaction ID space exhausted');
     const parcelIds = validateTransaction(input, this.holdings);
     const transaction: PropertyTransaction = Object.freeze({
       id: `property:tx:${this.nextTransactionId}`,

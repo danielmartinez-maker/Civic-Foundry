@@ -238,7 +238,7 @@ export class PassengerQueueSystem {
       while (queue.cohorts.length > 0 && remaining > 1e-9) {
         const first = queue.cohorts[0]; if (!first) break;
         if (first.travelerWeight <= remaining + 1e-9) { boarded.push(cloneCohort(first)); remaining -= first.travelerWeight; queue.cohorts.shift(); }
-        else { const weight = remaining; boarded.push({ ...cloneCohort(first), id: `passenger-split:${this.nextSplitId++}`, travelerWeight: weight }); queue.cohorts[0] = { ...cloneCohort(first), travelerWeight: first.travelerWeight - weight }; remaining = 0; }
+        else { if (this.nextSplitId >= Number.MAX_SAFE_INTEGER) throw new Error('passenger split ID space exhausted'); const weight = remaining; boarded.push({ ...cloneCohort(first), id: `passenger-split:${this.nextSplitId++}`, travelerWeight: weight }); queue.cohorts[0] = { ...cloneCohort(first), travelerWeight: first.travelerWeight - weight }; remaining = 0; }
       }
       if (queue.cohorts.length === 0) this.queues.delete(key);
     }

@@ -8,7 +8,7 @@ The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This docum
 
 ## KRN-01: issued ID counters
 
-`tests/save-v9-adversarial.test.ts` checks that utility, service facility, job and incident counters reject malformed or stale values during hydration and direct restore, preserve the original state on failure, accept valid gaps, and stop safely at ID exhaustion. It also checks that a failed job allocation does not consume an incident ID. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).
+`tests/save-v9-adversarial.test.ts` checks that utility, service facility, job, incident, traffic, trip, transit, freight, shipment, firm and property transaction counters reject malformed or stale values during hydration and direct restore, preserve the original state on failure, accept valid gaps, and stop safely at ID exhaustion. It also checks that a failed job allocation does not consume an incident ID. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).
 
 ## CIV-01: civic employment
 

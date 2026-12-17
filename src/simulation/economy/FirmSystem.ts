@@ -131,6 +131,7 @@ export class FirmSystem {
       const archetype =
         choices[stableNumber(building.id, this.seed) % choices.length]!;
       const definition = ARCHETYPES[archetype];
+      if (this.nextId >= Number.MAX_SAFE_INTEGER) throw new Error('firm ID space exhausted');
       const id = `firm:${this.nextId++}`;
       this.firms.set(id, {
         id,
@@ -157,5 +158,15 @@ export class FirmSystem {
   getByBuildingId(buildingId: string): Firm | undefined { const f = [...this.firms.values()].find((x) => x.buildingId === buildingId && x.status !== 'closed'); return f ? { ...f } : undefined; }
   update(id: string, patch: Partial<Omit<Firm, 'id' | 'buildingId' | 'zone' | 'archetype'>>): void { const f = this.firms.get(id); if (f) { Object.assign(f, patch); if (patch.status === 'operating') delete f.distressReason; } }
   snapshotState(): { firms: Firm[]; nextId: number; seed: number } { return { firms: this.list(), nextId: this.nextId, seed: this.seed }; }
-  restoreState(state: { firms: readonly Firm[]; nextId: number }): void { this.firms.clear(); for (const f of state.firms) this.firms.set(f.id, { ...f }); this.nextId = state.nextId; }
+  restoreState(state: { firms: readonly Firm[]; nextId: number }): void {
+    if (!Number.isSafeInteger(state.nextId) || state.nextId < 1) throw new Error('invalid firm ID counter');
+    const ids = new Set<string>();
+    for (const f of state.firms) {
+      if (ids.has(f.id)) throw new Error('duplicate firm ID');
+      ids.add(f.id);
+      const match = /^firm:([1-9]\d*)$/.exec(f.id);
+      if (match && (!Number.isSafeInteger(Number(match[1])) || Number(match[1]) >= state.nextId)) throw new Error('invalid firm ID counter');
+    }
+    this.firms.clear(); for (const f of state.firms) this.firms.set(f.id, { ...f }); this.nextId = state.nextId;
+  }
 }

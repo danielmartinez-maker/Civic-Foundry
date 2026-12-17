@@ -16,6 +16,7 @@ export class FreightVehicleSystem{
   hasDispatchCapacity():boolean{return this.activeCount()<this.dispatchCapacity;}
   dispatch(shipment:FreightShipment,route:RouteResult,tick:number):FreightVehicle{
     if(!this.hasDispatchCapacity())throw new Error('freight dispatch capacity exhausted');
+    if(this.nextVehicleId>=Number.MAX_SAFE_INTEGER)throw new Error('freight vehicle ID space exhausted');
     const id=`freight-vehicle:${this.nextVehicleId++}`; const v:MutableFreightVehicle={id,shipment:{...shipment},routeEdgeIds:[...route.edgeIds],currentEdgeIndex:0,edgeProgressTicks:0,departureTick:tick,expectedArrivalTick:tick+route.totalCost,delayTicks:0,status:'moving'};this.vehicles.set(id,v);return this.copy(v);
   }
   activeCount():number{return this.vehicles.size;}
@@ -60,7 +61,18 @@ export class FreightVehicleSystem{
     return events;
   }
   snapshotState():FreightVehicleStateSnapshot{return{nextVehicleId:this.nextVehicleId,dispatchCapacity:this.dispatchCapacity,vehicles:this.listVehicles()};}
-  restoreState(state:FreightVehicleStateSnapshot):void{if(!Number.isInteger(state.nextVehicleId)||state.nextVehicleId<1)throw new Error('invalid freight vehicle id state');if(!Number.isInteger(state.dispatchCapacity)||state.dispatchCapacity<0)throw new Error('invalid freight dispatch capacity');this.vehicles.clear();for(const v of state.vehicles)this.vehicles.set(v.id,{...v,shipment:{...v.shipment},routeEdgeIds:[...v.routeEdgeIds]});this.nextVehicleId=state.nextVehicleId;this.dispatchCapacity=state.dispatchCapacity;}
+  restoreState(state:FreightVehicleStateSnapshot):void{
+    if(!Number.isSafeInteger(state.nextVehicleId)||state.nextVehicleId<1)throw new Error('invalid freight vehicle ID counter');
+    if(!Number.isInteger(state.dispatchCapacity)||state.dispatchCapacity<0)throw new Error('invalid freight dispatch capacity');
+    const ids=new Set<string>();
+    for(const v of state.vehicles){
+      if(ids.has(v.id))throw new Error('duplicate freight vehicle ID');
+      ids.add(v.id);
+      const match=/^freight-vehicle:([1-9]\d*)$/.exec(v.id);
+      if(match&&(!Number.isSafeInteger(Number(match[1]))||Number(match[1])>=state.nextVehicleId))throw new Error('invalid freight vehicle ID counter');
+    }
+    this.vehicles.clear();for(const v of state.vehicles)this.vehicles.set(v.id,{...v,shipment:{...v.shipment},routeEdgeIds:[...v.routeEdgeIds]});this.nextVehicleId=state.nextVehicleId;this.dispatchCapacity=state.dispatchCapacity;
+  }
   removeForShipment(shipmentId:string):void{for(const [id,v] of this.vehicles)if(v.shipment.id===shipmentId)this.vehicles.delete(id);}
   private copy(v:MutableFreightVehicle):FreightVehicle{return{...v,shipment:{...v.shipment},routeEdgeIds:[...v.routeEdgeIds]};}
 }
