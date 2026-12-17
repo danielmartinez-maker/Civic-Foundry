@@ -48,3 +48,35 @@ test('channelIdsNear spatializes drainage indices using world grid width',()=>{
   assert.deepEqual(index.channelIdsNear({x:1.5,y:1.5},1),['channel:000021']);
   assert.deepEqual(index.channelIdsNear({x:10,y:10},1),[]);
 });
+
+test("bounds queries exclude disjoint collinear segments in a concave notch but keep contact", () => {
+  const shape: GeographyEntity = {
+    id: "block:L",
+    kind: "block",
+    parentId: null,
+    sortKey: "0",
+    boundary: normalizePolygon([
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 1 },
+      { x: 2, y: 1 },
+      { x: 2, y: 2 },
+      { x: 0, y: 2 },
+    ]),
+  };
+  const index = build([shape]);
+  assert.deepEqual(
+    index.queryBounds({ minX: 4, minY: 2, maxX: 6, maxY: 3 }),
+    [],
+  );
+  for (const bounds of [
+    { minX: 1, minY: 2, maxX: 1.5, maxY: 3 }, // shared edge
+    { minX: 2, minY: 2, maxX: 3, maxY: 3 }, // single corner
+    { minX: 1, minY: -1, maxX: 2, maxY: 3 }, // edges cross, no contained vertices
+    { minX: 0.5, minY: 1.1, maxX: 1.5, maxY: 1.9 }, // fully inside the stem
+  ])
+    assert.deepEqual(
+      index.queryBounds(bounds).map((entity) => entity.id),
+      [shape.id],
+    );
+});

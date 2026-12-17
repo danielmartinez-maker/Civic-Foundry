@@ -1,5 +1,13 @@
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
-import type { PolygonRing, WorldPoint } from '../world/cadastre/Geometry.ts';
+import { LEGACY_CELL_SIZE_METERS, type PolygonRing, type WorldPoint } from '../world/cadastre/Geometry.ts';
+
+/** Cadastre metres start at cell edges; isometric grid coordinates start at centers. */
+export function parcelMetersToCellPoint(point: WorldPoint): WorldPoint {
+  return {
+    x: point.x / LEGACY_CELL_SIZE_METERS - 0.5,
+    y: point.y / LEGACY_CELL_SIZE_METERS - 0.5,
+  };
+}
 
 export type UrbanFabricOverlayMode = 'none' | 'cadastre' | 'zoning-envelope' | 'redevelopment';
 

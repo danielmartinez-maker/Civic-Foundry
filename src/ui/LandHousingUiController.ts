@@ -1,9 +1,19 @@
 import type { GameApp } from '../app/GameApp.ts';
-import { mapLandHousingOverlay, type LandHousingOverlayMode } from '../rendering/LandHousingOverlayLayer.ts';
+import { mapLandHousingOverlay, type LandHousingOverlayMode, type LandHousingOverlaySnapshot } from '../rendering/LandHousingOverlayLayer.ts';
 import { DevelopmentPolicyPanel } from './DevelopmentPolicyPanel.ts';
 import { LandHousingPanel, HouseholdsPeoplePanel, RealEstateFinancePanel, collectHouseholdsPeople, collectRealEstateFinance, captureHousingComparison, renderHousingComparison, type HousingComparison } from './LandHousingPanel.ts';
 
 const EXISTING_OVERLAY_SELECTORS = ['#overlay', '#service-overlay', '#transit-overlay', '#economy-overlay', '#urban-fabric-overlay'] as const;
+
+function sameKey(
+  previous: readonly unknown[],
+  current: readonly unknown[],
+): boolean {
+  return (
+    previous.length === current.length &&
+    previous.every((value, index) => value === current[index])
+  );
+}
 
 export class LandHousingUiController {
   private readonly panel: HTMLElement;
@@ -28,6 +38,10 @@ export class LandHousingUiController {
   private synchronizing = false;
   private lastPanelBucket = -1;
   private lastCore: GameApp['core'] | null = null;
+
+  private dataKey: readonly unknown[] = [];
+  private viewKey: readonly unknown[] = [];
+  private overlaySnapshot: LandHousingOverlaySnapshot | null = null;
 
   constructor(private readonly app: GameApp, private readonly root: HTMLElement) {
     const layersHost = this.required<HTMLElement>('[data-dock-host="layers"]');
@@ -147,43 +161,102 @@ export class LandHousingUiController {
   }
 
   renderOverlay(): void {
-    this.resizeOverlay();
+    const core = this.app.core;
+    const renderer = this.app.renderer;
     const rect = this.worldCanvas.getBoundingClientRect();
-    this.overlayContext.clearRect(0, 0, rect.width, rect.height);
-    if (this.mode === 'none') return;
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const origin =
+      this.mode === "none" ? null : renderer.worldToCanvas(0, 0, core);
+    const viewKey = [
+      rect.width,
+      rect.height,
+      dpr,
+      renderer.zoom,
+      renderer.quarterTurns,
+      origin?.x,
+      origin?.y,
+    ];
+    const dataKey =
+      this.mode === "none"
+        ? ["none"]
+        : this.mode === "redevelopment-pressure"
+          ? [
+              core,
+              this.mode,
+              core.buildings.legacyRevision,
+              core.redevelopmentPressureSnapshot,
+            ]
+          : [
+              core,
+              this.mode,
+              core.buildings.legacyRevision,
+              core.housingChoiceSnapshot,
+              core.housingRelocationSnapshot,
+            ];
+    const dataChanged = !sameKey(this.dataKey, dataKey);
+    if (!dataChanged && sameKey(this.viewKey, viewKey)) return;
 
-    const snapshot = mapLandHousingOverlay(this.app.core, this.mode);
-    const tileWidth = this.app.renderer.tileWidth;
-    for (const item of snapshot.cells) {
-      const center = this.app.renderer.worldToCanvas(item.x, item.y, this.app.core);
-      const polygon = this.app.renderer.tilePolygon(item.x, item.y, this.app.core);
+    this.viewKey = viewKey;
+    this.dataKey = dataKey;
+    if (dataChanged)
+      this.overlaySnapshot =
+        this.mode === "none" ? null : mapLandHousingOverlay(core, this.mode);
+    this.resizeOverlay(rect.width, rect.height, dpr);
+    this.overlayContext.clearRect(0, 0, rect.width, rect.height);
+    if (!this.overlaySnapshot) return;
+
+    const tileWidth = renderer.tileWidth;
+    const tileHeight = renderer.tileHeight;
+    const fontSize = Math.max(8, tileWidth * 0.14);
+    for (const item of this.overlaySnapshot.cells) {
+      const center = renderer.worldToCanvas(item.x, item.y, core);
+      // Include the label/stroke margin as well as the diamond so text near
+      // the viewport edge is not dropped before the browser can clip it.
+      const halfWidth = Math.max(
+        tileWidth / 2,
+        tileWidth >= 40 ? (fontSize * item.label.length) / 2 + 2 : 0,
+      );
+      const halfHeight = Math.max(
+        tileHeight / 2,
+        tileWidth >= 40 ? fontSize + 2 : 0,
+      );
+      if (
+        center.x + halfWidth < 0 ||
+        center.x - halfWidth > rect.width ||
+        center.y + halfHeight < 0 ||
+        center.y - halfHeight > rect.height
+      )
+        continue;
+      const polygon = renderer.tilePolygon(item.x, item.y, core);
       const normalized = Math.max(0, Math.min(1, item.value));
-      const hue = this.mode === 'affordability'
-        ? Math.round(normalized * 120)
-        : this.mode === 'occupancy'
-          ? Math.round(210 - normalized * 170)
-          : this.mode === 'tenure'
-            ? Math.round(215 + normalized * 65)
-            : Math.round(45 - normalized * 45);
+      const hue =
+        this.mode === "affordability"
+          ? Math.round(normalized * 120)
+          : this.mode === "occupancy"
+            ? Math.round(210 - normalized * 170)
+            : this.mode === "tenure"
+              ? Math.round(215 + normalized * 65)
+              : Math.round(45 - normalized * 45);
       const insetPolygon = polygon.map((point) => ({
         x: center.x + (point.x - center.x) * 0.92,
         y: center.y + (point.y - center.y) * 0.92,
       }));
 
       this.overlayContext.save();
-      this.overlayContext.fillStyle = `hsla(${hue}, 82%, 52%, ${0.20 + normalized * 0.42})`;
+      this.overlayContext.fillStyle = `hsla(${hue}, 82%, 52%, ${0.2 + normalized * 0.42})`;
       this.overlayContext.beginPath();
       this.overlayContext.moveTo(insetPolygon[0]!.x, insetPolygon[0]!.y);
-      for (let i = 1; i < insetPolygon.length; i += 1) this.overlayContext.lineTo(insetPolygon[i]!.x, insetPolygon[i]!.y);
+      for (let i = 1; i < insetPolygon.length; i += 1)
+        this.overlayContext.lineTo(insetPolygon[i]!.x, insetPolygon[i]!.y);
       this.overlayContext.closePath();
       this.overlayContext.fill();
       if (tileWidth >= 40) {
-        this.overlayContext.fillStyle = '#ffffff';
-        this.overlayContext.strokeStyle = 'rgba(0,0,0,.72)';
+        this.overlayContext.fillStyle = "#ffffff";
+        this.overlayContext.strokeStyle = "rgba(0,0,0,.72)";
         this.overlayContext.lineWidth = 2;
-        this.overlayContext.font = `700 ${Math.max(8, tileWidth * 0.14)}px system-ui`;
-        this.overlayContext.textAlign = 'center';
-        this.overlayContext.textBaseline = 'middle';
+        this.overlayContext.font = `700 ${fontSize}px system-ui`;
+        this.overlayContext.textAlign = "center";
+        this.overlayContext.textBaseline = "middle";
         this.overlayContext.strokeText(item.label, center.x, center.y);
         this.overlayContext.fillText(item.label, center.x, center.y);
       }
@@ -266,12 +339,17 @@ export class LandHousingUiController {
     requestAnimationFrame(() => this.frame());
   }
 
-  private resizeOverlay(): void {
-    const rect = this.worldCanvas.getBoundingClientRect();
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
-    const width = Math.max(1, Math.round(rect.width * dpr));
-    const height = Math.max(1, Math.round(rect.height * dpr));
-    if (this.overlayCanvas.width !== width || this.overlayCanvas.height !== height) {
+  private resizeOverlay(
+    cssWidth: number,
+    cssHeight: number,
+    dpr: number,
+  ): void {
+    const width = Math.max(1, Math.round(cssWidth * dpr));
+    const height = Math.max(1, Math.round(cssHeight * dpr));
+    if (
+      this.overlayCanvas.width !== width ||
+      this.overlayCanvas.height !== height
+    ) {
       this.overlayCanvas.width = width;
       this.overlayCanvas.height = height;
     }

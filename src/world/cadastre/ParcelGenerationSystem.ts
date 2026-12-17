@@ -7,7 +7,6 @@ import {
   polygonArea,
   polygonCentroid,
   polygonUnion,
-  type MultiPolygon,
   type PolygonRing,
   type WorldPoint,
 } from './Geometry.ts';
@@ -54,26 +53,26 @@ export class ParcelGenerationSystem {
       .sort(compareCells);
     if (cells.length === 0) return emptySnapshot();
 
-    const components = connectedComponents(cells);
+    const components = connectedComponents(cells).flatMap(simpleCellRegions);
     const parcelDrafts: ParcelDraft[] = [];
     const blockDrafts: Array<{ id: string; boundary: PolygonRing; parcelIds: string[] }> = [];
 
     for (const component of components) {
-      const anchor = component[0]!;
+      const anchor = component.cells[0]!;
       const blockId = `block:${anchor.x},${anchor.y}`;
-      const blockBoundary = unionCells(component);
-      const groups = groupParcelCells(component, roads);
+      const blockBoundary = component.ring;
+      const groups = groupParcelCells(component.cells, roads).flatMap(simpleCellRegions);
       const parcelIds: string[] = [];
       for (const group of groups) {
-        const parcelAnchor = group[0]!;
+        const parcelAnchor = group.cells[0]!;
         const parcelId = `parcel:${parcelAnchor.x},${parcelAnchor.y}`;
         parcelIds.push(parcelId);
         parcelDrafts.push({
           id: parcelId,
           blockId,
           zone: parcelAnchor.zone,
-          cells: Object.freeze(group),
-          ring: subdivideGridEdges(unionCells(group)),
+          cells: group.cells,
+          ring: subdivideGridEdges(group.ring),
         });
       }
       blockDrafts.push({ id: blockId, boundary: blockBoundary, parcelIds });
@@ -228,13 +227,48 @@ function frontageSides(cell: Cell, roads: RoadSystem): ReadonlySet<string> {
   return sides;
 }
 
-function unionCells(cells: readonly Cell[]): PolygonRing {
-  let result: MultiPolygon = Object.freeze([cellPolygon(cells[0]!.x, cells[0]!.y)]);
-  for (let index = 1; index < cells.length; index += 1) {
-    result = polygonUnion(result, cellPolygon(cells[index]!.x, cells[index]!.y));
+type SimpleCellRegion = Readonly<{ cells: readonly Cell[]; ring: PolygonRing }>;
+
+/**
+ * The cadastre persists simple rings, not polygons with holes. Split only regions
+ * that cannot be represented by one simple ring, preserving their exact cell
+ * coverage. Grid-aligned cuts leave neighboring pieces with ordinary shared
+ * parcel edges and require no change to the save or reconciliation rules.
+ */
+function simpleCellRegions(cells: readonly Cell[]): SimpleCellRegion[] {
+  // Union original cells at once. Intermediate clipping results may contain a
+  // hole, which cannot be fed back in as a standalone positive polygon.
+  const rings = polygonUnion(cells.map((cell) => cellPolygon(cell.x, cell.y)));
+  const ring = rings[0];
+  if (
+    rings.length === 1 &&
+    ring &&
+    polygonArea(ring) === cells.length * LEGACY_CELL_SIZE_METERS ** 2 &&
+    new Set(ring.map((point) => cellKey(point.x, point.y))).size === ring.length
+  ) {
+    return [{ cells, ring }];
   }
-  if (result.length !== 1) throw new Error('connected grid cells must produce exactly one polygon');
-  return result[0]!;
+  if (cells.length < 2)
+    throw new Error("grid cell did not produce a simple cadastral ring");
+
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (const cell of cells) {
+    minX = Math.min(minX, cell.x);
+    minY = Math.min(minY, cell.y);
+    maxX = Math.max(maxX, cell.x);
+    maxY = Math.max(maxY, cell.y);
+  }
+  const axis = maxX - minX >= maxY - minY ? "x" : "y";
+  const cut = Math.floor((axis === "x" ? minX + maxX : minY + maxY) / 2);
+  const before: Cell[] = [],
+    after: Cell[] = [];
+  for (const cell of cells) (cell[axis] <= cut ? before : after).push(cell);
+  return [...connectedComponents(before), ...connectedComponents(after)]
+    .flatMap(simpleCellRegions)
+    .sort((left, right) => compareCells(left.cells[0]!, right.cells[0]!));
 }
 
 function cellPolygon(x: number, y: number): PolygonRing {

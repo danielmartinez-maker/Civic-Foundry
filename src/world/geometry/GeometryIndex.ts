@@ -1,16 +1,11 @@
 import type { GeographyEntity, GeographyKind } from '../geography/GeographyTypes.ts';
 import type { ChannelSegment } from '../hydrology/HydrologyTypes.ts';
 import type { BoundingBox2, Point2, Polygon2 } from './GeometryTypes.ts';
-import { pointInPolygon } from './PolygonMath.ts';
+import { pointInPolygon, polygonBounds, polygonIntersectsBounds } from './PolygonMath.ts';
 
 export type IndexedPoint = Readonly<{ id:string; point:Point2; category:string }>;
 const DEPTH:Readonly<Record<GeographyKind,number>>=Object.freeze({region:0,municipality:1,district:2,neighborhood:3,block:4});
 function validBounds(bounds:BoundingBox2):boolean{return [bounds.minX,bounds.minY,bounds.maxX,bounds.maxY].every(Number.isFinite)&&bounds.maxX>bounds.minX&&bounds.maxY>bounds.minY;}
-function polygonBounds(polygon:Polygon2):BoundingBox2{let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const point of polygon.points){minX=Math.min(minX,point.x);minY=Math.min(minY,point.y);maxX=Math.max(maxX,point.x);maxY=Math.max(maxY,point.y);}return{minX,minY,maxX,maxY};}
-function inBounds(point:Point2,bounds:BoundingBox2):boolean{return point.x>=bounds.minX&&point.x<=bounds.maxX&&point.y>=bounds.minY&&point.y<=bounds.maxY;}
-function cross(a:Point2,b:Point2,c:Point2):number{return(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);}
-function segmentsIntersect(a:Point2,b:Point2,c:Point2,d:Point2):boolean{const o1=cross(a,b,c),o2=cross(a,b,d),o3=cross(c,d,a),o4=cross(c,d,b);return((o1>=0&&o2<=0)||(o1<=0&&o2>=0))&&((o3>=0&&o4<=0)||(o3<=0&&o4>=0));}
-function polygonIntersectsBounds(polygon:Polygon2,bounds:BoundingBox2):boolean{const pb=polygonBounds(polygon);if(pb.maxX<bounds.minX||pb.minX>bounds.maxX||pb.maxY<bounds.minY||pb.minY>bounds.maxY)return false;if(polygon.points.some((point)=>inBounds(point,bounds)))return true;const corners=[{x:bounds.minX,y:bounds.minY},{x:bounds.maxX,y:bounds.minY},{x:bounds.maxX,y:bounds.maxY},{x:bounds.minX,y:bounds.maxY}];if(corners.some((corner)=>pointInPolygon(corner,polygon,true)))return true;for(let i=0;i<polygon.points.length;i++){const a=polygon.points[i]!,b=polygon.points[(i+1)%polygon.points.length]!;for(let j=0;j<4;j++)if(segmentsIntersect(a,b,corners[j]!,corners[(j+1)%4]!))return true;}return false;}
 function distance(a:Point2,b:Point2):number{return Math.hypot(a.x-b.x,a.y-b.y);}
 function pointSegmentDistance(point:Point2,a:Point2,b:Point2):number{const dx=b.x-a.x,dy=b.y-a.y;const lengthSquared=dx*dx+dy*dy;if(lengthSquared===0)return distance(point,a);const t=Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/lengthSquared));return distance(point,{x:a.x+t*dx,y:a.y+t*dy});}
 function entitySort(a:GeographyEntity,b:GeographyEntity):number{return DEPTH[b.kind]-DEPTH[a.kind]||a.id.localeCompare(b.id);}
