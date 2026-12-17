@@ -407,3 +407,16 @@ At each household life-cycle month the live core passes the last education servi
 The stop Inspector can request a one-off transit journey between two existing stops. `MobilityScheduler` reuses the ride-segment calculation, cost epoch, current road topology and transit revision from the existing mobility model, but uses a separate derived graph and temporary searches, so the request does not populate the simulation's route caches or create trips, charges or history. The estimate uses nominal headway and the existing weighted planner. Elapsed time sums the leg times, excluding the fare weight and synthetic transfer penalty used to rank routes. Walking-only connections are explicitly distinguished. Vehicle arrivals, available seats, accessible boarding and arbitrary parcel endpoints are outside this estimate. No save fields change.
 
 The parcel Inspector offers a separate frontage-to-frontage preview. It resolves recorded cadastral road references, adds walking links to a dedicated derived graph and uses a multi-source search over all valid frontage nodes. It reports missing frontage and disconnected routes; it does not mutate the live routing graph, create travelers or persist preview state. Walking follows road links as a proxy and does not establish step-free access or door-to-door connectivity. See [Parcel journey estimates](TRN07_PARCEL_JOURNEYS.md).
+
+### MOB-04 shared-street bicycle planning
+
+A player can inspect a parcel and estimate a journey to another parcel. The
+cycling result uses the same recorded frontages and the live movement-aware
+road graph, not a second bicycle map. It runs on demand, uses bicycle
+permissions, avoids arterial cells at origin, destination and along the route,
+and honors the current blocked movements and carriageways. The model assumes
+15 km/h on local streets and 12 km/h on collectors and adds the graph's
+movement and incident penalties. Multiple frontages are considered in stable
+order and equal-cost ties are deterministic. The response gives distance and
+modeled ticks; it does not certify safety, establish protected bike lanes,
+spawn riders, allocate demand, or add fields to the save.

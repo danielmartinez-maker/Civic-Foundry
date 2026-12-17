@@ -1,5 +1,6 @@
 import {
   ALL_VEHICLE_PERMISSIONS,
+  VEHICLE_PERMISSION,
   type Carriageway,
   type CarriagewayId,
   type JunctionId,
@@ -37,6 +38,7 @@ import {
 import { buildLaneGroups } from "./LaneGroupBuilder.ts";
 import {
   type LegacyAuthorityProjection,
+  LEGACY_CELL_METERS,
   LegacyRoadNetworkAdapter,
 } from "./LegacyRoadNetworkAdapter.ts";
 import { LegacyTransportationGraphAdapter } from "./LegacyTransportationGraphAdapter.ts";
@@ -1521,6 +1523,13 @@ export type LegacyDynamicRouteOptions = DynamicRouteOptions &
     edgeCost?: (edge: TransportationEdge) => number;
   }>;
 
+export type BicycleJourney = Readonly<{
+  nodeIds: readonly string[];
+  edgeIds: readonly string[];
+  distanceMeters: number;
+  estimatedTicks: number;
+}>;
+
 function legacyNodeId(x: number, y: number): string {
   return `n:${x},${y}`;
 }
@@ -2003,6 +2012,52 @@ export class Transportation3RRuntime {
       edgeIds: Object.freeze(edgeIds as string[]),
       totalCost: route.totalCost,
     });
+  }
+
+  /** Estimate a ride over existing shared streets. No bikes or trips are dispatched. */
+  previewBicycleJourney(
+    graph: TransportationGraph,
+    originNodeIds: readonly string[],
+    destinationNodeIds: readonly string[],
+  ): BicycleJourney | null {
+    const eligible = (id: string): boolean => {
+      const type = graph.getNode(id)?.roadType;
+      return type === "local" || type === "collector";
+    };
+    const starts = [...new Set(originNodeIds)].filter(eligible).sort();
+    const ends = [...new Set(destinationNodeIds)].filter(eligible).sort();
+    let best: RouteResult | null = null;
+    for (const start of starts) {
+      for (const end of ends) {
+        // Same frontage is a valid zero-distance route. Stable iteration
+        // breaks equal shortest-path ties without consulting simulation RNG.
+        const route = this.findLegacyRoute(graph, start, end, {
+          permissions: VEHICLE_PERMISSION.bicycle,
+          destinationAccessible: true,
+          edgeCost: (edge) => {
+            if (!eligible(edge.from) || !eligible(edge.to)) return Number.NaN;
+            const speedKph = edge.roadType === "collector" ? 12 : 15;
+            return (edge.lengthCells * LEGACY_CELL_METERS * 36) / speedKph;
+          },
+        });
+        if (route && (!best || route.totalCost < best.totalCost)) best = route;
+        if (best?.totalCost === 0) break;
+      }
+      if (best?.totalCost === 0) break;
+    }
+    if (!best) return null;
+    let distanceMeters = 0;
+    for (const id of best.edgeIds) {
+      const edge = graph.getEdge(id);
+      if (!edge) return null;
+      distanceMeters += edge.lengthCells * LEGACY_CELL_METERS;
+    }
+    return {
+      nodeIds: best.nodeIds,
+      edgeIds: best.edgeIds,
+      distanceMeters,
+      estimatedTicks: best.totalCost,
+    };
   }
 
   segmentIdForLegacyEdge(edgeId: string): string | undefined {

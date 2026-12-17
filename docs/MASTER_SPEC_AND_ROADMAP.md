@@ -78,7 +78,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | MOB-01 | AVAILABLE | - | - | - | - | Taxi and ride-hailing; trolleybus | - |
 | MOB-02 | AVAILABLE | - | - | - | - | trams; metro | - |
 | MOB-03 | AVAILABLE | - | - | - | - | commuter rail; intercity rail | - |
-| MOB-04 | CLAIMED | 71622 | Zonko | 2026-12-17T17:46:44Z | feature/mob-04-71622-bike-planner | Bounded frontage-to-frontage bicycle planner over existing movement routing; parcel inspector, transportation route tests and docs. Uses neighborhood roads, live restrictions, and no persisted network or travel demand. | - |
+| MOB-04 | REVIEW | 71622 | Zonko | 2026-12-17T17:46:44Z | feature/mob-04-71622-bike-planner | Bounded frontage-to-frontage bicycle planner over existing movement routing; parcel inspector, transportation route tests and docs. Uses neighborhood roads, live restrictions, and no persisted network or travel demand. | Claim [#379](https://github.com/danielmartinez-maker/Civic-Foundry/pull/379); live parcel-inspector cycling estimate, exact 60 m neighborhood detour and directional closure fixtures, 13 focused tests, 1,382 fast passes and 5 configured skips, actual browser at two viewports. Hosted acceptance pending. |
 | MOB-05 | AVAILABLE | - | - | - | - | step-free stations; integrated fares | - |
 | MOB-06 | AVAILABLE | - | - | - | - | Remaining: player-configurable cross-line connection holds and synchronized timetable planning; depot and crew schedule optimization. Same-tick transfers, boarding through the existing dwell, and live depot/line dispatch diagnostics delivered in [#324](https://github.com/danielmartinez-maker/Civic-Foundry/pull/324). | - |
 | MOB-07 | AVAILABLE | - | - | - | - | maintenance; platform capacity | - |

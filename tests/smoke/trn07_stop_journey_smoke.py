@@ -92,12 +92,18 @@ def main() -> None:
             }""")
             parcel_form.get_by_role("button", name="Estimate journey").click()
             expect(parcel_form.get_by_test_id("parcel-journey-result")).to_contain_text("walking")
+            expect(parcel_form.get_by_test_id("parcel-journey-result")).to_contain_text("Cycling: 110 m")
             expect(parcel_form.get_by_test_id("parcel-journey-result")).to_contain_text("step-free access is not assessed")
             after_parcel = page.evaluate("""async () => {
               const { serializeCore } = await import('http://civic.test/src/save/save.js');
               return JSON.stringify(serializeCore(window.__civicApp.core));
             }""")
             assert before_parcel == after_parcel
+            assert page.evaluate("() => window.__civicApp.core.bulldozeAt(15, 8).ok")
+            parcel_form.get_by_role("button", name="Estimate journey").press("Enter")
+            expect(parcel_form.get_by_test_id("parcel-journey-result")).to_contain_text(
+                "Cycling: no connected local or collector route"
+            )
             print("TRN07_STOP_JOURNEY_SMOKE_PASS", width, height)
             page.close()
         browser.close()

@@ -219,6 +219,7 @@ test("TRN-07 parcel journey uses real frontage and stays read-only", () => {
   const rows = inspectParcelJourney(core, origin, destination);
   assert.match(rows.join(" "), /walking/i);
   assert.match(rows.join(" "), /36/);
+  assert.match(rows.join(" "), /Cycling: 20 m/);
   assert.deepEqual(serializeCore(core), before);
   assert.match(
     inspectParcelJourney(core, origin, "missing").join(" "),
@@ -347,4 +348,70 @@ test("parcel inspector shows derived parking required provided and shortfall", (
   assert.match(html, /Parking provided \(max footprint\)<\/dt><dd>11 spaces/);
   assert.match(html, /Parking provided \(curb frontage\)<\/dt><dd>3 spaces/);
   assert.match(html, /Parking shortfall \(max envelope\)<\/dt><dd>0 spaces/);
+});
+
+test("MOB-04 plans a ride over existing neighborhood roads without mutating the city", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    startingFunds: 150_000,
+  });
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 1, y: 3 },
+        { x: 2, y: 3 },
+      ],
+      "local",
+    ).ok,
+  );
+  assert.ok(core.buildRoad([{ x: 3, y: 3 }], "arterial").ok);
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 4, y: 3 },
+        { x: 5, y: 3 },
+      ],
+      "local",
+    ).ok,
+  );
+  const graph = core.transportationGraph;
+  const routing = core.transportation3R;
+  const from = ["n:1,3"];
+  const to = ["n:5,3"];
+  assert.equal(routing.previewBicycleJourney(graph, from, to), null);
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 2, y: 4 },
+        { x: 3, y: 4 },
+        { x: 4, y: 4 },
+      ],
+      "collector",
+    ).ok,
+  );
+  const before = serializeCore(core);
+  const plan = routing.previewBicycleJourney(graph, from, to);
+  assert.ok(plan);
+  assert.equal(plan.distanceMeters, 60);
+  assert.ok(plan.estimatedTicks > 0);
+  assert.deepEqual(plan.nodeIds, [
+    "n:1,3",
+    "n:2,3",
+    "n:2,4",
+    "n:3,4",
+    "n:4,4",
+    "n:4,3",
+    "n:5,3",
+  ]);
+  assert.deepEqual(
+    routing.previewBicycleJourney(graph, ["invalid", ...from], to),
+    plan,
+  );
+  assert.deepEqual(serializeCore(core), before);
+  const closed = routing.carriagewayIdForLegacyEdge("e:n:2,4>n:3,4");
+  assert.ok(closed);
+  routing.dynamicRouting.updateState({ blockedCarriagewayIds: [closed] });
+  assert.equal(routing.previewBicycleJourney(graph, from, to), null);
+  assert.ok(routing.previewBicycleJourney(graph, to, from));
+  assert.equal(routing.previewBicycleJourney(graph, ["n:3,3"], to), null);
 });
