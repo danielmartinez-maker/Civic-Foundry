@@ -1,9 +1,11 @@
+import type { TerrainField } from '../../world/terrain/TerrainField.ts';
+import type { HydrologyModel } from '../../world/hydrology/HydrologyModel.ts';
 import type { TerrainGrid } from '../../world/terrain/TerrainGrid.ts';
 import type { RoadSystem } from '../../world/roads/RoadSystem.ts';
 import type { TreasurySystem } from '../treasury/TreasurySystem.ts';
 import type { Building } from '../buildings/BuildingSystem.ts';
 import { definitionForBuilding } from '../buildings/BuildingSystem.ts';
-import { UTILITY_DEFINITIONS, WASTEWATER_RULES, WATER_SUPPLY_RULES, type UtilityFacilityType } from '../../data/utilities.ts';
+import { UTILITY_DEFINITIONS, WASTEWATER_RULES, WATER_INTAKE_RULES, WATER_SUPPLY_RULES, type UtilityFacilityType } from '../../data/utilities.ts';
 import { cellKey } from '../core/types.ts';
 
 export type UtilityFacility = Readonly<{ id: string; type: UtilityFacilityType; x: number; y: number }>;
@@ -227,8 +229,20 @@ export class UtilitySystem {
 
 export type WaterFacilityState = Readonly<{ facilityId: string; storageUnits: number }>;
 export type WaterSupplySnapshot = Readonly<{ facilities: readonly WaterFacilityState[] }>;
+export type WaterIntake = Readonly<{
+  kind: 'lake' | 'river' | 'channel';
+  x: number;
+  y: number;
+  liftMeters: number;
+  sourceYieldUnits: number;
+  pumpLimitUnits: number;
+}>;
+type WaterIntakeMap = Readonly<{ terrain: TerrainField; hydrology: HydrologyModel }>;
+
 export type WaterFacilityPassRow = Readonly<{
   facilityId: string;
+  connected: boolean;
+  intake: WaterIntake | null;
   productionUnits: number;
   deliveredUnits: number;
   alternateDeliveredUnits: number;
@@ -418,9 +432,56 @@ export class WaterSupplySystem {
   private lastPassValue: WaterSupplyPass | null = null;
   private lastPassTickValue: number | null = null;
 
-  constructor(roads: RoadSystem, utilities: UtilitySystem) {
+  private readonly intakeMap: WaterIntakeMap | undefined;
+  private readonly channelCells: ReadonlySet<number>;
+
+  constructor(roads: RoadSystem, utilities: UtilitySystem, intakeMap?: WaterIntakeMap) {
     this.roads = roads;
     this.utilities = utilities;
+    this.intakeMap = intakeMap;
+    this.channelCells = new Set(intakeMap?.hydrology.channels().flatMap((channel) => [channel.fromIndex, channel.toIndex]));
+  }
+
+  /** Existing map data only. Permanent freshwater outranks intermittent
+   * channels; within a class prefer the strongest workable nearby intake. */
+  intakeAt(x: number, y: number): WaterIntake | null {
+    const map = this.intakeMap;
+    if (!map || !map.terrain.inBounds(x, y)) return null;
+    const site = map.terrain.getPhysical(x, y);
+    const { reachCells, ratedLiftMeters, shutoffLiftMeters, yieldPerRootCatchmentCell } = WATER_INTAKE_RULES;
+    const rated = UTILITY_DEFINITIONS.water.capacity;
+    let best: WaterIntake | null = null;
+    let bestPriority = 0;
+    let bestYield = -1;
+    let bestDistance = Infinity;
+    for (let sy = y - reachCells; sy <= y + reachCells; sy++) {
+      for (let sx = x - reachCells; sx <= x + reachCells; sx++) {
+        const distance = Math.abs(sx - x) + Math.abs(sy - y);
+        if (distance === 0 || distance > reachCells || !map.terrain.inBounds(sx, sy)) continue;
+        const source = map.terrain.getPhysical(sx, sy);
+        if (source.surfaceWater === 'coast') continue;
+        const permanent = source.surfaceWater === 'lake' || source.surfaceWater === 'river';
+        const kind = permanent ? source.surfaceWater
+          : this.channelCells.has(sy * map.terrain.width + sx) ? 'channel' : null;
+        if (!kind) continue;
+        const priority = permanent ? 2 : 1;
+        const liftMeters = Math.max(0, site.elevationMeters - source.elevationMeters);
+        if (!Number.isFinite(liftMeters)) continue;
+        const attenuation = Math.min(1, Math.max(0, (shutoffLiftMeters - liftMeters) / (shutoffLiftMeters - ratedLiftMeters)));
+        const pumpLimitUnits = Math.floor(rated * attenuation);
+        const catchmentCells = Math.max(0, map.hydrology.sampleAt(sx, sy).flowAccumulation);
+        const sourceYieldUnits = Math.min(rated, Math.floor(yieldPerRootCatchmentCell * Math.sqrt(catchmentCells)));
+        const yieldUnits = Math.min(pumpLimitUnits, sourceYieldUnits);
+        if (priority < bestPriority || (priority === bestPriority
+          && (yieldUnits < bestYield || (yieldUnits === bestYield && distance >= bestDistance)))) continue;
+        // Row-major iteration resolves otherwise equal choices deterministically.
+        best = Object.freeze({ kind, x: sx, y: sy, liftMeters, sourceYieldUnits, pumpLimitUnits });
+        bestPriority = priority;
+        bestYield = yieldUnits;
+        bestDistance = distance;
+      }
+    }
+    return best;
   }
 
   private waterFacilities(): UtilityFacility[] {
@@ -465,16 +526,26 @@ export class WaterSupplySystem {
       assertSafeUnitCount(definitionForBuilding(building).waterDemand, `water demand for ${building.id}`);
     }
 
-    const facilityZone = new Map<string, number | undefined>();
     const componentProduction = new Map<number, number>();
     const spareByZone = new Map<number, number>();
-    for (const facility of facilities) {
+    const intakeRemaining = new Map<string, number>();
+    // Facilities are in stable ID order. One mapped intake cell has one
+    // production budget, even when tapped from separate distribution zones.
+    const facilityPlans = facilities.map((facility) => {
       const component = index.adjacentComponent(facility.x, facility.y);
-      facilityZone.set(facility.id, component);
-      if (component === undefined) continue;
-      componentProduction.set(component, (componentProduction.get(component) ?? 0) + capacity);
-      spareByZone.set(component, (spareByZone.get(component) ?? 0) + (this.storage.get(facility.id) ?? 0) + capacity);
-    }
+      const intake = this.intakeAt(facility.x, facility.y);
+      if (component === undefined) return { facility, component, intake, productionUnits: 0 };
+      let productionUnits = capacity;
+      if (intake) {
+        const key = cellKey(intake.x, intake.y);
+        const remaining = intakeRemaining.get(key) ?? intake.sourceYieldUnits;
+        productionUnits = Math.min(remaining, intake.pumpLimitUnits);
+        intakeRemaining.set(key, remaining - productionUnits);
+      }
+      componentProduction.set(component, (componentProduction.get(component) ?? 0) + productionUnits);
+      spareByZone.set(component, (spareByZone.get(component) ?? 0) + this.storageOf(facility.id) + productionUnits);
+      return { facility, component, intake, productionUnits };
+    });
 
     const assignment = new Map<string, number>();
     const alternateFrontages = new Map<string, { demand: number; components: readonly number[] }>();
@@ -529,17 +600,16 @@ export class WaterSupplySystem {
     const remainingByZone = new Map(zoneDelivered);
     const remainingBackupByZone = new Map(backup.byZone);
     const rows: WaterFacilityPassRow[] = [];
-    for (const facility of facilities) {
-      const storageBefore = this.storage.get(facility.id) ?? storageCapacity;
-      const component = facilityZone.get(facility.id);
+    for (const { facility, component, intake, productionUnits } of facilityPlans) {
+      const storageBefore = this.storageOf(facility.id);
       if (component === undefined) {
         rows.push(Object.freeze({
-          facilityId: facility.id, productionUnits: 0, deliveredUnits: 0, alternateDeliveredUnits: 0, spilledUnits: 0,
+          facilityId: facility.id, connected: false, intake, productionUnits: 0, deliveredUnits: 0, alternateDeliveredUnits: 0, spilledUnits: 0,
           storageUnits: storageBefore, zoneDemandUnits: 0, zoneDeliveredUnits: 0,
         }));
         continue;
       }
-      const available = storageBefore + capacity;
+      const available = storageBefore + productionUnits;
       const remaining = remainingByZone.get(component) ?? 0;
       const drawn = Math.min(available, remaining);
       remainingByZone.set(component, remaining - drawn);
@@ -551,7 +621,7 @@ export class WaterSupplySystem {
       const spilled = beforeCap - storageAfter;
       this.storage.set(facility.id, storageAfter);
       rows.push(Object.freeze({
-        facilityId: facility.id, productionUnits: capacity, deliveredUnits: drawn + alternateDeliveredUnits,
+        facilityId: facility.id, connected: true, intake, productionUnits, deliveredUnits: drawn + alternateDeliveredUnits,
         alternateDeliveredUnits, spilledUnits: spilled, storageUnits: storageAfter, zoneDemandUnits: zoneDemandTotals.get(component) ?? 0,
         zoneDeliveredUnits: zoneDelivered.get(component) ?? 0,
       }));
@@ -645,13 +715,15 @@ export class WaterSupplySystem {
   }
 
   facilityView(facilityId: string): WaterFacilityPassRow | null {
-    const facilities = this.waterFacilities();
-    if (!facilities.some((facility) => facility.id === facilityId)) return null;
+    const facility = this.waterFacilities().find((candidate) => candidate.id === facilityId);
+    if (!facility) return null;
     const storageUnits = this.storageOf(facilityId);
     const row = this.lastPassValue?.facilities.find((candidate) => candidate.facilityId === facilityId);
     if (row) return Object.freeze({ ...row, storageUnits });
     return Object.freeze({
-      facilityId, productionUnits: 0, deliveredUnits: 0, alternateDeliveredUnits: 0, spilledUnits: 0,
+      facilityId, connected: CARDINAL.some(([dx, dy]) => this.roads.has(facility.x + dx, facility.y + dy)),
+      intake: this.intakeAt(facility.x, facility.y),
+      productionUnits: 0, deliveredUnits: 0, alternateDeliveredUnits: 0, spilledUnits: 0,
       storageUnits, zoneDemandUnits: 0, zoneDeliveredUnits: 0,
     });
   }
@@ -752,7 +824,8 @@ export function validateWaterSupply(input: Readonly<{
   let derivedStorageBefore = 0;
   let storageAfterTotal = 0;
   let anyZoneDelivered = false;
-  for (const row of pass.facilities) {
+  const intakeBudgets = new Map<string, { cap: number; remaining: number }>();
+  for (const row of [...pass.facilities].sort((a, b) => compareIds(a.facilityId, b.facilityId))) {
     if (!waterIds.has(row.facilityId)) throw new Error(`water pass row references missing facility: ${row.facilityId}`);
     if (seenRows.has(row.facilityId)) throw new Error(`duplicate water pass row for facility: ${row.facilityId}`);
     seenRows.add(row.facilityId);
@@ -762,8 +835,32 @@ export function validateWaterSupply(input: Readonly<{
     ] as const) {
       assertSafeUnitCount(value, `water pass ${label} for ${row.facilityId}`);
     }
-    if (row.productionUnits !== 0 && row.productionUnits !== productionCapacity) {
-      throw new Error(`water pass production for ${row.facilityId} is neither zero nor catalogue capacity`);
+    let expectedProduction = row.connected ? productionCapacity : 0;
+    if (row.intake) {
+      const { x, y, sourceYieldUnits, pumpLimitUnits } = row.intake;
+      assertSafeUnitCount(x, 'water intake x');
+      assertSafeUnitCount(y, 'water intake y');
+      assertSafeUnitCount(sourceYieldUnits, 'water intake source yield');
+      assertSafeUnitCount(pumpLimitUnits, 'water intake pump limit');
+      if (sourceYieldUnits > productionCapacity || pumpLimitUnits > productionCapacity) {
+        throw new Error(`water intake exceeds rated output for ${row.facilityId}`);
+      }
+      if (row.connected) {
+        const key = cellKey(x, y);
+        const budget = intakeBudgets.get(key) ?? { cap: sourceYieldUnits, remaining: sourceYieldUnits };
+        if (budget.cap !== sourceYieldUnits) throw new Error(`inconsistent intake budget for ${key}`);
+        expectedProduction = Math.min(budget.remaining, pumpLimitUnits);
+        intakeBudgets.set(key, { cap: budget.cap, remaining: budget.remaining - expectedProduction });
+      }
+    }
+    if (!row.connected && (row.deliveredUnits > 0 || row.zoneDemandUnits > 0 || row.zoneDeliveredUnits > 0 || row.spilledUnits > 0)) {
+      throw new Error(`water zone delivered from non-producing facility ${row.facilityId}`);
+    }
+    if (row.productionUnits !== expectedProduction) {
+      if (!row.intake && row.productionUnits === 0 && row.deliveredUnits > 0) {
+        throw new Error(`water zone delivered from non-producing facility ${row.facilityId}`);
+      }
+      throw new Error(`water pass production does not match intake budget for ${row.facilityId}`);
     }
     if (row.storageUnits > storageCapacity) throw new Error(`water pass storage above capacity for ${row.facilityId}`);
     if (storageByFacility.get(row.facilityId) !== row.storageUnits) {
@@ -773,7 +870,6 @@ export function validateWaterSupply(input: Readonly<{
     if (row.zoneDeliveredUnits > row.zoneDemandUnits) throw new Error(`water zone delivered exceeds zone demand for ${row.facilityId}`);
     if (row.zoneDeliveredUnits > 0 || row.alternateDeliveredUnits > 0) {
       anyZoneDelivered = true;
-      if (row.productionUnits === 0) throw new Error(`water zone delivered from non-producing facility ${row.facilityId}`);
     }
     const before = row.deliveredUnits + row.storageUnits + row.spilledUnits - row.productionUnits;
     if (!Number.isSafeInteger(before) || before < 0 || before > storageCapacity) {

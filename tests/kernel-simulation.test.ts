@@ -251,3 +251,91 @@ test('PRF-01 benchmark rejects invalid fixture, sample count and tick range', ()
     assert.match(child.stderr, /invalid|unknown/i);
   }
 });
+
+test("KRN-04 replay audit validates live saves, late-tick rollback and deterministic continuation", () => {
+  const args = [
+    "--experimental-strip-types",
+    "scripts/audit-simulation-replay.mjs",
+    "--seed",
+    "73",
+    "--ticks",
+    "275",
+    "--fault-tick",
+    "101",
+  ];
+  const first = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(first.status, 0, first.stderr);
+  const report = JSON.parse(first.stdout) as {
+    schemaVersion: number;
+    seed: number;
+    saveVersion: number;
+    checkpoints: { tick: number; phase: string; hash: string }[];
+    roundTrips: number[];
+    recovery: {
+      attemptedTick: number;
+      restoredTick: number;
+      runtimeRestored: boolean;
+    };
+    final: {
+      tick: number;
+      activeTransitVehicles: number;
+      occupiedBuildings: number;
+    };
+  };
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.seed, 73);
+  assert.ok(report.saveVersion >= 29);
+  assert.deepEqual(report.roundTrips, [91, 183]);
+  assert.deepEqual(report.recovery, {
+    attemptedTick: 101,
+    restoredTick: 100,
+    runtimeRestored: true,
+  });
+  assert.ok(
+    report.checkpoints.every(({ hash }) => /^[0-9a-f]{64}$/.test(hash)),
+  );
+  assert.ok(
+    report.checkpoints.some(
+      ({ tick, phase }) => tick === 225 && phase === "commands",
+    ),
+  );
+  assert.ok(
+    report.checkpoints.some(
+      ({ tick, phase }) => tick === 101 && phase === "recovered",
+    ),
+  );
+  assert.equal(report.checkpoints.at(-1)?.tick, 275);
+  assert.equal(report.final.tick, 275);
+  assert.ok(report.final.activeTransitVehicles > 0);
+  assert.ok(report.final.occupiedBuildings > 0);
+
+  const second = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(
+    second.stdout,
+    first.stdout,
+    "identical audit inputs must produce identical evidence",
+  );
+});
+
+test("KRN-04 replay rejects invalid or excessive horizons before advancing the city", () => {
+  for (const options of [
+    ["--ticks", "0"],
+    ["--ticks", "20001"],
+    ["--ticks", "3", "--fault-tick", "4"],
+    ["--seed", "1", "--seed", "2"],
+  ]) {
+    const audit = spawnSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "scripts/audit-simulation-replay.mjs",
+        ...options,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(audit.status, 1);
+    assert.match(audit.stderr, /invalid|duplicate/i);
+    assert.equal(audit.stdout, "");
+  }
+});

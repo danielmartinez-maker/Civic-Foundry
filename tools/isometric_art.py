@@ -882,6 +882,56 @@ def draw_vehicle(c: Canvas, x: float, y: float, orientation: int, kind: str, col
 
 # ----------------------------------------------------------------- terrain --
 
+_TERRAIN_DECAL_KINDS = ('meadow', 'forest', 'scree')
+_TERRAIN_DECAL_SLOTS = {str(8 * style + i) for style in (2, 5, 8) for i in range(6)}
+
+
+def _validate_terrain_decals(payload: object) -> dict:
+    if (not isinstance(payload, dict) or payload.get('format') != 1
+            or payload.get('frame_anchor') != [64, 32]
+            or not isinstance(payload.get('frames'), dict)):
+        raise ValueError('Blender terrain decal projection does not match the atlas anchor')
+    frames = payload['frames']
+    if set(frames) != _TERRAIN_DECAL_SLOTS:
+        raise ValueError('Blender terrain decal projection does not match the land slots')
+    point = r'[0-9]{1,3}(?:\.[0-9]{1,2})?,[0-9]{1,3}(?:\.[0-9]{1,2})?'
+    polygon = re.compile(rf'{point}(?: {point}){{2,7}}')
+    for slot_images in frames.values():
+        if not isinstance(slot_images, list) or not 8 <= len(slot_images) <= 96:
+            raise ValueError('Blender terrain decal projection exceeds the per-slot face budget')
+        for face in slot_images:
+            if not isinstance(face, list) or len(face) != 3:
+                raise ValueError('Blender terrain decal projection has an invalid face')
+            paint, alpha, data = face
+            if (not isinstance(paint, str) or not re.fullmatch(r'#[0-9a-f]{6}', paint)
+                    or type(alpha) not in (float, int) or not 0 < alpha <= 1
+                    or not isinstance(data, str) or not polygon.fullmatch(data)):
+                raise ValueError('Blender terrain decal projection has an invalid face')
+            vertices = [tuple(map(float, pair.split(','))) for pair in data.split()]
+            if any(abs(x - 64) / 64 + abs(y - 32) / 32 > .94 for x, y in vertices):
+                raise ValueError('Blender terrain decal face leaves the inset diamond')
+            if abs(sum(a[0] * b[1] - a[1] * b[0]
+                       for a, b in zip(vertices, vertices[1:] + vertices[:1]))) < .44:
+                raise ValueError('Blender terrain decal face is degenerate')
+    return frames
+
+
+@lru_cache(maxsize=1)
+def _blender_terrain_decals() -> dict:
+    source = Path(__file__).with_name('blender_terrain_decals.json')
+    return _validate_terrain_decals(json.loads(source.read_text(encoding='utf-8')))
+
+
+def _draw_blender_terrain_decals(sheet: Sheet, slot: int) -> None:
+    faces = _blender_terrain_decals().get(str(slot))
+    if faces is None:
+        return
+    sheet.body.append(f'<g data-blender-terrain-decal="{_TERRAIN_DECAL_KINDS[(slot % 8) // 2]}">')
+    for paint, opacity, points in faces:
+        sheet.body.append(f'<polygon points="{points}" fill="{paint}" opacity="{_f(opacity)}"/>')
+    sheet.body.append('</g>')
+
+
 def terrain() -> str:
     sh = Sheet('terrain')
     diamond = '64,0 128,32 64,64 0,32'
@@ -941,6 +991,7 @@ def terrain() -> str:
                     for _ in range(8):
                         x, y = rnd.uniform(14, 114), rnd.uniform(10, 54)
                         sh.body.append(f'<path d="M{_f(x)},{_f(y)}l2,-2.5l1.5,2.5" stroke="#7a8c66" stroke-width=".9" fill="none"/>')
+            _draw_blender_terrain_decals(sh, style * len(biomes) + i)
             sh.body.append('</g></g>')
     return sh.svg()
 

@@ -166,6 +166,7 @@ export class GameApp {
   private saveSequence = 0;
   private loadSequence = 0;
   private lastTransitStatusTick = -1;
+  private landfillLegendInput: Readonly<{ core: SimulationCore; tickGroup: number; revision: number }> | undefined;
   private openDockTab: DockTab | null = null;
   private notificationTimer = 0;
   private lastAnnouncedCrashTick = -1;
@@ -270,7 +271,7 @@ export class GameApp {
           <section class="inspector permit"><header class="permit-head"><h2>Inspector</h2></header><div id="inspector-content">Pick Inspect (I), then click a cell.</div></section>
           <section class="layers plate"><h2>${icon('layers')}Map layers</h2>
             <label class="layer-row"><span>Traffic</span><select id="overlay" data-testid="traffic-overlay"><option value="none">Off</option><option value="congestion">Congestion</option><option value="speed">Speed</option><option value="volume">Volume</option><option value="bottlenecks">Bottlenecks</option></select></label>
-            <label class="layer-row"><span>Services</span><select id="service-overlay" data-testid="service-overlay"><option value="none">Off</option><option value="quality">Combined quality</option><option value="fire">Fire</option><option value="police">Police</option><option value="healthcare">Healthcare</option><option value="education">Education</option><option value="garbage">Waste</option></select></label>
+            <label class="layer-row"><span>Services</span><select id="service-overlay" data-testid="service-overlay"><option value="none">Off</option><option value="quality">Combined quality</option><option value="fire">Fire</option><option value="police">Police</option><option value="healthcare">Healthcare</option><option value="education">Education</option><option value="garbage">Waste</option><option value="landfill-readiness">Landfill closure readiness</option></select></label>
             <label class="layer-row"><span>Transit</span><select id="transit-overlay" data-testid="transit-overlay"><option value="none">Off</option><option value="routes">Routes / modes</option><option value="access">Stop access</option><option value="ridership">Ridership</option><option value="crowding">Crowding</option><option value="wait">Average wait</option><option value="reliability">Reliability</option><option value="mode-share">Mode share</option><option value="accessibility">Person accessibility</option></select></label>
             <label class="layer-row"><span>Economy</span><select id="economy-overlay" data-testid="economy-overlay"><option value="none">Off</option><option value="firm-health">Firm health</option><option value="jobs">Jobs</option><option value="production">Production stock</option><option value="shortages">Shortages</option><option value="freight-volume">Freight volume</option><option value="freight-routes">Freight routes</option><option value="logistics-delay">Logistics delay</option><option value="gateways">Gateways</option><option value="trade-flow">Trade flow</option></select></label>
             <div data-dock-host="layers"></div>
@@ -508,6 +509,7 @@ export class GameApp {
       this.renderer.zoomBy(event.deltaY < 0 ? 1.12 : 0.89, event.clientX - rect.left, event.clientY - rect.top);
     }, { passive: false });
     canvas.addEventListener('pointerdown', (event) => {
+      if (event.button >= 0 && event.button <= 2) this.renderer.cancelFocus();
       if (event.button === 1 || event.button === 2) {
         this.panPointer = { x: event.clientX, y: event.clientY };
         canvas.setPointerCapture(event.pointerId);
@@ -564,20 +566,12 @@ export class GameApp {
     this.renderInspector();
   }
 
-  private focusMapCell(x: number, y: number): void {
-    const canvas = this.required<HTMLCanvasElement>("#world");
-    const bounds = canvas.getBoundingClientRect();
-    const point = this.renderer.worldToCanvas(x, y, this.core);
-    this.renderer.pan(
-      bounds.width * 0.5 - point.x,
-      bounds.height * 0.5 - point.y,
-    );
-  }
-
-  private centerMap(): void {
-    this.focusMapCell(
+  private centerMap(animate = false): void {
+    this.renderer.focusCell(
       Math.floor(this.core.terrain.width / 2),
       Math.floor(this.core.terrain.height / 2),
+      this.core,
+      animate,
     );
   }
 
@@ -597,7 +591,7 @@ export class GameApp {
     if (!gate) return;
     this.nextConnection = index + 1;
     this.selected = { x: gate.x, y: gate.y };
-    this.focusMapCell(gate.x, gate.y);
+    this.renderer.focusCell(gate.x, gate.y, this.core, true);
     this.renderInspector();
     this.flash(
       `Outside road connection ${index + 1} of ${gates.length}.`,
@@ -607,6 +601,7 @@ export class GameApp {
 
   private keydown(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (event.key === 'Escape') this.renderer.cancelFocus();
     // Focused controls own Space and letter keys; do not hijack their native actions.
     if (event.target instanceof Element && event.target.closest('button, input, select, textarea, [contenteditable="true"], [role="textbox"]')) return;
     const key = event.key.toLowerCase();
@@ -614,7 +609,7 @@ export class GameApp {
     if (shortcut[key]) this.selectTool(shortcut[key]);
     if (key === 'home') {
       event.preventDefault();
-      this.centerMap();
+      this.centerMap(true);
     }
     if (key === 'q') this.renderer.rotate(-1);
     if (key === 'e') this.renderer.rotate(1);
@@ -663,6 +658,11 @@ export class GameApp {
       this.lastTransitStatusTick = Math.floor(this.core.clock.tick / 10);
       this.renderTransitStatus();
       this.renderEconomyPanel();
+    }
+    if (this.serviceOverlayMode === 'landfill-readiness') {
+      const input = this.landfillLegendInput;
+      if (input?.core !== this.core || input.tickGroup !== this.lastTransitStatusTick ||
+          input.revision !== this.core.services.revision) this.updateOverlayLegend();
     }
     this.renderDebug();
     this.renderServiceAlerts();
@@ -935,6 +935,9 @@ export class GameApp {
   }
 
   private updateOverlayLegend(): void {
+    this.landfillLegendInput = this.serviceOverlayMode === 'landfill-readiness'
+      ? { core: this.core, tickGroup: Math.floor(this.core.clock.tick / 10), revision: this.core.services.revision }
+      : undefined;
     const labels: Record<TrafficOverlayMode, string> = {
       none: 'Overlay off.',
       congestion: 'Congestion: numeric road delay, 0% free-flow → 100% severe.',

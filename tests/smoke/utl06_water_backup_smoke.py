@@ -62,6 +62,8 @@ def main() -> None:
               core.waterSupply.restore({facilities:plants.map(p=>({facilityId:p.id,storageUnits:0}))},plants);
               app.core=core;
               app.tools.setTool('inspect');
+              // The test core is smaller than the real starter city. Recenter before hit testing.
+              app.focusMapCell(18,8);
               await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
               const p=app.renderer.worldToCanvas(18,8,core);
               const canvas=document.querySelector('#world').getBoundingClientRect();
@@ -78,6 +80,8 @@ def main() -> None:
             assert page.evaluate("() => JSON.parse(localStorage.getItem('civic-foundry-save-v7')).clock.tick") == 10
             page.get_by_test_id("load").click()
             expect(page.locator("#notification")).to_contain_text("Loaded V")
+            # Load recenters on the smaller map; restore the same target pixel.
+            page.evaluate("() => window.__civicApp.focusMapCell(18, 8)")
             page.mouse.click(hit["x"], hit["y"])
             expect(inspector).to_contain_text("Water flows: pending next pass")
             page.evaluate("() => window.__civicApp.core.step(10)")

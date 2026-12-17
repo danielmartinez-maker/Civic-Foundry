@@ -12,6 +12,14 @@ export const WATER_SUPPLY_RULES = Object.freeze({
   storageCapacityPerFacility: 150,
 });
 
+// Abstract source and pump limits in water units per supply pass.
+export const WATER_INTAKE_RULES = Object.freeze({
+  reachCells: 4,
+  ratedLiftMeters: 8,
+  shutoffLiftMeters: 48,
+  yieldPerRootCatchmentCell: 10,
+});
+
 export const WASTEWATER_RULES = Object.freeze({
   passIntervalTicks: 10,
   returnNumerator: 4,
