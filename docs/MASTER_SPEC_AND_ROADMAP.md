@@ -119,7 +119,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ENV-04 | AVAILABLE | - | - | - | - | green corridors; remediation | - |
 | ENV-05 | AVAILABLE | - | - | - | - | climate adaptation; environmental impact assessments | - |
 | ENV-06 | AVAILABLE | - | - | - | - | carbon policies | - |
-| ENV-07 | CLAIMED | 90213 | Zonko-Sol-Climate | 2026-12-17T18:05:46Z | feature/env-07-90213-climate-scenarios | Read-only paired climate scenario planner: WorldFoundation baseline forcing helper, City drawer in Hud/main, use existing seeded heat exposure and cooling-load owners, focused world/smoke tests and ENV-07 docs. No simulation/save changes. | - |
+| ENV-07 | REVIEW | 90213 | Zonko-Sol-Climate | 2026-12-17T18:05:46Z | feature/env-07-90213-climate-scenarios | Read-only paired climate scenario planner: WorldFoundation baseline forcing helper, City drawer in Hud/main, use existing seeded heat exposure and cooling-load owners, focused world/smoke tests and ENV-07 docs. No simulation/save changes. | [Claim #386](https://github.com/danielmartinez-maker/Civic-Foundry/pull/386); 19 focused tests passed; verify:fast 1,388 passed, 0 failed, 5 configured skips; eight-atlas build and Chromium 1600×1000/1024×650 with keyboard, baseline recheck and exact V29 reload. Applied simulation forcing and emissions feedback remain outside this preview slice. |
 | GOV-01 | AVAILABLE | - | - | - | - | Fund accounting; operating/capital budgets | - |
 | GOV-02 | AVAILABLE | - | - | - | - | debt service and bond issuance; procurement | - |
 | GOV-03 | AVAILABLE | - | - | - | - | grants and transfers; tax bases and collection | - |

@@ -75,6 +75,76 @@ function roundTemperature(value: number): number {
   return Math.round(value * 10) / 10 || 0;
 }
 
+/** Bounded, illustrative paths; no emissions or climate dynamics are inferred. */
+export const CLIMATE_SCENARIOS = [
+  { id: "baseline", label: "Unforced baseline", warmingPerYearC: 0 },
+  { id: "moderate", label: "Moderate warming", warmingPerYearC: 0.04 },
+  { id: "high", label: "High warming", warmingPerYearC: 0.1 },
+] as const;
+export type ClimateScenarioId = (typeof CLIMATE_SCENARIOS)[number]["id"];
+export const MAX_CLIMATE_SCENARIO_YEARS = 50;
+
+export type ClimateScenarioComparison = Readonly<{
+  anchorTick: number;
+  targetTick: number;
+  horizonYears: number;
+  scenario: ClimateScenarioId;
+  warmingC: number;
+  baseline: LocalHeatExposure;
+  warmed: LocalHeatExposure;
+}>;
+
+/** Compare the same exposure sample with and without a scenario-only temperature offset. */
+export function compareClimateScenario(
+  anchorTick: number,
+  horizonYears: number,
+  scenario: ClimateScenarioId,
+  exposureAt: (tick: number) => LocalHeatExposure | null,
+): ClimateScenarioComparison | null {
+  if (
+    !Number.isSafeInteger(anchorTick) ||
+    anchorTick < 0 ||
+    !Number.isInteger(horizonYears) ||
+    horizonYears < 0 ||
+    horizonYears > MAX_CLIMATE_SCENARIO_YEARS
+  ) {
+    throw new RangeError("Invalid climate scenario horizon or anchor tick");
+  }
+  const targetTick = anchorTick + horizonYears * PERSONHOOD_RULES.ticksPerYear;
+  if (!Number.isSafeInteger(targetTick)) {
+    throw new RangeError("Climate scenario target tick is too large");
+  }
+  const rule = CLIMATE_SCENARIOS.find((candidate) => candidate.id === scenario);
+  if (!rule) throw new RangeError("Unknown climate scenario");
+  const baseline = exposureAt(targetTick);
+  if (!baseline) return null;
+  const warmingC = roundTemperature(horizonYears * rule.warmingPerYearC);
+  const warmed =
+    warmingC === 0
+      ? baseline
+      : {
+          ...baseline,
+          airTemperatureC: roundTemperature(
+            baseline.airTemperatureC + warmingC,
+          ),
+          weather: {
+            ...baseline.weather,
+            referenceTemperatureC: roundTemperature(
+              baseline.weather.referenceTemperatureC + warmingC,
+            ),
+          },
+        };
+  return {
+    anchorTick,
+    targetTick,
+    horizonYears,
+    scenario,
+    warmingC,
+    baseline,
+    warmed,
+  };
+}
+
 function cloneFlood(result: FloodResult | null): FloodResult | null {
   return result === null
     ? null

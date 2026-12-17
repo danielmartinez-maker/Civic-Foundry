@@ -9,6 +9,7 @@ import {
 } from "../src/save/save.ts";
 import { roadCommands } from "../src/rendering/passes/GroundRenderPass.ts";
 import { inspectCell } from "../src/ui/Inspector.ts";
+import { collectClimateScenarioPreview } from "../src/ui/Hud.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
 import { transportationWeatherWetness } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import type { Building } from "../src/simulation/buildings/BuildingSystem.ts";
@@ -498,4 +499,77 @@ test("large city browser saves compress within quota and decode to the same save
   );
   assert.equal(await decodeBrowserCitySave(legacy), legacy);
   assert.equal(await encodeBrowserCitySave(legacy), legacy);
+});
+
+test("ENV-07 uses the same future seeded baseline for every illustrative warming path", () => {
+  const core = coolingFixture(SimulationCore);
+  core.clock.restore(370, 0);
+  const baseline = collectClimateScenarioPreview(core, 12, 2, 50, "baseline");
+  const middle = collectClimateScenarioPreview(core, 12, 2, 50, "moderate");
+  const high = collectClimateScenarioPreview(core, 12, 2, 50, "high");
+  assert.ok(baseline && middle && high);
+  assert.equal(high.targetTick, 30370);
+  assert.equal(high.baseline.weather.season, "summer");
+  assert.deepEqual(high.baseline, core.heatExposureAt(12, 2, 30370));
+  assert.deepEqual(high.baseline, middle.baseline);
+  assert.deepEqual(high.baseline, baseline.baseline);
+  assert.strictEqual(baseline.warmed, baseline.baseline);
+  assert.equal(middle.warmingC, 2);
+  assert.equal(high.warmingC, 5);
+  assert.ok(
+    Math.abs(high.warmed.airTemperatureC - high.baseline.airTemperatureC - 5) <
+      1e-9,
+  );
+  assert.ok(
+    Math.abs(
+      high.warmed.weather.referenceTemperatureC -
+        high.baseline.weather.referenceTemperatureC -
+        5,
+    ) < 1e-9,
+  );
+  assert.equal(high.warmed.weather.wetness, high.baseline.weather.wetness);
+  assert.equal(high.warmed.landCoverOffsetC, high.baseline.landCoverOffsetC);
+  assert.equal(high.warmed.developedFraction, high.baseline.developedFraction);
+  assert.ok(high.cooling && high.cooling.baseline < high.cooling.warmed);
+  assert.equal(high.cooling.warmed, 1.5);
+  assert.deepEqual(
+    collectClimateScenarioPreview(core, 12, 2, 50, "baseline"),
+    baseline,
+  );
+});
+
+test("ENV-07 bounds the horizon and reports zero-horizon and empty tiles honestly", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 17 });
+  const neutral = collectClimateScenarioPreview(core, 2, 2, 0, "high");
+  assert.ok(neutral);
+  assert.equal(neutral.targetTick, core.clock.tick);
+  assert.equal(neutral.warmingC, 0);
+  assert.strictEqual(neutral.warmed, neutral.baseline);
+  assert.equal(neutral.cooling, null);
+  assert.equal(collectClimateScenarioPreview(core, -1, 2, 10, "high"), null);
+  for (const horizon of [-1, 51, 1.5, Infinity]) {
+    assert.throws(
+      () => collectClimateScenarioPreview(core, 2, 2, horizon, "high"),
+      RangeError,
+    );
+  }
+});
+
+test("ENV-07 comparison leaves Save V29 and the next utility pass bit-identical", () => {
+  const core = coolingFixture(SimulationCore);
+  core.clock.restore(369, 0);
+  core.step(1);
+  const before = serializeCore(core);
+  const twin = hydrateCore(structuredClone(before));
+  const preview = collectClimateScenarioPreview(core, 12, 2, 25, "high");
+  assert.ok(preview);
+  assert.deepEqual(
+    preview,
+    collectClimateScenarioPreview(twin, 12, 2, 25, "high"),
+  );
+  assert.deepEqual(serializeCore(core), before);
+  assert.equal(before.saveVersion, 29);
+  core.step(10);
+  twin.step(10);
+  assert.deepEqual(serializeCore(core), serializeCore(twin));
 });

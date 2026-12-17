@@ -1,3 +1,11 @@
+import { buildingCoolingPowerDemand } from "../simulation/utilities/UtilitySystem.ts";
+import {
+  CLIMATE_SCENARIOS,
+  MAX_CLIMATE_SCENARIO_YEARS,
+  compareClimateScenario,
+  type ClimateScenarioComparison,
+  type ClimateScenarioId,
+} from "../world/foundation/WorldFoundation.ts";
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import type { TaxRates } from '../simulation/tax/TaxSystem.ts';
 
@@ -237,4 +245,141 @@ export class HudView {
       if (element.textContent !== value) element.textContent = value;
     }
   }
+}
+
+/** Compare warming over one unchanged city tile and today's building stock. */
+export function collectClimateScenarioPreview(
+  core: SimulationCore,
+  x: number,
+  y: number,
+  horizonYears: number,
+  scenario: ClimateScenarioId,
+):
+  | (ClimateScenarioComparison & {
+      cooling: Readonly<{ baseline: number; warmed: number }> | null;
+    })
+  | null {
+  const comparison = compareClimateScenario(
+    core.clock.tick,
+    horizonYears,
+    scenario,
+    (tick) => core.heatExposureAt(x, y, tick),
+  );
+  if (!comparison) return null;
+  const building = core.buildings.getAt(x, y);
+  const cooling =
+    building?.status === "occupied" && building.zone !== "industrial"
+      ? {
+          baseline: buildingCoolingPowerDemand(
+            building,
+            comparison.baseline.airTemperatureC,
+          ),
+          warmed: buildingCoolingPowerDemand(
+            building,
+            comparison.warmed.airTemperatureC,
+          ),
+        }
+      : null;
+  return { ...comparison, cooling };
+}
+
+export function installClimateScenarioPreview(
+  root: HTMLElement,
+  getCore: () => SimulationCore,
+): void {
+  const cityHeading = root.querySelector("#dock-city > h2");
+  if (!cityHeading) throw new Error("Missing City drawer");
+  const section = document.createElement("details");
+  section.className = "panel-section";
+  section.innerHTML = `
+    <summary data-testid="climate-scenario-toggle">Climate scenario</summary>
+    <p class="legend">Illustrative warming, not a forecast. Today's land cover and buildings are held fixed.</p>
+    <form class="transit-panel" aria-label="Climate scenario comparison">
+      <label class="field-row"><span>Tile X</span><input name="x" type="number" value="0" min="0" step="1" required></label>
+      <label class="field-row"><span>Tile Y</span><input name="y" type="number" value="0" min="0" step="1" required></label>
+      <label class="field-row"><span>Horizon</span><select name="horizon">
+        <option value="0">Now</option><option value="10">10 years</option><option value="25" selected>25 years</option><option value="${MAX_CLIMATE_SCENARIO_YEARS}">${MAX_CLIMATE_SCENARIO_YEARS} years</option>
+      </select></label>
+      <label class="field-row"><span>Path</span><select name="scenario">
+        ${CLIMATE_SCENARIOS.map(
+          ({ id, label, warmingPerYearC }) =>
+            `<option value="${id}"${id === "moderate" ? " selected" : ""}>${label} (+${(warmingPerYearC * MAX_CLIMATE_SCENARIO_YEARS).toFixed(0)} °C in ${MAX_CLIMATE_SCENARIO_YEARS} years)</option>`,
+        ).join("")}
+      </select></label>
+      <button class="action-btn" type="submit">Compare warming</button>
+    </form>
+    <div class="legend" role="status" aria-atomic="true" data-testid="climate-scenario-result"></div>
+  `;
+  const form = section.querySelector("form");
+  const result = section.querySelector(
+    '[data-testid="climate-scenario-result"]',
+  );
+  if (!form || !result) throw new Error("Missing climate scenario controls");
+  const show = (lines: readonly string[]) => {
+    if (
+      result.childNodes.length === lines.length &&
+      lines.every(
+        (line, index) => result.childNodes[index]?.textContent === line,
+      )
+    )
+      return;
+    result.replaceChildren(
+      ...lines.map((line) => {
+        const row = document.createElement("p");
+        row.textContent = line;
+        return row;
+      }),
+    );
+  };
+  form.addEventListener("input", () => {
+    if (result.hasChildNodes())
+      show(["Run the comparison again to use the new inputs."]);
+  });
+  root.querySelector('[data-action="load"]')?.addEventListener("click", () => {
+    if (result.hasChildNodes())
+      show(["Run a new comparison after loading a city."]);
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const rule = CLIMATE_SCENARIOS.find(
+      ({ id }) => id === data.get("scenario"),
+    );
+    if (!rule) return;
+    const x = Number(data.get("x"));
+    const y = Number(data.get("y"));
+    const comparison = collectClimateScenarioPreview(
+      getCore(),
+      x,
+      y,
+      Number(data.get("horizon")),
+      rule.id,
+    );
+    if (!comparison) {
+      show([
+        "That tile is outside the map. Enter coordinates from the Inspector.",
+      ]);
+      return;
+    }
+    const {
+      anchorTick,
+      targetTick,
+      horizonYears,
+      warmingC,
+      baseline,
+      warmed,
+      cooling,
+    } = comparison;
+    const pairedTemperature = (first: number, second: number) =>
+      `${first.toFixed(1)} → ${second.toFixed(1)} °C`;
+    show([
+      `Tile (${x}, ${y}) at tick ${targetTick}, ${horizonYears} years from tick ${anchorTick}. ${baseline.weather.season}, ${Math.round(baseline.weather.wetness * 100)}% surface wetness in both paths.`,
+      `Unforced baseline → ${rule.label} (+${warmingC.toFixed(1)} °C imposed warming).`,
+      `Regional air: ${pairedTemperature(baseline.weather.referenceTemperatureC, warmed.weather.referenceTemperatureC)}. Local air: ${pairedTemperature(baseline.airTemperatureC, warmed.airTemperatureC)}.`,
+      cooling
+        ? `Modeled cooling demand: ${cooling.baseline.toFixed(2)} → ${cooling.warmed.toFixed(2)} power units. No grid allocation is run.`
+        : "No occupied home or business on this tile to estimate cooling demand.",
+    ]);
+  });
+  cityHeading.after(section);
 }
