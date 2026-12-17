@@ -337,8 +337,10 @@ export class TripGenerationSystem {
   }
 
   restoreRandomState(state: number, nextTripId: number): void {
+    if (!Number.isSafeInteger(nextTripId) || nextTripId < 1)
+      throw new Error('invalid trip ID counter');
     this.random.setState(state);
-    this.nextTripId = Math.max(1, Math.floor(nextTripId));
+    this.nextTripId = nextTripId;
   }
 
   getNextTripId(): number {
@@ -346,6 +348,8 @@ export class TripGenerationSystem {
   }
 
   private createTrip(tick: number, originBuildingId: string, destinationBuildingId: string, travelerWeight: number, purpose: TripPurpose): TripRequest {
+    if (this.nextTripId >= Number.MAX_SAFE_INTEGER)
+      throw new Error('trip ID space exhausted');
     return {
       id: `trip:${this.nextTripId++}`,
       originBuildingId,

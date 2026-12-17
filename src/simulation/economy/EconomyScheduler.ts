@@ -426,6 +426,17 @@ export class EconomyScheduler {
     };
   }
   restoreState(state: EconomySchedulerStateSnapshot): void {
+    if (!Number.isSafeInteger(state.nextShipmentId) || state.nextShipmentId < 1)
+      throw new Error("invalid shipment ID counter");
+    for (const vehicle of state.freightVehicles.vehicles) {
+      const match = /^shipment:([1-9]\d*)$/.exec(vehicle.shipment.id);
+      if (
+        match &&
+        (!Number.isSafeInteger(Number(match[1])) ||
+          Number(match[1]) >= state.nextShipmentId)
+      )
+        throw new Error("invalid shipment ID counter");
+    }
     this.firms.restoreState(state.firms);
     this.inventories.restoreState(state.inventories);
     this.trade.restoreState(state.trade);
@@ -735,6 +746,7 @@ export class EconomyScheduler {
     routed: RoutedCandidate,
     input: EconomyTickInputs,
   ): void {
+    if (this.nextShipmentId >= Number.MAX_SAFE_INTEGER) return;
     const shipmentId = `shipment:${this.nextShipmentId++}`;
     try {
       if (match.originKind === "firm")

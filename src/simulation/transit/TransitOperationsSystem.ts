@@ -938,7 +938,14 @@ export class TransitFleetSystem {
     return this.depotRevisionValue;
   }
 
+  /** Whether another depot ID can be issued without charging or mutating state. */
+  hasDepotIdSpace(): boolean {
+    return this.nextDepotId < Number.MAX_SAFE_INTEGER;
+  }
+
   addDepot(type: TransitDepotType, x: number, y: number): string {
+    if (!this.hasDepotIdSpace())
+      throw new Error("transit depot ID space exhausted");
     const id = `transit-depot:${this.nextDepotId++}`;
     this.depots.set(id, Object.freeze({ id, type, x, y }));
     this.depotRevisionValue++;
@@ -1056,6 +1063,7 @@ export class TransitFleetSystem {
             ? CONTRACT_DEPOT_ID
             : null);
         if (!depotId) break;
+        if (this.nextUnitId >= Number.MAX_SAFE_INTEGER) break;
         const id = `transit-unit:${this.nextUnitId++}`;
         this.units.set(id, {
           id,
@@ -1251,6 +1259,8 @@ export class TransitFleetSystem {
     );
     for (const vehicle of vehicles) {
       if (this.runs.has(vehicle.id)) continue;
+      if (this.nextUnitId >= Number.MAX_SAFE_INTEGER)
+        throw new Error("transit unit ID space exhausted");
       const id = `transit-unit:${this.nextUnitId++}`;
       this.units.set(id, {
         id,
@@ -1438,9 +1448,9 @@ export class TransitFleetSystem {
       throw new Error("transit fleet state must be an object");
     if (
       !integerNonNegative(snapshot.contractCapacity) ||
-      !Number.isInteger(snapshot.nextDepotId) ||
+      !Number.isSafeInteger(snapshot.nextDepotId) ||
       snapshot.nextDepotId < 1 ||
-      !Number.isInteger(snapshot.nextUnitId) ||
+      !Number.isSafeInteger(snapshot.nextUnitId) ||
       snapshot.nextUnitId < 1
     )
       throw new Error("invalid transit fleet counters");

@@ -152,6 +152,7 @@ export class TransitNetworkSystem {
   placeStop(type: TransitStopType, x: number, y: number, treasury: TreasurySystem): TransitStopPlacementResult {
     const definition = TRANSIT_STOP_DEFINITIONS[type];
     const cost = definition.constructionCost;
+    if (this.nextStopId >= Number.MAX_SAFE_INTEGER) return { ok: false, cost, reason: 'transit stop ID space exhausted' };
     if (!this.terrain.isBuildable(x, y)) return { ok: false, cost, reason: 'unbuildable terrain' };
     if (this.roads.has(x, y)) return { ok: false, cost, reason: 'road occupies cell' };
     if (this.externallyOccupied(x, y) || this.getStopAt(x, y)) return { ok: false, cost, reason: 'cell occupied' };
@@ -184,6 +185,7 @@ export class TransitNetworkSystem {
   }
 
   createLine(mode: TransitMode, name = ''): string {
+    if (this.nextLineId >= Number.MAX_SAFE_INTEGER) throw new Error('transit line ID space exhausted');
     const definition = TRANSIT_MODE_DEFINITIONS[mode];
     const id = `transit-line:${this.nextLineId++}`;
     const safeName = name.trim() || `${definition.label} ${id.split(':')[1]}`;
@@ -286,6 +288,26 @@ export class TransitNetworkSystem {
   }
 
   restore(snapshot: TransitNetworkSnapshot): void {
+    if (!Number.isSafeInteger(snapshot.nextStopId) || snapshot.nextStopId < 1)
+      throw new Error('invalid transit stop ID counter');
+    if (!Number.isSafeInteger(snapshot.nextLineId) || snapshot.nextLineId < 1)
+      throw new Error('invalid transit line ID counter');
+    const stopIds = new Set<string>();
+    for (const stop of snapshot.stops) {
+      if (stopIds.has(stop.id)) throw new Error('duplicate transit stop ID');
+      stopIds.add(stop.id);
+      const match = /^transit-stop:([1-9]\d*)$/.exec(stop.id);
+      if (match && (!Number.isSafeInteger(Number(match[1])) || Number(match[1]) >= snapshot.nextStopId))
+        throw new Error('invalid transit stop ID counter');
+    }
+    const lineIds = new Set<string>();
+    for (const line of snapshot.lines) {
+      if (lineIds.has(line.id)) throw new Error('duplicate transit line ID');
+      lineIds.add(line.id);
+      const match = /^transit-line:([1-9]\d*)$/.exec(line.id);
+      if (match && (!Number.isSafeInteger(Number(match[1])) || Number(match[1]) >= snapshot.nextLineId))
+        throw new Error('invalid transit line ID counter');
+    }
     this.stops.clear();
     this.lines.clear();
     for (const stop of snapshot.stops.slice().sort((a, b) => a.id.localeCompare(b.id))) {
@@ -310,8 +332,8 @@ export class TransitNetworkSystem {
         enabled: Boolean(line.enabled) && line.stopIds.length >= 2,
       }));
     }
-    this.nextStopId = Math.max(1, Math.floor(snapshot.nextStopId));
-    this.nextLineId = Math.max(1, Math.floor(snapshot.nextLineId));
+    this.nextStopId = snapshot.nextStopId;
+    this.nextLineId = snapshot.nextLineId;
     this.revision = Math.max(0, Math.floor(snapshot.revision));
   }
 
