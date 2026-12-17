@@ -54,6 +54,11 @@ import { roadCommands, terrainCommands } from "../passes/GroundRenderPass.ts";
 import { objectCommands } from "../passes/ObjectRenderPass.ts";
 import type { BlockStyle, SpriteCommand } from "../passes/RenderOrder.ts";
 import { vehicleCommands } from "../VehicleRenderer.ts";
+import {
+  traveledVehicleProgress,
+  vehicleMotionFrame,
+  type VehicleMotionProfile,
+} from "../assets/VehicleVisuals.ts";
 
 export type GpuPoint = Readonly<{ x: number; y: number }>;
 export type CellSelection = Readonly<{ x: number; y: number }> | null;
@@ -79,7 +84,12 @@ type TerrainChunk = Bounds & {
   surface: Graphics;
   waterDetail: Graphics;
 };
-type VehicleMotion = Readonly<{ sprite: Sprite; from: Point; to: Point }>;
+type VehicleMotion = Readonly<{
+  sprite: Sprite;
+  from: Point;
+  to: Point;
+  profile: VehicleMotionProfile;
+}>;
 
 const EMPTY_PATH: readonly CellCoord[] = [];
 const TERRAIN_CHUNK_SIZE = 16;
@@ -659,6 +669,8 @@ export class GpuWorldRenderer {
   private vehicleCommands: readonly SpriteCommand[] = [];
   private vehicleMisses: readonly SpriteCommand[] = [];
   private vehicleMotions: readonly VehicleMotion[] = [];
+  private vehiclePhase = 0;
+  private movingVehicleKeys = new Set<string>();
   private vehicleMotionStarted = 0;
   private vehicleMotionDuration = 0;
   private vehicleMarkerZoom = 0;
@@ -1386,6 +1398,8 @@ export class GpuWorldRenderer {
         this.camera.quarterTurns,
       );
       const motions: VehicleMotion[] = [];
+      const priorMoving = this.movingVehicleKeys;
+      const nextMoving = new Set<string>();
       const interpolate =
         !reset &&
         tick === this.vehicleTick + 1 &&
@@ -1393,22 +1407,30 @@ export class GpuWorldRenderer {
         !this.reduceMotion.matches;
       this.vehicleMisses = this.vehicleSprites.sync(commands, (command) => {
         const to = this.logicalPoint(command, size);
-        const sprite =
-          interpolate && !command.queued
-            ? this.vehicleSprites.sprite(command.key)
-            : undefined;
+        const sprite = interpolate
+          ? this.vehicleSprites.sprite(command.key)
+          : undefined;
         if (sprite && this.atlases.texture(command.assetId)) {
           const from = { x: sprite.x, y: sprite.y };
           const distance = Math.hypot(to.x - from.x, to.y - from.y);
           if (
             distance > 0.01 &&
             distance <= DEFAULT_ISO_METRICS.tileWidth * 1.5
-          )
-            motions.push({ sprite, from, to });
+          ) {
+            if (!command.queued) nextMoving.add(command.key);
+            const profile = command.queued
+              ? "brake"
+              : priorMoving.has(command.key)
+                ? "cruise"
+                : "pullAway";
+            motions.push({ sprite, from, to, profile });
+          }
         }
         return to;
       });
       this.vehicleMotions = motions;
+      this.movingVehicleKeys = nextMoving;
+      this.vehiclePhase = -1;
       this.vehicleMotionStarted = now;
       this.vehicleMotionDuration = 100 / Math.max(1, core.clock.speed);
       this.vehicleTick = tick;
@@ -1420,21 +1442,23 @@ export class GpuWorldRenderer {
     }
 
     if (this.vehicleMotions.length > 0) {
-      const phase =
-        core.clock.speed === 0 || this.reduceMotion.matches
-          ? 1
-          : Math.min(
-              1,
-              (now - this.vehicleMotionStarted) / this.vehicleMotionDuration,
-            );
-      for (const { sprite, from, to } of this.vehicleMotions) {
-        sprite.position.set(
-          from.x + (to.x - from.x) * phase,
-          from.y + (to.y - from.y) * phase,
-        );
+      const phase = vehicleMotionFrame(
+        now - this.vehicleMotionStarted,
+        this.vehicleMotionDuration,
+        core.clock.speed === 0 || this.reduceMotion.matches,
+      );
+      if (phase !== this.vehiclePhase) {
+        for (const { sprite, from, to, profile } of this.vehicleMotions) {
+          const travel = traveledVehicleProgress(phase, profile);
+          sprite.position.set(
+            from.x + (to.x - from.x) * travel,
+            from.y + (to.y - from.y) * travel,
+          );
+        }
+        this.vehiclePhase = phase;
+        if (phase === 1) this.vehicleMotions = [];
+        changed = true;
       }
-      if (phase === 1) this.vehicleMotions = [];
-      changed = true;
     }
 
     if (markersChanged || this.vehicleMarkerZoom !== this.camera.zoom) {
