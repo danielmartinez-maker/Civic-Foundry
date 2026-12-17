@@ -1871,6 +1871,9 @@ export class SimulationCore extends LegacySimulationCore {
       (buildingId, tenure) =>
         (capacity.get(`${buildingId}|${tenure}`) ?? 0) -
         (assigned.get(`${buildingId}|${tenure}`) ?? 0),
+      this.educationSnapshot.eligibleStudents > 0
+        ? this.educationSnapshot.educationServiceRatio
+        : 0,
     );
     if (changes.length === 0) return;
     const net = Math.round(

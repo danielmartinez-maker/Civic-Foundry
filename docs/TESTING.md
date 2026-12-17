@@ -6,6 +6,8 @@ The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This docum
 
 `tests/service-core-integration.test.ts` covers resident and regional hiring, shared private labor, contraction and removal, between-cycle employment updates, the civic-employment kernel invariant, transaction rollback, building-removal service cleanup and deterministic save continuation. `tests/save-v9.test.ts` covers V29 attribution round trips, corrupt rows and older-save migration. `tests/audit-hardening.test.ts` checks whole-city save/load continuation; `tests/transport2-network-store.test.ts` pins seed-sensitive travel and crash scenarios after civic labor is reserved. `tests/service-presentation.test.ts` covers the facility inspector's staffing origin.
 
+The civic integration tests also compare graduation flow with and without school access, check the quality multiplier, and run an organically developed city through save/load continuation. Graduation remains an aggregate flow; individual progression and education-driven skill changes require follow-up.
+
 ## UX-06: keyboard guidance and reduced-motion contract
 
 Primary build tools, simulation-speed buttons, dock tabs, and save/load actions expose descriptive tooltips on hover and keyboard focus. Each icon-only button retains a concise accessible name and links to a real off-screen description via `aria-describedby`; the visual popup uses the same content and does not intercept pointer events. Tooltip text is presentation-only; the save control may read the current save-format version, but no tooltip changes authoritative state or dispatches a command.

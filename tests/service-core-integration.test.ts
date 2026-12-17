@@ -240,6 +240,88 @@ test("SimulationCore advances the full public-service loop and exposes real serv
   assert.ok(core.economySnapshot.serviceOperatingCost > 0);
 });
 
+test("CIV-01 residents cannot graduate without access to an enrolled school", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    startingFunds: 800_000,
+    seed: 11,
+  });
+  core.households.reconcile([
+    { buildingId: "home", band: "middle", tenure: "renter", residents: 100 },
+  ]);
+  core.educationSnapshot = {
+    eligibleStudents: 18,
+    reachableStudents: 0,
+    enrolledStudents: 0,
+    effectiveSeats: 0,
+    overcrowdedStudents: 0,
+    averageSchoolAccessTicks: 0,
+    educationServiceRatio: 0,
+  };
+  core.advanceLifeCycle();
+  assert.equal(core.households.lifeCycleTotals().graduations, 0);
+});
+
+test("CIV-01 graduation follows the measured quality of school access", () => {
+  const graduates = (ratio: number) => {
+    const core = new SimulationCore({
+      terrain: flatTerrain(),
+      startingFunds: 800_000,
+      seed: 11,
+    });
+    core.households.reconcile([
+      { buildingId: "home", band: "middle", tenure: "renter", residents: 100 },
+    ]);
+    core.educationSnapshot = {
+      eligibleStudents: 18,
+      reachableStudents: 18,
+      enrolledStudents: 18,
+      effectiveSeats: 18,
+      overcrowdedStudents: 0,
+      averageSchoolAccessTicks: 0,
+      educationServiceRatio: ratio,
+    };
+    core.advanceLifeCycle();
+    return core.households.lifeCycleTotals().graduations;
+  };
+  const full = graduates(1);
+  assert.ok(full > 0);
+  assert.equal(graduates(0.5), full / 2);
+});
+
+test("CIV-01 school access changes graduation in a running city and survives save/load", () => {
+  const city = (school: boolean) => {
+    const core = new SimulationCore({
+      terrain: flatTerrain(),
+      startingFunds: 800_000,
+      seed: 11,
+    });
+    core.buildRoad(
+      Array.from({ length: 22 }, (_, i) => ({ x: i + 2, y: 9 })),
+      "collector",
+    );
+    for (let x = 12; x <= 20; x++) core.paintZone([{ x, y: 8 }], "residential");
+    assert.equal(core.placeUtility("power", 4, 8).ok, true);
+    assert.equal(core.placeUtility("water", 6, 8).ok, true);
+    if (school)
+      assert.equal(
+        core.placeServiceFacility("elementary_school", 9, 8).ok,
+        true,
+      );
+    core.step(1800);
+    return core;
+  };
+  const educated = city(true);
+  const unserved = city(false);
+  assert.ok(educated.educationSnapshot.enrolledStudents > 0);
+  assert.ok(educated.households.lifeCycleTotals().graduations > 0);
+  assert.equal(unserved.households.lifeCycleTotals().graduations, 0);
+  const restored = hydrateCore(structuredClone(serializeCore(educated)));
+  educated.step(100);
+  restored.step(100);
+  assert.deepEqual(serializeCore(restored), serializeCore(educated));
+});
+
 test("routed garbage backlog does not hard-stop initial migration before the first collection route can complete", () => {
   const core = new SimulationCore({
     terrain: flatTerrain(40, 24),

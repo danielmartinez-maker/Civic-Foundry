@@ -6940,13 +6940,13 @@ import { hydrateCoreV21, serializeCoreV21 } from "../src/save/save.ts";
     const originalLifeCycleMonth = core.households.lifeCycleMonth.bind(
       core.households,
     );
-    core.households.lifeCycleMonth = (tick, room) => {
+    core.households.lifeCycleMonth = (tick, room, opportunity) => {
       counts.lifeCycleMonth++;
       sortInputs.lifeCycleMonth = Math.max(
         sortInputs.lifeCycleMonth,
         cohortsNow(),
       );
-      const changes = originalLifeCycleMonth(tick, room);
+      const changes = originalLifeCycleMonth(tick, room, opportunity);
       if (changes.length > 0) counts.lifeCycleWithChanges++;
       return changes;
     };

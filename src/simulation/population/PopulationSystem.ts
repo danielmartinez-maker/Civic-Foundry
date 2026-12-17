@@ -295,7 +295,8 @@ export class HouseholdRegistry {
    * whole people, spread across homes by their rates, so the population stays a whole number.
    * Returns the residents each home gained or lost, for the housing system and population.
    */
-  lifeCycleMonth(tick: number, room: (buildingId: string, tenure: HousingTenure) => number = () => Number.POSITIVE_INFINITY): readonly HouseholdAllocation[] {
+  lifeCycleMonth(tick: number, room: (buildingId: string, tenure: HousingTenure) => number = () => Number.POSITIVE_INFINITY, graduationOpportunity = 1): readonly HouseholdAllocation[] {
+    if (!Number.isFinite(graduationOpportunity) || graduationOpportunity < 0 || graduationOpportunity > 1) throw new Error('graduation opportunity must be within 0..1');
     const month = 1 / LIFE_CYCLE_RULES.monthsPerYear;
     const familyChildren = HOUSEHOLD_RULES.members.family.child;
     const parentChildren = HOUSEHOLD_RULES.members.single_parent.child;
@@ -394,7 +395,7 @@ export class HouseholdRegistry {
       this.totals.deaths += diedHere;
       if (bornHere !== diedHere) changes.push(Object.freeze({ ...home, residents: bornHere - diedHere }));
 
-      this.totals.graduations += (item.youngWeight * HOUSEHOLD_RULES.youthStudentShare * month) / LIFE_CYCLE_RULES.studyYears;
+      this.totals.graduations += (item.youngWeight * HOUSEHOLD_RULES.youthStudentShare * month * graduationOpportunity) / LIFE_CYCLE_RULES.studyYears;
       const cameOfAgeMoved = this.shift(home, 'young_single', item.youngWeight * LIFE_CYCLE_RULES.comingOfAge * month, [{ type: 'single', per: 1 }]);
       const retiringSinglesMoved = this.shift(home, 'single', item.singleWeight * LIFE_CYCLE_RULES.retirement * month, [{ type: 'senior_single', per: 1 }]);
       const retiringCouplesMoved = this.shift(home, 'couple', item.coupleWeight * LIFE_CYCLE_RULES.retirement * month, [{ type: 'senior_couple', per: 1 }]);
