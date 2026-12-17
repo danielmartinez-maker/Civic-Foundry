@@ -197,7 +197,7 @@ test('BRT dispatch and ETA choose the fastest BRT path rather than the auto deto
   const transit = new TransitNetworkSystem(map, roads);
   const a = transit.placeStop('surface_stop', 2, 2, treasury).id!;
   const b = transit.placeStop('surface_stop', 6, 2, treasury).id!;
-  const traffic = (edge: (typeof roadGraph.edges)[number]) => roadGraph.getNode(edge.from)?.y === 3 && roadGraph.getNode(edge.to)?.y === 3 ? 9 : 5.5;
+  const traffic = (edge: (typeof roadGraph.edges)[number]): number => roadGraph.getNode(edge.from)?.y === 3 && roadGraph.getNode(edge.to)?.y === 3 ? 9 : 5.5;
   const freeFlow = (edge: (typeof roadGraph.edges)[number]) => edge.freeFlowTicks;
   const previewAndRun = (mode: 'bus' | 'brt', roadTravelTime: typeof traffic) => {
     const id = transit.createLine(mode, mode);
