@@ -41,7 +41,7 @@ export function serviceLightKind(
   if (type === "garbage_truck")
     return state === "servicing" ? "amber" : undefined;
   if (state !== "outbound" && state !== "servicing") return undefined;
-  return type === "ambulance"
+  return type === "ambulance" || type === "fire_engine"
     ? "red-white"
     : type === "patrol_car"
       ? "red-blue"

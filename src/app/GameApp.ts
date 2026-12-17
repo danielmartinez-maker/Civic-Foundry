@@ -749,7 +749,7 @@ export class GameApp {
       }
     }
     this.hud.update(collectHudMetrics(this.core));
-    this.renderer.draw(this.core, this.overlayMode, this.selected, this.previewPath, this.serviceOverlayMode, this.transitOverlayMode, this.economyOverlayMode);
+    this.renderer.draw(this.core, this.overlayMode, this.selected, this.previewPath, this.serviceOverlayMode, this.transitOverlayMode, this.economyOverlayMode, undefined, undefined, this.tickAccumulator);
     this.updateStreetInspector();
     if (Math.floor(this.core.clock.tick / 10) !== this.lastTransitStatusTick) {
       this.lastTransitStatusTick = Math.floor(this.core.clock.tick / 10);
@@ -1160,6 +1160,7 @@ export class GameApp {
       if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
       this.cancelZone();
       this.core = hydrateCore(parsed);
+      this.tickAccumulator = 0;
       this.nextConnection = 0;
       this.selected = null;
       this.centerMap();

@@ -1,6 +1,6 @@
 # Street life in Civic Foundry
 
-ART-04 / 19793 adds pedestrians and cyclists to occupied local and collector streets. They are ambient figures. Mobility decisions record aggregate mode choices without individual tracks. The renderer reads roads and occupied buildings and never creates people, journeys, fares or traffic. Save V29 is unchanged.
+ART-04 / 19793 adds pedestrians and cyclists to occupied local and collector streets. They are ambient figures. The renderer reads roads and occupied buildings and never creates people, journeys, fares or traffic. Save V29 is unchanged.
 
 ## Track a live journey
 
@@ -8,11 +8,13 @@ Use Inspect on a road, then choose a walking or cycling trip from the selector. 
 
 ART-04 / 61961 reads the latest 128 routed walk and cycle choices from the mobility scheduler. One trace represents the travelers assigned to one mode within a person trip. It does not identify individual residents. The renderer uses the existing connected street path, or a separate shortest-distance street lookup when a car route was unavailable. Trips without a connected path or beyond the 40-cell display budget are omitted. These transient traces clear on restore and can be displaced by newer trips. They are separate from the ambient figures described below.
 
-Tracked figures turn at corners and enter intermediate signalized intersections during the parallel through phase. A stop adds a three-tick pause. Once started, a crossing finishes even when the light changes. These are visual estimates derived from departure tick, mode speed and current controls. They do not reserve intersections or change trip costs. The marker and inspector remain available with reduced motion. A missing road removes the route from view.
+Tracked figures turn at corners and enter intermediate signalized intersections during the parallel through phase. A stop adds a three-tick pause. Once started, a crossing finishes even when the light changes. These are visual estimates derived from departure tick, mode speed and current controls. They do not reserve intersections or change trip costs. The marker and inspector remain available with reduced motion. A missing road or active crash marker hides affected routes.
+
+ART-04 / 78311 connects the three mast lamps to the same cached junction timing used for crossing waits. Green indicates the through direction. Both directions show red during protected left turns. Editing the offset or switching to a stop sign updates the view even while paused. Street figures and construction hoists use elapsed simulation ticks plus the fractional tick from the game loop. Fast-forward speeds up both. Emergency lights retain their real-time cadence.
 
 ## Where ambient actors appear
 
-Straight runs end at road gaps, intersections, bends and road class changes. Each stretch of two to six cells with occupied frontage gets a walker on each developed sidewalk. Stretches of three or more cells also get a cyclist on the roadway near the curb. The figures fade at the ends of the stretch. They do not cross intersections. Direction, clothing and starting phase come from a stable hash of the block. The camera changes the sprite heading while world positions stay fixed.
+Straight runs end at crash markers, road gaps, intersections, bends and road class changes. Each stretch of two to six cells with occupied frontage gets a walker on each developed sidewalk. Stretches of three or more cells also get a cyclist on the roadway near the curb. The figures fade at the ends of the stretch. They do not cross intersections. Direction, clothing and starting phase come from a stable hash of the block. The camera changes the sprite heading while world positions stay fixed.
 
 The WebGL renderer samples positions at 30 Hz, interleaves figures with static object rows, culls routes against the viewport, and reuses up to 96 sprites. Below 0.7 zoom the layer is hidden. Pausing or requesting reduced motion holds the current pose. The figures carry no simulation state.
 
