@@ -277,8 +277,9 @@ stable facility ID order even if on separate road components. Existing
 storage can deliver water when a connected pump is shut off or out of source
 capacity, but disconnected works cannot produce, deliver or drain storage.
 
-The kernel checks the intake budget and integer conservation before results
-feed primary allocation, alternate frontages and wastewater return. City →
+The kernel checks the intake budget and integer conservation before
+committing the tick. Results feed primary allocation, alternate frontages
+and wastewater return. City →
 Utilities shows produced versus installed rated capacity and counts mapped,
 legacy-rated and offline works. The save envelope is unchanged: only storage
 and pre-existing geography are persisted, so the same intake is rederived
