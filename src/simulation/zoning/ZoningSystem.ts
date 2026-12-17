@@ -21,10 +21,14 @@ export class ZoningSystem {
     this.roads = roads;
   }
 
+  canPaint(x: number, y: number): boolean {
+    return this.terrain.isBuildable(x, y) && !this.roads.has(x, y);
+  }
+
   paint(coords: readonly CellCoord[], zone: ZoneType): { painted: number } {
     let painted = 0;
     for (const coord of coords) {
-      if (!this.terrain.isBuildable(coord.x, coord.y) || this.roads.has(coord.x, coord.y)) continue;
+      if (!this.canPaint(coord.x, coord.y)) continue;
       const key = cellKey(coord.x, coord.y);
       if (this.zones.get(key)?.zone !== zone) {
         this.zones.set(key, { x: coord.x, y: coord.y, zone });

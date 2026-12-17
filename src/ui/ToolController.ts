@@ -43,6 +43,30 @@ export class ToolController {
     return null;
   }
 
+  zoneArea(core: SimulationCore, start: CellCoord, end: CellCoord): { cells: CellCoord[]; skipped: number } {
+    const zone = zoneType(this.activeTool);
+    const cells: CellCoord[] = [];
+    const left = Math.max(0, Math.min(start.x, end.x));
+    const right = Math.min(core.terrain.width - 1, Math.max(start.x, end.x));
+    const top = Math.max(0, Math.min(start.y, end.y));
+    const bottom = Math.min(core.terrain.height - 1, Math.max(start.y, end.y));
+    let skipped = 0;
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        if (zone && core.zoning.get(x, y) !== zone && core.canPaintZone(x, y)) cells.push({ x, y });
+        else skipped++;
+      }
+    }
+    return { cells, skipped };
+  }
+
+  applyZoneArea(core: SimulationCore, start: CellCoord, end: CellCoord): { painted: number; skipped: number } {
+    const zone = zoneType(this.activeTool);
+    const { cells, skipped } = this.zoneArea(core, start, end);
+    const painted = zone && cells.length ? core.paintZone(cells, zone).painted : 0;
+    return { painted, skipped: skipped + cells.length - painted };
+  }
+
   applyPath(core: SimulationCore, cells: readonly CellCoord[]): ToolApplyResult {
     const type = roadType(this.activeTool);
     if (!type) return { ok: false, reason: 'active tool is not a road tool' };

@@ -171,6 +171,29 @@ def main() -> None:
         road_set = {tuple(item) for item in roads}
         assert expected.issubset(road_set), (expected, road_set)
 
+        # Drag backwards across a road on the rotated map. Cancel once before applying.
+        page.locator('[data-testid="tool-zone-industrial"]').click()
+        previous_zones = page.evaluate("() => window.__civicApp.core.zoning.list()")
+        for cancel in (True, False):
+            page.mouse.move(*page_point(page, 6, 4))
+            page.mouse.down()
+            page.mouse.move(*page_point(page, 4, 2), steps=4)
+            assert "6 to zone, 3 skipped" in page.locator("[data-tool-hint]").text_content()
+            assert page.evaluate("() => window.__civicApp.core.zoning.list()") == previous_zones
+            if cancel:
+                page.keyboard.press("Escape")
+            page.mouse.up()
+            if cancel:
+                assert page.evaluate("() => window.__civicApp.core.zoning.list()") == previous_zones
+        assert page.evaluate("""() => {
+          const zones = window.__civicApp.core.zoning;
+          return [4,5,6].every(x => zones.get(x,2)==='industrial' && !zones.get(x,3) && zones.get(x,4)==='industrial');
+        }""")
+        page.keyboard.press("2")
+        page.keyboard.press("Shift+ArrowDown")
+        page.keyboard.press("Enter")
+        assert page.evaluate("() => [4,5].every(x => window.__civicApp.core.zoning.get(x,2)==='commercial')")
+
         before = page.evaluate("""() => ({
           roads: JSON.stringify(window.__civicApp.core.roads.list()),
           zoning: JSON.stringify(window.__civicApp.core.zoning.list()),
