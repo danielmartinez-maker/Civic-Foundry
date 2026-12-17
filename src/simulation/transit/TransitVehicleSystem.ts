@@ -38,6 +38,16 @@ export type TransitStopHook = (
 const CARDINAL = [[0,-1],[1,0],[0,1],[-1,0]] as const;
 const SURFACE_LOAD: Readonly<Record<Exclude<TransitMode,'metro'>, number>> = Object.freeze({ bus: 2, brt: 3, tram: 4 });
 
+/** Shared by surface vehicle motion, route search and passenger ETA. */
+export function surfaceTravelTicks(
+  mode: Exclude<TransitMode, 'metro'>,
+  edge: TransportationEdge,
+  roadTravelTime: (edge: TransportationEdge) => number,
+): number {
+  const raw = Math.max(edge.freeFlowTicks, roadTravelTime(edge));
+  return mode === 'brt' ? edge.freeFlowTicks + (raw - edge.freeFlowTicks) * 0.35 : raw;
+}
+
 export class TransitVehicleSystem {
   private readonly vehicles = new Map<string, MutableVehicle>();
   private nextVehicleId = 1;
@@ -340,7 +350,7 @@ export class TransitVehicleSystem {
         if (remaining.some((id) => !graph.getEdge(id))) { this.fail(v, line, queues, tick, events); continue; }
         const edgeId = v.roadEdgeIds[v.currentRoadEdgeIndex]; const edge = edgeId ? graph.getEdge(edgeId) : undefined;
         if (!edge) { this.arriveNextStop(v); continue; }
-        const travel = this.effectiveSurfaceTicks(v.mode, edge, roadTravelTime); v.edgeProgressTicks++;
+        const travel = surfaceTravelTicks(v.mode, edge, roadTravelTime); v.edgeProgressTicks++;
         if (v.edgeProgressTicks + 1e-9 < travel) continue;
         v.edgeProgressTicks = 0; v.currentRoadEdgeIndex++;
         if (v.currentRoadEdgeIndex >= v.roadEdgeIds.length) this.arriveNextStop(v);
@@ -398,19 +408,16 @@ export class TransitVehicleSystem {
     const starts = this.accessNodes(from.x, from.y, graph), ends = this.accessNodes(to.x, to.y, graph); if (starts.length === 0 || ends.length === 0) return false;
     let route: RouteResult | null = null; const costKey = `transit:${v.mode}:${Math.floor(tick / 10)}`;
     for (const start of starts) for (const end of ends) {
-      const candidate = pathfinding.findRoute(graph, start, end, { edgeCost: roadTravelTime, costKey }); if (!candidate) continue;
+      const candidate = pathfinding.findRoute(graph, start, end, { edgeCost: edge => surfaceTravelTicks(surfaceMode, edge, roadTravelTime), costKey }); if (!candidate) continue;
       if (!route || candidate.totalCost < route.totalCost - 1e-9 || (Math.abs(candidate.totalCost - route.totalCost) <= 1e-9 && candidate.edgeIds.join('|').localeCompare(route.edgeIds.join('|')) < 0)) route = candidate;
     }
     if (!route) return false;
     v.roadEdgeIds = [...route.edgeIds]; v.dedicatedRemainingTicks = 0; v.state = 'moving'; v.hasDepartedOrigin = true;
     const free = route.edgeIds.reduce((sum,id)=>sum+(graph.getEdge(id)?.freeFlowTicks??0),0);
-    const actual = route.edgeIds.reduce((sum,id)=>{const edge=graph.getEdge(id);return sum+(edge?this.effectiveSurfaceTicks(surfaceMode,edge,roadTravelTime):0);},0);
+    const actual = route.totalCost;
     v.delayTicks += Math.max(0, actual-free); return true;
   }
 
-  private effectiveSurfaceTicks(mode: Exclude<TransitMode,'metro'>, edge: TransportationEdge, roadTravelTime:(edge:TransportationEdge)=>number): number {
-    const raw = Math.max(edge.freeFlowTicks, roadTravelTime(edge)); if (mode === 'brt') return edge.freeFlowTicks + (raw-edge.freeFlowTicks)*0.35; return raw;
-  }
   private accessNodes(x:number,y:number,graph:TransportationGraph): string[] { return CARDINAL.map(([dx,dy])=>graph.findNodeAt(x+dx,y+dy)?.id).filter((id):id is string=>id!==undefined).sort(); }
   private arriveNextStop(v: MutableVehicle): void { v.stopIndex += v.directionKey === 'forward' ? 1 : -1; v.state = 'dwell'; v.stopServiced = false; v.dwellRemainingTicks = 0; v.roadEdgeIds = []; v.currentRoadEdgeIndex = 0; v.edgeProgressTicks = 0; v.dedicatedRemainingTicks = 0; }
 

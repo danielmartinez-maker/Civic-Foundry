@@ -7,6 +7,7 @@ import { TransportationGraph } from '../src/simulation/traffic/TransportationGra
 import { TransitNetworkSystem } from '../src/simulation/transit/TransitNetworkSystem.ts';
 import { MultimodalRoutingGraph } from '../src/simulation/transit/MultimodalRoutingGraph.ts';
 import { JourneyPlanner } from '../src/simulation/transit/JourneyPlanner.ts';
+import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.ts';
 import { MobilityScheduler } from '../src/simulation/mobility/MobilityScheduler.ts';
 
 function terrain(width = 14, height = 8): TerrainGrid {
@@ -182,4 +183,118 @@ test('TRN-07 route preview uses transit when it is faster and respects closures'
   const closed = { ...open, costEpoch: 1, roadTravelTime: (edge: (typeof roadGraph.edges)[number]) => edge.from === 'n:6,4' || edge.to === 'n:6,4' ? Infinity : edge.freeFlowTicks };
   assert.equal(mobility.previewRoadJourney(closed, ['n:2,4'], ['n:10,4']), null);
   assert.deepEqual(mobility.previewRoadJourney({ ...open, costEpoch: 2 }, ['n:2,4'], ['n:10,4']), journey);
+});
+
+test('BRT dispatch and ETA choose the fastest BRT path rather than the auto detour (#429)', () => {
+  const map = terrain(9, 8);
+  const treasury = new TreasurySystem(100_000);
+  const roads = new RoadSystem(map);
+  for (const y of [3, 4]) {
+    assert.equal(roads.placePath(Array.from({ length: 5 }, (_, i) => ({ x: i + 2, y })), 'arterial', treasury).ok, true);
+  }
+  const roadGraph = new TransportationGraph();
+  roadGraph.rebuildIfNeeded(roads);
+  const transit = new TransitNetworkSystem(map, roads);
+  const a = transit.placeStop('surface_stop', 2, 2, treasury).id!;
+  const b = transit.placeStop('surface_stop', 6, 2, treasury).id!;
+  const traffic = (edge: (typeof roadGraph.edges)[number]): number => roadGraph.getNode(edge.from)?.y === 3 && roadGraph.getNode(edge.to)?.y === 3 ? 9 : 5.5;
+  const freeFlow = (edge: (typeof roadGraph.edges)[number]) => edge.freeFlowTicks;
+  const previewAndRun = (mode: 'bus' | 'brt', roadTravelTime: typeof traffic) => {
+    const id = transit.createLine(mode, mode);
+    assert.equal(transit.setLineStops(id, [a, b]).ok, true);
+    assert.equal(transit.setEnabled(id, true), true);
+    const mobility = new MobilityScheduler();
+    const eta = mobility.previewStopJourney({ tick: 0, roadGraph, transit, roadTravelTime }, a, b);
+    assert.ok(eta);
+    const vehicleId = mobility.vehicles.dispatchRun(transit.getLine(id)!, 0)!;
+    let departure = -1;
+    let arrival = -1;
+    let path: readonly string[] = [];
+    for (let tick = 0; tick < 100; tick++) {
+      mobility.vehicles.step(tick, transit, mobility.passengers, roadGraph, new PathfindingSystem(), roadTravelTime);
+      const current = mobility.vehicles.getVehicle(vehicleId);
+      if (departure === -1 && current?.state === 'moving') {
+        departure = tick;
+        path = current.roadEdgeIds;
+      }
+      if (current?.stopIndex === 1) {
+        arrival = tick;
+        break;
+      }
+    }
+    assert.equal(transit.setEnabled(id, false), false);
+    assert.ok(arrival > departure && departure >= 0);
+    return { eta: eta.inVehicleTicks, path, movementTicks: arrival - departure };
+  };
+  const optimalAuto = new PathfindingSystem().findRoute(roadGraph, 'n:2,3', 'n:6,3', { edgeCost: traffic });
+  const direct = new PathfindingSystem().findRoute(roadGraph, 'n:2,3', 'n:6,3');
+  assert.ok(optimalAuto && direct);
+  assert.equal(optimalAuto.edgeIds.length, 6);
+  assert.equal(direct.edgeIds.length, 4);
+  const brt = previewAndRun('brt', traffic);
+  assert.deepEqual(brt.path, direct.edgeIds);
+  assert.ok(Math.abs(brt.eta - 19.1) < 1e-9, String(brt.eta));
+  assert.equal(brt.movementTicks, 20);
+  const bus = previewAndRun('bus', traffic);
+  assert.deepEqual(bus.path, optimalAuto.edgeIds);
+  assert.equal(bus.eta, 33);
+  const freeBrt = previewAndRun('brt', freeFlow);
+  const freeBus = previewAndRun('bus', freeFlow);
+  assert.deepEqual(freeBrt.path, direct.edgeIds);
+  assert.deepEqual(freeBus, freeBrt);
+});
+
+test('active trips require a real connected path independent of car access (#430)', () => {
+  const flat = { elevation: 0.5, water: false, buildable: true, biome: 'grass' } as const;
+  const water = { elevation: 0.1, water: true, buildable: false, biome: 'water' } as const;
+  const map = new TerrainGrid(9, 7, Array.from({ length: 63 }, (_, i) => i % 9 === 4 ? water : flat));
+  const treasury = new TreasurySystem(100_000);
+  const roads = new RoadSystem(map);
+  for (const xs of [[1, 2, 3], [5, 6]]) {
+    assert.equal(roads.placePath(xs.map(x => ({ x, y: 3 })), 'local', treasury).ok, true);
+  }
+  const roadGraph = new TransportationGraph();
+  roadGraph.rebuildIfNeeded(roads);
+  const transit = new TransitNetworkSystem(map, roads);
+  const pathfinding = new PathfindingSystem();
+  const mobility = new MobilityScheduler();
+  const trips = ['n:5,3', 'n:1,3'].map((destinationRoadNodeId, index) => ({
+    id: `trip:${index}`, sourceTripId: `trip:${index}`, originBuildingId: 'home:1',
+    destinationBuildingId: `job:${index}`, originRoadNodeId: 'n:3,3', destinationRoadNodeId,
+    departureTick: 100, travelerWeight: 20, purpose: 'commute' as const,
+  }));
+  assert.equal(pathfinding.findRoute(roadGraph, 'n:3,3', 'n:5,3'), null);
+  const stats = mobility.tick({
+    tick: 100, roadGraph, transit, pathfinding, roadTravelTime: edge => edge.freeFlowTicks,
+    generateTrips: () => trips, routeCar: () => null,
+    submitCarTrip: () => assert.fail('no car is available'),
+    travelerSegments: () => [{ key: 'carless', share: 1, carAvailable: false, reducedMobility: true, moneyWeightTicksPerCurrency: 5 }],
+  });
+  assert.deepEqual(mobility.snapshotState().decisions.map(d => [d.mode, d.travelerWeight]), [['unmet', 20], ['walk', 20]]);
+  assert.equal(mobility.snapshotState().decisions[1]?.chosenCost, 36);
+  assert.equal(stats.unmetShare, 0.5);
+  assert.equal(stats.activeModeShare, 0.5);
+  assert.deepEqual(mobility.streetJourneys().map(trace => trace.path), [[{ x: 3, y: 3 }, { x: 2, y: 3 }, { x: 1, y: 3 }]]);
+});
+
+test('local trips on a shared frontage account for all travelers without a car (#437)', () => {
+  const { roadGraph, transit } = corridor();
+  const mobility = new MobilityScheduler();
+  const stats = mobility.tick({
+    tick: 100, roadGraph, transit, pathfinding: new PathfindingSystem(), roadTravelTime: edge => edge.freeFlowTicks,
+    generateTrips: () => [{
+      id: 'trip:local', sourceTripId: 'trip:local', originBuildingId: 'home:1', destinationBuildingId: 'shops:1',
+      originRoadNodeId: 'n:2,4', destinationRoadNodeId: 'n:2,4', departureTick: 100,
+      travelerWeight: 20, purpose: 'shopping',
+    }],
+    submitCarTrip: () => assert.fail('local trip cannot dispatch a car'),
+    travelerSegments: () => [
+      { key: 'carless', share: 0.4, carAvailable: false, reducedMobility: true, moneyWeightTicksPerCurrency: 5 },
+      { key: 'car-available', share: 0.6, carAvailable: true, reducedMobility: false, moneyWeightTicksPerCurrency: 3 },
+    ],
+  });
+  assert.deepEqual(mobility.snapshotState().decisions.map(d => [d.mode, d.travelerWeight, d.chosenCost]), [['walk', 20, 0]]);
+  assert.equal(stats.carModeShare, 0);
+  assert.equal(stats.activeModeShare, 1);
+  assert.deepEqual(mobility.streetJourneys(), []);
 });
