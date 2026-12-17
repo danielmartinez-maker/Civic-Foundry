@@ -102,6 +102,7 @@ export class UtilitySystem {
 
   placeFacility(type: UtilityFacilityType, x: number, y: number, treasury: TreasurySystem): { ok: boolean; cost: number; reason?: string } {
     const definition = UTILITY_DEFINITIONS[type];
+    if (this.nextId >= Number.MAX_SAFE_INTEGER) return { ok: false, cost: definition.constructionCost, reason: 'utility ID space exhausted' };
     if (!this.terrain.isBuildable(x, y)) return { ok: false, cost: definition.constructionCost, reason: 'unbuildable terrain' };
     if (this.roads.has(x, y)) return { ok: false, cost: definition.constructionCost, reason: 'road occupies cell' };
     if (this.externallyOccupied(x, y) || this.facilities.some((facility) => facility.x === x && facility.y === y)) return { ok: false, cost: definition.constructionCost, reason: 'cell occupied' };
@@ -126,10 +127,18 @@ export class UtilitySystem {
   }
 
   restore(facilities: readonly UtilityFacility[], nextId: number): void {
+    if (!Number.isSafeInteger(nextId) || nextId < 1) throw new Error('invalid utility ID counter');
+    const ids = new Set<string>();
+    for (const facility of facilities) {
+      if (ids.has(facility.id)) throw new Error('duplicate utility ID');
+      ids.add(facility.id);
+      const match = /^utility:([1-9]\d*)$/.exec(facility.id);
+      if (match && (!Number.isSafeInteger(Number(match[1])) || Number(match[1]) >= nextId)) throw new Error('invalid utility ID counter');
+    }
     this.facilityRevisionValue++;
     this.facilities.length = 0;
     this.facilities.push(...facilities.map((facility) => ({ ...facility })));
-    this.nextId = Math.max(1, Math.floor(nextId));
+    this.nextId = nextId;
   }
 
   evaluate(

@@ -150,6 +150,8 @@ export class ServiceDispatchSystem {
     severity: number,
     roadwayTarget?: RoadwayTarget,
   ): string {
+    if (this.nextJobId >= Number.MAX_SAFE_INTEGER)
+      throw new Error("service job ID space exhausted");
     const id = `service-job:${this.nextJobId++}`;
     this.jobs.set(id, {
       id,
@@ -214,9 +216,23 @@ export class ServiceDispatchSystem {
   }
 
   restore(jobs: readonly ServiceJob[], nextJobId: number): void {
+    if (!Number.isSafeInteger(nextJobId) || nextJobId < 1)
+      throw new Error("invalid service job ID counter");
+    const ids = new Set<string>();
+    for (const job of jobs) {
+      if (ids.has(job.id)) throw new Error("duplicate service job ID");
+      ids.add(job.id);
+      const match = /^service-job:([1-9]\d*)$/.exec(job.id);
+      if (
+        match &&
+        (!Number.isSafeInteger(Number(match[1])) ||
+          Number(match[1]) >= nextJobId)
+      )
+        throw new Error("invalid service job ID counter");
+    }
     this.jobs.clear();
     for (const job of jobs) this.jobs.set(job.id, copyJob(job));
-    this.nextJobId = Math.max(1, Math.floor(nextJobId));
+    this.nextJobId = nextJobId;
   }
 
   /**

@@ -2,6 +2,10 @@
 
 The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This document explains the testing architecture and the domain contracts those commands prove.
 
+## KRN-01: issued ID counters
+
+`tests/save-v9-adversarial.test.ts` checks that utility, service facility, job and incident counters reject malformed or stale values during hydration and direct restore, preserve the original state on failure, accept valid gaps, and stop safely at ID exhaustion. It also checks that a failed job allocation does not consume an incident ID. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).
+
 ## CIV-01: civic employment
 
 `tests/service-core-integration.test.ts` covers resident and regional hiring, shared private labor, contraction and removal, between-cycle employment updates, the civic-employment kernel invariant, transaction rollback, building-removal service cleanup and deterministic save continuation. `tests/save-v9.test.ts` covers V29 attribution round trips, corrupt rows and older-save migration. `tests/audit-hardening.test.ts` checks whole-city save/load continuation; `tests/transport2-network-store.test.ts` pins seed-sensitive travel and crash scenarios after civic labor is reserved. `tests/service-presentation.test.ts` covers the facility inspector's staffing origin.
