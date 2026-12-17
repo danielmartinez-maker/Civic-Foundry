@@ -31,8 +31,11 @@ def main() -> None:
                 ({elevation: .5, water: false, buildable: true, biome: 'grass'})));
               const city = new SimulationCore({terrain, seed: 108, startingFunds: 500000});
               app.core = city;
+              app.centerMap();
               city.clock.setSpeed(0);
               const road = city.buildRoad(Array.from({length: 13}, (_, i) => ({x: 8 + i, y: 8})), 'local');
+              if (city.paintZone([{x: 9, y: 7}, {x: 20, y: 7}], 'residential').painted !== 2)
+                throw new Error('could not zone parcel journey fixture');
               const a = city.transit.placeStop('surface_stop', 11, 7, city.treasury);
               const b = city.transit.placeStop('surface_stop', 18, 7, city.treasury);
               if (!road.ok || !a.ok || !b.ok || !city.placeTransitDepot('bus_depot', 13, 9).ok)
@@ -52,7 +55,7 @@ def main() -> None:
                 const rect = document.querySelector('#world').getBoundingClientRect();
                 return {x: rect.left + p.x, y: rect.top + p.y};
               };
-              return {stop: toScreen(11, 7), line, destination: b.id};
+              return {stop: toScreen(11, 7), parcel: toScreen(9, 7), line, destination: b.id};
             }""")
             inspector = page.locator("#inspector-content")
             page.mouse.click(**hits["stop"])
@@ -79,6 +82,22 @@ def main() -> None:
             page.evaluate("(line) => window.__civicApp.core.transit.setEnabled(line, false)", hits["line"])
             estimate.press("Enter")
             expect(result).to_contain_text("No route between these stops")
+            page.mouse.click(**hits["parcel"])
+            parcel_form = inspector.get_by_role("form", name="Parcel journey estimate")
+            parcel_form.get_by_label("Destination X").fill("20")
+            parcel_form.get_by_label("Destination Y").fill("7")
+            before_parcel = page.evaluate("""async () => {
+              const { serializeCore } = await import('http://civic.test/src/save/save.js');
+              return JSON.stringify(serializeCore(window.__civicApp.core));
+            }""")
+            parcel_form.get_by_role("button", name="Estimate journey").click()
+            expect(parcel_form.get_by_test_id("parcel-journey-result")).to_contain_text("walking")
+            expect(parcel_form.get_by_test_id("parcel-journey-result")).to_contain_text("step-free access is not assessed")
+            after_parcel = page.evaluate("""async () => {
+              const { serializeCore } = await import('http://civic.test/src/save/save.js');
+              return JSON.stringify(serializeCore(window.__civicApp.core));
+            }""")
+            assert before_parcel == after_parcel
             print("TRN07_STOP_JOURNEY_SMOKE_PASS", width, height)
             page.close()
         browser.close()

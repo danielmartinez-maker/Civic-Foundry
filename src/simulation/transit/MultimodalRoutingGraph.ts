@@ -1,5 +1,5 @@
 import type { TransitMode } from '../../data/transit.ts';
-import type { TransportationGraph, TransportationNode } from '../traffic/TransportationGraph.ts';
+import type { TransportationEdge, TransportationGraph, TransportationNode } from '../traffic/TransportationGraph.ts';
 import type { TransitNetworkSystem, TransitLine, TransitStop } from './TransitNetworkSystem.ts';
 
 export type MultimodalEdgeKind = 'car' | 'walk' | 'board' | 'ride' | 'alight';
@@ -38,15 +38,17 @@ export class MultimodalRoutingGraph {
   sourceRoadRevision = -1;
   sourceTransitRevision = -1;
   sourceCostEpoch = -1;
+  private hasPedestrianRoads = false;
   private readonly outgoing = new Map<string, MultimodalEdge[]>();
   private readonly nodeSet = new Set<string>();
 
-  rebuild(roadGraph: TransportationGraph, transit: TransitNetworkSystem, lineTravelTimeProvider: LineTravelTimeProvider, costEpoch = 0): boolean {
-    if (roadGraph.revision === this.sourceRoadRevision && transit.revision === this.sourceTransitRevision && costEpoch === this.sourceCostEpoch) return false;
+  rebuild(roadGraph: TransportationGraph, transit: TransitNetworkSystem, lineTravelTimeProvider: LineTravelTimeProvider, costEpoch = 0, pedestrianTicks?: (edge: TransportationEdge) => number): boolean {
+    if (roadGraph.revision === this.sourceRoadRevision && transit.revision === this.sourceTransitRevision && costEpoch === this.sourceCostEpoch && this.hasPedestrianRoads === Boolean(pedestrianTicks)) return false;
     const nodes = new Set<string>();
     const edges: MultimodalEdge[] = [];
     for (const node of roadGraph.nodes) nodes.add(node.id);
     for (const edge of roadGraph.edges) edges.push({ id: `car:${edge.id}`, from: edge.from, to: edge.to, kind: 'car', ticks: edge.freeFlowTicks });
+    if (pedestrianTicks) for (const edge of roadGraph.edges) edges.push({ id: `walk-road:${edge.id}`, from: edge.from, to: edge.to, kind: 'walk', ticks: pedestrianTicks(edge) });
 
     const stops = transit.listStops();
     const accessByStop = new Map<string, string[]>();
@@ -77,6 +79,7 @@ export class MultimodalRoutingGraph {
     this.sourceRoadRevision = roadGraph.revision;
     this.sourceTransitRevision = transit.revision;
     this.sourceCostEpoch = costEpoch;
+    this.hasPedestrianRoads = Boolean(pedestrianTicks);
     this.revision++;
     return true;
   }

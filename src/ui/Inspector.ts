@@ -274,6 +274,76 @@ export function inspectParcelAt(
   return parcel ? new ParcelInspector().render(parcel.id, core) : null;
 }
 
+/** Estimate a frontage-to-frontage journey; no simulation state is changed. */
+export function inspectParcelJourney(
+  core: SimulationCore,
+  originId: string,
+  destinationId: string,
+): readonly string[] {
+  const origin = core.cadastre.getParcel(originId);
+  const destination = core.cadastre.getParcel(destinationId);
+  if (!origin || !destination) return ["Choose two existing parcels."];
+  if (originId === destinationId)
+    return ["Choose a different destination parcel."];
+  const frontage = (edgeIds: readonly string[]): string[] => {
+    const nodes = new Set<string>();
+    for (const id of edgeIds) {
+      const ref = core.cadastre.getEdge(id)?.roadRef;
+      const match = ref ? /^(-?\d+),(-?\d+)$/.exec(ref) : null;
+      if (!match) continue;
+      const node = core.transportationGraph.findNodeAt(
+        Number(match[1]),
+        Number(match[2]),
+      );
+      if (node) nodes.add(node.id);
+    }
+    return [...nodes].sort();
+  };
+  const origins = frontage(origin.frontageEdgeIds);
+  const destinations = frontage(destination.frontageEdgeIds);
+  if (origins.length === 0 || destinations.length === 0)
+    return [
+      "A parcel has no road frontage connected to the current road network.",
+    ];
+  const plan = core.mobility.previewRoadJourney(
+    {
+      roadGraph: core.transportationGraph,
+      transit: core.transit,
+      tick: core.clock.tick,
+      costEpoch: core.transportation3R.dynamicRouting.costEpoch,
+      roadTravelTime: (edge) =>
+        core.transportation3R.incidentAdjustedEdgeCost(
+          edge,
+          core.traffic.getEdgeTravelTime(edge),
+        ),
+    },
+    origins,
+    destinations,
+  );
+  if (!plan)
+    return ["No route between these parcel frontages on the current network."];
+  const elapsed = plan.legs.reduce((sum, leg) => sum + leg.ticks, 0);
+  const rows = [
+    `Estimate: ${elapsed.toFixed(1)} ticks · ${plan.walkingTicks} walking · ${plan.expectedWaitTicks.toFixed(1)} waiting · ${plan.inVehicleTicks.toFixed(1)} riding`,
+    `Fare: $${plan.fare.toFixed(2)} · ${plan.transfers} ${plan.transfers === 1 ? "transfer" : "transfers"}`,
+  ];
+  for (const leg of plan.legs) {
+    if (leg.kind !== "board" && leg.kind !== "alight") continue;
+    const node = leg.kind === "board" ? leg.from : leg.to;
+    const stop = core.transit.getStop(node.slice("stop:".length));
+    const location = stop ? `(${stop.x}, ${stop.y})` : node;
+    rows.push(
+      leg.kind === "board"
+        ? `Board ${core.transit.getLine(leg.lineId ?? "")?.name ?? leg.lineId ?? "transit"} at ${location}`
+        : `Get off at ${location}`,
+    );
+  }
+  rows.push(
+    "Frontage-to-frontage estimate; street walking is assumed and step-free access is not assessed.",
+  );
+  return rows;
+}
+
 /** Player-facing labels for curb regulations; the core owns the enum itself. */
 const CURB_REGULATION_LABELS: Readonly<Record<CurbRegulation, string>> =
   Object.freeze({

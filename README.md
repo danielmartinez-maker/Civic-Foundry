@@ -44,6 +44,8 @@ gameVersion: 0.29.0-civic-employment
 
 Civic facility inspectors distinguish resident employees from regional recruits. Resident civic employees share the workforce with private firms, so the employment summary counts them once; facility staffing adjusts when the resident workforce contracts. The household dashboard's aggregate graduation flow responds to school enrollment, access and quality. See [Civic employment](docs/CIV01_CIVIC_EMPLOYMENT.md).
 
+Inspect a parcel to estimate a walking and transit journey to another parcel's road frontage. The estimate shows travel time, fare and transfers and states its accessibility limits. See [Parcel journey estimates](docs/TRN07_PARCEL_JOURNEYS.md).
+
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.
 
 ## Authority map

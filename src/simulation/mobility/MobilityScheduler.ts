@@ -156,6 +156,7 @@ export class MobilityScheduler {
   readonly operations = new TransitOperationsSystem();
 
   private readonly previewGraph = new MultimodalRoutingGraph();
+  private readonly parcelPreviewGraph = new MultimodalRoutingGraph();
   private readonly decisions: MobilityDecision[] = [];
   private crowdingPenaltyTicks = 0;
   private fiscalOperatingCursor = 0;
@@ -194,6 +195,40 @@ export class MobilityScheduler {
       this.previewGraph,
       `stop:${origin}`,
       `stop:${destination}`,
+      { mode: "transit" },
+    );
+  }
+
+  /** Read-only route between candidate frontage road nodes, including street walking. */
+  previewRoadJourney(
+    context: StopJourneyContext,
+    origins: readonly string[],
+    destinations: readonly string[],
+  ): JourneyPlan | null {
+    if (
+      !origins.some((id) => context.roadGraph.getNode(id)) ||
+      !destinations.some((id) => context.roadGraph.getNode(id))
+    )
+      return null;
+    const epoch = context.costEpoch ?? Math.floor(context.tick / 10);
+    let routing: SegmentRoutingContext | undefined;
+    this.parcelPreviewGraph.rebuild(
+      context.roadGraph,
+      context.transit,
+      (line, from, to, mode) => {
+        routing ??= { ...context, pathfinding: new PathfindingSystem() };
+        return this.segmentTicks(line, from, to, mode, routing);
+      },
+      epoch,
+      (edge) =>
+        Number.isFinite(context.roadTravelTime(edge))
+          ? edge.lengthCells * ACTIVE_MODE_RULES.walkTicksPerCell
+          : Infinity,
+    );
+    return new JourneyPlanner().planAny(
+      this.parcelPreviewGraph,
+      origins,
+      destinations,
       { mode: "transit" },
     );
   }
@@ -436,6 +471,7 @@ export class MobilityScheduler {
       this.multimodalGraph.sourceTransitRevision = -1;
       this.multimodalGraph.sourceCostEpoch = -1;
       this.previewGraph.sourceTransitRevision = -1;
+      this.parcelPreviewGraph.sourceTransitRevision = -1;
       throw error;
     }
     this.journeyPlanner.clearCache();
@@ -443,6 +479,7 @@ export class MobilityScheduler {
     this.multimodalGraph.sourceTransitRevision = -1;
     this.multimodalGraph.sourceCostEpoch = -1;
     this.previewGraph.sourceTransitRevision = -1;
+    this.parcelPreviewGraph.sourceTransitRevision = -1;
   }
 
   private routeTrip(
