@@ -490,16 +490,6 @@ export class WaterSupplySystem {
       .sort((a, b) => compareIds(a.id, b.id));
   }
 
-  private syncFacilities(): UtilityFacility[] {
-    const facilities = this.waterFacilities();
-    const ids = new Set(facilities.map((facility) => facility.id));
-    for (const id of [...this.storage.keys()]) if (!ids.has(id)) this.storage.delete(id);
-    for (const facility of facilities) {
-      if (!this.storage.has(facility.id)) this.storage.set(facility.id, WATER_SUPPLY_RULES.storageCapacityPerFacility);
-    }
-    return facilities;
-  }
-
   private componentIndex(): RoadComponentIndex {
     const key = `${this.roads.geometryRevision}:${this.utilities.facilityRevision}`;
     if (this.cachedIndex === null || this.cacheKey !== key) {
@@ -511,8 +501,18 @@ export class WaterSupplySystem {
   }
 
   advance(tick: number, buildings: readonly Building[]): WaterSupplyPass {
+    const pass = this.preview(tick, buildings);
+    this.storage = new Map(pass.facilities.map((row) => [row.facilityId, row.storageUnits]));
+    this.lastPassValue = pass;
+    this.lastPassTickValue = tick;
+    this.passesValue++;
+    return pass;
+  }
+
+  /** Derive today's allocation from current authorized storage without consuming reserves. */
+  preview(tick: number, buildings: readonly Building[]): WaterSupplyPass {
     assertSafeUnitCount(tick, 'water supply tick');
-    const facilities = this.syncFacilities();
+    const facilities = this.waterFacilities();
     const index = this.componentIndex();
     const capacity = UTILITY_DEFINITIONS.water.capacity;
     const storageCapacity = WATER_SUPPLY_RULES.storageCapacityPerFacility;
@@ -619,7 +619,6 @@ export class WaterSupplySystem {
       const beforeCap = available - drawn - alternateDeliveredUnits;
       const storageAfter = Math.min(storageCapacity, beforeCap);
       const spilled = beforeCap - storageAfter;
-      this.storage.set(facility.id, storageAfter);
       rows.push(Object.freeze({
         facilityId: facility.id, connected: true, intake, productionUnits, deliveredUnits: drawn + alternateDeliveredUnits,
         alternateDeliveredUnits, spilledUnits: spilled, storageUnits: storageAfter, zoneDemandUnits: zoneDemandTotals.get(component) ?? 0,
@@ -645,7 +644,7 @@ export class WaterSupplySystem {
       });
     }
 
-    const pass: WaterSupplyPass = Object.freeze({
+    return Object.freeze({
       tick,
       perBuilding: Object.freeze(perBuilding),
       facilities: Object.freeze(rows),
@@ -655,10 +654,6 @@ export class WaterSupplySystem {
       unservedUnits: Math.max(0, totalDemand - deliveredTotal),
       spilledUnits: rows.reduce((sum, row) => sum + row.spilledUnits, 0),
     });
-    this.lastPassValue = pass;
-    this.lastPassTickValue = tick;
-    this.passesValue++;
-    return pass;
   }
 
   /** Stored level, or the full starting level for a facility no pass has synced yet. Pure read: never writes the map. */
@@ -668,8 +663,8 @@ export class WaterSupplySystem {
 
   /**
    * Pure read: derives records from the current facility list without
-   * seeding or pruning the authoritative map. Seeding/pruning happens only
-   * in `advance` (and by wholesale replacement in `restore`), so reads on
+   * seeding or pruning the authoritative map. Only `advance` and `restore`
+   * commit changes to storage, so reads on
    * the Inspector/invariant/serialize paths cannot mutate stored levels.
    */
   snapshot(): WaterSupplySnapshot {

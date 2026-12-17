@@ -11,7 +11,10 @@ import {
 } from "pixi.js";
 import type { Building } from "../../simulation/buildings/BuildingSystem.ts";
 import type { SimulationCore } from "../../simulation/core/SimulationCore.ts";
-import { LEGACY_CELL_SIZE_METERS, type WorldPoint } from "../../world/cadastre/Geometry.ts";
+import {
+  LEGACY_CELL_SIZE_METERS,
+  type WorldPoint,
+} from "../../world/cadastre/Geometry.ts";
 import {
   mapEconomyOverlay,
   type EconomyOverlayMode,
@@ -853,7 +856,11 @@ export class GpuWorldRenderer {
   }
 
   worldMetersToCanvas(point: WorldPoint, core: SimulationCore): GpuPoint {
-    return this.worldToCanvas(point.x / LEGACY_CELL_SIZE_METERS, point.y / LEGACY_CELL_SIZE_METERS, core);
+    return this.worldToCanvas(
+      point.x / LEGACY_CELL_SIZE_METERS,
+      point.y / LEGACY_CELL_SIZE_METERS,
+      core,
+    );
   }
 
   parcelMetersToCanvas(point: WorldPoint, core: SimulationCore): GpuPoint {

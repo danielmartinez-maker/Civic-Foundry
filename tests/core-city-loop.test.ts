@@ -1312,3 +1312,54 @@ test('UTL-03 mapped production and stored reserve resume from an unchanged save 
   assert.equal(loaded.waterSupplyFacilityAt(13, 6)?.connected, false);
   assert.equal(loaded.waterSupplyFacilityAt(13, 6)?.storageUnits, reserve);
 });
+
+
+test("BUG-02 live healthcare sees conserved water through depletion, hydration, and restoration", () => {
+  const shortage = mappedWaterCore();
+  const healthy = mappedWaterCore();
+  assert.ok(shortage.placeUtility("power", 16, 6).ok);
+  assert.ok(healthy.placeUtility("power", 16, 6).ok);
+  assert.ok(
+    healthy.buildRoad(
+      [
+        { x: 8, y: 5 },
+        { x: 9, y: 5 },
+      ],
+      "local",
+    ).ok,
+  );
+  shortage.step(310);
+  healthy.step(310);
+  const loaded = hydrateCore(structuredClone(serializeCore(shortage)));
+  const id = shortage.buildings.occupied()[0]!.id;
+  shortage.step(10);
+  healthy.step(10);
+  loaded.step(10);
+  assert.equal(shortage.utilitySnapshot.perBuilding[id]?.water, 0);
+  assert.equal(healthy.utilitySnapshot.perBuilding[id]?.water, 1);
+  assert.ok(
+    shortage.serviceDemandSnapshot.perBuilding[id]!.healthcare >
+      healthy.serviceDemandSnapshot.perBuilding[id]!.healthcare,
+  );
+  assert.deepEqual(
+    loaded.serviceDemandSnapshot,
+    shortage.serviceDemandSnapshot,
+  );
+  assert.deepEqual(serializeCore(loaded), serializeCore(shortage));
+  assert.ok(
+    shortage.buildRoad(
+      [
+        { x: 8, y: 5 },
+        { x: 9, y: 5 },
+      ],
+      "local",
+    ).ok,
+  );
+  shortage.step(10);
+  healthy.step(10);
+  assert.equal(shortage.utilitySnapshot.perBuilding[id]?.water, 1);
+  assert.equal(
+    shortage.serviceDemandSnapshot.perBuilding[id]?.healthcare,
+    healthy.serviceDemandSnapshot.perBuilding[id]?.healthcare,
+  );
+});

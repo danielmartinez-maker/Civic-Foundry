@@ -61,6 +61,21 @@ export type ServiceJob = {
   roadwayTarget?: RoadwayTarget;
 };
 
+/** Immutable terminal rows can be shared across rollback checkpoints. */
+export type TerminalServiceHistory<T> = Readonly<{
+  row: Readonly<T>;
+  previous: TerminalServiceHistory<T> | null;
+}>;
+
+export function terminalServiceRows<T>(
+  history: TerminalServiceHistory<T> | null,
+): Readonly<T>[] {
+  const rows: Readonly<T>[] = [];
+  for (let entry = history; entry !== null; entry = entry.previous)
+    rows.push(entry.row);
+  return rows.reverse();
+}
+
 type MutableJob = ServiceJob;
 
 function copyRoadwayTarget(target: RoadwayTarget): RoadwayTarget {
@@ -134,6 +149,11 @@ const DEPARTMENT_BY_JOB: Readonly<Record<ServiceJobType, ServiceDepartment>> =
 
 export class ServiceDispatchSystem {
   private triage = false;
+  private localResponse = false;
+
+  setLocalResponse(enabled: boolean): void {
+    this.localResponse = enabled;
+  }
 
   /** Live triage factors in the ambulance queue age; the V7 oracle uses job order. */
   setTriage(enabled: boolean): void {
@@ -141,6 +161,8 @@ export class ServiceDispatchSystem {
   }
 
   private readonly jobs = new Map<string, MutableJob>();
+  private readonly activeJobIds = new Set<string>();
+  private terminalHistory: TerminalServiceHistory<ServiceJob> | null = null;
   private nextJobId = 1;
 
   createJob(
@@ -169,6 +191,7 @@ export class ServiceDispatchSystem {
         ? { roadwayTarget: copyRoadwayTarget(roadwayTarget) }
         : {}),
     });
+    this.activeJobIds.add(id);
     return id;
   }
 
@@ -183,13 +206,51 @@ export class ServiceDispatchSystem {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
+  listActiveJobs(): ServiceJob[] {
+    return [...this.activeJobIds]
+      .sort((a, b) => a.localeCompare(b))
+      .map((id) => copyJob(this.jobs.get(id)!));
+  }
+
+  checkpointJobs(): Readonly<{
+    active: readonly Readonly<ServiceJob>[];
+    terminal: TerminalServiceHistory<ServiceJob> | null;
+  }> {
+    return Object.freeze({
+      active: Object.freeze(
+        this.listActiveJobs().map((job) => Object.freeze(job)),
+      ),
+      terminal: this.terminalHistory,
+    });
+  }
+
+  restoreCheckpointJobs(
+    checkpoint: ReturnType<ServiceDispatchSystem["checkpointJobs"]>,
+    nextId: number,
+  ): void {
+    this.restore(
+      [...terminalServiceRows(checkpoint.terminal), ...checkpoint.active],
+      nextId,
+    );
+    this.terminalHistory = checkpoint.terminal;
+  }
+
+  private recordTerminal(job: ServiceJob): void {
+    this.activeJobIds.delete(job.id);
+    this.terminalHistory = Object.freeze({
+      row: Object.freeze(copyJob(job)),
+      previous: this.terminalHistory,
+    });
+  }
+
   /** Top citywide waiting ambulance call before vehicle and road feasibility checks. */
   peekMedicalTriage(
     tick: number,
   ): Readonly<{ priority: number; waitTicks: number }> | null {
     if (!this.triage) return null;
     let first: ServiceJob | undefined;
-    for (const job of this.jobs.values()) {
+    for (const id of this.activeJobIds) {
+      const job = this.jobs.get(id)!;
       if (job.type !== "medical_response" || job.status !== "waiting") continue;
       if (!first || compareTriage(job, first, tick) < 0) first = job;
     }
@@ -211,7 +272,16 @@ export class ServiceDispatchSystem {
       .filter((job) => job.targetBuildingId === buildingId)
       .map((job) => job.id)
       .sort((a, b) => a.localeCompare(b));
-    for (const jobId of removed) this.jobs.delete(jobId);
+    let removedTerminal = false;
+    for (const jobId of removed) {
+      if (!this.activeJobIds.delete(jobId)) removedTerminal = true;
+      this.jobs.delete(jobId);
+    }
+    if (removedTerminal) {
+      this.terminalHistory = null;
+      for (const job of this.jobs.values())
+        if (!this.activeJobIds.has(job.id)) this.recordTerminal(job);
+    }
     return Object.freeze(removed);
   }
 
@@ -231,7 +301,14 @@ export class ServiceDispatchSystem {
         throw new Error("invalid service job ID counter");
     }
     this.jobs.clear();
-    for (const job of jobs) this.jobs.set(job.id, copyJob(job));
+    this.activeJobIds.clear();
+    this.terminalHistory = null;
+    for (const job of jobs) {
+      this.jobs.set(job.id, copyJob(job));
+      if (job.status !== "completed" && job.status !== "failed")
+        this.activeJobIds.add(job.id);
+      else this.recordTerminal(job);
+    }
     this.nextJobId = nextJobId;
   }
 
@@ -257,6 +334,7 @@ export class ServiceDispatchSystem {
     delete job.assignedVehicleId;
     delete job.responseStartTick;
     delete job.arrivalTick;
+    this.recordTerminal(job);
     return true;
   }
 
@@ -272,9 +350,9 @@ export class ServiceDispatchSystem {
     const byBuilding = new Map(
       buildings.map((building) => [building.id, building]),
     );
-    const waiting = [...this.jobs.values()].filter(
-      (candidate) => candidate.status === "waiting",
-    );
+    const waiting = [...this.activeJobIds]
+      .map((id) => this.jobs.get(id)!)
+      .filter((candidate) => candidate.status === "waiting");
     // Ambulance calls gain queue priority with waiting time; other live priorities are unchanged.
     waiting.sort(
       this.triage
@@ -290,6 +368,7 @@ export class ServiceDispatchSystem {
           job.accumulatedDelayTicks,
           tick - job.createdTick,
         );
+        this.recordTerminal(job);
         continue;
       }
       // Explicit rule (3R.7): a job carrying a roadway target travels to that
@@ -336,8 +415,8 @@ export class ServiceDispatchSystem {
             if (
               !outbound ||
               !back ||
-              outbound.edgeIds.length === 0 ||
-              back.edgeIds.length === 0
+              ((!this.localResponse || homeNode !== targetNode) &&
+                (outbound.edgeIds.length === 0 || back.edgeIds.length === 0))
             )
               continue;
             const cost =
@@ -412,6 +491,7 @@ export class ServiceDispatchSystem {
       } else if (event.type === "completed") {
         job.status = "completed";
         job.completionTick = tick;
+        this.recordTerminal(job);
       } else if (event.type === "failed") {
         job.status = "waiting";
         delete job.assignedFacilityId;

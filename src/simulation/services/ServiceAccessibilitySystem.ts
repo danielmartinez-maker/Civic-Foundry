@@ -2,7 +2,7 @@ import { SERVICE_DEFINITIONS, type ServiceDepartment } from '../../data/services
 import type { Building } from '../buildings/BuildingSystem.ts';
 import type { ServiceFacilitySystem } from './ServiceFacilitySystem.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
-import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
+import type { PathfindingSystem, RouteLookup, RouteResult } from '../traffic/PathfindingSystem.ts';
 
 export type ServiceAccessResult = Readonly<{
   department: ServiceDepartment;
@@ -21,6 +21,7 @@ export type ServiceAccessibilityOptions = Readonly<{
   utilizationByFacility?: Readonly<Record<string, number>>;
   predictedIntersectionDelayTicks?: (edgeIds: readonly string[]) => number;
   costKey?: string;
+  routeLookup?: RouteLookup;
 }>;
 
 const MAX_USEFUL_TRAVEL: Readonly<Record<ServiceDepartment, number>> = Object.freeze({
@@ -52,7 +53,7 @@ export class ServiceAccessibilitySystem {
     for (const facility of candidates) {
       const facilityNodes = this.accessNodes(graph, facility.x, facility.y);
       if (facilityNodes.length === 0) continue;
-      const route = this.bestRoute(graph, pathfinding, facilityNodes, targetNodes, edgeCost, options.costKey);
+      const route = this.bestRoute(graph, pathfinding, facilityNodes, targetNodes, edgeCost, options.costKey, options.routeLookup);
       if (!route) continue;
       const definition = SERVICE_DEFINITIONS[facility.type];
       const intersectionDelay = Math.max(0, options.predictedIntersectionDelayTicks?.(route.edgeIds) ?? 0);
@@ -82,7 +83,7 @@ export class ServiceAccessibilitySystem {
     return best ?? this.unreachable(department);
   }
 
-  private accessNodes(graph: TransportationGraph, x: number, y: number): string[] {
+  accessNodes(graph: TransportationGraph, x: number, y: number): string[] {
     return CARDINAL
       .map(([dx, dy]) => graph.findNodeAt(x + dx, y + dy)?.id)
       .filter((id): id is string => id !== undefined)
@@ -96,11 +97,12 @@ export class ServiceAccessibilitySystem {
     ends: readonly string[],
     edgeCost: (edge: TransportationEdge) => number,
     costKey?: string,
+    routeLookup?: RouteLookup,
   ): RouteResult | null {
     let best: RouteResult | null = null;
     for (const start of starts) {
       for (const end of ends) {
-        const route = pathfinding.findRoute(graph, start, end, {
+        const route = routeLookup ? routeLookup(start, end) : pathfinding.findRoute(graph, start, end, {
           edgeCost,
           ...(costKey !== undefined ? { costKey } : {}),
         });

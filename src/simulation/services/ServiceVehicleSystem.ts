@@ -296,7 +296,13 @@ export class ServiceVehicleSystem {
       const queuedAtMissingNode =
         vehicle.queuedNodeId !== undefined &&
         !graph.getNode(vehicle.queuedNodeId);
-      if (!namesMissingEdge && !queuedAtMissingNode) continue;
+      const lostLocalDeparture =
+        vehicle.state === "outbound" &&
+        vehicle.edgeIds.length === 0 &&
+        vehicle.homeNodeId === vehicle.destinationNodeId &&
+        (!vehicle.homeNodeId || !graph.getNode(vehicle.homeNodeId));
+      if (!namesMissingEdge && !queuedAtMissingNode && !lostLocalDeparture)
+        continue;
       intersections.removeVehicle(vehicle.id);
       delete vehicle.queuedNodeId;
       if (vehicle.state === "servicing") {
@@ -406,7 +412,14 @@ export class ServiceVehicleSystem {
       !vehicle ||
       vehicle.state !== "idle" ||
       vehicle.currentJobId !== null ||
-      outbound.edgeIds.length === 0
+      ((outbound.edgeIds.length === 0 || returnRoute.edgeIds.length === 0) &&
+        (homeNodeId !== destinationNodeId ||
+          outbound.edgeIds.length !== 0 ||
+          returnRoute.edgeIds.length !== 0 ||
+          outbound.nodeIds.length !== 1 ||
+          outbound.nodeIds[0] !== homeNodeId ||
+          returnRoute.nodeIds.length !== 1 ||
+          returnRoute.nodeIds[0] !== homeNodeId))
     )
       return false;
     vehicle.currentJobId = jobId;
@@ -561,6 +574,13 @@ export class ServiceVehicleSystem {
   ): boolean {
     const route =
       vehicle.state === "outbound" ? vehicle.edgeIds : vehicle.returnEdgeIds;
+    if (vehicle.state === "outbound" && route.length === 0)
+      return (
+        vehicle.homeNodeId !== null &&
+        vehicle.homeNodeId === vehicle.destinationNodeId &&
+        vehicle.currentNodeId === vehicle.homeNodeId &&
+        graph.getNode(vehicle.homeNodeId) !== undefined
+      );
     if (
       route.slice(vehicle.currentEdgeIndex).every((edgeId) => {
         const edge = graph.getEdge(edgeId);

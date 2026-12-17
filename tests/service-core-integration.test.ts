@@ -2831,3 +2831,320 @@ test("CIV-03 live core generates more fires than the V7 oracle in an old unserve
   );
   assert.equal(live.fireInspectionPriorities().length, 200);
 });
+
+// BUG-02: shared road frontage is a legitimate zero-edge response.
+test("BUG-02 dispatches and completes the same-frontage fire response without entering a lane", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 4,
+    startingFunds: 500_000,
+  });
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })),
+      "collector",
+    ).ok,
+  );
+  assert.ok(core.placeServiceFacility("fire_station", 3, 7).ok);
+  core.serviceVehicles.syncFleet(core.services);
+  const fleetSize = core.serviceVehicles.listVehicles().length;
+  assert.ok(fleetSize > 0);
+  assert.equal(core.paintZone([{ x: 3, y: 9 }], "residential").painted, 1);
+  const lot = core.lots.list()[0]!;
+  const front = {
+    ...home(`building:${lot.id}`, lot.x, lot.y),
+    lotId: lot.id,
+    definitionId: "residential_cottage",
+  };
+  core.buildings.restore([front]);
+  const jobId = core.serviceDispatch.createJob("fire_response", front.id, 0, 1);
+  core.step(10);
+  const job = core.serviceDispatch.getJob(jobId)!;
+  assert.equal(job.status, "responding");
+  const vehicle = core.serviceVehicles.getVehicle(job.assignedVehicleId!);
+  assert.deepEqual(vehicle?.edgeIds, []);
+  assert.deepEqual(vehicle?.returnEdgeIds, []);
+  assert.equal(vehicle?.homeNodeId, vehicle?.destinationNodeId);
+  const loaded = hydrateCore(structuredClone(serializeCore(core)));
+  core.step(1);
+  loaded.step(1);
+  assert.deepEqual(serializeCore(loaded), serializeCore(core));
+  assert.equal(core.serviceDispatch.getJob(jobId)?.status, "servicing");
+  assert.equal(
+    core.serviceVehicles.getVehicle(vehicle!.id)?.edgeProgressTicks,
+    0,
+  );
+  for (
+    let i = 0;
+    i < 60 && core.serviceDispatch.getJob(jobId)?.status !== "completed";
+    i++
+  )
+    core.step(1);
+  assert.equal(core.serviceDispatch.getJob(jobId)?.status, "completed");
+  assert.equal(core.serviceVehicles.listVehicles().length, fleetSize);
+});
+
+// Regression pins the two expiry paths and prevents old waiting fire jobs from taking a new truck.
+test("BUG-02 expires waiting or outbound fire jobs exactly once and honors a fresh call", () => {
+  for (const responding of [false, true]) {
+    const core = new SimulationCore({
+      terrain: flatTerrain(),
+      seed: 4,
+      startingFunds: 500_000,
+    });
+    assert.ok(
+      core.buildRoad(
+        Array.from({ length: 24 }, (_, i) => ({ x: i + 2, y: 8 })),
+        "local",
+      ).ok,
+    );
+    if (responding)
+      assert.ok(core.placeServiceFacility("fire_station", 3, 7).ok);
+    const target = home("far", 22, 9);
+    core.buildings.restore([target]);
+    const id = core.incidents.createIncident(
+      "fire",
+      target,
+      1,
+      0,
+      core.serviceDispatch,
+    );
+    core.step(responding ? 25 : 10);
+    const incident = core.incidents.getIncident(id)!;
+    const link = incident.serviceJobId;
+    const job = core.serviceDispatch.getJob(link)!;
+    assert.equal(job.status, responding ? "responding" : "waiting");
+    if (responding) {
+      const outbound = core.serviceVehicles.getVehicle(job.assignedVehicleId!)!;
+      assert.notEqual(outbound.currentNodeId, outbound.homeNodeId);
+    }
+    core.incidents.restore(
+      [{ ...incident, damage: 0.9999 }],
+      [],
+      core.incidents.getRandomState(),
+      core.incidents.getNextIncidentId(),
+    );
+    core.step(1);
+    assert.equal(core.serviceDispatch.getJob(link)?.status, "failed");
+    if (responding)
+      assert.equal(
+        core.serviceVehicles.getVehicle(job.assignedVehicleId!)?.state,
+        "returning",
+      );
+    assert.equal(core.incidents.getIncident(id)?.status, "resolved");
+    assert.deepEqual(
+      core.incidents.snapshotOutcomes().map((outcome) => outcome.success),
+      [false],
+    );
+    assert.ok(
+      core.placeServiceFacility("fire_station", responding ? 21 : 3, 7).ok,
+    );
+    const fresh = core.serviceDispatch.createJob(
+      "fire_response",
+      target.id,
+      core.clock.tick,
+      1,
+    );
+    core.step(10 - (core.clock.tick % 10));
+    assert.equal(core.serviceDispatch.getJob(link)?.status, "failed");
+    assert.equal(core.serviceDispatch.getJob(fresh)?.status, "responding");
+  }
+});
+
+test("BUG-02 active civic updates do not enumerate terminal history after restore", () => {
+  for (const count of [128, 2048]) {
+    const city = new SimulationCore({
+      terrain: flatTerrain(),
+      seed: 17,
+      startingFunds: 500_000,
+    });
+    const target = home("calls", 3, 9);
+    city.buildings.restore([target]);
+    for (let i = 0; i < count; i++) {
+      const incident = city.incidents.createIncident(
+        "police",
+        target,
+        1,
+        0,
+        city.serviceDispatch,
+      );
+      assert.ok(
+        city.serviceDispatch.cancelJob(
+          city.incidents.getIncident(incident)!.serviceJobId,
+          0,
+        ),
+      );
+    }
+    city.incidents.advance(
+      0,
+      city.serviceDispatch.listJobs(),
+      [target],
+      city.serviceDispatch,
+    );
+    const jobHistory = city.serviceDispatch.listJobs();
+    const incidentHistory = city.incidents.listIncidents();
+    city.serviceDispatch.restore(
+      jobHistory,
+      city.serviceDispatch.getNextJobId(),
+    );
+    city.incidents.restore(
+      incidentHistory,
+      city.incidents.snapshotOutcomes(),
+      city.incidents.getRandomState(),
+      city.incidents.getNextIncidentId(),
+    );
+    const listJobs = city.serviceDispatch.listJobs.bind(city.serviceDispatch);
+    const listIncidents = city.incidents.listIncidents.bind(city.incidents);
+    city.serviceDispatch.listJobs = () => {
+      throw new Error("scanned terminal jobs");
+    };
+    city.incidents.listIncidents = () => {
+      throw new Error("scanned terminal incidents");
+    };
+    city.step(1);
+    assert.deepEqual(listJobs(), jobHistory);
+    assert.deepEqual(listIncidents(), incidentHistory);
+    assert.equal(city.incidents.snapshotOutcomes().length, 128);
+  }
+});
+
+test("BUG-02 late rollback restores active and terminal service ownership without mutating the saved history", () => {
+  const city = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 7,
+    startingFunds: 500_000,
+  });
+  assert.ok(
+    city.buildRoad(
+      Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })),
+      "local",
+    ).ok,
+  );
+  assert.ok(city.placeServiceFacility("fire_station", 3, 7).ok);
+  assert.equal(city.paintZone([{ x: 3, y: 9 }], "residential").painted, 1);
+  const lot = city.lots.list()[0]!;
+  const target = {
+    ...home(`building:${lot.id}`, lot.x, lot.y),
+    lotId: lot.id,
+    definitionId: "residential_cottage",
+  };
+  city.buildings.restore([target]);
+  const historic = city.incidents.createIncident(
+    "police",
+    target,
+    1,
+    0,
+    city.serviceDispatch,
+  );
+  assert.ok(
+    city.serviceDispatch.cancelJob(
+      city.incidents.getIncident(historic)!.serviceJobId,
+      0,
+    ),
+  );
+  city.incidents.advance(
+    0,
+    (id) => city.serviceDispatch.getJob(id),
+    [target],
+    city.serviceDispatch,
+  );
+  const waiting = city.serviceDispatch.createJob(
+    "fire_response",
+    target.id,
+    0,
+    1,
+  );
+  const snapshot = captureAuthoritativeTransactionCheckpoint(city);
+  const saved = serializeCore(city);
+  const history = snapshot.services.jobs.terminal;
+  assert.ok(history);
+  assert.ok(Object.isFrozen(history) && Object.isFrozen(history.row));
+  assert.equal(city.serviceDispatch.checkpointJobs().terminal, history);
+  city.step(11);
+  assert.equal(city.serviceDispatch.getJob(waiting)?.status, "servicing");
+  // Mutate both historical sets after a vehicle is assigned and a real
+  // arrival occurred. The older immutable checkpoint must remain intact.
+  const late = city.incidents.createIncident(
+    "police",
+    target,
+    1,
+    city.clock.tick,
+    city.serviceDispatch,
+  );
+  assert.ok(
+    city.serviceDispatch.cancelJob(
+      city.incidents.getIncident(late)!.serviceJobId,
+      city.clock.tick,
+    ),
+  );
+  city.incidents.advance(
+    city.clock.tick,
+    (id) => city.serviceDispatch.getJob(id),
+    [target],
+    city.serviceDispatch,
+  );
+  assert.notEqual(city.serviceDispatch.checkpointJobs().terminal, history);
+  restoreAuthoritativeTransactionCheckpoint(city, snapshot);
+  // The kernel owns the clock separately from the city checkpoint.
+  city.clock.restore(saved.clock.tick, saved.clock.speed);
+  assert.equal(city.serviceDispatch.checkpointJobs().terminal, history);
+  assert.equal(city.serviceDispatch.getJob(waiting)?.status, "waiting");
+  assert.equal(city.incidents.getIncident(late), undefined);
+  assert.deepEqual(serializeCore(city), saved);
+});
+
+test("BUG-02 an older save cannot dispatch an already-expired fire call", () => {
+  const city = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 7,
+    startingFunds: 500_000,
+  });
+  assert.ok(
+    city.buildRoad(
+      Array.from({ length: 10 }, (_, i) => ({ x: i + 2, y: 8 })),
+      "local",
+    ).ok,
+  );
+  assert.ok(city.placeServiceFacility("fire_station", 3, 7).ok);
+  assert.equal(city.paintZone([{ x: 3, y: 9 }], "residential").painted, 1);
+  const lot = city.lots.list()[0]!;
+  const target = {
+    ...home(`building:${lot.id}`, lot.x, lot.y),
+    lotId: lot.id,
+    definitionId: "residential_cottage",
+  };
+  city.buildings.restore([target]);
+  const id = city.incidents.createIncident(
+    "fire",
+    target,
+    1,
+    0,
+    city.serviceDispatch,
+  );
+  const expired = {
+    ...city.incidents.getIncident(id)!,
+    damage: 1.1,
+    intensity: 1.5,
+    status: "resolved" as const,
+  };
+  city.incidents.restore(
+    [expired],
+    [{ kind: "fire", success: false, responseTicks: 1 }],
+    city.incidents.getRandomState(),
+    city.incidents.getNextIncidentId(),
+  );
+  const loaded = hydrateCore(structuredClone(serializeCore(city)));
+  assert.equal(
+    loaded.serviceDispatch.getJob(expired.serviceJobId)?.status,
+    "waiting",
+  );
+  loaded.step(10);
+  assert.equal(
+    loaded.serviceDispatch.getJob(expired.serviceJobId)?.status,
+    "failed",
+  );
+  assert.deepEqual(
+    loaded.incidents.snapshotOutcomes(),
+    city.incidents.snapshotOutcomes(),
+  );
+});
