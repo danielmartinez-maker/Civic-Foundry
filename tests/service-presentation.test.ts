@@ -355,7 +355,9 @@ test("CIV-02 inspector shows real renewal quotes and reasons without mutating ci
 test("municipal lamps follow dispatch and never report a returning responder as outbound", () => {
   assert.equal(serviceLightKind("ambulance", "outbound"), "red-white");
   assert.equal(serviceLightKind("patrol_car", "servicing"), "red-blue");
-  assert.equal(serviceLightKind("fire_engine", "outbound"), undefined);
+  assert.equal(serviceLightKind("fire_engine", "outbound"), "red-white");
+  assert.equal(serviceLightKind("fire_engine", "servicing"), "red-white");
+  assert.equal(serviceLightKind("fire_engine", "returning"), undefined);
   assert.equal(serviceLightKind("garbage_truck", "outbound"), undefined);
   assert.equal(serviceLightKind("garbage_truck", "servicing"), "amber");
   assert.equal(serviceLightKind("ambulance", "returning"), undefined);
@@ -412,23 +414,22 @@ test("authoritative service state publishes animation cues for both renderer pat
     currentJobId: "service-job:1",
   };
   const assets = new AssetRegistry(PASS_A_ASSET_MANIFEST);
-  for (const state of ["outbound", "servicing", "returning"] as const) {
-    core.serviceVehicles.restore([
-      { ...path, vehicleType: "ambulance", state },
-    ]);
-    const before = core.serviceVehicles.listVehicles();
-    const sprites = vehicleCommands(core, assets, 0).filter((sprite) =>
-      sprite.key.startsWith("service:"),
-    );
-    assert.equal(sprites.length, 1);
-    assert.equal(
-      serviceLightCommands(core.serviceVehicles.listVehicles()).get(
-        sprites[0]?.key ?? "",
-      ),
-      state === "returning" ? undefined : "red-white",
-    );
-    assert.deepEqual(core.serviceVehicles.listVehicles(), before);
-  }
+  for (const vehicleType of ["ambulance", "fire_engine"] as const)
+    for (const state of ["outbound", "servicing", "returning"] as const) {
+      core.serviceVehicles.restore([{ ...path, vehicleType, state }]);
+      const before = core.serviceVehicles.listVehicles();
+      const sprites = vehicleCommands(core, assets, 0).filter((sprite) =>
+        sprite.key.startsWith("service:"),
+      );
+      assert.equal(sprites.length, 1);
+      assert.equal(
+        serviceLightCommands(core.serviceVehicles.listVehicles()).get(
+          sprites[0]?.key ?? "",
+        ),
+        state === "returning" ? undefined : "red-white",
+      );
+      assert.deepEqual(core.serviceVehicles.listVehicles(), before);
+    }
 });
 
 test("CIV-05 derives exact closure blockers and other-depot headroom without changing saves", () => {

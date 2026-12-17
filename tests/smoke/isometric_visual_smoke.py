@@ -194,6 +194,24 @@ def main() -> None:
         page.wait_for_timeout(80)
         capture(page, "overlay.png", 16, 11)
 
+        # Check loaded GPU frames as well as the on-disk atlas crops above.
+        missing = page.evaluate("""async () => {
+          const { PASS_A_ASSET_MANIFEST } = await import('http://civic.test/src/rendering/assets/PassAAssetManifest.js');
+          const gpu = window.__civicApp.renderer.atlases;
+          return [...gpu.diagnostics(), ...PASS_A_ASSET_MANIFEST.entries
+            .filter(entry => !gpu.texture(entry.assetId)).map(entry => entry.assetId)];
+        }""")
+        assert not missing, missing
+        center_on(page, 12, 10)
+        assert page.evaluate("window.__civicApp.core.setIntersectionControl(12,10,'signal').ok")
+        for tick, phase in [(0, "horizontal"), (30, "red"), (40, "vertical")]:
+            page.evaluate("tick => window.__civicApp.core.clock.restore(tick, 0)", tick)
+            page.wait_for_function("""phase => window.__civicApp.renderer.signals.some(
+              s => s.node === 'n:12,10' && s.graphic.visible && s.phase === phase
+                && s.graphic.context.instructions.length > 0)""", arg=phase)
+        assert page.evaluate("window.__civicApp.core.setIntersectionControl(12,10,'stop').ok")
+        page.wait_for_function("""() => !window.__civicApp.renderer.signals.some(
+          s => s.node === 'n:12,10')""")
         browser.close()
 
     if errors:

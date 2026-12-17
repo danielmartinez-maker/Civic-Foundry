@@ -379,6 +379,7 @@ test("street life follows occupied frontages, respects gaps and never mutates th
   const roads = core.roads.list();
   const buildings = core.buildings.list();
   const routes = visuals.streetRoutes(roads, buildings);
+  assert.deepEqual(visuals.streetRoutes(roads, buildings, roads), []);
   assert.deepEqual(
     routes.map((r) => r.mode),
     ["walk", "cycle"],
@@ -567,4 +568,44 @@ test("a cycling journey can turn, wait for vertical green and finish on the new 
   assert.ok(pose(40)?.assetId.endsWith("_o1"));
   assert.ok(pose(47)?.assetId.endsWith("_o0"));
   assert.equal(pose(54), null);
+});
+
+test("signal masts follow offset through windows, protected turns and camera rotation", async () => {
+  const { signalLights } =
+    await import("../src/rendering/assets/VehicleVisuals.ts");
+  const timing = {
+    cycleTicks: 30,
+    phaseOffsetTicks: 4,
+    horizontalThroughTicks: 10,
+    horizontalLeftTicks: 3,
+    verticalThroughTicks: 12,
+    verticalLeftTicks: 5,
+  };
+  const core = sceneCore();
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 3, y: 5 },
+        { x: 3, y: 6 },
+      ],
+      "local",
+    ).ok,
+  );
+  assert.ok(core.setIntersectionControl(3, 4, "signal").ok);
+  const marker = () =>
+    core.transportation3R
+      .transportMarkers()
+      .junctions.find((j) => j.x === 3 && j.y === 4);
+  assert.deepEqual(marker()?.timing, core.signalTimingAt(3, 4));
+  assert.ok(core.setIntersectionSignalTiming(3, 4, timing).ok);
+  assert.deepEqual(marker()?.timing, timing);
+  assert.ok(core.setIntersectionControl(3, 4, "stop").ok);
+  assert.equal(marker()?.timing, null);
+  assert.equal(signalLights(timing, 3, 0), "red");
+  assert.equal(signalLights(timing, 4, 0), "horizontal");
+  assert.equal(signalLights(timing, 14, 0), "red");
+  assert.equal(signalLights(timing, 17, 0), "vertical");
+  assert.equal(signalLights(timing, 17, 1), "horizontal");
+  assert.equal(signalLights(timing, 29, 2), "red");
+  assert.equal(signalLights(timing, 34, 3), "vertical");
 });
