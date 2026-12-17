@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { WorldFoundation } from "../src/world/foundation/WorldFoundation.ts";
 import type { CadastralSnapshot } from "../src/world/cadastre/CadastralTypes.ts";
@@ -13,6 +14,7 @@ import {
   createShadowSimulationSessionIfEnabled,
 } from "../src/native/ShadowSimulationRunner.ts";
 import type {
+  NativeDomainHash,
   NativeEngineAddon,
   NativeEngineHandle,
 } from "../src/native/NativeEngineTypes.ts";
@@ -172,6 +174,154 @@ test("shadow runner feeds identical normalized commands to both runtimes and ign
     ],
   );
   bridge.dispose();
+});
+
+test("a partially stepped shadow pair cannot advance or compare until reconstructed", () => {
+  const createPair = (faultingSide?: "native" | "reference") => {
+    let nativeTick = 0;
+    let referenceTick = 0;
+    const addon = fakeAddon();
+    addon.step = (_handle, ticks) => {
+      nativeTick += ticks;
+      if (faultingSide === "native")
+        throw new Error("test-only native failure");
+    };
+    addon.getDomainHash = () => ({
+      ownership: 1,
+      version: 1,
+      value: BigInt(nativeTick),
+    });
+    const bridge = new NativeEngineBridge(addon);
+    const runner = new ShadowSimulationRunner(
+      {
+        submit: () => {},
+        step: (ticks) => {
+          if (faultingSide === "reference")
+            throw new Error("test-only reference failure");
+          referenceTick += ticks;
+        },
+        domainHash: () => BigInt(referenceTick),
+      },
+      bridge,
+    );
+    return { runner, bridge, ticks: () => [nativeTick, referenceTick] };
+  };
+  for (const side of ["native", "reference"] as const) {
+    const failed = createPair(side);
+    try {
+      assert.throws(
+        () => failed.runner.step(),
+        new RegExp(`test-only ${side} failure`),
+      );
+      assert.deepEqual(failed.ticks(), [1, 0]);
+      const diagnostic = /faulted.*rebuild/i;
+      assert.throws(() => failed.runner.step(), diagnostic);
+      assert.throws(() => failed.runner.compareDomains(["kernel"]), diagnostic);
+      assert.throws(() => failed.runner.submit([]), diagnostic);
+      assert.deepEqual(failed.ticks(), [1, 0]);
+    } finally {
+      failed.bridge.dispose();
+    }
+    const healthy = createPair();
+    try {
+      healthy.runner.step();
+      assert.deepEqual(healthy.ticks(), [1, 1]);
+      assert.equal(healthy.runner.compareDomains(["kernel"])[0]?.matches, true);
+    } finally {
+      healthy.bridge.dispose();
+    }
+  }
+});
+
+type HashSignature = Pick<NativeDomainHash, "version" | "ownership"> & {
+  domain: string;
+};
+type HashVariant = {
+  properties: {
+    domain: { enum: string[] };
+    ownership: { enum: string[] };
+    version: { const: number };
+  };
+};
+
+function domainHashContractAccepts(hash: HashSignature): boolean {
+  const schema = JSON.parse(
+    readFileSync(
+      new URL("../schemas/snapshots/domain-hash.schema.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { oneOf?: HashVariant[]; properties: HashVariant["properties"] };
+  const variants = schema.oneOf ?? [{ properties: schema.properties }];
+  return (
+    variants.filter(
+      ({ properties }) =>
+        properties.domain.enum.includes(hash.domain) &&
+        properties.ownership.enum.includes(hash.ownership) &&
+        properties.version.const === hash.version,
+    ).length === 1
+  );
+}
+
+test("native domain hash contract distinguishes the exact version and ownership tuples", () => {
+  const projectionDomains = [
+    "cadastre",
+    "buildings",
+    "transportation",
+    "population",
+    "households",
+    "economy",
+    "realestate",
+    "propertymarkets",
+    "services",
+    "utilities",
+  ];
+  assert.equal(
+    domainHashContractAccepts({
+      domain: "kernel",
+      ownership: "owned",
+      version: 1,
+    }),
+    true,
+  );
+  assert.equal(
+    domainHashContractAccepts({
+      domain: "world",
+      ownership: "unowned",
+      version: 1,
+    }),
+    true,
+  );
+  assert.equal(
+    domainHashContractAccepts({
+      domain: "world",
+      ownership: "owned",
+      version: 2,
+    }),
+    true,
+  );
+  for (const domain of projectionDomains) {
+    for (const ownership of ["owned", "unowned"] as const) {
+      assert.equal(
+        domainHashContractAccepts({ domain, ownership, version: 1 }),
+        true,
+        domain,
+      );
+      assert.equal(
+        domainHashContractAccepts({ domain, ownership, version: 2 }),
+        false,
+        domain,
+      );
+    }
+  }
+  for (const item of [
+    { domain: "world", ownership: "owned", version: 1 },
+    { domain: "world", ownership: "unowned", version: 2 },
+    { domain: "world", ownership: "owned", version: 3 },
+    { domain: "kernel", ownership: "unowned", version: 1 },
+    { domain: "kernel", ownership: "owned", version: 2 },
+    { domain: "unsupported", ownership: "owned", version: 1 },
+  ] as const)
+    assert.equal(domainHashContractAccepts(item), false, JSON.stringify(item));
 });
 
 test("shadow comparison labels reference-fed hashes and distinguishes unavailable comparisons", () => {
@@ -525,11 +675,29 @@ test(
       core.households.lifeCycleMonth(50);
       assert.ok(core.households.snapshot().cohorts.length > 0);
       assert.equal(bridge.domainHash("world").ownership, "unowned");
+      assert.ok(
+        domainHashContractAccepts({
+          domain: "kernel",
+          ...bridge.domainHash("kernel"),
+        }),
+      );
+      for (const domain of domains) {
+        const unowned = bridge.domainHash(domain);
+        assert.equal(unowned.ownership, "unowned", domain);
+        assert.ok(domainHashContractAccepts({ domain, ...unowned }), domain);
+      }
       runner.loadReferenceProjections(core, ["world"]);
       assert.equal(bridge.domainHash("economy").ownership, "unowned");
       runner.loadReferenceProjections(core, domains);
       for (const comparison of runner.compareDomains(domains)) {
         assert.equal(comparison.native.ownership, "owned", comparison.domain);
+        assert.ok(
+          domainHashContractAccepts({
+            domain: comparison.domain,
+            ...comparison.native,
+          }),
+          comparison.domain,
+        );
         assert.equal(
           comparison.native.version,
           comparison.domain === "world" ? 2 : 1,

@@ -66,6 +66,7 @@ export type ProjectionDomain =
 export class ShadowSimulationRunner {
   private readonly reference: ShadowReferenceRuntime;
   private readonly native: NativeEngineBridge;
+  private fault: Error | undefined;
   // Projection inputs are reference-fed even if fetched after a shadow step.
   // Keep provenance conservative; an invalidated native hash is unavailable.
   private readonly referenceFedDomains = new Set<string>();
@@ -75,20 +76,46 @@ export class ShadowSimulationRunner {
     this.native = native;
   }
 
+  private requireSynchronizedPair(): void {
+    if (this.fault) throw this.fault;
+  }
+
+  private notePairFailure(operation: string, error: unknown): void {
+    this.fault = new Error(
+      `Shadow simulation faulted during ${operation}. Rebuild both runtimes from the same checkpoint.`,
+      { cause: error },
+    );
+  }
+
   submit(commands: readonly NativeCommand[]): void {
+    this.requireSynchronizedPair();
     const normalized = this.native.submit(commands);
-    this.reference.submit(normalized);
+    try {
+      this.reference.submit(normalized);
+    } catch (error) {
+      this.notePairFailure("command submission", error);
+      throw error;
+    }
   }
 
   step(ticks = 1): void {
-    this.native.step(ticks);
-    this.reference.step(ticks);
+    this.requireSynchronizedPair();
+    // Either runtime can report failure after committing some ticks; there is
+    // no atomic cross-engine rollback. Do not compare potentially skewed state.
+    try {
+      this.native.step(ticks);
+      this.reference.step(ticks);
+    } catch (error) {
+      this.notePairFailure("step", error);
+      throw error;
+    }
   }
 
   loadReferenceProjections(
     core: SimulationCore,
     domains: readonly ProjectionDomain[],
   ): void {
+    this.requireSynchronizedPair();
     for (const domain of domains) {
       let input: unknown;
       switch (domain) {
@@ -186,6 +213,7 @@ export class ShadowSimulationRunner {
   compareDomains(
     domains: readonly string[],
   ): readonly ShadowDomainComparison[] {
+    this.requireSynchronizedPair();
     return Object.freeze(
       domains.map((domain) => {
         const native = this.native.domainHash(domain);

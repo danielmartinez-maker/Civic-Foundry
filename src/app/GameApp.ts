@@ -6,7 +6,7 @@ import type { TrafficOverlayMode } from '../rendering/TrafficOverlayLayer.ts';
 import { mapServiceOverlay, type ServiceOverlayMode } from '../rendering/ServiceOverlayLayer.ts';
 import { mapTransitOverlay, type TransitOverlayMode } from '../rendering/TransitOverlayLayer.ts';
 import type { ServiceDepartment } from '../data/services.ts';
-import type { TransitMode } from '../data/transit.ts';
+import { TRANSIT_LIMITS, TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../data/transit.ts';
 import { collectHudMetrics, formatLoadedMessage, formatSavedMessage, formatSaveTitle, HudView } from '../ui/Hud.ts';
 import { crashSeverityForIncident } from '../simulation/transportation/TransportNetworkStore.ts';
 import {
@@ -25,7 +25,7 @@ import {
   type SignalTimingField,
 } from '../ui/Inspector.ts';
 import { ToolController, type ToolId } from '../ui/ToolController.ts';
-import { collectTransitOperations, collectTransitPanelState, TransitOperationsPanel, TransitPanelController } from '../ui/TransitPanel.ts';
+import { collectTransitOperations, collectTransitPanelState, MAX_TRANSIT_FORM_FLEET, TransitOperationsPanel, TransitPanelController } from '../ui/TransitPanel.ts';
 import { EconomyPanel } from '../ui/EconomyPanel.ts';
 import { escapeHtml } from '../ui/escapeHtml.ts';
 import { mapEconomyOverlay, type EconomyOverlayMode } from '../rendering/EconomyOverlayLayer.ts';
@@ -127,7 +127,7 @@ const TOOLS: readonly ToolSpec[] = [
   ['service-school', 'Elementary school', '7', 'services', 'service-school', 'Adds school seats for nearby children.'],
   ['service-landfill', 'Waste depot', '8', 'services', 'service-landfill', 'Sends trucks to collect waste.'],
   ['service-recycling', 'Recycling center', '9', 'services', 'service-recycling', 'Diverts waste from the landfill.'],
-  ['transit-stop', 'Transit stop', 'T', 'transit', 'transit-stop', 'Place a bus, BRT or tram stop on a road.'],
+  ['transit-stop', 'Transit stop', 'T', 'transit', 'transit-stop', 'Place a bus, BRT or tram stop on a vacant buildable tile next to a road.'],
   ['transit-metro-station', 'Metro station', 'M', 'transit', 'transit-metro-station', 'Place a metro station.'],
   ['transit-bus-depot', 'Bus depot', 'D', 'transit', 'transit-bus-depot', 'Stores and maintains 12 bus, BRT or tram units. Your own units cost a third less to run than the contract operator.'],
   ['transit-rail-yard', 'Rail yard', 'Y', 'transit', 'transit-rail-yard', 'Stores and maintains 8 metro units, replacing contract-operator trains.'],
@@ -162,6 +162,7 @@ export class GameApp {
   private panPointer: { x: number; y: number } | null = null;
   private lastFrame = performance.now();
   private tickAccumulator = 0;
+  private simulationPausedAfterFailure = false;
   private fallbackSave: string | null = null;
   private sessionOnlySave = false;
   private saveSequence = 0;
@@ -250,11 +251,12 @@ export class GameApp {
               <h3>Route</h3>
               <label class="field-row"><span>Line</span><select data-transit-line data-testid="transit-line"></select></label>
               <div class="route-editor"><label><span>From</span><select data-transit-origin data-testid="transit-origin"></select></label><label><span>To</span><select data-transit-destination data-testid="transit-destination"></select></label></div>
-              <button class="action-btn" data-action="set-transit-route" data-testid="set-transit-route">Set initial route</button>
+              <button class="action-btn" data-action="set-transit-route" data-testid="set-transit-route" aria-describedby="transit-route-help">Set initial route</button>
+              <p id="transit-route-help" data-testid="transit-route-help" role="status" hidden></p>
               <label class="field-row"><span>Add stop</span><select data-transit-append-stop data-testid="transit-append-stop"></select></label><button class="action-btn" data-action="append-transit-stop" data-testid="append-transit-stop">Append stop</button>
               <label class="field-row"><span>Remove</span><select data-transit-remove-stop data-testid="transit-remove-stop"></select></label><button class="action-btn ghost" data-action="remove-transit-stop" data-testid="remove-transit-stop">Remove stop</button>
               <h3>Service</h3>
-              <div class="transit-config"><label><span>Headway</span><input data-transit-headway data-testid="transit-headway" type="number" min="20" max="600" step="5"></label><label><span>Fare</span><input data-transit-fare data-testid="transit-fare" type="number" min="0" max="20" step="0.25"></label><label><span>Fleet</span><input data-transit-fleet data-testid="transit-fleet" type="number" min="0" max="50" step="1"></label></div>
+              <div class="transit-config"><label><span>Headway</span><input data-transit-headway data-testid="transit-headway" type="number" min="${TRANSIT_LIMITS.minHeadwayTicks}" max="${TRANSIT_LIMITS.maxHeadwayTicks}" step="1" required></label><label><span>Fare</span><input data-transit-fare data-testid="transit-fare" type="number" min="${TRANSIT_LIMITS.minFare}" max="${TRANSIT_LIMITS.maxFare}" step="0.01" required></label><label><span>Fleet</span><input data-transit-fleet data-testid="transit-fleet" type="number" min="0" max="${MAX_TRANSIT_FORM_FLEET}" step="1" required></label></div>
               <label class="toggle-row"><input data-transit-enabled data-testid="transit-enabled" type="checkbox"><span>Line running</span></label>
               <button class="action-btn" data-action="apply-transit-config" data-testid="apply-transit-config">Apply service settings</button>
               <div class="transit-inspect-actions"><button class="action-btn ghost" data-action="inspect-transit-line" data-testid="inspect-transit-line">Inspect line</button><select data-transit-vehicle data-testid="transit-vehicle"></select><button class="action-btn ghost" data-action="inspect-transit-vehicle" data-testid="inspect-transit-vehicle">Inspect vehicle</button></div>
@@ -320,8 +322,7 @@ export class GameApp {
     this.root.querySelector('[data-action="save"]')?.addEventListener('click', () => this.save());
     this.root.querySelector('[data-action="load"]')?.addEventListener('click', () => this.load());
     this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((button) => button.addEventListener('click', () => {
-      this.core.clock.setSpeed(Number(button.dataset.speed) as SpeedMode);
-      this.updateSpeedButtons();
+      this.setSimulationSpeed(Number(button.dataset.speed) as SpeedMode);
     }));
     this.root.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((input) => input.addEventListener('change', () => {
       this.core.taxes.setRate(input.dataset.tax as ZoneType, Number(input.value) / 100);
@@ -403,10 +404,16 @@ export class GameApp {
     this.root.querySelector('[data-action="apply-transit-config"]')?.addEventListener('click', () => {
       const lineId = this.selectedTransitLineId();
       if (!lineId) { this.flash('Create or select a transit line first.', 'error'); return; }
+      const headway = this.required<HTMLInputElement>('[data-transit-headway]');
+      const fare = this.required<HTMLInputElement>('[data-transit-fare]');
+      const fleet = this.required<HTMLInputElement>('[data-transit-fleet]');
+      for (const [label, input] of [['Headway', headway], ['Fare', fare], ['Fleet', fleet]] as const) {
+        if (!input.reportValidity()) { this.flash(`${label}: ${input.validationMessage}`, 'error'); return; }
+      }
       const result = new TransitPanelController(this.core).applyLineConfig(lineId, {
-        headwayTicks: Number(this.required<HTMLInputElement>('[data-transit-headway]').value),
-        fare: Number(this.required<HTMLInputElement>('[data-transit-fare]').value),
-        fleetLimit: Number(this.required<HTMLInputElement>('[data-transit-fleet]').value),
+        headwayTicks: headway.valueAsNumber,
+        fare: fare.valueAsNumber,
+        fleetLimit: fleet.valueAsNumber,
         enabled: this.required<HTMLInputElement>('[data-transit-enabled]').checked,
       });
       this.applyTransitCommand(result, 'Transit service settings applied.');
@@ -435,19 +442,41 @@ export class GameApp {
   private renderTransitPanel(preferredLineId?: string): void {
     const currentLineId = preferredLineId ?? this.selectedTransitLineId();
     const lines = this.core.transit.listLines();
-    const stops = this.core.transit.listStops();
     const lineSelect = this.required<HTMLSelectElement>('[data-transit-line]');
     lineSelect.innerHTML = lines.length > 0 ? lines.map((line) => `<option value="${line.id}">${escapeHtml(line.name)} · ${line.mode}</option>`).join('') : '<option value="">No lines</option>';
     if (currentLineId && lines.some((line) => line.id === currentLineId)) lineSelect.value = currentLineId;
-    const stopOptions = stops.length > 0 ? stops.map((stop) => `<option value="${stop.id}">${stop.id} · ${stop.type} (${stop.x},${stop.y})</option>`).join('') : '<option value="">No stops</option>';
-    for (const selector of ['[data-transit-origin]', '[data-transit-destination]', '[data-transit-append-stop]']) this.required<HTMLSelectElement>(selector).innerHTML = stopOptions;
-    if (stops.length > 1) this.required<HTMLSelectElement>('[data-transit-destination]').value = stops[1]!.id;
     this.syncTransitLineInputs();
   }
 
   private syncTransitLineInputs(): void {
     const lineId = this.selectedTransitLineId();
     const line = lineId ? this.core.transit.getLine(lineId) : undefined;
+    const origin = this.required<HTMLSelectElement>('[data-transit-origin]');
+    const destination = this.required<HTMLSelectElement>('[data-transit-destination]');
+    const append = this.required<HTMLSelectElement>('[data-transit-append-stop]');
+    const routeHelp = this.required('#transit-route-help');
+    const compatible = line ? this.core.transit.listStops().filter((stop) =>
+      stop.type === TRANSIT_MODE_DEFINITIONS[line.mode].stopType) : [];
+    const options = (stops: typeof compatible, empty: string) => stops.length > 0
+      ? stops.map((stop) => `<option value="${stop.id}">${stop.id} · ${stop.type} (${stop.x},${stop.y})</option>`).join('')
+      : `<option value="">${empty}</option>`;
+    origin.innerHTML = destination.innerHTML = options(compatible, 'No compatible stops');
+    const defaultOrigin = line?.stopIds[0] ?? compatible[0]?.id;
+    const existingDestination = line?.stopIds.at(-1);
+    const defaultDestination = existingDestination && existingDestination !== defaultOrigin
+      ? existingDestination : compatible.find(stop => stop.id !== defaultOrigin)?.id;
+    origin.value = defaultOrigin ?? '';
+    destination.value = defaultDestination ?? (compatible[0]?.id ?? '');
+    const toAppend = compatible.filter(stop => !line?.stopIds.includes(stop.id));
+    append.innerHTML = options(toAppend, 'No stops to append');
+    append.disabled = toAppend.length === 0;
+    const canSetRoute = compatible.length >= 2;
+    origin.disabled = destination.disabled = !canSetRoute;
+    this.required<HTMLButtonElement>('[data-action="set-transit-route"]').disabled = !canSetRoute;
+    this.required<HTMLButtonElement>('[data-action="append-transit-stop"]').disabled = !canSetRoute || toAppend.length === 0;
+    routeHelp.hidden = canSetRoute;
+    routeHelp.textContent = !line ? 'Create a line to choose stops.' : canSetRoute ? '' :
+      line.mode === 'metro' ? 'Place at least two metro stations for this line.' : 'Place at least two surface stops for this line.';
     const remove = this.required<HTMLSelectElement>('[data-transit-remove-stop]');
     if (!line) {
       this.required<HTMLInputElement>('[data-transit-headway]').value = '80';
@@ -710,8 +739,7 @@ export class GameApp {
     if (key === 'e') this.renderer.rotate(1);
     if (event.code === 'Space') {
       event.preventDefault();
-      this.core.clock.setSpeed(this.core.clock.speed === 0 ? 1 : 0);
-      this.updateSpeedButtons();
+      this.setSimulationSpeed(this.core.clock.speed === 0 ? 1 : 0);
     }
     const pan = 28;
     if (event.key === 'ArrowLeft') this.renderer.pan(pan, 0);
@@ -736,15 +764,36 @@ export class GameApp {
     this.root.querySelector<HTMLElement>('.build-dock')?.setAttribute('data-active-group', spec?.[3] ?? 'inspect');
   }
 
+  private setSimulationSpeed(speed: SpeedMode): void {
+    if (speed !== 0 && this.simulationPausedAfterFailure) {
+      this.flash('Simulation paused after an error. Use Load to restore your last save.', 'error');
+      return;
+    }
+    this.core.clock.setSpeed(speed);
+    this.updateSpeedButtons();
+  }
+
   private frame(time: number): void {
+    // Keep one scheduled frame even if a failed tick leaves unreadable city state.
+    requestAnimationFrame((next) => this.frame(next));
     const delta = Math.min(250, time - this.lastFrame);
     this.lastFrame = time;
+    if (this.simulationPausedAfterFailure) return;
     if (this.core.clock.speed > 0) {
       this.tickAccumulator += delta * 0.01 * this.core.clock.speed;
       const ticks = Math.floor(this.tickAccumulator);
       if (ticks > 0) {
         this.tickAccumulator -= ticks;
-        this.core.step(ticks);
+        try {
+          this.core.step(ticks);
+        } catch (error) {
+          console.error('Civic Foundry simulation tick failed:', error);
+          this.simulationPausedAfterFailure = true;
+          this.tickAccumulator = 0;
+          this.setSimulationSpeed(0);
+          this.flash('Simulation paused after an error. Use Load to restore your last save.', 'error');
+          return;
+        }
         this.announceCrashes();
       }
     }
@@ -763,7 +812,6 @@ export class GameApp {
     }
     this.renderDebug();
     this.renderServiceAlerts();
-    requestAnimationFrame((next) => this.frame(next));
   }
 
   private streetPanel?: {
@@ -1118,6 +1166,10 @@ export class GameApp {
   }
 
   private async save(): Promise<void> {
+    if (this.simulationPausedAfterFailure) {
+      this.flash('Save was kept unchanged. Use Load to recover from the simulation error.', 'error');
+      return;
+    }
     const saved = serializeCore(this.core);
     const json = JSON.stringify(saved);
     const tick = this.core.clock.tick;
@@ -1160,6 +1212,8 @@ export class GameApp {
       if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
       this.cancelZone();
       this.core = hydrateCore(parsed);
+      if (this.simulationPausedAfterFailure) this.core.clock.setSpeed(0);
+      this.simulationPausedAfterFailure = false;
       this.tickAccumulator = 0;
       this.nextConnection = 0;
       this.selected = null;

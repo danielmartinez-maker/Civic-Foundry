@@ -334,3 +334,29 @@ test("stop journey inspector reports operating assumptions and never changes the
   core.transit.setEnabled(lineId, false);
   assert.match(inspectStopJourney(core, stopA, stopB).join(" "), /No route/);
 });
+
+test('invalid transit settings reject the whole form while explicit zero remains valid (#446)', () => {
+  const { core, lineId } = transitCore();
+  const panel = new TransitPanelController(core);
+  const valid = { headwayTicks: 100, fare: 3, fleetLimit: 7, enabled: true };
+  assert.equal(panel.applyLineConfig(lineId, valid).ok, true);
+  const before = [core.transit.snapshot(), core.mobility.operations.snapshotState()];
+  for (const [field, value] of Object.entries({
+    headwayTicks: [NaN, 19, 601, 90.25], fare: [NaN, -0.01, 20.01, 0.001], fleetLimit: [NaN, Infinity, -1, 51, 1.5],
+  })) {
+    for (const invalid of value) {
+      const result = panel.applyLineConfig(lineId, {
+        headwayTicks: 99, fare: 2.25, fleetLimit: 5, enabled: false,
+        [field]: invalid,
+      });
+      assert.equal(result.ok, false, `${field}=${invalid}`);
+      assert.match(result.reason ?? '', new RegExp(field === 'fleetLimit' ? 'fleet' : field === 'headwayTicks' ? 'headway' : 'fare', 'i'));
+      assert.deepEqual([core.transit.snapshot(), core.mobility.operations.snapshotState()], before);
+    }
+  }
+  assert.equal(panel.applyLineConfig(lineId, { headwayTicks: 21, fare: 0, fleetLimit: 0, enabled: false }).ok, true);
+  assert.equal(core.transit.getLine(lineId)?.headwayTicks, 21);
+  assert.equal(core.transit.getLine(lineId)?.fare, 0);
+  assert.equal(core.transit.getLine(lineId)?.enabled, false);
+  assert.equal(core.mobility.operations.peekLineWithVehicles(lineId, core.mobility.vehicles).fleetLimit, 0);
+});
