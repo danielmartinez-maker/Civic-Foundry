@@ -233,7 +233,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | HIS-02 | AVAILABLE | - | - | - | - | infrastructure vintages; changing construction methods | - |
 | HIS-03 | AVAILABLE | - | - | - | - | vehicle transitions; demographic regimes | - |
 | HIS-04 | AVAILABLE | - | - | - | - | energy transitions; archival city history | - |
-| PUB-01 | CLAIMED | 21398 | Zonko | 2026-12-17T17:27:15Z | feature/pub-01-21398-pocket-recreation | Bounded original Blender playgrounds, cycle racks, and pocket recreation scenery on vacant grass verges; atlas source, object rendering, tests and art docs. No public service or routing simulation, saves, or edits to draft #96. | - |
+| PUB-01 | REVIEW | 21398 | Zonko | 2026-12-17T17:27:15Z | feature/pub-01-21398-pocket-recreation | Bounded original Blender playgrounds, cycle racks, and pocket recreation scenery on vacant grass verges; atlas source, object rendering, tests and art docs. No public service or routing simulation, saves, or edits to draft #96. | Claim [#377](https://github.com/danielmartinez-maker/Civic-Foundry/pull/377); 40 editable Blender recreation modules, 20 placements on starter; both Chromium viewports verified GPU textures and zone invalidation; 37 focused tests and verify:fast 1,384 passed, 5 configured skips. Hosted acceptance pending. |
 | MED-01 | AVAILABLE | - | - | - | - | Newspapers, local broadcasters, public notices, investigative reporting, issue salience, transparency, competing editorial perspectives, crisis communication | - |
 | SUB-01 | AVAILABLE | - | - | - | - | Subsurface layers; utility corridors | - |
 | SUB-02 | AVAILABLE | - | - | - | - | metro tunnels; stations | - |

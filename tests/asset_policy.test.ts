@@ -144,11 +144,11 @@ test("all thirty Blender street furnishings occupy new vegetation slots without 
     "svg = vegetation()",
     "assert not validate_generated_svg('vegetation', svg) and svg == vegetation()",
     "slots = list(E.fromstring(svg))[1:]",
-    "assert len(slots) == 120",
+    "assert len(slots) == 160",
     "looks = set()",
     "for i, slot in enumerate(slots):",
     "    marked = [g for g in slot if 'data-blender-furniture' in g.attrib]",
-    "    assert len(marked) == int(i >= 90)",
+    "    assert len(marked) == int(90 <= i < 120)",
     "    if marked:",
     "        group = marked[0]",
     "        assert group.attrib['data-blender-furniture'] == ['planter','recycling','bollard'][(i-90)%3]",
@@ -156,6 +156,29 @@ test("all thirty Blender street furnishings occupy new vegetation slots without 
     "        assert len(look) >= 7 and look not in looks",
     "        looks.add(look)",
     "assert len(looks) == 30",
+  ].join("\n");
+  execFileSync("python", ["-c", program], { encoding: "utf8" });
+});
+
+test("Blender pocket recreation fills forty isolated atlas slots", () => {
+  const program = [
+    "import sys, xml.etree.ElementTree as E",
+    "sys.path.insert(0, 'tools')",
+    "from isometric_art import vegetation",
+    "svg = vegetation()",
+    "assert svg == vegetation()",
+    "slots = list(E.fromstring(svg))[1:]",
+    "family = ['playground','picnic','court','fitness','bike-parking','trailhead','pocket-park','dog-run']",
+    "all_looks = set()",
+    "for i, slot in enumerate(slots):",
+    "    groups = [g for g in slot if 'data-blender-recreation' in g.attrib]",
+    "    assert len(groups) == int(120 <= i < 160)",
+    "    if not groups: continue",
+    "    assert groups[0].attrib['data-blender-recreation'] == family[(i-120)%8]",
+    "    look = tuple((p.get('fill'),p.get('points')) for p in groups[0] if p.tag.endswith('polygon'))",
+    "    assert len(look) > 18 and look not in all_looks",
+    "    all_looks.add(look)",
+    "assert len(all_looks) == 40",
   ].join("\n");
   execFileSync("python", ["-c", program], { encoding: "utf8" });
 });

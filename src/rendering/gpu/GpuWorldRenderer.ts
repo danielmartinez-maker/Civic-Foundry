@@ -1250,6 +1250,7 @@ export class GpuWorldRenderer {
     this.constructionTick = tick;
     const objectsChanged =
       roadsChanged ||
+      zoningChanged ||
       stageChanged ||
       this.buildingRevision !== core.buildings.legacyRevision ||
       this.serviceRevision !== core.services.revision ||

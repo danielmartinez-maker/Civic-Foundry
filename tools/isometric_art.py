@@ -32,7 +32,7 @@ ATLAS_LAYOUT = {
     'construction': (16, 128, 192, 12),
     'civic': (16, 128, 192, 9),
     'utilities': (8, 128, 192, 7),
-    'vegetation': (10, 96, 160, 12),
+    'vegetation': (10, 96, 160, 16),
     'vehicles': (48, 80, 64, 48),
 }
 DIMS = {
@@ -2687,6 +2687,26 @@ def vegetation() -> str:
                 raise ValueError('Invalid Blender street furniture face')
             if any(not -65 <= v <= 45 for v in coords):
                 raise ValueError('Blender street furniture face leaves its slot')
+            pts = [(c.ox + px, c.oy + py) for px, py in zip(coords[::2], coords[1::2])]
+            c.emit(f'<polygon points="{_pts(pts)}" fill="{color}"/>')
+        sh.body.append('</g></g>')
+
+    kit = json.loads(Path(__file__).with_name('blender_pocket_recreation.json').read_text())
+    families = ['playground', 'picnic', 'court', 'fitness', 'bike-parking', 'trailhead', 'pocket-park', 'dog-run']
+    if kit['format'] != 1 or kit['names'] != families or len(kit['frames']) != 40:
+        raise ValueError('Unexpected Blender pocket recreation layout')
+    first_recreation_slot = STYLE_COUNT * len(specs) + len(frames)
+    for i, face_list in enumerate(kit['frames']):
+        x, y = slot_origin(sh.name, first_recreation_slot + i)
+        c = Canvas(sh, x + 48, y + 144)
+        sh.body.append(sh.slot(x, y, 96, 160))
+        c.emit(f'<g data-blender-recreation="{families[i % len(families)]}">')
+        for color, packed in face_list:
+            coords = tuple(map(float, packed.split()))
+            if not re.fullmatch(r'#[0-9a-f]{6}', color) or len(coords) < 6 or len(coords) % 2:
+                raise ValueError('Invalid pocket recreation face')
+            if any(not -42 <= px <= 42 or not -68 <= py <= 14.7 for px, py in zip(coords[::2], coords[1::2])):
+                raise ValueError('Pocket recreation face leaves its slot')
             pts = [(c.ox + px, c.oy + py) for px, py in zip(coords[::2], coords[1::2])]
             c.emit(f'<polygon points="{_pts(pts)}" fill="{color}"/>')
         sh.body.append('</g></g>')

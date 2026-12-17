@@ -129,16 +129,21 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
   const occupied = new Set<string>();
   for (const item of [...buildings, ...services, ...utilities, ...depots, ...roads]) occupied.add(`${item.x},${item.y}`);
   const roadVerge = new Set<number>();
+  const neighborhoodVerge = new Set<number>();
   for (const road of roads) {
     for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
       const x = road.x + dx, y = road.y + dy;
-      if (core.terrain.inBounds(x, y)) roadVerge.add(y * size.width + x);
+      if (!core.terrain.inBounds(x, y)) continue;
+      const index = y * size.width + x;
+      roadVerge.add(index);
+      if (road.type === 'local' || road.type === 'collector') neighborhoodVerge.add(index);
     }
   }
   const trees = assets.query({ category: 'vegetation', subcategory: 'large' });
   const vergeStyles = (['young', 'mature', 'shrub'] as const)
     .map((subcategory) => assets.query({ category: 'vegetation', subcategory }));
   const streetFurniture = assets.query({ category: 'street-furniture' });
+  const recreation = assets.query({ category: 'recreation' });
   for (let y = 0; y < size.height; y += 1) {
     for (let x = 0; x < size.width; x += 1) {
       const cell = core.terrain.get(x, y);
@@ -146,11 +151,31 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
       if (occupied.has(`${x},${y}`)) continue;
       const verge = cell.biome !== 'forest';
       const placement = verge ? visualHash32(`verge|${x},${y}`) % 15 : 0;
+      // Respect existing flora/furniture buckets. Recreation goes on
+      // unzoned local verges and never consumes an authoritative parcel.
+      const isRecreation =
+        verge &&
+        (placement === 4 || placement === 5) &&
+        neighborhoodVerge.has(y * size.width + x) &&
+        core.zoning.get(x, y) === undefined;
       const furnished = verge && placement === 3;
-      const candidates = furnished ? streetFurniture : verge ? vergeStyles[placement] : trees;
+      const candidates = isRecreation
+        ? recreation
+        : furnished
+          ? streetFurniture
+          : verge
+            ? vergeStyles[placement]
+            : trees;
       if (!candidates) continue;
-      const entry = selectCoordinateVariantEntry(furnished ? 'street-furniture' : verge ? 'street-planting' : 'forest-tree', x, y, candidates);
-      const key = `${furnished ? 'furniture' : 'tree'}:${x},${y}`;
+      const family = isRecreation
+        ? "recreation"
+        : furnished
+          ? "street-furniture"
+          : verge
+            ? "street-planting"
+            : "forest-tree";
+      const entry = selectCoordinateVariantEntry(family, x, y, candidates);
+      const key = `${isRecreation ? "recreation" : furnished ? "furniture" : "tree"}:${x},${y}`;
       if (!entry) continue;
       const rotated = rotateWorldPoint(x, y, size, turn);
       commands.push({
@@ -159,7 +184,7 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
         x, y,
         depth: makeDepthKey('objects', rotated.x, rotated.y, 0, key),
         fallback: NO_FALLBACK,
-        label: furnished ? 'F' : 'T',
+        label: isRecreation ? 'REC' : furnished ? 'F' : 'T',
       });
     }
   }

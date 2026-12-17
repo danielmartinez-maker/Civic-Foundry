@@ -347,3 +347,27 @@ Zonko modeled the fictional ambulance, patrol sedan and refuse truck for Civic F
 The three vehicle families use baked source for styles 0, 4 and 8; all remaining vehicle looks keep their existing art. Four heading views retain existing slots, anchors and alpha clipping. Stylings 4 and 8 adjust proportions and tone around the fixed pivot. The runtime heading order east/south/west/north maps to Blender quarter-turns 0/3/2/1. The Blender sprite origin (64,70) maps to (40,43) in the 80×64 art slot. Meshes and PNGs are not tracked or loaded in the game; `tools/blender_fleet_paths.json` holds the checked local path coverage and source-frame SHA-256 values. The atlas builder uses only those paths and the existing slot layout.
 
 To regenerate, set `CF_FLEET_OUT` to the same writable scratch folder in both Blender calls. `CF_BUILD_ONLY=1 blender -b --python tools/blender_municipal_fleet.py` builds the complete editable source and exports. `blender -b --python tools/blender_fleet_sprites.py` writes the twelve transparent frames there. Run `python3 tools/blender_fleet_projection.py <scratch>/sprite_candidates tools/blender_fleet_paths.json`, then `npm run format`, `npm run assets:check`, `npm run build` and the visual smokes. Blender and Pillow are only needed to rebake source art, not to read the checked-in projection.
+
+### PUB-01 pocket recreation scenery
+
+Forty original Blender modules (five variations each of playground, picnic
+area, court, outdoor fitness station, bicycle parking, trailhead, pocket park
+and dog run) share the
+vegetation atlas in slots 120–159. All existing plants and street furniture are
+unchanged. Geometry includes separate bicycle frames, tires, spokes and fittings.
+A module is a camera-facing one-tile scenic sprite, drawn in both renderers
+only on stable vacant, unzoned grass beside a local or collector road. Editing
+zoning or building across that space takes precedence over the scenery. The
+visuals do not confer recreation benefits, buildable facilities, bike trips or
+route access, and require no save migration.
+
+Original meshes and material colors are authored for Civic Foundry; there are
+no stock models, logos or external textures. Rebuild the editable kit and its
+vector projection with:
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python tools/blender_pocket_recreation.py -- tools/blender_pocket_recreation.json /tmp/CF_Pocket_Recreation.blend
+npm run format
+npm run assets:check
+npm run build
+```
