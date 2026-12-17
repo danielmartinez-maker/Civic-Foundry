@@ -75,8 +75,8 @@ test("manifest validation reports duplicate IDs and invalid geometry", () => {
 
 test("expanded atlas contains at least ten visual families per original family and unique slots", () => {
   const { entries } = PASS_A_ASSET_MANIFEST;
-  assert.equal(entries.length, 1840);
-  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1480);
+  assert.equal(entries.length, 1870);
+  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1510);
   const slots = entries.map(
     ({ atlasId, sourceRect: { x, y } }) => `${atlasId}:${x}:${y}`,
   );
@@ -96,6 +96,7 @@ test("Pass A manifest validates and contains complete Tier 1 coverage", () => {
     utility: 3,
     transport: 4,
     vegetation: 9,
+    "street-furniture": 3,
     vehicle: PASS_A_VEHICLE_FAMILIES.length * 4,
   };
   for (const [category, baseFrames] of Object.entries(baseCounts)) {

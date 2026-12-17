@@ -32,7 +32,7 @@ ATLAS_LAYOUT = {
     'construction': (16, 128, 192, 12),
     'civic': (16, 128, 192, 9),
     'utilities': (8, 128, 192, 7),
-    'vegetation': (10, 96, 160, 9),
+    'vegetation': (10, 96, 160, 12),
     'vehicles': (48, 80, 64, 48),
 }
 DIMS = {
@@ -2671,6 +2671,25 @@ def vegetation() -> str:
                 if style in (3, 6, 9) and kind in ('oak', 'conifer'):
                     c.tree(-.16, -.10, size * .52, 'young', seed + 2)
             sh.body.append('</g>')
+    furniture = json.loads(Path(__file__).with_name('blender_street_furniture.json').read_text())
+    frames = furniture['frames']
+    if furniture['format'] != 1 or furniture['names'] != ['planter', 'recycling', 'bollard'] or len(frames) != 30:
+        raise ValueError('Unexpected Blender street furniture layout')
+    for i, frame in enumerate(frames):
+        x, y = slot_origin(sh.name, STYLE_COUNT * len(specs) + i)
+        c = Canvas(sh, x + 48, y + 144)
+        sh.body.append(sh.slot(x, y, 96, 160))
+        family = furniture['names'][i % 3]
+        c.emit(f'<g data-blender-furniture="{family}">')
+        c.ellipse_shadow(0, 0, (.22, .14, .10)[i % 3], strength=.23)
+        for color, coords in frame:
+            if not re.fullmatch(r'#[0-9a-f]{6}', color) or len(coords) < 6 or len(coords) % 2:
+                raise ValueError('Invalid Blender street furniture face')
+            if any(not -65 <= v <= 45 for v in coords):
+                raise ValueError('Blender street furniture face leaves its slot')
+            pts = [(c.ox + px, c.oy + py) for px, py in zip(coords[::2], coords[1::2])]
+            c.emit(f'<polygon points="{_pts(pts)}" fill="{color}"/>')
+        sh.body.append('</g></g>')
     return sh.svg()
 
 

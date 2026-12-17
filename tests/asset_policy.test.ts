@@ -134,3 +134,28 @@ test("mapped Blender ground and building art stays inside its existing clip slot
   ].join("\n");
   execFileSync("python", ["-c", program], { encoding: "utf8" });
 });
+
+test("all thirty Blender street furnishings occupy new vegetation slots without replacing flora", () => {
+  const program = [
+    "import sys, xml.etree.ElementTree as E",
+    "sys.path.insert(0, 'tools')",
+    "from isometric_art import vegetation",
+    "from render_isometric_atlases import validate_generated_svg",
+    "svg = vegetation()",
+    "assert not validate_generated_svg('vegetation', svg) and svg == vegetation()",
+    "slots = list(E.fromstring(svg))[1:]",
+    "assert len(slots) == 120",
+    "looks = set()",
+    "for i, slot in enumerate(slots):",
+    "    marked = [g for g in slot if 'data-blender-furniture' in g.attrib]",
+    "    assert len(marked) == int(i >= 90)",
+    "    if marked:",
+    "        group = marked[0]",
+    "        assert group.attrib['data-blender-furniture'] == ['planter','recycling','bollard'][(i-90)%3]",
+    "        look = tuple((p.get('fill'), p.get('points')) for p in group if p.tag.endswith('polygon'))",
+    "        assert len(look) >= 7 and look not in looks",
+    "        looks.add(look)",
+    "assert len(looks) == 30",
+  ].join("\n");
+  execFileSync("python", ["-c", program], { encoding: "utf8" });
+});

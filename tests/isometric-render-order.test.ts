@@ -247,3 +247,49 @@ test("freight and surface transit art may derive a stable look from the originat
   assert.equal(traveledVehicleProgress(0, "brake"), 0);
   assert.equal(traveledVehicleProgress(1, "pullAway"), 1);
 });
+
+test("Blender street furniture appears only on unoccupied roadside grass and is stable across rotation", () => {
+  const width = 40;
+  const height = 24;
+  const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
+    elevation: 0.5,
+    water: false,
+    buildable: true,
+    biome: "grass",
+  }));
+  const core = new SimulationCore({
+    terrain: new TerrainGrid(width, height, cells),
+    startingFunds: 1_000_000,
+  });
+  assert.equal(
+    core.buildRoad(
+      Array.from({ length: 30 }, (_, i) => ({ x: i + 3, y: 12 })),
+      "local",
+    ).ok,
+    true,
+  );
+  const registry = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+  const before = JSON.stringify(serializeCore(core));
+  const furniture = (turn: 0 | 1 | 2 | 3) =>
+    objectCommands(core, registry, turn)
+      .filter((c) => c.key.startsWith("furniture:"))
+      .map(({ key, assetId, x, y }) => ({ key, assetId, x, y }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+  const first = furniture(0);
+  assert.ok(first.length >= 3);
+  for (const c of first) {
+    assert.match(
+      c.assetId,
+      /^street_(planter|recycling|bollard)_01(?:_v\d{2})?_o0$/,
+    );
+    assert.equal(Math.abs(c.y - 12) + Math.max(3 - c.x, c.x - 32, 0), 1);
+    assert.ok(
+      registry
+        .query({ category: "street-furniture" })
+        .some((entry) => entry.assetId === c.assetId),
+    );
+  }
+  for (const turn of [1, 2, 3] as const)
+    assert.deepEqual(furniture(turn), first);
+  assert.equal(JSON.stringify(serializeCore(core)), before);
+});

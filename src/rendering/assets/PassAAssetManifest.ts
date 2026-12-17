@@ -111,6 +111,13 @@ const vegetationEntries: AssetManifestEntry[] = variants(vegetationVariants).map
     subcategory: type, orientation: 0, weight: 1, tags: ['symmetric'] };
 });
 
+const streetFurnitureEntries: AssetManifestEntry[] = variants(['planter', 'recycling', 'bollard'] as const)
+  .map(({ item, style, slot }) => {
+    const variantKey = artVariantKey(`street_${item}_01`, style);
+    return { assetId: `${variantKey}_o0`, variantKey, ...frame('vegetation', vegetationEntries.length + slot),
+      category: 'street-furniture', subcategory: item, orientation: 0, weight: 1, tags: ['symmetric', 'blender-authored'] };
+  });
+
 export const PASS_A_VEHICLE_FAMILIES = Object.freeze([
   'vehicle_sedan_01', 'vehicle_suv_01', 'vehicle_delivery_van_01', 'vehicle_box_truck_01',
   'vehicle_freight_truck_01', 'vehicle_bus_01', 'vehicle_brt_01', 'vehicle_tram_01',
@@ -127,7 +134,7 @@ const vehicleEntries: AssetManifestEntry[] = variants(PASS_A_VEHICLE_FAMILIES).f
 
 const atlasEntries = {
   terrain: terrainEntries, roads: roadEntries, buildings: buildingEntries, construction: constructionEntries,
-  civic: civicEntries, utilities: utilityEntries, vegetation: vegetationEntries, vehicles: vehicleEntries,
+  civic: civicEntries, utilities: utilityEntries, vegetation: [...vegetationEntries, ...streetFurnitureEntries], vehicles: vehicleEntries,
 };
 
 export const PASS_A_ASSET_MANIFEST: AssetManifest = Object.freeze({
