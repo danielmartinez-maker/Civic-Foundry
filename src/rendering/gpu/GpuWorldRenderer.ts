@@ -26,9 +26,12 @@ import {
 import type { UrbanFabricOverlayMode } from "../CadastralOverlayLayer.ts";
 import { PASS_A_ASSET_MANIFEST } from "../assets/PassAAssetManifest.ts";
 import {
+  craneHeight,
+  hoistPose,
   constructionStageFor,
   type ConstructionVisualStage,
 } from "../assets/ConstructionVisuals.ts";
+import { visualHash32 } from "../assets/VariantSelector.ts";
 import { IsometricCamera } from "../isometric/IsometricCamera.ts";
 import { isRetainedDrawableVisible } from "../isometric/IsometricCulling.ts";
 import type {
@@ -464,6 +467,7 @@ class GpuSpriteLayer {
     commands: readonly SpriteCommand[],
     place: (command: SpriteCommand) => Point,
     inlineFallback?: (command: SpriteCommand, at: Point) => Container | null,
+    decorate?: (sprite: Sprite, entry: AssetManifestEntry, key: string) => void,
   ): SpriteCommand[] {
     this.container.removeChildren();
     this.buckets?.clear();
@@ -510,6 +514,7 @@ class GpuSpriteLayer {
       sprite.anchor.set(resolved.anchor.x, resolved.anchor.y);
       sprite.position.set(at.x, at.y);
       this.container.addChild(sprite);
+      decorate?.(sprite, resolved.entry, command.key);
       if (this.buckets) {
         const w = resolved.entry.sourceRect.width * SOURCE_ART_SCALE;
         const h = resolved.entry.sourceRect.height * SOURCE_ART_SCALE;
@@ -628,6 +633,15 @@ export class GpuWorldRenderer {
     this.atlases,
     true,
   );
+  private readonly hoists: {
+    sprite: Sprite;
+    graphic: Graphics;
+    height: number;
+    offset: number;
+    frame: number;
+  }[] = [];
+  private hoistTime = 0;
+  private lastHoistSample: number | undefined;
   private readonly vehicleSprites = new GpuSpriteLayer(
     new Container(),
     this.atlases,
@@ -900,6 +914,9 @@ export class GpuWorldRenderer {
       this.roadSprites.cull(this.view, this.camera.zoom);
       this.objectSprites.cull(this.view, this.camera.zoom);
     }
+    const hoistsChanged = this.syncHoists(
+      core.clock.speed > 0 && !this.reduceMotion.matches,
+    );
     const vehiclesChanged = this.syncVehicles(
       core,
       size,
@@ -945,6 +962,7 @@ export class GpuWorldRenderer {
       terrainChanged ||
       staticChanged ||
       vehiclesChanged ||
+      hoistsChanged ||
       serviceLightsChanged ||
       overlaysChanged ||
       selectionChanged
@@ -1365,10 +1383,28 @@ export class GpuWorldRenderer {
         this.camera.quarterTurns,
       );
       this.drawBuildingShadows(commands, size);
+      for (const { graphic } of this.hoists) graphic.destroy();
+      this.hoists.length = 0;
       this.objectSprites.sync(
         commands,
         (command) => this.logicalPoint(command, size),
         (command) => this.blockFallback(command, size),
+        (sprite, entry, key) => {
+          const height = craneHeight(entry);
+          if (height === undefined) return;
+          // Keep the rig immediately above its own site in depth order.
+          const graphic = new Graphics();
+          graphic.position.copyFrom(sprite.position);
+          graphic.scale.set(SOURCE_ART_SCALE);
+          this.objectSprites.container.addChild(graphic);
+          this.hoists.push({
+            sprite,
+            graphic,
+            height,
+            offset: visualHash32(key) % 240,
+            frame: -1,
+          });
+        },
       );
     }
 
@@ -1530,6 +1566,44 @@ export class GpuWorldRenderer {
 
     if (markersChanged || this.vehicleMarkerZoom !== this.camera.zoom) {
       this.drawVehicleMarkers(size);
+    }
+    return changed;
+  }
+
+  private syncHoists(animate: boolean): boolean {
+    const now = animate && this.hoists.length ? performance.now() : undefined;
+    if (now !== undefined && this.lastHoistSample !== undefined)
+      this.hoistTime = (this.hoistTime + now - this.lastHoistSample) % 10000;
+    this.lastHoistSample = now;
+    const frame = Math.floor(this.hoistTime * 0.024);
+    let changed = false;
+    for (const rig of this.hoists) {
+      const { sprite, graphic, height, offset } = rig;
+      graphic.visible = sprite.visible;
+      if (!sprite.visible || rig.frame === frame) continue;
+      rig.frame = frame;
+      const { x, y, drop } = hoistPose(height, frame + offset);
+      const hook = y + drop;
+      graphic
+        .clear()
+        .rect(x - 3, y - 2, 6, 4)
+        .fill(0x334454)
+        .moveTo(x, y)
+        .lineTo(x, hook)
+        .moveTo(x - 6, hook + 5)
+        .lineTo(x, hook)
+        .lineTo(x + 6, hook + 5)
+        .stroke({ width: 1.4, color: 0x283944 })
+        .circle(x, hook, 2)
+        .fill(0xffac22)
+        .rect(x - 8, hook + 5, 16, 5)
+        .fill(0x803f25)
+        .rect(x - 8, hook + 5, 16, 2)
+        .fill(0xf6bd77)
+        .rect(x - 5, hook + 5, 2, 5)
+        .rect(x + 3, hook + 5, 2, 5)
+        .fill(0x36434c);
+      changed = true;
     }
     return changed;
   }
