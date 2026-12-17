@@ -58,6 +58,18 @@ def main() -> None:
         page.set_content(html, wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
 
+        # Verify the live region before replacing it with the Phase 6 fixture.
+        starter = page.evaluate("""() => {
+          const {core} = window.__civicApp;
+          return [core.terrain.width, core.terrain.height, core.roads.list().length];
+        }""")
+        assert starter == [120, 72, 145], starter
+        for y in (0, 71):
+            page.get_by_test_id("outside-road").click()
+            selection = page.evaluate("() => window.__civicApp.selected")
+            assert selection == {"x": 56, "y": y}, selection
+            assert "regional freight gateway" in page.locator("#inspector-content").inner_text()
+
         # UX-06: Tool guidance must work on pointer hover and keyboard focus.
         tool = page.locator('[data-testid="tool-road-local"]')
         # Assistive descriptions must not alter the original visible control labels.

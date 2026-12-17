@@ -65,6 +65,8 @@ def main() -> None:
           const cells=Array.from({length:width*height},()=>({elevation:.5,water:false,buildable:true,biome:'grass'}));
           const app=window.__civicApp;
           app.core=new SimulationCore({terrain:new TerrainGrid(width,height,cells),seed:4242,startingFunds:1000000});
+          // A fixture replaces the live region directly; reset its camera before UI input.
+          app.centerMap();
           app.core.clock.setSpeed(0);
           await app.renderer.preloadAssets();
           await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));

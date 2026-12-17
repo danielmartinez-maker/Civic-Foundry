@@ -134,6 +134,8 @@ def main() -> None:
               water,buildable:!water,biome: water?'water':i%37===0?'forest':i%53===0?'rock':'grass'};
           });
           app.core=new SimulationCore({terrain:new TerrainGrid(width,height,cells),seed:5150,startingFunds:5000000});
+          // A fixture replaces the live region directly; reset its camera before UI input.
+          app.centerMap();
           app.core.clock.setSpeed(0);
           const rows=[6,10,14,18];
           for(const y of rows) app.core.buildRoad(Array.from({length:35},(_,i)=>({x:i+2,y})),'local');
