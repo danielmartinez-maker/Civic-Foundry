@@ -233,7 +233,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | HIS-02 | AVAILABLE | - | - | - | - | infrastructure vintages; changing construction methods | - |
 | HIS-03 | AVAILABLE | - | - | - | - | vehicle transitions; demographic regimes | - |
 | HIS-04 | AVAILABLE | - | - | - | - | energy transitions; archival city history | - |
-| PUB-01 | AVAILABLE | - | - | - | - | Parks, plazas, pedestrian streets, tree canopy, benches, lighting, street vendors, waterfront access, playgrounds, accessibility, maintenance and public-space programming | - |
+| PUB-01 | CLAIMED | 21398 | Zonko | 2026-12-17T17:27:15Z | feature/pub-01-21398-pocket-recreation | Bounded original Blender playgrounds, cycle racks, and pocket recreation scenery on vacant grass verges; atlas source, object rendering, tests and art docs. No public service or routing simulation, saves, or edits to draft #96. | - |
 | MED-01 | AVAILABLE | - | - | - | - | Newspapers, local broadcasters, public notices, investigative reporting, issue salience, transparency, competing editorial perspectives, crisis communication | - |
 | SUB-01 | AVAILABLE | - | - | - | - | Subsurface layers; utility corridors | - |
 | SUB-02 | AVAILABLE | - | - | - | - | metro tunnels; stations | - |
