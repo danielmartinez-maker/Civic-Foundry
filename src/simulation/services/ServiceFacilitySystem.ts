@@ -359,6 +359,20 @@ export type WasteFacilityView = Readonly<{
   recycles: boolean;
 }>;
 
+export type LandfillClosureBlocker =
+  "queued-waste" | "deposited-waste" | "replacement-headroom";
+
+export type LandfillClosureReadiness = Readonly<{
+  facilityId: string;
+  x: number;
+  y: number;
+  queued: number;
+  deposited: number;
+  capacity: number;
+  alternateHeadroom: number;
+  blockers: readonly LandfillClosureBlocker[];
+}>;
+
 export type CivicInstitutionsSnapshot = Readonly<{
   lastShiftTick: number;
   facilities: readonly FacilityOperationsRecord[];
@@ -1145,6 +1159,53 @@ export class CivicInstitutionSystem implements FacilityOperationsModel {
         facility.department === "garbage" && !recycles ? LANDFILL_VOLUME : 0,
       recycles,
     });
+  }
+
+  /**
+   * Read the current depot ledger without changing waste flow or permitting a
+   * closure. Replacement headroom is physical storage, not haul availability.
+   */
+  landfillClosureReadiness(): readonly LandfillClosureReadiness[] {
+    const sites = this.facilities
+      .listFacilities()
+      .filter((facility) => facility.type === "landfill")
+      .map((facility) => {
+        const waste = this.wasteView(facility);
+        const queued = waste.intake + waste.residue;
+        return {
+          facilityId: facility.id,
+          x: facility.x,
+          y: facility.y,
+          queued,
+          deposited: waste.landfillUsed,
+          capacity: waste.landfillVolume,
+          ownHeadroom: Math.max(
+            0,
+            waste.landfillVolume - waste.landfillUsed - queued,
+          ),
+        };
+      });
+    const totalHeadroom = sites.reduce(
+      (sum, site) => sum + site.ownHeadroom,
+      0,
+    );
+    return Object.freeze(
+      sites.map(({ ownHeadroom, ...site }) => {
+        const alternateHeadroom = totalHeadroom - ownHeadroom;
+        const blockers: LandfillClosureBlocker[] = [];
+        if (site.queued > 0) blockers.push("queued-waste");
+        if (site.deposited > 0) blockers.push("deposited-waste");
+        // Replacement sites need enough storage for the pending diversion, with
+        // capacity still left over; equality is insufficient for that check.
+        if (alternateHeadroom <= site.queued)
+          blockers.push("replacement-headroom");
+        return Object.freeze({
+          ...site,
+          alternateHeadroom,
+          blockers: Object.freeze(blockers),
+        });
+      }),
+    );
   }
 
   wasteTotals(): Readonly<{

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import { hydrateCore, serializeCore } from "../src/save/save.ts";
+import { LANDFILL_VOLUME } from "../src/simulation/services/ServiceFacilitySystem.ts";
 import {
   TerrainGrid,
   type TerrainCell,
@@ -427,4 +429,125 @@ test("authoritative service state publishes animation cues for both renderer pat
     );
     assert.deepEqual(core.serviceVehicles.listVehicles(), before);
   }
+});
+
+test("CIV-05 derives exact closure blockers and other-depot headroom without changing saves", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    startingFunds: 1_000_000,
+  });
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 12 }, (_, i) => ({ x: i + 2, y: 8 })),
+      "collector",
+    ).ok,
+  );
+  assert.ok(core.placeServiceFacility("landfill", 4, 7).ok);
+  assert.ok(core.placeServiceFacility("landfill", 5, 7).ok);
+  assert.ok(core.placeServiceFacility("landfill", 6, 7).ok);
+  assert.ok(core.placeServiceFacility("recycling_center", 7, 7).ok);
+  assert.ok(core.placeUtility("landfill", 8, 7).ok);
+  const [a, b, full, recycling] = core.services.listFacilities();
+  assert.ok(a && b && full && recycling);
+  const initial = core.civicInstitutions.snapshot();
+  core.civicInstitutions.restore({
+    ...initial,
+    waste: {
+      facilities: [
+        { facilityId: recycling.id, intake: 0, residue: 100, landfillUsed: 0 },
+        {
+          facilityId: full.id,
+          intake: 5,
+          residue: 0,
+          landfillUsed: LANDFILL_VOLUME,
+        },
+        {
+          facilityId: b.id,
+          intake: 10,
+          residue: 0,
+          landfillUsed: LANDFILL_VOLUME - 30,
+        },
+        { facilityId: a.id, intake: 20, residue: 0, landfillUsed: 100 },
+      ],
+      recycled: 0,
+      landfilled: LANDFILL_VOLUME * 2 + 70,
+    },
+  });
+  const before = serializeCore(core);
+  const rows = core.civicInstitutions.landfillClosureReadiness();
+  assert.deepEqual(
+    rows.map((row) => row.facilityId),
+    [a.id, b.id, full.id],
+  );
+  assert.deepEqual(rows[0], {
+    facilityId: a.id,
+    x: 4,
+    y: 7,
+    queued: 20,
+    deposited: 100,
+    capacity: LANDFILL_VOLUME,
+    alternateHeadroom: 20,
+    blockers: ["queued-waste", "deposited-waste", "replacement-headroom"],
+  });
+  assert.deepEqual(rows[1]?.blockers, ["queued-waste", "deposited-waste"]);
+  assert.equal(rows[2]?.deposited, LANDFILL_VOLUME);
+  assert.equal(rows[2]?.alternateHeadroom, LANDFILL_VOLUME - 100);
+  const overlay = mapServiceOverlay(core, "landfill-readiness");
+  assert.deepEqual(
+    overlay.cells.map((cell) => cell.facilityId),
+    [a.id, b.id, full.id],
+  );
+  assert.match(
+    overlay.legend,
+    /\(4, 7\).*20 queued.*100\/150000 deposited.*20 spare elsewhere/i,
+  );
+  assert.match(overlay.legend, /not a closure approval/i);
+  assert.deepEqual(
+    hydrateCore(
+      structuredClone(before),
+    ).civicInstitutions.landfillClosureReadiness(),
+    rows,
+  );
+  assert.deepEqual(serializeCore(core), before);
+});
+
+test("CIV-05 distinguishes no city depot, no replacement room, and no modeled storage blocker", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    startingFunds: 500_000,
+  });
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 3, y: 8 },
+        { x: 4, y: 8 },
+        { x: 5, y: 8 },
+      ],
+      "local",
+    ).ok,
+  );
+  assert.ok(core.placeUtility("landfill", 3, 7).ok);
+  assert.deepEqual(core.civicInstitutions.landfillClosureReadiness(), []);
+  assert.match(
+    mapServiceOverlay(core, "landfill-readiness").legend,
+    /no civic waste depots/i,
+  );
+  assert.ok(core.placeServiceFacility("landfill", 4, 7).ok);
+  const one = core.civicInstitutions.landfillClosureReadiness()[0];
+  assert.equal(one?.alternateHeadroom, 0);
+  assert.deepEqual(one?.blockers, ["replacement-headroom"]);
+  assert.ok(core.placeServiceFacility("landfill", 5, 7).ok);
+  const ready = core.civicInstitutions.landfillClosureReadiness();
+  assert.equal(ready.length, 2);
+  assert.ok(
+    ready.every(
+      (site) =>
+        site.alternateHeadroom === LANDFILL_VOLUME &&
+        site.blockers.length === 0,
+    ),
+  );
+  assert.match(
+    mapServiceOverlay(core, "landfill-readiness").legend,
+    /no modeled storage blocker/i,
+  );
 });
