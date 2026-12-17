@@ -119,7 +119,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ENV-04 | AVAILABLE | - | - | - | - | green corridors; remediation | - |
 | ENV-05 | AVAILABLE | - | - | - | - | climate adaptation; environmental impact assessments | - |
 | ENV-06 | AVAILABLE | - | - | - | - | carbon policies | - |
-| ENV-07 | AVAILABLE | - | - | - | - | Reproducible long-horizon climate forcing scenarios and player-visible baseline comparisons; follow-on to ENV-01, not part of its completed seasonal heat slice. | - |
+| ENV-07 | CLAIMED | 90213 | Zonko-Sol-Climate | 2026-12-17T18:05:46Z | feature/env-07-90213-climate-scenarios | Read-only paired climate scenario planner: WorldFoundation baseline forcing helper, City drawer in Hud/main, use existing seeded heat exposure and cooling-load owners, focused world/smoke tests and ENV-07 docs. No simulation/save changes. | - |
 | GOV-01 | AVAILABLE | - | - | - | - | Fund accounting; operating/capital budgets | - |
 | GOV-02 | AVAILABLE | - | - | - | - | debt service and bond issuance; procurement | - |
 | GOV-03 | AVAILABLE | - | - | - | - | grants and transfers; tax bases and collection | - |
