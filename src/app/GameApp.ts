@@ -565,11 +565,14 @@ export class GameApp {
     this.renderInspector();
   }
 
+  private focusMapCell(x: number, y: number, animate = false): void {
+    this.renderer.focusCell(x, y, this.core, animate);
+  }
+
   private centerMap(animate = false): void {
-    this.renderer.focusCell(
+    this.focusMapCell(
       Math.floor(this.core.terrain.width / 2),
       Math.floor(this.core.terrain.height / 2),
-      this.core,
       animate,
     );
   }
@@ -590,7 +593,7 @@ export class GameApp {
     if (!gate) return;
     this.nextConnection = index + 1;
     this.selected = { x: gate.x, y: gate.y };
-    this.renderer.focusCell(gate.x, gate.y, this.core, true);
+    this.focusMapCell(gate.x, gate.y, true);
     this.renderInspector();
     this.flash(
       `Outside road connection ${index + 1} of ${gates.length}.`,
