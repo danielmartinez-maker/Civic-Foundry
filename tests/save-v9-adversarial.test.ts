@@ -24,6 +24,104 @@ function saveWithParcel() {
   return serializeCoreV9(core);
 }
 
+function cityWithIssuedServiceIds() {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 109, startingFunds: 500_000 });
+  assert.equal(core.buildRoad(Array.from({ length: 8 }, (_, x) => ({ x, y: 3 })), 'local').ok, true);
+  assert.equal(core.placeUtility('power', 1, 2).ok, true);
+  assert.equal(core.placeServiceFacility('police_station', 4, 2).ok, true);
+  const building = { id: 'h', lotId: 'lot:h', x: 6, y: 2, zone: 'residential', definitionId: 'residential_fixture', status: 'occupied', constructionStartedTick: 0, completionTick: 0 } as const;
+  core.buildings.restore([building]);
+  core.incidents.createIncident('fire', building, 0.2, 1, core.serviceDispatch);
+  return core;
+}
+
+test('KRN-01 rejects stale or malformed utility and civic ID counters during save hydration', () => {
+  const save = serializeCore(cityWithIssuedServiceIds());
+  for (const value of [0, -1, 1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+    for (const field of ['utility', 'facility', 'job', 'incident'] as const) {
+      const forged = structuredClone(save);
+      if (field === 'utility') forged.utilities.nextId = value;
+      else if (field === 'facility') forged.services.nextFacilityId = value;
+      else if (field === 'job') forged.services.nextJobId = value;
+      else forged.services.nextIncidentId = value;
+      assert.throws(() => hydrateCore(forged), `${field} counter ${value}`);
+    }
+  }
+  assert.deepEqual(serializeCore(hydrateCore(structuredClone(save))), save);
+});
+
+test('KRN-01 valid counters may contain gaps and continue without changing issued IDs', () => {
+  const core = cityWithIssuedServiceIds();
+  const save = structuredClone(serializeCore(core));
+  save.utilities.nextId = 20;
+  save.services.nextFacilityId = 20;
+  save.services.nextJobId = 20;
+  save.services.nextIncidentId = 20;
+  const loaded = hydrateCore(save);
+  assert.equal(loaded.placeUtility('water', 2, 2).ok, true);
+  assert.equal(loaded.placeServiceFacility('police_station', 3, 2).ok, true);
+  const building = loaded.buildings.getById('h');
+  assert.ok(building);
+  assert.equal(loaded.incidents.createIncident('fire', building, 0.3, 2, loaded.serviceDispatch), 'incident:20');
+  assert.deepEqual(loaded.utilities.listFacilities().map(item => item.id), ['utility:1', 'utility:20']);
+  assert.deepEqual(loaded.services.listFacilities().map(item => item.id), ['service:1', 'service:20']);
+  assert.deepEqual(loaded.serviceDispatch.listJobs().map(item => item.id), ['service-job:1', 'service-job:20']);
+  assert.deepEqual(loaded.incidents.listIncidents().map(item => item.id), ['incident:1', 'incident:20']);
+});
+
+test('KRN-01 failed direct restores leave issued IDs and state intact', () => {
+  const core = cityWithIssuedServiceIds();
+  const before = serializeCore(core);
+  assert.throws(() => core.utilities.restore(core.utilities.listFacilities(), 1));
+  assert.throws(() => core.services.restore(core.services.listFacilities(), core.services.fundingSnapshot(), 1, core.services.getFiscalPaymentRatio()));
+  assert.throws(() => core.serviceDispatch.restore(core.serviceDispatch.listJobs(), 1));
+  assert.throws(() => core.incidents.restore(core.incidents.listIncidents(), core.incidents.snapshotOutcomes(), core.incidents.getRandomState(), 1));
+  assert.deepEqual(serializeCore(core), before);
+});
+
+test('KRN-01 exhausted counters cannot issue IDs or charge the treasury', () => {
+  const core = cityWithIssuedServiceIds();
+  const limit = Number.MAX_SAFE_INTEGER;
+  core.utilities.restore(core.utilities.listFacilities(), limit);
+  core.services.restore(core.services.listFacilities(), core.services.fundingSnapshot(), limit, core.services.getFiscalPaymentRatio());
+  core.serviceDispatch.restore(core.serviceDispatch.listJobs(), limit);
+  core.incidents.restore(core.incidents.listIncidents(), core.incidents.snapshotOutcomes(), core.incidents.getRandomState(), limit);
+  const before = serializeCore(core);
+  assert.deepEqual(serializeCore(hydrateCore(structuredClone(before))), before);
+  assert.equal(core.placeUtility('water', 2, 2).ok, false);
+  assert.equal(core.placeServiceFacility('police_station', 3, 2).ok, false);
+  assert.throws(() => core.serviceDispatch.createJob('garbage_collection', 'h', 2, 0.2), /ID.*exhaust/i);
+  const building = core.buildings.getById('h');
+  assert.ok(building);
+  assert.throws(() => core.incidents.createIncident('fire', building, 0.2, 2, core.serviceDispatch), /ID.*exhaust/i);
+  assert.deepEqual(serializeCore(core), before);
+});
+
+test('KRN-01 rejects duplicate IDs on direct restore without changing state', () => {
+  const core = cityWithIssuedServiceIds();
+  const before = serializeCore(core);
+  const utility = core.utilities.listFacilities()[0];
+  const facility = core.services.listFacilities()[0];
+  const job = core.serviceDispatch.listJobs()[0];
+  const incident = core.incidents.listIncidents()[0];
+  assert.ok(utility && facility && job && incident);
+  assert.throws(() => core.utilities.restore([utility, utility], 2), /duplicate/i);
+  assert.throws(() => core.services.restore([facility, facility], core.services.fundingSnapshot(), 2), /duplicate/i);
+  assert.throws(() => core.serviceDispatch.restore([job, job], 2), /duplicate/i);
+  assert.throws(() => core.incidents.restore([incident, incident], core.incidents.snapshotOutcomes(), core.incidents.getRandomState(), 2), /duplicate/i);
+  assert.deepEqual(serializeCore(core), before);
+});
+
+test('KRN-01 a failed dispatch allocation leaves the incident counter unchanged', () => {
+  const core = cityWithIssuedServiceIds();
+  core.serviceDispatch.restore(core.serviceDispatch.listJobs(), Number.MAX_SAFE_INTEGER);
+  const before = serializeCore(core);
+  const building = core.buildings.getById('h');
+  assert.ok(building);
+  assert.throws(() => core.incidents.createIncident('fire', building, 0.2, 2, core.serviceDispatch), /ID.*exhaust/i);
+  assert.deepEqual(serializeCore(core), before);
+});
+
 test('Save V9 rejects non-finite numeric state before hydration', () => {
   const save = saveWithParcel();
   const malformed = { ...structuredClone(save), seed: Number.NaN };

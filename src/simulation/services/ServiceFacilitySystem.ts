@@ -83,6 +83,8 @@ export class ServiceFacilitySystem {
   ): { ok: boolean; cost: number; reason?: string } {
     const definition = SERVICE_DEFINITIONS[type];
     const cost = definition.constructionCost;
+    if (this.nextId >= Number.MAX_SAFE_INTEGER)
+      return { ok: false, cost, reason: "service facility ID space exhausted" };
     if (!this.terrain.isBuildable(x, y))
       return { ok: false, cost, reason: "unbuildable terrain" };
     if (this.roads.has(x, y))
@@ -244,12 +246,26 @@ export class ServiceFacilitySystem {
     nextId: number,
     fiscalPaymentRatio = 1,
   ): void {
+    if (!Number.isSafeInteger(nextId) || nextId < 1)
+      throw new Error("invalid service facility ID counter");
+    const ids = new Set<string>();
+    for (const facility of facilities) {
+      if (ids.has(facility.id))
+        throw new Error("duplicate service facility ID");
+      ids.add(facility.id);
+      const match = /^service:([1-9]\d*)$/.exec(facility.id);
+      if (
+        match &&
+        (!Number.isSafeInteger(Number(match[1])) || Number(match[1]) >= nextId)
+      )
+        throw new Error("invalid service facility ID counter");
+    }
     this.facilities.length = 0;
     this.facilities.push(...facilities.map((facility) => ({ ...facility })));
     this.facilityRevision++;
     for (const department of DEPARTMENTS)
       this.setFunding(department, funding[department] ?? 100);
-    this.nextId = Math.max(1, Math.floor(nextId));
+    this.nextId = nextId;
     this.setFiscalPaymentRatio(fiscalPaymentRatio);
   }
 

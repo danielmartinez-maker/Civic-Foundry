@@ -178,11 +178,13 @@ export class IncidentSystem {
     dispatch: ServiceDispatchSystem,
     roadwayTarget?: RoadwayTarget,
   ): string {
+    if (this.nextIncidentId >= Number.MAX_SAFE_INTEGER)
+      throw new Error("incident ID space exhausted");
     const normalized = Math.max(
       0,
       Math.min(1, Number.isFinite(severity) ? severity : 0),
     );
-    const id = `incident:${this.nextIncidentId++}`;
+    const id = `incident:${this.nextIncidentId}`;
     const serviceJobId = dispatch.createJob(
       JOB_BY_KIND[kind],
       building.id,
@@ -190,6 +192,7 @@ export class IncidentSystem {
       normalized,
       roadwayTarget,
     );
+    this.nextIncidentId++;
     this.incidents.set(id, {
       id,
       kind,
@@ -388,6 +391,20 @@ export class IncidentSystem {
     rngState: number,
     nextIncidentId: number,
   ): void {
+    if (!Number.isSafeInteger(nextIncidentId) || nextIncidentId < 1)
+      throw new Error("invalid incident ID counter");
+    const ids = new Set<string>();
+    for (const incident of incidents) {
+      if (ids.has(incident.id)) throw new Error("duplicate incident ID");
+      ids.add(incident.id);
+      const match = /^incident:([1-9]\d*)$/.exec(incident.id);
+      if (
+        match &&
+        (!Number.isSafeInteger(Number(match[1])) ||
+          Number(match[1]) >= nextIncidentId)
+      )
+        throw new Error("invalid incident ID counter");
+    }
     this.incidents.clear();
     for (const incident of incidents)
       this.incidents.set(incident.id, copyIncident(incident));
@@ -398,7 +415,7 @@ export class IncidentSystem {
         .map((outcome) => ({ ...outcome })),
     );
     this.random.setState(rngState);
-    this.nextIncidentId = Math.max(1, Math.floor(nextIncidentId));
+    this.nextIncidentId = nextIncidentId;
   }
 
   snapshotOutcomes(): IncidentOutcome[] {
