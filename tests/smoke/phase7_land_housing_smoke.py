@@ -124,6 +124,8 @@ def main() -> None:
           const width=40,height=24;
           const cells=Array.from({length:width*height},()=>({elevation:.5,water:false,buildable:true,biome:'grass'}));
           app.core=new SimulationCore({terrain:new TerrainGrid(width,height,cells),seed:7070,startingFunds:1000000});
+          // A fixture replaces the live region directly; reset its camera before UI input.
+          app.centerMap();
           app.core.buildRoad(Array.from({length:20},(_,x)=>({x:x+2,y:12})),'local');
           for(let x=4;x<=8;x++) app.core.paintZone([{x,y:11}],'residential');
           app.core.placeUtility('power',5,13);
@@ -173,6 +175,8 @@ def main() -> None:
         """)
         canvas_box = page.locator('[data-testid="world-canvas"]').bounding_box()
         assert canvas_box is not None
+        assert 0 <= parcel_click['x'] < canvas_box['width'], parcel_click
+        assert 0 <= parcel_click['y'] < canvas_box['height'], parcel_click
         page.mouse.click(canvas_box["x"] + parcel_click["x"], canvas_box["y"] + parcel_click["y"])
         parcel_inspector = page.locator('#inspector-content').inner_text()
         assert f"Parcel {parcel_click['parcelId']}" in parcel_inspector

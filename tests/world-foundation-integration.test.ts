@@ -7,6 +7,7 @@ import {
   serializeCore,
   serializeCoreV7,
 } from "../src/save/save.ts";
+import { roadCommands } from "../src/rendering/passes/GroundRenderPass.ts";
 import { inspectCell } from "../src/ui/Inspector.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
 import { transportationWeatherWetness } from "../src/simulation/transportation/TransportNetworkStore.ts";
@@ -403,4 +404,98 @@ test("cooling has a 24 C balance point, a hard cap, and charges stranded demand 
     serviceRatio: 0,
   });
   assert.equal(isolated.water.demand, 5);
+});
+
+test("new starter city opens a larger coastal map with funded outside connections", () => {
+  assert.equal(typeof SimulationCore.createStarterCity, "function");
+  const core = SimulationCore.createStarterCity();
+  assert.deepEqual([core.terrain.width, core.terrain.height], [120, 72]);
+  assert.equal(core.world.config.preset, "coastal_lowland");
+  assert.equal(core.treasury.balance, 250_000);
+  assert.equal(core.clock.tick, 0);
+  assert.ok(core.roads.list().some((c) => c.type === "local"));
+  const gateways = core.economyDomain.trade.listGateways();
+  assert.deepEqual(
+    gateways.map(({ x, y }) => [x, y]),
+    [
+      [56, 0],
+      [56, 71],
+    ],
+  );
+  for (const gate of gateways)
+    assert.ok(core.transportationGraph.getNode(gate.nodeId));
+  const middle = core.transportationGraph.findNodeAt(56, 36);
+  assert.ok(middle);
+  for (const gate of gateways) {
+    assert.ok(
+      core.pathfinding.findRoute(
+        core.transportationGraph,
+        gate.nodeId,
+        middle.id,
+      ),
+    );
+  }
+  assert.ok(core.terrain.snapshot().some((cell) => cell.water));
+});
+
+test("starter map saves retain roads and large dimensions; legacy-size starts and saves remain empty", () => {
+  const starter = SimulationCore.createStarterCity();
+  const saved = serializeCore(starter);
+  const restored = hydrateCore(saved);
+  assert.deepEqual(
+    [restored.terrain.width, restored.terrain.height],
+    [120, 72],
+  );
+  assert.deepEqual(restored.roads.list(), starter.roads.list());
+  assert.deepEqual(
+    restored.economyDomain.trade.listGateways(),
+    starter.economyDomain.trade.listGateways(),
+  );
+  const small = new SimulationCore({
+    width: 40,
+    height: 24,
+    seed: 42,
+    startingFunds: 250_000,
+  });
+  const oldRestored = hydrateCore(serializeCore(small));
+  assert.deepEqual(
+    [oldRestored.terrain.width, oldRestored.terrain.height],
+    [40, 24],
+  );
+  assert.deepEqual(oldRestored.roads.list(), []);
+  assert.equal(oldRestored.treasury.balance, 250_000);
+});
+
+test("starter arterial connects visibly through both world edges in every camera quarter", () => {
+  const city = SimulationCore.createStarterCity();
+  for (const turn of [0, 1, 2, 3] as const) {
+    const roads = roadCommands(city, turn);
+    const straight = turn % 2 === 0 ? "05" : "10";
+    for (const y of [0, 71]) {
+      const road = roads.find((road) => road.key === `road:56,${y}`);
+      assert.match(
+        road?.assetId ?? "",
+        new RegExp(`^road_arterial_mask_${straight}(?:_v\\d{2})?$`),
+      );
+    }
+  }
+});
+
+test("large city browser saves compress within quota and decode to the same save envelope", async () => {
+  const { encodeBrowserCitySave, decodeBrowserCitySave } =
+    await import("../src/app/GameApp.ts");
+  const source = JSON.stringify(
+    serializeCore(SimulationCore.createStarterCity()),
+  );
+  const encoded = await encodeBrowserCitySave(source);
+  assert.ok(
+    encoded.length * 2 < 2 * 1024 * 1024,
+    "leave browser storage headroom as the city grows",
+  );
+  assert.equal(await decodeBrowserCitySave(encoded), source);
+  const legacy = JSON.stringify(
+    serializeCore(new SimulationCore({ width: 8, height: 6 })),
+  );
+  assert.equal(await decodeBrowserCitySave(legacy), legacy);
+  assert.equal(await encodeBrowserCitySave(legacy), legacy);
 });

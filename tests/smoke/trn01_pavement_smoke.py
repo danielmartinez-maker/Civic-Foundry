@@ -46,6 +46,8 @@ def main() -> None:
               const flat = new TerrainGrid(w,h,Array.from({length:w*h},()=>
                 ({elevation:.5,water:false,buildable:true,biome:'grass'})));
               app.core=new SimulationCore({terrain:flat,seed:108,startingFunds:500000});
+              // A fixture replaces the live region directly; reset its camera before UI input.
+              app.centerMap();
               app.core.clock.setSpeed(0);
               const road=app.core.buildRoad([{x:11,y:7},{x:12,y:7},{x:13,y:7}],'local');
               if (!road.ok) throw new Error(road.reason);

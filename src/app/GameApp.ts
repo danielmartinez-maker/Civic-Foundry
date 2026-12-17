@@ -31,6 +31,29 @@ import { mapEconomyOverlay, type EconomyOverlayMode } from '../rendering/Economy
 
 const STORAGE_KEY = 'civic-foundry-save-v7';
 const LEGACY_STORAGE_KEY = 'civic-foundry-save-v6';
+const COMPRESSED_STORAGE_KEY = 'civic-foundry-save-compressed';
+const GZIP_SAVE_PREFIX = 'civic-gzip:';
+
+// Browser-storage wrapper only. serializeCore/hydrateCore still see plain JSON.
+export async function encodeBrowserCitySave(json: string): Promise<string> {
+  if (json.length < 900_000 || typeof CompressionStream === 'undefined') return json;
+  const compressed = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
+  let binary = '';
+  for (let start = 0; start < bytes.length; start += 16_384) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 16_384));
+  }
+  const encoded = GZIP_SAVE_PREFIX + btoa(binary);
+  return encoded.length < json.length ? encoded : json;
+}
+
+export async function decodeBrowserCitySave(payload: string): Promise<string> {
+  if (!payload.startsWith(GZIP_SAVE_PREFIX)) return payload;
+  if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot open compressed city saves.');
+  const bytes = Uint8Array.from(atob(payload.slice(GZIP_SAVE_PREFIX.length)), (c) => c.charCodeAt(0));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+
 const SERVICE_DEPARTMENT_LABELS: Readonly<Record<ServiceDepartment, string>> = Object.freeze({
   fire: 'Fire',
   police: 'Police',
@@ -133,10 +156,14 @@ export class GameApp {
   private selected: CellSelection = null;
   private dragRoadStart: CellCoord | null = null;
   private previewPath: CellCoord[] = [];
+  private nextConnection = 0;
   private panPointer: { x: number; y: number } | null = null;
   private lastFrame = performance.now();
   private tickAccumulator = 0;
   private fallbackSave: string | null = null;
+  private sessionOnlySave = false;
+  private saveSequence = 0;
+  private loadSequence = 0;
   private lastTransitStatusTick = -1;
   private openDockTab: DockTab | null = null;
   private notificationTimer = 0;
@@ -144,7 +171,7 @@ export class GameApp {
 
   constructor(root: HTMLElement) {
     this.root = root;
-    this.core = new SimulationCore({ width: 40, height: 24, seed: 42, startingFunds: 250_000 });
+    this.core = SimulationCore.createStarterCity();
     root.innerHTML = this.layoutHtml();
     const canvas = this.required<HTMLCanvasElement>('#world');
     this.renderer = new GpuWorldRenderer(canvas);
@@ -157,6 +184,7 @@ export class GameApp {
     this.bindControls();
     this.bindCanvas(canvas);
     this.selectTool('inspect');
+    this.centerMap();
     this.renderTransitPanel();
     this.renderEconomyPanel();
     this.updateOverlayLegend();
@@ -199,7 +227,7 @@ export class GameApp {
           <div class="meters">${meter('power', 'Power supplied', 'power')}${meter('water', 'Water supplied', 'water')}${meter('garbage', 'Waste collected', 'service-recycling')}</div>
         </div>
         <div class="clock"><div class="speed-group" role="group" aria-label="Simulation speed">${speedButtons}</div><span class="tick-readout">Tick <strong data-hud="tick">0</strong></span></div>
-        <div class="top-actions"><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="${escapeHtml(saveTitle)}" data-tooltip-placement="below">${icon('save')}<span>Save</span></button><span id="save-help" class="sr-only">${escapeHtml(saveTitle)}</span><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span></button><span id="load-help" class="sr-only">Load the last saved city.</span></div>
+        <div class="top-actions"><button class="plate-btn" data-action="outside-road" data-testid="outside-road" aria-label="Find outside road connection" data-tooltip="Go to the next outside road connection" data-tooltip-placement="below">${icon("road-arterial")}<span>Connections</span></button><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="${escapeHtml(saveTitle)}" data-tooltip-placement="below">${icon('save')}<span>Save</span></button><span id="save-help" class="sr-only">${escapeHtml(saveTitle)}</span><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span></button><span id="load-help" class="sr-only">Load the last saved city.</span></div>
       </header>
       <main class="stage">
         <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
@@ -285,6 +313,7 @@ export class GameApp {
   }
 
   private bindControls(): void {
+    this.root.querySelector('[data-action="outside-road"]')?.addEventListener('click', () => this.focusOutsideRoad());
     this.root.querySelector('[data-action="save"]')?.addEventListener('click', () => this.save());
     this.root.querySelector('[data-action="load"]')?.addEventListener('click', () => this.load());
     this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((button) => button.addEventListener('click', () => {
@@ -534,6 +563,47 @@ export class GameApp {
     this.renderInspector();
   }
 
+  private focusMapCell(x: number, y: number): void {
+    const canvas = this.required<HTMLCanvasElement>("#world");
+    const bounds = canvas.getBoundingClientRect();
+    const point = this.renderer.worldToCanvas(x, y, this.core);
+    this.renderer.pan(
+      bounds.width * 0.5 - point.x,
+      bounds.height * 0.5 - point.y,
+    );
+  }
+
+  private centerMap(): void {
+    this.focusMapCell(
+      Math.floor(this.core.terrain.width / 2),
+      Math.floor(this.core.terrain.height / 2),
+    );
+  }
+
+  private focusOutsideRoad(): void {
+    const gates = this.core.economyDomain.trade
+      .listGateways()
+      .filter(({ x, y }) => this.core.roads.has(x, y));
+    if (gates.length === 0) {
+      this.flash(
+        "No outside road connection. Build a road to the map edge.",
+        "error",
+      );
+      return;
+    }
+    const index = this.nextConnection % gates.length;
+    const gate = gates[index];
+    if (!gate) return;
+    this.nextConnection = index + 1;
+    this.selected = { x: gate.x, y: gate.y };
+    this.focusMapCell(gate.x, gate.y);
+    this.renderInspector();
+    this.flash(
+      `Outside road connection ${index + 1} of ${gates.length}.`,
+      "ok",
+    );
+  }
+
   private keydown(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     // Focused controls own Space and letter keys; do not hijack their native actions.
@@ -541,6 +611,10 @@ export class GameApp {
     const key = event.key.toLowerCase();
     const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', '0': 'service-hospital', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', d: 'transit-bus-depot', y: 'transit-rail-yard', b: 'bulldoze', s: 'traffic-signal' };
     if (shortcut[key]) this.selectTool(shortcut[key]);
+    if (key === 'home') {
+      event.preventDefault();
+      this.centerMap();
+    }
     if (key === 'q') this.renderer.rotate(-1);
     if (key === 'e') this.renderer.rotate(1);
     if (event.code === 'Space') {
@@ -851,27 +925,51 @@ export class GameApp {
     this.root.querySelectorAll<HTMLElement>('[data-speed]').forEach((button) => button.classList.toggle('active', Number(button.dataset.speed) === this.core.clock.speed));
   }
 
-  private save(): void {
+  private async save(): Promise<void> {
     const saved = serializeCore(this.core);
     const json = JSON.stringify(saved);
+    const tick = this.core.clock.tick;
+    const sequence = ++this.saveSequence;
     this.fallbackSave = json;
-    try { localStorage.setItem(STORAGE_KEY, json); } catch { /* fallback retained */ }
-    this.flash(formatSavedMessage(saved.saveVersion, this.core.clock.tick), 'ok');
+    this.sessionOnlySave = true;
+    try {
+      const payload = await encodeBrowserCitySave(json);
+      if (sequence !== this.saveSequence) return;
+      if (payload.startsWith(GZIP_SAVE_PREFIX)) {
+        // Keep any existing plain save readable by older builds.
+        localStorage.setItem(COMPRESSED_STORAGE_KEY, payload);
+      } else {
+        localStorage.setItem(STORAGE_KEY, payload);
+        localStorage.removeItem(COMPRESSED_STORAGE_KEY);
+      }
+      this.sessionOnlySave = false;
+      this.flash(formatSavedMessage(saved.saveVersion, tick), 'ok');
+    } catch {
+      if (sequence === this.saveSequence) this.flash('Browser storage could not save the city. This copy is available until you close or reload the game.', 'error');
+    }
   }
 
-  private load(): void {
+  private async load(): Promise<void> {
+    const sequence = ++this.loadSequence;
+    const saveAtStart = this.saveSequence;
     try {
       let json = this.fallbackSave;
       let loadedLegacy = false;
-      try {
-        const current = localStorage.getItem(STORAGE_KEY);
-        const legacy = current === null ? localStorage.getItem(LEGACY_STORAGE_KEY) : null;
-        if (current !== null) json = current;
-        else if (legacy !== null) { json = legacy; loadedLegacy = true; }
-      } catch { /* use fallback */ }
+      if (!this.sessionOnlySave) {
+        try {
+          const current = localStorage.getItem(COMPRESSED_STORAGE_KEY) ?? localStorage.getItem(STORAGE_KEY);
+          const legacy = current === null ? localStorage.getItem(LEGACY_STORAGE_KEY) : null;
+          if (current !== null) json = current;
+          else if (legacy !== null) { json = legacy; loadedLegacy = true; }
+        } catch { /* use fallback */ }
+      }
       if (!json) throw new Error('No save exists');
-      const parsed: unknown = JSON.parse(json);
+      const parsed: unknown = JSON.parse(await decodeBrowserCitySave(json));
+      if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
       this.core = hydrateCore(parsed);
+      this.nextConnection = 0;
+      this.selected = null;
+      this.centerMap();
       const loadedSaveVersion = typeof parsed === 'object' && parsed !== null && 'saveVersion' in parsed && typeof parsed.saveVersion === 'number'
         ? parsed.saveVersion
         : serializeCore(this.core).saveVersion;
@@ -886,6 +984,7 @@ export class GameApp {
       this.flash(formatLoadedMessage(loadedSaveVersion, this.core.clock.tick), 'ok');
       this.renderInspector();
     } catch (error) {
+      if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
       this.flash(error instanceof Error ? error.message : 'Load failed', 'error');
     }
   }

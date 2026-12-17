@@ -58,6 +58,8 @@ def main() -> None:
             seed: 7,
             startingFunds: 300000,
           });
+          // A fixture replaces the live region directly; reset its camera before UI input.
+          app.centerMap();
           const road = app.core.buildRoad(Array.from({ length: 14 }, (_, index) => ({ x: index + 2, y: 6 })), 'local');
           if (!road.ok) throw new Error(road.reason ?? 'road setup failed');
           app.core.paintZone([{ x: 3, y: 5 }, { x: 4, y: 5 }, { x: 5, y: 5 }], 'residential');
