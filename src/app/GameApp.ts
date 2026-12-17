@@ -156,10 +156,11 @@ export class GameApp {
   private readonly activeAlertKeys = new Set<string>();
   private selected: CellSelection = null;
   private zoneDrag: { start: CellCoord; end: CellCoord; pointer: number | null } | null = null;
-  private dragRoadStart: CellCoord | null = null;
+  private roadDrag: { start: CellCoord; pointer: number } | null = null;
+  private zoneToolInvoker: HTMLButtonElement | null = null;
   private previewPath: CellCoord[] = [];
   private nextConnection = 0;
-  private panPointer: { x: number; y: number } | null = null;
+  private panPointer: { id: number; x: number; y: number } | null = null;
   private lastFrame = performance.now();
   private tickAccumulator = 0;
   private simulationPausedAfterFailure = false;
@@ -234,7 +235,7 @@ export class GameApp {
         <div class="top-actions"><button class="plate-btn" data-action="outside-road" data-testid="outside-road" aria-label="Find outside road connection" data-tooltip="Go to the next outside road connection" data-tooltip-placement="below">${icon("road-arterial")}<span>Connections</span></button><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="${escapeHtml(saveTitle)}" data-tooltip-placement="below">${icon('save')}<span>Save</span></button><span id="save-help" class="sr-only">${escapeHtml(saveTitle)}</span><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span></button><span id="load-help" class="sr-only">Load the last saved city.</span></div>
       </header>
       <main class="stage">
-        <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
+        <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas" tabindex="-1" aria-label="City map" aria-describedby="tool-caption"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
         <nav class="rail" aria-label="City panels">${tabs}</nav>
         <aside class="drawer plate" data-drawer hidden>
           <section class="dock-page" id="dock-city" data-dock="city" hidden><h2>City</h2><div id="hud" class="stat-board"></div>
@@ -282,7 +283,7 @@ export class GameApp {
           </section>
         </aside>
         <div class="build-dock">
-          <div class="tool-caption" aria-live="polite"><strong data-tool-name>Inspect</strong><span data-tool-hint></span></div>
+          <div class="tool-caption" id="tool-caption" aria-live="polite"><strong data-tool-name>Inspect</strong><span data-tool-hint></span></div>
           <div class="build-bar plate">${toolGroups}</div>
         </div>
         <div id="notification" class="notification" role="status"></div>
@@ -313,7 +314,14 @@ export class GameApp {
 
   private bindTools(): void {
     this.root.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((button) => {
-      button.addEventListener('click', () => this.selectTool(button.dataset.tool as ToolId));
+      button.addEventListener('click', (event) => {
+        const tool = button.dataset.tool as ToolId;
+        this.selectTool(tool);
+        if (event.detail === 0 && tool.startsWith('zone-')) {
+          this.zoneToolInvoker = button;
+          this.renderer.canvas.focus({ preventScroll: true });
+        }
+      });
     });
   }
 
@@ -325,8 +333,9 @@ export class GameApp {
       this.setSimulationSpeed(Number(button.dataset.speed) as SpeedMode);
     }));
     this.root.querySelectorAll<HTMLInputElement>('[data-tax]').forEach((input) => input.addEventListener('change', () => {
-      this.core.taxes.setRate(input.dataset.tax as ZoneType, Number(input.value) / 100);
-      input.value = String(this.core.taxes.getRate(input.dataset.tax as ZoneType) * 100);
+      const zone = input.dataset.tax as ZoneType;
+      if (Number.isFinite(input.valueAsNumber)) this.core.taxes.setRate(zone, input.valueAsNumber / 100);
+      input.value = String(this.core.taxes.getRate(zone) * 100);
     }));
     this.required<HTMLSelectElement>('#overlay').addEventListener('change', (event) => {
       this.overlayMode = (event.currentTarget as HTMLSelectElement).value as TrafficOverlayMode;
@@ -350,7 +359,11 @@ export class GameApp {
     });
     this.root.querySelectorAll<HTMLInputElement>('[data-service-budget]').forEach((input) => input.addEventListener('change', () => {
       const department = input.dataset.serviceBudget as ServiceDepartment;
-      const result = this.core.setServiceFunding(department, Number(input.value));
+      if (!Number.isFinite(input.valueAsNumber)) {
+        input.value = String(this.core.services.getFunding(department));
+        return;
+      }
+      const result = this.core.setServiceFunding(department, input.valueAsNumber);
       input.value = String(result);
       this.flash(`${department} funding set to ${result}%.`, 'ok');
     }));
@@ -563,6 +576,21 @@ export class GameApp {
     this.required('[data-tool-hint]').textContent = spec?.[5] ?? '';
   }
 
+  private restoreZoneToolFocus(): void {
+    const invoker = this.zoneToolInvoker;
+    this.zoneToolInvoker = null;
+    if (document.activeElement === this.renderer.canvas) invoker?.focus({ preventScroll: true });
+  }
+
+  private cancelRoad(): void {
+    const drag = this.roadDrag;
+    if (!drag) return;
+    this.roadDrag = null;
+    this.previewPath = [];
+    const canvas = this.renderer.canvas;
+    if (canvas.hasPointerCapture(drag.pointer)) canvas.releasePointerCapture(drag.pointer);
+  }
+
   private commitZone(end: CellCoord): void {
     const drag = this.zoneDrag;
     if (!drag) return;
@@ -581,17 +609,20 @@ export class GameApp {
       const rect = canvas.getBoundingClientRect();
       this.renderer.zoomBy(event.deltaY < 0 ? 1.12 : 0.89, event.clientX - rect.left, event.clientY - rect.top);
     }, { passive: false });
-    const cancelZonePointer = (event: PointerEvent) => {
+    const cancelPointer = (event: PointerEvent) => {
       if (this.zoneDrag?.pointer === event.pointerId) this.cancelZone();
+      if (this.roadDrag?.pointer === event.pointerId) this.cancelRoad();
+      if (this.panPointer?.id === event.pointerId) this.panPointer = null;
     };
-    canvas.addEventListener('pointercancel', cancelZonePointer);
-    canvas.addEventListener('lostpointercapture', cancelZonePointer);
+    canvas.addEventListener('pointercancel', cancelPointer);
+    canvas.addEventListener('lostpointercapture', cancelPointer);
     canvas.addEventListener('pointerdown', (event) => {
-      if (this.zoneDrag?.pointer != null && this.zoneDrag.pointer !== event.pointerId) return;
+      if (this.zoneDrag?.pointer != null || this.roadDrag || this.panPointer) return;
       this.cancelZone();
+      this.zoneToolInvoker = null;
       if (event.button >= 0 && event.button <= 2) this.renderer.cancelFocus();
       if (event.button === 1 || event.button === 2) {
-        this.panPointer = { x: event.clientX, y: event.clientY };
+        this.panPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
         canvas.setPointerCapture(event.pointerId);
         return;
       }
@@ -603,7 +634,7 @@ export class GameApp {
         canvas.setPointerCapture(event.pointerId);
         this.previewZone(cell);
       } else if (this.tools.activeTool.startsWith('road-')) {
-        this.dragRoadStart = cell;
+        this.roadDrag = { start: cell, pointer: event.pointerId };
         this.previewPath = [cell];
         canvas.setPointerCapture(event.pointerId);
       } else {
@@ -616,14 +647,16 @@ export class GameApp {
         if (cell && (cell.x !== this.zoneDrag.end.x || cell.y !== this.zoneDrag.end.y)) this.previewZone(cell);
         return;
       }
-      if (this.panPointer) {
+      if (this.panPointer?.id === event.pointerId) {
         this.renderer.pan(event.clientX - this.panPointer.x, event.clientY - this.panPointer.y);
-        this.panPointer = { x: event.clientX, y: event.clientY };
+        this.panPointer.x = event.clientX;
+        this.panPointer.y = event.clientY;
         return;
       }
-      if (!this.dragRoadStart) return;
+      const drag = this.roadDrag;
+      if (drag?.pointer !== event.pointerId) return;
       const cell = this.renderer.canvasToCell(event.clientX, event.clientY, this.core);
-      if (cell) this.previewPath = manhattanPath(this.dragRoadStart, cell);
+      if (cell) this.previewPath = manhattanPath(drag.start, cell);
     });
     canvas.addEventListener('pointerup', (event) => {
       if (this.zoneDrag?.pointer === event.pointerId) {
@@ -632,19 +665,18 @@ export class GameApp {
         else this.cancelZone();
         return;
       }
-      if (this.panPointer) {
+      if (this.panPointer?.id === event.pointerId) {
         this.panPointer = null;
         if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
         return;
       }
-      if (!this.dragRoadStart) return;
-      const cell = this.renderer.canvasToCell(event.clientX, event.clientY, this.core) ?? this.dragRoadStart;
-      const path = manhattanPath(this.dragRoadStart, cell);
+      const drag = this.roadDrag;
+      if (drag?.pointer !== event.pointerId || event.button !== 0) return;
+      const cell = this.renderer.canvasToCell(event.clientX, event.clientY, this.core) ?? drag.start;
+      const path = manhattanPath(drag.start, cell);
+      this.cancelRoad();
       const result = this.tools.applyPath(this.core, path);
       this.flash(result.ok ? `Built ${path.length} road cells.` : result.reason ?? 'Road placement failed.', result.ok ? 'ok' : 'error');
-      this.dragRoadStart = null;
-      this.previewPath = [];
-      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     });
   }
 
@@ -702,6 +734,9 @@ export class GameApp {
     if (event.key === 'Escape') {
       this.renderer.cancelFocus();
       this.cancelZone();
+      this.cancelRoad();
+      this.restoreZoneToolFocus();
+      return;
     }
     // Focused controls own Space and letter keys; do not hijack their native actions.
     if (event.target instanceof Element && event.target.closest('button, input, select, textarea, [contenteditable="true"], [role="textbox"]')) return;
@@ -709,6 +744,7 @@ export class GameApp {
       if (event.key === 'Enter' && this.zoneDrag) {
         event.preventDefault();
         this.commitZone(this.zoneDrag.end);
+        this.restoreZoneToolFocus();
         return;
       }
       const arrow = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].indexOf(event.key);
@@ -750,6 +786,8 @@ export class GameApp {
 
   private selectTool(tool: ToolId): void {
     this.cancelZone();
+    this.cancelRoad();
+    this.zoneToolInvoker = null;
     this.tools.setTool(tool);
     this.root.querySelectorAll<HTMLElement>('[data-tool]').forEach((button) => {
       const active = button.dataset.tool === tool;
@@ -869,7 +907,13 @@ export class GameApp {
       this.updateStreetInspector();
     }
     const parcelId = this.tools.parcelIdAt(this.core, this.selected.x, this.selected.y);
-    if (parcelId) this.bindParcelJourney(parcelId);
+    if (parcelId) {
+      this.bindParcelJourney(parcelId);
+      const details = document.createElement('section');
+      details.dataset.parcelInspection = parcelId;
+      details.hidden = true;
+      this.inspector.append(details);
+    }
     if (inspection.transitStopId) this.bindStopJourney(inspection.transitStopId);
     if (inspection.renewals?.length) this.bindFacilityRenewals(inspection.renewals);
     this.bindRoadMaintenance();
@@ -1155,6 +1199,9 @@ export class GameApp {
       ['transit-reliability', this.core.transit.listLines().length > 0 && this.core.mobilitySnapshot.reliability < 0.6, `Transit reliability is ${Math.round(this.core.mobilitySnapshot.reliability * 100)}%; inspect delayed lines and road congestion.`],
     ];
     for (const [key, active] of conditions) if (!active) this.activeAlertKeys.delete(key);
+    // Background warnings wait for player feedback and previous warnings to finish.
+    // Mark an alert as announced only when we actually display it.
+    if (this.notification.classList.contains('visible')) return;
     const next = conditions.find(([key, active]) => active && !this.activeAlertKeys.has(key));
     if (!next) return;
     this.activeAlertKeys.add(next[0]);
@@ -1210,10 +1257,13 @@ export class GameApp {
       if (!json) throw new Error('No save exists');
       const parsed: unknown = JSON.parse(await decodeBrowserCitySave(json));
       if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
+      const candidate = hydrateCore(parsed);
       this.cancelZone();
-      this.core = hydrateCore(parsed);
+      this.cancelRoad();
+      this.core = candidate;
       if (this.simulationPausedAfterFailure) this.core.clock.setSpeed(0);
       this.simulationPausedAfterFailure = false;
+      this.activeAlertKeys.clear();
       this.tickAccumulator = 0;
       this.nextConnection = 0;
       this.selected = null;
