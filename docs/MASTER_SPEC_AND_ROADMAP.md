@@ -265,7 +265,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | AUD-04 | AVAILABLE | - | - | - | - | subtitles and hearing accessibility | - |
 | UX-01 | AVAILABLE | - | - | - | - | Workspace redesign; GIS overlays | - |
 | UX-02 | AVAILABLE | - | - | - | - | command previews; undo where safe | - |
-| UX-03 | AVAILABLE | - | - | - | - | planning tools; keyboard shortcuts | - |
+| UX-03 | CLAIMED | 10291 | Codex | 2026-12-17T20:28:47.120Z | feature/ux-03-10291-zone-areas | Rectangle zoning, preview, keyboard and cancellation. GameApp, ToolController, zoning eligibility in LegacySimulationCoreBase and ZoningSystem, presentation tests and docs. Existing paintZone authority, no saves. | - |
 | UX-04 | AVAILABLE | - | - | - | - | search; notifications | - |
 | UX-05 | AVAILABLE | - | - | - | - | accessible contrast and patterns; scaling | - |
 | UX-06 | DONE | 52730 | ChatGPT-GPT-6 | 2026-12-16T17:13:08.024Z | feature/ux-06-52730-accessible-motion-tooltips | src/app/GameApp.ts; src/styles.css; tests/desktop_gpu_runtime.test.ts; tests/smoke/phase6_smoke.py; docs/TESTING.md; presentation-only, no save version | Integrated PR #249 on 2026-12-16 at merge 721d99caa91c4b648145b1cc346f9eb3a1b2e810; final implementation 9e6f27f5b6891896093896d9f68f4513eb4babaa; npm run verify:fast passed (1217 pass, 0 fail, 1 skip); https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/49856230398 acceptance, asset, build, browser and native success; https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/49856230577 Windows package success; post-merge main CI to be confirmed by integrator |
