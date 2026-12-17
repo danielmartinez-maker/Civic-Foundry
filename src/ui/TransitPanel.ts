@@ -3,6 +3,7 @@ import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import { escapeHtml } from './escapeHtml.ts';
 
 export type TransitCommandResult = Readonly<{ ok: boolean; reason?: string }>;
+export const MAX_TRANSIT_FORM_FLEET = 50;
 export type TransitLineConfigPatch = Readonly<{ headwayTicks: number; fare: number; fleetLimit: number; enabled: boolean }>;
 
 export type TransitPanelLineState = Readonly<{
@@ -301,16 +302,20 @@ export class TransitPanelController {
   applyLineConfig(lineId: string, patch: TransitLineConfigPatch): TransitCommandResult {
     const line = this.core.transit.getLine(lineId);
     if (!line) return { ok: false, reason: 'unknown line' };
-    if (!Number.isFinite(patch.headwayTicks)) return { ok: false, reason: 'headway must be finite' };
-    if (!Number.isFinite(patch.fare)) return { ok: false, reason: 'fare must be finite' };
-    if (!Number.isFinite(patch.fleetLimit) || patch.fleetLimit < 0) return { ok: false, reason: 'fleet limit must be a non-negative finite number' };
+    const { headwayTicks, fare, fleetLimit } = patch;
+    if (!Number.isInteger(headwayTicks) || headwayTicks < TRANSIT_LIMITS.minHeadwayTicks || headwayTicks > TRANSIT_LIMITS.maxHeadwayTicks) {
+      return { ok: false, reason: `Headway must be a whole number from ${TRANSIT_LIMITS.minHeadwayTicks} to ${TRANSIT_LIMITS.maxHeadwayTicks} ticks.` };
+    }
+    if (!Number.isFinite(fare) || fare < TRANSIT_LIMITS.minFare || fare > TRANSIT_LIMITS.maxFare || Math.abs(fare * 100 - Math.round(fare * 100)) > 1e-9) {
+      return { ok: false, reason: `Fare must be from $${TRANSIT_LIMITS.minFare} to $${TRANSIT_LIMITS.maxFare}, to the nearest cent.` };
+    }
+    if (!Number.isInteger(fleetLimit) || fleetLimit < 0 || fleetLimit > MAX_TRANSIT_FORM_FLEET) {
+      return { ok: false, reason: `Fleet must be a whole number from 0 to ${MAX_TRANSIT_FORM_FLEET}.` };
+    }
     if (patch.enabled && line.stopIds.length < 2) return { ok: false, reason: 'line requires at least two compatible stops' };
 
-    const headway = Math.round(Math.max(TRANSIT_LIMITS.minHeadwayTicks, Math.min(TRANSIT_LIMITS.maxHeadwayTicks, patch.headwayTicks)));
-    const fare = Math.round(Math.max(TRANSIT_LIMITS.minFare, Math.min(TRANSIT_LIMITS.maxFare, patch.fare)) * 100) / 100;
-    const fleetLimit = Math.max(0, Math.floor(patch.fleetLimit));
     try {
-      this.core.transit.setHeadway(lineId, headway);
+      this.core.transit.setHeadway(lineId, headwayTicks);
       this.core.transit.setFare(lineId, fare);
       this.core.mobility.operations.setFleetLimit(lineId, fleetLimit);
       this.core.transit.setEnabled(lineId, patch.enabled);
