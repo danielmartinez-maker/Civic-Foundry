@@ -75,8 +75,8 @@ test("manifest validation reports duplicate IDs and invalid geometry", () => {
 
 test("expanded atlas contains at least ten visual families per original family and unique slots", () => {
   const { entries } = PASS_A_ASSET_MANIFEST;
-  assert.equal(entries.length, 1870);
-  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1510);
+  assert.equal(entries.length, 1910);
+  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1550);
   const slots = entries.map(
     ({ atlasId, sourceRect: { x, y } }) => `${atlasId}:${x}:${y}`,
   );
@@ -105,6 +105,23 @@ test("Pass A manifest validates and contains complete Tier 1 coverage", () => {
       baseFrames * PASS_A_STYLE_COUNT,
       category,
     );
+  }
+});
+
+test("pocket recreation variants stay on the end of the vegetation atlas", () => {
+  const entries = PASS_A_ASSET_MANIFEST.entries.filter(
+    (e) => e.category === "recreation",
+  );
+  assert.equal(entries.length, 40);
+  for (const [i, entry] of entries.entries()) {
+    assert.equal(entry.atlasId, "vegetation");
+    assert.deepEqual(entry.sourceRect, {
+      x: (i % 10) * 96,
+      y: (12 + Math.floor(i / 10)) * 160,
+      width: 96,
+      height: 160,
+    });
+    assert.deepEqual(entry.anchor, { x: 48, y: 144 });
   }
 });
 

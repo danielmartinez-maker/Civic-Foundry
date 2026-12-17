@@ -11,6 +11,7 @@ import {
 } from "../src/rendering/passes/GroundRenderPass.ts";
 import {
   objectCommands,
+  recreationZoningSignature,
   staticSceneSignature,
 } from "../src/rendering/passes/ObjectRenderPass.ts";
 import { vehicleCommands } from "../src/rendering/VehicleRenderer.ts";
@@ -292,4 +293,81 @@ test("Blender street furniture appears only on unoccupied roadside grass and is 
   for (const turn of [1, 2, 3] as const)
     assert.deepEqual(furniture(turn), first);
   assert.equal(JSON.stringify(serializeCore(core)), before);
+});
+
+test("pocket recreation is stable, does not mutate saves, and makes room for zoning and roads", () => {
+  const width = 72;
+  const height = 25;
+  const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
+    elevation: 0.5,
+    water: false,
+    buildable: true,
+    biome: "grass",
+  }));
+  const core = new SimulationCore({
+    terrain: new TerrainGrid(width, height, cells),
+    startingFunds: 1_000_000,
+  });
+  for (const y of [4, 8, 12, 16, 20]) {
+    assert.ok(
+      core.buildRoad(
+        Array.from({ length: 66 }, (_, i) => ({ x: i + 3, y })),
+        y === 20 ? "arterial" : "local",
+      ).ok,
+    );
+  }
+  const registry = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+  const scenery = (turn: 0 | 1 | 2 | 3) =>
+    objectCommands(core, registry, turn)
+      .filter((c) => c.key.startsWith("recreation:"))
+      .map(({ key, assetId, x, y, label }) => ({ key, assetId, x, y, label }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+  const saved = JSON.stringify(serializeCore(core));
+  const first = scenery(0);
+  const families = new Set(
+    first.map(
+      (c) =>
+        registry
+          .query({ category: "recreation" })
+          .find((entry) => entry.assetId === c.assetId)?.subcategory,
+    ),
+  );
+  assert.deepEqual([...families].sort(), [
+    "bike-parking",
+    "court",
+    "dog-run",
+    "fitness",
+    "picnic",
+    "playground",
+    "pocket-park",
+    "trailhead",
+  ]);
+  for (const c of first) {
+    assert.ok(
+      [4, 8, 12, 16].some(
+        (y) => Math.abs(c.y - y) + Math.max(3 - c.x, c.x - 68, 0) === 1,
+      ),
+    );
+  }
+  for (const turn of [1, 2, 3] as const) assert.deepEqual(scenery(turn), first);
+  assert.equal(JSON.stringify(serializeCore(core)), saved);
+
+  const unchanged = recreationZoningSignature(core);
+  assert.equal(core.paintZone([{ x: 1, y: 1 }], "residential").painted, 1);
+  assert.equal(recreationZoningSignature(core), unchanged);
+  const [zone, road] = first;
+  assert.ok(zone && road);
+  const sig = staticSceneSignature(core, 0);
+  assert.equal(
+    core.paintZone([{ x: zone.x, y: zone.y }], "residential").painted,
+    1,
+  );
+  assert.notEqual(staticSceneSignature(core, 0), sig);
+  assert.notEqual(recreationZoningSignature(core), unchanged);
+  assert.ok(!scenery(0).some((c) => c.key === zone.key));
+  core.zoning.clear(zone.x, zone.y);
+  assert.equal(recreationZoningSignature(core), unchanged);
+  assert.ok(scenery(0).some((c) => c.key === zone.key));
+  assert.ok(core.buildRoad([{ x: road.x, y: road.y }], "local").ok);
+  assert.ok(!scenery(0).some((c) => c.key === road.key));
 });

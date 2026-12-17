@@ -13,6 +13,25 @@ import { makeDepthKey, sortSpriteCommands, type SpriteCommand, type SpriteFallba
 const INTENSITY_HEIGHT = Object.freeze({ low: 18, medium: 27, high: 38 });
 const NO_FALLBACK: SpriteFallback = Object.freeze({ kind: 'none' });
 
+const VERGE_NEIGHBORS = [[0, 1], [0, -1], [1, 0], [-1, 0]] as const;
+
+function isRecreationSite(core: SimulationCore, x: number, y: number, bucket: number): boolean {
+  if (bucket !== 4 && bucket !== 5) return false;
+  const cell = core.terrain.get(x, y);
+  return cell.biome === 'grass' && cell.buildable && !core.roads.get(x, y)
+    && VERGE_NEIGHBORS.some(([dx, dy]) => {
+      const type = core.roads.get(x + dx, y + dy)?.type;
+      return type === 'local' || type === 'collector';
+    });
+}
+
+/** Derived only when road geometry or zoning changes, not every frame. */
+export function recreationZoningSignature(core: SimulationCore): string {
+  return core.zoning.list()
+    .filter(({ x, y }) => isRecreationSite(core, x, y, visualHash32(`verge|${x},${y}`) % 15))
+    .map(({ x, y }) => `${x},${y}`).sort().join('|');
+}
+
 /**
  * Buildings, construction sites, civic/utility facilities and forest trees in
  * deterministic depth order. Variants come from stable identity (building id,
@@ -130,15 +149,18 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
   for (const item of [...buildings, ...services, ...utilities, ...depots, ...roads]) occupied.add(`${item.x},${item.y}`);
   const roadVerge = new Set<number>();
   for (const road of roads) {
-    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
+    for (const [dx, dy] of VERGE_NEIGHBORS) {
       const x = road.x + dx, y = road.y + dy;
-      if (core.terrain.inBounds(x, y)) roadVerge.add(y * size.width + x);
+      if (!core.terrain.inBounds(x, y)) continue;
+      const index = y * size.width + x;
+      roadVerge.add(index);
     }
   }
   const trees = assets.query({ category: 'vegetation', subcategory: 'large' });
   const vergeStyles = (['young', 'mature', 'shrub'] as const)
     .map((subcategory) => assets.query({ category: 'vegetation', subcategory }));
   const streetFurniture = assets.query({ category: 'street-furniture' });
+  const recreation = assets.query({ category: 'recreation' });
   for (let y = 0; y < size.height; y += 1) {
     for (let x = 0; x < size.width; x += 1) {
       const cell = core.terrain.get(x, y);
@@ -146,11 +168,30 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
       if (occupied.has(`${x},${y}`)) continue;
       const verge = cell.biome !== 'forest';
       const placement = verge ? visualHash32(`verge|${x},${y}`) % 15 : 0;
+      // Respect existing flora/furniture buckets. Recreation goes on
+      // unzoned local verges and never consumes an authoritative parcel.
+      const isRecreation =
+        verge &&
+        isRecreationSite(core, x, y, placement) &&
+        core.zoning.get(x, y) === undefined;
       const furnished = verge && placement === 3;
-      const candidates = furnished ? streetFurniture : verge ? vergeStyles[placement] : trees;
+      const candidates = isRecreation
+        ? recreation
+        : furnished
+          ? streetFurniture
+          : verge
+            ? vergeStyles[placement]
+            : trees;
       if (!candidates) continue;
-      const entry = selectCoordinateVariantEntry(furnished ? 'street-furniture' : verge ? 'street-planting' : 'forest-tree', x, y, candidates);
-      const key = `${furnished ? 'furniture' : 'tree'}:${x},${y}`;
+      const family = isRecreation
+        ? "recreation"
+        : furnished
+          ? "street-furniture"
+          : verge
+            ? "street-planting"
+            : "forest-tree";
+      const entry = selectCoordinateVariantEntry(family, x, y, candidates);
+      const key = `${isRecreation ? "recreation" : furnished ? "furniture" : "tree"}:${x},${y}`;
       if (!entry) continue;
       const rotated = rotateWorldPoint(x, y, size, turn);
       commands.push({
@@ -159,7 +200,7 @@ export function objectCommands(core: SimulationCore, assets: AssetQuerySource, t
         x, y,
         depth: makeDepthKey('objects', rotated.x, rotated.y, 0, key),
         fallback: NO_FALLBACK,
-        label: furnished ? 'F' : 'T',
+        label: isRecreation ? 'REC' : furnished ? 'F' : 'T',
       });
     }
   }
