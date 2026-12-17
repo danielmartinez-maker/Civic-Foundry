@@ -114,9 +114,9 @@ const TOOLS: readonly ToolSpec[] = [
   ['road-collector', 'Collector road', 'C', 'roads', 'road-collector', 'Drag to build a four-lane collector.'],
   ['road-arterial', 'Arterial road', 'A', 'roads', 'road-arterial', 'Drag to build a divided arterial.'],
   ['traffic-signal', 'Traffic signal', 'S', 'roads', 'traffic-signal', 'Click an intersection to switch between stop signs and signals.'],
-  ['zone-residential', 'Residential zone', '1', 'zones', 'zone-residential', 'Click cells next to roads for homes.'],
-  ['zone-commercial', 'Commercial zone', '2', 'zones', 'zone-commercial', 'Click cells next to roads for shops and offices.'],
-  ['zone-industrial', 'Industrial zone', '3', 'zones', 'zone-industrial', 'Click cells next to roads for workshops and plants.'],
+  ['zone-residential', 'Residential zone', '1', 'zones', 'zone-residential', 'Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel.'],
+  ['zone-commercial', 'Commercial zone', '2', 'zones', 'zone-commercial', 'Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel.'],
+  ['zone-industrial', 'Industrial zone', '3', 'zones', 'zone-industrial', 'Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel.'],
   ['power', 'Power plant', 'P', 'utilities', 'power', 'Place on a road-connected cell to supply power.'],
   ['water', 'Water works', 'W', 'utilities', 'water', 'Place on a road-connected cell to supply water.'],
   ['landfill', 'Landfill', 'G', 'utilities', 'landfill', 'Place a legacy landfill for waste capacity.'],
@@ -155,6 +155,7 @@ export class GameApp {
   private economyOverlayMode: EconomyOverlayMode = 'none';
   private readonly activeAlertKeys = new Set<string>();
   private selected: CellSelection = null;
+  private zoneDrag: { start: CellCoord; end: CellCoord; pointer: number | null } | null = null;
   private dragRoadStart: CellCoord | null = null;
   private previewPath: CellCoord[] = [];
   private nextConnection = 0;
@@ -508,6 +509,42 @@ export class GameApp {
     this.inspector.innerHTML = `<h3>${escapeHtml(inspection.title)}</h3>${inspection.lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}`;
   }
 
+  private previewZone(end: CellCoord): void {
+    const drag = this.zoneDrag;
+    if (!drag) return;
+    drag.end = end;
+    const { cells, skipped } = this.tools.zoneArea(this.core, drag.start, end);
+    this.previewPath = cells;
+    const width = Math.abs(end.x - drag.start.x) + 1;
+    const height = Math.abs(end.y - drag.start.y) + 1;
+    const label = this.tools.activeTool.slice(5);
+    this.required('[data-tool-name]').textContent = `${label} ${width} x ${height}`;
+    this.required('[data-tool-hint]').textContent = `${cells.length} to zone, ${skipped} skipped. ${drag.pointer === null ? 'Enter' : 'Release'} to apply, Esc to cancel.`;
+  }
+
+  private cancelZone(): void {
+    if (!this.zoneDrag) return;
+    const { pointer } = this.zoneDrag;
+    this.zoneDrag = null;
+    this.previewPath = [];
+    const canvas = this.renderer.canvas;
+    if (pointer !== null && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
+    const spec = TOOLS.find(([id]) => id === this.tools.activeTool);
+    this.required('[data-tool-name]').textContent = spec?.[1] ?? this.tools.activeTool;
+    this.required('[data-tool-hint]').textContent = spec?.[5] ?? '';
+  }
+
+  private commitZone(end: CellCoord): void {
+    const drag = this.zoneDrag;
+    if (!drag) return;
+    this.cancelZone();
+    const { painted, skipped } = this.tools.applyZoneArea(this.core, drag.start, end);
+    this.selected = end;
+    this.flash(painted ? `Zoned ${painted} cells. Skipped ${skipped}.` :
+      'No changes. Check roads, water, occupancy, existing zoning or protected parcels.', painted ? 'ok' : 'error');
+    this.renderInspector();
+  }
+
   private bindCanvas(canvas: HTMLCanvasElement): void {
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     canvas.addEventListener('wheel', (event) => {
@@ -515,7 +552,14 @@ export class GameApp {
       const rect = canvas.getBoundingClientRect();
       this.renderer.zoomBy(event.deltaY < 0 ? 1.12 : 0.89, event.clientX - rect.left, event.clientY - rect.top);
     }, { passive: false });
+    const cancelZonePointer = (event: PointerEvent) => {
+      if (this.zoneDrag?.pointer === event.pointerId) this.cancelZone();
+    };
+    canvas.addEventListener('pointercancel', cancelZonePointer);
+    canvas.addEventListener('lostpointercapture', cancelZonePointer);
     canvas.addEventListener('pointerdown', (event) => {
+      if (this.zoneDrag?.pointer != null && this.zoneDrag.pointer !== event.pointerId) return;
+      this.cancelZone();
       if (event.button >= 0 && event.button <= 2) this.renderer.cancelFocus();
       if (event.button === 1 || event.button === 2) {
         this.panPointer = { x: event.clientX, y: event.clientY };
@@ -525,7 +569,11 @@ export class GameApp {
       if (event.button !== 0) return;
       const cell = this.renderer.canvasToCell(event.clientX, event.clientY, this.core);
       if (!cell) return;
-      if (this.tools.activeTool.startsWith('road-')) {
+      if (this.tools.activeTool.startsWith('zone-')) {
+        this.zoneDrag = { start: cell, end: cell, pointer: event.pointerId };
+        canvas.setPointerCapture(event.pointerId);
+        this.previewZone(cell);
+      } else if (this.tools.activeTool.startsWith('road-')) {
         this.dragRoadStart = cell;
         this.previewPath = [cell];
         canvas.setPointerCapture(event.pointerId);
@@ -534,6 +582,11 @@ export class GameApp {
       }
     });
     canvas.addEventListener('pointermove', (event) => {
+      if (this.zoneDrag?.pointer === event.pointerId) {
+        const cell = this.renderer.canvasToCell(event.clientX, event.clientY, this.core);
+        if (cell && (cell.x !== this.zoneDrag.end.x || cell.y !== this.zoneDrag.end.y)) this.previewZone(cell);
+        return;
+      }
       if (this.panPointer) {
         this.renderer.pan(event.clientX - this.panPointer.x, event.clientY - this.panPointer.y);
         this.panPointer = { x: event.clientX, y: event.clientY };
@@ -544,6 +597,12 @@ export class GameApp {
       if (cell) this.previewPath = manhattanPath(this.dragRoadStart, cell);
     });
     canvas.addEventListener('pointerup', (event) => {
+      if (this.zoneDrag?.pointer === event.pointerId) {
+        const cell = this.renderer.canvasToCell(event.clientX, event.clientY, this.core);
+        if (cell) this.commitZone(cell);
+        else this.cancelZone();
+        return;
+      }
       if (this.panPointer) {
         this.panPointer = null;
         if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
@@ -611,9 +670,35 @@ export class GameApp {
 
   private keydown(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
-    if (event.key === 'Escape') this.renderer.cancelFocus();
+    if (event.key === 'Escape') {
+      this.renderer.cancelFocus();
+      this.cancelZone();
+    }
     // Focused controls own Space and letter keys; do not hijack their native actions.
     if (event.target instanceof Element && event.target.closest('button, input, select, textarea, [contenteditable="true"], [role="textbox"]')) return;
+    if (this.tools.activeTool.startsWith('zone-') && this.zoneDrag?.pointer == null) {
+      if (event.key === 'Enter' && this.zoneDrag) {
+        event.preventDefault();
+        this.commitZone(this.zoneDrag.end);
+        return;
+      }
+      const arrow = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].indexOf(event.key);
+      if (event.shiftKey && arrow >= 0) {
+        event.preventDefault();
+        const rect = this.renderer.canvas.getBoundingClientRect();
+        const start = this.selected ?? this.renderer.canvasToCell(rect.left + rect.width / 2, rect.top + rect.height / 2, this.core);
+        if (!start) return;
+        const { x, y } = this.zoneDrag?.end ?? start;
+        const direction = (arrow + 4 - this.renderer.quarterTurns) % 4;
+        const next = { x: x + (direction === 0 ? 1 : direction === 2 ? -1 : 0),
+          y: y + (direction === 1 ? 1 : direction === 3 ? -1 : 0) };
+        if (this.core.terrain.inBounds(next.x, next.y)) {
+          this.zoneDrag ??= { start, end: start, pointer: null };
+          this.previewZone(next);
+        }
+        return;
+      }
+    }
     const key = event.key.toLowerCase();
     const shortcut: Record<string, ToolId> = { i: 'inspect', r: 'road-local', c: 'road-collector', a: 'road-arterial', '1': 'zone-residential', '2': 'zone-commercial', '3': 'zone-industrial', '4': 'service-fire', '5': 'service-police', '6': 'service-clinic', '7': 'service-school', '8': 'service-landfill', '9': 'service-recycling', '0': 'service-hospital', p: 'power', w: 'water', g: 'landfill', t: 'transit-stop', m: 'transit-metro-station', d: 'transit-bus-depot', y: 'transit-rail-yard', b: 'bulldoze', s: 'traffic-signal' };
     if (shortcut[key]) this.selectTool(shortcut[key]);
@@ -636,6 +721,7 @@ export class GameApp {
   }
 
   private selectTool(tool: ToolId): void {
+    this.cancelZone();
     this.tools.setTool(tool);
     this.root.querySelectorAll<HTMLElement>('[data-tool]').forEach((button) => {
       const active = button.dataset.tool === tool;
@@ -1072,6 +1158,7 @@ export class GameApp {
       if (!json) throw new Error('No save exists');
       const parsed: unknown = JSON.parse(await decodeBrowserCitySave(json));
       if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
+      this.cancelZone();
       this.core = hydrateCore(parsed);
       this.nextConnection = 0;
       this.selected = null;

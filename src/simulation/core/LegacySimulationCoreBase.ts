@@ -462,10 +462,13 @@ export class LegacySimulationCore {
     return result;
   }
 
+  /** Cell-level eligibility only. The transaction may still protect a parcel. */
+  canPaintZone(x: number, y: number): boolean {
+    return this.zoning.canPaint(x, y) && !this.isNonRoadOccupied(x, y);
+  }
+
   paintZone(cells: readonly CellCoord[], zone: ZoneType): { painted: number } {
-    const available = cells.filter(
-      (cell) => !this.isNonRoadOccupied(cell.x, cell.y),
-    );
+    const available = cells.filter((cell) => this.canPaintZone(cell.x, cell.y));
     const result = this.zoning.paint(available, zone);
     if (result.painted > 0) this.lots.rebuild(this.roads, this.zoning);
     return result;
