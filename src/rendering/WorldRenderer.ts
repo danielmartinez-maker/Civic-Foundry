@@ -1,21 +1,24 @@
-import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
-import { LEGACY_CELL_SIZE_METERS, type WorldPoint } from '../world/cadastre/Geometry.ts';
-import type { TrafficOverlayMode } from './TrafficOverlayLayer.ts';
-import type { ServiceOverlayMode } from './ServiceOverlayLayer.ts';
-import type { TransitOverlayMode } from './TransitOverlayLayer.ts';
-import type { EconomyOverlayMode } from './EconomyOverlayLayer.ts';
-import type { UrbanFabricOverlayMode } from './CadastralOverlayLayer.ts';
-import { VehicleRenderer } from './VehicleRenderer.ts';
-import { ServiceVehicleRenderer } from './ServiceVehicleRenderer.ts';
-import { TransitVehicleRenderer } from './TransitVehicleRenderer.ts';
-import { FreightVehicleRenderer } from './FreightVehicleRenderer.ts';
-import { AssetRegistry } from './assets/AssetRegistry.ts';
-import { PASS_A_ASSET_MANIFEST } from './assets/PassAAssetManifest.ts';
-import { IsometricCamera } from './isometric/IsometricCamera.ts';
-import { GroundRenderPass } from './passes/GroundRenderPass.ts';
-import { ObjectRenderPass } from './passes/ObjectRenderPass.ts';
-import { OverlayRenderPass } from './passes/OverlayRenderPass.ts';
-import { SelectionRenderPass } from './passes/SelectionRenderPass.ts';
+import type { SimulationCore } from "../simulation/core/SimulationCore.ts";
+import {
+  LEGACY_CELL_SIZE_METERS,
+  type WorldPoint,
+} from "../world/cadastre/Geometry.ts";
+import type { TrafficOverlayMode } from "./TrafficOverlayLayer.ts";
+import type { ServiceOverlayMode } from "./ServiceOverlayLayer.ts";
+import type { TransitOverlayMode } from "./TransitOverlayLayer.ts";
+import type { EconomyOverlayMode } from "./EconomyOverlayLayer.ts";
+import type { UrbanFabricOverlayMode } from "./CadastralOverlayLayer.ts";
+import { VehicleRenderer } from "./VehicleRenderer.ts";
+import { ServiceVehicleRenderer } from "./ServiceVehicleRenderer.ts";
+import { TransitVehicleRenderer } from "./TransitVehicleRenderer.ts";
+import { FreightVehicleRenderer } from "./FreightVehicleRenderer.ts";
+import { AssetRegistry } from "./assets/AssetRegistry.ts";
+import { PASS_A_ASSET_MANIFEST } from "./assets/PassAAssetManifest.ts";
+import { IsometricCamera } from "./isometric/IsometricCamera.ts";
+import { GroundRenderPass } from "./passes/GroundRenderPass.ts";
+import { ObjectRenderPass } from "./passes/ObjectRenderPass.ts";
+import { OverlayRenderPass } from "./passes/OverlayRenderPass.ts";
+import { SelectionRenderPass } from "./passes/SelectionRenderPass.ts";
 
 export type CanvasPoint = Readonly<{ x: number; y: number }>;
 export type CellSelection = Readonly<{ x: number; y: number }> | null;
@@ -37,26 +40,43 @@ export class WorldRenderer {
   private readonly freightVehicles = new FreightVehicleRenderer(this.assets);
   private dpr = 1;
   private lastWorldSize: RendererWorldSize | null = null;
-  private urbanFabricOverlayMode: UrbanFabricOverlayMode = 'none';
+  private urbanFabricOverlayMode: UrbanFabricOverlayMode = "none";
   private urbanFabricSelectedParcelId: string | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D is unavailable');
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas 2D is unavailable");
     this.ctx = ctx;
     void this.preloadAssets();
   }
 
-  get cellSize(): number { return this.camera.tileWidth; }
-  get tileWidth(): number { return this.camera.tileWidth; }
-  get tileHeight(): number { return this.camera.tileHeight; }
-  get zoom(): number { return this.camera.zoom; }
-  get quarterTurns(): number { return this.camera.quarterTurns; }
-  get currentUrbanFabricOverlayMode(): UrbanFabricOverlayMode { return this.urbanFabricOverlayMode; }
-  get currentUrbanFabricSelectedParcelId(): string | null { return this.urbanFabricSelectedParcelId; }
+  get cellSize(): number {
+    return this.camera.tileWidth;
+  }
+  get tileWidth(): number {
+    return this.camera.tileWidth;
+  }
+  get tileHeight(): number {
+    return this.camera.tileHeight;
+  }
+  get zoom(): number {
+    return this.camera.zoom;
+  }
+  get quarterTurns(): number {
+    return this.camera.quarterTurns;
+  }
+  get currentUrbanFabricOverlayMode(): UrbanFabricOverlayMode {
+    return this.urbanFabricOverlayMode;
+  }
+  get currentUrbanFabricSelectedParcelId(): string | null {
+    return this.urbanFabricSelectedParcelId;
+  }
 
-  setUrbanFabricOverlay(mode: UrbanFabricOverlayMode, selectedParcelId: string | null = null): void {
+  setUrbanFabricOverlay(
+    mode: UrbanFabricOverlayMode,
+    selectedParcelId: string | null = null,
+  ): void {
     this.urbanFabricOverlayMode = mode;
     this.urbanFabricSelectedParcelId = selectedParcelId;
   }
@@ -72,13 +92,20 @@ export class WorldRenderer {
     }
   }
 
-  pan(dx: number, dy: number): void { this.camera.pan(dx, dy); }
-  zoomBy(factor: number, anchorX: number, anchorY: number): void { this.camera.zoomBy(factor, anchorX, anchorY); }
+  pan(dx: number, dy: number): void {
+    this.camera.pan(dx, dy);
+  }
+  zoomBy(factor: number, anchorX: number, anchorY: number): void {
+    this.camera.zoomBy(factor, anchorX, anchorY);
+  }
   rotate(direction: -1 | 1): void {
     const size = this.lastWorldSize;
     const rect = this.canvas.getBoundingClientRect();
     if (size && rect.width > 0 && rect.height > 0) {
-      this.camera.rotateAroundCanvasPoint(direction, size, { x: rect.width / 2, y: rect.height / 2 });
+      this.camera.rotateAroundCanvasPoint(direction, size, {
+        x: rect.width / 2,
+        y: rect.height / 2,
+      });
       return;
     }
     this.camera.rotate(direction);
@@ -96,26 +123,42 @@ export class WorldRenderer {
     );
   }
 
-  canvasToCell(clientX: number, clientY: number, core: SimulationCore): { x: number; y: number } | null {
+  canvasToCell(
+    clientX: number,
+    clientY: number,
+    core: SimulationCore,
+  ): { x: number; y: number } | null {
     const rect = this.canvas.getBoundingClientRect();
-    return this.camera.canvasToCell(clientX - rect.left, clientY - rect.top, this.worldSize(core));
+    return this.camera.canvasToCell(
+      clientX - rect.left,
+      clientY - rect.top,
+      this.worldSize(core),
+    );
   }
 
-  tilePolygon(x: number, y: number, core: SimulationCore): readonly CanvasPoint[] {
+  tilePolygon(
+    x: number,
+    y: number,
+    core: SimulationCore,
+  ): readonly CanvasPoint[] {
     return this.camera.tilePolygon(x, y, this.worldSize(core));
   }
 
-  async preloadAssets(): Promise<void> { await this.assets.preload(); }
-  assetDiagnostics(): readonly string[] { return this.assets.diagnostics(); }
+  async preloadAssets(): Promise<void> {
+    await this.assets.preload();
+  }
+  assetDiagnostics(): readonly string[] {
+    return this.assets.diagnostics();
+  }
 
   draw(
     core: SimulationCore,
     overlayMode: TrafficOverlayMode,
     selected: CellSelection,
     previewPath: readonly { x: number; y: number }[] = [],
-    serviceOverlayMode: ServiceOverlayMode = 'none',
-    transitOverlayMode: TransitOverlayMode = 'none',
-    economyOverlayMode: EconomyOverlayMode = 'none',
+    serviceOverlayMode: ServiceOverlayMode = "none",
+    transitOverlayMode: TransitOverlayMode = "none",
+    economyOverlayMode: EconomyOverlayMode = "none",
     urbanFabricOverlayMode?: UrbanFabricOverlayMode,
     selectedParcelId?: string | null,
   ): void {
@@ -123,7 +166,7 @@ export class WorldRenderer {
     const rect = this.canvas.getBoundingClientRect();
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.ctx.clearRect(0, 0, rect.width, rect.height);
-    this.ctx.fillStyle = '#11171b';
+    this.ctx.fillStyle = "#11171b";
     this.ctx.fillRect(0, 0, rect.width, rect.height);
 
     const viewport = { width: rect.width, height: rect.height };
@@ -131,11 +174,45 @@ export class WorldRenderer {
     this.ground.draw(this.ctx, core, this.camera, viewport);
     this.objects.draw(this.ctx, core, this.camera, viewport);
 
-    this.vehicles.draw(this.ctx, core.transportationGraph, core.traffic, this.camera, worldSize);
-    const travelTicks = new Map(core.traffic.edgeMetrics.map((metric) => [metric.edgeId, metric.travelTimeTicks]));
-    this.serviceVehicles.draw(this.ctx, core.transportationGraph, core.serviceVehicles, travelTicks, this.camera, worldSize);
-    this.transitVehicles.draw(this.ctx, core.transit, core.transportationGraph, core.mobility.vehicles, travelTicks, this.camera, worldSize);
-    this.freightVehicles.draw(this.ctx, core.transportationGraph, core.economyDomain.freightVehicles, travelTicks, this.camera, worldSize);
+    this.vehicles.draw(
+      this.ctx,
+      core.transportationGraph,
+      core.traffic,
+      this.camera,
+      worldSize,
+    );
+    const travelTicks = new Map(
+      core.traffic.edgeMetrics.map((metric) => [
+        metric.edgeId,
+        metric.travelTimeTicks,
+      ]),
+    );
+    this.serviceVehicles.draw(
+      this.ctx,
+      core.transportationGraph,
+      core.serviceVehicles,
+      travelTicks,
+      this.camera,
+      worldSize,
+      core.clock.speed > 0,
+    );
+    this.transitVehicles.draw(
+      this.ctx,
+      core.transit,
+      core.transportationGraph,
+      core.mobility.vehicles,
+      travelTicks,
+      this.camera,
+      worldSize,
+    );
+    this.freightVehicles.draw(
+      this.ctx,
+      core.transportationGraph,
+      core.economyDomain.freightVehicles,
+      travelTicks,
+      this.camera,
+      worldSize,
+    );
 
     this.overlays.draw(
       this.ctx,
@@ -146,7 +223,9 @@ export class WorldRenderer {
       transitOverlayMode,
       economyOverlayMode,
       urbanFabricOverlayMode ?? this.urbanFabricOverlayMode,
-      selectedParcelId === undefined ? this.urbanFabricSelectedParcelId : selectedParcelId,
+      selectedParcelId === undefined
+        ? this.urbanFabricSelectedParcelId
+        : selectedParcelId,
     );
     this.selection.draw(this.ctx, core, this.camera, selected, previewPath);
   }

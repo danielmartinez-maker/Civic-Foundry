@@ -9,7 +9,17 @@ import { collectHudMetrics } from "../src/ui/Hud.ts";
 import { inspectCell } from "../src/ui/Inspector.ts";
 import { ToolController } from "../src/ui/ToolController.ts";
 import { mapServiceOverlay } from "../src/rendering/ServiceOverlayLayer.ts";
-import { locateServiceVehicle } from "../src/rendering/ServiceVehicleRenderer.ts";
+import {
+  locateServiceVehicle,
+  serviceLightCommands,
+  serviceLightKind,
+  serviceLightSample,
+  serviceLightTimeFrame,
+} from "../src/rendering/ServiceVehicleRenderer.ts";
+
+import { vehicleCommands } from "../src/rendering/VehicleRenderer.ts";
+import { AssetRegistry } from "../src/rendering/assets/AssetRegistry.ts";
+import { PASS_A_ASSET_MANIFEST } from "../src/rendering/assets/PassAAssetManifest.ts";
 
 function flatTerrain(width = 24, height = 16): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
@@ -338,4 +348,83 @@ test("CIV-02 inspector shows real renewal quotes and reasons without mutating ci
   );
   assert.deepEqual(core.civicInstitutions.snapshot(), snapshot);
   assert.equal(core.treasury.balance, 5_000);
+});
+
+test("municipal lamps follow dispatch and never report a returning responder as outbound", () => {
+  assert.equal(serviceLightKind("ambulance", "outbound"), "red-white");
+  assert.equal(serviceLightKind("patrol_car", "servicing"), "red-blue");
+  assert.equal(serviceLightKind("fire_engine", "outbound"), undefined);
+  assert.equal(serviceLightKind("garbage_truck", "outbound"), undefined);
+  assert.equal(serviceLightKind("garbage_truck", "servicing"), "amber");
+  assert.equal(serviceLightKind("ambulance", "returning"), undefined);
+  assert.equal(serviceLightKind("patrol_car", "recovering"), undefined);
+});
+
+test("municipal lamp playback retimes the original 24 fps cycle to 60 Hz without accelerating it", () => {
+  assert.equal(serviceLightTimeFrame(0), 0);
+  assert.equal(serviceLightTimeFrame(1000 / 60 + 0.001), 1);
+  assert.equal(serviceLightTimeFrame(1000 / 6 + 0.001), 10);
+  assert.equal(serviceLightTimeFrame((1000 * 2) / 3 + 0.001), 0);
+  assert.equal(serviceLightTimeFrame(NaN), 0);
+  assert.deepEqual(
+    serviceLightSample("red-blue", 0),
+    serviceLightSample("red-blue", 40),
+  );
+  assert.notDeepEqual(
+    serviceLightSample("red-blue", 0),
+    serviceLightSample("red-blue", 10),
+  );
+  assert.notDeepEqual(
+    serviceLightSample("red-blue", 0),
+    serviceLightSample("red-blue", 1),
+    "render cadence is 60 Hz",
+  );
+  assert.deepEqual(
+    serviceLightSample("amber", -1),
+    serviceLightSample("amber", -1),
+    "reduced-motion marker is stable",
+  );
+  assert.ok(
+    serviceLightSample("red-white", 15).every(
+      (q) => q.alpha >= 0.15 && q.alpha <= 0.85,
+    ),
+  );
+});
+
+test("authoritative service state publishes animation cues for both renderer paths", () => {
+  const core = seededCore();
+  core.transportationGraph.rebuildIfNeeded(core.roads);
+  const edge = core.transportationGraph.edges.find((v) => v.from !== v.to)!;
+  const fireVehicle = core.serviceVehicles
+    .listVehicles()
+    .find((v) => v.vehicleType === "fire_engine")!;
+  const path = {
+    ...fireVehicle,
+    edgeIds: [edge.id],
+    returnEdgeIds: [edge.id],
+    currentEdgeIndex: 0,
+    edgeProgressTicks: 0,
+    currentNodeId: edge.from,
+    destinationNodeId: edge.to,
+    homeNodeId: edge.from,
+    currentJobId: "service-job:1",
+  };
+  const assets = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+  for (const state of ["outbound", "servicing", "returning"] as const) {
+    core.serviceVehicles.restore([
+      { ...path, vehicleType: "ambulance", state },
+    ]);
+    const before = core.serviceVehicles.listVehicles();
+    const sprites = vehicleCommands(core, assets, 0).filter((sprite) =>
+      sprite.key.startsWith("service:"),
+    );
+    assert.equal(sprites.length, 1);
+    assert.equal(
+      serviceLightCommands(core.serviceVehicles.listVehicles()).get(
+        sprites[0]?.key ?? "",
+      ),
+      state === "returning" ? undefined : "red-white",
+    );
+    assert.deepEqual(core.serviceVehicles.listVehicles(), before);
+  }
 });
