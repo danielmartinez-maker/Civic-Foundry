@@ -33,7 +33,7 @@ ATLAS_LAYOUT = {
     'civic': (16, 128, 192, 9),
     'utilities': (8, 128, 192, 7),
     'vegetation': (10, 96, 160, 16),
-    'vehicles': (48, 80, 64, 48),
+    'vehicles': (48, 80, 64, 72),
 }
 DIMS = {
     name: (columns * width, math.ceil(frames * STYLE_COUNT / columns) * height)
@@ -2862,6 +2862,45 @@ def draw_blender_fleet_frame(c: Canvas, family: str, orientation: int, style: in
     c.sheet.body.append('</g>')
 
 
+def _street_actors(sh: Sheet) -> None:
+    poses = json.loads(Path(__file__).with_name('blender_street_life.json').read_text(encoding='utf8'))
+    colors = {'coat': '#dc4828', 'sleeve': '#ff8239', 'skin': '#e6a271', 'helmet': '#ffdc50',
+              'hair': '#462936', 'trouser': '#26395a', 'shoe': '#171c30', 'wheel': '#191e2b', 'frame': '#169997'}
+    palettes = (
+        ('#dc4828', '#ff8239', '#277dbf', '#49c2e3', '#e6a271', '#462936', '#ffdc50'),
+        ('#166853', '#30a789', '#c74433', '#ff7649', '#995634', '#261c28', '#fff1d9'),
+        ('#673f9d', '#ac7bd4', '#da9721', '#ffca34', '#f0bd91', '#9b582c', '#37506a'),
+    )
+    for m, mode in enumerate(('walk', 'cycle') * len(palettes)):
+        walk, cuff, ride, jersey, colors['skin'], colors['hair'], colors['helmet'] = palettes[m // 2]
+        colors['coat'], colors['sleeve'] = (walk, cuff) if mode == 'walk' else (ride, jersey)
+        if len(poses[mode]) != 10:
+            raise ValueError('Incomplete street motion')
+        for frame, shapes in enumerate(poses[mode]):
+            for heading in range(4):
+                x, y = slot_origin(sh.name, 480 + m * 40 + frame * 4 + heading)
+                sh.body.append(sh.slot(x, y, 80, 64))
+                sh.body.append(f'<g data-mode="{mode}" transform="translate({x+40},{y+43})"><g>')
+                sh.body.append('<ellipse cx="1" cy="0" rx="5" ry="2" fill="#263043" opacity=".36"/>')
+                # Orthographic 2:1 camera. Sort limbs back to front before projection.
+                u, v = ((1, 1), (-1, 1), (-1, -1), (1, -1))[heading]
+                def project(a, b, z):
+                    return (8 * (u*a - v*b), 4 * (v*a + u*b) - 10*z)
+
+                for kind, width, a, b, z, dx, dy, dz in sorted(shapes, key=lambda s: v*s[2] + u*s[3] + s[4]*.6):
+                    if not 0 < width <= 1 or not all(abs(t) <= 2 for t in (a, b, z, dx, dy, dz)):
+                        raise ValueError('Invalid street pose')
+                    color = colors[kind]
+                    if kind == 'wheel':
+                        pts = [project(a + .34*math.cos(t*math.tau/20), b, z + .34*math.sin(t*math.tau/20)) for t in range(20)]
+                        sh.body.append(f'<polygon points="{_pts(pts)}" fill="none" stroke="{color}" stroke-width="1.2"/>')
+                    else:
+                        p = project(a-dx, b-dy, z-dz)
+                        q = project(a+dx, b+dy, z+dz)
+                        sh.body.append(f'<path d="M{_pts([p])}L{_pts([q])}" stroke="{color}" stroke-width="{_f(width*11)}" stroke-linecap="round"/>')
+                sh.body.append('</g></g></g>')
+
+
 def vehicles() -> str:
     sh = Sheet('vehicles')
     transport_slots, _ = _blender_transport_frames()
@@ -2880,6 +2919,7 @@ def vehicles() -> str:
                 else:
                     draw_vehicle(c, 0.0, 0.0, orientation, family, color, style=style)
                 sh.body.append('</g>')
+    _street_actors(sh)
     return sh.svg()
 
 

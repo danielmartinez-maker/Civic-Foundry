@@ -1,0 +1,22 @@
+# Street life in Civic Foundry
+
+ART-04 / 19793 adds pedestrians and cyclists to occupied local and collector streets. They are ambient figures. Mobility decisions record aggregate mode choices without individual tracks. The renderer reads roads and occupied buildings and never creates people, journeys, fares or traffic. Save V29 is unchanged.
+
+## Where actors appear
+
+Straight runs end at road gaps, intersections, bends and road class changes. Each stretch of two to six cells with occupied frontage gets a walker on each developed sidewalk. Stretches of three or more cells also get a cyclist on the roadway near the curb. The figures fade at the ends of the stretch. They do not cross intersections. Direction, clothing and starting phase come from a stable hash of the block. The camera changes the sprite heading while world positions stay fixed.
+
+The WebGL renderer samples positions at 30 Hz, interleaves figures with static object rows, culls routes against the viewport, and reuses up to 96 sprites. Below 0.7 zoom the layer is hidden. Pausing or requesting reduced motion holds the current pose. The figures carry no simulation state.
+
+## Rebuild the art
+
+The two original Blender rigs, geometry, colors and animation are Civic Foundry work under the same terms as the project art. No external models, textures or add-ons are used. Run these commands at the repository root with Blender 5.3. Omit the final separator and path from the Blender command to export just the poses.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python tools/blender_street_life.py -- ../Street-Life.blend
+npx prettier --write tools/blender_street_life.json
+npm run assets:check
+npm run build
+```
+
+In Blender press Space to inspect both cycles in place. The exporter samples ten poses per rig in metres. The atlas baker projects those poses into four headings with three outfits per mode. The resulting 240 frames follow the original 480 fleet frames. Each uses the existing 80 by 64 slot and (40, 43) ground anchor. The vehicle atlas grows from 3840 by 640 to 3840 by 960, adding 4.69 MiB of uncompressed RGBA8 before mipmaps. The other seven atlases keep their dimensions.

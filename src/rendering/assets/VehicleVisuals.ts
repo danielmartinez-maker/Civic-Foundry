@@ -1,5 +1,7 @@
 import type { AssetOrientation } from "./AssetTypes.ts";
 import type { QuarterTurn } from "../isometric/IsometricProjection.ts";
+import type { RoadCell } from "../../world/roads/RoadSystem.ts";
+import type { Building } from "../../simulation/buildings/BuildingSystem.ts";
 import { artVariantKey, PASS_A_STYLE_COUNT } from "./PassAAssetManifest.ts";
 import { stableHash32, visualHash32 } from "./VariantSelector.ts";
 
@@ -130,4 +132,114 @@ export function traveledVehicleProgress(
   const from = samples[i] ?? 0;
   const to = samples[i + 1] ?? 10000;
   return (from + (to - from) * (sample - i)) / 10000;
+}
+
+export type StreetRoute = Readonly<{
+  mode: "walk" | "cycle";
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  distance: number;
+  seed: number;
+}>;
+
+// Mobility decisions have no individual tracks. These are decorative trips on
+// uninterrupted frontages, never passengers or inputs to traffic accounting.
+export function streetRoutes(
+  roads: readonly RoadCell[],
+  buildings: readonly Pick<Building, "x" | "y" | "status">[],
+): StreetRoute[] {
+  const grid = new Map(roads.map((r) => [`${r.x},${r.y}`, r]));
+  const occupied = new Set(
+    buildings
+      .filter((b) => b.status === "occupied")
+      .map((b) => `${b.x},${b.y}`),
+  );
+  const result: StreetRoute[] = [];
+  if (!occupied.size) return result;
+  const ordered = [...roads].sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const [dx, dy] of [
+    [1, 0],
+    [0, 1],
+  ] as const) {
+    const straight = (x: number, y: number) => {
+      if (grid.has(`${x - dy},${y + dx}`) || grid.has(`${x + dy},${y - dx}`))
+        return undefined;
+      return grid.get(`${x},${y}`)?.type;
+    };
+    for (const { x, y, type } of ordered) {
+      if (
+        type === "arterial" ||
+        straight(x, y) !== type ||
+        straight(x - dx, y - dy) === type
+      )
+        continue;
+      let count = 1;
+      while (straight(x + dx * count, y + dy * count) === type) count++;
+      // Split long avenues into short blocks, avoiding one-cell tails.
+      for (let start = 0; start < count - 1;) {
+        const length = count - start === 7 ? 5 : Math.min(6, count - start);
+        const a = x + dx * start,
+          b = y + dy * start;
+        start += length;
+        const seed = visualHash32(`frontage|${a},${b}|${dx}`);
+        const sides = [1, -1].filter((side) => {
+          for (let i = 0; i < length; i++)
+            if (
+              occupied.has(
+                `${a + i * dx - side * dy},${b + i * dy + side * dx}`,
+              )
+            )
+              return true;
+          return false;
+        });
+        if (!sides.length) continue;
+        const add = (
+          mode: StreetRoute["mode"],
+          side: number,
+          direction: number,
+          offset: number,
+        ) => {
+          const from = direction === 1 ? 0 : length - 1;
+          result.push({
+            mode,
+            x: a + dx * from - dy * side * offset,
+            y: b + dy * from + dx * side * offset,
+            dx: dx * direction,
+            dy: dy * direction,
+            distance: length - 1,
+            seed: visualHash32(`${seed}|${mode}|${side}`),
+          });
+        };
+        for (const side of sides)
+          add("walk", side, seed % 2 ? side : -side, 0.415);
+        if (length >= 3) {
+          const direction = seed & 2 ? 1 : -1;
+          add("cycle", direction, direction, type === "local" ? 0.21 : 0.27);
+        }
+      }
+    }
+  }
+  return result;
+}
+
+export function streetPose(
+  route: StreetRoute,
+  elapsedMs: number,
+  turn: QuarterTurn,
+) {
+  const { x, y, dx, dy, seed, distance, mode } = route;
+  const walking = mode === "walk";
+  const duration = distance * (walking ? 5200 : 1450);
+  const time = (elapsedMs + (seed % duration)) % duration;
+  const progress = time / duration;
+  const frame = Math.floor(time / (walking ? 92 : 70)) % 10;
+  const heading = vehicleOrientationFromWorldDelta(dx, dy, turn);
+  return {
+    x: x + dx * distance * progress,
+    y: y + dy * distance * progress,
+    alpha: Math.min(1, time / 350, (duration - time) / 350),
+    assetId: `street_${mode}_${seed % 3}_${frame}_o${heading}`,
+  };
 }

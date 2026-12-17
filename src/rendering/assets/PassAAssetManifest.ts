@@ -165,9 +165,19 @@ const vehicleEntries: AssetManifestEntry[] = variants(PASS_A_VEHICLE_FAMILIES).f
   }),
 );
 
+// Keep the original fleet slots stable. Each pose has four camera headings.
+const streetEntries: AssetManifestEntry[] = [0, 1, 2].flatMap(outfit => (['walk', 'cycle'] as const).flatMap((mode, index) =>
+  Array.from({ length: 10 }, (_, pose) => ([0, 1, 2, 3] as const).map(orientation => {
+    const variantKey = `street_${mode}_${outfit}_${pose}`;
+    const slot = vehicleEntries.length + outfit * 80 + index * 40 + pose * 4 + orientation;
+    return { assetId: `${variantKey}_o${orientation}`, variantKey, ...frame('vehicles', slot),
+      category: 'street-actor', subcategory: mode, orientation };
+  })).flat(),
+));
+
 const atlasEntries = {
   terrain: terrainEntries, roads: roadEntries, buildings: buildingEntries, construction: constructionEntries,
-  civic: civicEntries, utilities: utilityEntries, vegetation: [...vegetationEntries, ...streetFurnitureEntries, ...recreationEntries], vehicles: vehicleEntries,
+  civic: civicEntries, utilities: utilityEntries, vegetation: [...vegetationEntries, ...streetFurnitureEntries, ...recreationEntries], vehicles: [...vehicleEntries, ...streetEntries],
 };
 
 export const PASS_A_ASSET_MANIFEST: AssetManifest = Object.freeze({

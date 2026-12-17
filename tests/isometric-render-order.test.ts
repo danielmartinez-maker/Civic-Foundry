@@ -371,3 +371,88 @@ test("pocket recreation is stable, does not mutate saves, and makes room for zon
   assert.ok(core.buildRoad([{ x: road.x, y: road.y }], "local").ok);
   assert.ok(!scenery(0).some((c) => c.key === road.key));
 });
+
+test("street life follows occupied frontages, respects gaps and never mutates the city", async () => {
+  const visuals = await import("../src/rendering/assets/VehicleVisuals.ts");
+  const core = sceneCore();
+  const before = JSON.stringify(serializeCore(core));
+  const roads = core.roads.list();
+  const buildings = core.buildings.list();
+  const routes = visuals.streetRoutes(roads, buildings);
+  assert.deepEqual(
+    routes.map((r) => r.mode),
+    ["walk", "cycle"],
+  );
+  assert.deepEqual(
+    routes,
+    visuals.streetRoutes([...roads].reverse(), [...buildings].reverse()),
+  );
+  assert.deepEqual(
+    visuals.streetRoutes(
+      roads,
+      buildings.filter((b) => b.status === "construction"),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    visuals.streetRoutes(
+      roads.filter((r) => r.x !== 2),
+      buildings,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    visuals.streetRoutes(
+      roads.map((r) => ({ ...r, type: "arterial" as const })),
+      buildings,
+    ),
+    [],
+  );
+  for (const route of routes) {
+    const start = visuals.streetPose(route, 0, 0);
+    assert.ok(Math.abs(start.y - 4) < 0.5);
+    for (const turn of [0, 1, 2, 3] as const) {
+      const pose = visuals.streetPose(route, 0, turn);
+      assert.equal(start.x, pose.x);
+      assert.ok(manifestIds.has(pose.assetId));
+      assert.notEqual(
+        visuals.streetPose(route, 150, turn).assetId,
+        pose.assetId,
+      );
+      assert.notEqual(visuals.streetPose(route, 150, turn).x, pose.x);
+      for (let t = 0; t < 20000; t += 137) {
+        const sample = visuals.streetPose(route, t, turn);
+        assert.ok(sample.x >= 1 && sample.x <= 4 && sample.y === start.y);
+        assert.ok(sample.alpha >= 0 && sample.alpha <= 1);
+      }
+    }
+  }
+  assert.equal(JSON.stringify(serializeCore(core)), before);
+});
+
+test("vertical frontages keep distinct outfits and stop before intersections", async () => {
+  const { streetRoutes, streetPose } =
+    await import("../src/rendering/assets/VehicleVisuals.ts");
+  const roads = Array.from({ length: 12 }, (_, y) => ({
+    x: 4,
+    y,
+    type: "collector" as const,
+  }));
+  roads.push({ x: 5, y: 5, type: "collector" });
+  const buildings = roads.map(({ y }) => ({
+    x: 3,
+    y,
+    status: "occupied" as const,
+  }));
+  const routes = streetRoutes(roads, buildings);
+  assert.equal(routes.length, 4);
+  for (const r of routes) {
+    assert.ok(r.dx === 0 && Math.abs(r.dy) === 1);
+    const end = r.y + r.dy * r.distance;
+    assert.ok(Math.max(r.y, end) < 5 || Math.min(r.y, end) > 5);
+    const outfits = [0, 1, 2].map(
+      (seed) => streetPose({ ...r, seed }, 0, 0).assetId,
+    );
+    assert.equal(new Set(outfits).size, 3);
+  }
+});
