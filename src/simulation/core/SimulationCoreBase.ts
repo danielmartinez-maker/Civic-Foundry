@@ -1291,6 +1291,8 @@ export class SimulationCore extends LegacySimulationCore {
     if (!definition)
       return { ok: false, cost: 0, reason: "unknown depot type" };
     const cost = definition.constructionCost;
+    if (!this.transitFleet.hasDepotIdSpace())
+      return { ok: false, cost, reason: "transit depot ID space exhausted" };
     if (!this.terrain.isBuildable(x, y))
       return { ok: false, cost, reason: "unbuildable terrain" };
     if (this.roads.has(x, y))

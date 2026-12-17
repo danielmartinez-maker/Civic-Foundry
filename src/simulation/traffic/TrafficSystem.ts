@@ -113,6 +113,8 @@ export class TrafficSystem {
       });
       return null;
     }
+    if (this.nextVehicleId >= Number.MAX_SAFE_INTEGER)
+      throw new Error("traffic vehicle ID space exhausted");
     const id = `vehicle:${this.nextVehicleId++}`;
     this.vehicles.set(id, {
       id,
@@ -281,6 +283,21 @@ export class TrafficSystem {
   }
 
   restoreState(state: TrafficStateSnapshot): void {
+    if (!Number.isSafeInteger(state.nextVehicleId) || state.nextVehicleId < 1)
+      throw new Error("invalid traffic vehicle ID counter");
+    const seenIds = new Set<string>();
+    for (const vehicle of state.vehicles) {
+      if (seenIds.has(vehicle.id))
+        throw new Error("duplicate traffic vehicle ID");
+      seenIds.add(vehicle.id);
+      const match = /^vehicle:([1-9]\d*)$/.exec(vehicle.id);
+      if (
+        match &&
+        (!Number.isSafeInteger(Number(match[1])) ||
+          Number(match[1]) >= state.nextVehicleId)
+      )
+        throw new Error("invalid traffic vehicle ID counter");
+    }
     this.vehicles.clear();
     for (const vehicle of state.vehicles) {
       const restored: MutableTrafficVehicle = {
@@ -304,7 +321,7 @@ export class TrafficSystem {
     }
     this.outcomes.length = 0;
     this.outcomes.push(...state.outcomes.map((outcome) => ({ ...outcome })));
-    this.nextVehicleId = Math.max(1, Math.floor(state.nextVehicleId));
+    this.nextVehicleId = state.nextVehicleId;
     this.completedTrips = Math.max(0, Math.floor(state.completedTrips));
     this.failedTrips = Math.max(0, Math.floor(state.failedTrips));
     this.congestionEpoch = Math.max(0, Math.floor(state.congestionEpoch));

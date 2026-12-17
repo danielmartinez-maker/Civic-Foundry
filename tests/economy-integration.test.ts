@@ -8124,6 +8124,7 @@ test("ECO-03 economic exit returns in-flight stock to a surviving local supplier
   const state = scheduler.snapshotState();
   scheduler.restoreState({
     ...state,
+    nextShipmentId: 2,
     financials: [
       {
         firmId: buyer.id,
