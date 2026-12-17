@@ -4,7 +4,14 @@ import { IncidentSystem, nearestOccupiedBuildingAt } from '../src/simulation/ser
 import { ServiceDispatchSystem, type ServiceJob } from '../src/simulation/services/ServiceDispatchSystem.ts';
 import { ServiceVehicleSystem } from '../src/simulation/services/ServiceVehicleSystem.ts';
 import { ServiceFacilitySystem } from '../src/simulation/services/ServiceFacilitySystem.ts';
-import type { ServiceDemandSnapshot } from '../src/simulation/services/ServiceDemandSystem.ts';
+import {
+  assessFireRisk,
+  assessFireRisks,
+  fireRiskBand,
+  fireRiskChanceMultiplier,
+  rankFireInspectionPriorities,
+  type ServiceDemandSnapshot,
+} from '../src/simulation/services/ServiceDemandSystem.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
@@ -134,4 +141,143 @@ test('one-ambulance clinic leaves excess medical incidents waiting', () => {
   dispatch.assignWaiting(targets, facilities, vehicles, graph, new PathfindingSystem(), (edge) => edge.freeFlowTicks, 1);
   const statuses = dispatch.listJobs().filter((entry) => entry.department === 'healthcare').map((entry) => entry.status).sort();
   assert.deepEqual(statuses, ['responding', 'waiting']);
+});
+
+test('CIV-03 fire risk ranks an old high-occupancy industrial plant above a new home', () => {
+  const plant: Building = { ...building('plant', 1, 1, 'industrial'), definitionId: 'industrial_plant', completionTick: 0 };
+  const home: Building = { ...building('home', 2, 1), definitionId: 'residential_cottage', completionTick: 40 * 600 };
+  const plantRisk = assessFireRisk(plant, { tick: 40 * 600, occupancy: 0.9, unresolvedFire: 0.5, fireAccess: 0.2 });
+  const homeRisk = assessFireRisk(home, { tick: 40 * 600, occupancy: 0.5, unresolvedFire: 0, fireAccess: 1 });
+  assert.ok(plantRisk.score > homeRisk.score);
+  assert.equal(plantRisk.band, 'high');
+  assert.equal(homeRisk.band, 'low');
+  assert.equal(plantRisk.ageYears, 40);
+  assert.equal(homeRisk.ageYears, 0);
+  // Factors are named, bounded, and sorted by contribution.
+  const contributions = plantRisk.factors.map((factor) => factor.contribution);
+  assert.deepEqual(contributions, [...contributions].sort((a, b) => b - a));
+  assert.ok(Math.abs(contributions.reduce((sum, value) => sum + value, 0) - plantRisk.score) < 1e-9);
+  assert.equal(plantRisk.factors.length, 5);
+});
+
+test('CIV-03 fire risk bands and score stay bounded at the documented thresholds', () => {
+  assert.equal(fireRiskBand(0), 'low');
+  assert.equal(fireRiskBand(0.299), 'low');
+  assert.equal(fireRiskBand(0.3), 'moderate');
+  assert.equal(fireRiskBand(0.549), 'moderate');
+  assert.equal(fireRiskBand(0.55), 'high');
+  assert.equal(fireRiskBand(1), 'high');
+  const extreme: Building = { ...building('x', 0, 0, 'industrial'), definitionId: 'industrial_plant', completionTick: 0 };
+  const maxed = assessFireRisk(extreme, { tick: 1_000_000, occupancy: 5, unresolvedFire: 99, fireAccess: -2 });
+  assert.ok(maxed.score <= 1 && maxed.score >= 0);
+  const degenerate = assessFireRisk(extreme, { tick: Number.NaN, occupancy: Number.NaN, unresolvedFire: Number.NaN, fireAccess: Number.NaN });
+  assert.ok(Number.isFinite(degenerate.score) && degenerate.score >= 0 && degenerate.score <= 1);
+  assert.equal(degenerate.ageYears, 0);
+});
+
+test('CIV-03 fire risk rises monotonically with building age and saturates', () => {
+  const home: Building = { ...building('home', 0, 0), definitionId: 'residential_rowhouse', completionTick: 0 };
+  const scores = [0, 600, 6_000, 24_000, 60_000].map(
+    (tick) => assessFireRisk(home, { tick, occupancy: 0.5, unresolvedFire: 0, fireAccess: 1 }).score,
+  );
+  for (let i = 1; i < scores.length; i++) assert.ok(scores[i]! >= scores[i - 1]!);
+  assert.ok(scores[1]! > scores[0]!);
+  // Age contribution saturates at 40 years (24,000 ticks at 600 ticks/year).
+  assert.equal(scores[4], scores[3]);
+  assert.equal(assessFireRisk(home, { tick: 6_000, occupancy: 0, unresolvedFire: 0, fireAccess: 1 }).ageYears, 10);
+  // A completion tick in the future never yields negative age.
+  assert.equal(assessFireRisk({ ...home, completionTick: 5_000 }, { tick: 100, occupancy: 0, unresolvedFire: 0, fireAccess: 1 }).ageYears, 0);
+});
+
+test('CIV-03 inspection ranking is deterministic with code-unit id tie-breaks', () => {
+  const mk = (id: string): Building => ({ ...building(id, 0, 0), definitionId: 'residential_cottage', completionTick: 0 });
+  const risky: Building = { ...building('z-risky', 0, 0, 'industrial'), definitionId: 'industrial_plant', completionTick: 0 };
+  const vacant: Building = { ...mk('a-vacant'), status: 'construction' };
+  const input = { tick: 24_000, population: 0, unresolvedByBuilding: {}, accessByBuilding: {} };
+  const forward = rankFireInspectionPriorities(assessFireRisks([mk('b'), vacant, risky, mk('B'), mk('a')], input).values());
+  const shuffled = rankFireInspectionPriorities(assessFireRisks([mk('a'), risky, mk('B'), vacant, mk('b')], input).values());
+  assert.deepEqual(forward.map((entry) => entry.buildingId), shuffled.map((entry) => entry.buildingId));
+  // Highest risk first; equal scores fall back to code-unit id order ('B' < 'a' < 'b').
+  assert.deepEqual(forward.map((entry) => entry.buildingId), ['z-risky', 'B', 'a', 'b']);
+  assert.ok(!forward.some((entry) => entry.buildingId === 'a-vacant'));
+});
+
+test('CIV-03 citywide assessment derives residential occupancy and skips unoccupied buildings', () => {
+  const home: Building = { ...building('home', 0, 0), definitionId: 'residential_cottage', completionTick: 0 };
+  const plant: Building = { ...building('plant', 1, 0, 'industrial'), definitionId: 'industrial_plant', completionTick: 0 };
+  const vacant: Building = { ...building('vacant', 2, 0), status: 'construction' };
+  const empty = assessFireRisks([home, plant, vacant], { tick: 0, population: 0, unresolvedByBuilding: {}, accessByBuilding: {} });
+  const full = assessFireRisks([home, plant, vacant], {
+    tick: 0,
+    population: 10_000,
+    unresolvedByBuilding: { plant: { fire: 0.8 } },
+    accessByBuilding: { home: { fire: 1 }, plant: { fire: 0 } },
+  });
+  assert.equal(empty.has('vacant'), false);
+  assert.ok(full.get('home')!.score > empty.get('home')!.score);
+  assert.ok(full.get('plant')!.score > empty.get('plant')!.score);
+  const occupancy = full.get('home')!.factors.find((factor) => factor.name === 'occupancy');
+  assert.ok(occupancy && occupancy.contribution > 0);
+});
+
+test('CIV-03 fire chance multiplier is clamped to 0.5x-2x and neutral at score 1/3', () => {
+  assert.equal(fireRiskChanceMultiplier(0), 0.5);
+  assert.ok(Math.abs(fireRiskChanceMultiplier(1 / 3) - 1) < 1e-9);
+  assert.equal(fireRiskChanceMultiplier(1), 2);
+  assert.equal(fireRiskChanceMultiplier(-5), 0.5);
+  assert.equal(fireRiskChanceMultiplier(5), 2);
+  assert.ok(Number.isFinite(fireRiskChanceMultiplier(Number.NaN)));
+});
+
+test('CIV-03 risk-adjusted generation is seeded-repeatable and moves fire outcomes only', () => {
+  const buildings = Array.from({ length: 200 }, (_, i) => building(`b${String(i).padStart(3, '0')}`, i, 0, 'industrial'));
+  const demand: ServiceDemandSnapshot = {
+    eligibleStudents: 0,
+    perBuilding: Object.fromEntries(
+      buildings.map((entry) => [entry.id, { fire: 5, police: 5, healthcare: 0, educationStudents: 0, garbage: 0 }]),
+    ),
+  };
+  const riskMap = (score: number) =>
+    new Map(buildings.map((entry) => [entry.id, { ...assessFireRisk(entry, { tick: 0, occupancy: 0, unresolvedFire: 0, fireAccess: 1 }), score }]));
+  const run = (risk?: ReadonlyMap<string, ReturnType<typeof assessFireRisk>>) => {
+    const incidents = new IncidentSystem(1234);
+    incidents.generateFromDemand(100, buildings, demand, new ServiceDispatchSystem(), risk);
+    return incidents.listIncidents();
+  };
+  const high = run(riskMap(1));
+  const highAgain = run(riskMap(1));
+  const neutral = run();
+  const low = run(riskMap(0));
+  assert.deepEqual(high, highAgain);
+  const fires = (list: ReturnType<typeof run>) => list.filter((incident) => incident.kind === 'fire').length;
+  assert.ok(fires(high) > fires(neutral), `high ${fires(high)} > neutral ${fires(neutral)}`);
+  assert.ok(fires(neutral) > fires(low), `neutral ${fires(neutral)} > low ${fires(low)}`);
+  // Police generation is untouched by fire risk: same draws, same targets.
+  const policeTargets = (list: ReturnType<typeof run>) =>
+    list.filter((incident) => incident.kind === 'police').map((incident) => incident.targetBuildingId).sort();
+  assert.deepEqual(policeTargets(high), policeTargets(low));
+  assert.deepEqual(policeTargets(high), policeTargets(neutral));
+});
+
+test('CIV-03 generation still skips unoccupied and demand-less buildings with risk supplied', () => {
+  const occupied = building('occupied', 0, 0, 'industrial');
+  const vacant: Building = { ...building('vacant', 1, 0, 'industrial'), status: 'construction' };
+  const noDemand = building('no-demand', 2, 0, 'industrial');
+  const demand: ServiceDemandSnapshot = {
+    eligibleStudents: 0,
+    perBuilding: {
+      occupied: { fire: 50, police: 50, healthcare: 50, educationStudents: 0, garbage: 0 },
+      vacant: { fire: 50, police: 50, healthcare: 50, educationStudents: 0, garbage: 0 },
+    },
+  };
+  const risk = assessFireRisks([occupied, vacant, noDemand], { tick: 24_000, population: 0, unresolvedByBuilding: {}, accessByBuilding: {} });
+  const incidents = new IncidentSystem(5);
+  incidents.generateFromDemand(100, [occupied, vacant, noDemand], demand, new ServiceDispatchSystem(), risk);
+  assert.ok(incidents.listIncidents().every((incident) => incident.targetBuildingId === 'occupied'));
+  // A risk map missing an entry is neutral: identical to supplying no map.
+  const withEmpty = new IncidentSystem(5);
+  withEmpty.generateFromDemand(100, [occupied], demand, new ServiceDispatchSystem(), new Map());
+  const without = new IncidentSystem(5);
+  without.generateFromDemand(100, [occupied], demand, new ServiceDispatchSystem());
+  assert.deepEqual(withEmpty.listIncidents(), without.listIncidents());
 });

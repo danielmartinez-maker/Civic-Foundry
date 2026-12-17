@@ -10,6 +10,7 @@ import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from '../data/utilities.ts';
 import { buildingCoolingPowerDemand } from '../simulation/utilities/UtilitySystem.ts';
 import type { LocalHeatExposure } from '../world/foundation/WorldFoundationTypes.ts';
 import { SERVICE_DEFINITIONS } from '../data/services.ts';
+import { FIRE_RISK_FACTOR_LABELS } from '../simulation/services/ServiceDemandSystem.ts';
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../world/cadastre/Geometry.ts';
 import { ParcelInspector } from './ParcelInspector.ts';
 import { escapeHtml } from './escapeHtml.ts';
@@ -53,6 +54,21 @@ function institutionLines(
     return [`Classrooms: ${operations.teachers} of ${operations.classrooms} have a teacher`, `Pupils: ${pupils} · average class ${classSize} (24 is ideal)`];
   }
   return [];
+}
+
+/** CIV-03: read-only derived fire-risk rows for an occupied building. */
+function fireRiskLines(core: SimulationCore, buildingId: string): string[] {
+  const risk = core.fireRiskAt(buildingId);
+  if (!risk) return [];
+  const band = `${risk.band[0]?.toUpperCase() ?? ''}${risk.band.slice(1)}`;
+  const topFactors = risk.factors
+    .filter((factor) => factor.contribution > 0)
+    .slice(0, 2)
+    .map((factor) => FIRE_RISK_FACTOR_LABELS[factor.name]);
+  return [
+    `Fire risk: ${band} (${Math.round(risk.score * 100)}/100) · building age ${risk.ageYears.toFixed(1)} years`,
+    ...(topFactors.length > 0 ? [`Top fire-risk factors: ${topFactors.join(' · ')}`] : []),
+  ];
 }
 
 export type FirmInspectionDto = Readonly<{
@@ -661,6 +677,7 @@ export function inspectCell(core: SimulationCore, x: number, y: number): Inspect
         `Service quality: ${Math.round((core.neighborhoodSnapshot.perBuilding[building.id]?.combinedServiceQuality ?? 0) * 100)}%`,
         `Primary service issue: ${core.neighborhoodSnapshot.perBuilding[building.id]?.primaryIssue ?? 'none'}`,
         `Fire access: ${Math.round((core.serviceAccessByBuilding[building.id]?.fire ?? 0) * 100)}%`,
+        ...fireRiskLines(core, building.id),
         `Police access: ${Math.round((core.serviceAccessByBuilding[building.id]?.police ?? 0) * 100)}%`,
         `Healthcare access: ${Math.round((core.serviceAccessByBuilding[building.id]?.healthcare ?? 0) * 100)}%`,
         `Education access: ${Math.round((core.serviceAccessByBuilding[building.id]?.education ?? 0) * 100)}%`,

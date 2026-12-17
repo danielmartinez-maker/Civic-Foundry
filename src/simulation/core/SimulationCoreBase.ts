@@ -116,6 +116,11 @@ import {
   type TransportationIncident,
 } from "../transportation/TransportNetworkStore.ts";
 import { nearestOccupiedBuildingAt } from "../services/IncidentSystem.ts";
+import {
+  assessFireRisks,
+  type FireRiskAssessment,
+  type UnresolvedServiceInputs,
+} from "../services/ServiceDemandSystem.ts";
 import { validateCrashResponses } from "../services/ServiceDispatchSystem.ts";
 import {
   definitionForBuilding,
@@ -1378,6 +1383,23 @@ export class SimulationCore extends LegacySimulationCore {
           job.severity,
         );
     }
+  }
+
+  /**
+   * CIV-03: the live core derives fire-risk assessments from the same inputs
+   * as the fire load (prior-pass fire access included) for risk-adjusted
+   * incident generation; the V7 oracle keeps the historical chance.
+   */
+  protected override fireRiskAssessmentsForGeneration(
+    occupied: readonly Building[],
+    unresolvedByBuilding: Readonly<Record<string, UnresolvedServiceInputs>>,
+  ): ReadonlyMap<string, FireRiskAssessment> {
+    return assessFireRisks(occupied, {
+      tick: this.clock.tick,
+      population: this.population.population,
+      unresolvedByBuilding,
+      accessByBuilding: this.serviceAccessByBuilding,
+    });
   }
 
   protected override healthcareOutcomeScore(): number {
