@@ -2092,6 +2092,20 @@ def buildings() -> str:
 
 # ------------------------------------------------------------ construction --
 
+@lru_cache(maxsize=1)
+def _crane_art() -> dict:
+    data = json.loads(Path(__file__).with_name('blender_cranes.json').read_text(encoding='utf8'))
+    for height in ('102', '140'):
+        if not data[height]:
+            raise ValueError('Missing crane geometry')
+        for color, width, *points in data[height]:
+            if (not re.fullmatch(r'#[a-f0-9]{6}', color) or not 0 <= width <= 2
+                    or len(points) != (2 if width else 4)
+                    or not all(abs(x) + width / 2 < 64 and -159 <= y <= 31 for x, y in points)):
+                raise ValueError('Invalid crane projection')
+    return {'medium': data['102'], 'high': data['140']}
+
+
 def _construction(c: Canvas, intensity: str, stage: str, style: int) -> None:
     height = {'low': 40, 'medium': 76, 'high': 124}[intensity]
     floor_h = {'low': 20, 'medium': 19, 'high': 15.5}[intensity]
@@ -2107,20 +2121,6 @@ def _construction(c: Canvas, intensity: str, stage: str, style: int) -> None:
     fence_back = [(-0.47, 0.47), (-0.47, -0.47), (0.47, -0.47)]
     fence_front = [(0.47, -0.47), (0.47, 0.47), (-0.47, 0.47)]
     c.fence(fence_back, 7, '#6f777a', 0.06)
-    crane = intensity != 'low' and stage in ('structure', 'facade')
-    if crane:
-        mx, my = 0.42 - .018 * (style % 3), -0.42 + .04 * (style // 3)
-        top = min(height + 22, 136) - 5 * (style % 3)
-        c.box(mx - 0.025, my - 0.025, mx + 0.025, my + 0.025, 0, top, PAL['safety_yellow'], outline=0.3)
-        for k in range(int(top // 8)):
-            c.line((mx + 0.025, my - 0.025, k * 8), (mx + 0.025, my + 0.025, k * 8 + 8), '#8f6f24', 0.6)
-            c.line((mx - 0.025, my + 0.025, k * 8), (mx + 0.025, my + 0.025, k * 8 + 8), '#8f6f24', 0.6)
-        c.box(mx - 0.08, my - 0.1, mx + 0.03, my - 0.03, top, top + 6, '#7a7f80', outline=0.3)   # counterweight
-        c.box(mx - 0.02, my - 0.03, mx + 0.02, my + 0.62, top, top + 3, PAL['safety_yellow'], outline=0.3)
-        c.line((mx, my, top + 12), (mx, my + 0.6, top + 3), '#8f6f24', 0.6)
-        c.line((mx, my, top + 3), (mx, my, top + 12), PAL['safety_yellow'], 1.2)
-        c.line((mx, my + 0.45, top), (mx, my + 0.45, top - 22), '#3a3f42', 0.7)
-        c.box(mx - 0.03, my + 0.42, mx + 0.03, my + 0.48, top - 28, top - 22, '#8a6a4e', outline=0.3)
     if stage == 'site':
         for (px, py, r) in ((-0.2, -0.2, 0.14), (0.18, -0.1, 0.1)):
             cx, cy = c.P(px, py)
@@ -2175,6 +2175,13 @@ def _construction(c: Canvas, intensity: str, stage: str, style: int) -> None:
                     u = -ext + 2 * ext * k / 5
                     c.face_line(face, plane, u, u, 0, zt, '#8a8f8f', 0.8, 0.85)
             c.box(x0 + 0.05, y0 + 0.05, x0 + 0.15, y0 + 0.15, 4 + floors * floor_h, 4 + floors * floor_h + 6, '#a7aba9')
+    if intensity != 'low' and stage in ('structure', 'facade'):
+        for color, width, *points in _crane_art()[intensity]:
+            vertices = _pts([(c.ox + x, c.oy + y) for x, y in points])
+            if width:
+                c.emit(f'<polyline points="{vertices}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round"/>')
+            else:
+                c.emit(f'<polygon points="{vertices}" fill="{color}"/>')
     if style:
         # Show different staging layouts as the same site advances.
         side = -.38 + (style % 3) * .14
