@@ -143,7 +143,11 @@ def main() -> None:
         page.keyboard.press("e")
         assert page.evaluate("() => window.__civicApp.renderer.quarterTurns") == 1
         page.locator('[data-testid="tool-zone-commercial"]').click()
+        # Rotation keeps the viewport anchored. Pan the target away from the dock
+        # before exercising the real canvas pointer-to-cell path.
+        page.evaluate("""() => window.__civicApp.focusMapCell(7, 6)""")
         x, y = page_point(page, 7, 6)
+        assert page.evaluate("([x,y]) => document.elementFromPoint(x,y)?.id", [x, y]) == "world"
         page.mouse.click(x, y)
         assert page.evaluate("() => window.__civicApp.core.zoning.get(7,6)") == "commercial"
 
