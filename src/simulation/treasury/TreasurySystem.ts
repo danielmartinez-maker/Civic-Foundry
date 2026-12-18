@@ -1,3 +1,11 @@
+import { ROAD_DEFINITIONS } from "../../data/roads.ts";
+import { SERVICE_DEFINITIONS } from "../../data/services.ts";
+import {
+  TRANSIT_DEPOT_DEFINITIONS,
+  TRANSIT_STOP_DEFINITIONS,
+} from "../../data/transit.ts";
+import { UTILITY_DEFINITIONS } from "../../data/utilities.ts";
+
 export type TreasuryTransaction = Readonly<{
   amount: number;
   reason: string;
@@ -26,6 +34,79 @@ export type RecentCashAudit = Readonly<{
   liveBalanceMatches: boolean | null;
   postings: readonly CashAuditPosting[];
 }>;
+
+const cashCategories = [
+  "operations",
+  "capital-receipts",
+  "capital-works",
+  "renewals",
+  "unclassified",
+] as const;
+type CashCategory = (typeof cashCategories)[number];
+
+const capitalDebits = new Set([
+  "Terrain earthworks",
+  ...Object.keys(ROAD_DEFINITIONS).map((type) => `Build ${type} road`),
+  ...Object.keys(UTILITY_DEFINITIONS).map((type) => `Build ${type}`),
+  ...[
+    ...Object.values(SERVICE_DEFINITIONS),
+    ...Object.values(TRANSIT_DEPOT_DEFINITIONS),
+    ...Object.values(TRANSIT_STOP_DEFINITIONS),
+  ].map(({ label }) => `Build ${label}`),
+]);
+const renewalDebits = new Set([
+  "road resurfacing",
+  ...Object.values(SERVICE_DEFINITIONS).flatMap(({ label }) => [
+    `Overhaul ${label} building`,
+    `Replace ${label} fleet`,
+  ]),
+]);
+
+function categoryFor({ amount, reason }: TreasuryTransaction): CashCategory {
+  if (
+    (amount >= 0 &&
+      (reason === "Recurring tax revenue" ||
+        reason === "Transit fare revenue")) ||
+    (amount <= 0 && reason === "Operating costs")
+  )
+    return "operations";
+  if (amount >= 0 && reason === "Regional starter roads grant")
+    return "capital-receipts";
+  if (amount <= 0 && capitalDebits.has(reason)) return "capital-works";
+  if (amount <= 0 && renewalDebits.has(reason)) return "renewals";
+  return "unclassified";
+}
+
+/** Classify the existing audit window only; this does not create a second ledger. */
+export function summarizeMunicipalCash(audit: RecentCashAudit) {
+  const categories = cashCategories.map((id) => ({
+    id,
+    credits: 0,
+    debits: 0,
+    net: 0,
+    postings: 0,
+  }));
+  const byId = new Map(categories.map((row) => [row.id, row]));
+  let mismatches = 0;
+  for (const posting of audit.postings) {
+    const row = byId.get(categoryFor(posting))!;
+    if (posting.amount >= 0) row.credits += posting.amount;
+    else row.debits -= posting.amount;
+    row.net += posting.amount;
+    row.postings++;
+    if (posting.reconciles === false) mismatches++;
+  }
+  return {
+    categories,
+    firstSequence: audit.postings[0]?.sequence ?? null,
+    lastSequence: audit.postings.at(-1)?.sequence ?? null,
+    inferredOpening: audit.openingSource === "inferred",
+    verified:
+      audit.liveBalanceMatches === null
+        ? null
+        : audit.liveBalanceMatches && mismatches === 0,
+  };
+}
 
 export class TreasurySystem {
   balance: number;

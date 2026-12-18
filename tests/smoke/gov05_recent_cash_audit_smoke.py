@@ -67,6 +67,19 @@ def main() -> None:
               const a = window.__civicApp.core.treasury;
               return JSON.stringify([a.balance, a.transactions]);
             }""") == snapshot
+            statement = page.get_by_test_id("municipal-cash-statement")
+            statement.get_by_text("Municipal cash statement").focus()
+            page.keyboard.press("Enter")
+            expect(statement).to_contain_text("Unclassified postings")
+            expect(statement).to_contain_text("In $50.00 · Out $12.50 · Net $37.50")
+            page.evaluate("""() => {
+              const { treasury, economy } = window.__civicApp.core;
+              economy.settle(treasury, {residential: 4, commercial: 1, industrial: 0, total: 5}, 200);
+            }""")
+            page.get_by_role("button", name="Refresh cash audit").focus()
+            page.keyboard.press("Enter")
+            expect(statement).to_contain_text("due $200.00 · paid $142.50 · unpaid $57.50.")
+            expect(statement).to_contain_text("In $5.00 · Out $142.50 · Net -$137.50")
             print("GOV05_RECENT_CASH_AUDIT_SMOKE_PASS", width, height)
             page.close()
         browser.close()
