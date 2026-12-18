@@ -1,6 +1,9 @@
 export type TransitMode = 'bus' | 'brt' | 'tram' | 'metro';
 export type TransitStopType = 'surface_stop' | 'metro_station';
 
+/** Game threshold for the modeled street-to-stop approach, not an accessibility certification. */
+export const LOW_GRADIENT_STOP_APPROACH = 0.08;
+
 export type TransitModeDefinition = Readonly<{
   id: TransitMode;
   label: string;

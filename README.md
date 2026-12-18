@@ -50,6 +50,8 @@ Civic facility inspectors distinguish resident employees from regional recruits.
 
 Inspect a parcel to estimate a walking and transit journey to another parcel's road frontage. The estimate shows travel time, fare and transfers and states its accessibility limits. See [Parcel journey estimates](docs/TRN07_PARCEL_JOURNEYS.md).
 
+Inspect a transit stop to see its low-gradient street connections or estimate a journey using only those approaches, the same street-to-stop restriction applied to reduced-mobility travelers. See [Low-gradient transit approaches](docs/MOB05_ACCESSIBLE_APPROACHES.md).
+
 Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.
 
 ## Authority map
