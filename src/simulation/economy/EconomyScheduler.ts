@@ -195,6 +195,14 @@ export class EconomyScheduler {
   setAccountsPolicy(policy: FirmAccountsPolicy | null): void {
     this.accountsPolicy = policy;
   }
+  private onProductionLabor?: (tick: number, unemployed: number) => void;
+
+  setProductionLaborObserver(
+    observer: (tick: number, unemployed: number) => void,
+  ): void {
+    this.onProductionLabor = observer;
+  }
+
   private laborPolicy:
     | (Pick<LaborMarketSystem, "allocateDetailed"> & {
         requiresReallocation?: (population: number) => boolean;
@@ -269,6 +277,7 @@ export class EconomyScheduler {
     }
     if (productionTick) {
       this.allocateLabor(input);
+      this.onProductionLabor?.(input.tick, this.employment.unemployed);
       this.runProduction(input);
     } else if (this.laborPolicy?.requiresReallocation?.(input.population))
       this.allocateLabor(input);

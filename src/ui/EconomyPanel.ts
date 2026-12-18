@@ -1,5 +1,5 @@
 import type { EconomyDomainSnapshot, FirmAccountsSystem } from '../simulation/economy/EconomyScheduler.ts';
-import type { SkilledLaborSnapshot } from '../simulation/economy/LaborMarketSystem.ts';
+import type { SkilledLaborSnapshot, UnemploymentDurationSnapshot } from '../simulation/economy/LaborMarketSystem.ts';
 import { ARCHETYPES, OCCUPATIONS, OCCUPATION_LABELS } from '../data/economy.ts';
 import type { Firm } from '../simulation/economy/FirmSystem.ts';
 
@@ -8,7 +8,7 @@ const number=(value:number)=>Number.isFinite(value)?value.toFixed(value>=100?0:1
 
 export class EconomyPanel {
   /** 6R: sector table and economic ledger, when the live core keeps firm accounts. */
-  render(snapshot:EconomyDomainSnapshot,accounts?:Pick<FirmAccountsSystem,'sectorSummary'|'ledger'>,labor?:SkilledLaborSnapshot|null,firms?:readonly Firm[]):string{
+  render(snapshot:EconomyDomainSnapshot,accounts?:Pick<FirmAccountsSystem,'sectorSummary'|'ledger'>,labor?:SkilledLaborSnapshot|null,firms?:readonly Firm[],duration?:UnemploymentDurationSnapshot):string{
     const rows:[string,string][]=[
       ['Active firms',`${snapshot.activeFirms} · ${snapshot.distressedFirms} distressed · ${snapshot.formingFirms} forming`],
       ['Employment',`${snapshot.employment.employed}/${snapshot.employment.totalJobs} jobs · ${pct(snapshot.employment.unemploymentRate)} unemployment`],
@@ -47,6 +47,14 @@ export class EconomyPanel {
       const ledger=accounts.ledger();
       for(const sector of accounts.sectorSummary())rows.push([sector.label,`${sector.firms} firm${sector.firms===1?'':'s'} · $${number(sector.cash)} cash · $${number(sector.debt)} debt · $${number(sector.lastProfit)} last cycle`]);
       rows.push(['Payroll paid',`$${number(ledger.flows.payroll)}`],['Business taxes',`$${number(ledger.flows.taxes)}`],['Firm debt',`$${number(ledger.firmDebt)} · $${number(ledger.writtenOff)} written off`],['Insolvencies',String(ledger.insolvencies)]);
+    }
+    if(duration){
+      if(duration.lastTick===null) rows.push(['Estimated unemployment duration','Awaiting first labor settlement']);
+      else {
+        const bands=[0,0,0,0];
+        for(const [age,count] of duration.cohorts) bands[age<200?0:age<600?1:age<1200?2:3]!+=count;
+        rows.push(['Estimated unemployment duration',`${bands[0]} under 200 ticks · ${bands[1]} at 200–599 · ${bands[2]} at 600–1,199 · ${bands[3]} at 1,200+ (settlement tick ${duration.lastTick}; aggregate counts, not individual spells)`]);
+      }
     }
     if(labor){
       const skill=(tier:'low'|'mid'|'high')=>`${labor.filled[tier]}/${labor.jobs[tier]} jobs · ${labor.employed[tier]} of ${labor.supply[tier]} workers`;

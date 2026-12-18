@@ -1154,8 +1154,8 @@ import {
     const core = buildBoundaryConnectedMixedUseCity();
     core.step(1200);
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
-    assert.equal(save.gameVersion, "0.32.0-turn-restrictions");
+    assert.equal(save.saveVersion, 33);
+    assert.equal(save.gameVersion, "0.33.0-unemployment-duration");
     assert.ok(save.firmAccounts.accounts.length > 0);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
@@ -2247,7 +2247,7 @@ import { serializeCoreV13 } from "../src/save/save.ts";
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
+    assert.equal(save.saveVersion, 33);
     assert.equal(save.realEstate.transfers, 1);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
@@ -2513,8 +2513,8 @@ import { inspectCell } from "../src/ui/Inspector.ts";
     assert.ok(html.includes("Rental market") && html.includes("Home sales"));
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
-    assert.equal(save.gameVersion, "0.32.0-turn-restrictions");
+    assert.equal(save.saveVersion, 33);
+    assert.equal(save.gameVersion, "0.33.0-unemployment-duration");
     assert.deepEqual(save.propertyMarkets, core.propertyMarkets.snapshot());
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
@@ -2774,8 +2774,8 @@ import { serializeCoreV15 } from "../src/save/save.ts";
     assert.ok(html.includes("Mortgages") && html.includes("Loans turned down"));
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
-    assert.equal(save.gameVersion, "0.32.0-turn-restrictions");
+    assert.equal(save.saveVersion, 33);
+    assert.equal(save.gameVersion, "0.33.0-unemployment-duration");
     assert.deepEqual(save.mortgages, core.mortgages.snapshot());
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
@@ -3104,8 +3104,8 @@ import type {
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
-    assert.equal(save.gameVersion, "0.32.0-turn-restrictions");
+    assert.equal(save.saveVersion, 33);
+    assert.equal(save.gameVersion, "0.33.0-unemployment-duration");
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(600);
@@ -3747,11 +3747,21 @@ import type {
     v21.saveVersion = 21;
     v21.gameVersion = "0.21.0-life-cycle";
     const migrated = hydrateCore(v21);
+    assert.deepEqual(migrated.unemploymentDuration.snapshot(), {
+      lastTick: null,
+      cohorts: [],
+    });
+    // The old envelope did not record duration. Compare both timelines from the same observation baseline.
+    core.unemploymentDuration.restore(
+      { lastTick: null, cohorts: [] },
+      core.clock.tick,
+    );
+
     // The V21 -> V22 migration posts the most recent registry pass during hydration,
     // restoring exactly the finance book and ledger the no-save run had at the save tick.
     assert.deepEqual(
       serializeCore(migrated),
-      save,
+      serializeCore(core),
       "migration posts once at load, restoring the original V22 save exactly",
     );
     assert.ok(
@@ -4172,6 +4182,16 @@ import type {
     v21.saveVersion = 21;
     v21.gameVersion = "0.21.0-life-cycle";
     const migrated = hydrateCore(v21);
+    assert.deepEqual(migrated.unemploymentDuration.snapshot(), {
+      lastTick: null,
+      cohorts: [],
+    });
+    // The old envelope did not record duration. Compare both timelines from the same observation baseline.
+    liveCore.unemploymentDuration.restore(
+      { lastTick: null, cohorts: [] },
+      liveCore.clock.tick,
+    );
+
     const postedTotals = (candidate: SimulationCore) => {
       const posted = new Map<string, number>();
       for (const project of candidate.developmentFinance.snapshot().projects)
@@ -4218,7 +4238,7 @@ import type {
     assertExactConstruction(migrated);
     assert.deepEqual(
       serializeCore(migrated),
-      save,
+      serializeCore(liveCore),
       "migration at load restores the original V22 save exactly",
     );
     const cadence = REAL_ESTATE_RULES.cadenceTicks;
@@ -5353,8 +5373,8 @@ import { serializeCoreV17 } from "../src/save/save.ts";
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
-    assert.equal(save.gameVersion, "0.32.0-turn-restrictions");
+    assert.equal(save.saveVersion, 33);
+    assert.equal(save.gameVersion, "0.33.0-unemployment-duration");
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(400);
@@ -5767,7 +5787,7 @@ import { serializeCoreV18 } from "../src/save/save.ts";
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
+    assert.equal(save.saveVersion, 33);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(200);
@@ -6145,8 +6165,8 @@ import { serializeCoreV19 } from "../src/save/save.ts";
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
-    assert.equal(save.gameVersion, "0.32.0-turn-restrictions");
+    assert.equal(save.saveVersion, 33);
+    assert.equal(save.gameVersion, "0.33.0-unemployment-duration");
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(300);
@@ -6241,8 +6261,8 @@ import { serializeCoreV20 } from "../src/save/save.ts";
     assert.ok(html.includes("Life events"));
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
-    assert.equal(save.gameVersion, "0.32.0-turn-restrictions");
+    assert.equal(save.saveVersion, 33);
+    assert.equal(save.gameVersion, "0.33.0-unemployment-duration");
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(600);

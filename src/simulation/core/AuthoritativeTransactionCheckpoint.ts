@@ -102,6 +102,7 @@ export function captureAuthoritativeTransactionCheckpoint(
     transitFleet: core.transitFleet.snapshot(),
     firmAccounts: core.firmAccounts.snapshot(),
     skilledLabor: core.skilledLabor.snapshotDerived(),
+    unemploymentDuration: core.unemploymentDuration.snapshot(),
     supplierChoice: core.supplierChoice.snapshotDerived(),
     realEstate: core.realEstate.snapshot(),
     propertyMarkets: core.propertyMarkets.snapshot(),
@@ -238,6 +239,10 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.economyDomain.restoreDerivedContext(core.buildings.occupied());
   core.firmAccounts.restore(checkpoint.firmAccounts);
   core.skilledLabor.restoreDerived(checkpoint.skilledLabor);
+  core.unemploymentDuration.restore(
+    checkpoint.unemploymentDuration,
+    Number.MAX_SAFE_INTEGER,
+  );
   core.supplierChoice.restoreDerived(checkpoint.supplierChoice);
   core.realEstate.restore(checkpoint.realEstate);
   core.propertyMarkets.restore(checkpoint.propertyMarkets);

@@ -1,9 +1,11 @@
-# Save Format — V32
+# Save Format — V33
 
 Current canonical persistence envelope:
 
-- `saveVersion: 32`
-- `gameVersion: "0.32.0-turn-restrictions"`
+- `saveVersion: 33`
+- `gameVersion: "0.33.0-unemployment-duration"`
+
+Save V33 stores a bounded ordered unemployment cohort history and last observation tick. V32 and older start with no observation. See [estimated unemployment duration](ECO05_UNEMPLOYMENT_DURATION.md).
 
 Save V32 adds `privateCarLeftTurnBans`, a sorted list of unique live left-turn movement IDs. The live transportation runtime owns this list and removes only private-car routing permission. Loading validates all IDs against the rebuilt road graph and rejects corruption; V31 and older default to no restrictions. Existing trips, traffic queues and independently configured signals retain their state. See [directional turn restrictions](TRN02_TURN_RESTRICTIONS.md).
 

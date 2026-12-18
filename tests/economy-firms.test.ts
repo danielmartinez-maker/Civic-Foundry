@@ -94,3 +94,63 @@ test("ECO-03 construction starts a new premises even when it reuses a cleared lo
   assert.notEqual(applicant.id, tenant.id);
   assert.equal(applicant.filledJobs, 0);
 });
+
+test("ECO-05 aggregate durations conserve net workers and cap age bands", async () => {
+  const { UnemploymentDuration } =
+    await import("../src/simulation/economy/LaborMarketSystem.ts");
+  const duration = new UnemploymentDuration();
+  assert.equal(duration.snapshot().lastTick, null);
+  duration.observe(50, 5);
+  duration.observe(100, 8);
+  assert.deepEqual(duration.snapshot().cohorts, [
+    [50, 5],
+    [0, 3],
+  ]);
+  duration.observe(150, 2);
+  assert.deepEqual(duration.snapshot().cohorts, [[50, 2]]);
+  duration.observe(3000, 2);
+  assert.deepEqual(duration.snapshot().cohorts, [[1200, 2]]);
+  duration.observe(3050, 0);
+  assert.deepEqual(duration.snapshot().cohorts, []);
+});
+
+test("ECO-05 live cadence and Save V33 restore without reconstructing duration for V32", async () => {
+  const { SimulationCore } =
+    await import("../src/simulation/core/SimulationCore.ts");
+  const { hydrateCore, serializeCore, serializeCoreV32 } =
+    await import("../src/save/save.ts");
+  const city = new SimulationCore({});
+  city.step(50);
+  assert.equal(city.unemploymentDuration.snapshot().lastTick, 50);
+  city.step(13);
+  assert.equal(city.unemploymentDuration.snapshot().lastTick, 50);
+  const save = serializeCore(city);
+  assert.equal(save.saveVersion, 33);
+  const loaded = hydrateCore(structuredClone(save));
+  assert.deepEqual(serializeCore(loaded), save);
+  const migrated = hydrateCore(serializeCoreV32(city));
+  assert.equal(migrated.unemploymentDuration.snapshot().lastTick, null);
+  assert.throws(
+    () =>
+      hydrateCore({
+        ...save,
+        unemploymentDuration: { lastTick: 1000, cohorts: [] },
+      }),
+    /observation tick/,
+  );
+  const {
+    captureAuthoritativeTransactionCheckpoint,
+    restoreAuthoritativeTransactionCheckpoint,
+  } =
+    await import("../src/simulation/core/AuthoritativeTransactionCheckpoint.ts");
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(city);
+  city.unemploymentDuration.observe(100, 9);
+  restoreAuthoritativeTransactionCheckpoint(city, checkpoint);
+  assert.deepEqual(
+    city.unemploymentDuration.snapshot(),
+    save.unemploymentDuration,
+  );
+  city.step(38);
+  loaded.step(38);
+  assert.deepEqual(serializeCore(loaded), serializeCore(city));
+});

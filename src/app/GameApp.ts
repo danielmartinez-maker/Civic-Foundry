@@ -625,7 +625,7 @@ export class GameApp {
 
   private renderEconomyPanel(): void {
     const panel = this.root.querySelector<HTMLElement>('[data-economy-summary]');
-    if (panel) panel.innerHTML = new EconomyPanel().render(this.core.economyDomain.snapshot(this.core.clock.tick, { includeStockSpoilage: true }), this.core.firmAccounts, this.core.skilledLabor.latest(), this.core.economyDomain.firms.list());
+    if (panel) panel.innerHTML = new EconomyPanel().render(this.core.economyDomain.snapshot(this.core.clock.tick, { includeStockSpoilage: true }), this.core.firmAccounts, this.core.skilledLabor.latest(), this.core.economyDomain.firms.list(), this.core.unemploymentDuration.snapshot());
   }
 
   private clearStreetTracking(): void {
