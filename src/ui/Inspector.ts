@@ -159,15 +159,36 @@ function institutionLines(
 }
 
 /** CIV-03: read-only derived fire-risk rows for an occupied building. */
-function fireRiskLines(core: SimulationCore, buildingId: string): string[] {
-  const risk = core.fireRiskAt(buildingId);
+function fireRiskLines(
+  core: SimulationCore,
+  building: { id: string; x: number; y: number },
+): string[] {
+  const risk = core.fireRiskAt(building.id);
   if (!risk) return [];
   const band = `${risk.band[0]?.toUpperCase() ?? ""}${risk.band.slice(1)}`;
   const topFactors = risk.factors
     .filter((factor) => factor.contribution > 0)
     .slice(0, 2)
     .map((factor) => FIRE_RISK_FACTOR_LABELS[factor.name]);
+  const district = core.serviceDistrictIdAt(building.x, building.y);
+  const mutualAid =
+    district !== null &&
+    core.serviceDispatch.listActiveJobs().some((job) => {
+      if (
+        job.type !== "fire_response" ||
+        job.targetBuildingId !== building.id ||
+        !job.assignedFacilityId ||
+        job.status === "returning"
+      )
+        return false;
+      const station = core.services.getFacility(job.assignedFacilityId);
+      const source = station
+        ? core.serviceDistrictIdAt(station.x, station.y)
+        : null;
+      return source !== null && source !== district;
+    });
   return [
+    ...(mutualAid ? ["Fire response: cross-district mutual aid"] : []),
     `Fire risk: ${band} (${Math.round(risk.score * 100)}/100) · building age ${risk.ageYears.toFixed(1)} years`,
     ...(topFactors.length > 0
       ? [`Top fire-risk factors: ${topFactors.join(" · ")}`]
@@ -1232,7 +1253,7 @@ export function inspectCell(
         `Service quality: ${Math.round((core.neighborhoodSnapshot.perBuilding[building.id]?.combinedServiceQuality ?? 0) * 100)}%`,
         `Primary service issue: ${core.neighborhoodSnapshot.perBuilding[building.id]?.primaryIssue ?? "none"}`,
         `Fire access: ${Math.round((core.serviceAccessByBuilding[building.id]?.fire ?? 0) * 100)}%`,
-        ...fireRiskLines(core, building.id),
+        ...fireRiskLines(core, building),
         `Police access: ${Math.round((core.serviceAccessByBuilding[building.id]?.police ?? 0) * 100)}%`,
         `Healthcare access: ${Math.round((core.serviceAccessByBuilding[building.id]?.healthcare ?? 0) * 100)}%`,
         `Education access: ${Math.round((core.serviceAccessByBuilding[building.id]?.education ?? 0) * 100)}%`,
