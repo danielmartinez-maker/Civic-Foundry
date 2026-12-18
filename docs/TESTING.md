@@ -682,10 +682,14 @@ node --experimental-strip-types scripts/audit-simulation-replay.mjs --seed 73 --
 Two independently initialized mixed neighborhoods use the same ordered commands
 and different step batch sizes. They exercise live housing, municipal service,
 utilities, and a bus line. The replay lane round-trips through the current JSON
-save envelope at selected boundaries. It also fails a late invariant after
-enqueueing a probe command, journaling a probe event, and drawing on a probe
-random stream. The audit requires the clock, full save, command queue, journal,
-and random streams to return to their pre-tick state. It reloads the rolled-back
+save envelope at selected boundaries. `--scenario` also accepts `service-stress`
+(healthcare funding reduction and recovery) and `transit-disruption` (line
+disablement, recovery and stop reversal). `--fault-stage` selects `command`,
+`system` or the default `invariant`. Every probe observes a treasury credit,
+enqueues a command, journals an event and draws from an audit random stream.
+The audit requires the clock, full save, command queue, journal and random
+streams to return to their pre-tick state, then verifies that the fault latch
+rejects another step without mutation. It reloads the rolled-back
 save into a clean runtime, retries the failing tick and continues against the
 uninterrupted control.
 
@@ -693,7 +697,13 @@ The report includes the seed, command milestones, matched canonical SHA-256
 save hashes, tested save version, rollback tick, and final observations. It is
 repeatable without wall-clock timings. A mismatch exits nonzero and reports the
 first divergent checkpoint and JSON Pointer path. Use `--fault-tick N` to select
-another failure boundary; `--ticks` is bounded to 20,000. This is a synthetic,
+another failure boundary; checkpoints also occur every 1,000 ticks and `--ticks`
+is bounded to 20,000. All nine scenario/stage combinations, first/final fault
+ticks, intermediate interruptions, stop reversal, repeatable reports and CLI
+rejection have automated coverage in `tests/kernel-simulation.test.ts`. Three
+20,000-tick scenario runs covering all fault stages matched 144 checkpoints in
+total; see [the commands, exact hashes and limits](KRN04_REPLAY_MATRIX.md).
+This is a synthetic,
 same-build regression audit, not a cross-version golden, a general player
 command-log importer, or proof of every possible failure. It does not read or
 write player saves.

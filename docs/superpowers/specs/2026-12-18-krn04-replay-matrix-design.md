@@ -1,0 +1,11 @@
+# KRN-04 / 74806 replay coverage
+
+Complete the remaining scenarios, longer soak coverage and broader fault injection in the existing replay audit. Preserve the default mixed-neighborhood fixture, command schedule, report schema and public invocation. Add `--scenario` (`mixed-neighborhood`, `service-stress`, `transit-disruption`) and `--fault-stage` (`command`, `system`, `invariant`); defaults retain existing behavior. Keep the 20,000-tick safety bound and add checkpoints every 1,000 ticks.
+
+The service scenario lowers healthcare funding at tick 150, raises it at 350 and restores the baseline at 750. The transit scenario disables the bus line at 150, enables it at 350 and reverses its stop order at 650. Existing common road, parking and fare commands remain. These are real public owner/core calls on independent cities, not fabricated state or a new authoritative system.
+
+Inject failures in command dispatch, a system ordered after all existing systems, or the final invariant pass. Each probe changes treasury through its typed API, queues a command, emits an event and advances an audit RNG stream, then throws. Require full saved and runtime state rollback, a fault latch that rejects another step without mutation, exact save rehydration and continuation equal to an uninterrupted control. Report the executed fault stage and observed treasury delta. Command probes are transient runtime inputs; reloading the rolled-back save intentionally discards their instrumentation, as with existing invariant probes.
+
+Prefer extending the existing script and test file over a separate harness, which would duplicate the existing replay/rollback authority checks and overlap PRF-04. No production simulation changes, save allocation, dependencies, tooling or TypeScript files. The existing script is the developer-facing surface; no player UI is needed.
+
+Acceptance: short test matrix for all nine scenario/stage combinations, failure at first/final ticks, invalid CLI enum/value rejection, byte-identical reports on repeated inputs, and three 20,000-tick scenario runs covering all fault stages with checkpoint and hash evidence. This is bounded same-build regression evidence, not proof of all possible cities or failures. Do not turn additional uncertainty into a claim of universal fault recovery.
