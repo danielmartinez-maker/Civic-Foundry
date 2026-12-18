@@ -25,6 +25,14 @@
       "branch": "feature/eco-05-96807-aggregate-unemployment-duration",
       "state": "landed",
       "reason": "Persist bounded aggregate unemployment duration cohorts and last authoritative labor-clearance tick"
+    },
+    {
+      "version": 34,
+      "taskId": "UTL-10",
+      "pin": "51478",
+      "branch": "feature/utl-10-51478-manual-alternate-feeder-isolation",
+      "state": "reserved",
+      "reason": "Persist player-isolated alternate feeder export flags by stable power station ID"
     }
   ]
 }
