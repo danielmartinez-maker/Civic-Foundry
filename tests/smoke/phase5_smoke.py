@@ -240,8 +240,8 @@ def main() -> None:
         assert saved_raw
         saved_obj = json.loads(saved_raw)
         page.evaluate("raw => { window.savedSmokeCity = raw; }", saved_raw)
-        assert saved_obj["saveVersion"] == 33
-        assert saved_obj["gameVersion"] == "0.33.0-unemployment-duration"
+        assert saved_obj["saveVersion"] == 34
+        assert saved_obj["gameVersion"] == "0.34.0-alternate-feeder-isolation"
         assert len(saved_obj["transit"]["network"]["stops"]) == 3
         assert len(saved_obj["transit"]["network"]["lines"]) == 1
 

@@ -55,7 +55,7 @@ with sync_playwright() as playwright:
         expect(inspector).to_contain_text("Offline for planned maintenance: 0 effective of 180 rated")
         page.get_by_test_id("save").click()
         page.get_by_test_id("load").click()
-        expect(page.locator("#notification")).to_contain_text("Loaded V33")
+        expect(page.locator("#notification")).to_contain_text("Loaded V34")
         page.evaluate("() => window.__civicApp.core.step(20)")
         inspect()
         expect(inspector).to_contain_text("Online: 180 effective of 180 rated power units at tick 2420")

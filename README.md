@@ -50,8 +50,8 @@ Current milestone status:
 The default persistence envelope written by `serializeCore` in `src/save/save.ts` remains (that function's `saveVersion` is the authority — update this block whenever a new save version lands):
 
 ```text
-saveVersion: 33
-gameVersion: 0.33.0-unemployment-duration
+saveVersion: 34
+gameVersion: 0.34.0-alternate-feeder-isolation
 ```
 
 Civic facility inspectors distinguish resident employees from regional recruits. Resident civic employees share the workforce with private firms, so the employment summary counts them once; facility staffing adjusts when the resident workforce contracts. The household dashboard's aggregate graduation flow responds to school enrollment, access and quality. See [Civic employment](docs/CIV01_CIVIC_EMPLOYMENT.md).

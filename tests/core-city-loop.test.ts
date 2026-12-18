@@ -1,3 +1,5 @@
+import { captureAuthoritativeTransactionCheckpoint, restoreAuthoritativeTransactionCheckpoint } from "../src/simulation/core/AuthoritativeTransactionCheckpoint.ts";
+import { serializeCoreV33 } from "../src/save/save.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EmploymentSystem } from '../src/simulation/employment/EmploymentSystem.ts';
@@ -1542,4 +1544,38 @@ test('UTL-05 staggers live power maintenance while protecting sole feeder covera
     assert.ok(inspectCell(city, 4, 4).lines.some(line => line.includes('Online')));
   }
   assert.deepEqual(serializeCore(core), serializeCore(restored));
+});
+
+test('UTL-10 alternate isolation preserves primary generation, persists and reconnects', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 51478, startingFunds: 500_000 });
+  for (const y of [3, 5]) assert.ok(core.buildRoad([{x:3,y},{x:4,y},{x:5,y}], 'local').ok);
+  assert.ok(core.placeUtility('power', 4, 4).ok);
+  const homes = [building('primary', 4, 2, 'residential'), building('secondary', 4, 6, 'residential')];
+  assert.equal(core.utilities.evaluate(homes).perBuilding.secondary?.power, 1);
+  assert.equal(core.setAlternatePowerIsolationAt(1, 1, true).ok, false);
+  assert.equal(core.setAlternatePowerIsolationAt(4, 4, true).ok, true);
+  assert.equal(core.utilities.powerBackupView('utility:1'), null);
+  const backupOff = core.utilities.evaluate(homes);
+  assert.equal(backupOff.power.production, 180);
+  assert.equal(backupOff.perBuilding.primary?.power, 1);
+  assert.equal(backupOff.perBuilding.secondary?.power, 0);
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+  assert.equal(core.setAlternatePowerIsolationAt(4, 4, false).ok, true);
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.equal(core.utilities.evaluate(homes).perBuilding.secondary?.power, 0);
+  assert.equal(hydrateCore({...serializeCoreV33(core), isolatedAlternatePowerPlantIds:['bad']}).utilities.evaluate(homes).perBuilding.secondary?.power, 1);
+  const saved = serializeCore(core);
+  assert.equal(saved.saveVersion, 34);
+  const restored = hydrateCore(saved);
+  assert.deepEqual(restored.utilities.evaluate(homes), backupOff);
+  assert.deepEqual(serializeCore(restored), saved);
+  assert.throws(() => hydrateCore({...saved, isolatedAlternatePowerPlantIds:['utility:999']}), /isolated alternate power/i);
+  assert.throws(() => hydrateCore({...saved, isolatedAlternatePowerPlantIds:['utility:1','utility:1']}), /isolated alternate power/i);
+  assert.ok(restored.bulldozeAt(4, 5).ok);
+  assert.equal(restored.utilities.alternatePowerIsolationAt(4, 4)?.alternateCount, 0);
+  assert.deepEqual(restored.utilities.alternatePowerIsolationSnapshot(), ['utility:1']);
+  assert.ok(restored.buildRoad([{x:4,y:5}],'local').ok);
+  assert.equal(restored.utilities.evaluate(homes).perBuilding.secondary?.power, 0);
+  assert.equal(restored.setAlternatePowerIsolationAt(4, 4, false).ok, true);
+  assert.equal(restored.utilities.evaluate(homes).perBuilding.secondary?.power, 1);
 });

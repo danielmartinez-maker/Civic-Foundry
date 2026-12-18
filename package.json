@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.33.0-unemployment-duration",
+  "version": "0.34.0-alternate-feeder-isolation",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",

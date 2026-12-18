@@ -2740,3 +2740,38 @@ export function hydrateCoreV33(input: unknown): SimulationCore {
   core.unemploymentDuration.restore(unemploymentDuration, core.clock.tick);
   return core;
 }
+
+export type SaveV34 = Omit<SaveV33, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 34;
+    gameVersion: "0.34.0-alternate-feeder-isolation";
+    isolatedAlternatePowerPlantIds: readonly string[];
+  }>;
+
+export function serializeCoreV34(
+  core: SimulationCore,
+  base: SaveV33 = serializeCoreV33(core),
+): SaveV34 {
+  return Object.freeze({
+    ...base,
+    saveVersion: 34,
+    gameVersion: "0.34.0-alternate-feeder-isolation",
+    isolatedAlternatePowerPlantIds:
+      core.utilities.alternatePowerIsolationSnapshot(),
+  });
+}
+
+export function hydrateCoreV34(input: unknown): SimulationCore {
+  if (!isRecord(input)) return hydrateCoreV33(input);
+  const { isolatedAlternatePowerPlantIds, ...previous } = input;
+  if (input.saveVersion !== 34) return hydrateCoreV33(previous);
+  if (input.gameVersion !== "0.34.0-alternate-feeder-isolation")
+    throw new Error("invalid V34 game version");
+  const core = hydrateCoreV33({
+    ...previous,
+    saveVersion: 33,
+    gameVersion: "0.33.0-unemployment-duration",
+  });
+  core.utilities.restoreAlternatePowerIsolation(isolatedAlternatePowerPlantIds);
+  return core;
+}
