@@ -34,6 +34,62 @@ import {
 } from "../world/cadastre/Geometry.ts";
 import { ParcelInspector } from "./ParcelInspector.ts";
 import { escapeHtml } from "./escapeHtml.ts";
+import type { TerrainSculptRequest } from "../world/foundation/WorldFoundation.ts";
+
+export type TerrainSculptDraft = Readonly<{
+  operation: string;
+  amountMeters: string;
+  radius: string;
+}>;
+export function parseTerrainSculptRequest(
+  x: number,
+  y: number,
+  draft: TerrainSculptDraft,
+): TerrainSculptRequest | null {
+  if (draft.radius.trim() === "" || !Number.isFinite(Number(draft.radius)))
+    return null;
+  const base = { x, y, radius: Number(draft.radius) };
+  if (draft.operation === "level") return { ...base, operation: "level" };
+  if (
+    (draft.operation !== "raise" && draft.operation !== "lower") ||
+    draft.amountMeters.trim() === "" ||
+    !Number.isFinite(Number(draft.amountMeters))
+  )
+    return null;
+  return {
+    ...base,
+    operation: draft.operation,
+    amountMeters: Number(draft.amountMeters),
+  };
+}
+export function terrainSculptQuoteText(
+  quote: ReturnType<SimulationCore["quoteTerrainSculpt"]> | null,
+): string {
+  if (!quote) return "Enter a valid operation, radius and step.";
+  if (!quote.ok) return quote.reason ?? "Earthworks unavailable.";
+  return `${quote.fillVolumeM3.toFixed(3)} m³ fill · ${quote.cutVolumeM3.toFixed(3)} m³ cut · $${quote.cost.toFixed(2)}${quote.affordable ? "" : " · Insufficient funds"}`;
+}
+export function renderTerrainSculptEditor(
+  core: SimulationCore,
+  x: number,
+  y: number,
+  draft: TerrainSculptDraft = {
+    operation: "raise",
+    amountMeters: "1",
+    radius: "0",
+  },
+): string {
+  const request = parseTerrainSculptRequest(x, y, draft);
+  const quote = request ? core.quoteTerrainSculpt(request) : null;
+  return (
+    `<form data-terrain-sculpt-form aria-labelledby="terrain-sculpt-heading"><h4 id="terrain-sculpt-heading" tabindex="-1">Earthworks</h4>` +
+    `<label class="field-row">Operation<select data-terrain-field="operation">${["raise", "lower", "level"].map((operation) => `<option value="${operation}"${draft.operation === operation ? " selected" : ""}>${operation === "level" ? "Level to selected height" : operation === "raise" ? "Raise" : "Lower"}</option>`).join("")}</select></label>` +
+    `<label class="field-row">Step (m)<input data-terrain-field="amountMeters" type="number" min="0.001" max="10" step="0.001" value="${escapeHtml(draft.amountMeters)}"${draft.operation === "level" ? " disabled" : " required"}></label>` +
+    `<label class="field-row">Brush radius (tiles)<input data-terrain-field="radius" type="number" min="0" max="3" step="1" required value="${escapeHtml(draft.radius)}"></label>` +
+    `<p data-terrain-quote aria-live="polite">${escapeHtml(terrainSculptQuoteText(quote))}</p><p>Material is hauled in or away. Drainage may change; run a new storm to assess flood exposure.</p>` +
+    `<button class="action-btn" type="submit" data-action="apply-terrain-sculpt"${!quote?.ok || !quote.affordable ? " disabled" : ""}>Apply earthworks</button></form>`
+  );
+}
 
 const FACILITY_LIMIT_COPY = Object.freeze({
   none: "none, running at full strength",
@@ -1253,11 +1309,13 @@ export function inspectCell(
   }
 
   const terrain = core.terrain.get(x, y);
+  const physical = core.world.terrainSampleAt(x, y);
   return {
     kind: "terrain",
     title: terrain.biome[0]!.toUpperCase() + terrain.biome.slice(1),
     lines: [
-      `Elevation: ${terrain.elevation.toFixed(2)}`,
+      `Elevation: ${physical.elevationMeters.toFixed(3)} m`,
+      `Slope: ${(physical.slope * 100).toFixed(1)}%`,
       `Buildable: ${terrain.buildable ? "yes" : "no"}`,
       ...localHeatLines(core.heatExposureAt(x, y)),
       ...greenCorridorLines(core, x, y),

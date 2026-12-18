@@ -7,7 +7,7 @@
       "taskId": "WLD-01",
       "pin": "52993",
       "branch": "feature/wld-01-52993-terrain-sculpting",
-      "state": "reserved",
+      "state": "landed",
       "reason": "Persist terrain edit revision and input buildability permissions for transactional raise/lower/level commands"
     }
   ]

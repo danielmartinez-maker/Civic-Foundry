@@ -31,17 +31,19 @@ export class TerrainField {
   readonly width: number;
   readonly height: number;
   readonly metersPerCell: number;
-  private readonly samples: readonly TerrainPhysicalSample[];
+  private samples: readonly TerrainPhysicalSample[];
+  private buildablePermissions: readonly boolean[];
 
-  private constructor(width: number, height: number, metersPerCell: number, samples: readonly TerrainPhysicalSample[]) {
-    this.width = width; this.height = height; this.metersPerCell = metersPerCell; this.samples = samples;
+  private constructor(width: number, height: number, metersPerCell: number, samples: readonly TerrainPhysicalSample[], permissions: readonly boolean[]) {
+    this.width = width; this.height = height; this.metersPerCell = metersPerCell; this.samples = samples; this.buildablePermissions = permissions;
   }
 
-  static fromSamples(width: number, height: number, metersPerCell: number, samples: readonly TerrainPhysicalSample[]): TerrainField {
+  static fromSamples(width: number, height: number, metersPerCell: number, samples: readonly TerrainPhysicalSample[], permissions: readonly boolean[] = samples.map(sample => sample.buildable)): TerrainField {
     if (!validDimension(width) || !validDimension(height)) throw new Error('invalid terrain dimensions');
     if (!Number.isFinite(metersPerCell) || metersPerCell <= 0) throw new Error('metersPerCell must be positive and finite');
     if (samples.length !== width * height) throw new Error('terrain sample count does not match dimensions');
-    return new TerrainField(width, height, metersPerCell, Object.freeze(samples.map(normalizeSample)));
+    if (permissions.length !== samples.length || Array.from(permissions).some(value => typeof value !== 'boolean')) throw new Error('invalid terrain buildability permissions');
+    return new TerrainField(width, height, metersPerCell, Object.freeze(samples.map((sample, index) => normalizeSample({ ...sample, buildable: permissions[index] ?? false }))), Object.freeze([...permissions]));
   }
 
   inBounds(x: number, y: number): boolean { return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < this.width && y < this.height; }
@@ -51,6 +53,25 @@ export class TerrainField {
   }
   isBuildable(x: number, y: number): boolean { return this.inBounds(x,y) && this.getPhysical(x,y).buildable; }
   preparationMultiplierAt(x: number, y: number): number { return this.getPhysical(x,y).landPreparationMultiplier; }
+  buildabilityPermissionsSnapshot(): readonly boolean[] { return this.buildablePermissions; }
+  restoreBuildabilityPermissions(input: unknown): void {
+    if (!Array.isArray(input) || input.length !== this.samples.length || Array.from(input).some(value => typeof value !== 'boolean')) throw new Error('invalid terrain buildability permissions');
+    const permissions: boolean[] = input.map(value => value === true);
+    for (const [index, sample] of this.samples.entries()) if (deriveBuildable({ ...sample, buildable: permissions[index] ?? false }) !== sample.buildable) throw new Error('terrain buildability permissions disagree with physical terrain');
+    this.buildablePermissions = Object.freeze(permissions);
+  }
+  /** Immutable backing references only; persistence snapshots remain isolated data. */
+  captureCheckpoint(): TerrainField {
+    const checkpoint = new TerrainField(this.width, this.height, this.metersPerCell, this.samples, this.buildablePermissions);
+    Object.freeze(checkpoint);
+    return checkpoint;
+  }
+  replaceStateFrom(candidate: TerrainField): void {
+    if (candidate.width !== this.width || candidate.height !== this.height || candidate.metersPerCell !== this.metersPerCell) throw new Error('terrain replacement dimensions differ');
+    this.samples = candidate.samples;
+    this.buildablePermissions = candidate.buildablePermissions;
+  }
+  restoreCheckpoint(checkpoint: TerrainField): void { this.replaceStateFrom(checkpoint); }
   snapshotAuthoritative(): TerrainFieldSnapshot {
     return Object.freeze({ width:this.width, height:this.height, metersPerCell:this.metersPerCell, samples:Object.freeze(this.samples.map((sample) => ({ ...sample }))) });
   }

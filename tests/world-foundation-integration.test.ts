@@ -13,8 +13,13 @@ import { collectClimateScenarioPreview } from "../src/ui/Hud.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
 import { transportationWeatherWetness } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import type { Building } from "../src/simulation/buildings/BuildingSystem.ts";
-import { buildingCoolingPowerDemand } from "../src/simulation/utilities/UtilitySystem.ts";
+import {
+  buildingCoolingPowerDemand,
+  WaterSupplySystem,
+} from "../src/simulation/utilities/UtilitySystem.ts";
+import { HydrologyModel } from "../src/world/hydrology/HydrologyModel.ts";
 import { WorldFoundation } from "../src/world/foundation/WorldFoundation.ts";
+import type { TerrainSculptRequest } from "../src/world/foundation/WorldFoundation.ts";
 import { resolveWorldGenerationConfig } from "../src/world/generation/WorldGenerationConfig.ts";
 import {
   TerrainGrid,
@@ -30,6 +35,476 @@ function flatTerrain(width = 8, height = 6): TerrainGrid {
   }));
   return new TerrainGrid(width, height, cells);
 }
+
+function sculpt(core: SimulationCore, request: TerrainSculptRequest) {
+  const quote = core.quoteTerrainSculpt(request);
+  return core.sculptTerrain(request, {
+    revision: quote.revision,
+    cost: quote.cost,
+  });
+}
+
+test("WLD-01 quotes literal earthwork volumes and charges only a committed edit", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 7,
+    startingFunds: 100_000,
+  });
+  const physical = core.world.terrain;
+  const hydrology = core.world.hydrology;
+  const facade = core.terrain;
+  const raise = {
+    x: 3,
+    y: 3,
+    radius: 0,
+    operation: "raise",
+    amountMeters: 1,
+  } as const;
+  const before = serializeCore(core);
+  const quote = core.quoteTerrainSculpt(raise);
+  assert.equal(quote.ok, true);
+  assert.equal(quote.fillVolumeM3, 900);
+  assert.equal(quote.cutVolumeM3, 0);
+  assert.equal(quote.cost, 3700);
+  assert.deepEqual(serializeCore(core), before, "quotes are read-only");
+  assert.equal(
+    core.sculptTerrain(raise, { revision: quote.revision, cost: quote.cost })
+      .ok,
+    true,
+  );
+  assert.equal(core.treasury.balance, 96_300);
+  assert.equal(core.world.terrainSampleAt(3, 3).elevationMeters, 51);
+  assert.equal(core.world.terrainSampleAt(3, 3).soilDepthMeters, 3);
+  assert.equal(core.world.terrainSampleAt(3, 3).groundwaterDepthMeters, 6);
+  assert.equal(core.world.terrainSampleAt(3, 3).bedrockDepthMeters, 9);
+  assert.equal(core.terrain.get(3, 3).elevation, 0.51);
+  assert.equal(core.world.terrain, physical);
+  assert.equal(core.world.hydrology, hydrology);
+  assert.equal(core.terrain, facade);
+  const lower = { ...raise, operation: "lower" } as const;
+  assert.equal(core.quoteTerrainSculpt(lower).cost, 1900);
+  assert.equal(sculpt(core, lower).ok, true);
+  assert.equal(core.treasury.balance, 94_400);
+  assert.equal(core.world.terrainSampleAt(3, 3).elevationMeters, 50);
+  assert.equal(core.world.terrainEditRevision, 2);
+});
+
+test("WLD-01 rejects invalid, stale, no-op and unaffordable edits atomically", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 8,
+    startingFunds: 100_000,
+  });
+  const request = {
+    x: 3,
+    y: 3,
+    radius: 0,
+    operation: "raise",
+    amountMeters: 1,
+  } as const;
+  const before = serializeCore(core);
+  for (const bad of [
+    { ...request, amountMeters: NaN },
+    { ...request, amountMeters: 0 },
+    { ...request, amountMeters: 11 },
+    { ...request, radius: 4 },
+    { ...request, x: -1 },
+    { ...request, y: 1.5 },
+    { x: 3, y: 3, radius: 1, operation: "level" } as const,
+  ]) {
+    assert.equal(sculpt(core, bad).ok, false);
+    assert.deepEqual(serializeCore(core), before);
+  }
+  assert.equal(
+    core.sculptTerrain(request, { revision: 99, cost: 3700 }).ok,
+    false,
+  );
+  assert.equal(core.sculptTerrain(request, { revision: 0, cost: 1 }).ok, false);
+  assert.deepEqual(serializeCore(core), before);
+  const poor = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 8,
+    startingFunds: 0,
+  });
+  const poorBefore = serializeCore(poor);
+  assert.equal(sculpt(poor, request).ok, false);
+  assert.deepEqual(serializeCore(poor), poorBefore);
+});
+
+test("WLD-01 clips edge brushes, levels to the center, and rejects excavation below soil", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 9,
+    startingFunds: 100_000,
+  });
+  assert.equal(
+    sculpt(core, { x: 0, y: 0, radius: 1, operation: "raise", amountMeters: 1 })
+      .ok,
+    true,
+  );
+  assert.equal(core.world.terrainSampleAt(0, 0).elevationMeters, 51);
+  assert.equal(core.world.terrainSampleAt(1, 1).elevationMeters, 51);
+  assert.equal(core.world.terrainSampleAt(2, 1).elevationMeters, 50);
+  assert.equal(
+    sculpt(core, { x: 2, y: 2, radius: 1, operation: "level" }).ok,
+    true,
+  );
+  assert.equal(core.world.terrainSampleAt(1, 1).elevationMeters, 50);
+  const before = serializeCore(core);
+  assert.equal(
+    sculpt(core, { x: 5, y: 3, radius: 0, operation: "lower", amountMeters: 3 })
+      .ok,
+    false,
+  );
+  assert.deepEqual(serializeCore(core), before);
+});
+
+test("WLD-01 preserves infrastructure and rolls back a failed compatibility publication", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 10,
+    startingFunds: 100_000,
+  });
+  assert.equal(core.buildRoad([{ x: 4, y: 3 }], "local").ok, true);
+  const request = {
+    x: 3,
+    y: 3,
+    radius: 0,
+    operation: "raise",
+    amountMeters: 1,
+  } as const;
+  const protectedBefore = serializeCore(core);
+  assert.equal(sculpt(core, request).ok, false);
+  assert.deepEqual(serializeCore(core), protectedBefore);
+  const empty = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 10,
+    startingFunds: 100_000,
+  });
+  const before = serializeCore(empty);
+  const token = empty.world.hydrology.stateIdentity;
+  const original = empty.terrain.replaceStateFrom;
+  empty.terrain.replaceStateFrom = () => {
+    throw new Error("injected projection failure");
+  };
+  assert.throws(() => sculpt(empty, request), /injected projection failure/);
+  empty.terrain.replaceStateFrom = original;
+  assert.deepEqual(serializeCore(empty), before);
+  assert.equal(empty.world.terrainEditRevision, 0);
+  assert.equal(empty.world.hydrology.stateIdentity, token);
+});
+
+test("WLD-01 kernel rollback restores a sculpt command and its revision", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 11,
+    startingFunds: 100_000,
+  });
+  const before = serializeCore(core);
+  core.kernel.commands.registerHandler("SculptProbe", () => {
+    assert.equal(
+      sculpt(core, {
+        x: 3,
+        y: 3,
+        radius: 0,
+        operation: "raise",
+        amountMeters: 1,
+      }).ok,
+      true,
+    );
+  });
+  core.kernel.commands.enqueue({ type: "SculptProbe", payload: null }, 1);
+  core.kernel.invariants.register({
+    id: "zz-sculpt-fault",
+    cadence: { every: 1 },
+    check: () => {
+      throw new Error("injected tick failure");
+    },
+  });
+  assert.throws(() => core.step(1), /injected tick failure/);
+  assert.deepEqual(serializeCore(core), before);
+  assert.equal(core.world.terrainEditRevision, 0);
+});
+
+test("WLD-01 water intakes follow hydrology replacement and rollback", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(3, 3), seed: 12 });
+  const hydrology = core.world.hydrology;
+  const supply = new WaterSupplySystem(core.roads, core.utilities, {
+    terrain: core.world.terrain,
+    hydrology,
+  });
+  assert.equal(supply.intakeAt(0, 1), null);
+  const checkpoint = hydrology.captureCheckpoint();
+  const snapshot = hydrology.snapshotAuthoritative();
+  const changed = HydrologyModel.restore({
+    ...snapshot,
+    channels: [
+      {
+        id: "channel:probe",
+        fromIndex: 4,
+        toIndex: 1,
+        accumulation: 1,
+        capacityVolumeM3: 1,
+      },
+    ],
+  });
+  hydrology.replaceStateFrom(changed);
+  assert.equal(supply.intakeAt(0, 1)?.kind, "channel");
+  hydrology.restoreCheckpoint(checkpoint);
+  assert.equal(supply.intakeAt(0, 1), null);
+});
+
+test("WLD-01 generated edits reproduce drainage, preserve storm history and conserve the next storm", () => {
+  const a = new SimulationCore({
+    width: 16,
+    height: 10,
+    seed: 42,
+    startingFunds: 1_000_000,
+  });
+  const b = new SimulationCore({
+    width: 16,
+    height: 10,
+    seed: 42,
+    startingFunds: 1_000_000,
+  });
+  const beforeStorm = { id: "before", rainfallMm: 40, durationHours: 2 };
+  a.runDesignStorm(beforeStorm);
+  b.runDesignStorm(beforeStorm);
+  const history = a.world.snapshotAuthoritative().lastFloodResult;
+  const cell = a.world.terrain
+    .snapshotAuthoritative()
+    .samples.findIndex((sample) => sample.surfaceWater === "none");
+  assert.ok(cell >= 0);
+  const request = {
+    x: cell % 16,
+    y: Math.floor(cell / 16),
+    radius: 0,
+    operation: "raise",
+    amountMeters: 1,
+  } as const;
+  const oldHeight = a.world.terrain.getPhysical(
+    request.x,
+    request.y,
+  ).elevationMeters;
+  assert.equal(sculpt(a, request).ok, true);
+  assert.equal(sculpt(b, request).ok, true);
+  assert.equal(
+    a.world.terrain.getPhysical(request.x, request.y).elevationMeters,
+    Math.round((oldHeight + 1) * 1000) / 1000,
+  );
+  assert.deepEqual(a.world.snapshotAuthoritative().lastFloodResult, history);
+  assert.deepEqual(a.terrain.snapshot(), a.world.legacyTerrain().snapshot());
+  assert.deepEqual(serializeCore(a), serializeCore(b));
+  const restored = hydrateCore(structuredClone(serializeCore(a)));
+  assert.deepEqual(serializeCore(restored), serializeCore(a));
+  const storm = { id: "after", rainfallMm: 50, durationHours: 2 };
+  a.runDesignStorm(storm);
+  b.runDesignStorm(storm);
+  restored.runDesignStorm(storm);
+  const result = a.world.snapshotAuthoritative().lastFloodResult;
+  assert.ok(result);
+  assert.equal(result.rainfallVolume, 7200);
+  assert.ok(Math.abs(result.balanceError) < 1e-6);
+  assert.ok(
+    Math.abs(
+      result.rainfallVolume -
+        result.infiltrationVolume -
+        result.retainedChannelSurfaceVolume -
+        result.overbankFloodVolume -
+        result.exportedVolume,
+    ) < 1e-6,
+  );
+  a.step(101);
+  b.step(101);
+  restored.step(101);
+  assert.deepEqual(serializeCore(a), serializeCore(b));
+  assert.deepEqual(serializeCore(a), serializeCore(restored));
+});
+
+test("WLD-01 bounds water, physical strata and exhausted revisions without mutation", () => {
+  const legacy = WorldFoundation.fromLegacyTerrain(
+    flatTerrain(),
+    8,
+    "legacy-explicit",
+  ).snapshotAuthoritative();
+  for (const override of [
+    { surfaceWater: "lake" as const, buildable: false },
+    { soilDepthMeters: 0.5 },
+    { bedrockDepthMeters: 0.5 },
+    { groundwaterDepthMeters: 0.5 },
+  ]) {
+    const samples = legacy.terrain.samples.map((sample, index) =>
+      index === 27 ? { ...sample, ...override } : sample,
+    );
+    const world = WorldFoundation.restore({
+      ...legacy,
+      terrain: { ...legacy.terrain, samples },
+      legacyCompatibility: null,
+    });
+    const core = new SimulationCore({ world, seed: 8, startingFunds: 100_000 });
+    const before = serializeCore(core);
+    assert.equal(
+      sculpt(core, {
+        x: 3,
+        y: 3,
+        radius: 0,
+        operation: "lower",
+        amountMeters: 1,
+      }).ok,
+      false,
+    );
+    assert.deepEqual(serializeCore(core), before);
+  }
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 8,
+    startingFunds: 100_000,
+  });
+  core.world.restoreTerrainSculpting({
+    ...core.world.terrainSculptingSnapshot(),
+    revision: Number.MAX_SAFE_INTEGER,
+  });
+  const before = serializeCore(core);
+  assert.equal(
+    sculpt(core, { x: 3, y: 3, radius: 0, operation: "raise", amountMeters: 1 })
+      .ok,
+    false,
+  );
+  assert.deepEqual(serializeCore(core), before);
+});
+
+test("WLD-01 derives cardinal grades and restores eligible construction permission", () => {
+  const original = WorldFoundation.fromLegacyTerrain(
+    flatTerrain(),
+    8,
+    "legacy-explicit",
+  ).snapshotAuthoritative();
+  const samples = original.terrain.samples.map((sample, index) => ({
+    ...sample,
+    buildable: index !== 0,
+    slope: index === 27 ? 0.9 : 0,
+  }));
+  const world = WorldFoundation.restore({
+    ...original,
+    terrain: {
+      ...original.terrain,
+      samples: samples.map((sample, index) =>
+        index === 27 ? { ...sample, buildable: false } : sample,
+      ),
+    },
+    legacyCompatibility: null,
+  });
+  world.restoreTerrainSculpting({
+    revision: 0,
+    buildablePermissions: samples.map((_, index) => index !== 0),
+  });
+  const core = new SimulationCore({ world, seed: 8, startingFunds: 100_000 });
+  assert.equal(core.world.terrain.getPhysical(3, 3).buildable, false);
+  assert.equal(
+    sculpt(core, { x: 3, y: 3, radius: 0, operation: "raise", amountMeters: 1 })
+      .ok,
+    true,
+  );
+  assert.equal(core.world.terrain.getPhysical(3, 3).buildable, true);
+  assert.equal(core.world.terrain.getPhysical(2, 3).slope, 1 / 60);
+  assert.equal(core.world.terrain.getPhysical(3, 2).slope, 1 / 60);
+  assert.equal(core.world.terrain.getPhysical(3, 3).slope, 0);
+  assert.equal(
+    sculpt(core, { x: 0, y: 0, radius: 0, operation: "raise", amountMeters: 1 })
+      .ok,
+    true,
+  );
+  assert.equal(core.world.terrain.getPhysical(0, 0).buildable, false);
+});
+
+test("WLD-01 protects the extent of legal parcels without rebuilding them", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 8,
+    startingFunds: 100_000,
+  });
+  const points = [
+    { x: 40, y: 40 },
+    { x: 120, y: 40 },
+    { x: 120, y: 80 },
+    { x: 40, y: 80 },
+  ];
+  core.cadastre.replaceSnapshot({
+    nodes: points.map((point, i) => ({ id: `n${i}`, point })),
+    edges: points.map((_, i) => ({
+      id: `e${i}`,
+      fromNodeId: `n${i}`,
+      toNodeId: `n${(i + 1) % 4}`,
+      leftParcelId: "p",
+      kind: "property-boundary",
+    })),
+    blocks: [{ id: "b", boundary: points, parcelIds: ["p"], roadEdgeIds: [] }],
+    parcels: [
+      {
+        id: "p",
+        blockId: "b",
+        boundaryEdgeIds: ["e0", "e1", "e2", "e3"],
+        areaM2: 3200,
+        centroid: { x: 80, y: 60 },
+        frontageEdgeIds: [],
+        accessEdgeIds: [],
+        zoningDistrictId: "R2",
+        historicalParentIds: [],
+      },
+    ],
+    easements: [],
+    lineage: [],
+  });
+  const cadastre = core.cadastre.snapshot();
+  const before = serializeCore(core);
+  assert.equal(
+    sculpt(core, { x: 5, y: 3, radius: 0, operation: "raise", amountMeters: 1 })
+      .ok,
+    false,
+  );
+  assert.deepEqual(serializeCore(core), before);
+  assert.equal(
+    sculpt(core, { x: 0, y: 0, radius: 0, operation: "raise", amountMeters: 1 })
+      .ok,
+    true,
+  );
+  assert.deepEqual(core.cadastre.snapshot(), cadastre);
+});
+
+test("WLD-01 accepts the maximum step on generated sub-millimeter heights", () => {
+  const core = new SimulationCore({
+    width: 16,
+    height: 10,
+    seed: 42,
+    startingFunds: 1_000_000,
+  });
+  assert.equal(
+    core.world.terrain.getPhysical(1, 0).elevationMeters,
+    142.221772,
+  );
+  assert.equal(
+    sculpt(core, {
+      x: 1,
+      y: 0,
+      radius: 0,
+      operation: "raise",
+      amountMeters: 10,
+    }).ok,
+    true,
+  );
+  assert.equal(core.world.terrain.getPhysical(1, 0).elevationMeters, 152.221);
+  assert.equal(
+    sculpt(core, {
+      x: 1,
+      y: 0,
+      radius: 0,
+      operation: "lower",
+      amountMeters: 10,
+    }).ok,
+    true,
+  );
+  assert.equal(core.world.terrain.getPhysical(1, 0).elevationMeters, 142.221);
+});
 
 test("direct terrain construction stays exact and emits no world generation or migration diagnostic", () => {
   const terrain = flatTerrain();
@@ -359,7 +834,7 @@ test("V28 resumes cooling across a power pass; the frozen legacy oracle retains 
     "live cooling does not change legacy parity",
   );
   const saved = serializeCore(live);
-  assert.equal(saved.saveVersion, 30);
+  assert.equal(saved.saveVersion, 31);
   const restored = hydrateCore(structuredClone(saved));
   assert.deepEqual(restored.utilitySnapshot, live.utilitySnapshot);
   assert.deepEqual(serializeCore(restored), saved);
@@ -568,7 +1043,7 @@ test("ENV-07 comparison leaves Save V29 and the next utility pass bit-identical"
     collectClimateScenarioPreview(twin, 12, 2, 25, "high"),
   );
   assert.deepEqual(serializeCore(core), before);
-  assert.equal(before.saveVersion, 30);
+  assert.equal(before.saveVersion, 31);
   core.step(10);
   twin.step(10);
   assert.deepEqual(serializeCore(core), serializeCore(twin));

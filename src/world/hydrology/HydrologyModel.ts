@@ -51,30 +51,82 @@ function channelProximity(
 export class HydrologyModel {
   readonly width: number;
   readonly height: number;
-  private readonly conditionedElevation: readonly number[];
-  private readonly receiver: readonly (number | null)[];
-  private readonly watershedRecords: readonly WatershedRecord[];
-  private readonly channelRecords: readonly ChannelSegment[];
-  private readonly accumulation: readonly number[];
-  private readonly watershedByCell: readonly string[];
-  private readonly susceptibility: readonly number[];
+  private conditionedElevation: readonly number[];
+  private receiver: readonly (number | null)[];
+  private watershedRecords: readonly WatershedRecord[];
+  private channelRecords: readonly ChannelSegment[];
+  private accumulation: readonly number[];
+  private watershedByCell: readonly string[];
+  private susceptibility: readonly number[];
 
-  private constructor(snapshot: HydrologySnapshot) {
+  private constructor(
+    snapshot: HydrologySnapshot,
+    shareImmutableState = false,
+  ) {
     this.width = snapshot.width;
     this.height = snapshot.height;
-    this.conditionedElevation = Object.freeze(
-      snapshot.conditionedElevationMeters.slice(),
+    this.conditionedElevation = shareImmutableState
+      ? snapshot.conditionedElevationMeters
+      : Object.freeze(snapshot.conditionedElevationMeters.slice());
+    this.receiver = shareImmutableState
+      ? snapshot.receiver
+      : Object.freeze(snapshot.receiver.slice());
+    this.watershedRecords = shareImmutableState
+      ? snapshot.watersheds
+      : Object.freeze(
+          snapshot.watersheds.map((item) => Object.freeze({ ...item })),
+        );
+    this.channelRecords = shareImmutableState
+      ? snapshot.channels
+      : Object.freeze(
+          snapshot.channels.map((item) => Object.freeze({ ...item })),
+        );
+    this.accumulation = shareImmutableState
+      ? snapshot.flowAccumulation
+      : Object.freeze(snapshot.flowAccumulation.slice());
+    this.watershedByCell = shareImmutableState
+      ? snapshot.watershedIds
+      : Object.freeze(snapshot.watershedIds.slice());
+    this.susceptibility = shareImmutableState
+      ? snapshot.floodSusceptibility
+      : Object.freeze(snapshot.floodSusceptibility.slice());
+  }
+
+  /** Cache identity follows backing state, including restoration of an older state. */
+  get stateIdentity(): object {
+    return this.conditionedElevation;
+  }
+  captureCheckpoint(): HydrologyModel {
+    const checkpoint = new HydrologyModel(
+      {
+        width: this.width,
+        height: this.height,
+        conditionedElevationMeters: this.conditionedElevation,
+        receiver: this.receiver,
+        watersheds: this.watershedRecords,
+        channels: this.channelRecords,
+        flowAccumulation: this.accumulation,
+        watershedIds: this.watershedByCell,
+        floodSusceptibility: this.susceptibility,
+      },
+      true,
     );
-    this.receiver = Object.freeze(snapshot.receiver.slice());
-    this.watershedRecords = Object.freeze(
-      snapshot.watersheds.map((item) => Object.freeze({ ...item })),
-    );
-    this.channelRecords = Object.freeze(
-      snapshot.channels.map((item) => Object.freeze({ ...item })),
-    );
-    this.accumulation = Object.freeze(snapshot.flowAccumulation.slice());
-    this.watershedByCell = Object.freeze(snapshot.watershedIds.slice());
-    this.susceptibility = Object.freeze(snapshot.floodSusceptibility.slice());
+    Object.freeze(checkpoint);
+    return checkpoint;
+  }
+  replaceStateFrom(candidate: HydrologyModel): void {
+    if (candidate.width !== this.width || candidate.height !== this.height)
+      throw new Error("hydrology replacement dimensions differ");
+    this.conditionedElevation = candidate.conditionedElevation;
+    this.receiver = candidate.receiver;
+    this.watershedRecords = candidate.watershedRecords;
+    this.channelRecords = candidate.channelRecords;
+    this.accumulation = candidate.accumulation;
+    this.watershedByCell = candidate.watershedByCell;
+    this.susceptibility = candidate.susceptibility;
+  }
+  restoreCheckpoint(checkpoint: HydrologyModel): void {
+    this.replaceStateFrom(checkpoint);
   }
 
   static build(

@@ -2,8 +2,8 @@
 
 Current canonical persistence envelope:
 
-- `saveVersion: 30`
-- `gameVersion: "0.30.0-crossing-priority"`
+- `saveVersion: 31`
+- `gameVersion: "0.31.0-terrain-sculpting"`
 
 Save V30 adds `crossings`, the mobility scheduler's pending and active right-of-way windows. Each record identifies a live road junction by `node` and carries integer ticks `start` (inclusive) and `end` (exclusive). Walking reserves 18 ticks and cycling reserves nine. Identical windows share one record. Hydration validates the full list, rejects duplicate, expired, malformed or disconnected entries, and installs it only after validation. V29 and earlier saves migrate with an empty schedule and ignore injected windows. Display traces remain transient.
 
@@ -12,6 +12,12 @@ Save V29 extends V28 with `civicResidentStaff`, an array of `{ facilityId, resid
 Utility, service facility, dispatch job, incident, traffic vehicle, trip, transit (stop, line, vehicle, split, depot, unit), freight vehicle/order, shipment, firm and property transaction counters must be positive safe integers above every issued canonical numeric ID retained in their respective collections. Duplicate IDs and stale or invalid counters are rejected before the owner restores state. This validates existing fields without changing the save schema; a maximum-safe-integer counter denotes an exhausted namespace. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).
 
 Version allocation follows [the checked reservation procedure](KRN01_ENTITY_COUNTERS.md#save-version-allocation). The current serializer remains authoritative; the JSON allocation record is repository coordination only and adds no envelope fields. Registry schema 1 begins at frozen baseline V30. Each later serialized version requires its exact task/PIN allocation to be marked landed, with the existing migration, corruption and continuation requirements unchanged.
+
+## Terrain sculpting V31 additions
+
+V31 adds `terrainSculpting: { revision, buildablePermissions }`. The nonnegative safe-integer revision invalidates terrain presentation caches and stale work quotes. The complete row-major boolean permission array preserves authored construction permission before slope and permanent-water filtering; hydration validates its length and consistency against every physical sample before publishing a candidate city. Existing world terrain, drainage and legacy projection retain their established fields.
+
+V30 and earlier migrate through their unchanged hydrators, with revision zero and conservative permission copied from stored buildability. Missing provenance is never guessed. Current V31 round trips preserve the exact permission array, terrain, drainage, costs and deterministic future. Earlier serializers do not emit V31 metadata.
 
 ## Wastewater V27 additions
 
