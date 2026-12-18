@@ -26,6 +26,8 @@ The Electron process is a local application host only. It does not own simulatio
 
 ## Authority matrix
 
+Entity identity is scoped to its authoritative owner. Cross-domain consumers preserve full opaque IDs and resolve typed references through that owner; canonical and legacy compatibility identities remain separate. The [identifier policy and checked save allocation record](KRN01_ENTITY_COUNTERS.md) document the existing counter contracts and the repository integration procedure. The allocation gate reads the live serializer; it creates no runtime authority or persisted state.
+
 ### `WorldFoundation`
 
 Owns:

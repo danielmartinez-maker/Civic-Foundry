@@ -34,6 +34,12 @@ The OS `prefers-reduced-motion: reduce` preference removes decorative transition
 
 **Automated coverage:** `tests/desktop_gpu_runtime.test.ts` checks the static accessibility contracts; `tests/smoke/phase6_smoke.py` checks hover/focus tooltips, Space-event ownership, and the reduced-motion presentation in Chromium. Run `npm run verify:fast`, `npm run verify`, then `npm run test:smoke` or `npm run test:smoke:portable`.
 
+## KRN-01 identifier and allocation contracts
+
+`tests/repository_policy.test.ts` covers the save allocation gate: exact accepted task/PIN/branch ownership, blocked-claim retention, duplicate and out-of-sequence reservations, fixed bootstrap baseline, manifest mismatch, allocated serializer advances, archived landed claims and explicit release history. `npm run policy:check` validates the real JSON record against a small seeded core's public serializer and `package.json`; it is included in `verify:fast`. No save version or runtime state changes for this gate.
+
+Run `node --experimental-strip-types --test tests/repository_policy.test.ts tests/save-v9-adversarial.test.ts` for the focused policy and existing owner-counter regressions, followed by `npm run verify:fast`.
+
 ## Verification commands
 
 ### Tier 1 — fast
