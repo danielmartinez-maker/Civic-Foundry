@@ -52,7 +52,7 @@ def main() -> None:
             expect(panel).to_contain_text("active until tick 10")
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V32")
+            expect(page.locator("#notification")).to_contain_text("Loaded V33")
             state = page.evaluate("""() => {
               const core=window.__civicApp.core;
               const link=core.roadWorksAt(12,7).find(row=>row.x===13);

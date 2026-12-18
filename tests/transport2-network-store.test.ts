@@ -2918,8 +2918,8 @@ test("snapshot restore preserves exact canonical bytes and revisions", () => {
       "crash responder should be dispatched",
     );
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 32);
-    assert.equal(save.gameVersion, "0.32.0-turn-restrictions");
+    assert.equal(save.saveVersion, 33);
+    assert.equal(save.gameVersion, "0.33.0-unemployment-duration");
     const savedIncident = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
@@ -2982,7 +2982,7 @@ test("snapshot restore preserves exact canonical bytes and revisions", () => {
       }),
     };
     const restored = hydrateCore(migrated);
-    assert.equal(serializeCore(restored).saveVersion, 32);
+    assert.equal(serializeCore(restored).saveVersion, 33);
     const restoredIncident = restored.incidents.getIncident(incidentId)!;
     assert.equal(restoredIncident.roadwayTarget, undefined);
     assert.equal(
@@ -5102,7 +5102,7 @@ test("TRN-02 directional turn policy changes new private routes without blocking
   assert.ok(route(core, VEHICLE_PERMISSION.privateCar, true));
   assert.equal(core.treasury.balance, startBalance);
   const saved = serializeCore(core);
-  assert.equal(saved.saveVersion, 32);
+  assert.equal(saved.saveVersion, 33);
   const restored = hydrateCore(structuredClone(saved));
   assert.deepEqual(serializeCore(restored), saved);
   assert.equal(route(restored, VEHICLE_PERMISSION.privateCar), null);
@@ -5230,7 +5230,7 @@ test("TRN-06 partial work zones affect live routing and capacity, expire and sur
     "an equally short detour bypasses the work zone",
   );
   const saved = serializeCore(core);
-  assert.equal(saved.saveVersion, 32);
+  assert.equal(saved.saveVersion, 33);
   assert.equal(saved.treasury.balance, before.treasury.balance);
   assert.deepEqual(
     saved.transportation3R.intersections,

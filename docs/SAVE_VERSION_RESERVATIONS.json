@@ -23,7 +23,7 @@
       "taskId": "ECO-05",
       "pin": "96807",
       "branch": "feature/eco-05-96807-aggregate-unemployment-duration",
-      "state": "reserved",
+      "state": "landed",
       "reason": "Persist bounded aggregate unemployment duration cohorts and last authoritative labor-clearance tick"
     }
   ]

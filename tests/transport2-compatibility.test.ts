@@ -405,7 +405,7 @@ test("TRN-01 Save V28 preserves wear and continuation; pre-V28 input starts with
   const wear = [{ segmentId: segment.id, wearBasisPoints: 450 }];
   core.transportation3R.restorePavement(wear);
   const save = serializeCore(core);
-  assert.equal(save.saveVersion, 32);
+  assert.equal(save.saveVersion, 33);
   assert.deepEqual(save.pavementWear, wear);
   const restored = hydrateCore(JSON.parse(JSON.stringify(save)));
   assert.deepEqual(serializeCore(restored), save);

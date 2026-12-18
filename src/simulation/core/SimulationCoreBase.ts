@@ -185,6 +185,7 @@ import {
   SkilledLaborMarket,
   validateCivicEmployment,
   type ResidencePool,
+  UnemploymentDuration,
 } from "../economy/LaborMarketSystem.ts";
 
 /**
@@ -372,6 +373,7 @@ export class SimulationCore extends LegacySimulationCore {
   readonly firmAccounts: FirmAccountsSystem;
   /** 6R.4: workers matched to jobs by skill, occupation and commuting range. */
   readonly skilledLabor: SkilledLaborMarket;
+  readonly unemploymentDuration = new UnemploymentDuration();
   /** 7R.1: owners of every held parcel, and the ledger their property transfers post to. */
   readonly realEstate = new RealEstateRegistry();
   /** 7R.3/7R.4: landlords' posted rents, home listings and the transaction-based price index. */
@@ -517,6 +519,9 @@ export class SimulationCore extends LegacySimulationCore {
       civicResidentStaff: () => this.civicInstitutions.residentStaffTotal(),
     });
     this.economyDomain.setLaborPolicy(this.skilledLabor);
+    this.economyDomain.setProductionLaborObserver((tick, count) =>
+      this.unemploymentDuration.observe(tick, count),
+    );
     this.supplierChoice = new SupplierChoiceSystem(
       (firmId) => {
         const firm = this.economyDomain.firms.get(firmId);
