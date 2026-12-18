@@ -124,7 +124,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | GOV-02 | AVAILABLE | - | - | - | - | debt service and bond issuance; procurement | - |
 | GOV-03 | AVAILABLE | - | - | - | - | grants and transfers; tax bases and collection | - |
 | GOV-04 | AVAILABLE | - | - | - | - | pensions; fiscal rules | - |
-| GOV-05 | AVAILABLE | - | - | - | - | audits; credit ratings | - |
+| GOV-05 | CLAIMED | 44669 | Zonko / Sol Finance | 2026-12-18T15:46:58.016Z | feature/gov-05-44669-recent-cash-audit | Audit recent actual treasury postings with balance-chain and live cash reconciliation; actionable Budget drawer, no fictional credit rating. Own TreasurySystem read view, Budget-only GameApp hunk, existing treasury/presentation tests and GOV-05 docs. No persistence or version change. | - |
 | GOV-06 | AVAILABLE | - | - | - | - | budget negotiations; municipal default and recovery | - |
 | POL-01 | AVAILABLE | - | - | - | - | Districts and constituencies; issue preferences | - |
 | POL-02 | AVAILABLE | - | - | - | - | turnout and elections; parties and coalitions | - |
