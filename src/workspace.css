@@ -236,3 +236,22 @@
   .drawer { width: calc(100vw - 380px); }
   .tool-caption span { display: none; }
 }
+
+/* Keep category colors on the markers so all tax labels have equal contrast. */
+.drawer .tax-row[data-zone] span { color: white; }
+.tax-row[data-zone] span::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--marker);
+}
+.tax-row[data-zone="residential"] { --marker: var(--zone-r); }
+.tax-row[data-zone="commercial"] { --marker: var(--zone-c); }
+.tax-row[data-zone="industrial"] { --marker: var(--zone-i); }
+.filtered .tool-tile[data-tool="service-police"] { --tile: #1244a4; }
+.filtered .tool-tile[data-tool="service-hospital"] { --tile: #ae124a; }
+.filtered .tool-tile[data-group="transit"] { --tile: #5f35af; }
+.filtered .tool-tile[data-group="services"] { font-weight: 700; }

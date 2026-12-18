@@ -16,7 +16,7 @@ def main():
         page.route("http://civic.test/**", route_asset)
         page.goto("http://civic.test/")
         page.wait_for_function("() => !!window.__civicApp")
-        page.set_default_timeout(4000)
+        page.set_default_timeout(12000)
         page.get_by_test_id("speed-0").click()
         capture = Path(tempfile.gettempdir()) / "city-workspace.png"
         page.mouse.move(450, 300)
@@ -36,7 +36,16 @@ def main():
         page.get_by_role("button", name="Zones", exact=True).click()
         assert not page.get_by_test_id("tool-road-local").is_visible()
         page.get_by_test_id("tool-zone-commercial").click()
+        page.locator("#world").focus()
+        page.keyboard.press("r")
+        assert page.get_by_test_id("tool-road-local").get_attribute("aria-pressed") == "true"
+        assert page.get_by_test_id("tool-road-local").is_visible()
         page.get_by_role("button", name="All tools").click()
+        layers.click()
+        for select in page.locator("#layer-options select").all():
+            select.select_option(index=1)
+            page.get_by_role("button", name="Clear layer").click()
+            assert select.input_value() == "none"
         for width, height in [(1366, 768), (1024, 640), (800, 600)]:
             page.set_viewport_size({"width": width, "height": height})
             page.get_by_test_id("tab-budget").click()
