@@ -55,6 +55,7 @@ import {
 } from "./FreightDemandSystem.ts";
 import {
   FreightVehicleSystem,
+  type FreightLoadingPolicy,
   type FreightShipment,
   type FreightVehicleStateSnapshot,
 } from "./FreightVehicleSystem.ts";
@@ -220,6 +221,12 @@ export class EconomyScheduler {
     this.entrepreneurshipPolicy = policy;
   }
 
+  private freightLoadingPolicy: FreightLoadingPolicy | undefined;
+
+  setFreightLoadingPolicy(policy: FreightLoadingPolicy): void {
+    this.freightLoadingPolicy = policy;
+  }
+
   tick(input: EconomyTickInputs): EconomyDomainSnapshot {
     const productionTick = input.tick % ECONOMY_CADENCE.production === 0;
     // Run against opening shelves so deliveries, production and returned freight
@@ -241,6 +248,7 @@ export class EconomyScheduler {
       input.graph,
       input.roadTravelTime,
       input.tick,
+      this.freightLoadingPolicy,
     );
     this.applyFreightEvents(events);
     if (input.tick % ECONOMY_CADENCE.lifecycle === 0 && input.buildings) {

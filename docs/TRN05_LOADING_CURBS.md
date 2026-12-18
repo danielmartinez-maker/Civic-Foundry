@@ -1,0 +1,7 @@
+# TRN-05: freight loading curbs
+
+In the road inspector, set **Curb regulation** to **freight loading only**. The fronting buildings' existing modeled curb spaces become loading bays. New private-car quotes and reservations exclude those spaces. Cars that already held them keep their reservation and depart normally.
+
+An incoming truck to a fronting firm checks for a bay when it reaches the end of its road route. Receipt transfers cargo once; the bay stays occupied for 12 ticks while the truck unloads. If all dedicated bays are occupied it can hold the last road edge, still contributing its full traffic weight. At 24 ticks of final-edge progress beyond rounded free-flow travel, a truck that has reached the destination and still cannot get a bay uses the existing ordinary receiving path. A designation is not required to receive goods. Regional exports and shared-frontage zero-road transfers remain unchanged.
+
+ParkingAuthority owns capacity, current holders and release times; FreightVehicleSystem owns progress and delivery events. Existing serialized parking reservations, freight state and rollback checkpoints retain the behavior after reload without a new save format. Capacity is the existing building-scoped curb model, not a new street-wide inventory. No loading fees, guaranteed service windows, or citywide demand charges are added. The frozen legacy model retains its old freight behavior.
