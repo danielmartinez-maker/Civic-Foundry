@@ -683,6 +683,10 @@ export class LegacySimulationCore {
 
   protected prepareTransportationRouting(): void {}
 
+  protected cycleRoutePlanner(): MobilityTickContext["routeCycle"] {
+    return undefined;
+  }
+
   protected crossingControl(): MobilityTickContext["crossingControl"] {
     return undefined;
   }
@@ -889,7 +893,9 @@ export class LegacySimulationCore {
     this.employmentSnapshot = economyDomainSnapshot.employment;
 
     const crossingControl = this.crossingControl();
+    const routeCycle = this.cycleRoutePlanner();
     this.mobilitySnapshot = this.mobility.tick({
+      ...(routeCycle ? { routeCycle } : {}),
       ...(crossingControl ? { crossingControl } : {}),
       tick: this.clock.tick,
       roadGraph: this.transportationGraph,

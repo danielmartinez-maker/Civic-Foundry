@@ -4370,6 +4370,129 @@ test("5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     );
   });
 
+  test("MOB-04 live trips respect shared-street bicycle access without losing travelers", async () => {
+    const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
+    const run = (road: "local" | "arterial") => {
+      const terrain = new TerrainGrid(
+        18,
+        6,
+        Array.from({ length: 108 }, () => ({
+          elevation: 0.5,
+          water: false,
+          buildable: true,
+          biome: "grass" as const,
+        })),
+      );
+      const core = new SimulationCore({
+        terrain,
+        seed: 41,
+        startingFunds: 1e6,
+      });
+      assert.ok(
+        core.buildRoad(
+          Array.from({ length: 16 }, (_, x) => ({ x: x + 1, y: 2 })),
+          road,
+        ).ok,
+      );
+      core.personTrips.generate = () => [
+        { ...trip, destinationRoadNodeId: "n:16,2", departureTick: 100 },
+      ];
+      core.step(100);
+      const decisions = core.mobility.snapshotState().decisions;
+      assert.ok(
+        Math.abs(decisions.reduce((sum, d) => sum + d.travelerWeight, 0) - 20) <
+          1e-9,
+      );
+      const cycles = core.mobility
+        .streetJourneys()
+        .filter((j) => j.mode === "cycle");
+      return { core, cycles, decisions };
+    };
+    const safe = run("local");
+    assert.ok(safe.cycles[0]?.path.every((cell) => cell.y === 2));
+    assert.ok(safe.decisions.some((d) => d.mode === "cycle"));
+    const arterial = run("arterial");
+    assert.ok(!arterial.decisions.some((d) => d.mode === "cycle"));
+    assert.deepEqual(arterial.cycles, []);
+    const saved = serializeCore(safe.core);
+    assert.deepEqual(serializeCore(hydrateCore(saved)), saved);
+  });
+
+  test("MOB-04 weights the shortest legal cycling distance even when the preview is faster on a longer route", () => {
+    const terrain = new TerrainGrid(
+      45,
+      7,
+      Array.from({ length: 315 }, () => ({
+        elevation: 0.5,
+        water: false,
+        buildable: true,
+        biome: "grass" as const,
+      })),
+    );
+    const core = new SimulationCore({ terrain, seed: 41, startingFunds: 1e6 });
+    assert.ok(
+      core.buildRoad(
+        Array.from({ length: 41 }, (_, i) => ({ x: i + 1, y: 3 })),
+        "collector",
+      ).ok,
+    );
+    assert.ok(
+      core.buildRoad(
+        [
+          { x: 1, y: 2 },
+          ...Array.from({ length: 41 }, (_, i) => ({ x: i + 1, y: 1 })),
+          { x: 41, y: 2 },
+        ],
+        "local",
+      ).ok,
+    );
+    const start = "n:1,3",
+      end = "n:41,3";
+    const preview = core.transportation3R.previewBicycleJourney(
+      core.transportationGraph,
+      [start],
+      [end],
+    );
+    assert.ok(
+      preview?.nodeIds.includes("n:20,1"),
+      "physical-time preview favors the longer local route",
+    );
+    core.personTrips.generate = () => [
+      {
+        ...trip,
+        originRoadNodeId: start,
+        destinationRoadNodeId: end,
+        departureTick: 100,
+      },
+    ];
+    const owner = core.transportation3R;
+    const original = owner.routeSharedStreetBicycle.bind(owner);
+    let searches = 0;
+    owner.routeSharedStreetBicycle = (...args) => {
+      searches++;
+      return original(...args);
+    };
+    core.step(100);
+    assert.equal(searches, 1, "one live OD search for all eligible segments");
+    assert.ok(
+      core.mobility
+        .streetJourneys()
+        .some(
+          (j) =>
+            j.mode === "cycle" &&
+            j.path.every((cell) => cell.y === 3) &&
+            j.path.length === 41,
+        ),
+    );
+    assert.ok(
+      Math.abs(
+        core.mobility
+          .snapshotState()
+          .decisions.reduce((sum, d) => sum + d.travelerWeight, 0) - 20,
+      ) < 1e-9,
+    );
+  });
+
   test("5R.5 a full vehicle leaves riders behind without losing them", () => {
     const s = scenario(50, 0, "bus");
     const m = new MobilityScheduler();

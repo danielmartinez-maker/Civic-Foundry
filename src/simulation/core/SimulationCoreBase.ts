@@ -167,6 +167,7 @@ import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
 import type { RouteResult } from "../traffic/PathfindingSystem.ts";
 import type {
   MobilityPersonTrip,
+  MobilityTickContext,
   TravelerSegment,
 } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
@@ -1641,6 +1642,12 @@ export class SimulationCore extends LegacySimulationCore {
 
   protected override transportationCostEpoch(): number {
     return this.transportation3R.dynamicRouting.costEpoch;
+  }
+
+  protected override cycleRoutePlanner(): MobilityTickContext["routeCycle"] {
+    const graph = this.transportationGraph;
+    return (start, end) =>
+      this.transportation3R.routeSharedStreetBicycle(graph, start, end);
   }
 
   protected override routeCarTrip(
