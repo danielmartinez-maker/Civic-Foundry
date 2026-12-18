@@ -268,6 +268,19 @@ export class LandHousingUiController {
     this.required<HTMLButtonElement>('[data-action="apply-development-policy"]').addEventListener('click', () => {
       const status = this.required<HTMLElement>('[data-policy-status]');
       try {
+        const controls = this.root.querySelectorAll<HTMLInputElement>('[data-testid="development-policy-controls"] input');
+        for (const input of Array.from(controls)) {
+          if (!Number.isFinite(input.valueAsNumber)) {
+            status.textContent = 'A number is required for every development policy field.';
+            input.focus();
+            return;
+          }
+          if (!input.checkValidity()) {
+            status.textContent = input.validationMessage;
+            input.focus();
+            return;
+          }
+        }
         const state = this.app.core.setDevelopmentPolicy({
           densityBonus: Number(this.required<HTMLSelectElement>('[data-policy="densityBonus"]').value) as 0 | 1,
           affordableHousingShare: Number(this.required<HTMLInputElement>('[data-policy="affordableHousingShare"]').value) / 100,

@@ -305,6 +305,8 @@ export class LegacySimulationCore {
       this.roads,
       (x, y) =>
         this.buildings.getAt(x, y) !== undefined ||
+        this.zoning.get(x, y) !== undefined ||
+        this.transit.getStopAt(x, y) !== undefined ||
         this.utilities
           .listFacilities()
           .some((facility) => facility.x === x && facility.y === y) ||
@@ -323,6 +325,7 @@ export class LegacySimulationCore {
       this.roads,
       (x, y) =>
         this.buildings.getAt(x, y) !== undefined ||
+        this.zoning.get(x, y) !== undefined ||
         this.utilities
           .listFacilities()
           .some((facility) => facility.x === x && facility.y === y) ||
@@ -481,6 +484,9 @@ export class LegacySimulationCore {
     x: number,
     y: number,
   ): { ok: boolean; cost: number; reason?: string } {
+    if (this.zoning.get(x, y)) {
+      return { ok: false, cost: 0, reason: "clear the zone first" };
+    }
     if (
       this.buildings.getAt(x, y) ||
       this.services.getAt(x, y) ||
@@ -1238,6 +1244,19 @@ export class LegacySimulationCore {
     const occupiedLots = new Set(
       this.buildings.list().map((building) => building.lotId),
     );
+    // Older cities may retain zoning beneath a facility. Keep that site out
+    // of the development auction without rewriting the saved zone or occupant.
+    const reservedCells = new Set(
+      [
+        ...this.utilities.listFacilities(),
+        ...this.services.listFacilities(),
+        ...this.transit.listStops(),
+        ...this.extraOccupantCells(),
+      ].map(({ x, y }) => `${x},${y}`),
+    );
+    for (const lot of lots) {
+      if (reservedCells.has(`${lot.x},${lot.y}`)) occupiedLots.add(lot.id);
+    }
     const opportunities = this.collectVacantDevelopmentOpportunities(
       lots,
       occupiedLots,

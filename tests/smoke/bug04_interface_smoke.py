@@ -1,4 +1,4 @@
-"""Player-facing regressions for Civic Foundry issues 418, 420, 445, 447, 449 and 450."""
+"""Player-facing regressions for the BUG-04 and BUG-07 interface fixes."""
 from __future__ import annotations
 
 import os
@@ -237,10 +237,137 @@ def check_load(page):
     assert page.evaluate('window.__civicApp.core.clock.tick') == census[1], census
     print(f'Load receipt visible for {ended - started:.0f} ms before the queued service alert', flush=True)
 
+
+def check_offmap_release(page):
+    fixture(page)
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.get_by_test_id('tool-road-local').click()
+    start = page_point(page, 13, 6)
+    before = ui_state(page)
+    assert page.evaluate('() => window.__civicApp.renderer.canvasToCell(200,150,window.__civicApp.core)') is None
+    page.mouse.move(*start)
+    page.mouse.down()
+    page.mouse.move(200, 150, steps=4)
+    page.mouse.up()
+    assert ui_state(page) == before, (before, ui_state(page))
+    assert page.evaluate('window.__civicApp.previewPath.length') == 0
+    # An intentional single-cell click is still a valid purchase.
+    page.mouse.click(*start)
+    assert ui_state(page)[0] == before[0] + 1
+    assert ui_state(page)[2] < before[2]
+
+
+def check_category_disarms(page):
+    fixture(page)
+    page.get_by_test_id('tool-bulldoze').click()
+    before = ui_state(page)
+    zones = page.get_by_role('button', name='Zones', exact=True)
+    zones.focus()
+    zones.press('Enter')
+    assert page.evaluate('window.__civicApp.tools.activeTool') == 'inspect'
+    assert zones.get_attribute('aria-pressed') == 'true'
+    page.mouse.click(*page_point(page, 14, 8))
+    assert ui_state(page) == before
+    page.get_by_test_id('tool-zone-residential').click()
+    assert page.get_by_test_id('tool-zone-residential').get_attribute('aria-pressed') == 'true'
+    page.get_by_role('button', name='All tools').click()
+    page.get_by_test_id('tool-bulldoze').click()
+    page.mouse.click(*page_point(page, 14, 8))
+    assert ui_state(page)[0] == before[0] - 1
+
+
+def check_policy_draft(page):
+    page.get_by_test_id('tab-housing').click()
+    share = page.locator('[data-policy="affordableHousingShare"]')
+    share.fill('20')
+    apply = page.get_by_test_id('apply-development-policy')
+    apply.click()
+    state = lambda: page.evaluate('window.__civicApp.core.developmentPolicySnapshot')
+    before = state()
+    fields = page.locator('[data-testid="development-policy-controls"] input')
+    for field in fields.all():
+        original = field.input_value()
+        field.fill('')
+        apply.click()
+        assert state() == before, (field.get_attribute('data-policy'), before, state())
+        assert 'required' in page.locator('[data-policy-status]').inner_text().lower()
+        field.fill(original)
+    share.fill('0')
+    apply.click()
+    assert state()['affordableHousingShare'] == 0
+
+
+def check_signal_draft(page):
+    fixture(page)
+    page.evaluate("""() => {
+      const c = window.__civicApp.core;
+      c.buildRoad(Array.from({length:9},(_,i)=>({x:15,y:4+i})),'local');
+      c.setIntersectionControl(15,8,'signal');
+    }""")
+    page.get_by_test_id('tool-inspect').click()
+    page.mouse.click(*page_point(page, 15, 8))
+    offset = page.get_by_test_id('signal-timing-phaseOffsetTicks')
+    offset.fill('3')
+    page.get_by_test_id('signal-timing-apply').click()
+    timing = lambda: page.evaluate('window.__civicApp.core.signalTimingAt(15,8)')
+    before = timing()
+    offset.fill('')
+    page.get_by_test_id('signal-timing-apply').click()
+    assert timing() == before
+    assert 'required' in page.locator('#notification').inner_text().lower()
+    offset.fill('0')
+    page.get_by_test_id('signal-timing-apply').click()
+    assert timing()['phaseOffsetTicks'] == 0
+
+
+def check_hud_release(page):
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    for tool in ['road-local', 'zone-residential']:
+        page.get_by_test_id('tool-' + tool).click()
+        before = ui_state(page)
+        assert page.evaluate('document.elementFromPoint(1267,241).id') == 'overlay'
+        assert page.evaluate('window.__civicApp.renderer.canvasToCell(1267,241,window.__civicApp.core)') is not None
+        page.mouse.move(1040, 241)
+        page.mouse.down()
+        page.mouse.move(1267, 241, steps=4)
+        page.mouse.up()
+        assert ui_state(page) == before, (tool, before, ui_state(page))
+        assert page.evaluate('window.__civicApp.previewPath.length') == 0
+
+
+def check_transit_draft(page):
+    fixture(page)
+    page.get_by_test_id('tool-transit-stop').click()
+    page.mouse.click(*page_point(page, 12, 7))
+    page.mouse.click(*page_point(page, 17, 7))
+    page.get_by_test_id('tab-transit').click()
+    page.get_by_test_id('create-transit-line').click()
+    page.get_by_test_id('set-transit-route').click()
+    headway = page.get_by_test_id('transit-headway')
+    fare = page.get_by_test_id('transit-fare')
+    fleet = page.get_by_test_id('transit-fleet')
+    enabled = page.get_by_test_id('transit-enabled')
+    headway.fill('181')
+    fare.fill('3.25')
+    fleet.fill('5')
+    enabled.check()
+    draft = lambda: [headway.input_value(), fare.input_value(), fleet.input_value(), enabled.is_checked()]
+    before = draft()
+    page.get_by_test_id('tool-transit-stop').click()
+    page.mouse.click(*page_point(page, 13, 5))
+    assert 'road access required' in page.locator('#notification').inner_text()
+    assert draft() == before, (before, draft())
+    page.get_by_test_id('apply-transit-config').click()
+    line = page.evaluate('window.__civicApp.core.transit.listLines()[0]')
+    assert line['headwayTicks'] == 181 and line['fare'] == 3.25
+
+
 def main():
     test_cases = {
         '418': check_load, '420': check_layout, '445': check_budget,
         '447': check_keyboard, '449': check_road, '450': check_cadastre,
+        '479': check_offmap_release, '480': check_category_disarms, '481': check_policy_draft,
+        '482': check_signal_draft, '486': check_hud_release, '487': check_transit_draft,
     }
     failed = []
     with sync_playwright() as p:

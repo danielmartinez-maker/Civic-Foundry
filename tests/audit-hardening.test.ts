@@ -16,6 +16,7 @@ import { serializeCoreV6, hydrateCoreV6, type SaveV6 } from '../src/save/saveV6.
 import { serializeCore as serializeLegacy, hydrateCore as hydrateLegacy } from '../src/save/saveLegacy.ts';
 import { serializeCore as serializeCurrent, hydrateCore as hydrateCurrent } from '../src/save/save.ts';
 import { BUILDING_DEFINITIONS } from '../src/data/buildings.ts';
+import { ToolController, type ToolId } from '../src/ui/ToolController.ts';
 import type { Firm } from '../src/simulation/economy/FirmSystem.ts';
 
 function flatTerrain(width = 12, height = 8): TerrainGrid {
@@ -1357,3 +1358,70 @@ test('a legacy save with a stale transit dispatch tick loads and continues as it
     slotTicks: [{ slotTick: 0, departedTick: 4 }, { slotTick: 25, departedTick: 25 }],
   }, 'continuation materialises backlog slots from the stale tick, exactly as restore did before');
 });
+
+
+// BUG-07: facility sites and development lots must remain exclusive.
+function placementCore(): SimulationCore {
+  const core = new SimulationCore({ terrain: flatTerrain(28, 16), seed: 108, startingFunds: 500_000 });
+  assert.equal(core.buildRoad(Array.from({ length: 13 }, (_, i) => ({ x: 8 + i, y: 8 })), 'local').ok, true);
+  assert.equal(core.placeUtility('power', 9, 9).ok, true);
+  assert.equal(core.placeUtility('water', 12, 9).ok, true);
+  return core;
+}
+
+for (const tool of ['power', 'water', 'landfill', 'service-fire', 'transit-stop', 'transit-metro-station'] as const) {
+  test(`BUG-07 ${tool} rejects a zoned site without changing the city`, () => {
+    const core = placementCore();
+    const tools = new ToolController();
+    tools.setTool(tool);
+    assert.equal(core.paintZone([{ x: 14, y: 7 }], 'residential').painted, 1);
+    const before = serializeCurrent(core);
+    assert.equal(tools.applyCell(core, 14, 7).ok, false);
+    assert.deepEqual(serializeCurrent(core), before);
+    const loaded = hydrateCurrent(JSON.parse(JSON.stringify(before)));
+    core.step(150);
+    loaded.step(150);
+    assert.equal(core.buildings.getAt(14, 7)?.status, 'occupied');
+    assert.deepEqual(serializeCurrent(loaded), serializeCurrent(core));
+  });
+}
+
+for (const stop of ['transit-stop', 'transit-metro-station'] as const) {
+  for (const service of ['service-fire', 'service-hospital', 'service-police', 'service-school'] as const) {
+    test(`BUG-07 ${service} and ${stop} exclude each other in either build order`, () => {
+      for (const order of [[stop, service], [service, stop]] as const) {
+        const core = placementCore();
+        const tools = new ToolController();
+        const first: ToolId = order[0];
+        tools.setTool(first);
+        assert.equal(tools.applyCell(core, 14, 7).ok, true);
+        const before = serializeCurrent(core);
+        tools.setTool(order[1]);
+        assert.equal(tools.applyCell(core, 14, 7).ok, false);
+        assert.deepEqual(serializeCurrent(core), before);
+        assert.deepEqual(serializeCurrent(hydrateCurrent(JSON.parse(JSON.stringify(before)))), before);
+      }
+    });
+  }
+}
+
+
+for (const tool of ['power', 'service-fire', 'transit-stop'] as const) {
+  test(`BUG-07 a legacy zone beneath ${tool} cannot develop after loading`, () => {
+    const core = placementCore();
+    const tools = new ToolController();
+    tools.setTool(tool);
+    assert.equal(tools.applyCell(core, 14, 7).ok, true);
+    // Emulate the valid V30 state produced by the former placement rules.
+    core.zoning.paint([{ x: 14, y: 7 }], 'residential');
+    core.lots.rebuild(core.roads, core.zoning);
+    core.rebuildCadastreFromLegacyState();
+    const saved = serializeCurrent(core);
+    const loaded = hydrateCurrent(JSON.parse(JSON.stringify(saved)));
+    assert.deepEqual(serializeCurrent(loaded), saved);
+    core.step(250);
+    loaded.step(250);
+    assert.equal(core.buildings.getAt(14, 7), undefined);
+    assert.deepEqual(serializeCurrent(loaded), serializeCurrent(core));
+  });
+}
