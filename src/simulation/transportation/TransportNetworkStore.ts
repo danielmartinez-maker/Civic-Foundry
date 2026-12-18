@@ -2191,6 +2191,7 @@ export class Transportation3RRuntime {
       {
         permissions: options.permissions,
         destinationAccessible: options.destinationAccessible,
+        ...(options.distanceOnly ? { distanceOnly: true } : {}),
         ...(options.costKey === undefined ? {} : { costKey: options.costKey }),
         ...(options.edgeCost
           ? {
@@ -2223,12 +2224,51 @@ export class Transportation3RRuntime {
     });
   }
 
-  /** Estimate a ride over existing shared streets. No bikes or trips are dispatched. */
+  /** Physical-time estimate for the Inspector, with its established costs. */
   previewBicycleJourney(
+    graph: TransportationGraph,
+    origins: readonly string[],
+    destinations: readonly string[],
+  ): BicycleJourney | null {
+    const result = this.sharedStreetBicycleJourney(
+      graph,
+      origins,
+      destinations,
+      "time",
+    );
+    return result
+      ? {
+          nodeIds: result.nodeIds,
+          edgeIds: result.edgeIds,
+          distanceMeters: result.distanceMeters,
+          estimatedTicks: result.routeCost,
+        }
+      : null;
+  }
+
+  /** One live OD search, using the same legal graph and the range metric of mode choice. */
+  routeSharedStreetBicycle(
+    graph: TransportationGraph,
+    start: string,
+    end: string,
+  ): Readonly<{ nodeIds: readonly string[]; distanceCells: number }> | null {
+    const result = this.sharedStreetBicycleJourney(
+      graph,
+      [start],
+      [end],
+      "distance",
+    );
+    return result
+      ? { nodeIds: result.nodeIds, distanceCells: result.routeCost }
+      : null;
+  }
+
+  private sharedStreetBicycleJourney(
     graph: TransportationGraph,
     originNodeIds: readonly string[],
     destinationNodeIds: readonly string[],
-  ): BicycleJourney | null {
+    metric: "time" | "distance" = "time",
+  ) {
     const eligible = (id: string): boolean => {
       const type = graph.getNode(id)?.roadType;
       return type === "local" || type === "collector";
@@ -2243,8 +2283,12 @@ export class Transportation3RRuntime {
         const route = this.findLegacyRoute(graph, start, end, {
           permissions: VEHICLE_PERMISSION.bicycle,
           destinationAccessible: true,
+          ...(metric === "distance"
+            ? { costKey: "shared-street-bicycle-distance", distanceOnly: true }
+            : {}),
           edgeCost: (edge) => {
             if (!eligible(edge.from) || !eligible(edge.to)) return Number.NaN;
+            if (metric === "distance") return edge.lengthCells;
             const speedKph = edge.roadType === "collector" ? 12 : 15;
             return (edge.lengthCells * LEGACY_CELL_METERS * 36) / speedKph;
           },
@@ -2265,7 +2309,7 @@ export class Transportation3RRuntime {
       nodeIds: best.nodeIds,
       edgeIds: best.edgeIds,
       distanceMeters,
-      estimatedTicks: best.totalCost,
+      routeCost: best.totalCost,
     };
   }
 

@@ -324,6 +324,7 @@ export type DynamicRouteOptions = Readonly<{
   destinationAccessible: boolean;
   costKey?: string;
   carriagewayCost?: (carriagewayId: CarriagewayId) => number;
+  distanceOnly?: boolean;
 }>;
 
 function canonicalRecord(
@@ -445,6 +446,7 @@ export class DynamicRoutingSystem {
             arc.carriagewayId
           ] ?? 0);
       if (!Number.isFinite(base) || base < 0) return Number.NaN;
+      if (options.distanceOnly) return base;
       const incident =
         this.currentState.incidentPenaltyTicksByCarriageway[
           arc.carriagewayId
