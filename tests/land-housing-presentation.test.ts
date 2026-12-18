@@ -1012,3 +1012,60 @@ test("REA-05 counts market vacancies by monthly budget without folding empty una
   assert.deepEqual(assessHousingListings([...stock].reverse(), quotes), view);
   assert.equal(assessHousingListings([], quotes).units, 0);
 });
+
+test("REA-04 derives current ownership coverage, concentration and stable district rankings", async () => {
+  const { assessInstitutionalHoldings } =
+    await import("../src/ui/LandHousingPanel.ts");
+  const parcel = (id: string, zoningDistrictId: string, areaM2: number) => ({
+    id,
+    zoningDistrictId,
+    areaM2,
+  });
+  const titles = new Map([
+    ["a", "fund-a"],
+    ["b", "fund-b"],
+    ["c", "fund-a"],
+    ["d", "home"],
+    ["e", "new-owner"],
+    ["historical", "fund-b"],
+  ]);
+  const kind = (id: string) =>
+    id === "home"
+      ? ("household" as const)
+      : id.startsWith("fund-")
+        ? ("institutional" as const)
+        : undefined;
+  const live = [
+    parcel("a", "east", 80),
+    parcel("b", "west", 160),
+    parcel("c", "east", 80),
+    parcel("d", "west", 100),
+    parcel("e", "west", 30),
+    parcel("f", "east", 50),
+  ];
+  const build = (rows: typeof live) =>
+    assessInstitutionalHoldings(rows, (id) => titles.get(id), kind);
+  const view = build(live);
+  assert.equal(view.liveParcels, 6);
+  assert.equal(view.liveArea, 500);
+  assert.equal(view.titledParcels, 5);
+  assert.equal(view.classifiedParcels, 4);
+  assert.equal(view.institutionalParcels, 3);
+  assert.equal(view.institutionalArea, 320);
+  assert.deepEqual(
+    view.holders.map((row) => [row.id, row.parcels, row.area]),
+    [
+      ["fund-a", 2, 160],
+      ["fund-b", 1, 160],
+    ],
+  );
+  assert.deepEqual(
+    view.districts.map((row) => [row.id, row.parcels, row.area]),
+    [
+      ["east", 2, 160],
+      ["west", 1, 160],
+    ],
+  );
+  assert.deepEqual(build([...live].reverse()), view);
+  assert.equal(build([]).liveParcels, 0);
+});
