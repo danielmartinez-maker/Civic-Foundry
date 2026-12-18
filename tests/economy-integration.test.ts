@@ -8518,3 +8518,19 @@ test("loading-only curb keeps a busy freight bay and delivery progression across
   );
   assert.deepEqual(serializeCore(copy), serializeCore(core));
 });
+
+test("ECO-02 real inspection reports expanded rated sales without writing the city", () => {
+  const { core, retailer } = cityBeforeFirstRetailStockCheck();
+  core.economyDomain.firms.update(retailer.id, {
+    jobCapacity: 12,
+    vacancies: 12,
+  });
+  const before = serializeCore(core);
+  const report = inspectCell(core, 4, 3);
+  assert.ok(
+    report.lines.some((line) => line.includes("Rated sales: 3.00 units")),
+  );
+  assert.deepEqual(serializeCore(core), before);
+  const loaded = hydrateCore(structuredClone(before));
+  assert.deepEqual(inspectCell(loaded, 4, 3).lines, report.lines);
+});

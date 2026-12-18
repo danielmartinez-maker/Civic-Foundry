@@ -1007,6 +1007,13 @@ export function inspectCell(
       firmLines.push(
         `Capacity: ${firm.jobCapacity} jobs${firm.jobCapacity === base ? "" : ` (${firm.jobCapacity > base ? "expanded" : "contracted"} from ${base})`}`,
       );
+      if (firm.status === "operating" || firm.status === "distressed") {
+        const rated = core.economyDomain.production.ratedThroughput(firm);
+        const activity = firm.archetype === "retail_local" ? "sales" : "output";
+        firmLines.push(
+          `Rated ${activity}: ${rated.toFixed(2)} units per production cycle at full staffing and services, before stock and demand limits.`,
+        );
+      }
       const supplier = core.supplierChoice.lastSupplier(firm.id);
       if (supplier)
         firmLines.push(
