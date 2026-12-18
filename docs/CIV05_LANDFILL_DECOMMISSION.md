@@ -1,0 +1,5 @@
+# Empty landfill decommission
+
+Inspect a landfill and select **Decommission empty landfill**. Its own waste must be empty, its vehicles idle or unavailable, and no current or retained job may reference the site or its vehicles. A disconnected landfill, a full replacement, or a site without staffed trucks contributes no replacement throughput. The sum of reachable replacement processing capacity must match or exceed the removed site's effective capacity and be nonzero. Each accepted alternative must have a two-way road route from the old site's frontage. This is a preflight, not a forecast of future jobs, a guarantee of spare throughput after future construction, or an automatic haul order.
+
+The command rechecks conditions when clicked. Successful decommission removes the empty service facility and its idle fleet, without changing ID counters, posting money, destroying waste, rewriting history, or changing the save schema. Default bulldozing, capping, hazardous waste, and remediation remain separate. The action refuses sites with retained job history because the current save format preserves references to their facilities and vehicles.

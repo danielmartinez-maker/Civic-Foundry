@@ -156,6 +156,22 @@ export class ServiceVehicleSystem {
     }
   }
 
+  retireIdleFacility(facilityId: string): void {
+    const owned = [...this.vehicles.values()].filter(
+      (vehicle) => vehicle.facilityId === facilityId,
+    );
+    if (
+      owned.some(
+        (vehicle) =>
+          vehicle.currentJobId !== null ||
+          (vehicle.state !== "idle" && vehicle.state !== "unavailable"),
+      )
+    ) {
+      throw new Error("cannot retire an active service vehicle");
+    }
+    for (const vehicle of owned) this.vehicles.delete(vehicle.id);
+  }
+
   listVehicles(): ServiceVehicle[] {
     return [...this.vehicles.values()]
       .map((vehicle) => this.copy(vehicle))

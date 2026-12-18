@@ -3342,3 +3342,122 @@ test("CIV-01 school enrollment follows housed child cohorts rather than resident
   assert.equal(result.reachableStudents, 2.5);
   assert.ok(result.enrolledStudents <= result.reachableStudents);
 });
+
+test("CIV-05 safely decommissions only an empty landfill with reachable replacement", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    startingFunds: 1_000_000,
+  });
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 12 }, (_, i) => ({ x: i + 2, y: 9 })),
+      "collector",
+    ).ok,
+  );
+  assert.ok(core.placeServiceFacility("landfill", 3, 8).ok);
+  const site = core.services.getAt(3, 8)!;
+  assert.equal(core.decommissionEmptyLandfill(site.id).ok, false);
+  assert.ok(core.placeServiceFacility("landfill", 9, 8).ok);
+  const alternative = core.services.getAt(9, 8)!;
+  core.civicInstitutions.restore({
+    lastShiftTick: 0,
+    facilities: [
+      { facilityId: site.id, staff: 5, condition: 100, fleetCondition: 100 },
+      {
+        facilityId: alternative.id,
+        staff: 5,
+        condition: 100,
+        fleetCondition: 100,
+      },
+    ],
+  });
+  core.serviceVehicles.syncFleet(core.services);
+  const before = serializeCore(core);
+  assert.ok(core.civicInstitutions.deliverWaste(site.id, 10));
+  const loaded = serializeCore(core);
+  assert.equal(core.decommissionEmptyLandfill(site.id).ok, false);
+  assert.deepEqual(serializeCore(core), loaded);
+  core.civicInstitutions.processWaste();
+  assert.ok(core.civicInstitutions.wasteView(site).landfillUsed > 0);
+  assert.match(core.decommissionEmptyLandfill(site.id).reason ?? "", /buried/);
+  const underfunded = hydrateCore(structuredClone(before));
+  underfunded.civicInstitutions.restore({
+    lastShiftTick: 0,
+    facilities: [
+      { facilityId: site.id, staff: 5, condition: 100, fleetCondition: 100 },
+      {
+        facilityId: alternative.id,
+        staff: 0,
+        condition: 100,
+        fleetCondition: 100,
+      },
+    ],
+  });
+  assert.match(
+    underfunded.decommissionEmptyLandfill(site.id).reason ?? "",
+    /throughput/,
+  );
+  const disconnected = hydrateCore(structuredClone(before));
+  assert.ok(disconnected.bulldozeAt(6, 9).ok);
+  assert.match(
+    disconnected.decommissionEmptyLandfill(site.id).reason ?? "",
+    /reachable/i,
+  );
+  const oneWay = hydrateCore(structuredClone(before));
+  const graph = oneWay.transportationGraph;
+  graph.loadProjection({
+    nodes: graph.nodes,
+    edges: graph.edges.filter(
+      ({ from, to }) => from !== "n:7,9" || to !== "n:6,9",
+    ),
+    sourceRoadRevision: graph.sourceRoadRevision,
+  });
+  assert.ok(oneWay.pathfinding.findRoute(graph, "n:3,9", "n:9,9"));
+  assert.equal(oneWay.pathfinding.findRoute(graph, "n:9,9", "n:3,9"), null);
+  assert.match(
+    oneWay.decommissionEmptyLandfill(site.id).reason ?? "",
+    /reachable/i,
+  );
+  const retained = hydrateCore(structuredClone(before));
+  retained.buildings.restore([home("history", 12, 8)]);
+  retained.serviceDispatch.restore(
+    [
+      {
+        id: "service-job:1",
+        type: "garbage_collection",
+        department: "garbage",
+        targetBuildingId: "history",
+        createdTick: 0,
+        severity: 0.5,
+        status: "completed",
+        assignedFacilityId: site.id,
+        accumulatedDelayTicks: 0,
+      },
+    ],
+    2,
+  );
+  const retainedSave = serializeCore(retained);
+  assert.match(
+    retained.decommissionEmptyLandfill(site.id).reason ?? "",
+    /retained/,
+  );
+  assert.equal(retained.serviceDispatch.listJobs().length, 1);
+  assert.deepEqual(serializeCore(retained), retainedSave);
+  const empty = hydrateCore(structuredClone(before));
+  assert.equal(empty.decommissionEmptyLandfill(site.id).ok, true);
+  const closed = serializeCore(empty);
+  assert.deepEqual(closed.terrain, before.terrain);
+  assert.deepEqual(closed.roads, before.roads);
+  assert.deepEqual(closed.treasury, before.treasury);
+  assert.equal(empty.services.getNextId(), before.services.nextFacilityId);
+  assert.equal(empty.services.getFacility(site.id), undefined);
+  assert.equal(empty.services.getFacility(alternative.id)?.id, alternative.id);
+  assert.equal(
+    empty.serviceVehicles.listVehicles().some((v) => v.facilityId === site.id),
+    false,
+  );
+  assert.deepEqual(
+    serializeCore(hydrateCore(serializeCore(empty))),
+    serializeCore(empty),
+  );
+});
