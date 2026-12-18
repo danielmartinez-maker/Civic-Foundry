@@ -818,7 +818,83 @@ export type RealEstateFinanceInput = Readonly<{
   developers: readonly DeveloperLedgerInput[];
 }>;
 
+type FootprintRow = Readonly<{ id: string; parcels: number; area: number }>;
+type InstitutionalHoldings = Readonly<{
+  liveParcels: number;
+  liveArea: number;
+  titledParcels: number;
+  classifiedParcels: number;
+  institutionalParcels: number;
+  institutionalArea: number;
+  institutionalOwners: number;
+  holders: readonly FootprintRow[];
+  districts: readonly FootprintRow[];
+}>;
+
+/** Read current title and registry authorities only; historical holdings aren't inputs. */
+export function assessInstitutionalHoldings(
+  parcels: readonly Readonly<{
+    id: string;
+    areaM2: number;
+    zoningDistrictId: string;
+  }>[],
+  ownerOf: (parcelId: string) => string | undefined,
+  kindOf: (ownerId: string) => OwnerKind | undefined,
+): InstitutionalHoldings {
+  let liveArea = 0,
+    titledParcels = 0,
+    classifiedParcels = 0,
+    institutionalParcels = 0,
+    institutionalArea = 0;
+  const byOwner = new Map<string, FootprintRow>();
+  const byDistrict = new Map<string, FootprintRow>();
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const add = (table: Map<string, FootprintRow>, id: string, area: number) => {
+    const previous = table.get(id);
+    table.set(id, {
+      id,
+      parcels: (previous?.parcels ?? 0) + 1,
+      area: (previous?.area ?? 0) + area,
+    });
+  };
+  const rank = (
+    table: ReadonlyMap<string, FootprintRow>,
+  ): readonly FootprintRow[] =>
+    Object.freeze(
+      [...table.values()]
+        .sort((a, b) => b.area - a.area || compare(a.id, b.id))
+        .slice(0, 5)
+        .map((x) => Object.freeze(x)),
+    );
+  for (const parcel of [...parcels].sort((a, b) => compare(a.id, b.id))) {
+    liveArea += parcel.areaM2;
+    const owner = ownerOf(parcel.id);
+    if (owner === undefined) continue;
+    titledParcels++;
+    const kind = kindOf(owner);
+    if (kind === undefined) continue;
+    classifiedParcels++;
+    if (kind !== "institutional") continue;
+    institutionalParcels++;
+    institutionalArea += parcel.areaM2;
+    add(byOwner, owner, parcel.areaM2);
+    add(byDistrict, parcel.zoningDistrictId, parcel.areaM2);
+  }
+  return Object.freeze({
+    liveParcels: parcels.length,
+    liveArea,
+    titledParcels,
+    classifiedParcels,
+    institutionalParcels,
+    institutionalArea,
+    institutionalOwners: byOwner.size,
+    holders: rank(byOwner),
+    districts: rank(byDistrict),
+  });
+}
+
 export type RealEstateFinanceView = Readonly<{
+  institutionalHoldings?: InstitutionalHoldings;
   development: Readonly<{
     activeProjects: number;
     admitted: number;
@@ -1042,26 +1118,33 @@ export function collectRealEstateFinance(
       }),
     );
   }
-  return buildRealEstateFinanceView({
-    tick,
-    development: core.developmentFinance.summary(tick),
-    projects,
-    calendar,
-    lenderExposure: core.developmentFinance.lenderExposure(),
-    crewsInUseByContractor: core.developmentFinance.crewsInUse(tick),
-    constructionDebt: core.developmentFinance.outstandingCents() / 100,
-    mortgages: core.mortgages.summary(),
-    markets: core.propertyMarkets.summary(),
-    planning: core.planning.summary(tick),
-    developers: core.realEstate
-      .snapshot()
-      .owners.filter((owner) => owner.kind === "developer")
-      .map((owner) => ({
-        cashCents: owner.cash,
-        debtCents: owner.debt,
-        constructionDebtCents: owner.constructionDebtCents,
-      })),
-  });
+  return {
+    ...buildRealEstateFinanceView({
+      tick,
+      development: core.developmentFinance.summary(tick),
+      projects,
+      calendar,
+      lenderExposure: core.developmentFinance.lenderExposure(),
+      crewsInUseByContractor: core.developmentFinance.crewsInUse(tick),
+      constructionDebt: core.developmentFinance.outstandingCents() / 100,
+      mortgages: core.mortgages.summary(),
+      markets: core.propertyMarkets.summary(),
+      planning: core.planning.summary(tick),
+      developers: core.realEstate
+        .snapshot()
+        .owners.filter((owner) => owner.kind === "developer")
+        .map((owner) => ({
+          cashCents: owner.cash,
+          debtCents: owner.debt,
+          constructionDebtCents: owner.constructionDebtCents,
+        })),
+    }),
+    institutionalHoldings: assessInstitutionalHoldings(
+      core.cadastre.listParcels(),
+      (id) => core.propertyMarket.ownerOf(id),
+      (id) => core.realEstate.kindOf(id),
+    ),
+  };
 }
 
 export class RealEstateFinancePanel {
@@ -1200,6 +1283,31 @@ export class RealEstateFinancePanel {
       view.calendar.length > 0
         ? `<h4 class="dashboard-heading">Construction calendar</h4><p>Up to eight open projects, longest financed delays first. Occupancy and lender dates can differ.</p><div class="economy-grid" data-testid="construction-calendar">${view.calendar.map((entry) => `<div class="economy-row" data-testid="construction-calendar-project"><span>${escapeHtml(entry.buildingLabel)} · (${entry.x}, ${entry.y})</span><strong>${entry.finished ? "Construction finished" : "Occupancy ETA"} tick ${integer(entry.occupancyTick)} · Lender schedule tick ${integer(entry.lenderTick)} · Equity release tick ${integer(entry.releaseTick)}${entry.delayTicks > 0 ? ` · ${integer(entry.delayTicks)} crew-delay ${entry.delayTicks === 1 ? "tick" : "ticks"}` : ""}</strong></div>`).join("")}</div>`
         : "";
-    return `<h3 class="dashboard-heading">Real estate &amp; construction finance</h3>${empty ? '<p class="dashboard-empty">No real-estate finance data yet.</p>' : ""}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("")}</div>${calendar}`;
+    const holdings = view.institutionalHoldings;
+    const area = (value: number) => `${index(value)} m²`;
+    const footprint = holdings
+      ? [
+          [
+            "Institutional land footprint",
+            `${holdings.institutionalOwners} active holders · ${holdings.institutionalParcels} parcels · ${area(holdings.institutionalArea)}${holdings.liveArea > 0 ? ` · ${pct(holdings.institutionalArea / holdings.liveArea)} of live parcel area` : ""}`,
+          ],
+          [
+            "Title coverage",
+            `${holdings.titledParcels} of ${holdings.liveParcels} parcels titled · ${holdings.liveParcels - holdings.titledParcels} no title · ${holdings.titledParcels - holdings.classifiedParcels} unclassified titles`,
+          ],
+          ...holdings.holders.map((row) => [
+            `Holder: ${row.id}`,
+            `${row.parcels} parcels · ${area(row.area)} · ${pct(row.area / holdings.institutionalArea)} of institutional area`,
+          ]),
+          ...holdings.districts.map((row) => [
+            `District: ${row.id}`,
+            `${row.parcels} institutional parcels · ${area(row.area)}`,
+          ]),
+        ]
+      : [];
+    const portfolio = holdings
+      ? `<section data-testid="institutional-holdings"><h4 class="dashboard-heading">Institutional ownership</h4><p>Current registered parcel titles only. The five largest holders and districts are shown by institutional area.</p><div class="economy-grid">${footprint.map(([key, value]) => `<div class="economy-row"><span>${escapeHtml(key ?? "")}</span><strong>${escapeHtml(value ?? "")}</strong></div>`).join("")}</div></section>`
+      : "";
+    return `<h3 class="dashboard-heading">Real estate &amp; construction finance</h3>${empty ? '<p class="dashboard-empty">No real-estate finance data yet.</p>' : ""}<div class="economy-grid">${rows.map(([label, value]) => `<div class="economy-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("")}</div>${calendar}${portfolio}`;
   }
 }

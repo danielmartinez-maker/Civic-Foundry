@@ -52,6 +52,9 @@ def assert_construction_calendar(page) -> None:
     """)
     if not page.get_by_test_id("real-estate-finance-panel").is_visible():
         page.get_by_test_id("tab-housing").click()
+    ownership = page.get_by_test_id("institutional-holdings")
+    expect(ownership).to_contain_text("Institutional land footprint")
+    expect(ownership).to_contain_text("Title coverage")
     calendar = page.get_by_test_id("construction-calendar")
     target = calendar.get_by_test_id("construction-calendar-project").filter(has_text="(62, 11)")
     expect(target).to_contain_text("Occupancy ETA tick 139")
