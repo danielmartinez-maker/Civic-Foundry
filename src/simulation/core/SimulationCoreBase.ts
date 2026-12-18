@@ -1058,6 +1058,41 @@ export class SimulationCore extends LegacySimulationCore {
     return { ok: true, cost: quote.cost };
   }
 
+  roadWorksAt(x: number, y: number) {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.roadWorksAt(
+      this.transportationGraph,
+      x,
+      y,
+      this.clock.tick,
+    );
+  }
+
+  /** Apply or clear an incident-owned partial disruption; cash and geometry are unchanged. */
+  setRoadWorksAt(
+    x: number,
+    y: number,
+    segmentId: string,
+    duration: number | null,
+  ) {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    const result = this.transportation3R.setRoadWorks(
+      this.transportationGraph,
+      x,
+      y,
+      segmentId,
+      this.clock.tick,
+      duration,
+    );
+    if (result.ok)
+      this.transportation3R.updateCosts(
+        this.transportationGraph,
+        this.traffic.edgeMetrics,
+        this.clock.tick,
+      );
+    return result;
+  }
+
   privateCarLeftTurnsAt(x: number, y: number) {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
     return this.transportation3R.privateCarLeftTurnsForNode(`n:${x},${y}`);

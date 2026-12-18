@@ -8,7 +8,7 @@ import { mapTransitOverlay, type TransitOverlayMode } from '../rendering/Transit
 import type { ServiceDepartment } from '../data/services.ts';
 import { TRANSIT_DEPOT_DEFINITIONS, TRANSIT_LIMITS, TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../data/transit.ts';
 import { collectHudMetrics, formatLoadedMessage, formatSavedMessage, formatSaveTitle, HudView } from '../ui/Hud.ts';
-import { crashSeverityForIncident } from '../simulation/transportation/TransportNetworkStore.ts';
+import { crashSeverityForIncident, ROAD_WORK_ZONE } from '../simulation/transportation/TransportNetworkStore.ts';
 import {
   applyCurbRegulationDraft,
   applySignalTimingDraft,
@@ -925,6 +925,8 @@ export class GameApp {
           return;
         }
         this.announceCrashes();
+        if (this.nextRoadWorksEndTick !== null && this.core.clock.tick >= this.nextRoadWorksEndTick)
+          this.bindRoadWorksControls();
       }
     }
     this.hud.update(collectHudMetrics(this.core));
@@ -979,6 +981,8 @@ export class GameApp {
 
   private renderInspector(): void {
     this.clearStreetTracking();
+    this.roadWorksPanel = undefined;
+    this.nextRoadWorksEndTick = null;
     if (!this.selected) {
       this.inspector.textContent = 'Pick Inspect (I), then click a cell.';
       return;
@@ -1010,6 +1014,7 @@ export class GameApp {
     if (inspection.renewals?.length) this.bindFacilityRenewals(inspection.renewals);
     this.bindServiceDistricts(this.selected);
     this.bindRoadMaintenance();
+    this.bindRoadWorksControls();
     this.bindSignalTimingEditor();
     this.bindCurbRegulationEditor();
     this.bindPrivateCarTurnControls();
@@ -1324,6 +1329,70 @@ export class GameApp {
     this.inspector.append(button);
   }
 
+  private roadWorksPanel: HTMLElement | undefined;
+  private nextRoadWorksEndTick: number | null = null;
+
+  private bindRoadWorksControls(preferredFocus?: string): void {
+    const prior = this.roadWorksPanel;
+    const focused = document.activeElement;
+    const focusId = preferredFocus ?? (focused instanceof HTMLButtonElement &&
+      prior?.contains(focused) ? focused.dataset.workZoneSegment : undefined);
+    const insertion = prior?.nextSibling ?? null;
+    const previousDuration = prior?.querySelector("select")?.value ?? "30";
+    prior?.remove();
+    this.roadWorksPanel = undefined;
+    this.nextRoadWorksEndTick = null;
+    if (!this.selected) return;
+    const { x, y } = this.selected;
+    const core = this.core;
+    const links = core.roadWorksAt(x, y);
+    if (!links.length) return;
+    const panel = document.createElement("section");
+    panel.dataset.testid = "road-work-zones";
+    panel.setAttribute("aria-label", "Temporary road works");
+    const heading = document.createElement("h4");
+    heading.textContent = "Temporary road works";
+    const details = document.createElement("p");
+    const remaining = Math.round(ROAD_WORK_ZONE.capacityMultiplier * 100);
+    details.textContent = `Keeps ${remaining}% of approach capacity and adds ${ROAD_WORK_ZONE.traversalPenaltyTicks} ticks to the link cost. Roads remain open. No charge.`;
+    const durationLabel = document.createElement("label");
+    durationLabel.textContent = "Work zone duration";
+    const duration = document.createElement("select");
+    for (const value of [ROAD_WORK_ZONE.minimumTicks, 30, 60, ROAD_WORK_ZONE.maximumTicks])
+      duration.add(new Option(`${value} simulation ticks`, String(value)));
+    duration.value = previousDuration;
+    durationLabel.append(duration);
+    panel.append(heading, details, durationLabel);
+    for (const link of links) {
+      const row = document.createElement("div");
+      const status = document.createElement("p");
+      status.textContent = `Toward (${link.x}, ${link.y}): ${link.endTick === null ? "no work zone" : `active until tick ${link.endTick}`}`;
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "plate-btn";
+      action.dataset.workZoneSegment = link.segmentId;
+      action.textContent = `${link.endTick === null ? "Start work" : "Clear work"} toward (${link.x}, ${link.y})`;
+      action.addEventListener("click", () => {
+        if (core !== this.core) return;
+        const result = core.setRoadWorksAt(
+          x, y, link.segmentId, link.endTick === null ? Number(duration.value) : null,
+        );
+        this.flash(result.ok ? (link.endTick === null ? "Temporary work zone started." : "Temporary work zone cleared.")
+          : result.reason ?? "Could not change work zone.", result.ok ? "ok" : "error");
+        this.bindRoadWorksControls(link.segmentId);
+      });
+      if (link.endTick !== null)
+        this.nextRoadWorksEndTick = Math.min(this.nextRoadWorksEndTick ?? link.endTick, link.endTick);
+      row.append(status, action);
+      panel.append(row);
+    }
+    this.roadWorksPanel = panel;
+    if (insertion?.parentNode === this.inspector) this.inspector.insertBefore(panel, insertion);
+    else this.inspector.append(panel);
+    if (focusId) Array.from(panel.querySelectorAll("button")).find((element) =>
+      element.dataset.workZoneSegment === focusId)?.focus();
+  }
+
   /** Appends the signal-timing editor (signal junctions only) and wires its buttons to the typed core command. */
   private bindSignalTimingEditor(): void {
     if (!this.selected) return;
@@ -1359,7 +1428,6 @@ export class GameApp {
     this.renderInspector();
   }
 
-  /** Appends the curb-regulation editor (parking-legal segments only) and wires its buttons to the typed core command. */
   private bindPrivateCarTurnControls(): void {
     const selected = this.selected;
     if (!selected) return;
@@ -1415,6 +1483,7 @@ export class GameApp {
     this.inspector.append(panel);
   }
 
+  /** Appends the curb-regulation editor and connects it to the typed core command. */
   private bindCurbRegulationEditor(): void {
     if (!this.selected) return;
     const editor = renderCurbRegulationEditor(this.core, this.selected.x, this.selected.y);

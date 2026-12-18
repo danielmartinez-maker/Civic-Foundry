@@ -1248,6 +1248,21 @@ export type TransportationIncident = Readonly<{
   requiredResponse: TransportationResponseKind;
 }>;
 
+export const ROAD_WORK_ZONE = Object.freeze({
+  minimumTicks: 10,
+  maximumTicks: 120,
+  maximumActive: 8,
+  capacityMultiplier: 0.6,
+  traversalPenaltyTicks: 8,
+});
+const roadWorksId = (segmentId: string): string => `road-works:${segmentId}`;
+function isPlayerRoadWorks(incident: TransportationIncident): boolean {
+  return (
+    incident.kind === "closure" &&
+    incident.id === roadWorksId(incident.segmentId)
+  );
+}
+
 export type TransportationIncidentSnapshot = Readonly<{
   currentTick: number;
   incidents: readonly TransportationIncident[];
@@ -1344,6 +1359,9 @@ export function endActiveIncidentsWithMissingReferences(
     }
     const isActive = incident.startTick <= tick && tick < incident.endTick;
     if (isActive) {
+      // A player's temporary work zone is invalid immediately when the link
+      // disappears, even if it was set earlier in this very tick.
+      if (isPlayerRoadWorks(incident)) continue;
       reconciled.push(
         canonicalIncident({
           ...incident,
@@ -1381,6 +1399,7 @@ export class TransportationIncidentSystem {
         version: number;
         active: readonly TransportationIncident[];
         effects: Map<string, TransportationIncidentEffects>;
+        capacityBySegment: Readonly<Record<string, number>>;
       }
     | undefined;
 
@@ -1465,6 +1484,17 @@ export class TransportationIncidentSystem {
       version: this.version,
       active,
       effects,
+      capacityBySegment:
+        grouped.size === 0
+          ? NO_CAPACITY_REDUCTION
+          : Object.freeze(
+              Object.fromEntries(
+                [...effects].map(([id, effect]) => [
+                  id,
+                  effect.capacityMultiplier,
+                ]),
+              ),
+            ),
     };
     return this.cache;
   }
@@ -1508,11 +1538,28 @@ export class TransportationIncidentSystem {
     return Object.freeze(reconciledIds);
   }
 
-  /** Forgets generated crashes that ended before `beforeTick` so saves stay bounded. */
+  workZoneEndTick(segmentId: string, tick: number): number | null {
+    const incident = this.incidents.get(roadWorksId(segmentId));
+    return incident &&
+      isPlayerRoadWorks(incident) &&
+      incident.startTick <= tick &&
+      tick < incident.endTick
+      ? incident.endTick
+      : null;
+  }
+
+  capacityMultipliers(): Readonly<Record<string, number>> {
+    return this.activeView().capacityBySegment;
+  }
+
+  /** Retain a bounded recent window for generated crashes and player work zones. */
   prune(beforeTick: number): number {
     let removed = 0;
     for (const [id, incident] of [...this.incidents.entries()]) {
-      if (incident.kind === "crash" && incident.endTick < beforeTick) {
+      if (
+        (incident.kind === "crash" || isPlayerRoadWorks(incident)) &&
+        incident.endTick < beforeTick
+      ) {
         this.incidents.delete(id);
         removed++;
       }
@@ -2257,15 +2304,78 @@ export class Transportation3RRuntime {
     return this.legacyEdgeByCarriageway.get(carriagewayId);
   }
 
-  incidentCapacityMultipliers(): Readonly<Record<string, number>> {
-    if (!this.incidents.hasActive()) return NO_CAPACITY_REDUCTION;
-    const result: Record<string, number> = {};
-    for (const segment of this.networkSnapshot().segments) {
-      result[segment.id] = this.incidents.effectsForSegment(
-        segment.id,
-      ).capacityMultiplier;
+  roadWorksAt(graph: TransportationGraph, x: number, y: number, tick: number) {
+    return graph.outgoingEdges(legacyNodeId(x, y)).flatMap((edge) => {
+      const to = graph.getNode(edge.to);
+      const segmentId = this.segmentIdForLegacyEdge(edge.id);
+      return to && segmentId
+        ? [
+            {
+              segmentId,
+              x: to.x,
+              y: to.y,
+              endTick: this.incidents.workZoneEndTick(segmentId, tick),
+            },
+          ]
+        : [];
+    });
+  }
+
+  setRoadWorks(
+    graph: TransportationGraph,
+    x: number,
+    y: number,
+    segmentId: string,
+    tick: number,
+    duration: number | null,
+  ): { ok: boolean; reason?: string } {
+    const link = this.roadWorksAt(graph, x, y, tick).find(
+      (entry) => entry.segmentId === segmentId,
+    );
+    if (!link)
+      return { ok: false, reason: "Choose a road link touching this cell." };
+    if (duration === null) {
+      if (link.endTick === null)
+        return {
+          ok: false,
+          reason: "There is no active work zone on this link.",
+        };
+      this.incidents.remove(roadWorksId(segmentId));
+      return { ok: true };
     }
-    return Object.freeze(result);
+    if (
+      !Number.isSafeInteger(duration) ||
+      duration < ROAD_WORK_ZONE.minimumTicks ||
+      duration > ROAD_WORK_ZONE.maximumTicks ||
+      !Number.isSafeInteger(tick + duration)
+    )
+      return {
+        ok: false,
+        reason: "Work zones last 10 to 120 whole simulation ticks.",
+      };
+    if (link.endTick !== null)
+      return { ok: false, reason: "This link already has a work zone." };
+    if (
+      this.incidents.active().filter(isPlayerRoadWorks).length >=
+      ROAD_WORK_ZONE.maximumActive
+    )
+      return { ok: false, reason: "At most eight work zones can run at once." };
+    this.incidents.upsert({
+      id: roadWorksId(segmentId),
+      kind: "closure",
+      segmentId,
+      laneIds: [],
+      startTick: tick,
+      endTick: tick + duration,
+      capacityMultiplier: ROAD_WORK_ZONE.capacityMultiplier,
+      traversalPenaltyTicks: ROAD_WORK_ZONE.traversalPenaltyTicks,
+      requiredResponse: "none",
+    });
+    return { ok: true };
+  }
+
+  incidentCapacityMultipliers(): Readonly<Record<string, number>> {
+    return this.incidents.capacityMultipliers();
   }
 
   incidentAdjustedEdgeCost(edge: TransportationEdge, baseCost: number): number {
@@ -2302,7 +2412,9 @@ export class Transportation3RRuntime {
 
     const active = this.incidents.active();
     const blockedSegments = new Set(
-      active.map((incident) => incident.segmentId),
+      active
+        .filter((incident) => !isPlayerRoadWorks(incident))
+        .map((incident) => incident.segmentId),
     );
     const activeCrashes = active.filter(
       (incident) => incident.kind === "crash",
