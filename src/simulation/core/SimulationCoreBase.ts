@@ -519,6 +519,16 @@ export class SimulationCore extends LegacySimulationCore {
       () => this.clock.tick,
     );
     this.economyDomain.setSupplierPolicy(this.supplierChoice);
+    this.economyDomain.setFreightLoadingPolicy((firmId, vehicleId, tick) => {
+      const firm = this.economyDomain.firms.get(firmId);
+      return firm && firm.status !== "closed"
+        ? this.transportation3R.parking.tryLoadFreight(
+            firm.buildingId,
+            vehicleId,
+            tick,
+          )
+        : "no-bay";
+    });
     this.economyDomain.setEntrepreneurshipPolicy(
       new EntrepreneurshipSystem((firms, population, inputs) =>
         this.skilledLabor.idleBySkill(firms, population, inputs),

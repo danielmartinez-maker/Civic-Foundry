@@ -481,7 +481,7 @@ const CURB_REGULATION_LABELS: Readonly<Record<CurbRegulation, string>> =
   Object.freeze({
     none: "free",
     metered: "metered",
-    loading: "loading",
+    loading: "freight loading only",
     permit: "permit",
     "no-parking": "no parking",
     "time-limited": "time-limited",
@@ -625,7 +625,7 @@ const CURB_REGULATION_OPTIONS: ReadonlyArray<readonly [string, string]> =
     ["permit", "Permit"],
     ["no-parking", "No parking"],
     ["time-limited", "Time-limited"],
-    ["loading", "Loading"],
+    ["loading", "Freight loading only"],
   ]);
 
 /**

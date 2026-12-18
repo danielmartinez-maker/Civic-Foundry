@@ -554,6 +554,8 @@ export type ParkingAuthoritySnapshot = Readonly<{
   curbRegulationOverrides?: readonly CurbRegulationOverride[];
 }>;
 
+const FREIGHT_LOADING_DWELL_TICKS = 12;
+
 export const PARKING_METER_RATE_RANGE = Object.freeze({ min: 0, max: 4 });
 
 export type ParkingDestinationState = Readonly<{
@@ -747,6 +749,10 @@ export class ParkingAuthoritySystem {
   private readonly reservationByVehicle = new Map<string, string>();
   private readonly releaseTickByVehicle = new Map<string, number>();
   private readonly facilityCountByDestination = new Map<string, number>();
+  private readonly loadingFacilityIdsByDestination = new Map<
+    string,
+    Set<string>
+  >();
   private meterRate = 1;
   private readonly curbOverrides = new Map<string, CurbRegulation>();
 
@@ -898,8 +904,18 @@ export class ParkingAuthoritySystem {
 
   private setFacility(facility: ParkingFacility): void {
     const previous = this.facilities.get(facility.id);
-    if (previous) this.untrackDestination(previous.destinationId);
+    if (previous) {
+      this.untrackDestination(previous.destinationId);
+      this.untrackLoadingFacility(previous);
+    }
     this.facilities.set(facility.id, facility);
+    if (facility.legal && facility.curbRegulation === "loading") {
+      const ids =
+        this.loadingFacilityIdsByDestination.get(facility.destinationId) ??
+        new Set<string>();
+      ids.add(facility.id);
+      this.loadingFacilityIdsByDestination.set(facility.destinationId, ids);
+    }
     this.facilityCountByDestination.set(
       facility.destinationId,
       (this.facilityCountByDestination.get(facility.destinationId) ?? 0) + 1,
@@ -911,7 +927,17 @@ export class ParkingAuthoritySystem {
     if (!previous) return false;
     this.facilities.delete(facilityId);
     this.untrackDestination(previous.destinationId);
+    this.untrackLoadingFacility(previous);
     return true;
+  }
+
+  private untrackLoadingFacility(facility: ParkingFacility): void {
+    const ids = this.loadingFacilityIdsByDestination.get(
+      facility.destinationId,
+    );
+    ids?.delete(facility.id);
+    if (ids?.size === 0)
+      this.loadingFacilityIdsByDestination.delete(facility.destinationId);
   }
 
   private untrackDestination(destinationId: string): void {
@@ -951,6 +977,7 @@ export class ParkingAuthoritySystem {
           facility.destinationId === destinationId &&
           facility.legal &&
           facility.curbRegulation !== "no-parking" &&
+          facility.curbRegulation !== "loading" &&
           facility.occupied < facility.capacity,
       )
       .sort(
@@ -968,6 +995,42 @@ export class ParkingAuthoritySystem {
     );
     this.reservationByVehicle.set(vehicleId, selected.id);
     return selected.id;
+  }
+
+  /** Firm-side bays use the same occupancy and expiry ledger as private parking. */
+  tryLoadFreight(
+    destinationId: string,
+    vehicleId: string,
+    tick: number,
+  ): "no-bay" | "full" | "loaded" {
+    if (vehicleId.length === 0)
+      throw new Error("freight vehicleId must be non-empty");
+    safeCount(tick, "freight loading tick");
+    const releaseTick = safeCount(
+      tick + FREIGHT_LOADING_DWELL_TICKS,
+      "freight loading releaseTick",
+    );
+    if (this.reservationByVehicle.has(vehicleId)) return "loaded";
+    const bayIds = this.loadingFacilityIdsByDestination.get(destinationId);
+    if (!bayIds?.size) return "no-bay";
+    let selected: ParkingFacility | undefined;
+    for (const id of bayIds) {
+      const facility = this.facilities.get(id);
+      if (
+        facility &&
+        facility.occupied < facility.capacity &&
+        (!selected || facility.id.localeCompare(selected.id) < 0)
+      )
+        selected = facility;
+    }
+    if (!selected) return "full";
+    this.facilities.set(
+      selected.id,
+      Object.freeze({ ...selected, occupied: selected.occupied + 1 }),
+    );
+    this.reservationByVehicle.set(vehicleId, selected.id);
+    this.scheduleRelease(vehicleId, releaseTick);
+    return "loaded";
   }
 
   release(vehicleId: string): boolean {
@@ -991,7 +1054,10 @@ export class ParkingAuthoritySystem {
       .filter((facility) => facility.destinationId === destinationId)
       .sort((a, b) => a.id.localeCompare(b.id));
     const legal = matching.filter(
-      (facility) => facility.legal && facility.curbRegulation !== "no-parking",
+      (facility) =>
+        facility.legal &&
+        facility.curbRegulation !== "no-parking" &&
+        facility.curbRegulation !== "loading",
     );
     const capacity = matching.reduce(
       (total, facility) => total + facility.capacity,
@@ -1148,6 +1214,7 @@ export class ParkingAuthoritySystem {
 
     this.facilities.clear();
     this.facilityCountByDestination.clear();
+    this.loadingFacilityIdsByDestination.clear();
     for (const facility of facilities.values()) this.setFacility(facility);
     this.reservationByVehicle.clear();
     for (const [vehicleId, facilityId] of reservations) {

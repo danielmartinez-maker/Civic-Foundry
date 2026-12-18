@@ -8482,3 +8482,39 @@ test("ECO-03 default snapshots omit and never compute the drawer-only stock proj
   );
   assert.equal(calculation.mock.callCount(), 0);
 });
+
+test("loading-only curb keeps a busy freight bay and delivery progression across Save V31", () => {
+  const core = buildBoundaryConnectedMixedUseCity();
+  for (let x = 22; x <= 34; x++)
+    assert.equal(core.setCurbRegulationAt(x, 12, "loading").ok, true);
+  core.step(850);
+  const parkedFreight = () =>
+    core.transportation3R.parking
+      .snapshot()
+      .reservations.find(({ vehicleId }) =>
+        vehicleId.startsWith("freight-vehicle:"),
+      );
+  for (let i = 0; i < 1000 && !parkedFreight(); i++) core.step(1);
+  const hold = parkedFreight();
+  assert.ok(
+    hold?.releaseTick && hold.releaseTick > core.clock.tick,
+    "a live load occupies a managed bay",
+  );
+  assert.equal(
+    core.economyDomain.freightVehicles.getVehicle(hold.vehicleId),
+    undefined,
+    "cargo was handed off exactly once",
+  );
+  const saved = serializeCore(core);
+  const copy = hydrateCore(structuredClone(saved));
+  assert.deepEqual(serializeCore(copy), saved);
+  const advance = hold.releaseTick - core.clock.tick;
+  core.step(advance);
+  copy.step(advance);
+  assert.ok(
+    !core.transportation3R.parking
+      .reservedVehicleIds()
+      .includes(hold.vehicleId),
+  );
+  assert.deepEqual(serializeCore(copy), serializeCore(core));
+});
