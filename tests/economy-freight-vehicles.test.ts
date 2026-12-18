@@ -307,3 +307,122 @@ test("a freight truck with no available loading bay can still deliver within the
   assert.equal(completion, 87);
   assert.equal(freight.activeCount(), 0);
 });
+
+test("revoking a loading curb drains freight and private holds without reallocating them", () => {
+  for (const relabel of [false, true]) {
+    const { core } = setup();
+    const parking = core.transportation3R.parking;
+    const bay = {
+      id: "inv:curb:fixture",
+      destinationId: "fixture",
+      capacity: 2,
+      occupied: 0,
+      legal: true,
+      pricePerTrip: 0,
+      baseSearchTicks: 6,
+      curbRegulation: "none" as const,
+    };
+    const lot = {
+      ...bay,
+      id: "inv:lot:neighbor",
+      destinationId: "neighbor",
+      capacity: 1,
+    };
+    parking.upsert(bay);
+    assert.equal(parking.reserve("fixture", "trip:grandfather"), bay.id);
+    parking.syncManaged("inv:", [{ ...bay, curbRegulation: "loading" }, lot]);
+    assert.equal(parking.reserve("neighbor", "trip:neighbor"), lot.id);
+    assert.equal(
+      parking.tryLoadFreight("fixture", "freight-vehicle:1", 4),
+      "loaded",
+    );
+    parking.syncManaged("inv:", relabel ? [bay, lot] : [lot]);
+    assert.equal(
+      parking.tryLoadFreight("fixture", "freight-vehicle:2", 5),
+      "no-bay",
+    );
+    assert.equal(parking.releaseDue(16), 1);
+    assert.deepEqual(parking.reservedVehicleIds(), [
+      "trip:grandfather",
+      "trip:neighbor",
+    ]);
+    assert.equal(
+      parking.snapshot().facilities.find((f) => f.id === bay.id)?.occupied,
+      1,
+    );
+    assert.equal(
+      parking.snapshot().facilities.find((f) => f.id === lot.id)?.occupied,
+      1,
+    );
+    assert.equal(parking.release("trip:grandfather"), true);
+    parking.syncManaged("inv:", relabel ? [bay, lot] : [lot]);
+    assert.equal(
+      parking.snapshot().facilities.some((f) => f.id === bay.id),
+      relabel,
+    );
+  }
+});
+
+test("ordinary firm receiving and regional exports keep their original arrival when using the new policy", () => {
+  for (const exportTrip of [false, true]) {
+    const { core, start, end, route } = setup();
+    const freight = new FreightVehicleSystem();
+    const cargo = shipment(start.id, end.id);
+    freight.dispatch(
+      exportTrip
+        ? { ...cargo, destinationKind: "gateway", destinationId: "gateway:9:2" }
+        : cargo,
+      route,
+      0,
+    );
+    let called = 0;
+    for (let tick = 1; tick <= 63; tick++) {
+      const events = freight.step(
+        core.transportationGraph,
+        (e) => e.freeFlowTicks,
+        tick,
+        () => {
+          called++;
+          return "no-bay";
+        },
+      );
+      assert.equal(events.length, tick === 63 ? 1 : 0);
+      if (tick === 63)
+        assert.equal(events[0]?.shipment.quantity, cargo.quantity);
+    }
+    assert.equal(called, exportTrip ? 0 : 1);
+  }
+});
+
+test("demolishing the last link under a bay-waiting truck returns its full shipment for replanning", () => {
+  const { core, start, end, route } = setup();
+  const freight = new FreightVehicleSystem();
+  const cargo = shipment(start.id, end.id);
+  const vehicle = freight.dispatch(cargo, route, 0);
+  for (let tick = 1; tick <= 63; tick++)
+    assert.deepEqual(
+      freight.step(
+        core.transportationGraph,
+        (e) => e.freeFlowTicks,
+        tick,
+        () => "full",
+      ),
+      [],
+    );
+  assert.equal(
+    freight.getVehicle(vehicle.id)?.currentEdgeIndex,
+    route.edgeIds.length - 1,
+  );
+  assert.ok(core.roads.remove(9, 2));
+  core.transportationGraph.rebuildIfNeeded(core.roads);
+  const [replan] = freight.repairRoutesAfterRoadChange(
+    core.transportationGraph,
+  );
+  assert.equal(replan?.type, "needs-replan");
+  assert.deepEqual(replan?.shipment, cargo);
+  assert.deepEqual(
+    freight.repairRoutesAfterRoadChange(core.transportationGraph),
+    [],
+  );
+  assert.deepEqual(freight.edgeLoads(), {});
+});
