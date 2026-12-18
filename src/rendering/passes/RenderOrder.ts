@@ -68,6 +68,8 @@ export type SpriteCommand = Readonly<{
   label: string;
   /** Private-traffic queue indicator. */
   queued?: boolean;
+  /** Current road edge only. Heading follows the camera, node stays in world space. */
+  approach?: Readonly<{ node: string; ticks: number; heading: 0 | 1 | 2 | 3 }>;
 }>;
 
 export function sortSpriteCommands<T extends Pick<SpriteCommand, 'depth'>>(commands: T[]): T[] {
