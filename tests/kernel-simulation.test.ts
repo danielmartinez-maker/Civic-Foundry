@@ -339,3 +339,185 @@ test("KRN-04 replay rejects invalid or excessive horizons before advancing the c
     assert.equal(audit.stdout, "");
   }
 });
+
+type ReplayMatrixReport = {
+  scenario: string;
+  fixture: string;
+  fault: { stage: string; treasuryDelta: number; latchRejected: boolean };
+  recovery: {
+    attemptedTick: number;
+    restoredTick: number;
+    runtimeRestored: boolean;
+  };
+  commands: { tick: number; label: string }[];
+  checkpoints: { tick: number; phase: string; hash: string }[];
+  final: {
+    tick: number;
+    healthcareFunding: number;
+    transitEnabled: boolean;
+    transitStopIds: string[];
+  };
+};
+
+function runReplayMatrix(
+  scenario: string,
+  stage: string,
+  ticks = 375,
+  faultTick = 100,
+): { stdout: string; report: ReplayMatrixReport } {
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--experimental-strip-types",
+      "scripts/audit-simulation-replay.mjs",
+      "--scenario",
+      scenario,
+      "--fault-stage",
+      stage,
+      "--seed",
+      "73",
+      "--ticks",
+      String(ticks),
+      "--fault-tick",
+      String(faultTick),
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  return {
+    stdout: child.stdout,
+    report: JSON.parse(child.stdout) as ReplayMatrixReport,
+  };
+}
+
+for (const scenario of [
+  "mixed-neighborhood",
+  "service-stress",
+  "transit-disruption",
+]) {
+  for (const stage of ["command", "system", "invariant"]) {
+    test(`KRN-04 ${scenario} recovers an authoritative mutation during ${stage}`, () => {
+      const { report } = runReplayMatrix(scenario, stage);
+      assert.equal(report.scenario, scenario);
+      assert.equal(report.fixture, `${scenario}-v1`);
+      assert.deepEqual(report.fault, {
+        stage,
+        treasuryDelta: 1,
+        latchRejected: true,
+      });
+      assert.deepEqual(report.recovery, {
+        attemptedTick: 100,
+        restoredTick: 99,
+        runtimeRestored: true,
+      });
+      assert.equal(report.final.tick, 375);
+      assert.equal(
+        report.final.healthcareFunding,
+        scenario === "service-stress" ? 150 : 100,
+      );
+      assert.equal(report.final.transitEnabled, true);
+      assert.ok(
+        report.checkpoints.some(
+          ({ tick, phase }) => tick === 100 && phase === "recovered",
+        ),
+      );
+      assert.ok(
+        report.checkpoints.every(({ hash }) => /^[0-9a-f]{64}$/u.test(hash)),
+      );
+      if (scenario !== "mixed-neighborhood")
+        assert.ok(report.commands.some(({ tick }) => tick === 150));
+    });
+  }
+}
+
+test("KRN-04 scenario reports repeat byte-identically across interrupted transit recovery", () => {
+  const first = runReplayMatrix("transit-disruption", "system", 700, 650);
+  const second = runReplayMatrix("transit-disruption", "system", 700, 650);
+  assert.equal(first.stdout, second.stdout);
+  assert.deepEqual(first.report.final.transitStopIds, [
+    "transit-stop:2",
+    "transit-stop:1",
+  ]);
+  assert.ok(
+    first.report.commands.some(
+      ({ tick, label }) => tick === 650 && label === "reverse bus stop order",
+    ),
+  );
+});
+
+test("KRN-04 fault recovery handles the first and final requested tick", () => {
+  for (const stage of ["command", "system", "invariant"]) {
+    for (const faultTick of [1, 25]) {
+      const { report } = runReplayMatrix(
+        "mixed-neighborhood",
+        stage,
+        25,
+        faultTick,
+      );
+      assert.equal(report.final.tick, 25);
+      assert.equal(report.recovery.restoredTick, faultTick - 1);
+      assert.deepEqual(report.fault, {
+        stage,
+        treasuryDelta: 1,
+        latchRejected: true,
+      });
+    }
+  }
+});
+
+test("KRN-04 scenario commands expose the interrupted state and restore service funding", () => {
+  const transit = runReplayMatrix(
+    "transit-disruption",
+    "command",
+    250,
+    151,
+  ).report;
+  assert.equal(transit.final.transitEnabled, false);
+  const healthcare = runReplayMatrix(
+    "service-stress",
+    "invariant",
+    250,
+    151,
+  ).report;
+  assert.equal(healthcare.final.healthcareFunding, 50);
+  const restored = runReplayMatrix("service-stress", "system", 800, 751).report;
+  assert.equal(restored.final.healthcareFunding, 100);
+});
+
+test("KRN-04 compares every thousandth tick beyond the initial cadence boundaries", () => {
+  const { report } = runReplayMatrix(
+    "mixed-neighborhood",
+    "invariant",
+    2050,
+    1001,
+  );
+  assert.ok(
+    report.checkpoints.some(
+      ({ tick, phase }) => tick === 2000 && phase === "advance",
+    ),
+  );
+});
+
+test("KRN-04 rejects unknown, missing and duplicate scenario or fault-stage values", () => {
+  for (const options of [
+    ["--scenario", "unknown"],
+    ["--scenario"],
+    ["--fault-stage", "unknown"],
+    ["--fault-stage"],
+    ["--scenario", "mixed-neighborhood", "--scenario", "service-stress"],
+    ["--fault-stage", "command", "--fault-stage", "system"],
+  ]) {
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "scripts/audit-simulation-replay.mjs",
+        ...options,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(child.status, 1);
+    assert.match(child.stderr, /invalid|duplicate/u);
+    assert.equal(child.stdout, "");
+  }
+});

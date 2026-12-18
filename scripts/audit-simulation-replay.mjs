@@ -9,9 +9,17 @@ const CADENCE_BOUNDARIES = [
   1, 9, 10, 49, 50, 99, 100, 249, 250, 499, 500, 999, 1000,
 ];
 const REPLAY_BATCHES = [1, 7, 3, 23, 11, 31];
+const SCENARIOS = [
+  "mixed-neighborhood",
+  "service-stress",
+  "transit-disruption",
+];
+const FAULT_STAGES = ["command", "system", "invariant"];
 const HELP = [
   "Usage: node --experimental-strip-types scripts/audit-simulation-replay.mjs",
   "  [--seed 73] [--ticks 2000] [--fault-tick N]",
+  "  [--scenario mixed-neighborhood|service-stress|transit-disruption]",
+  "  [--fault-stage command|system|invariant]",
   "Runs a built-in synthetic mixed city twice, returns JSON evidence on stdout,",
   "and exits nonzero with the first divergent checkpoint and state path on stderr.",
   `Ticks are limited to ${LIMIT_TICKS}; the default probe faults just after halfway.`,
@@ -36,7 +44,15 @@ function optionsFrom(args) {
   const inputs = new Map();
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i];
-    if (!["--seed", "--ticks", "--fault-tick"].includes(key)) {
+    if (
+      ![
+        "--seed",
+        "--ticks",
+        "--fault-tick",
+        "--scenario",
+        "--fault-stage",
+      ].includes(key)
+    ) {
       throw new Error(`invalid option: ${key}\n${HELP}`);
     }
     if (inputs.has(key)) throw new Error(`duplicate option: ${key}`);
@@ -62,7 +78,16 @@ function optionsFrom(args) {
     1,
     ticks,
   );
-  return { seed, ticks, faultTick };
+  const scenario = inputs.has("--scenario")
+    ? inputs.get("--scenario")
+    : "mixed-neighborhood";
+  const faultStage = inputs.has("--fault-stage")
+    ? inputs.get("--fault-stage")
+    : "invariant";
+  if (!SCENARIOS.includes(scenario)) throw new Error("invalid --scenario");
+  if (!FAULT_STAGES.includes(faultStage))
+    throw new Error("invalid --fault-stage");
+  return { seed, ticks, faultTick, scenario, faultStage };
 }
 
 function requireCondition(condition, detail) {
@@ -180,6 +205,73 @@ const COMMAND_LOG = [
   },
 ];
 
+function scenarioCommands(scenario) {
+  if (scenario === "service-stress")
+    return [
+      {
+        tick: 150,
+        label: "reduce healthcare funding to 50 percent",
+        apply: (core) =>
+          requireCondition(
+            core.setServiceFunding("healthcare", 50) === 50,
+            "command: funding reduction rejected",
+          ),
+      },
+      {
+        tick: 350,
+        label: "raise healthcare funding to 150 percent",
+        apply: (core) =>
+          requireCondition(
+            core.setServiceFunding("healthcare", 150) === 150,
+            "command: funding increase rejected",
+          ),
+      },
+      {
+        tick: 750,
+        label: "restore healthcare funding to 100 percent",
+        apply: (core) =>
+          requireCondition(
+            core.setServiceFunding("healthcare", 100) === 100,
+            "command: funding restoration rejected",
+          ),
+      },
+    ];
+  if (scenario === "transit-disruption")
+    return [
+      {
+        tick: 150,
+        label: "disable bus line",
+        apply: (core, lineId) =>
+          requireCondition(
+            core.transit.setEnabled(lineId, false) === false,
+            "command: bus disable rejected",
+          ),
+      },
+      {
+        tick: 350,
+        label: "enable bus line",
+        apply: (core, lineId) =>
+          requireCondition(
+            core.transit.setEnabled(lineId, true),
+            "command: bus enable rejected",
+          ),
+      },
+      {
+        tick: 650,
+        label: "reverse bus stop order",
+        apply: (core, lineId) => {
+          const line = core.transit.getLine(lineId);
+          requireCondition(
+            line &&
+              core.setTransitLineStops(lineId, [...line.stopIds].reverse()).ok,
+            "command: stop reversal rejected",
+          );
+        },
+      },
+    ];
+  return [];
+}
+
 function diskSave(core) {
   // Exercise the same JSON round-trip as a save file. Never write user data.
   return JSON.parse(JSON.stringify(serializeCore(core)));
@@ -259,32 +351,60 @@ function runtimeSnapshot(core) {
   };
 }
 
-function recoverAfterFault(core, faultTick) {
+function recoverAfterFault(core, faultTick, faultStage) {
   requireCondition(
     core.clock.tick === faultTick - 1,
     "audit missed the pre-fault boundary",
   );
+  const injected = new Error("intentional replay audit fault");
+  let treasuryDelta = 0;
+  let executedStage;
+  const inject = ({ tick, commands, events, random }, stage) => {
+    executedStage = stage;
+    requireCondition(tick === faultTick, "fault probe fired on the wrong tick");
+    const balance = core.treasury.balance;
+    core.treasury.credit(1, "intentional replay audit mutation");
+    treasuryDelta = core.treasury.balance - balance;
+    requireCondition(
+      treasuryDelta === 1,
+      "fault probe did not mutate authoritative treasury state",
+    );
+    commands.enqueue({ type: "Krn04AuditSentinel", payload: null }, tick + 1);
+    events.append(tick, {
+      type: "Krn04AuditSentinel",
+      source: "replay-audit",
+      payload: null,
+    });
+    random.stream("krn-04-replay-audit").next();
+    throw injected;
+  };
+  if (faultStage === "command") {
+    core.kernel.commands.registerHandler(
+      "Krn04AuditFault",
+      (_command, context) => inject(context, "command"),
+    );
+    core.kernel.commands.enqueue(
+      { type: "Krn04AuditFault", payload: null },
+      faultTick,
+    );
+  } else if (faultStage === "system") {
+    core.kernel.registerSystem({
+      id: "zz-krn-04-replay-probe",
+      reads: [],
+      writes: ["legacy-v7-city"],
+      cadence: { every: 1 },
+      after: core.kernel.scheduler.listSystems().map(({ id }) => id),
+      execute: (context) => inject(context, "system"),
+    });
+  } else {
+    core.kernel.invariants.register({
+      id: "zz-krn-04-replay-probe",
+      cadence: { every: 1 },
+      check: (context) => inject(context, "invariant"),
+    });
+  }
   const before = diskSave(core);
   const runtimeBefore = runtimeSnapshot(core);
-  const injected = new Error("intentional replay audit fault");
-  core.kernel.invariants.register({
-    id: "zz-krn-04-replay-probe",
-    cadence: { every: 1 },
-    check: ({ tick, commands, events, random }) => {
-      requireCondition(
-        tick === faultTick,
-        "fault probe fired on the wrong tick",
-      );
-      commands.enqueue({ type: "Krn04AuditSentinel", payload: null }, tick + 1);
-      events.append(tick, {
-        type: "Krn04AuditSentinel",
-        source: "replay-audit",
-        payload: null,
-      });
-      random.stream("krn-04-replay-audit").next();
-      throw injected;
-    },
-  });
   let thrown;
   try {
     core.step(1);
@@ -292,7 +412,8 @@ function recoverAfterFault(core, faultTick) {
     thrown = error;
   }
   requireCondition(
-    thrown instanceof Error && thrown.cause === injected,
+    thrown === injected ||
+      (thrown instanceof Error && thrown.cause === injected),
     `expected injected failure at tick ${faultTick}; received ${thrown instanceof Error ? thrown.message : "no failure"}`,
   );
   requireCondition(
@@ -306,6 +427,16 @@ function recoverAfterFault(core, faultTick) {
     runtimeBefore,
     runtimeSnapshot(core),
   );
+  let latchRejected = false;
+  try {
+    core.step(1);
+  } catch (error) {
+    latchRejected =
+      error instanceof Error && error.message.startsWith("kernel is faulted:");
+  }
+  requireCondition(latchRejected, "faulted kernel accepted another step");
+  equalState("fault latch save", after, diskSave(core));
+  equalState("fault latch runtime", runtimeBefore, runtimeSnapshot(core));
   const restoredTick = core.clock.tick;
   requireCondition(
     restoredTick === faultTick - 1,
@@ -316,25 +447,33 @@ function recoverAfterFault(core, faultTick) {
   return {
     recovered,
     result: { attemptedTick: faultTick, restoredTick, runtimeRestored: true },
+    fault: { stage: executedStage, treasuryDelta, latchRejected },
   };
 }
 
-function audit({ seed, ticks, faultTick }) {
+function audit({ seed, ticks, faultTick, scenario, faultStage }) {
   const { core: control, lineId: controlLine } = makeCity(seed);
   const { core: initialReplay, lineId: replayLine } = makeCity(seed);
   let replay = initialReplay;
   let recovery;
+  let fault;
   const checkpoints = [];
   const roundTrips = [
     ...new Set([Math.floor(ticks / 3), Math.floor((2 * ticks) / 3)]),
   ].filter((tick) => tick > 0 && tick !== faultTick - 1);
-  const commandLog = COMMAND_LOG.filter((command) => command.tick <= ticks);
+  const commandLog = [...COMMAND_LOG, ...scenarioCommands(scenario)]
+    .filter((command) => command.tick <= ticks)
+    .sort((a, b) => a.tick - b.tick);
   const commandsByTick = new Map(
     commandLog.map((command) => [command.tick, command]),
   );
   const boundaries = [
     ...new Set([
       ...CADENCE_BOUNDARIES,
+      ...Array.from(
+        { length: Math.floor(ticks / 1000) },
+        (_, index) => (index + 1) * 1000,
+      ),
       ...roundTrips,
       ...commandLog.map((command) => command.tick),
       faultTick - 1,
@@ -356,9 +495,10 @@ function audit({ seed, ticks, faultTick }) {
   for (const tick of boundaries) {
     control.step(tick - control.clock.tick);
     if (tick === faultTick) {
-      const result = recoverAfterFault(replay, faultTick);
+      const result = recoverAfterFault(replay, faultTick, faultStage);
       replay = result.recovered;
       recovery = result.result;
+      fault = result.fault;
     }
     stepInBatches(replay, tick);
     record(tick, tick === faultTick ? "recovered" : "advance");
@@ -376,18 +516,23 @@ function audit({ seed, ticks, faultTick }) {
   requireCondition(recovery, "audit did not execute recovery probe");
   return {
     schemaVersion: 1,
-    fixture: "mixed-neighborhood-v1",
+    fixture: `${scenario}-v1`,
+    scenario,
     seed,
     saveVersion: serializeCore(control).saveVersion,
     commands: commandLog.map(({ tick, label }) => ({ tick, label })),
     checkpoints,
     roundTrips,
     recovery,
+    fault,
     final: {
       tick: control.clock.tick,
       occupiedBuildings: control.buildings.occupied().length,
       population: control.population.population,
       activeTransitVehicles: control.mobility.vehicles.listVehicles().length,
+      healthcareFunding: control.services.getFunding("healthcare"),
+      transitEnabled: control.transit.getLine(controlLine)?.enabled,
+      transitStopIds: control.transit.getLine(controlLine)?.stopIds,
     },
   };
 }
