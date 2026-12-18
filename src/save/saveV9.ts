@@ -2704,3 +2704,39 @@ export function hydrateCoreV32(input: unknown): SimulationCore {
   );
   return core;
 }
+
+export type SaveV33 = Omit<SaveV32, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 33;
+    gameVersion: "0.33.0-unemployment-duration";
+    unemploymentDuration: ReturnType<
+      SimulationCore["unemploymentDuration"]["snapshot"]
+    >;
+  }>;
+
+export function serializeCoreV33(
+  core: SimulationCore,
+  base: SaveV32 = serializeCoreV32(core),
+): SaveV33 {
+  return Object.freeze({
+    ...base,
+    saveVersion: 33,
+    gameVersion: "0.33.0-unemployment-duration",
+    unemploymentDuration: core.unemploymentDuration.snapshot(),
+  });
+}
+
+export function hydrateCoreV33(input: unknown): SimulationCore {
+  if (!isRecord(input)) return hydrateCoreV32(input);
+  const { unemploymentDuration, ...base } = input;
+  if (input.saveVersion !== 33) return hydrateCoreV32(base);
+  if (input.gameVersion !== "0.33.0-unemployment-duration")
+    throw new Error("invalid V33 game version");
+  const core = hydrateCoreV32({
+    ...base,
+    saveVersion: 32,
+    gameVersion: "0.32.0-turn-restrictions",
+  });
+  core.unemploymentDuration.restore(unemploymentDuration, core.clock.tick);
+  return core;
+}

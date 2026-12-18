@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.32.0-turn-restrictions",
+  "version": "0.33.0-unemployment-duration",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",

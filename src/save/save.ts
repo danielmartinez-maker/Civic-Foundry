@@ -51,13 +51,15 @@ import {
   hydrateCoreV30,
   hydrateCoreV31,
   hydrateCoreV32,
+  hydrateCoreV33,
   serializeCoreV29,
   serializeCoreV30,
   serializeCoreV31,
   serializeCoreV32,
+  serializeCoreV33,
   type SaveV29,
   type SaveV30,
-  type SaveV32,
+  type SaveV33,
 } from "./saveV9.ts";
 
 export type { SaveTrafficVehicle, SaveV3, SaveV4 } from "./saveLegacy.ts";
@@ -90,6 +92,7 @@ export type {
   SaveV30,
   SaveV31,
   SaveV32,
+  SaveV33,
 } from "./saveV9.ts";
 export {
   hydrateCoreV4,
@@ -149,10 +152,12 @@ export {
   serializeCoreV30,
   serializeCoreV31,
   serializeCoreV32,
+  serializeCoreV33,
   hydrateCoreV32,
+  hydrateCoreV33,
 };
 
-export function serializeCore(core: SimulationCore): SaveV32 {
+export function serializeCore(core: SimulationCore): SaveV33 {
   const sanitizedV7 = sanitizePausedServiceState(serializeCoreV7(core), core);
   const v8 = serializeCoreV8(core, sanitizedV7);
   const v9 = serializeCoreV9(core, v8);
@@ -175,14 +180,20 @@ export function serializeCore(core: SimulationCore): SaveV32 {
   const v26 = serializeCoreV26(core, v25);
   const v27 = serializeCoreV27(core, v26);
   const v28 = serializeCoreV28(core, v27);
-  return serializeCoreV32(
+  return serializeCoreV33(
     core,
-    serializeCoreV31(core, serializeCoreV30(core, serializeCoreV29(core, v28))),
+    serializeCoreV32(
+      core,
+      serializeCoreV31(
+        core,
+        serializeCoreV30(core, serializeCoreV29(core, v28)),
+      ),
+    ),
   );
 }
 
 export function hydrateCore(input: unknown): SimulationCore {
-  return hydrateCoreV32(input);
+  return hydrateCoreV33(input);
 }
 
 function sanitizePausedServiceState(

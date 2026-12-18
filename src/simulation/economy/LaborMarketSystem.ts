@@ -503,3 +503,104 @@ export class SkilledLaborMarket {
     this.lastCivicStaff = snapshot.lastCivicStaff;
   }
 }
+
+export const UNEMPLOYMENT_OVERFLOW_TICKS = 1200;
+type UnemploymentCohort = readonly [age: number, workers: number];
+export type UnemploymentDurationSnapshot = Readonly<{
+  lastTick: number | null;
+  cohorts: readonly UnemploymentCohort[];
+}>;
+
+export class UnemploymentDuration {
+  private state: UnemploymentDurationSnapshot = Object.freeze({
+    lastTick: null,
+    cohorts: Object.freeze([]),
+  });
+
+  snapshot(): UnemploymentDurationSnapshot {
+    return this.state;
+  }
+
+  observe(tick: number, unemployed: number): void {
+    const previous = this.state;
+    if (
+      !Number.isSafeInteger(tick) ||
+      tick < 0 ||
+      !Number.isSafeInteger(unemployed) ||
+      unemployed < 0 ||
+      (previous.lastTick !== null && tick <= previous.lastTick)
+    )
+      throw new Error("invalid unemployment duration observation");
+    const delta = previous.lastTick === null ? 0 : tick - previous.lastTick;
+    const priorCount = previous.cohorts.reduce((n, [, count]) => n + count, 0);
+    let exits = Math.max(0, priorCount - unemployed);
+    const buckets = new Map<number, number>();
+    for (const [age, count] of previous.cohorts) {
+      const retire = Math.min(exits, count);
+      exits -= retire;
+      const survivors = count - retire;
+      if (!survivors) continue;
+      const cappedAge = Math.min(UNEMPLOYMENT_OVERFLOW_TICKS, age + delta);
+      buckets.set(cappedAge, (buckets.get(cappedAge) ?? 0) + survivors);
+    }
+    if (unemployed > priorCount) buckets.set(0, unemployed - priorCount);
+    this.state = Object.freeze({
+      lastTick: tick,
+      cohorts: Object.freeze(
+        [...buckets].map(([age, count]) =>
+          Object.freeze([age, count] as const),
+        ),
+      ),
+    });
+  }
+
+  restore(input: unknown, currentTick: number): void {
+    if (
+      typeof input !== "object" ||
+      input === null ||
+      !("lastTick" in input) ||
+      !("cohorts" in input) ||
+      !Array.isArray(input.cohorts)
+    )
+      throw new Error("invalid unemployment duration snapshot");
+    const tick = input.lastTick;
+    if (
+      tick !== null &&
+      (typeof tick !== "number" ||
+        !Number.isSafeInteger(tick) ||
+        tick < 0 ||
+        tick > currentTick)
+    )
+      throw new Error("invalid unemployment duration observation tick");
+    if (
+      input.cohorts.length > UNEMPLOYMENT_OVERFLOW_TICKS + 1 ||
+      (tick === null && input.cohorts.length > 0)
+    )
+      throw new Error("invalid unemployment duration cohort count");
+    let priorAge = UNEMPLOYMENT_OVERFLOW_TICKS + 1;
+    let total = 0;
+    const cohorts: UnemploymentCohort[] = [];
+    for (const row of input.cohorts) {
+      if (!Array.isArray(row) || row.length !== 2)
+        throw new Error("invalid unemployment duration cohort");
+      const [age, count] = row as [number, number];
+      if (
+        !Number.isSafeInteger(age) ||
+        age < 0 ||
+        age >= priorAge ||
+        age > (tick ?? 0) ||
+        !Number.isSafeInteger(count) ||
+        count <= 0 ||
+        !Number.isSafeInteger(total + count)
+      )
+        throw new Error("invalid unemployment duration cohort");
+      priorAge = age;
+      total += count;
+      cohorts.push(Object.freeze([age, count] as const));
+    }
+    this.state = Object.freeze({
+      lastTick: tick,
+      cohorts: Object.freeze(cohorts),
+    });
+  }
+}
