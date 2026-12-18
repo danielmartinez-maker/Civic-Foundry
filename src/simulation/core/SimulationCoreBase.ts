@@ -1615,6 +1615,21 @@ export class SimulationCore extends LegacySimulationCore {
     );
   }
 
+  private elementaryPupilCache: {
+    revision: number;
+    pupils: ReadonlyMap<string, number>;
+  } | null = null;
+  protected override elementaryPupilsByHome(): ReadonlyMap<string, number> {
+    const revision = this.households.revision();
+    if (this.elementaryPupilCache?.revision !== revision) {
+      this.elementaryPupilCache = {
+        revision,
+        pupils: this.households.elementaryPupilsByHome(),
+      };
+    }
+    return this.elementaryPupilCache.pupils;
+  }
+
   protected override schoolQualityModel(): (
     schoolId: string,
     enrolled: number,
