@@ -1769,19 +1769,113 @@ export class Transportation3RRuntime {
   private readonly pavementSegmentsByCell = new Map<string, string[]>();
   private readonly pavementSegmentIds = new Set<string>();
 
-  refreshNetwork(roads: RoadSystem, graph: TransportationGraph): boolean {
+  private privateCarLeftTurnBans = new Set<TurnMovementId>();
+  private readonly leftTurnViews = new Map<
+    string,
+    { id: string; from: string; to: string }[]
+  >();
+
+  privateCarLeftTurnSnapshot(): readonly string[] {
+    return Object.freeze([...this.privateCarLeftTurnBans].sort());
+  }
+
+  privateCarLeftTurnsForNode(nodeId: string) {
+    return (this.leftTurnViews.get(nodeId) ?? []).map((turn) => ({
+      ...turn,
+      banned: this.privateCarLeftTurnBans.has(turn.id),
+    }));
+  }
+
+  setPrivateCarLeftTurn(
+    roads: RoadSystem,
+    graph: TransportationGraph,
+    nodeId: string,
+    id: string,
+    banned: boolean,
+  ): { ok: boolean; reason?: string } {
+    this.refreshNetwork(roads, graph);
+    if (
+      typeof banned !== "boolean" ||
+      !this.leftTurnViews.get(nodeId)?.some((turn) => turn.id === id)
+    )
+      return {
+        ok: false,
+        reason: "Choose an existing left turn at this junction.",
+      };
+    if (this.privateCarLeftTurnBans.has(id) === banned) return { ok: true };
+    if (banned) this.privateCarLeftTurnBans.add(id);
+    else this.privateCarLeftTurnBans.delete(id);
+    this.refreshNetwork(roads, graph, true);
+    return { ok: true };
+  }
+
+  restorePrivateCarLeftTurns(
+    input: unknown,
+    roads: RoadSystem,
+    graph: TransportationGraph,
+  ): void {
+    if (!Array.isArray(input))
+      throw new Error("invalid turn restriction array");
+    this.refreshNetwork(roads, graph);
+    if (input.length === 0 && this.privateCarLeftTurnBans.size === 0) return;
+    const lefts = new Set(
+      this.networkSnapshot()
+        .movements.filter((move) => move.turnKind === "left")
+        .map((move) => move.id),
+    );
+    const next = new Set<string>();
+    for (const id of input) {
+      if (typeof id !== "string" || !lefts.has(id) || next.has(id))
+        throw new Error("invalid or duplicate turn restriction");
+      next.add(id);
+    }
+    if (
+      next.size === this.privateCarLeftTurnBans.size &&
+      [...next].every((id) => this.privateCarLeftTurnBans.has(id))
+    )
+      return;
+    this.privateCarLeftTurnBans = next;
+    this.refreshNetwork(roads, graph, true);
+  }
+
+  refreshNetwork(
+    roads: RoadSystem,
+    graph: TransportationGraph,
+    force = false,
+  ): boolean {
     const projection = this.networkAdapter.projectAuthorityIfNeeded(roads);
     // Hot path: intersections, traffic and the kernel all ask for a refresh several
     // times per tick. The adapter returns the identical projection object until the
     // road revision moves, so skip re-validating and re-comparing the whole network.
     if (
+      !force &&
       projection === this.projection &&
       graph === this.refreshedGraph &&
       graph.revision === this.refreshedGraphRevision &&
       this.currentSnapshot !== undefined
     )
       return false;
-    const mutation = this.networkStore.replaceAuthority(projection.authority);
+    const projected = projection.authority;
+    let authority = projected;
+    if (this.privateCarLeftTurnBans.size > 0) {
+      const surviving = new Set<string>();
+      const movements = projected.movements.map((move) => {
+        if (
+          move.turnKind !== "left" ||
+          !this.privateCarLeftTurnBans.has(move.id)
+        )
+          return move;
+        surviving.add(move.id);
+        // Grandfather queued/in-flight traffic by leaving intersection service allowed.
+        return {
+          ...move,
+          permissions: move.permissions & ~VEHICLE_PERMISSION.privateCar,
+        };
+      });
+      this.privateCarLeftTurnBans = surviving;
+      authority = { ...projected, movements };
+    }
+    const mutation = this.networkStore.replaceAuthority(authority);
     if (!mutation.ok)
       throw new Error(mutation.reason ?? "transport authority rejected");
 
@@ -2554,7 +2648,32 @@ export class Transportation3RRuntime {
       const segment = segmentById.get(carriageway.segmentId);
       if (segment) this.segmentByCarriageway.set(carriageway.id, segment);
     }
+    this.leftTurnViews.clear();
+    const carriageways = new Map(
+      snapshot.carriageways.map((way) => [way.id, way]),
+    );
+    const compass = (x: number, y: number): string =>
+      x < 0 ? "west" : x > 0 ? "east" : y < 0 ? "north" : "south";
     for (const movement of snapshot.movements) {
+      if (movement.turnKind === "left") {
+        const from = junctionById.get(
+          carriageways.get(movement.fromCarriagewayId)?.fromJunctionId ?? "",
+        );
+        const to = junctionById.get(
+          carriageways.get(movement.toCarriagewayId)?.toJunctionId ?? "",
+        );
+        const junction = junctionById.get(movement.junctionId);
+        if (from && to && junction) {
+          const nodeId = `n:${junction.x},${junction.y}`;
+          const views = this.leftTurnViews.get(nodeId) ?? [];
+          views.push({
+            id: movement.id,
+            from: compass(from.x - junction.x, from.y - junction.y),
+            to: compass(to.x - junction.x, to.y - junction.y),
+          });
+          this.leftTurnViews.set(nodeId, views);
+        }
+      }
       this.movementByTurn.set(
         `${movement.junctionId}|${movement.fromCarriagewayId}|${movement.toCarriagewayId}`,
         movement.id,
@@ -2577,6 +2696,7 @@ export const TRANSPORTATION_3R_INVARIANT_INTERVAL_TICKS = 100;
 export type Transportation3RConsistencyInput = Readonly<{
   tick: number;
   network: TransportNetworkSnapshot;
+  privateCarLeftTurnBans?: readonly string[];
   intersections: IntersectionControlSnapshot;
   dynamicRouting: DynamicRoutingSnapshot;
   parking: ParkingAuthoritySnapshot;
@@ -2676,6 +2796,18 @@ export function validateTransportation3R(
   );
   const lanes = transportation3RIndex(network.lanes, "lane");
   const movements = transportation3RIndex(network.movements, "movement");
+  for (const id of input.privateCarLeftTurnBans ?? []) {
+    const movement = movements.get(id);
+    if (
+      !movement ||
+      movement.turnKind !== "left" ||
+      !movement.allowed ||
+      (movement.permissions & VEHICLE_PERMISSION.privateCar) !== 0
+    )
+      throw new Error(
+        "transportation 3R turn restriction must reference an enabled left movement without private-car permission",
+      );
+  }
 
   for (const segment of network.segments) {
     const missingJunction = !junctions.has(segment.startJunctionId)

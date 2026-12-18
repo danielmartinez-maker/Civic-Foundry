@@ -1,9 +1,11 @@
-# Save Format — V30
+# Save Format — V32
 
 Current canonical persistence envelope:
 
-- `saveVersion: 31`
-- `gameVersion: "0.31.0-terrain-sculpting"`
+- `saveVersion: 32`
+- `gameVersion: "0.32.0-turn-restrictions"`
+
+Save V32 adds `privateCarLeftTurnBans`, a sorted list of unique live left-turn movement IDs. The live transportation runtime owns this list and removes only private-car routing permission. Loading validates all IDs against the rebuilt road graph and rejects corruption; V31 and older default to no restrictions. Existing trips, traffic queues and independently configured signals retain their state. See [directional turn restrictions](TRN02_TURN_RESTRICTIONS.md).
 
 Save V30 adds `crossings`, the mobility scheduler's pending and active right-of-way windows. Each record identifies a live road junction by `node` and carries integer ticks `start` (inclusive) and `end` (exclusive). Walking reserves 18 ticks and cycling reserves nine. Identical windows share one record. Hydration validates the full list, rejects duplicate, expired, malformed or disconnected entries, and installs it only after validation. V29 and earlier saves migrate with an empty schedule and ignore injected windows. Display traces remain transient.
 

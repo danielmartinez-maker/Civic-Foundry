@@ -27,7 +27,7 @@ import {
 } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
 import { hydrateCore, serializeCore } from "../src/save/save.ts";
-import { serializeCoreV22 } from "../src/save/saveV9.ts";
+import { serializeCoreV22, serializeCoreV31 } from "../src/save/saveV9.ts";
 import { IncidentSystem } from "../src/simulation/services/IncidentSystem.ts";
 import {
   ServiceDispatchSystem,
@@ -47,6 +47,10 @@ import {
   TerrainGrid,
 } from "../src/world/terrain/TerrainGrid.ts";
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import {
+  captureAuthoritativeTransactionCheckpoint,
+  restoreAuthoritativeTransactionCheckpoint,
+} from "../src/simulation/core/AuthoritativeTransactionCheckpoint.ts";
 import { seedOccupiedParcelSites } from "./support/parcelTrafficFixture.ts";
 
 function baseAuthority(): TransportNetworkAuthority {
@@ -2914,8 +2918,8 @@ test("snapshot restore preserves exact canonical bytes and revisions", () => {
       "crash responder should be dispatched",
     );
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 31);
-    assert.equal(save.gameVersion, "0.31.0-terrain-sculpting");
+    assert.equal(save.saveVersion, 32);
+    assert.equal(save.gameVersion, "0.32.0-turn-restrictions");
     const savedIncident = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
@@ -2978,7 +2982,7 @@ test("snapshot restore preserves exact canonical bytes and revisions", () => {
       }),
     };
     const restored = hydrateCore(migrated);
-    assert.equal(serializeCore(restored).saveVersion, 31);
+    assert.equal(serializeCore(restored).saveVersion, 32);
     const restoredIncident = restored.incidents.getIncident(incidentId)!;
     assert.equal(restoredIncident.roadwayTarget, undefined);
     assert.equal(
@@ -5041,3 +5045,106 @@ test("snapshot restore preserves exact canonical bytes and revisions", () => {
     );
   });
 }
+
+test("TRN-02 directional turn policy changes new private routes without blocking other modes or reverse traffic", () => {
+  const terrain = new TerrainGrid(
+    10,
+    10,
+    Array.from({ length: 100 }, () => ({
+      elevation: 0.5,
+      water: false,
+      buildable: true,
+      biome: "grass",
+    })),
+  );
+  const core = new SimulationCore({ terrain, seed: 42, startingFunds: 100000 });
+  core.buildRoad(
+    [
+      { x: 3, y: 5 },
+      { x: 4, y: 5 },
+      { x: 5, y: 5 },
+      { x: 5, y: 4 },
+      { x: 5, y: 3 },
+    ],
+    "local",
+  );
+  const route = (city: SimulationCore, permissions: number, back = false) =>
+    city.transportation3R.findLegacyRoute(
+      city.transportationGraph,
+      back ? "n:5,3" : "n:3,5",
+      back ? "n:3,5" : "n:5,3",
+      { permissions, destinationAccessible: true },
+    );
+  assert.ok(route(core, VEHICLE_PERMISSION.privateCar));
+  const [turn] = core.privateCarLeftTurnsAt(5, 5);
+  assert.ok(turn);
+  assert.deepEqual([turn.from, turn.to], ["west", "north"]);
+  const startBalance = core.treasury.balance;
+  assert.equal(core.setPrivateCarLeftTurnAt(1, 1, turn.id, true).ok, false);
+  const control = core.transportation3R.intersections;
+  control.enqueue(turn.id, {
+    vehicleId: "fixture-inflight",
+    queuedTick: 0,
+    travelerWeight: 3,
+    priority: "normal",
+  });
+  const queued = control.snapshot();
+  assert.equal(core.setPrivateCarLeftTurnAt(5, 5, turn.id, true).ok, true);
+  assert.deepEqual(
+    control.snapshot(),
+    queued,
+    "already queued travelers are not discarded or reclassified",
+  );
+  control.removeVehicle("fixture-inflight");
+
+  assert.equal(route(core, VEHICLE_PERMISSION.privateCar), null);
+  assert.ok(route(core, VEHICLE_PERMISSION.bicycle));
+  assert.ok(route(core, VEHICLE_PERMISSION.privateCar, true));
+  assert.equal(core.treasury.balance, startBalance);
+  const saved = serializeCore(core);
+  assert.equal(saved.saveVersion, 32);
+  const restored = hydrateCore(structuredClone(saved));
+  assert.deepEqual(serializeCore(restored), saved);
+  assert.equal(route(restored, VEHICLE_PERMISSION.privateCar), null);
+  assert.notEqual(
+    core.transportation3R.intersections.movementPermission(
+      turn.id,
+      core.clock.tick,
+    ),
+    "prohibited",
+  );
+  const previous = hydrateCore({
+    ...serializeCoreV31(core),
+    privateCarLeftTurnBans: ["injected"],
+  });
+  assert.deepEqual(previous.transportation3R.privateCarLeftTurnSnapshot(), []);
+  assert.ok(route(previous, VEHICLE_PERMISSION.privateCar));
+  core.step(12);
+  restored.step(12);
+  assert.deepEqual(serializeCore(core), serializeCore(restored));
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+  assert.equal(core.bulldozeAt(5, 4).ok, true);
+  assert.deepEqual(core.transportation3R.privateCarLeftTurnSnapshot(), []);
+  core.buildRoad([{ x: 5, y: 4 }], "local");
+  assert.ok(
+    route(core, VEHICLE_PERMISSION.privateCar),
+    "rebuilding does not revive a removed turn restriction",
+  );
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.equal(
+    route(core, VEHICLE_PERMISSION.privateCar),
+    null,
+    "rollback restores the restriction and its topology",
+  );
+
+  assert.throws(
+    () => hydrateCore({ ...saved, privateCarLeftTurnBans: [turn.id, turn.id] }),
+    /turn restriction/i,
+  );
+  assert.throws(
+    () => hydrateCore({ ...saved, privateCarLeftTurnBans: ["missing"] }),
+    /turn restriction/i,
+  );
+  assert.equal(core.setPrivateCarLeftTurnAt(5, 5, turn.id, false).ok, true);
+  assert.ok(route(core, VEHICLE_PERMISSION.privateCar));
+});

@@ -94,6 +94,8 @@ export function captureAuthoritativeTransactionCheckpoint(
       incidents: core.transportation3R.incidents.snapshot(),
       parking: core.transportation3R.parking.snapshot(),
       pavement: core.transportation3R.pavementSnapshot(),
+      privateCarLeftTurnBans:
+        core.transportation3R.privateCarLeftTurnSnapshot(),
     },
     civicInstitutions: core.civicInstitutions.snapshot(),
     civicResidentStaff: core.civicInstitutions.residentStaffSnapshot(),
@@ -190,6 +192,11 @@ export function restoreAuthoritativeTransactionCheckpoint(
   );
   core.transportation3R.parking.restore(checkpoint.transportation3R.parking);
   core.transportation3R.restorePavement(checkpoint.transportation3R.pavement);
+  core.transportation3R.restorePrivateCarLeftTurns(
+    checkpoint.transportation3R.privateCarLeftTurnBans,
+    core.roads,
+    core.transportationGraph,
+  );
   core.transportation3R.dynamicRouting.restore(
     checkpoint.transportation3R.dynamicRouting,
   );
