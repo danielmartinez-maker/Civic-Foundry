@@ -5148,3 +5148,235 @@ test("TRN-02 directional turn policy changes new private routes without blocking
   assert.equal(core.setPrivateCarLeftTurnAt(5, 5, turn.id, false).ok, true);
   assert.ok(route(core, VEHICLE_PERMISSION.privateCar));
 });
+
+test("TRN-06 partial work zones affect live routing and capacity, expire and survive save", () => {
+  const terrain = new TerrainGrid(
+    8,
+    8,
+    Array.from({ length: 64 }, () => ({
+      elevation: 0.5,
+      water: false,
+      buildable: true,
+      biome: "grass" as const,
+    })),
+  );
+  const core = new SimulationCore({ terrain, seed: 42, startingFunds: 100000 });
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 2, y: 3 },
+        { x: 3, y: 3 },
+        { x: 4, y: 3 },
+      ],
+      "local",
+    ).ok,
+  );
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 2, y: 3 },
+        { x: 2, y: 4 },
+        { x: 3, y: 4 },
+        { x: 4, y: 4 },
+        { x: 4, y: 3 },
+      ],
+      "local",
+    ).ok,
+  );
+  const route = (city: SimulationCore, destination = "n:4,3") =>
+    city.transportation3R.findLegacyRoute(
+      city.transportationGraph,
+      "n:2,3",
+      destination,
+      {
+        permissions: VEHICLE_PERMISSION.privateCar,
+        destinationAccessible: true,
+      },
+    );
+  const initialRoute = route(core);
+  assert.ok(initialRoute);
+  const alternativeBaseline = route(core, "n:4,4");
+  assert.ok(alternativeBaseline);
+  assert.ok(alternativeBaseline.edgeIds.includes(initialRoute.edgeIds[0]!));
+  const link = core
+    .roadWorksAt(2, 3)
+    .find((entry) => entry.x === 3 && entry.y === 3);
+  assert.ok(link);
+  const before = serializeCore(core);
+  assert.equal(core.setRoadWorksAt(7, 7, link.segmentId, 20).ok, false);
+  assert.equal(core.setRoadWorksAt(2, 3, link.segmentId, 0).ok, false);
+  assert.equal(core.setRoadWorksAt(2, 3, link.segmentId, 121).ok, false);
+  assert.deepEqual(serializeCore(core), before);
+  const epoch = core.transportation3R.dynamicRouting.costEpoch;
+  assert.equal(core.setRoadWorksAt(2, 3, link.segmentId, 20).ok, true);
+  assert.ok(core.transportation3R.dynamicRouting.costEpoch > epoch);
+  const capacity = core.transportation3R.incidentCapacityMultipliers();
+  assert.deepEqual(Object.keys(capacity), [link.segmentId]);
+  assert.equal(capacity[link.segmentId], 0.6);
+  assert.equal(core.transportation3R.incidentCapacityMultipliers(), capacity);
+  const work = core
+    .roadWorksAt(3, 3)
+    .find((entry) => entry.segmentId === link.segmentId);
+  assert.equal(work?.endTick, 20);
+  const activeRoute = route(core);
+  assert.ok(activeRoute, "partial works never isolate a road");
+  assert.ok(
+    Math.abs(activeRoute.totalCost - initialRoute.totalCost - 8) < 1e-9,
+  );
+  const alternative = route(core, "n:4,4");
+  assert.ok(alternative);
+  assert.ok(
+    !alternative.edgeIds.includes(initialRoute.edgeIds[0]!),
+    "an equally short detour bypasses the work zone",
+  );
+  const saved = serializeCore(core);
+  assert.equal(saved.saveVersion, 32);
+  assert.equal(saved.treasury.balance, before.treasury.balance);
+  assert.deepEqual(
+    saved.transportation3R.intersections,
+    before.transportation3R.intersections,
+  );
+
+  assert.equal(core.setRoadWorksAt(2, 3, link.segmentId, 40).ok, false);
+  assert.deepEqual(serializeCore(core), saved);
+  const restored = hydrateCore(structuredClone(saved));
+  assert.deepEqual(serializeCore(restored), saved);
+  assert.deepEqual(route(restored), activeRoute);
+  core.step(20);
+  restored.step(20);
+  assert.deepEqual(serializeCore(core), serializeCore(restored));
+  assert.deepEqual(route(core)?.edgeIds, initialRoute.edgeIds);
+  assert.equal(
+    core.roadWorksAt(2, 3).find((entry) => entry.segmentId === link.segmentId)
+      ?.endTick,
+    null,
+  );
+  assert.equal(
+    core.transportation3R.incidentCapacityMultipliers()[link.segmentId],
+    undefined,
+  );
+  assert.equal(core.setRoadWorksAt(2, 3, link.segmentId, 20).ok, true);
+  const checkpoint = captureAuthoritativeTransactionCheckpoint(core);
+  assert.equal(core.setRoadWorksAt(2, 3, link.segmentId, null).ok, true);
+  assert.equal(
+    core.transportation3R.incidentCapacityMultipliers()[link.segmentId],
+    undefined,
+  );
+  restoreAuthoritativeTransactionCheckpoint(core, checkpoint);
+  assert.equal(
+    core.transportation3R.incidentCapacityMultipliers()[link.segmentId],
+    0.6,
+  );
+  assert.equal(core.bulldozeAt(3, 3).ok, true);
+  assert.equal(
+    core.roadWorksAt(2, 3).some((entry) => entry.segmentId === link.segmentId),
+    false,
+  );
+  assert.ok(core.buildRoad([{ x: 3, y: 3 }], "local").ok);
+  assert.equal(
+    core.roadWorksAt(2, 3).find((entry) => entry.segmentId === link.segmentId)
+      ?.endTick,
+    null,
+  );
+});
+
+test("TRN-06 work zones reject overflow, reuse expired slots, and prune history", () => {
+  const terrain = new TerrainGrid(
+    13,
+    5,
+    Array.from({ length: 65 }, () => ({
+      elevation: 0.5,
+      water: false,
+      buildable: true,
+      biome: "grass" as const,
+    })),
+  );
+  const core = new SimulationCore({ terrain, seed: 43, startingFunds: 100000 });
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 11 }, (_, i) => ({ x: i + 1, y: 2 })),
+      "local",
+    ).ok,
+  );
+  const starts = Array.from({ length: 9 }, (_, i) => {
+    const x = i + 1;
+    const link = core.roadWorksAt(x, 2).find((row) => row.x === x + 1);
+    assert.ok(link);
+    return { x, id: link.segmentId };
+  });
+  for (const { x, id } of starts.slice(0, 8))
+    assert.equal(core.setRoadWorksAt(x, 2, id, 10).ok, true);
+  const ninth = starts[8]!;
+  const full = serializeCore(core);
+  assert.equal(core.setRoadWorksAt(ninth.x, 2, ninth.id, 10).ok, false);
+  assert.deepEqual(serializeCore(core), full);
+  core.step(10);
+  assert.equal(core.setRoadWorksAt(ninth.x, 2, ninth.id, 10).ok, true);
+  assert.equal(core.transportation3R.incidents.prune(21), 9);
+  assert.deepEqual(core.transportation3R.incidents.snapshot().incidents, []);
+});
+
+test("TRN-06 existing queued traffic drains at 60 percent of the original approach rate", () => {
+  const terrain = new TerrainGrid(
+    7,
+    7,
+    Array.from({ length: 49 }, () => ({
+      elevation: 0.5,
+      water: false,
+      buildable: true,
+      biome: "grass" as const,
+    })),
+  );
+  const core = new SimulationCore({ terrain, seed: 39, startingFunds: 100000 });
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 2, y: 3 },
+        { x: 3, y: 3 },
+        { x: 4, y: 3 },
+      ],
+      "local",
+    ).ok,
+  );
+  const baseline = hydrateCore(serializeCore(core));
+  const link = core.roadWorksAt(2, 3).find((row) => row.x === 3 && row.y === 3);
+  assert.ok(link);
+  const weight = 1_000;
+  const initial = ({ transportation3R: runtime }: SimulationCore) => {
+    const movement = runtime.movementIdForLegacyTurn(
+      "n:3,3",
+      "e:n:2,3>n:3,3",
+      "e:n:3,3>n:4,3",
+    );
+    const junction = runtime.junctionIdForLegacyNode("n:3,3");
+    assert.ok(movement && junction);
+    runtime.intersections.enqueue(movement, {
+      vehicleId: "fixture:queued",
+      queuedTick: 0,
+      travelerWeight: weight,
+    });
+    return { runtime, movement, junction };
+  };
+  const normal = initial(baseline);
+  const restricted = initial(core);
+  const queued = restricted.runtime.intersections.snapshot();
+  assert.equal(core.setRoadWorksAt(2, 3, link.segmentId, 30).ok, true);
+  assert.deepEqual(restricted.runtime.intersections.snapshot(), queued);
+  const drain = (
+    fixture: ReturnType<typeof initial>,
+    city: SimulationCore,
+  ): number => {
+    city.intersections.stepNode(city.transportationGraph, "n:3,3", 1);
+    const queue = fixture.runtime.intersections
+      .snapshot()
+      .queues.find((row) => row.movementId === fixture.movement);
+    assert.ok(queue);
+    assert.equal(queue.entries.length, 1);
+    assert.equal(queue.entries[0]?.vehicleId, "fixture:queued");
+    return weight - queue.entries[0]!.travelerWeight;
+  };
+  const normalRate = drain(normal, baseline),
+    restrictedRate = drain(restricted, core);
+  assert.ok(normalRate > 0 && restrictedRate > 0);
+  assert.ok(Math.abs(restrictedRate - normalRate * 0.6) < 1e-9);
+});

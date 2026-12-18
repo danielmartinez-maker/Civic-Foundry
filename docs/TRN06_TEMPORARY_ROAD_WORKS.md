@@ -1,0 +1,7 @@
+# TRN-06: Temporary road works
+
+Select a road cell in Inspect mode and choose a neighboring road link under **Temporary road works**. Select a duration from 10 to 120 simulation ticks, then start work in the desired direction. The restriction affects that whole link in both directions. You can clear it without waiting for the expiry. Work remains in the current save and expires automatically even if the Inspector is open.
+
+This is a free traffic-management order for partial work zones, not a construction contract. It retains 60% of base approach service capacity and adds eight travel ticks to the segment. New routes can detour; an existing trip is not dropped or forced off the road. Actual crashes can still occur and independently affect the same link. A missing link or new request on a link already under works is rejected. Only eight works can run at once. Demolishing a working link clears the order immediately, including when rebuilding the link within the same tick.
+
+The existing transportation incident owner stores the work window, without adding a field or changing Save V32. Expired work history is bounded with other transport disruptions, and atomic rollback uses the existing incident checkpoint. Intersection capacity reads a sparse per-tick cache shared with ordinary incidents. Full closures, construction workflows, and longer-lived road safety measures are outside this slice.
