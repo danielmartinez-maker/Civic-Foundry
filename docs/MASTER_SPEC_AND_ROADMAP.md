@@ -263,7 +263,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | AUD-02 | AVAILABLE | - | - | - | - | adaptive original music; audio priorities | - |
 | AUD-03 | AVAILABLE | - | - | - | - | virtualization; volume groups | - |
 | AUD-04 | AVAILABLE | - | - | - | - | subtitles and hearing accessibility | - |
-| UX-01 | CLAIMED | 67817 | Codex | 2026-12-18T05:13:31.228Z | feature/ux-01-67817-city-workspace | Map-first UI redesign and GIS layer controls via src/main.ts, src/workspace.css, index.html, scripts/build.mjs, tests/smoke/workspace_smoke.py and docs/MASTER_SPEC_AND_ROADMAP.md. Presentation only, no save changes. | - |
+| UX-01 | IN_PROGRESS | 67817 | Codex | 2026-12-18T05:13:31.228Z | feature/ux-01-67817-city-workspace | Map-first UI redesign and GIS layer controls via src/main.ts, src/workspace.css, index.html, scripts/build.mjs, tests/smoke/workspace_smoke.py and docs/MASTER_SPEC_AND_ROADMAP.md. Presentation only, no save changes. | - |
 | UX-02 | AVAILABLE | - | - | - | - | command previews; undo where safe | - |
 | UX-03 | AVAILABLE | - | - | - | - | Remaining planning tools and keyboard shortcuts beyond rectangular zoning. | Area zoning merged in #411 at 38450648888488116249e9d47fd6aa7a00521a37. |
 | UX-04 | AVAILABLE | - | - | - | - | search; notifications | - |

@@ -15,6 +15,10 @@ async function pathExists(path) {
 }
 
 async function copyStaticFiles(root, dist) {
+  const workspace = join(root, "src", "workspace.css");
+  if (await pathExists(workspace)) {
+    await copyFile(workspace, join(dist, "workspace.css"));
+  }
   await copyFile(join(root, "index.html"), join(dist, "index.html"));
   await copyFile(join(root, "src", "styles.css"), join(dist, "styles.css"));
 }
