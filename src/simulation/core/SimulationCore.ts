@@ -260,6 +260,15 @@ export class SimulationCore extends SimulationCoreBase {
       execute: ({ tick }) => this.advanceWastewater(tick),
     });
     this.kernel.invariants.register({
+      id: 'crossing-priority-junctions',
+      cadence: { every: 1 },
+      check: () => {
+        for (const window of this.mobility.crossingWindows())
+          if (window.end <= this.clock.tick || this.transportationGraph.outgoingEdges(window.node).length < 3)
+            throw new Error('stale crossing priority');
+      },
+    });
+    this.kernel.invariants.register({
       id: 'households-match-housing',
       cadence: { every: HOUSEHOLD_RULES.cadenceTicks },
       check: () => this.assertHouseholds(),

@@ -147,6 +147,7 @@ export class TrafficSystem {
     intersections: IntersectionSystem,
     tick: number,
     extraEdgeLoads: Readonly<Record<string, number>> = {},
+    crossings?: ReadonlySet<string>,
   ): void {
     this.invalidateMissingRoutes(graph, intersections, tick);
     this.recoverOrphanedQueues(intersections, tick);
@@ -191,6 +192,17 @@ export class TrafficSystem {
       }
       const travelTimeTicks =
         metricByEdge.get(edge.id)?.travelTimeTicks ?? edge.freeFlowTicks;
+      // Let vehicles already inside clear the junction. Hold new arrivals
+      // on the approach without joining the intersection queue twice.
+      const boundary = travelTimeTicks / 2;
+      if (
+        crossings?.has(edge.to) &&
+        vehicle.edgeProgressTicks < boundary &&
+        vehicle.edgeProgressTicks + 1 >= boundary
+      ) {
+        vehicle.accumulatedDelayTicks++;
+        continue;
+      }
       vehicle.edgeProgressTicks += 1;
       if (vehicle.edgeProgressTicks + 1e-9 < travelTimeTicks) continue;
 

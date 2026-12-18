@@ -1740,7 +1740,10 @@ export class GpuWorldRenderer {
       refresh ||
       this.trackingDirty ||
       this.journeySource !== source ||
-      (this.journeys.length > 0 && this.journeyTick !== core.clock.tick);
+      ((this.journeys.length > 0 ||
+        this.activeCrossings.size > 0 ||
+        core.mobility.crossingWindows().length > 0) &&
+        this.journeyTick !== core.clock.tick);
     if (updateJourneys) {
       this.trackingDirty = false;
       this.journeySource = source;
@@ -1748,8 +1751,11 @@ export class GpuWorldRenderer {
       this.journeys = [];
       this.activeCrossings.clear();
       this.journeyLayer.clear();
+      const priority = core.mobility.crossingNodes(core.clock.tick);
+      for (const node of priority) this.activeCrossings.add(node);
       const occupied = crossingTraffic(
         source.length && this.controls.size ? this.vehicleCommands : [],
+        priority,
       );
       for (const trace of source) {
         let admissions = this.crossingAdmissions.get(trace);

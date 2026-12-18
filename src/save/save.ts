@@ -48,8 +48,11 @@ import {
   hydrateCoreV28,
   serializeCoreV28,
   hydrateCoreV29,
+  hydrateCoreV30,
   serializeCoreV29,
+  serializeCoreV30,
   type SaveV29,
+  type SaveV30,
 } from "./saveV9.ts";
 
 export type { SaveTrafficVehicle, SaveV3, SaveV4 } from "./saveLegacy.ts";
@@ -79,6 +82,7 @@ export type {
   SaveV27,
   SaveV28,
   SaveV29,
+  SaveV30,
 } from "./saveV9.ts";
 export {
   hydrateCoreV4,
@@ -117,6 +121,7 @@ export {
   hydrateCoreV27,
   hydrateCoreV28,
   hydrateCoreV29,
+  hydrateCoreV30,
   serializeCoreV14,
   serializeCoreV15,
   serializeCoreV16,
@@ -133,9 +138,10 @@ export {
   serializeCoreV27,
   serializeCoreV28,
   serializeCoreV29,
+  serializeCoreV30,
 };
 
-export function serializeCore(core: SimulationCore): SaveV29 {
+export function serializeCore(core: SimulationCore): SaveV30 {
   const sanitizedV7 = sanitizePausedServiceState(serializeCoreV7(core), core);
   const v8 = serializeCoreV8(core, sanitizedV7);
   const v9 = serializeCoreV9(core, v8);
@@ -158,11 +164,11 @@ export function serializeCore(core: SimulationCore): SaveV29 {
   const v26 = serializeCoreV26(core, v25);
   const v27 = serializeCoreV27(core, v26);
   const v28 = serializeCoreV28(core, v27);
-  return serializeCoreV29(core, v28);
+  return serializeCoreV30(core, serializeCoreV29(core, v28));
 }
 
 export function hydrateCore(input: unknown): SimulationCore {
-  return hydrateCoreV29(input);
+  return hydrateCoreV30(input);
 }
 
 function sanitizePausedServiceState(
