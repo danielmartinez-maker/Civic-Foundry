@@ -485,6 +485,27 @@ test("journeys hold at the curb, respect signal offsets and clear on arrival or 
       () => true,
       () => DEFAULT_SIGNAL_TIMING,
     );
+  const admissions = new Map<number, number | null>();
+  const crossing = (tick: number, occupied: boolean) =>
+    journeyPose(
+      trace,
+      tick,
+      0,
+      () => true,
+      () => DEFAULT_SIGNAL_TIMING,
+      admissions,
+      () => occupied,
+    );
+  assert.equal(crossing(80, true)?.status, "waiting for traffic");
+  assert.equal(crossing(80, true)?.x, 0.5);
+  assert.equal(crossing(83, true)?.x, 0.5);
+  assert.equal(crossing(84, false)?.x, 0.5);
+  assert.equal(crossing(93, true)?.x, 1);
+  assert.equal(crossing(111, false), null);
+  admissions.clear();
+  assert.equal(crossing(80, true)?.x, 0.5);
+  assert.equal(crossing(110, false)?.status, "waiting");
+  assert.equal(crossing(160, false)?.status, "crossing");
   assert.equal(sample(29), null);
   assert.equal(sample(39)?.status, "waiting");
   assert.equal(sample(79)?.x, 0.5);
