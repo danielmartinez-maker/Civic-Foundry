@@ -8729,3 +8729,34 @@ test("ECO-02 real inspection reports expanded rated sales without writing the ci
   const loaded = hydrateCore(structuredClone(before));
   assert.deepEqual(inspectCell(loaded, 4, 3).lines, report.lines);
 });
+
+test("GOV-03 a city settles changed rates only on the actual fiscal cadence", () => {
+  const city = buildBoundaryConnectedMixedUseCity();
+  city.step(1000);
+  const last = { ...city.taxRevenue };
+  assert.ok(last.total > 0);
+  const before = serializeCore(city);
+  const proposal = { residential: 0, commercial: 0.25, industrial: 0.2 };
+  const quote = city.taxes.previewScenario(city.buildings.occupied(), proposal);
+  assert.ok(quote);
+  assert.deepEqual(serializeCore(city), before);
+  const money = city.treasury.balance;
+  const taxPostings = () =>
+    city.treasury.transactions.filter(
+      (p) => p.reason === "Recurring tax revenue",
+    );
+  const n = taxPostings().length;
+  assert.ok(city.taxes.applyScenario(proposal));
+  assert.equal(city.treasury.balance, money);
+  assert.deepEqual(city.taxRevenue, last);
+  const loaded = hydrateCore(serializeCore(city));
+  assert.deepEqual(loaded.taxes.getRates(), proposal);
+  assert.deepEqual(loaded.taxRevenue, last);
+  city.step(49);
+  assert.equal(taxPostings().length, n);
+  city.step(1);
+  assert.equal(taxPostings().length, n + 1);
+  assert.equal(taxPostings().at(-1)?.amount, city.taxRevenue.total);
+  assert.equal(city.taxRevenue.residential, 0);
+  assert.equal(city.economy.lastSettlement.taxRevenue, city.taxRevenue.total);
+});
