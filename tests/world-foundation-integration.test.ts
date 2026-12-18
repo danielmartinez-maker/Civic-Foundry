@@ -1,3 +1,4 @@
+import * as terrainImport from "../src/world/generation/ScenarioWorldDefinition.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
@@ -1506,4 +1507,82 @@ test("ENV-05 compares permeable retrofit and current pavement without writing a 
   assert.ok(unchanged.ok);
   assert.deepEqual(unchanged.current, unchanged.proposed);
   assert.deepEqual(serializeCore(core), saved);
+});
+
+function exampleTerrainRaster() {
+  const width = 8,
+    height = 8;
+  const elevationMeters = Array.from({ length: 64 }, (_, i) => -3 + (i % 8));
+  elevationMeters[27] = 12;
+  elevationMeters[55] = 30;
+  const waterClass = Array.from({ length: 64 }, () => "none");
+  waterClass[27] = "lake";
+  waterClass[55] = "coast";
+  return {
+    format: "civic-foundry-terrain-v1",
+    width,
+    height,
+    metersPerCell: 30,
+    seed: 57,
+    elevationMeters,
+    waterClass,
+  };
+}
+
+test("WLD-03 imports explicit elevation and water before generated physical and drainage data", () => {
+  const file = exampleTerrainRaster();
+  const parsed = terrainImport.parseTerrainRaster?.(JSON.stringify(file));
+  assert.ok(parsed, "raster parser accepts the complete local file");
+  const create = () =>
+    new SimulationCore({
+      seed: parsed.seed,
+      startingFunds: 250000,
+      scenarioWorld: parsed.scenario,
+    });
+  const core = create();
+  assert.equal(core.world.scenarioId, "local-terrain-raster");
+  assert.equal(core.world.terrain.getPhysical(0, 0).elevationMeters, -3);
+  assert.equal(core.world.terrain.getPhysical(0, 0).surfaceWater, "none");
+  assert.equal(core.terrain.isBuildable(0, 0), true);
+  assert.equal(core.world.terrain.getPhysical(3, 3).elevationMeters, 12);
+  assert.equal(core.world.terrain.getPhysical(3, 3).surfaceWater, "lake");
+  assert.equal(core.terrain.isBuildable(3, 3), false);
+  assert.equal(core.world.terrain.getPhysical(7, 6).surfaceWater, "coast");
+  assert.ok(core.world.terrain.getPhysical(3, 2).slope > 0.1);
+  const saved = serializeCore(core);
+  assert.deepEqual(
+    saved,
+    serializeCore(create()),
+    "same file/seed replays the world exactly",
+  );
+  assert.deepEqual(
+    serializeCore(hydrateCore(saved)),
+    saved,
+    "save holds the canonical world only",
+  );
+  assert.equal("elevationMeters" in saved, false);
+  assert.equal("scenario" in saved, false);
+});
+
+test("WLD-03 rejects ambiguous, oversized or incomplete rasters", () => {
+  assert.equal(typeof terrainImport.parseTerrainRaster, "function");
+  const file = exampleTerrainRaster();
+  for (const unsafe of [
+    { ...file, format: "unknown" },
+    { ...file, width: 129 },
+    { ...file, metersPerCell: 0 },
+    { ...file, seed: 4.2 },
+    { ...file, elevationMeters: file.elevationMeters.slice(1) },
+    { ...file, elevationMeters: [null, ...file.elevationMeters.slice(1)] },
+    { ...file, waterClass: ["wet", ...file.waterClass.slice(1)] },
+    { ...file, waterClass: file.waterClass.map(() => "lake") },
+  ])
+    assert.throws(
+      () => terrainImport.parseTerrainRaster(JSON.stringify(unsafe)),
+      /raster|terrain|land|elevation|water/i,
+    );
+  assert.throws(
+    () => terrainImport.parseTerrainRaster(" ".repeat(1024 * 1024 + 1)),
+    /size/i,
+  );
 });
