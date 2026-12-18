@@ -236,6 +236,9 @@ test('inspector signal-timing editor edits through the typed core command only',
   assert.deepEqual(signalTimingDraftAt(restored, 7, 6), custom);
 
   const invalid: ReadonlyArray<readonly [string, SignalTimingDraft, RegExp]> = [
+    ['blank offset', { ...custom, phaseOffsetTicks: '' }, /required|number|integer/],
+    ['whitespace offset', { ...custom, phaseOffsetTicks: '  ' }, /required|number|integer/],
+    ['blank left phase', { ...custom, horizontalLeftTicks: '' }, /required|number|integer/],
     ['non-integer cycle', { ...custom, cycleTicks: '40.5' }, /safe integer/],
     ['splits do not sum to cycle', { ...custom, verticalLeftTicks: '4' }, /sum/],
     ['offset outside the cycle', { ...custom, phaseOffsetTicks: '40' }, /phaseOffsetTicks/],

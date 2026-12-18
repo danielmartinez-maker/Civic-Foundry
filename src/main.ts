@@ -110,7 +110,10 @@ function installWorkspace(root: HTMLElement, app: GameApp): void {
   }
   function filter(name: string): void {
     for (const group of groups) {
-      group.hidden = !!name && group.dataset.group !== name;
+      group.hidden =
+        !!name &&
+        group.dataset.group !== name &&
+        group.dataset.group !== "inspect";
     }
     for (const choice of Array.from(filters.querySelectorAll("button"))) {
       choice.setAttribute(
@@ -119,6 +122,10 @@ function installWorkspace(root: HTMLElement, app: GameApp): void {
       );
     }
     bar.classList.toggle("filtered", !!name);
+    // Browsing a category must disarm a tool that the category hides.
+    if (bar.querySelector(".tool-group[hidden] .active")) {
+      root.querySelector<HTMLButtonElement>('[data-tool="inspect"]')?.click();
+    }
   }
   bar.before(filters);
   filter("");

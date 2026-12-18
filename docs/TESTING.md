@@ -2,6 +2,14 @@
 
 The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This document explains the testing architecture and the domain contracts those commands prove.
 
+## BUG-07 audit regressions
+
+`tests/audit-hardening.test.ts` verifies facility and zone exclusivity, service/stop placement in both orders, unchanged city state and funds after rejected placement, and deterministic V30 save continuation. A historical zone beneath an existing facility stays readable but cannot win a development auction. Facilities reserve their sites through the existing owners and placement APIs. No persisted fields or save versions change.
+
+`tests/presentation-contract.test.ts` rejects blank and whitespace-only signal timing drafts before numeric conversion. `tests/smoke/bug04_interface_smoke.py` exercises road releases outside terrain, road and zoning releases over the HUD, category changes that disarm hidden tools, all housing policy percentage fields, explicit numeric zero, and retained transit service drafts after rejected placement. Existing mouse, touch, keyboard, budget and inspector cases remain in that smoke.
+
+The default `phase3_smoke.py`, `phase4_smoke.py` and `phase5_smoke.py` entry points test the current workspace and V30 persistence. Phase 3 seeds occupied independent parcels for its traffic scenario so that completed-trip checks do not depend on business entry. Phase 4 uses independent zoned parcels and still requires at least ten occupied buildings, active service vehicles and dispatch jobs. Phase 5 checks BRT route edits, boardings, fares and exact save restoration. Each script honors `CIVIC_FOUNDRY_CHROMIUM` and writes its screenshot to the system temporary directory. Run these scripts after `npm run build` with the dependencies in [TEST_MATRIX.md](TEST_MATRIX.md).
+
 ## TRN-07: parcel journey estimates
 
 `tests/transit-routing.test.ts` covers street walking, multi-frontage selection, transit, closures and unchanged live mobility. `tests/urban-fabric-presentation.test.ts` checks real parcel frontage, missing frontage and unchanged serialized state. `tests/smoke/trn07_stop_journey_smoke.py` exercises the parcel form and save neutrality in Chromium at 1600×1000 and 1024×650. See [Parcel journey estimates](TRN07_PARCEL_JOURNEYS.md).
