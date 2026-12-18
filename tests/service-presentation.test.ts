@@ -572,3 +572,36 @@ test("CIV-05 distinguishes no city depot, no replacement room, and no modeled st
     /no modeled storage blocker/i,
   );
 });
+
+test("CIV-02 district presentation labels measured zero distinctly from no measured load", async () => {
+  const { describeServiceDistrict } = await import("../src/ui/Inspector.ts");
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 83 });
+  const [empty] = core.serviceDistrictReports();
+  assert.ok(empty);
+  assert.ok(
+    describeServiceDistrict(empty)[1]?.includes("Fire: no measured load"),
+  );
+  core.buildings.restore([
+    {
+      id: "district-home",
+      lotId: "lot:district-home",
+      x: 4,
+      y: 4,
+      zone: "residential",
+      definitionId: "residential_fixture",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    },
+  ]);
+  core.step(10);
+  const [measured] = core.serviceDistrictReports();
+  assert.ok(measured);
+  assert.ok(
+    describeServiceDistrict(measured)[1]?.includes("Fire: 0% measured access"),
+  );
+  assert.ok(describeServiceDistrict(measured)[1]?.includes("0 facilities"));
+  assert.ok(
+    describeServiceDistrict(measured)[1]?.includes("0 from other districts"),
+  );
+});
