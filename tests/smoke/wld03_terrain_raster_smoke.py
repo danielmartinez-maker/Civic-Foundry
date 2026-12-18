@@ -71,7 +71,7 @@ def main() -> None:
                 c.world.terrain.getPhysical(0,0).elevationMeters,c.world.terrain.getPhysical(7,7).surfaceWater];
             }""") == [8, 8, True, -3, "coast"]
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V33")
+            expect(page.locator("#notification")).to_contain_text("Loaded V34")
             assert page.evaluate("""() => {
                 const c=window.__civicApp.core;
                 return [c.terrain.width,c.terrain.height,c.treasury.balance];

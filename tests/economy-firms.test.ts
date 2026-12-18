@@ -125,7 +125,7 @@ test("ECO-05 live cadence and Save V33 restore without reconstructing duration f
   city.step(13);
   assert.equal(city.unemploymentDuration.snapshot().lastTick, 50);
   const save = serializeCore(city);
-  assert.equal(save.saveVersion, 33);
+  assert.equal(save.saveVersion, 34);
   const loaded = hydrateCore(structuredClone(save));
   assert.deepEqual(serializeCore(loaded), save);
   const migrated = hydrateCore(serializeCoreV32(city));

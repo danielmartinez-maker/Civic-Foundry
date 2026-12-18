@@ -85,7 +85,7 @@ def main() -> None:
 
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V33")
+            expect(page.locator("#notification")).to_contain_text("Loaded V34")
             expect(result).to_contain_text("Run a new comparison after loading a city.")
             x.fill("10")
             y.fill("7")

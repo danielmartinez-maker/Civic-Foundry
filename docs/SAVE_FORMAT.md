@@ -1,9 +1,11 @@
-# Save Format — V33
+# Save Format — V34
 
 Current canonical persistence envelope:
 
-- `saveVersion: 33`
-- `gameVersion: "0.33.0-unemployment-duration"`
+- `saveVersion: 34`
+- `gameVersion: "0.34.0-alternate-feeder-isolation"`
+
+Save V34 adds `isolatedAlternatePowerPlantIds`: sorted unique IDs of existing power stations whose alternate feeder exports the player isolated. V33 or older ignore this top-level field and default to no isolation. Primary generation and geometry are unchanged. See [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md).
 
 Save V33 stores a bounded ordered unemployment cohort history and last observation tick. V32 and older start with no observation. See [estimated unemployment duration](ECO05_UNEMPLOYMENT_DURATION.md).
 

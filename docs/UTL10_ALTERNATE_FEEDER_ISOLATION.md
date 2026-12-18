@@ -1,0 +1,5 @@
+# Alternate power feeder isolation
+
+Inspect a generating station that fronts more than one independent road feeder. Use **Isolate alternate export** to block that station's exports after the next utility pass. Its primary feeder retains rated capacity unless it is otherwise unavailable, for example during maintenance. Loads upstream of the isolated alternate route may lose backup but can still receive power from any other legal source. **Reconnect alternate export** restores eligibility; it does not guarantee surplus generation. The Inspector marks measurements pending after switching rather than showing stale exports.
+
+Isolation belongs to the power allocator and never removes roads, alters potable water or gives other grids a relay path. When checking coverage for planned maintenance, an isolated station is not considered an alternate supplier. If topology later removes the alternate frontage, the stored policy remains in force should frontage return; reconnect stays available. Save V34 validates unique power-station IDs, defaults older saves to connected, and captures policy in authoritative rollback.

@@ -36,6 +36,8 @@ export function captureAuthoritativeTransactionCheckpoint(
     population: core.population.population,
     taxRates: core.taxes.getRates(),
     utilities: Object.freeze({
+      isolatedAlternatePlantIds:
+        core.utilities.alternatePowerIsolationSnapshot(),
       facilities: core.utilities.listFacilities(),
       nextId: core.utilities.getNextId(),
     }),
@@ -150,6 +152,9 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.utilities.restore(
     checkpoint.utilities.facilities,
     checkpoint.utilities.nextId,
+  );
+  core.utilities.restoreAlternatePowerIsolation(
+    checkpoint.utilities.isolatedAlternatePlantIds,
   );
   core.garbage.restoreBacklog(checkpoint.garbageBacklog);
   core.economy.restore(checkpoint.economy);

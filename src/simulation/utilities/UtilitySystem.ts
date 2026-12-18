@@ -113,6 +113,47 @@ export class UtilitySystem {
     this.alternatePowerFeeders = true;
   }
 
+  private isolatedAlternatePlants = new Set<string>();
+
+  alternatePowerIsolationSnapshot(): readonly string[] {
+    return Object.freeze([...this.isolatedAlternatePlants].sort(compareIds));
+  }
+
+  restoreAlternatePowerIsolation(input: unknown): void {
+    if (!Array.isArray(input)) throw new Error('invalid isolated alternate power plant list');
+    const plants = new Set(this.facilities.filter(row => row.type === 'power').map(row => row.id));
+    const next = new Set<string>();
+    for (const id of input) {
+      if (typeof id !== 'string' || !plants.has(id) || next.has(id)) throw new Error('invalid or duplicate isolated alternate power plant');
+      next.add(id);
+    }
+    this.isolatedAlternatePlants = next;
+    this.latestPowerTopology = null;
+    this.maintenanceTopology = null;
+  }
+
+  alternatePowerIsolationAt(x: number, y: number) {
+    const plant = this.facilities.find(row => row.type === 'power' && row.x === x && row.y === y);
+    if (!plant || !this.alternatePowerFeeders) return null;
+    const isolated = this.isolatedAlternatePlants.has(plant.id);
+    const alternateCount = Math.max(0, buildRoadComponentIndex(this.roads).adjacentComponents(x, y).length - 1);
+    return { isolated, alternateCount };
+  }
+
+  setAlternatePowerIsolationAt(x: number, y: number, isolated: boolean): { ok: boolean; reason?: string } {
+    const view = this.alternatePowerIsolationAt(x, y);
+    if (!view || typeof isolated !== 'boolean') return { ok: false, reason: 'Select a live power station.' };
+    if (view.isolated === isolated) return { ok: true };
+    if (isolated && view.alternateCount === 0) return { ok: false, reason: 'This station has no alternate feeder frontage.' };
+    const plant = this.facilities.find(row => row.type === 'power' && row.x === x && row.y === y);
+    if (!plant) return { ok: false, reason: 'Select a live power station.' };
+    if (isolated) this.isolatedAlternatePlants.add(plant.id);
+    else this.isolatedAlternatePlants.delete(plant.id);
+    this.latestPowerTopology = null;
+    this.maintenanceTopology = null;
+    return { ok: true };
+  }
+
   private powerTopologyKey(): string {
     return `${this.roads.geometryRevision}:${this.facilityRevision}`;
   }
@@ -168,6 +209,7 @@ export class UtilitySystem {
     this.facilityRevisionValue++;
     this.facilities.length = 0;
     this.facilities.push(...facilities.map((facility) => ({ ...facility })));
+    this.isolatedAlternatePlants.clear();
     this.nextId = nextId;
   }
 
@@ -198,7 +240,8 @@ export class UtilitySystem {
         const due = start !== null && tick >= start && (tick - start) % cycle < window;
         const covered = due && offlineId === undefined && grids.length > 0 &&
           facilities.some(other => other.plant.id !== plant.id && other.grids[0] === grids[0] &&
-            grids.every(grid => other.grids.includes(grid)));
+            (this.isolatedAlternatePlants.has(plant.id) || grids.length === 1 ||
+              (!this.isolatedAlternatePlants.has(other.plant.id) && grids.every(grid => other.grids.includes(grid)))));
         if (covered) offlineId = plant.id;
         const status = grids.length === 0 ? 'disconnected' : covered ? 'offline' : due ? 'deferred' : 'online';
         const nextTick = start === null ? null : tick < start ? start : start + (Math.floor((tick - start) / cycle) + 1) * cycle;
@@ -255,7 +298,7 @@ export class UtilitySystem {
         shortageByGrid.set(grid, Math.max(0, Math.round((demand - (componentPower.get(grid) ?? 0)) * 100)));
       }
       for (const facility of powerPlants.sort((a, b) => compareIds(a.id, b.id))) {
-        if (facility.id === offlineId) { backupByFacility.set(facility.id, 0); continue; }
+        if (facility.id === offlineId || this.isolatedAlternatePlants.has(facility.id)) { backupByFacility.set(facility.id, 0); continue; }
         const [primary, ...alternates] = components.adjacentComponents(facility.x, facility.y);
         let exported = 0;
         let spare = primary === undefined ? 0 : (spareByGrid.get(primary) ?? 0);

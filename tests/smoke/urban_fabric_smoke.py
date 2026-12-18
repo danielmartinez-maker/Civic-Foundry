@@ -132,8 +132,8 @@ def main() -> None:
           };
         }
         """)
-        assert save_reload["saveVersion"] == 33
-        assert save_reload["gameVersion"] == "0.33.0-unemployment-duration"
+        assert save_reload["saveVersion"] == 34
+        assert save_reload["gameVersion"] == "0.34.0-alternate-feeder-isolation"
         assert save_reload["before"] == save_reload["after"]
 
         browser.close()

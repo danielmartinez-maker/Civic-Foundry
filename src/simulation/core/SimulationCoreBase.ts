@@ -1120,6 +1120,10 @@ export class SimulationCore extends LegacySimulationCore {
     return result;
   }
 
+  setAlternatePowerIsolationAt(x: number, y: number, isolated: boolean) {
+    return this.utilities.setAlternatePowerIsolationAt(x, y, isolated);
+  }
+
   privateCarLeftTurnsAt(x: number, y: number) {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
     return this.transportation3R.privateCarLeftTurnsForNode(`n:${x},${y}`);

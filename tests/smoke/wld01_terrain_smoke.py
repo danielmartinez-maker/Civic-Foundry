@@ -73,7 +73,7 @@ def main() -> None:
             expect(page.locator('[data-action="apply-terrain-sculpt"]')).to_be_focused()
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V33")
+            expect(page.locator("#notification")).to_contain_text("Loaded V34")
             saved_height = page.evaluate("p => window.__civicApp.core.world.terrainSampleAt(p.cellX,p.cellY).elevationMeters", hit)
             assert abs(saved_height - hit["oldHeight"] - 1) <= 0.000501
             assert page.evaluate("window.__civicApp.core.world.terrainEditRevision") == 1

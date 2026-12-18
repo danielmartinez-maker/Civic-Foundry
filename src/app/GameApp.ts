@@ -1085,6 +1085,7 @@ export class GameApp {
     this.bindSignalTimingEditor();
     this.bindCurbRegulationEditor();
     this.bindPrivateCarTurnControls();
+    if (inspection.kind === "utility") this.bindAlternatePowerIsolation();
     if (inspection.kind === 'terrain') this.bindTerrainSculptEditor();
     if (inspection.kind === 'building') this.bindMortgageRefinancing(this.selected);
   }
@@ -1627,6 +1628,41 @@ export class GameApp {
     const result = resetSignalTimingDraft(this.core, this.selected.x, this.selected.y);
     this.flash(result.ok ? 'Signal timing reset to default.' : result.reason ?? 'Signal timing reset failed.', result.ok ? 'ok' : 'error');
     this.renderInspector();
+  }
+
+  private bindAlternatePowerIsolation(): void {
+    const selected = this.selected;
+    if (!selected) return;
+    const view = this.core.utilities.alternatePowerIsolationAt(selected.x, selected.y);
+    if (!view) return;
+    const panel = document.createElement("section");
+    panel.setAttribute("aria-label", "Alternate power feeder");
+    const status = document.createElement("p");
+    status.textContent = view.isolated
+      ? "Alternate export isolated. Primary generation is unchanged."
+      : view.alternateCount > 0
+        ? "Alternate export enabled. Isolating it may interrupt service on independent feeders at the next utility pass."
+        : "No alternate feeder frontage.";
+    panel.append(status);
+    if (view.isolated || view.alternateCount > 0) {
+      const control = document.createElement("button");
+      control.type = "button";
+      control.className = "action-btn";
+      control.dataset.testid = "alternate-feeder-toggle";
+      control.textContent = view.isolated ? "Reconnect alternate export" : "Isolate alternate export";
+      control.addEventListener("click", () => {
+        const result = this.core.setAlternatePowerIsolationAt(selected.x, selected.y, !view.isolated);
+        if (!result.ok) {
+          this.flash(result.reason ?? "Feeder switch rejected.", "error");
+          return;
+        }
+        this.flash("Feeder setting changed. Supply updates on the next utility pass.", "ok");
+        this.renderInspector();
+        this.inspector.querySelector<HTMLButtonElement>('[data-testid="alternate-feeder-toggle"]')?.focus();
+      });
+      panel.append(control);
+    }
+    this.inspector.append(panel);
   }
 
   private bindPrivateCarTurnControls(): void {
