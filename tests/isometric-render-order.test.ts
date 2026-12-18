@@ -508,6 +508,18 @@ test("journeys hold at the curb, respect signal offsets and clear on arrival or 
   assert.equal(crossing(160, false)?.status, "crossing");
   const { crossingTraffic } =
     await import("../src/rendering/assets/VehicleVisuals.ts");
+  const priority = new Set(["n:1,1"]);
+  const car = {
+    x: 0,
+    y: 1,
+    key: "traffic:1",
+    approach: { node: "n:1,1", ticks: 2 },
+  };
+  assert.equal(crossingTraffic([car], priority)(1, 1, 18), false);
+  assert.equal(
+    crossingTraffic([{ ...car, key: "service:1" }], priority)(1, 1, 18),
+    true,
+  );
   const traffic = crossingTraffic([
     { x: 0, y: 1, approach: { node: "n:1,1", ticks: 18 } },
     { x: 2, y: 1, approach: { node: "n:1,1", ticks: 22 } },

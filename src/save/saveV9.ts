@@ -2580,3 +2580,41 @@ export function hydrateCoreV29(input: unknown): SimulationCore {
   core.skilledLabor.adoptCivicBaseline();
   return core;
 }
+
+export type SaveV30 = Omit<SaveV29, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 30;
+    gameVersion: "0.30.0-crossing-priority";
+    crossings: ReturnType<SimulationCore["mobility"]["crossingWindows"]>;
+  }>;
+
+export function serializeCoreV30(
+  core: SimulationCore,
+  base: SaveV29 = serializeCoreV29(core),
+): SaveV30 {
+  return Object.freeze({
+    ...base,
+    saveVersion: 30,
+    gameVersion: "0.30.0-crossing-priority",
+    crossings: core.mobility.crossingWindows(),
+  });
+}
+
+export function hydrateCoreV30(input: unknown): SimulationCore {
+  if (!isRecord(input)) return hydrateCoreV29(input);
+  const { crossings, ...base } = input;
+  if (input.saveVersion !== 30) return hydrateCoreV29(base);
+  if (input.gameVersion !== "0.30.0-crossing-priority")
+    throw new Error("invalid V30 game version");
+  const core = hydrateCoreV29({
+    ...base,
+    saveVersion: 29,
+    gameVersion: "0.29.0-civic-employment",
+  });
+  core.mobility.restoreCrossings(
+    crossings,
+    core.transportationGraph,
+    core.clock.tick,
+  );
+  return core;
+}

@@ -444,3 +444,9 @@ movement and incident penalties. Multiple frontages are considered in stable
 order and equal-cost ties are deterministic. The response gives distance and
 modeled ticks; it does not certify safety, establish protected bike lanes,
 spawn riders, allocate demand, or add fields to the save.
+
+## Crossing priority
+
+MobilityScheduler owns the crossing schedule. Each routed walking or cycling choice reserves intermediate junctions using the controls at departure, with a three-tick stop wait or the next parallel through phase. Identical windows coalesce. TrafficSystem reads the active nodes before moving private cars and charges one delay tick for each step held at the cell boundary. Cars already inside can clear. Travel delays affect actual completion and edge loads. Signals edited after departure affect new reservations. Removing a junction prunes its windows. A kernel invariant checks junction references and expiry. The authoritative checkpoint restores the schedule on rollback.
+
+No rendering input determines priority. Live overlays can still reflect later control edits and other vehicles. Emergency, freight and transit movement systems retain their own rules.

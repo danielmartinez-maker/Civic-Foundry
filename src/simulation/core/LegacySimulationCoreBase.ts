@@ -95,6 +95,7 @@ import { TransitNetworkSystem } from "../transit/TransitNetworkSystem.ts";
 import { PersonTripSystem } from "../mobility/PersonTripSystem.ts";
 import {
   MobilityScheduler,
+  type MobilityTickContext,
   type MobilityPersonTrip,
   type MobilitySnapshot,
   type TravelerSegment,
@@ -676,6 +677,10 @@ export class LegacySimulationCore {
 
   protected prepareTransportationRouting(): void {}
 
+  protected crossingControl(): MobilityTickContext["crossingControl"] {
+    return undefined;
+  }
+
   /** Revision the economy uses to detect network changes (in-memory counter for the V7 oracle). */
   protected economyGraphRevision(): number {
     return this.transportationGraph.revision;
@@ -877,7 +882,9 @@ export class LegacySimulationCore {
     });
     this.employmentSnapshot = economyDomainSnapshot.employment;
 
+    const crossingControl = this.crossingControl();
     this.mobilitySnapshot = this.mobility.tick({
+      ...(crossingControl ? { crossingControl } : {}),
       tick: this.clock.tick,
       roadGraph: this.transportationGraph,
       transit: this.transit,
@@ -934,6 +941,7 @@ export class LegacySimulationCore {
       this.intersections,
       this.clock.tick,
       edgeLoads,
+      this.mobility.crossingNodes(this.clock.tick),
     );
     this.trafficSnapshot = this.trafficAnalytics.evaluate(
       this.traffic.edgeMetrics,

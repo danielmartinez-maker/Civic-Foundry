@@ -1,3 +1,4 @@
+import type { SignalTiming } from "../traffic/IntersectionSystem.ts";
 import type { TransitMode } from "../../data/transit.ts";
 import type {
   TransportationEdge,
@@ -54,7 +55,33 @@ export type StreetJourney = Pick<
     path: readonly Readonly<{ x: number; y: number }>[];
   }>;
 
+export type CrossingWindow = Readonly<{
+  node: string;
+  start: number;
+  end: number;
+}>;
+export function curbWait(
+  control: SignalTiming | "stop" | null,
+  horizontal: boolean,
+  at: number,
+) {
+  if (!control) return 0;
+  if (control === "stop") return 3;
+  const start = horizontal
+    ? 0
+    : control.horizontalThroughTicks + control.horizontalLeftTicks;
+  const length = horizontal
+    ? control.horizontalThroughTicks
+    : control.verticalThroughTicks;
+  const cycle = control.cycleTicks;
+  const phase =
+    (((Math.floor(at) - control.phaseOffsetTicks - start) % cycle) + cycle) %
+    cycle;
+  return phase < length ? 0 : cycle - phase - (at - Math.floor(at));
+}
+
 export type MobilityTickContext = Readonly<{
+  crossingControl?: (node: string) => SignalTiming | "stop" | null;
   tick: number;
   roadGraph: TransportationGraph;
   transit: TransitNetworkSystem;
@@ -164,6 +191,99 @@ type SegmentRoutingContext = StopJourneyContext &
 const UNMET_COST_SENTINEL = -1;
 
 export class MobilityScheduler {
+  private windows: readonly CrossingWindow[] = Object.freeze([]);
+  crossingWindows(): readonly CrossingWindow[] {
+    return this.windows;
+  }
+
+  crossingNodes(tick: number): ReadonlySet<string> {
+    return new Set(
+      this.windows
+        .filter((w) => w.start <= tick && tick < w.end)
+        .map((w) => w.node),
+    );
+  }
+
+  pruneCrossings(graph: TransportationGraph): void {
+    this.windows = Object.freeze(
+      this.windows.filter((w) => graph.outgoingEdges(w.node).length > 2),
+    );
+  }
+
+  restoreCrossings(
+    input: unknown,
+    graph: TransportationGraph,
+    tick: number,
+  ): void {
+    if (!Array.isArray(input)) throw new Error("invalid crossing windows");
+    const candidate: CrossingWindow[] = [];
+    const seen = new Set<string>();
+    for (const row of input as unknown[]) {
+      if (
+        !row ||
+        typeof row !== "object" ||
+        !("node" in row) ||
+        !("start" in row) ||
+        !("end" in row)
+      )
+        throw new Error("invalid crossing record");
+      const { node, start, end } = row;
+      if (
+        typeof node !== "string" ||
+        !graph.getNode(node) ||
+        graph.outgoingEdges(node).length < 3 ||
+        typeof start !== "number" ||
+        typeof end !== "number" ||
+        !Number.isSafeInteger(start) ||
+        !Number.isSafeInteger(end) ||
+        start < 0 ||
+        end <= tick ||
+        (end - start !== ACTIVE_MODE_RULES.cycleTicksPerCell &&
+          end - start !== ACTIVE_MODE_RULES.walkTicksPerCell) ||
+        seen.has(node + "@" + start + "@" + end)
+      )
+        throw new Error("invalid crossing window or junction");
+      seen.add(node + "@" + start + "@" + end);
+      candidate.push(Object.freeze({ node, start, end }));
+    }
+    this.windows = Object.freeze(candidate);
+  }
+
+  private scheduleCrossings(
+    trace: StreetJourney,
+    context: MobilityTickContext,
+  ): void {
+    if (!context.crossingControl) return;
+    const step =
+      trace.mode === "walk"
+        ? ACTIVE_MODE_RULES.walkTicksPerCell
+        : ACTIVE_MODE_RULES.cycleTicksPerCell;
+    let at = trace.departureTick + step / 2;
+    const added: CrossingWindow[] = [];
+    for (let i = 1; i < trace.path.length - 1; i++) {
+      const cell = trace.path[i],
+        prev = trace.path[i - 1];
+      if (!cell || !prev) break;
+      const node = `n:${cell.x},${cell.y}`;
+      const control = context.crossingControl(node);
+      if (control) {
+        at += curbWait(control, cell.x !== prev.x, at);
+        const start = Math.ceil(at),
+          end = start + step;
+        if (!Number.isSafeInteger(end)) break;
+        if (
+          end > context.tick &&
+          !this.windows.some(
+            (w) => w.node === node && w.start === start && w.end === end,
+          )
+        )
+          added.push(Object.freeze({ node, start, end }));
+      }
+      at += step;
+    }
+    if (added.length) this.windows = Object.freeze([...this.windows, ...added]);
+  }
+
   readonly multimodalGraph = new MultimodalRoutingGraph();
   readonly journeyPlanner = new JourneyPlanner();
   readonly modeChoice = new ModeChoiceSystem();
@@ -274,6 +394,10 @@ export class MobilityScheduler {
       context.roadTravelTime,
     );
 
+    if (this.windows.length)
+      this.windows = Object.freeze(
+        this.windows.filter((w) => w.end > context.tick),
+      );
     const trips = context.generateTrips();
     if (trips.length > 0) {
       // Same-tick OD pairs share lookups without retaining stale closures or
@@ -838,6 +962,7 @@ export class MobilityScheduler {
               travelerWeight: weight,
               path: Object.freeze(path),
             });
+            this.scheduleCrossings(trace, context);
             this.traces = Object.freeze([...this.traces.slice(-127), trace]);
           }
         }

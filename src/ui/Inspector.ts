@@ -382,6 +382,11 @@ function roadTransportLines(
     lines.push(
       `Intersection: ${control === "signal" ? "traffic signals" : "all-way stop"} (Traffic signal tool toggles)`,
     );
+  if (
+    control &&
+    core.mobility.crossingNodes(core.clock.tick).has(`n:${x},${y}`)
+  )
+    lines.push("Crossing priority active. Private cars yield.");
   const curbOverride = core.curbRegulationOverrideAt(x, y);
   if (curbOverride)
     lines.push(

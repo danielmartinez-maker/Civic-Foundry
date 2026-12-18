@@ -112,7 +112,7 @@ def main() -> None:
             page.evaluate("() => { const t = window.__krn03; localStorage.setItem(t.slot, t.valid); }")
             page.get_by_test_id("load").click()
             expect(notice).to_have_attribute("data-kind", "ok")
-            expect(notice).to_contain_text("Loaded V29")
+            expect(notice).to_contain_text("Loaded V30")
             assert page.evaluate(
                 """() => {
                     const t = window.__krn03, core = window.__civicApp.core;

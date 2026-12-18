@@ -132,8 +132,8 @@ def main() -> None:
           };
         }
         """)
-        assert save_reload["saveVersion"] == 29
-        assert save_reload["gameVersion"] == "0.29.0-civic-employment"
+        assert save_reload["saveVersion"] == 30
+        assert save_reload["gameVersion"] == "0.30.0-crossing-priority"
         assert save_reload["before"] == save_reload["after"]
 
         browser.close()

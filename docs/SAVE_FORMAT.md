@@ -1,9 +1,11 @@
-# Save Format — V29
+# Save Format — V30
 
 Current canonical persistence envelope:
 
-- `saveVersion: 29`
-- `gameVersion: "0.29.0-civic-employment"`
+- `saveVersion: 30`
+- `gameVersion: "0.30.0-crossing-priority"`
+
+Save V30 adds `crossings`, the mobility scheduler's pending and active right-of-way windows. Each record identifies a live road junction by `node` and carries integer ticks `start` (inclusive) and `end` (exclusive). Walking reserves 18 ticks and cycling reserves nine. Identical windows share one record. Hydration validates the full list, rejects duplicate, expired, malformed or disconnected entries, and installs it only after validation. V29 and earlier saves migrate with an empty schedule and ignore injected windows. Display traces remain transient.
 
 Save V29 extends V28 with `civicResidentStaff`, an array of `{ facilityId, residents }` sorted by facility ID. It contains one row per civic facility, with a nonnegative safe integer resident count no greater than that facility's staff. Hydration rejects missing, duplicate, unknown or invalid rows before returning the candidate core. Older saves ignore a forged field and attribute existing staff to regional recruitment; this preserves their staffing levels. Civic institutions own this attribution and the transaction checkpoint restores it on rollback. Save V27 remains the Phase 9.2 wastewater format, and Save V26 the Phase 9.1 water-supply format (below).
 
