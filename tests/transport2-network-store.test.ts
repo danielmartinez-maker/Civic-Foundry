@@ -5230,7 +5230,7 @@ test("TRN-06 partial work zones affect live routing and capacity, expire and sur
     "an equally short detour bypasses the work zone",
   );
   const saved = serializeCore(core);
-  assert.equal(saved.saveVersion, 32);
+  assert.equal(saved.saveVersion, 33);
   assert.equal(saved.treasury.balance, before.treasury.balance);
   assert.deepEqual(
     saved.transportation3R.intersections,
