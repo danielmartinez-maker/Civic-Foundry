@@ -727,3 +727,7 @@ The focused transit-routing suite uses actual physical terrain and asserts the i
 ### CIV-02 district scorecard
 
 `service-core-integration.test.ts` exercises a real routed fire call across generated district boundaries, weighted coverage including an unserved building, a queued call, and unchanged save/reload. It also covers the legacy single-district fallback and the distinction between missing assessment and a measured zero. `service-presentation.test.ts` checks the displayed distinction. Run `CIVIC_FOUNDRY_CHROMIUM=/path/to/chromium python tests/smoke/civ02_service_districts_smoke.py` after the production build for keyboard interaction, district comparison, and non-mutating refresh at desktop and compact widths.
+
+## WLD-02 geological and watershed surveys
+
+Existing world-foundation integration tests verify literal ground volumes, groundwater/bedrock/water/contamination constraints, a 7x7 convergent basin with hand-derived area and reach lengths, diagonal distance, basin partition, reordered channel stability and bounded malformed routes. They also verify current-state refresh after sculpting/rollback, seeded save neutrality/continuation and storm water balance. Presentation coverage exercises the real terrain inspection DTO. The dedicated `tests/smoke/wld02_surveys_smoke.py` checks both viewports, unchanged state on inspection, quantities after paid earthworks and V31 reload. No save fields or TS files are added.

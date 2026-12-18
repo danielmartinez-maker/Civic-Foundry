@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
-import { parseTerrainSculptRequest, renderTerrainSculptEditor } from '../src/ui/Inspector.ts';
+import { inspectCell, parseTerrainSculptRequest, renderTerrainSculptEditor } from '../src/ui/Inspector.ts';
+import { serializeCore } from '../src/save/save.ts';
 
 test('WLD-01 terrain editor quotes real costs read-only and rejects blank drafts', () => {
   const core = new SimulationCore({ terrain: new TerrainGrid(8, 6, Array.from({ length: 48 }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' }))), startingFunds: 100_000 });
@@ -35,4 +36,21 @@ test('presentation remains read-only and terrain-facade driven for world sizing 
   for (const forbidden of ['runDesignStorm(', 'serializeCore(', 'hydrateCore(', 'world.runDesignStorm(', 'world.snapshotAuthoritative(']) {
     assert.equal(source.includes(forbidden), false, `renderer must not call mutation/save API: ${forbidden}`);
   }
+});
+
+test('WLD-02 terrain inspection exposes physical material limits and real watershed routing read-only', () => {
+  const core = new SimulationCore({ terrain: new TerrainGrid(8, 6, Array.from({ length: 48 }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' }))), seed: 19 });
+  const before = serializeCore(core), events = core.kernel.events.list();
+  const view = inspectCell(core, 3, 3);
+  assert.equal(view.kind, 'terrain');
+  const text = view.lines.join('\n');
+  assert.match(text, /Ground material: loam/);
+  assert.match(text, /In-place upper stratum: 1800\.0 m³/);
+  assert.match(text, /Dry excavation envelope: 1800\.0 m³ to 2\.000 m/);
+  assert.match(text, /Groundwater: 5\.000 m/);
+  assert.match(text, /Upstream contribution: \d+ m²/);
+  assert.match(text, /Drainage outlet: \(\d+, \d+\)/);
+  assert.match(text, /not proven reserves or extraction permission/);
+  assert.deepEqual(serializeCore(core), before);
+  assert.deepEqual(core.kernel.events.list(), events);
 });

@@ -43,6 +43,8 @@ It does **not** own parcels, zoning entitlements, buildings, property ownership,
 
 WorldFoundation owns terrain sculpting revisions and input buildability permissions. `SimulationCore.quoteTerrainSculpt` adds infrastructure and legal-land guards; `sculptTerrain` validates the displayed revision/price, debits the treasury and publishes the owner candidate atomically. TerrainField, HydrologyModel and the retained TerrainGrid replace immutable backing arrays while preserving shared facade identities. Transaction checkpoints share those immutable arrays and restore world/projection before roads. Water-intake channel caches follow hydrology state identity, including rollback. GPU terrain caches include the edit revision. Existing design-storm results remain historical until another explicit storm is run. See [WLD-01](WLD01_TERRAIN_SCULPTING.md).
 
+`WorldFoundation.geologicalSurveyAt` derives in-place upper-stratum and dry-cut quantities directly from existing terrain soil/bedrock/groundwater and cell area. `HydrologyModel.surveyAt` follows the live D8 receiver graph and derives contributing/basin area and channel/path lengths in meters; `WorldFoundation.watershedSurveyAt` labels the actual outlet. These are read models with no mutable cache, stockpile, extraction authority, tick system or persisted state. Bounded traversal returns unavailable for inconsistent selected topology. The terrain inspector only reads these APIs. See [WLD-02](WLD02_GEOLOGY_WATERSHEDS.md).
+
 ### `CadastralGraph`
 
 Owns the canonical legal-land topology:

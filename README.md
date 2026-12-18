@@ -4,6 +4,10 @@ Civic Foundry is a systems-heavy city, metropolitan, and regional simulation bui
 
 Start with the [Civic Foundry Wiki](docs/wiki/Home.md) for product orientation. Canonical technical authority remains current code plus fresh verification evidence, this README, `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, accepted ADRs, and the current-state/domain documentation linked from `docs/README.md`.
 
+## Geological materials and watersheds
+
+Terrain inspection reports the actual upper soil material, in-place volume, groundwater/bedrock limits on dry excavation, upstream contributing area, basin size and downstream outlet/channel lengths. Surveys follow edits and reloads without adding saved state or inventing mining reserves. See [WLD-02 surveys](docs/WLD02_GEOLOGY_WATERSHEDS.md).
+
 ## Terrain earthworks
 
 Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut, fill and the price before committing. Existing infrastructure, legal parcels and permanent water are protected. Terrain edits rebuild drainage and save in V31; rerun a design storm to assess the changed flood exposure. See [terrain sculpting](docs/WLD01_TERRAIN_SCULPTING.md).

@@ -1372,6 +1372,8 @@ export function inspectCell(
 
   const terrain = core.terrain.get(x, y);
   const physical = core.world.terrainSampleAt(x, y);
+  const geology = core.world.geologicalSurveyAt(x, y);
+  const watershed = core.world.watershedSurveyAt(x, y);
   return {
     kind: "terrain",
     title: terrain.biome[0]!.toUpperCase() + terrain.biome.slice(1),
@@ -1379,6 +1381,25 @@ export function inspectCell(
       `Elevation: ${physical.elevationMeters.toFixed(3)} m`,
       `Slope: ${(physical.slope * 100).toFixed(1)}%`,
       `Buildable: ${terrain.buildable ? "yes" : "no"}`,
+      ...(geology
+        ? [
+            `Ground material: ${geology.material.replaceAll("_", " ")}`,
+            `In-place upper stratum: ${geology.inPlaceVolumeM3.toFixed(1)} m³`,
+            `Dry excavation envelope: ${geology.dryCutVolumeM3.toFixed(1)} m³ to ${geology.dryCutDepthMeters.toFixed(3)} m`,
+            `Groundwater: ${geology.groundwaterDepthMeters.toFixed(3)} m · Bedrock: ${geology.bedrockDepthMeters.toFixed(3)} m below surface`,
+            ...geology.constraints,
+            "Survey quantities are in place, not proven reserves or extraction permission.",
+          ]
+        : ["Geological survey unavailable."]),
+      ...(watershed
+        ? [
+            `Watershed: ${watershed.watershedId}`,
+            `Upstream contribution: ${watershed.contributingAreaM2.toFixed(0)} m² · Basin: ${watershed.basinAreaM2.toFixed(0)} m²`,
+            `Drainage outlet: (${watershed.outlet.x}, ${watershed.outlet.y}) · ${watershed.outletKind}`,
+            `Downstream route: ${watershed.downstreamDistanceMeters.toFixed(1)} m${watershed.nextCell ? ` · Next cell: (${watershed.nextCell.x}, ${watershed.nextCell.y})` : " · At outlet"}`,
+            `Basin channels: ${watershed.channelCount} reaches · ${watershed.channelLengthMeters.toFixed(1)} m`,
+          ]
+        : ["Watershed survey unavailable: drainage topology is inconsistent."]),
       ...localHeatLines(core.heatExposureAt(x, y)),
       ...greenCorridorLines(core, x, y),
     ],

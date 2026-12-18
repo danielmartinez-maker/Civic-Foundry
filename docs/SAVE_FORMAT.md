@@ -737,3 +737,7 @@ V9 persistence is covered by tests requiring:
 ### V28: pavement wear
 
 `0.28.0-pavement-maintenance` adds required top-level `pavementWear`, a sparse array of `{ segmentId, wearBasisPoints }` sorted by segment ID. Omitted segment rows mean pristine pavement, so serialized rows must have integer wear from 1 to 6,000 inclusive. Duplicate IDs, invalid values and IDs absent from the rebuilt road network cause atomic rejection. V27 and older envelopes migrate to an empty book; any forged wear field on an older envelope is ignored. The V27 wastewater envelope and compatibility rules are unchanged. Resurfacing charges are ordinary treasury transactions and need no second history.
+
+## WLD-02 derived surveys
+
+Geological-material and watershed surveys add no save fields or version. V31 terrain strata and hydrology receivers/membership/accumulation remain authoritative; surveys recompute after hydration, edits and rollback. They neither allocate reserves nor change existing migration semantics. Selected malformed topology is reported as unavailable; this is a bounded read safeguard, not a replacement for general hydrology hydration validation.

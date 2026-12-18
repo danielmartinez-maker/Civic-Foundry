@@ -1078,6 +1078,231 @@ test("#439 rejected design storms leave existing results and journal untouched",
   assert.equal(added[0]?.sequence, (journal.at(-1)?.sequence ?? 0) + 1);
 });
 
+function convergentSurveyCore(): SimulationCore {
+  return new SimulationCore({
+    terrain: new TerrainGrid(
+      7,
+      7,
+      Array.from({ length: 49 }, (_, index) => ({
+        elevation:
+          (100 +
+            (6 - Math.floor(index / 7)) * 10 +
+            Math.abs((index % 7) - 3) * 15) /
+          100,
+        water: false,
+        buildable: true,
+        biome: "grass",
+      })),
+    ),
+    seed: 28,
+    startingFunds: 1_000_000,
+  });
+}
+
+test("WLD-02 geological survey reports actual strata and dry-cut limits without changing state", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 29 });
+  const before = serializeCore(core);
+  const survey = core.world.geologicalSurveyAt(3, 3);
+  assert.ok(survey);
+  assert.equal(survey.material, "loam");
+  assert.equal(survey.inPlaceVolumeM3, 1800);
+  assert.equal(survey.dryCutDepthMeters, 2);
+  assert.equal(survey.dryCutVolumeM3, 1800);
+  assert.equal(survey.groundwaterDepthMeters, 5);
+  assert.deepEqual(serializeCore(core), before);
+  for (const [x, y] of [
+    [-1, 0],
+    [8, 0],
+    [0, 6],
+    [1.5, 1],
+    [NaN, 1],
+  ] as const)
+    assert.equal(core.world.geologicalSurveyAt(x, y), null);
+  const original = core.world.snapshotAuthoritative();
+  const world = WorldFoundation.restore({
+    ...original,
+    legacyCompatibility: null,
+    terrain: {
+      ...original.terrain,
+      samples: original.terrain.samples.map((sample, index) => ({
+        ...sample,
+        soilClass: "gravel",
+        soilDepthMeters: 4,
+        bedrockDepthMeters: 3,
+        groundwaterDepthMeters: 1,
+        contaminationIndex: index === 27 ? 0.4 : 0,
+        surfaceWater: index === 28 ? "lake" : "none",
+        buildable: index !== 28,
+      })),
+    },
+  });
+  const constrained = world.geologicalSurveyAt(3, 3);
+  assert.ok(constrained);
+  assert.equal(constrained.material, "gravel");
+  assert.equal(constrained.inPlaceVolumeM3, 2700);
+  assert.equal(constrained.dryCutDepthMeters, 1);
+  assert.equal(constrained.dryCutVolumeM3, 900);
+  assert.ok(
+    constrained.constraints.some((reason) => reason.includes("contamination")),
+  );
+  assert.equal(world.geologicalSurveyAt(4, 3)?.dryCutVolumeM3, 0);
+});
+
+test("WLD-02 follows real D8 contribution, basin extent and channel lengths in meters", () => {
+  const core = convergentSurveyCore();
+  const before = serializeCore(core);
+  const survey = core.world.watershedSurveyAt(3, 4);
+  assert.ok(survey);
+  assert.deepEqual(survey.nextCell, { x: 3, y: 5 });
+  assert.deepEqual(survey.outlet, { x: 3, y: 6 });
+  assert.equal(survey.outletKind, "map edge");
+  assert.equal(survey.contributingAreaM2, 12600);
+  assert.equal(survey.basinAreaM2, 21600);
+  assert.equal(survey.channelCount, 2);
+  assert.equal(survey.channelLengthMeters, 60);
+  assert.equal(survey.downstreamDistanceMeters, 60);
+  assert.equal(core.world.watershedSurveyAt(3, 6)?.contributingAreaM2, 21600);
+  assert.deepEqual(serializeCore(core), before);
+  assert.equal(core.world.watershedSurveyAt(-1, 0), null);
+  assert.equal(core.world.watershedSurveyAt(0, 0)?.downstreamDistanceMeters, 0);
+  const hydro = core.world.hydrology.snapshotAuthoritative();
+  core.world.hydrology.replaceStateFrom(
+    HydrologyModel.restore({
+      ...hydro,
+      channels: [...hydro.channels].reverse(),
+    }),
+  );
+  assert.deepEqual(core.world.watershedSurveyAt(3, 4), survey);
+});
+
+test("WLD-02 bounds malformed receiver paths and inconsistent basin metadata", () => {
+  const core = convergentSurveyCore();
+  const hydro = core.world.hydrology.snapshotAuthoritative();
+  const receiver = [...hydro.receiver];
+  receiver[31] = 31;
+  core.world.hydrology.replaceStateFrom(
+    HydrologyModel.restore({ ...hydro, receiver }),
+  );
+  const before = serializeCore(core);
+  assert.equal(core.world.watershedSurveyAt(3, 4), null);
+  assert.deepEqual(serializeCore(core), before);
+  core.world.hydrology.replaceStateFrom(
+    HydrologyModel.restore({
+      ...hydro,
+      watersheds: hydro.watersheds.map((record) => ({
+        ...record,
+        memberCount: record.memberCount + 1,
+      })),
+    }),
+  );
+  assert.equal(core.world.watershedSurveyAt(3, 4), null);
+});
+
+test("WLD-02 surveys follow sculpting, rollback and V31 continuation without persistence", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 30,
+    startingFunds: 1_000_000,
+  });
+  const old = core.world.geologicalSurveyAt(3, 3);
+  assert.ok(old);
+  assert.equal(
+    sculpt(core, { x: 3, y: 3, radius: 0, operation: "raise", amountMeters: 1 })
+      .ok,
+    true,
+  );
+  assert.equal(core.world.geologicalSurveyAt(3, 3)?.inPlaceVolumeM3, 2700);
+  const before = serializeCore(core);
+  const savedSurvey = core.world.geologicalSurveyAt(3, 3);
+  const savedBasin = core.world.watershedSurveyAt(3, 3);
+  const original = core.terrain.replaceStateFrom;
+  core.terrain.replaceStateFrom = () => {
+    throw new Error("survey rollback probe");
+  };
+  assert.throws(
+    () =>
+      sculpt(core, {
+        x: 3,
+        y: 3,
+        radius: 0,
+        operation: "lower",
+        amountMeters: 1,
+      }),
+    /survey rollback probe/,
+  );
+  core.terrain.replaceStateFrom = original;
+  assert.deepEqual(core.world.geologicalSurveyAt(3, 3), savedSurvey);
+  assert.deepEqual(core.world.watershedSurveyAt(3, 3), savedBasin);
+  assert.deepEqual(serializeCore(core), before);
+  const restored = hydrateCore(structuredClone(before));
+  assert.deepEqual(restored.world.geologicalSurveyAt(3, 3), savedSurvey);
+  assert.deepEqual(restored.world.watershedSurveyAt(3, 3), savedBasin);
+  core.step(101);
+  restored.step(101);
+  assert.deepEqual(serializeCore(core), serializeCore(restored));
+  assert.equal(serializeCore(core).saveVersion, 31);
+});
+
+test("WLD-02 basin areas partition the map and diagonal reaches use physical distance", () => {
+  const core = convergentSurveyCore();
+  let area = 0;
+  for (const basin of core.world.hydrology.watersheds()) {
+    const survey = core.world.watershedSurveyAt(
+      basin.outletIndex % 7,
+      Math.floor(basin.outletIndex / 7),
+    );
+    assert.ok(survey);
+    area += survey.basinAreaM2;
+  }
+  assert.equal(area, 44100);
+  const diagonal = core.world.watershedSurveyAt(1, 1);
+  assert.ok(diagonal);
+  assert.ok(
+    Math.abs(diagonal.downstreamDistanceMeters - (90 + 60 * Math.SQRT2)) < 1e-9,
+  );
+  const snapshot = core.world.snapshotAuthoritative();
+  const coast = WorldFoundation.restore({
+    ...snapshot,
+    legacyCompatibility: null,
+    terrain: {
+      ...snapshot.terrain,
+      samples: snapshot.terrain.samples.map((sample, index) =>
+        index === 45
+          ? { ...sample, surfaceWater: "coast", buildable: false }
+          : sample,
+      ),
+    },
+  });
+  assert.equal(coast.watershedSurveyAt(3, 4)?.outletKind, "coast");
+});
+
+test("WLD-02 seeded surveys are neutral and preserve storm conservation and saved futures", () => {
+  const a = new SimulationCore({ width: 16, height: 10, seed: 42 });
+  const before = serializeCore(a);
+  const b = hydrateCore(structuredClone(before));
+  for (let y = 0; y < 10; y++)
+    for (let x = 0; x < 16; x++) {
+      assert.deepEqual(
+        a.world.geologicalSurveyAt(x, y),
+        b.world.geologicalSurveyAt(x, y),
+      );
+      const survey = a.world.watershedSurveyAt(x, y);
+      assert.ok(survey);
+      assert.deepEqual(survey, b.world.watershedSurveyAt(x, y));
+    }
+  assert.deepEqual(serializeCore(a), before);
+  const storm = { id: "survey-storm", rainfallMm: 50, durationHours: 2 };
+  a.runDesignStorm(storm);
+  b.runDesignStorm(storm);
+  const result = a.world.snapshotAuthoritative().lastFloodResult;
+  assert.ok(result);
+  assert.equal(result.rainfallVolume, 7200);
+  assert.ok(Math.abs(result.balanceError) < 1e-6);
+  a.step(101);
+  b.step(101);
+  assert.deepEqual(serializeCore(a), serializeCore(b));
+});
+
 test("ENV-04 registers true road bottlenecks, then reconnects green patches on removal without adding state", () => {
   const core = new SimulationCore({ terrain: flatTerrain(5, 3), seed: 17 });
   const baseline = core.greenCorridorAt(1, 1);
