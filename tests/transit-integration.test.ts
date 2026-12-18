@@ -576,6 +576,47 @@ test("5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     assert.equal(core.transitFleet.depotView(placed.id!)?.storage, 12);
   });
 
+  test("GOV-04 depot placement protects one settlement of base utility and civic costs", () => {
+    const { core } = liveTransitCore();
+    assert.ok(core.placeUtility("power", 6, 4).ok);
+    assert.ok(core.placeServiceFacility("fire_station", 7, 4).ok);
+    const price = 12_000;
+    const oldReserve =
+      core.utilities.operatingCost() + core.services.totalOperatingCost();
+    core.setServiceFunding("fire", 115);
+    const reserve =
+      core.utilities.operatingCost() + core.services.totalOperatingCost();
+    assert.ok(reserve > oldReserve);
+    core.treasury.restore(price + reserve - 0.01, []);
+    const before = serializeCore(core);
+    const policy = core.transitDepotOperatingReserve();
+    assert.equal(policy.utilityCost, core.utilities.operatingCost());
+    assert.equal(policy.civicCost, core.services.totalOperatingCost());
+    assert.equal(policy.required, reserve);
+    assert.equal(
+      core.placeTransitDepot("bus_depot", 5, 4).reason,
+      "would breach operating reserve",
+    );
+    assert.deepEqual(serializeCore(core), before);
+    const restored = hydrateCore(before);
+    assert.deepEqual(restored.placeTransitDepot("bus_depot", 5, 4), {
+      ok: false,
+      cost: price,
+      reason: "would breach operating reserve",
+    });
+    restored.treasury.restore(price + reserve, []);
+    const result = restored.placeTransitDepot("bus_depot", 5, 4);
+    assert.ok(result.ok);
+    assert.ok(Math.abs(restored.treasury.balance - reserve) < 1e-8);
+    assert.equal(restored.treasury.transactions.length, 1);
+    assert.equal(restored.transitFleet.listDepots().length, 1);
+    core.treasury.restore(price - 0.01, []);
+    assert.equal(
+      core.placeTransitDepot("bus_depot", 5, 4).reason,
+      "insufficient funds",
+    );
+  });
+
   test("5R Save V12 round-trips fleet authority and continues identically", () => {
     const { core } = liveTransitCore();
     core.placeTransitDepot("bus_depot", 5, 4);
