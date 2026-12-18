@@ -891,6 +891,10 @@ export function inspectCell(
     };
     const heat = core.heatExposureAt(x, y);
     const cooling = buildingCoolingPowerDemand(building, heat?.airTemperatureC);
+    const meter =
+      building.status === "occupied"
+        ? core.waterSupply.meterView(building.id)
+        : null;
     const firm = core.economyDomain.getFirmAtBuilding(building.id);
     const firmLines: string[] = [];
     const housingLines: string[] = [];
@@ -1121,6 +1125,14 @@ export function inspectCell(
             ]
           : []),
         `Water service: ${Math.round(service.water * 100)}%`,
+        ...(building.status !== "occupied"
+          ? []
+          : meter
+            ? [
+                `Water meter (tick ${meter.tick}): ${meter.deliveredUnits} of ${meter.demandUnits} units delivered · ${meter.unmetUnits} unmet`,
+                `Meter sources: ${meter.primaryDeliveredUnits} primary · ${meter.alternateDeliveredUnits} backup`,
+              ]
+            : ["Water meter: pending next supply pass"]),
         `Waste backlog: ${core.garbage.getBacklog(building.id).toFixed(1)}`,
         `Service quality: ${Math.round((core.neighborhoodSnapshot.perBuilding[building.id]?.combinedServiceQuality ?? 0) * 100)}%`,
         `Primary service issue: ${core.neighborhoodSnapshot.perBuilding[building.id]?.primaryIssue ?? "none"}`,
