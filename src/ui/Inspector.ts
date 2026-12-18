@@ -1318,6 +1318,14 @@ export function inspectCell(
       `ID: ${facility.id}`,
       `Operating cost is included in recurring city expenses.`,
     ];
+    if (facility.type === "power") {
+      const backup = core.utilities.powerBackupView(facility.id);
+      lines.push(
+        backup === null
+          ? "Alternate feeder supply: pending next utility pass"
+          : `Alternate feeder supply: ${backup.toFixed(2)} power units in the last utility pass`,
+      );
+    }
     if (facility.type === "water") {
       const water = core.waterSupplyFacilityAt(x, y);
       if (water) {

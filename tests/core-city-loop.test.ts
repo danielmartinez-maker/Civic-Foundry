@@ -1430,3 +1430,88 @@ test("occupied property inspector shows a metered reading, then pending after hy
     inspectCell(core, home.x, home.y).lines,
   );
 });
+
+test('UTL-08 power feeder uses only real spare generation without bridging roads', () => {
+  const terrain = flatTerrain();
+  const roads = new RoadSystem(terrain);
+  const treasury = new TreasurySystem(100_000);
+  roads.placePath([{x:3,y:3},{x:4,y:3},{x:5,y:3}], 'local', treasury);
+  roads.placePath([{x:3,y:5},{x:4,y:5},{x:5,y:5}], 'local', treasury);
+  const utility = new UtilitySystem(terrain, roads);
+  assert.equal(utility.placeFacility('power', 4, 4, treasury).ok, true);
+  const homes = [building('primary', 4, 2, 'residential'), building('secondary', 4, 6, 'residential')];
+  assert.equal(utility.evaluate(homes).perBuilding.secondary?.power, 0);
+  const backup = utility.evaluate(homes, undefined, true);
+  assert.equal(backup.perBuilding.primary?.power, 1);
+  assert.equal(backup.perBuilding.secondary?.power, 1);
+  assert.equal(backup.power.production, 180);
+  assert.equal(backup.power.served, backup.power.demand);
+  assert.equal(utility.powerBackupView('utility:1'), backup.power.demand / 2);
+  const ceiling = utility.evaluate([...homes, ...Array.from({length:90}, (_,i) => building('load:'+i, 5, 2, 'residential'))], undefined, true);
+  assert.equal(ceiling.perBuilding.secondary?.power, 0);
+  assert.ok(Math.abs(ceiling.power.served - 180) < 1e-8);
+  assert.ok(roads.remove(4, 5));
+  assert.equal(utility.powerBackupView('utility:1'), null);
+  assert.equal(utility.evaluate(homes, undefined, true).perBuilding.secondary?.power, 0);
+});
+
+test('UTL-08 live feeder holds across V31 reload and remains disabled in legacy', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 25620, startingFunds: 500_000 });
+  for (const y of [3, 5]) {
+    assert.ok(core.buildRoad([{ x: 3, y }, { x: 4, y }, { x: 5, y }], 'local').ok);
+  }
+  assert.ok(core.placeUtility('power', 4, 4).ok);
+  assert.equal(core.paintZone([{ x: 4, y: 2 }, { x: 4, y: 6 }], 'residential').painted, 2);
+  core.buildings.restore(core.lots.list().map((lot) => ({
+    ...building('building:' + lot.id, lot.x, lot.y, 'residential'),
+    lotId: lot.id, definitionId: 'residential_cottage',
+  })));
+  core.step(10);
+  const plant = core.utilities.listFacilities().find((row) => row.type === 'power');
+  assert.ok(plant);
+  const backup = core.utilities.powerBackupView(plant.id);
+  assert.ok(backup !== null && backup > 0);
+  const text = `Alternate feeder supply: ${backup.toFixed(2)} power units in the last utility pass`;
+  assert.ok(inspectCell(core, 4, 4).lines.includes(text));
+
+  const save = serializeCore(core);
+  const restored = hydrateCore(save);
+  assert.equal(restored.utilities.powerBackupView(plant.id), null);
+  assert.deepEqual(serializeCore(restored), save);
+  core.step(10);
+  restored.step(10);
+  assert.deepEqual(serializeCore(restored), serializeCore(core));
+  assert.equal(restored.utilities.powerBackupView(plant.id), core.utilities.powerBackupView(plant.id));
+
+  const legacy = new LegacySimulationCore({ terrain: flatTerrain(), seed: 25620, startingFunds: 500_000 });
+  for (const y of [3, 5]) {
+    assert.ok(legacy.buildRoad([{ x: 3, y }, { x: 4, y }, { x: 5, y }], 'local').ok);
+  }
+  assert.ok(legacy.placeUtility('power', 4, 4).ok);
+  assert.equal(legacy.utilities.evaluate(core.buildings.occupied()).power.serviceRatio, 0.5);
+  assert.equal(legacy.utilities.powerBackupView(plant.id), null);
+});
+
+test('UTL-08 siblings cannot count shared reserve twice, and backup cannot relay into a third grid', () => {
+  const terrain = flatTerrain();
+  const roads = new RoadSystem(terrain);
+  const treasury = new TreasurySystem(100_000);
+  for (const y of [3,5,7]) {
+    roads.placePath([{x:3,y},{x:4,y},{x:5,y}], 'local', treasury);
+  }
+  const utility = new UtilitySystem(terrain, roads);
+  for (const [x,y] of [[3,4],[4,4]] as const) {
+    assert.ok(utility.placeFacility('power', x, y, treasury).ok);
+  }
+  const row = (prefix: string, count: number, y: number) =>
+    Array.from({length:count}, (_,i) => building(prefix+i, 4, y, 'residential'));
+  const primary = row('north', 50, 2);
+  const spareReference = utility.evaluate(primary, undefined, true);
+  const snapshot = utility.evaluate([...primary, ...row('mid', 100, 6), ...row('third', 100, 8)], undefined, true);
+  assert.equal(snapshot.perBuilding.north0?.power, 1);
+  assert.equal(snapshot.perBuilding.third0?.power, 0);
+  assert.ok((snapshot.perBuilding.mid0?.power ?? 0) > 0);
+  const reserve = (utility.powerBackupView('utility:1') ?? 0) + (utility.powerBackupView('utility:2') ?? 0);
+  assert.equal(reserve, spareReference.power.production - spareReference.power.served);
+  assert.ok(Math.abs(snapshot.power.served - snapshot.power.production) < 1e-7);
+});

@@ -1,0 +1,5 @@
+# UTL-08: Spare generation across independent feeders
+
+The live UtilitySystem first assigns existing power stations and occupied loads to their normal road feeder groups. A power station fronting more than one independent group can supply unmet load on its other frontages from its primary group's unused generation. The allocator charges that shared reserve once, limits each station to its nameplate, and never imports into a donor budget. It preserves primary power ratios and the prior cooling load calculation. It does not connect roads or allow an unrelated feeder to relay power.
+
+Reserve and shortfall calculations use hundredths of a power unit, consistent with cooling. Stable utility-ID order and road component order resolve competing alternate capacity requests; this is bounded deterministic dispatch, not an AC load-flow model or a global optimum. Facilities show their actual donated amount from the most recent pass, or pending when the topology changed or after load. No changes to rated generation, potable water, the frozen V7 baseline, or the save schema. Explicit cutoffs, switching commands, and scheduled failures remain outside this slice.

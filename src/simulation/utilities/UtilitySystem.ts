@@ -93,6 +93,23 @@ export class UtilitySystem {
   private readonly facilities: UtilityFacility[] = [];
   private nextId = 1;
   private facilityRevisionValue = 0;
+  private alternatePowerFeeders = false;
+  private latestPowerBackup: ReadonlyMap<string, number> = new Map();
+  private latestPowerTopology: string | null = null;
+
+  /** Enable spare feeder continuity for the live city, not the compatibility oracle. */
+  enableAlternatePowerFeeders(): void {
+    this.alternatePowerFeeders = true;
+  }
+
+  private powerTopologyKey(): string {
+    return `${this.roads.geometryRevision}:${this.facilityRevision}`;
+  }
+
+  powerBackupView(facilityId: string): number | null {
+    if (this.latestPowerTopology !== this.powerTopologyKey()) return null;
+    return this.latestPowerBackup.get(facilityId) ?? null;
+  }
 
   get facilityRevision(): number { return this.facilityRevisionValue; }
 
@@ -146,6 +163,7 @@ export class UtilitySystem {
   evaluate(
     buildings: readonly Building[],
     temperatureAt?: (x: number, y: number) => number | undefined,
+    alternatePowerFeeders = this.alternatePowerFeeders,
   ): UtilitySnapshot {
     const components = buildRoadComponentIndex(this.roads);
     const componentPower = new Map<number, number>();
@@ -185,6 +203,42 @@ export class UtilitySystem {
       }
     }
 
+    // Compute spare/shortage from primary allocation *before* any import.
+    // Imports never replenish donor budgets or connect road components.
+    const suppliedByBackup = new Map<number, number>();
+    const backupByFacility = new Map<string, number>();
+    if (alternatePowerFeeders) {
+      const spareByGrid = new Map<number, number>();
+      const shortageByGrid = new Map<number, number>();
+      for (const [grid, capacity] of componentPower) {
+        spareByGrid.set(grid, Math.max(0, Math.round((capacity - (powerDemandByComponent.get(grid) ?? 0)) * 100)));
+      }
+      for (const [grid, demand] of powerDemandByComponent) {
+        shortageByGrid.set(grid, Math.max(0, Math.round((demand - (componentPower.get(grid) ?? 0)) * 100)));
+      }
+      for (const facility of this.facilities.filter((row) => row.type === 'power').sort((a, b) => compareIds(a.id, b.id))) {
+        const [primary, ...alternates] = components.adjacentComponents(facility.x, facility.y);
+        let exported = 0;
+        let spare = primary === undefined ? 0 : (spareByGrid.get(primary) ?? 0);
+        const plantLimit = UTILITY_DEFINITIONS.power.capacity * 100;
+        if (primary !== undefined) {
+          for (const target of alternates) {
+            const shortage = shortageByGrid.get(target) ?? 0;
+            const transfer = Math.min(spare, shortage, plantLimit - exported);
+            if (transfer <= 0) continue;
+            shortageByGrid.set(target, shortage - transfer);
+            suppliedByBackup.set(target, (suppliedByBackup.get(target) ?? 0) + transfer);
+            spare -= transfer;
+            exported += transfer;
+          }
+          spareByGrid.set(primary, spare);
+        }
+        backupByFacility.set(facility.id, exported / 100);
+      }
+    }
+    this.latestPowerBackup = backupByFacility;
+    this.latestPowerTopology = alternatePowerFeeders ? this.powerTopologyKey() : null;
+
     const perBuilding: Record<string, { power: number; water: number }> = {};
     let servedPower = 0;
     let servedWater = 0;
@@ -193,7 +247,7 @@ export class UtilitySystem {
       const waterComponent = waterAssignment.get(building.id);
       const powerDemand = powerComponent === undefined ? 0 : powerDemandByComponent.get(powerComponent) ?? 0;
       const waterDemand = waterComponent === undefined ? 0 : waterDemandByComponent.get(waterComponent) ?? 0;
-      const powerRatio = powerComponent === undefined ? 0 : powerDemand === 0 ? 1 : Math.min(1, (componentPower.get(powerComponent) ?? 0) / powerDemand);
+      const powerRatio = powerComponent === undefined ? 0 : powerDemand === 0 ? 1 : Math.min(1, ((componentPower.get(powerComponent) ?? 0) + (suppliedByBackup.get(powerComponent) ?? 0) / 100) / powerDemand);
       const waterRatio = waterComponent === undefined ? 0 : waterDemand === 0 ? 1 : Math.min(1, (componentWater.get(waterComponent) ?? 0) / waterDemand);
       perBuilding[building.id] = { power: powerRatio, water: waterRatio };
       const definition = definitionForBuilding(building);
