@@ -431,6 +431,7 @@ export class WaterSupplySystem {
   private passesValue = 0;
   private lastPassValue: WaterSupplyPass | null = null;
   private lastPassTickValue: number | null = null;
+  private meterTopology: string | null = null;
 
   private readonly intakeMap: WaterIntakeMap | undefined;
   private channelCells: ReadonlySet<number>;
@@ -497,7 +498,7 @@ export class WaterSupplySystem {
   }
 
   private componentIndex(): RoadComponentIndex {
-    const key = `${this.roads.geometryRevision}:${this.utilities.facilityRevision}`;
+    const key = this.topologyKey();
     if (this.cachedIndex === null || this.cacheKey !== key) {
       this.cachedIndex = buildRoadComponentIndex(this.roads);
       this.cacheKey = key;
@@ -506,10 +507,37 @@ export class WaterSupplySystem {
     return this.cachedIndex;
   }
 
+  private topologyKey(): string {
+    return `${this.roads.geometryRevision}:${this.utilities.facilityRevision}`;
+  }
+
+  /** Property deliveries measured by the last completed pass, never a preview. */
+  meterView(buildingId: string) {
+    const pass = this.lastPassValue;
+    if (
+      !pass ||
+      this.meterTopology !== this.topologyKey() ||
+      !Object.hasOwn(pass.perBuilding, buildingId)
+    )
+      return null;
+    const reading = pass.perBuilding[buildingId];
+    if (!reading) return null;
+    const { demandUnits, deliveredUnits, alternateDeliveredUnits } = reading;
+    return Object.freeze({
+      tick: pass.tick,
+      demandUnits,
+      deliveredUnits,
+      alternateDeliveredUnits,
+      primaryDeliveredUnits: deliveredUnits - alternateDeliveredUnits,
+      unmetUnits: demandUnits - deliveredUnits,
+    });
+  }
+
   advance(tick: number, buildings: readonly Building[]): WaterSupplyPass {
     const pass = this.preview(tick, buildings);
     this.storage = new Map(pass.facilities.map((row) => [row.facilityId, row.storageUnits]));
     this.lastPassValue = pass;
+    this.meterTopology = this.topologyKey();
     this.lastPassTickValue = tick;
     this.passesValue++;
     return pass;
@@ -712,6 +740,7 @@ export class WaterSupplySystem {
     }
     this.storage = replacement;
     this.lastPassValue = null;
+    this.meterTopology = null;
     this.lastPassTickValue = null;
   }
 
