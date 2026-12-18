@@ -55,3 +55,88 @@ test('simulation clock advances deterministically and supports explicit speed mo
   clock.step(3);
   assert.equal(clock.tick, 10);
 });
+
+test("GOV-05 recent cash audit distinguishes no postings and does not count rejected debits", () => {
+  const treasury = new TreasurySystem(100.25);
+  assert.deepEqual(treasury.auditRecentCash(), {
+    totalPostings: 0,
+    openingBalance: null,
+    openingSource: "no-postings",
+    postedCredits: 0,
+    postedDebits: 0,
+    postedNet: 0,
+    closingBalance: null,
+    liveBalance: 100.25,
+    liveBalanceMatches: null,
+    postings: [],
+  });
+  treasury.credit(0, "zero");
+  treasury.credit(2.5, "receipt");
+  assert.equal(treasury.tryDebit(9.5, "work"), true);
+  assert.equal(treasury.tryDebit(100, "rejected"), false);
+  const before = structuredClone(treasury.transactions);
+  const report = treasury.auditRecentCash();
+  assert.equal(report.totalPostings, 3);
+  assert.equal(report.openingSource, "inferred");
+  assert.equal(report.openingBalance, 100.25);
+  assert.equal(report.postedCredits, 2.5);
+  assert.equal(report.postedDebits, 9.5);
+  assert.equal(report.postedNet, -7);
+  assert.equal(report.liveBalanceMatches, true);
+  assert.deepEqual(
+    report.postings.map(({ sequence, reason, reconciles }) => [
+      sequence,
+      reason,
+      reconciles,
+    ]),
+    [
+      [1, "zero", null],
+      [2, "receipt", true],
+      [3, "work", true],
+    ],
+  );
+  assert.deepEqual(treasury.transactions, before);
+});
+
+test("GOV-05 recent cash audit reports a broken posting even when closing cash matches", () => {
+  const treasury = new TreasurySystem(0);
+  treasury.restore(65, [
+    { amount: 50, reason: "first", balanceAfter: 50 },
+    { amount: 10, reason: "mismatch", balanceAfter: 62 },
+    { amount: 3, reason: "last", balanceAfter: 65 },
+  ]);
+  const report = treasury.auditRecentCash();
+  assert.equal(report.liveBalanceMatches, true);
+  assert.deepEqual(
+    report.postings.map(({ expectedBalance, reconciles }) => [
+      expectedBalance,
+      reconciles,
+    ]),
+    [
+      [null, null],
+      [60, false],
+      [65, true],
+    ],
+  );
+  treasury.restore(66, treasury.transactions);
+  assert.equal(treasury.auditRecentCash().liveBalanceMatches, false);
+});
+
+test("GOV-05 recent cash audit checks the first displayed posting against the prior row", () => {
+  const treasury = new TreasurySystem(20);
+  for (let index = 0; index < 129; index++) treasury.credit(1, "collection");
+  const report = treasury.auditRecentCash();
+  assert.equal(report.totalPostings, 129);
+  assert.equal(report.postings.length, 128);
+  assert.equal(report.openingSource, "previous-posting");
+  assert.equal(report.openingBalance, 21);
+  assert.equal(report.postedNet, 128);
+  assert.deepEqual(report.postings[0], {
+    sequence: 2,
+    amount: 1,
+    reason: "collection",
+    balanceAfter: 22,
+    expectedBalance: 22,
+    reconciles: true,
+  });
+});
