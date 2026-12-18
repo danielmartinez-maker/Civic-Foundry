@@ -6,7 +6,7 @@ import type { TrafficOverlayMode } from '../rendering/TrafficOverlayLayer.ts';
 import { mapServiceOverlay, type ServiceOverlayMode } from '../rendering/ServiceOverlayLayer.ts';
 import { mapTransitOverlay, type TransitOverlayMode } from '../rendering/TransitOverlayLayer.ts';
 import type { ServiceDepartment } from '../data/services.ts';
-import { TRANSIT_LIMITS, TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../data/transit.ts';
+import { TRANSIT_DEPOT_DEFINITIONS, TRANSIT_LIMITS, TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../data/transit.ts';
 import { collectHudMetrics, formatLoadedMessage, formatSavedMessage, formatSaveTitle, HudView } from '../ui/Hud.ts';
 import { crashSeverityForIncident } from '../simulation/transportation/TransportNetworkStore.ts';
 import {
@@ -276,6 +276,12 @@ export class GameApp {
           <section class="dock-page" id="dock-budget" data-dock="budget" hidden><h2>Budget</h2>
             <div class="panel-section"><h3>Tax rates</h3>${taxRows}</div>
             <div class="panel-section"><h3>Service funding</h3>${serviceBudgetRows}</div>
+            <section class="panel-section" aria-labelledby="depot-reserve-heading">
+              <h3 id="depot-reserve-heading">Transit depot operating reserve</h3>
+              <p class="legend">Applies only to new bus depots and rail yards. Protects one settlement of existing base utility and civic costs, not a forecast of total expenses.</p>
+              <button class="action-btn" type="button" data-action="refresh-depot-reserve">Refresh depot reserve</button>
+              <p role="status" data-depot-reserve data-testid="depot-operating-reserve"></p>
+            </section>
             <section class="panel-section" aria-labelledby="recent-cash-audit-heading">
               <h3 id="recent-cash-audit-heading">Recent cash audit</h3>
               <button class="action-btn" type="button" data-action="refresh-cash-audit">Refresh cash audit</button>
@@ -326,7 +332,21 @@ export class GameApp {
       button.classList.toggle('active', active);
       button.setAttribute('aria-expanded', String(active));
     });
-    if (tab === 'budget') this.renderRecentCashAudit();
+    if (tab === 'budget') {
+      this.renderDepotOperatingReserve();
+      this.renderRecentCashAudit();
+    }
+  }
+
+  private renderDepotOperatingReserve(): void {
+    const quote = this.core.transitDepotOperatingReserve();
+    const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+    const money = (value: number): string => currency.format(value);
+    const prices = Object.values(TRANSIT_DEPOT_DEFINITIONS)
+      .map(({ label, constructionCost }) => `${label}: ${money(constructionCost)}`)
+      .join(" · ");
+    this.required<HTMLElement>("[data-depot-reserve]").textContent =
+      `At tick ${this.core.clock.tick}: ${money(quote.cash)} cash. Base utilities: ${money(quote.utilityCost)}. Funded civic services: ${money(quote.civicCost)}. Required reserve: ${money(quote.required)}. Cash above reserve: ${money(quote.headroom)}. ${prices}.`;
   }
 
   private renderRecentCashAudit(): void {
@@ -394,6 +414,7 @@ export class GameApp {
     this.root.querySelector('[data-action="outside-road"]')?.addEventListener('click', () => this.focusOutsideRoad());
     this.root.querySelector('[data-action="save"]')?.addEventListener('click', () => this.save());
     this.root.querySelector('[data-action="load"]')?.addEventListener('click', () => this.load());
+    this.root.querySelector('[data-action="refresh-depot-reserve"]')?.addEventListener('click', () => this.renderDepotOperatingReserve());
     this.root.querySelector('[data-action="refresh-cash-audit"]')?.addEventListener('click', () => this.renderRecentCashAudit());
     this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((button) => button.addEventListener('click', () => {
       this.setSimulationSpeed(Number(button.dataset.speed) as SpeedMode);
@@ -431,6 +452,7 @@ export class GameApp {
       }
       const result = this.core.setServiceFunding(department, input.valueAsNumber);
       input.value = String(result);
+      if (this.openDockTab === 'budget') this.renderDepotOperatingReserve();
       this.flash(`${department} funding set to ${result}%.`, 'ok');
     }));
     this.bindTransitControls();
@@ -1480,7 +1502,10 @@ export class GameApp {
       this.syncInputsFromCore();
       this.renderTransitPanel();
       this.renderEconomyPanel();
-      if (this.openDockTab === 'budget') this.renderRecentCashAudit();
+      if (this.openDockTab === 'budget') {
+        this.renderDepotOperatingReserve();
+        this.renderRecentCashAudit();
+      }
       this.flash(formatLoadedMessage(loadedSaveVersion, this.core.clock.tick), 'ok');
       this.renderInspector();
     } catch (error) {

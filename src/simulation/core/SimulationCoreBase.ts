@@ -1366,6 +1366,27 @@ export class SimulationCore extends LegacySimulationCore {
       );
   }
 
+  /** One settlement of funded base utility and civic operating costs. */
+  transitDepotOperatingReserve(): {
+    cash: number;
+    utilityCost: number;
+    civicCost: number;
+    required: number;
+    headroom: number;
+  } {
+    const cash = this.treasury.balance;
+    const utilityCost = this.utilities.operatingCost();
+    const civicCost = this.services.totalOperatingCost();
+    const required = utilityCost + civicCost;
+    return {
+      cash,
+      utilityCost,
+      civicCost,
+      required,
+      headroom: Math.max(0, cash - required),
+    };
+  }
+
   /**
    * 5R.4: a bus depot or rail yard stores the city's own vehicle units and
    * maintains them, replacing contract-operator units (and their cost premium).
@@ -1404,6 +1425,11 @@ export class SimulationCore extends LegacySimulationCore {
       [-1, 0],
     ].some(([dx, dy]) => this.roads.has(x + (dx ?? 0), y + (dy ?? 0)));
     if (!access) return { ok: false, cost, reason: "road access required" };
+    const reserve = this.transitDepotOperatingReserve();
+    if (reserve.cash < cost)
+      return { ok: false, cost, reason: "insufficient funds" };
+    if (reserve.cash < cost + reserve.required)
+      return { ok: false, cost, reason: "would breach operating reserve" };
     if (!this.treasury.tryDebit(cost, `Build ${definition.label}`))
       return { ok: false, cost, reason: "insufficient funds" };
     const id = this.transitFleet.addDepot(type, x, y);

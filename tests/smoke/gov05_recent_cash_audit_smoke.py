@@ -29,6 +29,9 @@ def main() -> None:
             }""")
             assert original == 100
             page.locator('[data-dock-tab="budget"]').click()
+            reserve = page.get_by_test_id("depot-operating-reserve")
+            expect(reserve).to_contain_text("Cash above reserve: $100.00.")
+            expect(reserve).to_contain_text("Bus Depot: $12,000.00")
             audit = page.get_by_test_id("recent-cash-audit")
             expect(audit).to_contain_text("No cash postings to reconcile yet.")
             snapshot = page.evaluate("""() => {
@@ -38,6 +41,9 @@ def main() -> None:
               if (account.tryDebit(150, 'Rejected debit')) throw new Error('overspend');
               return JSON.stringify([account.balance, account.transactions]);
             }""")
+            page.get_by_role("button", name="Refresh depot reserve").focus()
+            page.keyboard.press("Enter")
+            expect(reserve).to_contain_text("Cash above reserve: $137.50.")
             page.get_by_role("button", name="Refresh cash audit").focus()
             page.keyboard.press("Enter")
             expect(audit).to_contain_text("Checked 1 balance transition in 2 of 2 postings.")
@@ -56,6 +62,7 @@ def main() -> None:
             page.evaluate("""() => window.__civicApp.load()""")
             expect(page.locator("#notification")).to_contain_text("Loaded V")
             expect(audit).to_contain_text("Current cash: $137.50")
+            expect(reserve).to_contain_text("Cash above reserve: $137.50.")
             assert page.evaluate("""() => {
               const a = window.__civicApp.core.treasury;
               return JSON.stringify([a.balance, a.transactions]);
