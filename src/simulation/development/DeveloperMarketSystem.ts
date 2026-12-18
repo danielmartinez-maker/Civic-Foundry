@@ -151,10 +151,14 @@ function validateCommitmentDefinition(definitionId: string): void {
 
 type ConstructionCancellation = Readonly<{ incompleteConstruction: boolean }>;
 
+export type BidAdmissionEvidence = Readonly<{ stage: 'inputs' | 'displacement' | 'permit' | 'financing' | 'cleared'; reason: string }>;
+
 export class DeveloperMarketSystem {
   private readonly developers = new Map<string, MutableDeveloperState>();
   private readonly commitments = new Map<string, DeveloperCommitment>();
   private bids: DevelopmentBid[] = [];
+  private auctionTick: number | null = null;
+  private readonly admissionEvidence = new Map<string, BidAdmissionEvidence>();
   private awards: DevelopmentAward[] = [];
   private commitmentsRemovedListener: ((awardIds: readonly string[], cancellation?: ConstructionCancellation) => void) | undefined;
 
@@ -308,6 +312,8 @@ export class DeveloperMarketSystem {
     }
 
     this.awards = awards;
+    this.auctionTick = context.tick;
+    this.admissionEvidence.clear();
     return this.lastAwards();
   }
 
@@ -385,6 +391,29 @@ export class DeveloperMarketSystem {
     return [...this.commitments.values()]
       .sort((a, b) => a.releaseTick - b.releaseTick || a.buildingId.localeCompare(b.buildingId))
       .map(cloneCommitment);
+  }
+
+  /** Evidence for the current cycle only; not a second award or finance authority. */
+  recordAdmission(award: DevelopmentAward, evidence: BidAdmissionEvidence): void {
+    if (award.awardTick !== this.auctionTick ||
+        !this.awards.some((item) => item.awardId === award.awardId)) return;
+    this.admissionEvidence.set(award.awardId, Object.freeze({ ...evidence }));
+  }
+
+  auditLot(lotId: string) {
+    const tentative = this.awards.find((item) => item.lotId === lotId);
+    const commitment = this.commitments.get(`building:${lotId}`);
+    const bids: DevelopmentBid[] = [];
+    let bidCount = 0;
+    for (const bid of this.bids) {
+      if (bid.lotId !== lotId) continue;
+      bidCount++;
+      if (bids.length < 8) bids.push(cloneBid(bid));
+    }
+    return { tick: this.auctionTick, bids, bidCount,
+      tentative: tentative ? cloneAward(tentative) : undefined,
+      outcome: tentative ? this.admissionEvidence.get(tentative.awardId) : undefined,
+      commitment: commitment ? cloneCommitment(commitment) : undefined };
   }
 
   lastBids(): DevelopmentBid[] {
@@ -473,6 +502,8 @@ export class DeveloperMarketSystem {
     for (const [id, commitment] of nextCommitments) this.commitments.set(id, commitment);
     this.bids = [];
     this.awards = [];
+    this.auctionTick = null;
+    this.admissionEvidence.clear();
   }
 
   private activeProjectCount(developerId: string): number {

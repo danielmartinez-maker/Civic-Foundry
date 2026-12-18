@@ -2614,6 +2614,26 @@ export class SimulationCore extends LegacySimulationCore {
     });
   }
 
+  developmentAuctionAt(x: number, y: number, parcelId?: string) {
+    const canonical = this.buildings.getV2At(x, y);
+    const lotId =
+      this.buildings.getAt(x, y)?.lotId ??
+      this.lots.list().find((item) => item.x === x && item.y === y)?.id;
+    const candidateIds = [
+      ...new Set([
+        ...(canonical?.parcelIds ?? []),
+        ...(parcelId ? [parcelId] : []),
+        ...(lotId ? [lotId] : []),
+      ]),
+    ];
+    const reports = candidateIds.map((id) => this.developerMarket.auditLot(id));
+    return (
+      reports.find(
+        (report) => report.tentative || report.commitment || report.bidCount,
+      ) ?? reports[0]
+    );
+  }
+
   protected override admitDevelopmentAwards(
     awards: DevelopmentAward[],
     opportunities: readonly DevelopmentFeasibilityResult[],
@@ -2635,6 +2655,10 @@ export class SimulationCore extends LegacySimulationCore {
         award.developerId,
       );
       if (!opportunity || !developer) {
+        this.developerMarket.recordAdmission(award, {
+          stage: "inputs",
+          reason: "Award inputs disappeared.",
+        });
         // Without its opportunity or developer an award cannot pass the
         // safeguards, planning or finance gates below, so cancel it with full
         // recovery like every other failed gate instead of admitting it.
@@ -2643,10 +2667,13 @@ export class SimulationCore extends LegacySimulationCore {
       }
       // 7R.9: a residential redevelopment must pass the unit-level displacement safeguards.
       const displacement = this.displacementCheck(award);
-      if (
-        displacement &&
-        this.redevelopmentSafeguards.screen(displacement.check)
-      ) {
+      const blockedDisplacement =
+        displacement && this.redevelopmentSafeguards.screen(displacement.check);
+      if (blockedDisplacement) {
+        this.developerMarket.recordAdmission(award, {
+          stage: "displacement",
+          reason: blockedDisplacement,
+        });
         this.developerMarket.cancelProject(award.buildingId, 1);
         continue;
       }
@@ -2663,6 +2690,10 @@ export class SimulationCore extends LegacySimulationCore {
           permittingReduction: policy.permittingCostReduction,
         });
       if (entitlement.stage !== "financing") {
+        this.developerMarket.recordAdmission(award, {
+          stage: "permit",
+          reason: entitlement.stage,
+        });
         this.developerMarket.cancelProject(award.buildingId, 1);
         continue;
       }
@@ -2704,8 +2735,16 @@ export class SimulationCore extends LegacySimulationCore {
             this.mortgages,
           );
         }
+        this.developerMarket.recordAdmission(award, {
+          stage: "cleared",
+          reason: "Permit and funding cleared.",
+        });
         admitted.push(award);
       } else {
+        this.developerMarket.recordAdmission(award, {
+          stage: "financing",
+          reason: decision.reason,
+        });
         this.planning.recordFinancingFailure();
         this.developerMarket.cancelProject(award.buildingId, 1);
       }

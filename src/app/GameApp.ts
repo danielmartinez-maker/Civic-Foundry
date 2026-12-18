@@ -1076,6 +1076,7 @@ export class GameApp {
       details.hidden = true;
       this.inspector.append(details);
     }
+    if (parcelId || inspection.kind === 'building') this.bindDevelopmentAuction(this.selected, parcelId ?? undefined);
     if (inspection.transitStopId) this.bindStopJourney(inspection.transitStopId);
     if (inspection.renewals?.length) this.bindFacilityRenewals(inspection.renewals);
     this.bindServiceDistricts(this.selected);
@@ -1086,6 +1087,51 @@ export class GameApp {
     this.bindPrivateCarTurnControls();
     if (inspection.kind === 'terrain') this.bindTerrainSculptEditor();
     if (inspection.kind === 'building') this.bindMortgageRefinancing(this.selected);
+  }
+
+  private bindDevelopmentAuction(cell: CellCoord, parcelId?: string): void {
+    const core = this.core;
+    const panel = document.createElement('details');
+    panel.dataset.testid = 'development-auction';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Developer competition';
+    const body = document.createElement('div');
+    panel.append(summary, body);
+    panel.addEventListener('toggle', () => {
+      if (!panel.open || this.core !== core) return;
+      const report = core.developmentAuctionAt(cell.x, cell.y, parcelId);
+      body.replaceChildren();
+      const line = (value: string) => {
+        const p = document.createElement('p');
+        p.textContent = value;
+        body.append(p);
+      };
+      if (report?.commitment) {
+        line(`Live commitment: ${report.commitment.developerId} · ${report.commitment.definitionId}`);
+      }
+      if (report?.tick == null) {
+        line('No auction evidence yet. Recent bids are not retained after loading.');
+        return;
+      }
+      line(`Last auction: tick ${report.tick} · ${report.bidCount} bids`);
+      if (report.tentative) line(`Tentative winner: ${report.tentative.developerId} · ${report.tentative.definitionId}`);
+      if (report.outcome) {
+        line(`Admission: ${report.outcome.stage} · ${report.outcome.reason.replaceAll('-', ' ')}`);
+        if (report.outcome.stage === 'cleared' && !report.commitment)
+          line('No current commitment for this auction site.');
+      }
+      if (report.bids.length) {
+        const list = document.createElement('ol');
+        for (const bid of report.bids) {
+          const row = document.createElement('li');
+          row.textContent = `${bid.developerId} · ${bid.definitionId} · expected return ${(bid.expectedReturn * 100).toFixed(1)}% · equity $${Math.round(bid.requiredEquity).toLocaleString('en-US')}`;
+          list.append(row);
+        }
+        body.append(list);
+        if (report.bidCount > report.bids.length) line('Showing the first eight ranked bids.');
+      }
+    });
+    this.inspector.append(panel);
   }
 
   private bindMortgageRefinancing(cell: CellCoord): void {

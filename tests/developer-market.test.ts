@@ -194,3 +194,24 @@ test('developer state snapshot restores exactly and rejects inconsistent capital
   invalid.developers[0]!.availableCapital = -1;
   assert.throws(() => restored.restoreState(invalid as never), /availableCapital/);
 });
+
+test('REA-06 auction read model shows real outcome and resets trace on load', async () => {
+  const { DeveloperMarketSystem } = await marketModule();
+  const market = new DeveloperMarketSystem();
+  assert.equal(market.auditLot('lot:1,1').tick, null);
+  const [award] = market.allocate([opportunity()], { tick: 50, marketInterestRate: 0.05 });
+  assert.ok(award);
+  const before = market.snapshotState();
+  market.recordAdmission(award, { stage: 'financing', reason: 'no-lender' });
+  assert.deepEqual(market.snapshotState(), before);
+  market.cancelProject(award.buildingId, 1);
+  const audit = market.auditLot(award.lotId);
+  assert.equal(audit.tick, 50);
+  assert.equal(audit.tentative?.id, award.id);
+  assert.deepEqual(audit.outcome, { stage: 'financing', reason: 'no-lender' });
+  assert.equal(audit.commitment, undefined);
+  assert.deepEqual(audit.bids.map(bid => bid.id), market.lastBids().map(bid => bid.id));
+  market.restoreState(market.snapshotState());
+  assert.equal(market.auditLot(award.lotId).tick, null);
+  assert.equal(market.auditLot(award.lotId).outcome, undefined);
+});

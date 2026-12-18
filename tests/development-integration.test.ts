@@ -451,3 +451,22 @@ test('REA-01 the finance board explains both dates without changing a live save'
   assert.match(html, /19 crew-delay ticks/);
   assert.deepEqual(serializeCore(core), saved);
 });
+
+test('REA-06 shows the actual financed parcel award and preserves save state', () => {
+  const core = buildConstructionBoomCore();
+  const { building, commitment } = delayedRowhouse(core);
+  const before = serializeCore(core);
+  const report = core.developmentAuctionAt(building.x, building.y);
+  assert.equal(report?.tick, 50);
+  assert.equal(report?.tentative?.awardId, commitment.awardId);
+  assert.equal(report?.outcome?.stage, 'cleared');
+  assert.equal(report?.commitment?.awardId, commitment.awardId);
+  assert.ok(report.bidCount > 0);
+  assert.deepEqual(serializeCore(core), before);
+  const resumed = hydrateCore(structuredClone(before));
+  const restored = resumed.developmentAuctionAt(building.x, building.y);
+  assert.equal(restored?.tick, null);
+  assert.equal(restored?.outcome, undefined);
+  assert.equal(restored?.commitment?.awardId, commitment.awardId);
+  assert.deepEqual(serializeCore(resumed), before);
+});

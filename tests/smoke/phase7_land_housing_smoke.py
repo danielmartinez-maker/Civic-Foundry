@@ -62,6 +62,18 @@ def assert_construction_calendar(page) -> None:
     expect(target).to_contain_text("Equity release tick 239")
     expect(target).to_contain_text("19 crew-delay ticks")
     assert calendar.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+    page.evaluate("""() => {
+      const app = window.__civicApp;
+      app.selected = {x: 62, y: 11};
+      app.renderInspector();
+    }""")
+    auction = page.get_by_test_id("development-auction")
+    auction.get_by_text("Developer competition", exact=True).click()
+    expect(auction).to_contain_text("Last auction: tick 50")
+    expect(auction).to_contain_text("Tentative winner:")
+    expect(auction).to_contain_text("Admission: cleared")
+    expect(auction).to_contain_text("Live commitment:")
+
 
     page.evaluate("window.__civicApp.core.step(88)")
     assert page.evaluate("window.__civicApp.core.buildings.getAt(62, 11).status") == "construction"
