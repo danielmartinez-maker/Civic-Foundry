@@ -1,3 +1,6 @@
+import type { SimulationCore } from "../core/SimulationCore.ts";
+import { buildRoadComponentIndex } from "../utilities/UtilitySystem.ts";
+import { LEGACY_CELL_SIZE_METERS } from "../../world/cadastre/Geometry.ts";
 import { clamp01 } from '../core/types.ts';
 import type { EdgeTrafficMetric, TripOutcome } from './TrafficSystem.ts';
 import { TRAFFIC_BALANCE } from '../../data/traffic.ts';
@@ -68,4 +71,84 @@ export class TrafficAnalytics {
     const travelQuality = clamp01(1 - averageTravelTicks / maxAcceptableTicks);
     return clamp01(routeSuccessRatio * travelQuality);
   }
+}
+
+/** Decode the road-cell references provided by the cadastral edge owner. */
+export function frontageRoadCell(ref: string | undefined) {
+  const match = ref ? /^(-?\d+),(-?\d+)$/.exec(ref) : null;
+  return match ? { x: Number(match[1]), y: Number(match[2]) } : undefined;
+}
+
+export function collectRoadAccessAudit(
+  core: Pick<
+    SimulationCore,
+    "roads" | "cadastre" | "buildings" | "economyDomain" | "clock" | "terrain"
+  >,
+) {
+  const roads = buildRoadComponentIndex(core.roads).byRoadKey;
+  const outside = new Set<number>();
+  let gateways = 0;
+  for (const gate of core.economyDomain.trade.listGateways()) {
+    const component = roads.get(`${gate.x},${gate.y}`);
+    if (component === undefined) continue;
+    gateways++;
+    outside.add(component);
+  }
+  const ids = new Set(
+    core.buildings
+      .listV2()
+      .filter((b) => b.status === "occupied")
+      .flatMap((b) => b.parcelIds),
+  );
+  const counts = { connected: 0, disconnected: 0, missing: 0, noBaseline: 0 };
+  const alerts: {
+    id: string;
+    reason: "missing" | "disconnected";
+    x: number;
+    y: number;
+  }[] = [];
+  let unmappedParcelReferences = 0;
+  for (const id of [...ids].sort()) {
+    const parcel = core.cadastre.getParcel(id);
+    if (!parcel) {
+      unmappedParcelReferences++;
+      continue;
+    }
+    const components = new Set<number>();
+    for (const edgeId of parcel.frontageEdgeIds) {
+      const cell = frontageRoadCell(core.cadastre.getEdge(edgeId)?.roadRef);
+      const component = cell && roads.get(`${cell.x},${cell.y}`);
+      if (component !== undefined) components.add(component);
+    }
+    const reason =
+      components.size === 0
+        ? "missing"
+        : outside.size === 0
+          ? "noBaseline"
+          : [...components].some((component) => outside.has(component))
+            ? "connected"
+            : "disconnected";
+    counts[reason]++;
+    if (
+      (reason === "missing" || reason === "disconnected") &&
+      alerts.length < 12
+    ) {
+      const x = Math.min(
+        core.terrain.width - 1,
+        Math.max(0, Math.floor(parcel.centroid.x / LEGACY_CELL_SIZE_METERS)),
+      );
+      const y = Math.min(
+        core.terrain.height - 1,
+        Math.max(0, Math.floor(parcel.centroid.y / LEGACY_CELL_SIZE_METERS)),
+      );
+      alerts.push({ id, reason, x, y });
+    }
+  }
+  return {
+    tick: core.clock.tick,
+    gateways,
+    counts,
+    unmappedParcelReferences,
+    alerts,
+  };
 }
