@@ -157,3 +157,7 @@
 **Earthworks** - paid terrain cut or fill, measured in cubic meters. Leveling uses the selected tile height; imported fill and hauled spoil are included in the quote.
 
 **Buildability permission** - authored permission retained separately from derived slope and permanent-water exclusions. Earthworks can recover a slope exclusion but cannot grant an authored prohibition.
+
+**In-place upper stratum** - material volume above the lesser soil/bedrock depth in a physical tile. It is not a proven recoverable reserve or extraction permission.
+
+**Contributing area** - physical area whose D8 drainage passes through a selected tile. Basin area includes every tile draining to the common outlet.

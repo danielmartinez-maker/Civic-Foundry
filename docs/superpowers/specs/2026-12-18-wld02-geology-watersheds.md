@@ -1,0 +1,9 @@
+# WLD-02 / 70512: geological materials and watershed surveys
+
+WorldFoundation remains the physical owner. The geological survey reports the existing soil material, in-place upper-stratum volume (cell area times the lesser of soil and bedrock depth), dry-cut depth/volume bounded by soil, bedrock and groundwater, and explicit permanent-water/contamination constraints. These are ground quantities, not mining reserves, yields, legal permissions or a second stockpile. RES-03 owns extraction/depletion. No ore distribution is invented.
+
+The watershed survey follows the actual D8 receiver path, reports its next cell, outlet and physical path length, upstream contributing area, basin area, channel count and total channel length. Basin membership/record consistency and a bounded route traversal prevent malformed restored topology from hanging inspection; unavailable data returns null. Channel aggregation uses a defined order. WorldFoundation adds the actual outlet surface-water/boundary classification. No derived survey is persisted or cached as authority.
+
+Both surveys read current owner state after sculpting, hydration and rollback. The terrain inspector explains quantities, limits, downstream destination and the difference between potential ground material and recoverable reserves. Existing earthworks controls remain the actionable command surface. Save V31 and old migrations remain unchanged.
+
+Acceptance: literal 30 m cell volumes, water/groundwater/bedrock/contamination cases; a 7x7 convergent D8 fixture with 24-cell basin, 14-cell contribution and two 30 m channel reaches; invalid coordinates and malformed/cyclic metadata; stable sums under reordered channel records; seeded repeatability, survey neutrality and continuation through saves, storm water balance, terrain edit and rollback refresh; browser inspector on two viewports and a 120x72 performance probe. Existing tests only, no new TS files/dependencies/tooling/native changes.

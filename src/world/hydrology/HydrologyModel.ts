@@ -8,6 +8,17 @@ import type {
 import { DrainageGraph } from "./DrainageGraph.ts";
 import { buildWatersheds } from "./WatershedModel.ts";
 
+export type HydrologySurvey = Readonly<{
+  watershedId: string;
+  nextCell: Readonly<{ x: number; y: number }> | null;
+  outlet: Readonly<{ x: number; y: number }>;
+  contributingAreaM2: number;
+  basinAreaM2: number;
+  channelCount: number;
+  channelLengthMeters: number;
+  downstreamDistanceMeters: number;
+}>;
+
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
@@ -226,6 +237,138 @@ export class HydrologyModel {
   }
   channels(): readonly ChannelSegment[] {
     return Object.freeze(this.channelRecords.map((item) => ({ ...item })));
+  }
+  /** Derived from the live receiver graph; malformed legacy topology is unavailable. */
+  surveyAt(
+    x: number,
+    y: number,
+    metersPerCell: number,
+  ): HydrologySurvey | null {
+    if (
+      !Number.isInteger(x) ||
+      !Number.isInteger(y) ||
+      x < 0 ||
+      y < 0 ||
+      x >= this.width ||
+      y >= this.height ||
+      !Number.isFinite(metersPerCell) ||
+      metersPerCell <= 0
+    )
+      return null;
+    const index = y * this.width + x,
+      count = this.width * this.height;
+    const id = this.watershedByCell[index];
+    const matches = this.watershedRecords.filter((record) => record.id === id);
+    const record = matches[0];
+    if (
+      matches.length !== 1 ||
+      !record ||
+      !Number.isInteger(record.outletIndex) ||
+      record.outletIndex < 0 ||
+      record.outletIndex >= count
+    )
+      return null;
+    const basinCells = this.watershedByCell.reduce(
+      (total, value) => total + (value === id ? 1 : 0),
+      0,
+    );
+    const contribution = this.accumulation[index];
+    if (
+      record.memberCount !== basinCells ||
+      record.upstreamAreaCells !== basinCells ||
+      contribution === undefined ||
+      !Number.isSafeInteger(contribution) ||
+      contribution < 1 ||
+      contribution > basinCells ||
+      this.accumulation[record.outletIndex] !== basinCells
+    )
+      return null;
+    const cell = (value: number) =>
+      Object.freeze({
+        x: value % this.width,
+        y: Math.floor(value / this.width),
+      });
+    const distance = (from: number, to: number) =>
+      Math.hypot(
+        (to % this.width) - (from % this.width),
+        Math.floor(to / this.width) - Math.floor(from / this.width),
+      ) * metersPerCell;
+    const visited = new Set<number>();
+    let current = index,
+      downstreamDistanceMeters = 0;
+    while (true) {
+      if (visited.has(current) || this.watershedByCell[current] !== id)
+        return null;
+      visited.add(current);
+      const next = this.receiver[current];
+      if (next === null) break;
+      if (
+        next === undefined ||
+        !Number.isInteger(next) ||
+        next < 0 ||
+        next >= count ||
+        Math.abs((next % this.width) - (current % this.width)) > 1 ||
+        Math.abs(
+          Math.floor(next / this.width) - Math.floor(current / this.width),
+        ) > 1
+      )
+        return null;
+      downstreamDistanceMeters += distance(current, next);
+      current = next;
+    }
+    if (current !== record.outletIndex) return null;
+    const channels = this.channelRecords
+      .filter((channel) => this.watershedByCell[channel.fromIndex] === id)
+      .sort(
+        (a, b) =>
+          a.fromIndex - b.fromIndex ||
+          a.toIndex - b.toIndex ||
+          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      );
+    let channelLengthMeters = 0;
+    const fromCells = new Set<number>(),
+      channelIds = new Set<string>();
+    for (const channel of channels) {
+      if (
+        fromCells.has(channel.fromIndex) ||
+        channelIds.has(channel.id) ||
+        this.receiver[channel.fromIndex] !== channel.toIndex ||
+        this.watershedByCell[channel.toIndex] !== id ||
+        channel.fromIndex === channel.toIndex ||
+        Math.abs(
+          (channel.fromIndex % this.width) - (channel.toIndex % this.width),
+        ) > 1 ||
+        Math.abs(
+          Math.floor(channel.fromIndex / this.width) -
+            Math.floor(channel.toIndex / this.width),
+        ) > 1
+      )
+        return null;
+      fromCells.add(channel.fromIndex);
+      channelIds.add(channel.id);
+      channelLengthMeters += distance(channel.fromIndex, channel.toIndex);
+    }
+    const cellArea = metersPerCell ** 2;
+    if (
+      ![
+        contribution * cellArea,
+        basinCells * cellArea,
+        downstreamDistanceMeters,
+        channelLengthMeters,
+      ].every(Number.isFinite)
+    )
+      return null;
+    const next = this.receiver[index];
+    return Object.freeze({
+      watershedId: record.id,
+      nextCell: next === null || next === undefined ? null : cell(next),
+      outlet: cell(record.outletIndex),
+      contributingAreaM2: contribution * cellArea,
+      basinAreaM2: basinCells * cellArea,
+      channelCount: channels.length,
+      channelLengthMeters,
+      downstreamDistanceMeters,
+    });
   }
   watersheds(): readonly WatershedRecord[] {
     return Object.freeze(this.watershedRecords.map((item) => ({ ...item })));

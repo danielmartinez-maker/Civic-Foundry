@@ -44,6 +44,8 @@ import type {
   SeasonalWeather,
   WorldFoundationMode,
   WorldFoundationSnapshot,
+  GeologicalSurvey,
+  WatershedSurvey,
 } from "./WorldFoundationTypes.ts";
 
 export type TerrainSculptRequest = Readonly<{
@@ -853,6 +855,57 @@ export class WorldFoundation {
       ...hydro,
       landPreparationMultiplier: this.preparationMultiplierAt(x, y),
     });
+  }
+  /** Physical ground quantities only; extraction permission, recovery and reserves are separate. */
+  geologicalSurveyAt(x: number, y: number): GeologicalSurvey | null {
+    if (!this.terrain.inBounds(x, y)) return null;
+    const sample = this.terrain.getPhysical(x, y);
+    const area = this.terrain.metersPerCell ** 2;
+    const inPlaceDepth = Math.min(
+      sample.soilDepthMeters,
+      sample.bedrockDepthMeters,
+    );
+    const dryCutDepthMeters =
+      sample.surfaceWater === "none"
+        ? Math.min(inPlaceDepth, sample.groundwaterDepthMeters)
+        : 0;
+    const constraints: string[] = [];
+    if (sample.surfaceWater !== "none")
+      constraints.push("permanent water prevents a dry cut");
+    if (sample.groundwaterDepthMeters < inPlaceDepth)
+      constraints.push("groundwater limits dry excavation");
+    if (sample.bedrockDepthMeters < sample.soilDepthMeters)
+      constraints.push("bedrock limits the upper material stratum");
+    if (sample.contaminationIndex > 0)
+      constraints.push("contamination requires separate material handling");
+    if (![inPlaceDepth * area, dryCutDepthMeters * area].every(Number.isFinite))
+      return null;
+    return Object.freeze({
+      material: sample.soilClass,
+      inPlaceVolumeM3: inPlaceDepth * area,
+      dryCutDepthMeters,
+      dryCutVolumeM3: dryCutDepthMeters * area,
+      groundwaterDepthMeters: sample.groundwaterDepthMeters,
+      bedrockDepthMeters: sample.bedrockDepthMeters,
+      contaminationIndex: sample.contaminationIndex,
+      constraints: Object.freeze(constraints),
+    });
+  }
+  watershedSurveyAt(x: number, y: number): WatershedSurvey | null {
+    const survey = this.hydrology.surveyAt(x, y, this.terrain.metersPerCell);
+    if (!survey) return null;
+    const { x: ox, y: oy } = survey.outlet;
+    const water = this.terrain.getPhysical(ox, oy).surfaceWater;
+    const outletKind =
+      water !== "none"
+        ? water
+        : ox === 0 ||
+            oy === 0 ||
+            ox === this.terrain.width - 1 ||
+            oy === this.terrain.height - 1
+          ? "map edge"
+          : "internal";
+    return Object.freeze({ ...survey, outletKind });
   }
   legacyTerrain(): TerrainGrid {
     return this.legacyCompatibility

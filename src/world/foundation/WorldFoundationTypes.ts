@@ -1,10 +1,22 @@
 import type { GeographySnapshot } from '../geography/GeographyTypes.ts';
 import type { HydrologySnapshot, FloodResult } from '../hydrology/HydrologyTypes.ts';
-import type { TerrainFieldSnapshot } from '../terrain/TerrainTypes.ts';
+import type { TerrainFieldSnapshot, SoilClass } from '../terrain/TerrainTypes.ts';
+import type { HydrologySurvey } from '../hydrology/HydrologyModel.ts';
 import type { TerrainCell } from '../terrain/TerrainGrid.ts';
 import type { WorldGenerationConfig } from '../generation/WorldGenerationConfig.ts';
 
 export type WorldFoundationMode = 'generated-1r' | 'legacy-flat' | 'legacy-explicit';
+export type GeologicalSurvey = Readonly<{
+  material: SoilClass;
+  inPlaceVolumeM3: number;
+  dryCutDepthMeters: number;
+  dryCutVolumeM3: number;
+  groundwaterDepthMeters: number;
+  bedrockDepthMeters: number;
+  contaminationIndex: number;
+  constraints: readonly string[];
+}>;
+export type WatershedSurvey = HydrologySurvey & Readonly<{ outletKind: 'map edge' | 'internal' | 'lake' | 'river' | 'coast' }>;
 export type LegacyTerrainSnapshot = Readonly<{ width: number; height: number; cells: readonly TerrainCell[] }>;
 export type WorldFoundationSnapshot = Readonly<{
   mode: WorldFoundationMode;
