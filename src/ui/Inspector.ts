@@ -150,13 +150,25 @@ function institutionLines(
       `Landfill: ${fill}% full${fill >= 100 ? ", hauling new waste to other depots" : ""}`,
     ];
   }
-  if (operations.classrooms > 0) {
-    const pupils = Math.round(core.education.enrolledAt(facility.id));
-    const classSize =
-      operations.teachers > 0 ? Math.round(pupils / operations.teachers) : 0;
+  if (facility.type === "elementary_school") {
+    const pupils = core.education.enrolledAtLastEvaluation(facility.id);
+    const count = (value: number) =>
+      value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    const city = core.educationSnapshot;
+    const breakdown = `${count(city.enrolledStudents)} enrolled of ${count(city.eligibleStudents)} housed children · ${count(city.reachableStudents)} can reach a school`;
     return [
       `Classrooms: ${operations.teachers} of ${operations.classrooms} have a teacher`,
-      `Pupils: ${pupils} · average class ${classSize} (24 is ideal)`,
+      ...(pupils === null
+        ? [
+            "School enrollment: pending next education pass",
+            ...(city.eligibleStudents > 0
+              ? [`Last city education pass: ${breakdown}`]
+              : []),
+          ]
+        : [
+            `Pupils: ${count(pupils)} · average class ${operations.teachers > 0 ? Math.round(pupils / operations.teachers) : 0} (24 is ideal)`,
+            `City elementary cohorts: ${breakdown}`,
+          ]),
     ];
   }
   return [];

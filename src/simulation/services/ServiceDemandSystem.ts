@@ -8,6 +8,7 @@ export type UnresolvedServiceInputs = Partial<Record<'fire' | 'police' | 'health
 
 export type ServiceDemandInput = Readonly<{
   population: number;
+  elementaryPupilsByHome?: ReadonlyMap<string, number>;
   workforce: number;
   unemployed: number;
   utilityByBuilding: Readonly<Record<string, { power: number; water: number }>>;
@@ -207,8 +208,11 @@ export class ServiceDemandSystem {
   evaluate(buildings: readonly Building[], input: ServiceDemandInput): ServiceDemandSnapshot {
     const occupied = buildings.filter((building) => building.status === 'occupied').sort((a, b) => a.id.localeCompare(b.id));
     const residential = occupied.filter((building) => building.zone === 'residential');
-    const eligibleStudents = Math.max(0, Math.round(input.population * this.schoolAgeShare));
-    const studentAllocation = this.allocateStudents(residential, eligibleStudents);
+    const cohortPupils = input.elementaryPupilsByHome;
+    const eligibleStudents = cohortPupils
+      ? residential.reduce((total, home) => total + (cohortPupils.get(home.id) ?? 0), 0)
+      : Math.max(0, Math.round(input.population * this.schoolAgeShare));
+    const studentAllocation = cohortPupils ?? this.allocateStudents(residential, eligibleStudents);
     const residentialCapacity = residential.reduce((sum, building) => sum + definitionForBuilding(building).residentCapacity, 0);
     const unemploymentPressure = input.workforce <= 0 ? 0 : clamp01(input.unemployed / input.workforce);
     const perBuilding: Record<string, BuildingServiceDemand> = {};
