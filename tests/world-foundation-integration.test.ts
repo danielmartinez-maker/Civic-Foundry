@@ -602,3 +602,157 @@ test("#439 rejected design storms leave existing results and journal untouched",
   );
   assert.equal(added[0]?.sequence, (journal.at(-1)?.sequence ?? 0) + 1);
 });
+
+test("ENV-04 registers true road bottlenecks, then reconnects green patches on removal without adding state", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(5, 3), seed: 17 });
+  const baseline = core.greenCorridorAt(1, 1);
+  assert.ok(baseline);
+  assert.deepEqual(
+    [
+      baseline.sampledCells,
+      baseline.greenCells,
+      baseline.patchCount,
+      baseline.selectedPatchCells,
+    ],
+    [15, 15, 1, 15],
+  );
+  assert.equal(
+    core.buildRoad(
+      [
+        { x: 2, y: 0 },
+        { x: 2, y: 1 },
+        { x: 2, y: 2 },
+      ],
+      "local",
+    ).ok,
+    true,
+  );
+  const split = core.greenCorridorAt(1, 1);
+  assert.ok(split);
+  assert.deepEqual(
+    [
+      split.sampledCells,
+      split.greenCells,
+      split.patchCount,
+      split.largestPatchCells,
+      split.selectedPatchCells,
+    ],
+    [15, 12, 2, 6, 6],
+  );
+  assert.deepEqual(
+    split.reconnectionPoints,
+    [0, 1, 2].map((y) => ({
+      x: 2,
+      y,
+      barrier: "road",
+      patchesJoined: 2,
+      restoredPatchCells: 13,
+    })),
+  );
+  const saved = serializeCore(core);
+  assert.ok(
+    inspectCell(core, 1, 1).lines.includes(
+      "Green cover: 12 of 15 local tiles · 2 patches · largest: 6 tiles",
+    ),
+  );
+  assert.ok(
+    inspectCell(core, 1, 1).lines.some((line) =>
+      line.includes("(2, 0), (2, 1), (2, 2)"),
+    ),
+  );
+  assert.deepEqual(serializeCore(core), saved);
+  const loaded = hydrateCore(structuredClone(saved));
+  assert.deepEqual(loaded.greenCorridorAt(1, 1), split);
+  assert.equal(core.bulldozeAt(2, 1).ok, true);
+  assert.equal(loaded.bulldozeAt(2, 1).ok, true);
+  const reconnected = core.greenCorridorAt(1, 1);
+  assert.ok(reconnected);
+  assert.deepEqual(
+    [
+      reconnected.greenCells,
+      reconnected.patchCount,
+      reconnected.selectedPatchCells,
+    ],
+    [13, 1, 13],
+  );
+  assert.deepEqual(reconnected.reconnectionPoints, []);
+  assert.deepEqual(loaded.greenCorridorAt(1, 1), reconnected);
+  core.step(10);
+  loaded.step(10);
+  assert.deepEqual(serializeCore(core), serializeCore(loaded));
+});
+
+test("ENV-04 clips the corridor window on the map and never connects across diagonal water", () => {
+  const wet: TerrainCell = {
+    elevation: 0,
+    water: true,
+    buildable: false,
+    biome: "water",
+  };
+  const green: TerrainCell = {
+    elevation: 0.5,
+    water: false,
+    buildable: true,
+    biome: "forest",
+  };
+  const core = new SimulationCore({
+    terrain: new TerrainGrid(2, 2, [green, wet, wet, green]),
+    seed: 17,
+  });
+  const corner = core.greenCorridorAt(0, 0);
+  assert.ok(corner);
+  assert.deepEqual(
+    [
+      corner.sampledCells,
+      corner.greenCells,
+      corner.patchCount,
+      corner.largestPatchCells,
+      corner.selectedPatchCells,
+    ],
+    [4, 2, 2, 1, 1],
+  );
+  assert.equal(core.greenCorridorAt(0, 1)?.selectedPatchCells, 0);
+  assert.equal(core.greenCorridorAt(-1, 0), null);
+  assert.equal(core.greenCorridorAt(0.5, 0), null);
+  const large = new SimulationCore({ terrain: flatTerrain(16, 16), seed: 17 });
+  assert.equal(large.greenCorridorAt(8, 8)?.sampledCells, 81);
+  assert.equal(large.greenCorridorAt(0, 0)?.sampledCells, 25);
+});
+
+test("ENV-04 uses occupied buildings as corridor barriers but never removes one for the preview", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(3, 2), seed: 17 });
+  assert.equal(core.buildRoad([{ x: 1, y: 0 }], "local").ok, true);
+  core.paintZone([{ x: 1, y: 1 }], "residential");
+  const lot = core.lots.list().find(({ x, y }) => x === 1 && y === 1);
+  assert.ok(lot);
+  core.buildings.restore([
+    {
+      id: `building:${lot.id}`,
+      lotId: lot.id,
+      x: 1,
+      y: 1,
+      zone: "residential",
+      definitionId: "residential_cottage",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    },
+  ]);
+  const before = core.buildings.list();
+  const split = core.greenCorridorAt(1, 1);
+  assert.ok(split);
+  assert.equal(split.selectedPatchCells, 0);
+  assert.equal(split.greenCells, 4);
+  assert.equal(split.patchCount, 2);
+  assert.deepEqual(split.reconnectionPoints, [
+    { x: 1, y: 0, barrier: "road", patchesJoined: 2, restoredPatchCells: 5 },
+    {
+      x: 1,
+      y: 1,
+      barrier: "building",
+      patchesJoined: 2,
+      restoredPatchCells: 5,
+    },
+  ]);
+  assert.deepEqual(core.buildings.list(), before);
+});

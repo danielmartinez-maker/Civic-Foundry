@@ -685,6 +685,32 @@ function localHeatLines(heat: LocalHeatExposure | null): string[] {
   ];
 }
 
+function greenCorridorLines(
+  core: SimulationCore,
+  x: number,
+  y: number,
+): string[] {
+  const corridor = core.greenCorridorAt(x, y);
+  if (!corridor) return [];
+  const candidates = corridor.reconnectionPoints;
+  const examples = candidates
+    .slice(0, 3)
+    .map(({ x, y }) => `(${x}, ${y})`)
+    .join(", ");
+  const roadCount = candidates.filter(
+    ({ barrier }) => barrier === "road",
+  ).length;
+  return [
+    `Green cover: ${corridor.greenCells} of ${corridor.sampledCells} local tiles · ${corridor.patchCount} ${corridor.patchCount === 1 ? "patch" : "patches"} · largest: ${corridor.largestPatchCells} tiles`,
+    corridor.selectedPatchCells > 0
+      ? `Selected green patch: ${corridor.selectedPatchCells} connected tiles in this neighborhood`
+      : "Selected tile is outside green cover",
+    candidates.length > 0
+      ? `Possible single-tile links: ${candidates.length} (${roadCount} road, ${candidates.length - roadCount} building) · ${examples}${candidates.length > 3 ? ", …" : ""}`
+      : "No single-tile road or building link within this neighborhood",
+  ];
+}
+
 export function inspectCell(
   core: SimulationCore,
   x: number,
@@ -1234,6 +1260,7 @@ export function inspectCell(
       `Elevation: ${terrain.elevation.toFixed(2)}`,
       `Buildable: ${terrain.buildable ? "yes" : "no"}`,
       ...localHeatLines(core.heatExposureAt(x, y)),
+      ...greenCorridorLines(core, x, y),
     ],
   };
 }

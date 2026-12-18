@@ -74,7 +74,11 @@ import {
   typologyForLegacyDefinition,
 } from "../../data/buildingTypologies.ts";
 import type { Lot } from "../../world/lots/LotSystem.ts";
-import { WorldFoundation } from "../../world/foundation/WorldFoundation.ts";
+import {
+  GREEN_CORRIDOR_RADIUS,
+  WorldFoundation,
+  type GreenCorridorAssessment,
+} from "../../world/foundation/WorldFoundation.ts";
 import { CadastralGraph } from "../../world/cadastre/CadastralGraph.ts";
 import { ParcelGenerationSystem } from "../../world/cadastre/ParcelGenerationSystem.ts";
 import {
@@ -746,6 +750,27 @@ export class SimulationCore extends LegacySimulationCore {
   ): LocalHeatExposure | null {
     if (!this.world.terrain.inBounds(x, y)) return null;
     return this.localHeatProbe(this.buildings.occupied(), tick)(x, y);
+  }
+
+  greenCorridorAt(x: number, y: number): GreenCorridorAssessment | null {
+    if (!this.world.terrain.inBounds(x, y)) return null;
+    const width = this.world.terrain.width;
+    const occupied = new Set<number>();
+    for (const building of this.buildings.occupied()) {
+      if (
+        Math.abs(building.x - x) <= GREEN_CORRIDOR_RADIUS &&
+        Math.abs(building.y - y) <= GREEN_CORRIDOR_RADIUS
+      ) {
+        occupied.add(building.y * width + building.x);
+      }
+    }
+    return this.world.greenCorridorAt(x, y, (nx, ny) =>
+      this.roads.has(nx, ny)
+        ? "road"
+        : occupied.has(ny * width + nx)
+          ? "building"
+          : undefined,
+    );
   }
 
   protected override coolingTemperaturesForUtilityPass(
