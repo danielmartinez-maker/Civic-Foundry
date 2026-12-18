@@ -151,6 +151,9 @@ def main() -> None:
             "Rehoused displaced", "Failed searches", "Lower-income affordable slack",
         ]:
             assert label in panel
+        assert "Homes on the market" in panel
+        assert "Empty but off market" in panel
+        assert "Lower income budget" in panel
 
         inspector = page.locator('#inspector-content').inner_text()
         for label in [
