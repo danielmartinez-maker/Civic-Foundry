@@ -424,3 +424,44 @@ test("MOB-05: only a street transfer crosses a graded connector; cache separates
   assert.ok(graph.rebuild(roadGraph, transit, () => 15));
   assert.equal(planner.plan(graph, from, to, constrained)?.transfers, 1);
 });
+
+test("MOB-05: two itineraries sharing one boarding queue retain both IDs and charge the exact fare once", () => {
+  const width = 16;
+  const terrain = new TerrainGrid(width, 7, Array.from({ length: width * 7 }, (_, index) => ({
+    elevation: index === width + 13 ? 0.53 : 0.5,
+    water: false, buildable: true, biome: "grass",
+  })));
+  const core = new SimulationCore({ terrain, seed: 106, startingFunds: 1_000_000 });
+  assert.ok(core.buildRoad(Array.from({ length: 14 }, (_, n) => ({ x: n + 1, y: 2 })), "local").ok);
+  assert.ok(core.placeTransitDepot("rail_yard", 7, 3).ok);
+  const origin = core.transit.placeStop("metro_station", 2, 1, core.treasury).id;
+  const steepExit = core.transit.placeStop("metro_station", 13, 1, core.treasury).id;
+  const levelExit = core.transit.placeStop("metro_station", 13, 3, core.treasury).id;
+  assert.ok(origin && steepExit && levelExit);
+  const line = core.transit.createLine("metro", "Harbor");
+  assert.ok(core.transit.setLineStops(line, [origin, steepExit, levelExit]).ok);
+  assert.equal(core.transit.setFare(line, 3), 3);
+  core.mobility.operations.setFleetLimit(line, 1);
+  assert.equal(core.transit.setEnabled(line, true), true);
+  issueMixedMobilityTrip(core);
+  const { queues } = core.mobility.passengers.snapshot();
+  assert.equal(queues.length, 1);
+  const queue = queues[0];
+  assert.ok(queue);
+  assert.deepEqual([queue.stopId, queue.lineId, queue.directionKey], [origin, line, "forward"]);
+  assert.equal(new Set(queue.cohorts.map((cohort) => cohort.id)).size, 2);
+  assert.deepEqual(
+    queue.cohorts.map((cohort) => [cohort.alightingStopId, cohort.travelerWeight]).sort(),
+    [[steepExit, 24], [levelExit, 16]],
+  );
+  assert.equal(core.mobility.operations.snapshotLine(line).fareRevenue, 0);
+  const restored = hydrateCore(structuredClone(serializeCore(core)));
+  for (const city of [core, restored]) {
+    city.step(15);
+    const boarded = city.mobility.operations.snapshotLine(line);
+    assert.equal(boarded.boardings, 40);
+    assert.equal(boarded.fareRevenue, 120);
+    assert.equal(city.mobility.passengers.totalWaitingWeight(), 0);
+  }
+  assert.deepEqual(serializeCore(restored), serializeCore(core));
+});
