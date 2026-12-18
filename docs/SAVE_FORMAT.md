@@ -11,6 +11,8 @@ Save V29 extends V28 with `civicResidentStaff`, an array of `{ facilityId, resid
 
 Utility, service facility, dispatch job, incident, traffic vehicle, trip, transit (stop, line, vehicle, split, depot, unit), freight vehicle/order, shipment, firm and property transaction counters must be positive safe integers above every issued canonical numeric ID retained in their respective collections. Duplicate IDs and stale or invalid counters are rejected before the owner restores state. This validates existing fields without changing the save schema; a maximum-safe-integer counter denotes an exhausted namespace. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).
 
+Version allocation follows [the checked reservation procedure](KRN01_ENTITY_COUNTERS.md#save-version-allocation). The current serializer remains authoritative; the JSON allocation record is repository coordination only and adds no envelope fields. Registry schema 1 begins at frozen baseline V30. Each later serialized version requires its exact task/PIN allocation to be marked landed, with the existing migration, corruption and continuation requirements unchanged.
+
 ## Wastewater V27 additions
 
 ```ts

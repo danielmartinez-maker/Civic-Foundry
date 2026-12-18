@@ -8,6 +8,8 @@ const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL("..", import.meta.url));
 const sourceRoots = ["src", "tests"];
 const maxTrackedBinaryBytes = 5 * 1024 * 1024;
+// Frozen bootstrap boundary for registry schema 1, not the current save version.
+const saveAllocationBaselineVersion = 30;
 
 const forbiddenTrackedPrefixes = [
   "dist/",
@@ -41,6 +43,157 @@ const binaryExtensions = new Set([
   ".webp",
   ".zip",
 ]);
+
+export function inspectSaveAllocationPolicy(
+  registry,
+  envelope,
+  packageVersion,
+  roadmap,
+) {
+  const failures = [];
+  const fail = (message) => failures.push(`Save allocation: ${message}`);
+  const isRecord = (value) =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if (
+    !isRecord(envelope) ||
+    !Number.isSafeInteger(envelope.saveVersion) ||
+    envelope.saveVersion < 1
+  ) {
+    fail("invalid live serializer envelope");
+    return failures;
+  }
+  const current = envelope.saveVersion;
+  if (
+    typeof envelope.gameVersion !== "string" ||
+    !envelope.gameVersion.startsWith(`0.${current}.0-`) ||
+    envelope.gameVersion !== packageVersion
+  ) {
+    fail(
+      "package version must match the live serializer's game and save version",
+    );
+  }
+  if (
+    !isRecord(registry) ||
+    registry.schemaVersion !== 1 ||
+    registry.baselineVersion !== saveAllocationBaselineVersion ||
+    registry.baselineVersion > current ||
+    !Array.isArray(registry.allocations)
+  ) {
+    fail("invalid registry schema or baseline");
+    return failures;
+  }
+  const currentRows = [];
+  const historyRows = [];
+  let section = "";
+  let inClaimProtocol = false;
+  let fence;
+  for (const line of typeof roadmap === "string"
+    ? roadmap.split(/\r?\n/u)
+    : []) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
+    if (fence) {
+      if (
+        marker?.[0] === fence[0] &&
+        marker.length >= fence.length &&
+        line.trim() === marker
+      )
+        fence = undefined;
+      continue;
+    }
+    if (marker) {
+      fence = marker;
+      continue;
+    }
+    if (/^## /u.test(line)) {
+      inClaimProtocol = line === "## 3. Mandatory five-digit claim protocol";
+      section = line === "## 8. Claim history (append-only)" ? "history" : "";
+    }
+    if (inClaimProtocol && line === "### Register schema") section = "register";
+    if (!line.startsWith("| ")) continue;
+    const row = line
+      .split("|")
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+    if (section === "register" && row.length === 8) currentRows.push(row);
+    if (section === "history" && row.length === 7) historyRows.push(row);
+  }
+  const activeStates = new Set(["CLAIMED", "IN_PROGRESS", "REVIEW", "BLOCKED"]);
+  const liveVersions = new Set();
+  const landed = [];
+  let reserved = 0;
+  for (const [index, entry] of registry.allocations.entries()) {
+    if (
+      !isRecord(entry) ||
+      !Number.isSafeInteger(entry.version) ||
+      entry.version <= registry.baselineVersion ||
+      typeof entry.taskId !== "string" ||
+      !/^[A-Z]+-\d+(?:-[A-Z0-9]+)*$/u.test(entry.taskId) ||
+      typeof entry.pin !== "string" ||
+      !/^[1-9]\d{4}$/u.test(entry.pin) ||
+      typeof entry.branch !== "string" ||
+      !/^(?:feature|fix|docs|chore)\/\S+$/u.test(entry.branch) ||
+      !["reserved", "landed", "released"].includes(entry.state) ||
+      typeof entry.reason !== "string" ||
+      entry.reason.trim().length === 0
+    ) {
+      fail(`invalid allocation at index ${index}`);
+      continue;
+    }
+    const currentClaim = currentRows.find(
+      (row) =>
+        row.length === 8 &&
+        row[0] === entry.taskId &&
+        row[2] === entry.pin &&
+        row[5] === entry.branch,
+    );
+    const archivedClaim = historyRows.some(
+      (row) =>
+        row.length === 7 &&
+        row[0] === entry.taskId &&
+        row[1] === entry.pin &&
+        /\b(?:DONE|COMPLETED|RELEASED|SUPERSEDED)\b/iu.test(row[5]),
+    );
+    if (entry.state === "reserved") {
+      reserved += 1;
+      if (entry.version !== current + 1)
+        fail(
+          `reservation V${entry.version} must be the next live version V${current + 1}`,
+        );
+      if (!currentClaim || !activeStates.has(currentClaim[1]))
+        fail(
+          `reservation V${entry.version} has no exact active task/PIN/branch claim`,
+        );
+    } else if (
+      !(
+        currentClaim &&
+        (activeStates.has(currentClaim[1]) || currentClaim[1] === "DONE")
+      ) &&
+      !archivedClaim
+    ) {
+      fail(
+        `allocation V${entry.version} has no matching current or archived claim`,
+      );
+    }
+    if (entry.state === "released") continue;
+    if (liveVersions.has(entry.version))
+      fail(`duplicate live allocation for V${entry.version}`);
+    liveVersions.add(entry.version);
+    if (entry.state === "landed") landed.push(entry.version);
+  }
+  if (reserved > 1) fail("only one next-version reservation may be active");
+  landed.sort((a, b) => a - b);
+  if (
+    landed.length !== current - registry.baselineVersion ||
+    landed.some(
+      (version, index) => version !== registry.baselineVersion + index + 1,
+    )
+  ) {
+    fail(
+      `every version after baseline V${registry.baselineVersion} through live V${current} must have one landed allocation`,
+    );
+  }
+  return failures;
+}
 
 function normalizeRepositoryPath(path) {
   return path.replaceAll("\\", "/").replace(/^\.\//, "");
@@ -136,6 +289,36 @@ async function collectTrackedFiles() {
 
 export async function runRepositoryPolicy() {
   const failures = [];
+
+  const [serializedEnvelope, registry, manifest, roadmap] = await Promise.all([
+    execFileAsync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "--input-type=module",
+        "--eval",
+        `import { SimulationCore } from './src/simulation/core/SimulationCore.ts';
+         import { serializeCore } from './src/save/save.ts';
+         const { saveVersion, gameVersion } = serializeCore(new SimulationCore({ width: 8, height: 8, seed: 1, terrainMode: 'legacy-flat' }));
+         console.log(JSON.stringify({ saveVersion, gameVersion }));`,
+      ],
+      { cwd: root, encoding: "utf8" },
+    ),
+    readFile(join(root, "docs/SAVE_VERSION_RESERVATIONS.json"), "utf8").then(
+      JSON.parse,
+    ),
+    readFile(join(root, "package.json"), "utf8").then(JSON.parse),
+    readFile(join(root, "docs/MASTER_SPEC_AND_ROADMAP.md"), "utf8"),
+  ]);
+  const envelope = JSON.parse(serializedEnvelope.stdout);
+  failures.push(
+    ...inspectSaveAllocationPolicy(
+      registry,
+      envelope,
+      manifest.version,
+      roadmap,
+    ),
+  );
 
   for (const sourceRoot of sourceRoots) {
     for (const path of await collectTypeScriptFiles(join(root, sourceRoot))) {
