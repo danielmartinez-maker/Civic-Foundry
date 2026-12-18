@@ -1,0 +1,7 @@
+# REA-03: Residential mortgage refinancing
+
+Inspect an occupied residential building with an owner-occupant loan, then open **Mortgage refinance**. The closed inspector performs no loan projections; the open control shows up to twelve loans per page. Each row shows the existing principal, rate, and scheduled monthly payment. An eligible offer also shows its new rate, payment, payoff horizon, and projected lifetime interest saving from today. The command verifies the live property and the exact shown financial terms again before replacing the loan. A changed quote must be reviewed, and an ineligible loan explains the reason.
+
+The existing MortgageBook compares deterministic cent-rounded settlement schedules. A replacement must be within the current loan-to-appraised-value and debt-to-income limits, and must lower both the rate and scheduled payment, save interest, and pay off no later than the original remaining schedule. It retains the same current outstanding principal, carries no fees or cash-out in this bounded slice, and never changes title, allocation, city cash, or a household's income-band classification. Acquisition and principal-retirement metrics exclude the offsetting gross replacement transfer. A replacement is represented by the existing loan fields, so Save V32 needs no new schema or migration.
+
+This is a residential refinance only. Foreclosure, private lenders with separate balances, fees, adjustable rates, and household-registry cash settlement are not simulated by this slice.

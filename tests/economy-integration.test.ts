@@ -2701,6 +2701,120 @@ import { serializeCoreV15 } from "../src/save/save.ts";
     );
   });
 
+  test("REA-03 refinances only a current beneficial quote and never extends payoff", () => {
+    const { book: b, ledger } = book();
+    const ownedHomes = new Map([["b1", 1]]);
+    const buyerMix = { lower: 0, middle: 1, upper: 0 };
+    const inputs = { ownedHomes, buyerMix, ledger };
+    b.cycle({ ...inputs, tick: 1, marketRate: 0.085, sales: [sale(90_000)] });
+    for (let month = 1; month <= 60; month++)
+      b.cycle({ ...inputs, tick: month + 1, marketRate: 0.085, sales: [] });
+    const original = b.snapshot();
+    const loan = original.loans[0]!;
+    const currentLedger = ledger.snapshot();
+
+    assert.equal(
+      b.quoteRefinance("b1", loan.loanId, 50_000, 0.045)?.eligible,
+      false,
+    );
+    assert.equal(
+      b.quoteRefinance("b1", loan.loanId, 90_000, 0.085)?.eligible,
+      false,
+    );
+    assert.equal(
+      b.quoteRefinance("wrong-building", loan.loanId, 90_000, 0.045),
+      undefined,
+    );
+    const quote = b.quoteRefinance("b1", loan.loanId, 90_000, 0.045);
+    assert.ok(quote?.eligible);
+    assert.ok(quote.newMonthlyPayment < quote.currentMonthlyPayment);
+    assert.ok(quote.interestSaved > 0);
+    assert.ok(
+      quote.payoffMonths <= MORTGAGE_RULES.termMonths - loan.monthsPaid,
+    );
+    assert.equal(b.refinance(quote, 90_000, 0.047, 62, ledger).ok, false);
+    assert.deepEqual(
+      b.snapshot(),
+      original,
+      "no stale quote changes loan state",
+    );
+    assert.deepEqual(ledger.snapshot(), currentLedger);
+    assert.equal(b.refinance(quote, 90_000, 0.045, 62, ledger).ok, true);
+
+    const after = b.snapshot();
+    assert.equal(after.loans.length, 1);
+    assert.notEqual(after.loans[0]?.loanId, loan.loanId);
+    assert.equal(after.loans[0]?.principal, loan.balance);
+    assert.equal(after.loans[0]?.balance, loan.balance);
+    assert.equal(
+      after.originated,
+      original.originated,
+      "this is not a new home sale",
+    );
+    assert.equal(
+      after.originatedVolume - after.principalRepaid,
+      b.outstandingCents(),
+    );
+    assert.deepEqual(
+      ledger.snapshot(),
+      currentLedger,
+      "matched runoff and funding do not create cash",
+    );
+    assert.equal(b.refinance(quote, 90_000, 0.045, 62, ledger).ok, false);
+
+    const reloaded = book();
+    reloaded.book.restore(structuredClone(after));
+    reloaded.ledger.restore(structuredClone(ledger.snapshot()));
+    const retained = book();
+    retained.book.restore(original);
+    retained.ledger.restore(currentLedger);
+    for (let month = 1; month <= quote.payoffMonths; month++) {
+      const common = {
+        tick: 62 + month,
+        marketRate: 0.045,
+        sales: [],
+        ownedHomes,
+        buyerMix,
+      };
+      b.cycle({ ...common, ledger });
+      reloaded.book.cycle({ ...common, ledger: reloaded.ledger });
+      retained.book.cycle({ ...common, ledger: retained.ledger });
+    }
+    assert.equal(b.outstandingCents(), 0);
+    assert.deepEqual(reloaded.book.snapshot(), b.snapshot());
+    assert.deepEqual(reloaded.ledger.snapshot(), ledger.snapshot());
+    assert.equal(ledger.ledgerTotalCents(), 0);
+    assert.ok(
+      b.snapshot().interestPaid < retained.book.snapshot().interestPaid,
+    );
+  });
+
+  test("REA-03 loan list defers quotes and pages in existing stable book order", () => {
+    const { book: b, ledger } = book();
+    b.cycle({
+      tick: 1,
+      marketRate: 0.085,
+      sales: [sale(90_000, 29)],
+      ownedHomes: new Map([["b1", 29]]),
+      buyerMix: { lower: 0, middle: 0, upper: 29 },
+      ledger,
+    });
+    const before = b.snapshot();
+    const unopened = b.refinanceQuotePage("b1", 90_000, 0.045, 0, false);
+    assert.equal(unopened.total, 29);
+    assert.deepEqual(unopened.quotes, []);
+    const middle = b.refinanceQuotePage("b1", 90_000, 0.045, 1, true);
+    assert.equal(middle.pageCount, 3);
+    assert.deepEqual(
+      middle.quotes.map((row) => row.loanId),
+      before.loans.slice(12, 24).map((row) => row.loanId),
+    );
+    const last = b.refinanceQuotePage("b1", 90_000, 0.045, 1000, true);
+    assert.equal(last.page, 2);
+    assert.equal(last.quotes.length, 5);
+    assert.deepEqual(b.snapshot(), before);
+  });
+
   test("7R.5 mortgage snapshots round-trip and reject forged loans", () => {
     const { book: b, ledger } = book();
     cycle(b, ledger, [sale(90_000, 2)], 2);
@@ -2733,6 +2847,67 @@ import { serializeCoreV15 } from "../src/save/save.ts";
       () => new MortgageBook().restore(underpaid as never),
       /payment/,
     );
+  });
+
+  test("REA-03 city applies the current property quote without changing title or municipal cash", () => {
+    const core = buildBoundaryConnectedMixedUseCity();
+    core.step(1500);
+    const home = core
+      .residentialUnitStock()
+      .find((row) => row.states.owner_occupied > 0);
+    assert.ok(home);
+    const building = core.buildings.getById(home.buildingId);
+    assert.ok(building);
+    const appraisal =
+      core.housingTenureSnapshot.byBuilding[home.buildingId]
+        ?.impliedPurchasePrice;
+    assert.ok(appraisal && appraisal > 0);
+    core.mortgages.payOffBuilding(home.buildingId, core.realEstate);
+    const marketRate = core.housingTenureSnapshot.marketInterestRate;
+    core.mortgages.cycle({
+      tick: core.clock.tick,
+      marketRate: marketRate + 0.05,
+      sales: [
+        sale(Math.min(60_000, Math.round(appraisal)), 1, home.buildingId),
+      ],
+      ownedHomes: new Map(
+        core
+          .residentialUnitStock()
+          .map((row) => [row.buildingId, row.states.owner_occupied]),
+      ),
+      buyerMix: { lower: 0, middle: 0, upper: 1 },
+      ledger: core.realEstate,
+    });
+    const before = serializeCore(core);
+    const offers = core.mortgageRefinancePageAt(
+      building.x,
+      building.y,
+      0,
+      true,
+    ).quotes;
+    const offer = offers.find((row) => row.eligible);
+    assert.ok(offer?.eligible);
+    assert.deepEqual(
+      serializeCore(core),
+      before,
+      "quote collection is read-only",
+    );
+    const unchanged = core.refinanceMortgageAt(-1, -1, offer);
+    assert.equal(unchanged.ok, false);
+    assert.deepEqual(serializeCore(core), before);
+    assert.equal(
+      core.refinanceMortgageAt(building.x, building.y, offer).ok,
+      true,
+    );
+    const after = serializeCore(core);
+    assert.equal(after.saveVersion, before.saveVersion);
+    assert.notDeepEqual(after.mortgages, before.mortgages);
+    assert.deepEqual({ ...after, mortgages: before.mortgages }, before);
+    const resumed = hydrateCore(structuredClone(after));
+    assert.deepEqual(serializeCore(resumed), after);
+    core.step(55);
+    resumed.step(55);
+    assert.deepEqual(serializeCore(core), serializeCore(resumed));
   });
 
   test("7R.5 live city finances home sales, saves as V16 and migrates owners as debt-free", () => {
