@@ -454,6 +454,12 @@ export function applySignalTimingDraft(
   y: number,
   draft: SignalTimingDraft,
 ): { ok: boolean; reason?: string } {
+  if (Object.values(draft).some((value) => value.trim() === "")) {
+    return {
+      ok: false,
+      reason: "A number is required for every signal timing field.",
+    };
+  }
   return core.setIntersectionSignalTiming(x, y, {
     cycleTicks: Number(draft.cycleTicks),
     horizontalThroughTicks: Number(draft.horizontalThroughTicks),

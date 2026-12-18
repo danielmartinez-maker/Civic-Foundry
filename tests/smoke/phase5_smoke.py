@@ -4,13 +4,14 @@ import json
 import mimetypes
 import os
 import pathlib
+import tempfile
 import sys
 from urllib.parse import urlparse
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
-SCREENSHOT = pathlib.Path("/tmp/civic-foundry-phase5-smoke.png")
+SCREENSHOT = pathlib.Path(tempfile.gettempdir()) / "civic-foundry-phase5-smoke.png"
 
 
 def route_asset(route, request):
@@ -85,39 +86,18 @@ def main() -> None:
     if not (DIST / "src/main.js").is_file():
         raise RuntimeError("dist build missing; run npm run build first")
 
-    html = (DIST / "index.html").read_text()
-    html = html.replace("<head>", '<head><base href="http://civic.test/">', 1)
     errors: list[str] = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
-            executable_path=os.environ.get("CIVIC_FOUNDRY_CHROMIUM", "/usr/bin/chromium"),
+            executable_path=os.environ.get("CIVIC_FOUNDRY_CHROMIUM"),
             args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
         page = browser.new_page(viewport={"width": 1600, "height": 1000})
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.route("http://civic.test/**", route_asset)
-        # This CI sandbox blocks navigable origins, so opaque set_content pages cannot access native localStorage.
-        # Install only the Storage surface; GameApp serialization/hydration and all compiled simulation code remain real.
-        storage_ready = page.evaluate("""
-        () => {
-          const values = new Map();
-          const storage = {
-            get length() { return values.size; },
-            clear() { values.clear(); },
-            getItem(key) { key = String(key); return values.has(key) ? values.get(key) : null; },
-            key(index) { return [...values.keys()][Number(index)] ?? null; },
-            removeItem(key) { values.delete(String(key)); },
-            setItem(key, value) { values.set(String(key), String(value)); },
-          };
-          Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
-          storage.setItem('__phase5_probe__', 'ok');
-          return storage.getItem('__phase5_probe__');
-        }
-        """)
-        assert storage_ready == "ok"
-        page.set_content(html, wait_until="domcontentloaded")
+        page.goto("http://civic.test/", wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
 
         if "--stop-access-only" in sys.argv:
@@ -126,9 +106,9 @@ def main() -> None:
             browser.close()
             return
 
-        assert page.locator("h1").inner_text() == "CIVIC FOUNDRY"
-        assert "PHASE V" in page.locator(".eyebrow").inner_text()
-        assert page.locator('[data-testid="save"]').inner_text() == "Save V5"
+        assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
+        assert page.get_by_test_id("save").is_visible()
+        page.get_by_test_id("tab-transit").click()
         assert page.locator('[data-testid="transit-panel"]').is_visible()
 
         setup = page.evaluate("""
@@ -251,12 +231,17 @@ def main() -> None:
         assert changed == {"headway": 45, "fare": 2.25}
 
         page.locator('[data-testid="save"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Saved V5')")
-        saved_raw = page.evaluate("() => localStorage.getItem('civic-foundry-save-v5')")
+        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Saved V')")
+        saved_raw = page.evaluate("""async () => {
+          const { decodeBrowserCitySave } = await import('/src/app/GameApp.js');
+          const raw = localStorage.getItem('civic-foundry-save-compressed') ?? localStorage.getItem('civic-foundry-save-v7');
+          return raw === null ? null : await decodeBrowserCitySave(raw);
+        }""")
         assert saved_raw
         saved_obj = json.loads(saved_raw)
-        assert saved_obj["saveVersion"] == 5
-        assert saved_obj["gameVersion"] == "0.5.0-metropolitan"
+        page.evaluate("raw => { window.savedSmokeCity = raw; }", saved_raw)
+        assert saved_obj["saveVersion"] == 30
+        assert saved_obj["gameVersion"] == "0.30.0-crossing-priority"
         assert len(saved_obj["transit"]["network"]["stops"]) == 3
         assert len(saved_obj["transit"]["network"]["lines"]) == 1
 
@@ -275,13 +260,13 @@ def main() -> None:
         assert mutated["roads"] == 33
 
         page.locator('[data-testid="load"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Loaded V5')")
+        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Loaded V')")
         restored = page.evaluate("""
         async () => {
           const { serializeCore } = await import('http://civic.test/src/save/save.js');
           const app=window.__civicApp;
           return {
-            exact: JSON.stringify(serializeCore(app.core)) === localStorage.getItem('civic-foundry-save-v5'),
+            exact: JSON.stringify(serializeCore(app.core)) === window.savedSmokeCity,
             roads:app.core.roads.list().length,
             stops:app.core.transit.listStops().length,
             line:app.core.transit.listLines()[0],

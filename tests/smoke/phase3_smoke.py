@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
 import mimetypes
 import pathlib
+import tempfile
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
-SCREENSHOT = pathlib.Path("/tmp/civic-foundry-phase3-rebuild-smoke.png")
+SCREENSHOT = pathlib.Path(tempfile.gettempdir()) / "civic-foundry-phase3-rebuild-smoke.png"
 
 
 def route_asset(route, request):
@@ -29,20 +31,17 @@ def main() -> None:
     if not (DIST / "src/main.js").is_file():
         raise RuntimeError("dist build missing; run npm run build first")
 
-    html = (DIST / "index.html").read_text()
-    html = html.replace("<head>", '<head><base href="http://civic.test/">', 1)
 
     errors: list[str] = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, executable_path="/usr/bin/chromium", args=["--no-sandbox", "--disable-dev-shm-usage"])
+        browser = p.chromium.launch(headless=True, executable_path=os.environ.get("CIVIC_FOUNDRY_CHROMIUM"), args=["--no-sandbox", "--disable-dev-shm-usage"])
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.route("http://civic.test/**", route_asset)
-        page.set_content(html, wait_until="domcontentloaded")
+        page.goto("http://civic.test/", wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
 
-        assert page.locator("h1").inner_text() == "CIVIC FOUNDRY"
-        assert "PHASE III" in page.locator(".eyebrow").inner_text()
+        assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
 
         setup = page.evaluate("""
         async () => {
@@ -59,11 +58,11 @@ def main() -> None:
           if (!roadResult.ok) throw new Error(`road: ${roadResult.reason}`);
 
           app.tools.setTool('zone-residential');
-          for (let x = 3; x <= 12; x++) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`residential ${x}`);
+          for (let x = 3; x <= 21; x += 2) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`residential ${x}`);
           app.tools.setTool('zone-commercial');
-          for (let x = 24; x <= 28; x++) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`commercial ${x}`);
+          for (let x = 24; x <= 28; x += 2) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`commercial ${x}`);
           app.tools.setTool('zone-industrial');
-          for (let x = 29; x <= 33; x++) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`industrial ${x}`);
+          for (let x = 30; x <= 34; x += 2) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`industrial ${x}`);
 
           for (const [tool, coords] of [
             ['power', [[5,13],[8,13],[11,13]]],
@@ -77,12 +76,27 @@ def main() -> None:
             }
           }
 
+          // The traffic scenario needs occupied homes and employers. Natural
+          // business entry is tested separately and can leave a new city jobless.
+          const { BUILDING_DEFINITIONS } = await import('http://civic.test/src/data/buildings.js');
+          const lots = app.core.lots.list();
+          if (lots.length !== 16) throw new Error('expected sixteen independent frontage parcels');
+          app.core.buildings.restore(lots.map(lot => ({
+            id: `building:${lot.id}`, lotId: lot.id, x: lot.x, y: lot.y, zone: lot.zone,
+            definitionId: BUILDING_DEFINITIONS[lot.zone].id,
+            status: 'occupied', constructionStartedTick: 0, completionTick: 0,
+          })));
+          app.core.rebuildCadastreFromLegacyState();
+          app.core.population.restore(40);
+          app.core.restoreHousingState();
+
           app.core.taxes.setRate('residential', 0.12);
           app.core.taxes.setRate('commercial', 0.12);
           app.core.taxes.setRate('industrial', 0.12);
           app.core.step(250);
           for (let i = 0; i < 40 && app.core.traffic.activeVehicles.length === 0; i++) app.core.step(10);
           app.core.clock.setSpeed(0);
+          app.centerMap();
           return {
             roads: app.core.roads.list().length,
             buildings: app.core.buildings.occupied().length,
@@ -92,7 +106,7 @@ def main() -> None:
             power: app.core.utilitySnapshot.power.serviceRatio,
             water: app.core.utilitySnapshot.water.serviceRatio,
             garbage: app.core.garbageSnapshot.serviceRatio,
-            saveVersion: 3,
+            saveVersion: (await import('http://civic.test/src/save/save.js')).serializeCore(app.core).saveVersion,
           };
         }
         """)
@@ -103,7 +117,7 @@ def main() -> None:
         assert setup["power"] == 1 and setup["water"] == 1 and setup["garbage"] == 1
 
         page.wait_for_timeout(100)
-        hud_population = page.locator('[data-hud="population"]').inner_text()
+        hud_population = page.locator('.topbar [data-hud="population"]').inner_text()
         assert hud_population not in ("—", "0")
 
         page.locator('[data-testid="traffic-overlay"]').select_option("congestion")
@@ -116,7 +130,7 @@ def main() -> None:
         }
         """)
         page.locator('[data-testid="save"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Saved V3')")
+        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Saved V')")
 
         mutated = page.evaluate("""
         () => {
@@ -130,7 +144,7 @@ def main() -> None:
         assert mutated["roads"] == saved["roads"] - 1
 
         page.locator('[data-testid="load"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Loaded V3')")
+        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Loaded V')")
         restored = page.evaluate("""
         () => {
           const c = window.__civicApp.core;

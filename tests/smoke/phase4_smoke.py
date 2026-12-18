@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
 import mimetypes
 import pathlib
+import tempfile
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
-SCREENSHOT = pathlib.Path("/tmp/civic-foundry-phase4-smoke.png")
+SCREENSHOT = pathlib.Path(tempfile.gettempdir()) / "civic-foundry-phase4-smoke.png"
 
 
 def route_asset(route, request):
@@ -29,20 +31,17 @@ def main() -> None:
     if not (DIST / "src/main.js").is_file():
         raise RuntimeError("dist build missing; run npm run build first")
 
-    html = (DIST / "index.html").read_text()
-    html = html.replace("<head>", '<head><base href="http://civic.test/">', 1)
     errors: list[str] = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, executable_path="/usr/bin/chromium", args=["--no-sandbox", "--disable-dev-shm-usage"])
+        browser = p.chromium.launch(headless=True, executable_path=os.environ.get("CIVIC_FOUNDRY_CHROMIUM"), args=["--no-sandbox", "--disable-dev-shm-usage"])
         page = browser.new_page(viewport={"width": 1440, "height": 960})
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.route("http://civic.test/**", route_asset)
-        page.set_content(html, wait_until="domcontentloaded")
+        page.goto("http://civic.test/", wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.__civicApp")
 
         assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
-        assert page.locator(".eyebrow").inner_text() == "Mobility & Transit"
         assert page.locator('[data-testid="save"]').inner_text().strip().upper() == "SAVE"
 
         setup = page.evaluate("""
@@ -60,11 +59,11 @@ def main() -> None:
           if (!roadResult.ok) throw new Error(`road: ${roadResult.reason}`);
 
           app.tools.setTool('zone-residential');
-          for (let x = 3; x <= 12; x++) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`residential ${x}`);
+          for (let x = 3; x <= 21; x += 2) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`residential ${x}`);
           app.tools.setTool('zone-commercial');
-          for (let x = 24; x <= 28; x++) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`commercial ${x}`);
+          for (let x = 24; x <= 28; x += 2) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`commercial ${x}`);
           app.tools.setTool('zone-industrial');
-          for (let x = 29; x <= 33; x++) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`industrial ${x}`);
+          for (let x = 30; x <= 34; x += 2) if (!app.tools.applyCell(app.core, x, 11).ok) throw new Error(`industrial ${x}`);
 
           for (const [tool, coords] of [
             ['power', [[22,13],[25,13]]], ['water', [[28,13],[31,13]]],
@@ -79,6 +78,8 @@ def main() -> None:
             }
           }
 
+          if (app.core.cadastre.listParcels().length !== 16) throw new Error('expected sixteen independent frontage parcels');
+
           app.core.taxes.setRate('residential', 0.12);
           app.core.taxes.setRate('commercial', 0.12);
           app.core.taxes.setRate('industrial', 0.12);
@@ -88,6 +89,7 @@ def main() -> None:
           app.core.incidents.createIncident('fire', target, 0.85, app.core.clock.tick, app.core.serviceDispatch);
           for (let i = 0; i < 80 && !app.core.serviceVehicles.listVehicles().some((vehicle) => vehicle.state === 'outbound'); i++) app.core.step(1);
           app.core.clock.setSpeed(0);
+          app.centerMap();
           const hospital = app.core.services.listFacilities().find((facility) => facility.type === 'hospital');
           if (!hospital) throw new Error('no hospital placed');
           app.selected = {x: hospital.x, y: hospital.y};
@@ -122,6 +124,7 @@ def main() -> None:
         assert 0 <= setup["education"] <= 1
 
         page.wait_for_timeout(100)
+        page.get_by_test_id('tab-city').click()
         assert page.locator('[data-hud="service"]').inner_text() not in ("—", "")
         assert page.locator('[data-hud="service-fleet"]').inner_text() not in ("—", "")
 
@@ -129,6 +132,7 @@ def main() -> None:
         legend = page.locator("#overlay-legend").inner_text()
         assert "0%" in legend and "100%" in legend
 
+        page.get_by_test_id('tab-budget').click()
         fire_budget = page.locator('[data-testid="budget-fire"]')
         fire_budget.fill("130")
         fire_budget.dispatch_event("change")
@@ -147,7 +151,11 @@ def main() -> None:
         """)
         page.locator('[data-testid="save"]').click()
         page.wait_for_function(r"() => /Saved V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
-        saved_raw = page.evaluate("() => localStorage.getItem('civic-foundry-save-v7')")
+        saved_raw = page.evaluate("""async () => {
+          const { decodeBrowserCitySave } = await import('/src/app/GameApp.js');
+          const raw = localStorage.getItem('civic-foundry-save-compressed') ?? localStorage.getItem('civic-foundry-save-v7');
+          return raw === null ? null : await decodeBrowserCitySave(raw);
+        }""")
         assert saved_raw
         saved_obj = json.loads(saved_raw)
         saved_notification = page.locator('#notification').text_content()

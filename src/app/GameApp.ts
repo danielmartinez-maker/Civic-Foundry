@@ -659,8 +659,12 @@ export class GameApp {
       if (cell) this.previewPath = manhattanPath(drag.start, cell);
     });
     canvas.addEventListener('pointerup', (event) => {
+      // Pointer capture keeps releases coming to the canvas even over the HUD.
+      // Only exposed terrain can finish a construction gesture.
+      const cell = document.elementFromPoint(event.clientX, event.clientY) === canvas
+        ? this.renderer.canvasToCell(event.clientX, event.clientY, this.core)
+        : null;
       if (this.zoneDrag?.pointer === event.pointerId) {
-        const cell = this.renderer.canvasToCell(event.clientX, event.clientY, this.core);
         if (cell) this.commitZone(cell);
         else this.cancelZone();
         return;
@@ -672,9 +676,9 @@ export class GameApp {
       }
       const drag = this.roadDrag;
       if (drag?.pointer !== event.pointerId || event.button !== 0) return;
-      const cell = this.renderer.canvasToCell(event.clientX, event.clientY, this.core) ?? drag.start;
-      const path = manhattanPath(drag.start, cell);
       this.cancelRoad();
+      if (!cell) return;
+      const path = manhattanPath(drag.start, cell);
       const result = this.tools.applyPath(this.core, path);
       this.flash(result.ok ? `Built ${path.length} road cells.` : result.reason ?? 'Road placement failed.', result.ok ? 'ok' : 'error');
     });
@@ -689,7 +693,7 @@ export class GameApp {
     const result = this.tools.applyCell(this.core, cell.x, cell.y);
     const toolName = TOOLS.find(([id]) => id === this.tools.activeTool)?.[1] ?? this.tools.activeTool;
     this.flash(result.ok ? `${toolName} placed.` : result.reason ?? 'Action failed.', result.ok ? 'ok' : 'error');
-    if (this.tools.activeTool === 'transit-stop' || this.tools.activeTool === 'transit-metro-station') this.renderTransitPanel();
+    if (result.ok && (this.tools.activeTool === 'transit-stop' || this.tools.activeTool === 'transit-metro-station')) this.renderTransitPanel();
     this.renderInspector();
   }
 
