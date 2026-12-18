@@ -174,7 +174,7 @@ test("mobility fiscal settlement consumes only new transit activity", () => {
   assert.equal(second.operatingCost, 0);
   assert.equal(second.fareRevenue, 0);
 });
-test("5R audit F1 treasury: a fare refunded after payout nets through the fiscal cursor, never credited twice", () => {
+test("MOB-10 and 5R audit F1 treasury: a fare refunded after payout nets through the fiscal cursor, never credited twice", () => {
   const s = scenario(20, 2, "bus"),
     m = new MobilityScheduler(),
     treasury = new TreasurySystem(100000),
@@ -218,7 +218,19 @@ test("5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     20,
     "fixture: the cohort pays $20 at boarding",
   );
+  assert.deepEqual(m.fareSettlementView(), {
+    netFares: 20,
+    creditedCursor: 0,
+    pendingCredit: 20,
+    refundOffset: 0,
+  });
   settleStep();
+  assert.deepEqual(m.fareSettlementView(), {
+    netFares: 20,
+    creditedCursor: 20,
+    pendingCredit: 0,
+    refundOffset: 0,
+  });
   assert.equal(
     creditedFares,
     20,
@@ -231,6 +243,12 @@ test("5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     0,
     "the failed run refunds the fare in the statistics",
   );
+  assert.deepEqual(m.fareSettlementView(), {
+    netFares: 0,
+    creditedCursor: 20,
+    pendingCredit: 0,
+    refundOffset: 20,
+  });
   settleStep();
   s.transit.setEnabled(s.line, true);
   let completed = false;
@@ -249,6 +267,18 @@ test("5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     creditedFares,
     20,
     "the treasury is credited exactly one $20 fare for the one completed trip",
+  );
+  assert.deepEqual(m.fareSettlementView(), {
+    netFares: 20,
+    creditedCursor: 20,
+    pendingCredit: 0,
+    refundOffset: 0,
+  });
+  assert.deepEqual(
+    treasury.transactions
+      .filter((row) => row.reason === "Transit fare revenue")
+      .map((row) => row.amount),
+    [20],
   );
   assert.ok(
     treasury.balance > 0,

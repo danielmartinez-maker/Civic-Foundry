@@ -533,6 +533,22 @@ export class MobilityScheduler {
     });
   }
 
+  /** Read the same net revenue and cursor used by the next fiscal settlement. */
+  fareSettlementView() {
+    return this.fareSettlementFromNet(this.snapshot().transitFareRevenue);
+  }
+
+  private fareSettlementFromNet(netFares: number) {
+    const creditedCursor = this.fiscalFareCursor;
+    const balance = netFares - creditedCursor;
+    return Object.freeze({
+      netFares,
+      creditedCursor,
+      pendingCredit: Math.max(0, balance),
+      refundOffset: Math.max(0, -balance),
+    });
+  }
+
   consumeFiscalDelta(): MobilityFiscalDelta {
     const snapshot = this.snapshot();
     const operatingCost = Math.max(
@@ -546,9 +562,9 @@ export class MobilityScheduler {
     // cumulative revenue, both persisted in saves) nets against future fare
     // credits, so the same trip is never credited to the treasury twice.
     // No negative delta is returned, so settlement never debits mid-flight.
-    const fareDue = snapshot.transitFareRevenue - this.fiscalFareCursor;
-    const fareRevenue = fareDue > 0 ? fareDue : 0;
-    if (fareDue > 0) this.fiscalFareCursor = snapshot.transitFareRevenue;
+    const fare = this.fareSettlementFromNet(snapshot.transitFareRevenue);
+    const fareRevenue = fare.pendingCredit;
+    if (fareRevenue > 0) this.fiscalFareCursor = fare.netFares;
     return Object.freeze({ operatingCost, fareRevenue });
   }
 

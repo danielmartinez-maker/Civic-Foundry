@@ -240,6 +240,22 @@ export function collectTransitOperations(core: SimulationCore): TransitOperation
   });
 }
 
+/** Sample on demand, bounded to the treasury's existing recent cash window. */
+export function transitFareSettlementText(core: SimulationCore): string {
+  const fare = core.mobility.fareSettlementView();
+  const cash = core.treasury.auditRecentCash();
+  const credits = cash.postings.filter(row => row.reason === 'Transit fare revenue' && row.amount > 0);
+  const total = credits.reduce((sum, row) => sum + row.amount, 0);
+  const match = Math.abs(total - fare.creditedCursor) <= Math.max(1e-8, Math.abs(total) * Number.EPSILON * 16);
+  const coverage = cash.postings.length < cash.totalPostings
+    ? 'Only recent postings shown; earlier cash credits are outside this view.'
+    : match
+      ? 'Visible fare credits match the settlement cursor.'
+      : 'Visible fare credits differ from the cursor. Older attribution cannot be established from this save.';
+  const money = (amount: number): string => new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 4}).format(amount);
+  return `Tick ${core.clock.tick}. Net fares logged: ${money(fare.netFares)}. Cumulative settlement cursor: ${money(fare.creditedCursor)}. Pending next credit: ${money(fare.pendingCredit)}. Refund offset against future credits: ${money(fare.refundOffset)}. Visible Treasury fare credits: ${money(total)} (${credits.length} credits across ${cash.postings.length} postings). ${coverage}`;
+}
+
 const operationsPercent = (value: number): string => Number.isFinite(value) ? `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%` : '—';
 const operationsNumber = (value: number): string => Number.isFinite(value) ? value.toFixed(value >= 100 || value <= -100 ? 0 : 1) : '—';
 const operationsMoney = (value: number): string => `${value < 0 ? '−' : ''}$${operationsNumber(Math.abs(value))}`;
