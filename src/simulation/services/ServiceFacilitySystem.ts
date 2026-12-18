@@ -110,6 +110,17 @@ export class ServiceFacilitySystem {
     return { ok: true, cost };
   }
 
+  /** Facility ownership mutation; the live command validates waste and references first. */
+  removeLandfill(id: string): boolean {
+    const index = this.facilities.findIndex(
+      (site) => site.id === id && site.type === "landfill",
+    );
+    if (index < 0) return false;
+    this.facilities.splice(index, 1);
+    this.facilityRevision++;
+    return true;
+  }
+
   listFacilities(): ServiceFacility[] {
     return this.facilities
       .map((facility) => ({ ...facility }))

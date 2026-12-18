@@ -429,6 +429,108 @@ export class SimulationCore extends SimulationCoreBase {
     });
   }
 
+  landfillDecommissionReadiness(id: string): { ok: boolean; reason?: string } {
+    const source = this.services.getFacility(id);
+    if (source?.type !== "landfill")
+      return { ok: false, reason: "Landfill unavailable." };
+    const waste = this.civicInstitutions.wasteView(source);
+    if (waste.intake > 0 || waste.residue > 0 || waste.landfillUsed > 0)
+      return {
+        ok: false,
+        reason: "Queued or buried waste must remain on site.",
+      };
+    const vehicles = this.serviceVehicles
+      .listVehicles()
+      .filter((v) => v.facilityId === id);
+    const vehicleIds = new Set(vehicles.map((v) => v.id));
+    if (
+      vehicles.some(
+        (v) =>
+          v.currentJobId !== null ||
+          (v.state !== "idle" && v.state !== "unavailable"),
+      )
+    )
+      return {
+        ok: false,
+        reason: "A landfill vehicle has not returned to idle service.",
+      };
+    if (this.serviceDispatch.referencesFacility(id, vehicleIds))
+      return {
+        ok: false,
+        reason:
+          "A current or retained service job still references this landfill.",
+      };
+
+    const graph = this.transportationGraph;
+    const frontage = (x: number, y: number) =>
+      [
+        [x - 1, y],
+        [x, y - 1],
+        [x, y + 1],
+        [x + 1, y],
+      ].flatMap(([cx, cy]) =>
+        cx === undefined || cy === undefined
+          ? []
+          : [graph.findNodeAt(cx, cy)?.id].filter(
+              (node): node is string => node !== undefined,
+            ),
+      );
+    const starts = frontage(source.x, source.y);
+    // The processing-rate coefficient is identical for all landfills.
+    const current = this.services.effectiveCapacity(source.id);
+    let replacement = 0;
+    for (const site of this.services.listFacilities()) {
+      if (site.id === id || site.type !== "landfill") continue;
+      const buffer = this.civicInstitutions.wasteView(site);
+      const throughput = this.services.effectiveCapacity(site.id);
+      if (
+        throughput <= 0 ||
+        this.services.activeVehicleCount(site.id) <= 0 ||
+        buffer.landfillVolume -
+          buffer.landfillUsed -
+          buffer.intake -
+          buffer.residue <=
+          0
+      )
+        continue;
+      const ends = frontage(site.x, site.y);
+      if (
+        !starts.some((from) =>
+          ends.some(
+            (to) =>
+              this.pathfinding.findRoute(graph, from, to) &&
+              this.pathfinding.findRoute(graph, to, from),
+          ),
+        )
+      )
+        continue;
+      replacement += throughput;
+    }
+    if (replacement <= 0 || replacement + 1e-9 < current)
+      return {
+        ok: false,
+        reason:
+          "Reachable staffed replacement landfill throughput is insufficient.",
+      };
+    return { ok: true };
+  }
+
+  decommissionEmptyLandfill(id: string): { ok: boolean; reason?: string } {
+    const readiness = this.landfillDecommissionReadiness(id);
+    if (!readiness.ok) return readiness;
+    const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
+    try {
+      if (!this.services.removeLandfill(id))
+        return { ok: false, reason: "Landfill unavailable." };
+      this.civicInstitutions.syncFacilities();
+      this.serviceVehicles.retireIdleFacility(id);
+      return { ok: true };
+    } catch (error) {
+      restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
+      throw error;
+    }
+  }
+
   facilityRenewalQuote(facilityId: string, asset: ServiceRenewalAsset): ServiceRenewalQuote | null {
     const assessment = this.civicInstitutions.assessRenewal(facilityId, asset);
     return assessment && Object.freeze({...assessment, affordable: this.treasury.balance >= assessment.cost});

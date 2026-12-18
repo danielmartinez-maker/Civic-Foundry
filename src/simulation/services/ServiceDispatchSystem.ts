@@ -210,6 +210,19 @@ export class ServiceDispatchSystem {
     return job ? copyJob(job) : undefined;
   }
 
+  /** Includes terminal records because the save loader preserves their references. */
+  referencesFacility(id: string, vehicleIds: ReadonlySet<string>): boolean {
+    for (const job of this.jobs.values()) {
+      if (
+        job.assignedFacilityId === id ||
+        (job.assignedVehicleId !== undefined &&
+          vehicleIds.has(job.assignedVehicleId))
+      )
+        return true;
+    }
+    return false;
+  }
+
   listJobs(): ServiceJob[] {
     return [...this.jobs.values()]
       .map((job) => copyJob(job))

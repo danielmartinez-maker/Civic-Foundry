@@ -1085,6 +1085,7 @@ export class GameApp {
     if (parcelId || inspection.kind === 'building') this.bindDevelopmentAuction(this.selected, parcelId ?? undefined);
     if (inspection.transitStopId) this.bindStopJourney(inspection.transitStopId);
     if (inspection.renewals?.length) this.bindFacilityRenewals(inspection.renewals);
+    this.bindLandfillDecommission(this.selected.x, this.selected.y);
     this.bindServiceDistricts(this.selected);
     this.bindRoadMaintenance();
     this.bindRoadWorksControls();
@@ -1445,6 +1446,35 @@ export class GameApp {
     });
     details.append(summary, label, refresh, output);
     this.inspector.append(details);
+  }
+
+  private bindLandfillDecommission(x: number, y: number): void {
+    const core = this.core;
+    const site = core.services.getAt(x, y);
+    if (site?.type !== 'landfill') return;
+    const readiness = core.landfillDecommissionReadiness(site.id);
+    const section = document.createElement('section');
+    section.setAttribute('aria-label', 'Landfill decommission');
+    const detail = document.createElement('p');
+    detail.id = 'landfill-decommission-status';
+    detail.textContent = readiness.reason ?? 'Empty site. Another reachable staffed landfill can replace its throughput.';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'action-btn';
+    button.dataset.testid = 'decommission-landfill';
+    button.textContent = 'Decommission empty landfill';
+    button.disabled = !readiness.ok;
+    button.setAttribute('aria-describedby', detail.id);
+    button.addEventListener('click', () => {
+      if (core !== this.core) return;
+      const result = core.decommissionEmptyLandfill(site.id);
+      this.flash(result.ok ? 'Empty landfill decommissioned.' : result.reason ?? 'Cannot decommission landfill.', result.ok ? 'ok' : 'error');
+      this.renderInspector();
+      this.inspector.setAttribute('tabindex', '-1');
+      this.inspector.focus();
+    });
+    section.append(detail, button);
+    this.inspector.append(section);
   }
 
   private bindFacilityRenewals(quotes: readonly ServiceRenewalQuote[]): void {
