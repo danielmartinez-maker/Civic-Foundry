@@ -1019,6 +1019,86 @@ export class GameApp {
     this.bindCurbRegulationEditor();
     this.bindPrivateCarTurnControls();
     if (inspection.kind === 'terrain') this.bindTerrainSculptEditor();
+    if (inspection.kind === 'building') this.bindMortgageRefinancing(this.selected);
+  }
+
+  private bindMortgageRefinancing(cell: CellCoord): void {
+    const core = this.core;
+    if (!core.mortgageRefinancePageAt(cell.x, cell.y, 0, false).total) return;
+    const panel = document.createElement('details');
+    panel.dataset.testid = 'mortgage-refinance';
+    const title = document.createElement('summary');
+    title.textContent = 'Mortgage refinance';
+    const help = document.createElement('p');
+    help.textContent = 'Replace the outstanding balance at a lower rate only when the same or earlier payoff is possible. No cash out or municipal funding.';
+    const list = document.createElement('div');
+    panel.append(title, help, list);
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+    const amount = (cents: number) => money.format(cents / 100);
+    const rate = (partsPerMillion: number) => `${(partsPerMillion / 10_000).toFixed(2)}%`;
+    let currentPage = 0;
+    const renderPage = (requestedPage: number): void => {
+      if (core !== this.core) return;
+      const page = core.mortgageRefinancePageAt(cell.x, cell.y, requestedPage, true);
+      currentPage = page.page;
+      const status = document.createElement('p');
+      status.setAttribute('role', 'status');
+      status.textContent = page.total
+        ? `${page.total.toLocaleString('en-US')} active loans · Page ${page.page + 1} of ${page.pageCount}`
+        : 'No active loans remain at this property.';
+      list.replaceChildren(status);
+      for (const offer of page.quotes) {
+        const row = document.createElement('div');
+        const current = document.createElement('p');
+        current.textContent = `${offer.loanId} · ${amount(offer.balance)} owed · ${rate(offer.currentRate)} · ${amount(offer.currentMonthlyPayment)} per month`;
+        row.append(current);
+        const terms = document.createElement('p');
+        if (!offer.eligible) {
+          terms.textContent = offer.reason;
+          row.append(terms);
+        } else {
+          terms.textContent = `Offer: ${rate(offer.newRate)} · ${amount(offer.newMonthlyPayment)} per month · paid off by month ${offer.payoffMonths} · ${amount(offer.interestSaved)} projected interest saved`;
+          const action = document.createElement('button');
+          action.className = 'action-btn';
+          action.type = 'button';
+          action.textContent = `Refinance ${offer.loanId}`;
+          action.addEventListener('click', () => {
+            if (core !== this.core) return;
+            const result = core.refinanceMortgageAt(cell.x, cell.y, offer);
+            this.flash(result.ok ? 'Mortgage refinanced. No cash out.' : result.reason, result.ok ? 'ok' : 'error');
+            this.renderInspector();
+            const rendered = this.inspector.querySelector<HTMLDetailsElement>('[data-testid="mortgage-refinance"]');
+            if (rendered) {
+              rendered.open = true;
+              rendered.querySelector('summary')?.focus();
+            }
+          });
+          row.append(terms, action);
+        }
+        list.append(row);
+      }
+      if (page.pageCount > 1) {
+        for (const [label, delta] of [['Previous loans', -1], ['Next loans', 1]] as const) {
+          const button = document.createElement('button');
+          button.className = 'action-btn';
+          button.type = 'button';
+          button.textContent = label;
+          const target = page.page + delta;
+          button.disabled = target < 0 || target >= page.pageCount;
+          button.addEventListener('click', () => {
+            renderPage(target);
+            const status = list.querySelector<HTMLElement>('[role="status"]');
+            status?.setAttribute('tabindex', '-1');
+            status?.focus();
+          });
+          list.append(button);
+        }
+      }
+    };
+    panel.addEventListener('toggle', () => {
+      if (panel.open) renderPage(currentPage);
+    });
+    this.inspector.append(panel);
   }
 
   private bindTerrainSculptEditor(): void {
