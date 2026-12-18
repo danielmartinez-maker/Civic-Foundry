@@ -1,3 +1,4 @@
+import { frontageRoadCell } from "../simulation/traffic/TrafficAnalytics.ts";
 import {
   ARCHETYPES,
   DEVELOPMENT_FINANCE_RULES,
@@ -445,13 +446,9 @@ export function inspectParcelJourney(
   const frontage = (edgeIds: readonly string[]): string[] => {
     const nodes = new Set<string>();
     for (const id of edgeIds) {
-      const ref = core.cadastre.getEdge(id)?.roadRef;
-      const match = ref ? /^(-?\d+),(-?\d+)$/.exec(ref) : null;
-      if (!match) continue;
-      const node = core.transportationGraph.findNodeAt(
-        Number(match[1]),
-        Number(match[2]),
-      );
+      const cell = frontageRoadCell(core.cadastre.getEdge(id)?.roadRef);
+      if (!cell) continue;
+      const node = core.transportationGraph.findNodeAt(cell.x, cell.y);
       if (node) nodes.add(node.id);
     }
     return [...nodes].sort();
