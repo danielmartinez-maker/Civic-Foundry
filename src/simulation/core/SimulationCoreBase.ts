@@ -638,6 +638,8 @@ export class SimulationCore extends LegacySimulationCore {
         validateTransportation3R({
           tick,
           network: this.transportation3R.networkSnapshot(),
+          privateCarLeftTurnBans:
+            this.transportation3R.privateCarLeftTurnSnapshot(),
           intersections: this.transportation3R.intersections.snapshot(),
           dynamicRouting: this.transportation3R.dynamicRouting.snapshot(),
           parking: this.transportation3R.parking.snapshot(),
@@ -1054,6 +1056,26 @@ export class SimulationCore extends LegacySimulationCore {
       return { ok: false, cost: quote.cost, reason: "insufficient funds" };
     this.transportation3R.resurfacePavementAt(x, y);
     return { ok: true, cost: quote.cost };
+  }
+
+  privateCarLeftTurnsAt(x: number, y: number) {
+    this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    return this.transportation3R.privateCarLeftTurnsForNode(`n:${x},${y}`);
+  }
+
+  setPrivateCarLeftTurnAt(
+    x: number,
+    y: number,
+    movementId: string,
+    banned: boolean,
+  ) {
+    return this.transportation3R.setPrivateCarLeftTurn(
+      this.roads,
+      this.transportationGraph,
+      `n:${x},${y}`,
+      movementId,
+      banned,
+    );
   }
 
   /** Player control: stop or signal control at the road intersection on cell (x, y). */

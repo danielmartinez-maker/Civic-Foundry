@@ -132,8 +132,8 @@ def main() -> None:
           };
         }
         """)
-        assert save_reload["saveVersion"] == 31
-        assert save_reload["gameVersion"] == "0.31.0-terrain-sculpting"
+        assert save_reload["saveVersion"] == 32
+        assert save_reload["gameVersion"] == "0.32.0-turn-restrictions"
         assert save_reload["before"] == save_reload["after"]
 
         browser.close()

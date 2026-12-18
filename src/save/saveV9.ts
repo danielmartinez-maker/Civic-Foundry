@@ -2665,3 +2665,42 @@ export function hydrateCoreV31(input: unknown): SimulationCore {
   core.world.restoreTerrainSculpting(terrainSculpting);
   return core;
 }
+
+// ---- Save V32: player-set private-car turn restrictions.
+export type SaveV32 = Omit<SaveV31, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 32;
+    gameVersion: "0.32.0-turn-restrictions";
+    privateCarLeftTurnBans: readonly string[];
+  }>;
+
+export function serializeCoreV32(
+  core: SimulationCore,
+  base: SaveV31 = serializeCoreV31(core),
+): SaveV32 {
+  return Object.freeze({
+    ...base,
+    saveVersion: 32,
+    gameVersion: "0.32.0-turn-restrictions",
+    privateCarLeftTurnBans: core.transportation3R.privateCarLeftTurnSnapshot(),
+  });
+}
+
+export function hydrateCoreV32(input: unknown): SimulationCore {
+  if (!isRecord(input)) return hydrateCoreV31(input);
+  const { privateCarLeftTurnBans, ...base } = input;
+  if (input.saveVersion !== 32) return hydrateCoreV31(base);
+  if (input.gameVersion !== "0.32.0-turn-restrictions")
+    throw new Error("invalid V32 game version");
+  const core = hydrateCoreV31({
+    ...base,
+    saveVersion: 31,
+    gameVersion: "0.31.0-terrain-sculpting",
+  });
+  core.transportation3R.restorePrivateCarLeftTurns(
+    privateCarLeftTurnBans,
+    core.roads,
+    core.transportationGraph,
+  );
+  return core;
+}

@@ -81,7 +81,7 @@ def main() -> None:
             copy_before = inspector.inner_text()
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V31")
+            expect(page.locator("#notification")).to_contain_text("Loaded V32")
             reloaded_home = page.evaluate("""async () => {
               const app = window.__civicApp;
               app.focusMapCell(10, 7);

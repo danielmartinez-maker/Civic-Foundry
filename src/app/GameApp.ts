@@ -1012,6 +1012,7 @@ export class GameApp {
     this.bindRoadMaintenance();
     this.bindSignalTimingEditor();
     this.bindCurbRegulationEditor();
+    this.bindPrivateCarTurnControls();
     if (inspection.kind === 'terrain') this.bindTerrainSculptEditor();
   }
 
@@ -1359,6 +1360,61 @@ export class GameApp {
   }
 
   /** Appends the curb-regulation editor (parking-legal segments only) and wires its buttons to the typed core command. */
+  private bindPrivateCarTurnControls(): void {
+    const selected = this.selected;
+    if (!selected) return;
+    const turns = this.core.privateCarLeftTurnsAt(selected.x, selected.y);
+    if (!turns.length) return;
+    const panel = document.createElement("section");
+    panel.setAttribute("aria-label", "Private-car left turns");
+    panel.dataset.testid = "private-car-left-turn-controls";
+    const title = document.createElement("h4");
+    title.textContent = "Private-car left turns";
+    const detail = document.createElement("p");
+    detail.textContent =
+      "Restrictions apply to newly planned car trips. Vehicles already en route and other modes are unchanged.";
+    panel.append(title, detail);
+    for (const turn of turns) {
+      const label = document.createElement("label");
+      label.className = "field-row";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = turn.banned;
+      input.dataset.turnId = turn.id;
+      const description = document.createTextNode(
+        ` Ban left from ${turn.from} to ${turn.to}`,
+      );
+      label.append(input, description);
+      panel.append(label);
+      input.addEventListener("change", () => {
+        const result = this.core.setPrivateCarLeftTurnAt(
+          selected.x,
+          selected.y,
+          turn.id,
+          input.checked,
+        );
+        if (!result.ok) {
+          input.checked = turn.banned;
+          this.flash(result.reason ?? "Turn restriction rejected.", "error");
+          return;
+        }
+        this.flash(
+          input.checked ? "Left turn restricted." : "Left turn restored.",
+          "ok",
+        );
+        this.renderInspector();
+        Array.from(
+          this.inspector.querySelectorAll<HTMLInputElement>(
+            "input[data-turn-id]",
+          ),
+        )
+          .find((control) => control.dataset.turnId === turn.id)
+          ?.focus();
+      });
+    }
+    this.inspector.append(panel);
+  }
+
   private bindCurbRegulationEditor(): void {
     if (!this.selected) return;
     const editor = renderCurbRegulationEditor(this.core, this.selected.x, this.selected.y);
