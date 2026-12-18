@@ -85,7 +85,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | MOB-08 | AVAILABLE | - | - | - | - | intermodal terminals | - |
 | ECO-01 | AVAILABLE | - | - | - | - | Expand sector and occupation taxonomy; wage bargaining | - |
 | ECO-02 | AVAILABLE | - | - | - | - | productivity and capital equipment; intermediate goods | - |
-| ECO-03 | AVAILABLE | - | - | - | - | Remaining: inventory spoilage. Verified business entry, economic wind-up and premises re-letting delivered in [#330](https://github.com/danielmartinez-maker/Civic-Foundry/pull/330). | - |
+| ECO-03 | CLAIMED | 34734 | Zonko-Sol-Economy | 2026-12-18T15:41:03Z | feature/eco-03-34734-inventory-spoilage | Remaining consumer-goods spoilage: bounded, deterministic loss from active firms’ unreserved on-hand inventory at the existing production cadence; preserve cargo, business lifecycle, accounts and frozen parity. Expose projected loss on current stock. Own economy.ts, InventorySystem.ts, EconomyScheduler.ts, EconomyPanel.ts and focused economy/save/presentation tests and docs. No new saved fields or version allocation. | - |
 | ECO-04 | AVAILABLE | - | - | - | - | regional competition; business taxes | - |
 | ECO-05 | AVAILABLE | - | - | - | - | unemployment duration; training | - |
 | ECO-06 | AVAILABLE | - | - | - | - | inflation and price formation; input substitution | - |
