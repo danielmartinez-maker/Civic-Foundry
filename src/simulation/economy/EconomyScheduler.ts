@@ -95,6 +95,8 @@ export type EconomyDomainSnapshot = Readonly<{
   businessClosures: number;
   aggregateFirmHealth: number;
   businessTurnover?: BusinessTurnoverView;
+  /** Loss at the next stock check if present stock and business status stand. */
+  projectedStockSpoilage?: Readonly<{ units: number; intervalTicks: number }>;
 }>;
 export type EconomySchedulerStateSnapshot = Readonly<{
   firms: ReturnType<FirmSystem["snapshotState"]>;
@@ -219,6 +221,14 @@ export class EconomyScheduler {
   }
 
   tick(input: EconomyTickInputs): EconomyDomainSnapshot {
+    const productionTick = input.tick % ECONOMY_CADENCE.production === 0;
+    // Run against opening shelves so deliveries, production and returned freight
+    // added this tick wait until the next check. The frozen V7 oracle does not
+    // install the live economy accounts policy.
+    if (this.accountsPolicy && productionTick && input.tick > 0) {
+      for (const firm of this.firms.list())
+        this.inventories.applyConsumerGoodsSpoilage(firm);
+    }
     // Gateways rebuild when the network revision changes. Callers may key this to a persisted
     // revision (graphRevision); the frozen V7 oracle keeps the graph's in-memory counter.
     this.refreshGateways(
@@ -249,7 +259,7 @@ export class EconomyScheduler {
         );
       this.runLifecycle(input);
     }
-    if (input.tick % ECONOMY_CADENCE.production === 0) {
+    if (productionTick) {
       this.allocateLabor(input);
       this.runProduction(input);
     } else if (this.laborPolicy?.requiresReallocation?.(input.population))
@@ -319,7 +329,10 @@ export class EconomyScheduler {
     }
   }
 
-  snapshot(tick = 0): EconomyDomainSnapshot {
+  snapshot(
+    tick = 0,
+    options?: Readonly<{ includeStockSpoilage?: boolean }>,
+  ): EconomyDomainSnapshot {
     const list = this.firms.list();
     const active = list.filter(
       (f) => f.status === "operating" || f.status === "distressed",
@@ -329,6 +342,19 @@ export class EconomyScheduler {
         ? 0
         : active.reduce((s, f) => s + this.inventories.shortageRatio(f.id), 0) /
           active.length;
+    // The HUD asks for this snapshot every animation frame. Shelf projections
+    // are read only for the Economy drawer and must not add work to those calls.
+    const projectedStockSpoilage =
+      options?.includeStockSpoilage && this.accountsPolicy
+        ? {
+            units: active.reduce(
+              (sum, firm) =>
+                sum + this.inventories.projectedConsumerGoodsSpoilage(firm),
+              0,
+            ),
+            intervalTicks: ECONOMY_CADENCE.production,
+          }
+        : undefined;
     const inTransit = this.freightVehicles
       .listVehicles()
       .reduce((s, v) => s + v.shipment.quantity, 0);
@@ -367,6 +393,7 @@ export class EconomyScheduler {
       ...(this.accountsPolicy
         ? { businessTurnover: this.businessTurnover(list, closed, tick) }
         : {}),
+      ...(projectedStockSpoilage && { projectedStockSpoilage }),
     });
   }
 
