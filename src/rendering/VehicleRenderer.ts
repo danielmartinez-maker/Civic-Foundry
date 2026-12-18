@@ -1,6 +1,9 @@
 import type { SimulationCore } from "../simulation/core/SimulationCore.ts";
 import type { TrafficSystem } from "../simulation/traffic/TrafficSystem.ts";
-import type { TransportationGraph } from "../simulation/traffic/TransportationGraph.ts";
+import type {
+  TransportationEdge,
+  TransportationGraph,
+} from "../simulation/traffic/TransportationGraph.ts";
 import type { AssetRegistry } from "./assets/AssetRegistry.ts";
 import { SpritePainter } from "./assets/SpritePainter.ts";
 import type { AssetOrientation } from "./assets/AssetTypes.ts";
@@ -70,9 +73,14 @@ export function vehicleCommands(
     fallback: SpriteFallback,
     label: string,
     queued = false,
+    edge?: TransportationEdge,
+    progressTicks = 0,
   ): void => {
     const orientation = vehicleOrientationFromWorldDelta(dx, dy, turn);
     const rotated = rotateWorldPoint(x, y, size, turn);
+    // The destination cell begins halfway along a one-cell road edge.
+    const travel = edge ? (travelTicks.get(edge.id) ?? edge.freeFlowTicks) : 0;
+    const entryTicks = Math.max(0, travel / 2 - progressTicks);
     commands.push({
       key,
       assetId: vehicleAssetId(assets, variantKey, orientation),
@@ -82,6 +90,15 @@ export function vehicleCommands(
       fallback,
       label,
       ...(queued ? { queued } : {}),
+      ...(edge && progressTicks < travel && !queued
+        ? {
+            approach: {
+              node: edge.to,
+              ticks: entryTicks,
+              heading: orientation,
+            },
+          }
+        : {}),
     });
   };
 
@@ -110,6 +127,8 @@ export function vehicleCommands(
       { kind: "vehicle", color: queued ? "#ffd166" : "#f5f5f4", radius: 2.6 },
       "V",
       queued,
+      edge,
+      vehicle.edgeProgressTicks,
     );
   }
 
@@ -135,6 +154,9 @@ export function vehicleCommands(
       from && to ? to.y - from.y : 0,
       { kind: "vehicle", color: "#56cfe1", radius: 3.2 },
       vehicle.vehicleType.slice(0, 2),
+      false,
+      vehicle.state === "servicing" ? undefined : edge,
+      vehicle.edgeProgressTicks,
     );
   }
 
@@ -186,6 +208,9 @@ export function vehicleCommands(
       dy,
       { kind: "vehicle", color: "#9b8afb", radius: 3.5 },
       vehicle.mode.slice(0, 2),
+      false,
+      vehicle.state === "dwell" ? undefined : edge,
+      vehicle.edgeProgressTicks,
     );
   }
 
@@ -210,6 +235,9 @@ export function vehicleCommands(
       to.y - from.y,
       { kind: "vehicle", color: "#f0a35e", radius: 3.8 },
       "FR",
+      false,
+      edge,
+      vehicle.edgeProgressTicks,
     );
   }
 

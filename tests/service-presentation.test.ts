@@ -422,6 +422,26 @@ test("authoritative service state publishes animation cues for both renderer pat
         sprite.key.startsWith("service:"),
       );
       assert.equal(sprites.length, 1);
+      assert.deepEqual(
+        sprites[0]?.approach,
+        state === "servicing"
+          ? undefined
+          : {
+              node: edge.to,
+              ticks: edge.freeFlowTicks / 2,
+              heading: sprites[0]?.approach?.heading,
+            },
+      );
+      if (state === "outbound") {
+        const rotated = vehicleCommands(core, assets, 1).find(
+          (s) => s.key === sprites[0]?.key,
+        );
+        assert.equal(rotated?.approach?.node, edge.to);
+        assert.notEqual(
+          rotated?.approach?.heading,
+          sprites[0]?.approach?.heading,
+        );
+      }
       assert.equal(
         serviceLightCommands(core.serviceVehicles.listVehicles()).get(
           sprites[0]?.key ?? "",

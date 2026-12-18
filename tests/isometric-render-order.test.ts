@@ -506,6 +506,29 @@ test("journeys hold at the curb, respect signal offsets and clear on arrival or 
   assert.equal(crossing(80, true)?.x, 0.5);
   assert.equal(crossing(110, false)?.status, "waiting");
   assert.equal(crossing(160, false)?.status, "crossing");
+  const { crossingTraffic } =
+    await import("../src/rendering/assets/VehicleVisuals.ts");
+  const traffic = crossingTraffic([
+    { x: 0, y: 1, approach: { node: "n:1,1", ticks: 18 } },
+    { x: 2, y: 1, approach: { node: "n:1,1", ticks: 22 } },
+    { x: 4, y: 1 },
+  ]);
+  assert.equal(traffic(1, 1, 17), false);
+  assert.equal(traffic(1, 1, 18), true);
+  assert.equal(traffic(4, 1, 1), true);
+  assert.equal(traffic(1, 2, 18), false);
+  assert.equal(
+    journeyPose(
+      trace,
+      80,
+      0,
+      () => true,
+      () => DEFAULT_SIGNAL_TIMING,
+      new Map(),
+      traffic,
+    )?.status,
+    "waiting for traffic",
+  );
   assert.equal(sample(29), null);
   assert.equal(sample(39)?.status, "waiting");
   assert.equal(sample(79)?.x, 0.5);

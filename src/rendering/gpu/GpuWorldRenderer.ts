@@ -73,6 +73,7 @@ import {
 import type { BlockStyle, SpriteCommand } from "../passes/RenderOrder.ts";
 import { vehicleCommands } from "../VehicleRenderer.ts";
 import {
+  crossingTraffic,
   journeyPose,
   streetRoutes,
   signalLights,
@@ -700,6 +701,8 @@ export class GpuWorldRenderer {
     this.atlases,
   );
   private readonly vehicleLayer = new Graphics();
+  private readonly brakeLayer = new Graphics();
+  private readonly activeCrossings = new Set<string>();
   private readonly serviceLightLayer = new Graphics();
   private readonly analyticsLayer = new Graphics();
   private readonly stopAccessLayer = new Graphics();
@@ -990,6 +993,8 @@ export class GpuWorldRenderer {
       size,
       viewChanged || staticChanged || motionChanged,
     );
+    if (vehiclesChanged || streetChanged || viewChanged || staticChanged)
+      this.drawBrakeLights();
     const hoistsChanged = this.syncHoists();
     const signalsChanged = this.syncSignals(core);
     const serviceLightsChanged = this.syncServiceLights(
@@ -1067,6 +1072,7 @@ export class GpuWorldRenderer {
       this.frontStreetLayer,
       this.vehicleSprites.container,
       this.vehicleLayer,
+      this.brakeLayer,
       this.serviceLightLayer,
       this.journeyLayer,
       this.analyticsLayer,
@@ -1661,8 +1667,12 @@ export class GpuWorldRenderer {
             distance > 0.01 &&
             distance <= DEFAULT_ISO_METRICS.tileWidth * 1.5
           ) {
-            if (!command.queued) nextMoving.add(command.key);
-            const profile = command.queued
+            const braking =
+              command.queued ||
+              (command.approach &&
+                this.activeCrossings.has(command.approach.node));
+            if (!braking) nextMoving.add(command.key);
+            const profile = braking
               ? "brake"
               : priorMoving.has(command.key)
                 ? "cruise"
@@ -1736,12 +1746,11 @@ export class GpuWorldRenderer {
       this.journeySource = source;
       this.journeyTick = core.clock.tick;
       this.journeys = [];
+      this.activeCrossings.clear();
       this.journeyLayer.clear();
-      const occupied = new Set<string>();
-      if (source.length && this.controls.size) {
-        for (const { x, y } of this.vehicleCommands)
-          occupied.add(`${Math.round(x)},${Math.round(y)}`);
-      }
+      const occupied = crossingTraffic(
+        source.length && this.controls.size ? this.vehicleCommands : [],
+      );
       for (const trace of source) {
         let admissions = this.crossingAdmissions.get(trace);
         if (!admissions) {
@@ -1760,10 +1769,13 @@ export class GpuWorldRenderer {
               : (marker?.timing ?? null);
           },
           admissions,
-          (x, y) => occupied.has(`${x},${y}`),
+          occupied,
         );
         if (!pose) continue;
         this.journeys.push(pose);
+        const cell = trace.path[pose.index];
+        if (cell && pose.status === "crossing")
+          this.activeCrossings.add(`n:${cell.x},${cell.y}`);
         if (this.tracked !== `${trace.id}/${trace.mode}`) continue;
         trace.path.forEach(({ x, y }, i) => {
           const point = this.camera.worldToLogical(x, y, size);
@@ -1956,6 +1968,29 @@ export class GpuWorldRenderer {
       this.serviceLightsVisible = true;
     }
     return previouslyVisible || this.serviceLightsVisible;
+  }
+
+  private drawBrakeLights(): void {
+    this.brakeLayer.clear();
+    if (this.camera.zoom < SERVICE_LIGHT_MIN_ZOOM || !this.activeCrossings.size)
+      return;
+    for (const { key, approach } of this.vehicleCommands) {
+      if (!approach || !this.activeCrossings.has(approach.node)) continue;
+      const sprite = this.vehicleSprites.sprite(key);
+      if (!sprite?.visible) continue;
+      // Project the rear bumper and axle perpendicular to the isometric heading.
+      const dx = approach.heading === 0 || approach.heading === 3 ? 1 : -1;
+      const dy = approach.heading < 2 ? 1 : -1;
+      for (const side of [-1, 1]) {
+        const x = sprite.x - dx * 4 + side * dy * 1.7;
+        const y = sprite.y - 2 - dy * 2 - side * dx * 0.85;
+        this.brakeLayer
+          .circle(x, y, 1.5)
+          .fill({ color: 0xff321e, alpha: 0.45 })
+          .circle(x, y, 0.8)
+          .fill(0xff5b42);
+      }
+    }
   }
 
   private drawVehicleMarkers(size: RendererWorldSize): void {

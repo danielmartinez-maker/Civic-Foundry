@@ -209,6 +209,40 @@ def main() -> None:
             page.wait_for_function("""phase => window.__civicApp.renderer.signals.some(
               s => s.node === 'n:12,10' && s.graphic.visible && s.phase === phase
                 && s.graphic.context.instructions.length > 0)""", arg=phase)
+        # Stage an engine one cell away, clear it, then reintroduce it mid-crossing.
+        page.evaluate("""() => {
+          const {core:c, renderer:r} = window.__civicApp;
+          r.zoomBy(3,500,360);
+          const trip = {id:"crossing", sourceTripId:"test", originBuildingId:"visual:commercial:2",
+            destinationBuildingId:"visual:commercial:3", originRoadNodeId:"n:11,10",
+            destinationRoadNodeId:"n:13,10", departureTick:30, travelerWeight:2, purpose:"commute"};
+          c.mobility.tick({tick:30, roadGraph:c.transportationGraph, transit:c.transit,
+            pathfinding:c.pathfinding, roadTravelTime:e=>e.freeFlowTicks, generateTrips:()=>[trip],
+            submitCarTrip:()=>{}, travelerSegments:()=>[{key:"no-car", share:1,
+              moneyWeightTicksPerCurrency:4, carAvailable:false, reducedMobility:false}]});
+          const engine=c.serviceVehicles.listVehicles().find(v=>v.vehicleType==="fire_engine");
+          const edge=c.transportationGraph.edges.find(e=>e.to==="n:12,10");
+          if (!engine || !edge) throw Error("Missing crossing fixture");
+          window.stageApproach = (tick, approaching) => {
+            c.serviceVehicles.restore(approaching ? [{...engine, state:"outbound", edgeProgressTicks:0,
+              edgeIds:[edge.id], currentEdgeIndex:0, currentNodeId:edge.from,
+              destinationNodeId:edge.to, currentJobId:"service-job:1"}] : []);
+            c.clock.restore(tick,0);
+          };
+        }""")
+        center_on(page, 12, 10)
+        for tick, approaching, status, braking in [
+            (80, True, "waiting for traffic", False),
+            (84, False, "crossing", False),
+            (89, True, "crossing", True),
+            (105, True, "moving", False),
+        ]:
+            page.evaluate("args => window.stageApproach(...args)", [tick, approaching])
+            page.wait_for_function("""([status, braking]) => {
+              const r = window.__civicApp.renderer;
+              return r.streetJourneys().some(p=>p.trace.id==="crossing" && p.status===status)
+                && (r.brakeLayer.context.instructions.length > 0) === braking;
+            }""", arg=[status, braking])
         assert page.evaluate("window.__civicApp.core.setIntersectionControl(12,10,'stop').ok")
         page.wait_for_function("""() => !window.__civicApp.renderer.signals.some(
           s => s.node === 'n:12,10')""")

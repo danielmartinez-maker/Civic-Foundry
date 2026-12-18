@@ -286,6 +286,25 @@ export function signalLights(
   return "red";
 }
 
+// A single pass per sampled tick covers all traces. Do not extrapolate through
+// the next junction: a vehicle can turn, queue or finish its trip there.
+export function crossingTraffic(
+  vehicles: readonly {
+    x: number;
+    y: number;
+    approach?: Readonly<{ node: string; ticks: number }>;
+  }[],
+) {
+  const arrivals = new Map<string, number>();
+  for (const { x, y, approach } of vehicles) {
+    arrivals.set(`n:${Math.round(x)},${Math.round(y)}`, 0);
+    if (approach && approach.ticks < (arrivals.get(approach.node) ?? Infinity))
+      arrivals.set(approach.node, approach.ticks);
+  }
+  return (x: number, y: number, duration: number) =>
+    (arrivals.get(`n:${x},${y}`) ?? Infinity) <= duration;
+}
+
 export function journeyPose(
   trace: StreetJourney,
   tick: number,
@@ -293,7 +312,7 @@ export function journeyPose(
   road: (x: number, y: number) => boolean,
   control: (x: number, y: number) => SignalTiming | "stop" | null,
   admissions?: Map<number, number | null>,
-  occupied?: (x: number, y: number) => boolean,
+  occupied?: (x: number, y: number, duration: number) => boolean,
 ) {
   const { path, mode, departureTick } = trace;
   if (
@@ -341,11 +360,11 @@ export function journeyPose(
         tick >= enter &&
         (admitted === null || tick < enter + duration)
       ) {
-        if (admitted === null || occupied(cell.x, cell.y)) {
+        if (admitted === null || occupied(cell.x, cell.y, duration)) {
           enter =
             tick +
             (junction === "stop" ? 0 : curbWait(junction, a.x !== 0, tick));
-          yielding = enter === tick && occupied(cell.x, cell.y);
+          yielding = enter === tick && occupied(cell.x, cell.y, duration);
           if (yielding) enter++;
           admissions.set(i, enter > tick ? null : enter);
         } else admissions.set(i, enter);
