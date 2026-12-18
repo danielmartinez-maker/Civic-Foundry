@@ -1,3 +1,4 @@
+import type { FreightGateway } from "./TradeSystem.ts";
 import {
   ARCHETYPES,
   BUSINESS_DYNAMICS,
@@ -767,7 +768,22 @@ export class EconomyScheduler {
         );
     }
   }
+  private gatewayImportWorkPolicy?: (gateway: FreightGateway) => number | null;
+
+  setGatewayImportWorkPolicy(
+    policy: (gateway: FreightGateway) => number | null,
+  ): void {
+    this.gatewayImportWorkPolicy = policy;
+  }
+
   private dispatchWaitingOrders(input: EconomyTickInputs): void {
+    const workAllowance = new Map<string, number>();
+    if (this.gatewayImportWorkPolicy) {
+      for (const gateway of this.trade.listGateways()) {
+        const quantity = this.gatewayImportWorkPolicy(gateway);
+        if (quantity !== null) workAllowance.set(gateway.id, quantity);
+      }
+    }
     for (const order of this.freightDemand
       .listActiveOrders()
       .filter((o) => o.status === "waiting")
@@ -775,7 +791,7 @@ export class EconomyScheduler {
       if (!this.freightVehicles.hasDispatchCapacity()) break;
       const destinationNodes = this.destinationNodes(order, input.graph);
       if (destinationNodes.length === 0) continue;
-      const candidates = this.candidates(order);
+      const candidates = this.candidates(order, workAllowance);
       const policy = this.supplierPolicy;
       const choice = this.freightDemand.matchOrder(
         order,
@@ -815,7 +831,13 @@ export class EconomyScheduler {
           choice.originId,
           choice.generalizedCost,
         );
-      this.dispatchMatch(order, match, routed, input);
+      const remaining = workAllowance.get(match.originId);
+      if (
+        this.dispatchMatch(order, match, routed, input) &&
+        match.originKind === "gateway" &&
+        remaining !== undefined
+      )
+        workAllowance.set(match.originId, remaining - match.quantity);
     }
   }
   private dispatchMatch(
@@ -823,8 +845,8 @@ export class EconomyScheduler {
     match: FreightMatch,
     routed: RoutedCandidate,
     input: EconomyTickInputs,
-  ): void {
-    if (this.nextShipmentId >= Number.MAX_SAFE_INTEGER) return;
+  ): boolean {
+    if (this.nextShipmentId >= Number.MAX_SAFE_INTEGER) return false;
     const shipmentId = `shipment:${this.nextShipmentId++}`;
     try {
       if (match.originKind === "firm")
@@ -841,7 +863,7 @@ export class EconomyScheduler {
           shipmentId,
         );
     } catch {
-      return;
+      return false;
     }
     const shipment: FreightShipment = {
       id: shipmentId,
@@ -871,6 +893,7 @@ export class EconomyScheduler {
       acc.logisticsCost += match.generalizedCost * 0.1;
       this.financials.set(costTarget, acc);
     }
+    return true;
   }
   private applyFreightEvents(
     events: ReturnType<FreightVehicleSystem["step"]>,
@@ -970,7 +993,10 @@ export class EconomyScheduler {
     }
     this.inventories.removeFirm(firmId);
   }
-  private candidates(order: FreightOrder): FreightCandidate[] {
+  private candidates(
+    order: FreightOrder,
+    workAllowance: ReadonlyMap<string, number>,
+  ): FreightCandidate[] {
     if (order.destinationKind === "gateway" && order.originFirmId) {
       const inv = this.inventories.get(order.originFirmId, order.commodity);
       return [{ kind: "firm", id: order.originFirmId, available: inv.onHand }];
@@ -987,7 +1013,11 @@ export class EconomyScheduler {
       }
     }
     for (const gateway of this.trade.listGateways())
-      result.push({ kind: "gateway", id: gateway.id, available: Infinity });
+      result.push({
+        kind: "gateway",
+        id: gateway.id,
+        available: workAllowance.get(gateway.id) ?? Infinity,
+      });
     return result;
   }
   private destinationNodes(

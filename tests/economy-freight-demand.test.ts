@@ -141,3 +141,120 @@ test("#433 replenishment does not query completed history and counts restored ac
   );
   assert.equal(restored.getOrder("order:1")?.status, "delivered");
 });
+
+test("ECO-07 regional work constrains one gateway only until an open approach exists", () => {
+  const core = new SimulationCore({
+    terrain: flat(),
+    startingFunds: 1_000_000,
+  });
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 0, y: 2 },
+        { x: 1, y: 2 },
+        { x: 2, y: 2 },
+      ],
+      "collector",
+    ).ok,
+  );
+  core.step(1);
+  const gateway = core.economyDomain.trade
+    .listGateways()
+    .find((g) => g.x === 0 && g.y === 2)!;
+  assert.equal(core.gatewayImportWorkAllowance(gateway), null);
+  const work = core.roadWorksAt(0, 2)[0]!;
+  assert.ok(core.setRoadWorksAt(0, 2, work.segmentId, 100).ok);
+  assert.equal(core.gatewayImportWorkAllowance(gateway), 36);
+  core.step(100);
+  assert.equal(core.gatewayImportWorkAllowance(gateway), null);
+  assert.ok(core.setRoadWorksAt(0, 2, work.segmentId, 100).ok);
+  assert.ok(
+    core.buildRoad(
+      [
+        { x: 0, y: 2 },
+        { x: 0, y: 3 },
+        { x: 1, y: 3 },
+      ],
+      "collector",
+    ).ok,
+  );
+  assert.equal(core.gatewayImportWorkAllowance(gateway), null);
+});
+
+test("ECO-07 caps shared gateway awards once per pass and resumes without cancelling a shipment", () => {
+  const core = new SimulationCore({
+    terrain: flat(),
+    startingFunds: 1_000_000,
+  });
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 8 }, (_, x) => ({ x, y: 2 })),
+      "collector",
+    ).ok,
+  );
+  core.step(1);
+  const scheduler = core.economyDomain;
+  const input = {
+    population: 20,
+    graph: core.transportationGraph,
+    pathfinding: core.pathfinding,
+    roadTravelTime: (
+      edge: import("../src/simulation/traffic/TransportationGraph.ts").TransportationEdge,
+    ) => edge.freeFlowTicks,
+    utilityRatio: 1,
+    serviceRatio: 1,
+    personAccessibility: 1,
+    localDemand: 1,
+    width: 10,
+    height: 5,
+    taxRate: 0,
+  };
+  scheduler.tick({
+    ...input,
+    tick: 250,
+    buildings: [
+      {
+        id: "building:workshop",
+        lotId: "workshop",
+        x: 7,
+        y: 1,
+        zone: "industrial",
+        definitionId: "industrial_workshop",
+        status: "occupied",
+        constructionStartedTick: 0,
+        completionTick: 0,
+      },
+    ],
+  });
+  const firm = scheduler.firms.getByBuildingId("building:workshop")!;
+  assert.ok(firm);
+  scheduler.freightDemand.restoreState({
+    nextOrderId: 4,
+    orders: [1, 2, 3].map((i) => ({
+      id: `order:${i}`,
+      commodity: "industrial_inputs",
+      quantity: 20,
+      destinationKind: "firm",
+      destinationId: firm.id,
+      createdTick: 251,
+      priority: 10,
+      status: "waiting",
+    })),
+  });
+  const work = core.roadWorksAt(0, 2)[0]!;
+  assert.ok(core.setRoadWorksAt(0, 2, work.segmentId, 100).ok);
+  scheduler.tick({ ...input, tick: 300 });
+  const first = scheduler.freightVehicles.listVehicles()[0]?.shipment;
+  assert.equal(first?.quantity, 20);
+  assert.equal(scheduler.freightVehicles.listVehicles().length, 1);
+  assert.equal(scheduler.freightDemand.waitingCount(), 2);
+  assert.ok(core.setRoadWorksAt(0, 2, work.segmentId, null).ok);
+  scheduler.tick({ ...input, tick: 400 });
+  assert.equal(scheduler.freightDemand.waitingCount(), 0);
+  const booked = scheduler.freightDemand.snapshotState().orders;
+  assert.deepEqual(
+    booked.map((o) => o.quantity),
+    [20, 20, 20],
+  );
+  assert.equal(booked[0]?.assignedShipmentId, first?.id);
+});

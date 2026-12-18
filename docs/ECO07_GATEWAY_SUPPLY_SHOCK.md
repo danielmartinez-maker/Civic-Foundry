@@ -1,0 +1,5 @@
+# Regional import supply shocks
+
+When all immediate inward approaches from a border gateway cross active, player-set road works, its new import bookings share 60% of the gateway's rated import capacity per replenishment pass, rounded down. An inward road reachable along the border without crossing works prevents the cap; interior work zones elsewhere still change ordinary freight route costs but do not trigger this gateway rule.
+
+The cap is consumed only by newly dispatched cargo. An order can choose another viable gateway or a qualifying local source, or wait for the next pass. Orders are not split or cancelled, and cargo already dispatched is neither recalled nor counted against the next pass. Imports that were not affected by work zones, all exports and the frozen compatibility simulation keep their previous behavior. The road inspector shows a gateway's current allowance when a cap applies, not a fabricated estimate of imports that would have arrived. The allowance is derived each pass from existing incident state; no save schema change.
