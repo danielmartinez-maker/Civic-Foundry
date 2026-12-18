@@ -2348,6 +2348,57 @@ export class Transportation3RRuntime {
     return this.legacyEdgeByCarriageway.get(carriagewayId);
   }
 
+  nextRoadWorksExpiry(tick: number): number | null {
+    let next = Infinity;
+    for (const incident of this.incidents.active())
+      if (isPlayerRoadWorks(incident) && incident.endTick > tick)
+        next = Math.min(next, incident.endTick);
+    return Number.isFinite(next) ? next : null;
+  }
+
+  /** A boundary approach is constrained only if all paths through the boundary strip to an inward road cross works. */
+  gatewayApproachWorkRatio(
+    graph: TransportationGraph,
+    nodeId: string,
+    width: number,
+    height: number,
+    tick: number,
+  ): number | null {
+    if (!this.incidents.active().some(isPlayerRoadWorks)) return null;
+    const hasInwardPath = (avoidWorks: boolean): boolean => {
+      const pending = [nodeId],
+        seen = new Set(pending);
+      for (let i = 0; i < pending.length; i++) {
+        for (const edge of graph.outgoingEdges(pending[i]!)) {
+          const segment = this.segmentIdForLegacyEdge(edge.id);
+          if (
+            avoidWorks &&
+            segment &&
+            this.incidents.workZoneEndTick(segment, tick) !== null
+          )
+            continue;
+          const next = graph.getNode(edge.to);
+          if (!next) continue;
+          if (
+            next.x > 0 &&
+            next.y > 0 &&
+            next.x < width - 1 &&
+            next.y < height - 1
+          )
+            return true;
+          if (!seen.has(next.id)) {
+            seen.add(next.id);
+            pending.push(next.id);
+          }
+        }
+      }
+      return false;
+    };
+    return !hasInwardPath(true) && hasInwardPath(false)
+      ? ROAD_WORK_ZONE.capacityMultiplier
+      : null;
+  }
+
   roadWorksAt(graph: TransportationGraph, x: number, y: number, tick: number) {
     return graph.outgoingEdges(legacyNodeId(x, y)).flatMap((edge) => {
       const to = graph.getNode(edge.to);

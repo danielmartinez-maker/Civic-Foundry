@@ -1,3 +1,4 @@
+import type { FreightGateway } from "../economy/TradeSystem.ts";
 import { LegacySimulationCore } from "./LegacySimulationCore.ts";
 import type { CellCoord, ZoneType } from "./types.ts";
 import { RandomStreamRegistry } from "../kernel/RandomStreamRegistry.ts";
@@ -532,6 +533,9 @@ export class SimulationCore extends LegacySimulationCore {
       () => this.clock.tick,
     );
     this.economyDomain.setSupplierPolicy(this.supplierChoice);
+    this.economyDomain.setGatewayImportWorkPolicy((gateway) =>
+      this.gatewayImportWorkAllowance(gateway),
+    );
     this.economyDomain.setFreightLoadingPolicy((firmId, vehicleId, tick) => {
       const firm = this.economyDomain.firms.get(firmId);
       return firm && firm.status !== "closed"
@@ -1066,6 +1070,19 @@ export class SimulationCore extends LegacySimulationCore {
       return { ok: false, cost: quote.cost, reason: "insufficient funds" };
     this.transportation3R.resurfacePavementAt(x, y);
     return { ok: true, cost: quote.cost };
+  }
+
+  gatewayImportWorkAllowance(gateway: FreightGateway): number | null {
+    const bottleneck = this.transportation3R.gatewayApproachWorkRatio(
+      this.transportationGraph,
+      gateway.nodeId,
+      this.terrain.width,
+      this.terrain.height,
+      this.clock.tick,
+    );
+    return bottleneck === null
+      ? null
+      : Math.floor(gateway.importCapacity * bottleneck);
   }
 
   roadWorksAt(x: number, y: number) {

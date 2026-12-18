@@ -1555,6 +1555,15 @@ export class GameApp {
     duration.value = previousDuration;
     durationLabel.append(duration);
     panel.append(heading, details, durationLabel);
+    const gateway = core.economyDomain.trade.getGateway(`gateway:${x}:${y}`);
+    const allowance = gateway ? core.gatewayImportWorkAllowance(gateway) : null;
+    if (allowance !== null) {
+      const shock = document.createElement("p");
+      shock.textContent = `Supply shock: road works limit new imports to ${allowance} units per booking pass. Existing deliveries are unchanged.`;
+      panel.append(shock);
+      this.nextRoadWorksEndTick = core.transportation3R.nextRoadWorksExpiry(core.clock.tick);
+    }
+
     for (const link of links) {
       const row = document.createElement("div");
       const status = document.createElement("p");
