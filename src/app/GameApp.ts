@@ -1,6 +1,7 @@
 import { reconciledTaxCollection, TAX_ZONES, type TaxRates } from "../simulation/tax/TaxSystem.ts";
 import { summarizeMunicipalCash } from "../simulation/treasury/TreasurySystem.ts";
 import { parseTerrainRaster, TERRAIN_RASTER_MAX_BYTES, type TerrainRasterDraft } from "../world/generation/ScenarioWorldDefinition.ts";
+import { collectRoadAccessAudit } from '../simulation/traffic/TrafficAnalytics.ts';
 import { SimulationCore, type ServiceRenewalQuote } from '../simulation/core/SimulationCore.ts';
 import type { CellCoord, SpeedMode, ZoneType } from '../simulation/core/types.ts';
 import { hydrateCore, serializeCore } from '../save/save.ts';
@@ -263,6 +264,10 @@ export class GameApp {
             <div class="street-policy" data-testid="street-policy"><h3>Street policy</h3>
               <label class="field-row"><span>Parking meter rate</span><select data-parking-rate data-testid="parking-meter-rate"><option value="0">Free</option><option value="0.5">Half</option><option value="1" selected>Standard</option><option value="2">Double</option><option value="3">Triple</option></select></label>
               <p class="legend" data-parking-status>Pricier parking pushes trips to transit and frees curb space downtown.</p></div>
+            <section class="panel-section" aria-label="Occupied parcel road access"><h3>Occupied parcel road access</h3>
+              <button type="button" class="action-btn" data-action="road-access-audit">Check road access</button>
+              <div data-road-access-audit data-testid="road-access-audit"></div>
+            </section>
             <div class="debug"><h3>Traffic engine</h3><div data-debug="pathfinding"></div><div data-debug="traffic"></div></div></section>
           <section class="dock-page" id="dock-transit" data-dock="transit" hidden><h2>Transit</h2>
             <div class="transit-panel" data-testid="transit-panel">
@@ -353,6 +358,29 @@ export class GameApp {
   /** Opens one drawer page, or closes the drawer when given null. */
   selectedMapCell(): CellCoord | null {
     return this.selected ? { x: this.selected.x, y: this.selected.y } : null;
+  }
+
+  private renderRoadAccessAudit(): void {
+    const host = this.required<HTMLElement>('[data-road-access-audit]');
+    const { counts, tick, gateways, alerts, unmappedParcelReferences } = collectRoadAccessAudit(this.core);
+    const summary = document.createElement('p');
+    summary.setAttribute('role','status');
+    summary.textContent = `Tick ${tick} · ${gateways} live regional road connections. ${counts.connected} occupied parcels connected, ${counts.disconnected} in separate road components, ${counts.missing} without live recorded frontage, ${counts.noBaseline} with frontage but no regional baseline.`;
+    const note = document.createElement('p');
+    note.textContent = 'Sources: cadastral frontage, present roads and active regional gateways. Physical connectivity only; no journey time, turn permissions or accessibility rating.';
+    const list = document.createElement('ul');
+    for (const { id, x, y, reason } of alerts) {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = `Center on ${id}`;
+      button.addEventListener('click', () => this.focusMapCell(x, y, true));
+      item.append(reason === 'missing' ? 'No live frontage: ' : 'Different road component: ', button);
+      list.append(item);
+    }
+    const coverage = document.createElement('p');
+    coverage.textContent = `Showing ${alerts.length} of ${counts.disconnected + counts.missing} frontage alerts. ${unmappedParcelReferences} occupied parcel references were not found in the cadastre.`;
+    host.replaceChildren(summary, note, coverage, list);
   }
 
   openDock(tab: DockTab | null): void {
@@ -542,6 +570,7 @@ export class GameApp {
     this.root.querySelector('[data-action="save"]')?.addEventListener('click', () => this.save());
     this.root.querySelector('[data-action="load"]')?.addEventListener('click', () => this.load());
     this.root.querySelector('[data-action="refresh-depot-reserve"]')?.addEventListener('click', () => this.renderDepotOperatingReserve());
+    this.root.querySelector('[data-action="road-access-audit"]')?.addEventListener('click', () => this.renderRoadAccessAudit());
     this.root.querySelector('[data-action="refresh-cash-audit"]')?.addEventListener('click', () => this.renderRecentCashAudit());
     this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((button) => button.addEventListener('click', () => {
       this.setSimulationSpeed(Number(button.dataset.speed) as SpeedMode);
@@ -1983,6 +2012,7 @@ export class GameApp {
 
   private refreshActivatedCity(): void {
     this.required<HTMLElement>('[data-transit-fare-result]').textContent = 'No snapshot sampled yet.';
+    this.required<HTMLElement>("[data-road-access-audit]").replaceChildren();
     this.syncInputsFromCore();
     if (this.required<HTMLDetailsElement>("[data-tax-scenario]").open) this.resetTaxScenario();
     this.renderTransitPanel();

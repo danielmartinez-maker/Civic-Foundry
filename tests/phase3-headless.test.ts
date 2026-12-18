@@ -141,3 +141,54 @@ test('5,000 active simulation ticks remain finite and report traffic timing', ()
   assert.equal(save.saveVersion, 4);
   console.log('PHASE3_TICK_BENCHMARK', JSON.stringify({ elapsedMs: Number(elapsedMs.toFixed(2)), msPer1000Ticks: Number((elapsedMs / 5).toFixed(2)), activeVehicles: core.traffic.activeVehicles.length }));
 });
+
+test("ANA-05 distinguishes occupied parcels across components and never mutates a save", async () => {
+  const { collectRoadAccessAudit } =
+    await import("../src/simulation/traffic/TrafficAnalytics.ts");
+  const { serializeCore: currentSave } = await import("../src/save/save.ts");
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    startingFunds: 1_000_000,
+  });
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 8 }, (_, x) => ({ x, y: 5 })),
+      "local",
+    ).ok,
+  );
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 4 }, (_, i) => ({ x: 15 + i, y: 5 })),
+      "local",
+    ).ok,
+  );
+  for (const x of [4, 16]) core.paintZone([{ x, y: 4 }], "residential");
+  seedOccupiedParcelSites(
+    core,
+    [
+      { x: 4, y: 4, zone: "residential" },
+      { x: 16, y: 4, zone: "residential" },
+    ],
+    4,
+  );
+  const before = currentSave(core);
+  const audit = collectRoadAccessAudit(core);
+  assert.deepEqual(audit.counts, {
+    connected: 1,
+    disconnected: 1,
+    missing: 0,
+    noBaseline: 0,
+  });
+  assert.equal(audit.alerts.length, 1);
+  assert.equal(audit.alerts[0]?.reason, "disconnected");
+  assert.deepEqual(currentSave(core), before);
+  assert.equal(core.bulldozeAt(0, 5).ok, true);
+  const absent = collectRoadAccessAudit(core);
+  assert.deepEqual(absent.counts, {
+    connected: 0,
+    disconnected: 0,
+    missing: 0,
+    noBaseline: 2,
+  });
+  assert.equal(absent.alerts.length, 0);
+});
