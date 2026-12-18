@@ -30,6 +30,7 @@ import { CadastralMutationSystem } from '../../world/cadastre/CadastralMutationS
 import { LEGACY_CELL_SIZE_METERS, pointInPolygon } from '../../world/cadastre/Geometry.ts';
 import type { Lot } from '../../world/lots/LotSystem.ts';
 import { validateHouseholdsAgainstHousing } from '../population/PopulationSystem.ts';
+import type { TerrainSculptRequest, TerrainSculptQuote } from '../../world/foundation/WorldFoundation.ts';
 
 export { withSimulationCoreHydrationOverride } from './SimulationCoreBase.ts';
 export type { SimulationCoreOptions } from './SimulationCoreBase.ts';
@@ -83,6 +84,38 @@ function reconcileCanonicalBuildingProjection(core: SimulationCoreBase): void {
 
 export class SimulationCore extends SimulationCoreBase {
   private readonly urbanFabricLoop: UrbanFabricLiveLoop;
+
+  quoteTerrainSculpt(request: TerrainSculptRequest): TerrainSculptQuote & Readonly<{ affordable: boolean }> {
+    const quote = this.world.quoteTerrainSculpt(request);
+    const reject = (reason: string) => Object.freeze({ ...quote, ok: false, reason, affordable: false });
+    if (!quote.ok) return reject(quote.reason ?? 'invalid earthworks');
+    const facilities = this.utilities.listFacilities();
+    const polygons = [...this.cadastre.listParcels().map(parcel => this.cadastre.parcelPolygon(parcel.id)), ...this.buildings.listV2().map(building => building.footprint)];
+    for (const { x, y } of quote.impacts) {
+      if (this.roads.has(x, y) || this.buildings.getAt(x, y) || this.services.getAt(x, y) || this.transit.getStopAt(x, y) || this.transitFleet.getDepotAt(x, y) || facilities.some(facility => facility.x === x && facility.y === y)) return reject('infrastructure or buildings occupy the work area or its grade neighbors');
+      for (const polygon of polygons) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const point of polygon) { minX = Math.min(minX, point.x); minY = Math.min(minY, point.y); maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y); }
+        const left = x * LEGACY_CELL_SIZE_METERS, top = y * LEGACY_CELL_SIZE_METERS;
+        if (left < maxX && left + LEGACY_CELL_SIZE_METERS > minX && top < maxY && top + LEGACY_CELL_SIZE_METERS > minY) return reject('legal parcel or canonical building occupies the work area');
+      }
+    }
+    return Object.freeze({ ...quote, affordable: quote.cost <= this.treasury.balance });
+  }
+  sculptTerrain(request: TerrainSculptRequest, expected: Readonly<{ revision: number; cost: number }>): Readonly<{ ok: boolean; cost: number; reason?: string }> {
+    const quote = this.quoteTerrainSculpt(request);
+    if (!quote.ok) return { ok: false, cost: 0, reason: quote.reason ?? 'earthworks unavailable' };
+    if (!expected || expected.revision !== quote.revision || expected.cost !== quote.cost) return { ok: false, cost: 0, reason: 'earthworks quote changed' };
+    if (!quote.affordable) return { ok: false, cost: 0, reason: 'insufficient funds' };
+    const checkpoint = captureAuthoritativeTransactionCheckpoint(this);
+    try {
+      if (!this.treasury.tryDebit(quote.cost, 'Terrain earthworks')) return { ok: false, cost: 0, reason: 'insufficient funds' };
+      const result = this.world.sculptTerrain(request);
+      if (!result.ok) throw new Error(result.reason ?? 'terrain edit rejected after validation');
+      this.terrain.replaceStateFrom(this.world.legacyTerrain());
+      return { ok: true, cost: quote.cost };
+    } catch (error) { restoreAuthoritativeTransactionCheckpoint(this, checkpoint); throw error; }
+  }
 
   constructor(...args: ConstructorParameters<typeof SimulationCoreBase>) {
     super(...args);

@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.30.0-crossing-priority",
+  "version": "0.31.0-terrain-sculpting",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",

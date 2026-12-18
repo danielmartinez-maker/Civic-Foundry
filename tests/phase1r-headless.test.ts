@@ -124,8 +124,8 @@ test("Phase 1R generates, plays, floods, saves, restores, and continues determin
   );
 
   const saved = serializeCore(core);
-  assert.equal(saved.saveVersion, 30);
-  assert.equal(saved.gameVersion, "0.30.0-crossing-priority");
+  assert.equal(saved.saveVersion, 31);
+  assert.equal(saved.gameVersion, "0.31.0-terrain-sculpting");
 
   const loaded = hydrateCore(structuredClone(saved));
   assert.deepEqual(

@@ -4,6 +4,10 @@ Civic Foundry is a systems-heavy city, metropolitan, and regional simulation bui
 
 Start with the [Civic Foundry Wiki](docs/wiki/Home.md) for product orientation. Canonical technical authority remains current code plus fresh verification evidence, this README, `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, accepted ADRs, and the current-state/domain documentation linked from `docs/README.md`.
 
+## Terrain earthworks
+
+Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut, fill and the price before committing. Existing infrastructure, legal parcels and permanent water are protected. Terrain edits rebuild drainage and save in V31; rerun a design storm to assess the changed flood exposure. See [terrain sculpting](docs/WLD01_TERRAIN_SCULPTING.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.
@@ -42,8 +46,8 @@ Current milestone status:
 The default persistence envelope written by `serializeCore` in `src/save/save.ts` remains (that function's `saveVersion` is the authority — update this block whenever a new save version lands):
 
 ```text
-saveVersion: 30
-gameVersion: 0.30.0-crossing-priority
+saveVersion: 31
+gameVersion: 0.31.0-terrain-sculpting
 ```
 
 Civic facility inspectors distinguish resident employees from regional recruits. Resident civic employees share the workforce with private firms, so the employment summary counts them once; facility staffing adjusts when the resident workforce contracts. The household dashboard's aggregate graduation flow responds to school enrollment, access and quality. See [Civic employment](docs/CIV01_CIVIC_EMPLOYMENT.md).

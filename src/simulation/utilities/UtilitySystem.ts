@@ -433,12 +433,14 @@ export class WaterSupplySystem {
   private lastPassTickValue: number | null = null;
 
   private readonly intakeMap: WaterIntakeMap | undefined;
-  private readonly channelCells: ReadonlySet<number>;
+  private channelCells: ReadonlySet<number>;
+  private channelStateIdentity: object | null;
 
   constructor(roads: RoadSystem, utilities: UtilitySystem, intakeMap?: WaterIntakeMap) {
     this.roads = roads;
     this.utilities = utilities;
     this.intakeMap = intakeMap;
+    this.channelStateIdentity = intakeMap?.hydrology.stateIdentity ?? null;
     this.channelCells = new Set(intakeMap?.hydrology.channels().flatMap((channel) => [channel.fromIndex, channel.toIndex]));
   }
 
@@ -447,6 +449,10 @@ export class WaterSupplySystem {
   intakeAt(x: number, y: number): WaterIntake | null {
     const map = this.intakeMap;
     if (!map || !map.terrain.inBounds(x, y)) return null;
+    if (this.channelStateIdentity !== map.hydrology.stateIdentity) {
+      this.channelCells = new Set(map.hydrology.channels().flatMap(channel => [channel.fromIndex, channel.toIndex]));
+      this.channelStateIdentity = map.hydrology.stateIdentity;
+    }
     const site = map.terrain.getPhysical(x, y);
     const { reachCells, ratedLiftMeters, shutoffLiftMeters, yieldPerRootCatchmentCell } = WATER_INTAKE_RULES;
     const rated = UTILITY_DEFINITIONS.water.capacity;

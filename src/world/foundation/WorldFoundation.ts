@@ -34,6 +34,7 @@ import {
 import type { TerrainGrid } from "../terrain/TerrainGrid.ts";
 import type {
   TerrainSample,
+  TerrainPhysicalSample,
   VegetationClass,
 } from "../terrain/TerrainTypes.ts";
 import type {
@@ -44,6 +45,47 @@ import type {
   WorldFoundationMode,
   WorldFoundationSnapshot,
 } from "./WorldFoundationTypes.ts";
+
+export type TerrainSculptRequest = Readonly<{
+  x: number;
+  y: number;
+  radius: number;
+}> &
+  (
+    | Readonly<{ operation: "raise" | "lower"; amountMeters: number }>
+    | Readonly<{ operation: "level" }>
+  );
+type SculptCell = Readonly<{ x: number; y: number }>;
+export type TerrainSculptQuote = Readonly<{
+  ok: boolean;
+  reason: string | null;
+  request: TerrainSculptRequest;
+  revision: number;
+  cost: number;
+  cutVolumeM3: number;
+  fillVolumeM3: number;
+  edits: readonly (SculptCell & Readonly<{ elevationMeters: number }>)[];
+  impacts: readonly (SculptCell &
+    Readonly<{ slope: number; aspectRadians: number }>)[];
+}>;
+
+function terrainGradient(
+  terrain: TerrainField,
+  x: number,
+  y: number,
+  elevations: ReadonlyMap<number, number>,
+): readonly [number, number] {
+  const at = (sx: number, sy: number): number =>
+    elevations.get(sy * terrain.width + sx) ??
+    terrain.getPhysical(sx, sy).elevationMeters;
+  const gx =
+    (at(Math.min(terrain.width - 1, x + 1), y) - at(Math.max(0, x - 1), y)) /
+    ((x === 0 || x === terrain.width - 1 ? 1 : 2) * terrain.metersPerCell);
+  const gy =
+    (at(x, Math.min(terrain.height - 1, y + 1)) - at(x, Math.max(0, y - 1))) /
+    ((y === 0 || y === terrain.height - 1 ? 1 : 2) * terrain.metersPerCell);
+  return [Math.hypot(gx, gy), Math.atan2(gy, gx)];
+}
 
 const CLIMATE_SEASONS: readonly ClimateSeason[] = [
   "winter",
@@ -239,8 +281,297 @@ export class WorldFoundation {
   readonly hydrology: HydrologyModel;
   readonly geography: GeographyHierarchy;
   readonly spatialIndex: GeometryIndex;
-  private readonly legacyCompatibility: LegacyTerrainSnapshot | null;
+  private legacyCompatibility: LegacyTerrainSnapshot | null;
   private lastFloodResult: FloodResult | null;
+  private terrainRevisionValue = 0;
+
+  get terrainEditRevision(): number {
+    return this.terrainRevisionValue;
+  }
+  terrainSculptingSnapshot(): Readonly<{
+    revision: number;
+    buildablePermissions: readonly boolean[];
+  }> {
+    return Object.freeze({
+      revision: this.terrainRevisionValue,
+      buildablePermissions: this.terrain.buildabilityPermissionsSnapshot(),
+    });
+  }
+  restoreTerrainSculpting(input: unknown): void {
+    if (typeof input !== "object" || input === null || Array.isArray(input))
+      throw new Error("terrainSculpting must be an object");
+    const state = input as Record<string, unknown>;
+    if (
+      typeof state.revision !== "number" ||
+      !Number.isSafeInteger(state.revision) ||
+      state.revision < 0
+    )
+      throw new Error("invalid terrain edit revision");
+    this.terrain.restoreBuildabilityPermissions(state.buildablePermissions);
+    this.terrainRevisionValue = state.revision;
+  }
+  captureTerrainCheckpoint() {
+    return Object.freeze({
+      terrain: this.terrain.captureCheckpoint(),
+      hydrology: this.hydrology.captureCheckpoint(),
+      compatibility: this.legacyCompatibility,
+      flood: this.lastFloodResult,
+      revision: this.terrainRevisionValue,
+    });
+  }
+  restoreTerrainCheckpoint(
+    checkpoint: ReturnType<WorldFoundation["captureTerrainCheckpoint"]>,
+  ): void {
+    const drainageChanged =
+      this.hydrology.stateIdentity !== checkpoint.hydrology.stateIdentity;
+    this.terrain.restoreCheckpoint(checkpoint.terrain);
+    this.hydrology.restoreCheckpoint(checkpoint.hydrology);
+    this.legacyCompatibility = checkpoint.compatibility;
+    this.lastFloodResult = checkpoint.flood;
+    this.terrainRevisionValue = checkpoint.revision;
+    if (drainageChanged)
+      this.spatialIndex.rebuild(
+        this.geography.list(),
+        this.hydrology.channels(),
+      );
+  }
+  quoteTerrainSculpt(request: TerrainSculptRequest): TerrainSculptQuote {
+    const base: TerrainSculptQuote = {
+      ok: false,
+      reason: "invalid earthworks request",
+      request,
+      revision: this.terrainRevisionValue,
+      cost: 0,
+      cutVolumeM3: 0,
+      fillVolumeM3: 0,
+      edits: [],
+      impacts: [],
+    };
+    const reject = (reason: string): TerrainSculptQuote =>
+      Object.freeze({ ...base, reason });
+    if (
+      !this.terrain.inBounds(request.x, request.y) ||
+      !Number.isInteger(request.radius) ||
+      request.radius < 0 ||
+      request.radius > 3 ||
+      !["raise", "lower", "level"].includes(request.operation)
+    )
+      return reject("invalid earthworks coordinates, brush or operation");
+    if (this.terrainRevisionValue >= Number.MAX_SAFE_INTEGER)
+      return reject("terrain edit revision exhausted");
+    if (
+      request.operation !== "level" &&
+      (!Number.isFinite(request.amountMeters) ||
+        request.amountMeters < 0.001 ||
+        request.amountMeters > 10 ||
+        Math.abs(
+          request.amountMeters * 1000 - Math.round(request.amountMeters * 1000),
+        ) > 1e-7)
+    )
+      return reject("step must be 0.001 to 10 meters in millimeters");
+    const edits: Array<SculptCell & Readonly<{ elevationMeters: number }>> = [];
+    const elevations = new Map<number, number>();
+    let cutLiters = 0,
+      fillLiters = 0,
+      costCents = 10_000;
+    const centerHeight = this.terrain.getPhysical(
+      request.x,
+      request.y,
+    ).elevationMeters;
+    for (
+      let y = Math.max(0, request.y - request.radius);
+      y <= Math.min(this.terrain.height - 1, request.y + request.radius);
+      y++
+    ) {
+      for (
+        let x = Math.max(0, request.x - request.radius);
+        x <= Math.min(this.terrain.width - 1, request.x + request.radius);
+        x++
+      ) {
+        const before = this.terrain.getPhysical(x, y);
+        let target =
+          request.operation === "level"
+            ? centerHeight
+            : Math.round(
+                (before.elevationMeters +
+                  (request.operation === "raise" ? 1 : -1) *
+                    request.amountMeters) *
+                  1000,
+              ) / 1000;
+        // Generated heights retain finer precision than the millimeter edit grid.
+        // Move one grid unit inward when rounding a maximum step exceeds its cap.
+        if (
+          request.operation !== "level" &&
+          Math.abs(target - before.elevationMeters) > 10 + 1e-9
+        ) {
+          target =
+            (Math.round(target * 1000) +
+              (request.operation === "raise" ? -1 : 1)) /
+            1000;
+        }
+        const delta = target - before.elevationMeters;
+        if (Math.abs(delta) < 1e-9) continue;
+        if (
+          !Number.isFinite(target) ||
+          target < -1000 ||
+          target > 8000 ||
+          Math.abs(delta) > 10 + 1e-9
+        )
+          return reject(
+            "earthworks are limited to 10 meters per cell and elevations -1000 to 8000 meters",
+          );
+        if (before.surfaceWater !== "none")
+          return reject("permanent water occupies the work area");
+        if (
+          Math.min(
+            before.soilDepthMeters + delta,
+            before.bedrockDepthMeters + delta,
+            before.groundwaterDepthMeters + delta,
+          ) < -1e-9
+        )
+          return reject(
+            "excavation would cross soil, bedrock or groundwater limits",
+          );
+        const liters = Math.round(
+          Math.abs(delta) * this.terrain.metersPerCell ** 2 * 1000,
+        );
+        if (!Number.isSafeInteger(liters))
+          return reject("earthwork volume exceeds safe bounds");
+        if (delta > 0) fillLiters += liters;
+        else cutLiters += liters;
+        costCents += Math.round(
+          (liters / 1000) *
+            (delta > 0 ? 400 : 200) *
+            this.preparationMultiplierAt(x, y),
+        );
+        if (![cutLiters, fillLiters, costCents].every(Number.isSafeInteger))
+          return reject("earthwork cost or volume exceeds safe bounds");
+        edits.push(Object.freeze({ x, y, elevationMeters: target }));
+        elevations.set(y * this.terrain.width + x, target);
+      }
+    }
+    if (edits.length === 0)
+      return reject("terrain is already at the requested elevation");
+    const indices = new Set<number>();
+    for (const { x, y } of edits)
+      for (const [dx, dy] of [
+        [0, 0],
+        [0, -1],
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+      ] as const)
+        if (this.terrain.inBounds(x + dx, y + dy))
+          indices.add((y + dy) * this.terrain.width + x + dx);
+    const impacts = [...indices]
+      .sort((a, b) => a - b)
+      .map((index) => {
+        const x = index % this.terrain.width,
+          y = Math.floor(index / this.terrain.width);
+        const [slope, aspectRadians] = terrainGradient(
+          this.terrain,
+          x,
+          y,
+          elevations,
+        );
+        return Object.freeze({ x, y, slope, aspectRadians });
+      });
+    return Object.freeze({
+      ...base,
+      ok: true,
+      reason: null,
+      cost: costCents / 100,
+      cutVolumeM3: cutLiters / 1000,
+      fillVolumeM3: fillLiters / 1000,
+      edits: Object.freeze(edits),
+      impacts: Object.freeze(impacts),
+    });
+  }
+  sculptTerrain(request: TerrainSculptRequest): TerrainSculptQuote {
+    const quote = this.quoteTerrainSculpt(request);
+    if (!quote.ok) return quote;
+    const snapshot = this.terrain.snapshotAuthoritative();
+    const samples: TerrainPhysicalSample[] = [...snapshot.samples];
+    for (const edit of quote.edits) {
+      const index = edit.y * this.terrain.width + edit.x;
+      const before = this.terrain.getPhysical(edit.x, edit.y),
+        delta = edit.elevationMeters - before.elevationMeters;
+      samples[index] = {
+        ...before,
+        elevationMeters: edit.elevationMeters,
+        soilDepthMeters: Math.max(0, before.soilDepthMeters + delta),
+        bedrockDepthMeters: Math.max(0, before.bedrockDepthMeters + delta),
+        groundwaterDepthMeters: Math.max(
+          0,
+          before.groundwaterDepthMeters + delta,
+        ),
+      };
+    }
+    for (const impact of quote.impacts) {
+      const index = impact.y * this.terrain.width + impact.x,
+        before = samples[index];
+      if (!before) throw new Error("terrain sculpt candidate missing cell");
+      samples[index] = {
+        ...before,
+        slope: impact.slope,
+        aspectRadians: impact.aspectRadians,
+        landPreparationMultiplier: calculateLandPreparationMultiplier({
+          ...before,
+          slope: impact.slope,
+          floodSusceptibility: 0,
+        }),
+      };
+    }
+    const terrain = TerrainField.fromSamples(
+      this.terrain.width,
+      this.terrain.height,
+      this.terrain.metersPerCell,
+      samples,
+      this.terrain.buildabilityPermissionsSnapshot(),
+    );
+    const hydrology = hydrologyForLegacy(terrain);
+    const compatibility =
+      this.legacyCompatibility === null
+        ? null
+        : Object.freeze({
+            ...this.legacyCompatibility,
+            cells: Object.freeze(
+              this.legacyCompatibility.cells.map((cell, index) => {
+                const before = this.terrain.getPhysical(
+                  index % this.terrain.width,
+                  Math.floor(index / this.terrain.width),
+                );
+                const after = terrain.getPhysical(
+                  index % terrain.width,
+                  Math.floor(index / terrain.width),
+                );
+                return Object.freeze({
+                  ...cell,
+                  elevation:
+                    before.elevationMeters === after.elevationMeters
+                      ? cell.elevation
+                      : after.elevationMeters / 100,
+                  buildable: after.buildable,
+                });
+              }),
+            ),
+          });
+    const checkpoint = this.captureTerrainCheckpoint();
+    try {
+      this.terrain.replaceStateFrom(terrain);
+      this.hydrology.replaceStateFrom(hydrology);
+      this.legacyCompatibility = compatibility;
+      this.terrainRevisionValue += 1;
+      this.spatialIndex.rebuild(
+        this.geography.list(),
+        this.hydrology.channels(),
+      );
+    } catch (error) {
+      this.restoreTerrainCheckpoint(checkpoint);
+      throw error;
+    }
+    return quote;
+  }
   private constructor(input: {
     mode: WorldFoundationMode;
     seed: number;

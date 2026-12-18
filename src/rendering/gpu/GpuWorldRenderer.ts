@@ -716,6 +716,7 @@ export class GpuWorldRenderer {
   private previousCore: SimulationCore | null = null;
   private terrainKey: Readonly<{
     terrain: TerrainGrid;
+    terrainRevision: number;
     turn: number;
     generation: number;
   }> | null = null;
@@ -1158,15 +1159,22 @@ export class GpuWorldRenderer {
   private syncTerrain(core: SimulationCore, size: RendererWorldSize): boolean {
     const turn = this.camera.quarterTurns;
     const generation = this.atlases.generation;
+    const terrainRevision = core.world.terrainEditRevision;
     const key = this.terrainKey;
     if (
       key &&
       key.terrain === core.terrain &&
+      key.terrainRevision === terrainRevision &&
       key.turn === turn &&
       key.generation === generation
     )
       return false;
-    this.terrainKey = { terrain: core.terrain, turn, generation };
+    this.terrainKey = {
+      terrain: core.terrain,
+      terrainRevision,
+      turn,
+      generation,
+    };
     this.terrainRebuilds++;
     this.terrainTileCount = 0;
     this.terrainChunks.clear();

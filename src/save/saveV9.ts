@@ -2618,3 +2618,50 @@ export function hydrateCoreV30(input: unknown): SimulationCore {
   );
   return core;
 }
+
+// ---- Save V31: terrain-edit revision and original construction permissions.
+export type SaveV31 = Omit<SaveV30, "saveVersion" | "gameVersion"> &
+  Readonly<{
+    saveVersion: 31;
+    gameVersion: "0.31.0-terrain-sculpting";
+    terrainSculpting: ReturnType<
+      SimulationCore["world"]["terrainSculptingSnapshot"]
+    >;
+  }>;
+
+export function serializeCoreV31(
+  core: SimulationCore,
+  base: SaveV30 = serializeCoreV30(core),
+): SaveV31 {
+  return Object.freeze({
+    ...base,
+    saveVersion: 31,
+    gameVersion: "0.31.0-terrain-sculpting",
+    terrainSculpting: core.world.terrainSculptingSnapshot(),
+  });
+}
+
+export function hydrateCoreV31(input: unknown): SimulationCore {
+  if (!isRecord(input)) return hydrateCoreV30(input);
+  const { terrainSculpting, ...base } = input;
+  if (input.saveVersion !== 31) return hydrateCoreV30(base);
+  if (input.gameVersion !== "0.31.0-terrain-sculpting")
+    throw new Error("invalid V31 game version");
+  if (
+    !isRecord(terrainSculpting) ||
+    !Number.isSafeInteger(terrainSculpting.revision) ||
+    Number(terrainSculpting.revision) < 0 ||
+    !Array.isArray(terrainSculpting.buildablePermissions) ||
+    Array.from(terrainSculpting.buildablePermissions).some(
+      (value) => typeof value !== "boolean",
+    )
+  )
+    throw new Error("invalid terrainSculpting state");
+  const core = hydrateCoreV30({
+    ...base,
+    saveVersion: 30,
+    gameVersion: "0.30.0-crossing-priority",
+  });
+  core.world.restoreTerrainSculpting(terrainSculpting);
+  return core;
+}

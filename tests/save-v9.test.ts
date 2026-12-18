@@ -13,6 +13,7 @@ import {
   serializeCoreV10,
   serializeCoreV9,
   serializeCoreV28,
+  serializeCoreV30,
 } from "../src/save/saveV9.ts";
 import {
   deriveParkingFacilities,
@@ -31,6 +32,82 @@ function flatTerrain(width = 8, height = 6): TerrainGrid {
   }));
   return new TerrainGrid(width, height, cells);
 }
+
+test("WLD-01 V31 preserves edited terrain, permissions, revision and continuation", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    seed: 71,
+    startingFunds: 100_000,
+  });
+  const request = {
+    x: 3,
+    y: 3,
+    radius: 0,
+    operation: "raise",
+    amountMeters: 1,
+  } as const;
+  const quote = core.quoteTerrainSculpt(request);
+  assert.equal(core.sculptTerrain(request, quote).ok, true);
+  const save = serializeCore(core);
+  assert.equal(save.saveVersion, 31);
+  assert.equal(save.gameVersion, "0.31.0-terrain-sculpting");
+  assert.equal(save.terrainSculpting.revision, 1);
+  assert.deepEqual(
+    save.terrainSculpting.buildablePermissions,
+    Array(48).fill(true),
+  );
+  const loaded = hydrateCore(structuredClone(save));
+  assert.deepEqual(serializeCore(loaded), save);
+  assert.equal(loaded.world.terrainEditRevision, 1);
+  assert.equal(loaded.world.terrainSampleAt(3, 3).elevationMeters, 51);
+  assert.equal(loaded.terrain.get(3, 3).elevation, 0.51);
+  core.step(101);
+  loaded.step(101);
+  assert.deepEqual(serializeCore(loaded), serializeCore(core));
+});
+
+test("WLD-01 V31 migration ignores injected new metadata in V30 and preserves its schema", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 72 });
+  const old = serializeCoreV30(core);
+  assert.equal(old.saveVersion, 30);
+  assert.equal("terrainSculpting" in old, false);
+  const loaded = hydrateCore({
+    ...structuredClone(old),
+    terrainSculpting: { revision: -1, buildablePermissions: null },
+  });
+  const save = serializeCore(loaded);
+  assert.equal(save.saveVersion, 31);
+  assert.equal(save.terrainSculpting.revision, 0);
+  assert.deepEqual(
+    loaded.world.snapshotAuthoritative(),
+    core.world.snapshotAuthoritative(),
+  );
+});
+
+test("WLD-01 V31 rejects corrupt metadata without changing a live city's future", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 73 });
+  const save = serializeCore(core);
+  const badPermissions = Array(48).fill(true);
+  badPermissions[0] = false;
+  for (const metadata of [
+    null,
+    {},
+    { revision: -1, buildablePermissions: Array(48).fill(true) },
+    { revision: 0.5, buildablePermissions: Array(48).fill(true) },
+    { revision: 0, buildablePermissions: [] },
+    { revision: 0, buildablePermissions: Array(48) },
+    { revision: 0, buildablePermissions: badPermissions },
+  ]) {
+    assert.throws(() =>
+      hydrateCore({ ...structuredClone(save), terrainSculpting: metadata }),
+    );
+    assert.deepEqual(serializeCore(core), save);
+  }
+  const control = hydrateCore(structuredClone(save));
+  core.step(101);
+  control.step(101);
+  assert.deepEqual(serializeCore(core), serializeCore(control));
+});
 
 function urbanFabricCore(): SimulationCore {
   const core = new SimulationCore({
@@ -353,8 +430,8 @@ test("Save V8 migrates deterministically into Save V9 Urban Fabric state", () =>
 test("default save API advances to V13 while explicit V8 remains available", () => {
   const core = urbanFabricCore();
   const current = serializeCore(core);
-  assert.equal(current.saveVersion, 30);
-  assert.equal(current.gameVersion, "0.30.0-crossing-priority");
+  assert.equal(current.saveVersion, 31);
+  assert.equal(current.gameVersion, "0.31.0-terrain-sculpting");
   const restored = hydrateCore(structuredClone(current));
   assert.deepEqual(restored.cadastre.snapshot(), core.cadastre.snapshot());
   assert.deepEqual(
@@ -366,7 +443,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
   const packageJson = JSON.parse(
     readFileSync(new URL("../package.json", import.meta.url), "utf8"),
   ) as { version?: unknown };
-  assert.equal(packageJson.version, "0.30.0-crossing-priority");
+  assert.equal(packageJson.version, "0.31.0-terrain-sculpting");
 });
 
 // Folded from save-v10-transportation.test.ts: block-scoped so its helpers stay local.
@@ -432,8 +509,8 @@ test("default save API advances to V13 while explicit V8 remains available", () 
   test("default save carries V10 Transportation 3R authority and round-trips it exactly", () => {
     const core = transportationCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 30);
-    assert.equal(save.gameVersion, "0.30.0-crossing-priority");
+    assert.equal(save.saveVersion, 31);
+    assert.equal(save.gameVersion, "0.31.0-terrain-sculpting");
     assert.equal(save.transportation3R.incidents.incidents.length, 1);
     assert.equal(save.transportation3R.parking.facilities.length, 1);
     assert.ok(save.transportation3R.dynamicRouting.costEpoch > 0);
@@ -468,7 +545,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
     assert.ok(
       restored.transportation3R.networkSnapshot().carriageways.length > 0,
     );
-    assert.equal(serializeCore(restored).saveVersion, 30);
+    assert.equal(serializeCore(restored).saveVersion, 31);
   });
   test("player street controls (signals, parking meter rate) persist through V10 and reprice parking", () => {
     const core = new SimulationCore({
@@ -575,8 +652,8 @@ test("default save API advances to V13 while explicit V8 remains available", () 
     assert.ok(junctionId);
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 30);
-    assert.equal(save.gameVersion, "0.30.0-crossing-priority");
+    assert.equal(save.saveVersion, 31);
+    assert.equal(save.gameVersion, "0.31.0-terrain-sculpting");
     assert.deepEqual(save.transportation3R.intersections.signalTimings, [
       { junctionId, timing: CUSTOM_TIMING },
     ]);
@@ -622,8 +699,8 @@ test("default save API advances to V13 while explicit V8 remains available", () 
     assert.deepEqual(core.setCurbRegulationAt(3, 6, "metered"), { ok: true });
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 30);
-    assert.equal(save.gameVersion, "0.30.0-crossing-priority");
+    assert.equal(save.saveVersion, 31);
+    assert.equal(save.gameVersion, "0.31.0-terrain-sculpting");
     assert.deepEqual(save.transportation3R.parking.curbRegulationOverrides, [
       { segmentId: "3,6", regulation: "metered" },
       { segmentId: "9,6", regulation: "no-parking" },
@@ -661,7 +738,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
       gameVersion: "0.24.0-signal-timing",
     };
     const migrated = hydrateCore(v24);
-    assert.equal(serializeCore(migrated).saveVersion, 30);
+    assert.equal(serializeCore(migrated).saveVersion, 31);
     assert.equal(migrated.curbRegulationOverrideAt(3, 6), null);
     assert.equal(
       serializeCore(migrated).transportation3R.parking.curbRegulationOverrides,
@@ -803,8 +880,8 @@ test("default save API advances to V13 while explicit V8 remains available", () 
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 30);
-    assert.equal(save.gameVersion, "0.30.0-crossing-priority");
+    assert.equal(save.saveVersion, 31);
+    assert.equal(save.gameVersion, "0.31.0-terrain-sculpting");
     assert.deepEqual(save.waterSupply.facilities, [
       { facilityId, storageUnits: drained },
     ]);
@@ -842,7 +919,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
     v25["saveVersion"] = 25;
     v25["gameVersion"] = "0.25.0-curb-regulation";
     const migrated = hydrateCore(v25);
-    assert.equal(serializeCore(migrated).saveVersion, 30);
+    assert.equal(serializeCore(migrated).saveVersion, 31);
     assert.equal(
       migrated.waterSupply.snapshot().facilities[0]!.storageUnits,
       150,
@@ -1004,8 +1081,8 @@ test("default save API advances to V13 while explicit V8 remains available", () 
     assert.ok(pending > 0, "pending wastewater queued before save");
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 30);
-    assert.equal(save.gameVersion, "0.30.0-crossing-priority");
+    assert.equal(save.saveVersion, 31);
+    assert.equal(save.gameVersion, "0.31.0-terrain-sculpting");
     assert.deepEqual(save.wastewater.facilities, [
       { facilityId, pendingUnits: pending },
     ]);
@@ -1101,7 +1178,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
     v26["saveVersion"] = 26;
     v26["gameVersion"] = "0.26.0-water-supply";
     const migrated = hydrateCore(v26);
-    assert.equal(serializeCore(migrated).saveVersion, 30);
+    assert.equal(serializeCore(migrated).saveVersion, 31);
     assert.equal(migrated.wastewater.snapshot().facilities[0]!.pendingUnits, 0);
 
     core.step(400);
@@ -1150,7 +1227,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
       gameVersion: "0.23.0-crash-responders",
     };
     const migrated = hydrateCore(v23);
-    assert.equal(serializeCore(migrated).saveVersion, 30);
+    assert.equal(serializeCore(migrated).saveVersion, 31);
     assert.deepEqual(migrated.signalTimingAt(7, 6), {
       cycleTicks: 80,
       horizontalThroughTicks: 30,
@@ -1472,7 +1549,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
       ],
       [
         "wrong current game version",
-        /invalid V30 game version/,
+        /invalid V31 game version/,
         (payload) => {
           (payload as unknown as Record<string, unknown>)["gameVersion"] =
             "0.28.0-bogus";
@@ -1615,7 +1692,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
       ],
       [
         "wrong current game version",
-        /invalid V30 game version/,
+        /invalid V31 game version/,
         (payload) => {
           (payload as unknown as Record<string, unknown>)["gameVersion"] =
             "0.28.0-bogus";
@@ -1771,7 +1848,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
       ],
       [
         "wrong current game version",
-        /invalid V30 game version/,
+        /invalid V31 game version/,
         (payload) => {
           (payload as unknown as Record<string, unknown>)["gameVersion"] =
             "0.28.0-bogus";
@@ -1896,7 +1973,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
       ],
       [
         "wrong current game version",
-        /invalid V30 game version/,
+        /invalid V31 game version/,
         (payload) => {
           (payload as unknown as Record<string, unknown>)["gameVersion"] =
             "0.28.0-bogus";
@@ -2523,7 +2600,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
     const expected = core.civicInstitutions.residentStaffSnapshot();
     assert.ok(expected.some((row) => row.residents > 0));
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 30);
+    assert.equal(save.saveVersion, 31);
     assert.deepEqual(save.civicResidentStaff, expected);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(
@@ -2556,7 +2633,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
         .residentStaffSnapshot()
         .every((row) => row.residents === 0),
     );
-    assert.equal(serializeCore(migrated).saveVersion, 30);
+    assert.equal(serializeCore(migrated).saveVersion, 31);
   });
 
   test("Save V29 rejects duplicate, missing, unknown and overstaffed resident references", () => {
@@ -2591,7 +2668,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
   test("Save V11 round-trips civic institution staffing and condition exactly", () => {
     const core = civicCore();
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 30);
+    assert.equal(save.saveVersion, 31);
     assert.equal(save.civicInstitutions.facilities.length, 2);
     const hospital = save.civicInstitutions.facilities.find(
       (record) =>
@@ -2632,7 +2709,7 @@ test("default save API advances to V13 while explicit V8 remains available", () 
       assert.equal(view.condition, 100);
       assert.equal(view.vehiclesInService, view.fleetSize);
     }
-    assert.equal(serializeCore(restored).saveVersion, 30);
+    assert.equal(serializeCore(restored).saveVersion, 31);
   });
 }
 
@@ -3182,7 +3259,7 @@ test("V30 crossing priority holds private cars, survives reload and clears on re
     ],
   });
   const save = serializeCore(core);
-  assert.equal(save.saveVersion, 30);
+  assert.equal(save.saveVersion, 31);
   const window = { node: "n:2,2", start: 12, end: 30 };
   assert.deepEqual(save.crossings, [window]);
   for (const crossings of [

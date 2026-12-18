@@ -12,6 +12,7 @@ import {
   SOIL_PROPERTIES,
 } from "../src/world/terrain/SoilModel.ts";
 import { TerrainField } from "../src/world/terrain/TerrainField.ts";
+import { TerrainGrid } from "../src/world/terrain/TerrainGrid.ts";
 import type { TerrainPhysicalSample } from "../src/world/terrain/TerrainTypes.ts";
 
 function sample(
@@ -34,6 +35,73 @@ function sample(
     ...patch,
   };
 }
+
+test("WLD-01 terrain permissions survive derived slope exclusion and validate before restore", () => {
+  const field = TerrainField.fromSamples(1, 1, 30, [sample({ slope: 0.9 })]);
+  assert.equal(field.isBuildable(0, 0), false);
+  assert.deepEqual(field.buildabilityPermissionsSnapshot(), [true]);
+  const legacy = TerrainField.restore(field.snapshotAuthoritative());
+  assert.deepEqual(legacy.buildabilityPermissionsSnapshot(), [false]);
+  legacy.restoreBuildabilityPermissions([true]);
+  assert.deepEqual(legacy.buildabilityPermissionsSnapshot(), [true]);
+  const before = legacy.snapshotAuthoritative();
+  for (const bad of [null, [], [1], [true, false], new Array(1)]) {
+    assert.throws(() => legacy.restoreBuildabilityPermissions(bad));
+    assert.deepEqual(legacy.snapshotAuthoritative(), before);
+  }
+  const ordinary = TerrainField.fromSamples(1, 1, 30, [sample()]);
+  assert.throws(() => ordinary.restoreBuildabilityPermissions([false]));
+  assert.deepEqual(ordinary.buildabilityPermissionsSnapshot(), [true]);
+});
+
+test("WLD-01 physical and hydrological facades restore immutable backing checkpoints", () => {
+  const field = TerrainField.fromSamples(2, 1, 30, [
+    sample(),
+    sample({ elevationMeters: 119 }),
+  ]);
+  const hydro = HydrologyModel.build(field, new Float64Array([120, 119]));
+  const terrainToken = field.captureCheckpoint();
+  const hydroToken = hydro.captureCheckpoint();
+  const identity = hydro.stateIdentity;
+  const changed = TerrainField.fromSamples(2, 1, 30, [
+    sample({ elevationMeters: 118 }),
+    sample({ elevationMeters: 119 }),
+  ]);
+  const changedHydro = HydrologyModel.build(
+    changed,
+    new Float64Array([118, 119]),
+  );
+  field.replaceStateFrom(changed);
+  hydro.replaceStateFrom(changedHydro);
+  assert.equal(field.getPhysical(0, 0).elevationMeters, 118);
+  assert.notEqual(hydro.stateIdentity, identity);
+  field.restoreCheckpoint(terrainToken);
+  hydro.restoreCheckpoint(hydroToken);
+  assert.equal(field.getPhysical(0, 0).elevationMeters, 120);
+  assert.equal(hydro.stateIdentity, identity);
+  // Both cells are boundary outlets, regardless of their relative heights.
+  assert.deepEqual(hydro.snapshotAuthoritative().receiver, [null, null]);
+});
+
+test("WLD-01 compatibility facade adopts and restores cells without replacing its identity", () => {
+  const grid = new TerrainGrid(1, 1, [
+    { elevation: 0.5, water: false, buildable: true, biome: "grass" },
+  ]);
+  const checkpoint = grid.captureCheckpoint();
+  const changed = new TerrainGrid(1, 1, [
+    { elevation: 0.6, water: false, buildable: true, biome: "grass" },
+  ]);
+  grid.replaceStateFrom(changed);
+  assert.equal(grid.get(0, 0).elevation, 0.6);
+  grid.restoreCheckpoint(checkpoint);
+  assert.equal(grid.get(0, 0).elevation, 0.5);
+  assert.throws(() =>
+    grid.replaceStateFrom(
+      new TerrainGrid(2, 1, [grid.get(0, 0), grid.get(0, 0)]),
+    ),
+  );
+  assert.equal(grid.get(0, 0).elevation, 0.5);
+});
 
 test("terrain generation handles fields larger than the argument limit", () => {
   const registry = new RandomStreamRegistry(42);

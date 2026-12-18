@@ -19,11 +19,15 @@ import {
   inspectTransitLine,
   inspectTransitVehicle,
   renderCurbRegulationEditor,
+  renderTerrainSculptEditor,
+  parseTerrainSculptRequest,
+  terrainSculptQuoteText,
   renderSignalTimingEditor,
   resetCurbRegulationDraft,
   resetSignalTimingDraft,
   type Inspection,
   type SignalTimingField,
+  type TerrainSculptDraft,
 } from '../ui/Inspector.ts';
 import { ToolController, type ToolId } from '../ui/ToolController.ts';
 import { collectTransitOperations, collectTransitPanelState, MAX_TRANSIT_FORM_FLEET, TransitOperationsPanel, TransitPanelController } from '../ui/TransitPanel.ts';
@@ -156,6 +160,7 @@ export class GameApp {
   private economyOverlayMode: EconomyOverlayMode = 'none';
   private readonly activeAlertKeys = new Set<string>();
   private selected: CellSelection = null;
+  private terrainSculptDraft: Readonly<{ core: SimulationCore; x: number; y: number; draft: TerrainSculptDraft }> | null = null;
   private zoneDrag: { start: CellCoord; end: CellCoord; pointer: number | null } | null = null;
   private roadDrag: { start: CellCoord; pointer: number } | null = null;
   private zoneToolInvoker: HTMLButtonElement | null = null;
@@ -925,6 +930,60 @@ export class GameApp {
     this.bindRoadMaintenance();
     this.bindSignalTimingEditor();
     this.bindCurbRegulationEditor();
+    if (inspection.kind === 'terrain') this.bindTerrainSculptEditor();
+  }
+
+  private bindTerrainSculptEditor(): void {
+    if (!this.selected) return;
+    const core = this.core;
+    const { x, y } = this.selected;
+    const previous = this.terrainSculptDraft;
+    let draft: TerrainSculptDraft = previous?.core === core && previous.x === x && previous.y === y
+      ? previous.draft : { operation: 'raise', amountMeters: '1', radius: '0' };
+    this.inspector.insertAdjacentHTML('beforeend', renderTerrainSculptEditor(core, x, y, draft));
+    const form = this.inspector.querySelector<HTMLFormElement>('[data-terrain-sculpt-form]');
+    const operation = form?.querySelector<HTMLSelectElement>('[data-terrain-field="operation"]');
+    const amount = form?.querySelector<HTMLInputElement>('[data-terrain-field="amountMeters"]');
+    const radius = form?.querySelector<HTMLInputElement>('[data-terrain-field="radius"]');
+    const output = form?.querySelector<HTMLElement>('[data-terrain-quote]');
+    const button = form?.querySelector<HTMLButtonElement>('[data-action="apply-terrain-sculpt"]');
+    if (!form || !operation || !amount || !radius || !output || !button) return;
+    let request = parseTerrainSculptRequest(x, y, draft);
+    let quote = request ? core.quoteTerrainSculpt(request) : null;
+    const readDraft = (): TerrainSculptDraft => ({ operation: operation.value, amountMeters: amount.value, radius: radius.value });
+    const update = () => {
+      draft = readDraft();
+      this.terrainSculptDraft = { core, x, y, draft };
+      request = parseTerrainSculptRequest(x, y, draft);
+      quote = request ? core.quoteTerrainSculpt(request) : null;
+      output.textContent = terrainSculptQuoteText(quote);
+      button.disabled = !quote?.ok || !quote.affordable;
+      amount.disabled = draft.operation === 'level';
+      amount.required = !amount.disabled;
+    };
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (this.core !== core || this.selected?.x !== x || this.selected.y !== y) return;
+      const current = readDraft();
+      if (current.operation !== draft.operation || current.amountMeters !== draft.amountMeters || current.radius !== draft.radius) {
+        update();
+        this.flash('Review the updated earthworks quote.', 'error');
+        return;
+      }
+      if (!request || !quote?.ok || !quote.affordable) return;
+      try {
+        const result = core.sculptTerrain(request, { revision: quote.revision, cost: quote.cost });
+        this.flash(result.ok ? `Earthworks applied for $${result.cost.toFixed(2)}.` : result.reason ?? 'Earthworks rejected.', result.ok ? 'ok' : 'error');
+      } catch {
+        this.flash('Earthworks failed; terrain and funds were restored.', 'error');
+      }
+      this.renderInspector();
+      const next = this.inspector.querySelector<HTMLButtonElement>('[data-action="apply-terrain-sculpt"]');
+      if (next && !next.disabled) next.focus();
+      else this.inspector.querySelector<HTMLElement>('#terrain-sculpt-heading')?.focus();
+    });
   }
 
   private bindParcelJourney(originId: string): void {

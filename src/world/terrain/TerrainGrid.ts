@@ -14,13 +14,13 @@ function validDimension(value: number): boolean {
 export class TerrainGrid {
   readonly width: number;
   readonly height: number;
-  private readonly cells: TerrainCell[];
+  private cells: readonly TerrainCell[];
 
   constructor(width: number, height: number, cells: TerrainCell[]) {
     if (!validDimension(width) || !validDimension(height) || cells.length !== width * height) throw new Error('invalid terrain dimensions');
     this.width = width;
     this.height = height;
-    this.cells = cells.map((cell) => Object.freeze({ ...cell }));
+    this.cells = Object.freeze(cells.map((cell) => Object.freeze({ ...cell })));
   }
 
   static fromCells(width: number, height: number, cells: readonly TerrainCell[]): TerrainGrid {
@@ -67,4 +67,13 @@ export class TerrainGrid {
   snapshot(): TerrainCell[] {
     return this.cells.map((cell) => ({ ...cell }));
   }
+  /** Internal transaction token; no cell copying on ordinary ticks. */
+  captureCheckpoint(): Readonly<{ width: number; height: number; cells: readonly TerrainCell[] }> {
+    return Object.freeze({ width: this.width, height: this.height, cells: this.cells });
+  }
+  restoreCheckpoint(checkpoint: ReturnType<TerrainGrid['captureCheckpoint']>): void {
+    if (checkpoint.width !== this.width || checkpoint.height !== this.height || checkpoint.cells.length !== this.width * this.height || !Object.isFrozen(checkpoint.cells)) throw new Error('invalid terrain grid checkpoint');
+    this.cells = checkpoint.cells;
+  }
+  replaceStateFrom(candidate: TerrainGrid): void { this.restoreCheckpoint(candidate.captureCheckpoint()); }
 }

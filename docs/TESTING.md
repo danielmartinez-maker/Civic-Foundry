@@ -2,6 +2,10 @@
 
 The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This document explains the testing architecture and the domain contracts those commands prove.
 
+## WLD-01 terrain sculpting
+
+Existing world terrain/foundation, presentation and save tests cover paid quotes, clipped brushes, grade/depth bounds, authored permissions, protected infrastructure/legal land, shared-owner identity, command/tick rollback, deterministic drainage, storm conservation and V31 migration/corruption/continuation. `tests/smoke/wld01_terrain_smoke.py` exercises real inspector input, blank rejection, keyboard submit and focus, paused terrain cache invalidation and save/load at two viewport sizes. Run after the production build with the existing browser prerequisites.
+
 ## BUG-07 audit regressions
 
 `tests/audit-hardening.test.ts` verifies facility and zone exclusivity, service/stop placement in both orders, unchanged city state and funds after rejected placement, and deterministic V30 save continuation. A historical zone beneath an existing facility stays readable but cannot win a development auction. Facilities reserve their sites through the existing owners and placement APIs. No persisted fields or save versions change.

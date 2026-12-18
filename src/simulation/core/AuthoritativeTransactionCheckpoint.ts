@@ -16,6 +16,8 @@ export function captureAuthoritativeTransactionCheckpoint(
 ) {
   const waste = core.wasteCollection.snapshot();
   return Object.freeze({
+    worldTerrain: core.world.captureTerrainCheckpoint(),
+    terrainProjection: core.terrain.captureCheckpoint(),
     randomState: core.random.getState(),
     treasury: Object.freeze({
       balance: core.treasury.balance,
@@ -120,6 +122,8 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core: SimulationCoreBase,
   checkpoint: AuthoritativeTransactionCheckpoint,
 ): void {
+  core.world.restoreTerrainCheckpoint(checkpoint.worldTerrain);
+  core.terrain.restoreCheckpoint(checkpoint.terrainProjection);
   core.random.setState(checkpoint.randomState);
   core.treasury.restore(
     checkpoint.treasury.balance,
