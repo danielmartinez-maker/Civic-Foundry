@@ -47,3 +47,38 @@ test('cancelled local cargo returns to source exactly once', () => {
   assert.equal(inventories.get('firm:s', 'manufactured_goods').onHand, 10);
   assert.throws(() => inventories.cancelCargo(token));
 });
+
+test("ECO-02 installed capacity scales physical output and conserves stock", () => {
+  const inventories = new InventorySystem();
+  const grown = { ...base, jobCapacity: 21, filledJobs: 21 };
+  inventories.seed(grown.id, "industrial_inputs", 4);
+  const result = new ProductionSystem().runFirmCycle(grown, inventories, {
+    utilityRatio: 1, serviceRatio: 1, localDemand: 1, installedCapacity: true,
+  });
+  assert.equal(result.throughput, 3);
+  assert.equal(inventories.get(grown.id, "industrial_inputs").onHand, 1);
+  assert.equal(inventories.get(grown.id, "manufactured_goods").onHand, 3);
+});
+
+test("ECO-02 capacity does not bypass utilities, storage, demand or the legacy path", () => {
+  const grown = { ...wholesaler, jobCapacity: 12, filledJobs: 12 };
+  const run = (installedCapacity: boolean, utilityRatio: number, existing = 0) => {
+    const stock = new InventorySystem();
+    stock.syncFirm(grown);
+    stock.seed(grown.id, "manufactured_goods", 8);
+    stock.seed(grown.id, "consumer_goods", existing);
+    return new ProductionSystem().runFirmCycle(grown, stock, {
+      installedCapacity, utilityRatio, serviceRatio: 1, localDemand: 1,
+    }).throughput;
+  };
+  assert.equal(run(false, 1), 2);
+  assert.equal(run(true, 0.5), 1.5);
+  assert.equal(run(true, 1, 79), 1);
+  const stock = new InventorySystem();
+  const shop = { ...retailer, jobCapacity: 4, filledJobs: 4 };
+  stock.seed(shop.id, "consumer_goods", 10);
+  const result = new ProductionSystem().runFirmCycle(shop, stock, {
+    installedCapacity: true, utilityRatio: 1, serviceRatio: 1, localDemand: 0.5,
+  });
+  assert.equal(result.soldConsumerGoods, 0.5);
+});

@@ -687,6 +687,7 @@ export class EconomyScheduler {
         utilityRatio: input.utilityRatio,
         serviceRatio: input.serviceRatio,
         localDemand: input.localDemand,
+        installedCapacity: this.accountsPolicy !== null,
       });
       const acc = this.accrual(firm.id);
       acc.wageCost += firm.filledJobs * ECONOMY_PRICES.wagePerJob;
