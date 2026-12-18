@@ -1,5 +1,6 @@
 import {
   ACTIVE_MODE_RULES,
+  curbWait,
   type StreetJourney,
 } from "../../simulation/mobility/MobilityScheduler.ts";
 import type { SignalTiming } from "../../simulation/traffic/IntersectionSystem.ts";
@@ -252,28 +253,6 @@ export function streetPose(
   };
 }
 
-// A crossing starts on the corresponding through phase. Once in the road,
-// finish crossing even if the signal changes. Stops get a short visual pause.
-function curbWait(
-  control: SignalTiming | "stop" | null,
-  horizontal: boolean,
-  at: number,
-) {
-  if (!control) return 0;
-  if (control === "stop") return 3;
-  const start = horizontal
-    ? 0
-    : control.horizontalThroughTicks + control.horizontalLeftTicks;
-  const length = horizontal
-    ? control.horizontalThroughTicks
-    : control.verticalThroughTicks;
-  const cycle = control.cycleTicks;
-  const phase =
-    (((Math.floor(at) - control.phaseOffsetTicks - start) % cycle) + cycle) %
-    cycle;
-  return phase < length ? 0 : cycle - phase - (at - Math.floor(at));
-}
-
 // The atlas has through lamps only. Both stay red during protected turns.
 export function signalLights(
   timing: SignalTiming,
@@ -292,12 +271,16 @@ export function crossingTraffic(
   vehicles: readonly {
     x: number;
     y: number;
+    key?: string;
     approach?: Readonly<{ node: string; ticks: number }>;
   }[],
+  priority?: ReadonlySet<string>,
 ) {
   const arrivals = new Map<string, number>();
-  for (const { x, y, approach } of vehicles) {
+  for (const { x, y, approach, key } of vehicles) {
     arrivals.set(`n:${Math.round(x)},${Math.round(y)}`, 0);
+    if (approach && key?.startsWith("traffic:") && priority?.has(approach.node))
+      continue;
     if (approach && approach.ticks < (arrivals.get(approach.node) ?? Infinity))
       arrivals.set(approach.node, approach.ticks);
   }

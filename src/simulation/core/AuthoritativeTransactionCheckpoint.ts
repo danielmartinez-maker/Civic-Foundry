@@ -79,6 +79,7 @@ export function captureAuthoritativeTransactionCheckpoint(
     serviceAccessByBuilding: structuredClone(core.serviceAccessByBuilding),
     lastServiceGeneratedWaste: core.lastServiceGeneratedWaste,
     transit: core.transit.snapshot(),
+    crossings: core.mobility.crossingWindows(),
     mobility: core.mobility.snapshotState(),
     mobilitySnapshot: structuredClone(core.mobilitySnapshot),
     economyDomain: core.economyDomain.snapshotState(),
@@ -215,6 +216,11 @@ export function restoreAuthoritativeTransactionCheckpoint(
   core.lastServiceGeneratedWaste = checkpoint.lastServiceGeneratedWaste;
   core.transit.restore(checkpoint.transit);
   core.mobility.restoreState(checkpoint.mobility);
+  core.mobility.restoreCrossings(
+    checkpoint.crossings,
+    core.transportationGraph,
+    0,
+  );
   core.transitFleet.restore(checkpoint.transitFleet);
   core.mobilitySnapshot = structuredClone(checkpoint.mobilitySnapshot);
   core.economyDomain.restoreState(checkpoint.economyDomain);

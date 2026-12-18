@@ -857,6 +857,18 @@ export class SimulationCore extends LegacySimulationCore {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
   }
 
+  protected override crossingControl() {
+    let controls: Map<string, SignalTiming | "stop"> | undefined;
+    return (node: string) => {
+      if (!controls) {
+        controls = new Map();
+        for (const marker of this.transportation3R.transportMarkers().junctions)
+          controls.set(`n:${marker.x},${marker.y}`, marker.timing ?? "stop");
+      }
+      return controls.get(node) ?? null;
+    };
+  }
+
   protected override prepareTransportationRouting(): void {
     // Edge metrics cached by the previous traffic step are mid-tick values that saves do
     // not persist. Recompute them from the current (persisted) vehicle state exactly as
@@ -1215,6 +1227,7 @@ export class SimulationCore extends LegacySimulationCore {
     settleDynamicRouting = false,
   ): void {
     this.transportation3R.refreshNetwork(this.roads, this.transportationGraph);
+    this.mobility.pruneCrossings(this.transportationGraph);
     const cancelledJobIds = this.reconcileCrashResponses();
     for (const jobId of [...cancelledJobIds].sort((a, b) => a.localeCompare(b)))
       this.incidents.resolveFailedJobIncident(jobId, this.clock.tick);
