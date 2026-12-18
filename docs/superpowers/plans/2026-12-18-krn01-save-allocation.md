@@ -23,9 +23,9 @@ Preserve all existing save meanings, owner-local counters and other claims. Cove
 
 - [x] Document canonical versus compatibility IDs, owner APIs, reference validation, reservation lifecycle and integration procedure in the existing KRN-01, architecture and save docs. Add testing evidence to `docs/TESTING.md` without editing BUG-07 sections.
 - [x] Run existing counter regression tests, format changed files and run `npm run verify:fast`.
-- [ ] Review the complete diff, record KRN-01 / PIN 71746 as REVIEW, and open an implementation PR with real evidence.
+- [x] Review the complete diff, record KRN-01 / PIN 71746 as REVIEW, and open an implementation PR with real evidence.
 - [ ] After CI and review gates pass, merge, verify main, and publish a completion-record PR before moving to KRN-04.
 
 ## Review evidence
 
-Both independent review findings were reproduced and fixed: explicit TypeScript stripping for the live serializer process, and canonical-section/fence-aware claim parsing. Focused 43 passed, 0 failed. verify:fast 1,470 passed, 0 failed, 5 configured skips on 2026-12-18. No deferred review findings.
+Both independent review findings were reproduced and fixed: explicit TypeScript stripping for the live serializer process, and canonical-section/fence-aware claim parsing. Focused 43 passed, 0 failed. verify:fast 1,487 passed, 0 failed, 5 configured skips on 2026-12-18. No deferred review findings.
