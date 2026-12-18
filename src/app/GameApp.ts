@@ -32,7 +32,7 @@ import {
   type TerrainSculptDraft,
 } from '../ui/Inspector.ts';
 import { ToolController, type ToolId } from '../ui/ToolController.ts';
-import { collectTransitOperations, collectTransitPanelState, MAX_TRANSIT_FORM_FLEET, TransitOperationsPanel, TransitPanelController } from '../ui/TransitPanel.ts';
+import { collectTransitOperations, collectTransitPanelState, MAX_TRANSIT_FORM_FLEET, TransitOperationsPanel, TransitPanelController, transitFareSettlementText } from '../ui/TransitPanel.ts';
 import { EconomyPanel } from '../ui/EconomyPanel.ts';
 import { escapeHtml } from '../ui/escapeHtml.ts';
 import { mapEconomyOverlay, type EconomyOverlayMode } from '../rendering/EconomyOverlayLayer.ts';
@@ -282,6 +282,9 @@ export class GameApp {
               <div class="transit-inspect-actions"><button class="action-btn ghost" data-action="inspect-transit-line" data-testid="inspect-transit-line">Inspect line</button><select data-transit-vehicle data-testid="transit-vehicle"></select><button class="action-btn ghost" data-action="inspect-transit-vehicle" data-testid="inspect-transit-vehicle">Inspect vehicle</button></div>
               <div class="transit-summary" data-transit-summary data-testid="transit-summary">No transit lines.</div>
               <h3>Operations</h3>
+              <h3>Fare settlement</h3>
+              <button class="action-btn" type="button" data-action="sample-transit-fare">Check fare settlement</button>
+              <p data-transit-fare-result data-testid="transit-fare-settlement" role="status">No snapshot sampled yet.</p>
               <div class="transit-operations" data-transit-operations data-testid="transit-operations-panel">No transit lines.</div>
             </div></section>
           <section class="dock-page" id="dock-economy" data-dock="economy" hidden><h2>Economy</h2><div data-economy-summary data-testid="economy-panel" class="economy-summary"></div></section>
@@ -541,6 +544,9 @@ export class GameApp {
   }
 
   private bindTransitControls(): void {
+    this.required<HTMLButtonElement>('[data-action="sample-transit-fare"]').addEventListener('click', () => {
+      this.required<HTMLElement>('[data-transit-fare-result]').textContent = transitFareSettlementText(this.core);
+    });
     this.root.querySelector('[data-action="create-transit-line"]')?.addEventListener('click', () => {
       const mode = this.required<HTMLSelectElement>('[data-transit-mode]').value as TransitMode;
       const name = this.required<HTMLInputElement>('[data-transit-name]').value;
@@ -1896,6 +1902,7 @@ export class GameApp {
   }
 
   private refreshActivatedCity(): void {
+    this.required<HTMLElement>('[data-transit-fare-result]').textContent = 'No snapshot sampled yet.';
     this.syncInputsFromCore();
     this.renderTransitPanel();
     this.renderEconomyPanel();
