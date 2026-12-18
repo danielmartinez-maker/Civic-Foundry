@@ -1515,3 +1515,31 @@ test('UTL-08 siblings cannot count shared reserve twice, and backup cannot relay
   assert.equal(reserve, spareReference.power.production - spareReference.power.served);
   assert.ok(Math.abs(snapshot.power.served - snapshot.power.production) < 1e-7);
 });
+
+test('UTL-05 staggers live power maintenance while protecting sole feeder coverage', () => {
+  const core = new SimulationCore({ terrain: flatTerrain(), seed: 13566, startingFunds: 500_000 });
+  for (const y of [3, 5]) {
+    assert.ok(core.buildRoad([{x:3,y},{x:4,y},{x:5,y}], 'local').ok);
+  }
+  assert.ok(core.placeUtility('power', 4, 4).ok);
+  const loads = [building('north', 4, 2, 'residential'), building('south', 4, 6, 'residential')];
+  core.clock.restore(2400, 0);
+  assert.equal(core.utilities.evaluate(loads).power.production, 180);
+  assert.ok(inspectCell(core, 4, 4).lines.some(line => line.includes('Maintenance deferred')));
+  assert.ok(core.placeUtility('power', 5, 4).ok);
+  const maintenance = core.utilities.evaluate(loads);
+  assert.equal(maintenance.power.production, 180);
+  assert.equal(maintenance.power.served, maintenance.power.demand);
+  assert.equal(core.utilities.powerBackupView('utility:1'), 0);
+  assert.ok(inspectCell(core, 4, 4).lines.some(line => line.includes('Offline for planned maintenance')));
+  const saved = serializeCore(core);
+  const restored = hydrateCore(saved);
+  assert.deepEqual(restored.utilities.evaluate(loads), maintenance);
+  assert.deepEqual(serializeCore(restored), saved);
+  for (const city of [core, restored]) {
+    city.clock.restore(2420, 0);
+    assert.equal(city.utilities.evaluate(loads).power.production, 360);
+    assert.ok(inspectCell(city, 4, 4).lines.some(line => line.includes('Online')));
+  }
+  assert.deepEqual(serializeCore(core), serializeCore(restored));
+});
