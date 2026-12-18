@@ -2,8 +2,8 @@ import type { MultimodalEdge, MultimodalEdgeKind, MultimodalRoutingGraph } from 
 import type { TransitMode } from '../../data/transit.ts';
 
 export type JourneyMode = 'car' | 'transit';
-export type JourneyPlannerOptions = Readonly<{ mode: JourneyMode; transferPenaltyTicks?: number; fareWeightTicksPerCurrency?: number; parkingImpedanceTicks?: number; costKey?: string }>;
-export type JourneyLeg = Readonly<{ edgeId: string; kind: MultimodalEdgeKind; from: string; to: string; ticks: number; lineId?: string; mode?: TransitMode; fare?: number }>;
+export type JourneyPlannerOptions = Readonly<{ mode: JourneyMode; transferPenaltyTicks?: number; fareWeightTicksPerCurrency?: number; parkingImpedanceTicks?: number; costKey?: string; lowGradientStopApproaches?: boolean }>;
+export type JourneyLeg = Readonly<{ edgeId: string; kind: MultimodalEdgeKind; from: string; to: string; ticks: number; lineId?: string; mode?: TransitMode; fare?: number; steepApproach?: true }>;
 export type JourneyPlan = Readonly<{ mode: JourneyMode; nodeIds: readonly string[]; legs: readonly JourneyLeg[]; totalGeneralizedCost: number; walkingTicks: number; expectedWaitTicks: number; inVehicleTicks: number; transferPenaltyTicks: number; fare: number; boardings: number; transfers: number }>;
 export type JourneyPlannerDiagnostics = { requests: number; cacheHits: number; cacheMisses: number };
 type State = Readonly<{ nodeId: string; boardings: number }>;
@@ -35,7 +35,8 @@ export class JourneyPlanner {
     const transferPenalty = Math.max(0, options.transferPenaltyTicks ?? 20);
     const fareWeight = Math.max(0, options.fareWeightTicksPerCurrency ?? 4);
     const parking = Math.max(0, options.parkingImpedanceTicks ?? 0);
-    const cacheKey = single ? `${graph.revision}|${options.costKey ?? ''}|${options.mode}|${transferPenalty}|${fareWeight}|${parking}|${origin}|${destination}` : JSON.stringify([graph.revision, options.costKey ?? '', options.mode, transferPenalty, fareWeight, parking, starts, ends]);
+    const lowGradient = options.mode === 'transit' && options.lowGradientStopApproaches === true;
+    const cacheKey = single ? `${graph.revision}|${options.costKey ?? ''}|${options.mode}|${transferPenalty}|${fareWeight}|${parking}|${lowGradient}|${origin}|${destination}` : JSON.stringify([graph.revision, options.costKey ?? '', options.mode, transferPenalty, fareWeight, parking, lowGradient, starts, ends]);
     if (this.cache.has(cacheKey)) { this.diagnostics.cacheHits++; return this.cache.get(cacheKey) ?? null; }
     this.diagnostics.cacheMisses++;
 
@@ -66,7 +67,7 @@ export class JourneyPlanner {
       }
       if (current.cost >= finalCost) continue;
       for (const edge of graph.outgoingEdges(current.nodeId)) {
-        if (!this.edgeAllowed(edge, options.mode)) continue;
+        if (!this.edgeAllowed(edge, options.mode) || (lowGradient && edge.steepApproach)) continue;
         const nextBoardings = current.boardings + (edge.kind === 'board' ? 1 : 0);
         if (nextBoardings > 6) continue;
         let edgeCost = edge.ticks;
@@ -104,7 +105,7 @@ export class JourneyPlanner {
     const plan: JourneyPlan = Object.freeze({
       mode: options.mode,
       nodeIds: Object.freeze(nodeIds),
-      legs: Object.freeze(pathEdges.map((edge) => Object.freeze({ edgeId: edge.id, kind: edge.kind, from: edge.from, to: edge.to, ticks: edge.ticks, ...(edge.lineId ? { lineId: edge.lineId } : {}), ...(edge.mode ? { mode: edge.mode } : {}), ...(edge.fare !== undefined ? { fare: edge.fare } : {}) }))),
+      legs: Object.freeze(pathEdges.map((edge) => Object.freeze({ edgeId: edge.id, kind: edge.kind, from: edge.from, to: edge.to, ticks: edge.ticks, ...(edge.lineId ? { lineId: edge.lineId } : {}), ...(edge.mode ? { mode: edge.mode } : {}), ...(edge.fare !== undefined ? { fare: edge.fare } : {}), ...(edge.steepApproach ? { steepApproach: true as const } : {}) }))),
       totalGeneralizedCost: finalCost,
       walkingTicks: pathEdges.filter((edge) => edge.kind === 'walk').reduce((sum, edge) => sum + edge.ticks, 0),
       expectedWaitTicks: pathEdges.filter((edge) => edge.kind === 'board').reduce((sum, edge) => sum + (edge.waitTicks ?? edge.ticks), 0),

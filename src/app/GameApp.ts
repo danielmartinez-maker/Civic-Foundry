@@ -991,6 +991,11 @@ export class GameApp {
       const label = document.createElement("label");
       label.className = "field-row";
       label.append("Destination", selector);
+      const gradeFilter = document.createElement("input");
+      gradeFilter.type = "checkbox";
+      const gradeLabel = document.createElement("label");
+      gradeLabel.className = "field-row";
+      gradeLabel.append("Low-gradient stop approaches only", gradeFilter);
       const button = document.createElement("button");
       button.type = "submit";
       button.className = "action-btn";
@@ -1004,6 +1009,7 @@ export class GameApp {
         button.disabled = selector.value === "";
         result.replaceChildren();
       });
+      gradeFilter.addEventListener("change", () => result.replaceChildren());
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         if (!selector.value) return;
@@ -1011,6 +1017,7 @@ export class GameApp {
           this.core,
           originId,
           selector.value,
+          gradeFilter.checked,
         ).map((line) => {
           const paragraph = document.createElement("p");
           paragraph.textContent = line;
@@ -1018,7 +1025,7 @@ export class GameApp {
         });
         result.replaceChildren(...rows);
       });
-      form.append(label, button, result);
+      form.append(label, gradeLabel, button, result);
     }
     this.inspector.append(form);
   }

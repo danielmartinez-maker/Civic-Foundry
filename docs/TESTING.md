@@ -711,3 +711,7 @@ write player saves.
 ## Crossing priority
 
 The V30 crossing test in `tests/save-v9.test.ts` creates a walking trip and a conflicting car. It checks the inspector, delay, clearance, demolition, migration, invalid records, round trip and deterministic continuation. `tests/isometric-render-order.test.ts` checks that an approaching private car respects priority while a service vehicle remains a conflict.
+
+### Low-gradient transit approaches (MOB-05)
+
+The focused transit-routing suite uses actual physical terrain and asserts the inclusive 8% slope boundary, both travel directions, same-stop versus street transfers, cache isolation, a viable alternate, a missing alternate, unique weighted cohorts, uncharged waiting passengers, and exact save/load continuation. The Chromium stop-journey smoke checks the grade count, keyboard checkbox, restricted preview, scope disclaimer, unchanged city, and existing parcel preview at both window sizes. See [MOB-05](MOB05_ACCESSIBLE_APPROACHES.md).

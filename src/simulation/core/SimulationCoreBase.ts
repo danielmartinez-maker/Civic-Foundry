@@ -548,6 +548,15 @@ export class SimulationCore extends LegacySimulationCore {
       );
     });
     this.world = world;
+    this.transit.setApproachGradeReader((stop, road) => {
+      const physical = this.world.terrain;
+      return (
+        Math.abs(
+          physical.getPhysical(stop.x, stop.y).elevationMeters -
+            physical.getPhysical(road.x, road.y).elevationMeters,
+        ) / physical.metersPerCell
+      );
+    });
     this.parcelGeneration = new ParcelGenerationSystem();
     this.cadastre = new CadastralGraph();
     this.buildableEnvelopes = new BuildableEnvelopeSystem();

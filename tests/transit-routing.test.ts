@@ -9,6 +9,9 @@ import { MultimodalRoutingGraph } from '../src/simulation/transit/MultimodalRout
 import { JourneyPlanner } from '../src/simulation/transit/JourneyPlanner.ts';
 import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.ts';
 import { MobilityScheduler } from '../src/simulation/mobility/MobilityScheduler.ts';
+import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import { hydrateCore, serializeCore } from "../src/save/save.ts";
+import { inspectCell, inspectStopJourney } from "../src/ui/Inspector.ts";
 
 function terrain(width = 14, height = 8): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({ elevation: 0.5, water: false, buildable: true, biome: 'grass' }));
@@ -297,4 +300,168 @@ test('local trips on a shared frontage account for all travelers without a car (
   assert.equal(stats.carModeShare, 0);
   assert.equal(stats.activeModeShare, 1);
   assert.deepEqual(mobility.streetJourneys(), []);
+});
+
+function mobilityGradeFixture(onlyExpress = false) {
+  const width = 16;
+  const terrain = new TerrainGrid(width, 7, Array.from({length: width * 7}, (_, n) => ({
+    elevation: n === width + 2 ? 0.53 : n === width * 3 + 2 ? 0.524 : 0.5,
+    water: false, buildable: true, biome: "grass",
+  })));
+  const core = new SimulationCore({ terrain, seed: 108, startingFunds: 1_000_000 });
+  assert.ok(core.buildRoad(Array.from({length: 14}, (_, n) => ({ x: n + 1, y: 2 })), "local").ok);
+  const route = (name: string, y: number, headway: number, fare: number, enabled: boolean) => {
+    const origin = core.transit.placeStop("surface_stop", 2, y, core.treasury).id;
+    const destination = core.transit.placeStop("surface_stop", 13, y, core.treasury).id;
+    assert.ok(origin && destination);
+    const line = core.transit.createLine("bus", name);
+    assert.equal(core.transit.setLineStops(line, [origin, destination]).ok, true);
+    assert.equal(core.transit.setHeadway(line, headway), headway);
+    assert.equal(core.transit.setFare(line, fare), fare);
+    assert.equal(core.transit.setEnabled(line, enabled), enabled);
+    return { origin, destination, line };
+  };
+  return { core, express: route("Express", 1, 20, 2, true), local: route("Local", 3, 60, 2.5, !onlyExpress) };
+}
+
+function issueMixedMobilityTrip(core: SimulationCore, reverse = false) {
+  const start = reverse ? "n:13,2" : "n:2,2";
+  const end = reverse ? "n:2,2" : "n:13,2";
+  core.mobility.tick({
+    tick: core.clock.tick,
+    roadGraph: core.transportationGraph,
+    transit: core.transit,
+    pathfinding: new PathfindingSystem(),
+    roadTravelTime: (edge) => edge.freeFlowTicks,
+    generateTrips: () => [{
+      id: "trip:1", sourceTripId: "trip:1", originBuildingId: "home:1", destinationBuildingId: "work:1",
+      originRoadNodeId: start, destinationRoadNodeId: end, departureTick: core.clock.tick,
+      travelerWeight: 40, purpose: "commute",
+    }],
+    travelerSegments: () => [
+      { key: "ordinary", share: 0.6, moneyWeightTicksPerCurrency: 4, carAvailable: false, reducedMobility: false },
+      { key: "reduced", share: 0.4, moneyWeightTicksPerCurrency: 4, carAvailable: false, reducedMobility: true },
+    ],
+    generalizedCost: (mode) => mode === "transit" ? 0 : null,
+    submitCarTrip: () => assert.fail("no car is available"),
+  });
+}
+
+test("MOB-05: a steep connector selects two feasible routes without dropping, duplicating or charging unboarded riders", () => {
+  for (const reverse of [false, true]) {
+    const { core, express, local } = mobilityGradeFixture();
+    issueMixedMobilityTrip(core, reverse);
+    const cohorts = core.mobility.passengers.snapshot().queues.flatMap((queue) => queue.cohorts);
+    assert.deepEqual(cohorts.map((cohort) => [cohort.lineId, cohort.travelerWeight]), [
+      [express.line, 24], [local.line, 16],
+    ]);
+    assert.equal(new Set(cohorts.map((cohort) => cohort.id)).size, 2);
+    assert.ok(cohorts.every((cohort) => cohort.personTripId === "trip:1" && cohort.paidFare === undefined));
+    assert.equal(core.mobility.snapshotState().decisions.at(-1)?.expectedWaitTicks, 18);
+    const saved = serializeCore(core);
+    const restored = hydrateCore(structuredClone(saved));
+    assert.deepEqual(serializeCore(restored), saved);
+    // The alternate route and distinct cohort IDs continue through the ordinary fleet and save path.
+    core.step(15);
+    restored.step(15);
+    assert.deepEqual(serializeCore(restored), serializeCore(core));
+  }
+});
+
+test("MOB-05: a steep-only approach leaves only the constrained group unmet", () => {
+  const { core, express } = mobilityGradeFixture(true);
+  issueMixedMobilityTrip(core);
+  assert.deepEqual(core.mobility.snapshotState().decisions.map((d) => [d.mode, d.travelerWeight]),
+    [["transit", 24], ["unmet", 16]]);
+  assert.equal(core.mobility.passengers.totalWaitingWeight(), 24);
+  assert.equal(core.mobility.passengers.snapshot().queues[0]?.lineId, express.line);
+});
+
+test("MOB-05: inspection agrees with the physical 8% boundary and stays read-only", () => {
+  const { core, express, local } = mobilityGradeFixture();
+  const before = serializeCore(core);
+  assert.match(inspectStopJourney(core, express.origin, express.destination).join(" "), /Board Express/);
+  assert.match(inspectStopJourney(core, express.origin, express.destination, true).join(" "), /No low-gradient street connection/);
+  assert.match(inspectStopJourney(core, local.origin, local.destination, true).join(" "), /Board Local/);
+  assert.match(inspectStopJourney(core, local.destination, local.origin, true).join(" "), /station interiors/);
+  assert.match(inspectCell(core, 2, 1).lines.join(" "), /Low-gradient approaches: 0 of 1/);
+  assert.match(inspectCell(core, 2, 3).lines.join(" "), /Low-gradient approaches: 1 of 1/);
+  assert.deepEqual(serializeCore(core), before);
+});
+
+test("MOB-05: only a street transfer crosses a graded connector; cache separates both route profiles", () => {
+  const { roadGraph, transit, treasury } = corridor();
+  const a = stop(transit, treasury, 2);
+  const firstTransfer = stop(transit, treasury, 6);
+  const secondTransfer = transit.placeStop("surface_stop", 6, 5, treasury).id;
+  const b = stop(transit, treasury, 10);
+  assert.ok(secondTransfer);
+  transit.setApproachGradeReader((station) => station.x === 6 && station.y === 3 ? 0.1 : 0);
+  const red = transit.createLine("bus", "Red");
+  const blue = transit.createLine("bus", "Blue");
+  assert.ok(transit.setLineStops(red, [a, firstTransfer]).ok);
+  assert.ok(transit.setLineStops(blue, [secondTransfer, b]).ok);
+  assert.ok(transit.setEnabled(red, true));
+  assert.ok(transit.setEnabled(blue, true));
+  const graph = new MultimodalRoutingGraph();
+  assert.ok(graph.rebuild(roadGraph, transit, () => 15));
+  const planner = new JourneyPlanner();
+  const unrestricted = { mode: "transit" as const };
+  const constrained = { mode: "transit" as const, lowGradientStopApproaches: true };
+  const from = "n:2,4", to = "n:10,4";
+  assert.equal(planner.plan(graph, from, to, unrestricted)?.transfers, 1);
+  assert.equal(planner.plan(graph, from, to, constrained), null);
+  assert.equal(planner.plan(graph, from, to, unrestricted)?.transfers, 1);
+  assert.equal(planner.plan(graph, from, to, constrained), null);
+  assert.equal(planner.diagnostics.cacheHits, 2);
+  assert.ok(transit.setLineStops(blue, [firstTransfer, b]).ok);
+  assert.ok(graph.rebuild(roadGraph, transit, () => 15));
+  assert.equal(planner.plan(graph, from, to, constrained)?.transfers, 1);
+  assert.ok(transit.setLineStops(blue, [secondTransfer, b]).ok);
+  assert.ok(graph.rebuild(roadGraph, transit, () => 15));
+  assert.equal(planner.plan(graph, from, to, constrained), null);
+  transit.setApproachGradeReader(() => 0);
+  assert.ok(graph.rebuild(roadGraph, transit, () => 15));
+  assert.equal(planner.plan(graph, from, to, constrained)?.transfers, 1);
+});
+
+test("MOB-05: two itineraries sharing one boarding queue retain both IDs and charge the exact fare once", () => {
+  const width = 16;
+  const terrain = new TerrainGrid(width, 7, Array.from({ length: width * 7 }, (_, index) => ({
+    elevation: index === width + 13 ? 0.53 : 0.5,
+    water: false, buildable: true, biome: "grass",
+  })));
+  const core = new SimulationCore({ terrain, seed: 106, startingFunds: 1_000_000 });
+  assert.ok(core.buildRoad(Array.from({ length: 14 }, (_, n) => ({ x: n + 1, y: 2 })), "local").ok);
+  assert.ok(core.placeTransitDepot("rail_yard", 7, 3).ok);
+  const origin = core.transit.placeStop("metro_station", 2, 1, core.treasury).id;
+  const steepExit = core.transit.placeStop("metro_station", 13, 1, core.treasury).id;
+  const levelExit = core.transit.placeStop("metro_station", 13, 3, core.treasury).id;
+  assert.ok(origin && steepExit && levelExit);
+  const line = core.transit.createLine("metro", "Harbor");
+  assert.ok(core.transit.setLineStops(line, [origin, steepExit, levelExit]).ok);
+  assert.equal(core.transit.setFare(line, 3), 3);
+  core.mobility.operations.setFleetLimit(line, 1);
+  assert.equal(core.transit.setEnabled(line, true), true);
+  issueMixedMobilityTrip(core);
+  const { queues } = core.mobility.passengers.snapshot();
+  assert.equal(queues.length, 1);
+  const queue = queues[0];
+  assert.ok(queue);
+  assert.deepEqual([queue.stopId, queue.lineId, queue.directionKey], [origin, line, "forward"]);
+  assert.equal(new Set(queue.cohorts.map((cohort) => cohort.id)).size, 2);
+  assert.deepEqual(
+    queue.cohorts.map((cohort) => [cohort.alightingStopId, cohort.travelerWeight]).sort(),
+    [[steepExit, 24], [levelExit, 16]],
+  );
+  assert.equal(core.mobility.operations.snapshotLine(line).fareRevenue, 0);
+  const restored = hydrateCore(structuredClone(serializeCore(core)));
+  for (const city of [core, restored]) {
+    city.step(15);
+    const boarded = city.mobility.operations.snapshotLine(line);
+    assert.equal(boarded.boardings, 40);
+    assert.equal(boarded.fareRevenue, 120);
+    assert.equal(city.mobility.passengers.totalWaitingWeight(), 0);
+  }
+  assert.deepEqual(serializeCore(restored), serializeCore(core));
 });

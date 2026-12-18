@@ -1,0 +1,15 @@
+# Low-gradient transit approaches (MOB-05)
+
+Inspect a stop to see how many connected street tiles give it a low-gradient approach. In **Plan a transit journey**, check **Low-gradient stop approaches only** to compare the route with this restriction. An otherwise usable stop can have a steep street connection; a different frontage or a stop on flatter ground can help. Both endpoints need a qualifying connection in this estimate.
+
+The game measures the difference between the centers of the stop and its cardinal road neighbor, divided by the map's physical cell length. The threshold is 8% in either direction. This is a simulation rule for existing road-to-stop links, not a claim that a sidewalk, crossing, vehicle, or station interior is step-free. The game has no station lift controls in this slice.
+
+Reduced-mobility travelers use the same connector constraint when choosing transit. Ordinary travelers keep the unrestricted plan. The planner checks approaches when they are crossed, including street transfers between stops. Staying on a vehicle or transferring within one modeled stop does not cross the street connector. If the cheapest plan already fits the rule, all travelers share it. When only some riders need a different itinerary, both weighted cohorts retain the same trip identity and enter the existing FIFO queues. Boarding, transfers, alighting and fare settlement are still owned by that transit pipeline. No alternate route means this mode is unavailable to the affected travelers, who can select another modeled mode when feasible.
+
+WorldFoundation owns the terrain; the transit graph and separate Inspector preview read it. Profiles have separate route-cache keys. The compatibility simulator without physical terrain access configuration retains its earlier routing policy. Preview changes no traffic, queues, fares, clock, or saved state. No new save fields are introduced. Save/reload retains existing passenger cohorts and rederives connector eligibility.
+
+Station interior access and fare integration remain separate follow-on work. Existing queued itineraries retain the normal stop-removal recovery behavior; this feature does not re-plan every already-enqueued rider when the network is edited.
+
+Both cohorts can share a boarding queue and still alight at different stops. The scheduler validates each draft's positive, finite weight before admission and supplies its line, stop and direction from that same draft. Those are the queue's only enqueue rejection conditions. Distinct cohort prefixes on the unique person-trip ID prevent an identity collision, and the queue has no enqueue capacity limit. Boarding later uses the existing finite vehicle capacity, split counter and fare ledger.
+
+Physical terrain is static when these graphs are built. A future terrain-edit command that can change an existing stop or road approach must also invalidate the live and read-only route grades, for example by adding the authoritative terrain revision to the graph rebuild key. Terrain-reader configuration changes already invalidate both graphs; normal routing cost updates rebuild on their existing cadence.

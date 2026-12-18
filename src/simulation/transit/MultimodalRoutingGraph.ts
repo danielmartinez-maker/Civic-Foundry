@@ -14,6 +14,7 @@ export type MultimodalEdge = Readonly<{
   mode?: TransitMode;
   fare?: number;
   waitTicks?: number;
+  steepApproach?: true;
 }>;
 
 export type LineTravelTimeProvider = (lineId: string, fromStopId: string, toStopId: string, mode: TransitMode) => number;
@@ -31,6 +32,11 @@ export function stopRoadAccessNodes(stop: Pick<TransitStop, 'x' | 'y'>, roadGrap
     .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/** The same physical street-to-stop connections used by the planner and stop Inspector. */
+export function lowGradientStopApproachCount(stop: TransitStop, roadGraph: TransportationGraph, transit: TransitNetworkSystem): number {
+  return stopRoadAccessNodes(stop, roadGraph).filter(node => transit.hasLowGradientApproach(stop, node)).length;
+}
+
 export class MultimodalRoutingGraph {
   nodes: string[] = [];
   edges: MultimodalEdge[] = [];
@@ -39,11 +45,12 @@ export class MultimodalRoutingGraph {
   sourceTransitRevision = -1;
   sourceCostEpoch = -1;
   private hasPedestrianRoads = false;
+  private sourceApproachGradeRevision = -1;
   private readonly outgoing = new Map<string, MultimodalEdge[]>();
   private readonly nodeSet = new Set<string>();
 
   rebuild(roadGraph: TransportationGraph, transit: TransitNetworkSystem, lineTravelTimeProvider: LineTravelTimeProvider, costEpoch = 0, pedestrianTicks?: (edge: TransportationEdge) => number): boolean {
-    if (roadGraph.revision === this.sourceRoadRevision && transit.revision === this.sourceTransitRevision && costEpoch === this.sourceCostEpoch && this.hasPedestrianRoads === Boolean(pedestrianTicks)) return false;
+    if (roadGraph.revision === this.sourceRoadRevision && transit.revision === this.sourceTransitRevision && costEpoch === this.sourceCostEpoch && this.hasPedestrianRoads === Boolean(pedestrianTicks) && this.sourceApproachGradeRevision === transit.approachGradeRevision) return false;
     const nodes = new Set<string>();
     const edges: MultimodalEdge[] = [];
     for (const node of roadGraph.nodes) nodes.add(node.id);
@@ -55,11 +62,12 @@ export class MultimodalRoutingGraph {
     for (const stop of stops) {
       const stopNode = stopNodeId(stop.id);
       nodes.add(stopNode);
-      const accessNodes = stopRoadAccessNodes(stop, roadGraph).map(node => node.id);
-      accessByStop.set(stop.id, accessNodes);
-      for (const roadNode of accessNodes) {
-        edges.push({ id: `walk:${roadNode}>${stopNode}`, from: roadNode, to: stopNode, kind: 'walk', ticks: STOP_ROAD_WALK_TICKS });
-        edges.push({ id: `walk:${stopNode}>${roadNode}`, from: stopNode, to: roadNode, kind: 'walk', ticks: STOP_ROAD_WALK_TICKS });
+      const accessNodes = stopRoadAccessNodes(stop, roadGraph);
+      accessByStop.set(stop.id, accessNodes.map(node => node.id));
+      for (const road of accessNodes) {
+        const eligibility = transit.hasLowGradientApproach(stop, road) ? {} : { steepApproach: true as const };
+        edges.push({ id: `walk:${road.id}>${stopNode}`, from: road.id, to: stopNode, kind: 'walk', ticks: STOP_ROAD_WALK_TICKS, ...eligibility });
+        edges.push({ id: `walk:${stopNode}>${road.id}`, from: stopNode, to: road.id, kind: 'walk', ticks: STOP_ROAD_WALK_TICKS, ...eligibility });
       }
     }
 
@@ -79,6 +87,7 @@ export class MultimodalRoutingGraph {
     this.sourceRoadRevision = roadGraph.revision;
     this.sourceTransitRevision = transit.revision;
     this.sourceCostEpoch = costEpoch;
+    this.sourceApproachGradeRevision = transit.approachGradeRevision;
     this.hasPedestrianRoads = Boolean(pedestrianTicks);
     this.revision++;
     return true;

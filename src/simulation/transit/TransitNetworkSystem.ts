@@ -2,6 +2,7 @@ import type { TerrainGrid } from '../../world/terrain/TerrainGrid.ts';
 import type { RoadSystem } from '../../world/roads/RoadSystem.ts';
 import type { TreasurySystem } from '../treasury/TreasurySystem.ts';
 import {
+  LOW_GRADIENT_STOP_APPROACH,
   TRANSIT_LIMITS,
   TRANSIT_MODE_DEFINITIONS,
   TRANSIT_STOP_DEFINITIONS,
@@ -15,6 +16,9 @@ export type TransitStop = Readonly<{
   x: number;
   y: number;
 }>;
+
+type ApproachCell = Pick<TransitStop, 'x' | 'y'>;
+type ApproachGradeReader = (stop: ApproachCell, road: ApproachCell) => number;
 
 export type TransitLine = Readonly<{
   id: string;
@@ -85,6 +89,21 @@ export class TransitNetworkSystem {
   private readonly stopRemovedListeners = new Set<TransitStopRemovedListener>();
   private readonly lineStopsChangeListeners = new Set<TransitLineStopsChangeListener>();
   revision = 0;
+  private approachGradeReader: ApproachGradeReader | undefined;
+  private approachGradeGeneration = 0;
+
+  get approachGradeRevision(): number { return this.approachGradeGeneration; }
+
+  /** The live core supplies the physical terrain reader; frozen callers retain their prior access model. */
+  setApproachGradeReader(readGrade: ApproachGradeReader): void {
+    this.approachGradeReader = readGrade;
+    this.approachGradeGeneration++;
+  }
+
+  hasLowGradientApproach(stop: ApproachCell, road: ApproachCell): boolean {
+    const grade = this.approachGradeReader?.(stop, road);
+    return grade === undefined || (Number.isFinite(grade) && grade >= 0 && grade <= LOW_GRADIENT_STOP_APPROACH + 1e-9);
+  }
 
   /**
    * Registers a listener fired synchronously, in registration order, whenever
