@@ -71,6 +71,23 @@ const LAND_COVER_OFFSET_C: Readonly<Record<VegetationClass, number>> = {
 const DEVELOPED_COVER_OFFSET_C = 5;
 const WATER_COVER_OFFSET_C = -3.5;
 
+export const GREEN_CORRIDOR_RADIUS = 4;
+export type GreenCorridorBarrier = "road" | "building";
+export type GreenCorridorAssessment = Readonly<{
+  sampledCells: number;
+  greenCells: number;
+  patchCount: number;
+  largestPatchCells: number;
+  selectedPatchCells: number;
+  reconnectionPoints: readonly Readonly<{
+    x: number;
+    y: number;
+    barrier: GreenCorridorBarrier;
+    patchesJoined: number;
+    restoredPatchCells: number;
+  }>[];
+}>;
+
 function roundTemperature(value: number): number {
   return Math.round(value * 10) / 10 || 0;
 }
@@ -400,6 +417,103 @@ export class WorldFoundation {
       ),
     };
   }
+  /** Local planning diagnostic. Only edge-adjacent green land within the sample connects. */
+  greenCorridorAt(
+    x: number,
+    y: number,
+    barrierAt: (x: number, y: number) => GreenCorridorBarrier | undefined,
+  ): GreenCorridorAssessment | null {
+    if (!this.terrain.inBounds(x, y)) return null;
+    const left = Math.max(0, x - GREEN_CORRIDOR_RADIUS);
+    const top = Math.max(0, y - GREEN_CORRIDOR_RADIUS);
+    const right = Math.min(this.terrain.width - 1, x + GREEN_CORRIDOR_RADIUS);
+    const bottom = Math.min(this.terrain.height - 1, y + GREEN_CORRIDOR_RADIUS);
+    const width = right - left + 1;
+    const count = width * (bottom - top + 1);
+    const neighbors = (index: number): number[] => {
+      const localX = index % width;
+      const adjacent: number[] = [];
+      if (index >= width) adjacent.push(index - width);
+      if (localX > 0) adjacent.push(index - 1);
+      if (localX + 1 < width) adjacent.push(index + 1);
+      if (index + width < count) adjacent.push(index + width);
+      return adjacent;
+    };
+
+    const green = new Uint8Array(count);
+    const barriers = new Map<number, GreenCorridorBarrier>();
+    let greenCells = 0;
+    for (let i = 0; i < count; i++) {
+      const nx = left + (i % width);
+      const ny = top + Math.floor(i / width);
+      const terrain = this.terrain.getPhysical(nx, ny);
+      if (terrain.surfaceWater !== "none" || terrain.vegetationClass === "none")
+        continue;
+      const barrier = barrierAt(nx, ny);
+      if (barrier) barriers.set(i, barrier);
+      else {
+        green[i] = 1;
+        greenCells++;
+      }
+    }
+
+    const labels = new Uint8Array(count);
+    const sizes = [0];
+    let largestPatchCells = 0;
+    for (let i = 0; i < count; i++) {
+      if (!green[i] || labels[i]) continue;
+      const label = sizes.length;
+      const pending = [i];
+      let size = 0;
+      labels[i] = label;
+      while (pending.length > 0) {
+        const tile = pending.pop();
+        if (tile === undefined) break;
+        for (const next of neighbors(tile)) {
+          if (!green[next] || labels[next]) continue;
+          labels[next] = label;
+          pending.push(next);
+        }
+        size++;
+      }
+      sizes.push(size);
+      largestPatchCells = Math.max(largestPatchCells, size);
+    }
+
+    const reconnectionPoints: GreenCorridorAssessment["reconnectionPoints"][number][] =
+      [];
+    for (const [index, barrier] of barriers) {
+      const distinct = new Set(
+        neighbors(index)
+          .map((neighbor) => labels[neighbor] ?? 0)
+          .filter((label) => label > 0),
+      );
+      if (distinct.size < 2) continue;
+      let restoredPatchCells = 1;
+      for (const label of distinct) restoredPatchCells += sizes[label] ?? 0;
+      reconnectionPoints.push({
+        x: left + (index % width),
+        y: top + Math.floor(index / width),
+        barrier,
+        patchesJoined: distinct.size,
+        restoredPatchCells,
+      });
+    }
+    reconnectionPoints.sort(
+      (a, b) =>
+        b.restoredPatchCells - a.restoredPatchCells || a.y - b.y || a.x - b.x,
+    );
+    const selected = (y - top) * width + x - left;
+    return {
+      sampledCells: count,
+      greenCells,
+      patchCount: sizes.length - 1,
+      largestPatchCells,
+      selectedPatchCells: sizes[labels[selected] ?? 0] ?? 0,
+      reconnectionPoints,
+    };
+  }
+
   terrainSampleAt(x: number, y: number): TerrainSample {
     const physical = this.terrain.getPhysical(x, y);
     const hydro = this.hydrology.sampleAt(x, y);
