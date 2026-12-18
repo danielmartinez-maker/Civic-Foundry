@@ -96,6 +96,13 @@ export type MobilityTickContext = Readonly<{
     startNodeId: string,
     endNodeId: string,
   ) => RouteResult | null;
+  routeCycle?: (
+    start: string,
+    end: string,
+  ) => Readonly<{
+    nodeIds: readonly string[];
+    distanceCells: number;
+  }> | null;
   generalizedCost?: (
     mode: "car" | "transit",
     trip: MobilityPersonTrip,
@@ -815,8 +822,7 @@ export class MobilityScheduler {
       car: 3,
       unmet: 4,
     };
-    // Walking and cycling share the traversable street graph, but neither
-    // congestion nor the destination's parking supply sets their distance.
+    // Walk on the street graph; live cycling has its own permitted path.
     const originNode = context.roadGraph.getNode(start);
     const destinationNode = context.roadGraph.getNode(end);
     const lowerBound =
@@ -835,6 +841,17 @@ export class MobilityScheduler {
           })
         : null;
     const cells = activeRoute?.totalCost ?? Number.POSITIVE_INFINITY;
+    const cycleRoute =
+      lowerBound <= ACTIVE_MODE_RULES.maxCycleCells &&
+      segments.some((segment) => !segment.reducedMobility && segment.share > 0)
+        ? context.routeCycle
+          ? context.routeCycle(start, end)
+          : activeRoute && {
+              nodeIds: activeRoute.nodeIds,
+              distanceCells: activeRoute.totalCost,
+            }
+        : null;
+    const cycleCells = cycleRoute?.distanceCells ?? Number.POSITIVE_INFINITY;
     const crowding = this.crowdingPenaltyTicks + this.capacityPressureTicks();
     const totalShare = segments.reduce(
       (sum, segment) => sum + Math.max(0, segment.share),
@@ -898,11 +915,14 @@ export class MobilityScheduler {
           cost: cells * ACTIVE_MODE_RULES.walkTicksPerCell,
           waitTicks: 0,
         });
-      if (!segment.reducedMobility && cells <= ACTIVE_MODE_RULES.maxCycleCells)
+      if (
+        !segment.reducedMobility &&
+        cycleCells <= ACTIVE_MODE_RULES.maxCycleCells
+      )
         options.push({
           mode: "cycle",
           cost:
-            cells * ACTIVE_MODE_RULES.cycleTicksPerCell +
+            cycleCells * ACTIVE_MODE_RULES.cycleTicksPerCell +
             ACTIVE_MODE_RULES.cycleComfortTicks,
           waitTicks: 0,
         });
@@ -1009,7 +1029,9 @@ export class MobilityScheduler {
         const weight = weightOf(mode);
         if (weight <= 0) continue;
         if (mode === "walk" || mode === "cycle") {
-          const nodes = activeRoute?.nodeIds ?? [];
+          const nodes =
+            (mode === "cycle" ? cycleRoute?.nodeIds : activeRoute?.nodeIds) ??
+            [];
           const path = nodes.flatMap((id) => {
             const node = context.roadGraph.getNode(id);
             return node ? [Object.freeze({ x: node.x, y: node.y })] : [];

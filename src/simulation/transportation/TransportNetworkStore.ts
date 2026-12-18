@@ -2228,6 +2228,7 @@ export class Transportation3RRuntime {
     graph: TransportationGraph,
     originNodeIds: readonly string[],
     destinationNodeIds: readonly string[],
+    cacheLiveRoute = false,
   ): BicycleJourney | null {
     const eligible = (id: string): boolean => {
       const type = graph.getNode(id)?.roadType;
@@ -2243,6 +2244,7 @@ export class Transportation3RRuntime {
         const route = this.findLegacyRoute(graph, start, end, {
           permissions: VEHICLE_PERMISSION.bicycle,
           destinationAccessible: true,
+          ...(cacheLiveRoute ? { costKey: "shared-street-bicycle" } : {}),
           edgeCost: (edge) => {
             if (!eligible(edge.from) || !eligible(edge.to)) return Number.NaN;
             const speedKph = edge.roadType === "collector" ? 12 : 15;

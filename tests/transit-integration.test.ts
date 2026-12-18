@@ -4370,6 +4370,54 @@ test("5R audit F1 treasury: a fare refunded after payout nets through the fiscal
     );
   });
 
+  test("MOB-04 live trips respect shared-street bicycle access without losing travelers", async () => {
+    const { serializeCore, hydrateCore } = await import("../src/save/save.ts");
+    const run = (road: "local" | "arterial") => {
+      const terrain = new TerrainGrid(
+        18,
+        6,
+        Array.from({ length: 108 }, () => ({
+          elevation: 0.5,
+          water: false,
+          buildable: true,
+          biome: "grass" as const,
+        })),
+      );
+      const core = new SimulationCore({
+        terrain,
+        seed: 41,
+        startingFunds: 1e6,
+      });
+      assert.ok(
+        core.buildRoad(
+          Array.from({ length: 16 }, (_, x) => ({ x: x + 1, y: 2 })),
+          road,
+        ).ok,
+      );
+      core.personTrips.generate = () => [
+        { ...trip, destinationRoadNodeId: "n:16,2", departureTick: 100 },
+      ];
+      core.step(100);
+      const decisions = core.mobility.snapshotState().decisions;
+      assert.ok(
+        Math.abs(decisions.reduce((sum, d) => sum + d.travelerWeight, 0) - 20) <
+          1e-9,
+      );
+      const cycles = core.mobility
+        .streetJourneys()
+        .filter((j) => j.mode === "cycle");
+      return { core, cycles, decisions };
+    };
+    const safe = run("local");
+    assert.ok(safe.cycles[0]?.path.every((cell) => cell.y === 2));
+    assert.ok(safe.decisions.some((d) => d.mode === "cycle"));
+    const arterial = run("arterial");
+    assert.ok(!arterial.decisions.some((d) => d.mode === "cycle"));
+    assert.deepEqual(arterial.cycles, []);
+    const saved = serializeCore(safe.core);
+    assert.deepEqual(serializeCore(hydrateCore(saved)), saved);
+  });
+
   test("5R.5 a full vehicle leaves riders behind without losing them", () => {
     const s = scenario(50, 0, "bus");
     const m = new MobilityScheduler();
