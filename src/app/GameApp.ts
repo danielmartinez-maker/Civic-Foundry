@@ -1014,6 +1014,54 @@ export class GameApp {
     this.bindCurbRegulationEditor();
     this.bindPrivateCarTurnControls();
     if (inspection.kind === 'terrain') this.bindTerrainSculptEditor();
+    if (inspection.kind === 'building') this.bindMortgageRefinancing(this.selected);
+  }
+
+  private bindMortgageRefinancing(cell: CellCoord): void {
+    const core = this.core;
+    const offers = core.mortgageRefinanceQuotesAt(cell.x, cell.y);
+    if (!offers.length) return;
+    const panel = document.createElement('details');
+    panel.dataset.testid = 'mortgage-refinance';
+    const title = document.createElement('summary');
+    title.textContent = 'Mortgage refinance';
+    const help = document.createElement('p');
+    help.textContent = 'Replace the outstanding balance at a lower rate only when the same or earlier payoff is possible. No cash out or municipal funding.';
+    panel.append(title, help);
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+    const amount = (cents: number) => money.format(cents / 100);
+    const rate = (partsPerMillion: number) => `${(partsPerMillion / 10_000).toFixed(2)}%`;
+    for (const offer of offers) {
+      const row = document.createElement('div');
+      const current = document.createElement('p');
+      current.textContent = `${offer.loanId} · ${amount(offer.balance)} owed · ${rate(offer.currentRate)} · ${amount(offer.currentMonthlyPayment)} per month`;
+      row.append(current);
+      const terms = document.createElement('p');
+      if (!offer.eligible) {
+        terms.textContent = offer.reason;
+        row.append(terms);
+      } else {
+        terms.textContent = `Offer: ${rate(offer.newRate)} · ${amount(offer.newMonthlyPayment)} per month · paid off by month ${offer.payoffMonths} · ${amount(offer.interestSaved)} projected interest saved`;
+        const action = document.createElement('button');
+        action.className = 'action-btn';
+        action.type = 'button';
+        action.textContent = `Refinance ${offer.loanId}`;
+        action.addEventListener('click', () => {
+          if (core !== this.core) return;
+          const result = core.refinanceMortgageAt(cell.x, cell.y, offer);
+          this.flash(result.ok ? 'Mortgage refinanced. No cash out.' : result.reason, result.ok ? 'ok' : 'error');
+          this.renderInspector();
+          const rendered = this.inspector.querySelector<HTMLDetailsElement>('[data-testid="mortgage-refinance"]');
+          if (rendered) {
+            rendered.open = true;
+            rendered.querySelector('summary')?.focus();
+          }
+        });
+        row.append(terms, action);
+      }
+      panel.append(row);
+    }
+    this.inspector.append(panel);
   }
 
   private bindTerrainSculptEditor(): void {

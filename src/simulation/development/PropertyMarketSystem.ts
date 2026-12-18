@@ -451,6 +451,18 @@ export class RealEstateRegistry {
     this.move(owner, 'households', cents);
   }
 
+  /** Matched replacement funding and payoff; neither account receives cash-out. */
+  settleMortgageRefinance(principal: number): boolean {
+    const lender = this.balances.get('lenders') ?? 0;
+    const households = this.balances.get('households') ?? 0;
+    if (!Number.isSafeInteger(principal) || principal <= 0 ||
+        !Number.isSafeInteger(lender - principal) ||
+        !Number.isSafeInteger(households + principal)) return false;
+    this.lendToHouseholds(principal);
+    this.repayLenders(principal);
+    return true;
+  }
+
   /** 7R.5: lenders fund a household mortgage; households repay lenders. */
   lendToHouseholds(amount: number): void {
     this.move('lenders', 'households', Math.max(0, Math.round(amount)));
@@ -820,6 +832,37 @@ export type MortgageUnderwriting = Readonly<{ qualified: boolean; loan: number; 
 export type OwnerCostView = Readonly<{ loans: number; outstanding: number; averageRate: number; financing: number; propertyTax: number; insurance: number; maintenance: number; total: number }>;
 const zeroBands = (): BandCounts => ({ lower: 0, middle: 0, upper: 0 });
 
+/** Money in integer cents; yearly rates in parts per million, as stored by MortgageBook. */
+type RefinanceQuoteBase = Readonly<{ loanId: string; buildingId: string; balance: number; currentRate: number; currentMonthlyPayment: number }>;
+export type MortgageRefinanceOffer = RefinanceQuoteBase & Readonly<{
+  eligible: true; newRate: number; newMonthlyPayment: number; payoffMonths: number; interestSaved: number;
+}>;
+export type MortgageRefinanceQuote = MortgageRefinanceOffer | (RefinanceQuoteBase & Readonly<{ eligible: false; reason: string }>);
+export type MortgageRefinanceResult = Readonly<{ok: true; loanId: string}> | Readonly<{ok: false; reason: string}>;
+
+function mortgageInterest(balance: number, rate: number): number {
+  return Math.round((balance * rate) / RATE_SCALE / 12);
+}
+
+/** Bounded exact payment projection using the same cent rounding as monthly service. */
+function projectMortgage(balance: number, rate: number, payment: number, limit: number, balloon: boolean): { months: number; interest: number } | undefined {
+  let totalInterest = 0;
+  for (let month = 1; month <= limit; month++) {
+    const interest = mortgageInterest(balance, rate);
+    const due = balance + interest;
+    totalInterest += interest;
+    if (!Number.isSafeInteger(due) || !Number.isSafeInteger(totalInterest)) return undefined;
+    if ((balloon && month === limit) || payment >= due) return { months: month, interest: totalInterest };
+    if (payment <= interest) {
+      // A valid grandfathered note may pay interest only until its final settlement.
+      if (!balloon || payment < interest) return undefined;
+    }
+    balance = due - payment;
+  }
+  return undefined;
+}
+
+
 /** Level monthly payment on a loan, in the loan's units. */
 export function amortizedPayment(principal: number, annualRate: number, months: number): number {
   const monthly = annualRate / 12;
@@ -883,7 +926,7 @@ export class MortgageBook {
   cycle(input: Readonly<{ tick: number; marketRate: number; sales: readonly HomeSale[]; ownedHomes: ReadonlyMap<string, number>; buyerMix: Readonly<BandCounts>; ledger: RealEstateRegistry }>): void {
     const { ledger } = input;
     for (const loan of this.loans) {
-      const interest = Math.round((loan.balance * loan.rate) / RATE_SCALE / 12);
+      const interest = mortgageInterest(loan.balance, loan.rate);
       // The last scheduled payment settles whatever cent rounding left on the balance.
       const payment = loan.monthsPaid + 1 >= MORTGAGE_RULES.termMonths ? loan.balance + interest : Math.min(loan.payment, loan.balance + interest);
       const principal = payment - interest;
@@ -930,6 +973,72 @@ export class MortgageBook {
       return;
     }
     this.cashPurchases += 1;
+  }
+
+  /** Available only on an identified live loan, with the same payoff horizon or less. */
+  quoteRefinance(buildingId: string, loanId: string, appraisal: number, marketRate: number): MortgageRefinanceQuote | undefined {
+    const loan = this.loans.find((item) => item.buildingId === buildingId && item.loanId === loanId);
+    return loan ? this.refinanceQuote(loan, appraisal, marketRate) : undefined;
+  }
+
+  refinanceQuotes(buildingId: string, appraisal: number, marketRate: number): readonly MortgageRefinanceQuote[] {
+    return this.loans.filter((loan) => loan.buildingId === buildingId)
+      .map((loan) => this.refinanceQuote(loan, appraisal, marketRate));
+  }
+
+  private refinanceQuote(loan: Mortgage, appraisal: number, marketRate: number): MortgageRefinanceQuote {
+    const quote = { loanId: loan.loanId, buildingId: loan.buildingId, balance: loan.balance, currentRate: loan.rate, currentMonthlyPayment: loan.payment };
+    const reject = (reason: string): MortgageRefinanceQuote => Object.freeze({ ...quote, eligible: false, reason });
+    if (!Number.isFinite(appraisal) || appraisal <= 0 ||
+        !Number.isFinite(marketRate) || marketRate <= 0 || marketRate > 1) return reject('Current market appraisal or rate is unavailable.');
+    const rules = MORTGAGE_RULES;
+    const ltv = loan.balance / 100 / appraisal;
+    if (ltv > rules.maxLoanToValue) return reject('Outstanding principal exceeds the loan-to-value limit.');
+    const rate = Math.round((marketRate + rules.baseSpread +
+      (ltv > rules.highLoanToValue ? rules.highLoanToValueSpread : 0)) * RATE_SCALE);
+    if (rate >= loan.rate) return reject('The current market cannot lower this rate.');
+    const old = projectMortgage(loan.balance, loan.rate, loan.payment, rules.termMonths - loan.monthsPaid, true);
+    if (!old) return reject('The current payoff schedule could not be verified.');
+
+    let low = mortgageInterest(loan.balance, rate) + 1;
+    let high = loan.payment - 1;
+    if (low > high || !projectMortgage(loan.balance, rate, high, old.months, false))
+      return reject('Lower payments would extend the current payoff.');
+    while (low < high) {
+      const midpoint = low + Math.floor((high - low) / 2);
+      if (projectMortgage(loan.balance, rate, midpoint, old.months, false)) high = midpoint;
+      else low = midpoint + 1;
+    }
+    const replacement = projectMortgage(loan.balance, rate, low, old.months, false);
+    if (!replacement || replacement.interest >= old.interest) return reject('The replacement would not save interest.');
+    const carrying = carryingCost(appraisal);
+    if (low / 100 + carrying.propertyTax + carrying.insurance + carrying.maintenance >
+        HOUSING_BAND_PROFILES[loan.band].monthlyIncome * rules.maxDebtToIncome + 1e-9)
+      return reject('Replacement payment and carrying costs exceed the debt-to-income limit.');
+    return Object.freeze({ ...quote, eligible: true, newRate: rate, newMonthlyPayment: low, payoffMonths: replacement.months, interestSaved: old.interest - replacement.interest });
+  }
+
+  /**
+   * Replace (never extend) the loan using its exact outstanding balance. Gross funding and
+   * payoff offset; acquisition, net principal-repaid and prepayment metrics do not count
+   * this refinancing as a sale or a release of household debt.
+   */
+  refinance(expected: MortgageRefinanceOffer, appraisal: number, marketRate: number, tick: number, ledger: RealEstateRegistry): MortgageRefinanceResult {
+    const live = this.quoteRefinance(expected.buildingId, expected.loanId, appraisal, marketRate);
+    if (!live?.eligible) return { ok: false, reason: live?.reason ?? 'The selected loan is no longer active.' };
+    if (live.balance !== expected.balance || live.newRate !== expected.newRate ||
+        live.newMonthlyPayment !== expected.newMonthlyPayment || live.payoffMonths !== expected.payoffMonths ||
+        live.interestSaved !== expected.interestSaved)
+      return { ok: false, reason: 'The quote changed. Review the current terms before refinancing.' };
+    const index = this.loans.findIndex((loan) => loan.loanId === live.loanId);
+    const previous = this.loans[index];
+    if (!previous || !Number.isSafeInteger(tick) || tick < previous.originatedTick || this.nextLoan >= Number.MAX_SAFE_INTEGER ||
+        !ledger.settleMortgageRefinance(live.balance))
+      return { ok: false, reason: 'The replacement could not be settled safely.' };
+    const loanId = `mortgage:${this.nextLoan++}`;
+    this.loans.splice(index, 1);
+    this.loans.push({ loanId, buildingId: live.buildingId, band: previous.band, principal: live.balance, balance: live.balance, rate: live.newRate, payment: live.newMonthlyPayment, originatedTick: tick, monthsPaid: 0 });
+    return { ok: true, loanId };
   }
 
   /** Monthly owner cost of a building's financed homes, or of an unfinanced home at this price. */

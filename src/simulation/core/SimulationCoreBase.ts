@@ -13,6 +13,9 @@ import { HighestBestUseSystem } from "../development/HighestBestUseSystem.ts";
 import {
   DevelopmentFinanceBook,
   MortgageBook,
+  type MortgageRefinanceOffer,
+  type MortgageRefinanceQuote,
+  type MortgageRefinanceResult,
   PlanningPipeline,
   RedevelopmentSafeguards,
   type DisplacementCheck,
@@ -1831,6 +1834,70 @@ export class SimulationCore extends LegacySimulationCore {
     return stock.units >= REAL_ESTATE_RULES.institutionalUnits
       ? "institutional"
       : "landlord";
+  }
+
+  private occupiedMortgagePropertyAt(
+    x: number,
+    y: number,
+  ): { buildingId: string; appraisal: number; marketRate: number } | undefined {
+    const building = this.buildings.getAt(x, y);
+    if (
+      !building ||
+      building.zone !== "residential" ||
+      building.status !== "occupied"
+    )
+      return;
+    const housed = this.housingRelocationSnapshot.byBuilding[building.id];
+    const terms = this.housingTenureSnapshot.byBuilding[building.id];
+    if (!terms || !housed || housed.ownerResidents <= 0) return;
+    const canonical = this.buildings.getV2At(building.x, building.y);
+    if (
+      canonical &&
+      canonical.status !== "occupied" &&
+      canonical.status !== "vacant"
+    )
+      return;
+    return {
+      buildingId: building.id,
+      appraisal: terms.impliedPurchasePrice,
+      marketRate: this.housingTenureSnapshot.marketInterestRate,
+    };
+  }
+
+  /** Read live residential loans for the selected property, never municipal borrowing. */
+  mortgageRefinanceQuotesAt(
+    x: number,
+    y: number,
+  ): readonly MortgageRefinanceQuote[] {
+    const property = this.occupiedMortgagePropertyAt(x, y);
+    return property
+      ? this.mortgages.refinanceQuotes(
+          property.buildingId,
+          property.appraisal,
+          property.marketRate,
+        )
+      : [];
+  }
+
+  /** Reject a stale or cross-property offer before it could alter lending state. */
+  refinanceMortgageAt(
+    x: number,
+    y: number,
+    offer: MortgageRefinanceOffer,
+  ): MortgageRefinanceResult {
+    const property = this.occupiedMortgagePropertyAt(x, y);
+    if (!property || offer.buildingId !== property.buildingId)
+      return {
+        ok: false,
+        reason: "The selected property is no longer eligible.",
+      };
+    return this.mortgages.refinance(
+      offer,
+      property.appraisal,
+      property.marketRate,
+      this.clock.tick,
+      this.realEstate,
+    );
   }
 
   /** Registers every current holder and posts committed property transfers to the ledger. */
