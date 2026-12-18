@@ -75,6 +75,8 @@ def main() -> None:
             expect(result).to_contain_text("not a live arrival")
             expect(estimate).to_be_focused()
             expect(inspector).to_contain_text("Low-gradient approaches: 0 of 1")
+            expect(inspector).to_contain_text("Shared boarding limit: 140 passengers per tick")
+            expect(inspector).to_contain_text("Onboard load at stop:")
             low_grade = inspector.get_by_role("checkbox", name="Low-gradient stop approaches only")
             low_grade.press("Space")
             expect(low_grade).to_be_checked()

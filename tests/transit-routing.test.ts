@@ -465,3 +465,40 @@ test("MOB-05: two itineraries sharing one boarding queue retain both IDs and cha
   }
   assert.deepEqual(serializeCore(restored), serializeCore(core));
 });
+
+test("MOB-07: simultaneous buses share one platform budget; FIFO, fare, and save continuation hold", () => {
+  const core = new SimulationCore({ terrain: terrain(16, 7), seed:124, startingFunds:1e6 });
+  assert.ok(core.buildRoad(Array.from({length:14},(_,n)=>({x:n+1,y:2})),"local").ok);
+  assert.ok(core.placeTransitDepot("bus_depot",7,3).ok);
+  const a=core.transit.placeStop("surface_stop",2,1,core.treasury).id;
+  const b=core.transit.placeStop("surface_stop",13,1,core.treasury).id;
+  assert.ok(a&&b);
+  const lines=Array.from({length:3},(_,i)=>{
+    const lineId=core.transit.createLine("bus",String(i+1));
+    assert.ok(core.transit.setLineStops(lineId,[a,b]).ok);
+    core.mobility.operations.setFleetLimit(lineId,1);
+    core.transit.setFare(lineId,i+2);
+    assert.ok(core.transit.setEnabled(lineId,true));
+    for(const [j,travelerWeight] of (i===2?[25,35]:[60]).entries())
+      assert.ok(core.mobility.passengers.enqueue(a,lineId,"forward",{
+        id:`test:${i}:${j}`,personTripId:`sample:${i}:${j}`,travelerWeight,lineId,
+        directionKey:"forward",boardingStopId:a,alightingStopId:b,
+        destinationRoadNodeId:"n:13,2",enqueuedTick:0,transferLegs:[],
+      }));
+    return lineId;
+  });
+  const accounting=(city:SimulationCore)=>lines.map(line=>{
+    const {boardings,fareRevenue}=city.mobility.operations.snapshotLine(line);
+    return [boardings,fareRevenue];
+  });
+  core.step(1);
+  assert.deepEqual(accounting(core),[[60,120],[60,180],[20,80]]);
+  assert.deepEqual(core.mobility.passengers.snapshot().queues.flatMap(q=>q.cohorts.map(c=>[c.id,c.travelerWeight])),
+    [["test:2:0",5],["test:2:1",35]]);
+  assert.match(inspectCell(core,2,1).lines.join(" "),/140 passengers per tick/);
+  const restored=hydrateCore(structuredClone(serializeCore(core)));
+  core.step(1); restored.step(1);
+  assert.deepEqual(accounting(core),[[60,120],[60,180],[60,240]]);
+  assert.equal(core.mobility.passengers.totalWaitingWeight(),0);
+  assert.deepEqual(serializeCore(restored),serializeCore(core));
+});

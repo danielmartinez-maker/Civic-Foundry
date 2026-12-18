@@ -1,4 +1,4 @@
-import { TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../../data/transit.ts';
+import { STOP_BOARDINGS_PER_TICK, TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../../data/transit.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
 import type { PathfindingSystem, RouteResult } from '../traffic/PathfindingSystem.ts';
 import { compareTransitIds, retargetStopReference, retargetTransferLegs, stopListTransitionFor, survivorInDirection, type PassengerQueueSystem, type TransitPassengerCohort, type TransitStopListChangeContext, type TransitTransferLeg } from './PassengerQueueSystem.ts';
@@ -303,6 +303,8 @@ export class TransitVehicleSystem {
     // any vehicle boards. A receiving vehicle's ID must not decide whether its
     // same-tick connection is possible. Preserve the frozen standalone path.
     const opened = stopHook ? new Set<string>() : null;
+    // Ephemeral per-tick gate: shared by every fleet vehicle at the same stop.
+    const remainingAtStop = new Map<string, number>();
     if (opened) {
       for (const v of ordered) {
         if (v.state !== 'dwell' || v.stopServiced) continue;
@@ -328,7 +330,12 @@ export class TransitVehicleSystem {
           // Boarding is still allowed on the departure tick, before the first
           // movement. Enqueue order, direction, capacity and fare remain owned
           // by the same queue/vehicle path even for late-arriving riders.
-          this.boardAtStop(v, line, stopId, queues, events);
+          const stop = network.getStop(stopId);
+          if (stop && queues.hasWaiting(stopId, line.id, v.directionKey)) {
+            const remaining = remainingAtStop.get(stopId) ?? STOP_BOARDINGS_PER_TICK[stop.type];
+            const boarded = this.boardAtStop(v, line, stopId, queues, events, remaining);
+            remainingAtStop.set(stopId, Math.max(0, remaining - boarded));
+          }
         } else if (!v.stopServiced) {
           if (this.openStop(v, line, queues, tick, events)) { this.vehicles.delete(v.id); continue; }
           this.boardAtStop(v, line, stopId, queues, events);
@@ -382,10 +389,11 @@ export class TransitVehicleSystem {
 
   private boardAtStop(
     v: MutableVehicle, line: TransitLine, stopId: string, queues: PassengerQueueSystem, events: TransitVehicleEvent[],
-  ): void {
-    if (!queues.hasWaiting(stopId, line.id, v.directionKey)) return;
-    const capacity = v.capacity - v.onboard.reduce((sum, c) => sum + c.travelerWeight, 0);
-    if (capacity <= 1e-9) return;
+    platformRemaining = Infinity,
+  ): number {
+    if (!queues.hasWaiting(stopId, line.id, v.directionKey)) return 0;
+    const capacity = Math.min(platformRemaining, v.capacity - v.onboard.reduce((sum, c) => sum + c.travelerWeight, 0));
+    if (capacity <= 1e-9) return 0;
     const boarded = queues.board(stopId, line.id, v.directionKey, capacity);
     for (const cohort of boarded.boarded) {
       v.onboard.push({ ...cohort, paidFare: cohort.travelerWeight * line.fare });
@@ -396,6 +404,7 @@ export class TransitVehicleSystem {
         weight: boarded.boardedWeight, fareRevenue: boarded.boardedWeight * line.fare,
       });
     }
+    return boarded.boardedWeight;
   }
 
   private prepareNextSegment(v: MutableVehicle, line: TransitLine, network: TransitNetworkSystem, graph: TransportationGraph, pathfinding: PathfindingSystem, roadTravelTime: (edge: TransportationEdge)=>number, tick: number): boolean {

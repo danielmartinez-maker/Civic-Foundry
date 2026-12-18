@@ -20,7 +20,10 @@ import type {
 import type { ServiceDistrictReport } from "../simulation/services/ServiceAccessibilitySystem.ts";
 import type { CurbRegulation } from "../simulation/transportation/TransportNetworkStore.ts";
 import { ROAD_DEFINITIONS } from "../data/roads.ts";
-import { LOW_GRADIENT_STOP_APPROACH } from "../data/transit.ts";
+import {
+  LOW_GRADIENT_STOP_APPROACH,
+  STOP_BOARDINGS_PER_TICK,
+} from "../data/transit.ts";
 import {
   lowGradientStopApproachCount,
   stopRoadAccessNodes,
@@ -960,7 +963,8 @@ export function inspectCell(
         ...(boarding.length > 4
           ? [`Boarding: ${boarding.length - 4} more vehicles`]
           : []),
-        `Current platform crowding: ${capacity > 0 ? Math.round((onboard / capacity) * 100) : 0}%`,
+        `Shared boarding limit: ${STOP_BOARDINGS_PER_TICK[transitStop.type]} passengers per tick`,
+        `Onboard load at stop: ${onboard.toFixed(1)} of ${capacity} seats`,
       ],
     };
   }

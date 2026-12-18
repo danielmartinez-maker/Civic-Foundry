@@ -28,6 +28,12 @@ export const TRANSIT_MODE_DEFINITIONS: Readonly<Record<TransitMode, TransitModeD
   metro: Object.freeze({ id: 'metro', label: 'Metro', defaultHeadwayTicks: 50, defaultFare: 3, vehicleCapacity: 600, dwellTicks: 12, surfaceRunning: false, stopType: 'metro_station' }),
 });
 
+// A shared stop gate admits the largest single supported vehicle's full load.
+export const STOP_BOARDINGS_PER_TICK: Readonly<Record<TransitStopType, number>> = Object.freeze({
+  surface_stop: TRANSIT_MODE_DEFINITIONS.tram.vehicleCapacity,
+  metro_station: TRANSIT_MODE_DEFINITIONS.metro.vehicleCapacity,
+});
+
 export const TRANSIT_STOP_DEFINITIONS: Readonly<Record<TransitStopType, TransitStopDefinition>> = Object.freeze({
   surface_stop: Object.freeze({ id: 'surface_stop', label: 'Surface Stop', constructionCost: 500 }),
   metro_station: Object.freeze({ id: 'metro_station', label: 'Metro Station', constructionCost: 6_000 }),
