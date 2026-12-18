@@ -1,4 +1,5 @@
 import { summarizeMunicipalCash } from "../simulation/treasury/TreasurySystem.ts";
+import { parseTerrainRaster, TERRAIN_RASTER_MAX_BYTES, type TerrainRasterDraft } from "../world/generation/ScenarioWorldDefinition.ts";
 import { SimulationCore, type ServiceRenewalQuote } from '../simulation/core/SimulationCore.ts';
 import type { CellCoord, SpeedMode, ZoneType } from '../simulation/core/types.ts';
 import { hydrateCore, serializeCore } from '../save/save.ts';
@@ -175,6 +176,8 @@ export class GameApp {
   private sessionOnlySave = false;
   private saveSequence = 0;
   private loadSequence = 0;
+  private terrainImportSequence = 0;
+  private terrainImportDraft: TerrainRasterDraft | null = null;
   private lastTransitStatusTick = -1;
   private landfillLegendInput: Readonly<{ core: SimulationCore; tickGroup: number; revision: number }> | undefined;
   private openDockTab: DockTab | null = null;
@@ -246,6 +249,15 @@ export class GameApp {
         <nav class="rail" aria-label="City panels">${tabs}</nav>
         <aside class="drawer plate" data-drawer hidden>
           <section class="dock-page" id="dock-city" data-dock="city" hidden><h2>City</h2><div id="hud" class="stat-board"></div>
+            <details class="panel-section">
+              <summary>Start from a local terrain raster</summary>
+              <p class="legend" id="terrain-import-help">Choose a Civic Foundry terrain JSON (up to 1 MiB). Elevation and water come from your file; soils, groundwater and other layers are simulated. Starting replaces unsaved play, not your saved city.</p>
+              <label for="local-terrain-raster">Terrain raster JSON</label>
+              <input id="local-terrain-raster" type="file" accept=".json,application/json" aria-describedby="terrain-import-help">
+              <button type="button" class="action-btn" data-action="download-terrain-example">Download example terrain</button>
+              <p data-terrain-import-status role="status"></p>
+              <button type="button" class="action-btn" data-action="start-imported-city" disabled>Start imported city</button>
+            </details>
             <div class="street-policy" data-testid="street-policy"><h3>Street policy</h3>
               <label class="field-row"><span>Parking meter rate</span><select data-parking-rate data-testid="parking-meter-rate"><option value="0">Free</option><option value="0.5">Half</option><option value="1" selected>Standard</option><option value="2">Double</option><option value="3">Triple</option></select></label>
               <p class="legend" data-parking-status>Pricier parking pushes trips to transit and frees curb space downtown.</p></div>
@@ -449,6 +461,23 @@ export class GameApp {
 
   private bindControls(): void {
     this.root.querySelector('[data-action="outside-road"]')?.addEventListener('click', () => this.focusOutsideRoad());
+    const terrain = this.required<HTMLInputElement>("#local-terrain-raster");
+    terrain.addEventListener("change", () => { void this.readTerrainRaster(terrain.files?.[0]); });
+    this.required<HTMLButtonElement>('[data-action="download-terrain-example"]').addEventListener("click", () => {
+      const width = 8, height = 8;
+      const sample = {
+        format: "civic-foundry-terrain-v1",
+        width, height, metersPerCell: 30, seed: 57,
+        elevationMeters: Array.from({ length: width * height }, (_, index) => index % width - 3),
+        waterClass: Array.from({ length: width * height }, (_, index) => index % width === width - 1 ? "coast" : "none"),
+      };
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(sample, null, 2) + "\n"], { type: "application/json" }));
+      link.download = "civic-foundry-terrain-example.json";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    this.required<HTMLButtonElement>('[data-action="start-imported-city"]').addEventListener("click", () => this.startImportedCity());
     this.root.querySelector('[data-action="save"]')?.addEventListener('click', () => this.save());
     this.root.querySelector('[data-action="load"]')?.addEventListener('click', () => this.load());
     this.root.querySelector('[data-action="refresh-depot-reserve"]')?.addEventListener('click', () => this.renderDepotOperatingReserve());
@@ -1705,6 +1734,87 @@ export class GameApp {
     }
   }
 
+  private setTerrainDraft(draft: TerrainRasterDraft | null, message: string): void {
+    this.terrainImportDraft = draft;
+    this.required<HTMLElement>("[data-terrain-import-status]").textContent = message;
+    this.required<HTMLButtonElement>('[data-action="start-imported-city"]').disabled = draft === null;
+  }
+
+  private async readTerrainRaster(file: File | undefined): Promise<void> {
+    const sequence = ++this.terrainImportSequence;
+    this.setTerrainDraft(null, file ? "Checking the local raster…" : "");
+    if (!file) return;
+    try {
+      if (file.size > TERRAIN_RASTER_MAX_BYTES) throw new Error("Terrain raster exceeds the 1 MiB size limit.");
+      const text = await file.text();
+      if (sequence !== this.terrainImportSequence) return;
+      const draft = parseTerrainRaster(text);
+      this.setTerrainDraft(
+        draft,
+        `${draft.width} × ${draft.height} cells at ${draft.metersPerCell} m per cell · ${draft.waterCells} water cells. Ready to start a new city.`,
+      );
+    } catch (error) {
+      if (sequence === this.terrainImportSequence)
+        this.setTerrainDraft(null, error instanceof Error ? error.message : "Could not read the terrain raster.");
+    }
+  }
+
+  private startImportedCity(): void {
+    const draft = this.terrainImportDraft;
+    if (draft === null) return;
+    try {
+      const candidate = new SimulationCore({
+        seed: draft.seed,
+        startingFunds: 250_000,
+        scenarioWorld: draft.scenario,
+      });
+      const terrain = candidate.terrain;
+      let connectedBoundary = false;
+      for (let x = 0; x < terrain.width && !connectedBoundary; x++)
+        connectedBoundary = terrain.isBuildable(x, 0) || terrain.isBuildable(x, terrain.height - 1);
+      for (let y = 0; y < terrain.height && !connectedBoundary; y++)
+        connectedBoundary = terrain.isBuildable(0, y) || terrain.isBuildable(terrain.width - 1, y);
+      if (!connectedBoundary)
+        throw new Error("Terrain needs at least one buildable edge cell to add a regional road.");
+      candidate.clock.setSpeed(0);
+      // Cancel a concurrently decoding existing save without changing its data.
+      this.loadSequence++;
+      this.activateCity(candidate);
+      this.refreshActivatedCity();
+      this.setTerrainDraft(null, "Imported city started. Your previous save was not replaced.");
+      this.flash("Imported city started, paused. Connect a road at a buildable edge.", "ok");
+    } catch (error) {
+      this.setTerrainDraft(null, error instanceof Error ? error.message : "Could not start the imported city.");
+    }
+  }
+
+  private activateCity(candidate: SimulationCore): void {
+    this.cancelZone();
+    this.cancelRoad();
+    this.core = candidate;
+    if (this.simulationPausedAfterFailure) this.core.clock.setSpeed(0);
+    this.simulationPausedAfterFailure = false;
+    this.activeAlertKeys.clear();
+    this.tickAccumulator = 0;
+    this.nextConnection = 0;
+    this.selected = null;
+    ++this.terrainImportSequence;
+    this.required<HTMLInputElement>("#local-terrain-raster").value = "";
+    this.setTerrainDraft(null, "");
+    this.centerMap();
+  }
+
+  private refreshActivatedCity(): void {
+    this.syncInputsFromCore();
+    this.renderTransitPanel();
+    this.renderEconomyPanel();
+    if (this.openDockTab === "budget") {
+      this.renderDepotOperatingReserve();
+      this.renderRecentCashAudit();
+    }
+    this.renderInspector();
+  }
+
   private async load(): Promise<void> {
     const sequence = ++this.loadSequence;
     const saveAtStart = this.saveSequence;
@@ -1723,16 +1833,7 @@ export class GameApp {
       const parsed: unknown = JSON.parse(await decodeBrowserCitySave(json));
       if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
       const candidate = hydrateCore(parsed);
-      this.cancelZone();
-      this.cancelRoad();
-      this.core = candidate;
-      if (this.simulationPausedAfterFailure) this.core.clock.setSpeed(0);
-      this.simulationPausedAfterFailure = false;
-      this.activeAlertKeys.clear();
-      this.tickAccumulator = 0;
-      this.nextConnection = 0;
-      this.selected = null;
-      this.centerMap();
+      this.activateCity(candidate);
       const loadedSaveVersion = typeof parsed === 'object' && parsed !== null && 'saveVersion' in parsed && typeof parsed.saveVersion === 'number'
         ? parsed.saveVersion
         : serializeCore(this.core).saveVersion;
@@ -1741,15 +1842,8 @@ export class GameApp {
         this.fallbackSave = migrated;
         try { localStorage.setItem(STORAGE_KEY, migrated); } catch { /* fallback retained */ }
       }
-      this.syncInputsFromCore();
-      this.renderTransitPanel();
-      this.renderEconomyPanel();
-      if (this.openDockTab === 'budget') {
-        this.renderDepotOperatingReserve();
-        this.renderRecentCashAudit();
-      }
+      this.refreshActivatedCity();
       this.flash(formatLoadedMessage(loadedSaveVersion, this.core.clock.tick), 'ok');
-      this.renderInspector();
     } catch (error) {
       if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
       this.flash(error instanceof Error ? error.message : 'Load failed', 'error');

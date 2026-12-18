@@ -1,3 +1,4 @@
+import type { LocalTerrainRaster } from "../generation/ScenarioWorldDefinition.ts";
 import type { SeededRandom } from "../../simulation/core/SeededRandom.ts";
 import type { WorldGenerationConfig } from "../generation/WorldGenerationConfig.ts";
 import {
@@ -162,20 +163,28 @@ export function generatePhysicalTerrain(
 export function generatePhysicalTerrainSamples(
   config: WorldGenerationConfig,
   streams: TerrainGenerationStreams,
+  raster?: LocalTerrainRaster,
 ): TerrainPhysicalSample[] {
   const octaves = makeOctaves(streams.topography);
   const riverPhase = streams.topography.next() * Math.PI * 2;
-  const elevation: number[] = [];
-  for (let y = 0; y < config.height; y++) {
-    const ny = config.height === 1 ? 0.5 : y / (config.height - 1);
-    for (let x = 0; x < config.width; x++) {
-      const nx = config.width === 1 ? 0.5 : x / (config.width - 1);
-      const noise = continuousNoise(nx, ny, octaves);
-      elevation.push(
-        Number(presetElevation(config, nx, ny, noise, riverPhase).toFixed(6)),
-      );
+  const elevation = raster ? [...raster.elevationMeters] : [];
+  if (
+    raster &&
+    (elevation.length !== config.width * config.height ||
+      raster.waterClass.length !== elevation.length)
+  )
+    throw new Error("Terrain raster dimensions do not match the world.");
+  if (!raster)
+    for (let y = 0; y < config.height; y++) {
+      const ny = config.height === 1 ? 0.5 : y / (config.height - 1);
+      for (let x = 0; x < config.width; x++) {
+        const nx = config.width === 1 ? 0.5 : x / (config.width - 1);
+        const noise = continuousNoise(nx, ny, octaves);
+        elevation.push(
+          Number(presetElevation(config, nx, ny, noise, riverPhase).toFixed(6)),
+        );
+      }
     }
-  }
   let minElevation = Infinity;
   let maxElevation = -Infinity;
   for (const value of elevation) {
@@ -214,10 +223,11 @@ export function generatePhysicalTerrainSamples(
         );
       groundwaterDepthMeters = Number(groundwaterDepthMeters.toFixed(5));
       const surfaceWater: SurfaceWaterClass =
-        config.preset === "coastal_lowland" &&
+        raster?.waterClass[index] ??
+        (config.preset === "coastal_lowland" &&
         x >= Math.ceil(config.width * 0.9)
           ? "coast"
-          : "none";
+          : "none");
       const soilClass = chooseSoil(
         slope,
         groundwaterDepthMeters,
