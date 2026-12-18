@@ -229,12 +229,9 @@ test("SimulationCore advances the full public-service loop and exposes real serv
   }
   core.step(220);
   assert.equal(core.serviceVehicles.listVehicles().length > 0, true);
-  assert.equal(
-    core.serviceDemandSnapshot.eligibleStudents,
-    Math.round(core.population.population * 0.18),
-  );
-  assert.ok(core.serviceDemandSnapshot.eligibleStudents > 0);
-  assert.ok(core.educationSnapshot.educationServiceRatio > 0);
+  // The raw building/population fixture does not place any households.
+  assert.equal(core.serviceDemandSnapshot.eligibleStudents, 0);
+  assert.equal(core.educationSnapshot.enrolledStudents, 0);
   assert.ok(core.neighborhoodSnapshot.citywideServiceQuality > 0);
   assert.ok(core.wasteCollection.totalBacklog() >= 0);
   assert.ok(Number.isFinite(core.demandSnapshot.residential));
@@ -2221,8 +2218,37 @@ test("routed waste preserves the inherited 50-tick building generation cadence",
         Array.from({ length: 20 }, (_, i) => ({ x: i + 2, y: 9 })),
         "collector",
       );
-      core.buildings.restore([home("home", 18, 8)]);
-      core.population.restore(355);
+      const homes = ["east", "west"].map((id, index) => ({
+        ...home(id, 17 + index, 8),
+        definitionId: "residential_apartment",
+      }));
+      core.buildings.restore(homes);
+      const placements = homes.map(
+        ({ id }) =>
+          ({
+            buildingId: id,
+            band: "middle",
+            tenure: "renter",
+            residents: 64,
+          }) as const,
+      );
+      core.population.restore(128);
+      core.housingRelocation.restoreState({
+        ...core.housingRelocation.snapshotState(),
+        allocations: placements,
+      });
+      core.households.restore({
+        ...core.households.snapshot(),
+        cohorts: placements.map(({ buildingId, band, tenure }) => ({
+          buildingId,
+          band,
+          tenure,
+          type: "family",
+          households: 16,
+          savings: 0,
+          debt: 0,
+        })),
+      });
       assert.equal(
         core.placeServiceFacility("elementary_school", 6, 8).ok,
         true,
@@ -3268,4 +3294,35 @@ test("CIV-02 legacy district distinguishes empty, unassessed and unrouted buildi
   assert.ok(measured);
   assert.equal(measured.unassessedBuildings, 0);
   assert.equal(measured.departments.fire.coverage, 0);
+});
+
+test("CIV-01 school enrollment follows housed child cohorts rather than residential capacity", () => {
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    startingFunds: 1000000,
+  });
+  core.buildRoad(
+    Array.from({ length: 12 }, (_, i) => ({ x: i + 2, y: 9 })),
+    "collector",
+  );
+  assert.ok(core.placeServiceFacility("elementary_school", 6, 8).ok);
+  const homes = [home("near", 8, 8), home("isolated", 24, 3)];
+  const pupils = new Map([
+    ["near", 2.5],
+    ["isolated", 7.25],
+  ]);
+  const result = core.education.evaluate(
+    homes,
+    10,
+    core.services,
+    core.transportationGraph,
+    core.pathfinding,
+    () => 1,
+    undefined,
+    true,
+    pupils,
+  );
+  assert.equal(result.eligibleStudents, 9.75);
+  assert.equal(result.reachableStudents, 2.5);
+  assert.ok(result.enrolledStudents <= result.reachableStudents);
 });

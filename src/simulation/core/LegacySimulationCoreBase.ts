@@ -794,6 +794,10 @@ export class LegacySimulationCore {
     return this.incidents.recentOutcomeScore("medical");
   }
 
+  protected elementaryPupilsByHome(): ReadonlyMap<string, number> | undefined {
+    return undefined;
+  }
+
   /** 4R hook: per-school education quality from class size; the V7 oracle has none. */
   protected schoolQualityModel():
     ((schoolId: string, enrolled: number) => number) | undefined {
@@ -999,7 +1003,9 @@ export class LegacySimulationCore {
       };
     }
 
+    const elementaryPupilsByHome = this.elementaryPupilsByHome();
     this.serviceDemandSnapshot = this.serviceDemand.evaluate(occupied, {
+      ...(elementaryPupilsByHome ? { elementaryPupilsByHome } : {}),
       population: this.population.population,
       workforce: this.employmentSnapshot.workforce,
       unemployed: Math.max(
@@ -1098,6 +1104,7 @@ export class LegacySimulationCore {
       roadPrice,
       this.schoolQualityModel(),
       liveServices,
+      elementaryPupilsByHome,
     );
     this.neighborhoodSnapshot = this.neighborhoodQuality.evaluate(occupied, {
       accessByBuilding: this.serviceAccessByBuilding,

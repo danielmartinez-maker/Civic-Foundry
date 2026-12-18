@@ -36,14 +36,17 @@ export class EducationSystem {
     /** 4R.3: per-school quality from class size; omitted by the V7 oracle. */
     schoolQuality?: (schoolId: string, enrolled: number) => number,
     batchRoutes = false,
+    pupilsByHome?: ReadonlyMap<string, number>,
   ): EducationSnapshot {
     this.enrollment = new Map();
     const homes = buildings.filter((building) => building.status === 'occupied' && building.zone === 'residential').sort((a, b) => a.id.localeCompare(b.id));
-    const students = Math.max(0, Math.round(eligibleStudents));
+    const students = pupilsByHome
+      ? homes.reduce((sum, home) => sum + (pupilsByHome.get(home.id) ?? 0), 0)
+      : Math.max(0, Math.round(eligibleStudents));
     if (students === 0) return { eligibleStudents: 0, reachableStudents: 0, enrolledStudents: 0, effectiveSeats: 0, overcrowdedStudents: 0, averageSchoolAccessTicks: 0, educationServiceRatio: 1 };
     if (homes.length === 0) return { eligibleStudents: students, reachableStudents: 0, enrolledStudents: 0, effectiveSeats: 0, overcrowdedStudents: students, averageSchoolAccessTicks: 0, educationServiceRatio: 0 };
 
-    const allocations = this.allocateStudents(homes, students);
+    const allocations = pupilsByHome ?? this.allocateStudents(homes, students);
     const schools = facilities.listFacilities().filter((facility) => facility.type === 'elementary_school').sort((a, b) => a.id.localeCompare(b.id));
     const schoolNodes = new Map(schools.map((school) => [school.id, this.accessNodes(graph, school.x, school.y)]));
     const routeLookup = batchRoutes
@@ -88,7 +91,7 @@ export class EducationSystem {
       .reduce((sum, school) => sum + facilities.effectiveCapacity(school.id), 0);
     const overcrowdedStudents = Math.max(0, reachableStudents - enrolledStudents);
     const averageSchoolAccessTicks = reachableStudents > 0 ? weightedTravel / reachableStudents : 0;
-    const coverageRatio = clamp01(enrolledStudents / Math.max(1, students));
+    const coverageRatio = clamp01(enrolledStudents / (pupilsByHome ? students : Math.max(1, students)));
     const accessibilityRatio = reachableStudents > 0 ? clamp01(1 - averageSchoolAccessTicks / MAX_SCHOOL_ACCESS_TICKS) * (reachableStudents / students) : 0;
     const enrollment = new Map<string, number>();
     let qualityWeighted = 0;

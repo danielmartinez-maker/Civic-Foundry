@@ -20,6 +20,13 @@ function buildServiceCity(roadType: RoadType, seed = 123): SimulationCore {
   mutable.push({ id: 'factory:1', lotId: 'lot:factory:1', x: 23, y: 10, zone: 'industrial', definitionId: 'industrial_workshop', status: 'occupied', constructionStartedTick: 0, completionTick: 0 });
   core.buildings.restore(mutable);
   core.population.restore(70);
+  const housed = mutable.filter(({ zone }) => zone === 'residential').map(({ id }) => ({
+    buildingId: id, band: 'middle', tenure: 'renter', residents: 4,
+  } as const));
+  core.housingRelocation.restoreState({...core.housingRelocation.snapshotState(), allocations: housed});
+  core.households.restore({...core.households.snapshot(), cohorts: housed.map(({buildingId, band, tenure}) => ({
+    buildingId, band, tenure, type: 'family', households: 1, savings: 0, debt: 0,
+  }))});
   core.utilities.restore([
     { id: 'utility:1', type: 'power', x: 8, y: 10 },
     { id: 'utility:2', type: 'water', x: 9, y: 10 },
@@ -49,15 +56,20 @@ function stableHash(value: unknown): string {
 function runServiceScenario(roadType: RoadType) {
   const core = buildServiceCity(roadType);
   let fireArrivalTick = 0;
+  let educationQuality = 0;
   for (let i = 0; i < 1_200; i++) {
     core.step(1);
+    if (core.clock.tick === 10) {
+      assert.equal(core.educationSnapshot.eligibleStudents, 16);
+      educationQuality = core.educationSnapshot.educationServiceRatio;
+    }
     const fireJob = core.serviceDispatch.listJobs().find((job) => job.type === 'fire_response');
     if (!fireArrivalTick && fireJob?.arrivalTick) fireArrivalTick = fireJob.arrivalTick;
   }
   return {
     fireArrivalTick,
     serviceQuality: core.neighborhoodSnapshot.citywideServiceQuality,
-    educationQuality: core.educationSnapshot.educationServiceRatio,
+    educationQuality,
     garbageBacklog: core.garbageSnapshot.backlog,
     processedWaste: core.wasteCollection.processedTotal,
     waitingJobs: core.serviceDispatch.listJobs().filter((job) => job.status === 'waiting').length,

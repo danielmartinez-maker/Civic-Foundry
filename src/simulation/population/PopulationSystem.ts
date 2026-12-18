@@ -517,6 +517,21 @@ export class HouseholdRegistry {
     return total;
   }
 
+  /** Derived elementary pupil weight; the household registry owns membership. */
+  elementaryPupilsByHome(): ReadonlyMap<string, number> {
+    const pupils = new Map<string, number>();
+    for (const key of [...this.cohorts.keys()].sort()) {
+      const cohort = this.cohorts.get(key);
+      if (!cohort) continue;
+      const children = cohort.households * HOUSEHOLD_RULES.members[cohort.type].child;
+      if (children > 0) pupils.set(cohort.buildingId, (pupils.get(cohort.buildingId) ?? 0) + children);
+    }
+    // Older saves reconstruct cohort fractions by a different arithmetic path.
+    // Normalize only the derived read boundary for byte-identical continuation.
+    for (const [id, value] of pupils) pupils.set(id, Math.round(value * 1e9) / 1e9);
+    return pupils;
+  }
+
   /** The households living in one building, sorted by type. */
   householdsIn(buildingId: string): readonly HouseholdCohort[] {
     return [...this.cohorts.values()].filter((cohort) => cohort.buildingId === buildingId).sort((a, b) => compareCodeUnits(cohortKey(a), cohortKey(b))).map((cohort) => Object.freeze({ ...cohort }));
