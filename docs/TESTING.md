@@ -719,3 +719,7 @@ The V30 crossing test in `tests/save-v9.test.ts` creates a walking trip and a co
 ### Low-gradient transit approaches (MOB-05)
 
 The focused transit-routing suite uses actual physical terrain and asserts the inclusive 8% slope boundary, both travel directions, same-stop versus street transfers, cache isolation, a viable alternate, a missing alternate, unique weighted cohorts, uncharged waiting passengers, and exact save/load continuation. The Chromium stop-journey smoke checks the grade count, keyboard checkbox, restricted preview, scope disclaimer, unchanged city, and existing parcel preview at both window sizes. See [MOB-05](MOB05_ACCESSIBLE_APPROACHES.md).
+
+### CIV-02 district scorecard
+
+`service-core-integration.test.ts` exercises a real routed fire call across generated district boundaries, weighted coverage including an unserved building, a queued call, and unchanged save/reload. It also covers the legacy single-district fallback and the distinction between missing assessment and a measured zero. `service-presentation.test.ts` checks the displayed distinction. Run `CIVIC_FOUNDRY_CHROMIUM=/path/to/chromium python tests/smoke/civ02_service_districts_smoke.py` after the production build for keyboard interaction, district comparison, and non-mutating refresh at desktop and compact widths.

@@ -1,8 +1,185 @@
 import { SERVICE_DEFINITIONS, type ServiceDepartment } from '../../data/services.ts';
 import type { Building } from '../buildings/BuildingSystem.ts';
-import type { ServiceFacilitySystem } from './ServiceFacilitySystem.ts';
+import type { ServiceFacility, ServiceFacilitySystem } from './ServiceFacilitySystem.ts';
 import type { TransportationEdge, TransportationGraph } from '../traffic/TransportationGraph.ts';
 import type { PathfindingSystem, RouteLookup, RouteResult } from '../traffic/PathfindingSystem.ts';
+
+import type { BuildingServiceDemand, ServiceAccessInputs } from './ServiceDemandSystem.ts';
+import type { ServiceJob } from './ServiceDispatchSystem.ts';
+
+type DistrictService = {
+  facilities: number;
+  staff: number;
+  effectiveCapacity: number;
+  measuredDemand: number;
+  weightedAccess: number;
+  waitingCalls: number;
+  localCalls: number;
+  servingOtherDistricts: number;
+  servedFromOtherDistricts: number;
+};
+
+export type ServiceDistrictDepartment = Readonly<
+  Omit<DistrictService, "weightedAccess"> & { coverage: number | null }
+>;
+
+type ServiceDistrictDepartments<T> = Record<ServiceDepartment, T>;
+
+export type ServiceDistrictReport = Readonly<{
+  districtId: string;
+  occupiedBuildings: number;
+  unassessedBuildings: number;
+  departments: Readonly<ServiceDistrictDepartments<ServiceDistrictDepartment>>;
+}>;
+
+function districtDepartments<T>(
+  make: (department: ServiceDepartment) => T,
+): ServiceDistrictDepartments<T> {
+  return {
+    fire: make("fire"),
+    police: make("police"),
+    healthcare: make("healthcare"),
+    education: make("education"),
+    garbage: make("garbage"),
+  };
+}
+
+const SERVICE_DISTRICT_DEPARTMENTS = [
+  "fire",
+  "police",
+  "healthcare",
+  "education",
+  "garbage",
+] as const;
+const byStableId = (a: { id: string }, b: { id: string }): number =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+export function deriveServiceDistrictReports(
+  input: Readonly<{
+    districtIds: readonly string[];
+    districtAt: (x: number, y: number) => string | null;
+    buildings: readonly Building[];
+    facilities: readonly (ServiceFacility &
+      Readonly<{ staff: number; effectiveCapacity: number }>)[];
+    activeJobs: readonly ServiceJob[];
+    demand: Readonly<Record<string, BuildingServiceDemand>>;
+    access: Readonly<Record<string, ServiceAccessInputs>>;
+  }>,
+): readonly ServiceDistrictReport[] {
+  const districts = new Map<string, {
+    districtId: string;
+    occupiedBuildings: number;
+    unassessedBuildings: number;
+    departments: ServiceDistrictDepartments<DistrictService>;
+  }>();
+  for (const districtId of input.districtIds) {
+    districts.set(districtId, {
+      districtId,
+      occupiedBuildings: 0,
+      unassessedBuildings: 0,
+      departments: districtDepartments<DistrictService>(() => ({
+        facilities: 0,
+        staff: 0,
+        effectiveCapacity: 0,
+        measuredDemand: 0,
+        weightedAccess: 0,
+        waitingCalls: 0,
+        localCalls: 0,
+        servingOtherDistricts: 0,
+        servedFromOtherDistricts: 0,
+      })),
+    });
+  }
+  const buildingDistricts = new Map<string, string>();
+  for (const building of [...input.buildings].sort(byStableId)) {
+    if (building.status !== "occupied") continue;
+    const id = input.districtAt(building.x, building.y);
+    const district = id === null ? undefined : districts.get(id);
+    if (!district) continue;
+    buildingDistricts.set(building.id, district.districtId);
+    district.occupiedBuildings++;
+    const demand = input.demand[building.id];
+    const access = input.access[building.id];
+    if (!demand || !access) {
+      district.unassessedBuildings++;
+      continue;
+    }
+    for (const department of SERVICE_DISTRICT_DEPARTMENTS) {
+      const measured = access[department];
+      const load =
+        department === "education"
+          ? demand.educationStudents
+          : demand[department];
+      if (
+        measured === undefined ||
+        !Number.isFinite(measured) ||
+        !Number.isFinite(load) ||
+        load <= 0
+      )
+        continue;
+      const row = district.departments[department];
+      row.measuredDemand += load;
+      row.weightedAccess += load * clamp01(measured);
+    }
+  }
+  const facilityDistricts = new Map<string, string>();
+  for (const facility of [...input.facilities].sort(byStableId)) {
+    const id = input.districtAt(facility.x, facility.y);
+    const district = id === null ? undefined : districts.get(id);
+    if (!district) continue;
+    facilityDistricts.set(facility.id, district.districtId);
+    const row = district.departments[facility.department];
+    row.facilities++;
+    row.staff += facility.staff;
+    row.effectiveCapacity += facility.effectiveCapacity;
+  }
+  for (const job of input.activeJobs) {
+    const targetId = buildingDistricts.get(job.targetBuildingId);
+    const target = targetId === undefined ? undefined : districts.get(targetId);
+    if (!target) continue;
+    const row = target.departments[job.department];
+    if (job.status === "waiting") {
+      row.waitingCalls++;
+      continue;
+    }
+    if (
+      job.status === "completed" ||
+      job.status === "failed" ||
+      !job.assignedFacilityId
+    )
+      continue;
+    const sourceId = facilityDistricts.get(job.assignedFacilityId);
+    const source = sourceId === undefined ? undefined : districts.get(sourceId);
+    if (!source) continue;
+    if (sourceId === targetId) row.localCalls++;
+    else {
+      row.servedFromOtherDistricts++;
+      source.departments[job.department].servingOtherDistricts++;
+    }
+  }
+  return Object.freeze(
+    [...districts.values()].map((district) =>
+      Object.freeze({
+        districtId: district.districtId,
+        occupiedBuildings: district.occupiedBuildings,
+        unassessedBuildings: district.unassessedBuildings,
+        departments: Object.freeze(
+          districtDepartments((department) => {
+            const { weightedAccess, ...metrics } =
+              district.departments[department];
+            return Object.freeze({
+              ...metrics,
+              coverage:
+                metrics.measuredDemand > 0
+                  ? clamp01(weightedAccess / metrics.measuredDemand)
+                  : null,
+            });
+          }),
+        ),
+      }),
+    ),
+  );
+}
 
 export type ServiceAccessResult = Readonly<{
   department: ServiceDepartment;

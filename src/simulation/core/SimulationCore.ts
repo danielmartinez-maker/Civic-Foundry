@@ -4,6 +4,7 @@ import { LegacyCadastreRebuildService } from '../land/LegacyCadastreRebuildServi
 import type { CellCoord, ZoneType } from './types.ts';
 import type { RoadType } from '../../data/roads.ts';
 import { SERVICE_DEFINITIONS } from '../../data/services.ts';
+import { deriveServiceDistrictReports, type ServiceDistrictReport } from '../services/ServiceAccessibilitySystem.ts';
 import type { ServiceRenewalAssessment, ServiceRenewalAsset } from '../services/ServiceFacilitySystem.ts';
 import { HOUSEHOLD_RULES, LIFE_CYCLE_RULES, REAL_ESTATE_RULES } from '../../data/economy.ts';
 import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from '../../data/utilities.ts';
@@ -375,6 +376,42 @@ export class SimulationCore extends SimulationCoreBase {
       restoreAuthoritativeTransactionCheckpoint(this, checkpoint);
       throw error;
     }
+  }
+
+  /** The cell centre belongs to the lowest stable district ID on a shared boundary. */
+  serviceDistrictIdAt(x: number, y: number): string | null {
+    if (
+      !Number.isInteger(x) ||
+      !Number.isInteger(y) ||
+      !this.terrain.inBounds(x, y)
+    )
+      return null;
+    let id: string | null = null;
+    for (const district of this.world.spatialIndex.entitiesAt(
+      { x: x + 0.5, y: y + 0.5 },
+      "district",
+    )) {
+      if (id === null || district.id < id) id = district.id;
+    }
+    return id;
+  }
+
+  /** Derived only on demand from geography, the latest service pass and dispatch. */
+  serviceDistrictReports(): readonly ServiceDistrictReport[] {
+    return deriveServiceDistrictReports({
+      districtIds: this.world.geography
+        .list("district")
+        .map((district) => district.id),
+      districtAt: (x, y) => this.serviceDistrictIdAt(x, y),
+      buildings: this.buildings.occupied(),
+      facilities: this.services.listFacilities().map((facility) => {
+        const { staff, effectiveCapacity } = this.civicInstitutions.view(facility);
+        return { ...facility, staff, effectiveCapacity };
+      }),
+      activeJobs: this.serviceDispatch.listActiveJobs(),
+      demand: this.serviceDemandSnapshot.perBuilding,
+      access: this.serviceAccessByBuilding,
+    });
   }
 
   facilityRenewalQuote(facilityId: string, asset: ServiceRenewalAsset): ServiceRenewalQuote | null {

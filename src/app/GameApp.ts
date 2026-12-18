@@ -12,6 +12,7 @@ import { crashSeverityForIncident } from '../simulation/transportation/Transport
 import {
   applyCurbRegulationDraft,
   applySignalTimingDraft,
+  describeServiceDistrict,
   inspectCell,
   inspectParcelJourney,
   inspectStopJourney,
@@ -920,6 +921,7 @@ export class GameApp {
     }
     if (inspection.transitStopId) this.bindStopJourney(inspection.transitStopId);
     if (inspection.renewals?.length) this.bindFacilityRenewals(inspection.renewals);
+    this.bindServiceDistricts(this.selected);
     this.bindRoadMaintenance();
     this.bindSignalTimingEditor();
     this.bindCurbRegulationEditor();
@@ -1028,6 +1030,75 @@ export class GameApp {
       form.append(label, gradeLabel, button, result);
     }
     this.inspector.append(form);
+  }
+
+  private bindServiceDistricts(cell: CellCoord): void {
+    const core = this.core;
+    const selectedId = core.serviceDistrictIdAt(cell.x, cell.y);
+    if (selectedId === null) return;
+    const details = document.createElement("details");
+    details.dataset.testid = "service-districts";
+    const summary = document.createElement("summary");
+    summary.textContent = "Service district comparison";
+    const label = document.createElement("label");
+    label.className = "field-row";
+    const selector = document.createElement("select");
+    selector.dataset.testid = "service-district-select";
+    label.append("Reported district", selector);
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.className = "action-btn";
+    refresh.textContent = "Refresh district report";
+    const output = document.createElement("div");
+    output.dataset.testid = "service-district-report";
+    output.setAttribute("role", "status");
+    output.setAttribute("aria-atomic", "true");
+    let reports: ReturnType<SimulationCore["serviceDistrictReports"]> = [];
+    let reportTick = core.clock.tick;
+    const render = (): void => {
+      const report = reports.find((row) => row.districtId === selector.value);
+      if (!report) {
+        output.textContent = "No district report available.";
+        return;
+      }
+      const index = reports.indexOf(report);
+      const title = document.createElement("h4");
+      title.textContent = `District ${index + 1} · tick ${reportTick.toLocaleString("en-US")}`;
+      output.replaceChildren(
+        title,
+        ...describeServiceDistrict(report).map((line) => {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = line;
+          return paragraph;
+        }),
+      );
+    };
+    const getSnapshot = (): void => {
+      if (this.core !== core) return;
+      const selection = selector.value || selectedId;
+      reports = core.serviceDistrictReports();
+      reportTick = core.clock.tick;
+      selector.replaceChildren(
+        ...reports.map(
+          (row, index) =>
+            new Option(
+              `District ${index + 1}${row.districtId === selectedId ? " (selected tile)" : ""}`,
+              row.districtId,
+            ),
+        ),
+      );
+      selector.value = reports.some((row) => row.districtId === selection)
+        ? selection
+        : selectedId;
+      render();
+    };
+    selector.addEventListener("change", render);
+    refresh.addEventListener("click", getSnapshot);
+    details.addEventListener("toggle", () => {
+      if (details.open) getSnapshot();
+    });
+    details.append(summary, label, refresh, output);
+    this.inspector.append(details);
   }
 
   private bindFacilityRenewals(quotes: readonly ServiceRenewalQuote[]): void {

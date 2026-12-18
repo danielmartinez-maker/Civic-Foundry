@@ -17,6 +17,7 @@ import type {
   ServiceRenewalQuote,
   SimulationCore,
 } from "../simulation/core/SimulationCore.ts";
+import type { ServiceDistrictReport } from "../simulation/services/ServiceAccessibilitySystem.ts";
 import type { CurbRegulation } from "../simulation/transportation/TransportNetworkStore.ts";
 import { ROAD_DEFINITIONS } from "../data/roads.ts";
 import { LOW_GRADIENT_STOP_APPROACH } from "../data/transit.ts";
@@ -151,6 +152,33 @@ export function renderFirmInspection(firm: FirmInspectionDto): string {
     `<p>Inventory: inputs ${firm.inventories.industrial_inputs.toFixed(1)} · manufactured ${firm.inventories.manufactured_goods.toFixed(1)} · consumer ${firm.inventories.consumer_goods.toFixed(1)}</p>`,
     `<p>Shipments: ${firm.inboundShipments} inbound · ${firm.outboundShipments} outbound</p>`,
   ].join("");
+}
+
+/** Safe, plain-text rows for the on-demand district scorecard. */
+export function describeServiceDistrict(
+  report: ServiceDistrictReport,
+): readonly string[] {
+  const departments = [
+    ["fire", "Fire"],
+    ["police", "Police"],
+    ["healthcare", "Healthcare"],
+    ["education", "Education"],
+    ["garbage", "Waste"],
+  ] as const;
+  const summary = `${report.occupiedBuildings} occupied buildings · ${report.unassessedBuildings} awaiting assessment`;
+  return [
+    summary,
+    ...departments.map(([key, label]) => {
+      const row = report.departments[key];
+      const coverage =
+        row.coverage === null
+          ? "no measured load"
+          : `${Math.round(row.coverage * 100)}% measured access`;
+      const facilities =
+        row.facilities === 1 ? "1 facility" : `${row.facilities} facilities`;
+      return `${label}: ${coverage}. ${facilities}, ${row.staff} staff, ${row.effectiveCapacity.toFixed(1)} effective capacity. Calls: ${row.waitingCalls} waiting, ${row.localCalls} local, ${row.servedFromOtherDistricts} from other districts, ${row.servingOtherDistricts} sent out.`;
+    }),
+  ];
 }
 
 export type Inspection = Readonly<{

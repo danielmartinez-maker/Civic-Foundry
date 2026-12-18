@@ -3148,3 +3148,118 @@ test("BUG-02 an older save cannot dispatch an already-expired fire call", () => 
     city.incidents.snapshotOutcomes(),
   );
 });
+
+test("CIV-02 district planning reconciles measured access and real cross-district fire calls", () => {
+  const core = new SimulationCore({
+    seed: 123,
+    width: 32,
+    height: 20,
+    worldConfig: { preset: "rolling_uplands" },
+    startingFunds: 500_000,
+  });
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 7 }, (_, x) => ({ x: x + 2, y: 2 })),
+      "local",
+    ).ok,
+  );
+  assert.ok(core.placeServiceFacility("fire_station", 2, 1).ok);
+  const station = core.services.getAt(2, 1);
+  assert.ok(station);
+  core.civicInstitutions.syncFacilities();
+  const states = core.civicInstitutions.snapshot();
+  core.civicInstitutions.restore({
+    ...states,
+    facilities: [
+      {
+        facilityId: station.id,
+        staff: 12,
+        condition: 100,
+        fleetCondition: 100,
+      },
+    ],
+  });
+  core.serviceVehicles.syncFleet(core.services);
+  const reached = home("district-reached", 8, 1);
+  const isolated = home("district-isolated", 8, 4);
+  core.buildings.restore([reached, isolated]);
+  core.incidents.createIncident(
+    "fire",
+    reached,
+    0.8,
+    core.clock.tick,
+    core.serviceDispatch,
+  );
+  core.incidents.createIncident(
+    "fire",
+    isolated,
+    0.6,
+    core.clock.tick,
+    core.serviceDispatch,
+  );
+  core.step(10);
+  const sourceId = core.serviceDistrictIdAt(2, 1);
+  const targetId = core.serviceDistrictIdAt(8, 1);
+  assert.ok(sourceId && targetId && sourceId !== targetId);
+  assert.equal(core.serviceDistrictIdAt(8, 4), targetId);
+  assert.equal(core.serviceDistrictIdAt(-1, 1), null);
+  const before = serializeCore(core);
+  const reports = core.serviceDistrictReports();
+  const source = reports.find((row) => row.districtId === sourceId);
+  const target = reports.find((row) => row.districtId === targetId);
+  assert.ok(source && target);
+  assert.equal(reports.length, core.world.geography.list("district").length);
+  assert.equal(source.departments.fire.facilities, 1);
+  assert.equal(source.departments.fire.staff, 12);
+  assert.equal(source.departments.fire.effectiveCapacity, 2);
+  assert.equal(
+    source.departments.fire.coverage,
+    null,
+    "no measured call load is not a zero rating",
+  );
+  assert.equal(source.departments.fire.servingOtherDistricts, 1);
+  assert.equal(target.occupiedBuildings, 2);
+  assert.equal(target.departments.fire.facilities, 0);
+  assert.equal(target.departments.fire.servedFromOtherDistricts, 1);
+  assert.equal(target.departments.fire.waitingCalls, 1);
+  const servedLoad =
+    core.serviceDemandSnapshot.perBuilding[reached.id]?.fire ?? 0;
+  const isolatedLoad =
+    core.serviceDemandSnapshot.perBuilding[isolated.id]?.fire ?? 0;
+  const access = core.serviceAccessByBuilding[reached.id]?.fire ?? 0;
+  assert.ok(access > 0 && isolatedLoad > 0);
+  assert.equal(
+    target.departments.fire.coverage,
+    (servedLoad * access) / (servedLoad + isolatedLoad),
+  );
+  assert.deepEqual(serializeCore(core), before);
+  assert.deepEqual(hydrateCore(before).serviceDistrictReports(), reports);
+  assert.ok(core.bulldozeAt(5, 2).ok);
+  core.step(10);
+  const cutOff = core
+    .serviceDistrictReports()
+    .find((row) => row.districtId === targetId);
+  assert.ok(cutOff);
+  assert.equal(cutOff.departments.fire.coverage, 0);
+  assert.equal(cutOff.departments.fire.servedFromOtherDistricts, 0);
+  assert.equal(cutOff.departments.fire.waitingCalls, 2);
+});
+
+test("CIV-02 legacy district distinguishes empty, unassessed and unrouted buildings", () => {
+  const core = new SimulationCore({ seed: 110, terrain: flatTerrain() });
+  const [initial] = core.serviceDistrictReports();
+  assert.ok(initial);
+  assert.equal(initial.occupiedBuildings, 0);
+  assert.equal(initial.departments.fire.coverage, null);
+  core.buildings.restore([home("new-district-home", 5, 4)]);
+  const [unmeasured] = core.serviceDistrictReports();
+  assert.ok(unmeasured);
+  assert.equal(unmeasured.occupiedBuildings, 1);
+  assert.equal(unmeasured.unassessedBuildings, 1);
+  assert.equal(unmeasured.departments.fire.coverage, null);
+  core.step(10);
+  const [measured] = core.serviceDistrictReports();
+  assert.ok(measured);
+  assert.equal(measured.unassessedBuildings, 0);
+  assert.equal(measured.departments.fire.coverage, 0);
+});
