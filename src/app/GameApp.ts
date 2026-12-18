@@ -269,7 +269,13 @@ export class GameApp {
           <section class="dock-page" id="dock-housing" data-dock="housing" hidden><h2>Housing</h2><div data-dock-host="housing"></div></section>
           <section class="dock-page" id="dock-budget" data-dock="budget" hidden><h2>Budget</h2>
             <div class="panel-section"><h3>Tax rates</h3>${taxRows}</div>
-            <div class="panel-section"><h3>Service funding</h3>${serviceBudgetRows}</div></section>
+            <div class="panel-section"><h3>Service funding</h3>${serviceBudgetRows}</div>
+            <section class="panel-section" aria-labelledby="recent-cash-audit-heading">
+              <h3 id="recent-cash-audit-heading">Recent cash audit</h3>
+              <button class="action-btn" type="button" data-action="refresh-cash-audit">Refresh cash audit</button>
+              <div data-cash-audit-result data-testid="recent-cash-audit"></div>
+            </section>
+          </section>
         </aside>
         <aside class="sidecar">
           <section class="inspector permit"><header class="permit-head"><h2>Inspector</h2></header><div id="inspector-content">Pick Inspect (I), then click a cell.</div></section>
@@ -310,6 +316,55 @@ export class GameApp {
       button.classList.toggle('active', active);
       button.setAttribute('aria-expanded', String(active));
     });
+    if (tab === 'budget') this.renderRecentCashAudit();
+  }
+
+  private renderRecentCashAudit(): void {
+    const host = this.required<HTMLElement>("[data-cash-audit-result]");
+    const audit = this.core.treasury.auditRecentCash();
+    const currency = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+    });
+    const money = (amount: number): string => currency.format(amount);
+    const heading = document.createElement("p");
+    heading.textContent = `Sampled at tick ${this.core.clock.tick.toLocaleString("en-US")} · Current cash: ${money(audit.liveBalance)}`;
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    if (audit.openingBalance === null || audit.closingBalance === null) {
+      status.textContent = "No cash postings to reconcile yet.";
+      host.replaceChildren(heading, status);
+      return;
+    }
+    const problems = audit.postings.filter(
+      ({ reconciles }) => reconciles === false,
+    ).length;
+    const opening =
+      audit.openingSource === "previous-posting"
+        ? "previous recorded balance"
+        : "inferred from first posting";
+    const checked =
+      audit.postings.length - (audit.openingSource === "inferred" ? 1 : 0);
+    status.textContent = `Checked ${checked} balance transition${checked === 1 ? "" : "s"} in ${audit.postings.length} of ${audit.totalPostings} postings. ${problems === 0 ? "No transition mismatches." : `${problems} transition mismatch${problems === 1 ? "" : "es"}.`} ${audit.liveBalanceMatches ? "The last posting matches current cash." : "The last posting differs from current cash."}`;
+    const totals = document.createElement("p");
+    totals.textContent = `Opening: ${money(audit.openingBalance)} (${opening}). In: ${money(audit.postedCredits)} · Out: ${money(audit.postedDebits)} · Net posted: ${money(audit.postedNet)} · Last recorded cash: ${money(audit.closingBalance)}.`;
+    const details = document.createElement("details");
+    const label = document.createElement("summary");
+    label.textContent = "Show recent postings";
+    const list = document.createElement("ol");
+    list.reversed = true;
+    list.start = audit.totalPostings;
+    for (const entry of [...audit.postings].reverse()) {
+      const line = document.createElement("li");
+      const warning =
+        entry.reconciles === false && entry.expectedBalance !== null
+          ? ` · Expected ${money(entry.expectedBalance)}`
+          : "";
+      line.textContent = `${entry.reason} · ${money(entry.amount)} · Posted balance ${money(entry.balanceAfter)}${warning}`;
+      list.append(line);
+    }
+    details.append(label, list);
+    host.replaceChildren(heading, status, totals, details);
   }
 
   private bindTools(): void {
@@ -329,6 +384,7 @@ export class GameApp {
     this.root.querySelector('[data-action="outside-road"]')?.addEventListener('click', () => this.focusOutsideRoad());
     this.root.querySelector('[data-action="save"]')?.addEventListener('click', () => this.save());
     this.root.querySelector('[data-action="load"]')?.addEventListener('click', () => this.load());
+    this.root.querySelector('[data-action="refresh-cash-audit"]')?.addEventListener('click', () => this.renderRecentCashAudit());
     this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((button) => button.addEventListener('click', () => {
       this.setSimulationSpeed(Number(button.dataset.speed) as SpeedMode);
     }));
@@ -1290,6 +1346,7 @@ export class GameApp {
       this.syncInputsFromCore();
       this.renderTransitPanel();
       this.renderEconomyPanel();
+      if (this.openDockTab === 'budget') this.renderRecentCashAudit();
       this.flash(formatLoadedMessage(loadedSaveVersion, this.core.clock.tick), 'ok');
       this.renderInspector();
     } catch (error) {
