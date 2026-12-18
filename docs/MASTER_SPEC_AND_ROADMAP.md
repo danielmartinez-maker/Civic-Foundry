@@ -79,7 +79,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | MOB-02 | AVAILABLE | - | - | - | - | trams; metro | - |
 | MOB-03 | AVAILABLE | - | - | - | - | commuter rail; intercity rail | - |
 | MOB-04 | AVAILABLE | - | - | - | - | Remaining protected cycling infrastructure, bicycle trip allocation and ferries. The parcel inspector can estimate a shared-street bicycle route on the live road network. | [#380](https://github.com/danielmartinez-maker/Civic-Foundry/pull/380); verified on main. |
-| MOB-05 | AVAILABLE | - | - | - | - | step-free stations; integrated fares | - |
+| MOB-05 | CLAIMED | 30824 | Zonko-Sol-Mobility | 2026-12-18T15:40:49.772Z | feature/mob-05-30824-step-free-stations | Paid step-free metro station retrofit and accessible itinerary selection for reduced-mobility cohorts; existing surface boarding stays step-free. Own transit topology and planner, mobility choice, typed station command, station inspector and focused transit/save tests, documentation and centrally allocated migration. Existing line fares, vehicle/fleet/dwell simulation, native parity ownership and other claims excluded. | - |
 | MOB-06 | AVAILABLE | - | - | - | - | Remaining: player-configurable cross-line connection holds and synchronized timetable planning; depot and crew schedule optimization. Same-tick transfers, boarding through the existing dwell, and live depot/line dispatch diagnostics delivered in [#324](https://github.com/danielmartinez-maker/Civic-Foundry/pull/324). | - |
 | MOB-07 | AVAILABLE | - | - | - | - | maintenance; platform capacity | - |
 | MOB-08 | AVAILABLE | - | - | - | - | intermodal terminals | - |
