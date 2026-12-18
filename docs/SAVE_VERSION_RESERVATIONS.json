@@ -17,6 +17,14 @@
       "branch": "feature/trn-02-21698-directional-turn-restrictions",
       "state": "landed",
       "reason": "Persist stable movement IDs for player-set directional private-car left-turn restrictions"
+    },
+    {
+      "version": 33,
+      "taskId": "ECO-05",
+      "pin": "96807",
+      "branch": "feature/eco-05-96807-aggregate-unemployment-duration",
+      "state": "reserved",
+      "reason": "Persist bounded aggregate unemployment duration cohorts and last authoritative labor-clearance tick"
     }
   ]
 }
