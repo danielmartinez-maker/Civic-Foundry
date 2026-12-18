@@ -1092,6 +1092,18 @@ test('water backup reaches the inspector and continues after a normal V28 reload
   const water = core.waterSupply.lastPass();
   assert.ok(water);
   assert.equal(water.alternateDeliveredUnits, 10);
+  let meteredBackup = 0;
+  for (const home of core.buildings.occupied()) {
+    const meter = core.waterSupply.meterView(home.id);
+    assert.ok(meter);
+    assert.equal(
+      meter.primaryDeliveredUnits + meter.alternateDeliveredUnits,
+      meter.deliveredUnits,
+    );
+    assert.equal(meter.deliveredUnits + meter.unmetUnits, meter.demandUnits);
+    meteredBackup += meter.alternateDeliveredUnits;
+  }
+  assert.equal(meteredBackup, 10);
   assert.equal(core.utilitySnapshot.water.served, 300);
   assert.equal(core.utilitySnapshot.water.unserved, 40);
   const beforeInspect = serializeCore(core);
@@ -1361,5 +1373,60 @@ test("BUG-02 live healthcare sees conserved water through depletion, hydration, 
   assert.equal(
     shortage.serviceDemandSnapshot.perBuilding[id]?.healthcare,
     healthy.serviceDemandSnapshot.perBuilding[id]?.healthcare,
+  );
+});
+
+test("property water meter reports only measured, current topology readings", () => {
+  const { system, roads } = waterFixture();
+  const served = building("meter", 6, 4, "residential");
+  const unserved = building("dry", 1, 0, "residential");
+  assert.equal(system.meterView(served.id), null);
+  system.preview(10, [served, unserved]);
+  assert.equal(system.meterView(served.id), null);
+  system.advance(10, [served, unserved]);
+  assert.deepEqual(system.meterView(served.id), {
+    tick: 10,
+    demandUnits: 5,
+    deliveredUnits: 5,
+    alternateDeliveredUnits: 0,
+    primaryDeliveredUnits: 5,
+    unmetUnits: 0,
+  });
+  assert.equal(system.meterView(unserved.id)?.deliveredUnits, 0);
+  assert.equal(system.meterView(unserved.id)?.unmetUnits, 5);
+  assert.equal(system.meterView("constructor"), null);
+  assert.ok(roads.remove(6, 5));
+  assert.equal(system.meterView(served.id), null);
+  system.advance(20, [served, unserved]);
+  assert.equal(system.meterView(served.id)?.unmetUnits, 5);
+});
+
+test("occupied property inspector shows a metered reading, then pending after hydration", () => {
+  const core = buildDeficitCore(SimulationCore);
+  const home = core.buildings.occupied()[0]!;
+  assert.ok(
+    inspectCell(core, home.x, home.y).lines.includes(
+      "Water meter: pending next supply pass",
+    ),
+  );
+  core.step(10);
+  const saved = serializeCore(core);
+  assert.ok(
+    inspectCell(core, home.x, home.y).lines.some((line) =>
+      line.startsWith("Water meter (tick 10):"),
+    ),
+  );
+  assert.deepEqual(serializeCore(core), saved);
+  const restored = hydrateCore(saved);
+  assert.ok(
+    inspectCell(restored, home.x, home.y).lines.includes(
+      "Water meter: pending next supply pass",
+    ),
+  );
+  core.step(10);
+  restored.step(10);
+  assert.deepEqual(
+    inspectCell(restored, home.x, home.y).lines,
+    inspectCell(core, home.x, home.y).lines,
   );
 });
