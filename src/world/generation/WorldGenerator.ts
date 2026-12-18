@@ -45,7 +45,7 @@ export function generateWorldComponents(seed:number, config:WorldGenerationConfi
     soils:registry.stream('world.soils'),
     groundwater:registry.stream('world.groundwater'),
     vegetation:registry.stream('world.vegetation'),
-  });
+  },scenario?.importedRaster);
   const point=(x:number,y:number)=>({x:x+0.5,y:y+0.5});
 
   for (const override of scenario?.elevationOverrides ?? []) {
