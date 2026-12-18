@@ -1,3 +1,4 @@
+import { summarizeMunicipalCash } from "../simulation/treasury/TreasurySystem.ts";
 import { SimulationCore, type ServiceRenewalQuote } from '../simulation/core/SimulationCore.ts';
 import type { CellCoord, SpeedMode, ZoneType } from '../simulation/core/types.ts';
 import { hydrateCore, serializeCore } from '../save/save.ts';
@@ -286,6 +287,10 @@ export class GameApp {
               <h3 id="recent-cash-audit-heading">Recent cash audit</h3>
               <button class="action-btn" type="button" data-action="refresh-cash-audit">Refresh cash audit</button>
               <div data-cash-audit-result data-testid="recent-cash-audit"></div>
+              <details data-testid="municipal-cash-statement">
+                <summary>Municipal cash statement</summary>
+                <div data-municipal-cash-statement></div>
+              </details>
             </section>
           </section>
         </aside>
@@ -361,6 +366,7 @@ export class GameApp {
     heading.textContent = `Sampled at tick ${this.core.clock.tick.toLocaleString("en-US")} · Current cash: ${money(audit.liveBalance)}`;
     const status = document.createElement("p");
     status.setAttribute("role", "status");
+    this.renderMunicipalCashStatement(audit, money);
     if (audit.openingBalance === null || audit.closingBalance === null) {
       status.textContent = "No cash postings to reconcile yet.";
       host.replaceChildren(heading, status);
@@ -395,6 +401,37 @@ export class GameApp {
     }
     details.append(label, list);
     host.replaceChildren(heading, status, totals, details);
+  }
+
+  private renderMunicipalCashStatement(
+    audit: ReturnType<SimulationCore["treasury"]["auditRecentCash"]>,
+    money: (amount: number) => string,
+  ): void {
+    const host = this.required<HTMLElement>("[data-municipal-cash-statement]");
+    const statement = summarizeMunicipalCash(audit);
+    const note = document.createElement("p");
+    note.textContent = statement.firstSequence === null
+      ? "No posted activity to classify."
+      : `Postings ${statement.firstSequence}–${statement.lastSequence} of ${audit.totalPostings}. ${statement.verified ? "Recorded transitions reconcile." : "Journal or current-cash mismatch; these are posted amounts only."}${statement.inferredOpening ? " Opening cash is inferred." : ""} This is a recent cash window, not separate fund balances or an adopted budget.`;
+    const labels = {
+      operations: "Recurring operations",
+      "capital-receipts": "Capital-purpose receipts",
+      "capital-works": "Capital construction",
+      renewals: "Maintenance and renewals",
+      unclassified: "Unclassified postings",
+    };
+    const list = document.createElement("dl");
+    for (const { id, credits, debits, net, postings } of statement.categories) {
+      const label = document.createElement("dt");
+      const amount = document.createElement("dd");
+      label.textContent = labels[id];
+      amount.textContent = `In ${money(credits)} · Out ${money(debits)} · Net ${money(net)} · ${postings} postings`;
+      list.append(label, amount);
+    }
+    const settlement = this.core.economy.lastSettlement;
+    const operating = document.createElement("p");
+    operating.textContent = `Latest operating settlement snapshot: due ${money(settlement.facilityOperatingCost)} · paid ${money(settlement.paidOperatingCost)} · unpaid ${money(settlement.unpaidOperatingCost)}. This is a single settlement, not a sum across the cash window. Amounts are zero before the first settlement.`;
+    host.replaceChildren(note, list, operating);
   }
 
   private bindTools(): void {

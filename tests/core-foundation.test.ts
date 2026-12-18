@@ -1,11 +1,14 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { SeededRandom } from '../src/simulation/core/SeededRandom.ts';
-import { SimulationClock } from '../src/simulation/core/SimulationClock.ts';
-import { TerrainGrid } from '../src/world/terrain/TerrainGrid.ts';
-import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
+import test from "node:test";
+import assert from "node:assert/strict";
+import { SeededRandom } from "../src/simulation/core/SeededRandom.ts";
+import { SimulationClock } from "../src/simulation/core/SimulationClock.ts";
+import { TerrainGrid } from "../src/world/terrain/TerrainGrid.ts";
+import { TreasurySystem } from "../src/simulation/treasury/TreasurySystem.ts";
+import * as cashStatements from "../src/simulation/treasury/TreasurySystem.ts";
+import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
+import { hydrateCore, serializeCore } from "../src/save/save.ts";
 
-test('seeded random reproduces the same sequence and state', () => {
+test("seeded random reproduces the same sequence and state", () => {
   const a = new SeededRandom(12345);
   const b = new SeededRandom(12345);
   const seqA = [a.next(), a.next(), a.next(), a.next()];
@@ -17,7 +20,7 @@ test('seeded random reproduces the same sequence and state', () => {
   assert.equal(a.next(), expected);
 });
 
-test('terrain generation is deterministic and produces finite buildability data', () => {
+test("terrain generation is deterministic and produces finite buildability data", () => {
   const a = TerrainGrid.generate(24, 16, 42);
   const b = TerrainGrid.generate(24, 16, 42);
   assert.deepEqual(a.snapshot(), b.snapshot());
@@ -34,18 +37,18 @@ test('terrain generation is deterministic and produces finite buildability data'
   assert.ok(buildable > 0 && buildable < a.width * a.height);
 });
 
-test('treasury refuses overspend and never becomes negative', () => {
+test("treasury refuses overspend and never becomes negative", () => {
   const treasury = new TreasurySystem(100);
-  assert.equal(treasury.tryDebit(40, 'road'), true);
+  assert.equal(treasury.tryDebit(40, "road"), true);
   assert.equal(treasury.balance, 60);
-  assert.equal(treasury.tryDebit(61, 'too much'), false);
+  assert.equal(treasury.tryDebit(61, "too much"), false);
   assert.equal(treasury.balance, 60);
-  treasury.credit(15, 'tax');
+  treasury.credit(15, "tax");
   assert.equal(treasury.balance, 75);
   assert.ok(treasury.transactions.length === 2);
 });
 
-test('simulation clock advances deterministically and supports explicit speed modes', () => {
+test("simulation clock advances deterministically and supports explicit speed modes", () => {
   const clock = new SimulationClock();
   clock.setSpeed(4);
   clock.step(7);
@@ -139,4 +142,94 @@ test("GOV-05 recent cash audit checks the first displayed posting against the pr
     expectedBalance: 22,
     reconciles: true,
   });
+});
+
+test("GOV-01 reconciles the real city journal without inventing funds", () => {
+  const core = SimulationCore.createStarterCity();
+  const grant = core.treasury.transactions.at(-1)!.amount;
+  assert.ok(grant > 0);
+  assert.ok(core.placeUtility("power", 55, 27).ok);
+  core.economy.settle(
+    core.treasury,
+    { residential: 65, commercial: 35, industrial: 0, total: 100 },
+    260,
+    20,
+    5,
+    20,
+  );
+  assert.equal(core.treasury.tryDebit(7, "Build unknown building"), true);
+  core.treasury.credit(2, "Operating costs");
+  const save = serializeCore(core);
+  const audit = core.treasury.auditRecentCash();
+  const works = -audit.postings
+    .filter(({ reason }) =>
+      [
+        "Build local road",
+        "Build collector road",
+        "Build arterial road",
+        "Build power",
+      ].includes(reason),
+    )
+    .reduce((total, row) => total + row.amount, 0);
+  assert.ok(
+    Math.abs(works - (grant + 18000)) < 1e-8,
+    "the grant reimburses road construction",
+  );
+  const counts = cashStatements.summarizeMunicipalCash?.(audit);
+  assert.ok(counts, "municipal cash statement is available");
+  assert.deepEqual(counts.categories, [
+    { id: "operations", credits: 120, debits: 285, net: -165, postings: 3 },
+    {
+      id: "capital-receipts",
+      credits: grant,
+      debits: 0,
+      net: grant,
+      postings: 1,
+    },
+    {
+      id: "capital-works",
+      credits: 0,
+      debits: works,
+      net: -works,
+      postings: 7,
+    },
+    { id: "renewals", credits: 0, debits: 0, net: 0, postings: 0 },
+    { id: "unclassified", credits: 2, debits: 7, net: -5, postings: 2 },
+  ]);
+  assert.equal(counts.verified, true);
+  assert.equal(counts.firstSequence, 1);
+  assert.deepEqual(serializeCore(core), save);
+  assert.deepEqual(
+    cashStatements.summarizeMunicipalCash(
+      hydrateCore(save).treasury.auditRecentCash(),
+    ),
+    counts,
+  );
+});
+
+test("GOV-01 uses only the last 128 postings and flags a false balance", () => {
+  const treasury = new TreasurySystem(10);
+  treasury.credit(100, "Regional starter roads grant");
+  for (let i = 0; i < 128; i++)
+    assert.ok(treasury.tryDebit(0, "road resurfacing"));
+  treasury.balance += 1;
+  const audit = treasury.auditRecentCash();
+  const statement = cashStatements.summarizeMunicipalCash?.(audit);
+  assert.ok(statement, "municipal cash statement is available");
+  assert.equal(statement.firstSequence, 2);
+  assert.equal(statement.lastSequence, 129);
+  assert.equal(statement.verified, false);
+  assert.equal(
+    statement.categories.find((r) => r.id === "capital-receipts")?.credits,
+    0,
+  );
+  assert.equal(
+    statement.categories.find((r) => r.id === "renewals")?.postings,
+    128,
+  );
+  const empty = cashStatements.summarizeMunicipalCash(
+    new TreasurySystem(55).auditRecentCash(),
+  );
+  assert.equal(empty.verified, null);
+  assert.equal(empty.firstSequence, null);
 });
