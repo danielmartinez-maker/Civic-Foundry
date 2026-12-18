@@ -1,3 +1,4 @@
+import { reconciledTaxCollection, TAX_ZONES, type TaxRates } from "../simulation/tax/TaxSystem.ts";
 import { summarizeMunicipalCash } from "../simulation/treasury/TreasurySystem.ts";
 import { parseTerrainRaster, TERRAIN_RASTER_MAX_BYTES, type TerrainRasterDraft } from "../world/generation/ScenarioWorldDefinition.ts";
 import { SimulationCore, type ServiceRenewalQuote } from '../simulation/core/SimulationCore.ts';
@@ -221,6 +222,7 @@ export class GameApp {
       return `<button class="speed-btn" data-speed="${speed}" data-testid="speed-${speed}" aria-label="${label}" aria-describedby="speed-help-${speed}" data-tooltip="${escapeHtml(`${label}. ${help}`)}" data-tooltip-placement="below">${icon(speedIcons[index]!)}</button><span id="speed-help-${speed}" class="sr-only">${escapeHtml(help)}</span>`;
     }).join('');
     const taxRows = (['residential', 'commercial', 'industrial'] as ZoneType[]).map((zone) => `<label class="tax-row" data-zone="${zone}"><span>${zone[0]!.toUpperCase()}${zone.slice(1)}</span><input data-tax="${zone}" type="number" min="0" max="25" step="0.5" value="10"><b>%</b></label>`).join('');
+    const taxScenarioRows = TAX_ZONES.map(zone => `<label class="tax-row"><span>${zone[0]!.toUpperCase()}${zone.slice(1)} draft rate</span><input data-draft-tax="${zone}" type="number" min="0" max="25" step="any" required><b>%</b></label>`).join("");
     const serviceBudgetRows = (['fire', 'police', 'healthcare', 'education', 'garbage'] as ServiceDepartment[]).map((department) => `<label class="tax-row"><span>${SERVICE_DEPARTMENT_LABELS[department]}</span><input data-service-budget="${department}" data-testid="budget-${department}" type="number" min="50" max="150" step="5" value="100"><b>%</b></label>`).join('');
     const tabs = DOCK_TABS.map(([id, label]) => {
       const help = `Open the ${label} panel. Activate again to close it.`;
@@ -291,6 +293,17 @@ export class GameApp {
           <section class="dock-page" id="dock-housing" data-dock="housing" hidden><h2>Housing</h2><div data-dock-host="housing"></div></section>
           <section class="dock-page" id="dock-budget" data-dock="budget" hidden><h2>Budget</h2>
             <div class="panel-section"><h3>Tax rates</h3>${taxRows}</div>
+            <details class="panel-section" data-tax-scenario>
+              <summary>Compare tax rates before applying</summary>
+              <p class="legend">Compare current and proposed rates on today's occupied properties. This is an assessment, not a forecast. Applying changes rates, not cash.</p>
+              <form data-tax-scenario-form>${taxScenarioRows}
+                <button class="action-btn" type="submit">Compare rates</button>
+                <button class="action-btn" type="button" data-action="apply-tax-scenario" disabled>Apply all rates</button>
+                <button class="action-btn ghost" type="button" data-action="reset-tax-scenario">Reset draft</button>
+              </form>
+              <p role="status" data-tax-scenario-status></p>
+              <div data-tax-scenario-summary data-testid="tax-scenario-summary"></div>
+            </details>
             <div class="panel-section"><h3>Service funding</h3>${serviceBudgetRows}</div>
             <section class="panel-section" aria-labelledby="depot-reserve-heading">
               <h3 id="depot-reserve-heading">Transit depot operating reserve</h3>
@@ -355,7 +368,52 @@ export class GameApp {
     if (tab === 'budget') {
       this.renderDepotOperatingReserve();
       this.renderRecentCashAudit();
+      if (this.required<HTMLDetailsElement>("[data-tax-scenario]").open) this.resetTaxScenario();
     }
+  }
+
+  private readTaxScenario(): TaxRates {
+    const rate = (zone: ZoneType): number => this.required<HTMLInputElement>(`[data-draft-tax="${zone}"]`).valueAsNumber / 100;
+    return { residential: rate("residential"), commercial: rate("commercial"), industrial: rate("industrial") };
+  }
+
+  private resetTaxScenario(message = ""): void {
+    const current = this.core.taxes.getRates();
+    for (const zone of TAX_ZONES)
+      this.required<HTMLInputElement>(`[data-draft-tax="${zone}"]`).value = String(current[zone] * 100);
+    this.renderTaxScenario(current, false, message);
+  }
+
+  private renderTaxScenario(draft: TaxRates, comparing: boolean, message = ""): void {
+    const host = this.required<HTMLElement>("[data-tax-scenario-summary]");
+    const status = this.required<HTMLElement>("[data-tax-scenario-status]");
+    const button = this.required<HTMLButtonElement>('[data-action="apply-tax-scenario"]');
+    const quote = this.core.taxes.previewScenario(this.core.buildings.occupied(), draft);
+    button.disabled = !quote || !comparing;
+    if (!quote) {
+      host.replaceChildren();
+      status.textContent = "Enter all three rates between 0% and 25%.";
+      return;
+    }
+    status.textContent = message || (comparing ? "Compared. Apply all rates to make them active." : "");
+    const money = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD"});
+    const last = this.core.economy.lastSettlement.taxRevenue;
+    const byUse = this.core.clock.tick >= 50 ? reconciledTaxCollection(this.core.taxRevenue, last) : null;
+    const rows = document.createElement("dl");
+    for (const zone of TAX_ZONES) {
+      const name = document.createElement("dt");
+      name.textContent = zone[0]!.toUpperCase() + zone.slice(1);
+      const values = document.createElement("dd");
+      values.textContent = `${quote.bases[zone].occupied} occupied · Taxable base ${money.format(quote.bases[zone].taxBase)} · Current ${money.format(quote.current[zone])}${comparing ? ` · Draft ${money.format(quote.proposed[zone])}` : ""}${byUse ? ` · Last collected ${money.format(byUse[zone])}` : ""}`;
+      rows.append(name, values);
+    }
+    const total = document.createElement("p");
+    total.textContent = `At tick ${this.core.clock.tick}: Current assessment ${money.format(quote.current.total)}${comparing ? ` · Draft assessment ${money.format(quote.proposed.total)}` : ""}.`;
+    const history = document.createElement("p");
+    history.textContent = this.core.clock.tick < 50
+      ? "No recurring settlement recorded yet."
+      : `Last recorded settlement collected ${money.format(last)}.${byUse ? "" : " The prior breakdown by use does not reconcile and is omitted."}`;
+    host.replaceChildren(total, rows, history);
   }
 
   private renderDepotOperatingReserve(): void {
@@ -492,7 +550,29 @@ export class GameApp {
       const zone = input.dataset.tax as ZoneType;
       if (Number.isFinite(input.valueAsNumber)) this.core.taxes.setRate(zone, input.valueAsNumber / 100);
       input.value = String(this.core.taxes.getRate(zone) * 100);
+      if (this.required<HTMLDetailsElement>("[data-tax-scenario]").open) this.resetTaxScenario();
     }));
+    const taxScenario = this.required<HTMLDetailsElement>("[data-tax-scenario]");
+    const taxForm = this.required<HTMLFormElement>("[data-tax-scenario-form]");
+    taxScenario.addEventListener("toggle", () => { if (taxScenario.open) this.resetTaxScenario(); });
+    taxForm.addEventListener("input", () => {
+      this.required<HTMLButtonElement>('[data-action="apply-tax-scenario"]').disabled = true;
+      this.required<HTMLElement>("[data-tax-scenario-status]").textContent = "Draft changed. Compare before applying.";
+      this.required<HTMLElement>("[data-tax-scenario-summary]").replaceChildren();
+    });
+    taxForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const draft = this.readTaxScenario();
+      this.renderTaxScenario(draft, true);
+    });
+    this.required<HTMLButtonElement>('[data-action="reset-tax-scenario"]').addEventListener("click", () => this.resetTaxScenario());
+    this.required<HTMLButtonElement>('[data-action="apply-tax-scenario"]').addEventListener("click", () => {
+      const button = this.required<HTMLButtonElement>('[data-action="apply-tax-scenario"]');
+      if (button.disabled || !this.core.taxes.applyScenario(this.readTaxScenario())) return;
+      this.syncInputsFromCore();
+      this.resetTaxScenario("Rates applied. Tax collections reflect these rates at the next settlement.");
+      this.required<HTMLButtonElement>('[data-tax-scenario-form] [type="submit"]').focus();
+    });
     this.required<HTMLSelectElement>('#overlay').addEventListener('change', (event) => {
       this.overlayMode = (event.currentTarget as HTMLSelectElement).value as TrafficOverlayMode;
       if (this.overlayMode !== 'none') { this.serviceOverlayMode = 'none'; this.transitOverlayMode = 'none'; this.economyOverlayMode = 'none'; this.required<HTMLSelectElement>('#service-overlay').value = 'none'; this.required<HTMLSelectElement>('#transit-overlay').value = 'none'; this.required<HTMLSelectElement>('#economy-overlay').value = 'none'; }
@@ -1904,6 +1984,7 @@ export class GameApp {
   private refreshActivatedCity(): void {
     this.required<HTMLElement>('[data-transit-fare-result]').textContent = 'No snapshot sampled yet.';
     this.syncInputsFromCore();
+    if (this.required<HTMLDetailsElement>("[data-tax-scenario]").open) this.resetTaxScenario();
     this.renderTransitPanel();
     this.renderEconomyPanel();
     if (this.openDockTab === "budget") {

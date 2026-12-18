@@ -3,7 +3,7 @@ import { serializeCoreV33 } from "../src/save/save.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EmploymentSystem } from '../src/simulation/employment/EmploymentSystem.ts';
-import { TaxSystem } from '../src/simulation/tax/TaxSystem.ts';
+import { TaxSystem, reconciledTaxCollection } from '../src/simulation/tax/TaxSystem.ts';
 import { DemandSystem } from '../src/simulation/demand/DemandSystem.ts';
 import { UtilitySystem, WaterSupplySystem, WastewaterSystem, apportionWaterUnits, validateWaterSupply, validateWastewater, type WaterSupplyPass } from '../src/simulation/utilities/UtilitySystem.ts';
 import { GarbageSystem } from '../src/simulation/garbage/GarbageSystem.ts';
@@ -1578,4 +1578,36 @@ test('UTL-10 alternate isolation preserves primary generation, persists and reco
   assert.equal(restored.utilities.evaluate(homes).perBuilding.secondary?.power, 0);
   assert.equal(restored.setAlternatePowerIsolationAt(4, 4, false).ok, true);
   assert.equal(restored.utilities.evaluate(homes).perBuilding.secondary?.power, 1);
+});
+
+test("GOV-03 tax scenarios compare real occupied bases and apply all rates atomically", () => {
+  const taxes = new TaxSystem();
+  const buildings = [building("r", 1, 1, "residential"), building("c", 2, 1, "commercial"), building("i", 3, 1, "industrial"), {...building("pending", 4, 1, "industrial"),status:"construction" as const}];
+  const baseline = taxes.calculateRevenue(buildings);
+  const initial = taxes.getRates();
+  const draft = {residential:0, commercial:0.25, industrial:0.125};
+  const quote = taxes.previewScenario(buildings,draft);
+  assert.ok(quote,"scenario exists");
+  assert.deepEqual(quote.current,baseline);
+  assert.deepEqual(quote.bases.residential,{occupied:1,taxBase:120});
+  assert.deepEqual(quote.bases.commercial,{occupied:1,taxBase:220});
+  assert.equal(quote.bases.industrial.occupied,1);
+  assert.equal(quote.proposed.residential,0);
+  assert.equal(quote.proposed.commercial,55);
+  assert.deepEqual(taxes.getRates(),initial,"comparison never applies rates");
+  for(const bad of [{...draft,commercial:0.251},{...draft,industrial:NaN},{...draft,residential:""},{residential:0}]) {
+    assert.equal(taxes.previewScenario(buildings,bad),null);
+    assert.equal(taxes.applyScenario(bad),false);
+    assert.deepEqual(taxes.getRates(),initial);
+  }
+  assert.equal(taxes.applyScenario(draft),true);
+  assert.deepEqual(taxes.calculateRevenue(buildings),quote.proposed);
+});
+
+test("GOV-03 historical zone figures are visible only if they reconcile to collected total", () => {
+  const archived={residential:12,commercial:22,industrial:25,total:59};
+  assert.deepEqual(reconciledTaxCollection(archived,59),archived);
+  assert.equal(reconciledTaxCollection(archived,60),null);
+  assert.equal(reconciledTaxCollection({...archived,industrial:20},59),null);
+  assert.equal(reconciledTaxCollection({...archived,industrial:NaN},59),null);
 });
