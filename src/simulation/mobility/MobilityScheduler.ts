@@ -8,7 +8,10 @@ import {
   PathfindingSystem,
   type RouteResult,
 } from "../traffic/PathfindingSystem.ts";
-import { MultimodalRoutingGraph } from "../transit/MultimodalRoutingGraph.ts";
+import {
+  lowGradientStopApproachCount,
+  MultimodalRoutingGraph,
+} from "../transit/MultimodalRoutingGraph.ts";
 import { JourneyPlanner, type JourneyPlan } from "../transit/JourneyPlanner.ts";
 import type { TransitNetworkSystem } from "../transit/TransitNetworkSystem.ts";
 import {
@@ -314,11 +317,19 @@ export class MobilityScheduler {
     context: StopJourneyContext,
     origin: string,
     destination: string,
+    lowGradientStopApproaches = false,
   ): JourneyPlan | null {
+    const start = context.transit.getStop(origin);
+    const end = context.transit.getStop(destination);
+    if (origin === destination || !start || !end) return null;
     if (
-      origin === destination ||
-      !context.transit.getStop(origin) ||
-      !context.transit.getStop(destination)
+      lowGradientStopApproaches &&
+      (!lowGradientStopApproachCount(
+        start,
+        context.roadGraph,
+        context.transit,
+      ) ||
+        !lowGradientStopApproachCount(end, context.roadGraph, context.transit))
     )
       return null;
     const epoch = context.costEpoch ?? Math.floor(context.tick / 10);
@@ -337,7 +348,7 @@ export class MobilityScheduler {
       this.previewGraph,
       `stop:${origin}`,
       `stop:${destination}`,
-      { mode: "transit" },
+      { mode: "transit", lowGradientStopApproaches },
     );
   }
 
@@ -672,24 +683,36 @@ export class MobilityScheduler {
           costKey: `mobility-car:${context.costEpoch ?? Math.floor(context.tick / 10)}`,
         });
     const rawCarPlan = this.carJourneyPlan(carRoute);
+    const transitOptions = {
+      mode: "transit" as const,
+      transferPenaltyTicks: 20,
+      fareWeightTicksPerCurrency: 4,
+      costKey: `mobility-transit:${context.costEpoch ?? Math.floor(context.tick / 10)}`,
+    };
     const rawTransitPlan = this.journeyPlanner.plan(
       this.multimodalGraph,
       start,
       end,
-      {
-        mode: "transit",
-        transferPenaltyTicks: 20,
-        fareWeightTicksPerCurrency: 4,
-        costKey: `mobility-transit:${context.costEpoch ?? Math.floor(context.tick / 10)}`,
-      },
+      transitOptions,
     );
     if (segments.length > 0) {
+      // The restricted search is needed only when the unrestricted winner
+      // used a steep connector. The same best plan can otherwise be reused.
+      const lowGradientTransitPlan =
+        rawTransitPlan?.legs.some((leg) => leg.steepApproach) &&
+        segments.some((segment) => segment.reducedMobility && segment.share > 0)
+          ? this.journeyPlanner.plan(this.multimodalGraph, start, end, {
+              ...transitOptions,
+              lowGradientStopApproaches: true,
+            })
+          : rawTransitPlan;
       this.routeSegmentedTrip(
         trip,
         segments,
         carRoute,
         rawCarPlan,
         rawTransitPlan,
+        lowGradientTransitPlan,
         context,
         start,
         end,
@@ -775,12 +798,16 @@ export class MobilityScheduler {
     carRoute: RouteResult | null,
     rawCarPlan: JourneyPlan | null,
     rawTransitPlan: JourneyPlan | null,
+    lowGradientTransitPlan: JourneyPlan | null,
     context: MobilityTickContext,
     start: string,
     end: string,
   ): void {
     type Mode = MobilityDecision["mode"];
-    type Option = { mode: Mode; cost: number; waitTicks: number };
+    type Option = { cost: number; waitTicks: number } & (
+      | { mode: Exclude<Mode, "transit"> }
+      | { mode: "transit"; plan: JourneyPlan }
+    );
     const rank: Readonly<Record<Mode, number>> = {
       walk: 0,
       cycle: 1,
@@ -840,16 +867,20 @@ export class MobilityScheduler {
             waitTicks: 0,
           });
       }
+      const plan = segment.reducedMobility
+        ? lowGradientTransitPlan
+        : rawTransitPlan;
       const transit = this.applyGeneralizedCost(
         "transit",
         trip,
-        rawTransitPlan,
+        plan,
         context,
         segment,
       );
-      if (transit)
+      if (transit && plan)
         options.push({
           mode: "transit",
+          plan,
           cost:
             transit.totalGeneralizedCost +
             crowding *
@@ -881,7 +912,10 @@ export class MobilityScheduler {
     });
 
     let carAllowed = true;
-    let transitAllowed = true;
+    let unavailableTransitPlans: Set<JourneyPlan> | undefined;
+    const hasAlternate =
+      lowGradientTransitPlan !== null &&
+      lowGradientTransitPlan !== rawTransitPlan;
     let carReserved = false;
     for (;;) {
       const picks = ranked.map(
@@ -889,9 +923,10 @@ export class MobilityScheduler {
           options.find(
             (option) =>
               (option.mode !== "car" || carAllowed) &&
-              (option.mode !== "transit" || transitAllowed),
+              (option.mode !== "transit" ||
+                !unavailableTransitPlans?.has(option.plan)),
           ) ?? {
-            mode: "unmet" as Mode,
+            mode: "unmet" as const,
             cost: Number.POSITIVE_INFINITY,
             waitTicks: 0,
           },
@@ -910,18 +945,57 @@ export class MobilityScheduler {
         }
         carReserved = true;
       }
-      const transitWeight = weightOf("transit");
-      if (
-        transitWeight > 0 &&
-        (!rawTransitPlan ||
+      if (!hasAlternate) {
+        // A typical trip has one itinerary for every traveler; do not build
+        // plan groups or allocate alternate cohort IDs on this hot path.
+        const transitWeight = weightOf("transit");
+        if (
+          transitWeight > 0 &&
+          rawTransitPlan &&
           !this.enqueueTransitTrip(
             { ...trip, travelerWeight: transitWeight },
             rawTransitPlan,
             context.transit,
-          ))
-      ) {
-        transitAllowed = false;
-        continue;
+          )
+        ) {
+          (unavailableTransitPlans ??= new Set()).add(rawTransitPlan);
+          continue;
+        }
+      } else {
+        const weightByPlan = new Map<JourneyPlan, number>();
+        for (const [index, pick] of picks.entries()) {
+          const weight = weights[index] ?? 0;
+          if (pick.mode === "transit" && weight > 0)
+            weightByPlan.set(
+              pick.plan,
+              (weightByPlan.get(pick.plan) ?? 0) + weight,
+            );
+        }
+        // Build and validate all cohorts before changing the queue. A route that
+        // cannot be represented may fall back independently of the other route.
+        const cohorts: TransitPassengerCohort[] = [];
+        let rejectedPlan = false;
+        for (const [plan, travelerWeight] of weightByPlan) {
+          const cohort = this.transitTripCohort(
+            { ...trip, travelerWeight },
+            plan,
+            context.transit,
+            cohorts.length === 0
+              ? `transit-passenger:${trip.id}`
+              : `transit-passenger-alt:${trip.id}`,
+          );
+          if (!cohort) {
+            (unavailableTransitPlans ??= new Set()).add(plan);
+            rejectedPlan = true;
+            break;
+          }
+          cohorts.push(cohort);
+        }
+        if (rejectedPlan) continue;
+        for (const cohort of cohorts) {
+          if (!this.enqueueTransitCohort(cohort))
+            throw new Error("validated transit cohort was rejected");
+        }
       }
       if (carWeight > 0 && carRoute)
         context.submitCarTrip(trip, carWeight, carRoute);
@@ -1027,6 +1101,23 @@ export class MobilityScheduler {
     plan: JourneyPlan,
     transit: TransitNetworkSystem,
   ): boolean {
+    const cohort = this.transitTripCohort(
+      trip,
+      plan,
+      transit,
+      `transit-passenger:${trip.id}`,
+    );
+    return cohort !== null && this.enqueueTransitCohort(cohort);
+  }
+
+  private transitTripCohort(
+    trip: MobilityPersonTrip,
+    plan: JourneyPlan,
+    transit: TransitNetworkSystem,
+    cohortId: string,
+  ): TransitPassengerCohort | null {
+    if (!(trip.travelerWeight > 0) || !Number.isFinite(trip.travelerWeight))
+      return null;
     const boardingLegs = plan.legs.filter(
       (leg) => leg.kind === "board" && leg.lineId,
     );
@@ -1034,14 +1125,14 @@ export class MobilityScheduler {
       (leg) => leg.kind === "alight" && leg.lineId,
     );
     if (boardingLegs.length === 0 || boardingLegs.length !== alightLegs.length)
-      return false;
+      return null;
 
     const transfers: TransitTransferLeg[] = [];
     for (let i = 1; i < boardingLegs.length; i++) {
       const board = boardingLegs[i];
       const alight = alightLegs[i];
       if (!board?.lineId || !alight?.lineId || board.lineId !== alight.lineId)
-        return false;
+        return null;
       transfers.push({
         lineId: board.lineId,
         directionKey: this.directionForPlan(
@@ -1063,9 +1154,9 @@ export class MobilityScheduler {
       firstBoard.lineId !== firstAlight.lineId ||
       !trip.destinationRoadNodeId
     )
-      return false;
-    const cohort: TransitPassengerCohort = Object.freeze({
-      id: `transit-passenger:${trip.id}`,
+      return null;
+    return Object.freeze({
+      id: cohortId,
       personTripId: trip.id,
       travelerWeight: trip.travelerWeight,
       lineId: firstBoard.lineId,
@@ -1081,6 +1172,9 @@ export class MobilityScheduler {
       enqueuedTick: trip.departureTick,
       transferLegs: Object.freeze(transfers),
     });
+  }
+
+  private enqueueTransitCohort(cohort: TransitPassengerCohort): boolean {
     return this.passengers.enqueue(
       cohort.boardingStopId,
       cohort.lineId,

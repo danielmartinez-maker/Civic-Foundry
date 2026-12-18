@@ -13,6 +13,12 @@ export type ArchetypeDefinition = Readonly<{
 }>;
 
 export const ECONOMY_CADENCE = Object.freeze({ production: 50, replenishment: 100, lifecycle: 250 });
+
+/** Fraction of unreserved consumer goods lost per production interval. */
+export const CONSUMER_GOODS_SPOILAGE = Object.freeze({
+  retail_local: 0.01,
+  wholesale_logistics: 0.005,
+});
 export const ECONOMY_PRICES = Object.freeze({
   industrial_inputs: 8,
   manufactured_goods: 16,

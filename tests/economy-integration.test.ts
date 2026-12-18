@@ -8163,9 +8163,322 @@ test("ECO-03 economic exit returns in-flight stock to a surviving local supplier
   assert.equal(scheduler.inventories.getCargo(shipmentId), undefined);
   assert.equal(
     scheduler.inventories.get(seller.id, "consumer_goods").onHand,
-    21,
+    order.quantity + (1 - 0.005),
+    "all dispatched cargo returns; only the one unit left on the wholesale shelf can spoil",
   );
   assert.equal(core.firmAccounts.view(seller)?.cumulativeRevenue, 0);
   assert.equal(scheduler.getFirmFinancials(seller.id).revenue, 0);
   assert.equal(core.firmAccounts.ledgerTotalCents(), 0);
+});
+
+function cityBeforeFirstRetailStockCheck() {
+  const core = new SimulationCore({
+    terrain: flat(12, 8),
+    seed: 77,
+    startingFunds: 1_000_000,
+  });
+  assert.equal(
+    core.buildRoad(
+      Array.from({ length: 12 }, (_, x) => ({ x, y: 4 })),
+      "collector",
+    ).ok,
+    true,
+  );
+  core.paintZone([{ x: 4, y: 3 }], "commercial");
+  core.step(ECONOMY_CADENCE.production - 1);
+  const lot = core.lots.list().find(({ x, y }) => x === 4 && y === 3);
+  assert.ok(lot);
+  const building: Building = {
+    id: `building:${lot.id}`,
+    lotId: lot.id,
+    x: 4,
+    y: 3,
+    zone: "commercial",
+    definitionId: "commercial_shop",
+    status: "occupied",
+    constructionStartedTick: 0,
+    completionTick: 0,
+  };
+  core.buildings.restore([...core.buildings.list(), building]);
+  const retailer: Firm = {
+    id: "firm:1",
+    buildingId: building.id,
+    zone: "commercial",
+    archetype: "retail_local",
+    status: "operating",
+    jobCapacity: 8,
+    filledJobs: 0,
+    vacancies: 8,
+    productivity: 1,
+    cashHealth: 0.7,
+    consecutiveLossCycles: 0,
+    consecutiveRecoveryCycles: 0,
+    formationTick: 0,
+    lastOperatingMargin: 0,
+  };
+  core.economyDomain.firms.restoreState({ firms: [retailer], nextId: 2 });
+  core.economyDomain.inventories.syncFirm(retailer);
+  core.economyDomain.inventories.seed(retailer.id, "consumer_goods", 20);
+  core.firmAccounts.open(retailer);
+  return { core, retailer };
+}
+
+test("ECO-03 applies one shelf loss on the stock-check boundary and replays exactly through save", () => {
+  const { core, retailer } = cityBeforeFirstRetailStockCheck();
+  const before = serializeCore(core);
+  const loaded = hydrateCore(structuredClone(before));
+  assert.deepEqual(serializeCore(loaded), before);
+  for (const city of [core, loaded]) {
+    const accountLedger = city.firmAccounts.ledger();
+    city.step(1);
+    const inventory = city.economyDomain.inventories;
+    assert.equal(inventory.get(retailer.id, "consumer_goods").onHand, 19.8);
+    assert.equal(city.economyDomain.snapshot(city.clock.tick).retailSales, 0);
+    assert.deepEqual(city.firmAccounts.ledger(), accountLedger);
+    city.step(1);
+    assert.equal(inventory.get(retailer.id, "consumer_goods").onHand, 19.8);
+  }
+  assert.deepEqual(serializeCore(loaded), serializeCore(core));
+});
+
+test("ECO-03 a failed tick restores shelf stock and then replays the same loss exactly once", () => {
+  const { core, retailer } = cityBeforeFirstRetailStockCheck();
+  const before = serializeCore(core);
+  const control = hydrateCore(structuredClone(before));
+  const fault = new Error("late stock check fixture");
+  let observedStock: number | undefined;
+  core.kernel.invariants.register({
+    id: "zz-spoilage-rollback-fixture",
+    cadence: { every: 1 },
+    check: () => {
+      observedStock = core.economyDomain.inventories.get(
+        retailer.id,
+        "consumer_goods",
+      ).onHand;
+      throw fault;
+    },
+  });
+  assert.throws(
+    () => core.step(1),
+    (error) => error instanceof Error && error.cause === fault,
+  );
+  assert.equal(
+    observedStock,
+    19.8,
+    "loss was applied before the late invariant failure",
+  );
+  assert.deepEqual(serializeCore(core), before);
+  assert.throws(() => core.step(1), /kernel is faulted/);
+  const recovered = hydrateCore(serializeCore(core));
+  recovered.step(1);
+  control.step(1);
+  assert.deepEqual(serializeCore(recovered), serializeCore(control));
+});
+
+test("ECO-03 applies loss only to exposed stock of active businesses, excluding reserved shipments", () => {
+  const { core, retailer } = cityBeforeFirstRetailStockCheck();
+  const wholesaler: Firm = {
+    ...retailer,
+    id: "firm:2",
+    buildingId: "warehouse",
+    archetype: "wholesale_logistics",
+    status: "distressed",
+  };
+  const forming: Firm = {
+    ...retailer,
+    id: "firm:3",
+    buildingId: "new-shop",
+    status: "forming",
+  };
+  const distributor = core.economyDomain;
+  const firms = [retailer, wholesaler, forming];
+  distributor.firms.restoreState({ firms, nextId: 4 });
+  const inventories = distributor.inventories;
+  for (const firm of firms) inventories.syncFirm(firm);
+  inventories.seed(retailer.id, "consumer_goods", 40);
+  inventories.seed(wholesaler.id, "consumer_goods", 70);
+  inventories.seed(wholesaler.id, "manufactured_goods", 12);
+  inventories.seed(forming.id, "consumer_goods", 8);
+  const token = inventories.dispatchCargo(
+    retailer.id,
+    "consumer_goods",
+    10,
+    "spoilage-in-transit",
+  );
+  const snapshot = inventories.snapshotState();
+  inventories.restoreState({
+    ...snapshot,
+    records: snapshot.records.map((row) =>
+      row.firmId === retailer.id && row.commodity === "consumer_goods"
+        ? { ...row, record: { ...row.record, reservedOutbound: 20 } }
+        : row,
+    ),
+  });
+  const interval = ECONOMY_CADENCE.production;
+  const tick = (scheduler: EconomyScheduler, at: number) =>
+    scheduler.tick({
+      tick: at,
+      graph: core.transportationGraph,
+      pathfinding: core.pathfinding,
+      roadTravelTime: ({ freeFlowTicks }) => freeFlowTicks,
+      population: 0,
+      utilityRatio: 0,
+      serviceRatio: 0,
+      personAccessibility: 0,
+      localDemand: 0,
+      width: 12,
+      height: 8,
+      taxRate: 0,
+    });
+  const legacy = new EconomyScheduler(77);
+  legacy.firms.restoreState({ firms, nextId: 4 });
+  legacy.inventories.restoreState(inventories.snapshotState());
+  tick(legacy, interval);
+  assert.equal(
+    legacy.inventories.get(retailer.id, "consumer_goods").onHand,
+    30,
+  );
+  tick(distributor, interval - 1);
+  assert.equal(inventories.get(retailer.id, "consumer_goods").onHand, 30);
+  tick(distributor, interval);
+  const stock = inventories.get(retailer.id, "consumer_goods");
+  assert.equal(stock.onHand, 29.9);
+  assert.equal(stock.reservedOutbound, 20);
+  assert.equal(inventories.get(wholesaler.id, "consumer_goods").onHand, 69.65);
+  assert.equal(inventories.get(wholesaler.id, "manufactured_goods").onHand, 12);
+  assert.equal(inventories.get(forming.id, "consumer_goods").onHand, 8);
+  assert.deepEqual(inventories.getCargo(token.shipmentId), token);
+  inventories.cancelCargo(token);
+  assert.equal(inventories.get(retailer.id, "consumer_goods").onHand, 39.9);
+});
+
+test("ECO-03 Economy panel explains projected shelf loss without changing the inventory", () => {
+  const { core, retailer } = cityBeforeFirstRetailStockCheck();
+  const before = serializeCore(core);
+  const html = new EconomyPanel().render(
+    core.economyDomain.snapshot(core.clock.tick, {
+      includeStockSpoilage: true,
+    }),
+  );
+  assert.match(html, /Projected stock spoilage/);
+  assert.match(html, /0\.20 units if stock is unchanged · every 50 ticks/);
+  assert.deepEqual(serializeCore(core), before);
+  for (const [stock, label] of [
+    [0, "0.00 units"],
+    [0.2, "less than 0.01 units"],
+  ] as const) {
+    core.economyDomain.inventories.seed(retailer.id, "consumer_goods", stock);
+    assert.ok(
+      new EconomyPanel()
+        .render(
+          core.economyDomain.snapshot(core.clock.tick, {
+            includeStockSpoilage: true,
+          }),
+        )
+        .includes(label),
+    );
+  }
+});
+
+test("ECO-03 new deliveries clear freight normally and are not exposed on the arrival tick", () => {
+  const { core, retailer } = cityBeforeFirstRetailStockCheck();
+  const scheduler = core.economyDomain;
+  const wholesaler: Firm = {
+    ...retailer,
+    id: "firm:2",
+    buildingId: "warehouse",
+    archetype: "wholesale_logistics",
+  };
+  scheduler.firms.restoreState({ firms: [retailer, wholesaler], nextId: 3 });
+  const stock = scheduler.inventories;
+  stock.syncFirm(wholesaler);
+  stock.seed(retailer.id, "consumer_goods", 10);
+  stock.seed(wholesaler.id, "consumer_goods", 20);
+  const order = scheduler.freightDemand.createReplenishmentOrders(
+    [retailer],
+    stock,
+    core.clock.tick,
+  )[0];
+  assert.ok(order);
+  assert.equal(order.quantity, 10);
+  const graph = core.transportationGraph;
+  graph.rebuildIfNeeded(core.roads);
+  const origin = graph.findNodeAt(3, 4);
+  const destination = graph.findNodeAt(4, 4);
+  assert.ok(origin && destination);
+  const route = core.pathfinding.findRoute(graph, origin.id, destination.id);
+  assert.ok(route);
+  assert.equal(route.edgeIds.length, 1);
+  const edge = graph.getEdge(route.edgeIds[0] ?? "");
+  assert.ok(edge);
+  const shipmentId = "shipment:1";
+  stock.dispatchCargo(
+    wholesaler.id,
+    order.commodity,
+    order.quantity,
+    shipmentId,
+  );
+  scheduler.freightDemand.markDispatched(order.id, shipmentId);
+  const vehicle = scheduler.freightVehicles.dispatch(
+    {
+      id: shipmentId,
+      orderId: order.id,
+      commodity: order.commodity,
+      quantity: order.quantity,
+      vehicleWeight: 1,
+      originKind: "firm",
+      originId: wholesaler.id,
+      destinationKind: "firm",
+      destinationId: retailer.id,
+      originNodeId: origin.id,
+      destinationNodeId: destination.id,
+      createdTick: core.clock.tick,
+      generalizedCost: route.totalCost,
+    },
+    route,
+    core.clock.tick,
+  );
+  scheduler.freightVehicles.restoreState({
+    ...scheduler.freightVehicles.snapshotState(),
+    vehicles: [
+      { ...vehicle, edgeProgressTicks: Math.max(0, edge.freeFlowTicks - 1) },
+    ],
+  });
+  scheduler.tick({
+    tick: ECONOMY_CADENCE.production,
+    graph,
+    pathfinding: core.pathfinding,
+    roadTravelTime: ({ freeFlowTicks }) => freeFlowTicks,
+    population: 0,
+    utilityRatio: 0,
+    serviceRatio: 0,
+    personAccessibility: 0,
+    localDemand: 0,
+    width: 12,
+    height: 8,
+    taxRate: 0,
+  });
+  assert.equal(stock.get(retailer.id, "consumer_goods").onHand, 19.9);
+  assert.equal(stock.get(wholesaler.id, "consumer_goods").onHand, 9.95);
+  assert.equal(stock.getCargo(shipmentId), undefined);
+  assert.equal(scheduler.freightVehicles.activeCount(), 0);
+  assert.equal(
+    scheduler.freightDemand.listOrders().find(({ id }) => id === order.id)
+      ?.status,
+    "delivered",
+  );
+});
+
+test("ECO-03 default snapshots omit and never compute the drawer-only stock projection", (t) => {
+  const { core } = cityBeforeFirstRetailStockCheck();
+  const scheduler = core.economyDomain;
+  const calculation = t.mock.method(
+    scheduler.inventories,
+    "projectedConsumerGoodsSpoilage",
+  );
+  assert.equal(
+    scheduler.snapshot(core.clock.tick).projectedStockSpoilage,
+    undefined,
+  );
+  assert.equal(calculation.mock.callCount(), 0);
 });

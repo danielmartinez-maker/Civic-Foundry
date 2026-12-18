@@ -505,6 +505,10 @@ firmAccounts: {
 - **Insolvency.** A firm is insolvent when its debt exceeds six payroll cycles plus the market value of the goods it holds. It closes with the reason `insolvent: debt above credit limit`. On closure, cash repays lenders, the unpaid debt is written off and any remaining cash returns to households.
 - **Validation.** Non-integer amounts, negative cash (settlement borrows back to zero in-cycle, so a saved account can never be negative), negative debt, negative `writtenOff`/`insolvencies` counters, duplicate firms, a sector that does not operate as firms or does not fit the firm's archetype, an account for a firm that is not active, an active firm with no account, or an unbalanced ledger fail the load. Restore validates the whole snapshot before committing any of it, so a rejected load leaves no partial account state behind.
 
+### ECO-03 stock spoilage (unchanged envelope)
+
+Spoilage changes the existing `economyDomain.inventories.records[].record.onHand` quantity. It does not alter reservation or cargo fields, add versioned state, change load-time validation, or account for any time while a save is closed. Loading never charges spoilage; the next existing economy production boundary uses the restored stock and simulation tick. The current-stock projection is recomputed for the Economy drawer. No migration is required.
+
 ### V12 → V13 migration
 
 Loading V12 or older opens an account for every active firm in a sector its archetype supports. Each account starts with zero cash, zero debt and no cycles, so no financial history is invented.

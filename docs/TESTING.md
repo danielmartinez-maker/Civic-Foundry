@@ -522,6 +522,10 @@ Four existing live tests now allow for planning time before construction:
 - `tests/compound-mutation-rollback.test.ts` injects a failure into the first production cycle of a lifecycle tick (after settlement posted and the tick-500 labor clearing allocated) and requires the full current save, firm accounts, economy scheduler state, derived labor/supplier views and both RNG stream sets to roll back byte-identically, then continue identically to an uninterrupted twin; the checkpoint also restores the derived labor and supplier views exactly when restored directly;
 - the 6R performance budget in `tests/economy-integration.test.ts` counts deterministic work on a formation lifecycle tick and a settlement+dispatch lifecycle tick (labor allocations and their firm arguments, idle recomputations per forming firm, settlements, production cycles, candidate scorings and pathfinds per dispatch) through public-method wrappers; exact seed-77 counts are pinned with structural ceilings in firms, pools, gateways and dispatches, recorded in `tests/kernel-performance-evidence.md` — no wall-clock assertion.
 
+### ECO-03 stock spoilage acceptance
+
+The economy integration tests pin the production interval boundary, rates and protected reservations, freight arrivals and cancellations, unchanged accounts without sales, frozen legacy replay, exact save continuation, and late-fault stock rollback. The Economy drawer must label the amount as a projection on current stock; showing it must not write state. After the production build, run `python tests/smoke/eco03_stock_spoilage_smoke.py` to exercise the drawer before advancing ticks and after loading at both desktop and compact viewport sizes.
+
 ## Save V12 and 5R acceptance
 
 Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
@@ -715,3 +719,7 @@ write player saves.
 ## Crossing priority
 
 The V30 crossing test in `tests/save-v9.test.ts` creates a walking trip and a conflicting car. It checks the inspector, delay, clearance, demolition, migration, invalid records, round trip and deterministic continuation. `tests/isometric-render-order.test.ts` checks that an approaching private car respects priority while a service vehicle remains a conflict.
+
+### Low-gradient transit approaches (MOB-05)
+
+The focused transit-routing suite uses actual physical terrain and asserts the inclusive 8% slope boundary, both travel directions, same-stop versus street transfers, cache isolation, a viable alternate, a missing alternate, unique weighted cohorts, uncharged waiting passengers, and exact save/load continuation. The Chromium stop-journey smoke checks the grade count, keyboard checkbox, restricted preview, scope disclaimer, unchanged city, and existing parcel preview at both window sizes. See [MOB-05](MOB05_ACCESSIBLE_APPROACHES.md).

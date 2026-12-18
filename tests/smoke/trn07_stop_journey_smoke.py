@@ -27,8 +27,8 @@ def main() -> None:
               const { SimulationCore } = await import('http://civic.test/src/simulation/core/SimulationCore.js');
               const { TerrainGrid } = await import('http://civic.test/src/world/terrain/TerrainGrid.js');
               const app = window.__civicApp;
-              const terrain = new TerrainGrid(28, 16, Array.from({length: 28 * 16}, () =>
-                ({elevation: .5, water: false, buildable: true, biome: 'grass'})));
+              const terrain = new TerrainGrid(28, 16, Array.from({length: 28 * 16}, (_, index) =>
+                ({elevation: index === 7 * 28 + 11 ? .53 : .5, water: false, buildable: true, biome: 'grass'})));
               const city = new SimulationCore({terrain, seed: 108, startingFunds: 500000});
               app.core = city;
               app.centerMap();
@@ -74,6 +74,17 @@ def main() -> None:
             expect(result).to_contain_text("$1.75")
             expect(result).to_contain_text("not a live arrival")
             expect(estimate).to_be_focused()
+            expect(inspector).to_contain_text("Low-gradient approaches: 0 of 1")
+            low_grade = inspector.get_by_role("checkbox", name="Low-gradient stop approaches only")
+            low_grade.press("Space")
+            expect(low_grade).to_be_checked()
+            estimate.press("Enter")
+            expect(result).to_contain_text("No low-gradient street connection")
+            expect(result).to_contain_text("station interiors are not assessed")
+            low_grade.press("Space")
+            expect(low_grade).not_to_be_checked()
+            estimate.press("Enter")
+            expect(result).to_contain_text("Board Crosstown at (11, 7)")
             after = page.evaluate("""async () => {
               const { serializeCore } = await import('http://civic.test/src/save/save.js');
               return JSON.stringify(serializeCore(window.__civicApp.core));

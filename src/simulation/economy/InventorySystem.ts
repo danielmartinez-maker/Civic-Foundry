@@ -1,4 +1,4 @@
-import { ARCHETYPES, type Commodity } from '../../data/economy.ts';
+import { ARCHETYPES, CONSUMER_GOODS_SPOILAGE, type Commodity } from '../../data/economy.ts';
 import type { Firm } from './FirmSystem.ts';
 
 export type InventoryRecord = Readonly<{ onHand: number; targetStock: number; storageCapacity: number; reservedInbound: number; reservedOutbound: number }>;
@@ -12,6 +12,18 @@ type MutableRecord = { onHand: number; targetStock: number; storageCapacity: num
 
 const commodities: readonly Commodity[] = ['industrial_inputs', 'manufactured_goods', 'consumer_goods'];
 const key = (firmId: string, commodity: Commodity) => `${firmId}|${commodity}`;
+
+function consumerGoodsShelfLoss(firm: Firm, record: MutableRecord | undefined): number {
+  if (
+    (firm.status !== "operating" && firm.status !== "distressed") ||
+    (firm.archetype !== "retail_local" && firm.archetype !== "wholesale_logistics") ||
+    record === undefined ||
+    !Number.isFinite(record.onHand) ||
+    !Number.isFinite(record.reservedOutbound)
+  ) return 0;
+  const unreserved = Math.max(0, record.onHand - Math.max(0, record.reservedOutbound));
+  return unreserved * CONSUMER_GOODS_SPOILAGE[firm.archetype];
+}
 
 export class InventorySystem {
   private readonly records = new Map<string, MutableRecord>();
@@ -36,6 +48,18 @@ export class InventorySystem {
     const r = this.ensure(firmId, commodity); const amount = Math.max(0, quantity); const accepted = Math.min(amount, Math.max(0, r.storageCapacity - r.onHand)); r.onHand += accepted; return accepted;
   }
   remove(firmId: string, commodity: Commodity, quantity: number): number { const r = this.ensure(firmId, commodity); const removed = Math.min(r.onHand, Math.max(0, quantity)); r.onHand -= removed; return removed; }
+
+  /** A projection on current shelves only. Reading must not create an inventory record. */
+  projectedConsumerGoodsSpoilage(firm: Firm): number {
+    return consumerGoodsShelfLoss(firm, this.records.get(key(firm.id, "consumer_goods")));
+  }
+
+  /** Remove spoiled stock only. Cargo tokens and both reservation fields remain intact. */
+  applyConsumerGoodsSpoilage(firm: Firm): void {
+    const record = this.records.get(key(firm.id, "consumer_goods"));
+    if (record === undefined) return;
+    record.onHand -= consumerGoodsShelfLoss(firm, record);
+  }
 
   dispatchCargo(firmId: string, commodity: Commodity, quantity: number, shipmentId: string): CargoToken {
     if (this.cargo.has(shipmentId)) throw new Error('shipment cargo already exists');

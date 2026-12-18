@@ -19,6 +19,11 @@ import type {
 } from "../simulation/core/SimulationCore.ts";
 import type { CurbRegulation } from "../simulation/transportation/TransportNetworkStore.ts";
 import { ROAD_DEFINITIONS } from "../data/roads.ts";
+import { LOW_GRADIENT_STOP_APPROACH } from "../data/transit.ts";
+import {
+  lowGradientStopApproachCount,
+  stopRoadAccessNodes,
+} from "../simulation/transit/MultimodalRoutingGraph.ts";
 import {
   BUILDING_DEFINITIONS,
   BUILDING_DEFINITION_BY_ID,
@@ -227,13 +232,32 @@ export function inspectStopJourney(
   core: SimulationCore,
   originId: string,
   destinationId: string,
+  lowGradientStopApproaches = false,
 ): readonly string[] {
-  if (
-    !core.transit.getStop(originId) ||
-    !core.transit.getStop(destinationId) ||
-    originId === destinationId
-  )
+  const origin = core.transit.getStop(originId);
+  const destination = core.transit.getStop(destinationId);
+  if (!origin || !destination || originId === destinationId)
     return ["Choose a different existing stop."];
+  const explanation = lowGradientStopApproaches
+    ? [
+        "Only street-to-stop slopes are checked. Other sidewalks and station interiors are not assessed.",
+      ]
+    : [];
+  if (
+    lowGradientStopApproaches &&
+    [origin, destination].some(
+      (stop) =>
+        !lowGradientStopApproachCount(
+          stop,
+          core.transportationGraph,
+          core.transit,
+        ),
+    )
+  )
+    return [
+      "No low-gradient street connection at one or both stops.",
+      ...explanation,
+    ];
   const plan = core.mobility.previewStopJourney(
     {
       roadGraph: core.transportationGraph,
@@ -248,11 +272,19 @@ export function inspectStopJourney(
     },
     originId,
     destinationId,
+    lowGradientStopApproaches,
   );
-  if (!plan) return ["No route between these stops on the current network."];
+  if (!plan)
+    return [
+      lowGradientStopApproaches
+        ? "No route between these stops using only low-gradient approaches."
+        : "No route between these stops on the current network.",
+      ...explanation,
+    ];
   if (plan.boardings === 0)
     return [
       `Walking connection only · ${plan.walkingTicks} ticks · no transit ride.`,
+      ...explanation,
     ];
   const elapsed = plan.legs.reduce((sum, leg) => sum + leg.ticks, 0);
   const location = (node: string): string => {
@@ -275,6 +307,7 @@ export function inspectStopJourney(
     `Fare: $${plan.fare.toFixed(2)} · ${plan.transfers} ${plan.transfers === 1 ? "transfer" : "transfers"}`,
     ...rows,
     `Based on the network at tick ${core.clock.tick}, not a live arrival or capacity guarantee. Waits use half the scheduled headway.`,
+    ...explanation,
   ];
 }
 
@@ -887,6 +920,7 @@ export function inspectCell(
         transitStop.type === "metro_station" ? "Metro station" : "Transit stop",
       lines: [
         `ID: ${transitStop.id}`,
+        `Low-gradient approaches: ${lowGradientStopApproachCount(transitStop, core.transportationGraph, core.transit)} of ${stopRoadAccessNodes(transitStop, core.transportationGraph).length} street connections (up to ${LOW_GRADIENT_STOP_APPROACH * 100}% grade).`,
         `Lines: ${servedLines.length > 0 ? servedLines.map((line) => line.name).join(", ") : "none"}`,
         `Waiting passengers: ${waiting.toFixed(1)}`,
         `Average wait: ${waiting > 0 ? (waitNumerator / waiting).toFixed(1) : "0.0"} ticks`,
