@@ -32,7 +32,11 @@ import {
   BUILDING_DEFINITIONS,
   BUILDING_DEFINITION_BY_ID,
 } from "../data/buildings.ts";
-import { WASTEWATER_RULES, WATER_SUPPLY_RULES } from "../data/utilities.ts";
+import {
+  UTILITY_DEFINITIONS,
+  WASTEWATER_RULES,
+  WATER_SUPPLY_RULES,
+} from "../data/utilities.ts";
 import { buildingCoolingPowerDemand } from "../simulation/utilities/UtilitySystem.ts";
 import type { LocalHeatExposure } from "../world/foundation/WorldFoundationTypes.ts";
 import { SERVICE_DEFINITIONS } from "../data/services.ts";
@@ -1319,6 +1323,24 @@ export function inspectCell(
       `Operating cost is included in recurring city expenses.`,
     ];
     if (facility.type === "power") {
+      const maintenance = core.utilities.powerMaintenanceView(facility.id);
+      if (maintenance) {
+        const status = {
+          online: "Online",
+          offline: "Offline for planned maintenance",
+          deferred: "Maintenance deferred to protect feeder coverage",
+          disconnected: "No connected feeder",
+        }[maintenance.status];
+        lines.push(
+          `${status}: ${maintenance.capacity} effective of ${UTILITY_DEFINITIONS.power.capacity} rated power units at tick ${maintenance.tick}.`,
+        );
+        if (maintenance.nextTick !== null)
+          lines.push(
+            `Next planned maintenance opportunity: tick ${maintenance.nextTick}.`,
+          );
+      } else {
+        lines.push("Power maintenance status: pending next utility pass.");
+      }
       const backup = core.utilities.powerBackupView(facility.id);
       lines.push(
         backup === null

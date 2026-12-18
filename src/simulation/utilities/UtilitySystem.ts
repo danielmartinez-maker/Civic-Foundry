@@ -97,6 +97,17 @@ export class UtilitySystem {
   private latestPowerBackup: ReadonlyMap<string, number> = new Map();
   private latestPowerTopology: string | null = null;
 
+  private maintenanceTick: (() => number) | undefined;
+  private maintenanceRows = new Map<string, Readonly<{ tick: number; status: 'online' | 'offline' | 'deferred' | 'disconnected'; nextTick: number | null; capacity: number }>>();
+  private maintenanceTopology: string | null = null;
+
+  enablePowerMaintenance(tick: () => number): void { this.maintenanceTick = tick; }
+
+  powerMaintenanceView(facilityId: string) {
+    if (this.maintenanceTopology !== this.powerTopologyKey()) return null;
+    return this.maintenanceRows.get(facilityId) ?? null;
+  }
+
   /** Enable spare feeder continuity for the live city, not the compatibility oracle. */
   enableAlternatePowerFeeders(): void {
     this.alternatePowerFeeders = true;
@@ -168,7 +179,34 @@ export class UtilitySystem {
     const components = buildRoadComponentIndex(this.roads);
     const componentPower = new Map<number, number>();
     const componentWater = new Map<number, number>();
+    const tick = this.maintenanceTick?.();
+    const cycle = 2400;
+    const window = 10;
+    const powerPlants = this.facilities.filter(row => row.type === 'power');
+    let offlineId: string | undefined;
+    this.maintenanceRows.clear();
+    this.maintenanceTopology = tick === undefined ? null : this.powerTopologyKey();
+    if (tick !== undefined) {
+      const facilities = powerPlants.map(plant => ({
+        plant,
+        grids: components.adjacentComponents(plant.x, plant.y),
+      })).sort((a, b) => compareIds(a.plant.id, b.plant.id));
+      for (const { plant, grids } of facilities) {
+        const ordinal = /^utility:([1-9][0-9]*)$/.exec(plant.id)?.[1];
+        const phase = ordinal === undefined ? null : ((Number(ordinal) - 1) % (cycle / window)) * window;
+        const start = phase === null ? null : cycle + phase;
+        const due = start !== null && tick >= start && (tick - start) % cycle < window;
+        const covered = due && offlineId === undefined && grids.length > 0 &&
+          facilities.some(other => other.plant.id !== plant.id && other.grids[0] === grids[0] &&
+            grids.every(grid => other.grids.includes(grid)));
+        if (covered) offlineId = plant.id;
+        const status = grids.length === 0 ? 'disconnected' : covered ? 'offline' : due ? 'deferred' : 'online';
+        const nextTick = start === null ? null : tick < start ? start : start + (Math.floor((tick - start) / cycle) + 1) * cycle;
+        this.maintenanceRows.set(plant.id, { tick, status, nextTick, capacity: status === 'disconnected' || status === 'offline' ? 0 : UTILITY_DEFINITIONS.power.capacity });
+      }
+    }
     for (const facility of this.facilities) {
+      if (facility.id === offlineId) continue;
       const component = components.adjacentComponent(facility.x, facility.y);
       if (component === undefined) continue;
       if (facility.type === 'power') componentPower.set(component, (componentPower.get(component) ?? 0) + UTILITY_DEFINITIONS.power.capacity);
@@ -216,7 +254,8 @@ export class UtilitySystem {
       for (const [grid, demand] of powerDemandByComponent) {
         shortageByGrid.set(grid, Math.max(0, Math.round((demand - (componentPower.get(grid) ?? 0)) * 100)));
       }
-      for (const facility of this.facilities.filter((row) => row.type === 'power').sort((a, b) => compareIds(a.id, b.id))) {
+      for (const facility of powerPlants.sort((a, b) => compareIds(a.id, b.id))) {
+        if (facility.id === offlineId) { backupByFacility.set(facility.id, 0); continue; }
         const [primary, ...alternates] = components.adjacentComponents(facility.x, facility.y);
         let exported = 0;
         let spare = primary === undefined ? 0 : (spareByGrid.get(primary) ?? 0);
