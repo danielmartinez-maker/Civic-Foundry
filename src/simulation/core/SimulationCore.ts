@@ -411,24 +411,6 @@ export class SimulationCore extends SimulationCoreBase {
     }
   }
 
-  /** The cell centre belongs to the lowest stable district ID on a shared boundary. */
-  serviceDistrictIdAt(x: number, y: number): string | null {
-    if (
-      !Number.isInteger(x) ||
-      !Number.isInteger(y) ||
-      !this.terrain.inBounds(x, y)
-    )
-      return null;
-    let id: string | null = null;
-    for (const district of this.world.spatialIndex.entitiesAt(
-      { x: x + 0.5, y: y + 0.5 },
-      "district",
-    )) {
-      if (id === null || district.id < id) id = district.id;
-    }
-    return id;
-  }
-
   /** Derived only on demand from geography, the latest service pass and dispatch. */
   serviceDistrictReports(): readonly ServiceDistrictReport[] {
     return deriveServiceDistrictReports({

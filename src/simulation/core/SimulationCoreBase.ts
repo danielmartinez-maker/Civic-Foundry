@@ -560,6 +560,9 @@ export class SimulationCore extends LegacySimulationCore {
       );
     });
     this.world = world;
+    this.serviceDispatch.setFireDistrictResolver((x, y) =>
+      this.serviceDistrictIdAt(x, y),
+    );
     this.transit.setApproachGradeReader((stop, road) => {
       const physical = this.world.terrain;
       return (
@@ -1842,6 +1845,24 @@ export class SimulationCore extends LegacySimulationCore {
   employmentRate(): number {
     const { employed, workforce } = this.employmentSnapshot;
     return workforce > 0 ? Math.min(1, employed / workforce) : 1;
+  }
+
+  /** The cell centre belongs to the lowest stable district ID on a shared boundary. */
+  serviceDistrictIdAt(x: number, y: number): string | null {
+    if (
+      !Number.isInteger(x) ||
+      !Number.isInteger(y) ||
+      !this.terrain.inBounds(x, y)
+    )
+      return null;
+    let id: string | null = null;
+    for (const district of this.world.spatialIndex.entitiesAt(
+      { x: x + 0.5, y: y + 0.5 },
+      "district",
+    )) {
+      if (id === null || district.id < id) id = district.id;
+    }
+    return id;
   }
 
   protected override liveServiceReliability(): boolean {
