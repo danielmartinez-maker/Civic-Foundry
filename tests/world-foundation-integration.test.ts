@@ -1456,3 +1456,54 @@ test("ENV-04 uses occupied buildings as corridor barriers but never removes one 
   ]);
   assert.deepEqual(core.buildings.list(), before);
 });
+
+test("ENV-05 compares permeable retrofit and current pavement without writing a storm", () => {
+  const core = new SimulationCore({ terrain: flatTerrain(6, 5), seed: 17 });
+  assert.equal(core.buildRoad([{ x: 2, y: 2 }], "local").ok, true);
+  core.runDesignStorm({ id: "previous", rainfallMm: 100, durationHours: 2 });
+  const saved = serializeCore(core);
+  const request = {
+    x: 2,
+    y: 2,
+    rainfallMm: 50,
+    durationHours: 2,
+    proposedImperviousPercent: 0,
+  };
+  const result = core.previewStormSurfaceImpact(request);
+  assert.ok(result.ok);
+  assert.equal(result.current.imperviousPercent, 100);
+  assert.equal(result.proposed.imperviousPercent, 0);
+  assert.ok(
+    Math.abs(result.current.runoffM3 - result.proposed.runoffM3 - 32.4) < 1e-6,
+  );
+  for (const side of [result.current, result.proposed]) {
+    assert.ok(
+      Math.abs(
+        side.runoffM3 - side.overbankM3 - side.retainedM3 - side.exportedM3,
+      ) < 1e-6,
+    );
+  }
+  assert.deepEqual(serializeCore(core), saved);
+  assert.deepEqual(
+    hydrateCore(structuredClone(saved)).previewStormSurfaceImpact(request),
+    result,
+  );
+  assert.deepEqual(core.previewStormSurfaceImpact({ ...request, x: 999 }), {
+    ok: false,
+    reason: "outside-map",
+  });
+  assert.deepEqual(
+    core.previewStormSurfaceImpact({
+      ...request,
+      proposedImperviousPercent: 101,
+    }),
+    { ok: false, reason: "invalid-input" },
+  );
+  const unchanged = core.previewStormSurfaceImpact({
+    ...request,
+    proposedImperviousPercent: 100,
+  });
+  assert.ok(unchanged.ok);
+  assert.deepEqual(unchanged.current, unchanged.proposed);
+  assert.deepEqual(serializeCore(core), saved);
+});

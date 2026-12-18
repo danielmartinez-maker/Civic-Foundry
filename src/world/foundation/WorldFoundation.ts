@@ -115,6 +115,34 @@ const LAND_COVER_OFFSET_C: Readonly<Record<VegetationClass, number>> = {
 const DEVELOPED_COVER_OFFSET_C = 5;
 const WATER_COVER_OFFSET_C = -3.5;
 
+export type StormSurfaceRequest = Readonly<{
+  x: number;
+  y: number;
+  rainfallMm: number;
+  durationHours: number;
+  proposedImperviousPercent: number;
+}>;
+type StormSurfaceReading = Readonly<{
+  imperviousPercent: number;
+  depthM: number;
+  infiltrationM3: number;
+  runoffM3: number;
+  overbankM3: number;
+  retainedM3: number;
+  exportedM3: number;
+}>;
+export type StormSurfaceImpact =
+  | Readonly<{
+      ok: false;
+      reason: "outside-map" | "open-water" | "invalid-input" | "map-too-large";
+    }>
+  | Readonly<{
+      ok: true;
+      rainfallM3: number;
+      current: StormSurfaceReading;
+      proposed: StormSurfaceReading;
+    }>;
+
 export const GREEN_CORRIDOR_RADIUS = 4;
 export type GreenCorridorBarrier = "road" | "building";
 export type GreenCorridorAssessment = Readonly<{
@@ -957,6 +985,67 @@ export class WorldFoundation {
     this.lastFloodResult = cloneFlood(result);
     return cloneFlood(result)!;
   }
+  /** Paired dry runs over current terrain and drainage. Never publishes a storm. */
+  previewStormSurfaceImpact(
+    request: StormSurfaceRequest,
+    sealedAt: (x: number, y: number) => boolean,
+  ): StormSurfaceImpact {
+    const { x, y, rainfallMm, durationHours, proposedImperviousPercent } =
+      request;
+    const terrain = this.terrain;
+    if (!terrain.inBounds(x, y)) return { ok: false, reason: "outside-map" };
+    if (terrain.width * terrain.height > 20_000)
+      return { ok: false, reason: "map-too-large" };
+    if (terrain.getPhysical(x, y).surfaceWater !== "none")
+      return { ok: false, reason: "open-water" };
+    if (
+      !Number.isInteger(rainfallMm) ||
+      rainfallMm < 0 ||
+      rainfallMm > 300 ||
+      !Number.isInteger(durationHours) ||
+      durationHours < 1 ||
+      durationHours > 24 ||
+      !Number.isInteger(proposedImperviousPercent) ||
+      proposedImperviousPercent < 0 ||
+      proposedImperviousPercent > 100
+    )
+      return { ok: false, reason: "invalid-input" };
+    const event = { id: "surface-impact-preview", rainfallMm, durationHours };
+    const currentPercent = sealedAt(x, y) ? 100 : 0;
+    const model = new FloodModel();
+    const run = (percent: number) =>
+      model.run(event, terrain, this.hydrology, {
+        imperviousFractionAt: (nx, ny) =>
+          nx === x && ny === y ? percent / 100 : Number(sealedAt(nx, ny)),
+      });
+    const baseline = run(currentPercent);
+    const summarize = (
+      result: FloodResult,
+      imperviousPercent: number,
+    ): StormSurfaceReading => ({
+      imperviousPercent,
+      depthM: result.depthMeters[y * terrain.width + x] ?? 0,
+      infiltrationM3: result.infiltrationVolume,
+      runoffM3: result.rainfallVolume - result.infiltrationVolume,
+      overbankM3: result.overbankFloodVolume,
+      retainedM3: result.retainedChannelSurfaceVolume,
+      exportedM3: result.exportedVolume,
+    });
+    const current = summarize(baseline, currentPercent);
+    return {
+      ok: true,
+      rainfallM3: baseline.rainfallVolume,
+      current,
+      proposed:
+        currentPercent === proposedImperviousPercent
+          ? current
+          : summarize(
+              run(proposedImperviousPercent),
+              proposedImperviousPercent,
+            ),
+    };
+  }
+
   floodDepthAt(x: number, y: number): number {
     if (!this.terrain.inBounds(x, y))
       throw new Error(`flood coordinate out of bounds: ${x},${y}`);

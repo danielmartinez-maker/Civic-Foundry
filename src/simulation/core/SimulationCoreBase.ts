@@ -78,6 +78,8 @@ import {
   GREEN_CORRIDOR_RADIUS,
   WorldFoundation,
   type GreenCorridorAssessment,
+  type StormSurfaceImpact,
+  type StormSurfaceRequest,
 } from "../../world/foundation/WorldFoundation.ts";
 import { CadastralGraph } from "../../world/cadastre/CadastralGraph.ts";
 import { ParcelGenerationSystem } from "../../world/cadastre/ParcelGenerationSystem.ts";
@@ -759,6 +761,18 @@ export class SimulationCore extends LegacySimulationCore {
   ): LocalHeatExposure | null {
     if (!this.world.terrain.inBounds(x, y)) return null;
     return this.localHeatProbe(this.buildings.occupied(), tick)(x, y);
+  }
+
+  previewStormSurfaceImpact(request: StormSurfaceRequest): StormSurfaceImpact {
+    const width = this.world.terrain.width;
+    let occupied: Set<number> | undefined;
+    return this.world.previewStormSurfaceImpact(request, (x, y) => {
+      if (this.roads.has(x, y)) return true;
+      occupied ??= new Set(
+        this.buildings.occupied().map(({ x, y }) => y * width + x),
+      );
+      return occupied.has(y * width + x);
+    });
   }
 
   greenCorridorAt(x: number, y: number): GreenCorridorAssessment | null {

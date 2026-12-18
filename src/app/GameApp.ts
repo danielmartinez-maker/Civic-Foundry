@@ -312,6 +312,10 @@ export class GameApp {
   }
 
   /** Opens one drawer page, or closes the drawer when given null. */
+  selectedMapCell(): CellCoord | null {
+    return this.selected ? { x: this.selected.x, y: this.selected.y } : null;
+  }
+
   openDock(tab: DockTab | null): void {
     this.openDockTab = tab;
     const drawer = this.required<HTMLElement>('[data-drawer]');

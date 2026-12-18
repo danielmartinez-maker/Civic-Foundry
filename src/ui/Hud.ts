@@ -411,3 +411,100 @@ export function installClimateScenarioPreview(
   });
   cityHeading.after(section);
 }
+
+export function installStormSurfacePreview(
+  root: HTMLElement,
+  getCore: () => SimulationCore,
+  getSelectedCell: () => Readonly<{ x: number; y: number }> | null,
+): void {
+  const anchor = root.querySelector(
+    '[data-testid="climate-scenario-toggle"]',
+  )?.parentElement;
+  if (!anchor) throw new Error("Missing City climate controls");
+  const section = document.createElement("details");
+  section.className = "panel-section";
+  section.innerHTML = `
+    <summary>Storm surface impact</summary>
+    <p class="legend">Compare one tile's surface against the same storm and current drainage. Nothing is built or flooded.</p>
+    <form class="transit-panel" aria-label="Storm impact comparison">
+      <button class="action-btn" type="button" data-use-selection>Use inspected tile</button>
+      <label class="field-row">Tile X<input name="x" type="number" min="0" value="0" required></label>
+      <label class="field-row">Tile Y<input name="y" type="number" min="0" value="0" required></label>
+      <label class="field-row">Rainfall (mm)<input name="rain" type="number" min="0" max="300" value="50" required></label>
+      <label class="field-row">Duration (hours)<input name="hours" type="number" min="1" max="24" value="2" required></label>
+      <label class="field-row">Proposed sealed surface (%)<input name="cover" type="number" min="0" max="100" value="0" required></label>
+      <button class="action-btn" type="submit">Compare surfaces</button>
+    </form>
+    <div class="legend" role="status" aria-atomic="true" data-testid="storm-surface-result"></div>`;
+  const form = section.querySelector("form");
+  const result = section.querySelector('[data-testid="storm-surface-result"]');
+  if (!form || !result) throw new Error("Missing storm surface controls");
+  const show = (lines: readonly string[]) =>
+    result.replaceChildren(
+      ...lines.map((line) => {
+        const item = document.createElement("p");
+        item.textContent = line;
+        return item;
+      }),
+    );
+  form.querySelector("[data-use-selection]")?.addEventListener("click", () => {
+    const selected = getSelectedCell();
+    if (!selected) {
+      show(["Inspect a map tile first, or enter its coordinates."]);
+      return;
+    }
+    for (const axis of ["x", "y"] as const) {
+      const input = form.elements.namedItem(axis);
+      if (input instanceof HTMLInputElement)
+        input.value = String(selected[axis]);
+    }
+    show(["Tile selected. Run the comparison to see its storm impact."]);
+  });
+  form.addEventListener("input", () => {
+    if (result.hasChildNodes())
+      show(["Run the comparison again to use the new inputs."]);
+  });
+  root.querySelector('[data-action="load"]')?.addEventListener("click", () => {
+    if (result.hasChildNodes())
+      show(["Run a new comparison after loading a city."]);
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const x = Number(data.get("x"));
+    const y = Number(data.get("y"));
+    const core = getCore();
+    const preview = core.previewStormSurfaceImpact({
+      x,
+      y,
+      rainfallMm: Number(data.get("rain")),
+      durationHours: Number(data.get("hours")),
+      proposedImperviousPercent: Number(data.get("cover")),
+    });
+    if (!preview.ok) {
+      show([
+        {
+          "outside-map": "That tile is outside the current map.",
+          "open-water":
+            "Choose a land tile. Open water cannot be retrofitted in this comparison.",
+          "invalid-input": "Use whole numbers within the input limits.",
+          "map-too-large":
+            "This comparison is available on maps up to 20,000 tiles.",
+        }[preview.reason],
+      ]);
+      return;
+    }
+    const { current, proposed, rainfallM3 } = preview;
+    const pair = (a: number, b: number) =>
+      `${a.toFixed(1)} → ${b.toFixed(1)} m³`;
+    show([
+      `Tile (${x}, ${y}) at tick ${core.clock.tick}: ${current.imperviousPercent}% → ${proposed.imperviousPercent}% sealed.`,
+      `Modeled flood depth at tile: ${current.depthM.toFixed(3)} → ${proposed.depthM.toFixed(3)} m.`,
+      `City rainfall: ${rainfallM3.toFixed(1)} m³ in both runs. Infiltration: ${pair(current.infiltrationM3, proposed.infiltrationM3)}.`,
+      `City runoff: ${pair(current.runoffM3, proposed.runoffM3)}. Overbank water: ${pair(current.overbankM3, proposed.overbankM3)}.`,
+      `Retained: ${pair(current.retainedM3, proposed.retainedM3)}. Exported: ${pair(current.exportedM3, proposed.exportedM3)}.`,
+      "Estimate only. Roads and occupied lots are treated as sealed; all other tiles retain their modeled soil. Re-run after editing the city.",
+    ]);
+  });
+  anchor.after(section);
+}
