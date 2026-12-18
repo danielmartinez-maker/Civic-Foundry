@@ -641,6 +641,10 @@ export class GpuWorldRenderer {
   );
   private readonly roadLayer = new Graphics();
   private readonly journeyLayer = new Graphics();
+  private readonly crossingAdmissions = new WeakMap<
+    ReturnType<SimulationCore["mobility"]["streetJourneys"]>[number],
+    Map<number, number | null>
+  >();
   private journeyTick = -1;
   private journeySource: ReturnType<
     SimulationCore["mobility"]["streetJourneys"]
@@ -975,6 +979,12 @@ export class GpuWorldRenderer {
     // GameApp retains the sub-tick remainder while paused and clears it on load.
     if (!this.reduced || coreChanged)
       this.motionTime = (core.clock.tick + tickFraction) * 100;
+    const vehiclesChanged = this.syncVehicles(
+      core,
+      size,
+      coreChanged || terrainChanged,
+      staticChanged,
+    );
     const streetChanged = this.syncStreetLife(
       core,
       size,
@@ -982,12 +992,6 @@ export class GpuWorldRenderer {
     );
     const hoistsChanged = this.syncHoists();
     const signalsChanged = this.syncSignals(core);
-    const vehiclesChanged = this.syncVehicles(
-      core,
-      size,
-      coreChanged || terrainChanged,
-      staticChanged,
-    );
     const serviceLightsChanged = this.syncServiceLights(
       core,
       size,
@@ -1733,7 +1737,17 @@ export class GpuWorldRenderer {
       this.journeyTick = core.clock.tick;
       this.journeys = [];
       this.journeyLayer.clear();
+      const occupied = new Set<string>();
+      if (source.length && this.controls.size) {
+        for (const { x, y } of this.vehicleCommands)
+          occupied.add(`${Math.round(x)},${Math.round(y)}`);
+      }
       for (const trace of source) {
+        let admissions = this.crossingAdmissions.get(trace);
+        if (!admissions) {
+          admissions = new Map();
+          this.crossingAdmissions.set(trace, admissions);
+        }
         const pose = journeyPose(
           trace,
           core.clock.tick,
@@ -1745,6 +1759,8 @@ export class GpuWorldRenderer {
               ? "stop"
               : (marker?.timing ?? null);
           },
+          admissions,
+          (x, y) => occupied.has(`${x},${y}`),
         );
         if (!pose) continue;
         this.journeys.push(pose);

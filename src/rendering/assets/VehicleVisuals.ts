@@ -292,6 +292,8 @@ export function journeyPose(
   turn: QuarterTurn,
   road: (x: number, y: number) => boolean,
   control: (x: number, y: number) => SignalTiming | "stop" | null,
+  admissions?: Map<number, number | null>,
+  occupied?: (x: number, y: number) => boolean,
 ) {
   const { path, mode, departureTick } = trace;
   if (
@@ -327,8 +329,28 @@ export function journeyPose(
     )
       return null;
     const junction = prev && next ? control(cell.x, cell.y) : null;
-    const enter = at + curbWait(junction, a.x !== 0, at);
+    let enter = at + curbWait(junction, a.x !== 0, at);
     const duration = prev && next ? step : step / 2;
+    let yielding = false;
+    // A null entry holds the curb across skipped frames. Once admitted, keep
+    // the entry time so later traffic cannot send an actor back to the curb.
+    if (junction && admissions && occupied) {
+      const admitted = admissions.get(i);
+      if (typeof admitted === "number") enter = admitted;
+      else if (
+        tick >= enter &&
+        (admitted === null || tick < enter + duration)
+      ) {
+        if (admitted === null || occupied(cell.x, cell.y)) {
+          enter =
+            tick +
+            (junction === "stop" ? 0 : curbWait(junction, a.x !== 0, tick));
+          yielding = enter === tick && occupied(cell.x, cell.y);
+          if (yielding) enter++;
+          admissions.set(i, enter > tick ? null : enter);
+        } else admissions.set(i, enter);
+      }
+    }
     if (tick < enter + duration) {
       const waiting = tick < enter;
       const t = Math.max(0, (tick - enter) / duration);
@@ -358,7 +380,13 @@ export function journeyPose(
         x: p.x + (q.x - p.x) * f,
         y: p.y + (q.y - p.y) * f,
         alpha: 1,
-        status: waiting ? "waiting" : junction ? "crossing" : "moving",
+        status: yielding
+          ? "waiting for traffic"
+          : waiting
+            ? "waiting"
+            : junction
+              ? "crossing"
+              : "moving",
         assetId: `street_${mode}_${visualHash32(trace.id) % 3}_${frame}_o${heading}`,
       };
     }
