@@ -11,4 +11,4 @@
 - [x] Add failing V31 tests, implement the reserved wrapper/migration and validation, update version manifests and latest-version expectations, and mark the allocation landed with the serializer.
 - [x] Add failing presentation tests and terrain inspector controls with drafts/quotes, plus GPU terrain-revision cache invalidation. Preserve other claimed hunks.
 - [x] Run focused tests, formatting check, verify:fast, build and the dedicated inspector smoke. Record 120×72 edit/checkpoint evidence and independent code review.
-- [ ] Update canonical docs and REVIEW evidence, open the focused PR, integrate after live protections/checks, verify main and publish completion before WLD-02 implementation.
+- [x] Update canonical docs and REVIEW evidence, open the focused PR, integrate after live protections/checks, verify main and publish completion before WLD-02 implementation.
