@@ -59,6 +59,7 @@ def main() -> None:
             }""")
             assert page.evaluate("p => document.elementFromPoint(p.x, p.y)?.id === 'world'", fixture)
             page.mouse.click(fixture["x"], fixture["y"])
+            expect(page.locator("#inspector-content")).to_contain_text("Fire response: cross-district mutual aid")
             disclosure = page.get_by_test_id("service-districts")
             assert disclosure.get_attribute("open") is None
             disclosure.locator("summary").press("Enter")

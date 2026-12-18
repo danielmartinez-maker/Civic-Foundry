@@ -197,3 +197,62 @@ test('a pre-dispatch save reload selects the same aged call and retains the othe
   assert.deepEqual(jobs, core.serviceDispatch.listJobs());
   assert.deepEqual(serializeCore(reloaded), serializeCore(core));
 });
+
+test("CIV-03 local station wins over a closer other-district engine", () => {
+  const f = serviceFixture();
+  f.dispatch.setFireDistrictResolver((x) => (x === 13 ? "east" : "west"));
+  f.facilities.restore(
+    [
+      { id: "service:1", type: "fire_station", department: "fire", x: 3, y: 6 },
+      {
+        id: "service:2",
+        type: "fire_station",
+        department: "fire",
+        x: 13,
+        y: 6,
+      },
+    ],
+    {},
+    3,
+  );
+  f.vehicles.syncFleet(f.facilities);
+  const target = building("home", 16, 6);
+  const job = f.dispatch.createJob("fire_response", target.id, 0, 1);
+  f.dispatch.assignWaiting(
+    [target],
+    f.facilities,
+    f.vehicles,
+    f.graph,
+    f.pathfinding,
+    (edge) => edge.freeFlowTicks,
+    30,
+  );
+  assert.equal(f.dispatch.getJob(job)?.assignedFacilityId, "service:1");
+});
+
+test("CIV-03 mutual aid protects reserves until a fire ages or is urgent", () => {
+  for (const severity of [0.5, 0.8]) {
+    const f = serviceFixture();
+    f.dispatch.setFireDistrictResolver((x) => (x < 10 ? "west" : "east"));
+    const target = building("home", 14, 6);
+    const job = f.dispatch.createJob("fire_response", target.id, 0, severity);
+    const assign = (tick: number) =>
+      f.dispatch.assignWaiting(
+        [target],
+        f.facilities,
+        f.vehicles,
+        f.graph,
+        f.pathfinding,
+        (edge) => edge.freeFlowTicks,
+        tick,
+      );
+    assign(19);
+    assert.equal(
+      f.dispatch.getJob(job)?.status,
+      severity < 0.8 ? "waiting" : "responding",
+    );
+    assign(20);
+    assert.equal(f.dispatch.getJob(job)?.status, "responding");
+    assert.equal(f.dispatch.getJob(job)?.assignedFacilityId, "service:1");
+  }
+});

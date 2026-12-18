@@ -116,6 +116,9 @@ const CARDINAL = [
   [0, 1],
   [-1, 0],
 ] as const;
+export const FIRE_MUTUAL_AID_WAIT_TICKS = 20;
+export const FIRE_MUTUAL_AID_URGENT_SEVERITY = 0.8;
+
 const MEDICAL_FULL_WAIT_BOOST_TICKS = 300;
 
 function waitTicks(job: ServiceJob, tick: number): number {
@@ -150,6 +153,13 @@ const DEPARTMENT_BY_JOB: Readonly<Record<ServiceJobType, ServiceDepartment>> =
 export class ServiceDispatchSystem {
   private triage = false;
   private localResponse = false;
+  private fireDistrictAt?: (x: number, y: number) => string | null;
+
+  setFireDistrictResolver(
+    resolve: (x: number, y: number) => string | null,
+  ): void {
+    this.fireDistrictAt = resolve;
+  }
 
   setLocalResponse(enabled: boolean): void {
     this.localResponse = enabled;
@@ -380,7 +390,14 @@ export class ServiceDispatchSystem {
           : []
         : this.accessNodes(graph, target.x, target.y);
       if (targetNodes.length === 0) continue;
+      const districtAt =
+        job.type === "fire_response" ? this.fireDistrictAt : undefined;
+      const targetDistrict = districtAt?.(target.x, target.y);
+      const backupAllowed =
+        job.severity >= FIRE_MUTUAL_AID_URGENT_SEVERITY ||
+        waitTicks(job, tick) >= FIRE_MUTUAL_AID_WAIT_TICKS;
       let best: {
+        mutualAid: boolean;
         facilityId: string;
         vehicleId: string;
         outbound: RouteResult;
@@ -392,6 +409,13 @@ export class ServiceDispatchSystem {
       for (const facility of facilities
         .listFacilities()
         .filter((candidate) => candidate.department === job.department)) {
+        const sourceDistrict = targetDistrict
+          ? districtAt?.(facility.x, facility.y)
+          : undefined;
+        const mutualAid = Boolean(
+          targetDistrict && sourceDistrict && targetDistrict !== sourceDistrict,
+        );
+        if (mutualAid && !backupAllowed) continue;
         const available = vehicles.availableVehicleIds(facility.id);
         if (available.length === 0) continue;
         const homeNodes = this.accessNodes(graph, facility.x, facility.y);
@@ -424,6 +448,7 @@ export class ServiceDispatchSystem {
               definition.dispatchTurnaroundTicks /
                 facilities.fundingEffectiveness(job.department);
             const candidate = {
+              mutualAid,
               facilityId: facility.id,
               vehicleId: available[0]!,
               outbound,
@@ -434,11 +459,13 @@ export class ServiceDispatchSystem {
             };
             if (
               !best ||
-              candidate.cost < best.cost - 1e-9 ||
-              (Math.abs(candidate.cost - best.cost) <= 1e-9 &&
-                `${candidate.facilityId}|${candidate.homeNode}|${candidate.targetNode}`.localeCompare(
-                  `${best.facilityId}|${best.homeNode}|${best.targetNode}`,
-                ) < 0)
+              (best.mutualAid && !candidate.mutualAid) ||
+              (best.mutualAid === candidate.mutualAid &&
+                (candidate.cost < best.cost - 1e-9 ||
+                  (Math.abs(candidate.cost - best.cost) <= 1e-9 &&
+                    `${candidate.facilityId}|${candidate.homeNode}|${candidate.targetNode}`.localeCompare(
+                      `${best.facilityId}|${best.homeNode}|${best.targetNode}`,
+                    ) < 0)))
             )
               best = candidate;
           }

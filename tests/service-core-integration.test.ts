@@ -1,3 +1,4 @@
+import { inspectCell } from "../src/ui/Inspector.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { hydrateCore, serializeCore } from "../src/save/save.ts";
@@ -3221,6 +3222,11 @@ test("CIV-02 district planning reconciles measured access and real cross-distric
   assert.equal(target.occupiedBuildings, 2);
   assert.equal(target.departments.fire.facilities, 0);
   assert.equal(target.departments.fire.servedFromOtherDistricts, 1);
+  assert.ok(
+    inspectCell(core, 8, 1).lines.includes(
+      "Fire response: cross-district mutual aid",
+    ),
+  );
   assert.equal(target.departments.fire.waitingCalls, 1);
   const servedLoad =
     core.serviceDemandSnapshot.perBuilding[reached.id]?.fire ?? 0;
