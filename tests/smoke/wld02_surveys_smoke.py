@@ -45,7 +45,7 @@ def main() -> None:
             expect(inspector).to_contain_text("Dry excavation envelope: 2700.0 m³ to 3.000 m")
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V32")
+            expect(page.locator("#notification")).to_contain_text("Loaded V33")
             assert page.evaluate("window.__civicApp.core.world.geologicalSurveyAt(3,3).inPlaceVolumeM3") == 2700
             print("WLD02_SURVEYS_SMOKE_PASS", width, height)
             page.close()
