@@ -27,6 +27,7 @@ const CARDINAL = [
 ] as const;
 
 type Cell = Readonly<{ x: number; y: number; zone: ZoneType }>;
+type FrontageCell = Cell & Readonly<{ roadMask: number }>;
 type MutableEdge = {
   id: string;
   fromNodeId: string;
@@ -46,11 +47,24 @@ type ParcelDraft = Readonly<{
 }>;
 
 export class ParcelGenerationSystem {
+  private lastGeometry: Readonly<{ footprint: readonly FrontageCell[]; snapshot: CadastralSnapshot }> | undefined;
+
   rebuild(terrain: TerrainGrid, roads: RoadSystem, zoning: ZoningSystem): CadastralSnapshot {
-    const cells = zoning.list()
+    const footprint: FrontageCell[] = zoning.list()
       .filter((cell) => terrain.isBuildable(cell.x, cell.y) && !roads.has(cell.x, cell.y))
-      .map((cell) => ({ ...cell }))
+      .map((cell) => ({ x: cell.x, y: cell.y, zone: cell.zone, roadMask: frontageMask(cell, roads) }))
       .sort(compareCells);
+    const previous = this.lastGeometry;
+    if (previous && equalFootprint(previous.footprint, footprint)) return previous.snapshot;
+
+    // This is only the generator's immutable result. Its callers still replace
+    // and reconcile the authoritative cadastre, lots, buildings and titles.
+    const snapshot = this.generate(footprint, roads);
+    this.lastGeometry = { footprint, snapshot };
+    return snapshot;
+  }
+
+  private generate(cells: readonly Cell[], roads: RoadSystem): CadastralSnapshot {
     if (cells.length === 0) return emptySnapshot();
 
     const components = connectedComponents(cells).flatMap(simpleCellRegions);
@@ -158,6 +172,23 @@ export class ParcelGenerationSystem {
       lineage: Object.freeze([]),
     });
   }
+}
+
+function frontageMask(cell: Cell, roads: RoadSystem): number {
+  let mask = 0;
+  CARDINAL.forEach(({ dx, dy }, index) => {
+    if (roads.has(cell.x + dx, cell.y + dy)) mask |= 1 << index;
+  });
+  return mask;
+}
+
+function equalFootprint(a: readonly FrontageCell[], b: readonly FrontageCell[]): boolean {
+  // Every perimeter is split at cell boundaries; each roadRef candidate is
+  // either a zoned cell (never a road) or one of its four cardinal neighbors.
+  return a.length === b.length && a.every((cell, index) => {
+    const other = b[index]!;
+    return cell.x === other.x && cell.y === other.y && cell.zone === other.zone && cell.roadMask === other.roadMask;
+  });
 }
 
 function connectedComponents(cells: readonly Cell[]): readonly (readonly Cell[])[] {
