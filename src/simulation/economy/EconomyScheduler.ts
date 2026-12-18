@@ -95,6 +95,8 @@ export type EconomyDomainSnapshot = Readonly<{
   businessClosures: number;
   aggregateFirmHealth: number;
   businessTurnover?: BusinessTurnoverView;
+  /** Loss at the next stock check if present stock and business status stand. */
+  projectedStockSpoilage?: Readonly<{ units: number; intervalTicks: number }>;
 }>;
 export type EconomySchedulerStateSnapshot = Readonly<{
   firms: ReturnType<FirmSystem["snapshotState"]>;
@@ -219,6 +221,14 @@ export class EconomyScheduler {
   }
 
   tick(input: EconomyTickInputs): EconomyDomainSnapshot {
+    const productionTick = input.tick % ECONOMY_CADENCE.production === 0;
+    // Run against opening shelves so deliveries, production and returned freight
+    // added this tick wait until the next check. The frozen V7 oracle does not
+    // install the live economy accounts policy.
+    if (this.accountsPolicy && productionTick && input.tick > 0) {
+      for (const firm of this.firms.list())
+        this.inventories.applyConsumerGoodsSpoilage(firm);
+    }
     // Gateways rebuild when the network revision changes. Callers may key this to a persisted
     // revision (graphRevision); the frozen V7 oracle keeps the graph's in-memory counter.
     this.refreshGateways(
@@ -249,7 +259,7 @@ export class EconomyScheduler {
         );
       this.runLifecycle(input);
     }
-    if (input.tick % ECONOMY_CADENCE.production === 0) {
+    if (productionTick) {
       this.allocateLabor(input);
       this.runProduction(input);
     } else if (this.laborPolicy?.requiresReallocation?.(input.population))
@@ -324,11 +334,14 @@ export class EconomyScheduler {
     const active = list.filter(
       (f) => f.status === "operating" || f.status === "distressed",
     );
-    const shortage =
-      active.length === 0
-        ? 0
-        : active.reduce((s, f) => s + this.inventories.shortageRatio(f.id), 0) /
-          active.length;
+    let shortage = 0;
+    let projectedSpoilage = 0;
+    for (const firm of active) {
+      shortage += this.inventories.shortageRatio(firm.id);
+      if (this.accountsPolicy)
+        projectedSpoilage +=
+          this.inventories.projectedConsumerGoodsSpoilage(firm);
+    }
     const inTransit = this.freightVehicles
       .listVehicles()
       .reduce((s, v) => s + v.shipment.quantity, 0);
@@ -342,7 +355,7 @@ export class EconomyScheduler {
       industrialOutput: this.industrialOutput,
       wholesaleThroughput: this.wholesaleThroughput,
       retailSales: this.retailSales,
-      shortageRate: shortage,
+      shortageRate: active.length === 0 ? 0 : shortage / active.length,
       freightVolumeInTransit: inTransit,
       averageFreightDelay:
         this.freightDeliveries === 0
@@ -365,7 +378,13 @@ export class EconomyScheduler {
           ? 0
           : active.reduce((s, f) => s + f.cashHealth, 0) / active.length,
       ...(this.accountsPolicy
-        ? { businessTurnover: this.businessTurnover(list, closed, tick) }
+        ? {
+            businessTurnover: this.businessTurnover(list, closed, tick),
+            projectedStockSpoilage: {
+              units: projectedSpoilage,
+              intervalTicks: ECONOMY_CADENCE.production,
+            },
+          }
         : {}),
     });
   }

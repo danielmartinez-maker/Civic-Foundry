@@ -17,6 +17,16 @@ export class EconomyPanel {
       ['Queued orders',`${snapshot.queuedOrders} · ${number(snapshot.queueDelay)} ticks`],['Imports',`${number(snapshot.cumulativeImports)} · $${number(snapshot.cumulativeImportValue)}`],['Exports',`${number(snapshot.cumulativeExports)} · $${number(snapshot.cumulativeExportValue)}`],
       ['Firm health',pct(snapshot.aggregateFirmHealth)],['Formation / closure',`${snapshot.businessFormations} / ${snapshot.businessClosures}`],
     ];
+    const spoilage = snapshot.projectedStockSpoilage;
+    if (spoilage) {
+      const quantity = spoilage.units > 0 && spoilage.units < 0.01
+        ? "less than 0.01 units"
+        : `${spoilage.units.toFixed(2)} units`;
+      rows.push([
+        "Projected stock spoilage",
+        `${quantity} if stock is unchanged · every ${spoilage.intervalTicks} ticks`,
+      ]);
+    }
     const turnover = snapshot.businessTurnover;
     if (turnover) {
       rows.push([
