@@ -9,6 +9,14 @@
       "branch": "feature/wld-01-52993-terrain-sculpting",
       "state": "landed",
       "reason": "Persist terrain edit revision and input buildability permissions for transactional raise/lower/level commands"
+    },
+    {
+      "version": 32,
+      "taskId": "TRN-02",
+      "pin": "21698",
+      "branch": "feature/trn-02-21698-directional-turn-restrictions",
+      "state": "reserved",
+      "reason": "Persist stable movement IDs for player-set directional private-car left-turn restrictions"
     }
   ]
 }
