@@ -453,6 +453,7 @@ export class SimulationCore extends LegacySimulationCore {
         : {}),
       intersectionSystem: movementIntersections,
     });
+    this.utilities.enableAlternatePowerFeeders();
     this.transportation3R = transportation3R;
     movementIntersections.setNetworkRefresher(() => {
       this.transportation3R.refreshNetwork(
