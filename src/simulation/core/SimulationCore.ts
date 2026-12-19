@@ -477,6 +477,35 @@ export class SimulationCore extends SimulationCoreBase {
     });
   }
 
+  /** On-demand city capital needs. No quote reserves money or schedules work. */
+  serviceProcurementQueue(districtId?: string) {
+    const candidates = this.services.listFacilities().flatMap((facility) => {
+      if (districtId !== undefined && this.serviceDistrictIdAt(facility.x, facility.y) !== districtId) return [];
+      return (["building", "fleet"] as const).flatMap((asset) => {
+        const quote = this.facilityRenewalQuote(facility.id, asset);
+        if (!quote?.eligible) return [];
+        const { before, after } = quote;
+        const operationalBenefit =
+          after.effectiveCapacity > before.effectiveCapacity ||
+          after.vehiclesInService > before.vehiclesInService ||
+          (after.vehiclesInService > 0 && after.recoveryTicks < before.recoveryTicks);
+        return [Object.freeze({
+          facility: Object.freeze(facility),
+          label: SERVICE_DEFINITIONS[facility.type].label,
+          quote,
+          operationalBenefit,
+        })];
+      });
+    });
+    // Compare condition, not unlike units of service capacity.
+    candidates.sort((left, right) =>
+      left.quote.condition - right.quote.condition ||
+      left.quote.facilityId.localeCompare(right.quote.facilityId) ||
+      left.quote.asset.localeCompare(right.quote.asset),
+    );
+    return Object.freeze({ total: candidates.length, items: Object.freeze(candidates.slice(0, 12)) });
+  }
+
   landfillDecommissionReadiness(id: string): { ok: boolean; reason?: string } {
     const source = this.services.getFacility(id);
     if (source?.type !== "landfill")
