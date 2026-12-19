@@ -186,7 +186,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ANA-06 | AVAILABLE | - | - | - | - | reproducible exports; performance diagnostics | - |
 | MOD-01 | AVAILABLE | - | - | - | - | Map and scenario editor; terrain/import tools | - |
 | MOD-02 | AVAILABLE | - | - | - | - | scripted objectives; historical starts | - |
-| MOD-03 | CLAIMED | 67259 | Zonko-Sol-Kernel-Dec19 | 2026-12-19T22:50:53.954Z | feature/mod-03-67259-replay-audit-timeline | Opt-in developer replay audit timeline of actual command execution, verified checkpoints and fault recovery; preserve default report, simulation, saves and runtime. Own replay audit CLI, existing kernel tests and scoped documentation. | - |
+| MOD-03 | IN_PROGRESS | 67259 | Zonko-Sol-Kernel-Dec19 | 2026-12-19T22:50:53.954Z | feature/mod-03-67259-replay-audit-timeline | Opt-in developer replay audit timeline of actual command execution, verified checkpoints and fault recovery; preserve default report, simulation, saves and runtime. Own replay audit CLI, existing kernel tests and scoped documentation. | - |
 | MOD-04 | AVAILABLE | - | - | - | - | data-driven assets; validated mod manifests | - |
 | MOD-05 | AVAILABLE | - | - | - | - | compatibility and dependency resolution; safe scripting | - |
 | MOD-06 | AVAILABLE | - | - | - | - | localization | - |
