@@ -1,3 +1,4 @@
+import { BUILDING_DEFINITIONS } from '../../data/buildings.ts';
 import { SimulationCore as SimulationCoreBase } from './SimulationCoreBase.ts';
 import type { Parcel } from '../../world/cadastre/CadastralTypes.ts';
 import { LegacyCadastreRebuildService } from '../land/LegacyCadastreRebuildService.ts';
@@ -135,9 +136,56 @@ export class SimulationCore extends SimulationCoreBase {
 
   /** New-game setup only. Save hydration always supplies its own world and roads. */
   static createStarterCity(): SimulationCore {
+    return SimulationCore.createRoadGrid(250_000);
+  }
+
+  /** A second new-game scenario. Existing sites predate the first simulation tick. */
+  static createLivingCity(): SimulationCore {
+    const core = SimulationCore.createRoadGrid(500_000);
+    for (const [type, x] of [
+      ['power', 49], ['water', 51], ['landfill', 53], ['power', 57],
+      ['water', 59], ['landfill', 61], ['power', 63], ['water', 50],
+    ] as const) {
+      const result = core.placeUtility(type, x, 30);
+      if (!result.ok) throw new Error(`Cannot place ${type}: ${result.reason}`);
+    }
+    // Leave gaps between sites for stops and municipal facilities.
+    for (const y of [32, 35, 37, 40, 42]) {
+      for (const x of [49, 51, 53, 55, 57, 59, 61, 63]) {
+        const zone = x % 4 === 1 ? 'residential' : y <= 35 ? 'commercial' : 'industrial';
+        if (!core.paintZone([{ x, y }], zone).painted)
+          throw new Error(`Cannot zone populated site at ${x},${y}`);
+      }
+    }
+    // Reconcile the same lot, parcel and household projections used at load.
+    core.buildings.restore(core.lots.list().map(({ id, x, y, zone }) => ({
+      id: `building:${id}`, lotId: id, x, y, zone,
+      definitionId: BUILDING_DEFINITIONS[zone].id, status: 'occupied',
+      constructionStartedTick: 0, completionTick: 0,
+    })));
+    core.rebuildCadastreFromLegacyState();
+    core.population.restore(160);
+    core.restoreHousingState();
+    for (const [type, x] of [['fire_station', 50], ['clinic', 60], ['elementary_school', 54]] as const) {
+      const result = core.placeServiceFacility(type, x, 42);
+      if (!result.ok) throw new Error(`Cannot place ${type}: ${result.reason}`);
+    }
+    const stops = [50, 54, 58, 62].map(x => {
+      const stop = core.transit.placeStop('surface_stop', x, 35, core.treasury);
+      if (!stop.ok || !stop.id) throw new Error(`Cannot place bus stop: ${stop.reason}`);
+      return stop.id;
+    });
+    const line = core.transit.createLine('bus', 'Market Street');
+    if (!core.setTransitLineStops(line, stops).ok || !core.transit.setEnabled(line, true))
+      throw new Error('Cannot start Market Street service');
+    // Let the ordinary scheduler generate the opening commute and shopping trips.
+    core.step(110);
+    return core;
+  }
+
+  private static createRoadGrid(funds: number): SimulationCore {
     const width = 120;
     const height = 72;
-    const funds = 250_000;
     const core = new SimulationCore({
       width,
       height,

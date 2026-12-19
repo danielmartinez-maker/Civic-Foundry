@@ -2,6 +2,10 @@
 
 The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This document explains the testing architecture and the domain contracts those commands prove.
 
+## GAM-01 populated city
+
+`tests/core-foundation.test.ts` compares independent starts, checks live trips and verifies save round-trip and continuation while vehicles complete trips. After building, run `python tests/smoke/workspace_smoke.py` for launch, existing save preservation, City panel navigation and walking and cycling route selection.
+
 ## WLD-01 terrain sculpting
 
 Existing world terrain/foundation, presentation and save tests cover paid quotes, clipped brushes, grade/depth bounds, authored permissions, protected infrastructure/legal land, shared-owner identity, command/tick rollback, deterministic drainage, storm conservation and V31 migration/corruption/continuation. `tests/smoke/wld01_terrain_smoke.py` exercises real inspector input, blank rejection, keyboard submit and focus, paused terrain cache invalidation and save/load at two viewport sizes. Run after the production build with the existing browser prerequisites.
