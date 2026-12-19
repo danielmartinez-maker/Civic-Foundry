@@ -2416,6 +2416,60 @@ export class Transportation3RRuntime {
     });
   }
 
+  /** Bounded, on-demand road topology check. Never changes incident or routing state. */
+  previewRoadClosure(
+    graph: TransportationGraph,
+    x: number,
+    y: number,
+    segmentId: string,
+    tick: number,
+  ) {
+    const from = legacyNodeId(x, y);
+    const link = graph
+      .outgoingEdges(from)
+      .find((edge) => this.segmentIdForLegacyEdge(edge.id) === segmentId);
+    if (!link) return null;
+
+    const open = (edge: TransportationEdge) =>
+      Number.isFinite(this.incidentAdjustedEdgeCost(edge, edge.freeFlowTicks));
+    const check = (start: string, end: string) => {
+      const direct = graph
+        .outgoingEdges(start)
+        .find(
+          (edge) =>
+            edge.to === end &&
+            this.segmentIdForLegacyEdge(edge.id) === segmentId,
+        );
+      if (!direct || !open(direct))
+        return { status: "already-blocked" as const, hops: null };
+      const queue = [{ id: start, hops: 0 }];
+      const seen = new Set([start]);
+      let examined = 0;
+      for (let index = 0; index < queue.length; index++) {
+        const current = queue[index]!;
+        for (const edge of graph.outgoingEdges(current.id)) {
+          if (++examined > 2048)
+            return { status: "incomplete" as const, hops: null };
+          if (
+            seen.has(edge.to) ||
+            this.segmentIdForLegacyEdge(edge.id) === segmentId ||
+            !open(edge)
+          )
+            continue;
+          const hops = current.hops + 1;
+          if (edge.to === end) return { status: "alternate" as const, hops };
+          seen.add(edge.to);
+          queue.push({ id: edge.to, hops });
+        }
+      }
+      return { status: "no-alternate" as const, hops: null };
+    };
+    return {
+      tick,
+      directions: [check(from, link.to), check(link.to, from)] as const,
+    };
+  }
+
   setRoadWorks(
     graph: TransportationGraph,
     x: number,
