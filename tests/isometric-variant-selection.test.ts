@@ -1,3 +1,4 @@
+import { coastInfluence, waterTerrainTint } from "../src/rendering/gpu/GpuWorldRenderer.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PASS_A_ASSET_MANIFEST } from '../src/rendering/assets/PassAAssetManifest.ts';
@@ -59,4 +60,19 @@ test('vehicle identifiers select every livery while preserving vehicle classes',
       assert.equal(PASS_A_ASSET_MANIFEST.entries.filter((entry) => entry.variantKey === look).length, 4);
     }
   }
+});
+
+test("GFX-05 flat water has bounded shore bands without map-edge artifacts", () => {
+  const isLand = (x: number, y: number) => y >= 0 && y < 5 && x === 0;
+  assert.equal(coastInfluence(1, 2, isLand), 2);
+  assert.equal(coastInfluence(2, 2, isLand), 1);
+  assert.equal(coastInfluence(3, 2, isLand), 0);
+  assert.equal(coastInfluence(4, 0, () => false), 0);
+  assert.equal(coastInfluence(17, 2, (x, y) => x === 15 && y === 2), 1);
+  const open = waterTerrainTint(0.25, 0);
+  const middle = waterTerrainTint(0.25, 1);
+  const near = waterTerrainTint(0.25, 2);
+  assert.ok((open >> 16) < (middle >> 16));
+  assert.ok((middle >> 16) < (near >> 16));
+  assert.notEqual(waterTerrainTint(0.15, 0), waterTerrainTint(0.29, 0));
 });
