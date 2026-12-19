@@ -1640,9 +1640,59 @@ export class GameApp {
     output.dataset.testid = "service-district-report";
     output.setAttribute("role", "status");
     output.setAttribute("aria-atomic", "true");
+    const procurement = document.createElement("section");
+    procurement.dataset.testid = "service-procurement";
+    procurement.setAttribute("aria-label", "Capital procurement planning");
+    const citywide = document.createElement("input");
+    citywide.type = "checkbox";
+    const scope = document.createElement("label");
+    scope.append(citywide, " Include all districts");
+    const queueOutput = document.createElement("div");
+    const heading = document.createElement("h4");
+    heading.textContent = "Capital procurement planning";
+    procurement.append(heading, scope, queueOutput);
+    const renderProcurement = (): void => {
+      if (this.core !== core) return;
+      const { total, items } = core.serviceProcurementQueue(citywide.checked ? undefined : selector.value);
+      const meta = document.createElement("p");
+      meta.setAttribute("role", "status");
+      meta.textContent = total === 0
+        ? "No assets currently eligible for renewal."
+        : `Showing ${items.length} of ${total} eligible assets · Tick ${core.clock.tick}. Quotes are individual; no funds are reserved.`;
+      const rows = document.createElement("ul");
+      for (const { facility, label: facilityLabel, quote, operationalBenefit } of items) {
+        const item = document.createElement("li");
+        const inspect = document.createElement("button");
+        inspect.type = "button";
+        inspect.className = "action-btn";
+        const kind = quote.asset === "building" ? "building overhaul" : "fleet replacement";
+        inspect.textContent = `Inspect ${facilityLabel} (${facility.x}, ${facility.y})`;
+        inspect.addEventListener("click", () => {
+          if (this.core !== core || core.services.getAt(facility.x, facility.y)?.id !== facility.id) return;
+          this.selectTool("inspect");
+          this.selected = { x: facility.x, y: facility.y };
+          this.focusMapCell(facility.x, facility.y, true);
+          this.renderInspector();
+          this.inspector.tabIndex = -1;
+          this.inspector.focus();
+        });
+        const impact = document.createElement("p");
+        const { before, after } = quote;
+        const benefitText = operationalBenefit
+          ? `Modeled capacity ${before.effectiveCapacity.toFixed(1)} → ${after.effectiveCapacity.toFixed(1)}; crewed vehicles ${before.vehiclesInService} → ${after.vehiclesInService}${after.vehiclesInService > 0 ? `; turnaround ${before.recoveryTicks} → ${after.recoveryTicks} ticks` : ""}.`
+          : "No immediate modeled operating gain at current staffing and condition.";
+        impact.textContent =
+          `${kind} · ${quote.condition.toFixed(1)}% condition · ${quote.cost.toLocaleString("en-US", { style: "currency", currency: "USD" })} · ${quote.affordable ? "Affordable individually" : "Insufficient current funds"}. ${benefitText}`;
+        item.append(impact, inspect);
+        rows.append(item);
+      }
+      queueOutput.replaceChildren(meta, rows);
+    };
+    citywide.addEventListener("change", renderProcurement);
     let reports: ReturnType<SimulationCore["serviceDistrictReports"]> = [];
     let reportTick = core.clock.tick;
     const render = (): void => {
+      renderProcurement();
       const report = reports.find((row) => row.districtId === selector.value);
       if (!report) {
         output.textContent = "No district report available.";
@@ -1684,7 +1734,7 @@ export class GameApp {
     details.addEventListener("toggle", () => {
       if (details.open) getSnapshot();
     });
-    details.append(summary, label, refresh, output);
+    details.append(summary, label, refresh, output, procurement);
     this.inspector.append(details);
   }
 
