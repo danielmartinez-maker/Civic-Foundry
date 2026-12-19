@@ -1209,6 +1209,20 @@ export function inspectCell(
           `Owner cost per month: $${Math.round(cost.financing).toLocaleString()} loan · $${Math.round(cost.propertyTax).toLocaleString()} tax · $${Math.round(cost.insurance).toLocaleString()} insurance · $${Math.round(cost.maintenance).toLocaleString()} upkeep`,
         );
       }
+      if (stock && stock.states.owner_occupied > 0) {
+        const exposure = core.mortgages.equityExposure(
+          building.id,
+          core.housingTenureSnapshot.byBuilding[building.id]?.impliedPurchasePrice ?? NaN,
+        );
+        if (exposure.status === "measured") {
+          housingLines.push(
+            `Estimated equity across financed homes: ${exposure.estimatedEquity < 0 ? "-" : ""}${Math.round(Math.abs(exposure.estimatedEquity)).toLocaleString()} · modeled appraisal ${Math.round(exposure.appraisal).toLocaleString()} per home`,
+            `Mortgage exposure: ${exposure.underwater} of ${exposure.loans} underwater · ${exposure.aboveUnderwritingLimit} above the underwriting loan-to-value limit · not a missed-payment or foreclosure assessment`,
+          );
+        } else if (exposure.status === "appraisal-unavailable") {
+          housingLines.push("Mortgage equity unavailable: no current modeled appraisal.");
+        }
+      }
       housingLines.push(
         `Redevelopment pressure: ${pressure ? pressure.pressure.toFixed(2) : "n/a"}`,
         `Redevelopment status: ${decision ? decision.reason.replaceAll("-", " ") : "not evaluated"}`,
