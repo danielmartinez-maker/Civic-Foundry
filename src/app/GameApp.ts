@@ -1846,7 +1846,30 @@ export class GameApp {
       });
       if (link.endTick !== null)
         this.nextRoadWorksEndTick = Math.min(this.nextRoadWorksEndTick ?? link.endTick, link.endTick);
-      row.append(status, action);
+      const preview = document.createElement("button");
+      preview.type = "button";
+      preview.className = "plate-btn";
+      preview.textContent = `Preview closure toward (${link.x}, ${link.y})`;
+      const outcome = document.createElement("p");
+      outcome.setAttribute("role", "status");
+      preview.addEventListener("click", () => {
+        if (core !== this.core || this.selected?.x !== x || this.selected.y !== y) return;
+        const result = core.previewRoadClosureAt(x, y, link.segmentId);
+        if (!result) {
+          outcome.textContent = "This road link is no longer available.";
+          return;
+        }
+        const labels = result.directions.map((direction) => {
+          switch (direction.status) {
+            case "alternate": return `${direction.hops} road links by alternate path`;
+            case "no-alternate": return "no alternate road path";
+            case "already-blocked": return "direct road direction already unavailable";
+            case "incomplete": return "unknown (search limit reached)";
+          }
+        });
+        outcome.textContent = `Road topology at tick ${result.tick}, excluding turn rules and travel time. Outbound: ${labels[0]}. Inbound: ${labels[1]}.`;
+      });
+      row.append(status, action, preview, outcome);
       panel.append(row);
     }
     this.roadWorksPanel = panel;
