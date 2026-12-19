@@ -502,3 +502,28 @@ test("MOB-07: simultaneous buses share one platform budget; FIFO, fare, and save
   assert.equal(core.mobility.passengers.totalWaitingWeight(),0);
   assert.deepEqual(serializeCore(restored),serializeCore(core));
 });
+
+
+test("MOB-08 intermodal interchange requires directional ride edges and a real shared access node", () => {
+  const { treasury, roadGraph, transit } = corridor();
+  const busStart = stop(transit, treasury, 2);
+  const busHub = stop(transit, treasury, 6);
+  const metroHub = transit.placeStop("metro_station", 6, 5, treasury).id!;
+  const metroEnd = transit.placeStop("metro_station", 10, 5, treasury).id!;
+  const bus = transit.createLine("bus", "Feeder");
+  const metro = transit.createLine("metro", "Rapid");
+  transit.setLineStops(bus, [busStart, busHub]);
+  transit.setLineStops(metro, [metroHub, metroEnd]);
+  transit.setEnabled(bus, true);
+  transit.setEnabled(metro, true);
+  const graph = new MultimodalRoutingGraph();
+  graph.rebuild(roadGraph, transit, (line, from) => line === metro && from === metroEnd ? Infinity : 20);
+  assert.equal(typeof graph.intermodalTransfersAt, "function", "the graph exposes a directional transfer preview");
+  const forward = graph.intermodalTransfersAt(busHub);
+  assert.equal(forward.length, 1);
+  assert.deepEqual(forward.map((x) => [x.fromLineId, x.toLineId, x.toStopId, x.walkTicks]), [[bus, metro, metroHub, 16]]);
+  assert.deepEqual(graph.intermodalTransfersAt(metroHub), [], "the reverse train ride is unavailable");
+  transit.setEnabled(metro, false);
+  graph.rebuild(roadGraph, transit, () => 20);
+  assert.deepEqual(graph.intermodalTransfersAt(busHub), [], "a disabled line provides no onward leg");
+});
