@@ -2755,6 +2755,51 @@ import { serializeCoreV15 } from "../src/save/save.ts";
     );
   });
 
+  test("REA-03 mortgage equity separates underwater, above-policy and unavailable appraisals", () => {
+    const { book: b, ledger } = book();
+    b.cycle({
+      tick: 1,
+      marketRate: 0.045,
+      sales: [sale(90_000)],
+      ownedHomes: new Map([["b1", 1]]),
+      buyerMix: { lower: 0, middle: 1, upper: 0 },
+      ledger,
+    });
+    const before = b.snapshot();
+    const loan = before.loans[0]!;
+    assert.ok(loan);
+    const balance = loan.balance / 100;
+    assert.deepEqual(b.equityExposure("other", balance), {
+      loans: 0,
+      status: "no-loans",
+    });
+    assert.deepEqual(b.equityExposure("b1", NaN), {
+      loans: 1,
+      status: "appraisal-unavailable",
+    });
+    const even = b.equityExposure("b1", balance);
+    assert.equal(even.status, "measured");
+    if (even.status !== "measured") return;
+    assert.equal(even.aboveUnderwritingLimit, 1);
+    assert.equal(even.underwater, 0);
+    assert.equal(even.estimatedEquity, 0);
+    const stressed = b.equityExposure("b1", balance / 2);
+    assert.equal(stressed.status, "measured");
+    if (stressed.status !== "measured") return;
+    assert.equal(stressed.underwater, 1);
+    assert.equal(stressed.estimatedEquity, -balance / 2);
+    assert.deepEqual(b.snapshot(), before);
+
+    const restored = new MortgageBook();
+    restored.restore(before);
+    assert.deepEqual(restored.equityExposure("b1", balance / 2), stressed);
+    b.payOffBuilding("b1", ledger);
+    assert.deepEqual(b.equityExposure("b1", balance), {
+      loans: 0,
+      status: "no-loans",
+    });
+  });
+
   test("REA-03 refinances only a current beneficial quote and never extends payoff", () => {
     const { book: b, ledger } = book();
     const ownedHomes = new Map([["b1", 1]]);

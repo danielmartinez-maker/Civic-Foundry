@@ -63,8 +63,12 @@ def main() -> None:
               app.selected = {x:building.x,y:building.y};
               app.renderInspector();
               const loan=core.mortgages.snapshot().loans.find(item=>item.buildingId===home.buildingId);
-              return {id:loan.loanId,buildingId:home.buildingId,balance:loan.balance,cash:core.treasury.balance};
+              return {id:loan.loanId,buildingId:home.buildingId,x:building.x,y:building.y,balance:loan.balance,cash:core.treasury.balance};
             }""")
+            detail = page.locator("#inspector-content")
+            expect(detail).to_contain_text("Estimated equity across financed homes")
+            expect(detail).to_contain_text("0 of 1 underwater")
+            expect(detail).to_contain_text("not a missed-payment or foreclosure assessment")
             panel = page.get_by_test_id("mortgage-refinance")
             expect(panel.get_by_text("projected interest saved")).to_have_count(0)
             page.get_by_text("Mortgage refinance", exact=True).click()
@@ -87,6 +91,9 @@ def main() -> None:
             page.get_by_test_id("load").click()
             expect(page.locator("#notification")).to_contain_text("Loaded V")
             assert page.evaluate("""loan=>window.__civicApp.core.mortgages.snapshot().loans.find(l=>l.loanId===loan.loanId)""", after["loan"]) == after["loan"]
+            page.evaluate("""s=>{const app=window.__civicApp;app.selected={x:s.x,y:s.y};app.renderInspector()}""", ready)
+            expect(detail).to_contain_text("Estimated equity across financed homes")
+            expect(detail).to_contain_text("0 of 1 underwater")
             page.close()
             print("REA03_MORTGAGE_REFINANCE_SMOKE_PASS", width, height)
         browser.close()
