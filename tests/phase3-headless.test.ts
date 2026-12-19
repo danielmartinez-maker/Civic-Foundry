@@ -220,7 +220,8 @@ test('ENV-02 relative road noise is local, deterministic and does not alter save
   assert.deepEqual(read(graph, [...metrics].reverse(), 5, 11), near);
   assert.equal(read(graph, [], 5, 11).status, 'pending');
   assert.equal(read(graph, metrics, 5, 1).status, 'no-nearby-roads');
-  const quiet = read(graph, metrics.map(metric => ({ ...metric, edgeId: metric.edgeId === loud.id ? 'removed-edge' : metric.edgeId, weightedVehicles: 0 })), 5, 11);
+  assert.equal(read(graph, metrics, 5, 11, graph.sourceRoadRevision + 1).status, 'pending');
+  const quiet = read(graph, metrics.map(metric => ({ ...metric, edgeId: metric.edgeId === loud.id ? 'removed-edge' : metric.edgeId })), 5, 11);
   assert.equal(quiet.index, 0);
   assert.equal(quiet.dominantEdgeId, null);
   assert.deepEqual(serializeCurrentCore(core), before);
