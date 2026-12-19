@@ -77,8 +77,9 @@ def main() -> None:
                 const c=window.__civicApp.core;
                 return [c.terrain.width,c.terrain.height,c.treasury.balance];
             }""") == expected
-            page.get_by_test_id("tab-city").click()
             section = page.get_by_text("Start from a local terrain raster", exact=True)
+            if not section.is_visible():
+                page.get_by_test_id("tab-city").click()
             if not upload.is_visible():
                 section.click()
             v2 = {**sample, "format": "civic-foundry-terrain-v2", "targetWidth": 16, "targetHeight": 16}
