@@ -389,6 +389,52 @@ test("economy advisor explains when labor detail is awaiting its first update af
   );
 });
 
+test("economy advice directs players to visible closure and firm figures", () => {
+  const distress = deriveEconomyAdvice(sampleEconomySnapshot()).find(
+    (item) => item.id === "distress",
+  );
+  assert.match(distress?.action ?? "", /operating margin/);
+  assert.doesNotMatch(distress?.action ?? "", /distress reason/);
+  const held = deriveEconomyAdvice({
+    ...quietEconomy(),
+    activeFirms: 0,
+    businessTurnover: {
+      heldPremises: 1,
+      nextApplicationTick: 750,
+      latestEconomicExit: { reason: "insolvent", tick: 250 },
+    },
+  });
+  assert.match(held[0]?.action ?? "", /Latest economic closure/);
+  assert.doesNotMatch(held[0]?.action ?? "", /workplace.*closure reason/);
+});
+
+test("economy advice keeps the housing step when firms have shortages and distress but no workers", () => {
+  const snapshot = {
+    ...quietEconomy(),
+    shortageRate: 0.1,
+    distressedFirms: 2,
+    employment: {
+      workforce: 0,
+      totalJobs: 8,
+      employed: 0,
+      unemployed: 0,
+      vacancies: 8,
+      unemploymentRate: 0,
+    },
+  };
+  const labor = {
+    ...advisorLabor(),
+    supply: { low: 0, mid: 0, high: 0 },
+    employed: { low: 0, mid: 0, high: 0 },
+    filled: { low: 0, mid: 0, high: 0 },
+    skillShortageVacancies: { low: 4, mid: 3, high: 1 },
+  };
+  assert.deepEqual(
+    deriveEconomyAdvice(snapshot, labor).map((item) => item.id),
+    ["inputs", "distress", "residents"],
+  );
+});
+
 test("economy advice is deterministic, preserves input snapshots and leaves saved simulation state untouched", () => {
   const snapshot = structuredClone(sampleEconomySnapshot());
   const labor = advisorLabor();

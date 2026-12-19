@@ -58,7 +58,7 @@ export function deriveEconomyAdvice(
           title: "Review vacant business premises",
           evidence: `${businessTurnover.heldPremises} premises in a re-letting hold${businessTurnover.nextApplicationTick === null ? "." : ` · earliest new application at tick ${businessTurnover.nextApplicationTick}.`}`,
           action:
-            "Inspect the vacant workplace’s previous closure reason. Check supplies, access and costs while another business application waits.",
+            "Check Latest economic closure below, then inspect the vacant workplace’s access and utilities while another business application waits.",
           watch:
             "A new application after the hold ends. A free premises or an elapsed hold does not guarantee a viable business.",
         },
@@ -96,11 +96,11 @@ export function deriveEconomyAdvice(
       title: "Find why businesses are struggling",
       evidence: `${snapshot.distressedFirms} distressed firms out of ${snapshot.activeFirms} active firms.`,
       action:
-        "Choose Map layers → Economy → Firm health and inspect a distressed firm. Compare its distress reason, operating margin and cash health before changing policy.",
+        "Choose Map layers → Economy → Firm health and inspect a distressed firm. Compare operating margin, input shortage and cash health before changing policy.",
       watch:
         "Improving operating margin and cash health across business reviews. Recovery takes time.",
     });
-  if (labor && labor.outOfReachVacancies > 0)
+  if (labor && employment.workforce > 0 && labor.outOfReachVacancies > 0)
     advice.push({
       id: "commute",
       priority: "Needs attention",
@@ -110,7 +110,7 @@ export function deriveEconomyAdvice(
       watch:
         "Out of commuting range decreasing and filled jobs increasing in the labor rows below.",
     });
-  if (labor) {
+  if (labor && employment.workforce > 0) {
     const shortages = labor.skillShortageVacancies;
     if (shortages.low + shortages.mid + shortages.high > 0)
       advice.push({
