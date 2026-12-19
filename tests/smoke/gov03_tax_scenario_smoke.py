@@ -20,6 +20,7 @@ def main() -> None:
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.route(ORIGIN + "/**", serve_build)
             page.goto(f"{ORIGIN}/index.html", wait_until="domcontentloaded")
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("() => !!window.__civicApp")
             prior = page.evaluate("""() => {
                 const c=window.__civicApp.core; c.clock.setSpeed(0); c.step(50);

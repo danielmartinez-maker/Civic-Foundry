@@ -22,6 +22,7 @@ def main() -> None:
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.route(ORIGIN + "/**", serve_build)
             page.set_content(html, wait_until="domcontentloaded")
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("() => !!window.__civicApp")
             page.evaluate("""async () => {
               const modules = await Promise.all([

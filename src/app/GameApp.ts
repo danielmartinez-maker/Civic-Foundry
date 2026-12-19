@@ -186,6 +186,17 @@ export class GameApp {
   private notificationTimer = 0;
   private lastAnnouncedCrashTick = -1;
 
+  onPlayerAction?: (action: ToolId | "play" | "city-changed") => void;
+
+  hasSavedCity(): boolean {
+    if (this.fallbackSave) return true;
+    try {
+      return [COMPRESSED_STORAGE_KEY, STORAGE_KEY, LEGACY_STORAGE_KEY].some(key => localStorage.getItem(key) !== null);
+    } catch {
+      return false;
+    }
+  }
+
   constructor(root: HTMLElement) {
     this.root = root;
     this.core = SimulationCore.createStarterCity();
@@ -865,6 +876,7 @@ export class GameApp {
     if (!drag) return;
     this.cancelZone();
     const { painted, skipped } = this.tools.applyZoneArea(this.core, drag.start, end);
+    if (painted) this.onPlayerAction?.(this.tools.activeTool);
     this.selected = end;
     this.flash(painted ? `Zoned ${painted} cells. Skipped ${skipped}.` :
       'No changes. Check roads, water, occupancy, existing zoning or protected parcels.', painted ? 'ok' : 'error');
@@ -956,10 +968,12 @@ export class GameApp {
   private applyCell(cell: CellCoord): void {
     this.selected = cell;
     if (this.tools.activeTool === 'inspect') {
+      this.onPlayerAction?.('inspect');
       this.renderInspector();
       return;
     }
     const result = this.tools.applyCell(this.core, cell.x, cell.y);
+    if (result.ok) this.onPlayerAction?.(this.tools.activeTool);
     const toolName = TOOLS.find(([id]) => id === this.tools.activeTool)?.[1] ?? this.tools.activeTool;
     this.flash(result.ok ? `${toolName} placed.` : result.reason ?? 'Action failed.', result.ok ? 'ok' : 'error');
     if (result.ok && (this.tools.activeTool === 'transit-stop' || this.tools.activeTool === 'transit-metro-station')) this.renderTransitPanel();
@@ -1081,6 +1095,7 @@ export class GameApp {
       return;
     }
     this.core.clock.setSpeed(speed);
+    if (speed > 0) this.onPlayerAction?.("play");
     this.updateSpeedButtons();
   }
 
@@ -1090,7 +1105,7 @@ export class GameApp {
     const delta = Math.min(250, time - this.lastFrame);
     this.lastFrame = time;
     if (this.simulationPausedAfterFailure) return;
-    if (this.core.clock.speed > 0) {
+    if (this.core.clock.speed > 0 && !this.root.querySelector("#city-menu[open]")) {
       this.tickAccumulator += delta * 0.01 * this.core.clock.speed;
       const ticks = Math.floor(this.tickAccumulator);
       if (ticks > 0) {
@@ -2028,6 +2043,7 @@ export class GameApp {
     this.cancelZone();
     this.cancelRoad();
     this.core = candidate;
+    this.onPlayerAction?.("city-changed");
     if (this.simulationPausedAfterFailure) this.core.clock.setSpeed(0);
     this.simulationPausedAfterFailure = false;
     this.activeAlertKeys.clear();

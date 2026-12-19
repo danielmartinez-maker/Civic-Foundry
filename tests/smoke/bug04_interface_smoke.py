@@ -217,6 +217,7 @@ def check_load(page):
     page.get_by_test_id('save').click()
     page.locator('#notification').get_by_text('Saved', exact=False).wait_for()
     page.reload(wait_until='domcontentloaded', timeout=45000)
+    page.get_by_test_id("start-city").click()
     page.wait_for_function('!!window.__civicApp')
     page.get_by_test_id('speed-0').click()
     page.evaluate("""() => {
@@ -386,6 +387,7 @@ def main():
             try:
                 page.route('http://civic.test/**', smoke.route_asset)
                 page.goto('http://civic.test/', wait_until='domcontentloaded', timeout=45000)
+                page.get_by_test_id("start-city").click()
                 page.wait_for_function('!!window.__civicApp', timeout=20000)
                 page.get_by_test_id('speed-0').click()
                 run(page)

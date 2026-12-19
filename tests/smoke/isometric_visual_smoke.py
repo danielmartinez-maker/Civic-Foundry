@@ -119,6 +119,7 @@ def main() -> None:
         page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
         page.route("http://civic.test/**", route_asset)
         page.set_content(html, wait_until="domcontentloaded")
+        page.get_by_test_id("start-city").click()
         page.wait_for_function("() => !!window.__civicApp")
         assert_atlases_match_catalog(page)
 

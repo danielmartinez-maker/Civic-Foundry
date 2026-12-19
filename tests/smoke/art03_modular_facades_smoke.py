@@ -66,6 +66,7 @@ def render(browser, width, height, html, baseline=None):
     try:
         page.route(ORIGIN+"/**", route)
         page.set_content(html, wait_until="domcontentloaded")
+        page.get_by_test_id("start-city").click()
         page.wait_for_function("() => !!window.__civicApp")
         saved = page.evaluate(FIXTURE)
         page.wait_for_function("() => window.__civicApp.renderer.debugSceneStats().objectSprites === 6")

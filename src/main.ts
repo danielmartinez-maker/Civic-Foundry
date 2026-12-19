@@ -157,6 +157,152 @@ function installWorkspace(root: HTMLElement, app: GameApp): void {
     attributes: true,
     attributeFilter: ["data-active-group"],
   });
+  const menu = document.createElement("dialog");
+  menu.id = "city-menu";
+  menu.setAttribute("aria-labelledby", "menu-title");
+  menu.innerHTML = `
+    <p class="guide-label">City planning simulator</p>
+    <h2 id="menu-title">Civic Foundry</h2>
+    <p data-intro></p>
+    <div class="menu-actions"></div>
+    <small></small>`;
+  root.append(menu);
+  menu.addEventListener("keydown", (event) => event.stopPropagation());
+  const guide = document.createElement("section");
+  guide.className = "city-guide";
+  guide.hidden = true;
+  guide.setAttribute("aria-label", "First city tutorial");
+  guide.innerHTML = `
+    <div aria-live="polite" aria-atomic="true">
+      <div class="guide-label"></div><h2></h2><p></p>
+    </div>
+    <div class="guide-actions"></div>`;
+  element(".stage").append(guide);
+  const lessons = [
+    [
+      "inspect",
+      "Explore a block",
+      "Right-drag to pan and scroll to zoom. Click land beside a road and read the Inspector. Look for a dry, empty site.",
+      "Select Inspect",
+    ],
+    [
+      "zone-residential",
+      "Make room for homes",
+      "Choose Residential zone and drag over a few empty cells beside a road. Leave space for utilities. Zoning sets aside land. Homes grow over time.",
+      "Select Residential zone",
+    ],
+    [
+      "power",
+      "Supply electricity",
+      "Choose Power plant and click an empty site beside a connected road. Construction costs money. Watch Treasury as you build.",
+      "Select Power plant",
+    ],
+    [
+      "water",
+      "Supply water",
+      "Place Water works on another empty roadside site. If placement fails, check the message and try a different block.",
+      "Select Water works",
+    ],
+    [
+      "play",
+      "Let the city grow",
+      "Start time at 1×. Watch Citizens and Treasury. If homes stay empty, inspect the site for access and utility problems. Space toggles pause with the map focused.",
+      "Play at 1×",
+    ],
+    [
+      "finish",
+      "Plan your next block",
+      "Use Zones to add shops and jobs near roads. R, C and I show demand for homes, commerce and industry. Save before leaving. Saving replaces the previous city on this device.",
+      "Select Inspect",
+    ],
+  ] as const;
+  let step = 0;
+  const map = element("#world");
+  function endGuide() {
+    guide.hidden = true;
+    map.focus();
+  }
+  function showStep(index: number) {
+    const lesson = lessons[index];
+    if (!lesson) return;
+    step = index;
+    guide.hidden = false;
+    element(".city-guide .guide-label").textContent =
+      `First city · ${step + 1} of ${lessons.length}`;
+    element(".city-guide h2").textContent = lesson[1];
+    element(".city-guide p").textContent = lesson[2];
+    action.textContent = lesson[3];
+    back.disabled = step === 0;
+    next.textContent = step === lessons.length - 1 ? "Finish" : "Next";
+  }
+  const action = button("", () => {
+    const target = lessons[step]?.[0];
+    if (target === "play") {
+      element('[data-tool="inspect"]').click();
+      element('[data-speed="1"]').click();
+    } else {
+      const tool = target === "finish" ? "inspect" : target;
+      const tile = element(`[data-tool="${tool}"]`);
+      const group = tile.dataset.group;
+      if (group && group !== "inspect")
+        element(`[data-filter="${group}"]`).click();
+      tile.click();
+    }
+    map.focus();
+  });
+  const back = button("Back", () => showStep(step - 1));
+  const next = button("Next", () =>
+    step === lessons.length - 1 ? endGuide() : showStep(step + 1),
+  );
+  element(".guide-actions").append(
+    action,
+    back,
+    next,
+    button("End tutorial", endGuide),
+  );
+  app.onPlayerAction = (result) => {
+    if (guide.hidden) return;
+    if (result === "city-changed") guide.hidden = true;
+    else if (result === lessons[step]?.[0]) showStep(step + 1);
+  };
+
+  const tour = button("Start tutorial", () => {
+    menu.close();
+    app.openDock(null);
+    element('[data-speed="0"]').click();
+    element('[data-tool="inspect"]').click();
+    showStep(0);
+    action.focus();
+  });
+  const play = button("Play starter city", () => {
+    menu.close();
+    map.focus();
+  });
+  play.dataset.testid = "start-city";
+  const load = button("Load saved city", () => {
+    menu.close();
+    element('[data-action="load"]').click();
+    map.focus();
+  });
+  element(".menu-actions").append(tour, play, load);
+  function openMenu(first: boolean) {
+    const saved = app.hasSavedCity();
+    load.disabled = !saved;
+    element("#city-menu [data-intro]").textContent = first
+      ? "Your roads are ready. Build a neighborhood, supply power and water, then watch people move in."
+      : "Time is paused. The tutorial uses your current city and keeps your changes.";
+    element("#city-menu small").textContent = saved
+      ? "Loading replaces unsaved progress. Save replaces the previous city."
+      : "No saved city found. Use Save in the top bar to keep your progress.";
+    play.textContent = first ? "Play starter city" : "Resume city";
+    tour.textContent = guide.hidden ? "Start tutorial" : "Restart tutorial";
+    menu.showModal();
+    (first ? (saved ? load : tour) : play).focus();
+  }
+  const opener = button("Menu", () => openMenu(false));
+  opener.className = "plate-btn menu-opener";
+  element(".top-actions").prepend(opener);
+  openMenu(true);
 }
 
 installWorkspace(root, app);

@@ -19,6 +19,7 @@ with sync_playwright() as playwright:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route(ORIGIN + "/**", route_asset)
         page.goto(ORIGIN + "/index.html", wait_until="domcontentloaded")
+        page.get_by_test_id("start-city").click()
         page.wait_for_function("() => !!window.__civicApp")
         page.evaluate("""async () => {
           const {SimulationCore}=await import('/src/simulation/core/SimulationCore.js');

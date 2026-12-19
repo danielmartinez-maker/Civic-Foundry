@@ -16,6 +16,7 @@ def main() -> None:
             page = browser.new_page(viewport={"width": width, "height": height})
             page.route(ORIGIN + "/**", serve_build)
             page.goto(f"{ORIGIN}/index.html", wait_until="domcontentloaded")
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("() => !!window.__civicApp")
             page.evaluate("""() => {
                 const core = window.__civicApp.core;

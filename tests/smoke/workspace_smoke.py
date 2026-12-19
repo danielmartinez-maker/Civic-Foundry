@@ -17,6 +17,54 @@ def main():
         page.goto("http://civic.test/")
         page.wait_for_function("() => !!window.__civicApp")
         page.set_default_timeout(12000)
+        menu = page.get_by_role("dialog", name="Civic Foundry")
+        assert menu.is_visible(), "First launch needs a main menu"
+        assert page.evaluate("window.__civicApp.core.clock.tick") == 0
+        assert menu.get_by_role("button", name="Load saved city").is_disabled()
+        page.keyboard.press("Enter")
+        guide = page.get_by_role("region", name="First city tutorial")
+        assert guide.is_visible()
+        assert page.evaluate("window.__civicApp.core.clock.speed") == 0
+        assert "1 of" in guide.inner_text()
+        guide.get_by_role("button", name="Next").click()
+        assert "2 of" in guide.inner_text()
+        guide.get_by_role("button", name="Back").click()
+        assert "1 of" in guide.inner_text()
+        def click_cell(x, y):
+            point = page.evaluate("""([x,y]) => {
+                const {renderer, core} = window.__civicApp;
+                const rect = renderer.canvas.getBoundingClientRect();
+                const tile = renderer.tilePolygon(x,y,core);
+                return [rect.left + tile.reduce((sum,p) => sum+p.x,0)/tile.length,
+                        rect.top + tile.reduce((sum,p) => sum+p.y,0)/tile.length];
+            }""", [x, y])
+            page.mouse.click(*point)
+
+        click_cell(58, 35)
+        assert "2 of" in guide.inner_text()
+        guide.get_by_role("button", name="Select Residential zone").click()
+        click_cell(56, 36)
+        assert "2 of" in guide.inner_text(), "Rejected zoning must not advance"
+        click_cell(58, 35)
+        assert "3 of" in guide.inner_text()
+        guide.get_by_role("button", name="Select Power plant").click()
+        click_cell(59, 35)
+        assert "4 of" in guide.inner_text()
+        guide.get_by_role("button", name="Select Water works").click()
+        click_cell(60, 35)
+        assert "5 of" in guide.inner_text()
+        guide.get_by_role("button", name="Play at 1").click()
+        assert "6 of" in guide.inner_text()
+        page.get_by_test_id("speed-0").click()
+        tick = page.evaluate("window.__civicApp.core.clock.tick")
+        guide.get_by_role("button", name="End tutorial").click()
+        assert not guide.is_visible()
+        page.get_by_role("button", name="Menu", exact=True).click()
+        assert menu.is_visible()
+        page.keyboard.press("Escape")
+        assert not menu.is_visible()
+        assert page.evaluate("window.__civicApp.core.clock.tick") == tick
+        page.get_by_role("button", name="All tools").click()
         page.get_by_test_id("speed-0").click()
         capture = Path(tempfile.gettempdir()) / "city-workspace.png"
         page.mouse.move(450, 300)
@@ -55,6 +103,18 @@ def main():
             page.get_by_test_id("tool-inspect").click()
             assert page.locator("#inspector-content").is_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.get_by_test_id("tab-budget").click()
+        page.get_by_role("button", name="Menu", exact=True).click()
+        menu.get_by_role("button", name="Start tutorial").click()
+        assert guide.is_visible(), "The open drawer must not hide a restarted lesson"
+        assert guide.evaluate("el => el.scrollWidth <= el.clientWidth")
+        guide.get_by_role("button", name="End tutorial").click()
+        page.get_by_test_id("save").click()
+        page.wait_for_function("window.__civicApp.hasSavedCity()")
+        page.reload()
+        menu.get_by_role("button", name="Load saved city").click()
+        page.wait_for_function("window.__civicApp.core.zoning.list().length > 0")
+        assert not menu.is_visible()
         assert not errors, errors
         browser.close()
         print("Workspace smoke passed")

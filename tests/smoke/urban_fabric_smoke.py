@@ -38,6 +38,7 @@ def main() -> None:
         page.on("console", lambda message: errors.append(f"console: {message.text}") if message.type == "error" else None)
         page.route("http://civic.test/**", route_asset)
         page.set_content(html, wait_until="domcontentloaded")
+        page.get_by_test_id("start-city").click()
         page.wait_for_function("() => !!window.__civicApp")
 
         setup = page.evaluate("""

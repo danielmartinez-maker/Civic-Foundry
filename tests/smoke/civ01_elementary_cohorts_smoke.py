@@ -18,6 +18,7 @@ def main() -> None:
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.route(ORIGIN + "/**", route_asset)
             page.goto(ORIGIN + "/", wait_until="domcontentloaded")
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("() => !!window.__civicApp")
             click = page.evaluate("""async () => {
                 const {SimulationCore} = await import('/src/simulation/core/SimulationCore.js');
