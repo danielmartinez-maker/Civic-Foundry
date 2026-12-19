@@ -3463,8 +3463,17 @@ test("CIV-05 safely decommissions only an empty landfill with reachable replacem
 });
 
 test("CIV-02 procurement ranks worn assets without allocating money or changing save state", () => {
-  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 500_000, seed: 34522 });
-  assert.ok(core.buildRoad(Array.from({ length: 10 }, (_, x) => ({ x: x + 2, y: 3 })), "local").ok);
+  const core = new SimulationCore({
+    terrain: flatTerrain(),
+    startingFunds: 500_000,
+    seed: 34522,
+  });
+  assert.ok(
+    core.buildRoad(
+      Array.from({ length: 10 }, (_, x) => ({ x: x + 2, y: 3 })),
+      "local",
+    ).ok,
+  );
   assert.ok(core.placeServiceFacility("fire_station", 2, 2).ok);
   assert.ok(core.placeServiceFacility("elementary_school", 5, 2).ok);
   const station = core.services.getAt(2, 2);
@@ -3480,17 +3489,38 @@ test("CIV-02 procurement ranks worn assets without allocating money or changing 
       { facilityId: school.id, staff: 3, condition: 60, fleetCondition: 100 },
     ],
   });
-  assert.ok(core.treasury.tryDebit(core.treasury.balance, "Fixture consumes capital budget"));
+  assert.ok(
+    core.treasury.tryDebit(
+      core.treasury.balance,
+      "Fixture consumes capital budget",
+    ),
+  );
   const before = serializeCore(core);
   const result = core.serviceProcurementQueue(districtId);
   assert.equal(result.total, 3);
-  assert.deepEqual(result.items.map(({ quote }) => [quote.facilityId, quote.asset]), [
-    [school.id, "building"], [station.id, "building"], [station.id, "fleet"],
-  ]);
-  assert.ok(result.items.every(({ quote }) => quote.eligible && !quote.affordable && quote.cost > 0));
-  assert.ok(result.items.filter(({ quote }) => quote.facilityId === station.id).every(({ operationalBenefit }) => !operationalBenefit));
+  assert.deepEqual(
+    result.items.map(({ quote }) => [quote.facilityId, quote.asset]),
+    [
+      [school.id, "building"],
+      [station.id, "building"],
+      [station.id, "fleet"],
+    ],
+  );
+  assert.ok(
+    result.items.every(
+      ({ quote }) => quote.eligible && !quote.affordable && quote.cost > 0,
+    ),
+  );
+  assert.ok(
+    result.items
+      .filter(({ quote }) => quote.facilityId === station.id)
+      .every(({ operationalBenefit }) => !operationalBenefit),
+  );
   assert.deepEqual(core.serviceProcurementQueue(), result);
-  assert.deepEqual(core.serviceProcurementQueue("missing"), { total: 0, items: [] });
+  assert.deepEqual(core.serviceProcurementQueue("missing"), {
+    total: 0,
+    items: [],
+  });
   assert.deepEqual(hydrateCore(before).serviceProcurementQueue(), result);
   assert.deepEqual(serializeCore(core), before);
   const top = result.items[0];
