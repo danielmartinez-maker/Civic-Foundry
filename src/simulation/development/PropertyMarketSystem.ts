@@ -1049,6 +1049,27 @@ export class MortgageBook {
     return { ok: true, loanId };
   }
 
+  /** Current modeled per-home appraisal versus active loans, not a delinquency or foreclosure test. */
+  equityExposure(buildingId: string, appraisal: number) {
+    const loans = this.loans.filter((loan) => loan.buildingId === buildingId);
+    if (loans.length === 0) return Object.freeze({ loans: 0, status: 'no-loans' as const });
+    if (!Number.isFinite(appraisal) || appraisal <= 0)
+      return Object.freeze({ loans: loans.length, status: 'appraisal-unavailable' as const });
+    let outstanding = 0;
+    let underwater = 0;
+    let aboveUnderwritingLimit = 0;
+    for (const loan of loans) {
+      const balance = loan.balance / 100;
+      outstanding += balance;
+      if (balance > appraisal) underwater++;
+      if (balance / appraisal > MORTGAGE_RULES.maxLoanToValue) aboveUnderwritingLimit++;
+    }
+    return Object.freeze({
+      status: 'measured' as const, loans: loans.length, appraisal, outstanding,
+      estimatedEquity: appraisal * loans.length - outstanding, underwater, aboveUnderwritingLimit,
+    });
+  }
+
   /** Monthly owner cost of a building's financed homes, or of an unfinanced home at this price. */
   ownerCost(buildingId: string, pricePerUnit: number): OwnerCostView {
     const loans = this.loans.filter((loan) => loan.buildingId === buildingId);
