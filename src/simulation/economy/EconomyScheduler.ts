@@ -1903,10 +1903,21 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
     if (!Number.isFinite(routeCost) || routeCost < 0) return Infinity;
     // Exports have one possible origin; their cost is just the route.
     if (order.destinationKind === "gateway") return routeCost;
-    const quote = this.quoteComponents(order, candidate, routeCost);
+    const quantity = Math.max(1e-9, order.quantity);
+    const perUnit =
+      this.unitPrice(order.commodity, candidate) +
+      routeCost * SUPPLIER_RULES.transportPerUnitTick +
+      this.stockRiskPerUnit(candidate.available, quantity);
+    return perUnit * quantity;
+  }
+
+  private stockRiskPerUnit(available: number, quantity: number): number {
+    const spare = Number.isFinite(available)
+      ? Math.max(0, available - quantity) / quantity
+      : Infinity;
     return (
-      (quote.supplierUnitPrice + quote.routePerUnit + quote.stockRiskPerUnit) *
-      Math.max(1e-9, order.quantity)
+      Math.max(0, 1 - spare / SUPPLIER_RULES.comfortableStockMultiple) *
+      SUPPLIER_RULES.inventoryRiskPerUnit
     );
   }
 
@@ -1915,13 +1926,6 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
     candidate: FreightCandidate,
     routeCost: number,
   ): SupplierQuoteComponents {
-    const quantity = Math.max(1e-9, order.quantity);
-    const spare = Number.isFinite(candidate.available)
-      ? Math.max(0, candidate.available - quantity) / quantity
-      : Infinity;
-    const risk =
-      Math.max(0, 1 - spare / SUPPLIER_RULES.comfortableStockMultiple) *
-      SUPPLIER_RULES.inventoryRiskPerUnit;
     const bookedCommodityBasis = ECONOMY_PRICES[order.commodity];
     const supplierUnitPrice = this.unitPrice(order.commodity, candidate);
     const handlingPerUnit = candidate.kind === "gateway"
@@ -1934,7 +1938,7 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
       supplierAdjustment: supplierUnitPrice - bookedCommodityBasis - handlingPerUnit,
       handlingPerUnit,
       routePerUnit: routeCost * SUPPLIER_RULES.transportPerUnitTick,
-      stockRiskPerUnit: risk,
+      stockRiskPerUnit: this.stockRiskPerUnit(candidate.available, Math.max(1e-9, order.quantity)),
     };
   }
 
