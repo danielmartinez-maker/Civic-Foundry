@@ -2,6 +2,26 @@ import { TRANSIT_LIMITS, type TransitMode } from '../data/transit.ts';
 import type { SimulationCore } from '../simulation/core/SimulationCore.ts';
 import { escapeHtml } from './escapeHtml.ts';
 
+/** Sample explicit interchanges without touching live passengers, fares or schedules. */
+export function intermodalTransferText(core: SimulationCore, stopId: string): readonly string[] {
+  const transfers = core.mobility.previewIntermodalTransfers({
+    roadGraph: core.transportationGraph,
+    transit: core.transit,
+    tick: core.clock.tick,
+    costEpoch: core.transportation3R.dynamicRouting.costEpoch,
+    roadTravelTime: (edge) => core.transportation3R.incidentAdjustedEdgeCost(edge, core.traffic.getEdgeTravelTime(edge)),
+  }, stopId);
+  if (transfers.length === 0) return ["No incoming and onward rides connect different modes here via the same stop or a shared street approach."];
+  const names = new Map(core.transit.listLines().map((line) => [line.id, line.name]));
+  const rows = transfers.slice(0, 8).map(({ fromLineId, fromMode, toLineId, toMode, toStopId, walkTicks, steepApproach }) => {
+    const connection = toStopId === stopId ? "same stop" : `${walkTicks} ticks walking to ${toStopId}`;
+    return `${names.get(fromLineId) ?? fromLineId} (${fromMode}) to ${names.get(toLineId) ?? toLineId} (${toMode}): ${connection}${steepApproach ? "; approach exceeds the modeled low-gradient threshold" : ""}.`;
+  });
+  if (transfers.length > rows.length) rows.push(`${transfers.length - rows.length} more connections not shown.`);
+  rows.push("Route options only: no boarding, timing or step-free guarantee.");
+  return rows;
+}
+
 export type TransitCommandResult = Readonly<{ ok: boolean; reason?: string }>;
 export const MAX_TRANSIT_FORM_FLEET = 50;
 export type TransitLineConfigPatch = Readonly<{ headwayTicks: number; fare: number; fleetLimit: number; enabled: boolean }>;

@@ -339,6 +339,23 @@ export class MobilityScheduler {
         !lowGradientStopApproachCount(end, context.roadGraph, context.transit))
     )
       return null;
+    this.prepareStopPreviewGraph(context);
+    // Explicit probes are not authoritative mobility requests; avoid retaining all OD pairs a player tries.
+    return new JourneyPlanner().plan(
+      this.previewGraph,
+      `stop:${origin}`,
+      `stop:${destination}`,
+      { mode: "transit", lowGradientStopApproaches },
+    );
+  }
+
+  previewIntermodalTransfers(context: StopJourneyContext, stopId: string) {
+    if (!context.transit.getStop(stopId)) return [];
+    this.prepareStopPreviewGraph(context);
+    return this.previewGraph.intermodalTransfersAt(stopId);
+  }
+
+  private prepareStopPreviewGraph(context: StopJourneyContext): void {
     const epoch = context.costEpoch ?? Math.floor(context.tick / 10);
     let routing: SegmentRoutingContext | undefined;
     this.previewGraph.rebuild(
@@ -349,13 +366,6 @@ export class MobilityScheduler {
         return this.segmentTicks(line, from, to, mode, routing);
       },
       epoch,
-    );
-    // Explicit probes are not authoritative mobility requests; avoid retaining all OD pairs a player tries.
-    return new JourneyPlanner().plan(
-      this.previewGraph,
-      `stop:${origin}`,
-      `stop:${destination}`,
-      { mode: "transit", lowGradientStopApproaches },
     );
   }
 
