@@ -35,4 +35,4 @@
 - [x] Implement the pure guidance and semantic markup in the existing panel; style scoped cards with existing color/type tokens.
 - [x] Run focused tests and a real Chromium smoke at 1600×1000, 1024×650 and 800×600, including unchanged save data and updates after stepping.
 - [x] Run `npm run format`, `npm run verify:fast`, `npm run build`; document actual results and remaining limits.
-- [ ] Review and integrate through the authorized PR workflow, preserving the accepted claim and exact tested implementation.
+- [x] Review and integrate through the authorized PR workflow, preserving the accepted claim and exact tested implementation.
