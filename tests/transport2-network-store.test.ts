@@ -5380,3 +5380,85 @@ test("TRN-06 existing queued traffic drains at 60 percent of the original approa
   assert.ok(normalRate > 0 && restrictedRate > 0);
   assert.ok(Math.abs(restrictedRate - normalRate * 0.6) < 1e-9);
 });
+
+test("TRN-06 closure preview reads alternate paths without changing the city", () => {
+  const terrain = new TerrainGrid(
+    8,
+    8,
+    Array.from({ length: 64 }, () => ({
+      elevation: 0.5,
+      water: false,
+      buildable: true,
+      biome: "grass" as const,
+    })),
+  );
+  const core = new SimulationCore({ terrain, seed: 42, startingFunds: 100000 });
+  const road = (cells: readonly (readonly [number, number])[]) =>
+    assert.ok(
+      core.buildRoad(
+        cells.map(([x, y]) => ({ x, y })),
+        "local",
+      ).ok,
+    );
+  road([
+    [2, 3],
+    [3, 3],
+    [4, 3],
+  ]);
+  const link = core
+    .roadWorksAt(2, 3)
+    .find((item) => item.x === 3 && item.y === 3);
+  assert.ok(link);
+  const before = serializeCore(core);
+  assert.deepEqual(
+    core
+      .previewRoadClosureAt(2, 3, link.segmentId)
+      ?.directions.map((d) => d.status),
+    ["no-alternate", "no-alternate"],
+  );
+  assert.deepEqual(serializeCore(core), before);
+  assert.equal(core.previewRoadClosureAt(7, 7, link.segmentId), null);
+  road([
+    [2, 3],
+    [2, 4],
+    [3, 4],
+    [4, 4],
+    [4, 3],
+  ]);
+  const loop = serializeCore(core);
+  // Roads connect all touching cardinal tiles, including the middle rung
+  // (3,4) ↔ (3,3), which is not part of the originally painted loop path.
+  const detour = ["n:2,3", "n:2,4", "n:3,4", "n:3,3"];
+  for (const [from, to] of detour
+    .slice(0, -1)
+    .map((id, i) => [id, detour[i + 1]!] as const)) {
+    const edge = core.transportationGraph
+      .outgoingEdges(from)
+      .find((candidate) => candidate.to === to);
+    const reverse = core.transportationGraph
+      .outgoingEdges(to)
+      .find((candidate) => candidate.to === from);
+    assert.ok(
+      edge && reverse,
+      "each of the three hops exists in both directions",
+    );
+    assert.notEqual(
+      core.transportation3R.segmentIdForLegacyEdge(edge.id),
+      link.segmentId,
+    );
+    assert.notEqual(
+      core.transportation3R.segmentIdForLegacyEdge(reverse.id),
+      link.segmentId,
+    );
+  }
+  assert.deepEqual(
+    core
+      .previewRoadClosureAt(2, 3, link.segmentId)
+      ?.directions.map((d) => [d.status, d.hops]),
+    [
+      ["alternate", 3],
+      ["alternate", 3],
+    ],
+  );
+  assert.deepEqual(serializeCore(core), loop);
+});

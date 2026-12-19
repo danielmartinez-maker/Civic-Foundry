@@ -1095,6 +1095,16 @@ export class SimulationCore extends LegacySimulationCore {
     );
   }
 
+  previewRoadClosureAt(x: number, y: number, segmentId: string) {
+    return this.transportation3R.previewRoadClosure(
+      this.transportationGraph,
+      x,
+      y,
+      segmentId,
+      this.clock.tick,
+    );
+  }
+
   /** Apply or clear an incident-owned partial disruption; cash and geometry are unchanged. */
   setRoadWorksAt(
     x: number,
