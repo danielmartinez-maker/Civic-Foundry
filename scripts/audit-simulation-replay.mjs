@@ -19,7 +19,7 @@ const HELP = [
   "Usage: node --experimental-strip-types scripts/audit-simulation-replay.mjs",
   "  [--seed 73] [--ticks 2000] [--fault-tick N]",
   "  [--scenario mixed-neighborhood|service-stress|transit-disruption]",
-  "  [--fault-stage command|system|invariant]",
+  "  [--fault-stage command|system|invariant] [--timeline json]",
   "Runs a built-in synthetic mixed city twice, returns JSON evidence on stdout,",
   "and exits nonzero with the first divergent checkpoint and state path on stderr.",
   `Ticks are limited to ${LIMIT_TICKS}; the default probe faults just after halfway.`,
@@ -51,6 +51,7 @@ function optionsFrom(args) {
         "--fault-tick",
         "--scenario",
         "--fault-stage",
+        "--timeline",
       ].includes(key)
     ) {
       throw new Error(`invalid option: ${key}\n${HELP}`);
@@ -87,7 +88,11 @@ function optionsFrom(args) {
   if (!SCENARIOS.includes(scenario)) throw new Error("invalid --scenario");
   if (!FAULT_STAGES.includes(faultStage))
     throw new Error("invalid --fault-stage");
-  return { seed, ticks, faultTick, scenario, faultStage };
+  const timeline = inputs.has("--timeline");
+  if (timeline && inputs.get("--timeline") !== "json") {
+    throw new Error("invalid --timeline: expected json");
+  }
+  return { seed, ticks, faultTick, scenario, faultStage, timeline };
 }
 
 function requireCondition(condition, detail) {
@@ -451,13 +456,19 @@ function recoverAfterFault(core, faultTick, faultStage) {
   };
 }
 
-function audit({ seed, ticks, faultTick, scenario, faultStage }) {
+function audit({ seed, ticks, faultTick, scenario, faultStage, timeline }) {
   const { core: control, lineId: controlLine } = makeCity(seed);
   const { core: initialReplay, lineId: replayLine } = makeCity(seed);
   let replay = initialReplay;
   let recovery;
   let fault;
   const checkpoints = [];
+  const entries = timeline ? [] : undefined;
+  const trace = entries
+    ? (tick, kind, detail) => {
+        entries.push({ sequence: entries.length + 1, tick, kind, ...detail });
+      }
+    : undefined;
   const roundTrips = [
     ...new Set([Math.floor(ticks / 3), Math.floor((2 * ticks) / 3)]),
   ].filter((tick) => tick > 0 && tick !== faultTick - 1);
@@ -490,6 +501,7 @@ function audit({ seed, ticks, faultTick, scenario, faultStage }) {
       diskSave(replay),
     );
     checkpoints.push({ tick, phase, hash });
+    trace?.(tick, "checkpoint", { phase, hash });
   };
   record(0, "setup");
   for (const tick of boundaries) {
@@ -499,6 +511,10 @@ function audit({ seed, ticks, faultTick, scenario, faultStage }) {
       replay = result.recovered;
       recovery = result.result;
       fault = result.fault;
+      trace?.(tick, "rollback-verified", {
+        restoredTick: recovery.restoredTick,
+        stage: fault.stage,
+      });
     }
     stepInBatches(replay, tick);
     record(tick, tick === faultTick ? "recovered" : "advance");
@@ -506,6 +522,7 @@ function audit({ seed, ticks, faultTick, scenario, faultStage }) {
     if (command) {
       command.apply(control, controlLine);
       command.apply(replay, replayLine);
+      trace?.(tick, "command-executed", { label: command.label });
       record(tick, "commands");
     }
     if (roundTrips.includes(tick)) {
@@ -525,6 +542,7 @@ function audit({ seed, ticks, faultTick, scenario, faultStage }) {
     roundTrips,
     recovery,
     fault,
+    ...(entries ? { timeline: { schemaVersion: 1, entries } } : {}),
     final: {
       tick: control.clock.tick,
       occupiedBuildings: control.buildings.occupied().length,
