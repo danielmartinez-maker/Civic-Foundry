@@ -1,3 +1,6 @@
+import { locateTransitVehicle } from '../rendering/TransitVehicleRenderer.ts';
+import { locateServiceVehicle } from '../rendering/ServiceVehicleRenderer.ts';
+import { locateFreightVehicle } from '../rendering/FreightVehicleRenderer.ts';
 import { reconciledTaxCollection, TAX_ZONES, type TaxRates } from "../simulation/tax/TaxSystem.ts";
 import { summarizeMunicipalCash } from "../simulation/treasury/TreasurySystem.ts";
 import { parseTerrainRaster, TERRAIN_RASTER_MAX_BYTES, type TerrainRasterDraft } from "../world/generation/ScenarioWorldDefinition.ts";
@@ -147,6 +150,10 @@ const TOOL_GROUP_LABELS: Readonly<Record<ToolGroup, string>> = Object.freeze({
   inspect: 'Look', roads: 'Roads', zones: 'Zones', utilities: 'Utilities', services: 'Services', transit: 'Transit', demolish: 'Clear',
 });
 type DockTab = 'city' | 'transit' | 'economy' | 'housing' | 'budget';
+const STREET_MODES = [
+  ['car', 'Cars'], ['walk', 'Walking'], ['cycle', 'Cycling'],
+  ['bus', 'Surface transit'], ['freight', 'Freight'], ['service', 'City services'],
+] as const;
 const DOCK_TABS: readonly [DockTab, string][] = [['city', 'City'], ['transit', 'Transit'], ['economy', 'Economy'], ['housing', 'Housing'], ['budget', 'Budget']];
 
 export class GameApp {
@@ -210,6 +217,8 @@ export class GameApp {
     this.bindTools();
     this.bindDock();
     this.bindControls();
+    for (const [mode] of STREET_MODES)
+      this.required<HTMLButtonElement>(`[data-find="${mode}"]`).addEventListener('click', () => this.findTraveler(mode));
     this.bindCanvas(canvas);
     this.selectTool('inspect');
     this.centerMap();
@@ -262,7 +271,11 @@ export class GameApp {
         <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas" tabindex="-1" aria-label="City map" aria-describedby="tool-caption"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
         <nav class="rail" aria-label="City panels">${tabs}</nav>
         <aside class="drawer plate" data-drawer hidden>
-          <section class="dock-page" id="dock-city" data-dock="city" hidden><h2>City</h2><div id="hud" class="stat-board"></div>
+          <section class="dock-page" id="dock-city" data-dock="city" hidden><h2>City</h2>
+            <section class="panel-section"><h3>On the streets</h3>
+              <p class="legend">Choose a group to find a trip. Choose again for the next one. Counts show active journeys and vehicles, not individual residents.</p>
+              <div class="street-finder">${STREET_MODES.map(([mode, label]) => `<button type="button" class="action-btn" data-find="${mode}" data-testid="find-${mode}" disabled>${label}</button>`).join('')}</div>
+            </section><div id="hud" class="stat-board"></div>
             <details class="panel-section">
               <summary>Start from a local terrain raster</summary>
               <p class="legend" id="terrain-import-help">Choose a Civic Foundry terrain JSON (up to 1 MiB). Elevation and water come from your file; soils, groundwater and other layers are simulated. Starting replaces unsaved play, not your saved city.</p>
@@ -396,6 +409,7 @@ export class GameApp {
 
   openDock(tab: DockTab | null): void {
     this.openDockTab = tab;
+    if (tab === 'city') this.updateStreetCounts();
     const drawer = this.required<HTMLElement>('[data-drawer]');
     drawer.hidden = tab === null;
     this.root.querySelectorAll<HTMLElement>('[data-dock]').forEach((page) => { page.hidden = page.dataset.dock !== tab; });
@@ -992,6 +1006,92 @@ export class GameApp {
     );
   }
 
+  startLivingCity(): void {
+    const city = SimulationCore.createLivingCity();
+    ++this.loadSequence;
+    this.activateCity(city);
+    this.refreshActivatedCity();
+    this.focusMapCell(56, 36);
+    this.flash('Market Street is running. Open City to find cars, walkers and buses.', 'ok');
+  }
+
+  private readonly nextTraveler = new Map<string, number>();
+
+  private streetTargets(mode: string) {
+    const core = this.core;
+    const graph = core.transportationGraph;
+    const targets: { cell: CellCoord; label: string; journey?: string }[] = [];
+    if (mode === 'walk' || mode === 'cycle') {
+      for (const { trace, index, status } of this.renderer.streetJourneys()) {
+        const cell = trace.path[index];
+        if (trace.mode === mode && cell)
+          targets.push({ cell, label: `${trace.purpose} · ${status}`, journey: `${trace.id}/${mode}` });
+      }
+      return targets;
+    }
+    const travel = new Map(core.traffic.edgeMetrics.map(m => [m.edgeId, m.travelTimeTicks]));
+    const add = (point: CellCoord | null, label: string) => {
+      if (point) targets.push({ cell: { x: Math.round(point.x), y: Math.round(point.y) }, label });
+    };
+    if (mode === 'car') {
+      for (const car of core.traffic.activeVehicles) {
+        const edge = graph.getEdge(car.edgeIds[car.currentEdgeIndex] ?? '');
+        if (!edge) continue;
+        const halfway = (travel.get(edge.id) ?? edge.freeFlowTicks) / 2;
+        const node = graph.getNode(car.status === 'queued' || car.edgeProgressTicks >= halfway ? edge.to : edge.from);
+        if (node) add(node, `Car · ${car.purpose} · ${car.status}`);
+      }
+    } else if (mode === 'bus') {
+      for (const bus of core.mobility.vehicles.listVehicles()) {
+        if (bus.mode === 'metro' || bus.state === 'out_of_service') continue;
+        add(locateTransitVehicle(bus, core.transit, graph, travel), `${core.transit.getLine(bus.lineId)?.name ?? bus.mode} · ${bus.state}`);
+      }
+    } else if (mode === 'freight') {
+      for (const truck of core.economyDomain.freightVehicles.listVehicles())
+        add(locateFreightVehicle(truck, graph, travel), 'Freight delivery');
+    } else if (mode === 'service') {
+      for (const unit of core.serviceVehicles.listVehicles()) {
+        if (['idle', 'unavailable', 'recovering'].includes(unit.state)) continue;
+        add(locateServiceVehicle(unit, graph, travel), `${unit.vehicleType} · ${unit.state}`);
+      }
+    }
+    return targets;
+  }
+
+  private updateStreetCounts(): void {
+    for (const [mode, label] of STREET_MODES) {
+      const button = this.required<HTMLButtonElement>(`[data-find="${mode}"]`);
+      const count = this.streetTargets(mode).length;
+      button.textContent = `${label} (${count})`;
+      button.disabled = !count;
+    }
+  }
+
+  private findTraveler(mode: string): void {
+    const targets = this.streetTargets(mode);
+    if (!targets.length) {
+      this.updateStreetCounts();
+      this.flash('That trip has ended. Choose another active journey.', 'ok');
+      return;
+    }
+    const index = (this.nextTraveler.get(mode) ?? 0) % targets.length;
+    const target = targets[index];
+    if (!target) return;
+    this.nextTraveler.set(mode, index + 1);
+    this.openDock(null);
+    this.selectTool('inspect');
+    this.selected = target.cell;
+    if (this.renderer.zoom < 1.25) this.renderer.zoomBy(1.25 / this.renderer.zoom, 0, 0);
+    this.focusMapCell(target.cell.x, target.cell.y, true);
+    this.renderInspector();
+    if (target.journey && this.streetPanel) {
+      this.streetPanel.select.value = target.journey;
+      this.streetPanel.select.dispatchEvent(new Event('change'));
+    }
+    this.renderer.canvas.focus();
+    this.flash(`${target.label} · ${index + 1} of ${targets.length}`, 'ok');
+  }
+
   private focusOutsideRoad(): void {
     const gates = this.core.economyDomain.trade
       .listGateways()
@@ -1130,6 +1230,7 @@ export class GameApp {
     this.updateStreetInspector();
     if (Math.floor(this.core.clock.tick / 10) !== this.lastTransitStatusTick) {
       this.lastTransitStatusTick = Math.floor(this.core.clock.tick / 10);
+      if (this.openDockTab === 'city') this.updateStreetCounts();
       this.renderTransitStatus();
       this.renderEconomyPanel();
     }
@@ -2043,6 +2144,8 @@ export class GameApp {
     this.cancelZone();
     this.cancelRoad();
     this.core = candidate;
+    this.nextTraveler.clear();
+    this.lastTransitStatusTick = -1;
     this.onPlayerAction?.("city-changed");
     if (this.simulationPausedAfterFailure) this.core.clock.setSpeed(0);
     this.simulationPausedAfterFailure = false;

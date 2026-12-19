@@ -159,6 +159,24 @@ def main():
         page.get_by_role("button", name="Reset draft", exact=True).click()
         assert "Review the comparison" not in coach.inner_text()
         assert page.evaluate("window.__civicApp.core.taxes.getRates()") == before
+        page.reload()
+        living = menu.get_by_role("button", name="Play populated city")
+        assert living.is_visible(), "A populated start should be available at launch"
+        saved = page.evaluate("JSON.stringify(localStorage)")
+        living.click()
+        page.get_by_test_id("speed-0").click()
+        assert page.evaluate("JSON.stringify(localStorage)") == saved
+        assert page.evaluate("window.__civicApp.core.traffic.activeVehicles.length > 0")
+        for mode in ["car", "walk", "cycle", "bus"]:
+            page.get_by_test_id("tab-city").click()
+            find = page.get_by_test_id("find-" + mode)
+            assert find.is_enabled(), mode
+            find.click()
+            assert page.evaluate("window.__civicApp.selectedMapCell() !== null")
+            if mode in ("walk", "cycle"):
+                assert page.get_by_label("Track walking or cycling journey").input_value().endswith("/" + mode)
+        page.get_by_role("button", name="Menu", exact=True).click()
+        assert not living.is_visible(), "Resuming a city must not offer a one-click reset"
         assert not errors, errors
         browser.close()
         print("Workspace smoke passed")

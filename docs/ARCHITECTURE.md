@@ -24,6 +24,12 @@ Electron desktop host (optional local shell)
 
 The Electron process is a local application host only. It does not own simulation state, persistence state, or gameplay authority, and the current desktop tranche exposes no generic IPC bridge. The browser development target and Electron desktop target execute the same built application and authoritative TypeScript simulation.
 
+## Populated sandbox
+
+`SimulationCore.createLivingCity()` builds a separate candidate from the starter road grid with 500,000 in initial funds. It establishes 40 occupied frontage sites using the building and cadastre APIs, initializes 160 residents and reconciles housing. Utilities, services and four stops go through normal paid commands. The existing scheduler runs 110 ticks before play, including the first travel demand update. No scenario-specific tick rules, trip generators, checkpoints or save fields are added.
+
+The City panel uses active traffic, municipal, surface transit and freight vehicle positions and current walking and cycling poses. It excludes decorative street figures and idle fleet units. These are vehicle or journey counts, not population totals. Trip weights remain with mobility. Walking and cycling traces are transient and return with newly scheduled journeys after loading.
+
 ## Authority matrix
 
 Entity identity is scoped to its authoritative owner. Cross-domain consumers preserve full opaque IDs and resolve typed references through that owner; canonical and legacy compatibility identities remain separate. The [identifier policy and checked save allocation record](KRN01_ENTITY_COUNTERS.md) document the existing counter contracts and the repository integration procedure. The allocation gate reads the live serializer; it creates no runtime authority or persisted state.

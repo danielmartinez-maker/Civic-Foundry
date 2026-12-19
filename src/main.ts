@@ -291,7 +291,17 @@ function installWorkspace(root: HTMLElement, app: GameApp): void {
     element('[data-action="load"]').click();
     map.focus();
   });
-  element(".menu-actions").append(tour, play, load);
+  const living = button("Play populated city", () => {
+    try {
+      app.startLivingCity();
+      menu.close();
+      map.focus();
+    } catch {
+      element("#city-menu small").textContent =
+        "Could not prepare the populated city. Try the starter city or load a save.";
+    }
+  });
+  element(".menu-actions").append(tour, living, play, load);
   const lineSelect = root.querySelector<HTMLSelectElement>(
     "[data-transit-line]",
   );
@@ -455,8 +465,9 @@ function installWorkspace(root: HTMLElement, app: GameApp): void {
   function openMenu(first: boolean) {
     const saved = app.hasSavedCity();
     load.disabled = !saved;
+    living.hidden = !first;
     element("#city-menu [data-intro]").textContent = first
-      ? "Your roads are ready. Build a neighborhood, supply power and water, then watch people move in."
+      ? "Build from starter roads or explore a populated city with walkers, cyclists, cars and buses already moving."
       : "Time is paused. The tutorial uses your current city and keeps your changes.";
     element("#city-menu small").textContent = saved
       ? "Loading replaces unsaved progress. Save replaces the previous city."
