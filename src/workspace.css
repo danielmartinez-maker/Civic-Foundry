@@ -319,7 +319,22 @@
 .guide-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 12px; }
 .guide-actions button { flex: 1 0 auto; font-size: 14px; padding: 8px; max-width: 100%; }
 .guide-actions button:first-child { flex-basis: 100%; }
-.stage:has(.drawer:not([hidden])) .city-guide { display: none; }
+.stage:has(.drawer:not([hidden])) .city-guide:not(.panel-guide) { display: none; }
 @media (max-width: 980px) {
   .city-guide { width: 245px; padding: 12px; font-size: 14px; }
+}
+
+.city-guide.panel-guide {
+  left: auto;
+  right: 12px;
+  width: min(278px, 33vw);
+  max-height: calc(100% - 170px);
+}
+.stage:has(.panel-guide:not([hidden])) .sidecar { visibility: hidden; }
+.drawer .guide-entry { margin: 0 0 12px; background: var(--glass); color: var(--ink); }
+@media (max-height: 700px) {
+  #city-menu { padding: 18px 24px; }
+  #city-menu h2 { font-size: 36px; }
+  .menu-actions { margin: 12px 0; gap: 6px; }
+  .menu-actions button { padding: 8px; }
 }

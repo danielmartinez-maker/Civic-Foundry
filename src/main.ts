@@ -178,6 +178,11 @@ function installWorkspace(root: HTMLElement, app: GameApp): void {
     </div>
     <div class="guide-actions"></div>`;
   element(".stage").append(guide);
+  // Keep the map and the active drawer usable alongside the lesson.
+  const coach = guide.cloneNode(true) as HTMLElement;
+  coach.classList.add("panel-guide");
+  coach.setAttribute("aria-label", "City guide");
+  element(".stage").append(coach);
   const lessons = [
     [
       "inspect",
@@ -261,6 +266,7 @@ function installWorkspace(root: HTMLElement, app: GameApp): void {
     button("End tutorial", endGuide),
   );
   app.onPlayerAction = (result) => {
+    if (result === "city-changed" || result === "inspect") coach.hidden = true;
     if (guide.hidden) return;
     if (result === "city-changed") guide.hidden = true;
     else if (result === lessons[step]?.[0]) showStep(step + 1);
@@ -268,6 +274,7 @@ function installWorkspace(root: HTMLElement, app: GameApp): void {
 
   const tour = button("Start tutorial", () => {
     menu.close();
+    coach.hidden = true;
     app.openDock(null);
     element('[data-speed="0"]').click();
     element('[data-tool="inspect"]').click();
@@ -285,6 +292,166 @@ function installWorkspace(root: HTMLElement, app: GameApp): void {
     map.focus();
   });
   element(".menu-actions").append(tour, play, load);
+  const lineSelect = root.querySelector<HTMLSelectElement>(
+    "[data-transit-line]",
+  );
+  const comparison = root.querySelector<HTMLDetailsElement>(
+    "[data-tax-scenario]",
+  );
+  const applyRates = root.querySelector<HTMLButtonElement>(
+    '[data-action="apply-tax-scenario"]',
+  );
+  if (!lineSelect || !comparison || !applyRates)
+    throw new Error("Missing lesson controls");
+
+  type Topic = "transit" | "budget";
+  let topic: Topic = "transit";
+  function reveal(panel: Topic, selector: string) {
+    if (element("#dock-" + panel).hidden) app.openDock(panel);
+    if (panel === "budget" && comparison) comparison.open = true;
+    if (panel === "transit" && app.tools.activeTool === "transit-stop")
+      element('[data-tool="inspect"]').click();
+    const target = element(selector);
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center", inline: "nearest" });
+  }
+  function lesson(title: string, text: string, label: string, run: () => void) {
+    element(".panel-guide h2").textContent = title;
+    element(".panel-guide p").textContent = text;
+    jump.textContent = label;
+    jump.onclick = run;
+  }
+  function updateCoach() {
+    if (coach.hidden) return;
+    if (topic === "budget") {
+      if (applyRates?.disabled) {
+        lesson(
+          "Try a draft rate",
+          "Change a draft rate between 0% and 25%, then choose Compare rates. The Tax rates fields above the draft change live policy.",
+          "Show draft rates",
+          () => reveal("budget", "[data-draft-tax=residential]"),
+        );
+      } else {
+        lesson(
+          "Review the comparison",
+          "Compare Current and Draft on occupied properties. Empty zones contribute nothing. Reset draft discards the proposal. Apply all rates changes policy, with no immediate cash payment.",
+          "Show results",
+          () => reveal("budget", "[data-tax-scenario-summary]"),
+        );
+      }
+      return;
+    }
+    const count = app.core.transit
+      .listStops()
+      .filter((stop) => stop.type === "surface_stop").length;
+    const line = lineSelect && app.core.transit.getLine(lineSelect.value);
+    if (count < 2) {
+      lesson(
+        `Place stops · ${count} of 2`,
+        "Click two different empty sites beside roads, ideally near homes and jobs. Each stop costs money. If a site is rejected, try another roadside tile.",
+        "Select Transit stop",
+        () => {
+          app.openDock(null);
+          filter("transit");
+          element('[data-tool="transit-stop"]').click();
+          map.focus();
+        },
+      );
+    } else if (line?.mode !== "bus") {
+      lesson(
+        "Choose a bus line",
+        "Set Mode to Bus, name your line and choose Create line. You can also select an existing bus line under Route.",
+        "Show line controls",
+        () => reveal("transit", "[data-transit-mode]"),
+      );
+    } else if (line.stopIds.length < 2) {
+      lesson(
+        "Connect the stops",
+        "Choose different stops for From and To, then select Set initial route. Use the coordinates to tell stops apart.",
+        "Show route controls",
+        () => reveal("transit", "[data-transit-origin]"),
+      );
+    } else if (
+      !line.enabled ||
+      !app.core.mobility.operations.peekLineWithVehicles(
+        line.id,
+        app.core.mobility.vehicles,
+      ).fleetLimit
+    ) {
+      lesson(
+        "Put buses in service",
+        "Headway is the time between departures in ticks. Set Fleet to at least 1, check Line running and choose Apply service settings. Each bus adds operating costs.",
+        "Show service settings",
+        () => reveal("transit", "[data-transit-headway]"),
+      );
+    } else {
+      lesson(
+        "Service enabled",
+        "Start time at 1× and check Operations for active vehicles and waiting passengers. An enabled line still needs travel demand to attract riders.",
+        "Show operations",
+        () => reveal("transit", "[data-transit-operations]"),
+      );
+    }
+  }
+  const jump = document.createElement("button");
+  jump.type = "button";
+  function stopCoach() {
+    coach.hidden = true;
+    if (app.tools.activeTool === "transit-stop")
+      element('[data-tool="inspect"]').click();
+  }
+  for (const tab of Array.from(
+    root.querySelectorAll<HTMLElement>("[data-dock-tab]"),
+  )) {
+    tab.addEventListener("click", () => {
+      if (!coach.hidden && tab.dataset.dockTab !== topic) stopCoach();
+    });
+  }
+  element(".panel-guide .guide-actions").append(
+    jump,
+    button("End guide", () => {
+      stopCoach();
+      map.focus();
+    }),
+  );
+  for (const selector of [
+    "[data-tax-scenario-summary]",
+    "[data-transit-line]",
+  ]) {
+    new MutationObserver(updateCoach).observe(element(selector), {
+      childList: true,
+    });
+  }
+  lineSelect.addEventListener("change", updateCoach);
+  element("[data-tax-scenario-summary]").tabIndex = -1;
+  element("[data-transit-operations]").tabIndex = -1;
+
+  function startCoach(panel: Topic) {
+    menu.close();
+    guide.hidden = true;
+    element('[data-speed="0"]').click();
+    element('[data-tool="inspect"]').click();
+    topic = panel;
+    coach.hidden = false;
+    element(".panel-guide .guide-label").textContent =
+      panel === "transit" ? "Bus route" : "City budget";
+    updateCoach();
+    if (panel === "budget") reveal(panel, "[data-draft-tax=residential]");
+    else {
+      if (element("#dock-transit").hidden) app.openDock(null);
+      jump.focus();
+    }
+  }
+  for (const [panel, label] of [
+    ["transit", "Plan a bus route"],
+    ["budget", "Try a tax comparison"],
+  ] as const) {
+    const launch = () => startCoach(panel);
+    const entry = button(label, launch);
+    entry.className = "action-btn guide-entry";
+    element("#dock-" + panel + " h2").after(entry);
+    element(".menu-actions").append(button(label, launch));
+  }
   function openMenu(first: boolean) {
     const saved = app.hasSavedCity();
     load.disabled = !saved;
