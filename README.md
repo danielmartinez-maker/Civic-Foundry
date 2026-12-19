@@ -10,6 +10,12 @@ Choose **Start tutorial** to explore the starter roads with time paused. Each le
 
 Choose **Play starter city** to explore on your own. **Menu** pauses play and lets you restart the tutorial in your current city. Changes made in the tutorial are real. **Save** replaces the previous local save, and **Load saved city** restores it in place of unsaved work.
 
+### Explore a populated city
+
+Choose **Play populated city** at launch to take over Market Street with homes, shops, industry, utilities, public services and a four-stop bus line. The city is already running and has ongoing costs. Starting it leaves your previous save in place until you choose **Save**.
+
+In any city, open **City** and look under **On the streets**. Choose cars, walking, cycling, surface transit, freight or city services to center the map on a trip. Repeat to visit another. For walkers and cyclists the Inspector also highlights the route. A zero means there is currently no trip to show. Homes need destinations such as shops and workplaces, and travel demand updates every 100 ticks. A journey can represent multiple travelers.
+
 ### After your first neighborhood
 
 From **Menu** or the **Transit** panel, choose **Plan a bus route**. The guide counts existing surface stops and follows the selected bus line. Place two stops beside roads, connect them, then set a fleet limit and enable service. Stop construction spends city funds. Resume time to see vehicles and ridership.

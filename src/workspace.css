@@ -338,3 +338,7 @@
   .menu-actions { margin: 12px 0; gap: 6px; }
   .menu-actions button { padding: 8px; }
 }
+
+.street-finder { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.street-finder button { margin: 0; white-space: normal; overflow-wrap: anywhere; }
+.street-finder button:disabled { opacity: .65; cursor: default; }

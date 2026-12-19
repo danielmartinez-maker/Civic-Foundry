@@ -233,3 +233,22 @@ test("GOV-01 uses only the last 128 postings and flags a false balance", () => {
   assert.equal(empty.verified, null);
   assert.equal(empty.firstSequence, null);
 });
+
+test("living city opens with real road and foot traffic and continues from a save", () => {
+  const city = SimulationCore.createLivingCity();
+  assert.ok(city.population.population > 0);
+  assert.ok(city.traffic.activeVehicles.length > 0);
+  const trips = city.mobility.streetJourneys();
+  for (const mode of ["walk", "cycle"]) {
+    assert.ok(trips.some((t) => t.mode === mode && t.path.length > 1));
+  }
+  const snapshot = serializeCore(city);
+  assert.deepEqual(serializeCore(SimulationCore.createLivingCity()), snapshot);
+  const loaded = hydrateCore(structuredClone(snapshot));
+  assert.deepEqual(serializeCore(loaded), snapshot);
+  const completed = city.traffic.completedTrips;
+  city.step(100);
+  loaded.step(100);
+  assert.ok(city.traffic.completedTrips > completed);
+  assert.deepEqual(serializeCore(loaded), serializeCore(city));
+});
