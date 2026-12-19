@@ -1300,6 +1300,94 @@ test('UTL-03 mapped intake shares a poor source cap, and a shutoff pump can draw
   assert.throws(() => validateWaterSupply({ facilities: core.utilities.listFacilities(), snapshot: core.waterSupply.snapshot(), lastPass: forged }), /intake budget/);
 });
 
+test("UTL-03 reads actual intake allocation from a completed pass without changing saves", () => {
+  const core = mappedWaterCore();
+  const [firstId, peerId, liftId] = core.utilities
+    .listFacilities()
+    .filter((facility) => facility.type === "water")
+    .map((facility) => facility.id);
+  assert.ok(firstId && peerId && liftId);
+  assert.equal(core.waterSupply.sourceAllocationView(firstId), null);
+  core.step(10);
+  const saved = serializeCore(core);
+  const first = core.waterSupply.sourceAllocationView(firstId);
+  const peer = core.waterSupply.sourceAllocationView(peerId);
+  const lift = core.waterSupply.sourceAllocationView(liftId);
+  assert.ok(
+    first?.kind === "mapped" &&
+      peer?.kind === "mapped" &&
+      lift?.kind === "mapped",
+  );
+  assert.deepEqual(
+    [
+      first.capUnits,
+      first.usedUnits,
+      first.remainingUnits,
+      first.connectedPumps,
+    ],
+    [50, 50, 0, 2],
+  );
+  assert.deepEqual(
+    [
+      first.productionUnits,
+      first.availableBeforeUnits,
+      first.sourceLimited,
+      first.liftDerated,
+    ],
+    [50, 50, true, false],
+  );
+  assert.deepEqual(
+    [
+      peer.productionUnits,
+      peer.availableBeforeUnits,
+      peer.sourceLimited,
+      peer.liftDerated,
+    ],
+    [0, 0, true, false],
+  );
+  assert.deepEqual(
+    [lift.productionUnits, lift.sourceLimited, lift.liftDerated],
+    [0, false, true],
+  );
+  assert.equal(first.tick, core.waterSupply.lastPass()?.tick);
+  assert.ok(
+    inspectCell(core, 3, 6).lines.some(
+      (line) => line.includes("50 / 50") && line.includes("2 connected pumps"),
+    ),
+  );
+  assert.equal(
+    hydrateCore(saved).waterSupply.sourceAllocationView(firstId),
+    null,
+  );
+  assert.equal(core.waterSupply.sourceAllocationView("missing"), null);
+  assert.deepEqual(serializeCore(core), saved);
+  assert.ok(core.roads.remove(4, 5));
+  assert.deepEqual(
+    core.waterSupply.sourceAllocationView(firstId),
+    first,
+    "a current edit does not rewrite the completed pass",
+  );
+  core.step(10);
+  const disconnected = core.waterSupply.sourceAllocationView(firstId);
+  const remainingPump = core.waterSupply.sourceAllocationView(peerId);
+  assert.ok(
+    disconnected?.kind === "mapped" && remainingPump?.kind === "mapped",
+  );
+  assert.deepEqual(
+    [
+      disconnected.connected,
+      disconnected.productionUnits,
+      disconnected.usedUnits,
+      disconnected.connectedPumps,
+    ],
+    [false, 0, 50, 1],
+  );
+  assert.deepEqual(
+    [remainingPump.productionUnits, remainingPump.availableBeforeUnits],
+    [50, 50],
+  );
+});
+
 test('UTL-03 mapped production and stored reserve resume from an unchanged save envelope', () => {
   const core = mappedWaterCore();
   core.step(10);

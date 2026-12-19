@@ -39,6 +39,20 @@ def main() -> None:
             sources = page.locator('[data-hud="water-source-count"]')
             expect(output).to_have_text("119 / 150 units")
             expect(sources).to_have_text("1 mapped · 0 legacy-rated · 0 offline")
+            page.get_by_test_id("tool-inspect").click()
+            hit = page.evaluate("""async () => {
+              const app = window.__civicApp;
+              app.focusMapCell(49, 35);
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const point = app.renderer.worldToCanvas(49, 35, app.core);
+              const canvas = document.querySelector("#world").getBoundingClientRect();
+              return [canvas.left + point.x, canvas.top + point.y];
+            }""")
+            page.mouse.click(*hit)
+            detail = page.locator("#inspector-content")
+            expect(detail).to_contain_text("intake at tick")
+            expect(detail).to_contain_text("1 connected pump")
+            expect(detail).to_contain_text("This pump produced 119 units")
             assert not errors, errors
             print("UTL03_WATER_INTAKE_SMOKE_PASS", width, height)
             page.close()
