@@ -521,3 +521,58 @@ test("KRN-04 rejects unknown, missing and duplicate scenario or fault-stage valu
     assert.equal(child.stdout, "");
   }
 });
+
+test("MOD-03 exposes a deterministic ordered timeline only when requested", () => {
+  const run = (timeline: boolean) => {
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "scripts/audit-simulation-replay.mjs",
+        "--scenario",
+        "transit-disruption",
+        "--ticks",
+        "700",
+        "--fault-tick",
+        "650",
+        "--fault-stage",
+        "system",
+        ...(timeline ? ["--timeline", "json"] : []),
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(child.status, 0, child.stderr);
+    return child.stdout;
+  };
+  const legacy = JSON.parse(run(false));
+  assert.equal(legacy.timeline, undefined);
+  const first = run(true);
+  assert.equal(first, run(true));
+  const { timeline, ...report } = JSON.parse(first);
+  assert.deepEqual(report, legacy);
+  assert.equal(timeline.schemaVersion, 1);
+  const entries = timeline.entries as Array<{
+    sequence: number;
+    tick: number;
+    kind: string;
+    phase?: string;
+    label?: string;
+    restoredTick?: number;
+  }>;
+  for (const [i, entry] of entries.entries()) {
+    assert.equal(entry.sequence, i + 1);
+    if (i > 0) assert.ok(entry.tick >= entries[i - 1]!.tick);
+  }
+  const sameTick = entries.filter(({ tick }) => tick === 650);
+  assert.deepEqual(sameTick.map(({ kind }) => kind), [
+    "rollback-verified",
+    "checkpoint",
+    "command-executed",
+    "checkpoint",
+  ]);
+  assert.equal(sameTick[0]?.restoredTick, 649);
+  assert.equal(sameTick[1]?.phase, "recovered");
+  assert.equal(sameTick[2]?.label, "reverse bus stop order");
+  assert.equal(sameTick[3]?.phase, "commands");
+  assert.ok(!first.includes("Krn04AuditSentinel"));
+});
