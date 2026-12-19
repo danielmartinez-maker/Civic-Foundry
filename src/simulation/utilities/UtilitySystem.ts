@@ -898,6 +898,60 @@ export class WaterSupplySystem {
     return this.lastPassValue;
   }
 
+  /** Read only the completed allocation; the facility preview can be synthetic. */
+  sourceAllocationView(facilityId: string) {
+    const pass = this.lastPassValue;
+    if (
+      !pass ||
+      !this.waterFacilities().some((facility) => facility.id === facilityId)
+    )
+      return null;
+    const index = pass.facilities.findIndex(
+      (candidate) => candidate.facilityId === facilityId,
+    );
+    const row = pass.facilities[index];
+    if (!row) return null;
+    const base = {
+      tick: pass.tick,
+      connected: row.connected,
+      productionUnits: row.productionUnits,
+    };
+    const intake = row.intake;
+    if (!intake) return Object.freeze({ ...base, kind: "unmapped" as const });
+    let usedUnits = 0;
+    let priorUnits = 0;
+    let connectedPumps = 0;
+    for (const [order, peer] of pass.facilities.entries()) {
+      if (
+        !peer.connected ||
+        peer.intake?.x !== intake.x ||
+        peer.intake.y !== intake.y
+      )
+        continue;
+      usedUnits += peer.productionUnits;
+      connectedPumps++;
+      if (order < index) priorUnits += peer.productionUnits;
+    }
+    const capUnits = intake.sourceYieldUnits;
+    const availableBeforeUnits = capUnits - priorUnits;
+    return Object.freeze({
+      ...base,
+      kind: "mapped" as const,
+      source: intake.kind,
+      capUnits,
+      usedUnits,
+      remainingUnits: capUnits - usedUnits,
+      availableBeforeUnits,
+      connectedPumps,
+      pumpLimitUnits: intake.pumpLimitUnits,
+      sourceLimited:
+        row.connected && availableBeforeUnits < intake.pumpLimitUnits,
+      liftDerated:
+        row.connected &&
+        intake.pumpLimitUnits < UTILITY_DEFINITIONS.water.capacity,
+    });
+  }
+
   diagnostics(): WaterSupplyDiagnostics {
     return Object.freeze({
       passes: this.passesValue,

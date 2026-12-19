@@ -1380,6 +1380,26 @@ export function inspectCell(
           lines.push(`Water flows: pending next pass`);
         }
       }
+      const allocation = core.waterSupply.sourceAllocationView(facility.id);
+      if (allocation?.kind === "mapped") {
+        const count = allocation.connectedPumps;
+        lines.push(
+          `Mapped ${allocation.source} intake at tick ${allocation.tick}: ${allocation.usedUnits} / ${allocation.capUnits} units used · ${count} connected ${count === 1 ? "pump" : "pumps"} · ${allocation.remainingUnits} unused`,
+        );
+        if (allocation.connected) {
+          lines.push(
+            `This pump produced ${allocation.productionUnits} units · ${allocation.availableBeforeUnits} available at its turn · lift limit ${allocation.pumpLimitUnits}${allocation.sourceLimited ? " · Source budget limited production" : ""}${allocation.liftDerated ? " · Lift reduced rated capacity" : ""}`,
+          );
+        } else {
+          lines.push(
+            "This pump was disconnected in that pass and used none of the source budget.",
+          );
+        }
+      } else if (allocation?.kind === "unmapped") {
+        lines.push(
+          `No mapped shared intake in the last water pass (tick ${allocation.tick}).`,
+        );
+      }
       // 9.2: wastewater read-only lines. The pending line is a pure
       // derivation (empty queue for a facility no pass has synced yet);
       // flow lines describe the last pass only, mirroring the water lines
