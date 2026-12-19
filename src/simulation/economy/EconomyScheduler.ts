@@ -793,6 +793,9 @@ export class EconomyScheduler {
       if (destinationNodes.length === 0) continue;
       const candidates = this.candidates(order, workAllowance);
       const policy = this.supplierPolicy;
+      const quoted = policy
+        ? new Map<string, { candidate: FreightCandidate; routeCost: number }>()
+        : undefined;
       const choice = this.freightDemand.matchOrder(
         order,
         candidates,
@@ -804,9 +807,9 @@ export class EconomyScheduler {
           );
           if (!routed) return Infinity;
           const routeCost = this.routeCost(routed.route, input);
-          return policy
-            ? policy.deliveredCost(order, candidate, routeCost)
-            : routeCost;
+          if (!policy) return routeCost;
+          quoted?.set(`${candidate.kind}:${candidate.id}`, { candidate, routeCost });
+          return policy.deliveredCost(order, candidate, routeCost);
         },
       );
       if (!choice) continue;
@@ -824,19 +827,16 @@ export class EconomyScheduler {
       const match = policy
         ? { ...choice, generalizedCost: this.routeCost(routed.route, input) }
         : choice;
-      if (policy)
-        policy.recordChoice(
-          order,
-          choice.originKind,
-          choice.originId,
-          choice.generalizedCost,
-        );
+      if (!this.dispatchMatch(order, match, routed, input)) continue;
+      policy?.recordChoice(
+        order,
+        choice.originKind,
+        choice.originId,
+        choice.generalizedCost,
+        quoted?.get(`${choice.originKind}:${choice.originId}`),
+      );
       const remaining = workAllowance.get(match.originId);
-      if (
-        this.dispatchMatch(order, match, routed, input) &&
-        match.originKind === "gateway" &&
-        remaining !== undefined
-      )
+      if (match.originKind === "gateway" && remaining !== undefined)
         workAllowance.set(match.originId, remaining - match.quantity);
     }
   }
@@ -1845,13 +1845,24 @@ export type SupplierCostPolicy = {
     originKind: "firm" | "gateway",
     originId: string,
     deliveredCost: number,
+    scored?: Readonly<{ candidate: FreightCandidate; routeCost: number }>,
   ): void;
 };
+export type SupplierQuoteComponents = Readonly<{
+  commodity: Commodity;
+  bookedCommodityBasis: number;
+  supplierUnitPrice: number;
+  supplierAdjustment: number;
+  handlingPerUnit: number;
+  routePerUnit: number;
+  stockRiskPerUnit: number;
+}>;
 export type SupplierChoiceView = Readonly<{
   originKind: "firm" | "gateway";
   originId: string;
   unitDeliveredCost: number;
   tick: number;
+  components?: SupplierQuoteComponents;
 }>;
 export type SupplierChoiceDerivedSnapshot = ReadonlyMap<
   string,
@@ -1890,20 +1901,41 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
     routeCost: number,
   ): number {
     if (!Number.isFinite(routeCost) || routeCost < 0) return Infinity;
-    const quantity = Math.max(1e-9, order.quantity);
     // Exports have one possible origin; their cost is just the route.
     if (order.destinationKind === "gateway") return routeCost;
+    const quote = this.quoteComponents(order, candidate, routeCost);
+    return (
+      (quote.supplierUnitPrice + quote.routePerUnit + quote.stockRiskPerUnit) *
+      Math.max(1e-9, order.quantity)
+    );
+  }
+
+  private quoteComponents(
+    order: FreightOrder,
+    candidate: FreightCandidate,
+    routeCost: number,
+  ): SupplierQuoteComponents {
+    const quantity = Math.max(1e-9, order.quantity);
     const spare = Number.isFinite(candidate.available)
       ? Math.max(0, candidate.available - quantity) / quantity
       : Infinity;
     const risk =
       Math.max(0, 1 - spare / SUPPLIER_RULES.comfortableStockMultiple) *
       SUPPLIER_RULES.inventoryRiskPerUnit;
-    const perUnit =
-      this.unitPrice(order.commodity, candidate) +
-      routeCost * SUPPLIER_RULES.transportPerUnitTick +
-      risk;
-    return perUnit * quantity;
+    const bookedCommodityBasis = ECONOMY_PRICES[order.commodity];
+    const supplierUnitPrice = this.unitPrice(order.commodity, candidate);
+    const handlingPerUnit = candidate.kind === "gateway"
+      ? ECONOMY_PRICES.gatewayHandlingPerUnit
+      : 0;
+    return {
+      commodity: order.commodity,
+      bookedCommodityBasis,
+      supplierUnitPrice,
+      supplierAdjustment: supplierUnitPrice - bookedCommodityBasis - handlingPerUnit,
+      handlingPerUnit,
+      routePerUnit: routeCost * SUPPLIER_RULES.transportPerUnitTick,
+      stockRiskPerUnit: risk,
+    };
   }
 
   recordChoice(
@@ -1911,8 +1943,10 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
     originKind: "firm" | "gateway",
     originId: string,
     deliveredCost: number,
+    scored?: Readonly<{ candidate: FreightCandidate; routeCost: number }>,
   ): void {
     if (order.destinationKind !== "firm") return;
+    const components = scored && this.quoteComponents(order, scored.candidate, scored.routeCost);
     this.lastChoice.set(
       order.destinationId,
       Object.freeze({
@@ -1920,6 +1954,7 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
         originId,
         unitDeliveredCost: deliveredCost / Math.max(1e-9, order.quantity),
         tick: this.now(),
+        ...(components && { components: Object.freeze(components) }),
       }),
     );
   }
