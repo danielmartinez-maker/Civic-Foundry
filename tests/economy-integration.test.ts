@@ -1930,6 +1930,60 @@ import {
     assert.equal(accounts.ledgerTotalCents(), 0);
   });
 
+  test("ECO-06 dispatch quotes separate scoring inputs from booked commodity basis and restore exactly", () => {
+    const s = choice();
+    const candidate: FreightCandidate = {
+      kind: "firm",
+      id: "firm:food",
+      available: 10,
+    };
+    const routeCost = 20;
+    const total = s.deliveredCost(order, candidate, routeCost);
+    s.recordChoice(order, candidate.kind, candidate.id, total, {
+      candidate,
+      routeCost,
+    });
+    const view = s.lastSupplier(order.destinationId);
+    assert.ok(view?.components);
+    const quote = view.components;
+    assert.equal(quote.commodity, order.commodity);
+    assert.equal(quote.bookedCommodityBasis, ECONOMY_PRICES[order.commodity]);
+    assert.equal(
+      quote.supplierUnitPrice,
+      s.unitPrice(order.commodity, candidate),
+    );
+    assert.equal(
+      quote.routePerUnit,
+      routeCost * SUPPLIER_RULES.transportPerUnitTick,
+    );
+    assert.ok(quote.stockRiskPerUnit > 0);
+    assert.equal(
+      (quote.supplierUnitPrice + quote.routePerUnit + quote.stockRiskPerUnit) *
+        order.quantity,
+      total,
+    );
+    assert.ok(Object.isFrozen(quote));
+    const checkpoint = s.snapshotDerived();
+    const gate: FreightCandidate = {
+      kind: "gateway",
+      id: "gateway:0",
+      available: Infinity,
+    };
+    s.recordChoice(
+      order,
+      gate.kind,
+      gate.id,
+      s.deliveredCost(order, gate, 10),
+      { candidate: gate, routeCost: 10 },
+    );
+    assert.equal(
+      s.lastSupplier(order.destinationId)?.components?.stockRiskPerUnit,
+      0,
+    );
+    s.restoreDerived(checkpoint);
+    assert.equal(s.lastSupplier(order.destinationId), view);
+  });
+
   test("6R live economy: capacities stay in bounds, suppliers are chosen by delivered cost, saves continue identically", () => {
     const core = buildBoundaryConnectedMixedUseCity();
     core.step(2000);
@@ -6854,9 +6908,18 @@ import { hydrateCoreV21, serializeCoreV21 } from "../src/save/save.ts";
     const originalRecord = core.supplierChoice.recordChoice.bind(
       core.supplierChoice,
     );
-    core.supplierChoice.recordChoice = (order, kind, id, cost) => {
+    core.supplierChoice.recordChoice = (...args) => {
       counts.record++;
-      return originalRecord(order, kind, id, cost);
+      const [order, kind, id, cost, scored] = args;
+      assert.ok(
+        scored,
+        "each committed supplier has its original scored inputs",
+      );
+      assert.ok(
+        counts.dispatch >= counts.record,
+        "recorded choices follow successful dispatch",
+      );
+      return originalRecord(order, kind, id, cost, scored);
     };
     const originalDispatch = core.economyDomain.freightVehicles.dispatch.bind(
       core.economyDomain.freightVehicles,

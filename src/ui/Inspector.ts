@@ -1053,10 +1053,23 @@ export function inspectCell(
         );
       }
       const supplier = core.supplierChoice.lastSupplier(firm.id);
-      if (supplier)
+      if (supplier) {
         firmLines.push(
-          `Last supplier: ${supplier.originKind === "gateway" ? "regional import" : supplier.originId} at $${supplier.unitDeliveredCost.toFixed(2)} a unit delivered`,
+          `Last dispatched supplier: ${supplier.originKind === "gateway" ? "regional import" : supplier.originId} · selection quote $${supplier.unitDeliveredCost.toFixed(2)} per unit`,
         );
+        const quote = supplier.components;
+        if (quote) {
+          const adjustment = `${quote.supplierAdjustment < 0 ? "-" : "+"}${Math.abs(quote.supplierAdjustment).toFixed(2)}`;
+          const handling =
+            supplier.originKind === "gateway"
+              ? ` · gateway handling ${quote.handlingPerUnit.toFixed(2)}`
+              : "";
+          firmLines.push(
+            `Supplier price ${quote.supplierUnitPrice.toFixed(2)} (${adjustment} against commodity basis${handling}) · route ${quote.routePerUnit.toFixed(2)} · stock risk ${quote.stockRiskPerUnit.toFixed(2)} per unit`,
+            `Commodity basis if delivered: $${quote.bookedCommodityBasis.toFixed(2)} per unit, excluding freight accounting.`,
+          );
+        }
+      }
       const labor = core.skilledLabor.firmView(firm.id);
       if (labor)
         firmLines.push(
