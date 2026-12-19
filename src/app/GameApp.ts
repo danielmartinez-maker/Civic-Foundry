@@ -37,7 +37,7 @@ import {
   type TerrainSculptDraft,
 } from '../ui/Inspector.ts';
 import { ToolController, type ToolId } from '../ui/ToolController.ts';
-import { collectTransitOperations, collectTransitPanelState, MAX_TRANSIT_FORM_FLEET, TransitOperationsPanel, TransitPanelController, transitFareSettlementText } from '../ui/TransitPanel.ts';
+import { collectTransitOperations, collectTransitPanelState, intermodalTransferText, MAX_TRANSIT_FORM_FLEET, TransitOperationsPanel, TransitPanelController, transitFareSettlementText } from '../ui/TransitPanel.ts';
 import { EconomyPanel } from '../ui/EconomyPanel.ts';
 import { escapeHtml } from '../ui/escapeHtml.ts';
 import { mapEconomyOverlay, type EconomyOverlayMode } from '../rendering/EconomyOverlayLayer.ts';
@@ -1601,6 +1601,21 @@ export class GameApp {
       });
       form.append(label, gradeLabel, button, result);
     }
+    const interchangeButton = document.createElement("button");
+    interchangeButton.type = "button";
+    interchangeButton.className = "action-btn ghost";
+    interchangeButton.textContent = "Check intermodal transfers";
+    const interchangeResult = document.createElement("div");
+    interchangeResult.setAttribute("role", "status");
+    interchangeResult.dataset.testid = "intermodal-transfer-result";
+    interchangeButton.addEventListener("click", () => {
+      interchangeResult.replaceChildren(...intermodalTransferText(this.core, originId).map((line) => {
+        const paragraph = document.createElement("p");
+        paragraph.textContent = line;
+        return paragraph;
+      }));
+    });
+    form.append(interchangeButton, interchangeResult);
     this.inspector.append(form);
   }
 
