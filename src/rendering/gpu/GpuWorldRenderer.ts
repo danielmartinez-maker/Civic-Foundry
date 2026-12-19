@@ -171,22 +171,32 @@ function intersects(a: Bounds, b: Bounds): boolean {
   );
 }
 
+const SHORE_RING_ONE = [[-1, 0], [0, -1], [1, 0], [0, 1]] as const;
+const SHORE_RING_TWO = [[-2, 0], [-1, -1], [0, -2], [1, -1], [2, 0], [1, 1], [0, 2], [-1, 1]] as const;
+
+/** Bounded artistic shore proximity in world cells, not simulated water depth. */
+export function coastInfluence(x: number, y: number, isLand: (x: number, y: number) => boolean): 0 | 1 | 2 {
+  for (const [dx, dy] of SHORE_RING_ONE) if (isLand(x + dx, y + dy)) return 2;
+  for (const [dx, dy] of SHORE_RING_TWO) if (isLand(x + dx, y + dy)) return 1;
+  return 0;
+}
+
+export function waterTerrainTint(elevation: number, coast: 0 | 1 | 2): number {
+  const shallowness = Math.max(0, Math.min(1, (elevation - 0.15) / 0.17));
+  return (
+    (Math.round(116 + 59 * shallowness + 10 * coast) << 16) |
+    (Math.round(161 + 60 * shallowness + 9 * coast) << 8) |
+    Math.round(205 + 33 * shallowness + 4 * coast)
+  );
+}
+
 function terrainTint(
   cell: TerrainCell,
   east: TerrainCell,
   south: TerrainCell,
+  coast: 0 | 1 | 2,
 ): number {
-  if (cell.water) {
-    const shallowness = Math.max(
-      0,
-      Math.min(1, (cell.elevation - 0.15) / 0.17),
-    );
-    return (
-      (Math.round(116 + 59 * shallowness) << 16) |
-      (Math.round(161 + 60 * shallowness) << 8) |
-      Math.round(205 + 33 * shallowness)
-    );
-  }
+  if (cell.water) return waterTerrainTint(cell.elevation, coast);
   const slope = east.elevation + south.elevation - 2 * cell.elevation;
   const light = Math.max(
     0.69,
@@ -1177,6 +1187,9 @@ export class GpuWorldRenderer {
     };
     this.terrainRebuilds++;
     this.terrainTileCount = 0;
+    const isLand = (x: number, y: number): boolean =>
+      x >= 0 && y >= 0 && x < size.width && y < size.height &&
+      !core.terrain.get(x, y).water;
     this.terrainChunks.clear();
     for (const child of this.terrainLayer.removeChildren())
       child.destroy({ children: true });
@@ -1248,7 +1261,7 @@ export class GpuWorldRenderer {
             anchorY: texture.anchor.y,
             scaleX: SOURCE_ART_SCALE,
             scaleY: SOURCE_ART_SCALE,
-            tint: terrainTint(cell, east, south),
+            tint: terrainTint(cell, east, south, cell.water ? coastInfluence(x, y, isLand) : 0),
           }),
         );
         this.terrainTileCount++;
