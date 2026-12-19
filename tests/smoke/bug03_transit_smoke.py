@@ -20,6 +20,7 @@ def main() -> None:
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.route("http://civic.test/**", route_asset)
             page.goto("http://civic.test/", wait_until="domcontentloaded")
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("!!window.__civicApp")
             find = page.get_by_test_id
             find("speed-0").click()

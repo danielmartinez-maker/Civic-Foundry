@@ -255,3 +255,71 @@
 .filtered .tool-tile[data-tool="service-hospital"] { --tile: #ae124a; }
 .filtered .tool-tile[data-group="transit"] { --tile: #5f35af; }
 .filtered .tool-tile[data-group="services"] { font-weight: 700; }
+
+/* First launch and in-city lessons */
+#city-menu, .city-guide {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid #a2d7ee;
+  border-top: 5px solid var(--yellow);
+  border-radius: 18px;
+  box-shadow: 0 12px 48px #04253e66;
+  font: 500 16px/1.45 var(--text);
+  overflow-wrap: anywhere;
+}
+#city-menu {
+  margin: auto;
+  width: min(440px, 92vw);
+  max-height: 92vh;
+  padding: clamp(20px, 4vw, 36px);
+}
+#city-menu::backdrop { background: #052945ba; backdrop-filter: blur(4px); }
+#city-menu h2, .city-guide h2 {
+  margin: 4px 0 10px;
+  color: var(--ink);
+  font: 850 24px/1.1 var(--text);
+  text-transform: none;
+  letter-spacing: normal;
+}
+#city-menu h2 { font: 850 48px/1.1 "Big Shoulders Display Variable", sans-serif; }
+#city-menu p, .city-guide p { margin: 0; }
+.guide-label { font: 800 13px/1.4 var(--text); color: var(--cobalt-deep); }
+.menu-actions { display: grid; gap: 10px; margin: 22px 0 16px; }
+#city-menu small { display: block; line-height: 1.4; }
+.menu-actions button, .guide-actions button {
+  background: #e2f1fa;
+  border: 1px solid #9bc4da;
+  border-radius: 10px;
+  padding: 10px;
+  font: 750 16px/1.25 var(--text);
+  color: var(--ink);
+  white-space: normal;
+}
+.menu-actions button:first-child, .guide-actions button:first-child {
+  background: var(--cobalt-deep);
+  color: white;
+}
+.menu-actions button:disabled, .guide-actions button:disabled { opacity: .6; cursor: default; }
+.menu-actions button:enabled:hover, .guide-actions button:enabled:hover { background: var(--yellow); color: var(--ink); }
+#city-menu button:focus-visible, .city-guide button:focus-visible {
+  outline: 3px solid #0075ac;
+  outline-offset: 2px;
+}
+.city-guide {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  left: 92px;
+  width: min(310px, calc(100% - 390px));
+  max-height: calc(100% - 175px);
+  overflow: auto;
+  padding: 16px;
+  font-size: 15px;
+}
+.guide-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 12px; }
+.guide-actions button { flex: 1 0 auto; font-size: 14px; padding: 8px; max-width: 100%; }
+.guide-actions button:first-child { flex-basis: 100%; }
+.stage:has(.drawer:not([hidden])) .city-guide { display: none; }
+@media (max-width: 980px) {
+  .city-guide { width: 245px; padding: 12px; font-size: 14px; }
+}

@@ -36,6 +36,7 @@ def main() -> None:
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.route(ORIGIN + "/**", route_asset)
             page.goto(ORIGIN + "/", wait_until="domcontentloaded")
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("() => !!window.__civicApp")
             hit = page.evaluate("""async () => {
                 const {SimulationCore} = await import('/src/simulation/core/SimulationCore.js');
@@ -103,6 +104,7 @@ def main() -> None:
 
             page.get_by_test_id("save").click()
             page.reload(wait_until="domcontentloaded")
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("() => !!window.__civicApp")
             page.get_by_test_id("load").click()
             expect(page.locator("#notification")).to_contain_text("Loaded V")

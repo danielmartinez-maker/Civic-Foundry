@@ -37,6 +37,7 @@ def main():
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.route(ORIGIN + '/**', route_asset)
             page.set_content(html, wait_until='domcontentloaded')
+            page.get_by_test_id("start-city").click()
             page.wait_for_function('() => !!window.__civicApp')
             page.evaluate('() => window.__civicApp.core.clock.setSpeed(0)')
             starter = page.evaluate(COLLECT)

@@ -56,6 +56,7 @@ def main() -> None:
         """)
         assert storage_ready == "ok"
         page.set_content(html, wait_until="domcontentloaded")
+        page.get_by_test_id("start-city").click()
         page.wait_for_function("() => !!window.__civicApp")
 
         # Verify the live region before replacing it with the Phase 6 fixture.

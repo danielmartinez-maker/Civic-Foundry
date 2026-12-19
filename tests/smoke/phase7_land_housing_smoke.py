@@ -107,6 +107,7 @@ def main() -> None:
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.route("http://civic.test/**", route_asset)
         page.set_content(html, wait_until="domcontentloaded")
+        page.get_by_test_id("start-city").click()
         page.wait_for_function("() => !!window.__civicApp")
 
         # Map layers stay on screen; the housing board and policy controls sit in the Housing drawer.

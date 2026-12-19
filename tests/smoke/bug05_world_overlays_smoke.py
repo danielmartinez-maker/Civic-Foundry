@@ -109,6 +109,7 @@ def main():
         page.on("pageerror", lambda error: failures.append(str(error)))
         page.route("http://civic.test/**", route_asset)
         page.goto("http://civic.test/", wait_until="domcontentloaded")
+        page.get_by_test_id("start-city").click()
         page.wait_for_function("!!window.__civicApp", timeout=90_000)
         page.evaluate("() => window.__civicApp.renderer.preloadAssets()")
         page.evaluate(FIXTURE)

@@ -68,6 +68,7 @@ def main():
             page.clock.install(time=datetime.now(timezone.utc))
             page.route(f"{ORIGIN}/**", route_asset)
             page.set_content(html, wait_until="domcontentloaded")
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("Boolean(window.__civicApp)")
             page.evaluate("""async () => {
               const app = window.__civicApp;

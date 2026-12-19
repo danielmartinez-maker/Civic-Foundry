@@ -41,6 +41,7 @@ def main() -> None:
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.route("**/*", serve_asset)
             page.goto(ORIGIN)
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("() => !!window.__civicApp")
             page.evaluate(
                 """async ({origin, slot}) => {

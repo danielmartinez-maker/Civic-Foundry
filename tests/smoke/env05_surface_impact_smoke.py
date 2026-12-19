@@ -13,6 +13,7 @@ def main():
             page.on("pageerror", lambda err: errors.append(str(err)))
             page.route(ORIGIN + "/**", serve_build)
             page.set_content(html, wait_until="domcontentloaded")
+            page.get_by_test_id("start-city").click()
             page.wait_for_function("!!window.__civicApp")
             page.evaluate("""async () => {
               const [{SimulationCore}, {TerrainGrid}, {serializeCore}] = await Promise.all([
