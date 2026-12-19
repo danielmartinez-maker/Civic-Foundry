@@ -10,6 +10,14 @@ Choose **Start tutorial** to explore the starter roads with time paused. Each le
 
 Choose **Play starter city** to explore on your own. **Menu** pauses play and lets you restart the tutorial in your current city. Changes made in the tutorial are real. **Save** replaces the previous local save, and **Load saved city** restores it in place of unsaved work.
 
+### After your first neighborhood
+
+From **Menu** or the **Transit** panel, choose **Plan a bus route**. The guide counts existing surface stops and follows the selected bus line. Place two stops beside roads, connect them, then set a fleet limit and enable service. Stop construction spends city funds. Resume time to see vehicles and ridership.
+
+From **Menu** or **Budget**, choose **Try a tax comparison**. Edit a draft rate and select **Compare rates** to see the effect on currently occupied properties. **Reset draft** discards the proposal. Only **Apply all rates** commits the draft. The separate **Tax rates** fields change policy directly.
+
+Both guides pause time when opened. End the guide or switch to another panel to restore the Inspector. Resume time when ready.
+
 ## Geological materials and watersheds
 
 Terrain inspection reports the actual upper soil material, in-place volume, groundwater/bedrock limits on dry excavation, upstream contributing area, basin size and downstream outlet/channel lengths. Surveys follow edits and reloads without adding saved state or inventing mining reserves. See [WLD-02 surveys](docs/WLD02_GEOLOGY_WATERSHEDS.md).
