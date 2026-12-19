@@ -808,7 +808,10 @@ export class EconomyScheduler {
           if (!routed) return Infinity;
           const routeCost = this.routeCost(routed.route, input);
           if (!policy) return routeCost;
-          quoted?.set(`${candidate.kind}:${candidate.id}`, { candidate, routeCost });
+          quoted?.set(`${candidate.kind}:${candidate.id}`, {
+            candidate,
+            routeCost,
+          });
           return policy.deliveredCost(order, candidate, routeCost);
         },
       );
@@ -1928,17 +1931,20 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
   ): SupplierQuoteComponents {
     const bookedCommodityBasis = ECONOMY_PRICES[order.commodity];
     const supplierUnitPrice = this.unitPrice(order.commodity, candidate);
-    const handlingPerUnit = candidate.kind === "gateway"
-      ? ECONOMY_PRICES.gatewayHandlingPerUnit
-      : 0;
+    const handlingPerUnit =
+      candidate.kind === "gateway" ? ECONOMY_PRICES.gatewayHandlingPerUnit : 0;
     return {
       commodity: order.commodity,
       bookedCommodityBasis,
       supplierUnitPrice,
-      supplierAdjustment: supplierUnitPrice - bookedCommodityBasis - handlingPerUnit,
+      supplierAdjustment:
+        supplierUnitPrice - bookedCommodityBasis - handlingPerUnit,
       handlingPerUnit,
       routePerUnit: routeCost * SUPPLIER_RULES.transportPerUnitTick,
-      stockRiskPerUnit: this.stockRiskPerUnit(candidate.available, Math.max(1e-9, order.quantity)),
+      stockRiskPerUnit: this.stockRiskPerUnit(
+        candidate.available,
+        Math.max(1e-9, order.quantity),
+      ),
     };
   }
 
@@ -1950,7 +1956,8 @@ export class SupplierChoiceSystem implements SupplierCostPolicy {
     scored?: Readonly<{ candidate: FreightCandidate; routeCost: number }>,
   ): void {
     if (order.destinationKind !== "firm") return;
-    const components = scored && this.quoteComponents(order, scored.candidate, scored.routeCost);
+    const components =
+      scored && this.quoteComponents(order, scored.candidate, scored.routeCost);
     this.lastChoice.set(
       order.destinationId,
       Object.freeze({

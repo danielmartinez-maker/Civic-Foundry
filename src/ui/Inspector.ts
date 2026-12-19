@@ -1060,7 +1060,10 @@ export function inspectCell(
         const quote = supplier.components;
         if (quote) {
           const adjustment = `${quote.supplierAdjustment < 0 ? "-" : "+"}${Math.abs(quote.supplierAdjustment).toFixed(2)}`;
-          const handling = supplier.originKind === "gateway" ? ` · gateway handling ${quote.handlingPerUnit.toFixed(2)}` : "";
+          const handling =
+            supplier.originKind === "gateway"
+              ? ` · gateway handling ${quote.handlingPerUnit.toFixed(2)}`
+              : "";
           firmLines.push(
             `Supplier price ${quote.supplierUnitPrice.toFixed(2)} (${adjustment} against commodity basis${handling}) · route ${quote.routePerUnit.toFixed(2)} · stock risk ${quote.stockRiskPerUnit.toFixed(2)} per unit`,
             `Commodity basis if delivered: $${quote.bookedCommodityBasis.toFixed(2)} per unit, excluding freight accounting.`,
