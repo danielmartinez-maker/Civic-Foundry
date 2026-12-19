@@ -1,4 +1,7 @@
-import { frontageRoadCell } from "../simulation/traffic/TrafficAnalytics.ts";
+import {
+  frontageRoadCell,
+  roadNoiseExposureAt,
+} from "../simulation/traffic/TrafficAnalytics.ts";
 import {
   ARCHETYPES,
   DEVELOPMENT_FINANCE_RULES,
@@ -1017,6 +1020,35 @@ export function inspectCell(
       building.status === "occupied"
         ? core.waterSupply.meterView(building.id)
         : null;
+    const noise =
+      building.status === "occupied"
+        ? roadNoiseExposureAt(
+            core.transportationGraph,
+            core.traffic.edgeMetrics,
+            x,
+            y,
+            core.roads.revision,
+          )
+        : null;
+    const noiseLines = !noise
+      ? []
+      : noise.status === "ready"
+        ? [
+            `Relative road noise: ${noise.index.toFixed(1)} / 100 (simulation estimate, not dB)`,
+            ...(noise.dominantRoad
+              ? [`Strongest nearby road segment: ${noise.dominantRoad}`]
+              : []),
+            ...(noise.observedEdges < noise.nearbyEdges
+              ? [
+                  `Traffic snapshot covers ${noise.observedEdges} of ${noise.nearbyEdges} nearby directions`,
+                ]
+              : []),
+          ]
+        : [
+            noise.status === "pending"
+              ? "Relative road noise: waiting for a matching traffic snapshot"
+              : "Relative road noise: no road segments within three tiles",
+          ];
     const firm = core.economyDomain.getFirmAtBuilding(building.id);
     const firmLines: string[] = [];
     const housingLines: string[] = [];
@@ -1278,6 +1310,7 @@ export function inspectCell(
         `Jobs capacity: ${definition.jobCapacity}`,
         `Power service: ${Math.round(service.power * 100)}%`,
         ...localHeatLines(heat),
+        ...noiseLines,
         ...(building.status === "occupied" && building.zone !== "industrial"
           ? [
               `Cooling load: +${cooling.toFixed(2)} power units at current temperature (power balance updates every 10 ticks)`,

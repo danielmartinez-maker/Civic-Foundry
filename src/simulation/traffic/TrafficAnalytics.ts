@@ -152,3 +152,74 @@ export function collectRoadAccessAudit(
     alerts,
   };
 }
+
+
+/** Relative exposure to the latest simulated road loads; not a sound measurement. */
+export type RoadNoiseExposure =
+  | Readonly<{ status: 'pending' | 'no-nearby-roads'; index: null; dominantEdgeId: null }>
+  | Readonly<{
+      status: 'ready'; index: number; dominantEdgeId: string | null;
+      dominantRoad: string | null; observedEdges: number; nearbyEdges: number;
+    }>;
+
+export function roadNoiseExposureAt(
+  graph: Pick<SimulationCore['transportationGraph'], 'findNodeAt' | 'outgoingEdges' | 'getNode' | 'sourceRoadRevision'>,
+  metrics: readonly EdgeTrafficMetric[],
+  x: number,
+  y: number,
+  expectedRoadRevision = graph.sourceRoadRevision,
+): RoadNoiseExposure {
+  const pending = { status: 'pending', index: null, dominantEdgeId: null } as const;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || graph.sourceRoadRevision !== expectedRoadRevision) return pending;
+
+  // Directed adjacent-road links are one cell long. A four-cell search
+  // margin includes both possible endpoints of every three-cell midpoint.
+  const nearby = new Map<string, { attenuation: number; road: string }>();
+  for (let dy = -4; dy <= 4; dy++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      const from = graph.findNodeAt(x + dx, y + dy);
+      if (!from) continue;
+      for (const edge of graph.outgoingEdges(from.id)) {
+        const to = graph.getNode(edge.to);
+        if (!to) continue;
+        const distanceSquared = ((from.x + to.x) / 2 - x) ** 2 + ((from.y + to.y) / 2 - y) ** 2;
+        if (distanceSquared > 9) continue;
+        const first = from.y < to.y || (from.y === to.y && from.x <= to.x) ? from : to;
+        const second = first === from ? to : from;
+        nearby.set(edge.id, {
+          attenuation: 1 / (1 + distanceSquared),
+          road: `(${first.x}, ${first.y}) to (${second.x}, ${second.y})`,
+        });
+      }
+    }
+  }
+  if (nearby.size === 0) return { status: 'no-nearby-roads', index: null, dominantEdgeId: null };
+  const observed = new Map<string, number>();
+  for (const metric of metrics) {
+    const edge = nearby.get(metric.edgeId);
+    if (!edge || !Number.isFinite(metric.weightedVehicles) || metric.weightedVehicles < 0 ||
+        !Number.isFinite(metric.averageSpeedCellsPerSecond)) continue;
+    // A unitless proxy: slowly moving vehicles still contribute. Bound each
+    // observation before summing to keep the scale defined at extreme loads.
+    const speedFactor = 0.5 + clamp01(metric.averageSpeedCellsPerSecond / 4);
+    observed.set(metric.edgeId, Math.min(10_000, metric.weightedVehicles) * speedFactor * edge.attenuation);
+  }
+  if (observed.size === 0) return pending;
+
+  let total = 0;
+  let dominantEdgeId: string | null = null;
+  let highest = 0;
+  // Tie-breaking and floating-point summation are independent of input order.
+  for (const [edgeId, value] of [...observed].sort(([a], [b]) => a.localeCompare(b))) {
+    total += value;
+    if (value > highest) {
+      highest = value;
+      dominantEdgeId = edgeId;
+    }
+  }
+  return {
+    status: 'ready', index: (100 * total) / (total + 8), dominantEdgeId,
+    dominantRoad: dominantEdgeId === null ? null : nearby.get(dominantEdgeId)!.road,
+    observedEdges: observed.size, nearbyEdges: nearby.size,
+  };
+}

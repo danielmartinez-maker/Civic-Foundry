@@ -1,4 +1,6 @@
 import test from 'node:test';
+import * as noiseAnalytics from '../src/simulation/traffic/TrafficAnalytics.ts';
+import { serializeCore as serializeCurrentCore } from '../src/save/save.ts';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
@@ -191,4 +193,36 @@ test("ANA-05 distinguishes occupied parcels across components and never mutates 
     noBaseline: 2,
   });
   assert.equal(absent.alerts.length, 0);
+});
+
+
+test('ENV-02 relative road noise is local, deterministic and does not alter saves', () => {
+  const core = buildComparisonCity('collector');
+  const graph = core.transportationGraph;
+  graph.rebuildIfNeeded(core.roads);
+  const node = graph.findNodeAt(5, 12);
+  assert.ok(node);
+  const loud = graph.outgoingEdges(node.id)[0];
+  assert.ok(loud);
+  const metrics = graph.edges.map(edge => ({
+    edgeId: edge.id, weightedVehicles: edge.id === loud.id ? 20 : 0,
+    utilization: 0, congestion: 0, averageSpeedCellsPerSecond: 2, travelTimeTicks: 1,
+  }));
+  const read = noiseAnalytics.roadNoiseExposureAt;
+  assert.equal(typeof read, 'function', 'road noise exposure helper is implemented');
+  const before = serializeCurrentCore(core);
+  const near = read(graph, metrics, 5, 11);
+  const far = read(graph, metrics, 5, 10);
+  assert.equal(near.status, 'ready');
+  assert.equal(far.status, 'ready');
+  assert.ok(near.index > far.index && near.index <= 100);
+  assert.equal(near.dominantEdgeId, loud.id);
+  assert.deepEqual(read(graph, [...metrics].reverse(), 5, 11), near);
+  assert.equal(read(graph, [], 5, 11).status, 'pending');
+  assert.equal(read(graph, metrics, 5, 1).status, 'no-nearby-roads');
+  assert.equal(read(graph, metrics, 5, 11, graph.sourceRoadRevision + 1).status, 'pending');
+  const quiet = read(graph, metrics.map(metric => ({ ...metric, edgeId: metric.edgeId === loud.id ? 'removed-edge' : metric.edgeId })), 5, 11);
+  assert.equal(quiet.index, 0);
+  assert.equal(quiet.dominantEdgeId, null);
+  assert.deepEqual(serializeCurrentCore(core), before);
 });
