@@ -2,6 +2,10 @@
 
 The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This document explains the testing architecture and the domain contracts those commands prove.
 
+## UX-07 economy advisor
+
+`tests/economy-presentation.test.ts` covers distinct empty, forming and re-letting guidance; stable bounded priorities; observed stock shortages and distressed firms; skill versus grid-distance classifications; job shortage versus unfilled jobs; sub-percent shortages; missing derived labor data after load; deterministic immutable inputs; and unchanged save state after rendering. `tests/smoke/ux07_economy_advisor_smoke.py` opens the real drawer with the keyboard at 1600×1000, 1024×650 and 800×600, follows the suggested overlay, verifies neutral reads, steps a canonical occupied-neighborhood fixture through real economic formation, and compares save/load/continue with the unsaved run. It checks that labor guidance explicitly awaits its post-load update before matching the continued unsaved advice. Run after `npm run build` with the existing Playwright prerequisites.
+
 ## GAM-01 populated city
 
 `tests/core-foundation.test.ts` compares independent starts, checks live trips and verifies save round-trip and continuation while vehicles complete trips. After building, run `python tests/smoke/workspace_smoke.py` for launch, existing save preservation, City panel navigation and walking and cycling route selection.

@@ -383,6 +383,8 @@ The Task 13 runtime-mutation work does **not** change the schema: Save V9 remain
 
 ## Presentation boundary
 
+`EconomyPanel.deriveEconomyAdvice` is a pure presentation read model over the existing `EconomyDomainSnapshot` and optional `SkilledLaborSnapshot`. It derives at most three stable priorities, preserving the distinction between observed conditions and suggested investigations. It owns no simulation state, command, cache, score or save fields. Detailed labor classifications are unavailable immediately after hydration until the labor owner next updates; the panel reports that gap instead of retaining stale diagnostics. See [UX-07 economy advisor](UX07_ECONOMY_ADVISOR.md).
+
 Rendering and UI remain read-only consumers of simulation authority. The production world renderer is `GpuWorldRenderer`, backed by PixiJS 8/WebGL and the existing `IsometricCamera` projection/input contract.
 
 The renderer owns presentation-only GPU scene state for terrain, zoning, roads, structures, moving vehicles, overlays, parcel selection, and tool previews. It may derive visual geometry from authoritative snapshots, including `CadastralGraph.parcelPolygon()`, but it does not call simulation mutation APIs or create persistent state.
