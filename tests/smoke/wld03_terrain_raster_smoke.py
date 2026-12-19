@@ -77,6 +77,32 @@ def main() -> None:
                 const c=window.__civicApp.core;
                 return [c.terrain.width,c.terrain.height,c.treasury.balance];
             }""") == expected
+            section = page.get_by_text("Start from a local terrain raster", exact=True)
+            if not section.is_visible():
+                page.get_by_test_id("tab-city").click()
+            if not upload.is_visible():
+                section.click()
+            v2 = {**sample, "format": "civic-foundry-terrain-v2", "targetWidth": 16, "targetHeight": 16}
+            set_file("invalid-grid.json", {**v2, "targetHeight": 15})
+            expect(status).to_contain_text("source aspect ratio")
+            expect(start).to_be_disabled()
+            set_file("expanded.json", v2)
+            expect(status).to_contain_text("16 × 16 cells at 15 m per cell")
+            expect(start).to_be_enabled()
+            start.click()
+            expect(status).to_contain_text("Your previous save was not replaced")
+            assert page.evaluate("""() => {
+              const c=window.__civicApp.core;
+              return [c.terrain.width, c.terrain.height,
+                c.world.terrain.getPhysical(0,0).elevationMeters,
+                c.world.terrain.getPhysical(15,15).surfaceWater];
+            }""") == [16, 16, -3, "coast"]
+            page.get_by_test_id("load").click()
+            expect(page.locator("#notification")).to_contain_text("Loaded V34")
+            assert page.evaluate("""() => {
+              const c=window.__civicApp.core;
+              return [c.terrain.width,c.terrain.height,c.treasury.balance];
+            }""") == expected
             print("WLD03_TERRAIN_RASTER_SMOKE_PASS", width, height)
             page.close()
         browser.close()
