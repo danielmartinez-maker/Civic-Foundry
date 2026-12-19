@@ -17,6 +17,16 @@ export type MultimodalEdge = Readonly<{
   steepApproach?: true;
 }>;
 
+export type IntermodalTransfer = Readonly<{
+  fromLineId: string;
+  fromMode: TransitMode;
+  toLineId: string;
+  toMode: TransitMode;
+  toStopId: string;
+  walkTicks: number;
+  steepApproach: boolean;
+}>;
+
 export type LineTravelTimeProvider = (lineId: string, fromStopId: string, toStopId: string, mode: TransitMode) => number;
 
 const CARDINAL = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
@@ -47,6 +57,7 @@ export class MultimodalRoutingGraph {
   private hasPedestrianRoads = false;
   private sourceApproachGradeRevision = -1;
   private readonly outgoing = new Map<string, MultimodalEdge[]>();
+  private readonly rideArrivals = new Set<string>();
   private readonly nodeSet = new Set<string>();
 
   rebuild(roadGraph: TransportationGraph, transit: TransitNetworkSystem, lineTravelTimeProvider: LineTravelTimeProvider, costEpoch = 0, pedestrianTicks?: (edge: TransportationEdge) => number): boolean {
@@ -78,8 +89,10 @@ export class MultimodalRoutingGraph {
     this.nodeSet.clear();
     for (const node of this.nodes) this.nodeSet.add(node);
     this.outgoing.clear();
+    this.rideArrivals.clear();
     for (const edge of this.edges) {
       const list = this.outgoing.get(edge.from) ?? [];
+      if (edge.kind === 'ride') this.rideArrivals.add(edge.to);
       list.push(edge);
       this.outgoing.set(edge.from, list);
     }
@@ -95,6 +108,46 @@ export class MultimodalRoutingGraph {
 
   hasNode(id: string): boolean { return this.nodeSet.has(id); }
   outgoingEdges(id: string): readonly MultimodalEdge[] { return this.outgoing.get(id) ?? []; }
+
+  /** Immediate same-stop or shared-road interchanges; schedules and station interiors are outside this preview. */
+  intermodalTransfersAt(stopId: string): readonly IntermodalTransfer[] {
+    const origin = stopNodeId(stopId);
+    const arrivals = this.outgoingEdges(origin).filter(
+      (edge) => edge.kind === 'board' && this.rideArrivals.has(edge.to),
+    );
+    if (arrivals.length === 0) return [];
+    const connectors = new Map<string, { walkTicks: number; steepApproach: boolean }>([
+      [origin, { walkTicks: 0, steepApproach: false }],
+    ]);
+    for (const first of this.outgoingEdges(origin)) {
+      if (first.kind !== 'walk' || first.to.startsWith('stop:')) continue;
+      for (const second of this.outgoingEdges(first.to)) {
+        if (second.kind !== 'walk' || !second.to.startsWith('stop:')) continue;
+        const walkTicks = first.ticks + second.ticks;
+        const steepApproach = Boolean(first.steepApproach || second.steepApproach);
+        const previous = connectors.get(second.to);
+        if (!previous || walkTicks < previous.walkTicks || (walkTicks === previous.walkTicks && !steepApproach)) {
+          connectors.set(second.to, { walkTicks, steepApproach });
+        }
+      }
+    }
+    const rows: IntermodalTransfer[] = [];
+    for (const [destination, connector] of connectors) {
+      for (const outgoing of this.outgoingEdges(destination)) {
+        if (outgoing.kind !== 'board' || !outgoing.lineId || !outgoing.mode ||
+            !this.outgoingEdges(outgoing.to).some((edge) => edge.kind === 'ride')) continue;
+        for (const arrival of arrivals) {
+          if (!arrival.lineId || !arrival.mode || arrival.mode === outgoing.mode) continue;
+          rows.push({
+            fromLineId: arrival.lineId, fromMode: arrival.mode, toLineId: outgoing.lineId,
+            toMode: outgoing.mode, toStopId: destination.slice('stop:'.length), ...connector,
+          });
+        }
+      }
+    }
+    return rows.sort((a, b) => a.walkTicks - b.walkTicks || a.toStopId.localeCompare(b.toStopId) ||
+      a.fromLineId.localeCompare(b.fromLineId) || a.toLineId.localeCompare(b.toLineId));
+  }
 
   private addLine(line: TransitLine, transit: TransitNetworkSystem, roadGraph: TransportationGraph, accessByStop: ReadonlyMap<string, string[]>, provider: LineTravelTimeProvider, nodes: Set<string>, edges: MultimodalEdge[]): void {
     for (const stopId of line.stopIds) {
