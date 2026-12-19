@@ -30,9 +30,9 @@
 
 **Interface:** Export `deriveEconomyAdvice(snapshot: EconomyDomainSnapshot, labor?: SkilledLaborSnapshot | null): readonly EconomyAdvice[]`; each advice has a stable id, title, priority label, evidence, action and outcome check. `EconomyPanel.render` retains its existing arguments.
 
-- [ ] Add focused tests for first-business, forming/re-letting, actual shortages/distress, qualified-worker distance, skill shortage, job shortage, hiring, neutral fallback, priority limit/order, sub-percent evidence and read-only save behavior.
-- [ ] Run the focused file and observe failure because the advisor export is missing.
-- [ ] Implement the pure guidance and semantic markup in the existing panel; style scoped cards with existing color/type tokens.
-- [ ] Run focused tests and a real Chromium smoke at 1600×1000, 1024×650 and 800×600, including unchanged save data and updates after stepping.
-- [ ] Run `npm run format`, `npm run verify:fast`, `npm run build`; document actual results and remaining limits.
+- [x] Add focused tests for first-business, forming/re-letting, actual shortages/distress, qualified-worker distance, skill shortage, job shortage, hiring, neutral fallback, priority limit/order, sub-percent evidence and read-only save behavior.
+- [x] Run the focused file and observe failure because the advisor export is missing.
+- [x] Implement the pure guidance and semantic markup in the existing panel; style scoped cards with existing color/type tokens.
+- [x] Run focused tests and a real Chromium smoke at 1600×1000, 1024×650 and 800×600, including unchanged save data and updates after stepping.
+- [x] Run `npm run format`, `npm run verify:fast`, `npm run build`; document actual results and remaining limits.
 - [ ] Review and integrate through the authorized PR workflow, preserving the accepted claim and exact tested implementation.
