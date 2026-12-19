@@ -1597,11 +1597,19 @@ test("WLD-03 resamples a local raster while retaining extent and explicit water"
     targetWidth: 16,
     targetHeight: 16,
   };
-  assert.deepEqual(parse({ ...v2, targetWidth: 8, targetHeight: 8 }), parse(base));
+  assert.deepEqual(
+    parse({ ...v2, targetWidth: 8, targetHeight: 8 }),
+    parse(base),
+  );
   const expanded = parse(v2);
   const grid = expanded.scenario.importedRaster!;
   assert.deepEqual(
-    [expanded.width, expanded.height, expanded.metersPerCell, expanded.waterCells],
+    [
+      expanded.width,
+      expanded.height,
+      expanded.metersPerCell,
+      expanded.waterCells,
+    ],
     [16, 16, 15, 8],
   );
   assert.deepEqual(grid.elevationMeters.slice(0, 4), [-3, -2.75, -2.25, -1.75]);
@@ -1622,19 +1630,28 @@ test("WLD-03 resamples a local raster while retaining extent and explicit water"
     height: 16,
     targetWidth: 8,
     targetHeight: 8,
-    elevationMeters: Array.from({ length: 256 }, (_, i) => (i % 16) + Math.floor(i / 16)),
-    waterClass: Array.from({ length: 256 }, (_, i) => i === 17 ? "river" : "none"),
+    elevationMeters: Array.from(
+      { length: 256 },
+      (_, i) => (i % 16) + Math.floor(i / 16),
+    ),
+    waterClass: Array.from({ length: 256 }, (_, i) =>
+      i === 17 ? "river" : "none",
+    ),
   };
   const small = parse(down);
   assert.equal(small.metersPerCell, 60);
   assert.equal(small.scenario.importedRaster!.elevationMeters[0], 1);
   assert.equal(small.scenario.importedRaster!.waterClass[0], "river");
-  assert.throws(() => parse({ ...down, metersPerCell: 200 }), /target cell spacing/i);
-  const create = () => new SimulationCore({
-    seed: expanded.seed,
-    startingFunds: 250000,
-    scenarioWorld: expanded.scenario,
-  });
+  assert.throws(
+    () => parse({ ...down, metersPerCell: 200 }),
+    /target cell spacing/i,
+  );
+  const create = () =>
+    new SimulationCore({
+      seed: expanded.seed,
+      startingFunds: 250000,
+      scenarioWorld: expanded.scenario,
+    });
   const saved = serializeCore(create());
   assert.deepEqual(serializeCore(create()), saved);
   assert.deepEqual(serializeCore(hydrateCore(saved)), saved);
