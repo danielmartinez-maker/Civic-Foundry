@@ -5397,6 +5397,16 @@ test("TRN-06 closure preview reads alternate paths without changing the city", (
   assert.equal(core.previewRoadClosureAt(7, 7, link.segmentId), null);
   road([[2, 3], [2, 4], [3, 4], [4, 4], [4, 3]]);
   const loop = serializeCore(core);
-  assert.deepEqual(core.previewRoadClosureAt(2, 3, link.segmentId)?.directions.map((d) => [d.status, d.hops]), [["alternate", 5], ["alternate", 5]]);
+  // Roads connect all touching cardinal tiles, including the middle rung
+  // (3,4) ↔ (3,3), which is not part of the originally painted loop path.
+  const detour = ["n:2,3", "n:2,4", "n:3,4", "n:3,3"];
+  for (const [from, to] of detour.slice(0, -1).map((id, i) => [id, detour[i + 1]!] as const)) {
+    const edge = core.transportationGraph.outgoingEdges(from).find((candidate) => candidate.to === to);
+    const reverse = core.transportationGraph.outgoingEdges(to).find((candidate) => candidate.to === from);
+    assert.ok(edge && reverse, "each of the three hops exists in both directions");
+    assert.notEqual(core.transportation3R.segmentIdForLegacyEdge(edge.id), link.segmentId);
+    assert.notEqual(core.transportation3R.segmentIdForLegacyEdge(reverse.id), link.segmentId);
+  }
+  assert.deepEqual(core.previewRoadClosureAt(2, 3, link.segmentId)?.directions.map((d) => [d.status, d.hops]), [["alternate", 3], ["alternate", 3]]);
   assert.deepEqual(serializeCore(core), loop);
 });
