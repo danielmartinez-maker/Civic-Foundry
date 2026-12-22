@@ -7,8 +7,16 @@ import {
   serializeLegacyCore,
 } from "../../src/save/save.ts";
 import { SeededRandom } from "../../src/simulation/core/SeededRandom.ts";
+import { RandomStreamRegistry } from "../../src/simulation/kernel/RandomStreamRegistry.ts";
 import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
-import { compareClimateScenario } from "../../src/world/foundation/WorldFoundation.ts";
+import {
+  compareClimateScenario,
+  WorldFoundation,
+} from "../../src/world/foundation/WorldFoundation.ts";
+import {
+  parseTerrainRaster,
+  TERRAIN_RASTER_MAX_BYTES,
+} from "../../src/world/generation/ScenarioWorldDefinition.ts";
 import { FloodModel } from "../../src/world/hydrology/FloodModel.ts";
 import { HydrologyModel } from "../../src/world/hydrology/HydrologyModel.ts";
 import { TerrainGrid } from "../../src/world/terrain/TerrainGrid.ts";
@@ -19,7 +27,7 @@ import {
   SOILS,
   WORLD_FORM_PRESETS,
 } from "./cases.mjs";
-import { floodCells, loadPrismEngine } from "./engine.mjs";
+import { floodCells, loadPrismEngine, RASTER_ERRORS } from "./engine.mjs";
 import { ANSWERS } from "./surveys.mjs";
 
 const model = new FloodModel();
@@ -694,7 +702,7 @@ function compareSurveys() {
     engine.freeWorld(held);
   }
   compareMountain();
-  // Maps here have no rivers, and drainage always finds an edge or water.
+  // Rivers need an imported map. Drainage always finds an edge or water.
   const possible = Object.values(ANSWERS)
     .flat()
     .filter((answer) => answer && !["river", "internal"].includes(answer));
@@ -706,7 +714,163 @@ function compareSurveys() {
   return asked;
 }
 
+const RASTERS = 300;
+
+/** An elevation map as a player might write one, valid or with one mistake. */
+function randomRaster(random) {
+  const pick = (items) => items[random.nextInt(items.length)];
+  const [width, height] = [8 + random.nextInt(25), 8 + random.nextInt(25)];
+  const cells = width * height;
+  const wet = pick([0, 0, 0.1, 0.6]);
+  const relief = pick([0, 3, 60, 900]);
+  const raster = {
+    format: "civic-foundry-terrain-v1",
+    width,
+    height,
+    metersPerCell: pick([5, 12.5, 30, 250]),
+    seed: pick([0, 0xffffffff, random.nextInt(2 ** 31)]),
+    elevationMeters: Array.from(
+      { length: cells },
+      () => random.next() * relief - 100,
+    ),
+    waterClass: Array.from({ length: cells }, () =>
+      random.next() < wet ? pick(["lake", "river", "coast"]) : "none",
+    ),
+  };
+  if (random.nextInt(2)) {
+    raster.format = "civic-foundry-terrain-v2";
+    const divisor = [8, 6, 5, 4, 3, 2, 1].find(
+      (value) => width % value === 0 && height % value === 0,
+    );
+    const times = divisor * (1 + random.nextInt(3)) + random.nextInt(2);
+    raster.targetWidth = (width / divisor) * times;
+    raster.targetHeight = (height / divisor) * times;
+  }
+  const spoilers = [
+    () => (raster.format = pick(["civic-foundry-terrain-v3", 1, undefined])),
+    () => (raster.extra = 1),
+    () => (raster.width = pick([7, 129, 8.5, "8"])),
+    () => (raster.metersPerCell = pick([4.9, 250.1, null])),
+    () => (raster.seed = pick([-1, 2 ** 32, 0.5, "1"])),
+    () => raster.elevationMeters.pop(),
+    () => (raster.elevationMeters[3] = pick([-501, 9001, null, "1"])),
+    () => (raster.waterClass[3] = pick(["sea", null, 0])),
+    () => raster.waterClass.push("none"),
+    () => raster.waterClass.fill("lake"),
+    // Dry only on one side, which is enough.
+    () => {
+      const [x, y] = [random.nextInt(width), random.nextInt(height)];
+      const cell = pick([
+        x,
+        (height - 1) * width + x,
+        y * width,
+        y * width + width - 1,
+      ]);
+      raster.waterClass.fill("lake")[cell] = "none";
+    },
+    () => (raster.targetWidth = pick([7, 129, 9.5])),
+    () => (raster.targetHeight = 8 + random.nextInt(120)),
+  ];
+  if (random.nextInt(2) === 0) pick(spoilers)();
+  return JSON.stringify(raster);
+}
+
+/** Imports the same maps on both sides, and compares what is refused. */
+function compareImports() {
+  const random = new SeededRandom(31);
+  const refused = new Map();
+  const outlets = new Set();
+  const attempt = (ask) => {
+    try {
+      return { value: ask() };
+    } catch (error) {
+      return { reason: error.message };
+    }
+  };
+  const texts = [
+    "",
+    "[]",
+    "null",
+    '"\u00e9"',
+    " ".repeat(TERRAIN_RASTER_MAX_BYTES + 1),
+    ...Array.from({ length: RASTERS }, () => randomRaster(random)),
+  ];
+  texts.forEach((text, index) => {
+    const name = `import ${index}`;
+    const game = attempt(() => parseTerrainRaster(text));
+    const rust = attempt(() => engine.importWorld(text));
+    assertSame(`${name} refusal`, game.reason, rust.reason);
+    if (game.reason) {
+      refused.set(game.reason, (refused.get(game.reason) ?? 0) + 1);
+      return;
+    }
+    const { seed, scenario } = game.value;
+    const held = rust.value;
+    assert.equal(held.seed, seed, name);
+    const registry = new RandomStreamRegistry(seed);
+    const world = WorldFoundation.generate({
+      seed,
+      config: scenario.generation,
+      randomRegistry: registry,
+      scenario,
+    });
+    assertSame(
+      `${name} terrain`,
+      world.terrain.snapshotAuthoritative(),
+      engine.worldTerrain(held),
+    );
+    assertSame(
+      `${name} drainage`,
+      world.hydrology.snapshotAuthoritative(),
+      engine.worldHydrology(held),
+    );
+    assertSame(
+      `${name} areas`,
+      world.geography.snapshot(),
+      engine.worldGeography(held),
+    );
+    assertSame(
+      `${name} streams`,
+      registry.snapshot(),
+      engine.worldStreams(held),
+    );
+    assertSame(
+      `${name} edits`,
+      world.terrainSculptingSnapshot(),
+      engine.worldEarthworks(held),
+    );
+    // Unlike other maps, these can have rivers.
+    const surveys = engine.surveys(held);
+    for (let step = 0; step < 20; step++) {
+      const [x, y] = [random.nextInt(held.width), random.nextInt(held.height)];
+      const survey = world.watershedSurveyAt(x, y);
+      assertSame(
+        `${name} watershed ${x},${y}`,
+        survey,
+        surveys.watershed(x, y),
+      );
+      outlets.add(survey.outletKind);
+      assertSame(
+        `${name} suitability ${x},${y}`,
+        world.suitabilityAt(x, y),
+        surveys.suitability(x, y),
+      );
+    }
+    surveys.free();
+    engine.freeWorld(held);
+  });
+  assert.deepEqual(
+    RASTER_ERRORS.filter((reason) => !refused.has(reason)),
+    [],
+    "every reason to refuse is covered",
+  );
+  assert.ok(outlets.has("river"));
+  const count = [...refused.values()].reduce((sum, value) => sum + value, 0);
+  return `${texts.length - count} imported maps (${count} refused by both)`;
+}
+
 const cities = compareSavedCities();
+const imports = compareImports();
 const asked = compareSurveys();
 const earthworks = compareEarthworks();
 const brokenSaves = compareBrokenSaves();
@@ -717,5 +881,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${earthworks}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

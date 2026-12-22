@@ -9,6 +9,8 @@ mod surveys;
 
 use std::{ptr, slice};
 
+use prism_domain::world::raster::TerrainRaster;
+
 use crate::city::City;
 use crate::earthworks::{Earthworks, MAX_EDITS, MAX_IMPACTS, Operation, Quote, Refusal};
 use crate::flood::{self, FloodInput, FloodResult, Storm};
@@ -18,6 +20,8 @@ use crate::terrain::Terrain;
 use crate::terrain_generator::Preset;
 use crate::world::{World, WorldError};
 
+/// A valid elevation map that no world can be made from.
+const UNUSABLE_RASTER: i32 = -1;
 const TOTALS_LEN: usize = 6;
 /// Six totals, two numbers per edit and three per impact.
 const QUOTE_LEN: usize = 6 + 2 * MAX_EDITS + 3 * MAX_IMPACTS;
@@ -183,6 +187,39 @@ pub unsafe extern "C" fn prism_world_generate(
         .and_then(|preset| World::generate(seed, width, height, meters_per_cell, preset));
     // SAFETY: the caller guarantees the output.
     unsafe { finish_world(world, world_out) }
+}
+
+/// Reads a player's elevation map as UTF-8 JSON. Returns 0 and writes a world to
+/// `world_out`, or a `RasterError` code, or `UNUSABLE_RASTER`.
+///
+/// # Safety
+/// `text` must point to `length` readable bytes and `world_out` be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_import(
+    text: *const u8,
+    length: usize,
+    world_out: *mut *mut World,
+) -> i32 {
+    // SAFETY: the caller guarantees the bytes.
+    let raster = match TerrainRaster::parse(unsafe { slice::from_raw_parts(text, length) }) {
+        Ok(raster) => raster,
+        Err(error) => return error as i32,
+    };
+    // SAFETY: the caller guarantees the output.
+    match unsafe { finish_world(World::import(&raster), world_out) } {
+        0 => 0,
+        _ => UNUSABLE_RASTER,
+    }
+}
+
+/// The seed that a world was made with.
+///
+/// # Safety
+/// `world` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_seed(world: *const World) -> u32 {
+    // SAFETY: the caller guarantees the handle is live.
+    unsafe { &*world }.climate().seed
 }
 
 /// Reads a save as UTF-8 JSON. Returns 0 and writes a city to `city_out`, or a

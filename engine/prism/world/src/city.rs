@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::compat::city_save::{SavedEarthworks, import_city_save_json};
 use prism_domain::world::types::{
-    HydrologySnapshot, SurfaceWaterClass, TerrainFieldSnapshot, WorldFormPreset,
-    WorldFoundationMode, WorldFoundationSnapshot,
+    HydrologySnapshot, TerrainFieldSnapshot, WorldFormPreset, WorldFoundationMode,
+    WorldFoundationSnapshot,
 };
 
 use crate::climate::Climate;
@@ -112,12 +112,7 @@ fn load_terrain(saved: &TerrainFieldSnapshot) -> Result<Terrain, CityError> {
         terrain.vegetation[index] = sample.vegetation_class as u8;
         terrain.contamination[index] = sample.contamination_index;
         terrain.preparation[index] = sample.land_preparation_multiplier;
-        terrain.surface_water[index] = match sample.surface_water {
-            SurfaceWaterClass::None => SurfaceWater::None,
-            SurfaceWaterClass::Lake => SurfaceWater::Lake,
-            SurfaceWaterClass::River => SurfaceWater::River,
-            SurfaceWaterClass::Coast => SurfaceWater::Coast,
-        } as u8;
+        terrain.surface_water[index] = SurfaceWater::from(sample.surface_water) as u8;
         terrain.buildable[index] = u8::from(sample.buildable);
     }
     Ok(terrain)
