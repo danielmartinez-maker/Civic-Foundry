@@ -23,7 +23,8 @@ marked in the table or under Evidence.
 | Making blocks and parcels from roads and zones | `domain/src/cadastre/generation.rs` | `world/cadastre/ParcelGenerationSystem.ts` |
 | Parcel split, merge, easement and right of way | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
 | Combining polygons: union, intersection, difference | `domain/src/clipper/` | the `clipper2-ts` package |
-| Road route finding with turns | `domain/src/routing.rs` | `simulation/transportation/MovementAwarePathfindingSystem.ts` |
+| Junctions, carriageways, turns and banned left turns | `city/src/network.rs` | `simulation/transportation/` (adapters and `TurnMovementBuilder.ts`) |
+| Finding routes, with and without turns | `city/src/routes.rs` | `simulation/traffic/PathfindingSystem.ts`, `simulation/transportation/MovementAwarePathfindingSystem.ts` |
 | Design storms, on new worlds and saved cities | `flood.rs`, `city/src/city.rs` | `world/hydrology/FloodModel.ts` |
 | Building and removing roads | `city/src/roads.rs` | `world/roads/RoadSystem.ts`, `data/roads.ts` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
@@ -40,14 +41,15 @@ in `legacyCompatibility`, so it cannot write a save yet.
 
 Roads and money are held in Rust once a city is loaded. Not ported yet: checking for
 buildings in the way of a road, clearing zones under it, protecting a road that a
-building needs, and the cash report (`auditRecentCash`). After the world come the rest of the simulation, saves, rendering
+building needs, and the cash report (`auditRecentCash`). The street network has no
+lanes, incidents or bicycle trips yet. After the world come the rest of the simulation, saves, rendering
 and the interface.
 
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  25,226,786 values were identical, bit for bit. Both versions rejected the same
-  12 bad storms and 9 broken saves. The saved cities include reshaped ground, V34
+  25,489,074 values were identical, bit for bit. Both versions rejected the same
+  12 bad storms and 11 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
   the same price, ground and drainage. Both refused the same 760, for the same
@@ -61,14 +63,18 @@ and the interface.
   out and the ground being reshaped, gave the same roads, prices and ledger after every
   step. 420 roads were built and 654 refused, for every reason there is. A city with
   buildings and services loaded with the same roads and ledger.
+- 360 random street networks, some with banned turns and changed roads, had the same
+  junctions, streets and turns. Of 8,640 trips on empty and busy roads, 3,768 had a
+  route, the same one with the same cost, and 4,872 had none on both sides. Not covered:
+  streets that cost nothing, because the game never has any.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
-  and 14 in roads and money each make the comparison fail.
+  14 in roads and money, and 15 in streets and routes each make the comparison fail.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
   need it. Test this when custom scenario borders are ported.
 
-For saves, parcels and routes, [Current save integration](prism/CURRENT_SAVE_INTEGRATION.md)
+For saves and parcels, [Current save integration](prism/CURRENT_SAVE_INTEGRATION.md)
 lists what is compared.
 
 Parcel edits are compared by making random edits to small cities, 60 each. The

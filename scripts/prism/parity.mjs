@@ -9,6 +9,10 @@ import {
 import { SeededRandom } from "../../src/simulation/core/SeededRandom.ts";
 import { RandomStreamRegistry } from "../../src/simulation/kernel/RandomStreamRegistry.ts";
 import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
+import { buildLaneGroups } from "../../src/simulation/transportation/LaneGroupBuilder.ts";
+import { MovementAwarePathfindingSystem } from "../../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
+import { buildRoutingTopology } from "../../src/simulation/transportation/RoutingTopology.ts";
+import { VEHICLE_PERMISSION } from "../../src/simulation/transportation/TransportNetworkTypes.ts";
 import {
   compareClimateScenario,
   WorldFoundation,
@@ -358,6 +362,8 @@ function compareBrokenSaves() {
     permission: (city) =>
       (city.terrainSculpting.buildablePermissions[0] = false),
     debt: (city) => (city.treasury.balance = -1),
+    turns: (city) => delete city.privateCarLeftTurnBans,
+    ban: (city) => (city.privateCarLeftTurnBans = ["m:nowhere"]),
     road: (city) => city.roads.cells.push({ x: 12, y: 0, type: "local" }),
   };
   for (const [name, damage] of Object.entries(breaks)) {
@@ -613,6 +619,176 @@ function compareRoads() {
     0,
   );
   return `${outcomes.get("built")} roads built (${refused} refused by both) and ${outcomes.get("removed")} removed`;
+}
+
+const STREET_PLANS = 30;
+const STREET_EDITS = 12;
+const TRIPS = 24;
+// Order matches TurnKind in engine/prism/city/src/network.rs.
+const TURNS = ["through", "right", "left"];
+
+/** The game's street network, with positions in place of names. */
+function numberedNetwork(snapshot, width) {
+  const positions = (items) =>
+    new Map(items.map(({ id }, position) => [id, position]));
+  const junctions = positions(snapshot.junctions);
+  const carriageways = positions(snapshot.carriageways);
+  return {
+    junctions: snapshot.junctions.map(({ x, y }) => y * width + x),
+    carriageways: snapshot.carriageways.map((way) => [
+      junctions.get(way.fromJunctionId),
+      junctions.get(way.toJunctionId),
+    ]),
+    turns: snapshot.movements.map((turn) => [
+      carriageways.get(turn.fromCarriagewayId),
+      carriageways.get(turn.toCarriagewayId),
+      TURNS.indexOf(turn.turnKind),
+      turn.permissions,
+    ]),
+  };
+}
+
+/** Asks both sides for the same trips, on empty roads and on random costs. */
+function compareTrips(name, random, core, city, count) {
+  const streets = core.transportation3R;
+  const graph = core.transportationGraph;
+  const snapshot = streets.networkSnapshot();
+  const topology = buildRoutingTopology(snapshot, buildLaneGroups(snapshot));
+  const { junctions, carriageways } = snapshot;
+  const position = new Map(carriageways.map(({ id }, index) => [id, index]));
+  const wayOf = (edge) =>
+    position.get(streets.carriagewayIdForLegacyEdge(edge));
+  const turning = new MovementAwarePathfindingSystem();
+  if (junctions.length === 0) return;
+  for (let trip = 0; trip < TRIPS; trip++) {
+    const [start, end] = [0, 0].map(() => random.nextInt(junctions.length));
+    const [from, to] = [start, end].map((index) => junctions[index]);
+    const nodes = [from, to].map(({ x, y }) => `n:${x},${y}`);
+    // Few different costs, so that many routes tie.
+    const costs = carriageways.map(
+      () => [1, 1, 2, 3, 1 / 3, 7.7, Number.NaN, -1][random.nextInt(8)],
+    );
+    const edgeCost = (edge) => costs[wayOf(edge.id)];
+    const traffic = [
+      VEHICLE_PERMISSION.privateCar,
+      VEHICLE_PERMISSION.bus,
+      VEHICLE_PERMISSION.privateCar | VEHICLE_PERMISSION.bicycle,
+    ][random.nextInt(3)];
+    const legal = { permissions: traffic, destinationAccessible: true };
+    const answers = {
+      empty: [
+        core.pathfinding.findRoute(graph, ...nodes),
+        city.route(start, end),
+      ],
+      busy: [
+        core.pathfinding.findRoute(graph, ...nodes, { edgeCost }),
+        city.route(start, end, { costs }),
+      ],
+      "empty with turns": [
+        turning.findRoute(topology, from.id, to.id, {
+          permissions: traffic,
+          costEpoch: 0,
+        }),
+        city.route(start, end, { traffic }),
+      ],
+      "busy with turns": [
+        streets.findLegacyRoute(graph, ...nodes, { ...legal, edgeCost }),
+        city.route(start, end, { traffic, costs }),
+      ],
+    };
+    for (const [kind, [game, rust]] of Object.entries(answers)) {
+      const expected = game && {
+        cost: game.totalCost,
+        carriageways:
+          game.carriagewayIds?.map((id) => position.get(id)) ??
+          game.edgeIds.map(wayOf),
+      };
+      assertSame(`${name}, trip ${trip} ${kind}`, expected, rust);
+      count(game ? kind : `no route ${kind}`);
+    }
+  }
+}
+
+/** Builds random streets in both, bans turns, and compares every route. */
+function compareStreets() {
+  const random = new SeededRandom(4242);
+  const outcomes = new Map();
+  const count = (what) => outcomes.set(what, (outcomes.get(what) ?? 0) + 1);
+  for (let plan = 0; plan < STREET_PLANS; plan++) {
+    // Wide enough for names with one, two and three digits.
+    const size =
+      plan % 10 === 9
+        ? { width: 112, height: 4 }
+        : { width: 5 + random.nextInt(12), height: 5 + random.nextInt(12) };
+    const core = new SimulationCore({
+      worldConfig: { ...size, preset: "plain" },
+      seed: 40 + plan,
+      startingFunds: 1e7,
+    });
+    const load = () => engine.loadCity(JSON.stringify(serializeCore(core)));
+    const city = load();
+    const streets = core.transportation3R;
+    for (let edit = 0; edit < STREET_EDITS; edit++) {
+      const name = `streets ${plan}, edit ${edit}`;
+      for (let road = 0; road < 4; road++) {
+        const path = randomPath(random, size);
+        const type = ["local", "collector", "arterial"][random.nextInt(3)];
+        core.buildRoad(path, type);
+        city.buildRoad(path, type);
+      }
+      const old = core.roads.list()[random.nextInt(40)];
+      if (old) {
+        const before = streets.privateCarLeftTurnSnapshot().length;
+        core.bulldozeAt(old.x, old.y);
+        city.removeRoad(old.x, old.y);
+        if (streets.privateCarLeftTurnSnapshot().length < before)
+          count("ban removed with its street");
+      }
+      streets.refreshNetwork(core.roads, core.transportationGraph);
+      const { movements, junctions } = streets.networkSnapshot();
+      const place = new Map(
+        junctions.map(({ id, x, y }) => [id, `n:${x},${y}`]),
+      );
+      for (let ban = 0; ban < 6 && movements.length > 0; ban++) {
+        const turn = random.nextInt(movements.length);
+        const { id, junctionId } = movements[turn];
+        const banned = random.nextInt(4) > 0;
+        const { ok } = streets.setPrivateCarLeftTurn(
+          core.roads,
+          core.transportationGraph,
+          place.get(junctionId),
+          id,
+          banned,
+        );
+        assert.equal(city.setTurnBan(turn, banned), ok, name);
+        count(ok ? "ban" : "not a left turn");
+      }
+      assertSame(
+        `${name} network`,
+        numberedNetwork(streets.networkSnapshot(), size.width),
+        city.network(),
+      );
+      if (edit % 4 === 3) compareTrips(name, random, core, city, count);
+    }
+    const reloaded = load();
+    assertSame(`streets ${plan} saved`, city.network(), reloaded.network());
+    engine.freeCity(reloaded);
+    engine.freeCity(city);
+  }
+  const kinds = ["empty", "busy", "empty with turns", "busy with turns"];
+  for (const outcome of [
+    "ban",
+    "not a left turn",
+    "ban removed with its street",
+    ...kinds.flatMap((kind) => [kind, `no route ${kind}`]),
+  ])
+    assert.ok(outcomes.get(outcome) > 20, `${outcome} is covered`);
+  const found = kinds.reduce((sum, kind) => sum + outcomes.get(kind), 0);
+  const lost = kinds.reduce(
+    (sum, kind) => sum + outcomes.get(`no route ${kind}`),
+    0,
+  );
+  return `${STREET_PLANS * STREET_EDITS} street networks, ${found} routes (${lost} more have none)`;
 }
 
 /** What the game answers, or the word "refused" if it throws. */
@@ -997,6 +1173,7 @@ const imports = compareImports();
 const asked = compareSurveys();
 const earthworks = compareEarthworks();
 const roads = compareRoads();
+const streets = compareStreets();
 const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
@@ -1005,5 +1182,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${roads}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${roads}, ${streets}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

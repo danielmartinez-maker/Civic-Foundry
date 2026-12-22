@@ -1,0 +1,378 @@
+//! Finding ways through the street network, from `PathfindingSystem.ts` and
+//! `MovementAwarePathfindingSystem.ts`.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+use crate::network::{ALL_TRAFFIC, Network};
+use crate::roads::RoadKind;
+
+/// Costs this close are a tie.
+const TOLERANCE: f64 = 1e-9;
+const TICKS_PER_SECOND: f64 = 10.0;
+const METERS_PER_CELL: f64 = 10.0;
+const KPH_PER_METER_PER_SECOND: f64 = 3.6;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Route {
+    /// From the start to the end. Never empty.
+    pub junctions: Vec<usize>,
+    /// The carriageways between them.
+    pub carriageways: Vec<usize>,
+    pub cost: f64,
+}
+
+impl RoadKind {
+    fn cells_per_second(self) -> f64 {
+        match self {
+            Self::Local => 1.5,
+            Self::Collector => 2.5,
+            Self::Arterial => 4.0,
+        }
+    }
+
+    /// Time to cross one cell of empty road.
+    pub fn free_flow_ticks(self) -> f64 {
+        TICKS_PER_SECOND / self.cells_per_second()
+    }
+
+    /// As `free_flow_ticks`, but converted to kilometers per hour and back. The
+    /// game does so where turns count, and the last digits differ.
+    fn traversal_ticks(self) -> f64 {
+        let kph = self.cells_per_second() * METERS_PER_CELL * KPH_PER_METER_PER_SECOND;
+        METERS_PER_CELL / (kph / KPH_PER_METER_PER_SECOND) * TICKS_PER_SECOND
+    }
+}
+
+/// Where a vehicle can be when turns count: at its start, or at the end of a
+/// carriageway.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    Start(usize),
+    After(usize),
+}
+
+impl Network {
+    /// The quickest route on empty roads. Turns are free and never banned.
+    pub fn quickest_route(&self, start: usize, end: usize) -> Option<Route> {
+        let target = self.position(end);
+        let distance = |junction| {
+            let (x, y) = self.position(junction);
+            (x.abs_diff(target.0) + y.abs_diff(target.1)) as f64
+        };
+        let cost = |way| self.road_kind(way).free_flow_ticks();
+        self.route(start, end, cost, distance)
+    }
+
+    /// The cheapest route where each carriageway has its own cost. Those without
+    /// a cost, or with a negative one, are closed.
+    pub fn cheapest_route(
+        &self,
+        start: usize,
+        end: usize,
+        cost: impl Fn(usize) -> f64,
+    ) -> Option<Route> {
+        self.route(start, end, cost, |_| 0.0)
+    }
+
+    fn route(
+        &self,
+        start: usize,
+        end: usize,
+        cost: impl Fn(usize) -> f64,
+        distance: impl Fn(usize) -> f64,
+    ) -> Option<Route> {
+        let steps = |junction: usize, step: &mut dyn FnMut(usize, f64)| {
+            for &way in self.leaving(junction) {
+                step(self.carriageways()[way].to, cost(way));
+            }
+        };
+        let (junctions, cost) = search(
+            self.junctions().len(),
+            start,
+            |junction| junction == end,
+            distance,
+            steps,
+        )?;
+        let carriageways = junctions
+            .windows(2)
+            .map(|pair| self.way_between(pair[0], pair[1]))
+            .collect::<Option<_>>()?;
+        Some(Route {
+            junctions,
+            carriageways,
+            cost,
+        })
+    }
+
+    fn way_between(&self, from: usize, to: usize) -> Option<usize> {
+        self.leaving(from)
+            .iter()
+            .copied()
+            .find(|&way| self.carriageways()[way].to == to)
+    }
+
+    /// The cheapest route for some traffic when turns take time and may be
+    /// banned. `cost` is as in `cheapest_route`.
+    pub fn cheapest_route_with_turns(
+        &self,
+        start: usize,
+        end: usize,
+        traffic: u32,
+        cost: impl Fn(usize) -> f64,
+    ) -> Option<Route> {
+        if start == end {
+            return Some(Route {
+                junctions: vec![start],
+                carriageways: Vec::new(),
+                cost: 0.0,
+            });
+        }
+        // Places in the order of the game's names: at each junction, starting
+        // there comes before arriving there.
+        let mut places = Vec::with_capacity(self.junctions().len() + self.carriageways().len());
+        let mut start_place = 0;
+        let mut place_after = vec![0; self.carriageways().len()];
+        for junction in 0..self.junctions().len() {
+            if junction == start {
+                start_place = places.len();
+                places.push(Place::Start(junction));
+            }
+            for &way in self.arriving(junction) {
+                place_after[way] = places.len();
+                places.push(Place::After(way));
+            }
+        }
+
+        let is_end = |place: usize| match places[place] {
+            Place::Start(_) => false,
+            Place::After(way) => self.carriageways()[way].to == end,
+        };
+        let steps = |place: usize, step: &mut dyn FnMut(usize, f64)| match places[place] {
+            Place::Start(junction) if traffic & ALL_TRAFFIC != 0 => {
+                for &way in self.leaving(junction) {
+                    step(place_after[way], cost(way));
+                }
+            }
+            Place::Start(_) => {}
+            Place::After(way) => {
+                for turn in self.turns_after(way) {
+                    let cost = cost(turn.to);
+                    // The penalty must not reopen a street with a negative cost.
+                    if turn.permissions() & traffic != 0 && is_open(cost) {
+                        step(place_after[turn.to], cost + turn.kind.penalty_ticks());
+                    }
+                }
+            }
+        };
+        let (path, cost) = search(places.len(), start_place, is_end, |_| 0.0, steps)?;
+        let carriageways: Vec<_> = path
+            .into_iter()
+            .filter_map(|place| match places[place] {
+                Place::Start(_) => None,
+                Place::After(way) => Some(way),
+            })
+            .collect();
+        let junctions = std::iter::once(start)
+            .chain(carriageways.iter().map(|&way| self.carriageways()[way].to))
+            .collect();
+        Some(Route {
+            junctions,
+            carriageways,
+            cost,
+        })
+    }
+
+    /// The time a carriageway takes on empty roads, for routes with turns.
+    pub fn traversal_ticks(&self, way: usize) -> f64 {
+        self.road_kind(way).traversal_ticks()
+    }
+}
+
+/// Finds the cheapest path between numbered places. `steps` reports each place
+/// that can come next and its cost. `estimate` must never be more than the cost
+/// still to come.
+///
+/// Among equal paths, a place is reached from the lowest numbered one, because the
+/// game compares the names of the steps, and they begin with where a step starts.
+fn search(
+    places: usize,
+    start: usize,
+    is_end: impl Fn(usize) -> bool,
+    estimate: impl Fn(usize) -> f64,
+    steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
+) -> Option<(Vec<usize>, f64)> {
+    let mut best = vec![None; places];
+    let mut previous: Vec<Option<usize>> = vec![None; places];
+    let mut queue = BinaryHeap::new();
+    best[start] = Some(0.0);
+    queue.push(Candidate {
+        place: start,
+        cost: 0.0,
+        expected: estimate(start),
+    });
+
+    while let Some(Candidate { place, cost, .. }) = queue.pop() {
+        let known: f64 = best[place]?;
+        if cost > known + TOLERANCE {
+            continue;
+        }
+        if is_end(place) {
+            return Some((retrace(start, place, &previous)?, known));
+        }
+        steps(place, &mut |next, step| {
+            if !is_open(step) {
+                return;
+            }
+            let total = cost + step;
+            let is_better = best[next].is_none_or(|known| {
+                total < known - TOLERANCE
+                    || (total - known).abs() <= TOLERANCE
+                        && previous[next].is_none_or(|before| place < before)
+            });
+            if is_better {
+                best[next] = Some(total);
+                previous[next] = Some(place);
+                queue.push(Candidate {
+                    place: next,
+                    cost: total,
+                    expected: total + estimate(next),
+                });
+            }
+        });
+    }
+    None
+}
+
+fn is_open(cost: f64) -> bool {
+    cost.is_finite() && cost >= 0.0
+}
+
+/// `None` if steps that cost nothing led around in a circle.
+fn retrace(start: usize, end: usize, previous: &[Option<usize>]) -> Option<Vec<usize>> {
+    let longest = previous.iter().flatten().count() + 1;
+    let mut path = vec![end];
+    let mut place = end;
+    while place != start {
+        place = previous[place]?;
+        path.push(place);
+        if path.len() > longest {
+            return None;
+        }
+    }
+    path.reverse();
+    Some(path)
+}
+
+/// The greatest candidate is the one to look at first.
+#[derive(Clone, Copy, Debug)]
+struct Candidate {
+    place: usize,
+    cost: f64,
+    expected: f64,
+}
+
+impl Ord for Candidate {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .expected
+            .total_cmp(&self.expected)
+            .then_with(|| other.cost.total_cmp(&self.cost))
+            .then_with(|| other.place.cmp(&self.place))
+    }
+}
+
+impl PartialOrd for Candidate {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Candidate {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Candidate {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::PRIVATE_CAR;
+    use crate::roads::Roads;
+
+    const BUS: u32 = 1 << 4;
+
+    /// A block with a street all around it: cells 0 to 8 without the middle.
+    fn block() -> Network {
+        let cells = (0..9).map(|cell| (cell != 4).then_some(RoadKind::Local));
+        Network::build(&Roads::from_cells(cells.collect()), 3)
+    }
+
+    fn cells(network: &Network, route: Option<Route>) -> Vec<usize> {
+        let junctions = route.map_or(Vec::new(), |route| route.junctions);
+        let cell = |junction: usize| network.junctions()[junction].cell;
+        junctions.into_iter().map(cell).collect()
+    }
+
+    fn at(network: &Network, cell: usize) -> usize {
+        network.junction_at(cell).unwrap()
+    }
+
+    #[test]
+    fn of_two_equal_ways_the_first_by_name_is_taken() {
+        let network = block();
+        let [start, end] = [at(&network, 0), at(&network, 8)];
+        // The last cell before the end is 1,2 or 2,1.
+        let route = network.quickest_route(start, end);
+        assert_eq!(cells(&network, route), [0, 3, 6, 7, 8]);
+    }
+
+    #[test]
+    fn a_banned_left_sends_cars_but_not_buses_around() {
+        let mut network = block();
+        let [start, end] = [at(&network, 0), at(&network, 7)];
+        let direct = [0, 3, 6, 7];
+        let drive = |network: &Network, traffic| {
+            let route = network
+                .cheapest_route_with_turns(start, end, traffic, |way| network.traversal_ticks(way));
+            cells(network, route)
+        };
+        assert_eq!(drive(&network, PRIVATE_CAR), direct);
+
+        let corner = at(&network, 6);
+        let left = network
+            .turns()
+            .iter()
+            .position(|turn| {
+                let [from, to] = [turn.from, turn.to].map(|way| network.carriageways()[way]);
+                from.to == corner && to.to == end
+            })
+            .unwrap();
+        assert!(network.set_ban(left, true));
+        assert_eq!(drive(&network, PRIVATE_CAR), [0, 1, 2, 5, 8, 7]);
+        assert_eq!(drive(&network, BUS), direct);
+        assert!(drive(&network, 0).is_empty());
+    }
+
+    #[test]
+    fn closed_streets_are_not_used() {
+        let network = block();
+        let [start, end] = [at(&network, 0), at(&network, 2)];
+        let closed = |way: usize| {
+            if network.carriageways()[way].to == at(&network, 1) {
+                f64::NAN
+            } else {
+                1.0
+            }
+        };
+        let route = network.cheapest_route(start, end, closed);
+        assert_eq!(cells(&network, route), [0, 3, 6, 7, 8, 5, 2]);
+        assert_eq!(network.cheapest_route(start, end, |_| -1.0), None);
+        assert_eq!(
+            network.cheapest_route(start, start, |_| 1.0).unwrap().cost,
+            0.0
+        );
+    }
+}

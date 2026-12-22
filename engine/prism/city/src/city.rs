@@ -15,6 +15,7 @@ use prism_world::terrain::{SurfaceWater, Terrain};
 use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 
+use crate::network::{InvalidTurnBan, Network};
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::treasury::Treasury;
 
@@ -28,6 +29,8 @@ pub enum CityError {
     Drainage = 3,
     /// A saved road is off the map or on ground where nothing can be built.
     Roads = 4,
+    /// A turn that is saved as banned is not a left turn, or is there twice.
+    TurnBans = 5,
 }
 
 impl From<WorldError> for CityError {
@@ -45,13 +48,21 @@ impl From<MisplacedRoad> for CityError {
     }
 }
 
+impl From<InvalidTurnBan> for CityError {
+    fn from(_: InvalidTurnBan) -> Self {
+        Self::TurnBans
+    }
+}
+
 #[derive(Debug)]
 pub struct City {
     pub tick: u64,
     pub world: World,
     pub parcels: CadastralGraph,
     pub treasury: Treasury,
-    pub roads: Roads,
+    roads: Roads,
+    /// Always built from `roads`.
+    network: Network,
 }
 
 impl City {
@@ -60,9 +71,13 @@ impl City {
     pub fn load(save: &[u8]) -> Result<Self, CityError> {
         let saved = import_city_save_json(save).map_err(|_| CityError::Save)?;
         let world = load_world(saved.land.mirror.world.snapshot(), saved.land.earthworks)?;
+        let roads = Roads::load(&saved.roads, &world)?;
+        let mut network = Network::build(&roads, world.terrain().grid.width);
+        network.restore_bans(&saved.private_car_left_turn_bans)?;
         Ok(Self {
             tick: saved.land.tick,
-            roads: Roads::load(&saved.roads, &world)?,
+            roads,
+            network,
             world,
             parcels: saved.land.mirror.cadastre,
             treasury: saved.treasury.into(),
@@ -71,8 +86,31 @@ impl City {
 
     /// See `Roads::place`.
     pub fn build_road(&mut self, path: &[(f64, f64)], kind: RoadKind) -> Result<f64, RoadRefusal> {
-        self.roads
-            .place(path, kind, &self.world, &mut self.treasury)
+        let cost = self
+            .roads
+            .place(path, kind, &self.world, &mut self.treasury)?;
+        self.network.rebuild(&self.roads);
+        Ok(cost)
+    }
+
+    /// See `Roads::remove`.
+    pub fn remove_road(&mut self, cell: usize) -> Option<RoadKind> {
+        let removed = self.roads.remove(cell)?;
+        self.network.rebuild(&self.roads);
+        Some(removed)
+    }
+
+    /// See `Network::set_ban`.
+    pub fn set_turn_ban(&mut self, turn: usize, banned: bool) -> bool {
+        self.network.set_ban(turn, banned)
+    }
+
+    pub fn roads(&self) -> &Roads {
+        &self.roads
+    }
+
+    pub fn network(&self) -> &Network {
+        &self.network
     }
 }
 

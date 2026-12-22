@@ -90,6 +90,11 @@ impl Roads {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn from_cells(cells: Vec<Option<RoadKind>>) -> Self {
+        Self { cells, revision: 0 }
+    }
+
     /// Pays for and builds the cells of a path that have no road yet. Roads
     /// already on it keep their kind. Returns the cost.
     pub fn place(

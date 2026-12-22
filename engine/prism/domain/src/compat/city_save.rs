@@ -44,6 +44,8 @@ const OLDEST_NUMBERED_VERSION: usize = 9;
 const SAVE_FORMAT: u32 = 1;
 /// First numbered version that saves `terrainSculpting`.
 const FIRST_WITH_EARTHWORKS: u32 = 31;
+/// First numbered version that saves `privateCarLeftTurnBans`.
+const FIRST_WITH_TURN_BANS: u32 = 32;
 
 /// How a save says which format it uses. Cities saved before format 1 carry a
 /// V number instead.
@@ -52,6 +54,13 @@ const FIRST_WITH_EARTHWORKS: u32 = 31;
 pub enum SaveMarker {
     SaveVersion(u32),
     SaveFormat(u32),
+}
+
+impl SaveMarker {
+    /// Whether this is a numbered save older than a version.
+    fn is_before(self, version: u32) -> bool {
+        matches!(self, Self::SaveVersion(own) if own < version)
+    }
 }
 
 /// Keeps "absent" apart from `null`, which is an invalid marker.
@@ -80,6 +89,8 @@ struct CitySaveProjection {
     terrain_sculpting: Option<SavedEarthworks>,
     treasury: SavedTreasury,
     roads: SavedRoads,
+    #[serde(default)]
+    private_car_left_turn_bans: Option<Vec<String>>,
 }
 
 /// Loading checks that the balance is not negative.
@@ -151,6 +162,8 @@ pub struct ImportedCity {
     pub land: ImportedLand,
     pub treasury: SavedTreasury,
     pub roads: SavedRoads,
+    /// Names of turns, not checked against the roads here.
+    pub private_car_left_turn_bans: Vec<String>,
 }
 
 /// The ground and who owns it.
@@ -186,6 +199,15 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     }
     .try_into()?;
     let earthworks = read_earthworks(marker, save.terrain_sculpting, &mirror)?;
+    let private_car_left_turn_bans = match save.private_car_left_turn_bans {
+        _ if marker.is_before(FIRST_WITH_TURN_BANS) => Vec::new(),
+        Some(bans) => bans,
+        None => {
+            return Err(P2AError::Decode {
+                message: "missing privateCarLeftTurnBans".into(),
+            });
+        }
+    };
     Ok(ImportedCity {
         land: ImportedLand {
             marker,
@@ -195,6 +217,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         },
         treasury: save.treasury,
         roads: save.roads,
+        private_car_left_turn_bans,
     })
 }
 
@@ -204,7 +227,7 @@ fn read_earthworks(
     saved: Option<SavedEarthworks>,
     mirror: &P2AMirror,
 ) -> Result<Option<SavedEarthworks>, P2AError> {
-    if matches!(marker, SaveMarker::SaveVersion(version) if version < FIRST_WITH_EARTHWORKS) {
+    if marker.is_before(FIRST_WITH_EARTHWORKS) {
         return Ok(None);
     }
     let samples = &mirror.world.snapshot().terrain.samples;
