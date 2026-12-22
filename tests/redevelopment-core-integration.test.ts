@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { SimulationCore } from '../src/simulation/core/SimulationCore.ts';
 import { TerrainGrid, type TerrainCell } from '../src/world/terrain/TerrainGrid.ts';
 import { BUILDING_DEFINITION_BY_ID } from '../src/data/buildings.ts';
+import { hydrateCore, serializeCore } from '../src/save/save.ts';
 
 function flatTerrain(width = 20, height = 12): TerrainGrid {
   const cells: TerrainCell[] = Array.from({ length: width * height }, () => ({
@@ -118,4 +119,47 @@ test('SimulationCore redevelopment diagnostics block a building while its prior 
   assert.ok(decision, 'expected redevelopment diagnostics for committed occupied building');
   assert.equal(decision.reason, 'active-commitment');
   assert.equal(core.developerMarket.listCommitments().filter((item) => item.buildingId === target.id).length, 1);
+});
+
+test('a home built on a vacant parcel is not replaced while its developer has money in it, before and after a reload', () => {
+  const core = redevelopmentCore(3, 6);
+  core.step(10);
+  const home = core.buildings.list().sort((a, b) => a.id.localeCompare(b.id))[0]!;
+  // Awards for vacant parcels name the parcel and the building that stands on it, not the lot.
+  const standing = core.buildings.getV2At(home.x, home.y);
+  const parcelId = standing?.parcelIds[0];
+  assert.ok(standing && parcelId);
+  assert.notEqual(standing.id, home.id);
+  const { developers } = core.developerMarket.snapshotState();
+  const developer = developers[0]!;
+  const equity = 1_000;
+  core.buildings.restore(core.buildings.list().map((item) => item.id === home.id
+    ? { ...item, developerId: developer.id, projectCost: 5_000, requiredEquity: equity, awardScore: 0.1 }
+    : item));
+  core.developerMarket.restoreState({
+    developers: developers.map((item) => item.id === developer.id
+      ? { ...item, availableCapital: item.availableCapital - equity, committedCapital: equity }
+      : item),
+    commitments: [{
+      awardId: `development:0:${parcelId}:residential_cottage:${developer.id}`,
+      buildingId: standing.id,
+      lotId: parcelId,
+      definitionId: 'residential_cottage',
+      developerId: developer.id,
+      equity,
+      awardTick: 0,
+      completionTick: 0,
+      releaseTick: 100,
+      expectedReturn: 0.10,
+    }],
+  });
+  const loaded = hydrateCore(JSON.parse(JSON.stringify(serializeCore(core))));
+
+  for (const city of [core, loaded]) {
+    city.step(10);
+    const decision = city.redevelopmentExecutionSnapshot.decisions.find((item) => item.buildingId === home.id);
+    assert.equal(decision?.reason, 'active-commitment');
+    assert.equal(city.buildings.getById(home.id)?.definitionId, 'residential_cottage');
+    serializeCore(city);
+  }
 });
