@@ -30,8 +30,10 @@ use crate::occupancy::{InvalidOccupancy, Occupancy};
 use crate::power::{Rating, rate};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
+use crate::services::{InvalidServices, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::treasury::Treasury;
+use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
 use crate::water::{self, Sources, WaterPass};
 use crate::weather::wetness;
@@ -58,6 +60,9 @@ pub enum CityError {
     Buildings = 8,
     /// Utilities off the map, or with names or levels that do not fit together.
     Utilities = 9,
+    /// Service facilities off the map, or whose names, staff, patients or waste do
+    /// not fit together.
+    Services = 10,
 }
 
 impl From<WorldError> for CityError {
@@ -96,6 +101,12 @@ impl From<InvalidBuilding> for CityError {
 impl From<InvalidUtilities> for CityError {
     fn from(_: InvalidUtilities) -> Self {
         Self::Utilities
+    }
+}
+
+impl From<InvalidServices> for CityError {
+    fn from(_: InvalidServices) -> Self {
+        Self::Services
     }
 }
 
@@ -140,6 +151,27 @@ pub enum IsolationRefusal {
     NothingToIsolate,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceServiceRefusal {
+    NoNamesLeft,
+    Unbuildable,
+    OnRoad,
+    /// By anything else, also a zone.
+    Occupied,
+    NoRoadBeside,
+    InsufficientFunds,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenewalRefusal {
+    /// No such facility, or it has no vehicles.
+    Unavailable,
+    NotNeeded,
+    /// The facility has changed since the quote.
+    QuoteChanged,
+    InsufficientFunds,
+}
+
 /// What utilities did in one pass.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct UtilityPass {
@@ -180,6 +212,7 @@ pub struct City {
     zones: Zones,
     buildings: Buildings,
     utilities: Utilities,
+    services: Services,
     occupancy: Occupancy,
     /// Always built from `roads`, as are the groups.
     network: Network,
@@ -200,6 +233,7 @@ impl City {
         let grid = &world.terrain().grid;
         let buildings = Buildings::load(saved.lot_buildings, saved.buildings, grid, &parcels)?;
         let utilities = Utilities::load(saved.utilities, grid)?;
+        let services = Services::load(saved.services, grid)?;
         let occupancy = Occupancy::load(saved.occupancy, grid, &parcels)?;
         Ok(Self {
             tick: saved.land.tick,
@@ -208,6 +242,7 @@ impl City {
             zones,
             buildings,
             utilities,
+            services,
             occupancy,
             network,
             world,
@@ -311,7 +346,9 @@ impl City {
             return Err(PlaceUtilityRefusal::Zoned);
         }
         if cell.is_some_and(|cell| {
-            self.occupancy.facilities()[cell] || self.buildings.on_lots().contains_key(&cell)
+            self.occupancy.transit()[cell]
+                || self.services.at(cell).is_some()
+                || self.buildings.on_lots().contains_key(&cell)
         }) {
             return Err(PlaceUtilityRefusal::Occupied);
         }
@@ -384,6 +421,78 @@ impl City {
         }
     }
 
+    /// Opens a service facility at these coordinates and pays for it.
+    pub fn place_service(
+        &mut self,
+        kind: ServiceKind,
+        x: f64,
+        y: f64,
+    ) -> Result<(), PlaceServiceRefusal> {
+        if !self.services.has_names_left() {
+            return Err(PlaceServiceRefusal::NoNamesLeft);
+        }
+        let cell = self
+            .world
+            .buildable_cell(x, y)
+            .ok_or(PlaceServiceRefusal::Unbuildable)?;
+        if self.roads.cells()[cell].is_some() {
+            return Err(PlaceServiceRefusal::OnRoad);
+        }
+        if self.zones.cells()[cell].is_some() || self.is_occupied(cell) {
+            return Err(PlaceServiceRefusal::Occupied);
+        }
+        if self.road_groups.beside(cell).is_empty() {
+            return Err(PlaceServiceRefusal::NoRoadBeside);
+        }
+        let definition = kind.definition();
+        self.treasury
+            .try_debit(
+                definition.construction_cost,
+                format!("Build {}", definition.label),
+            )
+            .map_err(|_| PlaceServiceRefusal::InsufficientFunds)?;
+        self.services.add(definition, cell);
+        Ok(())
+    }
+
+    /// Pays for a renewal as quoted, if nothing about it has changed. Returns the
+    /// cost. Vehicles themselves are not held here yet.
+    pub fn renew_service(&mut self, expected: &RenewalQuote) -> Result<f64, RenewalRefusal> {
+        let at = self
+            .services
+            .find(&expected.facility_id)
+            .ok_or(RenewalRefusal::Unavailable)?;
+        let service = &self.services.list()[at];
+        let quote = service
+            .renewal(expected.asset)
+            .ok_or(RenewalRefusal::Unavailable)?;
+        if !quote.eligible {
+            return Err(RenewalRefusal::NotNeeded);
+        }
+        if quote != *expected {
+            return Err(RenewalRefusal::QuoteChanged);
+        }
+        let label = service.definition.label;
+        let reason = match quote.asset {
+            Asset::Building => format!("Overhaul {label} building"),
+            Asset::Fleet => format!("Replace {label} fleet"),
+        };
+        self.treasury
+            .try_debit(quote.cost, reason)
+            .map_err(|_| RenewalRefusal::InsufficientFunds)?;
+        self.services.renew(at, quote.asset);
+        Ok(quote.cost)
+    }
+
+    /// Moves the clock to a tick, then runs a shift at all services if one is due,
+    /// and moves patients on. Returns whether there was a shift.
+    pub fn run_services(&mut self, tick: u64, unemployed: u64, residents: u64) -> bool {
+        self.tick = tick;
+        let is_shift = self.services.advance_shift(tick, unemployed, residents);
+        self.services.advance_patients(tick);
+        is_shift
+    }
+
     /// The buildings in use, row by row. Hot weather adds to the power they need.
     fn consumers(&self) -> Vec<Consumer> {
         let on_lots = self.buildings.on_lots();
@@ -417,7 +526,8 @@ impl City {
     }
 
     fn is_occupied(&self, cell: usize) -> bool {
-        self.occupancy.facilities()[cell]
+        self.occupancy.transit()[cell]
+            || self.services.at(cell).is_some()
             || self.buildings.on_lots().contains_key(&cell)
             || self.utilities.is_at(cell)
     }
@@ -506,6 +616,15 @@ impl City {
 
     pub fn utilities(&self) -> &Utilities {
         &self.utilities
+    }
+
+    pub fn services(&self) -> &Services {
+        &self.services
+    }
+
+    /// Budgets, and what arrives at facilities, come from outside for now.
+    pub fn services_mut(&mut self) -> &mut Services {
+        &mut self.services
     }
 
     pub fn parcels(&self) -> &CadastralGraph {

@@ -11,15 +11,18 @@ use serde::Serialize;
 
 use crate::building_types::{DEFINITIONS, TYPOLOGIES};
 use crate::city::{
-    BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceUtilityRefusal,
+    BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceServiceRefusal,
+    PlaceUtilityRefusal, RenewalRefusal,
 };
 use crate::network::Network;
 use crate::roads::{RoadKind, RoadRefusal};
+use crate::services::{DEPARTMENTS, Department, ServiceKind};
+use crate::upkeep::{Asset, Operation, RenewalQuote};
 use crate::utilities::UtilityKind;
 use crate::zones::ZoneKind;
 use crate::zoning_rules::DISTRICTS;
 
-/// Not a kind of road, zone or utility.
+/// Not a kind of road, zone, utility or service.
 const UNKNOWN_KIND: i32 = -1;
 const PROTECTED_PARCEL: i32 = 7;
 const SURVEY_FAILED: i32 = 8;
@@ -410,6 +413,248 @@ pub unsafe extern "C" fn prism_city_utilities(
     let saved = city.utilities().saved(&city.world.terrain().grid);
     // SAFETY: the caller guarantees the output.
     unsafe { write_text(&saved, length_out) }
+}
+
+/// Opens a service facility, as a `ServiceKind` code. Returns 0, -1 for an
+/// unknown kind, or why not, from 1 in the order of `PlaceServiceRefusal`.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_place_service(
+    city: *mut City,
+    kind: u32,
+    x: f64,
+    y: f64,
+) -> i32 {
+    let Some(kind) = ServiceKind::from_code(kind) else {
+        return UNKNOWN_KIND;
+    };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    match unsafe { &mut *city }.place_service(kind, x, y) {
+        Ok(()) => 0,
+        Err(PlaceServiceRefusal::NoNamesLeft) => 1,
+        Err(PlaceServiceRefusal::Unbuildable) => 2,
+        Err(PlaceServiceRefusal::OnRoad) => 3,
+        Err(PlaceServiceRefusal::Occupied) => 4,
+        Err(PlaceServiceRefusal::NoRoadBeside) => 5,
+        Err(PlaceServiceRefusal::InsufficientFunds) => 6,
+    }
+}
+
+/// Sets the budget of a department, as a `Department` code, in percent. Returns
+/// it within the limits, or NaN for an unknown department.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_funding(
+    city: *mut City,
+    department: u32,
+    percent: f64,
+) -> f64 {
+    let Some(department) = Department::from_code(department) else {
+        return f64::NAN;
+    };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    city.services_mut().set_funding(department, percent)
+}
+
+/// Sets the share of the services' running costs that the city could pay.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_payment_ratio(city: *mut City, ratio: f64) {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    city.services_mut().set_payment_ratio(ratio);
+}
+
+/// Runs the services at a tick. Returns 1 if there was a shift, 0 if not, or -1
+/// unless all numbers are whole and not negative.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_run_services(
+    city: *mut City,
+    tick: f64,
+    unemployed: f64,
+    residents: f64,
+) -> i32 {
+    let numbers = [tick, unemployed, residents];
+    if !numbers.iter().all(|&n| is_safe_integer(n) && n >= 0.0) {
+        return -1;
+    }
+    let [tick, unemployed, residents] = numbers.map(|number| number as u64);
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    i32::from(city.run_services(tick, unemployed, residents))
+}
+
+/// Brings waste to the facility at these coordinates. Returns whether it took it.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_deliver_waste(
+    city: *mut City,
+    x: f64,
+    y: f64,
+    amount: f64,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    service_at(city, x, y).is_some_and(|at| city.services_mut().deliver_waste(at, amount))
+}
+
+/// Works through waste for one tick, and returns how much is gone for good.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_process_waste(city: *mut City) -> f64 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.services_mut().process_waste()
+}
+
+/// Brings a patient to the facility at these coordinates, at the city's tick.
+/// Returns whether it took them.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_admit_patient(
+    city: *mut City,
+    x: f64,
+    y: f64,
+    severity: f64,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    let tick = city.tick;
+    !severity.is_nan()
+        && service_at(city, x, y).is_some_and(|at| {
+            let services = city.services_mut();
+            services.admit_from_ambulance(at, tick, severity)
+        })
+}
+
+/// Renews a building or fleet for the quote that is given as JSON text. Returns
+/// the cost, or below 0 why not, from -1 in the order of `RenewalRefusal`, and -5
+/// if the text is not a quote.
+///
+/// # Safety
+/// `city` must be live and unshared, and `quote` point to `length` readable
+/// bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_renew_service(
+    city: *mut City,
+    quote: *const u8,
+    length: usize,
+) -> f64 {
+    // SAFETY: the caller guarantees the bytes.
+    let quote = unsafe { slice::from_raw_parts(quote, length) };
+    let Ok(quote) = serde_json::from_slice(quote) else {
+        return -5.0;
+    };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    match unsafe { &mut *city }.renew_service(&quote) {
+        Ok(cost) => cost,
+        Err(RenewalRefusal::Unavailable) => -1.0,
+        Err(RenewalRefusal::NotNeeded) => -2.0,
+        Err(RenewalRefusal::QuoteChanged) => -3.0,
+        Err(RenewalRefusal::InsufficientFunds) => -4.0,
+    }
+}
+
+/// The services as saved, a `SavedServices`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_services(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let saved = city.services().saved(&city.world.terrain().grid);
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&saved, length_out) }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceReport<'a> {
+    facilities: Vec<FacilityReport<'a>>,
+    /// In the order of `DEPARTMENTS`.
+    departments: Vec<DepartmentReport>,
+    queued_waste: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FacilityReport<'a> {
+    id: &'a str,
+    #[serde(flatten)]
+    operation: Operation,
+    beds: u64,
+    occupied_beds: u64,
+    waiting_patients: u64,
+    building_renewal: Option<RenewalQuote>,
+    fleet_renewal: Option<RenewalQuote>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DepartmentReport {
+    effectiveness: f64,
+    operating_cost: f64,
+}
+
+/// How well the services work, as text like `prism_city_parcels`. Facilities are
+/// in the order they were built.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_service_report(
+    city: *const City,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let services = unsafe { &*city }.services();
+    let facility = |at: usize| {
+        let service = &services.list()[at];
+        let (occupied_beds, waiting_patients) = services.patients().at(at);
+        FacilityReport {
+            id: &service.id,
+            operation: service.operation(),
+            beds: services.beds(at),
+            occupied_beds,
+            waiting_patients,
+            building_renewal: service.renewal(Asset::Building),
+            fleet_renewal: service.renewal(Asset::Fleet),
+        }
+    };
+    let report = ServiceReport {
+        facilities: (0..services.list().len()).map(facility).collect(),
+        departments: DEPARTMENTS
+            .iter()
+            .map(|&department| DepartmentReport {
+                effectiveness: services.effectiveness(department),
+                operating_cost: services.operating_cost(department),
+            })
+            .collect(),
+        queued_waste: services.waste().queued(),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&report, length_out) }
+}
+
+fn service_at(city: &City, x: f64, y: f64) -> Option<usize> {
+    let cell = city.world.terrain().grid.cell_at(x, y)?;
+    city.services().at(cell)
 }
 
 /// Takes in money. Returns 0, or -1 if the amount is not a number that is zero

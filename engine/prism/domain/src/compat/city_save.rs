@@ -45,12 +45,16 @@ const NUMBERED_GAME_VERSIONS: [&str; 26] = [
 const OLDEST_NUMBERED_VERSION: usize = 9;
 /// Matches `SAVE_FORMAT` in `src/save/save.ts`.
 const SAVE_FORMAT: u32 = 1;
+/// First numbered version that saves `civicInstitutions`.
+const FIRST_WITH_UPKEEP: u32 = 11;
 /// First numbered version that saves `transitFleet`.
 const FIRST_WITH_FLEET: u32 = 12;
 /// First numbered version that saves `waterSupply`.
 const FIRST_WITH_STORED_WATER: u32 = 26;
 /// First numbered version that saves `wastewater`.
 const FIRST_WITH_SEWAGE: u32 = 27;
+/// First numbered version that saves `civicResidentStaff`.
+const FIRST_WITH_RESIDENT_STAFF: u32 = 29;
 /// First numbered version that saves `terrainSculpting`.
 const FIRST_WITH_EARTHWORKS: u32 = 31;
 /// First numbered version that saves `privateCarLeftTurnBans`.
@@ -111,7 +115,11 @@ struct CitySaveProjection {
     wastewater: Option<Levels<QueuedSewage>>,
     #[serde(default)]
     isolated_alternate_power_plant_ids: Option<Vec<String>>,
-    services: Facilities,
+    services: ServicesProjection,
+    #[serde(default)]
+    civic_institutions: Option<SavedUpkeep>,
+    #[serde(default)]
+    civic_resident_staff: Option<Vec<SavedResidentStaff>>,
     transit: SavedTransit,
     #[serde(default)]
     transit_fleet: Option<SavedFleet>,
@@ -133,8 +141,13 @@ struct Items<T> {
 }
 
 #[derive(Debug, Deserialize)]
-struct Facilities {
-    facilities: Vec<Place>,
+#[serde(rename_all = "camelCase")]
+struct ServicesProjection {
+    facilities: Vec<SavedService>,
+    funding: ByDepartment,
+    #[serde(default)]
+    fiscal_payment_ratio: Option<f64>,
+    next_facility_id: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -273,12 +286,146 @@ pub struct SavedUtilities {
     pub queued_sewage: Option<Vec<SavedLevel>>,
 }
 
-/// What must not be built over or change its parcel, besides buildings and
-/// utilities.
+/// Coordinates are not checked against the map here.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedService {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: SavedServiceKind,
+    pub department: SavedDepartment,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SavedServiceKind {
+    FireStation,
+    PoliceStation,
+    Clinic,
+    Hospital,
+    ElementarySchool,
+    Landfill,
+    RecyclingCenter,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedDepartment {
+    Fire,
+    Police,
+    Healthcare,
+    Education,
+    Garbage,
+}
+
+/// A number for each department. The game has a default for missing ones.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct ByDepartment {
+    pub fire: Option<f64>,
+    pub police: Option<f64>,
+    pub healthcare: Option<f64>,
+    pub education: Option<f64>,
+    pub garbage: Option<f64>,
+}
+
+/// The names, and what refers to them, are not checked here.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedServices {
+    pub facilities: Vec<SavedService>,
+    /// In percent of the normal budget.
+    pub funding: ByDepartment,
+    pub fiscal_payment_ratio: Option<f64>,
+    pub next_id: u64,
+    /// Absent from saves older than V11, where everything is new and fully
+    /// staffed.
+    pub upkeep: Option<SavedUpkeep>,
+    /// Absent from saves older than V29, where all staff commutes.
+    pub resident_staff: Option<Vec<SavedResidentStaff>>,
+}
+
+/// A save's `civicInstitutions`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedUpkeep {
+    /// -1 before the first shift.
+    pub last_shift_tick: i64,
+    /// A facility without an entry has just opened.
+    pub facilities: Vec<SavedStaffing>,
+    /// Absent from the first V11 saves, as is `waste`.
+    #[serde(default)]
+    pub healthcare: Option<SavedPatients>,
+    #[serde(default)]
+    pub waste: Option<SavedWaste>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedStaffing {
+    pub facility_id: String,
+    pub staff: u64,
+    pub condition: f64,
+    pub fleet_condition: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedResidentStaff {
+    pub facility_id: String,
+    pub residents: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPatients {
+    pub stays: Vec<SavedStay>,
+    pub waiting: Vec<SavedWaiting>,
+    pub admitted: u64,
+    pub turned_away: u64,
+    pub recent_wait_ticks: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedStay {
+    pub facility_id: String,
+    pub patients: u64,
+    pub release_tick: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedWaiting {
+    pub facility_id: String,
+    pub patients: u64,
+    pub arrived_tick: u64,
+    pub stay_ticks: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedWaste {
+    pub facilities: Vec<SavedWasteSite>,
+    pub recycled: f64,
+    pub landfilled: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedWasteSite {
+    pub facility_id: String,
+    pub intake: f64,
+    pub residue: f64,
+    pub landfill_used: f64,
+}
+
+/// What must not be built over or change its parcel, besides buildings,
+/// utilities and services.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedOccupancy {
-    /// For services, and transit stops and depots.
-    pub facilities: Vec<Place>,
+    /// Transit stops and depots.
+    pub transit: Vec<Place>,
     /// Parcels with zoning rules of their own.
     pub ruled_parcels: BTreeSet<String>,
     pub holdings: Vec<SavedHolding>,
@@ -361,6 +508,7 @@ pub struct ImportedCity {
     pub lot_buildings: Vec<SavedLotBuilding>,
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
+    pub services: SavedServices,
     pub occupancy: SavedOccupancy,
 }
 
@@ -444,10 +592,28 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             levels.facilities.into_iter().map(level).collect()
         }),
     };
+    let services = SavedServices {
+        facilities: save.services.facilities,
+        funding: save.services.funding,
+        fiscal_payment_ratio: save.services.fiscal_payment_ratio,
+        next_id: save.services.next_facility_id,
+        upkeep: since(
+            marker,
+            FIRST_WITH_UPKEEP,
+            "civicInstitutions",
+            save.civic_institutions,
+        )?,
+        resident_staff: since(
+            marker,
+            FIRST_WITH_RESIDENT_STAFF,
+            "civicResidentStaff",
+            save.civic_resident_staff,
+        )?,
+    };
     let ruled = save.zoning_v2.parcel_assignments.into_iter();
     let deals = save.property_market.transactions.into_iter();
     let occupancy = SavedOccupancy {
-        facilities: [save.services.facilities, save.transit.network.stops, depots].concat(),
+        transit: [save.transit.network.stops, depots].concat(),
         ruled_parcels: ruled.map(|assignment| assignment.parcel_id).collect(),
         holdings: save.property_market.holdings,
         traded_parcels: deals.flat_map(|deal| deal.parcel_ids).collect(),
@@ -466,6 +632,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         lot_buildings: save.buildings.items,
         buildings: save.buildings_v2,
         utilities,
+        services,
         occupancy,
     })
 }

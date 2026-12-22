@@ -6,6 +6,11 @@ import {
   serializeCore,
   serializeLegacyCore,
 } from "../../src/save/save.ts";
+import {
+  serializeCoreV10,
+  serializeCoreV11,
+  serializeCoreV28,
+} from "../../src/save/saveV9.ts";
 import { SeededRandom } from "../../src/simulation/core/SeededRandom.ts";
 import { RandomStreamRegistry } from "../../src/simulation/kernel/RandomStreamRegistry.ts";
 import {
@@ -17,6 +22,7 @@ import {
   normalizePoint,
   polygonArea,
 } from "../../src/world/cadastre/Geometry.ts";
+import { SERVICE_DEFINITIONS } from "../../src/data/services.ts";
 import { BUILDING_TYPOLOGIES } from "../../src/data/buildingTypologies.ts";
 import { ZONING_DISTRICTS } from "../../src/simulation/zoning/ZoningDistrictCatalog.ts";
 import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
@@ -42,7 +48,13 @@ import {
   SOILS,
   WORLD_FORM_PRESETS,
 } from "./cases.mjs";
-import { ROAD_REFUSALS, UTILITY_REFUSALS } from "./city.mjs";
+import {
+  DEPARTMENTS,
+  RENEWAL_REFUSALS,
+  ROAD_REFUSALS,
+  SERVICE_REFUSALS,
+  UTILITY_REFUSALS,
+} from "./city.mjs";
 import { floodCells, loadPrismEngine, RASTER_ERRORS } from "./engine.mjs";
 import { ANSWERS } from "./surveys.mjs";
 
@@ -377,6 +389,49 @@ function addPlant(city, type) {
   return levels;
 }
 
+/**
+ * Adds a hospital, a school and a landfill to a save, and returns what it holds
+ * about them.
+ */
+function addServices(city) {
+  const kinds = {
+    hospital: "healthcare",
+    elementary_school: "education",
+    landfill: "garbage",
+  };
+  const { facilities } = city.services;
+  const { civicInstitutions, civicResidentStaff } = city;
+  for (const [type, department] of Object.entries(kinds)) {
+    const id = `service:${facilities.length + 1}`;
+    facilities.push({ id, type, department, x: facilities.length, y: 1 });
+    civicInstitutions.facilities.push({
+      facilityId: id,
+      staff: 5,
+      condition: 100,
+      fleetCondition: 0,
+    });
+    civicResidentStaff.push({ facilityId: id, residents: 5 });
+  }
+  city.services.nextFacilityId = 4;
+  civicInstitutions.waste.facilities.push({
+    facilityId: "service:3",
+    intake: 1,
+    residue: 1,
+    landfillUsed: 150_000,
+  });
+  const patients = { facilityId: "service:1", patients: 1 };
+  const { stays, waiting } = civicInstitutions.healthcare;
+  stays.push({ ...patients, releaseTick: 9 });
+  waiting.push({ ...patients, arrivedTick: 0, stayTicks: 9 });
+  return {
+    services: city.services,
+    residents: civicResidentStaff,
+    staff: civicInstitutions.facilities,
+    ...civicInstitutions.healthcare,
+    ...civicInstitutions,
+  };
+}
+
 function compareBrokenSaves() {
   const save = serializeCore(new SimulationCore({ width: 12, height: 9 }));
   const breaks = {
@@ -436,7 +491,43 @@ function compareBrokenSaves() {
       city.wastewater.facilities.push({ facilityId: "a", pendingUnits: 0 }),
     "level twice": (city) =>
       city.wastewater.facilities.push(addPlant(city, "water")[1]),
+    institutions: (city) => delete city.civicInstitutions,
+    "resident staff": (city) => delete city.civicResidentStaff,
   };
+  const serviceBreaks = {
+    "no service number left": ({ services }) => (services.nextFacilityId = 0),
+    "service number in use": ({ services }) => (services.nextFacilityId = 3),
+    "same service name": ({ services }) =>
+      (services.facilities[1].id = "service:1"),
+    "more residents than staff": ({ residents }) =>
+      (residents[0].residents = 6),
+    "residents left out": ({ residents }) => residents.pop(),
+    "residents twice": ({ residents }) => residents.push(residents[0]),
+    "residents of nothing": ({ residents }) =>
+      (residents[0].facilityId = "service:9"),
+    "staff of nothing": ({ staff }) => (staff[0].facilityId = "service:9"),
+    "staff twice": ({ staff }) => staff.push(staff[0]),
+    "part of a person": ({ staff }) => (staff[0].staff = 5.5),
+    "better than new": ({ staff }) => (staff[0].condition = 100.1),
+    "worse than ruined": ({ staff }) => (staff[0].fleetCondition = -0.1),
+    "shift before time": (held, city) =>
+      (city.civicInstitutions.lastShiftTick = -2),
+    "patients at school": ({ stays }) => (stays[0].facilityId = "service:2"),
+    "nobody in bed": ({ stays }) => (stays[0].patients = 0),
+    "nobody waiting": ({ waiting }) => (waiting[0].patients = 0),
+    "waiting at the landfill": ({ waiting }) =>
+      (waiting[0].facilityId = "service:3"),
+    "waited too long": ({ healthcare }) => (healthcare.recentWaitTicks = 240.1),
+    "waste at school": ({ waste }) =>
+      (waste.facilities[0].facilityId = "service:2"),
+    "waste twice": ({ waste }) => waste.facilities.push(waste.facilities[0]),
+    "overfull landfill": ({ waste }) =>
+      (waste.facilities[0].landfillUsed = 150_000.1),
+    "negative waste": ({ waste }) => (waste.facilities[0].residue = -1),
+    "negative recycling": ({ waste }) => (waste.recycled = -1),
+  };
+  for (const [name, damage] of Object.entries(serviceBreaks))
+    breaks[name] = (city) => damage(addServices(city), city);
   for (const [name, damage] of Object.entries(breaks)) {
     const city = structuredClone(save);
     damage(city);
@@ -445,9 +536,13 @@ function compareBrokenSaves() {
     assert.throws(() => engine.loadCity(text), /^Error: Prism city: /u, name);
   }
   // They are only broken where intended.
-  for (const type of ["power", "water"]) {
+  for (const add of [
+    (city) => addPlant(city, "power"),
+    (city) => addPlant(city, "water"),
+    addServices,
+  ]) {
     const city = structuredClone(save);
-    addPlant(city, type);
+    add(city);
     const text = JSON.stringify(city);
     hydrateCore(JSON.parse(text));
     engine.freeCity(engine.loadCity(text));
@@ -1225,6 +1320,289 @@ function compareUtilities() {
   return `${UTILITY_TOWNS * UTILITY_STEPS} passes of the utilities`;
 }
 
+const SERVICE_TOWNS = 60;
+const SERVICE_STEPS = 80;
+
+/** Without what the vehicles, jobs and incidents of a save hold. */
+function savedServices(core) {
+  const { services, civicInstitutions } = core;
+  return {
+    residentStaff: civicInstitutions.residentStaffSnapshot(),
+    upkeep: civicInstitutions.snapshot(),
+    facilities: services.listFacilities(),
+    funding: services.fundingSnapshot(),
+    fiscalPaymentRatio: services.getFiscalPaymentRatio(),
+    nextId: services.getNextId(),
+  };
+}
+
+/** What `serviceReport` should say, with facilities by name. */
+function serviceReport(core) {
+  const { services, civicInstitutions } = core;
+  const costs = services.operatingCostByDepartment();
+  return {
+    queuedWaste: civicInstitutions.queuedWaste(),
+    departments: DEPARTMENTS.map((department) => ({
+      effectiveness: services.fundingEffectiveness(department),
+      operatingCost: costs[department],
+    })),
+    facilities: services.listFacilities().map((facility) => {
+      const view = civicInstitutions.view(facility);
+      const intake = civicInstitutions.intakeView(facility);
+      const renewal = (asset) =>
+        civicInstitutions.assessRenewal(facility.id, asset);
+      return {
+        id: facility.id,
+        staffingRatio: view.staffingRatio,
+        vehiclesInService: view.vehiclesInService,
+        effectiveCapacity: view.effectiveCapacity,
+        effectiveness: view.effectiveness,
+        limitingFactor: view.limitingFactor,
+        classrooms: view.classrooms,
+        teachers: view.teachers,
+        ...intake,
+        buildingRenewal: renewal("building"),
+        fleetRenewal: renewal("fleet"),
+      };
+    }),
+  };
+}
+
+/** Wears services down, and fills them with patients and waste up to the limits. */
+function changeServices(random, save) {
+  const pick = (items) => items[random.nextInt(items.length)];
+  const { facilities } = save.services;
+  const { healthcare, waste } = save.civicInstitutions;
+  const { tick } = save.clock;
+  const percent = () =>
+    pick([0, 39.999, 40, 70, 80, 100, random.nextInt(100_001) / 1_000]);
+  const idsOf = (department) =>
+    facilities.filter((f) => f.department === department).map(({ id }) => id);
+  if (random.nextInt(3))
+    for (const row of save.civicInstitutions.facilities) {
+      row.staff = random.nextInt(random.nextInt(2) ? 16 : 60);
+      row.condition = percent();
+      row.fleetCondition = percent();
+      const home = save.civicResidentStaff.find(
+        ({ facilityId }) => facilityId === row.facilityId,
+      );
+      home.residents = random.nextInt(row.staff + 1);
+    }
+  for (const facilityId of idsOf("healthcare")) {
+    healthcare.recentWaitTicks = random.nextInt(240_001) / 1_000;
+    for (let group = random.nextInt(5); group > 0; group--)
+      healthcare.waiting.push({
+        facilityId,
+        patients: 1 + random.nextInt(30),
+        arrivedTick: Math.max(0, tick + 20 - random.nextInt(300)),
+        stayTicks: random.nextInt(200),
+      });
+    if (random.nextInt(3) === 0)
+      healthcare.stays.push({
+        facilityId,
+        patients: 1 + random.nextInt(60),
+        releaseTick: tick + random.nextInt(80),
+      });
+  }
+  waste.facilities = idsOf("garbage")
+    .filter(() => random.nextInt(4))
+    .map((facilityId) => ({
+      facilityId,
+      intake: random.nextInt(3) ? random.nextInt(300_000) / 700 : 0,
+      residue: random.nextInt(2) ? random.nextInt(20_000) / 700 : 0,
+      landfillUsed: pick([
+        0,
+        75_000,
+        150_000,
+        150_000,
+        150_000 - random.nextInt(90_000) / 700,
+      ]),
+    }));
+  // Names do not have to be the game's, or in order.
+  if (random.nextInt(2)) {
+    const names = facilities.map(({ id }) => id);
+    const renamed = JSON.stringify(save).replaceAll(
+      /"service:(\d+)"/gu,
+      (all, digits) =>
+        names.includes(`service:${digits}`) && digits % 3 === 0
+          ? `"Service-${digits * 7}b"`
+          : all,
+    );
+    Object.assign(save, JSON.parse(renamed));
+  }
+  facilities.sort(() => random.nextInt(3) - 1);
+}
+
+/** Towns whose services open, wear down, get renewed, and take patients and waste. */
+function compareServices() {
+  const random = new SeededRandom(4_112);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what) => happened.set(what, (happened.get(what) ?? 0) + 1);
+  for (let town = 0; town < SERVICE_TOWNS; town++) {
+    const [width, height] = [10 + random.nextInt(8), 9 + random.nextInt(6)];
+    let core = new SimulationCore({
+      worldConfig: {
+        width,
+        height,
+        preset: WORLD_FORM_PRESETS[town % WORLD_FORM_PRESETS.length],
+      },
+      seed: 8_800 + town,
+      startingFunds: town % 4 ? 1e7 : 250_000,
+    });
+    const street = [];
+    for (let x = 0; x < width; x++)
+      if (core.terrain.isBuildable(x, 4)) street.push({ x, y: 4 });
+    core.buildRoad(street, "local");
+    core.paintZone([{ x: 2, y: 3 }], "residential");
+    let city;
+    const load = () => {
+      if (city) engine.freeCity(city);
+      const save = structuredClone(serializeCore(core));
+      changeServices(random, save);
+      const text = JSON.stringify(save);
+      core = hydrateCore(JSON.parse(text));
+      city = engine.loadCity(text);
+    };
+    load();
+    // Towns have a few kinds, so that one can be full while others are not.
+    const kinds = Object.keys(SERVICE_DEFINITIONS).filter(
+      () => random.nextInt(2) === 0,
+    );
+    if (kinds.length === 0) kinds.push("landfill", "hospital");
+    let tick = random.nextInt(3) * random.nextInt(9_000);
+    let quotes = [];
+    for (let step = 0; step < SERVICE_STEPS; step++) {
+      const name = `services ${town}, step ${step}`;
+      if (step >= 20 && random.nextInt(14) === 0) load();
+      const { civicInstitutions } = core;
+      const facilities = core.services.listFacilities();
+      const facility = pick([...facilities, undefined]);
+      const choice = random.nextInt(step < 20 ? 6 : 16);
+      if (choice < 5) {
+        const [x, y] = [
+          random.nextInt(width + 1),
+          random.nextInt(4) ? pick([3, 5]) : random.nextInt(height),
+        ];
+        const type = pick(kinds);
+        const { cost, ...placed } = core.placeServiceFacility(type, x, y);
+        assertSame(`${name} placed`, placed, city.placeService(type, x, y));
+        count(placed.reason ?? "placed");
+      } else if (choice === 5) {
+        const department = pick(DEPARTMENTS);
+        const percent = pick([0, 50, 100, 150, 200, Number.NaN]);
+        assertSame(
+          `${name} budget`,
+          core.setServiceFunding(department, percent),
+          city.setFunding(department, percent),
+        );
+      } else if (choice === 6) {
+        const ratio = pick([0, 0.37, 0.9, 1, 1, 2, Number.NaN]);
+        core.services.setFiscalPaymentRatio(ratio);
+        city.setPaymentRatio(ratio);
+      } else if (choice < 10 && facility) {
+        const quote = pick([
+          ...quotes,
+          core.facilityRenewalQuote(facility.id, "building"),
+          core.facilityRenewalQuote(facility.id, "fleet"),
+        ]);
+        if (quote) {
+          const { affordable, ...order } = quote;
+          if (random.nextInt(40) === 0) order.facilityId = "service:none";
+          const { cost, ...result } = core.renewServiceFacilityAsset(order);
+          if (result.ok) result.cost = cost;
+          assertSame(`${name} renewed`, result, city.renewService(order));
+          count(result.reason ?? `renewed ${order.asset}`);
+        }
+      }
+      quotes = facilities
+        .flatMap(({ id }) => [
+          core.facilityRenewalQuote(id, "building"),
+          core.facilityRenewalQuote(id, "fleet"),
+        ])
+        .filter((quote) => quote?.eligible);
+      for (const { id, x, y } of facilities) {
+        if (random.nextInt(3)) continue;
+        const amount = pick([0, -1, 0.7, random.nextInt(900) / 7]);
+        const delivered = civicInstitutions.deliverWaste(id, amount);
+        assertSame(
+          `${name} delivered`,
+          delivered,
+          city.deliverWaste(x, y, amount),
+        );
+        const severity = pick([-1, 0, 0.123, 0.5, 1, 3]);
+        assertSame(
+          `${name} patient`,
+          civicInstitutions.admitAmbulancePatient(id, city.tick, severity),
+          city.admitPatient(x, y, severity),
+        );
+      }
+      tick += pick([1, 5, 10, 25, 25, 30, 60]);
+      const residents = pick([0, 20, 90, 700, 9_000, random.nextInt(20_000)]);
+      const labor = {
+        unemployedResidents: pick([0, 1, 2, 4, 50, residents]),
+        residents,
+      };
+      core.clock.tick = tick;
+      const before = civicInstitutions.residentStaffTotal();
+      const isShift = civicInstitutions.advance(tick, labor);
+      civicInstitutions.advanceIntake(tick);
+      assertSame(`${name} shift`, isShift, city.runServices(tick, labor));
+      count(isShift ? "shift" : "no shift");
+      const after = civicInstitutions.residentStaffTotal();
+      if (after > before) count("residents hired");
+      if (after < before) count("residents laid off");
+      for (let pass = random.nextInt(4); pass > 0; pass--)
+        assertSame(
+          `${name} waste`,
+          civicInstitutions.processWaste(),
+          city.processWaste(),
+        );
+
+      const report = city.serviceReport();
+      const byName = (a, b) => a.id.localeCompare(b.id);
+      report.facilities.sort(byName);
+      assertSame(`${name} report`, serviceReport(core), report);
+      assertSame(`${name} saved`, savedServices(core), city.services());
+      for (const row of report.facilities) {
+        count(`limited by ${row.limitingFactor}`);
+        if (row.waitingPatients) count("patients waiting");
+      }
+      if (report.queuedWaste) count("waste waiting");
+      const { turnedAway } = civicInstitutions.healthcareTotals();
+      if (turnedAway) count("patients turned away");
+    }
+    compareLand(`services ${town}`, core, city);
+    engine.freeCity(city);
+    // The first did not save upkeep, and the others not who lives in the city.
+    for (const save of [serializeCoreV10, serializeCoreV11, serializeCoreV28]) {
+      const text = JSON.stringify(save(core));
+      const old = engine.loadCity(text);
+      assertSame(
+        `services ${town}, ${save.name}`,
+        savedServices(hydrateCore(JSON.parse(text))),
+        old.services(),
+      );
+      engine.freeCity(old);
+    }
+  }
+  for (const what of [
+    ...SERVICE_REFUSALS.filter((reason) => !reason.includes("ID space")),
+    ...RENEWAL_REFUSALS,
+    "renewed building",
+    "renewed fleet",
+    "residents hired",
+    "residents laid off",
+    "limited by staff",
+    "limited by condition",
+    "limited by fleet",
+    "limited by none",
+    "patients turned away",
+  ])
+    assert.ok(happened.has(what), `${what} is covered`);
+  return `${SERVICE_TOWNS * SERVICE_STEPS} rounds of services`;
+}
+
 const LIMITS = [
   "minimum-area",
   "minimum-frontage",
@@ -1987,6 +2365,7 @@ const earthworks = compareEarthworks();
 const land = compareLandEdits();
 const sites = compareBuildingSites();
 const utilities = compareUtilities();
+const services = compareServices();
 const streets = compareStreets();
 const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
@@ -1996,5 +2375,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${streets}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );
