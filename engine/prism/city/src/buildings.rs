@@ -10,7 +10,9 @@ use prism_domain::buildings::{
     Building, BuildingStatus, Entitlement, Floor, Lifecycle, LotBuildingStatus, ProjectTerms,
     SavedLotBuilding,
 };
-use prism_domain::cadastre::geometry::{PolygonOperation, combine_polygons, polygon_area};
+use prism_domain::cadastre::geometry::{
+    PolygonOperation, combine_polygons, polygon_area, polygon_intersection,
+};
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::cadastre::types::{Parcel, WorldPoint};
@@ -24,6 +26,8 @@ use crate::uses::ByUse;
 use crate::zones::ZoneKind;
 use crate::zoning_rules::{District, Envelope, Plan, provided_parking};
 
+/// Buildings that share less are only neighbors, in square meters.
+const OVERLAP_TOLERANCE_M2: f64 = 1e-6;
 /// Footprints that differ by less are the same, in square meters.
 const FOOTPRINT_TOLERANCE_M2: f64 = 0.01;
 
@@ -89,6 +93,21 @@ impl Buildings {
         &self.standing
     }
 
+    /// Positions in `standing` of the first building on each map cell that has a building
+    /// on its lot.
+    pub fn by_cell(&self, map_width: usize) -> BTreeMap<usize, usize> {
+        let mut by_cell = BTreeMap::new();
+        for (position, building) in self.standing.iter().enumerate() {
+            for cell in cells_near(&building.footprint, map_width) {
+                let is_wanted = self.on_lots.contains_key(&cell) && !by_cell.contains_key(&cell);
+                if is_wanted && is_on(&building.footprint, &ground(cell, map_width)) {
+                    by_cell.insert(cell, position);
+                }
+            }
+        }
+        by_cell
+    }
+
     pub fn saved_on_lots(&self, map_width: usize) -> Vec<SavedLotBuilding> {
         self.on_lots
             .iter()
@@ -113,6 +132,22 @@ impl Buildings {
     /// Removes the building on a lot. It still stands until `settle`.
     pub fn remove(&mut self, cell: usize) -> Option<LotBuilding> {
         self.on_lots.remove(&cell)
+    }
+
+    /// Puts a building on a lot, and returns what was there. What stands changes with
+    /// `settle`.
+    pub fn put(&mut self, cell: usize, building: LotBuilding) -> Option<LotBuilding> {
+        self.on_lots.insert(cell, building)
+    }
+
+    /// Opens buildings that are finished.
+    pub fn open(&mut self, tick: u64) {
+        for building in self.on_lots.values_mut() {
+            let is_built = building.status == LotBuildingStatus::Construction;
+            if is_built && tick >= building.completion_tick {
+                building.status = LotBuildingStatus::Occupied;
+            }
+        }
     }
 
     /// Makes what stands on parcels match the buildings on lots. Buildings that
@@ -279,6 +314,38 @@ fn still_standing(known: &Building, status: LotBuildingStatus) -> Building {
     building
 }
 
+/// The corners of a map cell.
+fn ground(cell: usize, map_width: usize) -> [WorldPoint; 4] {
+    let west = (cell % map_width) as f64 * CELL_METERS;
+    let north = (cell / map_width) as f64 * CELL_METERS;
+    let (east, south) = (west + CELL_METERS, north + CELL_METERS);
+    let corners = [(west, north), (east, north), (east, south), (west, south)];
+    corners.map(|(x, y)| WorldPoint { x, y })
+}
+
+/// The map cells that a footprint could touch.
+fn cells_near(footprint: &[WorldPoint], map_width: usize) -> impl Iterator<Item = usize> {
+    let range = |side: fn(&WorldPoint) -> f64| {
+        let sides = footprint.iter().map(|point| side(point) / CELL_METERS);
+        let (low, high) = sides.fold((f64::INFINITY, 0.0_f64), |(low, high), at| {
+            (low.min(at), high.max(at))
+        });
+        low as usize..=high as usize
+    };
+    let columns = range(|point| point.x);
+    let rows = range(|point| point.y);
+    rows.flat_map(move |y| {
+        let columns = columns.clone().take_while(move |&x| x < map_width);
+        columns.map(move |x| x + y * map_width)
+    })
+}
+
+fn is_on(footprint: &[WorldPoint], ground: &[WorldPoint]) -> bool {
+    let shared = polygon_intersection(footprint, ground).expect("footprints were measured before");
+    let mut areas = shared.iter().map(|ring| polygon_area(ring));
+    areas.any(|area| area.is_ok_and(|area| area > OVERLAP_TOLERANCE_M2))
+}
+
 /// How a building of the market stands in its cell, from
 /// `LegacyBuildingProjection.ts`.
 struct Shape {
@@ -289,11 +356,7 @@ struct Shape {
 
 impl Shape {
     fn of(definition: &Definition, cell: usize, map_width: usize) -> Result<Self, P2AError> {
-        let west = (cell % map_width) as f64 * CELL_METERS;
-        let north = (cell / map_width) as f64 * CELL_METERS;
-        let (east, south) = (west + CELL_METERS, north + CELL_METERS);
-        let corners = [(west, north), (east, north), (east, south), (west, south)];
-        let ground = corners.map(|(x, y)| WorldPoint { x, y });
+        let ground = ground(cell, map_width);
         let ground_area = CELL_METERS * CELL_METERS;
 
         let gross_area = definition.reference_area();

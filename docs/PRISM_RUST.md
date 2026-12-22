@@ -43,6 +43,8 @@ marked in the table or under Evidence.
 | Businesses: opening, hiring, making goods, trading, failing and paying for it all | `city/src/economy/`, `domain/src/economy.rs` | `simulation/economy/`, `data/economy.ts` |
 | Trucks that carry goods, and how full they make streets | `city/src/economy/trucks.rs`, `city/src/economy/orders.rs` | `FreightDemandSystem.ts` and `FreightVehicleSystem.ts` in `simulation/economy/` |
 | Taxes, bills, demand, what people think of the city, rents, land prices and rules for builders | `city/src/taxes.rs`, `city/src/budget.rs`, `city/src/demand.rs`, `city/src/land_prices.rs`, `city/src/policy.rs`, `city/src/old_waste.rs` | `simulation/tax/`, `EconomySystem.ts`, `simulation/demand/`, `LandHousingMarketSystem.ts`, `DevelopmentPolicySystem.ts`, `simulation/garbage/`, and `evaluateCoreCityLoop` in `LegacySimulationCoreBase.ts` |
+| What developers want to build, who wins a place, and which homes make way for larger ones | `city/src/projects.rs`, `city/src/developers.rs`, `city/src/redevelopment.rs`, `city/src/city/building.rs` | `DevelopmentFeasibilitySystem.ts`, `DeveloperMarketSystem.ts`, `RedevelopmentPressureSystem.ts` and `RedevelopmentExecutionSystem.ts` in `simulation/development/`, and `evaluateDevelopmentMarket` in `simulation/core/` |
+| Who owns buildings and what they earn, permits, loans to build and to buy homes, rents and prices of single buildings, and what people get who have to leave | `city/src/property/`, `city/src/city/property.rs`, `domain/src/property.rs` | `PropertyMarketSystem.ts` in `simulation/development/`, `advanceRealEstate` and the building part of `SimulationCoreBase.ts` in `simulation/core/` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
@@ -56,7 +58,7 @@ systems move. Rust also does not keep the older copy of the ground that saves ca
 in `legacyCompatibility`, so it cannot write a save yet.
 
 Roads, zones, parcels, buildings, utilities, services, calls, junctions, cars, residents,
-businesses and money are held in Rust once a city is loaded, and change together or not at all. Stops, depots, land deals
+businesses, owners, loans and money are held in Rust once a city is loaded, and change together or not at all. Stops, depots, land deals
 and zoning rules of single parcels are not. Rust reads from the save where they are, so
 that it does not build over them (`city/src/occupancy.rs`), but cannot change them.
 
@@ -76,15 +78,16 @@ Not ported yet:
 - What utilities show in the inspector between passes, and the checks that no water got
   lost (`validateWaterSupply` and `validateWastewater`).
 - Crashes: how they happen, and calling for help. Rust answers the calls that a save has.
-- How easily people get around, what landlords ask on top of the usual rent, what transit
-  costs and earns, room for trucks at the curb, and how long each street takes when services
+- How easily people get around, what transit costs and earns, room for trucks at the curb, and how long each street takes when services
   are measured. These come from outside.
 - Running all systems in the order of the game. Until then, businesses and services are also
   told from outside what taxes, jobs and utilities are like, although Rust knows it.
 - Single people with a name and age, whom the game makes from households to show them.
 - Which building to inspect first.
-- Choosing what to build and starting it, and aging and renovating buildings.
-- What an edit does to building projects and crash responses.
+- Aging and renovating buildings, joining parcels, and giving new buildings an owner.
+- Replacing a mortgage with a cheaper one, and what the inspector shows about owners,
+  loans and permits.
+- What an edit does to crash responses.
 - The cash report (`auditRecentCash`).
 - Who travels, and by which route. Cars are sent on their way from outside, which also
   tells how much of a street crashes and road works leave open, how many other vehicles
@@ -157,6 +160,12 @@ Not ported yet:
 - 3,200 rounds of finances in 80 towns gave the same taxes, bills, demand, rents, land prices,
   residents and money. In between, tax rates, rules and what landlords ask changed, cities
   could not pay, and towns were saved and loaded. Rust refused the same ten broken saves.
+- 3,600 auctions in 60 towns gave the same plans, bids, winners, homes to replace,
+  buildings and people. In between, buildings opened and went, money came back, taxes and
+  rules changed, permits and builders ran out, and towns were saved and loaded, also as
+  V11, V14 and V21. Every 50 ticks, land sales, rents and loans were settled, and owners,
+  listings, permits, mortgages and building loans were the same. Rust refused the same 319
+  broken saves.
 - 120,000 ticks of business in 60 towns gave the same firms, goods, orders, trucks, jobs and
   money. In between, 292 firms opened and 242 closed, buildings and roads went, trucks and
   the ways out of town were lost, and towns were saved and loaded, also as V11.
@@ -185,6 +194,9 @@ Not ported yet:
   towns never reach, such as an order that is sent again after its truck was lost.
 - Of 110 in finances, 100 make the comparison fail and 10 are not noticed: exact ties,
   limits that the towns never reach, and the usual rules for saves without any.
+- Of 128 in what developers build and which homes go, 96 make the comparison fail and 32
+  are not noticed. Most of those are exact ties, checks on broken saves, and the usual
+  developers of a save without any, who never build in the comparison.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never

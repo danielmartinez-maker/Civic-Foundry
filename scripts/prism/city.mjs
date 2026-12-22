@@ -660,6 +660,55 @@ export class City {
     this.tick = tick;
   }
 
+  /**
+   * Lets developers compete for places to build, and starts what has a permit and a
+   * loan.
+   */
+  build(tick, personAccessibility) {
+    const { prism_city_build } = this.#exports;
+    if (!prism_city_build(this.at, tick, personAccessibility))
+      throw new Error("Prism city: invalid auction");
+    this.tick = tick;
+  }
+
+  /** Finds homes for those whose building is gone. */
+  rehome(personAccessibility) {
+    if (!this.#exports.prism_city_rehome(this.at, personAccessibility))
+      throw new Error("Prism city: invalid accessibility");
+  }
+
+  /** A month of land sales, rents and loans. */
+  runPropertyMonth(tick) {
+    if (!this.#exports.prism_city_run_property_month(this.at, tick))
+      throw new Error("Prism city: invalid tick");
+    this.tick = tick;
+  }
+
+  /** Owners, homes for sale, loans and permits, under their names in a save. */
+  property() {
+    return this.#text((out) => this.#exports.prism_city_property(this.at, out));
+  }
+
+  /** Opens finished buildings, and pays developers back. */
+  advanceProjects(tick) {
+    if (!this.#exports.prism_city_advance_projects(this.at, tick))
+      throw new Error("Prism city: invalid tick");
+    this.tick = tick;
+  }
+
+  /** Makes what stands on parcels match the buildings on lots, at the end of a tick. */
+  settleBuildings() {
+    this.#exports.prism_city_settle_buildings(this.at);
+  }
+
+  /** Who builds what, a `BuildingReport` of `abi.rs`. */
+  projects(personAccessibility) {
+    const { prism_city_projects } = this.#exports;
+    return this.#text((out) =>
+      prism_city_projects(this.at, personAccessibility, out),
+    );
+  }
+
   /** Sets the tax rate of each zone. */
   setTaxes(rates) {
     const { prism_city_set_taxes } = this.#exports;

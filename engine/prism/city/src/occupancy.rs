@@ -58,6 +58,15 @@ impl Occupancy {
         &self.transit
     }
 
+    /// The owners of parcels, in no order that means anything.
+    pub fn owners(&self) -> impl Iterator<Item = &str> {
+        self.holdings.values().map(String::as_str)
+    }
+
+    pub fn owner_of(&self, parcel: &str) -> Option<&str> {
+        self.holdings.get(parcel).map(String::as_str)
+    }
+
     /// Parcels with a building, an owner or zoning rules of their own. Their
     /// outlines must not change.
     pub fn protected_parcels(&self, buildings: &Buildings) -> BTreeSet<String> {
