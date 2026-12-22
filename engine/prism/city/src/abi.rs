@@ -7,10 +7,12 @@ use std::{ptr, slice};
 use prism_world::world::World;
 
 use crate::city::City;
+use crate::network::Network;
 use crate::roads::{RoadKind, RoadRefusal};
 
 /// Not a kind of road.
 const UNKNOWN_KIND: i32 = -1;
+const NO_ROUTE: i32 = -1;
 
 /// Reads a save as UTF-8 JSON. Returns 0 and writes a city to `city_out`, or a
 /// `CityError` code.
@@ -71,7 +73,7 @@ pub unsafe extern "C" fn prism_city_free(city: *mut City) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn prism_city_roads(city: *const City, out: *mut u8) {
     // SAFETY: the caller guarantees the handle is live.
-    let cells = unsafe { &*city }.roads.cells();
+    let cells = unsafe { &*city }.roads().cells();
     // SAFETY: the caller guarantees the length.
     let out = unsafe { slice::from_raw_parts_mut(out, cells.len()) };
     for (slot, road) in out.iter_mut().zip(cells) {
@@ -86,7 +88,7 @@ pub unsafe extern "C" fn prism_city_roads(city: *const City, out: *mut u8) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn prism_city_road_revision(city: *const City) -> f64 {
     // SAFETY: the caller guarantees the handle is live.
-    unsafe { &*city }.roads.revision() as f64
+    unsafe { &*city }.roads().revision() as f64
 }
 
 /// Builds a road along `cells` pairs of coordinates. Returns 0, or why not: 1 to
@@ -139,7 +141,7 @@ pub unsafe extern "C" fn prism_city_remove_road(city: *mut City, x: f64, y: f64)
         .terrain()
         .grid
         .cell_at(x, y)
-        .and_then(|cell| city.roads.remove(cell))
+        .and_then(|cell| city.remove_road(cell))
         .map_or(0, |kind| kind as i32)
 }
 
@@ -211,4 +213,126 @@ pub unsafe extern "C" fn prism_city_posting(
         ]);
     }
     posting.reason.as_ptr()
+}
+
+/// The cells of the junctions (part 0), the ends of the carriageways (1), or the
+/// two carriageways, `TurnKind` and permissions of the turns (2).
+fn network_part(network: &Network, part: u32) -> Vec<u32> {
+    let numbers = |values: &[usize]| values.iter().map(|&value| value as u32).collect::<Vec<_>>();
+    match part {
+        0 => network
+            .junctions()
+            .iter()
+            .map(|junction| junction.cell as u32)
+            .collect(),
+        1 => network
+            .carriageways()
+            .iter()
+            .flat_map(|way| numbers(&[way.from, way.to]))
+            .collect(),
+        2 => network
+            .turns()
+            .iter()
+            .flat_map(|turn| {
+                [
+                    turn.from as u32,
+                    turn.to as u32,
+                    turn.kind as u32,
+                    turn.permissions(),
+                ]
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Number of elements in a part of the street network, which
+/// `prism_city_network` then writes.
+///
+/// # Safety
+/// `city` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_network_len(city: *const City, part: u32) -> usize {
+    // SAFETY: the caller guarantees the handle is live.
+    network_part(unsafe { &*city }.network(), part).len()
+}
+
+/// # Safety
+/// `city` must be live and `out` hold `prism_city_network_len` elements.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_network(city: *const City, part: u32, out: *mut u32) {
+    // SAFETY: the caller guarantees the handle is live.
+    let values = network_part(unsafe { &*city }.network(), part);
+    // SAFETY: the caller guarantees the length.
+    unsafe { slice::from_raw_parts_mut(out, values.len()) }.copy_from_slice(&values);
+}
+
+/// Bans private cars from a left turn, or lets them back. Returns 0, or -1 if
+/// there is no such left turn.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_turn_ban(
+    city: *mut City,
+    turn: usize,
+    banned: bool,
+) -> i32 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    if unsafe { &mut *city }.set_turn_ban(turn, banned) {
+        0
+    } else {
+        -1
+    }
+}
+
+/// Finds a route between two junctions. Turns count if `traffic` is not 0; it
+/// holds the kinds of traffic as bits. `costs` has one element per carriageway,
+/// or is null for empty roads. Returns the number of carriageways on the route
+/// or -1, and writes them and the cost.
+///
+/// # Safety
+/// `city` must be live, `route_out` hold one element per carriageway, and
+/// `cost_out` be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_route(
+    city: *const City,
+    start: usize,
+    end: usize,
+    traffic: u32,
+    costs: *const f64,
+    route_out: *mut u32,
+    cost_out: *mut f64,
+) -> i32 {
+    // SAFETY: the caller guarantees the handle is live.
+    let network = unsafe { &*city }.network();
+    let count = network.junctions().len();
+    if start >= count || end >= count {
+        return NO_ROUTE;
+    }
+    let ways = network.carriageways().len();
+    let costs = (!costs.is_null())
+        // SAFETY: the caller guarantees the length.
+        .then(|| unsafe { slice::from_raw_parts(costs, ways) });
+    let route = match (traffic, costs) {
+        (0, None) => network.quickest_route(start, end),
+        (0, Some(costs)) => network.cheapest_route(start, end, |way| costs[way]),
+        (_, None) => network
+            .cheapest_route_with_turns(start, end, traffic, |way| network.traversal_ticks(way)),
+        (_, Some(costs)) => {
+            network.cheapest_route_with_turns(start, end, traffic, |way| costs[way])
+        }
+    };
+    let Some(route) = route else {
+        return NO_ROUTE;
+    };
+    // SAFETY: the caller guarantees the lengths. No route uses a carriageway twice.
+    unsafe {
+        let out = slice::from_raw_parts_mut(route_out, ways);
+        for (slot, way) in out.iter_mut().zip(&route.carriageways) {
+            *slot = *way as u32;
+        }
+        cost_out.write(route.cost);
+    }
+    route.carriageways.len() as i32
 }

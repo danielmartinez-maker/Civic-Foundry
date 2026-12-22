@@ -89,6 +89,63 @@ export class City {
     return ROAD_KINDS[this.#exports.prism_city_remove_road(this.at, x, y)];
   }
 
+  /**
+   * Junctions as cells, carriageways as pairs of junctions, and turns as
+   * [from, to, kind, permissions]. All are in the order of the game's names.
+   */
+  network() {
+    const part = (index, size) => {
+      const length = this.#exports.prism_city_network_len(this.at, index);
+      return this.#buffer(Math.ceil(length / 2), (out, view) => {
+        this.#exports.prism_city_network(this.at, index, out);
+        const values = Array.from(view(Uint32Array, length));
+        return Array.from({ length: length / size }, (_, item) =>
+          values.slice(item * size, (item + 1) * size),
+        );
+      });
+    };
+    return {
+      junctions: part(0, 1).flat(),
+      carriageways: part(1, 2),
+      turns: part(2, 4),
+    };
+  }
+
+  /** Whether that is a left turn, which is the only kind that can be banned. */
+  setTurnBan(turn, banned) {
+    return this.#exports.prism_city_set_turn_ban(this.at, turn, banned) === 0;
+  }
+
+  /**
+   * The carriageways of the cheapest route between two junctions, or null.
+   * `costs` has one number per carriageway; without it the roads are empty.
+   * Turns count if `traffic` is given, as permission bits.
+   */
+  route(start, end, { traffic = 0, costs = null } = {}) {
+    const ways = this.#exports.prism_city_network_len(this.at, 1) / 2;
+    if (costs && costs.length !== ways)
+      throw new Error("Prism city: one cost per carriageway");
+    return this.#buffer(1 + ways + Math.ceil(ways / 2), (at, view) => {
+      const route = at + 8 * (1 + ways);
+      if (costs) view(Float64Array, 1 + ways).set(costs, 1);
+      const steps = this.#exports.prism_city_route(
+        this.at,
+        start,
+        end,
+        traffic,
+        costs ? at + 8 : 0,
+        route,
+        at,
+      );
+      if (steps < 0) return null;
+      const bytes = view(Uint8Array, route - at + steps * 4);
+      return {
+        cost: view(Float64Array, 1)[0],
+        carriageways: Array.from(new Uint32Array(bytes.buffer, route, steps)),
+      };
+    });
+  }
+
   credit(amount, reason) {
     const bytes = new TextEncoder().encode(reason);
     const code = this.#buffer(Math.ceil(bytes.length / 8), (at, view) => {

@@ -1,0 +1,381 @@
+//! The street network that road cells make, from `src/simulation/transportation/`.
+//!
+//! Every road cell is a junction. Two neighbors are joined by a carriageway each
+//! way, and a turn leads from one carriageway to the next. The game names all of
+//! these with text and settles ties by comparing names. Here they are numbers
+//! that sort the same way, so names are only made for saves.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+
+use crate::roads::{RoadKind, Roads};
+
+/// Kinds of traffic, as bits. Codes are shared with the game.
+pub const PRIVATE_CAR: u32 = 1;
+pub const ALL_TRAFFIC: u32 = 0b111_1111;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Junction {
+    pub cell: usize,
+    pub kind: RoadKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Carriageway {
+    pub from: usize,
+    pub to: usize,
+}
+
+/// Codes are shared with `scripts/prism/`. Nobody turns back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum TurnKind {
+    Through = 0,
+    Right = 1,
+    Left = 2,
+}
+
+impl TurnKind {
+    pub fn penalty_ticks(self) -> f64 {
+        match self {
+            Self::Through => 0.0,
+            Self::Right => 1.0,
+            Self::Left => 2.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Turn {
+    pub from: usize,
+    pub to: usize,
+    pub kind: TurnKind,
+    pub closed_to_private_cars: bool,
+}
+
+impl Turn {
+    /// The traffic that may make this turn.
+    pub fn permissions(&self) -> u32 {
+        if self.closed_to_private_cars {
+            ALL_TRAFFIC & !PRIVATE_CAR
+        } else {
+            ALL_TRAFFIC
+        }
+    }
+}
+
+/// A saved ban that names no left turn, or one already banned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidTurnBan;
+
+/// The cells a turn comes from, passes and goes to.
+type TurnCells = [usize; 3];
+
+/// All lists are in the order of the game's names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Network {
+    width: usize,
+    junctions: Vec<Junction>,
+    /// One per map cell.
+    junction_at: Vec<Option<usize>>,
+    /// Both directions of a street are next to each other.
+    carriageways: Vec<Carriageway>,
+    /// For each junction, the carriageways that arrive and leave.
+    arriving: Vec<Vec<usize>>,
+    leaving: Vec<Vec<usize>>,
+    turns: Vec<Turn>,
+    /// The turns at the end of each carriageway.
+    turns_after: Vec<Range<usize>>,
+}
+
+impl Network {
+    pub fn build(roads: &Roads, width: usize) -> Self {
+        let mut junctions: Vec<_> = roads
+            .cells()
+            .iter()
+            .enumerate()
+            .filter_map(|(cell, kind)| kind.map(|kind| Junction { cell, kind }))
+            .collect();
+        junctions.sort_by_cached_key(|junction| name_order(junction.cell, width));
+
+        let mut junction_at = vec![None; roads.cells().len()];
+        for (index, junction) in junctions.iter().enumerate() {
+            junction_at[junction.cell] = Some(index);
+        }
+
+        let mut carriageways = Vec::new();
+        for (index, junction) in junctions.iter().enumerate() {
+            let mut later: Vec<_> = neighbors(junction.cell, width, junction_at.len())
+                .filter_map(|cell| junction_at[cell])
+                .filter(|&other| other > index)
+                .collect();
+            later.sort_unstable();
+            for other in later {
+                let [from, to] = [index, other];
+                carriageways.push(Carriageway { from, to });
+                carriageways.push(Carriageway { from: to, to: from });
+            }
+        }
+
+        let mut arriving = vec![Vec::new(); junctions.len()];
+        let mut leaving = vec![Vec::new(); junctions.len()];
+        for (index, way) in carriageways.iter().enumerate() {
+            arriving[way.to].push(index);
+            leaving[way.from].push(index);
+        }
+
+        let mut network = Self {
+            width,
+            junctions,
+            junction_at,
+            turns: Vec::new(),
+            turns_after: vec![0..0; carriageways.len()],
+            carriageways,
+            arriving,
+            leaving,
+        };
+        network.add_turns();
+        network
+    }
+
+    fn add_turns(&mut self) {
+        let mut turns = Vec::new();
+        for (arriving, leaving) in self.arriving.iter().zip(&self.leaving) {
+            for &from in arriving {
+                let first = turns.len();
+                turns.extend(leaving.iter().filter_map(|&to| self.turn(from, to)));
+                self.turns_after[from] = first..turns.len();
+            }
+        }
+        self.turns = turns;
+    }
+
+    /// `None` if it leads back the way it came.
+    fn turn(&self, from: usize, to: usize) -> Option<Turn> {
+        let [before, after] = [self.heading(from), self.heading(to)];
+        // South is down, so a positive turn is clockwise.
+        let kind = match before.0 * after.1 - before.1 * after.0 {
+            1 => TurnKind::Right,
+            -1 => TurnKind::Left,
+            _ if before == after => TurnKind::Through,
+            _ => return None,
+        };
+        Some(Turn {
+            from,
+            to,
+            kind,
+            closed_to_private_cars: false,
+        })
+    }
+
+    /// Steps east and south from one end of a carriageway to the other.
+    fn heading(&self, way: usize) -> (i64, i64) {
+        let way = self.carriageways[way];
+        let [from, to] = [way.from, way.to].map(|junction| self.position(junction));
+        (to.0 as i64 - from.0 as i64, to.1 as i64 - from.1 as i64)
+    }
+
+    /// Rebuilds for changed roads. Turns that are still there stay banned.
+    pub fn rebuild(&mut self, roads: &Roads) {
+        let banned: HashSet<TurnCells> = self
+            .turns
+            .iter()
+            .filter(|turn| turn.closed_to_private_cars)
+            .map(|turn| self.turn_cells(turn))
+            .collect();
+        *self = Self::build(roads, self.width);
+        if banned.is_empty() {
+            return;
+        }
+        for index in 0..self.turns.len() {
+            let turn = self.turns[index];
+            // Cells that made a left turn before still do.
+            self.turns[index].closed_to_private_cars = banned.contains(&self.turn_cells(&turn));
+        }
+    }
+
+    fn turn_cells(&self, turn: &Turn) -> TurnCells {
+        let [from, to] = [turn.from, turn.to].map(|way| self.carriageways[way]);
+        [from.from, from.to, to.to].map(|junction| self.junctions[junction].cell)
+    }
+
+    /// Bans the left turns that a save names.
+    pub fn restore_bans(&mut self, names: &[String]) -> Result<(), InvalidTurnBan> {
+        if names.is_empty() {
+            return Ok(());
+        }
+        let lefts: HashMap<String, usize> = self
+            .turns
+            .iter()
+            .enumerate()
+            .filter(|(_, turn)| turn.kind == TurnKind::Left)
+            .map(|(index, turn)| (self.turn_name(turn), index))
+            .collect();
+        for name in names {
+            let turn = &mut self.turns[*lefts.get(name).ok_or(InvalidTurnBan)?];
+            if std::mem::replace(&mut turn.closed_to_private_cars, true) {
+                return Err(InvalidTurnBan);
+            }
+        }
+        Ok(())
+    }
+
+    /// Bans private cars from a turn, or lets them back. Returns false if it is
+    /// not a left turn.
+    pub fn set_ban(&mut self, turn: usize, banned: bool) -> bool {
+        match self.turns.get_mut(turn) {
+            Some(turn) if turn.kind == TurnKind::Left => {
+                turn.closed_to_private_cars = banned;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The game's name for a turn, which saves use.
+    pub fn turn_name(&self, turn: &Turn) -> String {
+        let junction = self.junction_name(self.carriageways[turn.from].to);
+        let [from, to] = [turn.from, turn.to].map(|way| self.carriageway_name(way));
+        format!("m:{junction}:{from}>{to}")
+    }
+
+    fn carriageway_name(&self, way: usize) -> String {
+        let Carriageway { from, to } = self.carriageways[way];
+        let [a, b] = [from.min(to), from.max(to)].map(|junction| self.position(junction));
+        let [from, to] = [from, to].map(|junction| self.junction_name(junction));
+        format!("c:s:legacy:{},{}>{},{}:{from}>{to}", a.0, a.1, b.0, b.1)
+    }
+
+    fn junction_name(&self, junction: usize) -> String {
+        let (x, y) = self.position(junction);
+        format!("j:legacy:{x},{y}")
+    }
+
+    /// Column and row on the map.
+    pub fn position(&self, junction: usize) -> (usize, usize) {
+        let cell = self.junctions[junction].cell;
+        (cell % self.width, cell / self.width)
+    }
+
+    pub fn junctions(&self) -> &[Junction] {
+        &self.junctions
+    }
+
+    pub fn junction_at(&self, cell: usize) -> Option<usize> {
+        self.junction_at[cell]
+    }
+
+    pub fn carriageways(&self) -> &[Carriageway] {
+        &self.carriageways
+    }
+
+    pub fn arriving(&self, junction: usize) -> &[usize] {
+        &self.arriving[junction]
+    }
+
+    pub fn leaving(&self, junction: usize) -> &[usize] {
+        &self.leaving[junction]
+    }
+
+    pub fn turns(&self) -> &[Turn] {
+        &self.turns
+    }
+
+    pub fn turns_after(&self, way: usize) -> &[Turn] {
+        &self.turns[self.turns_after[way].clone()]
+    }
+
+    /// The kind of road a carriageway runs on: that of the cell it leaves.
+    pub fn road_kind(&self, way: usize) -> RoadKind {
+        self.junctions[self.carriageways[way].from].kind
+    }
+}
+
+/// Names hold a cell as `x,y`, and text puts 10 before 2.
+fn name_order(cell: usize, width: usize) -> (String, String) {
+    ((cell % width).to_string(), (cell / width).to_string())
+}
+
+fn neighbors(cell: usize, width: usize, count: usize) -> impl Iterator<Item = usize> {
+    let x = cell % width;
+    [
+        (cell >= width).then(|| cell - width),
+        (x + 1 < width).then_some(cell + 1),
+        Some(cell + width).filter(|&south| south < count),
+        (x > 0).then(|| cell - 1),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A crossing of two streets, with rows as `y`.
+    fn crossing() -> Network {
+        let mut cells = vec![None; 9];
+        for cell in [1, 3, 4, 5, 7] {
+            cells[cell] = Some(RoadKind::Local);
+        }
+        Network::build(&Roads::from_cells(cells), 3)
+    }
+
+    fn turn_between(network: &Network, cells: TurnCells) -> usize {
+        network
+            .turns()
+            .iter()
+            .position(|turn| network.turn_cells(turn) == cells)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_crossing_has_every_turn_but_the_way_back() {
+        let network = crossing();
+        assert_eq!(network.carriageways().len(), 8);
+        assert_eq!(network.turns().len(), 12);
+        let kind = |cells| network.turns()[turn_between(&network, cells)].kind;
+        // Arriving from the west: north is left, south is right.
+        assert_eq!(kind([3, 4, 1]), TurnKind::Left);
+        assert_eq!(kind([3, 4, 5]), TurnKind::Through);
+        assert_eq!(kind([3, 4, 7]), TurnKind::Right);
+    }
+
+    #[test]
+    fn names_are_those_that_saves_use() {
+        let network = crossing();
+        let turn = network.turns()[turn_between(&network, [3, 4, 1])];
+        assert_eq!(
+            network.turn_name(&turn),
+            "m:j:legacy:1,1:c:s:legacy:0,1>1,1:j:legacy:0,1>j:legacy:1,1>c:s:legacy:1,0>1,1:j:legacy:1,1>j:legacy:1,0"
+        );
+    }
+
+    #[test]
+    fn a_ban_lasts_as_long_as_its_streets() {
+        let mut network = crossing();
+        let turn = turn_between(&network, [3, 4, 1]);
+        assert!(network.set_ban(turn, true));
+        assert!(!network.set_ban(turn_between(&network, [3, 4, 5]), true));
+        let name = network.turn_name(&network.turns()[turn]);
+        let bans = |network: &Network| {
+            let banned = |turn: &&Turn| turn.closed_to_private_cars;
+            network.turns().iter().filter(banned).count()
+        };
+
+        let mut cells = vec![None; 9];
+        for cell in [1, 3, 4] {
+            cells[cell] = Some(RoadKind::Local);
+        }
+        network.rebuild(&Roads::from_cells(cells.clone()));
+        assert_eq!(bans(&network), 1);
+        cells[1] = None;
+        network.rebuild(&Roads::from_cells(cells));
+        assert_eq!(bans(&network), 0);
+
+        let mut restored = crossing();
+        assert_eq!(restored.restore_bans(std::slice::from_ref(&name)), Ok(()));
+        assert_eq!(bans(&restored), 1);
+        assert_eq!(restored.restore_bans(&[name]), Err(InvalidTurnBan));
+    }
+}

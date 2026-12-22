@@ -1,6 +1,6 @@
 # Prism current-save integration
 
-The `prism-domain` crate in `engine/prism/domain` reads the world, land parcels, roads and money of a saved city, edits parcels, and finds road routes. TypeScript stays in charge, and the game does not load it. See [Prism in Rust](../PRISM_RUST.md) for overall status.
+The `prism-domain` crate in `engine/prism/domain` reads the world, land parcels, roads and money of a saved city, and edits parcels. TypeScript stays in charge, and the game does not load it. See [Prism in Rust](../PRISM_RUST.md) for overall status.
 
 ## Inspect a city save
 
@@ -41,9 +41,3 @@ The checkpoint carries the world/cadastre hash. Each committed event carries its
 The inspector also accepts `--edit-batch <edits.json|->`, with a `cadastre` and a list of `commands`. It reports each result and the parcels after it, including refused edits. The parcel tests use it to compare random edits with the game; [Prism in Rust](../PRISM_RUST.md#evidence-2026-12-22) gives the results. `--polygon-batch <polygons.json|->` does the same for combining polygons, and `--parcel-batch <plans.json|->` for making parcels from roads and zones.
 
 This spatial history is a first Chrono-Lattice slice. Complete-city checkpoints, typed deltas for other domains, crash-consistent segment storage, retention, and production Save migration are separate remaining gates.
-
-## Movement-aware routing
-
-The inspector accepts `--route-batch <routes.json|->`. A batch provides the reference `RoutingTopology` state and arc arrays in their existing sorted order, plus `queries` with `from`, `to`, and a vehicle `permissions` mask. Prism builds adjacency once per batch and uses a binary heap for pathfinding. Results include junctions, carriageways, turn movements, and cost. An unreachable destination yields `null`.
-
-The routing parity suite compares complete paths against the current game on a played grid and verifies equal-cost turn selection, vehicle permissions, and unreachable routes. This slice uses static traversal and turn costs. Native topology ownership, dynamic traffic costs, congestion, and multimodal routing are later transportation work.

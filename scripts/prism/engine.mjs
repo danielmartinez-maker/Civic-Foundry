@@ -57,7 +57,7 @@ export const RASTER_ERRORS = [
   "Leave at least one land cell on the map boundary for a regional road.",
 ];
 // Order matches CityError in engine/prism/city/src/city.rs.
-const CITY_ERRORS = ["save", "terrain", "drainage", "roads"];
+const CITY_ERRORS = ["save", "terrain", "drainage", "roads", "turn bans"];
 // Order matches Streams in engine/prism/world/src/terrain_generator.rs.
 const STREAMS = [
   "world.topography",
