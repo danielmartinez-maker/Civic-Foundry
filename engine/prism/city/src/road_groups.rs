@@ -47,6 +47,11 @@ impl RoadGroups {
         self.count
     }
 
+    /// The group of the road at a cell.
+    pub fn at(&self, cell: usize) -> Option<usize> {
+        self.of_cell[cell]
+    }
+
     /// The groups with a road beside a cell, in order.
     pub fn beside(&self, cell: usize) -> Vec<usize> {
         let mut groups: Vec<_> = self

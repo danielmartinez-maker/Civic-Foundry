@@ -1,0 +1,244 @@
+//! Goods that firms hold, use and make, from `InventorySystem.ts` and
+//! `ProductionSystem.ts`.
+
+use prism_domain::economy::{Commodity, FirmKind, Stock};
+use prism_world::js_math::clamp01;
+
+use crate::economy::firms::{Firm, Trade};
+
+pub const COMMODITIES: [Commodity; 3] = [
+    Commodity::IndustrialInputs,
+    Commodity::ManufacturedGoods,
+    Commodity::ConsumerGoods,
+];
+
+/// What a unit usually costs.
+pub fn price(commodity: Commodity) -> f64 {
+    match commodity {
+        Commodity::IndustrialInputs => 8.0,
+        Commodity::ManufacturedGoods => 16.0,
+        Commodity::ConsumerGoods => 24.0,
+    }
+}
+
+/// What a firm holds before it opens.
+const BLANK: Stock = Stock {
+    on_hand: 0.0,
+    target_stock: 0.0,
+    storage_capacity: 100.0,
+    reserved_inbound: 0.0,
+    reserved_outbound: 0.0,
+};
+
+/// By commodity.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stocks(pub [Option<Stock>; 3]);
+
+impl Stocks {
+    pub fn get(&self, commodity: Commodity) -> Stock {
+        self.0[commodity as usize].unwrap_or(BLANK)
+    }
+
+    /// Adds goods that have to go somewhere, even if there is no room.
+    pub fn put(&mut self, commodity: Commodity, units: f64) {
+        self.at(commodity).on_hand += units;
+    }
+
+    /// Takes goods that are there.
+    pub fn take(&mut self, commodity: Commodity, units: f64) {
+        self.at(commodity).on_hand -= units;
+    }
+
+    fn at(&mut self, commodity: Commodity) -> &mut Stock {
+        self.0[commodity as usize].get_or_insert(BLANK)
+    }
+
+    /// Prepares for business. Older saves can have blank stocks of firms that opened
+    /// later.
+    pub fn prepare(&mut self, trade: &Trade) {
+        for commodity in COMMODITIES {
+            let stock = self.at(commodity);
+            let is_blank = stock.target_stock == BLANK.target_stock
+                && stock.storage_capacity == BLANK.storage_capacity;
+            if is_blank {
+                stock.target_stock = trade.target_stock[commodity as usize];
+                stock.storage_capacity = trade.storage;
+            }
+        }
+    }
+
+    /// Share of the wanted goods that is missing.
+    pub fn shortage(&self) -> f64 {
+        let (mut target, mut missing) = (0.0, 0.0);
+        for commodity in COMMODITIES {
+            let stock = self.get(commodity);
+            target += stock.target_stock;
+            missing += f64::max(0.0, stock.target_stock - stock.on_hand);
+        }
+        if target == 0.0 { 0.0 } else { missing / target }
+    }
+
+    pub fn value(&self) -> f64 {
+        let values = COMMODITIES
+            .map(|commodity| f64::max(0.0, self.get(commodity).on_hand) * price(commodity));
+        values.iter().fold(0.0, |sum, value| sum + value)
+    }
+}
+
+/// What a firm did in a cycle.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Output {
+    /// Units that were made or sold.
+    pub units: f64,
+    /// Units that could have been, with enough goods.
+    pub missed: f64,
+}
+
+/// What a cycle of work depends on, besides the firm.
+#[derive(Clone, Copy, Debug)]
+pub struct Conditions {
+    pub utility_ratio: f64,
+    pub service_ratio: f64,
+    pub local_demand: f64,
+}
+
+impl Firm {
+    /// Consumer goods that will go bad until the next cycle.
+    pub fn spoilage(&self) -> f64 {
+        let share = match self.kind {
+            FirmKind::RetailLocal => 0.01,
+            FirmKind::WholesaleLogistics => 0.005,
+            _ => return 0.0,
+        };
+        match self.stocks.0[Commodity::ConsumerGoods as usize] {
+            Some(stock) if self.is_open() => {
+                let reserved = f64::max(0.0, stock.reserved_outbound);
+                f64::max(0.0, stock.on_hand - reserved) * share
+            }
+            _ => 0.0,
+        }
+    }
+
+    pub fn spoil(&mut self) {
+        let lost = self.spoilage();
+        if let Some(stock) = &mut self.stocks.0[Commodity::ConsumerGoods as usize] {
+            stock.on_hand -= lost;
+        }
+    }
+
+    /// Makes or sells goods for a cycle.
+    pub fn work(&mut self, conditions: &Conditions) -> Output {
+        let trade = self.trade();
+        self.stocks.prepare(trade);
+        let staffing = match self.job_capacity {
+            0 => 0.0,
+            jobs => clamp01(f64::from(self.filled_jobs) / f64::from(jobs)),
+        };
+        let viability = f64::min(
+            f64::min(staffing, clamp01(conditions.utility_ratio)),
+            clamp01(conditions.service_ratio),
+        );
+        let size = f64::from(self.job_capacity) / f64::from(trade.jobs);
+        let cycles = self.productivity * size;
+        let input = trade.consumes;
+        let Some(output) = trade.produces else {
+            let wanted = input.units * cycles * viability * f64::max(0.0, conditions.local_demand);
+            let stock = self.stocks.at(input.commodity);
+            let sold = f64::min(stock.on_hand, wanted);
+            stock.on_hand -= sold;
+            return Output {
+                units: sold,
+                missed: f64::max(0.0, wanted - sold),
+            };
+        };
+        if viability <= 0.0 {
+            return Output::default();
+        }
+
+        let wanted = cycles * viability;
+        let supplied = f64::min(
+            wanted,
+            self.stocks.get(input.commodity).on_hand / input.units,
+        );
+        let supplied = f64::max(0.0, supplied);
+        let store = self.stocks.get(output.commodity);
+        let room = f64::max(0.0, store.storage_capacity - store.on_hand) / output.units;
+        let cycles = f64::min(supplied, room);
+
+        let stock = self.stocks.at(input.commodity);
+        stock.on_hand -= f64::min(stock.on_hand, f64::max(0.0, cycles * input.units));
+        let stock = self.stocks.at(output.commodity);
+        let room = f64::max(0.0, stock.storage_capacity - stock.on_hand);
+        let made = f64::min(cycles * output.units, room);
+        stock.on_hand += made;
+        Output {
+            units: made,
+            missed: f64::max(0.0, wanted - supplied) * output.units,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::economy::names::Number;
+    use prism_domain::economy::FirmStatus;
+
+    const GOOD: Conditions = Conditions {
+        utility_ratio: 1.0,
+        service_ratio: 1.0,
+        local_demand: 1.0,
+    };
+
+    fn firm(kind: FirmKind) -> Firm {
+        let firm = Firm::forming(Number(1), 0, kind, 0);
+        Firm {
+            status: FirmStatus::Operating,
+            filled_jobs: firm.job_capacity,
+            ..firm
+        }
+    }
+
+    #[test]
+    fn goods_change_but_do_not_appear() {
+        let mut firm = firm(FirmKind::WholesaleLogistics);
+        firm.stocks.prepare(firm.trade());
+        assert_eq!(
+            firm.work(&GOOD),
+            Output {
+                units: 0.0,
+                missed: 2.0
+            }
+        );
+        firm.stocks.put(Commodity::ManufacturedGoods, 1.5);
+        assert_eq!(
+            firm.work(&GOOD),
+            Output {
+                units: 1.5,
+                missed: 0.5
+            }
+        );
+        assert_eq!(firm.stocks.get(Commodity::ManufacturedGoods).on_hand, 0.0);
+        assert_eq!(firm.stocks.get(Commodity::ConsumerGoods).on_hand, 1.5);
+    }
+
+    #[test]
+    fn a_full_store_stops_work() {
+        let mut firm = firm(FirmKind::LightManufacturing);
+        firm.stocks.prepare(firm.trade());
+        firm.stocks.put(Commodity::IndustrialInputs, 10.0);
+        firm.stocks.put(Commodity::ManufacturedGoods, 89.0);
+        assert_eq!(firm.work(&GOOD).units, 1.0);
+        assert_eq!(firm.stocks.get(Commodity::IndustrialInputs).on_hand, 9.0);
+    }
+
+    #[test]
+    fn only_goods_on_shelves_go_bad() {
+        let mut shop = firm(FirmKind::RetailLocal);
+        shop.spoil();
+        assert_eq!(shop.stocks, Stocks::default());
+        shop.stocks.put(Commodity::ConsumerGoods, 10.0);
+        shop.spoil();
+        assert_eq!(shop.stocks.get(Commodity::ConsumerGoods).on_hand, 9.9);
+    }
+}

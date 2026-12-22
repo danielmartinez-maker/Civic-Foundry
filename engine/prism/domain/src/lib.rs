@@ -6,6 +6,7 @@ pub mod canonical;
 pub mod chrono;
 mod clipper;
 pub mod compat;
+pub mod economy;
 pub mod error;
 pub mod households;
 pub mod js_math;

@@ -11,6 +11,7 @@ pub mod collection;
 pub mod congestion;
 pub mod coverage;
 pub mod dispatch;
+pub mod economy;
 pub mod emergencies;
 pub mod field_services;
 pub mod homes;

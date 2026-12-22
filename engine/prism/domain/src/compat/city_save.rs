@@ -9,6 +9,7 @@ use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
+use crate::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::error::P2AError;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
@@ -52,6 +53,8 @@ const FIRST_WITH_JUNCTIONS: u32 = 10;
 const FIRST_WITH_UPKEEP: u32 = 11;
 /// First numbered version that saves `transitFleet`.
 const FIRST_WITH_FLEET: u32 = 12;
+/// First numbered version that saves `firmAccounts`.
+const FIRST_WITH_ACCOUNTS: u32 = 13;
 /// First numbered version that saves `households`.
 const FIRST_WITH_HOUSEHOLDS: u32 = 20;
 /// First numbered version that saves `householdLifeCycle`.
@@ -68,6 +71,8 @@ const FIRST_WITH_RESIDENT_STAFF: u32 = 29;
 const FIRST_WITH_EARTHWORKS: u32 = 31;
 /// First numbered version that saves `privateCarLeftTurnBans`.
 const FIRST_WITH_TURN_BANS: u32 = 32;
+/// First numbered version that saves `unemploymentDuration`.
+const FIRST_WITH_UNEMPLOYMENT: u32 = 33;
 /// First numbered version that saves `isolatedAlternatePowerPlantIds`.
 const FIRST_WITH_ISOLATION: u32 = 34;
 
@@ -143,6 +148,11 @@ struct CitySaveProjection {
     civic_institutions: Option<SavedUpkeep>,
     #[serde(default)]
     civic_resident_staff: Option<Vec<SavedResidentStaff>>,
+    economy_domain: SavedEconomy,
+    #[serde(default)]
+    firm_accounts: Option<SavedAccounts>,
+    #[serde(default)]
+    unemployment_duration: Option<SavedUnemployment>,
     transit: SavedTransit,
     #[serde(default)]
     transit_fleet: Option<SavedFleet>,
@@ -940,6 +950,15 @@ pub struct ImportedCity {
     pub traffic: SavedTraffic,
     pub occupancy: SavedOccupancy,
     pub people: SavedPeople,
+    pub businesses: SavedBusinesses,
+}
+
+/// Firms and those who work for them. Older saves lack some of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedBusinesses {
+    pub economy: SavedEconomy,
+    pub accounts: Option<SavedAccounts>,
+    pub unemployment: Option<SavedUnemployment>,
 }
 
 /// Residents, and where and how they live. Older saves lack some of it.
@@ -1079,8 +1098,24 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             save.household_life_cycle,
         )?,
     };
+    let businesses = SavedBusinesses {
+        economy: save.economy_domain,
+        accounts: since(
+            marker,
+            FIRST_WITH_ACCOUNTS,
+            "firmAccounts",
+            save.firm_accounts,
+        )?,
+        unemployment: since(
+            marker,
+            FIRST_WITH_UNEMPLOYMENT,
+            "unemploymentDuration",
+            save.unemployment_duration,
+        )?,
+    };
     Ok(ImportedCity {
         people,
+        businesses,
         land: ImportedLand {
             marker,
             tick: save.clock.tick,

@@ -25,6 +25,8 @@ use crate::building_types::{Definition, TYPOLOGIES};
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::coverage::{Access, Schooling, Streets, access, schooling};
 use crate::dispatch::send_waiting;
+use crate::economy::labor::Pool;
+use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::emergencies::EmergencyKind;
 use crate::field_services::{AttendedCrash, FieldServices, InvalidFieldServices, Places};
 use crate::homes::{Address, InvalidMarket, Market, Quote, Room};
@@ -90,6 +92,9 @@ pub enum CityError {
     /// Residents or households in homes that are not there, or who do not add up to
     /// the population.
     People = 14,
+    /// Businesses, orders, trucks or accounts that refer to something which is not
+    /// there, or do not fit together.
+    Economy = 15,
 }
 
 impl From<WorldError> for CityError {
@@ -164,6 +169,12 @@ impl From<InvalidResidents> for CityError {
 impl From<InvalidHouseholds> for CityError {
     fn from(_: InvalidHouseholds) -> Self {
         Self::People
+    }
+}
+
+impl From<InvalidEconomy> for CityError {
+    fn from(_: InvalidEconomy) -> Self {
+        Self::Economy
     }
 }
 
@@ -336,6 +347,7 @@ pub struct City {
     population: f64,
     residents: Residents,
     households: Households,
+    economy: Economy,
     /// Empty until someone quotes prices.
     market: Market,
 }
@@ -366,8 +378,19 @@ impl City {
         let mirror = &saved.land.mirror.world;
         let field_services =
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
+        let economy = Economy::load(
+            saved.businesses,
+            *grid,
+            &network,
+            &buildings,
+            &sites(&buildings, grid.width),
+            services.resident_staff(),
+            saved.land.tick,
+        )?;
         let mut traffic = traffic;
-        traffic.refresh(&network, &field_services.responders().loads(&network));
+        let mut loads = field_services.responders().loads(&network);
+        add_loads(&mut loads, &economy.loads(&network));
+        traffic.refresh(&network, &loads);
         let access = by_cell(saved.access, grid);
         let needs = by_cell(saved.needs, grid);
         let population = saved.people.population.floor();
@@ -386,6 +409,7 @@ impl City {
             population,
             residents,
             households,
+            economy,
             market: Market::default(),
             tick: saved.land.tick,
             road_groups: RoadGroups::build(&roads, *grid),
@@ -489,6 +513,7 @@ impl City {
         self.field_services
             .forget_building(cell, &mut self.junctions);
         self.residents.displace(cell);
+        self.economy.forget_building(cell, self.tick);
         Ok(Cleared::Building(removed.definition.zone))
     }
 
@@ -845,6 +870,28 @@ impl City {
         &self.households
     }
 
+    pub fn economy(&self) -> &Economy {
+        &self.economy
+    }
+
+    /// Moves the clock to a tick, then runs businesses, jobs and freight.
+    pub fn run_economy(&mut self, tick: u64, input: &EconomyInput) {
+        self.tick = tick;
+        let width = self.world.terrain().grid.width;
+        let around = economy::Surroundings {
+            network: &self.network,
+            groups: &self.road_groups,
+            road_revision: self.roads.revision(),
+            costs: &self.street_costs,
+            sites: &sites(&self.buildings, width),
+            buildings: &self.buildings,
+            population: self.population,
+            pools: &|| pools(&self.residents, &self.buildings, width),
+            civic_staff: self.services.resident_staff(),
+        };
+        self.economy.run(tick, input, &around);
+    }
+
     pub fn market(&self) -> &Market {
         &self.market
     }
@@ -924,18 +971,7 @@ impl City {
 
     /// The buildings in use, in the order of their names.
     fn sites(&self) -> Vec<Site> {
-        let width = self.world.terrain().grid.width;
-        let on_lots = self.buildings.on_lots().iter();
-        let mut sites: Vec<_> = on_lots
-            .filter(|(_, building)| building.status == LotBuildingStatus::Occupied)
-            .map(|(&cell, building)| Site {
-                cell,
-                definition: building.definition,
-                completion_tick: building.completion_tick,
-            })
-            .collect();
-        sites.sort_by_cached_key(|site| lot_id(site.cell, width));
-        sites
+        sites(&self.buildings, self.world.terrain().grid.width)
     }
 
     /// The buildings in use, row by row. Hot weather adds to the power they need.
@@ -1022,6 +1058,8 @@ impl City {
             self.traffic
                 .repair(&self.network, &mut self.junctions, self.tick + 1);
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
+            self.economy
+                .follow_roads(&self.network, self.roads.revision());
         }
         result
     }
@@ -1189,11 +1227,10 @@ impl City {
     /// Moves the clock to a tick, then moves cars on.
     pub fn step_traffic(&mut self, tick: u64, around: &Surroundings) {
         self.tick = tick;
-        // Service vehicles come first in the sums.
+        // Service vehicles come first in the sums, and trucks last.
         let mut loads = self.field_services.responders.loads(&self.network);
-        for (load, other) in loads.iter_mut().zip(around.loads) {
-            *load += other;
-        }
+        add_loads(&mut loads, around.loads);
+        add_loads(&mut loads, &self.economy.loads(&self.network));
         let around = Surroundings {
             loads: &loads,
             ..*around
@@ -1240,6 +1277,47 @@ impl City {
     ) -> Vec<&str> {
         self.junctions
             .step(&self.network, junction, tick, open_share)
+    }
+}
+
+/// The buildings in use, in the order of their names.
+fn sites(buildings: &Buildings, width: usize) -> Vec<Site> {
+    let on_lots = buildings.on_lots().iter();
+    let mut sites: Vec<_> = on_lots
+        .filter(|(_, building)| building.status == LotBuildingStatus::Occupied)
+        .map(|(&cell, building)| Site {
+            cell,
+            definition: building.definition,
+            completion_tick: building.completion_tick,
+        })
+        .collect();
+    sites.sort_by_cached_key(|site| lot_id(site.cell, width));
+    sites
+}
+
+/// Who lives in each building, in the order of their names.
+fn pools(residents: &Residents, buildings: &Buildings, width: usize) -> Vec<Pool> {
+    let mut pools: Vec<(usize, Pool)> = Vec::new();
+    for (home, &count) in residents.housed() {
+        let cell = home.address.cell;
+        if count <= 0.0 || !buildings.on_lots().contains_key(&cell) {
+            continue;
+        }
+        if pools.last().is_none_or(|(last, _)| *last != cell) {
+            let at = Some((cell % width, cell / width));
+            let residents = [0.0; 3];
+            pools.push((cell, Pool { at, residents }));
+        }
+        if let Some((_, pool)) = pools.last_mut() {
+            pool.residents[home.band as usize] += count;
+        }
+    }
+    pools.into_iter().map(|(_, pool)| pool).collect()
+}
+
+fn add_loads(loads: &mut [f64], others: &[f64]) {
+    for (load, other) in loads.iter_mut().zip(others) {
+        *load += other;
     }
 }
 

@@ -625,6 +625,28 @@ export class City {
     );
   }
 
+  /** Businesses, jobs and freight in a tick. `input` is an `EconomyInput` in Rust. */
+  runEconomy(tick, input) {
+    const { prism_city_run_economy } = this.#exports;
+    const isValid = this.#withText(JSON.stringify(input), (at, length) =>
+      prism_city_run_economy(this.at, tick, at, length),
+    );
+    if (!isValid) throw new Error("Prism city: invalid economy input");
+    this.tick = tick;
+  }
+
+  /** As a save's fields about businesses and unemployment. */
+  economy() {
+    const { prism_city_economy } = this.#exports;
+    return this.#text((out) => prism_city_economy(this.at, out));
+  }
+
+  /** What follows from businesses, a `BusinessReport` of `abi.rs`. */
+  economyReport() {
+    const { prism_city_economy_report } = this.#exports;
+    return this.#text((out) => prism_city_economy_report(this.at, out));
+  }
+
   /** Sends a car on a trip, whose `route` has carriageways by position. */
   submitTrip(trip) {
     const { prism_city_submit_trip } = this.#exports;

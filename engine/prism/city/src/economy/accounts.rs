@@ -1,0 +1,379 @@
+//! The money of firms, from `FirmAccountsSystem` in `EconomyScheduler.ts`. All of it
+//! moves between accounts, in whole cents, so that the sum stays zero.
+
+use prism_domain::economy::{
+    Balances, Financials, FirmKind, SavedAccount, SavedAccounts, Sector, Statement,
+};
+use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
+
+use crate::economy::firms::{FIRM, Firm};
+use crate::economy::names::Number;
+use crate::economy::sectors::Profile;
+
+pub const WAGE_PER_JOB: f64 = 0.35;
+/// Cycles of work between two settlements.
+pub const CYCLES_PER_SETTLEMENT: f64 = 5.0;
+const INTEREST: f64 = 0.02;
+/// These three are in payrolls between two settlements.
+const CREDIT_LIMIT: f64 = 6.0;
+const CASH_BUFFER: f64 = 1.0;
+const BUFFER_TO_GROW: f64 = 2.0;
+
+const JOBS_PER_STEP: u32 = 2;
+/// A firm shrinks if this share of its jobs is vacant.
+const VACANCY_TO_SHRINK: f64 = 0.5;
+/// What a new job costs, compared to a cycle of upkeep.
+const GROWTH_COST: f64 = 50.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Account {
+    pub sector: Sector,
+    pub cash: i64,
+    pub debt: i64,
+    /// The last settlement.
+    pub last: Statement,
+    pub revenue: i64,
+    pub profit: i64,
+    pub settlements: u64,
+}
+
+impl Account {
+    /// Without any history.
+    pub fn open(sector: Sector) -> Self {
+        Self {
+            sector,
+            cash: 0,
+            debt: 0,
+            last: Statement::default(),
+            revenue: 0,
+            profit: 0,
+            settlements: 0,
+        }
+    }
+}
+
+/// What firms and everyone else paid each other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ledger {
+    pub balances: Balances,
+    pub flows: Statement,
+    pub written_off: i64,
+    pub insolvencies: u64,
+}
+
+/// How a settlement ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Insolvent,
+    /// With this many jobs from now on.
+    Solvent(u32),
+}
+
+/// Saved accounts that do not add up, or do not belong to the firms that are open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidAccounts;
+
+impl Ledger {
+    /// Gives the saved accounts to their firms, which must be all that are open.
+    pub fn load<'a>(
+        saved: SavedAccounts,
+        mut find: impl FnMut(Number) -> Option<&'a mut Firm>,
+    ) -> Result<Self, InvalidAccounts> {
+        let is_safe = |amount: i64| amount.unsigned_abs() <= MAX_SAFE_INTEGER as u64;
+        let is_amount = |amount: i64| amount >= 0 && is_safe(amount);
+        let mut total = 0_i128;
+        for saved in saved.accounts {
+            let number = Number::read(FIRM, &saved.firm_id).ok_or(InvalidAccounts)?;
+            let firm = find(number).ok_or(InvalidAccounts)?;
+            let is_valid = firm.is_open()
+                && firm.account.is_none()
+                && Profile::of(saved.sector).kind == firm.kind
+                && [saved.cash, saved.debt, saved.cumulative_revenue]
+                    .into_iter()
+                    .all(is_amount)
+                && lines(&saved.last).into_iter().all(is_amount)
+                && is_safe(saved.cumulative_profit)
+                && saved.cycles <= MAX_SAFE_INTEGER as u64;
+            if !is_valid {
+                return Err(InvalidAccounts);
+            }
+            total += i128::from(saved.cash);
+            firm.account = Some(Account {
+                sector: saved.sector,
+                cash: saved.cash,
+                debt: saved.debt,
+                last: saved.last,
+                revenue: saved.cumulative_revenue,
+                profit: saved.cumulative_profit,
+                settlements: saved.cycles,
+            });
+        }
+        let Balances {
+            households,
+            landlords,
+            utilities,
+            lenders,
+            municipal,
+            region,
+        } = saved.balances;
+        let balances = [households, landlords, utilities, lenders, municipal, region];
+        total += balances.into_iter().map(i128::from).sum::<i128>();
+        let is_valid = total == 0
+            && balances.into_iter().all(is_safe)
+            && lines(&saved.flows).into_iter().all(is_amount)
+            && is_amount(saved.written_off)
+            && saved.insolvencies <= MAX_SAFE_INTEGER as u64;
+        if !is_valid {
+            return Err(InvalidAccounts);
+        }
+        Ok(Self {
+            balances: saved.balances,
+            flows: saved.flows,
+            written_off: saved.written_off,
+            insolvencies: saved.insolvencies,
+        })
+    }
+
+    pub fn saved<'a>(&self, firms: impl Iterator<Item = &'a Firm>) -> SavedAccounts {
+        let accounts = firms.filter_map(|firm| {
+            let account = firm.account?;
+            Some(SavedAccount {
+                firm_id: format!("{FIRM}{}", firm.number.0),
+                sector: account.sector,
+                cash: account.cash,
+                debt: account.debt,
+                last: account.last,
+                cumulative_revenue: account.revenue,
+                cumulative_profit: account.profit,
+                cycles: account.settlements,
+            })
+        });
+        SavedAccounts {
+            accounts: accounts.collect(),
+            balances: self.balances,
+            flows: self.flows,
+            written_off: self.written_off,
+            insolvencies: self.insolvencies,
+        }
+    }
+
+    /// Books what a firm earned and spent, and lends it what it lacks.
+    pub fn settle(&mut self, firm: &mut Firm, values: &Financials, tax_rate: f64) -> Verdict {
+        let sector = firm.sector();
+        let mut account = firm.account.unwrap_or_else(|| Account::open(sector));
+        let profile = Profile::of(account.sector);
+        let jobs = f64::from(firm.job_capacity);
+        let revenue = cents(values.revenue * profile.price_multiplier);
+        let lines = Statement {
+            revenue,
+            inputs: cents(values.input_cost),
+            payroll: cents(values.wage_cost * profile.wage_multiplier),
+            rent: cents(jobs * profile.rent_per_job * CYCLES_PER_SETTLEMENT),
+            utilities: cents(values.utility_cost * profile.energy_intensity),
+            logistics: cents(values.logistics_cost),
+            taxes: round(revenue as f64 * f64::max(0.0, tax_rate)) as i64,
+            interest: round(account.debt as f64 * INTEREST) as i64,
+            capex: cents(jobs * profile.capex_per_job * CYCLES_PER_SETTLEMENT),
+        };
+        let balances = &mut self.balances;
+        *match firm.kind {
+            FirmKind::RetailLocal => &mut balances.households,
+            _ => &mut balances.region,
+        } -= lines.revenue;
+        balances.region += lines.inputs + lines.logistics + lines.capex;
+        balances.households += lines.payroll;
+        balances.landlords += lines.rent;
+        balances.utilities += lines.utilities;
+        balances.municipal += lines.taxes;
+        balances.lenders += lines.interest;
+        account.cash += profit(&lines) - lines.capex;
+        add(&mut self.flows, &lines);
+
+        let payroll = |jobs, cycles| payroll(jobs, profile, cycles);
+        if account.cash < 0 {
+            balances.lenders += account.cash;
+            account.debt -= account.cash;
+            account.cash = 0;
+        } else {
+            let spare = i64::max(0, account.cash - payroll(firm.job_capacity, CASH_BUFFER));
+            self.repay(&mut account, spare);
+        }
+        account.last = lines;
+        account.settlements += 1;
+        account.revenue += lines.revenue;
+        account.profit += profit(&lines);
+
+        let limit = payroll(firm.job_capacity, CREDIT_LIMIT) + cents(firm.stocks.value());
+        let verdict = if account.debt > limit {
+            self.insolvencies += 1;
+            Verdict::Insolvent
+        } else {
+            Verdict::Solvent(self.resize(firm, &mut account, profile))
+        };
+        firm.account = Some(account);
+        verdict
+    }
+
+    fn repay(&mut self, account: &mut Account, spare: i64) {
+        let paid = i64::min(account.debt, spare);
+        account.cash -= paid;
+        account.debt -= paid;
+        self.balances.lenders += paid;
+    }
+
+    /// Full and profitable firms pay to grow. Those with many vacancies shrink.
+    fn resize(&mut self, firm: &Firm, account: &mut Account, profile: &Profile) -> u32 {
+        let jobs = firm.job_capacity;
+        let (fewest, most) = firm.trade().job_range();
+        let many = (f64::from(jobs) * VACANCY_TO_SHRINK).ceil();
+        if jobs > fewest && f64::from(firm.vacancies) >= many {
+            return jobs.saturating_sub(JOBS_PER_STEP).max(fewest);
+        }
+        if jobs >= most
+            || firm.vacancies > 0
+            || firm.filled_jobs < jobs
+            || profit(&account.last) <= 0
+        {
+            return jobs;
+        }
+        let added = u32::min(JOBS_PER_STEP, most - jobs);
+        let cost = cents(f64::from(added) * profile.capex_per_job * GROWTH_COST);
+        if account.cash < cost + payroll(jobs + added, profile, BUFFER_TO_GROW) {
+            return jobs;
+        }
+        account.cash -= cost;
+        account.last.capex += cost;
+        self.balances.region += cost;
+        self.flows.capex += cost;
+        jobs + added
+    }
+
+    /// Closes an account. Cash pays the debts first, and owners get the rest.
+    pub fn close(&mut self, account: Account) {
+        let mut account = account;
+        let cash = account.cash;
+        self.repay(&mut account, cash);
+        self.written_off += account.debt;
+        self.balances.households += account.cash;
+    }
+}
+
+fn cents(amount: f64) -> i64 {
+    if amount.is_finite() {
+        i64::max(0, round(amount * 100.0) as i64)
+    } else {
+        0
+    }
+}
+
+/// Wages for a number of settlements, if all jobs are filled.
+fn payroll(jobs: u32, profile: &Profile, settlements: f64) -> i64 {
+    cents(
+        f64::from(jobs)
+            * WAGE_PER_JOB
+            * profile.wage_multiplier
+            * CYCLES_PER_SETTLEMENT
+            * settlements,
+    )
+}
+
+/// Investments do not count.
+fn profit(lines: &Statement) -> i64 {
+    let costs = lines.inputs
+        + lines.payroll
+        + lines.rent
+        + lines.utilities
+        + lines.logistics
+        + lines.taxes
+        + lines.interest;
+    lines.revenue - costs
+}
+
+fn lines(statement: &Statement) -> [i64; 9] {
+    let Statement {
+        revenue,
+        inputs,
+        payroll,
+        rent,
+        utilities,
+        logistics,
+        taxes,
+        interest,
+        capex,
+    } = *statement;
+    [
+        revenue, inputs, payroll, rent, utilities, logistics, taxes, interest, capex,
+    ]
+}
+
+fn add(sum: &mut Statement, lines: &Statement) {
+    sum.revenue += lines.revenue;
+    sum.inputs += lines.inputs;
+    sum.payroll += lines.payroll;
+    sum.rent += lines.rent;
+    sum.utilities += lines.utilities;
+    sum.logistics += lines.logistics;
+    sum.taxes += lines.taxes;
+    sum.interest += lines.interest;
+    sum.capex += lines.capex;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prism_domain::economy::FirmStatus;
+
+    fn shop() -> Firm {
+        Firm {
+            status: FirmStatus::Operating,
+            filled_jobs: 8,
+            ..Firm::forming(Number(1), 0, FirmKind::RetailLocal, 0)
+        }
+    }
+
+    fn total(ledger: &Ledger, firm: &Firm) -> i64 {
+        let all = ledger.balances;
+        let others = all.households + all.landlords + all.utilities;
+        let cash = firm.account.map_or(0, |account| account.cash);
+        others + all.lenders + all.municipal + all.region + cash
+    }
+
+    #[test]
+    fn money_only_moves() {
+        let mut ledger = Ledger::default();
+        let mut firm = shop();
+        let good = Financials {
+            revenue: 900.0,
+            input_cost: 100.5,
+            wage_cost: 14.0,
+            ..Financials::default()
+        };
+        assert_eq!(ledger.settle(&mut firm, &good, 0.1), Verdict::Solvent(10));
+        assert_eq!(total(&ledger, &firm), 0);
+        let bad = Financials {
+            input_cost: 1200.0,
+            ..Financials::default()
+        };
+        assert_eq!(ledger.settle(&mut firm, &bad, 0.1), Verdict::Insolvent);
+        let account = firm.account.unwrap();
+        assert_eq!(account.cash, 0);
+        assert!(account.debt > 0);
+        assert_eq!(total(&ledger, &firm), 0);
+
+        ledger.close(firm.account.take().unwrap());
+        assert_eq!(ledger.written_off, account.debt);
+        assert_eq!(total(&ledger, &firm), 0);
+    }
+
+    #[test]
+    fn half_empty_firms_shrink_to_a_limit() {
+        let mut ledger = Ledger::default();
+        let mut firm = shop();
+        firm.filled_jobs = 4;
+        firm.vacancies = 4;
+        let nothing = Financials::default();
+        assert_eq!(ledger.settle(&mut firm, &nothing, 0.0), Verdict::Solvent(6));
+        firm.job_capacity = 4;
+        assert_eq!(ledger.settle(&mut firm, &nothing, 0.0), Verdict::Solvent(4));
+    }
+}
