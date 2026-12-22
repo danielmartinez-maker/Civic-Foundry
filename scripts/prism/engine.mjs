@@ -73,6 +73,7 @@ const CITY_ERRORS = [
   "field services",
   "people",
   "economy",
+  "finances",
 ];
 // Order matches Streams in engine/prism/world/src/terrain_generator.rs.
 const STREAMS = [

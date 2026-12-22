@@ -29,8 +29,12 @@ pub fn max(a: f64, b: f64) -> f64 {
     }
 }
 
+pub fn clamp(value: f64, least: f64, most: f64) -> f64 {
+    max(least, min(most, value))
+}
+
 pub fn clamp01(value: f64) -> f64 {
-    max(0.0, min(1.0, value))
+    clamp(value, 0.0, 1.0)
 }
 
 #[cfg(test)]

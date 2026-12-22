@@ -1,0 +1,88 @@
+//! What the city takes from buildings, from `TaxSystem.ts`.
+
+use prism_domain::compat::city_save::{ByZone, SavedRevenue};
+
+use crate::building_types::Definition;
+use crate::zones::ZoneKind;
+
+pub const HIGHEST_RATE: f64 = 0.25;
+
+/// A tax rate that is not a number, below zero or too high.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidRate;
+
+/// Shares of the tax base of buildings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Taxes {
+    rates: ByZone,
+}
+
+impl Taxes {
+    pub fn new(rates: ByZone) -> Result<Self, InvalidRate> {
+        let is_rate = |rate: f64| (0.0..=HIGHEST_RATE).contains(&rate);
+        let is_valid =
+            is_rate(rates.residential) && is_rate(rates.commercial) && is_rate(rates.industrial);
+        is_valid.then_some(Self { rates }).ok_or(InvalidRate)
+    }
+
+    pub fn rates(&self) -> &ByZone {
+        &self.rates
+    }
+
+    /// `buildings` are those in use, row by row.
+    pub fn revenue<'a>(&self, buildings: impl Iterator<Item = &'a Definition>) -> SavedRevenue {
+        let mut revenue = SavedRevenue::default();
+        for building in buildings {
+            let (rate, sum) = match building.zone {
+                ZoneKind::Residential => (self.rates.residential, &mut revenue.residential),
+                ZoneKind::Commercial => (self.rates.commercial, &mut revenue.commercial),
+                ZoneKind::Industrial => (self.rates.industrial, &mut revenue.industrial),
+            };
+            let tax = building.tax_base * rate;
+            *sum += tax;
+            revenue.total += tax;
+        }
+        revenue
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rates_have_limits() {
+        let with = |residential| {
+            Taxes::new(ByZone {
+                residential,
+                commercial: 0.1,
+                industrial: 0.25,
+            })
+        };
+        assert!(with(0.0).is_ok());
+        assert_eq!(with(0.26), Err(InvalidRate));
+        assert_eq!(with(-0.01), Err(InvalidRate));
+        assert_eq!(with(f64::NAN), Err(InvalidRate));
+    }
+
+    #[test]
+    fn each_zone_pays_its_own_rate() {
+        let taxes = Taxes::new(ByZone {
+            residential: 0.5 / 4.0,
+            commercial: 0.25,
+            industrial: 0.0,
+        });
+        let zones = ["residential", "commercial", "industrial"];
+        let buildings: Vec<_> = crate::building_types::DEFINITIONS.iter().collect();
+        let first = |zone: &str| {
+            let is_in = |it: &&&Definition| it.zone.name() == zone;
+            **buildings.iter().find(is_in).unwrap()
+        };
+        let one_each = zones.map(first);
+        let revenue = taxes.unwrap().revenue(one_each.iter());
+        assert_eq!(revenue.residential, one_each[0].tax_base / 8.0);
+        assert_eq!(revenue.commercial, one_each[1].tax_base / 4.0);
+        assert_eq!(revenue.industrial, 0.0);
+        assert_eq!(revenue.total, revenue.residential + revenue.commercial);
+    }
+}
