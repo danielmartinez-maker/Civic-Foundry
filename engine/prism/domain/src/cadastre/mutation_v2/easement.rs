@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use super::super::geometry::{normalize_point, point_in_ring};
 use super::super::graph::CadastralGraph;
+use super::super::id_order::distinct_ids;
 use super::super::types::{Easement, EasementKind, PolygonRing, WorldPoint};
 use super::{CadastralMutationResult, committed, error_reason, point_key, rejected, unique_id};
 
@@ -43,12 +44,7 @@ fn create_easement_candidate(
     geometry: &[WorldPoint],
 ) -> Result<(CadastralGraph, CadastralMutationResult), String> {
     let before = graph.snapshot();
-    let target_ids = parcel_ids
-        .iter()
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
+    let target_ids = distinct_ids(parcel_ids);
     if target_ids.is_empty() {
         return Err("easement-requires-parcel".to_owned());
     }

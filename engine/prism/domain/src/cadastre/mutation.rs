@@ -1,9 +1,12 @@
+use serde::Serialize;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::P2AError;
 
 use super::geometry::{normalize_point, normalize_ring, polygon_area};
 use super::graph::CadastralGraph;
+use super::id_order::{compare_ids, distinct_ids};
 use super::types::{
     CadastralSnapshot, Easement, Parcel, ParcelEdge, ParcelEdgeKind, ParcelLineageEvent,
     ParcelLineageKind, ParcelNode, PolygonRing, UrbanBlock, WorldPoint,
@@ -14,7 +17,8 @@ const AREA_TOLERANCE_M2: f64 = 0.01;
 const MIN_SPLIT_AREA_M2: f64 = 1.0;
 const MIN_CUT_LENGTH_M: f64 = 0.1;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CadastralMutationResult {
     pub committed: bool,
     pub resulting_parcel_ids: Vec<String>,
@@ -135,8 +139,8 @@ fn split_parcel_candidate(
         &before,
         ParcelLineageKind::Split,
         "split",
-        vec![source.id.clone()],
-        child_ids.clone(),
+        std::slice::from_ref(&source.id),
+        &child_ids,
     );
     let mut lineage = before.lineage.clone();
     lineage.push(lineage_event);
@@ -198,7 +202,7 @@ fn rebuild_snapshot(
             Ok(spec)
         })
         .collect::<Result<Vec<_>, String>>()?;
-    specs.sort_by(|left, right| left.id.cmp(&right.id));
+    specs.sort_by(|left, right| compare_ids(&left.id, &right.id));
 
     let mut node_by_point = BTreeMap::<String, ParcelNode>::new();
     let mut used_node_ids = BTreeSet::<String>::new();
@@ -354,18 +358,16 @@ fn rebuild_snapshot(
         });
     }
 
-    parcels.sort_by(|left, right| left.id.cmp(&right.id));
-    let mut blocks = before
+    let blocks = before
         .blocks
         .iter()
         .map(|block| rebuild_block(block, &parcels))
-        .collect::<Vec<_>>();
-    blocks.sort_by(|left, right| left.id.cmp(&right.id));
+        .collect::<Result<Vec<_>, _>>()?;
 
     let mut nodes = node_by_point.into_values().collect::<Vec<_>>();
-    nodes.sort_by(|left, right| left.id.cmp(&right.id));
+    nodes.sort_by(|left, right| compare_ids(&left.id, &right.id));
     let mut edges = edge_by_segment.into_values().collect::<Vec<_>>();
-    edges.sort_by(|left, right| left.id.cmp(&right.id));
+    edges.sort_by(|left, right| compare_ids(&left.id, &right.id));
 
     Ok(CadastralSnapshot {
         nodes,
@@ -377,7 +379,7 @@ fn rebuild_snapshot(
     })
 }
 
-fn rebuild_block(block: &UrbanBlock, parcels: &[Parcel]) -> UrbanBlock {
+fn rebuild_block(block: &UrbanBlock, parcels: &[Parcel]) -> Result<UrbanBlock, String> {
     let mut parcel_ids = parcels
         .iter()
         .filter(|parcel| parcel.block_id == block.id)
@@ -391,12 +393,17 @@ fn rebuild_block(block: &UrbanBlock, parcels: &[Parcel]) -> UrbanBlock {
         .collect::<Vec<_>>();
     road_edge_ids.sort();
     road_edge_ids.dedup();
-    UrbanBlock {
+    let boundary = block
+        .boundary
+        .iter()
+        .map(|&point| normalize_point(point).map_err(error_reason))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(UrbanBlock {
         id: block.id.clone(),
-        boundary: block.boundary.clone(),
+        boundary,
         parcel_ids,
         road_edge_ids,
-    }
+    })
 }
 
 fn clone_easements(easements: &[Easement]) -> Result<Vec<Easement>, String> {
@@ -509,7 +516,9 @@ fn segmentize_ring(ring: &[WorldPoint], vertices: &[WorldPoint]) -> Result<Polyg
             .filter(|point| point_on_segment(*point, from, to))
             .collect::<Vec<_>>();
         interior.sort_by(|left, right| {
-            segment_parameter(*left, from, to).total_cmp(&segment_parameter(*right, from, to))
+            segment_parameter(*left, from, to)
+                .partial_cmp(&segment_parameter(*right, from, to))
+                .unwrap_or(Ordering::Equal)
         });
         for point in interior {
             if expanded
@@ -572,7 +581,7 @@ fn point_on_segment(point: WorldPoint, start: WorldPoint, end: WorldPoint) -> bo
     if dot < -GEOMETRY_EPSILON {
         return false;
     }
-    let length_squared = (end.x - start.x).mul_add(end.x - start.x, (end.y - start.y).powi(2));
+    let length_squared = (end.x - start.x) * (end.x - start.x) + (end.y - start.y) * (end.y - start.y);
     dot <= length_squared + GEOMETRY_EPSILON
 }
 
@@ -603,7 +612,7 @@ fn line_intersection(
 fn segment_parameter(point: WorldPoint, start: WorldPoint, end: WorldPoint) -> f64 {
     let dx = end.x - start.x;
     let dy = end.y - start.y;
-    let denominator = dx.mul_add(dx, dy * dy);
+    let denominator = dx * dx + dy * dy;
     if denominator <= GEOMETRY_EPSILON {
         0.0
     } else {
@@ -652,13 +661,9 @@ fn create_lineage_event(
     snapshot: &CadastralSnapshot,
     kind: ParcelLineageKind,
     kind_name: &str,
-    mut source_parcel_ids: Vec<String>,
-    mut resulting_parcel_ids: Vec<String>,
+    source_parcel_ids: &[String],
+    resulting_parcel_ids: &[String],
 ) -> ParcelLineageEvent {
-    source_parcel_ids.sort();
-    source_parcel_ids.dedup();
-    resulting_parcel_ids.sort();
-    resulting_parcel_ids.dedup();
     let tick = mutation_sequence(snapshot);
     let used = snapshot
         .lineage
@@ -669,19 +674,13 @@ fn create_lineage_event(
         id: unique_id(&format!("lineage:{tick}:{kind_name}"), &used),
         tick,
         kind,
-        source_parcel_ids,
-        resulting_parcel_ids,
+        source_parcel_ids: distinct_ids(source_parcel_ids),
+        resulting_parcel_ids: distinct_ids(resulting_parcel_ids),
     }
 }
 
 fn lineage_parents(source_ids: &[String], inherited: &[String]) -> Vec<String> {
-    source_ids
-        .iter()
-        .chain(inherited)
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+    distinct_ids(source_ids.iter().chain(inherited))
 }
 
 fn point_key(point: WorldPoint) -> Result<String, String> {

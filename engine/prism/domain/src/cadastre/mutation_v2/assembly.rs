@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::geometry::{polygon_area, polygon_union};
 use super::super::graph::CadastralGraph;
+use super::super::id_order::distinct_ids;
 use super::super::types::ParcelLineageKind;
 use super::{
     AREA_TOLERANCE_M2, CadastralMutationResult, ParcelGeometrySpec, committed,
@@ -27,12 +28,7 @@ fn assembly_candidate(
     parcel_ids: &[String],
 ) -> Result<(CadastralGraph, CadastralMutationResult), String> {
     let before = graph.snapshot();
-    let source_ids = parcel_ids
-        .iter()
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
+    let source_ids = distinct_ids(parcel_ids);
     if source_ids.len() < 2 {
         return Err("assembly-requires-at-least-two-parcels".to_owned());
     }
@@ -87,12 +83,7 @@ fn assembly_candidate(
     if union.len() != 1 {
         return Err("assembly-does-not-form-one-contiguous-polygon".to_owned());
     }
-    let source_area = polygons
-        .iter()
-        .map(|polygon| polygon_area(polygon).map_err(error_reason))
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .sum::<f64>();
+    let source_area = sources.iter().map(|parcel| parcel.area_m2).sum::<f64>();
     let union_area = polygon_area(&union[0]).map_err(error_reason)?;
     if (source_area - union_area).abs() > AREA_TOLERANCE_M2 {
         return Err("assembly-area-not-conserved".to_owned());
@@ -124,8 +115,8 @@ fn assembly_candidate(
         &before,
         ParcelLineageKind::Assembly,
         "assembly",
-        source_ids.clone(),
-        vec![result_id.clone()],
+        &source_ids,
+        std::slice::from_ref(&result_id),
     ));
     let candidate_snapshot = rebuild_snapshot(&before, specs, lineage, &[])?;
     let candidate = CadastralGraph::try_from_snapshot(candidate_snapshot).map_err(error_reason)?;

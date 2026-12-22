@@ -106,8 +106,8 @@ fn right_of_way_candidate(
         &before,
         ParcelLineageKind::RightOfWay,
         "right-of-way",
-        vec![source.id.clone()],
-        vec![residual_id.clone()],
+        std::slice::from_ref(&source.id),
+        std::slice::from_ref(&residual_id),
     ));
     let candidate_snapshot = rebuild_snapshot(&before, specs, lineage, &[dedication])?;
     let candidate = CadastralGraph::try_from_snapshot(candidate_snapshot).map_err(error_reason)?;

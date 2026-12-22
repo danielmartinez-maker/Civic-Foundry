@@ -77,6 +77,19 @@ impl World {
         })
     }
 
+    /// Takes existing ground with drainage already worked out for it.
+    pub fn from_parts(terrain: Terrain, hydrology: Hydrology) -> Result<Self, WorldError> {
+        terrain.validate()?;
+        if hydrology.receiver.len() != terrain.grid.len() {
+            return Err(WorldError::Drainage);
+        }
+        Ok(Self {
+            terrain,
+            hydrology,
+            generated: None,
+        })
+    }
+
     pub fn terrain(&self) -> &Terrain {
         &self.terrain
     }

@@ -1,7 +1,13 @@
 /** Checks that Rust and TypeScript worlds and floods agree on every bit. */
 import assert from "node:assert/strict";
 
+import {
+  hydrateCore,
+  serializeCore,
+  serializeLegacyCore,
+} from "../../src/save/save.ts";
 import { SeededRandom } from "../../src/simulation/core/SeededRandom.ts";
+import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
 import { FloodModel } from "../../src/world/hydrology/FloodModel.ts";
 import { HydrologyModel } from "../../src/world/hydrology/HydrologyModel.ts";
 import {
@@ -257,6 +263,99 @@ compareWorld(
   STORMS.slice(2, 3),
 );
 compareWorld("large", mosaicWorld(6, 400, 400), STORMS.slice(1, 3));
+/** Loads a save on both sides, then compares the land and every storm on it. */
+function compareSavedCity(name, save) {
+  const text = JSON.stringify(save);
+  const { world, clock } = hydrateCore(JSON.parse(text));
+  const city = engine.loadCity(text);
+  assertSame(`${name} tick`, clock.tick, city.tick);
+  assertSame(
+    `${name} terrain`,
+    world.terrain.snapshotAuthoritative(),
+    engine.worldTerrain(city.world),
+  );
+  assertSame(
+    `${name} drainage`,
+    world.hydrology.snapshotAuthoritative(),
+    engine.worldHydrology(city.world),
+  );
+  const surface = sealedSurface(clock.tick + 1, world.terrain);
+  for (const sealed of [undefined, surface]) {
+    const { impervious } = floodCells(world.terrain, world.hydrology, sealed);
+    for (const storm of STORMS) {
+      assertSame(
+        `${name}/${storm.id}`,
+        world.runDesignStorm(storm, sealed),
+        engine.floodWorld(city.world, storm, impervious),
+      );
+      seen.comparisons += 1;
+    }
+  }
+  engine.freeCity(city);
+}
+
+/** The game's own saves, with ground reshaped so that drainage has to follow. */
+function compareSavedCities() {
+  const names = [];
+  const compare = (name, save) => {
+    compareSavedCity(`saved ${name}`, save);
+    names.push(name);
+  };
+  for (const [index, preset] of WORLD_FORM_PRESETS.entries()) {
+    const core = new SimulationCore({
+      seed: 90 + index,
+      startingFunds: 1e9,
+      worldConfig: { width: 33, height: 21, preset },
+    });
+    core.step(index * 5);
+    compare(preset, serializeCore(core));
+    let edits = 0;
+    for (let y = 2; y < 21; y += 4)
+      for (let x = 2; x < 33; x += 4) {
+        const operation = (x + y) % 8 ? "raise" : "lower";
+        const request = { x, y, radius: 1, operation, amountMeters: 1 };
+        edits += core.sculptTerrain(request, core.quoteTerrainSculpt(request))
+          .ok
+          ? 1
+          : 0;
+      }
+    assert.ok(edits > 0, `${preset} was never reshaped`);
+    const reshaped = serializeCore(core);
+    compare(`${preset} reshaped`, reshaped);
+    compare(`${preset} V34`, serializeLegacyCore(core));
+
+    // Unlike what the ground gives, so working drainage out again would show.
+    const altered = structuredClone(reshaped);
+    assert.ok(altered.world.hydrology.channels.length > 0, preset);
+    for (const channel of altered.world.hydrology.channels)
+      channel.capacityVolumeM3 /= 3;
+    compare(`${preset} altered drainage`, altered);
+  }
+  return `${names.length} saved cities`;
+}
+
+function compareBrokenSaves() {
+  const save = serializeCore(new SimulationCore({ width: 12, height: 9 }));
+  const breaks = {
+    format: (city) => (city.saveFormat = 2),
+    size: (city) => city.world.terrain.samples.pop(),
+    soil: (city) => (city.world.terrain.samples[0].soilClass = "cheese"),
+    receiver: (city) => (city.world.hydrology.receiver[0] = 5000),
+  };
+  for (const [name, damage] of Object.entries(breaks)) {
+    const city = structuredClone(save);
+    damage(city);
+    const text = JSON.stringify(city);
+    assert.throws(() => hydrateCore(JSON.parse(text)), Error, name);
+    assert.throws(() => engine.loadCity(text), /^Error: Prism city: /u, name);
+  }
+  for (const text of ["", "{", "null", '"\u00e9"'])
+    assert.throws(() => engine.loadCity(text), /^Error: Prism city: save/u);
+  return Object.keys(breaks).length;
+}
+
+const cities = compareSavedCities();
+const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
 
@@ -264,5 +363,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

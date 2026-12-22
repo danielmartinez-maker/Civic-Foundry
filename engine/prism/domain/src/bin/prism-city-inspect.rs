@@ -6,12 +6,20 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use prism_domain::cadastre::commands::CadastralCommand;
+use prism_domain::cadastre::graph::CadastralGraph;
+use prism_domain::cadastre::types::CadastralSnapshot;
 use prism_domain::canonical::hash::prism_canonical_hash_v1;
 use prism_domain::chrono::{ChronoHistory, ChronoJournal, ChronoSequence, replay};
 use prism_domain::compat::city_save::{ImportedCity, SaveMarker, import_city_save_json};
 use prism_domain::routing::route_batch;
 use serde::Deserialize;
 use serde_json::Value;
+
+#[derive(Deserialize)]
+struct EditBatch {
+    cadastre: CadastralSnapshot,
+    commands: Vec<CadastralCommand>,
+}
 
 #[derive(Deserialize)]
 struct PendingEdit {
@@ -33,7 +41,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<Value, String> {
-    const USAGE: &str = "usage: prism-city-inspect <save.json|->\n       prism-city-inspect --checkpoint <save.json|->\n       prism-city-inspect --replay <history.json|->\n       prism-city-inspect --append <history.json> <edits.json|->\n       prism-city-inspect --route-batch <routes.json|->";
+    const USAGE: &str = "usage: prism-city-inspect <save.json|->\n       prism-city-inspect --checkpoint <save.json|->\n       prism-city-inspect --replay <history.json|->\n       prism-city-inspect --append <history.json> <edits.json|->\n       prism-city-inspect --edit-batch <edits.json|->\n       prism-city-inspect --route-batch <routes.json|->";
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [source] => Ok(summarize(&read_city(source)?)),
@@ -52,6 +60,7 @@ fn run() -> Result<Value, String> {
             }
             write_history(journal)
         }
+        [flag, source] if flag == "--edit-batch" => edit_batch(&read_input(source)?),
         [flag, source] if flag == "--route-batch" => {
             let request = serde_json::from_slice(&read_input(source)?)
                 .map_err(|error| format!("invalid routing batch: {error}"))?;
@@ -62,6 +71,23 @@ fn run() -> Result<Value, String> {
         }
         _ => Err(USAGE.into()),
     }
+}
+
+/// Applies each command in turn and reports its result with the parcels after it.
+fn edit_batch(bytes: &[u8]) -> Result<Value, String> {
+    let batch: EditBatch =
+        serde_json::from_slice(bytes).map_err(|error| format!("invalid edit batch: {error}"))?;
+    let mut graph = CadastralGraph::try_from_snapshot(batch.cadastre)
+        .map_err(|error| format!("Prism could not import the parcels: {error:?}"))?;
+    let steps: Vec<Value> = batch
+        .commands
+        .iter()
+        .map(|command| {
+            let result = command.apply(&mut graph);
+            serde_json::json!({ "result": result, "cadastre": graph.snapshot() })
+        })
+        .collect();
+    Ok(steps.into())
 }
 
 fn read_input(source: &OsStr) -> Result<Vec<u8>, String> {
