@@ -7,6 +7,7 @@ pub mod chrono;
 mod clipper;
 pub mod compat;
 pub mod error;
+pub mod households;
 pub mod js_math;
 pub mod parity;
 mod spatial;

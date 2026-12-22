@@ -10,6 +10,7 @@ use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::error::P2AError;
+use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::world::types::WorldFoundationSnapshot;
 
@@ -51,6 +52,10 @@ const FIRST_WITH_JUNCTIONS: u32 = 10;
 const FIRST_WITH_UPKEEP: u32 = 11;
 /// First numbered version that saves `transitFleet`.
 const FIRST_WITH_FLEET: u32 = 12;
+/// First numbered version that saves `households`.
+const FIRST_WITH_HOUSEHOLDS: u32 = 20;
+/// First numbered version that saves `householdLifeCycle`.
+const FIRST_WITH_LIFE_CYCLE: u32 = 21;
 /// First numbered version that saves `signalTimings`.
 const FIRST_WITH_SIGNAL_TIMINGS: u32 = 24;
 /// First numbered version that saves `waterSupply`.
@@ -102,6 +107,13 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, 
 #[serde(rename_all = "camelCase")]
 struct CitySaveProjection {
     clock: SaveClock,
+    population: f64,
+    #[serde(default)]
+    housing_state: Option<SavedHousing>,
+    #[serde(default)]
+    households: Option<SavedHouseholds>,
+    #[serde(default)]
+    household_life_cycle: Option<SavedLifeCycle>,
     world: WorldFoundationSnapshot,
     urban_fabric: CadastralSnapshot,
     #[serde(default)]
@@ -927,6 +939,16 @@ pub struct ImportedCity {
     pub junctions: SavedJunctions,
     pub traffic: SavedTraffic,
     pub occupancy: SavedOccupancy,
+    pub people: SavedPeople,
+}
+
+/// Residents, and where and how they live. Older saves lack some of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedPeople {
+    pub population: f64,
+    pub housing: Option<SavedHousing>,
+    pub households: Option<SavedHouseholds>,
+    pub life_cycle: Option<SavedLifeCycle>,
 }
 
 /// The ground and who owns it.
@@ -1046,7 +1068,19 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         holdings: save.property_market.holdings,
         traded_parcels: deals.flat_map(|deal| deal.parcel_ids).collect(),
     };
+    let people = SavedPeople {
+        population: save.population,
+        housing: save.housing_state,
+        households: since(marker, FIRST_WITH_HOUSEHOLDS, "households", save.households)?,
+        life_cycle: since(
+            marker,
+            FIRST_WITH_LIFE_CYCLE,
+            "householdLifeCycle",
+            save.household_life_cycle,
+        )?,
+    };
     Ok(ImportedCity {
+        people,
         land: ImportedLand {
             marker,
             tick: save.clock.tick,

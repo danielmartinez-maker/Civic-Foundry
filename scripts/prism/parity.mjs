@@ -773,6 +773,357 @@ function compareClosings() {
   return `${CLOSING_TOWNS} towns with landfills`;
 }
 
+const PEOPLE_TOWNS = 60;
+const PEOPLE_STEPS = 60;
+
+/** What the game knows about people, as in `PeopleReport` of `abi.rs`. */
+function peopleReport(core) {
+  const { width } = core.terrain;
+  const { byBuilding } = core.housingTenureSnapshot;
+  // Buildings are in the order of their names, which `sort` knows.
+  const list = (byBuilding) =>
+    Object.keys(byBuilding)
+      .sort()
+      .map((id) => {
+        const { buildingId, ...rest } = byBuilding[id];
+        return { cell: buildingCell(id, width), ...rest };
+      });
+  const lists = ({ byBand, byBuilding, ...rest }) => ({
+    ...rest,
+    byBand: Object.values(byBand),
+    byBuilding: list(byBuilding),
+  });
+  const pupils = [...core.households.elementaryPupilsByHome()];
+  return {
+    homes: Object.keys(byBuilding)
+      .sort()
+      .map((id) => [
+        buildingCell(id, width),
+        byBuilding[id].rentalCapacity,
+        byBuilding[id].ownershipCapacity,
+        byBuilding[id].impliedPurchasePrice,
+        byBuilding[id].monthlyOwnerCost,
+      ]),
+    housing: lists(core.housingRelocationSnapshot),
+    affordability: lists(
+      core.housingChoice.evaluateFromRelocation(
+        core.population.population,
+        core.housingTenureSnapshot.options,
+        core.housingRelocation.snapshotState(),
+        core.housingRelocationSnapshot,
+      ),
+    ),
+    summary: core.peopleSummary(),
+    pupils: Object.fromEntries(
+      pupils.map(([id, count]) => [buildingCell(id, width), count]),
+    ),
+  };
+}
+
+/** Towns where people come, move, have children and lose their homes. */
+function comparePeople() {
+  const random = new SeededRandom(8_123);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const share = () => random.nextInt(1_000) / 999;
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < PEOPLE_TOWNS; town++) {
+    let core = townWithServices(random, town);
+    const { width } = core.terrain;
+    const homes = () =>
+      core.buildings.occupied().filter(({ zone }) => zone === "residential");
+    const capacity = core.buildings.residentialCapacity();
+    core.population.restore(Math.floor(capacity * share() * 1.2));
+    core.restoreHousingState();
+    if (random.nextInt(3)) core.reconcileHouseholds();
+    // Older saves do not know households, and new ones count everyone as new.
+    const save = random.nextInt(3) ? serializeCore : serializeCoreV11;
+    let city;
+    const reload = (save) => {
+      const text = JSON.stringify(save);
+      core = hydrateCore(JSON.parse(text));
+      if (city) engine.freeCity(city);
+      city = engine.loadCity(text);
+    };
+    core.reconcileHouseholds();
+    reload(save(core));
+    if (save === serializeCoreV11) {
+      // While it loads such a save, the game houses people twice, which counts them
+      // twice. Rust forms households once.
+      const none = { cohorts: [], formedHouseholds: 0, lastSettledTick: -1 };
+      core.households.restore(none);
+      core.reconcileHouseholds();
+      count("older saves");
+    }
+
+    // Most rents are fair for someone, and some for nobody.
+    const [cheap, dear] = [
+      100 + random.nextInt(900),
+      200 + random.nextInt(4e3),
+    ];
+    const newRent = () =>
+      random.nextInt(12) ? cheap + dear * share() ** 2 : pick([0, 1e4]);
+    const rents = new Map();
+    const quote = () => {
+      const interestRate = pick([0, 0.01, 0.05, 0.08, 0.2, share() / 9]);
+      // The game quotes all homes. Others are as good as gone.
+      const quoted = homes().filter(() => random.nextInt(60));
+      const inputs = quoted.map((building) => {
+        const definition = BUILDING_DEFINITION_BY_ID[building.definitionId];
+        const { id } = building;
+        if (!rents.has(id) || random.nextInt(4) === 0) rents.set(id, newRent());
+        return {
+          buildingId: id,
+          intensity: definition.intensity,
+          capacity: definition.residentCapacity,
+          askingRent: rents.get(id),
+          personAccessibility: share() * 1.1,
+          serviceQuality: share(),
+          neighborhoodQuality: share() - 0.05,
+          utilityRatio: share(),
+        };
+      });
+      core.housingTenure.evaluate(interestRate, inputs);
+      const quotes = inputs.map(
+        ({ buildingId, intensity, capacity, ...rest }) => ({
+          cell: buildingCell(buildingId, width),
+          ...rest,
+        }),
+      );
+      if (random.nextInt(2)) quotes.reverse();
+      city.quoteHomes({ interestRate, quotes });
+      count("homes without a quote", homes().length - quoted.length);
+    };
+    const settle = (moves) => {
+      const { population } = core.population;
+      const { options } = core.housingTenureSnapshot;
+      if (moves === "if needed")
+        core.syncHousingPopulationWithoutVoluntaryMoves();
+      else
+        core.housingRelocation.reconcile({
+          population,
+          options,
+          allowVoluntaryMoves: moves === "free",
+        });
+      city.settleResidents(moves);
+      const { movedResidentsThisCycle: moved, ...report } =
+        core.housingRelocationSnapshot;
+      if (moved > 0) count(`${moves} moves`);
+      if (report.rehousedDisplacedResidentsThisCycle) count("new homes");
+      if (report.failedSearchResidentsThisCycle) count("failed searches");
+    };
+    const compare = (name) => {
+      const { population } = core.population;
+      assertSame(
+        name,
+        {
+          population,
+          housingState: core.housingRelocation.snapshotState(),
+          households: core.households.snapshot(),
+          householdLifeCycle: core.households.lifeCycleSnapshot(),
+        },
+        city.people(),
+      );
+      const employment = core.employmentRate();
+      assertSame(name, peopleReport(core), city.peopleReport(employment));
+    };
+    quote();
+    settle("if needed");
+
+    let tick = core.clock.tick;
+    for (let step = 0; step < PEOPLE_STEPS; step++) {
+      const name = `people ${town}, step ${step}`;
+      tick += 50;
+      core.clock.tick = tick;
+      const workforce = random.nextInt(3) * 100;
+      const employed = random.nextInt(workforce + 20);
+      core.employmentSnapshot = {
+        ...core.employmentSnapshot,
+        workforce,
+        employed,
+      };
+      if (random.nextInt(25) === 0 && homes().length) {
+        const { id, x, y } = pick(homes());
+        const lost = core.housingRelocation.displaceBuilding(id);
+        core.buildings.removeAt(x, y);
+        city.bulldozeAt(x, y);
+        if (lost > 0) count("homes torn down");
+        quote();
+        settle("forced");
+      }
+      if (random.nextInt(40) === 0) {
+        core.reconcileHouseholds();
+        const taken = new Set(core.buildings.list().map(({ lotId }) => lotId));
+        const lots = core.lots.list().filter((lot) => !taken.has(lot.id));
+        for (const lot of lots)
+          if (random.nextInt(2))
+            placeBuilding(
+              random,
+              core,
+              0,
+              lot,
+              pick(BUILDING_VARIANTS[lot.zone]),
+            );
+        reload(serializeCore(core));
+        quote();
+        settle("if needed");
+        count("saves loaded");
+      }
+      if (random.nextInt(3) === 0) quote();
+      if (random.nextInt(2)) {
+        const attractiveness = pick([share(), share(), 0.3, 1, 0.1]);
+        const before = core.population.population;
+        core.population.update(
+          core.buildings.residentialCapacity(),
+          attractiveness,
+        );
+        city.grow(attractiveness);
+        const change = Math.sign(core.population.population - before);
+        if (change) count(change > 0 ? "people come" : "people leave");
+      }
+      settle(pick(["free", "free", "forced", "if needed"]));
+      if (random.nextInt(8)) {
+        core.reconcileHouseholds();
+        city.followResidents();
+        if (random.nextInt(2)) {
+          core.settleHouseholds();
+          city.settleHouseholds(tick, core.employmentRate());
+        }
+        if (random.nextInt(4)) {
+          const ratio = pick([0, 1, share()]);
+          core.educationSnapshot = {
+            ...core.educationSnapshot,
+            eligibleStudents: 10,
+            educationServiceRatio: ratio,
+          };
+          const before = core.households.lifeCycleTotals();
+          core.advanceLifeCycle();
+          city.runLifeCycle(tick, ratio);
+          const after = core.households.lifeCycleTotals();
+          if (after.births > before.births) count("births");
+          if (after.deaths > before.deaths) count("deaths");
+          if (core.population.population === 0) count("ghost towns");
+        }
+      }
+      compare(name);
+    }
+    if (core.peopleSummary().householdsInDebt > 0) count("towns with debt");
+    engine.freeCity(city);
+  }
+  for (const what of [
+    "homes without a quote",
+    "saves loaded",
+    "people come",
+    "people leave",
+    "forced moves",
+    "free moves",
+    "new homes",
+    "failed searches",
+    "births",
+    "deaths",
+    "towns with debt",
+    "ghost towns",
+  ])
+    assert.ok(happened.get(what) > 20, `${what} is covered`);
+  assert.ok(happened.has("older saves"));
+  return `${PEOPLE_TOWNS * PEOPLE_STEPS} rounds of people`;
+}
+
+/** Damages a town where some people have no home. */
+function compareBrokenPeople() {
+  const random = new SeededRandom(79);
+  const core = townWithServices(random, 1);
+  core.population.restore(core.buildings.residentialCapacity() + 40);
+  core.restoreHousingState();
+  const home = core.buildings
+    .occupied()
+    .find((it) => it.zone === "residential");
+  core.bulldozeAt(home.x, home.y);
+  core.clock.tick = 50;
+  core.settleHouseholds();
+  core.advanceLifeCycle();
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  const nowhere = "building:lot:0,0";
+  const shop = core.buildings
+    .occupied()
+    .find((it) => it.zone !== "residential").id;
+  const housing = (damage) => (save) => damage(save.housingState);
+  const homeOf = (damage) =>
+    housing(({ allocations }) => damage(allocations[0]));
+  const lost = (damage) => housing(({ unplaced }) => damage(unplaced[0]));
+  const cohort = (damage) => (save) => damage(save.households.cohorts[0]);
+  const life = (damage) => (save) => damage(save.householdLifeCycle);
+  const breaks = {
+    "fewer people than none": (save) => (save.population = -1),
+    "home nowhere": homeOf((home) => (home.buildingId = nowhere)),
+    "home in a shop": homeOf((home) => (home.buildingId = shop)),
+    "home of another band": homeOf((home) => (home.band = "rich")),
+    "home of another tenure": homeOf((home) => (home.tenure = "squatter")),
+    "less than nobody at home": homeOf((home) => (home.residents *= -1)),
+    "home twice": housing(({ allocations }) =>
+      allocations.push({ ...allocations[0], residents: 0 }),
+    ),
+    "full home": (save) => {
+      save.housingState.allocations[0].residents += 1e3;
+      save.population += 1e3;
+    },
+    "less than nobody without a home": lost((group) => (group.residents *= -1)),
+    "homeless of another band": lost((group) => (group.band = "rich")),
+    "lost home without a name": lost((group) => {
+      group.displaced = true;
+      delete group.displacedFromBuildingId;
+    }),
+    "less than no moves": housing(({ totals }) => (totals.movedResidents = -1)),
+    "less than no lost homes": housing(
+      ({ totals }) => (totals.displacedResidents = -1),
+    ),
+    "less than no new homes": housing(
+      ({ totals }) => (totals.rehousedDisplacedResidents = -1),
+    ),
+    "less than no failures": housing(
+      ({ totals }) => (totals.failedSearchResidents = -1),
+    ),
+    "household nowhere": cohort((it) => (it.buildingId = nowhere)),
+    "household of another band": cohort((it) => (it.band = "rich")),
+    "household of another kind": cohort((it) => (it.type = "commune")),
+    "no households": cohort((it) => (it.households = 0)),
+    "too many households": cohort((it) => (it.households *= 1.01)),
+    "too much money": cohort((it) => (it.savings = 1e9)),
+    "money in parts": cohort((it) => (it.savings = 0.5)),
+    "less than no money": cohort((it) => (it.savings = -1)),
+    "less than no debt": cohort((it) => (it.debt = -1)),
+    "debt in parts": cohort((it) => (it.debt = 0.5)),
+    "households twice": ({ households: { cohorts } }) =>
+      cohorts.push({ ...cohorts[0], households: 1e-9 }),
+    "households without a home": ({ households }) => (households.cohorts = []),
+    "less than no households formed": ({ households }) =>
+      (households.formedHouseholds = -1),
+    "month before time": ({ households }) => (households.lastSettledTick = -2),
+    "less than no births": life(({ totals }) => (totals.births = -1)),
+    "more retirements than people": life(
+      ({ totals }) => (totals.retirements = 1e12),
+    ),
+    "two births at once": life((it) => (it.carriedBirths = 1.5)),
+    "less than no death": life((it) => (it.carriedDeaths = -0.5)),
+    "life before time": life((it) => (it.lastMonthTick = -2)),
+    "life after now": life((it) => (it.lastMonthTick = 1e6)),
+  };
+  for (const [name, damage] of Object.entries(breaks)) {
+    const broken = structuredClone(save);
+    damage(broken);
+    const text = JSON.stringify(broken);
+    assert.throws(() => hydrateCore(JSON.parse(text)), Error, name);
+    assert.throws(() => engine.loadCity(text), /^Error: Prism city: /u, name);
+  }
+  // The game would let these five move in, with prices that Rust does not know.
+  const crowded = JSON.stringify({ ...save, population: save.population + 5 });
+  hydrateCore(JSON.parse(crowded));
+  assert.throws(() => engine.loadCity(crowded), /Prism city: people/u);
+  engine.freeCity(engine.loadCity(JSON.stringify(save)));
+  return Object.keys(breaks).length;
+}
+
 /** Damages a town with calls, service vehicles and waste. */
 function compareBrokenCalls() {
   const random = new SeededRandom(77);
@@ -3882,7 +4233,9 @@ const traffic = compareTraffic();
 const coverage = compareCoverage();
 const calls = compareCalls();
 const closings = compareClosings();
-const brokenSaves = compareBrokenSaves() + compareBrokenCalls();
+const people = comparePeople();
+const brokenSaves =
+  compareBrokenSaves() + compareBrokenCalls() + compareBrokenPeople();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
 
@@ -3890,5 +4243,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

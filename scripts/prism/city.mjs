@@ -566,6 +566,65 @@ export class City {
     return this.#text((out) => prism_city_field_services(this.at, out));
   }
 
+  /** Lets people come or leave, by how attractive the city is, from 0 to 1. */
+  grow(attractiveness) {
+    this.#exports.prism_city_grow(this.at, attractiveness);
+  }
+
+  /** Sets what homes cost. `market` is a `HousingMarket` of `city.rs`. */
+  quoteHomes(market) {
+    const { prism_city_quote_homes } = this.#exports;
+    const isValid = this.#withText(JSON.stringify(market), (at, length) =>
+      prism_city_quote_homes(this.at, at, length),
+    );
+    if (!isValid) throw new Error("Prism city: invalid housing market");
+  }
+
+  /** Finds homes for the population, and lets "forced" or "free" ones move. */
+  settleResidents(moves = "if needed") {
+    const { prism_city_settle_residents } = this.#exports;
+    const code = ["if needed", "forced", "free"].indexOf(moves);
+    prism_city_settle_residents(this.at, code);
+  }
+
+  /** Makes households move with the residents. */
+  followResidents() {
+    this.#exports.prism_city_follow_residents(this.at);
+  }
+
+  /** The month up to a tick, in income and costs. */
+  settleHouseholds(tick, employment) {
+    const { prism_city_settle_households } = this.#exports;
+    if (!prism_city_settle_households(this.at, tick, employment))
+      throw new Error("Prism city: invalid tick");
+    this.tick = tick;
+  }
+
+  /**
+   * A month of births, deaths and other events. `schooling` is the share of those who
+   * study that can graduate.
+   */
+  runLifeCycle(tick, schooling) {
+    const { prism_city_run_life_cycle } = this.#exports;
+    if (!prism_city_run_life_cycle(this.at, tick, schooling))
+      throw new Error("Prism city: invalid tick");
+    this.tick = tick;
+  }
+
+  /** As a save's `population` and its fields about homes and households. */
+  people() {
+    const { prism_city_people } = this.#exports;
+    return this.#text((out) => prism_city_people(this.at, out));
+  }
+
+  /** What follows from the people, a `PeopleReport` of `abi.rs`. */
+  peopleReport(employment) {
+    const { prism_city_people_report } = this.#exports;
+    return this.#text((out) =>
+      prism_city_people_report(this.at, employment, out),
+    );
+  }
+
   /** Sends a car on a trip, whose `route` has carriageways by position. */
   submitTrip(trip) {
     const { prism_city_submit_trip } = this.#exports;
