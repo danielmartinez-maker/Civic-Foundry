@@ -69,6 +69,9 @@ jobs:
         uses: actions/setup-node@v7.0.0
         with:
           node-version: "22"
+          cache: npm
+      - name: Install TypeScript dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install the pinned Rust toolchain
         working-directory: engine/prism
         run: rustup toolchain install

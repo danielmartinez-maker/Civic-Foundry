@@ -1,0 +1,158 @@
+//! Imports the land and geography projection of Civic Foundry saves.
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+use crate::cadastre::types::CadastralSnapshot;
+use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
+use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
+use crate::error::P2AError;
+use crate::world::types::WorldFoundationSnapshot;
+
+/// Game version that each numbered save must carry, starting at V9.
+const NUMBERED_GAME_VERSIONS: [&str; 26] = [
+    "0.9.0-urban-fabric",
+    "0.10.0-transportation-3r",
+    "0.11.0-civic-institutions",
+    "0.12.0-mobility-transit",
+    "0.13.0-economy",
+    "0.14.0-real-estate",
+    "0.15.0-property-markets",
+    "0.16.0-mortgages",
+    "0.17.0-development-finance",
+    "0.18.0-planning",
+    "0.19.0-redevelopment",
+    "0.20.0-households",
+    "0.21.0-life-cycle",
+    "0.22.0-construction-ledger",
+    "0.23.0-crash-responders",
+    "0.24.0-signal-timing",
+    "0.25.0-curb-regulation",
+    "0.26.0-water-supply",
+    "0.27.0-wastewater",
+    "0.28.0-pavement-maintenance",
+    "0.29.0-civic-employment",
+    "0.30.0-crossing-priority",
+    "0.31.0-terrain-sculpting",
+    "0.32.0-turn-restrictions",
+    "0.33.0-unemployment-duration",
+    "0.34.0-alternate-feeder-isolation",
+];
+const OLDEST_NUMBERED_VERSION: usize = 9;
+/// Matches `SAVE_FORMAT` in `src/save/save.ts`.
+const SAVE_FORMAT: u32 = 1;
+
+/// How a save says which format it uses. Cities saved before format 1 carry a
+/// V number instead.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SaveMarker {
+    SaveVersion(u32),
+    SaveFormat(u32),
+}
+
+/// Keeps "absent" apart from `null`, which is an invalid marker.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveHeader {
+    #[serde(default, deserialize_with = "present")]
+    save_format: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    save_version: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    game_version: Option<Value>,
+}
+
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CitySaveProjection {
+    clock: SaveClock,
+    world: WorldFoundationSnapshot,
+    urban_fabric: CadastralSnapshot,
+}
+
+#[derive(Debug, Deserialize)]
+struct SaveClock {
+    tick: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImportedCity {
+    pub marker: SaveMarker,
+    pub tick: u64,
+    pub mirror: P2AMirror,
+}
+
+/// Read world and cadastre directly from the supported city-save formats.
+/// The remaining domains continue to hydrate through the game's save reader.
+pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
+    let header: SaveHeader = serde_json::from_slice(bytes).map_err(decode_error)?;
+    let marker = read_marker(header)?;
+
+    let save: CitySaveProjection = serde_json::from_slice(bytes).map_err(decode_error)?;
+    if save.clock.tick > JS_MAX_SAFE_INTEGER_U64 {
+        return Err(P2AError::Decode {
+            message: "clock.tick must be a safe integer".into(),
+        });
+    }
+    let mirror = DecodedP2AEnvelope {
+        world: save.world,
+        cadastre: save.urban_fabric,
+    }
+    .try_into()?;
+    Ok(ImportedCity {
+        marker,
+        tick: save.clock.tick,
+        mirror,
+    })
+}
+
+/// Applies the same rules as `hydrateCore` in `src/save/save.ts`.
+fn read_marker(header: SaveHeader) -> Result<SaveMarker, P2AError> {
+    let Some(format) = header.save_format else {
+        return read_numbered_marker(header.save_version, header.game_version);
+    };
+    if header.save_version.is_some() || header.game_version.is_some() {
+        return Err(P2AError::InvalidSaveMarkers {
+            message: "both old and new save markers".into(),
+        });
+    }
+    match format.as_u64() {
+        Some(found) if found == u64::from(SAVE_FORMAT) => Ok(SaveMarker::SaveFormat(SAVE_FORMAT)),
+        Some(found @ 1..=JS_MAX_SAFE_INTEGER_U64) => Err(P2AError::UnsupportedSaveFormat { found }),
+        _ => Err(P2AError::InvalidSaveMarkers {
+            message: format!("saveFormat {format} is not a positive integer"),
+        }),
+    }
+}
+
+fn read_numbered_marker(
+    save_version: Option<Value>,
+    game_version: Option<Value>,
+) -> Result<SaveMarker, P2AError> {
+    let missing = |field: &str| P2AError::Decode {
+        message: format!("missing or invalid {field}"),
+    };
+    let version = save_version
+        .and_then(|value| u32::try_from(value.as_u64()?).ok())
+        .ok_or_else(|| missing("saveVersion"))?;
+    let game_version = match game_version {
+        Some(Value::String(game_version)) => game_version,
+        _ => return Err(missing("gameVersion")),
+    };
+    let expected = (version as usize)
+        .checked_sub(OLDEST_NUMBERED_VERSION)
+        .and_then(|index| NUMBERED_GAME_VERSIONS.get(index));
+    if expected == Some(&game_version.as_str()) {
+        Ok(SaveMarker::SaveVersion(version))
+    } else {
+        Err(P2AError::UnsupportedSourceVersion {
+            save_version: version,
+            game_version,
+        })
+    }
+}
