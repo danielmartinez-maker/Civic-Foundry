@@ -2,10 +2,12 @@
 //!
 //! Buffers and worlds work as in `prism_world::abi`.
 
+use std::collections::BTreeMap;
 use std::{ptr, slice};
 
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_domain::compat::city_save::{SavedPurpose, SavedQueued, SavedSignalTiming};
+use prism_domain::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use prism_domain::js_math::is_safe_integer;
 use prism_world::world::World;
 use serde::{Deserialize, Serialize};
@@ -16,8 +18,10 @@ use crate::city::{
     PlaceUtilityRefusal, RenewalRefusal, RoundInput, ServiceInput, ServiceReview,
 };
 use crate::congestion::{Congestion, TrafficReport};
+use crate::households::PeopleSummary;
 use crate::junctions::{ControlRefusal, Queued, controllable};
 use crate::network::Network;
+use crate::residents::{Affordability, HousingReport, Moves};
 use crate::roads::{RoadKind, RoadRefusal};
 use crate::service_reports::ClosingRefusal;
 use crate::services::{DEPARTMENTS, Department, ServiceKind};
@@ -1194,6 +1198,173 @@ pub unsafe extern "C" fn prism_city_field_services(
     let city = unsafe { &*city };
     // SAFETY: the caller guarantees the output.
     unsafe { write_text(&city.saved_field_services(), length_out) }
+}
+
+/// Lets people come to the city or leave it, by how attractive it is, from 0 to 1.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_grow(city: *mut City, attractiveness: f64) {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.grow(attractiveness);
+}
+
+/// Sets what homes cost, from a `HousingMarket` as JSON text. Returns whether it is
+/// valid.
+///
+/// # Safety
+/// `city` must be live and unshared, and `market` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_quote_homes(
+    city: *mut City,
+    market: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    // SAFETY: the caller guarantees the bytes.
+    let market = unsafe { slice::from_raw_parts(market, length) };
+    serde_json::from_slice(market).is_ok_and(|market| city.quote_homes(&market).is_ok())
+}
+
+/// Finds homes for the population. `moves` is 0 if nobody has to move when everyone is
+/// counted, 1 for forced moves only and 2 for all moves.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_settle_residents(city: *mut City, moves: u32) {
+    let moves = match moves {
+        0 => Moves::IfNeeded,
+        1 => Moves::Forced,
+        _ => Moves::Free,
+    };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.settle_residents(moves);
+}
+
+/// Makes households move with the residents.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_follow_residents(city: *mut City) {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.follow_residents();
+}
+
+/// A month of income and costs for households. Returns whether the tick is valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_settle_households(
+    city: *mut City,
+    tick: f64,
+    employment: f64,
+) -> bool {
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return false;
+    }
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.settle_households(tick as u64, employment);
+    true
+}
+
+/// A month of births, deaths and other events. `schooling` is the share of those who
+/// study that can graduate. Returns whether the tick is valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_run_life_cycle(
+    city: *mut City,
+    tick: f64,
+    schooling: f64,
+) -> bool {
+    let is_valid = is_safe_integer(tick) && tick >= 0.0;
+    if is_valid {
+        // SAFETY: the caller guarantees the handle is live and unshared.
+        unsafe { &mut *city }.run_life_cycle(tick as u64, schooling);
+    }
+    is_valid
+}
+
+/// As in a save.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PeopleState {
+    population: f64,
+    housing_state: SavedHousing,
+    households: SavedHouseholds,
+    household_life_cycle: SavedLifeCycle,
+}
+
+/// Residents, their homes and households, a `PeopleState`, as text like
+/// `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_people(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let people = PeopleState {
+        population: city.population(),
+        housing_state: city.residents().saved(),
+        households: city.households().saved(),
+        household_life_cycle: city.households().saved_life_cycle(),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&people, length_out) }
+}
+
+/// What the game derives from the people in the city.
+#[derive(Serialize)]
+struct PeopleReport<'a> {
+    /// For each building with homes: its cell, what the homes for rent and for sale
+    /// hold, their price and what an owner pays in a month.
+    homes: Vec<(usize, f64, f64, f64, f64)>,
+    housing: &'a HousingReport,
+    affordability: Affordability,
+    summary: PeopleSummary,
+    /// By cell.
+    pupils: BTreeMap<usize, f64>,
+}
+
+/// A `PeopleReport`, as text like `prism_city_parcels`. `employment` is the share of
+/// the workforce with work.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_people_report(
+    city: *const City,
+    employment: f64,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let homes = city.market().buildings().map(|(rental, owned, purchase)| {
+        (
+            rental.address.cell,
+            rental.capacity,
+            owned.capacity,
+            purchase.price,
+            purchase.monthly_cost,
+        )
+    });
+    let residents = city.residents();
+    let report = PeopleReport {
+        homes: homes.collect(),
+        housing: residents.report(),
+        affordability: residents.affordability(city.population(), city.market()),
+        summary: city.households().summary(employment),
+        pupils: city.households().pupils(),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&report, length_out) }
 }
 
 /// A trip to submit, as JSON text.

@@ -1,0 +1,393 @@
+//! Homes for rent and for sale, and what makes one attractive, from
+//! `HousingTenureSystem.ts` and `HousingEconomics.ts`.
+
+use std::cmp::Ordering;
+
+use prism_world::drainage::Grid;
+use prism_world::host::pow;
+use prism_world::js_math::clamp01;
+use serde::Deserialize;
+
+use crate::building_types::{Definition, Intensity};
+use crate::lots::lot_cell;
+
+pub use prism_domain::households::{Band, Tenure};
+
+/// Income bands, in the order the game goes through them.
+pub const BANDS: [Band; 3] = [Band::Lower, Band::Middle, Band::Upper];
+pub const TENURES: [Tenure; 2] = [Tenure::Renter, Tenure::Owner];
+
+/// What people of a band are like.
+pub struct BandProfile {
+    /// Share of the people who move to the city.
+    pub share: f64,
+    /// Share of them that would rather rent a home, or own it.
+    wants_to_rent: f64,
+    pub wants_to_own: f64,
+    pub monthly_income: f64,
+    /// Share of the income that a home may cost.
+    pub fair_burden: f64,
+}
+
+impl BandProfile {
+    pub const fn of(band: Band) -> &'static Self {
+        match band {
+            Band::Lower => &Self {
+                share: 0.45,
+                wants_to_rent: 0.8,
+                wants_to_own: 0.2,
+                monthly_income: 1_500.0,
+                fair_burden: 0.35,
+            },
+            Band::Middle => &Self {
+                share: 0.4,
+                wants_to_rent: 0.5,
+                wants_to_own: 0.5,
+                monthly_income: 2_600.0,
+                fair_burden: 0.32,
+            },
+            Band::Upper => &Self {
+                share: 0.15,
+                wants_to_rent: 0.3,
+                wants_to_own: 0.7,
+                monthly_income: 4_500.0,
+                fair_burden: 0.28,
+            },
+        }
+    }
+
+    /// Share of the income that a home costs.
+    pub fn burden(&self, monthly_cost: f64) -> f64 {
+        monthly_cost / self.monthly_income
+    }
+
+    pub fn is_burdened(&self, monthly_cost: f64) -> bool {
+        self.burden(monthly_cost) > self.fair_burden
+    }
+
+    /// From 1 for a home of up to the fair price to 0 for one of twice that.
+    pub fn affordability(&self, monthly_cost: f64) -> f64 {
+        clamp01((2.0 * self.fair_burden - self.burden(monthly_cost)) / self.fair_burden)
+    }
+
+    fn preference(&self, wanted: Tenure, offered: Tenure) -> f64 {
+        match offered {
+            _ if offered == wanted => 1.0,
+            Tenure::Renter => self.wants_to_rent,
+            Tenure::Owner => self.wants_to_own,
+        }
+    }
+}
+
+/// A building with homes. Addresses are in the order of the names of the buildings.
+#[derive(Clone, Copy, Debug)]
+pub struct Address {
+    pub cell: usize,
+    /// The part of the name that differs, like `3,14`, then zeros.
+    letters: [u8; 14],
+}
+
+impl Address {
+    pub fn new(cell: usize, map_width: usize) -> Self {
+        let mut letters = [0; 14];
+        let name = format!("{},{}", cell % map_width, cell / map_width);
+        letters[..name.len()].copy_from_slice(name.as_bytes());
+        Self { cell, letters }
+    }
+
+    /// Reads the name of a building.
+    pub fn parse(name: &str, grid: &Grid) -> Option<Self> {
+        let cell = lot_cell(name.strip_prefix("building:")?, grid)?;
+        Some(Self::new(cell, grid.width))
+    }
+
+    pub fn building_id(&self) -> String {
+        let letters = self.letters.iter().take_while(|&&letter| letter != 0);
+        let name: String = letters.map(|&letter| char::from(letter)).collect();
+        format!("building:lot:{name}")
+    }
+
+    /// The order of texts that go on with `|` after the name. It comes after all
+    /// digits, so `1,12` is before `1,1`.
+    pub(crate) fn before_bar(&self) -> [u8; 14] {
+        self.letters
+            .map(|letter| if letter == 0 { b'|' } else { letter })
+    }
+}
+
+impl PartialEq for Address {
+    fn eq(&self, other: &Self) -> bool {
+        self.cell == other.cell
+    }
+}
+
+impl Eq for Address {}
+
+impl PartialOrd for Address {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Address {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.letters.cmp(&other.letters)
+    }
+}
+
+/// The homes of one kind of people in a building.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Home {
+    pub address: Address,
+    pub band: Band,
+    pub tenure: Tenure,
+}
+
+/// What it is like to live somewhere, each from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LivingQuality {
+    pub person_accessibility: f64,
+    pub service_quality: f64,
+    pub neighborhood_quality: f64,
+    pub utility_ratio: f64,
+}
+
+impl LivingQuality {
+    fn is_finite(&self) -> bool {
+        self.person_accessibility.is_finite()
+            && self.service_quality.is_finite()
+            && self.neighborhood_quality.is_finite()
+            && self.utility_ratio.is_finite()
+    }
+
+    fn score(&self) -> f64 {
+        clamp01(
+            0.3 * clamp01(self.neighborhood_quality)
+                + 0.25 * clamp01(self.service_quality)
+                + 0.25 * clamp01(self.person_accessibility)
+                + 0.2 * clamp01(self.utility_ratio),
+        )
+    }
+}
+
+/// What the market says about a residential building.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Quote {
+    pub cell: usize,
+    pub asking_rent: f64,
+    #[serde(flatten)]
+    pub quality: LivingQuality,
+}
+
+/// How much a building has for each tenure.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    pub renter: f64,
+    pub owner: f64,
+}
+
+impl Room {
+    /// The bigger a building, the fewer of its homes are for sale.
+    pub fn of(definition: &Definition) -> Self {
+        let owner_share = match definition.intensity {
+            Intensity::Low => 0.6,
+            Intensity::Medium => 0.4,
+            Intensity::High => 0.25,
+        };
+        let capacity = f64::from(definition.resident_capacity);
+        let owner = capacity * owner_share;
+        Self {
+            renter: capacity - owner,
+            owner,
+        }
+    }
+
+    pub fn of_tenure(&self, tenure: Tenure) -> f64 {
+        match tenure {
+            Tenure::Renter => self.renter,
+            Tenure::Owner => self.owner,
+        }
+    }
+}
+
+/// The homes of one tenure in a building.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Offer {
+    pub address: Address,
+    pub tenure: Tenure,
+    /// Residents who fit.
+    pub capacity: f64,
+    pub monthly_cost: f64,
+    quality: f64,
+}
+
+impl Offer {
+    /// How much people of a band like it, from 0 to 1.
+    pub fn score(&self, band: Band, wanted: Tenure) -> f64 {
+        let profile = BandProfile::of(band);
+        clamp01(
+            0.55 * profile.affordability(self.monthly_cost)
+                + 0.3 * self.quality
+                + 0.15 * profile.preference(wanted, self.tenure),
+        )
+    }
+}
+
+/// A building's homes for sale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Purchase {
+    pub price: f64,
+    /// Of the loan and the upkeep.
+    pub monthly_cost: f64,
+}
+
+const LOAN_TO_VALUE: f64 = 0.8;
+const LOAN_MONTHS: f64 = 360.0;
+const YEARLY_UPKEEP_RATE: f64 = 0.015;
+
+impl Purchase {
+    /// A home sells for what its rent is worth at an interest rate.
+    pub fn worth(asking_rent: f64, interest_rate: f64) -> Self {
+        let yield_rate = (0.045 + 0.4 * interest_rate).clamp(0.05, 0.09);
+        let price = asking_rent * 12.0 / yield_rate;
+        let loan = price * LOAN_TO_VALUE;
+        let rate = interest_rate / 12.0;
+        let payment = if rate == 0.0 {
+            loan / LOAN_MONTHS
+        } else {
+            let growth = pow(1.0 + rate, LOAN_MONTHS);
+            loan * rate * growth / (growth - 1.0)
+        };
+        Self {
+            price,
+            monthly_cost: payment + price * YEARLY_UPKEEP_RATE / 12.0,
+        }
+    }
+}
+
+/// A rate, rent or quality that is not a number, or below zero where that makes no
+/// sense, or two quotes for one building.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidMarket;
+
+/// All homes of the city.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Market {
+    /// Two for each building, in the order of their addresses, rentals first.
+    offers: Vec<Offer>,
+    /// One for each building.
+    purchases: Vec<Purchase>,
+    /// Offers by position and their scores, for each band and then each tenure that
+    /// people want. The best is first, then the cheapest.
+    ranked: [[Vec<(f64, usize)>; 2]; 3],
+}
+
+impl Market {
+    pub fn new(
+        interest_rate: f64,
+        buildings: Vec<(Address, &'static Definition, Quote)>,
+    ) -> Result<Self, InvalidMarket> {
+        let is_price = |value: f64| value.is_finite() && value >= 0.0;
+        let mut buildings = buildings;
+        buildings.sort_by_key(|(address, ..)| *address);
+        let is_valid = is_price(interest_rate)
+            && buildings
+                .iter()
+                .all(|(_, _, quote)| is_price(quote.asking_rent) && quote.quality.is_finite())
+            && buildings.is_sorted_by(|a, b| a.0 < b.0);
+        if !is_valid {
+            return Err(InvalidMarket);
+        }
+        let worth = |quote: &Quote| Purchase::worth(quote.asking_rent, interest_rate);
+        let purchases: Vec<_> = buildings.iter().map(|(.., quote)| worth(quote)).collect();
+        let offers = buildings.iter().zip(&purchases);
+        let offers = offers.flat_map(|((address, definition, quote), purchase)| {
+            let room = Room::of(definition);
+            TENURES.map(|tenure| Offer {
+                address: *address,
+                tenure,
+                capacity: room.of_tenure(tenure),
+                monthly_cost: match tenure {
+                    Tenure::Renter => quote.asking_rent,
+                    Tenure::Owner => purchase.monthly_cost,
+                },
+                quality: quote.quality.score(),
+            })
+        });
+        let offers: Vec<_> = offers.collect();
+        Ok(Self {
+            ranked: BANDS.map(|band| TENURES.map(|wanted| rank(&offers, band, wanted))),
+            offers,
+            purchases,
+        })
+    }
+
+    pub fn offers(&self) -> &[Offer] {
+        &self.offers
+    }
+
+    /// Each building with its homes for rent, for sale, and what those cost.
+    pub fn buildings(&self) -> impl Iterator<Item = (&Offer, &Offer, &Purchase)> {
+        let pairs = self.offers.as_chunks::<2>().0.iter().zip(&self.purchases);
+        pairs.map(|([rental, owned], purchase)| (rental, owned, purchase))
+    }
+
+    pub fn offer(&self, address: Address, tenure: Tenure) -> Option<&Offer> {
+        let wanted = (address, tenure);
+        let find = |offer: &Offer| (offer.address, offer.tenure).cmp(&wanted);
+        let at = self.offers.binary_search_by(find).ok()?;
+        Some(&self.offers[at])
+    }
+
+    /// The offers and how much people like them. The best comes first.
+    pub(crate) fn ranked(&self, band: Band, wanted: Tenure) -> impl Iterator<Item = (f64, &Offer)> {
+        let ranked = self.ranked[band as usize][wanted as usize].iter();
+        ranked.map(|&(score, at)| (score, &self.offers[at]))
+    }
+}
+
+fn rank(offers: &[Offer], band: Band, wanted: Tenure) -> Vec<(f64, usize)> {
+    let scores = offers.iter().map(|offer| offer.score(band, wanted));
+    let mut ranked: Vec<_> = scores.zip(0..).collect();
+    ranked.sort_by(|(a_score, a), (b_score, b)| {
+        let best_first = b_score.total_cmp(a_score);
+        best_first.then_with(|| offers[*a].monthly_cost.total_cmp(&offers[*b].monthly_cost))
+    });
+    ranked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_follow_the_names_of_buildings() {
+        let width = 40;
+        let address = |x, y| Address::new(x + y * width, width);
+        assert_eq!(address(3, 14).building_id(), "building:lot:3,14");
+        let in_order = [address(1, 1), address(1, 12), address(1, 2), address(10, 0)];
+        assert!(in_order.is_sorted());
+        assert!(in_order[1].before_bar() < in_order[0].before_bar());
+        assert!(in_order[0].before_bar() < in_order[2].before_bar());
+    }
+
+    #[test]
+    fn a_loan_without_interest_is_paid_back_in_equal_parts() {
+        let Purchase {
+            price,
+            monthly_cost,
+        } = Purchase::worth(1_000.0, 0.0);
+        assert_eq!(price, 240_000.0);
+        assert_eq!(monthly_cost, 192_000.0 / 360.0 + 300.0);
+    }
+
+    #[test]
+    fn a_home_of_twice_the_fair_price_is_not_affordable() {
+        assert_eq!(BandProfile::of(Band::Lower).affordability(525.0), 1.0);
+        assert_eq!(BandProfile::of(Band::Lower).affordability(1_050.0), 0.0);
+        assert!(!BandProfile::of(Band::Lower).is_burdened(525.0));
+        assert!(BandProfile::of(Band::Lower).is_burdened(526.0));
+    }
+}

@@ -8,7 +8,7 @@ use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
 use prism_domain::compat::city_save::{SavedEarthworks, SavedFieldServices, import_city_save_json};
 use prism_domain::error::P2AError;
-use prism_domain::js_math::round;
+use prism_domain::js_math::{is_safe_integer, round};
 use prism_domain::world::types::{
     HydrologySnapshot, TerrainFieldSnapshot, WorldFormPreset, WorldFoundationMode,
     WorldFoundationSnapshot,
@@ -22,11 +22,13 @@ use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
 use crate::building_types::{Definition, TYPOLOGIES};
-use crate::buildings::{Buildings, InvalidBuilding};
+use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::coverage::{Access, Schooling, Streets, access, schooling};
 use crate::dispatch::send_waiting;
 use crate::emergencies::EmergencyKind;
 use crate::field_services::{AttendedCrash, FieldServices, InvalidFieldServices, Places};
+use crate::homes::{Address, InvalidMarket, Market, Quote, Room};
+use crate::households::{Households, InvalidHouseholds};
 use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions, Queued};
 use crate::lots::{Lot, lot_cell, lot_id, lots};
 use crate::massing::{Candidate, candidates};
@@ -34,9 +36,10 @@ use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::occupancy::{InvalidOccupancy, Occupancy};
 use crate::power::{Rating, rate};
+use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
-use crate::service_demand::{FireRisk, Needs, People, Site, Situation, fire_risks, needs};
+use crate::service_demand::{FireRisk, Needs, People, Site, Situation, fire_risks, homes, needs};
 use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
     renewals,
@@ -84,6 +87,9 @@ pub enum CityError {
     /// Calls, service vehicles, emergencies or waste that refer to something which
     /// is not there, or share a name.
     FieldServices = 13,
+    /// Residents or households in homes that are not there, or who do not add up to
+    /// the population.
+    People = 14,
 }
 
 impl From<WorldError> for CityError {
@@ -146,6 +152,18 @@ impl From<InvalidTraffic> for CityError {
 impl From<InvalidFieldServices> for CityError {
     fn from(_: InvalidFieldServices) -> Self {
         Self::FieldServices
+    }
+}
+
+impl From<InvalidResidents> for CityError {
+    fn from(_: InvalidResidents) -> Self {
+        Self::People
+    }
+}
+
+impl From<InvalidHouseholds> for CityError {
+    fn from(_: InvalidHouseholds) -> Self {
+        Self::People
     }
 }
 
@@ -234,6 +252,17 @@ pub struct RoundInput {
     pub water: HashMap<usize, f64>,
 }
 
+/// Homes as the market sees them.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HousingMarket {
+    pub interest_rate: f64,
+    /// One for each residential building in use.
+    pub quotes: Vec<Quote>,
+}
+
+/// People leave a city that is less attractive than this.
+const UNATTRACTIVE: f64 = 0.3;
 /// Waste piles up this often.
 const TICKS_PER_WASTE: u64 = 50;
 const TICKS_PER_EMERGENCIES: u64 = 100;
@@ -303,6 +332,12 @@ pub struct City {
     needs: HashMap<usize, Needs>,
     /// How well services reached them then.
     access: HashMap<usize, Access>,
+    /// A whole number.
+    population: f64,
+    residents: Residents,
+    households: Households,
+    /// Empty until someone quotes prices.
+    market: Market,
 }
 
 impl City {
@@ -335,9 +370,23 @@ impl City {
         traffic.refresh(&network, &field_services.responders().loads(&network));
         let access = by_cell(saved.access, grid);
         let needs = by_cell(saved.needs, grid);
+        let population = saved.people.population.floor();
+        if !is_safe_integer(population) || population < 0.0 {
+            return Err(CityError::People);
+        }
+        let room = |cell| room_at(&buildings, cell);
+        let residents = match saved.people.housing.clone() {
+            Some(housing) => Residents::load(housing, population, grid, room)?,
+            None => Residents::default(),
+        };
+        let households = Households::load(&saved.people, &residents, grid, saved.land.tick)?;
         Ok(Self {
             needs,
             access,
+            population,
+            residents,
+            households,
+            market: Market::default(),
             tick: saved.land.tick,
             road_groups: RoadGroups::build(&roads, *grid),
             roads,
@@ -439,6 +488,7 @@ impl City {
         self.occupancy.release_empty_holdings(&self.buildings);
         self.field_services
             .forget_building(cell, &mut self.junctions);
+        self.residents.displace(cell);
         Ok(Cleared::Building(removed.definition.zone))
     }
 
@@ -781,6 +831,95 @@ impl City {
         let access = |cell| self.access.get(&cell);
         let risks = fire_risks(&sites, residents, tick, unresolved, access);
         sites.iter().map(|site| site.cell).zip(risks).collect()
+    }
+
+    pub fn population(&self) -> f64 {
+        self.population
+    }
+
+    pub fn residents(&self) -> &Residents {
+        &self.residents
+    }
+
+    pub fn households(&self) -> &Households {
+        &self.households
+    }
+
+    pub fn market(&self) -> &Market {
+        &self.market
+    }
+
+    /// Lets people come to the city or leave it, by how attractive it is, from 0 to 1.
+    /// `settle_residents` then finds them homes.
+    pub fn grow(&mut self, attractiveness: f64) {
+        let sites = self.sites();
+        let rooms = homes(&sites).map(|site| site.definition.resident_capacity);
+        let capacity = f64::from(rooms.sum::<u32>());
+        let population = f64::min(self.population, capacity);
+        let attractiveness = attractiveness.clamp(0.0, 1.0);
+        self.population = if attractiveness < UNATTRACTIVE {
+            f64::max(0.0, population - 2.0)
+        } else {
+            let coming = f64::max(1.0, (2.0 * attractiveness).floor());
+            f64::min(capacity, population + coming)
+        };
+    }
+
+    /// Sets what homes cost and what it is like to live there.
+    pub fn quote_homes(&mut self, market: &HousingMarket) -> Result<(), InvalidMarket> {
+        let width = self.world.terrain().grid.width;
+        let quote = |quote: &Quote| {
+            let building = self.buildings.on_lots().get(&quote.cell);
+            let definition = building.filter(|it| is_home(it))?.definition;
+            Some((Address::new(quote.cell, width), definition, *quote))
+        };
+        let quotes: Option<_> = market.quotes.iter().map(quote).collect();
+        self.market = Market::new(market.interest_rate, quotes.ok_or(InvalidMarket)?)?;
+        Ok(())
+    }
+
+    /// Finds homes for the population. `follow_residents` has to come after it before
+    /// the tick ends.
+    pub fn settle_residents(&mut self, moves: Moves) {
+        self.residents.settle(self.population, &self.market, moves);
+    }
+
+    /// Makes households move with the residents.
+    pub fn follow_residents(&mut self) {
+        self.households.follow(&self.residents);
+    }
+
+    /// Income, the costs of living and those of homes, for the month up to a tick.
+    /// `employment` is the share of the workforce with work. A home without a price
+    /// costs nothing.
+    pub fn settle_households(&mut self, tick: u64, employment: f64) {
+        self.tick = tick;
+        let market = &self.market;
+        let cost = |address: Address, tenure| {
+            let offer = market.offer(address, tenure);
+            offer.map_or(0.0, |offer| offer.monthly_cost)
+        };
+        self.households.settle_month(tick, employment, cost);
+    }
+
+    /// A month of births, deaths and other events. `schooling` is as in
+    /// `Households::live_month`.
+    pub fn run_life_cycle(&mut self, tick: u64, schooling: f64) {
+        self.tick = tick;
+        let residents = &self.residents;
+        let market = &self.market;
+        let room = |address: Address, tenure| {
+            let offer = market.offer(address, tenure);
+            offer.map_or(0.0, |offer| offer.capacity) - residents.residents_of(address, tenure)
+        };
+        let changes = self.households.live_month(tick, room, schooling);
+        if changes.is_empty() {
+            return;
+        }
+        let change = changes.iter().fold(0.0, |sum, (_, change)| sum + change);
+        self.residents.adjust(&changes);
+        self.population = f64::max(0.0, self.population + round(change));
+        self.households.follow(&self.residents);
     }
 
     /// The buildings in use, in the order of their names.
@@ -1257,4 +1396,16 @@ fn by_cell<S, T: From<S>>(saved: HashMap<String, S>, grid: &Grid) -> HashMap<usi
         Some((lot_cell(lot, grid)?, value.into()))
     });
     known.collect()
+}
+
+fn is_home(building: &LotBuilding) -> bool {
+    building.status == LotBuildingStatus::Occupied
+        && building.definition.zone == ZoneKind::Residential
+}
+
+/// How many residents a building in use has room for, if it is residential.
+fn room_at(buildings: &Buildings, cell: usize) -> Option<Room> {
+    let building = buildings.on_lots().get(&cell);
+    let building = building.filter(|building| is_home(building))?;
+    Some(Room::of(building.definition))
 }
