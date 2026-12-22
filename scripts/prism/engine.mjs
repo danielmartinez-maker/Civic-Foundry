@@ -64,7 +64,7 @@ const CITY_ERRORS = [
   "roads",
   "turn bans",
   "zones",
-  "occupancy",
+  "zoning rules",
   "buildings",
   "utilities",
   "services",
@@ -75,6 +75,8 @@ const CITY_ERRORS = [
   "economy",
   "finances",
   "developers",
+  "property",
+  "transit",
 ];
 // Order matches Streams in engine/prism/world/src/terrain_generator.rs.
 const STREAMS = [

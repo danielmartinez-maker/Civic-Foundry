@@ -12,17 +12,19 @@ use prism_domain::compat::city_save::{
 use prism_domain::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use prism_domain::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use prism_domain::js_math::is_safe_integer;
+use prism_domain::transit::{DepotKind, StopKind, TransitMode};
 use prism_world::world::World;
 use serde::{Deserialize, Serialize};
 
 use crate::building_types::{DEFINITIONS, TYPOLOGIES};
 use crate::city::{
     Auction, BuildRoadRefusal, City, CityInput, ClearRefusal, Cleared, Conditions,
-    IsolationRefusal, PlaceServiceRefusal, PlaceUtilityRefusal, RenewalRefusal, RoundInput,
-    ServiceInput, ServiceReview,
+    IsolationRefusal, PlaceDepotRefusal, PlaceRefusal, PlaceUtilityRefusal, RenewalRefusal,
+    RoundInput, ServiceInput, ServiceReview,
 };
 use crate::congestion::{Congestion, TrafficReport};
 use crate::economy::labor::LaborReport;
+use crate::economy::names::Number;
 use crate::economy::{EconomyReport, FirmReport};
 use crate::households::PeopleSummary;
 use crate::junctions::{ControlRefusal, Queued, controllable};
@@ -35,6 +37,7 @@ use crate::service_reports::ClosingRefusal;
 use crate::services::{DEPARTMENTS, Department, ServiceKind};
 use crate::signals::{Control, SignalTiming};
 use crate::traffic::{Surroundings, Trip};
+use crate::transit::StopsRefusal;
 use crate::upkeep::{Asset, Operation, RenewalQuote};
 use crate::utilities::UtilityKind;
 use crate::zones::ZoneKind;
@@ -434,7 +437,7 @@ pub unsafe extern "C" fn prism_city_utilities(
 }
 
 /// Opens a service facility, as a `ServiceKind` code. Returns 0, -1 for an
-/// unknown kind, or why not, from 1 in the order of `PlaceServiceRefusal`.
+/// unknown kind, or why not, from 1 in the order of `PlaceRefusal`.
 ///
 /// # Safety
 /// `city` must be live and unshared.
@@ -451,13 +454,186 @@ pub unsafe extern "C" fn prism_city_place_service(
     // SAFETY: the caller guarantees the handle is live and unshared.
     match unsafe { &mut *city }.place_service(kind, x, y) {
         Ok(()) => 0,
-        Err(PlaceServiceRefusal::NoNamesLeft) => 1,
-        Err(PlaceServiceRefusal::Unbuildable) => 2,
-        Err(PlaceServiceRefusal::OnRoad) => 3,
-        Err(PlaceServiceRefusal::Occupied) => 4,
-        Err(PlaceServiceRefusal::NoRoadBeside) => 5,
-        Err(PlaceServiceRefusal::InsufficientFunds) => 6,
+        Err(refusal) => place_code(refusal),
     }
+}
+
+fn place_code(refusal: PlaceRefusal) -> i32 {
+    match refusal {
+        PlaceRefusal::NoNamesLeft => 1,
+        PlaceRefusal::Unbuildable => 2,
+        PlaceRefusal::OnRoad => 3,
+        PlaceRefusal::Occupied => 4,
+        PlaceRefusal::NoRoadBeside => 5,
+        PlaceRefusal::InsufficientFunds => 6,
+    }
+}
+
+/// Builds a stop: 0 on the street, or 1 for a metro station. Returns 0, -1 for an
+/// unknown kind, or why not, from 1 in the order of `PlaceRefusal`.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_place_stop(city: *mut City, kind: u32, x: f64, y: f64) -> i32 {
+    let kind = match kind {
+        0 => StopKind::SurfaceStop,
+        1 => StopKind::MetroStation,
+        _ => return UNKNOWN_KIND,
+    };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    match unsafe { &mut *city }.place_stop(kind, x, y) {
+        Ok(()) => 0,
+        Err(refusal) => place_code(refusal),
+    }
+}
+
+/// Builds a depot: 0 for buses, or 1 for trains. Returns as `prism_city_place_stop`,
+/// or 7 on a zone, or 8 if too little money would be left for other things.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_place_depot(city: *mut City, kind: u32, x: f64, y: f64) -> i32 {
+    let kind = match kind {
+        0 => DepotKind::BusDepot,
+        1 => DepotKind::RailYard,
+        _ => return UNKNOWN_KIND,
+    };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    match unsafe { &mut *city }.place_depot(kind, x, y) {
+        Ok(()) => 0,
+        Err(PlaceDepotRefusal::Place(refusal)) => place_code(refusal),
+        Err(PlaceDepotRefusal::Zoned) => 7,
+        Err(PlaceDepotRefusal::NoReserve) => 8,
+    }
+}
+
+/// Makes a line: 0 for buses, 1 for BRT, 2 for trams or 3 for the metro. Returns its
+/// number, or 0 if there is none left or the mode is unknown. The name is UTF-8.
+///
+/// # Safety
+/// `city` must be live and unshared, and `name` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_create_line(
+    city: *mut City,
+    mode: u32,
+    name: *const u8,
+    length: usize,
+) -> f64 {
+    let mode = match mode {
+        0 => TransitMode::Bus,
+        1 => TransitMode::Brt,
+        2 => TransitMode::Tram,
+        3 => TransitMode::Metro,
+        _ => return 0.0,
+    };
+    // SAFETY: the caller guarantees the bytes.
+    let name = String::from_utf8_lossy(unsafe { slice::from_raw_parts(name, length) });
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let line = unsafe { &mut *city }.transit_mut().create_line(mode, &name);
+    line.map_or(0.0, |line| line.0 as f64)
+}
+
+/// Sends a line by some stops, all given by their numbers. Returns 0, or why not,
+/// from 1 in the order of `StopsRefusal`.
+///
+/// # Safety
+/// `city` must be live and unshared, and `stops` point to `count` readable numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_line_stops(
+    city: *mut City,
+    line: f64,
+    stops: *const f64,
+    count: usize,
+) -> i32 {
+    // SAFETY: the caller guarantees the numbers.
+    let stops = unsafe { slice::from_raw_parts(stops, count) };
+    let stops: Vec<_> = stops.iter().map(|&stop| Number(stop as u64)).collect();
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    match unsafe { &mut *city }.set_line_stops(Number(line as u64), &stops) {
+        Ok(()) => 0,
+        Err(StopsRefusal::NoLine) => 1,
+        Err(StopsRefusal::TooFew) => 2,
+        Err(StopsRefusal::Twice) => 3,
+        Err(StopsRefusal::NoStop) => 4,
+        Err(StopsRefusal::WrongKind) => 5,
+    }
+}
+
+/// Changes a line: 0 for the ticks between departures, 1 for the fare, 2 for the most
+/// vehicles, or 3 to start or stop it. Returns the value it has then, or NaN if there
+/// is no such line or setting.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_line(
+    city: *mut City,
+    line: f64,
+    setting: u32,
+    value: f64,
+) -> f64 {
+    let line = Number(line as u64);
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    let tick = city.tick;
+    let transit = city.transit_mut();
+    let set = match setting {
+        0 => transit.set_headway(line, value).map(|ticks| ticks as f64),
+        1 => transit.set_fare(line, value),
+        2 => transit
+            .set_fleet_limit(line, value)
+            .map(|count| count as f64),
+        3 => transit
+            .set_enabled(line, value != 0.0, tick)
+            .map(|is_enabled| f64::from(u8::from(is_enabled))),
+        _ => None,
+    };
+    set.unwrap_or(f64::NAN)
+}
+
+/// Lets people wait for a line, as a `SavedCohort` in JSON. Returns whether they and
+/// what they refer to are valid.
+///
+/// # Safety
+/// `city` must be live and unshared, and `cohort` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_queue_passengers(
+    city: *mut City,
+    cohort: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the bytes.
+    let cohort = serde_json::from_slice(unsafe { slice::from_raw_parts(cohort, length) });
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    cohort.is_ok_and(|cohort| unsafe { &mut *city }.queue_passengers(cohort))
+}
+
+/// Moves the clock to a tick, then runs all lines. Returns whether the tick is valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_step_transit(city: *mut City, tick: f64) -> bool {
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return false;
+    }
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.step_transit(tick as u64);
+    true
+}
+
+/// A `SavedTransit`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_transit(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let transit = unsafe { &*city }.saved_transit();
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&transit, length_out) }
 }
 
 /// Sets the budget of a department, as a `Department` code, in percent. Returns

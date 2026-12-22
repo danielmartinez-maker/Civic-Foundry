@@ -147,7 +147,7 @@ pub enum TripRefusal {
 
 /// What is on the streets besides cars, during a step.
 pub struct Surroundings<'a> {
-    /// Travelers in other vehicles, by carriageway.
+    /// Travelers in vehicles that the city does not know of, by carriageway.
     pub loads: &'a [f64],
     /// See `Junctions::step`.
     pub open_shares: &'a [f64],

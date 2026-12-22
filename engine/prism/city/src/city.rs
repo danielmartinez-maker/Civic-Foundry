@@ -1,6 +1,6 @@
 //! A saved city, loaded ready to calculate with.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::generation::generate_parcels;
@@ -43,7 +43,6 @@ use crate::lots::{Lot, lot_cell, lot_id, lots};
 use crate::massing::{Candidate, candidates};
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
-use crate::occupancy::{InvalidOccupancy, Occupancy};
 use crate::old_waste::{self, InvalidWaste, OldWaste};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{Rating, rate};
@@ -62,6 +61,8 @@ use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
 use crate::taxes::{InvalidRate, Taxes};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic, Trip, TripRefusal};
+use crate::transit::saves::Land;
+use crate::transit::{InvalidTransit, Transit};
 use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
@@ -73,8 +74,10 @@ use crate::zoning_rules::{District, Envelope};
 mod building;
 mod property;
 mod renewal;
+mod transit;
 
 pub use renewal::RenewalReport;
+pub use transit::PlaceDepotRefusal;
 
 pub use building::{Auction, Decision};
 
@@ -92,8 +95,8 @@ pub enum CityError {
     TurnBans = 5,
     /// A saved zone is on a road or on ground where nothing can be built.
     Zones = 6,
-    /// Something saved stands off the map or refers to a missing parcel.
-    Occupancy = 7,
+    /// Zoning rules for a missing parcel.
+    ZoningRules = 7,
     /// A saved building is of an unknown kind, misplaced or misnamed.
     Buildings = 8,
     /// Utilities off the map, or with names or levels that do not fit together.
@@ -122,6 +125,9 @@ pub enum CityError {
     /// Owners, homes for sale, loans or permits with impossible numbers, or that do not
     /// fit together.
     Property = 18,
+    /// Stops, lines, passengers, vehicles or depots that refer to something which is
+    /// not there, or do not fit together.
+    Transit = 19,
 }
 
 impl From<WorldError> for CityError {
@@ -235,9 +241,9 @@ impl From<InvalidWaste> for CityError {
     }
 }
 
-impl From<InvalidOccupancy> for CityError {
-    fn from(_: InvalidOccupancy) -> Self {
-        Self::Occupancy
+impl From<InvalidTransit> for CityError {
+    fn from(_: InvalidTransit) -> Self {
+        Self::Transit
     }
 }
 
@@ -277,7 +283,7 @@ pub enum IsolationRefusal {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlaceServiceRefusal {
+pub enum PlaceRefusal {
     NoNamesLeft,
     Unbuildable,
     OnRoad,
@@ -426,7 +432,9 @@ pub struct City {
     buildings: Buildings,
     utilities: Utilities,
     services: Services,
-    occupancy: Occupancy,
+    transit: Transit,
+    /// Parcels with zoning rules of their own.
+    ruled_parcels: BTreeSet<String>,
     /// Always built from `roads`, as are the groups.
     network: Network,
     road_groups: RoadGroups,
@@ -476,7 +484,29 @@ impl City {
         let buildings = Buildings::load(saved.lot_buildings, saved.buildings, grid, &parcels)?;
         let utilities = Utilities::load(saved.utilities, grid)?;
         let services = Services::load(saved.services, grid)?;
-        let occupancy = Occupancy::load(saved.occupancy, grid, &parcels)?;
+        let ruled_parcels = saved.ruled_parcels;
+        let is_known = |id: &String| parcels.get_parcel(id).is_some();
+        if !ruled_parcels.iter().all(is_known) {
+            return Err(CityError::ZoningRules);
+        }
+        let position = |cell: usize| [cell % grid.width, cell / grid.width].map(|at| at as f64);
+        let transit = Transit::load(
+            saved.transit,
+            &Land {
+                grid,
+                network: &network,
+                is_buildable: &|cell| {
+                    let [x, y] = position(cell);
+                    world.buildable_cell(x, y).is_some()
+                },
+                is_taken: &|cell| {
+                    zones.cells()[cell].is_some()
+                        || buildings.on_lots().contains_key(&cell)
+                        || services.at(cell).is_some()
+                        || utilities.is_at(cell)
+                },
+            },
+        )?;
         let places = Places {
             grid,
             network: &network,
@@ -496,6 +526,7 @@ impl City {
         )?;
         let mut traffic = traffic;
         let mut loads = field_services.responders().loads(&network);
+        add_loads(&mut loads, &transit.loads(&network));
         add_loads(&mut loads, &economy.loads(&network));
         traffic.refresh(&network, &loads);
         let access = by_cell(saved.access, grid);
@@ -559,7 +590,8 @@ impl City {
             buildings,
             utilities,
             services,
-            occupancy,
+            transit,
+            ruled_parcels,
             junctions,
             traffic,
             field_services,
@@ -689,7 +721,7 @@ impl City {
             return Err(PlaceUtilityRefusal::Zoned);
         }
         if cell.is_some_and(|cell| {
-            self.occupancy.transit()[cell]
+            self.transit.is_at(cell)
                 || self.services.at(cell).is_some()
                 || self.buildings.on_lots().contains_key(&cell)
         }) {
@@ -771,36 +803,35 @@ impl City {
         rating
     }
 
-    /// Opens a service facility at these coordinates and pays for it.
-    pub fn place_service(
-        &mut self,
-        kind: ServiceKind,
-        x: f64,
-        y: f64,
-    ) -> Result<(), PlaceServiceRefusal> {
-        if !self.services.has_names_left() {
-            return Err(PlaceServiceRefusal::NoNamesLeft);
-        }
-        let cell = self
-            .world
-            .buildable_cell(x, y)
-            .ok_or(PlaceServiceRefusal::Unbuildable)?;
+    /// The cell at these coordinates, if it is empty and beside a road.
+    fn free_cell(&self, x: f64, y: f64) -> Result<usize, PlaceRefusal> {
+        let cell = self.world.buildable_cell(x, y);
+        let cell = cell.ok_or(PlaceRefusal::Unbuildable)?;
         if self.roads.cells()[cell].is_some() {
-            return Err(PlaceServiceRefusal::OnRoad);
+            return Err(PlaceRefusal::OnRoad);
         }
         if self.zones.cells()[cell].is_some() || self.is_occupied(cell) {
-            return Err(PlaceServiceRefusal::Occupied);
+            return Err(PlaceRefusal::Occupied);
         }
         if self.road_groups.beside(cell).is_empty() {
-            return Err(PlaceServiceRefusal::NoRoadBeside);
+            return Err(PlaceRefusal::NoRoadBeside);
         }
+        Ok(cell)
+    }
+
+    /// Opens a service facility at these coordinates and pays for it.
+    pub fn place_service(&mut self, kind: ServiceKind, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+        if !self.services.has_names_left() {
+            return Err(PlaceRefusal::NoNamesLeft);
+        }
+        let cell = self.free_cell(x, y)?;
         let definition = kind.definition();
         self.treasury
             .try_debit(
                 definition.construction_cost,
                 format!("Build {}", definition.label),
             )
-            .map_err(|_| PlaceServiceRefusal::InsufficientFunds)?;
+            .map_err(|_| PlaceRefusal::InsufficientFunds)?;
         self.services.add(definition, cell);
         self.field_services.responders.sync(&self.services);
         Ok(())
@@ -1355,7 +1386,7 @@ impl City {
     }
 
     fn is_occupied(&self, cell: usize) -> bool {
-        self.occupancy.transit()[cell]
+        self.transit.is_at(cell)
             || self.services.at(cell).is_some()
             || self.buildings.on_lots().contains_key(&cell)
             || self.utilities.is_at(cell)
@@ -1405,6 +1436,7 @@ impl City {
             // It counts as part of the next tick.
             self.traffic
                 .repair(&self.network, &mut self.junctions, self.tick + 1);
+            self.transit.follow_roads(&self.network, self.tick + 1);
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
             self.economy
                 .follow_roads(&self.network, self.roads.revision());
@@ -1488,9 +1520,14 @@ impl City {
                 .buildable_cell(f64::from(x), f64::from(y))
                 .is_some()
         })?;
-        let protected = self
-            .occupancy
-            .protected_parcels(&self.buildings, &self.property.land);
+        // Parcels with a building, an owner or rules must keep their outlines.
+        let built_on = self.buildings.standing().iter();
+        let protected = built_on
+            .flat_map(|building| &building.parcel_ids)
+            .chain(&self.ruled_parcels)
+            .chain(self.property.land.parcels())
+            .cloned()
+            .collect();
         let changed = resurvey(&self.parcels, made, &protected, self.tick)?;
         let parcels = changed.as_ref().unwrap_or(&self.parcels);
         let lots = lots(parcels, &self.world.terrain().grid);
@@ -1577,9 +1614,10 @@ impl City {
     /// Moves the clock to a tick, then moves cars on.
     pub fn step_traffic(&mut self, tick: u64, around: &Surroundings) {
         self.tick = tick;
-        // Service vehicles come first in the sums, and trucks last.
+        // The order matters for the sums.
         let mut loads = self.field_services.responders.loads(&self.network);
         add_loads(&mut loads, around.loads);
+        add_loads(&mut loads, &self.transit.loads(&self.network));
         add_loads(&mut loads, &self.economy.loads(&self.network));
         let around = Surroundings {
             loads: &loads,

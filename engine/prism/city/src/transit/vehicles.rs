@@ -1,0 +1,569 @@
+//! Transit vehicles on their runs, from `TransitVehicleSystem.ts`. A run goes to the
+//! end of the line and back.
+
+use std::collections::{HashMap, HashSet};
+
+use prism_domain::js_math::MAX_SAFE_INTEGER;
+use prism_domain::transit::{Direction, TransitMode};
+use prism_world::drainage::Grid;
+
+use super::passengers::{Cohort, Platform, name_order, weight};
+use super::rerouting::StopChange;
+use super::{Transit, modes};
+use crate::coverage::Streets;
+use crate::economy::names::Number;
+use crate::network::Network;
+use crate::routes::Route;
+
+const TOLERANCE: f64 = 1e-9;
+/// Vehicles that arrive no later than this are on time.
+const PUNCTUAL: f64 = 5.0;
+/// The longest that one waits to keep its distance to the one ahead.
+const LONGEST_HOLD: f64 = 12.0;
+/// The share of congestion that BRT is stuck in.
+const BRT_CONGESTION: f64 = 0.35;
+const METRO_TICKS_PER_CELL: usize = 5;
+const SHORTEST_METRO_RIDE: usize = 10;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Duty {
+    Stopped {
+        /// Whether people have got off.
+        is_serviced: bool,
+        wait: u64,
+    },
+    /// Along road cells. Empty if it has nowhere to go to get to the next stop.
+    Driving {
+        route: Vec<usize>,
+        /// The step it is on.
+        step: usize,
+        progress: u64,
+    },
+    /// Under the ground, for some more ticks.
+    Tunnel(u64),
+}
+
+const ARRIVED: Duty = Duty::Stopped {
+    is_serviced: false,
+    wait: 0,
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vehicle {
+    pub line: Number,
+    pub direction: Direction,
+    /// The position of the stop it is at, or comes from.
+    pub stop: usize,
+    pub duty: Duty,
+    pub capacity: u64,
+    pub onboard: Vec<Cohort>,
+    pub delay: f64,
+    pub in_service: u64,
+    pub started_tick: u64,
+    pub has_departed: bool,
+    /// What it is made of.
+    pub unit: u64,
+    /// When it should have left, and when it did.
+    pub slot_tick: u64,
+    pub departed_tick: u64,
+}
+
+impl Vehicle {
+    /// The position of the stop it goes to, unless it is before the first.
+    pub(super) fn next_stop(&self) -> Option<usize> {
+        match self.direction {
+            Direction::Forward => Some(self.stop + 1),
+            Direction::Reverse => self.stop.checked_sub(1),
+        }
+    }
+
+    /// Takes those out who get off at a stop.
+    fn leaving_at(&mut self, stop: Number) -> Vec<Cohort> {
+        let leaving = |cohort: &mut Cohort| cohort.leg.alighting == stop;
+        self.onboard.extract_if(.., leaving).collect()
+    }
+
+    fn arrive(&mut self) {
+        self.stop_at(self.next_stop().expect("a moving vehicle has a next stop"));
+    }
+
+    fn stop_at(&mut self, stop: usize) {
+        self.stop = stop;
+        self.duty = ARRIVED;
+    }
+
+    /// The carriageway it is on.
+    pub(super) fn way(&self, network: &Network) -> Option<usize> {
+        let Duty::Driving { route, step, .. } = &self.duty else {
+            return None;
+        };
+        let cells = route.get(*step..step + 2)?;
+        network.way_through([cells[0], cells[1]])
+    }
+}
+
+/// How long a street takes a transit vehicle.
+fn travel_ticks(mode: TransitMode, free: f64, cost: f64) -> f64 {
+    let ticks = f64::max(free, cost);
+    if mode == TransitMode::Brt {
+        free + (ticks - free) * BRT_CONGESTION
+    } else {
+        ticks
+    }
+}
+
+fn distance(a: usize, b: usize, grid: &Grid) -> usize {
+    let [a, b] = [a, b].map(|cell| (cell % grid.width, cell / grid.width));
+    a.0.abs_diff(b.0) + a.1.abs_diff(b.1)
+}
+
+impl Transit {
+    /// Sends out what the timetable of a line asks for.
+    pub(super) fn dispatch(&mut self, number: Number, tick: u64) {
+        let line = self.lines.get_mut(&number).expect("the line is there");
+        while tick >= line.ledger.next_dispatch_tick {
+            let slot = line.ledger.next_dispatch_tick;
+            line.schedule.pending_slots.push_back(slot);
+            line.schedule.scheduled_runs += 1;
+            line.ledger.next_dispatch_tick += line.headway;
+        }
+        let on_line = self.vehicles.values().filter(|it| it.line == number);
+        let mut active = on_line.count() as u64;
+        while let Some(&slot) = line.schedule.pending_slots.front() {
+            if tick.saturating_sub(slot) > line.headway {
+                line.schedule.pending_slots.pop_front();
+                line.schedule.missed_slots += 1;
+                line.ledger.missed_runs += 1;
+                continue;
+            }
+            let unit = self.fleet.ready_unit(number);
+            let Some(unit) = unit.filter(|_| active < line.ledger.fleet_limit) else {
+                line.schedule.unit_short_ticks += 1;
+                break;
+            };
+            line.schedule.pending_slots.pop_front();
+            if self.next_vehicle >= MAX_SAFE_INTEGER as u64 {
+                line.schedule.missed_slots += 1;
+                line.ledger.missed_runs += 1;
+                continue;
+            }
+            let vehicle = Number(self.next_vehicle);
+            self.next_vehicle += 1;
+            self.fleet.start(unit, vehicle, tick);
+            self.vehicles.insert(
+                vehicle,
+                Vehicle {
+                    line: number,
+                    direction: Direction::Forward,
+                    stop: 0,
+                    duty: ARRIVED,
+                    capacity: modes::mode(line.mode).capacity,
+                    onboard: Vec::new(),
+                    delay: 0.0,
+                    in_service: 0,
+                    started_tick: tick,
+                    has_departed: false,
+                    unit,
+                    slot_tick: slot,
+                    departed_tick: tick,
+                },
+            );
+            active += 1;
+            line.ledger.dispatched_runs += 1;
+            if tick > slot {
+                line.schedule.late_departures += 1;
+                line.schedule.departure_lateness_ticks += tick - slot;
+            }
+        }
+    }
+
+    pub(super) fn charge_vehicles(&mut self) {
+        for vehicle in self.vehicles.values() {
+            let line = self.lines.get_mut(&vehicle.line).expect("it has a line");
+            line.ledger.vehicle_ticks += 1;
+            line.ledger.operating_cost +=
+                modes::mode(line.mode).cost_per_tick * self.fleet.cost_factor(vehicle.unit);
+        }
+    }
+
+    pub(super) fn drive(&mut self, streets: &Streets, tick: u64) {
+        let numbers: Vec<_> = self.vehicles.keys().copied().collect();
+        // Everyone gets off first, so that all can change to any vehicle.
+        let mut arrived = HashSet::new();
+        for &number in &numbers {
+            let vehicle = &self.vehicles[&number];
+            let is_closed = matches!(
+                vehicle.duty,
+                Duty::Stopped {
+                    is_serviced: false,
+                    ..
+                }
+            );
+            if !is_closed || !self.lines[&vehicle.line].is_running() {
+                continue;
+            }
+            let vehicle = self.vehicles.remove(&number).expect("it was just there");
+            if let Some(vehicle) = self.open_doors(vehicle, tick) {
+                self.vehicles.insert(number, vehicle);
+                arrived.insert(number);
+            }
+        }
+        // How many more people can board at each stop.
+        let mut room = HashMap::new();
+        for number in numbers {
+            let Some(vehicle) = self.vehicles.remove(&number) else {
+                continue;
+            };
+            let has_arrived = arrived.contains(&number);
+            if let Some(vehicle) = self.move_on(vehicle, has_arrived, &mut room, streets, tick) {
+                self.vehicles.insert(number, vehicle);
+            }
+        }
+    }
+
+    /// Lets people off. `None` if the run is over.
+    fn open_doors(&mut self, mut vehicle: Vehicle, tick: u64) -> Option<Vehicle> {
+        let line = &self.lines[&vehicle.line];
+        let (stop, last) = (line.stops[vehicle.stop], line.stops.len() - 1);
+        let wait = modes::mode(line.mode).dwell;
+        let leaving = vehicle.leaving_at(stop);
+        self.let_off(vehicle.line, leaving, tick);
+        match vehicle.direction {
+            Direction::Reverse if vehicle.stop == 0 && vehicle.has_departed => {
+                self.fleet.release(vehicle.unit, tick);
+                return None;
+            }
+            Direction::Forward if vehicle.stop == last => vehicle.direction = Direction::Reverse,
+            _ => {}
+        }
+        vehicle.duty = Duty::Stopped {
+            is_serviced: true,
+            wait,
+        };
+        Some(vehicle)
+    }
+
+    /// Those who have left a vehicle go on to another line, or have arrived.
+    fn let_off(&mut self, line: Number, leaving: Vec<Cohort>, tick: u64) {
+        let line = self.lines.get_mut(&line).expect("the line is there");
+        for cohort in leaving {
+            let weight = cohort.weight;
+            match cohort.change(tick) {
+                Some(cohort) => self.queues.add(cohort),
+                None => line.ledger.completed_passenger_weight += weight,
+            }
+        }
+    }
+
+    /// `None` if the run has failed.
+    fn move_on(
+        &mut self,
+        mut vehicle: Vehicle,
+        has_arrived: bool,
+        room: &mut HashMap<Number, f64>,
+        streets: &Streets,
+        tick: u64,
+    ) -> Option<Vehicle> {
+        vehicle.in_service += 1;
+        let line = &self.lines[&vehicle.line];
+        if !line.is_running() {
+            self.fail(vehicle, tick);
+            return None;
+        }
+        let mode = line.mode;
+        match &mut vehicle.duty {
+            Duty::Stopped { .. } => {}
+            Duty::Tunnel(ticks) => {
+                *ticks = ticks.saturating_sub(1);
+                if *ticks == 0 {
+                    vehicle.arrive();
+                }
+                return Some(vehicle);
+            }
+            Duty::Driving { .. } => {
+                let way = vehicle.way(streets.network);
+                vehicle.drive_on(mode, way, streets);
+                return Some(vehicle);
+            }
+        }
+
+        let platform = Platform {
+            stop: line.stops[vehicle.stop],
+            line: vehicle.line,
+            direction: vehicle.direction,
+        };
+        let hold = if has_arrived {
+            self.hold(&vehicle, tick)
+        } else {
+            0
+        };
+        let kind = self.stops[&platform.stop].kind;
+        let room = room
+            .entry(platform.stop)
+            .or_insert(modes::stop(kind).boardings);
+        *room = f64::max(0.0, *room - self.board(&mut vehicle, platform, *room));
+        if let Duty::Stopped { wait, .. } = &mut vehicle.duty {
+            *wait += hold;
+            if *wait > 0 {
+                *wait -= 1;
+                return Some(vehicle);
+            }
+        }
+        if !self.depart(&mut vehicle, streets) {
+            self.fail(vehicle, tick);
+            return None;
+        }
+        let line = self.lines.get_mut(&vehicle.line).expect("it has a line");
+        line.schedule.left_behind_weight += self.queues.waiting(platform);
+        Some(vehicle)
+    }
+
+    /// Notes an arrival, and returns how long to wait for the one ahead to get away.
+    fn hold(&mut self, vehicle: &Vehicle, tick: u64) -> u64 {
+        let line = self.lines.get_mut(&vehicle.line).expect("it has a line");
+        let at = (vehicle.direction, Number(vehicle.stop as u64));
+        let previous = line.last_arrivals.insert(at, tick);
+        let schedule = &mut line.schedule;
+        let lateness = vehicle.departed_tick as f64 - vehicle.slot_tick as f64 + vehicle.delay;
+        schedule.arrivals += 1;
+        schedule.arrival_lateness_ticks += lateness;
+        let is_punctual = lateness <= PUNCTUAL;
+        if is_punctual {
+            schedule.on_time_arrivals += 1;
+        }
+        let half = line.headway as f64 / 2.0;
+        let gap = previous.map(|previous| tick as f64 - previous as f64);
+        let Some(gap) = gap.filter(|&gap| gap < half) else {
+            return 0;
+        };
+        schedule.bunched_arrivals += 1;
+        if !is_punctual {
+            return 0;
+        }
+        let hold = f64::min(LONGEST_HOLD, (half - gap).ceil()) as u64;
+        schedule.hold_ticks += hold;
+        hold
+    }
+
+    /// Lets people board, and returns how many.
+    fn board(&mut self, vehicle: &mut Vehicle, platform: Platform, room: f64) -> f64 {
+        let room = f64::min(room, vehicle.capacity as f64 - weight(&vehicle.onboard));
+        let boarded = self.queues.board(platform, room);
+        let total = weight(&boarded);
+        let line = self.lines.get_mut(&vehicle.line).expect("it has a line");
+        line.ledger.boardings += total;
+        line.ledger.fare_revenue += total * line.fare;
+        vehicle
+            .onboard
+            .extend(boarded.into_iter().map(|cohort| Cohort {
+                paid: Some(cohort.weight * line.fare),
+                ..cohort
+            }));
+        total
+    }
+
+    /// Leaves for the next stop. Returns false if there is no way there.
+    fn depart(&mut self, vehicle: &mut Vehicle, streets: &Streets) -> bool {
+        let line = &self.lines[&vehicle.line];
+        let next = vehicle.next_stop().and_then(|next| line.stops.get(next));
+        let Some(next) = next else {
+            return false;
+        };
+        let [from, to] = [&line.stops[vehicle.stop], next].map(|stop| self.stops[stop].cell);
+        if line.mode == TransitMode::Metro {
+            let ticks = distance(from, to, &streets.grid) * METRO_TICKS_PER_CELL;
+            vehicle.duty = Duty::Tunnel(ticks.max(SHORTEST_METRO_RIDE) as u64);
+        } else {
+            let Some(route) = streets.quickest(line.mode, from, to) else {
+                return false;
+            };
+            let free = route.carriageways.iter().fold(0.0, |sum, &way| {
+                sum + streets.network.road_kind(way).free_flow_ticks()
+            });
+            let before = vehicle.delay;
+            vehicle.delay += f64::max(0.0, route.cost - free);
+            let line = self.lines.get_mut(&vehicle.line).expect("it has a line");
+            line.ledger.delay_ticks += vehicle.delay - before;
+            let cells = route.junctions.iter();
+            let cells = cells.map(|&junction| streets.network.junctions()[junction].cell);
+            vehicle.duty = Duty::Driving {
+                route: cells.collect(),
+                step: 0,
+                progress: 0,
+            };
+        }
+        vehicle.has_departed = true;
+        true
+    }
+
+    /// Takes a vehicle off the road. Its passengers get their money back, and wait
+    /// where it is or was last.
+    fn fail(&mut self, vehicle: Vehicle, tick: u64) {
+        let Vehicle {
+            line: number,
+            direction,
+            stop,
+            mut onboard,
+            unit,
+            ..
+        } = vehicle;
+        let line = self.lines.get_mut(&number).expect("it has a line");
+        let ledger = &mut line.ledger;
+        let [mut fares, mut boardings] = [0.0; 2];
+        for cohort in &onboard {
+            if let Some(paid) = cohort.paid {
+                fares += paid;
+                boardings += cohort.weight;
+            }
+        }
+        ledger.failed_runs += 1;
+        ledger.fare_revenue = f64::max(0.0, ledger.fare_revenue - fares);
+        ledger.boardings = f64::max(0.0, ledger.boardings - boardings);
+        let stop = line.stops[stop.min(line.stops.len() - 1)];
+        onboard.sort_by(|a, b| name_order(&a.name).cmp(&name_order(&b.name)));
+        for mut cohort in onboard {
+            cohort.leg.direction = direction;
+            cohort.leg.boarding = stop;
+            cohort.waiting_since = tick;
+            self.queues.add(cohort);
+        }
+        self.fleet.release(unit, tick);
+    }
+
+    /// Takes vehicles off the road whose street ahead is gone.
+    pub(crate) fn follow_roads(&mut self, network: &Network, tick: u64) {
+        let is_there = |cells: &[usize]| network.way_through([cells[0], cells[1]]).is_some();
+        let numbers: Vec<_> = self.vehicles.keys().copied().collect();
+        for number in numbers {
+            let vehicle = self.vehicles.get_mut(&number).expect("it is still there");
+            let Duty::Driving { route, step, .. } = &mut vehicle.duty else {
+                continue;
+            };
+            if route.windows(2).all(is_there) {
+                continue;
+            }
+            route.drain(..*step);
+            *step = 0;
+            if route.len() < 2 || !route.windows(2).all(is_there) {
+                let vehicle = self.vehicles.remove(&number).expect("it is still there");
+                self.fail(vehicle, tick);
+            }
+        }
+    }
+
+    /// Lets vehicles and people follow a change of stops.
+    pub(super) fn follow_stops(&mut self, change: &StopChange, tick: u64) {
+        let mut numbers: Vec<_> = self.vehicles.keys().copied().collect();
+        numbers.sort_by_key(|number| number.0);
+        for number in numbers {
+            let vehicle = self.vehicles.get_mut(&number).expect("it is still there");
+            for cohort in &mut vehicle.onboard {
+                change.replan_ride(cohort, vehicle.direction);
+            }
+            if vehicle.line == change.line && !vehicle.follow_stops(change) {
+                let mut vehicle = self.vehicles.remove(&number).expect("it is still there");
+                let stop = change.after[vehicle.stop.min(change.after.len() - 1)];
+                let mut leaving = vehicle.leaving_at(stop);
+                leaving.sort_by(|a, b| name_order(&a.name).cmp(&name_order(&b.name)));
+                self.let_off(vehicle.line, leaving, tick);
+                self.fail(vehicle, tick);
+            }
+        }
+        let stranded = self.queues.replan(|cohort| change.replan_wait(cohort));
+        let line = self.lines.get_mut(&change.line).expect("the line is there");
+        line.schedule.left_behind_weight += weight(&stranded);
+        line.last_arrivals.clear();
+    }
+}
+
+impl Vehicle {
+    fn drive_on(&mut self, mode: TransitMode, way: Option<usize>, streets: &Streets) {
+        let Duty::Driving {
+            route,
+            step,
+            progress,
+        } = &mut self.duty
+        else {
+            return;
+        };
+        if let Some(way) = way {
+            let free = streets.network.road_kind(way).free_flow_ticks();
+            *progress += 1;
+            if *progress as f64 + TOLERANCE < travel_ticks(mode, free, streets.costs[way]) {
+                return;
+            }
+            *progress = 0;
+            *step += 1;
+        }
+        if *step + 1 >= route.len() {
+            self.arrive();
+        }
+    }
+
+    /// Finds its place among other stops. Returns false if the stop it is at is gone.
+    fn follow_stops(&mut self, change: &StopChange) -> bool {
+        let position = |stop: Number| change.after.iter().position(|&other| other == stop);
+        let current = change.before[self.stop];
+        let here = position(current);
+        if matches!(self.duty, Duty::Stopped { .. }) {
+            self.stop = here.unwrap_or(self.stop);
+            return here.is_some();
+        }
+        let next = self.next_stop().expect("a moving vehicle has a next stop");
+        let next = change.before[next];
+        let is_beside = |here: usize, next: usize| match self.direction {
+            Direction::Forward => here + 1 == next,
+            Direction::Reverse => here == next + 1,
+        };
+        match (here, position(next)) {
+            (Some(here), Some(next)) if is_beside(here, next) => self.stop = here,
+            _ => {
+                let next = change.exit(self.line, next, self.direction);
+                self.stop_at(position(next).expect("the stop is left"));
+            }
+        }
+        true
+    }
+}
+
+impl Streets<'_> {
+    /// The quickest way for a transit vehicle from any road at one cell to any road
+    /// at another.
+    fn quickest(&self, mode: TransitMode, from: usize, to: usize) -> Option<Route> {
+        // Ties go by the names of the junctions, such as `n:10,2`.
+        let name = |junction: usize| {
+            let cell = self.network.junctions()[junction].cell;
+            [cell % self.grid.width, cell / self.grid.width].map(|place| Number(place as u64))
+        };
+        let names =
+            |route: &Route| -> Vec<_> { route.junctions.iter().copied().map(name).collect() };
+        let beside = |cell| {
+            let roads = self.grid.sides(cell);
+            let roads = roads.filter_map(|road| self.network.junction_at(road));
+            let mut roads: Vec<_> = roads.collect();
+            roads.sort_by_key(|&junction| name(junction));
+            roads
+        };
+        let cost = |way| {
+            let free = self.network.road_kind(way).free_flow_ticks();
+            travel_ticks(mode, free, self.costs[way])
+        };
+        let mut best: Option<Route> = None;
+        for start in beside(from) {
+            for end in beside(to) {
+                let Some(route) = self.network.cheapest_route(start, end, cost) else {
+                    continue;
+                };
+                let is_better = best.as_ref().is_none_or(|best| {
+                    route.cost < best.cost - TOLERANCE
+                        || (route.cost - best.cost).abs() <= TOLERANCE
+                            && names(&route) < names(best)
+                });
+                if is_better {
+                    best = Some(route);
+                }
+            }
+        }
+        best
+    }
+}

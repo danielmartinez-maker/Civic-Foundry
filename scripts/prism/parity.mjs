@@ -28,6 +28,7 @@ import {
 } from "../../src/world/cadastre/Geometry.ts";
 import { DEVELOPMENT_FINANCE_RULES } from "../../src/data/economy.ts";
 import { SERVICE_DEFINITIONS } from "../../src/data/services.ts";
+import { TRANSIT_DEPOT_DEFINITIONS } from "../../src/data/transit.ts";
 import { BUILDING_TYPOLOGIES } from "../../src/data/buildingTypologies.ts";
 import { ZONING_DISTRICTS } from "../../src/simulation/zoning/ZoningDistrictCatalog.ts";
 import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
@@ -61,6 +62,7 @@ import {
   ROAD_REFUSALS,
   CONTROL_REFUSALS,
   SERVICE_REFUSALS,
+  TRANSIT_MODES,
   UTILITY_REFUSALS,
 } from "./city.mjs";
 import { floodCells, loadPrismEngine, RASTER_ERRORS } from "./engine.mjs";
@@ -5694,6 +5696,665 @@ function compareCalls() {
   return `${CALL_TOWNS * CALL_STEPS} ticks of calls`;
 }
 
+const TRANSIT_TOWNS = 60;
+const TRANSIT_STEPS = 500;
+
+/** As the save has it. Lines that never ran have no ledger or schedule there. */
+function savedTransit(core) {
+  const { passengers, vehicles, operations } = core.mobility;
+  const network = core.transit.snapshot();
+  const fleet = core.transitFleet.snapshot();
+  const ledgers = operations.snapshotState().lines;
+  const byLine = (items, usual) =>
+    network.lines.map(
+      ({ id }) =>
+        items.find(({ lineId }) => lineId === id) ?? { lineId: id, ...usual },
+    );
+  const [none, never] = [
+    {
+      fleetLimit: 2,
+      nextDispatchTick: 0,
+      dispatchedRuns: 0,
+      missedRuns: 0,
+      failedRuns: 0,
+      boardings: 0,
+      completedPassengerWeight: 0,
+      fareRevenue: 0,
+      delayTicks: 0,
+      vehicleTicks: 0,
+      operatingCost: 0,
+    },
+    {
+      pendingSlots: [],
+      scheduledRuns: 0,
+      missedSlots: 0,
+      lateDepartures: 0,
+      departureLatenessTicks: 0,
+      unitShortTicks: 0,
+      arrivals: 0,
+      onTimeArrivals: 0,
+      arrivalLatenessTicks: 0,
+      bunchedArrivals: 0,
+      holdTicks: 0,
+      leftBehindWeight: 0,
+      unitShortfall: 0,
+    },
+  ];
+  return JSON.parse(
+    JSON.stringify({
+      network,
+      passengers: passengers.snapshot(),
+      vehicles: vehicles.snapshotState(),
+      operations: { lines: byLine(ledgers, none) },
+      fleet: { ...fleet, schedules: byLine(fleet.schedules, never) },
+    }),
+  );
+}
+
+/** Lines, stops, depots, vehicles and their passengers, for many ticks. */
+function compareTransit() {
+  const random = new SeededRandom(6_071);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  const number = (id) => Number(id.slice(id.lastIndexOf(":") + 1));
+  for (let town = 0; town < TRANSIT_TOWNS; town++) {
+    let core = townWithServices(random, town, town % 3 === 0);
+    let city;
+    let costs = new Map();
+    const setCosts = () => {
+      const streets = core.transportation3R;
+      const { carriageways } = streets.networkSnapshot();
+      const scale = pick([1, 1, 2, 5]);
+      const ticks = carriageways.map(() =>
+        random.nextInt(30) ? ((1 + random.nextInt(9)) * scale) / 3 : -1,
+      );
+      costs = new Map(
+        carriageways.map(({ id }, way) => [
+          streets.legacyEdgeIdForCarriageway(id),
+          ticks[way] < 0 ? Infinity : ticks[way],
+        ]),
+      );
+      city.setStreetCosts(ticks);
+    };
+    const load = (write = serializeCore, change = () => {}) => {
+      const save = JSON.parse(JSON.stringify(write(core)));
+      change(save);
+      const text = JSON.stringify(save);
+      core = hydrateCore(JSON.parse(text));
+      if (city) engine.freeCity(city);
+      city = engine.loadCity(text);
+      const { carriageways } = core.transportation3R.networkSnapshot();
+      assertSame(
+        `transit ${town} streets loaded`,
+        congestion(core, carriageways),
+        city.congestion(),
+      );
+      core.roadTravelTime = ({ id, freeFlowTicks }) =>
+        costs.get(id) ?? freeFlowTicks;
+      setCosts();
+    };
+    const compare = (name) =>
+      assertSame(name, savedTransit(core), city.transit());
+    const build = (name, type, x, y) => {
+      const isStop = type === "surface_stop" || type === "metro_station";
+      const inGame = isStop
+        ? core.transit.placeStop(type, x, y, core.treasury)
+        : core.placeTransitDepot(type, x, y);
+      const inRust = isStop
+        ? city.placeStop(type, x, y)
+        : city.placeDepot(type, x, y);
+      const reason = inGame.ok ? undefined : inGame.reason;
+      assert.deepEqual([name, inRust.reason], [name, reason]);
+      count(inGame.ok ? type : inGame.reason);
+      assertSame(
+        `${name} money`,
+        serializeCore(core).treasury,
+        city.treasury(),
+      );
+    };
+    const spot = () => [
+      random.nextInt(core.terrain.width + 1),
+      random.nextInt(core.terrain.height),
+    ];
+    const changeStops = (name, line, stops) => {
+      const inGame = core.setTransitLineStops(line, stops);
+      const inRust = city.setLineStops(number(line), stops.map(number));
+      // The game adds which stop or mode it is about.
+      const reason = inGame.reason?.split(/:| for /)[0];
+      assert.deepEqual([name, inRust.reason], [name, reason]);
+      count(inGame.ok ? "stops of a line changed" : reason);
+    };
+    const addLine = (name) => {
+      const mode = pick(TRANSIT_MODES);
+      const title = pick(["", " ", " Harbour\u3000", "\ufeffZoo"]);
+      const line = core.transit.createLine(mode, title);
+      assert.equal(city.createLine(mode, title), number(line));
+      const kind = mode === "metro" ? "metro_station" : "surface_stop";
+      const stops = core.transit.listStops().filter((it) => it.type === kind);
+      const wanted = [];
+      for (let left = 2 + random.nextInt(4); left > 0 && stops.length; left--)
+        wanted.push(...stops.splice(random.nextInt(stops.length), 1));
+      changeStops(
+        name,
+        line,
+        wanted.map(({ id }) => id),
+      );
+      setLine(name, line, "enabled", true);
+      setLine(name, line, "headway", 1 + random.nextInt(70));
+    };
+    const setLine = (name, line, setting, value) => {
+      const { transit, mobility } = core;
+      const set = {
+        headway: () => transit.setHeadway(line, value),
+        fare: () => transit.setFare(line, value),
+        fleetLimit: () => mobility.operations.setFleetLimit(line, value),
+        enabled: () => transit.setEnabled(line, value),
+      };
+      assertSame(
+        `${name} ${setting}`,
+        set[setting](),
+        city.setLine(number(line), setting, value),
+      );
+    };
+    const nodes = () => core.transportationGraph.nodes.map(({ id }) => id);
+    let traveler = 0;
+    const travel = (name) => {
+      const ride = (from) => {
+        const lines = core.transit
+          .listLines()
+          .filter(({ stopIds }) => stopIds.length >= 2);
+        const usable = lines.filter(
+          ({ stopIds }) => !from || stopIds.includes(from),
+        );
+        if (!usable.length) return undefined;
+        const line = pick(usable);
+        const boarding = from
+          ? line.stopIds.indexOf(from)
+          : random.nextInt(line.stopIds.length);
+        const alighting = random.nextInt(line.stopIds.length);
+        if (alighting === boarding) return undefined;
+        return {
+          lineId: line.id,
+          directionKey: alighting > boarding ? "forward" : "reverse",
+          boardingStopId: line.stopIds[boarding],
+          alightingStopId: line.stopIds[alighting],
+        };
+      };
+      const leg = ride();
+      if (!leg) return;
+      const transferLegs = [];
+      let last = leg;
+      while (random.nextInt(2) && (last = ride(last.alightingStopId)))
+        transferLegs.push(last);
+      const id = `transit-passenger:${random.nextInt(3) ? "b" : "a"}${traveler}`;
+      traveler++;
+      const cohort = {
+        id,
+        personTripId: `trip:${traveler}`,
+        travelerWeight: (1 + random.nextInt(pick([20, 300]))) / pick([1, 3]),
+        ...leg,
+        destinationRoadNodeId: pick(nodes()),
+        enqueuedTick: core.clock.tick,
+        transferLegs,
+      };
+      const { boardingStopId: stop, lineId, directionKey } = leg;
+      const { passengers } = core.mobility;
+      assert.ok(passengers.enqueue(stop, lineId, directionKey, cohort), name);
+      assert.ok(city.queuePassengers(cohort), name);
+      if (transferLegs.length) count("transfers");
+    };
+    core.clock.tick = random.nextInt(2) * random.nextInt(9_000);
+    load();
+    for (let place = 20 + random.nextInt(60); place > 0; place--)
+      build(
+        `transit ${town} built`,
+        pick([
+          "surface_stop",
+          "surface_stop",
+          "surface_stop",
+          "metro_station",
+          "bus_depot",
+          "rail_yard",
+        ]),
+        ...spot(),
+      );
+    for (let line = 1 + random.nextInt(5); line > 0; line--)
+      addLine(`transit ${town} line`);
+    compare(`transit ${town} started`);
+
+    for (let step = 0; step < TRANSIT_STEPS; step++) {
+      const name = `transit ${town}, step ${step}`;
+      core.pathfinding.cache.clear();
+      const lines = core.transit.listLines();
+      const line = pick(lines);
+      const before = core.mobility.vehicles.listVehicles().length;
+      if (random.nextInt(2)) travel(name);
+      if (random.nextInt(60) === 0) {
+        const { x, y } = pick(
+          random.nextInt(4)
+            ? core.roads.list()
+            : [...core.buildings.list(), { x: 0, y: 0 }],
+        );
+        const cleared = core.bulldozeAt(x, y);
+        city.bulldozeAt(x, y);
+        if (cleared.ok) count(`${cleared.kind} cleared`);
+        // A street that is built again starts empty.
+        for (const id of costs.keys())
+          if (!core.transportationGraph.getEdge(id)) costs.delete(id);
+        const left = core.mobility.vehicles.listVehicles().length;
+        count("stopped by a cleared road", before - left);
+      } else if (random.nextInt(40) === 0) {
+        const path = randomPath(random, core.terrain);
+        core.buildRoad(path, "local");
+        city.buildRoad(path, "local");
+      } else if (random.nextInt(25) === 0) {
+        const kind = line.mode === "metro" ? "metro_station" : "surface_stop";
+        const stops = line.stopIds.map((id) => id);
+        const others = core.transit
+          .listStops()
+          .filter(({ type }) => type === kind || random.nextInt(20) === 0);
+        for (let edit = 1 + random.nextInt(3); edit > 0; edit--) {
+          const at = random.nextInt(stops.length + 1);
+          if (random.nextInt(2)) stops.splice(at, 1);
+          else if (others.length) stops.splice(at, 0, pick(others).id);
+          if (random.nextInt(6) === 0) stops.reverse();
+        }
+        if (random.nextInt(30) === 0) stops.push("transit-stop:900");
+        changeStops(
+          name,
+          random.nextInt(40) ? line.id : "transit-line:900",
+          stops,
+        );
+        const left = core.mobility.vehicles.listVehicles().length;
+        count("stopped by other stops", before - left);
+      } else if (random.nextInt(20) === 0) {
+        const setting = pick(["headway", "fare", "fleetLimit", "enabled"]);
+        const value = {
+          headway: () => pick([random.nextInt(900) / 7, NaN, 1e9]),
+          fare: () => pick([random.nextInt(900) / 77, -4, 50, NaN]),
+          fleetLimit: () => pick([random.nextInt(30) / 3, -1, NaN]),
+          enabled: () => random.nextInt(3) > 0,
+        }[setting]();
+        setLine(name, line.id, setting, value);
+      } else if (random.nextInt(60) === 0) addLine(name);
+      else if (random.nextInt(30) === 0) {
+        const kinds = ["surface_stop", "metro_station", "bus_depot"];
+        build(name, pick(kinds), ...spot());
+      } else if (random.nextInt(50) === 0) {
+        if (random.nextInt(6) === 0) {
+          load(serializeCoreV11);
+          count("saves without a fleet");
+        } else
+          load(serializeCore, (save) => {
+            for (const unit of save.transitFleet.units)
+              if (random.nextInt(3) === 0)
+                unit.condition = 25 + random.nextInt(750) / 10;
+            const { constructionCost } = TRANSIT_DEPOT_DEFINITIONS.bus_depot;
+            save.treasury.balance = pick([900, constructionCost + 1, 1e8]);
+          });
+        for (let place = 0; place < 9; place++)
+          build(name, "bus_depot", ...spot());
+        count("saves loaded");
+      } else if (random.nextInt(20) === 0) setCosts();
+      compare(`${name} changed`);
+
+      const { mobility } = core;
+      const tick = ++core.clock.tick;
+      mobility.operations.step(
+        tick,
+        core.transit,
+        mobility.vehicles,
+        mobility.passengers,
+        core.transportationGraph,
+        core.pathfinding,
+        (edge) => core.roadTravelTime(edge),
+      );
+      city.stepTransit(tick);
+      compare(name);
+    }
+    const { operations, fleet, passengers, network } = savedTransit(core);
+    for (const [key, value] of [
+      ...operations.lines.flatMap(Object.entries),
+      ...fleet.schedules.flatMap(Object.entries),
+    ])
+      if (value > 0) count(key, Math.ceil(value));
+    count("groups split", passengers.nextSplitId - 1);
+    for (const { mode, id } of network.lines)
+      if (operations.lines.find((it) => it.lineId === id).dispatchedRuns)
+        count(mode);
+    for (const { state, depotId } of fleet.units) {
+      count(state);
+      if (depotId !== "depot:regional") count("from depots");
+    }
+    engine.freeCity(city);
+  }
+  for (const what of [
+    "stopped by a cleared road",
+    "stopped by other stops",
+    "stops of a line changed",
+    "duplicate stop in line",
+    "line requires at least two stops",
+    "incompatible stop type",
+    "surface_stop",
+    "metro_station",
+    "bus_depot",
+    "rail_yard",
+    "clear the zone first",
+    "insufficient funds",
+    "would breach operating reserve",
+    "saves without a fleet",
+    "saves loaded",
+    "groups split",
+    "transfers",
+    "awaiting_bay",
+    "maintenance",
+    "from depots",
+    "missedSlots",
+    "lateDepartures",
+    "unitShortTicks",
+    "unitShortfall",
+    "bunchedArrivals",
+    "holdTicks",
+    "leftBehindWeight",
+    "completedPassengerWeight",
+    ...TRANSIT_MODES,
+  ])
+    assert.ok(happened.get(what) > 3, `${what} is covered`);
+  return `${TRANSIT_TOWNS * TRANSIT_STEPS} ticks of transit`;
+}
+
+/** Damages a town with lines, depots, vehicles and people who wait. */
+function compareBrokenTransit() {
+  const random = new SeededRandom(71);
+  const core = new SimulationCore({
+    worldConfig: { width: 14, height: 8, preset: "plain" },
+    seed: 11,
+    startingFunds: 1e8,
+  });
+  const street = Array.from({ length: 14 }, (_, x) => ({ x, y: 3 }));
+  core.buildRoad(street, "local");
+  const { transit, mobility, treasury } = core;
+  const addLine = (mode, type, y, places) => {
+    const line = transit.createLine(mode, "");
+    const stops = places.map((x) => transit.placeStop(type, x, y, treasury).id);
+    assert.ok(core.setTransitLineStops(line, stops).ok);
+    transit.setEnabled(line, true);
+    transit.setHeadway(line, 40);
+    return { line, stops };
+  };
+  assert.ok(core.placeTransitDepot("bus_depot", 7, 2).ok);
+  const lines = [
+    addLine("bus", "surface_stop", 2, [1, 5, 12]),
+    addLine("metro", "metro_station", 4, [2, 11]),
+  ];
+  const people = (line, from, to, id, transferLegs = []) => ({
+    id: `transit-passenger:${id}`,
+    personTripId: `trip:${id}`,
+    travelerWeight: 900,
+    lineId: lines[line].line,
+    directionKey: "forward",
+    boardingStopId: lines[line].stops[from],
+    alightingStopId: lines[line].stops[to],
+    destinationRoadNodeId: "n:12,3",
+    enqueuedTick: core.clock.tick,
+    transferLegs,
+  });
+  const isReady = () => {
+    const { vehicles } = mobility.vehicles.snapshotState();
+    const { units } = core.transitFleet.snapshot();
+    const isRiding = (mode) => (vehicle) =>
+      vehicle.mode === mode &&
+      vehicle.state === "moving" &&
+      vehicle.onboard.length > 0;
+    return (
+      vehicles.some(isRiding("bus")) &&
+      vehicles.some(isRiding("metro")) &&
+      units.some(({ state }) => state !== "in_service") &&
+      mobility.passengers.snapshot().queues.length > 1
+    );
+  };
+  for (let tick = 1; !isReady(); tick++) {
+    assert.ok(tick < 5_000, "vehicles are on their way");
+    core.clock.tick = tick;
+    if (tick % 30 === 1) {
+      const line = random.nextInt(2);
+      const { line: other, stops } = lines[1 - line];
+      const change = {
+        lineId: other,
+        directionKey: "forward",
+        boardingStopId: stops[0],
+        alightingStopId: stops[1],
+      };
+      const cohort = people(line, 0, 1, tick, [change]);
+      const { boardingStopId, lineId, directionKey } = cohort;
+      mobility.passengers.enqueue(boardingStopId, lineId, directionKey, cohort);
+    }
+    mobility.operations.step(
+      tick,
+      transit,
+      mobility.vehicles,
+      mobility.passengers,
+      core.transportationGraph,
+      core.pathfinding,
+      (edge) => core.roadTravelTime(edge),
+    );
+  }
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  const network = (damage) => (it) => damage(it.transit.network);
+  const stop = (damage) => network(({ stops }) => damage(stops[0]));
+  const line = (damage) => network((it) => damage(it.lines[0]));
+  const waiting = (damage) => (it) => damage(it.transit.mobility.passengers);
+  const queue = (damage) => waiting(({ queues }) => damage(queues[0]));
+  const group = (damage) => queue(({ cohorts }) => damage(cohorts[0]));
+  const vehicles = (damage) => (it) => damage(it.transit.mobility.vehicles);
+  const bus = (damage) =>
+    vehicles((it) =>
+      damage(
+        it.vehicles.find(
+          ({ mode, state, onboard }) =>
+            mode === "bus" && state === "moving" && onboard.length,
+        ),
+      ),
+    );
+  const rider = (damage) => bus(({ onboard }) => damage(onboard[0]));
+  const ledgers = (damage) => (it) =>
+    damage(it.transit.mobility.operations.lines);
+  const fleet = (damage) => (it) => damage(it.transitFleet);
+  const depot = (damage) => fleet(({ depots }) => damage(depots[0]));
+  const unit = (state, damage) =>
+    fleet(({ units }) =>
+      damage(units.find((it) => (it.state === "in_service") === state)),
+    );
+  const run = (damage) => fleet(({ runs }) => damage(runs[0]));
+  const schedule = (damage) => fleet(({ schedules }) => damage(schedules[0]));
+  const again = (items) => items.push(structuredClone(items[0]));
+  const breaks = {
+    "nothing wrong": () => {},
+    "a stop off the map": stop((it) => (it.x = 90)),
+    "a stop on a road": stop((it) => (it.y = 3)),
+    "a stop away from roads": stop((it) => (it.y = 0)),
+    "a stop at part of a cell": stop((it) => (it.x += 0.5)),
+    "a stop twice": network(({ stops }) => again(stops)),
+    "two stops on a cell": network(({ stops }) => (stops[1].x = stops[0].x)),
+    "a stop still to come": network((it) => (it.nextStopId = 2)),
+    "no next stop": network((it) => (it.nextStopId = 0)),
+    "a stop of another kind": stop((it) => (it.type = "metro_station")),
+    "a stop of no kind": stop((it) => (it.type = "harbour")),
+    "a line twice": network((it) => again(it.lines)),
+    "a line still to come": network((it) => (it.nextLineId = 2)),
+    "no next line": network((it) => (it.nextLineId = 0)),
+    "a line of no mode": line((it) => (it.mode = "boat")),
+    "a line by a stop twice": line(({ stopIds }) => again(stopIds)),
+    "a line by a missing stop": line(
+      ({ stopIds }) => (stopIds[0] = "transit-stop:90"),
+    ),
+    "a queue twice": waiting(({ queues }) => again(queues)),
+    "people twice": queue(({ cohorts }) => again(cohorts)),
+    "people in another queue": group((it) => (it.directionKey = "reverse")),
+    "people at another stop": group((it) => (it.boardingStopId = "a")),
+    "less than no people": group((it) => (it.travelerWeight = -1)),
+    "nobody waiting": group((it) => (it.travelerWeight = 0)),
+    "people without a number": group((it) => (it.travelerWeight = null)),
+    "people without a name": group((it) => (it.id = "")),
+    "people without a trip": group((it) => (it.personTripId = "")),
+    "people who go nowhere": group((it) => (it.alightingStopId = "")),
+    "people without a destination": group(
+      (it) => (it.destinationRoadNodeId = ""),
+    ),
+    "people since before time": group((it) => (it.enqueuedTick = -1)),
+    "people who got money": group((it) => (it.paidFare = -1)),
+    "people who change to nothing": group(
+      (it) => (it.transferLegs[0].lineId = ""),
+    ),
+    "people for a line that is not there": group(
+      (it) => (it.transferLegs[0].lineId = "transit-line:90"),
+    ),
+    "people for a stop that is not there": group(
+      (it) => (it.alightingStopId = "transit-stop:90"),
+    ),
+    "a vehicle past the last stop": bus((it) => {
+      it.stopIndex = 3;
+      it.state = "dwell";
+    }),
+    "a unit of another mode": unit(
+      false,
+      (it) => (it.mode = it.mode === "bus" ? "metro" : "bus"),
+    ),
+    "a stop with another name": stop((it) => (it.id = "transit-stop:01")),
+    "no next split": waiting((it) => (it.nextSplitId = 0)),
+    "a split still to come": group((it) => (it.id = "passenger-split:900")),
+    "a vehicle twice": vehicles((it) => again(it.vehicles)),
+    "a vehicle still to come": vehicles((it) => (it.nextVehicleId = 1)),
+    "no next vehicle": vehicles((it) => (it.nextVehicleId = 0)),
+    "a vehicle of no line": bus((it) => (it.lineId = "transit-line:90")),
+    "a vehicle of no mode": bus((it) => (it.mode = "boat")),
+    "a vehicle in no direction": bus((it) => (it.directionKey = "up")),
+    "a vehicle at no stop": bus((it) => (it.stopIndex = -1)),
+    "a vehicle doing nothing known": bus((it) => (it.state = "lost")),
+    "a vehicle without seats": bus((it) => (it.capacity = 0)),
+    "a vehicle past its way": bus((it) => (it.currentRoadEdgeIndex = 99)),
+    "a vehicle off the streets": bus(
+      (it) => (it.roadEdgeIds[0] = "e:n:0,0>n:0,1"),
+    ),
+    "less than no delay": bus((it) => (it.delayTicks = -1)),
+    "less than no progress": bus((it) => (it.edgeProgressTicks = -1)),
+    "riders twice": bus(({ onboard }) => again(onboard)),
+    "riders of another line": rider((it) => (it.lineId = "transit-line:2")),
+    "less than no riders": rider((it) => (it.travelerWeight = -1)),
+    "riders who got money": rider((it) => (it.paidFare = -1)),
+    "riders who also wait": (it) => {
+      const { passengers, vehicles } = it.transit.mobility;
+      const { onboard } = vehicles.vehicles.find((it) => it.onboard.length);
+      passengers.queues[0].cohorts[0].id = onboard[0].id;
+    },
+    "a ledger twice": ledgers(again),
+    "a ledger of no line": ledgers(([it]) => (it.lineId = "transit-line:90")),
+    "less than no vehicles": ledgers(([it]) => (it.fleetLimit = -1)),
+    "less than no fares": ledgers(([it]) => (it.fareRevenue = -1)),
+    "less than no boardings": ledgers(([it]) => (it.boardings = -1)),
+    "less than nobody arrived": ledgers(
+      ([it]) => (it.completedPassengerWeight = -1),
+    ),
+    "less than no time lost": ledgers(([it]) => (it.delayTicks = -1)),
+    "less than no costs": ledgers(([it]) => (it.operatingCost = -1)),
+    "part of a run": ledgers(([it]) => (it.dispatchedRuns = 0.5)),
+    "a depot twice": fleet(({ depots }) => again(depots)),
+    "a depot off the map": depot((it) => (it.x = 90)),
+    "a depot on a road": depot((it) => (it.y = 3)),
+    "a depot on a stop": depot((it) => (it.x = 5)),
+    "a depot of no kind": depot((it) => (it.type = "harbour")),
+    "a depot still to come": fleet((it) => (it.nextDepotId = 1)),
+    "no next depot": fleet((it) => (it.nextDepotId = 0)),
+    "less than no contract": fleet((it) => (it.contractCapacity = -1)),
+    "a unit twice": fleet(({ units }) => again(units)),
+    "a unit still to come": fleet((it) => (it.nextUnitId = 1)),
+    "no next unit": fleet((it) => (it.nextUnitId = 0)),
+    "a unit of no depot": unit(false, (it) => (it.depotId = "a")),
+    "a unit of no line": unit(false, (it) => (it.lineId = "transit-line:90")),
+    "a unit of another line": unit(true, (it) => (it.lineId = "a")),
+    "a unit better than new": unit(false, (it) => (it.condition = 101)),
+    "a unit worse than broken": unit(false, (it) => (it.condition = -1)),
+    "a ready unit that is not safe": unit(false, (it) => {
+      it.state = "ready";
+      it.condition = 24;
+    }),
+    "an idle unit with a vehicle": unit(
+      false,
+      (it) => (it.vehicleId = "transit-vehicle:1"),
+    ),
+    "a unit in service without a vehicle": unit(
+      true,
+      (it) => (it.vehicleId = null),
+    ),
+    "a unit with another vehicle": unit(
+      true,
+      (it) => (it.vehicleId = "transit-vehicle:90"),
+    ),
+    "a run twice": fleet(({ runs }) => again(runs)),
+    "a run that is missing": fleet(({ runs }) => runs.pop()),
+    "a run of another line": run((it) => (it.lineId = "transit-line:90")),
+    "a run of no unit": run((it) => (it.unitId = "transit-unit:90")),
+    "a run that left too early": run(
+      (it) => (it.slotTick = it.departedTick + 1),
+    ),
+    "a vehicle without a run": vehicles((it) => it.vehicles.pop()),
+    "a schedule twice": fleet(({ schedules }) => again(schedules)),
+    "a schedule of no line": schedule((it) => (it.lineId = "")),
+    "too many on time": schedule((it) => (it.onTimeArrivals = 1e6)),
+    "too many bunched": schedule((it) => (it.bunchedArrivals = 1e6)),
+    "too many missed": schedule((it) => (it.missedSlots = 1e6)),
+    "less than nobody left behind": schedule(
+      (it) => (it.leftBehindWeight = -1),
+    ),
+    "less than no lateness": schedule((it) => (it.arrivalLatenessTicks = -1)),
+    "less than no departures": schedule((it) => (it.scheduledRuns = -1)),
+    "a departure before time": schedule(({ pendingSlots }) =>
+      pendingSlots.push(-1),
+    ),
+    "an arrival twice": fleet(({ lastArrivals }) => again(lastArrivals)),
+    "an arrival before time": fleet(({ lastArrivals: [it] }) => (it.tick = -1)),
+    "an arrival nowhere": fleet(({ lastArrivals: [it] }) => (it.key = "a")),
+  };
+  // The game would load these, and go on with something that cannot be.
+  const oddities = {
+    "people for a street that is not there": group(
+      (it) => (it.destinationRoadNodeId = "nowhere"),
+    ),
+    "people with another name": group((it) => (it.id = "passenger-split:01")),
+    "a vehicle that leaves the last stop": bus((it) => (it.stopIndex = 2)),
+    "a vehicle that leaves the first stop": bus((it) => {
+      it.stopIndex = 0;
+      it.directionKey = "reverse";
+    }),
+    "a vehicle of another mode": bus((it) => (it.mode = "tram")),
+    "an arrival on no line": fleet(
+      ({ lastArrivals: [it] }) => (it.key = "transit-line:90|forward|0"),
+    ),
+    "an arrival in no direction": fleet(
+      ({ lastArrivals: [it] }) => (it.key = "transit-line:1|up|0"),
+    ),
+    "an arrival at part of a stop": fleet(
+      ({ lastArrivals: [it] }) => (it.key = "transit-line:1|forward|00"),
+    ),
+  };
+  for (const [names, isOdd] of [
+    [breaks, false],
+    [oddities, true],
+  ])
+    for (const [name, damage] of Object.entries(names)) {
+      const broken = structuredClone(save);
+      damage(broken);
+      const text = JSON.stringify(broken);
+      const inGame = isAccepted(() => hydrateCore(JSON.parse(text)));
+      const inRust = isAccepted(() => engine.freeCity(engine.loadCity(text)));
+      const isFine = name === "nothing wrong";
+      assert.deepEqual([name, inGame, inRust], [name, isFine || isOdd, isFine]);
+    }
+  return Object.keys(breaks).length - 1;
+}
+
 /** What the game answers, or the word "refused" if it throws. */
 function outcome(ask) {
   try {
@@ -6090,6 +6751,7 @@ const economy = compareEconomy();
 const finances = compareFinances();
 const builders = compareBuilders();
 const renewal = compareRenewal();
+const transit = compareTransit();
 const brokenSaves =
   compareBrokenSaves() +
   compareBrokenCalls() +
@@ -6097,7 +6759,8 @@ const brokenSaves =
   compareBrokenEconomy() +
   compareBrokenFinances() +
   compareBrokenDevelopers() +
-  compareBrokenProperty();
+  compareBrokenProperty() +
+  compareBrokenTransit();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
 
@@ -6105,5 +6768,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${transit}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

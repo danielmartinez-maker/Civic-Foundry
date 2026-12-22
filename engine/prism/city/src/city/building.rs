@@ -285,7 +285,7 @@ impl City {
         self.buildings.on_lots().contains_key(&cell)
             || self.utilities.is_at(cell)
             || self.services.at(cell).is_some()
-            || self.occupancy.transit()[cell]
+            || self.transit.is_at(cell)
     }
 
     fn plot(&self, lot: &Lot, prices: &LandPrices, person_accessibility: f64) -> Plot<'_> {
