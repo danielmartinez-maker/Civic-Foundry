@@ -274,6 +274,10 @@ Not ported yet:
   because every home had the usual mix of households. Most of the 14 are exact ties and
   allowances for rounding. One is a gap: no journey here ends at a full car park, so that
   nobody drives there then is not tested.
+- Of 109 in crashes, worn streets and road works, 83 make the comparison fail and 26 are
+  not noticed. Many of those are exact ties and checks on broken saves. Others are cases
+  that these towns never reach, such as calls to a facility that is gone. The comparison of
+  whole ticks was not part of this count.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
