@@ -8,8 +8,10 @@ const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL("..", import.meta.url));
 const sourceRoots = ["src", "tests"];
 const maxTrackedBinaryBytes = 5 * 1024 * 1024;
-// Frozen bootstrap boundary for registry schema 1, not the current save version.
-const saveAllocationBaselineVersion = 30;
+// Frozen history: format 1 replaced the V-numbered saves, of which V31-V34 were
+// allocated through this registry.
+const saveAllocationBaselineFormat = 1;
+const legacyAllocatedVersions = [31, 32, 33, 34];
 
 const forbiddenTrackedPrefixes = [
   "dist/",
@@ -56,31 +58,41 @@ export function inspectSaveAllocationPolicy(
     value !== null && typeof value === "object" && !Array.isArray(value);
   if (
     !isRecord(envelope) ||
-    !Number.isSafeInteger(envelope.saveVersion) ||
-    envelope.saveVersion < 1
+    !Number.isSafeInteger(envelope.saveFormat) ||
+    envelope.saveFormat < 1
   ) {
     fail("invalid live serializer envelope");
     return failures;
   }
-  const current = envelope.saveVersion;
+  const current = envelope.saveFormat;
   if (
-    typeof envelope.gameVersion !== "string" ||
-    !envelope.gameVersion.startsWith(`0.${current}.0-`) ||
-    envelope.gameVersion !== packageVersion
+    typeof envelope.savedWith !== "string" ||
+    !/^\d+\.\d+\.\d+$/u.test(envelope.savedWith) ||
+    envelope.savedWith !== packageVersion
   ) {
-    fail(
-      "package version must match the live serializer's game and save version",
-    );
+    fail("package version must be a plain x.y.z that matches GAME_VERSION");
   }
   if (
     !isRecord(registry) ||
-    registry.schemaVersion !== 1 ||
-    registry.baselineVersion !== saveAllocationBaselineVersion ||
-    registry.baselineVersion > current ||
-    !Array.isArray(registry.allocations)
+    registry.schemaVersion !== 2 ||
+    registry.baselineFormat !== saveAllocationBaselineFormat ||
+    registry.baselineFormat > current ||
+    !Array.isArray(registry.allocations) ||
+    !Array.isArray(registry.legacyAllocations)
   ) {
     fail("invalid registry schema or baseline");
     return failures;
+  }
+  if (
+    registry.legacyAllocations.length !== legacyAllocatedVersions.length ||
+    registry.legacyAllocations.some(
+      (entry, index) =>
+        !isRecord(entry) ||
+        entry.version !== legacyAllocatedVersions[index] ||
+        entry.state !== "landed",
+    )
+  ) {
+    fail("legacy allocations V31 through V34 must be kept as landed history");
   }
   const currentRows = [];
   const historyRows = [];
@@ -118,14 +130,14 @@ export function inspectSaveAllocationPolicy(
     if (section === "history" && row.length === 7) historyRows.push(row);
   }
   const activeStates = new Set(["CLAIMED", "IN_PROGRESS", "REVIEW", "BLOCKED"]);
-  const liveVersions = new Set();
+  const liveFormats = new Set();
   const landed = [];
   let reserved = 0;
   for (const [index, entry] of registry.allocations.entries()) {
     if (
       !isRecord(entry) ||
-      !Number.isSafeInteger(entry.version) ||
-      entry.version <= registry.baselineVersion ||
+      !Number.isSafeInteger(entry.format) ||
+      entry.format <= registry.baselineFormat ||
       typeof entry.taskId !== "string" ||
       !/^[A-Z]+-\d+(?:-[A-Z0-9]+)*$/u.test(entry.taskId) ||
       typeof entry.pin !== "string" ||
@@ -139,6 +151,10 @@ export function inspectSaveAllocationPolicy(
       fail(`invalid allocation at index ${index}`);
       continue;
     }
+    if (entry.rule !== 1 && entry.rule !== 2)
+      fail(
+        `allocation for format ${entry.format} must name rule 1 or 2 from docs/SAVE_FORMAT.md`,
+      );
     const currentClaim = currentRows.find(
       (row) =>
         row.length === 8 &&
@@ -155,13 +171,13 @@ export function inspectSaveAllocationPolicy(
     );
     if (entry.state === "reserved") {
       reserved += 1;
-      if (entry.version !== current + 1)
+      if (entry.format !== current + 1)
         fail(
-          `reservation V${entry.version} must be the next live version V${current + 1}`,
+          `reservation for format ${entry.format} must be the next format ${current + 1}`,
         );
       if (!currentClaim || !activeStates.has(currentClaim[1]))
         fail(
-          `reservation V${entry.version} has no exact active task/PIN/branch claim`,
+          `reservation for format ${entry.format} has no exact active task/PIN/branch claim`,
         );
     } else if (
       !(
@@ -171,25 +187,25 @@ export function inspectSaveAllocationPolicy(
       !archivedClaim
     ) {
       fail(
-        `allocation V${entry.version} has no matching current or archived claim`,
+        `allocation for format ${entry.format} has no matching current or archived claim`,
       );
     }
     if (entry.state === "released") continue;
-    if (liveVersions.has(entry.version))
-      fail(`duplicate live allocation for V${entry.version}`);
-    liveVersions.add(entry.version);
-    if (entry.state === "landed") landed.push(entry.version);
+    if (liveFormats.has(entry.format))
+      fail(`duplicate live allocation for format ${entry.format}`);
+    liveFormats.add(entry.format);
+    if (entry.state === "landed") landed.push(entry.format);
   }
-  if (reserved > 1) fail("only one next-version reservation may be active");
+  if (reserved > 1) fail("only one next-format reservation may be active");
   landed.sort((a, b) => a - b);
   if (
-    landed.length !== current - registry.baselineVersion ||
+    landed.length !== current - registry.baselineFormat ||
     landed.some(
-      (version, index) => version !== registry.baselineVersion + index + 1,
+      (format, index) => format !== registry.baselineFormat + index + 1,
     )
   ) {
     fail(
-      `every version after baseline V${registry.baselineVersion} through live V${current} must have one landed allocation`,
+      `every format after baseline format ${registry.baselineFormat} through live format ${current} must have one landed allocation`,
     );
   }
   return failures;
@@ -299,8 +315,8 @@ export async function runRepositoryPolicy() {
         "--eval",
         `import { SimulationCore } from './src/simulation/core/SimulationCore.ts';
          import { serializeCore } from './src/save/save.ts';
-         const { saveVersion, gameVersion } = serializeCore(new SimulationCore({ width: 8, height: 8, seed: 1, terrainMode: 'legacy-flat' }));
-         console.log(JSON.stringify({ saveVersion, gameVersion }));`,
+         const { saveFormat, savedWith } = serializeCore(new SimulationCore({ width: 8, height: 8, seed: 1, terrainMode: 'legacy-flat' }));
+         console.log(JSON.stringify({ saveFormat, savedWith }));`,
       ],
       { cwd: root, encoding: "utf8" },
     ),

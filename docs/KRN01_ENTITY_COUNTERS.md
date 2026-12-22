@@ -14,19 +14,19 @@ Only an owner issues or retires its IDs. Cross-domain commands use typed referen
 
 The existing counter and reference tests in `tests/save-v9-adversarial.test.ts`, save suites and kernel rollback suites exercise these rules. This policy does not reinterpret valid older saves or rename existing entities.
 
-## Save-version allocation
+## Save-format allocation
 
-`docs/SAVE_VERSION_RESERVATIONS.json` is the reviewed repository allocation record. It is coordination metadata, never simulation state. Schema 1 has a frozen baseline of V30, the live envelope at its introduction; do not move the baseline when a new version lands. `npm run policy:check` calls the public `serializeCore` on a small seeded core, compares its game version with `package.json`, and requires one landed allocation for every version after the baseline. It rejects duplicate live versions and gaps.
+`docs/SAVE_VERSION_RESERVATIONS.json` is the reviewed repository allocation record. It is coordination metadata, never simulation state. Schema 2 has a frozen baseline of format 1 and keeps the V31 to V34 allocations as `legacyAllocations`; change neither when a new format lands. `npm run policy:check` calls the public `serializeCore` on a small seeded core, checks that `savedWith` matches `package.json`, and requires one landed allocation for every format after the baseline. It rejects duplicate live formats and gaps.
 
-First check that a new version is allowed at all: see [when the save version may go up](SAVE_FORMAT.md#when-the-save-version-may-go-up). The `reason` must name the rule that requires it.
+First check that a new format is allowed at all: see [when the save format may go up](SAVE_FORMAT.md#when-the-save-format-may-go-up). `rule` must be `1` or `2`, the rule that requires it.
 
-After the initial claim-only PR is accepted, reserve the next live version through a separate claim-update PR before implementing the change. Refresh main, verify other claims and reservations, and merge that record before implementation. An allocation contains `version` (safe integer), `taskId`, five-digit string `pin`, exact implementation `branch`, `state`, and a nonempty `reason`. A `reserved` entry must match an accepted CLAIMED, IN_PROGRESS, REVIEW or BLOCKED task/PIN/branch row. Only one next-version reservation may be active. A blocked claim retains its reservation until explicitly released; it never expires automatically.
+After the initial claim-only PR is accepted, reserve the next format through a separate claim-update PR before implementing the change. Refresh main, verify other claims and reservations, and merge that record before implementation. An allocation contains `format` (safe integer), `rule` (`1` or `2`), `taskId`, five-digit string `pin`, exact implementation `branch`, `state`, and a nonempty `reason`. A `reserved` entry must match an accepted CLAIMED, IN_PROGRESS, REVIEW or BLOCKED task/PIN/branch row. Only one next-format reservation may be active. A blocked claim retains its reservation until explicitly released; it never expires automatically.
 
 Example for a future accepted claim (replace every identity with its real merged claim):
 
 ```json
 {
-  "version": 31,
+  "format": 2,
   "taskId": "WLD-01",
   "pin": "12345",
   "branch": "feature/wld-01-12345-terrain",

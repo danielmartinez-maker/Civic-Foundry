@@ -89,7 +89,7 @@ def main() -> None:
             assert after["cash"] == ready["cash"] and after["ledgerCents"] == 0
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             assert page.evaluate("""loan=>window.__civicApp.core.mortgages.snapshot().loans.find(l=>l.loanId===loan.loanId)""", after["loan"]) == after["loan"]
             page.evaluate("""s=>{const app=window.__civicApp;app.selected={x:s.x,y:s.y};app.renderInspector()}""", ready)
             expect(detail).to_contain_text("Estimated equity across financed homes")

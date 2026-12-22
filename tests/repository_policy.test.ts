@@ -21,24 +21,29 @@ test("repository policy works when Node does not strip TypeScript by default", (
 });
 
 const allocationEnvelope = {
-  saveVersion: 30,
-  gameVersion: "0.30.0-crossing-priority",
+  saveFormat: 1,
+  savedWith: "0.35.0",
 };
 const allocationClaimRow =
   "| WLD-01 | IN_PROGRESS | 12345 | Test agent | 2026-12-18T00:00:00Z | feature/wld-01-12345-terrain | terrain edits | - |";
 const allocationClaim = `## 3. Mandatory five-digit claim protocol\n### Register schema\n${allocationClaimRow}\n## 4. Detailed work packages`;
 const allocation = {
-  version: 31,
+  format: 2,
   taskId: "WLD-01",
   pin: "12345",
   branch: "feature/wld-01-12345-terrain",
   state: "reserved",
+  rule: 2,
   reason: "Terrain edits",
 };
 const allocationRegistry = (allocations: unknown[] = []) => ({
-  schemaVersion: 1,
-  baselineVersion: 30,
+  schemaVersion: 2,
+  baselineFormat: 1,
   allocations,
+  legacyAllocations: [31, 32, 33, 34].map((version) => ({
+    version,
+    state: "landed",
+  })),
 });
 
 test("save allocation accepts the baseline and one exact next-version reservation", () => {
@@ -46,7 +51,7 @@ test("save allocation accepts the baseline and one exact next-version reservatio
     inspectSaveAllocationPolicy(
       allocationRegistry(),
       allocationEnvelope,
-      allocationEnvelope.gameVersion,
+      allocationEnvelope.savedWith,
       "",
     ),
     [],
@@ -55,7 +60,7 @@ test("save allocation accepts the baseline and one exact next-version reservatio
     inspectSaveAllocationPolicy(
       allocationRegistry([allocation]),
       allocationEnvelope,
-      allocationEnvelope.gameVersion,
+      allocationEnvelope.savedWith,
       allocationClaim,
     ),
     [],
@@ -67,7 +72,7 @@ test("save allocation rejects malformed input without throwing", () => {
     null,
     [],
     {},
-    { schemaVersion: 2, baselineVersion: 30, allocations: [] },
+    { schemaVersion: 2, baselineFormat: 1, allocations: [] },
     allocationRegistry([null]),
     allocationRegistry([{}]),
   ]) {
@@ -75,21 +80,17 @@ test("save allocation rejects malformed input without throwing", () => {
       inspectSaveAllocationPolicy(
         malformed,
         allocationEnvelope,
-        allocationEnvelope.gameVersion,
+        allocationEnvelope.savedWith,
         allocationClaim,
       ).length > 0,
     );
   }
-  for (const malformed of [
-    null,
-    {},
-    { saveVersion: 0, gameVersion: "0.0.0-invalid" },
-  ]) {
+  for (const malformed of [null, {}, { saveFormat: 0, savedWith: "0.35.0" }]) {
     assert.ok(
       inspectSaveAllocationPolicy(
         allocationRegistry(),
         malformed,
-        allocationEnvelope.gameVersion,
+        allocationEnvelope.savedWith,
         allocationClaim,
       ).length > 0,
     );
@@ -101,24 +102,26 @@ test("save allocation rejects mismatched release manifests and invalid baselines
     inspectSaveAllocationPolicy(
       allocationRegistry(),
       allocationEnvelope,
-      "0.29.0-old",
+      "0.34.0",
       "",
     ).length > 0,
   );
-  assert.ok(
+  // A release raises the game version without touching the save format.
+  assert.deepEqual(
     inspectSaveAllocationPolicy(
       allocationRegistry(),
-      { ...allocationEnvelope, gameVersion: "0.29.0-old" },
-      "0.29.0-old",
+      { ...allocationEnvelope, savedWith: "1.2.0" },
+      "1.2.0",
       "",
-    ).length > 0,
+    ),
+    [],
   );
-  for (const baselineVersion of [0, -1, 30.5, 31, "30", null]) {
+  for (const baselineFormat of [0, -1, 1.5, 2, "1", null]) {
     assert.ok(
       inspectSaveAllocationPolicy(
-        { ...allocationRegistry(), baselineVersion },
+        { ...allocationRegistry(), baselineFormat },
         allocationEnvelope,
-        allocationEnvelope.gameVersion,
+        allocationEnvelope.savedWith,
         "",
       ).length > 0,
     );
@@ -128,16 +131,16 @@ test("save allocation rejects mismatched release manifests and invalid baselines
 test("save allocation rejects duplicate or out-of-sequence live reservations", () => {
   for (const records of [
     [allocation, { ...allocation, taskId: "WLD-02" }],
-    [{ ...allocation, version: 30 }],
-    [{ ...allocation, version: 32 }],
-    [{ ...allocation, version: 31.5 }],
-    [allocation, { ...allocation, version: 32 }],
+    [{ ...allocation, format: 1 }],
+    [{ ...allocation, format: 3 }],
+    [{ ...allocation, format: 2.5 }],
+    [allocation, { ...allocation, format: 3 }],
   ]) {
     assert.ok(
       inspectSaveAllocationPolicy(
         allocationRegistry(records),
         allocationEnvelope,
-        allocationEnvelope.gameVersion,
+        allocationEnvelope.savedWith,
         allocationClaim,
       ).length > 0,
     );
@@ -160,7 +163,7 @@ test("save allocation binds a reservation to the full active claim identity", ()
       inspectSaveAllocationPolicy(
         allocationRegistry([allocation]),
         allocationEnvelope,
-        allocationEnvelope.gameVersion,
+        allocationEnvelope.savedWith,
         roadmap,
       ).length > 0,
     );
@@ -170,7 +173,7 @@ test("save allocation binds a reservation to the full active claim identity", ()
       inspectSaveAllocationPolicy(
         allocationRegistry([allocation]),
         allocationEnvelope,
-        allocationEnvelope.gameVersion,
+        allocationEnvelope.savedWith,
         allocationClaim.replace("IN_PROGRESS", state),
       ),
       [],
@@ -179,12 +182,12 @@ test("save allocation binds a reservation to the full active claim identity", ()
 });
 
 test("save allocation cannot move its bootstrap baseline to hide an unallocated advance", () => {
-  const nextEnvelope = { saveVersion: 31, gameVersion: "0.31.0-terrain" };
+  const nextEnvelope = { saveFormat: 2, savedWith: "0.36.0" };
   assert.ok(
     inspectSaveAllocationPolicy(
-      { ...allocationRegistry(), baselineVersion: 31 },
+      { ...allocationRegistry(), baselineFormat: 2 },
       nextEnvelope,
-      nextEnvelope.gameVersion,
+      nextEnvelope.savedWith,
       allocationClaim,
     ).length > 0,
   );
@@ -192,8 +195,8 @@ test("save allocation cannot move its bootstrap baseline to hide an unallocated 
 
 test("save allocation rejects malformed allocation fields and unsupported lifecycle states", () => {
   for (const change of [
-    { version: "31" },
-    { version: Number.MAX_SAFE_INTEGER + 1 },
+    { format: "2" },
+    { format: Number.MAX_SAFE_INTEGER + 1 },
     { taskId: "" },
     { pin: 12345 },
     { pin: "01234" },
@@ -206,7 +209,7 @@ test("save allocation rejects malformed allocation fields and unsupported lifecy
       inspectSaveAllocationPolicy(
         allocationRegistry([{ ...allocation, ...change }]),
         allocationEnvelope,
-        allocationEnvelope.gameVersion,
+        allocationEnvelope.savedWith,
         allocationClaim,
       ).length > 0,
     );
@@ -214,16 +217,16 @@ test("save allocation rejects malformed allocation fields and unsupported lifecy
 });
 
 test("save allocation accepts sequential landed versions regardless of record order", () => {
-  const later = { saveVersion: 32, gameVersion: "0.32.0-world" };
+  const later = { saveFormat: 3, savedWith: "0.37.0" };
   const records = [
-    { ...allocation, version: 32, state: "landed" },
+    { ...allocation, format: 3, state: "landed" },
     { ...allocation, state: "landed" },
   ];
   assert.deepEqual(
     inspectSaveAllocationPolicy(
       allocationRegistry(records),
       later,
-      later.gameVersion,
+      later.savedWith,
       allocationClaim,
     ),
     [],
@@ -232,7 +235,7 @@ test("save allocation accepts sequential landed versions regardless of record or
     inspectSaveAllocationPolicy(
       allocationRegistry([records[1], records[1]]),
       later,
-      later.gameVersion,
+      later.savedWith,
       allocationClaim,
     ).length > 0,
   );
@@ -240,19 +243,19 @@ test("save allocation accepts sequential landed versions regardless of record or
     inspectSaveAllocationPolicy(
       allocationRegistry(records),
       allocationEnvelope,
-      allocationEnvelope.gameVersion,
+      allocationEnvelope.savedWith,
       allocationClaim,
     ).length > 0,
   );
 });
 
 test("save allocation requires an allocation for each serialized advance", () => {
-  const nextEnvelope = { saveVersion: 31, gameVersion: "0.31.0-terrain" };
+  const nextEnvelope = { saveFormat: 2, savedWith: "0.36.0" };
   assert.ok(
     inspectSaveAllocationPolicy(
       allocationRegistry(),
       nextEnvelope,
-      nextEnvelope.gameVersion,
+      nextEnvelope.savedWith,
       allocationClaim,
     ).length > 0,
   );
@@ -260,7 +263,7 @@ test("save allocation requires an allocation for each serialized advance", () =>
     inspectSaveAllocationPolicy(
       allocationRegistry([allocation]),
       nextEnvelope,
-      nextEnvelope.gameVersion,
+      nextEnvelope.savedWith,
       allocationClaim,
     ).length > 0,
   );
@@ -268,31 +271,31 @@ test("save allocation requires an allocation for each serialized advance", () =>
     inspectSaveAllocationPolicy(
       allocationRegistry([{ ...allocation, state: "landed" }]),
       nextEnvelope,
-      nextEnvelope.gameVersion,
+      nextEnvelope.savedWith,
       allocationClaim,
     ),
     [],
   );
-  const later = { saveVersion: 32, gameVersion: "0.32.0-world" };
+  const later = { saveFormat: 3, savedWith: "0.37.0" };
   assert.ok(
     inspectSaveAllocationPolicy(
-      allocationRegistry([{ ...allocation, version: 32, state: "landed" }]),
+      allocationRegistry([{ ...allocation, format: 3, state: "landed" }]),
       later,
-      later.gameVersion,
+      later.savedWith,
       allocationClaim,
     ).length > 0,
   );
 });
 
 test("save allocation retains landed history after a claim is archived", () => {
-  const nextEnvelope = { saveVersion: 31, gameVersion: "0.31.0-terrain" };
+  const nextEnvelope = { saveFormat: 2, savedWith: "0.36.0" };
   const history =
     "## 8. Claim history (append-only)\n| WLD-01 | 12345 | Test agent | 2026-12-18T00:00:00Z | 2026-12-18T01:00:00Z | COMPLETED | Merged terrain edits |";
   assert.deepEqual(
     inspectSaveAllocationPolicy(
       allocationRegistry([{ ...allocation, state: "landed" }]),
       nextEnvelope,
-      nextEnvelope.gameVersion,
+      nextEnvelope.savedWith,
       history,
     ),
     [],
@@ -301,7 +304,7 @@ test("save allocation retains landed history after a claim is archived", () => {
     inspectSaveAllocationPolicy(
       allocationRegistry([{ ...allocation, state: "landed" }]),
       nextEnvelope,
-      nextEnvelope.gameVersion,
+      nextEnvelope.savedWith,
       history.replace("12345", "54321"),
     ).length > 0,
   );
@@ -326,7 +329,7 @@ test("save allocation ignores fenced examples and rows outside the canonical cla
       inspectSaveAllocationPolicy(
         allocationRegistry([allocation]),
         allocationEnvelope,
-        allocationEnvelope.gameVersion,
+        allocationEnvelope.savedWith,
         roadmap,
       ).length > 0,
     );
@@ -343,7 +346,7 @@ test("save allocation preserves released history without consuming a version", (
     inspectSaveAllocationPolicy(
       allocationRegistry([released, allocation]),
       allocationEnvelope,
-      allocationEnvelope.gameVersion,
+      allocationEnvelope.savedWith,
       allocationClaim,
     ),
     [],
@@ -352,8 +355,59 @@ test("save allocation preserves released history without consuming a version", (
     inspectSaveAllocationPolicy(
       allocationRegistry([{ ...released, reason: "" }]),
       allocationEnvelope,
-      allocationEnvelope.gameVersion,
+      allocationEnvelope.savedWith,
       allocationClaim,
+    ).length > 0,
+  );
+});
+
+test("save allocation must name the rule that justifies a new format", () => {
+  const { rule: _rule, ...unjustified } = allocation;
+  for (const record of [
+    unjustified,
+    { ...allocation, rule: 3 },
+    { ...allocation, rule: "1" },
+  ])
+    assert.match(
+      inspectSaveAllocationPolicy(
+        allocationRegistry([record]),
+        allocationEnvelope,
+        allocationEnvelope.savedWith,
+        allocationClaim,
+      ).join("\n"),
+      /must name rule 1 or 2/u,
+    );
+});
+
+test("save allocation keeps the V31 to V34 history", () => {
+  const registry = allocationRegistry();
+  for (const legacyAllocations of [
+    undefined,
+    [],
+    registry.legacyAllocations.slice(1),
+    [...registry.legacyAllocations].reverse(),
+    registry.legacyAllocations.map((entry) => ({
+      ...entry,
+      state: "released",
+    })),
+  ])
+    assert.ok(
+      inspectSaveAllocationPolicy(
+        { ...registry, legacyAllocations },
+        allocationEnvelope,
+        allocationEnvelope.savedWith,
+        "",
+      ).length > 0,
+    );
+});
+
+test("save allocation requires a plain game version", () => {
+  assert.ok(
+    inspectSaveAllocationPolicy(
+      allocationRegistry(),
+      { ...allocationEnvelope, savedWith: "0.35.0-terrain" },
+      "0.35.0-terrain",
+      "",
     ).length > 0,
   );
 });

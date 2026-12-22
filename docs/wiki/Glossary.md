@@ -86,6 +86,8 @@
 
 **Save V27** — persistence envelope (`saveVersion: 27`, `gameVersion: 0.27.0-wastewater`): Save V26 plus the top-level `wastewater` field with each placed water facility's pending-queue level (always emitted, empty when none is placed); older saves migrate with every queue empty and continue unchanged on a surplus city.
 
+**Save format 1** — the current persistence envelope (`saveFormat: 1`): the V34 city data without a V number, plus `savedWith`, the game version that wrote it.
+
 **Save V28 to V34** — each adds one field to the version before it: V28 pavement wear, V29 resident civic staff, V30 crossing reservations, V31 terrain sculpting, V32 private-car left-turn bans, V33 unemployment duration, V34 isolated alternate power feeders.
 
 **Wastewater** — the Phase 9.2 live-core integer wastewater pass owned by `WastewaterSystem`: 80% of delivered water (`floor(delivered × 4/5)` per building) returns as inflow, is collected treatment-first into each water facility's bounded pending queue (150 units), treated at catalogue capacity and discharged, conserving exactly; inflow no facility can accept discharges untreated. Untreated discharge is a Phase 10 input only and changes no ratio in 9.2.

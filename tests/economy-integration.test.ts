@@ -112,10 +112,12 @@ import type { Firm } from "../src/simulation/economy/FirmSystem.ts";
 import type { FirmCycleFinancials } from "../src/simulation/economy/BusinessLifecycleSystem.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
 import {
+  GAME_VERSION,
   hydrateCore,
   hydrateCoreV7,
   serializeCore,
   serializeCoreV12,
+  serializeLegacyCore,
   serializeCoreV7,
 } from "../src/save/save.ts";
 {
@@ -1154,8 +1156,8 @@ import {
     const core = buildBoundaryConnectedMixedUseCity();
     core.step(1200);
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
-    assert.equal(save.gameVersion, "0.34.0-alternate-feeder-isolation");
+    assert.equal(save.saveFormat, 1);
+    assert.equal(save.savedWith, GAME_VERSION);
     assert.ok(save.firmAccounts.accounts.length > 0);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
@@ -2301,7 +2303,7 @@ import { serializeCoreV13 } from "../src/save/save.ts";
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
+    assert.equal(save.saveFormat, 1);
     assert.equal(save.realEstate.transfers, 1);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
@@ -2567,8 +2569,8 @@ import { inspectCell } from "../src/ui/Inspector.ts";
     assert.ok(html.includes("Rental market") && html.includes("Home sales"));
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
-    assert.equal(save.gameVersion, "0.34.0-alternate-feeder-isolation");
+    assert.equal(save.saveFormat, 1);
+    assert.equal(save.savedWith, GAME_VERSION);
     assert.deepEqual(save.propertyMarkets, core.propertyMarkets.snapshot());
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
@@ -2999,7 +3001,7 @@ import { serializeCoreV15 } from "../src/save/save.ts";
       true,
     );
     const after = serializeCore(core);
-    assert.equal(after.saveVersion, before.saveVersion);
+    assert.equal(after.saveFormat, before.saveFormat);
     assert.notDeepEqual(after.mortgages, before.mortgages);
     assert.deepEqual({ ...after, mortgages: before.mortgages }, before);
     const resumed = hydrateCore(structuredClone(after));
@@ -3048,8 +3050,8 @@ import { serializeCoreV15 } from "../src/save/save.ts";
     assert.ok(html.includes("Mortgages") && html.includes("Loans turned down"));
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
-    assert.equal(save.gameVersion, "0.34.0-alternate-feeder-isolation");
+    assert.equal(save.saveFormat, 1);
+    assert.equal(save.savedWith, GAME_VERSION);
     assert.deepEqual(save.mortgages, core.mortgages.snapshot());
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
@@ -3378,8 +3380,8 @@ import type {
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
-    assert.equal(save.gameVersion, "0.34.0-alternate-feeder-isolation");
+    assert.equal(save.saveFormat, 1);
+    assert.equal(save.savedWith, GAME_VERSION);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(600);
@@ -3966,7 +3968,7 @@ import type {
       postedInterestCents?: number;
       [key: string]: unknown;
     };
-    const v21 = structuredClone(save) as unknown as {
+    const v21 = structuredClone(serializeLegacyCore(core)) as unknown as {
       saveVersion: number;
       gameVersion: string;
       developmentFinance: { projects: V21Project[] };
@@ -4417,7 +4419,7 @@ import type {
       postedInterestCents?: number;
       [key: string]: unknown;
     };
-    const v21 = structuredClone(save) as unknown as {
+    const v21 = structuredClone(serializeLegacyCore(liveCore)) as unknown as {
       saveVersion: number;
       gameVersion: string;
       developmentFinance: { projects: V21Project[] };
@@ -5647,8 +5649,8 @@ import { serializeCoreV17 } from "../src/save/save.ts";
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
-    assert.equal(save.gameVersion, "0.34.0-alternate-feeder-isolation");
+    assert.equal(save.saveFormat, 1);
+    assert.equal(save.savedWith, GAME_VERSION);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(400);
@@ -6061,7 +6063,7 @@ import { serializeCoreV18 } from "../src/save/save.ts";
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
+    assert.equal(save.saveFormat, 1);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(200);
@@ -6439,8 +6441,8 @@ import { serializeCoreV19 } from "../src/save/save.ts";
     );
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
-    assert.equal(save.gameVersion, "0.34.0-alternate-feeder-isolation");
+    assert.equal(save.saveFormat, 1);
+    assert.equal(save.savedWith, GAME_VERSION);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(300);
@@ -6535,8 +6537,8 @@ import { serializeCoreV20 } from "../src/save/save.ts";
     assert.ok(html.includes("Life events"));
 
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
-    assert.equal(save.gameVersion, "0.34.0-alternate-feeder-isolation");
+    assert.equal(save.saveFormat, 1);
+    assert.equal(save.savedWith, GAME_VERSION);
     const restored = hydrateCore(structuredClone(save));
     assert.deepEqual(serializeCore(restored), save);
     core.step(600);

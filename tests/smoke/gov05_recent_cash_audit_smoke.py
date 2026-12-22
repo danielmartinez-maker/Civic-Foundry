@@ -58,10 +58,10 @@ def main() -> None:
               return JSON.stringify([a.balance, a.transactions]);
             }""") == snapshot
             page.evaluate("""() => window.__civicApp.save()""")
-            expect(page.locator("#notification")).to_contain_text("Saved")
+            expect(page.locator("#notification")).to_contain_text("City saved")
             page.evaluate("""() => window.__civicApp.core.treasury.credit(1, 'Unsaved')""")
             page.evaluate("""() => window.__civicApp.load()""")
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             expect(audit).to_contain_text("Current cash: $137.50")
             expect(reserve).to_contain_text("Cash above reserve: $137.50.")
             assert page.evaluate("""() => {

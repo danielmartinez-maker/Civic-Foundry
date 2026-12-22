@@ -30,7 +30,7 @@ def main() -> None:
                 return [core.terrain.width, core.terrain.height, core.treasury.balance];
             }""")
             page.get_by_test_id("save").click()
-            expect(page.locator("#notification")).to_contain_text("Saved")
+            expect(page.locator("#notification")).to_contain_text("City saved")
             page.get_by_test_id("tab-city").click()
             page.get_by_text("Start from a local terrain raster", exact=True).click()
             start = page.get_by_role("button", name="Start imported city")
@@ -72,7 +72,7 @@ def main() -> None:
                 c.world.terrain.getPhysical(0,0).elevationMeters,c.world.terrain.getPhysical(7,7).surfaceWater];
             }""") == [8, 8, True, -3, "coast"]
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V34")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             assert page.evaluate("""() => {
                 const c=window.__civicApp.core;
                 return [c.terrain.width,c.terrain.height,c.treasury.balance];
@@ -98,7 +98,7 @@ def main() -> None:
                 c.world.terrain.getPhysical(15,15).surfaceWater];
             }""") == [16, 16, -3, "coast"]
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V34")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             assert page.evaluate("""() => {
               const c=window.__civicApp.core;
               return [c.terrain.width,c.terrain.height,c.treasury.balance];

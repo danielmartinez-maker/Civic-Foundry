@@ -232,7 +232,7 @@ def main() -> None:
         assert changed == {"headway": 45, "fare": 2.25}
 
         page.locator('[data-testid="save"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Saved V')")
+        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('City saved')")
         saved_raw = page.evaluate("""async () => {
           const { decodeBrowserCitySave } = await import('/src/app/GameApp.js');
           const raw = localStorage.getItem('civic-foundry-save-compressed') ?? localStorage.getItem('civic-foundry-save-v7');
@@ -241,8 +241,8 @@ def main() -> None:
         assert saved_raw
         saved_obj = json.loads(saved_raw)
         page.evaluate("raw => { window.savedSmokeCity = raw; }", saved_raw)
-        assert saved_obj["saveVersion"] == 34
-        assert saved_obj["gameVersion"] == "0.34.0-alternate-feeder-isolation"
+        assert saved_obj["saveFormat"] == 1
+        assert saved_obj["savedWith"] == json.loads((ROOT / "package.json").read_text())["version"]
         assert len(saved_obj["transit"]["network"]["stops"]) == 3
         assert len(saved_obj["transit"]["network"]["lines"]) == 1
 
@@ -261,7 +261,7 @@ def main() -> None:
         assert mutated["roads"] == 33
 
         page.locator('[data-testid="load"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Loaded V')")
+        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('City loaded')")
         restored = page.evaluate("""
         async () => {
           const { serializeCore } = await import('http://civic.test/src/save/save.js');

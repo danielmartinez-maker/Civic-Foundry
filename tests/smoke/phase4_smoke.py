@@ -151,7 +151,7 @@ def main() -> None:
         }
         """)
         page.locator('[data-testid="save"]').click()
-        page.wait_for_function(r"() => /Saved V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
+        page.wait_for_function(r"() => /City saved at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
         saved_raw = page.evaluate("""async () => {
           const { decodeBrowserCitySave } = await import('/src/app/GameApp.js');
           const raw = localStorage.getItem('civic-foundry-save-compressed') ?? localStorage.getItem('civic-foundry-save-v7');
@@ -160,7 +160,7 @@ def main() -> None:
         assert saved_raw
         saved_obj = json.loads(saved_raw)
         saved_notification = page.locator('#notification').text_content()
-        assert saved_notification and saved_notification.startswith(f"Saved V{saved_obj['saveVersion']} at tick ")
+        assert saved_notification and saved_notification.startswith("City saved at tick ")
 
         mutated = page.evaluate("""
         () => {
@@ -176,9 +176,9 @@ def main() -> None:
         assert mutated["fireBudget"] == 50
 
         page.locator('[data-testid="load"]').click()
-        page.wait_for_function(r"() => /Loaded V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
+        page.wait_for_function(r"() => /City loaded at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
         loaded_notification = page.locator('#notification').text_content()
-        assert loaded_notification and loaded_notification.startswith(f"Loaded V{saved_obj['saveVersion']} at tick ")
+        assert loaded_notification and loaded_notification.startswith("City loaded at tick ")
         restored = page.evaluate("""
         () => {
           const c = window.__civicApp.core;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
-import { hydrateCore, serializeCore } from "../src/save/save.ts";
+import { GAME_VERSION, hydrateCore, serializeCore } from "../src/save/save.ts";
 
 type Cell = Readonly<{ x: number; y: number }>;
 type AcceptancePlacement = Readonly<{
@@ -124,8 +124,8 @@ test("Phase 1R generates, plays, floods, saves, restores, and continues determin
   );
 
   const saved = serializeCore(core);
-  assert.equal(saved.saveVersion, 34);
-  assert.equal(saved.gameVersion, "0.34.0-alternate-feeder-isolation");
+  assert.equal(saved.saveFormat, 1);
+  assert.equal(saved.savedWith, GAME_VERSION);
 
   const loaded = hydrateCore(structuredClone(saved));
   assert.deepEqual(

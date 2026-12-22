@@ -61,7 +61,7 @@ def main() -> None:
             expect(status).to_contain_text("earlier cash credits are outside this view")
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             expect(status).to_have_text("No snapshot sampled yet.")
             page.get_by_role("button", name="Check fare settlement").press("Enter")
             expect(status).to_contain_text("earlier cash credits are outside this view")

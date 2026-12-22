@@ -1,13 +1,27 @@
-# Save Format — V34
+# Save format 1
 
-Current canonical persistence envelope:
+New saves carry two markers:
 
-- `saveVersion: 34`
-- `gameVersion: "0.34.0-alternate-feeder-isolation"`
+- `saveFormat: 1` tells the game how to read the file.
+- `savedWith` records the game version, for example `"0.35.0"`. It is for support only; loading ignores it.
 
-## When the save version may go up
+The rest is exactly the city data that Save V34 held. Players never see the format number.
 
-The save version tells the game how to read a file. It is not a feature counter or a release number. **Leave it alone unless at least one of these is true:**
+| File | Result |
+| --- | --- |
+| `saveFormat: 1` | Loads. |
+| No `saveFormat` | Loads through the V1 to V34 readers in `src/save/`. The next save writes format 1. |
+| A `saveFormat` above 1 | Refused: "This city was saved by a newer version of Civic Foundry." |
+| `saveFormat` that is not a positive integer | Refused. |
+| `saveFormat` together with `saveVersion` or `gameVersion` | Refused. |
+
+A refused file changes neither the running city nor the stored save. V1 to V34 are frozen: keep their readers working and never add another V number. The game version in `package.json` and `GAME_VERSION` is separate and rises only when the owner makes a release.
+
+<a id="when-the-save-version-may-go-up"></a>
+
+## When the save format may go up
+
+The save format tells the game how to read a file. It is not a feature counter or a release number. **Leave it alone unless at least one of these is true:**
 
 1. A field that is already saved is removed or renamed, or its type, unit or meaning changes.
 2. New saved state has no truthful default. Loading an older city needs a calculation or conversion, not just "missing means none, off or default".
@@ -19,17 +33,17 @@ The save version tells the game how to read a file. It is not a feature counter 
 - UI, tuning, performance, refactoring, tests or documentation;
 - finishing a roadmap item, or making a release.
 
-**Adding a field without raising the version.** Leave the field out of the save when it holds its default, as `parking.meterRateMultiplier` does. Document what a missing field means. Validate the field when present, before any state is restored. Test the round trip, corrupt input, a save without the field, and continued play. Only add fields: rule 1 covers everything else. An older build may ignore a field it does not know, so use this route only for state the player could set again or the game could rebuild.
+**Adding a field without raising the format.** Leave the field out of the save when it holds its default, as `parking.meterRateMultiplier` does. Document what a missing field means. Validate the field when present, before any state is restored. Test the round trip, corrupt input, a save without the field, and continued play. Only add fields: rule 1 covers everything else. An older build may ignore a field it does not know, so use this route only for state the player could set again or the game could rebuild.
 
 **When a bump is justified:**
 
-- Name the rule (1 or 2) in the reservation's `reason` and in the pull request.
+- Name the rule in the reservation's `rule` field (`1` or `2`) and in the pull request. `policy:check` rejects a reservation without one.
 - Go up by exactly one. Only one bump may be in progress; other changes that also need one join it before it lands.
-- Never skip, reuse or redefine a number. Every older version must still load.
+- Never skip, reuse or redefine a number. Every older format and V-numbered save must still load.
 
-Against these rules, V32, V33 and V34 would not have needed a new number, because a missing field simply means no bans, no history and no isolated feeders. V31 would have, because older cities need their building permissions worked out. Landed versions stay as they are. A [reset to a small number](superpowers/specs/2026-12-22-save-version-reset-design.md) is approved but not implemented yet.
+Against these rules, V32, V33 and V34 would not have needed a new number, because a missing field simply means no bans, no history and no isolated feeders. V31 would have, because older cities need their building permissions worked out. That growth is why the [count restarted at format 1](superpowers/specs/2026-12-22-save-version-reset-design.md).
 
-## Recent versions
+## Older V-numbered saves
 
 Save V34 adds `isolatedAlternatePowerPlantIds`: sorted unique IDs of existing power stations whose alternate feeder exports the player isolated. V33 or older ignore this top-level field and default to no isolation. Primary generation and geometry are unchanged. See [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md).
 

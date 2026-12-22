@@ -24,7 +24,7 @@ def main():
             page.get_by_test_id('speed-0').click()
             page.get_by_test_id('save').click()
             notice = page.locator('#notification')
-            expect(notice).to_contain_text('Saved V')
+            expect(notice).to_contain_text('City saved')
             saved_tick = page.evaluate('window.__civicApp.core.clock.tick')
             page.evaluate("""() => {
               const app = window.__civicApp;

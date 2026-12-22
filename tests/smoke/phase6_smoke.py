@@ -169,14 +169,14 @@ def main() -> None:
         page.locator('[data-testid="tab-economy"]').click()
 
         page.locator('[data-testid="save"]').click()
-        page.wait_for_function(r"() => /Saved V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
+        page.wait_for_function(r"() => /City saved at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
         saved_raw = page.evaluate("() => localStorage.getItem('civic-foundry-save-v7')")
         assert saved_raw
         saved_obj = json.loads(saved_raw)
-        assert saved_obj["saveVersion"] == 34
-        assert saved_obj["gameVersion"] == "0.34.0-alternate-feeder-isolation"
+        assert saved_obj["saveFormat"] == 1
+        assert saved_obj["savedWith"] == json.loads((ROOT / "package.json").read_text())["version"]
         saved_notification = page.locator('#notification').text_content()
-        assert saved_notification and saved_notification.startswith(f"Saved V{saved_obj['saveVersion']} at tick ")
+        assert saved_notification and saved_notification.startswith("City saved at tick ")
         assert len(saved_obj["economyDomain"]["firms"]["firms"]) > 0
         assert len(saved_obj["economyDomain"]["freightVehicles"]["vehicles"]) > 0
 
@@ -194,23 +194,23 @@ def main() -> None:
         assert mutated["roads"] < setup["roads"]
 
         page.locator('[data-testid="load"]').click()
-        page.wait_for_function(r"() => /Loaded V\d+ at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
+        page.wait_for_function(r"() => /City loaded at tick/.test(document.querySelector('#notification')?.textContent ?? '')")
         restored = page.evaluate("""
         async () => {
           const { serializeCore } = await import('http://civic.test/src/save/save.js');
           const app=window.__civicApp;
           const raw=localStorage.getItem('civic-foundry-save-v7');
           const snapshot=app.core.economyDomain.snapshot(app.core.clock.tick);
-          return {exact:JSON.stringify(serializeCore(app.core))===raw,roads:app.core.roads.list().length,activeFirms:snapshot.activeFirms,freight:app.core.economyDomain.freightVehicles.activeCount(),saveVersion:serializeCore(app.core).saveVersion};
+          return {exact:JSON.stringify(serializeCore(app.core))===raw,roads:app.core.roads.list().length,activeFirms:snapshot.activeFirms,freight:app.core.economyDomain.freightVehicles.activeCount(),saveFormat:serializeCore(app.core).saveFormat};
         }
         """)
         assert restored["exact"] is True
         assert restored["roads"] == setup["roads"]
         assert restored["activeFirms"] == setup["activeFirms"]
         assert restored["freight"] == setup["freight"]
-        assert restored["saveVersion"] == 34
+        assert restored["saveFormat"] == 1
         loaded_notification = page.locator('#notification').text_content()
-        assert loaded_notification and loaded_notification.startswith(f"Loaded V{saved_obj['saveVersion']} at tick ")
+        assert loaded_notification and loaded_notification.startswith("City loaded at tick ")
 
         page.screenshot(path=str(SCREENSHOT), full_page=True)
         assert SCREENSHOT.is_file() and SCREENSHOT.stat().st_size > 20_000

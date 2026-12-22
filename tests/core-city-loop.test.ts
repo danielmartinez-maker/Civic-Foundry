@@ -1653,7 +1653,7 @@ test('UTL-10 alternate isolation preserves primary generation, persists and reco
   assert.equal(core.utilities.evaluate(homes).perBuilding.secondary?.power, 0);
   assert.equal(hydrateCore({...serializeCoreV33(core), isolatedAlternatePowerPlantIds:['bad']}).utilities.evaluate(homes).perBuilding.secondary?.power, 1);
   const saved = serializeCore(core);
-  assert.equal(saved.saveVersion, 34);
+  assert.equal(saved.saveFormat, 1);
   const restored = hydrateCore(saved);
   assert.deepEqual(restored.utilities.evaluate(homes), backupOff);
   assert.deepEqual(serializeCore(restored), saved);

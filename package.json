@@ -1,6 +1,6 @@
 {
   "name": "civic-foundry",
-  "version": "0.34.0-alternate-feeder-isolation",
+  "version": "0.35.0",
   "description": "Systems-heavy city, metropolitan and regional simulation.",
   "author": "Civic Foundry contributors",
   "main": "desktop/main.mjs",

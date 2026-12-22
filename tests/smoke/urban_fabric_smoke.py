@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import mimetypes
+import json
 import pathlib
 from urllib.parse import urlparse
 
@@ -126,15 +127,15 @@ def main() -> None:
             buildingIds: app.core.buildings.listV2().map(building => building.id).sort(),
           };
           return {
-            saveVersion: save.saveVersion,
-            gameVersion: save.gameVersion,
+            saveFormat: save.saveFormat,
+            savedWith: save.savedWith,
             before,
             after,
           };
         }
         """)
-        assert save_reload["saveVersion"] == 34
-        assert save_reload["gameVersion"] == "0.34.0-alternate-feeder-isolation"
+        assert save_reload["saveFormat"] == 1
+        assert save_reload["savedWith"] == json.loads((ROOT / "package.json").read_text())["version"]
         assert save_reload["before"] == save_reload["after"]
 
         browser.close()
@@ -145,8 +146,8 @@ def main() -> None:
     print("URBAN_FABRIC_SMOKE_PASS", {
         "setup": setup,
         "selectedParcelId": parcel_click["parcelId"],
-        "saveVersion": save_reload["saveVersion"],
-        "gameVersion": save_reload["gameVersion"],
+        "saveFormat": save_reload["saveFormat"],
+        "savedWith": save_reload["savedWith"],
     })
 
 

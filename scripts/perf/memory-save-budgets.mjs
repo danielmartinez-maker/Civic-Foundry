@@ -194,7 +194,7 @@ export function runBudgetSample(config = parseBudgetArgs([])) {
       physicalMemoryBytes: os.totalmem(),
     },
     save: {
-      version: JSON.parse(before).saveVersion,
+      format: JSON.parse(before).saveFormat,
       rawBytes,
       gzipBytes,
       sha256: initialDigest,

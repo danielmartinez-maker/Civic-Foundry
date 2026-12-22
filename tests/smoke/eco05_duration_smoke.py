@@ -29,9 +29,9 @@ def main() -> None:
             expect(panel).to_contain_text("aggregate counts, not individual spells")
             output = panel.inner_text().split("Estimated unemployment duration")[1].splitlines()[1]
             page.evaluate("() => window.__civicApp.save()")
-            expect(page.locator("#notification")).to_contain_text("Saved")
+            expect(page.locator("#notification")).to_contain_text("City saved")
             page.evaluate("() => window.__civicApp.load()")
-            expect(page.locator("#notification")).to_contain_text("Loaded V34")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             expect(panel).to_contain_text(output)
             print("ECO05_DURATION_SMOKE_PASS", width, height)
             page.close()

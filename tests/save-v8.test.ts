@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  GAME_VERSION,
   hydrateCore,
   serializeCore,
   serializeCoreV7,
@@ -47,8 +48,8 @@ test("default generated Save V9 round-trips exactly with authoritative world sta
   const core = new SimulationCore({ width: 18, height: 12, seed: 42 });
   core.step(25);
   const save = serializeCore(core);
-  assert.equal(save.saveVersion, 34);
-  assert.equal(save.gameVersion, "0.34.0-alternate-feeder-isolation");
+  assert.equal(save.saveFormat, 1);
+  assert.equal(save.savedWith, GAME_VERSION);
   assert.equal(save.world.mode, "generated-1r");
   const loaded = hydrateCore(structuredClone(save));
   assert.deepEqual(serializeCore(loaded), save);

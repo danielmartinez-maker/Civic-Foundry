@@ -85,7 +85,7 @@ def check_budget(page):
     tax.press('Tab')
     assert fields() == ['0', '110'], fields()
     page.get_by_test_id('save').click()
-    page.locator('#notification').get_by_text('Saved', exact=False).wait_for()
+    page.locator('#notification').get_by_text('City saved', exact=False).wait_for()
     tax.fill('12')
     tax.press('Tab')
     fire.fill('120')
@@ -215,7 +215,7 @@ def check_load(page):
     }""")
     assert census[0] < .55, census
     page.get_by_test_id('save').click()
-    page.locator('#notification').get_by_text('Saved', exact=False).wait_for()
+    page.locator('#notification').get_by_text('City saved', exact=False).wait_for()
     page.reload(wait_until='domcontentloaded', timeout=45000)
     page.get_by_test_id("start-city").click()
     page.wait_for_function('!!window.__civicApp')
@@ -228,12 +228,12 @@ def check_load(page):
       ])).observe(el, {childList: true, attributes: true});
     }""")
     page.get_by_test_id('load').click()
-    page.wait_for_function("window.toastHistory.some(([t,v]) => t.startsWith('Loaded') && v)")
+    page.wait_for_function("window.toastHistory.some(([t,v]) => t.startsWith('City loaded') && v)")
     page.wait_for_function("window.toastHistory.some(([t,v]) => t.includes('Service quality') && v)", timeout=10000)
     events = page.evaluate('window.toastHistory')
-    first = next(i for i, (t, v, _) in enumerate(events) if t.startswith('Loaded') and v)
+    first = next(i for i, (t, v, _) in enumerate(events) if t.startswith('City loaded') and v)
     _, _, started = events[first]
-    _, _, ended = next((t, v, at) for t, v, at in events[first+1:] if not t.startswith('Loaded') or not v)
+    _, _, ended = next((t, v, at) for t, v, at in events[first+1:] if not t.startswith('City loaded') or not v)
     assert ended - started >= 2500, events
     assert page.evaluate('window.__civicApp.core.clock.tick') == census[1], census
     print(f'Load receipt visible for {ended - started:.0f} ms before the queued service alert', flush=True)

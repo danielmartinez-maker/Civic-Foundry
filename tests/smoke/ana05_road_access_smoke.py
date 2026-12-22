@@ -28,7 +28,7 @@ def main() -> None:
             expect(button).to_be_focused()
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             expect(panel.get_by_role("status")).to_have_count(0)
             print("ANA05_ROAD_ACCESS_SMOKE_PASS", width, height)
             page.close()

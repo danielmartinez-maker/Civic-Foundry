@@ -1,4 +1,4 @@
-"""Exercise live alternate export controls and Save V34."""
+"""Exercise live alternate export controls and saving."""
 from __future__ import annotations
 
 import os
@@ -60,7 +60,7 @@ with sync_playwright() as playwright:
         expect(inspector).to_contain_text("pending next utility pass")
         page.get_by_test_id("save").click()
         page.get_by_test_id("load").click()
-        expect(page.locator("#notification")).to_contain_text("Loaded V34")
+        expect(page.locator("#notification")).to_contain_text("City loaded")
         page.evaluate("() => window.__civicApp.core.step(10)")
         inspect()
         expect(inspector).to_contain_text("Alternate export isolated")

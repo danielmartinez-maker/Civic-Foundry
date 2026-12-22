@@ -14,7 +14,7 @@ import { mapServiceOverlay, type ServiceOverlayMode } from '../rendering/Service
 import { mapTransitOverlay, type TransitOverlayMode } from '../rendering/TransitOverlayLayer.ts';
 import type { ServiceDepartment } from '../data/services.ts';
 import { TRANSIT_DEPOT_DEFINITIONS, TRANSIT_LIMITS, TRANSIT_MODE_DEFINITIONS, type TransitMode } from '../data/transit.ts';
-import { collectHudMetrics, formatLoadedMessage, formatSavedMessage, formatSaveTitle, HudView } from '../ui/Hud.ts';
+import { collectHudMetrics, formatLoadedMessage, formatSavedMessage, HudView } from '../ui/Hud.ts';
 import { crashSeverityForIncident, ROAD_WORK_ZONE } from '../simulation/transportation/TransportNetworkStore.ts';
 import {
   applyCurbRegulationDraft,
@@ -249,7 +249,6 @@ export class GameApp {
       const help = `Open the ${label} panel. Activate again to close it.`;
       return `<button class="rail-tab" data-dock-tab="${id}" data-testid="tab-${id}" aria-controls="dock-${id}" aria-expanded="false" aria-describedby="tab-help-${id}" data-tooltip="${escapeHtml(help)}" data-tooltip-placement="right">${icon(id)}<span>${label}</span></button><span id="tab-help-${id}" class="sr-only">${escapeHtml(help)}</span>`;
     }).join('');
-    const saveTitle = formatSaveTitle(serializeCore(this.core).saveVersion);
     const meter = (id: string, label: string, glyph: string) => `<div class="meter" data-meter="${id}" title="${label}">${icon(glyph)}<span class="meter-track"><span class="meter-fill"></span></span><strong data-hud="${id}">—</strong></div>`;
     return `<div class="game-shell">
       <header class="topbar">
@@ -265,7 +264,7 @@ export class GameApp {
           <div class="meters">${meter('power', 'Power supplied', 'power')}${meter('water', 'Water supplied', 'water')}${meter('garbage', 'Waste collected', 'service-recycling')}</div>
         </div>
         <div class="clock"><div class="speed-group" role="group" aria-label="Simulation speed">${speedButtons}</div><span class="tick-readout">Tick <strong data-hud="tick">0</strong></span></div>
-        <div class="top-actions"><button class="plate-btn" data-action="outside-road" data-testid="outside-road" aria-label="Find outside road connection" data-tooltip="Go to the next outside road connection" data-tooltip-placement="below">${icon("road-arterial")}<span>Connections</span></button><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="${escapeHtml(saveTitle)}" data-tooltip-placement="below">${icon('save')}<span>Save</span></button><span id="save-help" class="sr-only">${escapeHtml(saveTitle)}</span><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span></button><span id="load-help" class="sr-only">Load the last saved city.</span></div>
+        <div class="top-actions"><button class="plate-btn" data-action="outside-road" data-testid="outside-road" aria-label="Find outside road connection" data-tooltip="Go to the next outside road connection" data-tooltip-placement="below">${icon("road-arterial")}<span>Connections</span></button><button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="Save city" data-tooltip-placement="below">${icon('save')}<span>Save</span></button><span id="save-help" class="sr-only">Save city</span><button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below">${icon('load')}<span>Load</span></button><span id="load-help" class="sr-only">Load the last saved city.</span></div>
       </header>
       <main class="stage">
         <section class="canvas-wrap"><canvas id="world" data-testid="world-canvas" tabindex="-1" aria-label="City map" aria-describedby="tool-caption"></canvas><div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div></section>
@@ -2151,8 +2150,7 @@ export class GameApp {
       this.flash('Save was kept unchanged. Use Load to recover from the simulation error.', 'error');
       return;
     }
-    const saved = serializeCore(this.core);
-    const json = JSON.stringify(saved);
+    const json = JSON.stringify(serializeCore(this.core));
     const tick = this.core.clock.tick;
     const sequence = ++this.saveSequence;
     this.fallbackSave = json;
@@ -2168,7 +2166,7 @@ export class GameApp {
         localStorage.removeItem(COMPRESSED_STORAGE_KEY);
       }
       this.sessionOnlySave = false;
-      this.flash(formatSavedMessage(saved.saveVersion, tick), 'ok');
+      this.flash(formatSavedMessage(tick), 'ok');
     } catch {
       if (sequence === this.saveSequence) this.flash('Browser storage could not save the city. This copy is available until you close or reload the game.', 'error');
     }
@@ -2280,16 +2278,13 @@ export class GameApp {
       if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
       const candidate = hydrateCore(parsed);
       this.activateCity(candidate);
-      const loadedSaveVersion = typeof parsed === 'object' && parsed !== null && 'saveVersion' in parsed && typeof parsed.saveVersion === 'number'
-        ? parsed.saveVersion
-        : serializeCore(this.core).saveVersion;
       if (loadedLegacy) {
         const migrated = JSON.stringify(serializeCore(this.core));
         this.fallbackSave = migrated;
         try { localStorage.setItem(STORAGE_KEY, migrated); } catch { /* fallback retained */ }
       }
       this.refreshActivatedCity();
-      this.flash(formatLoadedMessage(loadedSaveVersion, this.core.clock.tick), 'ok');
+      this.flash(formatLoadedMessage(this.core.clock.tick), 'ok');
     } catch (error) {
       if (sequence !== this.loadSequence || saveAtStart !== this.saveSequence) return;
       this.flash(error instanceof Error ? error.message : 'Load failed', 'error');

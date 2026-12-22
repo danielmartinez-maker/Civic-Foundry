@@ -652,7 +652,7 @@ test("MOB-10 and 5R audit F1 treasury: a fare refunded after payout nets through
     core.placeTransitDepot("bus_depot", 5, 4);
     core.step(180);
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
+    assert.equal(save.saveFormat, 1);
     assert.ok(save.transitFleet.units.length > 0);
     assert.ok(save.transitFleet.runs.length > 0);
     const restored = hydrateCore(structuredClone(save));
@@ -1191,7 +1191,7 @@ test("MOB-10 and 5R audit F1 treasury: a fare refunded after payout nets through
     const view = migrated.transitFleet.lineView(line);
     assert.equal(view.shortfall, 0);
     assert.ok(view.scheduledRuns > 0);
-    assert.equal(serializeCore(migrated).saveVersion, 34);
+    assert.equal(serializeCore(migrated).saveFormat, 1);
   });
 
   test("5R Save V12 rejects forged fleet authority", () => {

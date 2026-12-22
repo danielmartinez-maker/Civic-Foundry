@@ -4,7 +4,7 @@
 
 ## Current persistence
 
-The current default format is the `saveVersion` written by `serializeCore` in `src/save/save.ts` — that function's returned `saveVersion` is the authority, not this page. The number goes up only when [the save version rules](../SAVE_FORMAT.md#when-the-save-version-may-go-up) require it; most new features do not need it.
+New saves use format 1: `SAVE_FORMAT` in `src/save/save.ts` is the authority, not this page. V1 to V34 saves still load. The number goes up only when [the save format rules](../SAVE_FORMAT.md#when-the-save-format-may-go-up) require it; most new features do not need it.
 
 Save V9 is one carried layer in that envelope:
 

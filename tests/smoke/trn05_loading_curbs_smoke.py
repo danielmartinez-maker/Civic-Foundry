@@ -67,7 +67,7 @@ def main() -> None:
             expect(curb_policy).to_have_value("loading")
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             assert page.evaluate("window.__civicApp.core.curbRegulationOverrideAt(11, 7)") == "loading"
             assert page.evaluate("window.__civicApp.core.treasury.balance") == hit["cash"]
             print("TRN05_LOADING_CURBS_SMOKE_PASS", width, height)

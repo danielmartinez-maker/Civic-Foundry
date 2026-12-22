@@ -162,7 +162,32 @@ export {
   hydrateCoreV34,
 };
 
-export function serializeCore(core: SimulationCore): SaveV34 {
+/** Matches package.json; `policy:check` enforces it. Raised only for a release. */
+export const GAME_VERSION = "0.35.0";
+export const SAVE_FORMAT = 1;
+
+/**
+ * The live save envelope. `savedWith` is for support only; loading ignores it.
+ * See docs/SAVE_FORMAT.md for when `saveFormat` may go up.
+ */
+export type SaveFormat1 = Omit<SaveV34, "saveVersion" | "gameVersion"> &
+  Readonly<{ saveFormat: typeof SAVE_FORMAT; savedWith: string }>;
+
+export function serializeCore(core: SimulationCore): SaveFormat1 {
+  const {
+    saveVersion: _saveVersion,
+    gameVersion: _gameVersion,
+    ...city
+  } = serializeLegacyCore(core);
+  return Object.freeze({
+    saveFormat: SAVE_FORMAT,
+    savedWith: GAME_VERSION,
+    ...city,
+  });
+}
+
+/** The last V-numbered envelope, whose city data format 1 carries unchanged. */
+export function serializeLegacyCore(core: SimulationCore): SaveV34 {
   const sanitizedV7 = sanitizePausedServiceState(serializeCoreV7(core), core);
   const v8 = serializeCoreV8(core, sanitizedV7);
   const v9 = serializeCoreV9(core, v8);
@@ -201,7 +226,32 @@ export function serializeCore(core: SimulationCore): SaveV34 {
 }
 
 export function hydrateCore(input: unknown): SimulationCore {
-  return hydrateCoreV34(input);
+  if (
+    typeof input !== "object" ||
+    input === null ||
+    !Object.hasOwn(input, "saveFormat")
+  )
+    return hydrateCoreV34(input);
+  const {
+    saveFormat,
+    savedWith: _savedWith,
+    ...city
+  } = input as Record<string, unknown>;
+  if (Object.hasOwn(city, "saveVersion") || Object.hasOwn(city, "gameVersion"))
+    throw new Error("This save has both old and new save markers.");
+  if (
+    typeof saveFormat !== "number" ||
+    !Number.isSafeInteger(saveFormat) ||
+    saveFormat < 1
+  )
+    throw new Error("This city has an invalid save format.");
+  if (saveFormat > SAVE_FORMAT)
+    throw new Error("This city was saved by a newer version of Civic Foundry.");
+  return hydrateCoreV34({
+    ...city,
+    saveVersion: 34,
+    gameVersion: "0.34.0-alternate-feeder-isolation",
+  });
 }
 
 function sanitizePausedServiceState(
