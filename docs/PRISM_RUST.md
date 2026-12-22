@@ -209,6 +209,10 @@ Not ported yet:
   Most of those are exact ties, limits that the towns never reach, and checks on broken
   saves. One matters: how many of those who have to leave have little money makes no
   difference in the random towns, so that rule is not really tested.
+- Of 110 in aging, renovation and land values, 89 make the comparison fail and 21 are not
+  noticed. Most of those are exact ties, checks on broken saves, and rules that the game
+  never reaches: nobody spends more on upkeep than a building needs, so no upkeep ever
+  makes one better.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
