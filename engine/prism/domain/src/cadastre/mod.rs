@@ -1,6 +1,7 @@
 //! Native P2A cadastral mirror.
 
 pub mod commands;
+pub mod generation;
 pub mod geometry;
 pub mod graph;
 pub mod id_order;

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -6,6 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use prism_domain::cadastre::commands::CadastralCommand;
+use prism_domain::cadastre::generation::{Coord, ZonedCell, generate_parcels};
 use prism_domain::cadastre::geometry::{PolygonOperation, combine_polygons};
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::types::{CadastralSnapshot, PolygonRing};
@@ -21,6 +23,13 @@ use serde_json::Value;
 struct EditBatch {
     cadastre: CadastralSnapshot,
     commands: Vec<CadastralCommand>,
+}
+
+#[derive(Deserialize)]
+struct TownPlan {
+    zones: Vec<ZonedCell>,
+    roads: HashSet<Coord>,
+    unbuildable: HashSet<Coord>,
 }
 
 #[derive(Deserialize)]
@@ -50,7 +59,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<Value, String> {
-    const USAGE: &str = "usage: prism-city-inspect <save.json|->\n       prism-city-inspect --checkpoint <save.json|->\n       prism-city-inspect --replay <history.json|->\n       prism-city-inspect --append <history.json> <edits.json|->\n       prism-city-inspect --edit-batch <edits.json|->\n       prism-city-inspect --polygon-batch <polygons.json|->\n       prism-city-inspect --route-batch <routes.json|->";
+    const USAGE: &str = "usage: prism-city-inspect <save.json|->\n       prism-city-inspect --checkpoint <save.json|->\n       prism-city-inspect --replay <history.json|->\n       prism-city-inspect --append <history.json> <edits.json|->\n       prism-city-inspect --edit-batch <edits.json|->\n       prism-city-inspect --parcel-batch <plans.json|->\n       prism-city-inspect --polygon-batch <polygons.json|->\n       prism-city-inspect --route-batch <routes.json|->";
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [source] => Ok(summarize(&read_city(source)?)),
@@ -70,6 +79,7 @@ fn run() -> Result<Value, String> {
             write_history(journal)
         }
         [flag, source] if flag == "--edit-batch" => edit_batch(&read_input(source)?),
+        [flag, source] if flag == "--parcel-batch" => parcel_batch(&read_input(source)?),
         [flag, source] if flag == "--polygon-batch" => polygon_batch(&read_input(source)?),
         [flag, source] if flag == "--route-batch" => {
             let request = serde_json::from_slice(&read_input(source)?)
@@ -98,6 +108,22 @@ fn edit_batch(bytes: &[u8]) -> Result<Value, String> {
         })
         .collect();
     Ok(steps.into())
+}
+
+/// Makes the blocks and parcels of each plan.
+fn parcel_batch(bytes: &[u8]) -> Result<Value, String> {
+    let plans: Vec<TownPlan> =
+        serde_json::from_slice(bytes).map_err(|error| format!("invalid town plans: {error}"))?;
+    let snapshots = plans
+        .iter()
+        .map(|plan| {
+            generate_parcels(&plan.zones, &plan.roads, |at| {
+                !plan.unbuildable.contains(&at)
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("Prism could not make the parcels: {error:?}"))?;
+    serde_json::to_value(snapshots).map_err(|error| format!("failed to serialize parcels: {error}"))
 }
 
 /// Combines the polygons of each case, or gives the reason that failed.

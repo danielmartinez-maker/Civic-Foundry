@@ -69,6 +69,25 @@ fn signed_double_area(ring: &[WorldPoint]) -> f64 {
     total
 }
 
+pub fn polygon_centroid(ring: &[WorldPoint]) -> Result<WorldPoint, P2AError> {
+    let ring = normalize_ring(ring)?;
+    let (mut double_area, mut x, mut y) = (0.0, 0.0, 0.0);
+    for (index, current) in ring.iter().enumerate() {
+        let next = ring[(index + 1) % ring.len()];
+        let cross = current.x * next.y - next.x * current.y;
+        double_area += cross;
+        x += (current.x + next.x) * cross;
+        y += (current.y + next.y) * cross;
+    }
+    if f64::abs(double_area) < f64::EPSILON {
+        return Err(geometry_error("zero-area-ring"));
+    }
+    normalize_point(WorldPoint {
+        x: x / (3.0 * double_area),
+        y: y / (3.0 * double_area),
+    })
+}
+
 /// `hasSelfIntersection` in `CadastralValidator.ts`: whether two sides that are
 /// not neighbors touch.
 pub fn ring_self_intersects(ring: &[WorldPoint]) -> Result<bool, P2AError> {
