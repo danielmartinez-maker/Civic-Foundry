@@ -495,7 +495,7 @@ impl City {
         let utilities = if self.utilities.list().is_empty() {
             0.0
         } else {
-            min(self.conditions.power, self.conditions.water)
+            self.supply.ratio()
         };
         let services = self.service_quality(ZoneKind::Residential);
         share(1.0 - (0.6 * share(utilities) + 0.4 * share(services)))
@@ -514,7 +514,9 @@ impl City {
         let x = at(parcel.centroid.x, grid.width);
         let cell = x + at(parcel.centroid.y, grid.height) * grid.width;
         let risk = share(self.world.hydrology().susceptibility[cell]);
-        let depth = self.flood_depths.get(cell).copied().unwrap_or(0.0);
+        let flood = self.papers.map.last_flood.as_ref();
+        let depth = flood.and_then(|flood| flood.depth_meters.get(cell));
+        let depth = depth.copied().unwrap_or(0.0);
         share(0.05 + 0.5 * risk + 0.25 * min(1.0, depth))
     }
 }

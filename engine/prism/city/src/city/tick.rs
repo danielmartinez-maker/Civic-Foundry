@@ -60,7 +60,7 @@ impl City {
             }
             self.run_property_month(tick);
             self.settle_households(tick, self.employment_rate());
-            self.run_life_cycle(tick, self.graduates);
+            self.run_life_cycle(tick, self.graduates());
         }
         if is_round {
             self.supply_water();
@@ -95,6 +95,16 @@ impl City {
         self.travel_report.person_accessibility
     }
 
+    /// How many of those who study can graduate, from 0 to 1. Without pupils there are no
+    /// schools to learn at.
+    fn graduates(&self) -> f64 {
+        if self.schooling.pupils > 0.0 {
+            self.schooling.quality
+        } else {
+            0.0
+        }
+    }
+
     /// The share of the workforce with work.
     fn employment_rate(&self) -> f64 {
         let jobs = self.economy.employment();
@@ -108,7 +118,7 @@ impl City {
     fn economy_input(&self) -> EconomyInput {
         let rates = self.taxes.rates();
         EconomyInput {
-            utility_ratio: f64::min(self.conditions.power, self.conditions.water),
+            utility_ratio: self.supply.ratio(),
             service_ratio: self.service_quality(ZoneKind::Residential),
             person_accessibility: self.person_accessibility(),
             tax_rate: (rates.commercial + rates.industrial) / 2.0,

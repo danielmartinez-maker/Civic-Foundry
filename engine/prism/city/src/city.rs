@@ -1,14 +1,15 @@
 //! A saved city, loaded ready to calculate with.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::generation::generate_parcels;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
 use prism_domain::compat::city_save::{
-    ByZone, SavedEarthworks, SavedFieldServices, SavedPolicy, SavedRevenue, SavedServiceQuality,
-    Settlement, WasteBalance, import_city_save_json,
+    ByZone, Quality, SavedEarthworks, SavedFieldServices, SavedParcelRules, SavedPolicy,
+    SavedRevenue, SavedServiceQuality, Schooling, Settlement, Supplied, SupplyTotals, WasteBalance,
+    import_city_save_json,
 };
 use prism_domain::error::P2AError;
 use prism_domain::js_math::{is_safe_integer, round};
@@ -27,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
 use crate::building_types::{Definition, TYPOLOGIES};
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
-use crate::coverage::{Access, Schooling, Streets, access, schooling};
+use crate::coverage::{Access, Streets, access, schooling};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
 use crate::dispatch::send_waiting;
@@ -48,12 +49,13 @@ use crate::old_waste::{self, InvalidWaste, OldWaste};
 use crate::parking::{InvalidParking, Parking};
 use crate::pavement::{InvalidPavement, Pavement};
 use crate::policy::{InvalidPolicy, Policy};
-use crate::power::{Rating, rate};
+use crate::power::{BuildingRating, Rating, rate};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
+use crate::routing::Routing;
 use crate::service_demand::{FireRisk, Needs, People, Site, Situation, fire_risks, homes, needs};
 use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
@@ -74,11 +76,13 @@ use crate::water::{self, Sources, WaterPass};
 use crate::weather::wetness;
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
 use crate::zoning_rules::{District, Envelope};
+use saving::{MapOrigin, Papers};
 
 mod building;
 mod parking;
 mod property;
 mod renewal;
+mod saving;
 pub(crate) mod streets;
 mod tick;
 mod transit;
@@ -405,9 +409,6 @@ impl CityInput {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Conditions {
-    /// Shares of the power and water that buildings need.
-    pub power: f64,
-    pub water: f64,
     pub waste: WasteBalance,
     /// Only counts if there are any services.
     pub service_quality: SavedServiceQuality,
@@ -416,6 +417,22 @@ pub struct Conditions {
     pub settlement: Settlement,
     /// How well people get to work, which tells how well trucks do.
     pub freight_accessibility: f64,
+}
+
+/// The power and water that buildings got when that was last measured.
+#[derive(Clone, Debug)]
+pub struct Supply {
+    pub power: SupplyTotals,
+    pub water: SupplyTotals,
+    /// By cell.
+    buildings: HashMap<usize, Supplied>,
+}
+
+impl Supply {
+    /// The share of what buildings need that they get, of what they lack more.
+    fn ratio(&self) -> f64 {
+        f64::min(self.power.service_ratio, self.water.service_ratio)
+    }
 }
 
 /// How services do. The lists belong to the cells.
@@ -464,8 +481,7 @@ pub struct City {
     pub world: World,
     pub treasury: Treasury,
     renewal: RenewalReport,
-    /// Depth of the last flood on each cell, in meters. Empty if there was none.
-    flood_depths: Vec<f64>,
+    papers: Papers,
     parcels: CadastralGraph,
     roads: Roads,
     zones: Zones,
@@ -474,8 +490,8 @@ pub struct City {
     services: Services,
     transit: Transit,
     parking: Parking,
-    /// Parcels with zoning rules of their own.
-    ruled_parcels: BTreeSet<String>,
+    /// Zoning rules that parcels have of their own, by parcel.
+    parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
     network: Network,
     road_groups: RoadGroups,
@@ -484,12 +500,11 @@ pub struct City {
     field_services: FieldServices,
     obstructions: Obstructions,
     pavement: Pavement,
-    /// How many of those who study can graduate, from 0 to 1.
-    graduates: f64,
     /// How long each carriageway takes with its traffic, in ticks.
     street_ticks: Vec<f64>,
     /// The same with obstructions. Infinite if it is closed.
     street_costs: Vec<f64>,
+    routing: Routing,
     /// How much of the speed on all streets was lost in the last tick, from 0 to 1.
     congestion: f64,
     travel: Travel,
@@ -499,6 +514,12 @@ pub struct City {
     needs: HashMap<usize, Needs>,
     /// How well services reached them then.
     access: HashMap<usize, Access>,
+    /// What that made of their neighborhoods.
+    quality: HashMap<usize, Quality>,
+    schooling: Schooling,
+    /// How much waste there was in the last service round.
+    generated_waste: f64,
+    supply: Supply,
     /// A whole number.
     population: f64,
     residents: Residents,
@@ -535,10 +556,15 @@ impl City {
         let buildings = Buildings::load(saved.lot_buildings, saved.buildings, grid, &parcels)?;
         let utilities = Utilities::load(saved.utilities, grid)?;
         let services = Services::load(saved.services, grid)?;
-        let ruled_parcels = saved.ruled_parcels;
-        let is_known = |id: &String| parcels.get_parcel(id).is_some();
-        if !ruled_parcels.iter().all(is_known) {
-            return Err(CityError::ZoningRules);
+        let mut parcel_rules = BTreeMap::new();
+        for mut rules in saved.parcel_rules {
+            rules.overlay_ids.sort();
+            rules.overlay_ids.dedup();
+            let id = rules.parcel_id.clone();
+            let is_known = parcels.get_parcel(&id).is_some();
+            if !is_known || parcel_rules.insert(id, rules).is_some() {
+                return Err(CityError::ZoningRules);
+            }
         }
         let with_ledgers = lines_with_ledgers(&saved.transit.operations);
         let position = |cell: usize| [cell % grid.width, cell / grid.width].map(|at| at as f64);
@@ -607,13 +633,13 @@ impl City {
             Some(market) => Developers::load(market, grid, &buildings)?,
             None => Developers::default(),
         };
+        let quality = saved.quality.into_iter();
+        let quality = quality.map(|(name, saved)| (name, saved.quality));
         let tick = saved.land.tick;
         let has_ledger = saved.property.ledger.is_some();
         let property = Property::load(saved.property, &developers, grid, &parcels, tick as i64)?;
         let traffic_report = traffic.report(&network);
         let conditions = Conditions {
-            power: finances.power,
-            water: finances.water,
             waste: finances.waste,
             service_quality: finances.service_quality,
             demand: finances.demand,
@@ -623,15 +649,25 @@ impl City {
         };
         let mut city = Self {
             renewal: RenewalReport::default(),
-            flood_depths: mirror
-                .snapshot()
-                .last_flood_result
-                .as_ref()
-                .map_or_default(|flood| flood.depth_meters.clone()),
+            papers: Papers {
+                seed: saved.seed,
+                rng_state: saved.rng_state,
+                speed: saved.speed,
+                last_settlement: finances.last_settlement,
+                map: MapOrigin::of(mirror.snapshot()),
+            },
             property,
             units: None,
             needs,
             access,
+            quality: by_cell(quality.collect(), grid),
+            schooling: saved.schooling,
+            generated_waste: saved.generated_waste,
+            supply: Supply {
+                power: saved.supply.power,
+                water: saved.supply.water,
+                buildings: by_cell(saved.supply.per_building, grid),
+            },
             population,
             residents,
             households,
@@ -652,15 +688,15 @@ impl City {
             services,
             transit,
             parking,
-            ruled_parcels,
+            parcel_rules,
             junctions,
             traffic,
             field_services,
             street_ticks: Vec::new(),
             street_costs: Vec::new(),
+            routing: Routing::load(saved.routing),
             obstructions,
             pavement,
-            graduates: graduates(saved.schooling.eligible_students, saved.schooling.quality),
             congestion: traffic_report.congestion_index,
             travel_report,
             travel,
@@ -881,18 +917,35 @@ impl City {
         let consumers = self.consumers();
         let (water, _) = self.pump(&consumers);
         let needs = consumers.iter().map(|it| it.definition.water_demand);
-        let needed: f64 = needs.sum();
-        self.conditions.water = if needed == 0.0 {
-            1.0
-        } else {
-            water.delivered_units as f64 / needed
+        let demand = needs.sum();
+        let served = water.delivered_units as f64;
+        self.supply.water = SupplyTotals {
+            production: water.production_units as f64,
+            demand,
+            served,
+            unserved: f64::max(0.0, demand - served),
+            service_ratio: if demand == 0.0 { 1.0 } else { served / demand },
         };
+        let before = &self.supply.buildings;
+        let buildings = water.buildings.iter().map(|building| {
+            let power = before.get(&building.cell).map_or(0.0, |it| it.power);
+            let water = building.ratio;
+            (building.cell, Supplied { power, water })
+        });
+        self.supply.buildings = buildings.collect();
     }
 
     fn rate_utilities(&mut self, consumers: &[Consumer]) -> Rating {
         let rating = rate(&self.utilities, &self.road_groups, consumers, self.tick);
-        self.conditions.power = rating.power.service_ratio;
-        self.conditions.water = rating.water.service_ratio;
+        let buildings = rating.buildings.iter().map(|building| {
+            let &BuildingRating { cell, power, water } = building;
+            (cell, Supplied { power, water })
+        });
+        self.supply = Supply {
+            power: rating.power,
+            water: rating.water,
+            buildings: buildings.collect(),
+        };
         rating
     }
 
@@ -1032,7 +1085,7 @@ impl City {
         let streets = self.streets();
         let access = access(streets, &self.services, sites, &needs, &waste, open_calls);
         let schooling = schooling(streets, &self.services, sites, &needs);
-        self.graduates = graduates(schooling.pupils, schooling.quality);
+        self.schooling = schooling;
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
         self.conditions.service_quality = SavedServiceQuality {
             homes: neighborhoods.homes,
@@ -1041,6 +1094,8 @@ impl City {
         let cells = sites.iter().map(|site| site.cell);
         self.needs = cells.clone().zip(needs.iter().copied()).collect();
         self.access = cells.clone().zip(access.iter().copied()).collect();
+        let quality = neighborhoods.buildings.iter().copied();
+        self.quality = cells.clone().zip(quality).collect();
         ServiceReview {
             cells: cells.collect(),
             needs,
@@ -1063,6 +1118,7 @@ impl City {
         } else {
             0.0
         };
+        self.generated_waste = generated;
 
         let unresolved = self.field_services.emergencies.unresolved();
         let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
@@ -1254,6 +1310,10 @@ impl City {
         Ok(())
     }
 
+    pub fn supply(&self) -> &Supply {
+        &self.supply
+    }
+
     pub fn old_waste(&self) -> &OldWaste {
         &self.old_waste
     }
@@ -1285,7 +1345,7 @@ impl City {
             person_accessibility,
             freight_accessibility: self.conditions.freight_accessibility,
             service_quality: self.service_quality(ZoneKind::Residential),
-            utility_ratio: f64::min(self.conditions.power, self.conditions.water),
+            utility_ratio: self.supply.ratio(),
         })
     }
 
@@ -1306,7 +1366,7 @@ impl City {
             self.conditions.freight_accessibility,
             self.service_quality(lot.zone),
             if has_utilities {
-                f64::min(self.conditions.power, self.conditions.water)
+                self.supply.ratio()
             } else {
                 0.0
             },
@@ -1368,8 +1428,8 @@ impl City {
             population: self.population,
             affordable_room: affordability.effective_affordable_capacity,
             employment: &employment,
-            power: self.conditions.power,
-            water: self.conditions.water,
+            power: self.supply.power.service_ratio,
+            water: self.supply.water.service_ratio,
             waste: self.conditions.waste.service_ratio,
             tax_rates: self.taxes.rates(),
             person_accessibility: input.person_accessibility,
@@ -1386,12 +1446,13 @@ impl City {
         };
         let settlement = settle(&mut self.treasury, &bill);
         self.conditions.settlement = settlement;
+        self.papers.last_settlement = settlement;
         let paid_share = paid_share(&settlement);
         self.set_payment_ratio(paid_share);
 
         let appeal = Appeal {
-            power: self.conditions.power,
-            water: self.conditions.water,
+            power: self.supply.power.service_ratio,
+            water: self.supply.water.service_ratio,
             employment: if employment.workforce == 0 {
                 1.0
             } else {
@@ -1546,6 +1607,13 @@ impl City {
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
             self.economy
                 .follow_roads(&self.network, self.roads.revision());
+            let now = self.roads.cells();
+            let was_removed =
+                |(before, now): (&Option<_>, &Option<_>)| before.is_some() && now.is_none();
+            // The game waits for the next tick if there are only new streets.
+            if before.0.cells().iter().zip(now).any(was_removed) {
+                self.look_at_streets();
+            }
         }
         result
     }
@@ -1599,7 +1667,7 @@ impl City {
         let built_on = self.buildings.standing().iter();
         let protected = built_on
             .flat_map(|building| &building.parcel_ids)
-            .chain(&self.ruled_parcels)
+            .chain(self.parcel_rules.keys())
             .chain(self.property.land.parcels())
             .cloned()
             .collect();
@@ -1793,11 +1861,6 @@ fn add_loads(loads: &mut [f64], others: &[f64]) {
     for (load, other) in loads.iter_mut().zip(others) {
         *load += other;
     }
-}
-
-/// Without pupils there are no schools to learn at.
-fn graduates(pupils: f64, quality: f64) -> f64 {
-    if pupils > 0.0 { quality } else { 0.0 }
 }
 
 fn used_cells(sites: &[Site]) -> impl Iterator<Item = usize> {

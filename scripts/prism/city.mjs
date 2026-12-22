@@ -854,6 +854,12 @@ export class City {
     this.tick = tick;
   }
 
+  /** The whole city as a save that the game can load. */
+  save() {
+    const { prism_city_save } = this.#exports;
+    return this.#text((out) => prism_city_save(this.at, out));
+  }
+
   /** As a save's `population` and its fields about homes and households. */
   people() {
     const { prism_city_people } = this.#exports;

@@ -371,9 +371,25 @@ impl Network {
     }
 
     fn carriageway_name(&self, way: usize) -> String {
-        let Carriageway { from, to } = self.carriageways[way];
-        let [from, to] = [from, to].map(|junction| self.junction_name(junction));
-        format!("c:{}:{from}>{to}", self.segment_name(way))
+        self.name_between(self.ends_of(way))
+    }
+
+    /// The name of the carriageway between two cells, which need not be there any more.
+    pub(crate) fn name_between(&self, ends: [usize; 2]) -> String {
+        let name = |cell: usize| format!("{},{}", cell % self.width, cell / self.width);
+        let [from, to] = ends.map(name);
+        let mut segment = ends;
+        segment.sort_by_key(|&cell| name_order(cell, self.width));
+        let [a, b] = segment.map(name);
+        format!("c:s:legacy:{a}>{b}:j:legacy:{from}>j:legacy:{to}")
+    }
+
+    /// The names of left turns that private cars must not make, in their order.
+    pub(crate) fn bans(&self) -> Vec<String> {
+        let banned = self.turns.iter().filter(|turn| turn.closed_to_private_cars);
+        let mut names: Vec<_> = banned.map(|turn| self.turn_name(turn)).collect();
+        names.sort();
+        names
     }
 
     /// The cells of all junctions, by the names that saves use.

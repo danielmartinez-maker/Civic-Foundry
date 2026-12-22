@@ -76,6 +76,16 @@ impl RoadKind {
     }
 }
 
+impl From<RoadKind> for SavedRoadKind {
+    fn from(kind: RoadKind) -> Self {
+        match kind {
+            RoadKind::Local => Self::Local,
+            RoadKind::Collector => Self::Collector,
+            RoadKind::Arterial => Self::Arterial,
+        }
+    }
+}
+
 impl From<SavedRoadKind> for RoadKind {
     fn from(saved: SavedRoadKind) -> Self {
         match saved {

@@ -5,12 +5,12 @@
 //! streets do, however often the network is built again.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use prism_domain::cadastre::id_order::compare_ids;
+use prism_domain::cadastre::id_order::{compare_ids, id_key};
 use prism_domain::compat::city_save::{
-    SavedCredit, SavedJunctionControl, SavedJunctionTiming, SavedJunctions, SavedPriority,
-    SavedQueue, SavedQueued, SavedRelease, SavedReleases, SavedStep,
+    OldApproach, OldQueued, SavedCredit, SavedJunctionControl, SavedJunctionTiming, SavedJunctions,
+    SavedPriority, SavedQueue, SavedQueued, SavedRelease, SavedReleases, SavedStep,
 };
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
@@ -38,6 +38,14 @@ pub struct Queued {
 }
 
 impl Queued {
+    fn priority(&self) -> SavedPriority {
+        if self.is_emergency {
+            SavedPriority::Emergency
+        } else {
+            SavedPriority::Normal
+        }
+    }
+
     /// Who goes first.
     fn order(&self, other: &Self) -> Ordering {
         other
@@ -241,6 +249,55 @@ impl Junctions {
                     credit,
                 });
             }
+        }
+        saved
+    }
+
+    /// As in saves from before V10, by junction and then by the street that those who
+    /// wait come from. Later saves still have it.
+    pub fn saved_by_street(&self, network: &Network) -> HashMap<String, Vec<OldApproach>> {
+        let mut entries: BTreeMap<(usize, String), Vec<Queued>> = BTreeMap::new();
+        let mut released = entries.clone();
+        for ([from, at, _], queue) in &self.queues {
+            let edge = network.edge_name([*from, *at]);
+            let entries = entries.entry((*at, edge)).or_default();
+            entries.extend(queue.iter().cloned());
+        }
+        for Released { vehicle, turn } in self.released.values().flatten() {
+            let [from, at, _] = *turn;
+            let key = (at, network.edge_name([from, at]));
+            entries.entry(key.clone()).or_default();
+            released.entry(key).or_default().push(Queued {
+                vehicle: vehicle.clone(),
+                weight: 0.0,
+                since: 0,
+                is_emergency: false,
+            });
+        }
+        let mut saved: HashMap<_, Vec<_>> = HashMap::new();
+        for (key, mut waiting) in entries {
+            let mut released = released.remove(&key).unwrap_or_default();
+            waiting.sort_by(Queued::order);
+            released.sort_by(Queued::order);
+            let entry = |queued: &Queued, released| OldQueued {
+                vehicle_id: queued.vehicle.clone(),
+                traveler_weight: queued.weight,
+                queued_tick: queued.since,
+                priority: queued.priority(),
+                released,
+            };
+            let waiting = waiting.iter().map(|queued| entry(queued, false));
+            let released = released.iter().map(|queued| entry(queued, true));
+            let (at, incoming_edge_id) = key;
+            let approaches = saved.entry(network.node_name(at)).or_default();
+            approaches.push(OldApproach {
+                incoming_edge_id,
+                entries: waiting.chain(released).collect(),
+            });
+        }
+        for approaches in saved.values_mut() {
+            let edge = |approach: &OldApproach| id_key(&approach.incoming_edge_id);
+            approaches.sort_by_cached_key(edge);
         }
         saved
     }
@@ -514,11 +571,7 @@ fn save_queued(queued: &Queued) -> SavedQueued {
         vehicle_id: queued.vehicle.clone(),
         traveler_weight: queued.weight,
         queued_tick: queued.since,
-        priority: if queued.is_emergency {
-            SavedPriority::Emergency
-        } else {
-            SavedPriority::Normal
-        },
+        priority: queued.priority(),
     }
 }
 

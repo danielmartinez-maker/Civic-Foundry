@@ -83,6 +83,18 @@ impl From<SavedNeeds> for Needs {
     }
 }
 
+impl From<Needs> for SavedNeeds {
+    fn from(needs: Needs) -> Self {
+        Self {
+            fire: needs.fire,
+            police: needs.police,
+            healthcare: needs.healthcare,
+            education_students: needs.pupils,
+            garbage: needs.garbage,
+        }
+    }
+}
+
 /// Shares residents among homes by how many each has room for.
 #[derive(Clone, Copy, Debug)]
 struct Homes {

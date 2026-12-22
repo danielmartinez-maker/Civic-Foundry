@@ -325,8 +325,10 @@ compareWorld("large", mosaicWorld(6, 400, 400), STORMS.slice(1, 3));
 /** Loads a save on both sides, then compares the land and every storm on it. */
 function compareSavedCity(name, save) {
   const text = JSON.stringify(save);
-  const { world, clock } = hydrateCore(JSON.parse(text));
+  const core = hydrateCore(JSON.parse(text));
+  const { world, clock } = core;
   const city = engine.loadCity(text);
+  assertSame(`${name} save`, wholeSave(core), city.save());
   assertSame(`${name} tick`, clock.tick, city.tick);
   assertSame(
     `${name} terrain`,
@@ -7894,6 +7896,114 @@ function compareImports() {
   return `${texts.length - count} imported maps (${count} refused by both)`;
 }
 
+const SAVED_TOWNS = 60;
+
+/** The save of a city, with the lines that never ran, as Rust writes it. */
+function wholeSave(core) {
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  // Until a line first runs, the game does not save that it never did.
+  const { operations, fleet } = savedTransit(core);
+  save.transit.mobility.operations = operations;
+  save.transitFleet = fleet;
+  return save;
+}
+
+/** What Rust writes right after it has loaded a save, also an old one. */
+function compareWrittenSaves() {
+  let saves = 0;
+  const random = new SeededRandom(4_402);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < SAVED_TOWNS; town++) {
+    let core;
+    if (town % 4 === 0) {
+      const size = { width: 14, height: 11 };
+      const ground = TerrainGrid.generate(size.width, size.height, town);
+      core = new SimulationCore({
+        terrain: ground,
+        seed: town,
+        startingFunds: 1e7,
+      });
+      for (let road = 0; road < 9; road++)
+        core.buildRoad(randomPath(random, size), pick(["local", "arterial"]));
+      for (const zone of ["residential", "commercial", "industrial"])
+        core.paintZone(randomPath(random, size), zone);
+    } else {
+      const towns = [townWithLines, townWithBusinesses, townWithServices];
+      core = towns[(town % 4) - 1](random, town);
+    }
+    for (const type of ["power", "water", "landfill"])
+      for (const { x, y } of core.roads.list())
+        if (core.placeUtility(type, x, y + 1).ok) break;
+    core.clock.setSpeed(pick([0, 1, 2, 4]));
+    for (const { id } of core.cadastre.listParcels())
+      if (random.nextInt(4) === 0) {
+        const overlays = pick([[], ["b", "a", "b"]]);
+        core.zoning.assignParcel(id, "R2", overlays);
+        count("parcel rules");
+      }
+    for (const { x, y } of core.roads.list())
+      if (random.nextInt(4) === 0) {
+        const streets = core.transportation3R;
+        const timing = randomTiming(random);
+        const { ok } = streets.setJunctionSignalTiming(`n:${x},${y}`, timing);
+        count("timed signals", Number(ok));
+      }
+    if (random.nextInt(2)) {
+      core.world.runDesignStorm(pick(STORMS));
+      count("floods");
+    }
+    core.step(random.nextInt(140));
+    for (const { x, y } of core.roads.list()) {
+      if (random.nextInt(6) === 0) core.setCurbRegulationAt(x, y, "permit");
+      const turns = core.privateCarLeftTurnsAt(x, y);
+      for (const { id } of turns)
+        if (random.nextInt(4) === 0)
+          count(
+            "banned turns",
+            Number(core.setPrivateCarLeftTurnAt(x, y, id, true).ok),
+          );
+    }
+    if (random.nextInt(2)) core.step(1);
+    for (const write of [
+      serializeCore,
+      serializeCoreV9,
+      serializeCoreV11,
+      serializeCoreV14,
+      serializeCoreV21,
+      serializeCoreV24,
+      serializeCoreV28,
+    ]) {
+      const name = `written ${town}, ${write.name}`;
+      const save = structuredClone(write(core));
+      // Rust refuses saves from before V10 where someone waits.
+      if (write === serializeCoreV9) save.intersections = {};
+      if (save.saveVersion < 22) forgetConstructionDebts(save);
+      const text = JSON.stringify(save);
+      const city = engine.loadCity(text);
+      const written = city.save();
+      const expected = wholeSave(hydrateCore(JSON.parse(text)));
+      // Before V10, the game only counts from the next tick.
+      expected.transportation3R.incidents.currentTick = core.clock.tick;
+      assertSame(name, expected, written);
+      const again = hydrateCore(structuredClone(written));
+      assertSame(`${name} again`, wholeSave(again), written);
+      engine.freeCity(city);
+      saves += 1;
+    }
+  }
+  for (const what of [
+    "timed signals",
+    "floods",
+    "parcel rules",
+    "banned turns",
+  ])
+    assert.ok(happened.get(what) > 20, `${what} are covered`);
+  return `${saves} saves written`;
+}
+
 const WHOLE_TOWNS = 40;
 
 /** Towns that live on their own, tick after tick, in the game's own order. */
@@ -7917,7 +8027,8 @@ function compareWholeTicks() {
     // The game forgets the journeys on its map when it takes back an edit.
     let remembered = 1;
     const load = () => {
-      const text = JSON.stringify(serializeCore(core));
+      // Both go on from what Rust saved, where there is any.
+      const text = JSON.stringify(city ? city.save() : serializeCore(core));
       core = hydrateCore(JSON.parse(text));
       if (city) engine.freeCity(city);
       city = engine.loadCity(text);
@@ -7968,6 +8079,7 @@ function compareWholeTicks() {
       for (const use of renewal.highestBestUse) use.bestStrategy ??= "none";
       assertSame(`${name} renewal`, core.urbanFabricLive, renewal);
       compareProperty(name, save, city);
+      assertSame(`${name} save`, wholeSave(core), city.save());
     };
     const isKept = () => town % 5 === 0 || random.nextInt(3);
     core.buildings.restore(core.buildings.list().filter(isKept));
@@ -8163,6 +8275,7 @@ function compareWholeTicks() {
 }
 
 const cities = compareSavedCities();
+const written = compareWrittenSaves();
 const imports = compareImports();
 const asked = compareSurveys();
 const earthworks = compareEarthworks();
@@ -8205,5 +8318,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${parking}, ${transit}, ${travel}, ${obstructions}, ${wholeTicks}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${written}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${parking}, ${transit}, ${travel}, ${obstructions}, ${wholeTicks}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

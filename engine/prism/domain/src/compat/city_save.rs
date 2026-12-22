@@ -1,6 +1,6 @@
 //! Imports the land and geography projection of Civic Foundry saves.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -9,7 +9,7 @@ use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
-use crate::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
+use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::error::P2AError;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
@@ -23,7 +23,7 @@ use crate::transit::{
     SavedFleet, SavedLedgers, SavedLines, SavedPassengers, SavedTransit, SavedTransitVehicles,
 };
 use crate::travel::{SavedChoices, SavedCrossing, SavedTravel, SavedTripGeneration};
-use crate::world::types::WorldFoundationSnapshot;
+use crate::world::types::{LegacyTerrainSnapshot, WorldFoundationSnapshot};
 
 /// Game version that each numbered save must carry, starting at V9.
 const NUMBERED_GAME_VERSIONS: [&str; 26] = [
@@ -55,8 +55,10 @@ const NUMBERED_GAME_VERSIONS: [&str; 26] = [
     "0.34.0-alternate-feeder-isolation",
 ];
 const OLDEST_NUMBERED_VERSION: usize = 9;
+/// The game that writes `SAVE_FORMAT`, as in `src/save/save.ts`.
+pub const GAME_VERSION: &str = "0.35.0";
 /// Matches `SAVE_FORMAT` in `src/save/save.ts`.
-const SAVE_FORMAT: u32 = 1;
+pub const SAVE_FORMAT: u32 = 1;
 /// First numbered version that saves `transportation3R`.
 const FIRST_WITH_JUNCTIONS: u32 = 10;
 /// First numbered version that saves `curbRegulationOverrides`.
@@ -135,180 +137,246 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, 
     Value::deserialize(deserializer).map(Some)
 }
 
-#[derive(Debug, Deserialize)]
+/// A save in the newest format.
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CitySaveProjection {
-    clock: SaveClock,
-    taxes: TaxProjection,
-    garbage: GarbageProjection,
-    cached: CachedProjection,
-    #[serde(default)]
-    development_policy: Option<SavedPolicy>,
-    #[serde(default)]
-    development_market: Option<SavedDevelopmentMarket>,
-    population: f64,
-    #[serde(default)]
-    housing_state: Option<SavedHousing>,
-    #[serde(default)]
-    households: Option<SavedHouseholds>,
-    #[serde(default)]
-    household_life_cycle: Option<SavedLifeCycle>,
-    world: WorldFoundationSnapshot,
-    urban_fabric: CadastralSnapshot,
-    #[serde(default)]
-    terrain_sculpting: Option<SavedEarthworks>,
-    treasury: SavedTreasury,
-    roads: SavedRoads,
-    #[serde(default)]
-    private_car_left_turn_bans: Option<Vec<String>>,
-    traffic: SavedTraffic,
-    /// Read before V10 only.
-    #[serde(default)]
-    intersections: Option<HashMap<String, Vec<OldApproach>>>,
-    #[serde(default)]
-    pavement_wear: Option<Vec<SavedWear>>,
-    #[serde(default, rename = "transportation3R")]
-    transportation_3r: Option<Transportation>,
-    zoning: Cells<SavedZonedCell>,
-    buildings: Items<SavedLotBuilding>,
-    utilities: SavedFacilities,
-    #[serde(default)]
-    water_supply: Option<Levels<StoredWater>>,
-    #[serde(default)]
-    wastewater: Option<Levels<QueuedSewage>>,
-    #[serde(default)]
-    isolated_alternate_power_plant_ids: Option<Vec<String>>,
-    services: ServicesProjection,
-    service_cached: ServiceCache,
-    #[serde(default)]
-    civic_institutions: Option<SavedUpkeep>,
-    #[serde(default)]
-    civic_resident_staff: Option<Vec<SavedResidentStaff>>,
-    economy_domain: SavedEconomy,
-    #[serde(default)]
-    firm_accounts: Option<SavedAccounts>,
-    #[serde(default)]
-    unemployment_duration: Option<SavedUnemployment>,
-    trip_generation: SavedTripGeneration,
-    #[serde(default)]
-    crossings: Option<Vec<SavedCrossing>>,
-    transit: TransitProjection,
-    #[serde(default)]
-    transit_fleet: Option<SavedFleet>,
-    #[serde(rename = "zoningV2")]
-    zoning_v2: ParcelZoning,
-    #[serde(rename = "buildingsV2")]
-    buildings_v2: Vec<Building>,
-    property_market: SavedLandMarket,
-    #[serde(default)]
-    real_estate: Option<SavedPropertyLedger>,
-    #[serde(default)]
-    property_markets: Option<SavedHomeMarket>,
-    #[serde(default)]
-    mortgages: Option<SavedMortgages>,
-    #[serde(default)]
-    development_finance: Option<SavedConstructionFinance>,
-    #[serde(default)]
-    planning: Option<SavedPlanning>,
-    #[serde(default)]
-    redevelopment_safeguards: Option<SavedDisplacements>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Cells<T> {
-    cells: Vec<T>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Items<T> {
-    items: Vec<T>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ServicesProjection {
-    facilities: Vec<SavedService>,
-    funding: ByDepartment,
-    #[serde(default)]
-    fiscal_payment_ratio: Option<f64>,
-    next_facility_id: u64,
-    jobs: Vec<SavedCall>,
-    next_job_id: u64,
-    vehicles: Vec<SavedResponder>,
-    incidents: Vec<SavedEmergency>,
-    incident_outcomes: Vec<SavedEnding>,
-    incident_rng_state: u32,
-    next_incident_id: u64,
-    waste: SavedCollection,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SavedFacilities {
-    facilities: Vec<SavedUtility>,
-    next_id: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct Levels<T> {
-    facilities: Vec<T>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredWater {
-    facility_id: String,
-    storage_units: u64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QueuedSewage {
-    facility_id: String,
-    pending_units: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct TransitProjection {
-    network: SavedLines,
-    mobility: MobilityProjection,
-}
-
-#[derive(Debug, Deserialize)]
-struct MobilityProjection {
-    passengers: SavedPassengers,
-    vehicles: SavedTransitVehicles,
-    operations: SavedLedgers,
+pub struct SaveFile {
+    pub save_format: u32,
+    pub saved_with: &'static str,
     #[serde(flatten)]
-    choices: SavedChoices,
+    pub city: SavedCity,
 }
 
-#[derive(Debug, Deserialize)]
+/// Everything a save has after its header. Older saves lack what is optional here.
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ParcelZoning {
-    parcel_assignments: Vec<ParcelReference>,
+pub struct SavedCity {
+    pub seed: i64,
+    pub rng_state: u32,
+    /// The ground in the shape of the first saves. Never read.
+    #[serde(skip_deserializing)]
+    pub terrain: Option<LegacyTerrainSnapshot>,
+    pub economy: SavedBudget,
+    pub clock: SaveClock,
+    pub taxes: TaxProjection,
+    pub garbage: GarbageProjection,
+    pub cached: CachedProjection,
+    #[serde(default)]
+    pub development_policy: Option<SavedPolicy>,
+    #[serde(default)]
+    pub development_market: Option<SavedDevelopmentMarket>,
+    pub population: f64,
+    #[serde(default)]
+    pub housing_state: Option<SavedHousing>,
+    #[serde(default)]
+    pub households: Option<SavedHouseholds>,
+    #[serde(default)]
+    pub household_life_cycle: Option<SavedLifeCycle>,
+    pub world: WorldFoundationSnapshot,
+    pub urban_fabric: CadastralSnapshot,
+    #[serde(default)]
+    pub terrain_sculpting: Option<SavedEarthworks>,
+    pub treasury: SavedTreasury,
+    pub roads: SavedRoads,
+    #[serde(default)]
+    pub private_car_left_turn_bans: Option<Vec<String>>,
+    pub traffic: SavedTraffic,
+    /// Since V10, `transportation3R` has all this and more.
+    #[serde(default)]
+    pub intersections: Option<HashMap<String, Vec<OldApproach>>>,
+    #[serde(default)]
+    pub pavement_wear: Option<Vec<SavedWear>>,
+    #[serde(default, rename = "transportation3R")]
+    pub transportation_3r: Option<Transportation>,
+    pub zoning: Cells<SavedZonedCell>,
+    pub buildings: Items<SavedLotBuilding>,
+    pub utilities: SavedFacilities,
+    #[serde(default)]
+    pub water_supply: Option<Levels<StoredWater>>,
+    #[serde(default)]
+    pub wastewater: Option<Levels<QueuedSewage>>,
+    #[serde(default)]
+    pub isolated_alternate_power_plant_ids: Option<Vec<String>>,
+    pub services: ServicesProjection,
+    pub service_cached: ServiceCache,
+    #[serde(default)]
+    pub civic_institutions: Option<SavedUpkeep>,
+    #[serde(default)]
+    pub civic_resident_staff: Option<Vec<SavedResidentStaff>>,
+    pub economy_domain: SavedEconomy,
+    #[serde(default)]
+    pub firm_accounts: Option<SavedAccounts>,
+    #[serde(default)]
+    pub unemployment_duration: Option<SavedUnemployment>,
+    pub trip_generation: SavedTripGeneration,
+    #[serde(default)]
+    pub crossings: Option<Vec<SavedCrossing>>,
+    pub transit: TransitProjection,
+    #[serde(default)]
+    pub transit_fleet: Option<SavedFleet>,
+    #[serde(rename = "zoningV2")]
+    pub zoning_v2: ParcelZoning,
+    #[serde(rename = "buildingsV2")]
+    pub buildings_v2: Vec<Building>,
+    pub property_market: SavedLandMarket,
+    #[serde(default)]
+    pub real_estate: Option<SavedPropertyLedger>,
+    #[serde(default)]
+    pub property_markets: Option<SavedHomeMarket>,
+    #[serde(default)]
+    pub mortgages: Option<SavedMortgages>,
+    #[serde(default)]
+    pub development_finance: Option<SavedConstructionFinance>,
+    #[serde(default)]
+    pub planning: Option<SavedPlanning>,
+    #[serde(default)]
+    pub redevelopment_safeguards: Option<SavedDisplacements>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct Transportation {
-    intersections: SavedJunctions,
-    incidents: SavedObstructions,
-    parking: SavedParking,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Cells<T> {
+    pub cells: Vec<T>,
 }
 
-#[derive(Debug, Deserialize)]
-struct OldApproach {
-    entries: Vec<serde::de::IgnoredAny>,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Items<T> {
+    pub items: Vec<T>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ParcelReference {
-    parcel_id: String,
+pub struct ServicesProjection {
+    pub facilities: Vec<SavedService>,
+    pub funding: ByDepartment,
+    #[serde(default)]
+    pub fiscal_payment_ratio: Option<f64>,
+    pub next_facility_id: u64,
+    pub jobs: Vec<SavedCall>,
+    pub next_job_id: u64,
+    pub vehicles: Vec<SavedResponder>,
+    pub incidents: Vec<SavedEmergency>,
+    pub incident_outcomes: Vec<SavedEnding>,
+    pub incident_rng_state: u32,
+    pub next_incident_id: u64,
+    pub waste: SavedCollection,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFacilities {
+    pub facilities: Vec<SavedUtility>,
+    pub next_id: u64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Levels<T> {
+    pub facilities: Vec<T>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredWater {
+    pub facility_id: String,
+    pub storage_units: u64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedSewage {
+    pub facility_id: String,
+    pub pending_units: u64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct TransitProjection {
+    pub network: SavedLines,
+    pub mobility: MobilityProjection,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MobilityProjection {
+    pub passengers: SavedPassengers,
+    pub vehicles: SavedTransitVehicles,
+    pub operations: SavedLedgers,
+    #[serde(flatten)]
+    pub choices: SavedChoices,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParcelZoning {
+    pub parcel_assignments: Vec<SavedParcelRules>,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transportation {
+    pub intersections: SavedJunctions,
+    pub dynamic_routing: SavedRouting,
+    pub incidents: SavedObstructions,
+    pub parking: SavedParking,
+}
+
+/// How long streets took when the game last looked.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedRouting {
+    /// Rises whenever something here changes.
+    pub cost_epoch: u64,
+    pub state: SavedStreetTimes,
+}
+
+/// Each by carriageway, in ticks. The names are not checked here.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedStreetTimes {
+    /// Without traffic.
+    pub travel_time_ticks_by_carriageway: BTreeMap<String, f64>,
+    pub congestion_penalty_ticks_by_carriageway: BTreeMap<String, f64>,
+    pub incident_penalty_ticks_by_carriageway: BTreeMap<String, f64>,
+    pub blocked_carriageway_ids: Vec<String>,
+    pub blocked_movement_ids: Vec<String>,
+}
+
+/// Those who wait at a junction and come from one street.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OldApproach {
+    pub incoming_edge_id: String,
+    pub entries: Vec<OldQueued>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OldQueued {
+    pub vehicle_id: String,
+    pub traveler_weight: f64,
+    pub queued_tick: u64,
+    #[serde(default)]
+    pub priority: SavedPriority,
+    /// Whether it may go on now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub released: bool,
+}
+
+/// Zoning rules of a parcel's own.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedParcelRules {
+    pub parcel_id: String,
+    pub district_id: String,
+    pub overlay_ids: Vec<String>,
+}
+
+/// What the city earned and paid in the last round.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedBudget {
+    pub last_settlement: Settlement,
 }
 
 /// Coordinates are not checked against the map here.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct SavedZonedCell {
     pub x: f64,
     pub y: f64,
@@ -497,46 +565,65 @@ pub struct SavedWasteSite {
     pub landfill_used: f64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ServiceCache {
-    demand: ServiceDemand,
-    access_by_building: HashMap<String, SavedAccess>,
-    neighborhood: SavedServiceQuality,
-    education: SavedSchooling,
+pub struct ServiceCache {
+    pub demand: ServiceDemand,
+    pub access_by_building: HashMap<String, SavedAccess>,
+    pub neighborhood: Neighborhoods,
+    pub education: Schooling,
+    /// In the last ten ticks.
+    pub last_generated_waste: f64,
 }
 
-#[derive(Debug, Deserialize)]
-struct TaxProjection {
-    rates: ByZone,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct TaxProjection {
+    pub rates: ByZone,
 }
 
-#[derive(Debug, Deserialize)]
-struct GarbageProjection {
-    backlog: Vec<(String, f64)>,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct GarbageProjection {
+    pub backlog: Vec<(String, f64)>,
 }
 
 /// Results that the game goes on to use after it loads a save.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CachedProjection {
-    utilities: CachedUtilities,
-    garbage: WasteBalance,
-    demand: ByZone,
-    tax_revenue: SavedRevenue,
-    economy: Settlement,
+pub struct CachedProjection {
+    pub employment: Employment,
+    pub utilities: CachedUtilities,
+    pub garbage: WasteBalance,
+    pub demand: ByZone,
+    pub tax_revenue: SavedRevenue,
+    pub economy: Settlement,
 }
 
-#[derive(Debug, Deserialize)]
-struct CachedUtilities {
-    power: CachedSupply,
-    water: CachedSupply,
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedUtilities {
+    pub power: SupplyTotals,
+    pub water: SupplyTotals,
+    /// By name.
+    pub per_building: HashMap<String, Supplied>,
 }
 
-#[derive(Debug, Deserialize)]
+/// Power or water in the whole city.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CachedSupply {
-    service_ratio: f64,
+pub struct SupplyTotals {
+    pub production: f64,
+    pub demand: f64,
+    pub served: f64,
+    pub unserved: f64,
+    /// The share of the demand that is served.
+    pub service_ratio: f64,
+}
+
+/// Which parts of its demand a building gets.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Supplied {
+    pub power: f64,
+    pub water: f64,
 }
 
 /// One value for the buildings of each zone.
@@ -656,33 +743,87 @@ pub struct SavedFinances {
     pub revenue: SavedRevenue,
     pub settlement: Settlement,
     pub demand: ByZone,
-    /// Shares of the power and water that buildings need.
-    pub power: f64,
-    pub water: f64,
     pub waste: WasteBalance,
     /// Waste at buildings that no service collects, by name.
     pub waiting_waste: Vec<(String, f64)>,
     pub service_quality: SavedServiceQuality,
+    /// Differs from `settlement` before the first round.
+    pub last_settlement: Settlement,
 }
 
 /// What schools did in the last round.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SavedSchooling {
-    pub eligible_students: f64,
+pub struct Schooling {
+    #[serde(rename = "eligibleStudents")]
+    pub pupils: f64,
+    #[serde(rename = "reachableStudents")]
+    pub reachable: f64,
+    #[serde(rename = "enrolledStudents")]
+    pub enrolled: f64,
+    pub effective_seats: f64,
+    #[serde(rename = "overcrowdedStudents")]
+    pub without_seat: f64,
+    #[serde(rename = "averageSchoolAccessTicks")]
+    pub average_ticks: f64,
     /// From 0 to 1.
     #[serde(rename = "educationServiceRatio")]
     pub quality: f64,
 }
 
-#[derive(Debug, Deserialize)]
+/// How good services make each building's neighborhood, by its name.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ServiceDemand {
-    per_building: HashMap<String, SavedNeeds>,
+pub struct Neighborhoods {
+    pub per_building: HashMap<String, SavedQuality>,
+    #[serde(flatten)]
+    pub average: SavedServiceQuality,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedQuality {
+    /// The same name again.
+    pub building_id: String,
+    #[serde(flatten)]
+    pub quality: Quality,
+}
+
+/// How good services make a neighborhood. All values go from 0 to 1.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Quality {
+    pub fire_safety: f64,
+    pub police_safety: f64,
+    pub healthcare_access: f64,
+    pub education_access: f64,
+    pub garbage_cleanliness: f64,
+    #[serde(rename = "combinedServiceQuality")]
+    pub combined: f64,
+    pub primary_issue: Issue,
+}
+
+/// The department that a neighborhood misses most.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Issue {
+    None,
+    Fire,
+    Police,
+    Healthcare,
+    Education,
+    Garbage,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceDemand {
+    pub eligible_students: f64,
+    pub per_building: HashMap<String, SavedNeeds>,
 }
 
 /// What a building needs from each department.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedNeeds {
     pub fire: f64,
@@ -693,7 +834,7 @@ pub struct SavedNeeds {
 }
 
 /// How well each department serves a building. Older saves can lack some.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct SavedAccess {
     pub fire: Option<f64>,
@@ -1050,14 +1191,14 @@ pub(crate) fn not_null<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
 }
 
 /// Loading checks that the balance is not negative.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct SavedTreasury {
     pub balance: f64,
     /// Oldest first.
     pub transactions: Vec<SavedPosting>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedPosting {
     pub amount: f64,
@@ -1066,14 +1207,14 @@ pub struct SavedPosting {
 }
 
 /// Coordinates are not checked against the map here.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct SavedRoads {
     #[serde(deserialize_with = "road_revision")]
     pub revision: u64,
     pub cells: Vec<SavedRoad>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct SavedRoad {
     pub x: f64,
     pub y: f64,
@@ -1081,7 +1222,7 @@ pub struct SavedRoad {
     pub kind: SavedRoadKind,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SavedRoadKind {
     Local,
@@ -1108,9 +1249,11 @@ pub struct SavedEarthworks {
     pub buildable_permissions: Vec<bool>,
 }
 
-#[derive(Debug, Deserialize)]
-struct SaveClock {
-    tick: u64,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SaveClock {
+    pub tick: u64,
+    /// How fast the game runs. Zero if it is paused.
+    pub speed: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1139,7 +1282,7 @@ pub struct ImportedCity {
     pub transit: SavedTransit,
     pub travel: SavedTravel,
     /// Parcels with zoning rules of their own.
-    pub ruled_parcels: BTreeSet<String>,
+    pub parcel_rules: Vec<SavedParcelRules>,
     pub people: SavedPeople,
     pub businesses: SavedBusinesses,
     pub finances: SavedFinances,
@@ -1147,7 +1290,17 @@ pub struct ImportedCity {
     pub developers: Option<SavedDevelopmentMarket>,
     pub property: SavedProperty,
     /// How it was in the last round.
-    pub schooling: SavedSchooling,
+    pub schooling: Schooling,
+    /// How good services made neighborhoods then, by building.
+    pub quality: HashMap<String, SavedQuality>,
+    /// How much waste there was then.
+    pub generated_waste: f64,
+    pub supply: CachedUtilities,
+    pub routing: SavedRouting,
+    /// What the game itself draws chances from. No system uses it yet.
+    pub rng_state: u32,
+    pub seed: i64,
+    pub speed: f64,
 }
 
 /// Firms and those who work for them. Older saves lack some of it.
@@ -1183,7 +1336,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     let header: SaveHeader = serde_json::from_slice(bytes).map_err(decode_error)?;
     let marker = read_marker(header)?;
 
-    let save: CitySaveProjection = serde_json::from_slice(bytes).map_err(decode_error)?;
+    let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
     if save.clock.tick > JS_MAX_SAFE_INTEGER_U64 {
         return Err(P2AError::Decode {
             message: "clock.tick must be a safe integer".into(),
@@ -1295,12 +1448,11 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     }
     let Transportation {
         intersections: junctions,
+        dynamic_routing: routing,
         incidents: obstructions,
         parking,
     } = read_transportation(marker, save.transportation_3r, save.intersections)?;
     let wear = since(marker, FIRST_WITH_WEAR, "pavementWear", save.pavement_wear)?;
-    let ruled = save.zoning_v2.parcel_assignments.into_iter();
-    let ruled_parcels = ruled.map(|assignment| assignment.parcel_id).collect();
     let property = SavedProperty {
         land: save.property_market,
         ledger: since(marker, FIRST_WITH_LEDGER, "realEstate", save.real_estate)?,
@@ -1358,11 +1510,10 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         revenue: save.cached.tax_revenue,
         settlement: save.cached.economy,
         demand: save.cached.demand,
-        power: save.cached.utilities.power.service_ratio,
-        water: save.cached.utilities.water.service_ratio,
         waste: save.cached.garbage,
         waiting_waste: save.garbage.backlog,
-        service_quality: save.service_cached.neighborhood,
+        service_quality: save.service_cached.neighborhood.average,
+        last_settlement: save.economy.last_settlement,
     };
     Ok(ImportedCity {
         schooling: save.service_cached.education,
@@ -1395,7 +1546,14 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         traffic: save.traffic,
         transit,
         travel,
-        ruled_parcels,
+        parcel_rules: save.zoning_v2.parcel_assignments,
+        quality: save.service_cached.neighborhood.per_building,
+        generated_waste: save.service_cached.last_generated_waste,
+        supply: save.cached.utilities,
+        routing,
+        rng_state: save.rng_state,
+        seed: save.seed,
+        speed: save.clock.speed,
     })
 }
 
