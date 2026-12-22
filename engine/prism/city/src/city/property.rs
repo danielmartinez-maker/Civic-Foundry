@@ -54,9 +54,10 @@ impl City {
     }
 
     fn trading_owners(&self) -> impl Iterator<Item = &str> {
-        let deals = self.property.ledger.pending().iter();
-        let traders = deals.flat_map(|deal| [deal.buyer.as_str(), deal.seller.as_str()]);
-        self.occupancy.owners().chain(traders)
+        let Property { land, ledger, .. } = &self.property;
+        let deals = ledger.pending(land.deals()).iter();
+        let traders = deals.flat_map(|deal| [deal.buyer_id.as_str(), deal.seller_id.as_str()]);
+        land.owners().chain(traders)
     }
 
     /// The homes in all residential buildings, in order of their addresses. They stay the
@@ -161,7 +162,6 @@ impl City {
         let standing = self.buildings.by_cell(self.world.terrain().grid.width);
         let Self {
             property,
-            occupancy,
             developers,
             buildings,
             market,
@@ -169,6 +169,7 @@ impl City {
             ..
         } = self;
         let Property {
+            land,
             ledger,
             home_market,
             mortgages,
@@ -177,7 +178,7 @@ impl City {
             ..
         } = property;
         let tick = tick as i64;
-        ledger.post_deals();
+        ledger.post_deals(land.deals());
         let awards = developers.awards();
         construction.post(&awards, tick, ledger);
         construction.settle_others(&awards, tick, ledger);
@@ -192,7 +193,7 @@ impl City {
                 units,
                 asking_rent,
                 worth,
-                owner: parcels.and_then(|parcels| occupancy.owner_of(parcels.first()?)),
+                owner: parcels.and_then(|parcels| land.owner_of(parcels.first()?)),
             })
         });
         let in_use: Vec<_> = in_use.collect();

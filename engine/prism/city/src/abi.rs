@@ -1458,6 +1458,62 @@ pub unsafe extern "C" fn prism_city_property(city: *const City, length_out: *mut
     unsafe { write_text(&report, length_out) }
 }
 
+/// Goes on with renovations. Returns whether the tick is valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_advance_renovations(city: *mut City, tick: f64) -> bool {
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return false;
+    }
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.advance_renovations(tick as u64);
+    true
+}
+
+/// Lets buildings age. Returns whether the tick is valid, and parcels can be measured.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_age_buildings(city: *mut City, tick: f64) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    is_safe_integer(tick) && tick >= 0.0 && city.age_buildings(tick as u64).is_ok()
+}
+
+/// A year of the land market. Returns whether both numbers are valid, and parcels can be
+/// measured.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_run_land_market(
+    city: *mut City,
+    tick: f64,
+    person_accessibility: f64,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    is_safe_integer(tick)
+        && tick >= 0.0
+        && person_accessibility.is_finite()
+        && city
+            .run_land_market(tick as u64, person_accessibility)
+            .is_ok()
+}
+
+/// A `RenewalReport`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_renewal(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live, and the output.
+    unsafe { write_text((*city).renewal(), length_out) }
+}
+
 /// Opens finished buildings, and pays developers back. Returns whether the tick is
 /// valid.
 ///

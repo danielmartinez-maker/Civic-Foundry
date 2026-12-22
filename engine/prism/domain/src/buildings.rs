@@ -7,7 +7,7 @@ use crate::compat::city_save::SavedZoneKind;
 
 /// What floor space is used for, in the order of the names, which is how the
 /// game sorts them.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Use {
     Civic,

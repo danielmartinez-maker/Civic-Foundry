@@ -45,6 +45,7 @@ marked in the table or under Evidence.
 | Taxes, bills, demand, what people think of the city, rents, land prices and rules for builders | `city/src/taxes.rs`, `city/src/budget.rs`, `city/src/demand.rs`, `city/src/land_prices.rs`, `city/src/policy.rs`, `city/src/old_waste.rs` | `simulation/tax/`, `EconomySystem.ts`, `simulation/demand/`, `LandHousingMarketSystem.ts`, `DevelopmentPolicySystem.ts`, `simulation/garbage/`, and `evaluateCoreCityLoop` in `LegacySimulationCoreBase.ts` |
 | What developers want to build, who wins a place, and which homes make way for larger ones | `city/src/projects.rs`, `city/src/developers.rs`, `city/src/redevelopment.rs`, `city/src/city/building.rs` | `DevelopmentFeasibilitySystem.ts`, `DeveloperMarketSystem.ts`, `RedevelopmentPressureSystem.ts` and `RedevelopmentExecutionSystem.ts` in `simulation/development/`, and `evaluateDevelopmentMarket` in `simulation/core/` |
 | Who owns buildings and what they earn, permits, loans to build and to buy homes, rents and prices of single buildings, and what people get who have to leave | `city/src/property/`, `city/src/city/property.rs`, `domain/src/property.rs` | `PropertyMarketSystem.ts` in `simulation/development/`, `advanceRealEstate` and the building part of `SimulationCoreBase.ts` in `simulation/core/` |
+| How buildings age and are renovated or used for something else, what land is worth and who owns it, and which parcels are worth more together | `city/src/wear.rs`, `city/src/renovation.rs`, `city/src/best_use.rs`, `city/src/property/land.rs`, `city/src/city/renewal.rs` | `BuildingLifecycleSystem.ts`, `RenovationSystem.ts`, `HighestBestUseSystem.ts`, `SiteAssemblySystem.ts`, `PropertyMarketSystem.ts`, and `UrbanFabricLiveLoop` in `SimulationCore.ts` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
@@ -58,8 +59,8 @@ systems move. Rust also does not keep the older copy of the ground that saves ca
 in `legacyCompatibility`, so it cannot write a save yet.
 
 Roads, zones, parcels, buildings, utilities, services, calls, junctions, cars, residents,
-businesses, owners, loans and money are held in Rust once a city is loaded, and change together or not at all. Stops, depots, land deals
-and zoning rules of single parcels are not. Rust reads from the save where they are, so
+businesses, owners, land, loans and money are held in Rust once a city is loaded, and change
+together or not at all. Stops, depots and zoning rules of single parcels are not. Rust reads from the save where they are, so
 that it does not build over them (`city/src/occupancy.rs`), but cannot change them.
 
 Rust refuses saves with a service off the map, of an unknown kind or in another
@@ -70,8 +71,8 @@ vehicle's trip do not follow each other or turn back. The same goes for calls an
 that contradict each other, such as two vehicles for one call. Rust also refuses saves where
 the people in homes and without one do not add up to the population. The game finds homes
 for the rest. The same goes for trucks that are past the end of their route or do not carry
-what they should, gateways away from the edge of the map, and firms with more jobs than
-their building has.
+what they should, gateways away from the edge of the map, firms with more jobs than
+their building has, and land sold at a tick too large to count exactly.
 
 Not ported yet:
 
@@ -84,7 +85,8 @@ Not ported yet:
   told from outside what taxes, jobs and utilities are like, although Rust knows it.
 - Single people with a name and age, whom the game makes from households to show them.
 - Which building to inspect first.
-- Aging and renovating buildings, joining parcels, and giving new buildings an owner.
+- Joining parcels because they are worth more together. The game works out which ones, as
+  Rust does, but nothing in the game joins them yet (`executeSiteAssembly`).
 - Replacing a mortgage with a cheaper one, and what the inspector shows about owners,
   loans and permits.
 - What an edit does to crash responses.
@@ -164,8 +166,14 @@ Not ported yet:
   buildings and people. In between, buildings opened and went, money came back, taxes and
   rules changed, permits and builders ran out, and towns were saved and loaded, also as
   V11, V14 and V21. Every 50 ticks, land sales, rents and loans were settled, and owners,
-  listings, permits, mortgages and building loans were the same. Rust refused the same 319
+  listings, permits, mortgages and building loans were the same. Rust refused the same 339
   broken saves.
+- 720 years of buildings and land in 60 towns gave the same wear, renovations, new uses,
+  owners and land values, and the same best use for every building. In between, buildings
+  went, some were empty, floods came, and towns were saved and loaded. Keeping, renovating,
+  converting, replacing and joining each came out best somewhere. The game works out prices
+  in its city round and uses them until the next one. The comparison works them out just
+  before each year instead, because Rust does.
 - 120,000 ticks of business in 60 towns gave the same firms, goods, orders, trucks, jobs and
   money. In between, 292 firms opened and 242 closed, buildings and roads went, trucks and
   the ways out of town were lost, and towns were saved and loaded, also as V11.
@@ -197,6 +205,14 @@ Not ported yet:
 - Of 128 in what developers build and which homes go, 96 make the comparison fail and 32
   are not noticed. Most of those are exact ties, checks on broken saves, and the usual
   developers of a save without any, who never build in the comparison.
+- Of 123 in owners, permits and loans, 100 make the comparison fail and 23 are not noticed.
+  Most of those are exact ties, limits that the towns never reach, and checks on broken
+  saves. One matters: how many of those who have to leave have little money makes no
+  difference in the random towns, so that rule is not really tested.
+- Of 110 in aging, renovation and land values, 89 make the comparison fail and 21 are not
+  noticed. Most of those are exact ties, checks on broken saves, and rules that the game
+  never reaches: nobody spends more on upkeep than a building needs, so no upkeep ever
+  makes one better.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never

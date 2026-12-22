@@ -13,7 +13,7 @@ use crate::policy::Policy;
 use crate::zones::ZoneKind;
 
 /// The land value of a whole cell where the market is average.
-const fn usual_land_value(zone: ZoneKind) -> f64 {
+pub const fn usual_land_value(zone: ZoneKind) -> f64 {
     match zone {
         ZoneKind::Residential => 12_000.0,
         ZoneKind::Commercial => 18_000.0,

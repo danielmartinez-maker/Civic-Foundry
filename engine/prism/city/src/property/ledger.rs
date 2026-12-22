@@ -4,22 +4,12 @@
 use std::collections::BTreeMap;
 
 use prism_domain::cadastre::id_order::id_key;
-use prism_domain::property::{Balances, OwnerKind, SavedOwner, SavedPropertyLedger};
+use prism_domain::property::{Balances, OwnerKind, SavedDeal, SavedOwner, SavedPropertyLedger};
 
 use super::{InvalidProperty, are_counts, cents, is_safe, whole};
 
 /// Share of the price of land that the city takes when it is sold.
 const TRANSFER_TAX: f64 = 0.01;
-
-/// A sale of land.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Deal {
-    pub number: i64,
-    pub buyer: String,
-    pub seller: String,
-    /// In whole currency.
-    pub price: f64,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 struct Owner {
@@ -54,21 +44,20 @@ impl Owner {
 pub struct Ledger {
     owners: BTreeMap<String, Owner>,
     balances: Balances,
+    /// How many sales of land are in the ledger.
     last_posted: i64,
     transfers: i64,
     transfer_volume: i64,
     transfer_taxes: i64,
-    /// Sales that are not in the ledger yet, by number.
-    pending: Vec<Deal>,
 }
 
 impl Ledger {
     /// Saves without a ledger have all `deals` behind them.
     pub fn load(
         saved: Option<SavedPropertyLedger>,
-        mut deals: Vec<Deal>,
+        deals: &[SavedDeal],
     ) -> Result<Self, InvalidProperty> {
-        let last_deal = deals.iter().map(|deal| deal.number).max().unwrap_or(0);
+        let last_deal = deals.len() as i64;
         let saved = saved.unwrap_or_else(|| SavedPropertyLedger {
             last_posted_transaction: last_deal,
             ..SavedPropertyLedger::default()
@@ -108,8 +97,6 @@ impl Ledger {
         if !is_valid {
             return Err(InvalidProperty);
         }
-        deals.retain(|deal| deal.number > saved.last_posted_transaction);
-        deals.sort_by_key(|deal| deal.number);
         Ok(Self {
             owners,
             balances: saved.balances,
@@ -117,7 +104,6 @@ impl Ledger {
             transfers: saved.transfers,
             transfer_volume: saved.transfer_volume,
             transfer_taxes: saved.transfer_taxes,
-            pending: deals,
         })
     }
 
@@ -168,21 +154,22 @@ impl Ledger {
         }
     }
 
-    pub fn pending(&self) -> &[Deal] {
-        &self.pending
+    /// The sales of land that are not in the ledger yet.
+    pub fn pending<'a>(&self, deals: &'a [SavedDeal]) -> &'a [SavedDeal] {
+        &deals[self.last_posted as usize..]
     }
 
     /// Moves the money for all sales of land that are not in the ledger yet. Both sides
     /// have to be registered.
-    pub fn post_deals(&mut self) {
-        for deal in std::mem::take(&mut self.pending) {
+    pub fn post_deals(&mut self, deals: &[SavedDeal]) {
+        for deal in self.pending(deals) {
             let price = i64::max(0, cents(deal.price));
             let tax = whole(price as f64 * TRANSFER_TAX);
-            let buyer = self.owner(&deal.buyer);
+            let buyer = self.owner(&deal.buyer_id);
             let mut lenders = 0;
             buyer.pay(price + tax, &mut lenders);
             buyer.purchases += 1;
-            let seller = self.owner(&deal.seller);
+            let seller = self.owner(&deal.seller_id);
             seller.cash += price;
             seller.repay(&mut lenders);
             seller.sales += 1;
@@ -191,7 +178,7 @@ impl Ledger {
             self.transfers += 1;
             self.transfer_volume += price;
             self.transfer_taxes += tax;
-            self.last_posted = deal.number;
+            self.last_posted += 1;
         }
     }
 
