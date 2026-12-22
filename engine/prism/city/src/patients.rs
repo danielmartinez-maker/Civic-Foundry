@@ -3,8 +3,9 @@
 
 use prism_domain::compat::city_save::{SavedPatients, SavedStay, SavedWaiting};
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
+use prism_world::js_math::clamp01;
 
-use crate::services::{Department, InvalidServices, Services};
+use crate::services::{Department, InvalidServices, Services, moved_up};
 use crate::upkeep::round3;
 
 const WALK_INS_PER_RESIDENT: f64 = 0.003;
@@ -13,6 +14,8 @@ const SHORTEST_AMBULANCE_STAY: f64 = 100.0;
 const STAY_FOR_SEVERITY: f64 = 200.0;
 /// Then they give up.
 const LONGEST_WAIT_TICKS: f64 = 240.0;
+/// Waiting this long on average does the most harm.
+const HARMFUL_WAIT_TICKS: f64 = 120.0;
 /// How much each admission changes the average wait.
 const WAIT_SMOOTHING: f64 = 0.1;
 
@@ -96,6 +99,17 @@ impl Patients {
             admitted: self.admitted,
             turned_away: self.turned_away,
             recent_wait_ticks: self.recent_wait,
+        }
+    }
+
+    pub(crate) fn forget_facility(&mut self, gone: usize) {
+        self.stays.retain(|stay| stay.facility != gone);
+        self.waiting.retain(|group| group.facility != gone);
+        for stay in &mut self.stays {
+            stay.facility = moved_up(stay.facility, gone);
+        }
+        for group in &mut self.waiting {
+            group.facility = moved_up(group.facility, gone);
         }
     }
 
@@ -215,6 +229,11 @@ impl Services {
                 patients.waiting.push(group);
             }
         }
+    }
+
+    /// How much waiting has spoiled what happens to patients.
+    pub(crate) fn outcome_factor(&self) -> f64 {
+        round3(1.0 - 0.5 * clamp01(self.patients.recent_wait / HARMFUL_WAIT_TICKS))
     }
 
     /// Beds with staff, free or not. Zero where no patients are treated.

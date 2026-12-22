@@ -6,7 +6,7 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::generation::generate_parcels;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
-use prism_domain::compat::city_save::{SavedEarthworks, import_city_save_json};
+use prism_domain::compat::city_save::{SavedEarthworks, SavedFieldServices, import_city_save_json};
 use prism_domain::error::P2AError;
 use prism_domain::js_math::round;
 use prism_domain::world::types::{
@@ -14,7 +14,7 @@ use prism_domain::world::types::{
     WorldFoundationSnapshot,
 };
 use prism_world::climate::Climate;
-use prism_world::drainage::{NO_RECEIVER, downstream_order};
+use prism_world::drainage::{Grid, NO_RECEIVER, downstream_order};
 use prism_world::hydrology::{Hydrology, NO_CHANNEL, Watersheds};
 use prism_world::terrain::{SurfaceWater, Terrain};
 use prism_world::terrain_generator::Preset;
@@ -24,6 +24,9 @@ use serde::{Deserialize, Serialize};
 use crate::building_types::{Definition, TYPOLOGIES};
 use crate::buildings::{Buildings, InvalidBuilding};
 use crate::coverage::{Access, Schooling, Streets, access, schooling};
+use crate::dispatch::send_waiting;
+use crate::emergencies::EmergencyKind;
+use crate::field_services::{AttendedCrash, FieldServices, InvalidFieldServices, Places};
 use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions, Queued};
 use crate::lots::{Lot, lot_cell, lot_id, lots};
 use crate::massing::{Candidate, candidates};
@@ -34,7 +37,11 @@ use crate::power::{Rating, rate};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::service_demand::{FireRisk, Needs, People, Site, Situation, fire_risks, needs};
-use crate::services::{InvalidServices, ServiceKind, Services};
+use crate::service_reports::{
+    ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
+    renewals,
+};
+use crate::services::{Department, InvalidServices, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic, Trip, TripRefusal};
@@ -74,6 +81,9 @@ pub enum CityError {
     Junctions = 11,
     /// Cars that are not on a street, or share a name.
     Traffic = 12,
+    /// Calls, service vehicles, emergencies or waste that refer to something which
+    /// is not there, or share a name.
+    FieldServices = 13,
 }
 
 impl From<WorldError> for CityError {
@@ -130,6 +140,12 @@ impl From<InvalidJunctions> for CityError {
 impl From<InvalidTraffic> for CityError {
     fn from(_: InvalidTraffic) -> Self {
         Self::Traffic
+    }
+}
+
+impl From<InvalidFieldServices> for CityError {
+    fn from(_: InvalidFieldServices) -> Self {
+        Self::FieldServices
     }
 }
 
@@ -204,10 +220,23 @@ pub struct ServiceInput {
     pub situations: HashMap<usize, Situation>,
     /// One for each facility, in the order they were built.
     pub open_calls: Vec<f64>,
-    /// One for each carriageway, in ticks. Below zero, it is closed.
-    pub street_costs: Vec<f64>,
     pub outcomes: CallOutcomes,
 }
+
+/// What `City::run_service_round` cannot know.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoundInput {
+    pub people: People,
+    /// By cell, as are the others. Zero if not named.
+    pub elementary_pupils: HashMap<usize, f64>,
+    /// Share of the water a building needs that arrives.
+    pub water: HashMap<usize, f64>,
+}
+
+/// Waste piles up this often.
+const TICKS_PER_WASTE: u64 = 50;
+const TICKS_PER_EMERGENCIES: u64 = 100;
 
 /// How services do. The lists belong to the cells.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -266,7 +295,13 @@ pub struct City {
     road_groups: RoadGroups,
     junctions: Junctions,
     traffic: Traffic,
-    /// How well services reached buildings when that was last measured, by cell.
+    field_services: FieldServices,
+    /// How long each carriageway takes now, in ticks. Infinite if it is closed.
+    /// Comes from outside.
+    street_costs: Vec<f64>,
+    /// What buildings needed from services when that was last measured, by cell.
+    needs: HashMap<usize, Needs>,
+    /// How well services reached them then.
     access: HashMap<usize, Access>,
 }
 
@@ -288,13 +323,21 @@ impl City {
         let utilities = Utilities::load(saved.utilities, grid)?;
         let services = Services::load(saved.services, grid)?;
         let occupancy = Occupancy::load(saved.occupancy, grid, &parcels)?;
-        // Nothing depends on what is known about buildings that are gone.
-        let access = saved.access.into_iter().filter_map(|(building, access)| {
-            let lot = building.strip_prefix("building:")?;
-            Some((lot_cell(lot, grid)?, access.into()))
-        });
+        let places = Places {
+            grid,
+            network: &network,
+            services: &services,
+        };
+        let mirror = &saved.land.mirror.world;
+        let field_services =
+            FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
+        let mut traffic = traffic;
+        traffic.refresh(&network, &field_services.responders().loads(&network));
+        let access = by_cell(saved.access, grid);
+        let needs = by_cell(saved.needs, grid);
         Ok(Self {
-            access: access.collect(),
+            needs,
+            access,
             tick: saved.land.tick,
             road_groups: RoadGroups::build(&roads, *grid),
             roads,
@@ -305,6 +348,8 @@ impl City {
             occupancy,
             junctions,
             traffic,
+            field_services,
+            street_costs: free_costs(&network),
             network,
             world,
             parcels,
@@ -392,6 +437,8 @@ impl City {
             .map_err(SurveyRefusal::Invalid)?;
         self.buildings = buildings;
         self.occupancy.release_empty_holdings(&self.buildings);
+        self.field_services
+            .forget_building(cell, &mut self.junctions);
         Ok(Cleared::Building(removed.definition.zone))
     }
 
@@ -513,11 +560,12 @@ impl City {
             )
             .map_err(|_| PlaceServiceRefusal::InsufficientFunds)?;
         self.services.add(definition, cell);
+        self.field_services.responders.sync(&self.services);
         Ok(())
     }
 
     /// Pays for a renewal as quoted, if nothing about it has changed. Returns the
-    /// cost. Vehicles themselves are not held here yet.
+    /// cost.
     pub fn renew_service(&mut self, expected: &RenewalQuote) -> Result<f64, RenewalRefusal> {
         let at = self
             .services
@@ -542,7 +590,41 @@ impl City {
             .try_debit(quote.cost, reason)
             .map_err(|_| RenewalRefusal::InsufficientFunds)?;
         self.services.renew(at, quote.asset);
+        if quote.asset == Asset::Fleet {
+            let responders = &mut self.field_services.responders;
+            responders.sync_facility(&self.services, at);
+        }
         Ok(quote.cost)
+    }
+
+    /// The buildings and fleets that need renewal most, in the whole city or in one
+    /// district.
+    pub fn renewals(&self, district: Option<&str>) -> Renewals {
+        let districts = &self.field_services.districts;
+        let is_in = |cell: usize, name| {
+            districts.by_cell[cell].is_some_and(|district| districts.names[district] == name)
+        };
+        renewals(&self.services, |cell| {
+            district.is_none_or(|name| is_in(cell, name))
+        })
+    }
+
+    /// Closes an empty landfill if others can take over.
+    pub fn close_landfill(&mut self, name: &str) -> Result<(), ClosingRefusal> {
+        let at = closable_landfill(name, &self.services, &self.field_services, self.streets())?;
+        self.services.remove(at);
+        self.field_services.forget_facility(at);
+        Ok(())
+    }
+
+    /// How each district is served, in the order of their names.
+    pub fn district_reports(&self) -> Vec<DistrictReport> {
+        let measured = Measured {
+            sites: &self.sites(),
+            needs: &self.needs,
+            access: &self.access,
+        };
+        district_reports(&measured, &self.services, &self.field_services)
     }
 
     /// Moves the clock to a tick, then runs a shift at all services if one is due,
@@ -559,18 +641,34 @@ impl City {
     pub fn review_services(&mut self, input: &ServiceInput) -> ServiceReview {
         let sites = self.sites();
         let at = |cell: usize| input.situations.get(&cell).copied().unwrap_or_default();
+        let needs = self.find_needs(&sites, &input.people, at);
         let waste = |cell: usize| f64::max(0.0, at(cell).waste);
-        let needs = needs(&sites, &input.people, at, |cell| self.access.get(&cell));
-        let streets = Streets {
-            network: &self.network,
-            grid: self.world.terrain().grid,
-            costs: &input.street_costs,
-        };
-        let busy = &input.open_calls;
-        let access = access(streets, &self.services, &sites, &needs, waste, busy);
-        let schooling = schooling(streets, &self.services, &sites, &needs);
-        let neighborhoods = neighborhoods(&sites, &access, &input.outcomes, waste);
+        self.measure(&sites, needs, waste, &input.open_calls, &input.outcomes)
+    }
+
+    fn find_needs(
+        &self,
+        sites: &[Site],
+        people: &People,
+        at: impl Fn(usize) -> Situation,
+    ) -> Vec<Needs> {
+        needs(sites, people, at, |cell| self.access.get(&cell))
+    }
+
+    fn measure(
+        &mut self,
+        sites: &[Site],
+        needs: Vec<Needs>,
+        waste: impl Fn(usize) -> f64,
+        open_calls: &[f64],
+        outcomes: &CallOutcomes,
+    ) -> ServiceReview {
+        let streets = self.streets();
+        let access = access(streets, &self.services, sites, &needs, &waste, open_calls);
+        let schooling = schooling(streets, &self.services, sites, &needs);
+        let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
         let cells = sites.iter().map(|site| site.cell);
+        self.needs = cells.clone().zip(needs.iter().copied()).collect();
         self.access = cells.clone().zip(access.iter().copied()).collect();
         ServiceReview {
             cells: cells.collect(),
@@ -579,6 +677,96 @@ impl City {
             schooling,
             neighborhoods,
         }
+    }
+
+    /// What services do every ten ticks: waste piles up, emergencies happen, vehicles
+    /// are sent, and then the services are measured. Returns also how much waste there
+    /// was.
+    pub fn run_service_round(&mut self, tick: u64, input: &RoundInput) -> (f64, ServiceReview) {
+        self.tick = tick;
+        let sites = self.sites();
+        let field = &mut self.field_services;
+        field.collection.sync(&sites, tick);
+        let generated = if tick.is_multiple_of(TICKS_PER_WASTE) {
+            field.collection.generate(&sites, tick)
+        } else {
+            0.0
+        };
+
+        let unresolved = self.field_services.emergencies.unresolved();
+        let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
+        let share = |of: &HashMap<_, f64>, cell: usize| of.get(&cell).copied().unwrap_or(0.0);
+        let collection = &self.field_services.collection;
+        let needs = self.find_needs(&sites, &input.people, |cell| Situation {
+            elementary_pupils: share(&input.elementary_pupils, cell),
+            water: share(&input.water, cell),
+            waste: collection.at(cell),
+            unresolved: unresolved(cell),
+        });
+        if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
+            let residents = input.people.residents;
+            let access = |cell| self.access.get(&cell);
+            let risks = fire_risks(
+                &sites,
+                residents,
+                tick,
+                |cell| unresolved(cell).fire,
+                access,
+            );
+            let field = &mut self.field_services;
+            let calls = &mut field.calls;
+            field
+                .emergencies
+                .break_out(&sites, &needs, &risks, calls, tick);
+        }
+
+        let used: HashSet<_> = sites.iter().map(|site| site.cell).collect();
+        let field = &mut self.field_services;
+        field.collection.call_trucks(&sites, &mut field.calls, tick);
+        send_waiting(
+            &mut field.calls,
+            &mut field.responders,
+            &self.services,
+            Streets {
+                network: &self.network,
+                grid: self.world.terrain().grid,
+                costs: &self.street_costs,
+            },
+            |cell| used.contains(&cell),
+            &field.districts.by_cell,
+            tick,
+        );
+
+        let waste = sites.iter().map(|site| field.collection.at(site.cell));
+        let waste: HashMap<_, _> = used_cells(&sites).zip(waste).collect();
+        let busy = field.calls.busy(self.services.list().len());
+        let outcome = |kind| field.emergencies.outcome(kind);
+        let outcomes = CallOutcomes {
+            fire: outcome(EmergencyKind::Fire),
+            police: outcome(EmergencyKind::Police),
+            healthcare: outcome(EmergencyKind::Medical) * self.services.outcome_factor(),
+        };
+        let review = self.measure(&sites, needs, |cell| waste[&cell], &busy, &outcomes);
+        (generated, review)
+    }
+
+    /// Moves the clock to a tick, then service vehicles on, with everything that
+    /// follows from it. `open_shares` is as in `Surroundings`.
+    pub fn step_field_services(&mut self, tick: u64, open_shares: &[f64]) -> Vec<AttendedCrash> {
+        self.tick = tick;
+        let used = self.sites().iter().map(|site| site.cell).collect();
+        self.field_services.step(
+            Streets {
+                network: &self.network,
+                grid: self.world.terrain().grid,
+                costs: &self.street_costs,
+            },
+            &mut self.junctions,
+            &mut self.services,
+            &used,
+            open_shares,
+            tick,
+        )
     }
 
     /// How likely each building in use is to burn at a tick, by cell.
@@ -680,14 +868,86 @@ impl City {
         if result.is_err() {
             (self.roads, self.zones, self.treasury) = before;
         } else if self.roads.revision() != before.0.revision() {
-            self.network.rebuild(&self.roads);
+            self.rebuild_network();
             self.junctions.keep_existing(&self.network);
+            self.field_services.follow_roads(
+                Streets {
+                    network: &self.network,
+                    grid: self.world.terrain().grid,
+                    costs: &self.street_costs,
+                },
+                &mut self.junctions,
+                self.tick,
+            );
             // It counts as part of the next tick.
             self.traffic
                 .repair(&self.network, &mut self.junctions, self.tick + 1);
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
         }
         result
+    }
+
+    /// New streets are empty at first.
+    fn rebuild_network(&mut self) {
+        let cells = |network: &Network, way: usize| {
+            let way = network.carriageways()[way];
+            [way.from, way.to].map(|junction| network.junctions()[junction].cell)
+        };
+        let costs = self.street_costs.iter().enumerate();
+        let known: HashMap<_, _> = costs
+            .map(|(way, &cost)| (cells(&self.network, way), cost))
+            .collect();
+        self.network.rebuild(&self.roads);
+        self.street_costs = free_costs(&self.network);
+        for (way, cost) in self.street_costs.iter_mut().enumerate() {
+            if let Some(&known) = known.get(&cells(&self.network, way)) {
+                *cost = known;
+            }
+        }
+    }
+
+    fn streets(&self) -> Streets<'_> {
+        Streets {
+            network: &self.network,
+            grid: self.world.terrain().grid,
+            costs: &self.street_costs,
+        }
+    }
+
+    /// Sets how long each carriageway takes, in ticks. Below zero, it is closed.
+    /// Returns whether there is one cost for each.
+    pub fn set_street_costs(&mut self, costs: &[f64]) -> bool {
+        let is_valid = costs.len() == self.street_costs.len();
+        if is_valid {
+            let costs = costs.iter();
+            let costs = costs.map(|&cost| if cost < 0.0 { f64::INFINITY } else { cost });
+            self.street_costs = costs.collect();
+        }
+        is_valid
+    }
+
+    pub fn set_funding(&mut self, department: Department, percent: f64) -> f64 {
+        let set = self.services.set_funding(department, percent);
+        self.field_services.responders.sync(&self.services);
+        set
+    }
+
+    pub fn set_payment_ratio(&mut self, ratio: f64) {
+        self.services.set_payment_ratio(ratio);
+        self.field_services.responders.sync(&self.services);
+    }
+
+    pub fn field_services(&self) -> &FieldServices {
+        &self.field_services
+    }
+
+    /// As a save has them.
+    pub fn saved_field_services(&self) -> SavedFieldServices {
+        self.field_services.saved(&Places {
+            grid: &self.world.terrain().grid,
+            network: &self.network,
+            services: &self.services,
+        })
     }
 
     fn survey_parcels(&mut self) -> Result<(), SurveyRefusal> {
@@ -744,7 +1004,7 @@ impl City {
         &self.services
     }
 
-    /// Budgets, and what arrives at facilities, come from outside for now.
+    /// What arrives at facilities can also come from outside.
     pub fn services_mut(&mut self) -> &mut Services {
         &mut self.services
     }
@@ -790,8 +1050,17 @@ impl City {
     /// Moves the clock to a tick, then moves cars on.
     pub fn step_traffic(&mut self, tick: u64, around: &Surroundings) {
         self.tick = tick;
+        // Service vehicles come first in the sums.
+        let mut loads = self.field_services.responders.loads(&self.network);
+        for (load, other) in loads.iter_mut().zip(around.loads) {
+            *load += other;
+        }
+        let around = Surroundings {
+            loads: &loads,
+            ..*around
+        };
         self.traffic
-            .step(&self.network, &mut self.junctions, tick, around);
+            .step(&self.network, &mut self.junctions, tick, &around);
     }
 
     /// See `Junctions::set_control`.
@@ -833,6 +1102,17 @@ impl City {
         self.junctions
             .step(&self.network, junction, tick, open_share)
     }
+}
+
+/// How long carriageways take without traffic.
+fn free_costs(network: &Network) -> Vec<f64> {
+    let ways = 0..network.carriageways().len();
+    ways.map(|way| network.road_kind(way).free_flow_ticks())
+        .collect()
+}
+
+fn used_cells(sites: &[Site]) -> impl Iterator<Item = usize> {
+    sites.iter().map(|site| site.cell)
 }
 
 /// Power for cooling, by the temperature outside.
@@ -968,4 +1248,13 @@ fn load_hydrology(saved: &HydrologySnapshot) -> Result<Hydrology, CityError> {
             primary_channel,
         },
     })
+}
+
+/// Reads what is saved for each building. Nothing depends on buildings that are gone.
+fn by_cell<S, T: From<S>>(saved: HashMap<String, S>, grid: &Grid) -> HashMap<usize, T> {
+    let known = saved.into_iter().filter_map(|(building, value)| {
+        let lot = building.strip_prefix("building:")?;
+        Some((lot_cell(lot, grid)?, value.into()))
+    });
+    known.collect()
 }

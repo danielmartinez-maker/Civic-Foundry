@@ -245,7 +245,7 @@ impl Network {
     }
 
     /// The cell of a junction that a save calls a node.
-    fn node_cell(&self, name: &str) -> Option<usize> {
+    pub(crate) fn node_cell(&self, name: &str) -> Option<usize> {
         let (x, y) = name.strip_prefix("n:")?.split_once(',')?;
         let (x, y): (usize, usize) = (x.parse().ok()?, y.parse().ok()?);
         let cell = y.checked_mul(self.width)?.checked_add(x)?;
@@ -262,6 +262,37 @@ impl Network {
     pub fn edge_name(&self, cells: [usize; 2]) -> String {
         let [from, to] = cells.map(|cell| self.node_name(cell));
         format!("e:{from}>{to}")
+    }
+
+    pub(crate) fn edge_names(&self, cells: &[usize]) -> Vec<String> {
+        let edges = cells.windows(2);
+        edges
+            .map(|cells| self.edge_name([cells[0], cells[1]]))
+            .collect()
+    }
+
+    /// The cells along edges. `None` if they do not follow each other, or turn back.
+    pub(crate) fn route_cells(&self, edges: &[String]) -> Option<Vec<usize>> {
+        let mut cells = Vec::with_capacity(edges.len() + 1);
+        for name in edges {
+            let [from, to] = self.edge_cells(name)?;
+            if cells.last().is_some_and(|&last| last != from) {
+                return None;
+            }
+            if cells.is_empty() {
+                cells.push(from);
+            }
+            cells.push(to);
+        }
+        (!turns_back(&cells)).then_some(cells)
+    }
+
+    /// Whether the street between two cells is there that a save calls a segment.
+    pub(crate) fn has_segment(&self, name: &str) -> bool {
+        let ends = name
+            .strip_prefix("s:legacy:")
+            .and_then(|ends| ends.split_once('>'));
+        ends.is_some_and(|(from, to)| self.edge_cells(&format!("e:n:{from}>n:{to}")).is_some())
     }
 
     /// Bans the left turns that a save names.
@@ -384,6 +415,10 @@ impl Network {
 }
 
 /// Names hold a cell as `x,y`, and text puts 10 before 2.
+pub(crate) fn turns_back(cells: &[usize]) -> bool {
+    cells.windows(3).any(|cells| cells[0] == cells[2])
+}
+
 fn name_order(cell: usize, width: usize) -> (String, String) {
     ((cell % width).to_string(), (cell / width).to_string())
 }

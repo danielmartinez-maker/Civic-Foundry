@@ -66,6 +66,14 @@ export const RENEWAL_REFUSALS = [
   "quote changed",
   "insufficient funds",
 ];
+// Order matches ClosingRefusal in engine/prism/city/src/service_reports.rs.
+export const CLOSING_REFUSALS = [
+  "Landfill unavailable.",
+  "Queued or buried waste must remain on site.",
+  "A landfill vehicle has not returned to idle service.",
+  "A current or retained service job still references this landfill.",
+  "Reachable staffed replacement landfill throughput is insufficient.",
+];
 // Order matches IsolationRefusal in engine/prism/city/src/city.rs.
 const ISOLATION_REFUSALS = [
   "Select a live power station.",
@@ -341,6 +349,34 @@ export class City {
       : { ok: true, cost: result };
   }
 
+  /** As the game's `decommissionEmptyLandfill`. */
+  closeLandfill(name) {
+    const { prism_city_close_landfill } = this.#exports;
+    const code = this.#withText(name, (at, length) =>
+      prism_city_close_landfill(this.at, at, length),
+    );
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: CLOSING_REFUSALS[code - 1] };
+  }
+
+  /**
+   * What to renew first, in one district or in the whole city: how many there are,
+   * and quotes for the most worn ones.
+   */
+  renewals(district = "") {
+    const { prism_city_renewals } = this.#exports;
+    return this.#withText(district, (at, length) =>
+      this.#text((out) => prism_city_renewals(this.at, at, length, out)),
+    );
+  }
+
+  /** How each district is served, with departments in the order of `DEPARTMENTS`. */
+  districtReports() {
+    const { prism_city_district_reports } = this.#exports;
+    return this.#text((out) => prism_city_district_reports(this.at, out));
+  }
+
   /** The services, with staff, patients and waste, as `SavedServices`. */
   services() {
     const { prism_city_services } = this.#exports;
@@ -459,7 +495,7 @@ export class City {
 
   /**
    * Measures how well services reach the buildings in use. `input` is a
-   * `ServiceInput` of `city.rs`. The lists in the answer belong to its `cells`.
+   * `ServiceInput` of `city.rs`. Streets are as `setStreetCosts` left them. The lists in the answer belong to its `cells`.
    */
   reviewServices(input) {
     const { prism_city_review_services } = this.#exports;
@@ -480,6 +516,54 @@ export class City {
         prism_city_fire_risks(this.at, residents, tick, at, out),
       );
     });
+  }
+
+  /** Sets how long each carriageway takes, in ticks. Below zero, it is closed. */
+  setStreetCosts(costs) {
+    const { prism_city_set_street_costs } = this.#exports;
+    const isValid = this.#buffer(costs.length, (at, view) => {
+      view(Float64Array, costs.length).set(costs);
+      return prism_city_set_street_costs(this.at, at, costs.length);
+    });
+    if (!isValid) throw new Error("Prism city: one cost per carriageway");
+  }
+
+  /**
+   * Moves service vehicles on by a tick, with what follows from it. `openShares` says
+   * how much of each carriageway is open. Returns the crashes that helpers have
+   * reached, and when they will be cleared.
+   */
+  stepFieldServices(tick, openShares) {
+    const { prism_city_step_field_services } = this.#exports;
+    const attended = this.#buffer(openShares.length, (at, view) => {
+      view(Float64Array, openShares.length).set(openShares);
+      return this.#text((out) =>
+        prism_city_step_field_services(this.at, tick, at, out),
+      );
+    });
+    this.tick = tick;
+    return attended;
+  }
+
+  /**
+   * What services do every ten ticks: waste piles up, emergencies happen, vehicles
+   * leave, and everything is measured. `input` is a `RoundInput` of `city.rs`.
+   */
+  runServiceRound(tick, input) {
+    const { prism_city_run_service_round } = this.#exports;
+    const round = this.#withText(JSON.stringify(input), (at, length) =>
+      this.#text((out) =>
+        prism_city_run_service_round(this.at, tick, at, length, out),
+      ),
+    );
+    this.tick = tick;
+    return round;
+  }
+
+  /** As a save's `services`, without the facilities. */
+  fieldServices() {
+    const { prism_city_field_services } = this.#exports;
+    return this.#text((out) => prism_city_field_services(this.at, out));
   }
 
   /** Sends a car on a trip, whose `route` has carriageways by position. */

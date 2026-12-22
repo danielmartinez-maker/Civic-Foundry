@@ -1,0 +1,268 @@
+//! What the player asks about services, from `deriveServiceDistrictReports` in
+//! `ServiceAccessibilitySystem.ts`, and `serviceProcurementQueue` and
+//! `landfillDecommissionReadiness` in `SimulationCore.ts`.
+
+use std::collections::{HashMap, HashSet};
+
+use prism_domain::cadastre::id_order::id_key;
+use prism_domain::compat::city_save::{SavedCallStatus, SavedDuty};
+use prism_world::js_math::clamp01;
+use serde::Serialize;
+
+use crate::calls::Call;
+use crate::coverage::{Access, Streets};
+use crate::field_services::FieldServices;
+use crate::service_demand::{Needs, Site};
+use crate::services::{DEPARTMENTS, Department, ServiceKind, Services};
+use crate::upkeep::{Asset, RenewalQuote};
+use crate::waste_sites::LANDFILL_VOLUME;
+
+const TOLERANCE: f64 = 1e-9;
+/// The player sees this many renewals at most.
+const LISTED_RENEWALS: usize = 12;
+
+/// One department in one district.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictService {
+    pub facilities: u32,
+    pub staff: u64,
+    pub effective_capacity: f64,
+    pub measured_demand: f64,
+    pub waiting_calls: u32,
+    /// Answered from the district itself.
+    pub local_calls: u32,
+    pub serving_other_districts: u32,
+    pub served_from_other_districts: u32,
+    /// Share of the demand that is reached. None without demand.
+    pub coverage: Option<f64>,
+    #[serde(skip)]
+    reached: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictReport {
+    pub district_id: String,
+    pub occupied_buildings: u32,
+    /// Buildings that are too new to have been measured.
+    pub unassessed_buildings: u32,
+    /// In the order of `DEPARTMENTS`.
+    pub departments: [DistrictService; 5],
+}
+
+/// What is known about the city's buildings, by cell.
+pub(crate) struct Measured<'a> {
+    pub sites: &'a [Site],
+    pub needs: &'a HashMap<usize, Needs>,
+    pub access: &'a HashMap<usize, Access>,
+}
+
+pub(crate) fn district_reports(
+    measured: &Measured,
+    services: &Services,
+    field_services: &FieldServices,
+) -> Vec<DistrictReport> {
+    let districts = &field_services.districts;
+    let district_at = |cell: usize| districts.by_cell[cell];
+    let new_report = |name: &String| DistrictReport {
+        district_id: name.clone(),
+        occupied_buildings: 0,
+        unassessed_buildings: 0,
+        departments: Default::default(),
+    };
+    let mut reports: Vec<_> = districts.names.iter().map(new_report).collect();
+
+    for site in measured.sites {
+        let Some(district) = district_at(site.cell) else {
+            continue;
+        };
+        let report = &mut reports[district];
+        report.occupied_buildings += 1;
+        let known = measured
+            .needs
+            .get(&site.cell)
+            .zip(measured.access.get(&site.cell));
+        let Some((needs, access)) = known else {
+            report.unassessed_buildings += 1;
+            continue;
+        };
+        for (row, department) in report.departments.iter_mut().zip(DEPARTMENTS) {
+            let need = needs.of(department);
+            if need > 0.0 {
+                row.measured_demand += need;
+                row.reached += need * clamp01(access.of(department));
+            }
+        }
+    }
+
+    // In the order of characters, which can change the last digit of the sum.
+    let mut facilities: Vec<_> = services.list().iter().collect();
+    facilities.sort_by_key(|service| &service.id);
+    for service in facilities {
+        if let Some(district) = district_at(service.cell) {
+            let row = &mut reports[district].departments[row_of(service.definition.department)];
+            row.facilities += 1;
+            row.staff += service.upkeep.staff;
+            row.effective_capacity += service.operation().effective_capacity;
+        }
+    }
+
+    let used: HashSet<_> = measured.sites.iter().map(|site| site.cell).collect();
+    for call in field_services.calls.open() {
+        let district = district_at(call.building);
+        if let Some(district) = district.filter(|_| used.contains(&call.building)) {
+            let from = call.response.facility;
+            let from = from.map(|at| district_at(services.list()[at].cell));
+            count_call(&mut reports, call, district, from.flatten());
+        }
+    }
+
+    for row in reports
+        .iter_mut()
+        .flat_map(|report| &mut report.departments)
+    {
+        if row.measured_demand > 0.0 {
+            row.coverage = Some(clamp01(row.reached / row.measured_demand));
+        }
+    }
+    reports
+}
+
+fn row_of(department: Department) -> usize {
+    department as usize - 1
+}
+
+fn count_call(reports: &mut [DistrictReport], call: &Call, district: usize, from: Option<usize>) {
+    let row = row_of(call.kind.department());
+    if call.status == SavedCallStatus::Waiting {
+        reports[district].departments[row].waiting_calls += 1;
+    } else if let Some(from) = from {
+        if from == district {
+            reports[district].departments[row].local_calls += 1;
+        } else {
+            reports[district].departments[row].served_from_other_districts += 1;
+            reports[from].departments[row].serving_other_districts += 1;
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Renewal {
+    pub quote: RenewalQuote,
+    /// Whether the facility works better at once, and does not only last longer.
+    pub operational_benefit: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Renewals {
+    pub total: usize,
+    /// The most worn ones.
+    pub items: Vec<Renewal>,
+}
+
+/// Buildings and fleets that can be renewed, at facilities in these cells.
+pub(crate) fn renewals(services: &Services, is_shown: impl Fn(usize) -> bool) -> Renewals {
+    let mut items = Vec::new();
+    let shown = services.list().iter();
+    for service in shown.filter(|service| is_shown(service.cell)) {
+        for asset in [Asset::Building, Asset::Fleet] {
+            let quote = service.renewal(asset);
+            let Some(quote) = quote.filter(|quote| quote.eligible) else {
+                continue;
+            };
+            let (before, after) = (&quote.before, &quote.after);
+            let operational_benefit = after.effective_capacity > before.effective_capacity
+                || after.vehicles_in_service > before.vehicles_in_service
+                || after.vehicles_in_service > 0 && after.recovery_ticks < before.recovery_ticks;
+            items.push(Renewal {
+                quote,
+                operational_benefit,
+            });
+        }
+    }
+    // The assets of a facility are in order already.
+    items.sort_by_cached_key(|item| id_key(&item.quote.facility_id));
+    items.sort_by(|a, b| a.quote.condition.total_cmp(&b.quote.condition));
+    let total = items.len();
+    items.truncate(LISTED_RENEWALS);
+    Renewals { total, items }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClosingRefusal {
+    /// There is no such landfill.
+    Unavailable,
+    HoldsWaste,
+    TruckIsOut,
+    /// A call, also one that is over, names the landfill or its trucks.
+    NamedByCall,
+    /// The landfills that trucks can reach from here cannot take over.
+    NoReplacement,
+}
+
+/// Finds a landfill that can close, by its name.
+pub(crate) fn closable_landfill(
+    name: &str,
+    services: &Services,
+    field_services: &FieldServices,
+    streets: Streets,
+) -> Result<usize, ClosingRefusal> {
+    let landfill = ServiceKind::Landfill.definition();
+    let at = services
+        .find(name)
+        .filter(|&at| services.list()[at].definition == landfill)
+        .ok_or(ClosingRefusal::Unavailable)?;
+    let waste = services.waste().site(at).copied().unwrap_or_default();
+    if waste.intake > 0.0 || waste.residue > 0.0 || waste.buried > 0.0 {
+        return Err(ClosingRefusal::HoldsWaste);
+    }
+    let trucks = field_services.responders.list().iter();
+    let trucks: Vec<_> = trucks.filter(|truck| truck.facility == at).collect();
+    let is_home = |duty| matches!(duty, SavedDuty::Idle | SavedDuty::Unavailable);
+    if trucks
+        .iter()
+        .any(|truck| truck.call.is_some() || !is_home(truck.duty))
+    {
+        return Err(ClosingRefusal::TruckIsOut);
+    }
+    let names_it = |call: &Call| {
+        let vehicle = call.response.vehicle.as_ref();
+        call.response.facility == Some(at)
+            || vehicle.is_some_and(|name| trucks.iter().any(|truck| truck.name == *name))
+    };
+    if field_services.calls.any(names_it) {
+        return Err(ClosingRefusal::NamedByCall);
+    }
+
+    let doors = streets.doors(services.list()[at].cell);
+    let leads = |from, to| streets.network.quickest_route(from, to).is_some();
+    let is_reached = |cell| {
+        let others = streets.doors(cell);
+        doors.iter().any(|&from| {
+            let mut others = others.iter();
+            others.any(|&to| leads(from, to) && leads(to, from))
+        })
+    };
+    let mut replacement = 0.0;
+    for other in services.of(Department::Garbage) {
+        let service = &services.list()[other];
+        let operation = service.operation();
+        let waste = services.waste().site(other).copied().unwrap_or_default();
+        let room = LANDFILL_VOLUME - waste.buried - waste.intake - waste.residue;
+        let can_help = other != at
+            && service.definition == landfill
+            && operation.effective_capacity > 0.0
+            && operation.vehicles_in_service > 0
+            && room > 0.0;
+        if can_help && is_reached(service.cell) {
+            replacement += operation.effective_capacity;
+        }
+    }
+    let needed = services.list()[at].operation().effective_capacity;
+    if replacement <= 0.0 || replacement + TOLERANCE < needed {
+        return Err(ClosingRefusal::NoReplacement);
+    }
+    Ok(at)
+}

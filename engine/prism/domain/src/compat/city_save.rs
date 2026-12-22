@@ -159,6 +159,14 @@ struct ServicesProjection {
     #[serde(default)]
     fiscal_payment_ratio: Option<f64>,
     next_facility_id: u64,
+    jobs: Vec<SavedCall>,
+    next_job_id: u64,
+    vehicles: Vec<SavedResponder>,
+    incidents: Vec<SavedEmergency>,
+    incident_outcomes: Vec<SavedEnding>,
+    incident_rng_state: u32,
+    next_incident_id: u64,
+    waste: SavedCollection,
 }
 
 #[derive(Debug, Deserialize)]
@@ -444,7 +452,25 @@ pub struct SavedWasteSite {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ServiceCache {
+    demand: ServiceDemand,
     access_by_building: HashMap<String, SavedAccess>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceDemand {
+    per_building: HashMap<String, SavedNeeds>,
+}
+
+/// What a building needs from each department.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedNeeds {
+    pub fire: f64,
+    pub police: f64,
+    pub healthcare: f64,
+    pub education_students: f64,
+    pub garbage: f64,
 }
 
 /// How well each department serves a building. Older saves can lack some.
@@ -456,6 +482,183 @@ pub struct SavedAccess {
     pub healthcare: Option<f64>,
     pub education: Option<f64>,
     pub garbage: Option<f64>,
+}
+
+/// Calls, the vehicles that answer them, and waste at buildings. The names are not
+/// checked here.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFieldServices {
+    pub jobs: Vec<SavedCall>,
+    pub next_job_id: u64,
+    pub vehicles: Vec<SavedResponder>,
+    pub incidents: Vec<SavedEmergency>,
+    pub incident_outcomes: Vec<SavedEnding>,
+    pub incident_rng_state: u32,
+    pub next_incident_id: u64,
+    pub waste: SavedCollection,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedCall {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: SavedCallKind,
+    pub department: SavedDepartment,
+    pub target_building_id: String,
+    pub created_tick: u64,
+    pub severity: f64,
+    pub status: SavedCallStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assigned_facility_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assigned_vehicle_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_start_tick: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrival_tick: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_tick: Option<u64>,
+    pub accumulated_delay_ticks: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roadway_target: Option<SavedCrashSite>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SavedCallKind {
+    FireResponse,
+    PoliceResponse,
+    MedicalResponse,
+    GarbageCollection,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedCallStatus {
+    Waiting,
+    Assigned,
+    Responding,
+    Servicing,
+    Returning,
+    Completed,
+    Failed,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedCrashSite {
+    pub crash_id: String,
+    pub segment_id: String,
+    pub anchor_node_id: String,
+    pub lane_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedResponder {
+    pub id: String,
+    pub facility_id: String,
+    pub department: SavedDepartment,
+    pub vehicle_type: SavedResponderKind,
+    pub current_job_id: Option<String>,
+    pub edge_ids: Vec<String>,
+    pub return_edge_ids: Vec<String>,
+    pub current_edge_index: usize,
+    pub edge_progress_ticks: f64,
+    pub current_speed: f64,
+    pub state: SavedDuty,
+    pub accumulated_delay_ticks: u64,
+    pub current_node_id: Option<String>,
+    pub destination_node_id: Option<String>,
+    pub home_node_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_node_id: Option<String>,
+    pub service_remaining_ticks: i64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SavedResponderKind {
+    FireEngine,
+    PatrolCar,
+    Ambulance,
+    GarbageTruck,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedDuty {
+    Idle,
+    Outbound,
+    Servicing,
+    Returning,
+    Recovering,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedEmergency {
+    pub id: String,
+    pub kind: SavedEmergencyKind,
+    pub target_building_id: String,
+    pub created_tick: u64,
+    pub severity: f64,
+    pub intensity: f64,
+    pub damage: f64,
+    pub status: SavedEmergencyStatus,
+    pub service_job_id: String,
+    pub spread_triggered: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roadway_target: Option<SavedCrashSite>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedEmergencyKind {
+    Fire,
+    Police,
+    Medical,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedEmergencyStatus {
+    Active,
+    Resolved,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedEnding {
+    pub kind: SavedEmergencyKind,
+    pub success: bool,
+    pub response_ticks: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedCollection {
+    pub buildings: Vec<SavedBuildingWaste>,
+    pub processing_queue: f64,
+    pub processed_total: f64,
+    /// Calls and what their trucks carry.
+    pub job_cargo: Vec<(String, f64)>,
+    /// Buildings and the calls for them.
+    #[serde(default)]
+    pub job_assignments: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedBuildingWaste {
+    pub building_id: String,
+    pub current_collectible_waste: f64,
+    pub waste_generation_rate: f64,
+    pub last_collection_tick: u64,
+    pub missed_collection_count: u64,
 }
 
 /// A save's `traffic`: cars and how the last trips ended.
@@ -717,7 +920,10 @@ pub struct ImportedCity {
     pub utilities: SavedUtilities,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
+    /// Both by building, from when they were last measured.
+    pub needs: HashMap<String, SavedNeeds>,
     pub access: HashMap<String, SavedAccess>,
+    pub field_services: SavedFieldServices,
     pub junctions: SavedJunctions,
     pub traffic: SavedTraffic,
     pub occupancy: SavedOccupancy,
@@ -821,6 +1027,16 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             save.civic_resident_staff,
         )?,
     };
+    let field_services = SavedFieldServices {
+        jobs: save.services.jobs,
+        next_job_id: save.services.next_job_id,
+        vehicles: save.services.vehicles,
+        incidents: save.services.incidents,
+        incident_outcomes: save.services.incident_outcomes,
+        incident_rng_state: save.services.incident_rng_state,
+        next_incident_id: save.services.next_incident_id,
+        waste: save.services.waste,
+    };
     let junctions = read_junctions(marker, save.transportation_3r, save.intersections)?;
     let ruled = save.zoning_v2.parcel_assignments.into_iter();
     let deals = save.property_market.transactions.into_iter();
@@ -845,7 +1061,9 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         buildings: save.buildings_v2,
         utilities,
         services,
+        needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,
+        field_services,
         junctions,
         traffic: save.traffic,
         occupancy,

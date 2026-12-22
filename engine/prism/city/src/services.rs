@@ -269,8 +269,8 @@ pub struct Service {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidServices;
 
-/// Other modules refer to a facility by its position in the list. Positions
-/// never change, because the game removes only landfills, which is not ported.
+/// Other modules refer to a facility by its position in the list. Positions change
+/// only when a landfill closes. See `City::close_landfill`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Services {
     /// In the order they were built.
@@ -509,6 +509,13 @@ impl Services {
         self.next_number += 1;
     }
 
+    /// Forgets a facility. Those after it move up.
+    pub(crate) fn remove(&mut self, at: usize) {
+        self.list.remove(at);
+        self.patients.forget_facility(at);
+        self.waste.forget_facility(at);
+    }
+
     /// In percent of the normal budget.
     pub fn funding(&self, department: Department) -> f64 {
         self.funding[department as usize - 1]
@@ -553,6 +560,11 @@ fn limit_funding(percent: f64) -> f64 {
 }
 
 /// Whether a name looks like `service:12`.
+/// The position of a facility after the one at `gone` has been removed.
+pub(crate) fn moved_up(position: usize, gone: usize) -> usize {
+    position - usize::from(position > gone)
+}
+
 fn is_numbered(id: &str) -> bool {
     id.strip_prefix("service:").is_some_and(|digits| {
         !digits.is_empty()

@@ -36,6 +36,8 @@ marked in the table or under Evidence.
 | Power, water and wastewater, and building the plants | `city/src/utilities.rs`, `city/src/power.rs`, `city/src/water.rs`, `city/src/sewage.rs`, `city/src/road_groups.rs` | `simulation/utilities/UtilitySystem.ts`, `data/utilities.ts` |
 | Service facilities: opening them, staff, wear and renewal, budgets, patients, waste sites | `city/src/services.rs`, `city/src/upkeep.rs`, `city/src/patients.rs`, `city/src/waste_sites.rs` | `simulation/services/ServiceFacilitySystem.ts`, `data/services.ts` |
 | What buildings need from services and how likely they are to burn, how well services and schools reach them, and how good neighborhoods are | `city/src/service_demand.rs`, `city/src/coverage.rs`, `city/src/neighborhoods.rs` | `ServiceDemandSystem.ts`, `ServiceAccessibilitySystem.ts`, `EducationSystem.ts` and `NeighborhoodQualitySystem.ts` in `simulation/services/` |
+| Calls for help, the vehicles that answer them, fires, crimes and patients, and collecting waste | `city/src/calls.rs`, `city/src/dispatch.rs`, `city/src/responders.rs`, `city/src/emergencies.rs`, `city/src/collection.rs`, `city/src/field_services.rs` | `ServiceDispatchSystem.ts`, `ServiceVehicleSystem.ts`, `IncidentSystem.ts` and `WasteCollectionSystem.ts` in `simulation/services/` |
+| Reports on the services of districts, what to renew first, and closing landfills | `city/src/service_reports.rs` | `ServiceAccessibilitySystem.ts`, and `serviceProcurementQueue` and `decommissionEmptyLandfill` in `SimulationCore.ts` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
@@ -48,7 +50,7 @@ roads and buildings in the way, and paying, stay in `SimulationCore.ts` until th
 systems move. Rust also does not keep the older copy of the ground that saves carry
 in `legacyCompatibility`, so it cannot write a save yet.
 
-Roads, zones, parcels, buildings, utilities, services, junctions, cars and money are held
+Roads, zones, parcels, buildings, utilities, services, calls, junctions, cars and money are held
 in Rust once a city is loaded, and change together or not at all. Stops, depots, land deals
 and zoning rules of single parcels are not. Rust reads from the save where they are, so
 that it does not build over them (`city/src/occupancy.rs`), but cannot change them.
@@ -56,20 +58,20 @@ that it does not build over them (`city/src/occupancy.rs`), but cannot change th
 Rust refuses saves with a service off the map, of an unknown kind or in another
 department than its kind has. The game loads those. It also refuses saves from before
 V10 in which vehicles wait at a junction, saves where a vehicle is listed twice at
-junctions or came at part of a tick, and saves where the streets of a car's trip do not
-follow each other or turn back.
+junctions or came at part of a tick, and saves where the streets of a car's or a service
+vehicle's trip do not follow each other or turn back. The same goes for calls and vehicles
+that contradict each other, such as two vehicles for one call.
 
 Not ported yet:
 
 - What utilities show in the inspector between passes, and the checks that no water got
-  lost (`validateWaterSupply` and `validateWastewater`). Landfills can be built, but do not
-  take waste yet.
-- Service vehicles, calls and incidents, collecting waste from buildings, and closing a
-  landfill. A renewed fleet does not reach the vehicles. How many residents, unemployed
-  and pupils there are, what share of its costs the city pays, and what happens to calls
-  comes from outside, as does how long each street takes when services are measured.
-- The service reports of districts, which building to inspect first, and what good
-  neighborhoods do to the demand for homes and shops.
+  lost (`validateWaterSupply` and `validateWastewater`).
+- Crashes: how they happen, and calling for help. Rust answers the calls that a save has.
+- How many residents, unemployed and pupils there are, and what share of its costs the city
+  pays. These come from outside, as does how long each street takes when services are
+  measured.
+- Which building to inspect first, and what good neighborhoods do to the demand for homes
+  and shops.
 - Choosing what to build and starting it, and aging and renovating buildings.
 - What an edit does to residents, firms, building projects and crash responses.
 - The cash report (`auditRecentCash`).
@@ -84,8 +86,8 @@ Not ported yet:
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  57,288,999 values were identical, bit for bit. Both versions rejected the same
-  12 bad storms and 86 broken saves. The saved cities include reshaped ground, V34
+  91,844,524 values were identical, bit for bit. Both versions rejected the same
+  12 bad storms and 112 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
   the same price, ground and drainage. Both refused the same 760, for the same
@@ -127,6 +129,15 @@ Not ported yet:
 - 1,200 times, the services of 80 towns were measured with random needs and traffic. Every
   building had the same needs, fire risk, access, schooling and quality. In between,
   buildings went, budgets changed, streets closed, and towns were saved and loaded.
+- 12,000 ticks in 40 towns gave the same calls, vehicles, fires, waste and queues. Between
+  ticks, buildings and roads went, crashes closed streets, facilities were built, renewed
+  and paid differently, and towns were saved and loaded. The game remembers routes of
+  service vehicles for ten ticks and does not save them. The comparison empties that memory
+  each tick, because Rust has none.
+- In 120 towns with many landfills, the same ones closed and the others were refused for the
+  same reasons. The reports on districts and renewals were the same before and after. Not
+  compared: districts of old saves that lack the access of a department, until services are
+  measured again. The game leaves that department out, and Rust counts it as reached.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how
@@ -138,6 +149,11 @@ Not ported yet:
   are the storey height, a tie between parcels that do not overlap, zoning that setbacks
   make stricter on a parcel with an older building, and keeping an owner whose building
   still stands, which only a written save would show.
+- Of 107 deliberate mistakes in calls, vehicles, emergencies and waste, 84 make the
+  comparison fail, as do 31 of 45 in the reports on districts and renewals. The other 37 are
+  not noticed. Many are extra checks and allowances for rounding, but others are cases that
+  the random towns never reach, such as a truck that brings waste to a facility which has
+  just closed.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never

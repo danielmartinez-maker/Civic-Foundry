@@ -11,11 +11,12 @@ use prism_domain::js_math::MAX_SAFE_INTEGER;
 use crate::congestion::{Congestion, TrafficReport};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
+use crate::records::given_number;
 
 const TOLERANCE: f64 = 1e-9;
 const RECENT_OUTCOMES: usize = 128;
 /// Vehicles wait their turn where more streets than this leave.
-const STREETS_WITHOUT_QUEUE: usize = 2;
+pub(crate) const STREETS_WITHOUT_QUEUE: usize = 2;
 const EPOCH_TICKS: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,7 +189,7 @@ impl Traffic {
         let mut names = HashSet::new();
         for saved in saved.vehicles {
             let is_new = names.insert(saved.id.clone());
-            let number = given_number(&saved.id);
+            let number = given_number("vehicle:", &saved.id);
             if !is_new || number.is_some_and(|number| number >= traffic.next_number as f64) {
                 return Err(InvalidTraffic);
             }
@@ -465,23 +466,10 @@ fn way(network: &Network, cells: &[usize]) -> usize {
         .expect("routes follow streets")
 }
 
-fn turns_back(cells: &[usize]) -> bool {
-    cells.windows(3).any(|cells| cells[0] == cells[2])
-}
-
 fn load_vehicle(saved: SavedVehicle, network: &Network) -> Result<Vehicle, InvalidTraffic> {
-    let mut cells = Vec::with_capacity(saved.edge_ids.len() + 1);
-    for name in &saved.edge_ids {
-        let [from, to] = network.edge_cells(name).ok_or(InvalidTraffic)?;
-        match cells.last() {
-            None => cells.push(from),
-            Some(&last) if last == from => {}
-            Some(_) => return Err(InvalidTraffic),
-        }
-        cells.push(to);
-    }
+    let cells = network.route_cells(&saved.edge_ids).ok_or(InvalidTraffic)?;
     let at = saved.current_edge_index;
-    if at >= saved.edge_ids.len() || turns_back(&cells) {
+    if at >= saved.edge_ids.len() {
         return Err(InvalidTraffic);
     }
     let is_queued = saved.status == SavedVehicleStatus::Queued;
@@ -510,7 +498,6 @@ fn load_vehicle(saved: SavedVehicle, network: &Network) -> Result<Vehicle, Inval
 }
 
 fn save_vehicle(vehicle: &Vehicle, network: &Network) -> SavedVehicle {
-    let edges = vehicle.cells.windows(2);
     SavedVehicle {
         id: vehicle.id.clone(),
         trip_id: vehicle.trip.id.clone(),
@@ -518,9 +505,7 @@ fn save_vehicle(vehicle: &Vehicle, network: &Network) -> SavedVehicle {
         traveler_weight: vehicle.trip.weight,
         origin_building_id: vehicle.trip.origin.clone(),
         destination_building_id: vehicle.trip.destination.clone(),
-        edge_ids: edges
-            .map(|cells| network.edge_name([cells[0], cells[1]]))
-            .collect(),
+        edge_ids: network.edge_names(&vehicle.cells),
         current_edge_index: vehicle.at,
         edge_progress_ticks: vehicle.progress,
         departure_tick: vehicle.departed,
@@ -557,16 +542,6 @@ fn save_outcome(outcome: &Outcome) -> SavedOutcome {
         free_flow_ticks: outcome.free_flow_ticks,
         actual_travel_ticks: outcome.actual_ticks,
     }
-}
-
-/// The number in a name that the game made, however large.
-fn given_number(name: &str) -> Option<f64> {
-    let digits = name.strip_prefix("vehicle:")?;
-    let is_number = digits.bytes().all(|byte| byte.is_ascii_digit());
-    if !is_number || digits.starts_with('0') {
-        return None;
-    }
-    digits.parse().ok()
 }
 
 /// As the game reads counters: rounded down, and not below zero.

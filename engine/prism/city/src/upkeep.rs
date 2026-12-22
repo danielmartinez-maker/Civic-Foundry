@@ -190,6 +190,11 @@ impl Service {
         round3(1.0 - 0.25 * crowding)
     }
 
+    /// How long vehicles need after each call.
+    pub(crate) fn recovery_ticks(&self) -> f64 {
+        self.upkeep.recovery_ticks(self.definition)
+    }
+
     pub fn operation(&self) -> Operation {
         self.upkeep.operation(self.definition)
     }

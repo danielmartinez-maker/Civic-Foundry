@@ -13,12 +13,13 @@ use serde::{Deserialize, Serialize};
 use crate::building_types::{DEFINITIONS, TYPOLOGIES};
 use crate::city::{
     BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceServiceRefusal,
-    PlaceUtilityRefusal, RenewalRefusal, ServiceInput,
+    PlaceUtilityRefusal, RenewalRefusal, RoundInput, ServiceInput, ServiceReview,
 };
 use crate::congestion::{Congestion, TrafficReport};
 use crate::junctions::{ControlRefusal, Queued, controllable};
 use crate::network::Network;
 use crate::roads::{RoadKind, RoadRefusal};
+use crate::service_reports::ClosingRefusal;
 use crate::services::{DEPARTMENTS, Department, ServiceKind};
 use crate::signals::{Control, SignalTiming};
 use crate::traffic::{Surroundings, Trip};
@@ -463,7 +464,7 @@ pub unsafe extern "C" fn prism_city_set_funding(
     };
     // SAFETY: the caller guarantees the handle is live and unshared.
     let city = unsafe { &mut *city };
-    city.services_mut().set_funding(department, percent)
+    city.set_funding(department, percent)
 }
 
 /// Sets the share of the services' running costs that the city could pay.
@@ -474,7 +475,7 @@ pub unsafe extern "C" fn prism_city_set_funding(
 pub unsafe extern "C" fn prism_city_set_payment_ratio(city: *mut City, ratio: f64) {
     // SAFETY: the caller guarantees the handle is live and unshared.
     let city = unsafe { &mut *city };
-    city.services_mut().set_payment_ratio(ratio);
+    city.set_payment_ratio(ratio);
 }
 
 /// Runs the services at a tick. Returns 1 if there was a shift, 0 if not, or -1
@@ -573,6 +574,73 @@ pub unsafe extern "C" fn prism_city_renew_service(
         Err(RenewalRefusal::QuoteChanged) => -3.0,
         Err(RenewalRefusal::InsufficientFunds) => -4.0,
     }
+}
+
+/// Closes the landfill with this name. Returns 0, or a `ClosingRefusal` counted from
+/// 1, or -1 if the name is not text.
+///
+/// # Safety
+/// `city` must be live and unshared, and `name` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_close_landfill(
+    city: *mut City,
+    name: *const u8,
+    length: usize,
+) -> i32 {
+    // SAFETY: the caller guarantees the bytes.
+    let name = unsafe { slice::from_raw_parts(name, length) };
+    let Ok(name) = std::str::from_utf8(name) else {
+        return -1;
+    };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    match unsafe { &mut *city }.close_landfill(name) {
+        Ok(()) => 0,
+        Err(ClosingRefusal::Unavailable) => 1,
+        Err(ClosingRefusal::HoldsWaste) => 2,
+        Err(ClosingRefusal::TruckIsOut) => 3,
+        Err(ClosingRefusal::NamedByCall) => 4,
+        Err(ClosingRefusal::NoReplacement) => 5,
+    }
+}
+
+/// The `Renewals` of the district with this name, or of the whole city if the name is
+/// empty, as text like `prism_city_parcels`. Null if the name is not text.
+///
+/// # Safety
+/// `city` must be live, `district` point to `length` readable bytes, and
+/// `length_out` be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_renewals(
+    city: *const City,
+    district: *const u8,
+    length: usize,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the bytes.
+    let district = unsafe { slice::from_raw_parts(district, length) };
+    let Ok(district) = std::str::from_utf8(district) else {
+        return ptr::null_mut();
+    };
+    let district = Some(district).filter(|name| !name.is_empty());
+    // SAFETY: the caller guarantees the handle is live.
+    let renewals = unsafe { &*city }.renewals(district);
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&renewals, length_out) }
+}
+
+/// A list of `DistrictReport`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_district_reports(
+    city: *const City,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let reports = unsafe { &*city }.district_reports();
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&reports, length_out) }
 }
 
 /// The services as saved, a `SavedServices`, as text like `prism_city_parcels`.
@@ -984,10 +1052,7 @@ pub unsafe extern "C" fn prism_city_review_services(
     let input = unsafe { slice::from_raw_parts(input, length) };
     let input = serde_json::from_slice(input)
         .ok()
-        .filter(|input: &ServiceInput| {
-            input.open_calls.len() == city.services().list().len()
-                && input.street_costs.len() == city.network().carriageways().len()
-        });
+        .filter(|input: &ServiceInput| input.open_calls.len() == city.services().list().len());
     let Some(input) = input else {
         return ptr::null_mut();
     };
@@ -1021,6 +1086,114 @@ pub unsafe extern "C" fn prism_city_fire_risks(
     let risks = city.fire_risks(residents, tick as u64, |cell| unresolved[cell]);
     // SAFETY: the caller guarantees the output.
     unsafe { write_text(&risks, length_out) }
+}
+
+/// Sets how long each carriageway takes, in ticks. Below zero, it is closed. Returns
+/// whether there is one cost for each.
+///
+/// # Safety
+/// `city` must be live and unshared, and `costs` point to `length` numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_street_costs(
+    city: *mut City,
+    costs: *const f64,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the length.
+    let costs = unsafe { slice::from_raw_parts(costs, length) };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.set_street_costs(costs)
+}
+
+/// Moves service vehicles on by a tick, with what follows from it. `open_shares`
+/// says for each carriageway how much of it is open, from 0 to 1. Returns the crashes
+/// whose first helpers have arrived, as text like `prism_city_parcels`, or null if the
+/// tick is not valid.
+///
+/// # Safety
+/// `city` must be live and unshared, `open_shares` have one element for each
+/// carriageway, and `length_out` be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_step_field_services(
+    city: *mut City,
+    tick: f64,
+    open_shares: *const f64,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return ptr::null_mut();
+    }
+    let ways = city.network().carriageways().len();
+    // SAFETY: the caller guarantees the length.
+    let open_shares = unsafe { slice::from_raw_parts(open_shares, ways) };
+    let attended = city.step_field_services(tick as u64, open_shares);
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&attended, length_out) }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceRound {
+    generated_waste: f64,
+    /// Everything that waits somewhere, and all that was ever processed.
+    waste_backlog: f64,
+    processed_waste: f64,
+    review: ServiceReview,
+}
+
+/// What services do every ten ticks, with a `RoundInput` as JSON text. Returns a
+/// `ServiceRound` like `prism_city_parcels`, or null if the input or tick is not
+/// valid.
+///
+/// # Safety
+/// `city` must be live and unshared, `input` point to `length` readable bytes, and
+/// `length_out` be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_run_service_round(
+    city: *mut City,
+    tick: f64,
+    input: *const u8,
+    length: usize,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    // SAFETY: the caller guarantees the bytes.
+    let input = unsafe { slice::from_raw_parts(input, length) };
+    let Ok(input) = serde_json::from_slice::<RoundInput>(input) else {
+        return ptr::null_mut();
+    };
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return ptr::null_mut();
+    }
+    let (generated_waste, review) = city.run_service_round(tick as u64, &input);
+    let collection = city.field_services().collection();
+    let round = ServiceRound {
+        generated_waste,
+        waste_backlog: collection.backlog(city.services()),
+        processed_waste: collection.processed(),
+        review,
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&round, length_out) }
+}
+
+/// Calls, service vehicles, emergencies and waste at buildings, a
+/// `SavedFieldServices`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_field_services(
+    city: *const City,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&city.saved_field_services(), length_out) }
 }
 
 /// A trip to submit, as JSON text.

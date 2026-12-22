@@ -1,0 +1,692 @@
+//! Vehicles that answer calls, from `ServiceVehicleSystem.ts`.
+
+use std::collections::HashSet;
+
+use prism_domain::cadastre::id_order::compare_ids;
+use prism_domain::compat::city_save::{SavedDuty, SavedResponder, SavedResponderKind};
+use prism_domain::js_math::round;
+
+use crate::calls::{Call, Calls};
+use crate::coverage::Streets;
+use crate::field_services::{InvalidFieldServices, Places};
+use crate::junctions::{Junctions, Queued};
+use crate::network::Network;
+use crate::services::{Department, Services, moved_up};
+use crate::traffic::STREETS_WITHOUT_QUEUE;
+
+const TOLERANCE: f64 = 1e-9;
+/// How much of a delay is left for vehicles that others make way for.
+const EMERGENCY_DELAY: f64 = 0.55;
+
+/// A vehicle, which belongs to a facility.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Responder {
+    pub name: String,
+    /// Position in `Services::list`.
+    pub facility: usize,
+    /// Counts from one at each facility.
+    number: u32,
+    department: Department,
+    pub duty: SavedDuty,
+    /// The name of the call that it answers.
+    pub call: Option<String>,
+    /// Cells next to each other, or none if the call is where the vehicle stands.
+    way_out: Vec<usize>,
+    way_back: Vec<usize>,
+    /// The position on the current way that it left last.
+    at: usize,
+    /// Ticks since then.
+    progress: f64,
+    /// In cells per second.
+    speed: f64,
+    delay: u64,
+    /// Cells of the road.
+    place: Option<usize>,
+    destination: Option<usize>,
+    home: Option<usize>,
+    is_queued: bool,
+    /// Ticks at the scene, or until it is ready again.
+    remaining: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    Arrived,
+    Returning,
+    Completed,
+    /// There is no way to go on.
+    Failed,
+}
+
+/// What a vehicle has done for a call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub progress: Progress,
+    pub facility: usize,
+    pub call: String,
+}
+
+/// Ways to a call and back, as cells. Both are empty if it is at the door.
+pub(crate) struct Trip {
+    pub home: usize,
+    pub destination: usize,
+    pub way_out: Vec<usize>,
+    pub way_back: Vec<usize>,
+}
+
+impl Department {
+    fn is_emergency(self) -> bool {
+        self != Self::Garbage
+    }
+
+    /// How long its vehicles take for a carriageway. Infinite if it is closed.
+    pub(crate) fn ticks_along(self, streets: Streets, way: usize) -> f64 {
+        let free = streets.network.road_kind(way).free_flow_ticks();
+        let ticks = f64::max(free, streets.costs[way]);
+        if self.is_emergency() {
+            free + (ticks - free) * EMERGENCY_DELAY
+        } else {
+            ticks
+        }
+    }
+
+    /// The cells along the best way between two others, and none without one.
+    fn way(self, streets: Streets, from: Option<usize>, to: Option<usize>) -> Vec<usize> {
+        let junction = |cell: Option<usize>| streets.network.junction_at(cell?);
+        let (Some(from), Some(to)) = (junction(from), junction(to)) else {
+            return Vec::new();
+        };
+        let cost = |way| self.ticks_along(streets, way);
+        let route = streets.network.cheapest_route(from, to, cost);
+        route.map_or_else(Vec::new, |route| streets.network.cells_of(&route))
+    }
+}
+
+impl Responder {
+    fn new(services: &Services, facility: usize, number: u32) -> Self {
+        let service = &services.list()[facility];
+        Self {
+            name: format!("service-vehicle:{}:{number}", service.id),
+            facility,
+            number,
+            department: service.definition.department,
+            duty: SavedDuty::Unavailable,
+            call: None,
+            way_out: Vec::new(),
+            way_back: Vec::new(),
+            at: 0,
+            progress: 0.0,
+            speed: 0.0,
+            delay: 0,
+            place: None,
+            destination: None,
+            home: None,
+            is_queued: false,
+            remaining: 0,
+        }
+    }
+
+    fn is_driving(&self) -> bool {
+        matches!(self.duty, SavedDuty::Outbound | SavedDuty::Returning)
+    }
+
+    /// The way it is on.
+    fn cells(&self) -> &[usize] {
+        if self.duty == SavedDuty::Outbound {
+            &self.way_out
+        } else {
+            &self.way_back
+        }
+    }
+
+    /// The cells it is between.
+    fn step(&self) -> Option<[usize; 2]> {
+        let cells = self.cells();
+        Some([*cells.get(self.at)?, *cells.get(self.at + 1)?])
+    }
+
+    fn weight(&self) -> f64 {
+        if self.department.is_emergency() {
+            1.0
+        } else {
+            2.0
+        }
+    }
+
+    /// Back at home at once, without a call.
+    fn reset(&mut self) {
+        self.call = None;
+        self.way_out.clear();
+        self.way_back.clear();
+        self.start_way();
+        self.speed = 0.0;
+        self.duty = SavedDuty::Idle;
+        self.place = self.home;
+        self.destination = None;
+        self.remaining = 0;
+        self.is_queued = false;
+    }
+
+    fn start_way(&mut self) {
+        self.at = 0;
+        self.progress = 0.0;
+    }
+
+    fn move_on(&mut self) {
+        self.at += 1;
+        self.progress = 0.0;
+    }
+
+    /// Finds another way if this one is closed. Returns whether there is one.
+    fn keep_way(&mut self, streets: Streets) -> bool {
+        let is_outbound = self.duty == SavedDuty::Outbound;
+        if is_outbound && self.way_out.is_empty() {
+            let is_home = self.home == self.destination && self.place == self.home;
+            return is_home && has_junction(streets.network, self.home);
+        }
+        let ahead = self.cells().get(self.at..).unwrap_or_default();
+        let is_open = |cells: &[usize]| {
+            let way = streets.network.way_through([cells[0], cells[1]]);
+            way.is_some_and(|way| self.department.ticks_along(streets, way).is_finite())
+        };
+        if ahead.windows(2).all(is_open) {
+            return true;
+        }
+        let end = if is_outbound {
+            self.destination
+        } else {
+            self.home
+        };
+        let way = self.department.way(streets, self.place, end);
+        if way.is_empty() {
+            return false;
+        }
+        if is_outbound {
+            self.way_out = way;
+        } else {
+            self.way_back = way;
+        }
+        self.start_way();
+        self.is_queued = false;
+        true
+    }
+}
+
+fn has_junction(network: &Network, cell: Option<usize>) -> bool {
+    cell.is_some_and(|cell| network.junction_at(cell).is_some())
+}
+
+/// In the order of their names.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Responders(Vec<Responder>);
+
+impl Responders {
+    pub(crate) fn load(
+        saved: Vec<SavedResponder>,
+        places: &Places,
+    ) -> Result<Self, InvalidFieldServices> {
+        let mut list = Vec::with_capacity(saved.len());
+        let mut found = HashSet::new();
+        for saved in saved {
+            let vehicle = load_responder(saved, places)?;
+            if !found.insert(vehicle.name.clone()) {
+                return Err(InvalidFieldServices);
+            }
+            list.push(vehicle);
+        }
+        list.sort_by(|a, b| compare_ids(&a.name, &b.name));
+        Ok(Self(list))
+    }
+
+    pub(crate) fn saved(&self, places: &Places) -> Vec<SavedResponder> {
+        let list = self.0.iter();
+        list.map(|vehicle| save_responder(vehicle, places))
+            .collect()
+    }
+
+    pub fn list(&self) -> &[Responder] {
+        &self.0
+    }
+
+    fn position(&self, name: &str) -> Option<usize> {
+        self.0
+            .binary_search_by(|vehicle| compare_ids(&vehicle.name, name))
+            .ok()
+    }
+
+    /// Gives all facilities their vehicles, and lets those stand still that nobody
+    /// drives.
+    pub(crate) fn sync(&mut self, services: &Services) {
+        for facility in 0..services.list().len() {
+            self.sync_facility(services, facility);
+        }
+    }
+
+    pub(crate) fn sync_facility(&mut self, services: &Services, facility: usize) {
+        let service = &services.list()[facility];
+        let Some(fleet) = service.definition.fleet else {
+            return;
+        };
+        let has = |number| {
+            let mut list = self.0.iter();
+            list.any(|vehicle| (vehicle.facility, vehicle.number) == (facility, number))
+        };
+        let missing: Vec<_> = (1..=fleet.size).filter(|&number| !has(number)).collect();
+        for number in missing {
+            let vehicle = Responder::new(services, facility, number);
+            let place = self
+                .0
+                .partition_point(|other| compare_ids(&other.name, &vehicle.name).is_lt());
+            self.0.insert(place, vehicle);
+        }
+        let in_service = service.operation().vehicles_in_service;
+        for vehicle in &mut self.0 {
+            let is_free = vehicle.call.is_none() && vehicle.duty != SavedDuty::Recovering;
+            if vehicle.facility == facility && is_free {
+                vehicle.duty = if vehicle.number <= in_service {
+                    SavedDuty::Idle
+                } else {
+                    SavedDuty::Unavailable
+                };
+            }
+        }
+    }
+
+    /// Forgets a facility and its vehicles, which must be at home.
+    pub(crate) fn forget_facility(&mut self, gone: usize) {
+        self.0.retain(|vehicle| vehicle.facility != gone);
+        for vehicle in &mut self.0 {
+            vehicle.facility = moved_up(vehicle.facility, gone);
+        }
+    }
+
+    /// The first vehicle of a facility that can go.
+    pub(crate) fn idle_at(&self, facility: usize) -> Option<&str> {
+        let mut list = self.0.iter();
+        list.find(|vehicle| {
+            vehicle.facility == facility
+                && vehicle.duty == SavedDuty::Idle
+                && vehicle.call.is_none()
+        })
+        .map(|vehicle| vehicle.name.as_str())
+    }
+
+    /// Sends an idle vehicle on its way.
+    pub(crate) fn send(&mut self, name: &str, call: String, trip: Trip) {
+        let Some(at) = self.position(name) else {
+            return;
+        };
+        let vehicle = &mut self.0[at];
+        vehicle.reset();
+        vehicle.call = Some(call);
+        vehicle.duty = SavedDuty::Outbound;
+        vehicle.delay = 0;
+        vehicle.place = Some(trip.home);
+        vehicle.home = Some(trip.home);
+        vehicle.destination = Some(trip.destination);
+        vehicle.way_out = trip.way_out;
+        vehicle.way_back = trip.way_back;
+    }
+
+    /// Sends vehicles home whose calls are gone.
+    pub(crate) fn drop_calls(&mut self, calls: &[String], junctions: &mut Junctions) {
+        for vehicle in &mut self.0 {
+            if vehicle.call.as_ref().is_some_and(|own| calls.contains(own)) {
+                junctions.remove(&vehicle.name);
+                vehicle.reset();
+            }
+        }
+    }
+
+    /// Calls a vehicle back that drives to a call or is there. It keeps the call
+    /// until it is home.
+    pub(crate) fn recall(&mut self, name: &str, streets: Streets, junctions: &mut Junctions) {
+        let Some(at) = self.position(name) else {
+            return;
+        };
+        let vehicle = &mut self.0[at];
+        let is_away = matches!(vehicle.duty, SavedDuty::Outbound | SavedDuty::Servicing);
+        if vehicle.call.is_none() || !is_away {
+            return;
+        }
+        junctions.remove(&vehicle.name);
+        vehicle.is_queued = false;
+        let from = vehicle.place.or(vehicle.destination);
+        // At home, and without a way there, this is empty.
+        let way = vehicle.department.way(streets, from, vehicle.home);
+        if way.is_empty() {
+            vehicle.reset();
+            return;
+        }
+        vehicle.duty = SavedDuty::Returning;
+        vehicle.way_out.clear();
+        vehicle.way_back = way;
+        vehicle.start_way();
+        vehicle.remaining = 0;
+    }
+
+    /// Finds other ways for vehicles that would pass a street which is gone.
+    /// Returns the names of calls that cannot be reached any more, whose vehicles
+    /// are home at once.
+    pub(crate) fn repair(&mut self, streets: Streets, junctions: &mut Junctions) -> Vec<String> {
+        let network = streets.network;
+        let is_gone = |cells: &[usize]| {
+            cells
+                .iter()
+                .any(|&cell| network.junction_at(cell).is_none())
+        };
+        let mut unreachable = Vec::new();
+        for vehicle in &mut self.0 {
+            let is_stranded = vehicle.duty == SavedDuty::Outbound
+                && vehicle.way_out.is_empty()
+                && vehicle.home == vehicle.destination
+                && !has_junction(network, vehicle.home);
+            if !is_gone(&vehicle.way_out) && !is_gone(&vehicle.way_back) && !is_stranded {
+                continue;
+            }
+            junctions.remove(&vehicle.name);
+            vehicle.is_queued = false;
+            let department = vehicle.department;
+            let [home, destination] = [vehicle.home, vehicle.destination];
+            match vehicle.duty {
+                SavedDuty::Servicing => {
+                    vehicle.way_out.clear();
+                    vehicle.way_back = department.way(streets, destination, home);
+                }
+                SavedDuty::Outbound => {
+                    let from = vehicle.place.or(home);
+                    vehicle.way_out = department.way(streets, from, destination);
+                    if vehicle.way_out.is_empty() {
+                        unreachable.extend(vehicle.call.clone());
+                        vehicle.reset();
+                        continue;
+                    }
+                    vehicle.way_back = department.way(streets, destination, home);
+                    vehicle.start_way();
+                }
+                SavedDuty::Returning => {
+                    let from = vehicle.place.or(home);
+                    vehicle.way_out.clear();
+                    vehicle.way_back = department.way(streets, from, home);
+                    vehicle.start_way();
+                    vehicle.remaining = 0;
+                    if vehicle.way_back.is_empty() && home.is_some() {
+                        vehicle.place = home;
+                    }
+                }
+                SavedDuty::Idle | SavedDuty::Recovering | SavedDuty::Unavailable => {
+                    vehicle.way_out.clear();
+                    vehicle.way_back.clear();
+                    vehicle.start_way();
+                }
+            }
+        }
+        unreachable
+    }
+
+    /// Moves all vehicles on by a tick. `open_shares` is as in `Surroundings`.
+    pub(crate) fn step(
+        &mut self,
+        streets: Streets,
+        junctions: &mut Junctions,
+        services: &Services,
+        calls: &Calls,
+        open_shares: &[f64],
+        tick: u64,
+    ) -> Vec<Event> {
+        let mut events = Vec::new();
+        for vehicle in &mut self.0 {
+            let was_queued = vehicle.is_queued;
+            vehicle.delay += u64::from(was_queued);
+            if vehicle.is_driving() && !vehicle.keep_way(streets) {
+                events.extend(vehicle.event(Progress::Failed));
+                junctions.remove(&vehicle.name);
+                vehicle.reset();
+            } else if was_queued && !vehicle.is_queued {
+                junctions.remove(&vehicle.name);
+            }
+        }
+        self.pass_junctions(streets.network, junctions, open_shares, tick);
+
+        for vehicle in &mut self.0 {
+            match vehicle.duty {
+                SavedDuty::Recovering => {
+                    vehicle.remaining -= 1;
+                    if vehicle.remaining <= 0 {
+                        vehicle.remaining = 0;
+                        vehicle.duty = SavedDuty::Idle;
+                    }
+                }
+                SavedDuty::Servicing => {
+                    vehicle.remaining -= 1;
+                    if vehicle.remaining <= 0 && vehicle.call.is_some() {
+                        vehicle.duty = SavedDuty::Returning;
+                        vehicle.start_way();
+                        vehicle.place = vehicle.destination;
+                        events.extend(vehicle.event(Progress::Returning));
+                    }
+                }
+                SavedDuty::Outbound | SavedDuty::Returning => {
+                    let is_there = !vehicle.is_queued && vehicle.drive(streets, junctions, tick);
+                    if is_there {
+                        events.extend(vehicle.finish_way(services, calls));
+                    }
+                }
+                _ => {}
+            }
+        }
+        events
+    }
+
+    fn pass_junctions(
+        &mut self,
+        network: &Network,
+        junctions: &mut Junctions,
+        open_shares: &[f64],
+        tick: u64,
+    ) {
+        for junction in junctions.busy(network) {
+            let open_share = |way: usize| open_shares.get(way).copied().unwrap_or(1.0);
+            let released = junctions.step(network, junction, tick, open_share);
+            let released: Vec<_> = released.into_iter().map(String::from).collect();
+            for name in released {
+                // Cars are not known here.
+                let Some(at) = self.position(&name) else {
+                    continue;
+                };
+                let vehicle = &mut self.0[at];
+                if let (true, Some([_, cell])) = (vehicle.is_queued, vehicle.step()) {
+                    vehicle.move_on();
+                    vehicle.place = Some(cell);
+                    vehicle.is_queued = false;
+                    junctions.remove(&name);
+                }
+            }
+        }
+    }
+
+    /// How much vehicles add to the traffic on each carriageway.
+    pub fn loads(&self, network: &Network) -> Vec<f64> {
+        let mut loads = vec![0.0; network.carriageways().len()];
+        for vehicle in self.0.iter().filter(|vehicle| vehicle.is_driving()) {
+            let way = vehicle.step().and_then(|cells| network.way_through(cells));
+            if let Some(way) = way {
+                loads[way] += vehicle.weight();
+            }
+        }
+        loads
+    }
+}
+
+impl Responder {
+    fn event(&self, progress: Progress) -> Option<Event> {
+        Some(Event {
+            progress,
+            facility: self.facility,
+            call: self.call.clone()?,
+        })
+    }
+
+    /// Drives for a tick. Returns whether the way ends here.
+    fn drive(&mut self, streets: Streets, junctions: &mut Junctions, tick: u64) -> bool {
+        let Some(cells) = self.step() else {
+            return true;
+        };
+        let network = streets.network;
+        let Some(way) = network.way_through(cells) else {
+            return false;
+        };
+        let ticks = self.department.ticks_along(streets, way);
+        self.speed = 1.0 / f64::max(0.1, ticks / 10.0);
+        self.progress += 1.0;
+        if self.progress + TOLERANCE < ticks {
+            return false;
+        }
+        let [from, through] = cells;
+        self.place = Some(through);
+        let Some(&next) = self.cells().get(self.at + 2) else {
+            return true;
+        };
+        let to = network.carriageways()[way].to;
+        if network.leaving(to).len() <= STREETS_WITHOUT_QUEUE {
+            self.move_on();
+            return false;
+        }
+        self.is_queued = true;
+        self.progress = ticks;
+        junctions.enqueue(
+            [from, through, next],
+            Queued {
+                vehicle: self.name.clone(),
+                weight: self.weight(),
+                since: tick,
+                is_emergency: self.department.is_emergency(),
+            },
+        );
+        false
+    }
+
+    /// Starts work at the scene, or is home again.
+    fn finish_way(&mut self, services: &Services, calls: &Calls) -> Option<Event> {
+        let call = calls.get(self.call.as_ref()?);
+        if self.duty == SavedDuty::Outbound {
+            self.duty = SavedDuty::Servicing;
+            self.start_way();
+            self.place = self.destination;
+            self.remaining = call.map_or(10, |call| scene_ticks(services, self.facility, call));
+            return self.event(Progress::Arrived);
+        }
+        let event = self.event(Progress::Completed);
+        self.reset();
+        let recovery = services.list()[self.facility].recovery_ticks();
+        if recovery > 0.0 {
+            self.duty = SavedDuty::Recovering;
+            self.remaining = recovery as i64;
+        }
+        event
+    }
+}
+
+/// How long the vehicles of a facility work at the scene of a call.
+pub(crate) fn scene_ticks(services: &Services, facility: usize, call: &Call) -> i64 {
+    let effectiveness = services.list()[facility].operation().effectiveness;
+    let crew = effectiveness.clamp(0.5, 1.25);
+    let usual = match call.kind.department() {
+        Department::Fire => 16.0,
+        Department::Police => 10.0,
+        Department::Healthcare => 12.0,
+        // Collecting waste takes the same time for every crew.
+        Department::Garbage | Department::Education => return 10,
+    };
+    let ticks = usual * (0.6 + 0.8 * call.severity.clamp(0.0, 1.0)) / crew;
+    round(ticks).max(3.0) as i64
+}
+
+fn kind_of(department: Department) -> Option<SavedResponderKind> {
+    match department {
+        Department::Fire => Some(SavedResponderKind::FireEngine),
+        Department::Police => Some(SavedResponderKind::PatrolCar),
+        Department::Healthcare => Some(SavedResponderKind::Ambulance),
+        Department::Garbage => Some(SavedResponderKind::GarbageTruck),
+        Department::Education => None,
+    }
+}
+
+fn load_responder(
+    saved: SavedResponder,
+    places: &Places,
+) -> Result<Responder, InvalidFieldServices> {
+    let facility = places
+        .facility(&saved.facility_id)
+        .ok_or(InvalidFieldServices)?;
+    let definition = places.services.list()[facility].definition;
+    let numbers = 1..=definition.fleet.map_or(0, |fleet| fleet.size);
+    let mut vehicle = numbers
+        .map(|number| Responder::new(places.services, facility, number))
+        .find(|vehicle| vehicle.name == saved.id)
+        .ok_or(InvalidFieldServices)?;
+    let node = |name: Option<String>| match name {
+        None => Ok(None),
+        Some(name) => places.node(&name).map(Some).ok_or(InvalidFieldServices),
+    };
+    let way = |edges: &[String]| {
+        places
+            .network
+            .route_cells(edges)
+            .ok_or(InvalidFieldServices)
+    };
+    vehicle.duty = saved.state;
+    vehicle.call = saved.current_job_id;
+    vehicle.way_out = way(&saved.edge_ids)?;
+    vehicle.way_back = way(&saved.return_edge_ids)?;
+    vehicle.at = saved.current_edge_index;
+    vehicle.progress = saved.edge_progress_ticks;
+    vehicle.speed = saved.current_speed;
+    vehicle.delay = saved.accumulated_delay_ticks;
+    vehicle.place = node(saved.current_node_id)?;
+    vehicle.destination = node(saved.destination_node_id)?;
+    vehicle.home = node(saved.home_node_id)?;
+    vehicle.remaining = saved.service_remaining_ticks;
+    vehicle.is_queued = saved.queued_node_id.is_some();
+    // Nobody queues who does not drive, or where the way ends.
+    let waits_at = vehicle
+        .is_driving()
+        .then(|| vehicle.step())
+        .flatten()
+        .filter(|_| vehicle.at + 2 < vehicle.cells().len());
+    let is_valid = vehicle.at <= vehicle.cells().len()
+        && saved.department == vehicle.department.into()
+        && kind_of(vehicle.department) == Some(saved.vehicle_type)
+        && saved
+            .queued_node_id
+            .is_none_or(|name| waits_at.is_some_and(|[_, to]| places.node(&name) == Some(to)));
+    if is_valid {
+        Ok(vehicle)
+    } else {
+        Err(InvalidFieldServices)
+    }
+}
+
+fn save_responder(vehicle: &Responder, places: &Places) -> SavedResponder {
+    let node = |cell: Option<usize>| cell.map(|cell| places.network.node_name(cell));
+    let waits_at = vehicle.step().filter(|_| vehicle.is_queued);
+    SavedResponder {
+        id: vehicle.name.clone(),
+        facility_id: places.facility_name(vehicle.facility),
+        department: vehicle.department.into(),
+        vehicle_type: kind_of(vehicle.department).expect("schools have no vehicles"),
+        current_job_id: vehicle.call.clone(),
+        edge_ids: places.network.edge_names(&vehicle.way_out),
+        return_edge_ids: places.network.edge_names(&vehicle.way_back),
+        current_edge_index: vehicle.at,
+        edge_progress_ticks: vehicle.progress,
+        current_speed: vehicle.speed,
+        state: vehicle.duty,
+        accumulated_delay_ticks: vehicle.delay,
+        current_node_id: node(vehicle.place),
+        destination_node_id: node(vehicle.destination),
+        home_node_id: node(vehicle.home),
+        queued_node_id: waits_at.map(|[_, to]| places.network.node_name(to)),
+        service_remaining_ticks: vehicle.remaining,
+    }
+}
