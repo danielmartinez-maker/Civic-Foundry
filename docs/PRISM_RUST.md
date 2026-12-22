@@ -71,7 +71,7 @@ Not ported yet:
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  28,777,760 values were identical, bit for bit. Both versions rejected the same
+  50,494,505 values were identical, bit for bit. Both versions rejected the same
   12 bad storms and 54 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
@@ -92,10 +92,10 @@ Not ported yet:
 - On 60 more streets, with split parcels, land deals and several buildings of one kind to a
   parcel, everything was bulldozed a cell at a time: 1,713 clearings, with the same lots
   and buildings after each.
-- 4,200 passes of the utilities in 140 towns had the same power, water and wastewater for
+- 4,320 passes of the utilities in 240 towns had the same power, water and wastewater for
   every building and plant, at all times of the year. In between, plants were built, cut
   off, moved and drained, and roads joined and cut. Every status, source and reason to
-  refuse came up, but untreated sewage only 6 times.
+  refuse came up, but untreated sewage only 9 times.
 - 4,800 rounds of services in 60 towns had the same staff, condition, capacity, patients,
   waste, budgets and renewal prices. In between, facilities opened, wore down and were
   renewed, budgets and the number of residents changed, and patients and waste came in.
@@ -105,12 +105,14 @@ Not ported yet:
   route, the same one with the same cost, and 4,872 had none on both sides. Not covered:
   streets that cost nothing, because the game never has any.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
-  14 in roads and money, 15 in streets and routes, 26 in changes of the land and 41 in lots and
-  buildings each make the comparison or a Rust test fail. Eleven more in lots and buildings
-  do not. Seven are allowances for rounding or limits that another limit comes before. The
-  others are the storey height, a tie between parcels that do not overlap, zoning that
-  setbacks make stricter on a parcel with an older building, and keeping an owner whose
-  building still stands, which only a written save would show.
+  14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
+  and buildings, 37 in utilities and 43 in services each make the comparison or a Rust test
+  fail. Two more in utilities and one in services change nothing. Two allowances for
+  rounding in services and eleven more in lots and buildings are not noticed. Seven of the
+  eleven are allowances for rounding or limits that another limit comes before. The others
+  are the storey height, a tie between parcels that do not overlap, zoning that setbacks
+  make stricter on a parcel with an older building, and keeping an owner whose building
+  still stands, which only a written save would show.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
