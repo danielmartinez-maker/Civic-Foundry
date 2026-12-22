@@ -1629,6 +1629,20 @@ export class LegacySimulationCore {
     return this.redevelopmentPressure.evaluate(inputs);
   }
 
+  /** The developer commitment behind a building under development, under either building id. */
+  protected commitmentAt(x: number, y: number) {
+    for (const id of [
+      this.buildings.getV2At(x, y)?.id,
+      this.buildings.getAt(x, y)?.id,
+    ]) {
+      const commitment = id
+        ? this.developerMarket.commitmentForBuilding(id)
+        : undefined;
+      if (commitment) return commitment;
+    }
+    return undefined;
+  }
+
   private refreshRedevelopmentExecution(): RedevelopmentExecutionSnapshot {
     const lotsById = new Map(
       this.lots.list().map((lot) => [lot.id, lot] as const),
@@ -1638,11 +1652,7 @@ export class LegacySimulationCore {
         .occupied()
         .map((building) => [building.id, building] as const),
     );
-    const committedBuildingIds = new Set(
-      this.developerMarket
-        .listCommitments()
-        .map((commitment) => commitment.buildingId),
-    );
+    const commitments = this.developerMarket.listCommitments();
     const inputs: RedevelopmentExecutionInput[] = [];
 
     for (const pressure of this.redevelopmentPressure.snapshot().parcels) {
@@ -1680,7 +1690,14 @@ export class LegacySimulationCore {
           building.id,
         ),
         replacementEvaluation,
-        activeCommitment: committedBuildingIds.has(building.id),
+        // Finding a commitment is slow, so first rule out those of other buildings.
+        activeCommitment:
+          commitments.some(
+            ({ buildingId, developerId, definitionId }) =>
+              buildingId === building.id ||
+              (developerId === building.developerId &&
+                definitionId === building.definitionId),
+          ) && this.commitmentAt(building.x, building.y) !== undefined,
       });
     }
 

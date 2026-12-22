@@ -2519,20 +2519,6 @@ export class SimulationCore extends LegacySimulationCore {
     return inputs;
   }
 
-  /** The developer commitment behind a building under development, under either building id. */
-  private commitmentAt(x: number, y: number) {
-    for (const id of [
-      this.buildings.getV2At(x, y)?.id,
-      this.buildings.getAt(x, y)?.id,
-    ]) {
-      const commitment = id
-        ? this.developerMarket.commitmentForBuilding(id)
-        : undefined;
-      if (commitment) return commitment;
-    }
-    return undefined;
-  }
-
   /** The financed project behind a building under development. */
   developmentProjectAt(x: number, y: number) {
     const commitment = this.commitmentAt(x, y);
