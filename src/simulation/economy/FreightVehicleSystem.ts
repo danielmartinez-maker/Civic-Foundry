@@ -172,8 +172,10 @@ export class FreightVehicleSystem {
       }
       const travel = Math.max(edge.freeFlowTicks, roadTravelTime(edge));
       v.edgeProgressTicks++;
-      const roadDelay =
-        Math.max(0, travel - edge.freeFlowTicks) / Math.max(1, travel);
+      // A closed street takes forever, so the whole tick is lost.
+      const roadDelay = Number.isFinite(travel)
+        ? Math.max(0, travel - edge.freeFlowTicks) / Math.max(1, travel)
+        : 1;
       if (v.edgeProgressTicks + 1e-9 < travel) {
         v.delayTicks += roadDelay;
         continue;
