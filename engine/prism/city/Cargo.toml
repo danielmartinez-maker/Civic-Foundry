@@ -1,0 +1,16 @@
+[package]
+name = "prism-city"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+prism-domain = { path = "../domain" }
+prism-world = { path = "../world" }
+
+[lints]
+workspace = true

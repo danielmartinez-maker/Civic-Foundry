@@ -2,17 +2,17 @@ use prism_domain::cadastre::commands::CadastralCommand;
 use prism_domain::cadastre::types::WorldPoint;
 use prism_domain::canonical::hash::prism_canonical_hash_v1;
 use prism_domain::chrono::{ChronoError, ChronoHistory, ChronoJournal, ChronoSequence, replay};
-use prism_domain::compat::city_save::{ImportedCity, SaveMarker};
+use prism_domain::compat::city_save::{ImportedLand, SaveMarker};
 use prism_domain::compat::envelope::import_envelope_json;
 use serde_json::{Value, json};
 
-fn city() -> ImportedCity {
+fn land() -> ImportedLand {
     let vectors: Value = serde_json::from_str(include_str!(
         "../../../../tests/fixtures/prism-p2a/hash-vectors.json"
     ))
     .unwrap();
     let envelope = vectors["vectors"][0]["envelope"].to_string();
-    ImportedCity {
+    ImportedLand {
         marker: SaveMarker::SaveVersion(15),
         tick: 42,
         mirror: import_envelope_json(envelope.as_bytes()).unwrap(),
@@ -39,25 +39,25 @@ fn split() -> CadastralCommand {
 }
 
 fn history_with_split() -> ChronoHistory {
-    let mut journal = ChronoJournal::new(city());
+    let mut journal = ChronoJournal::new(land());
     assert!(journal.apply(sequence(42, 1, 0), split()).is_ok());
     journal.into_history()
 }
 
 #[test]
 fn serialized_history_replays_and_can_continue_at_the_same_tick() {
-    let mut live = ChronoJournal::new(city());
+    let mut live = ChronoJournal::new(land());
     let split_at = sequence(42, 1, 0);
     live.apply(split_at, split()).unwrap();
     let mut restored = replay(live.history().clone()).unwrap();
     let serialized = serde_json::to_vec(live.history()).unwrap();
     let persisted = serde_json::from_slice::<ChronoHistory>(&serialized).unwrap();
-    assert_eq!(replay(persisted).unwrap().city(), restored.city());
-    assert_eq!(restored.city(), live.city());
+    assert_eq!(replay(persisted).unwrap().land(), restored.land());
+    assert_eq!(restored.land(), live.land());
 
     let assemble = CadastralCommand::Assemble {
         parcel_ids: live
-            .city()
+            .land()
             .mirror
             .cadastre
             .list_parcels()
@@ -69,14 +69,14 @@ fn serialized_history_replays_and_can_continue_at_the_same_tick() {
     live.apply(assemble_at, assemble.clone()).unwrap();
     restored.apply(assemble_at, assemble).unwrap();
     assert_eq!(restored.into_history(), live.history().clone());
-    assert_eq!(live.city().mirror.cadastre.list_parcels().len(), 1);
-    assert_eq!(live.city().tick, 42);
+    assert_eq!(live.land().mirror.cadastre.list_parcels().len(), 1);
+    assert_eq!(live.land().tick, 42);
 }
 
 #[test]
 fn invalid_or_out_of_order_edits_leave_the_journal_and_city_unchanged() {
-    let mut journal = ChronoJournal::new(city());
-    let before = prism_canonical_hash_v1(&journal.city().mirror);
+    let mut journal = ChronoJournal::new(land());
+    let before = prism_canonical_hash_v1(&journal.land().mirror);
     assert!(matches!(
         journal.apply(sequence(41, 0, 0), split()),
         Err(ChronoError::OutOfOrder { .. })
@@ -91,7 +91,7 @@ fn invalid_or_out_of_order_edits_leave_the_journal_and_city_unchanged() {
         Err(ChronoError::Rejected { .. })
     ));
     assert!(journal.history().events.is_empty());
-    assert_eq!(prism_canonical_hash_v1(&journal.city().mirror), before);
+    assert_eq!(prism_canonical_hash_v1(&journal.land().mirror), before);
     journal.apply(at, split()).unwrap();
     let after = journal.history().clone();
     assert!(matches!(

@@ -27,6 +27,7 @@ import {
   SOILS,
   WORLD_FORM_PRESETS,
 } from "./cases.mjs";
+import { ROAD_REFUSALS } from "./city.mjs";
 import { floodCells, loadPrismEngine, RASTER_ERRORS } from "./engine.mjs";
 import { ANSWERS } from "./surveys.mjs";
 
@@ -356,6 +357,8 @@ function compareBrokenSaves() {
     revision: (city) => (city.terrainSculpting.revision = -1),
     permission: (city) =>
       (city.terrainSculpting.buildablePermissions[0] = false),
+    debt: (city) => (city.treasury.balance = -1),
+    road: (city) => city.roads.cells.push({ x: 12, y: 0, type: "local" }),
   };
   for (const [name, damage] of Object.entries(breaks)) {
     const city = structuredClone(save);
@@ -490,6 +493,126 @@ function compareEarthworks() {
   }
   assert.ok(outcomes.size >= 7, "most reasons to refuse are covered");
   return `${done} earthworks (${LANDS * JOBS - done} refused by both)`;
+}
+
+const TOWNS = 30;
+const ROAD_STEPS = 60;
+
+/** A straight road, which may cross others, run off the map or be spoiled. */
+function randomPath(random, { width, height }) {
+  const upright = random.nextInt(2) === 0;
+  const [x, y] = [random.nextInt(width), random.nextInt(height)];
+  const path = Array.from({ length: 1 + random.nextInt(8) }, (_, step) =>
+    upright ? { x, y: y + step } : { x: x + step, y },
+  );
+  const spoil = random.nextInt(24);
+  if (spoil === 0) path.length = 0;
+  if (spoil === 1) path.push(path[0]);
+  if (spoil === 2) path.push({ x: x + 0.5, y });
+  if (spoil === 3) path.push({ x: -1, y }, path[0]);
+  return path;
+}
+
+/** Builds and removes roads in both, with money coming in and running out. */
+function compareRoads() {
+  const random = new SeededRandom(77);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const outcomes = new Map();
+  const count = (what) => outcomes.set(what, (outcomes.get(what) ?? 0) + 1);
+  const compare = (name, core, city) => {
+    const { treasury, roads } = serializeCore(core);
+    assertSame(`${name} roads`, roads, city.roads());
+    assertSame(`${name} treasury`, treasury, city.treasury());
+  };
+  for (let town = 0; town < TOWNS; town++) {
+    const size = {
+      width: 6 + random.nextInt(24),
+      height: 6 + random.nextInt(16),
+    };
+    const core = new SimulationCore({
+      ...(town % 4 === 3
+        ? { terrain: TerrainGrid.generate(size.width, size.height, town) }
+        : {
+            worldConfig: {
+              ...size,
+              preset: WORLD_FORM_PRESETS[town % WORLD_FORM_PRESETS.length],
+            },
+          }),
+      seed: 900 + town,
+      startingFunds: random.nextInt(4_000),
+    });
+    const city = engine.loadCity(JSON.stringify(serializeCore(core)));
+    for (let step = 0; step < ROAD_STEPS; step++) {
+      const name = `town ${town}, step ${step}`;
+      const choice = random.nextInt(10);
+      if (choice < 6) {
+        const path = randomPath(random, size);
+        const type = pick(["local", "collector", "arterial"]);
+        const built = core.buildRoad(path, type);
+        assertSame(`${name} result`, built, city.buildRoad(path, type));
+        count(built.reason ?? "built");
+      } else if (choice < 8) {
+        const { x, y } = core.roads.list().at(random.nextInt(30)) ?? {
+          x: random.nextInt(size.width),
+          y: random.nextInt(size.height),
+        };
+        const type = core.roads.get(x, y)?.type ?? null;
+        assert.equal(core.bulldozeAt(x, y).ok, type !== null, name);
+        assertSame(`${name} removed`, type, city.removeRoad(x, y));
+        count(type ? "removed" : "nothing to remove");
+      } else if (choice === 8) {
+        const amount = random.nextInt(7_000) / 7;
+        const reason = pick([
+          "Recurring tax revenue",
+          "",
+          "Se\u00f1al \u{1f6a7}",
+        ]);
+        core.treasury.credit(amount, reason);
+        city.credit(amount, reason);
+      } else {
+        // Reshaped ground can change what is buildable, and prices.
+        const job = randomJob(random, size);
+        if (!core.quoteTerrainSculpt(job).ok) continue;
+        core.world.sculptTerrain(job);
+        core.terrain.replaceStateFrom(core.world.legacyTerrain());
+        engine.sculptWorld(city.world, job);
+        count("reshaped");
+      }
+      compare(name, core, city);
+    }
+    const save = serializeCore(core);
+    save.roads.revision += 0.75;
+    save.roads.cells.push(
+      ...save.roads.cells.slice(0, 2).map((road) => ({
+        ...road,
+        type: "arterial",
+      })),
+    );
+    const text = JSON.stringify(save);
+    const reloaded = engine.loadCity(text);
+    compare(`town ${town} reloaded`, hydrateCore(JSON.parse(text)), reloaded);
+    engine.freeCity(reloaded);
+    engine.freeCity(city);
+  }
+  const lived = SimulationCore.createLivingCity();
+  const city = engine.loadCity(JSON.stringify(serializeCore(lived)));
+  assert.ok(city.treasury().transactions.length > 20);
+  compare("living city", lived, city);
+  engine.freeCity(city);
+
+  for (const outcome of [
+    "built",
+    "removed",
+    "nothing to remove",
+    "reshaped",
+    ...ROAD_REFUSALS,
+  ])
+    assert.ok(outcomes.get(outcome) > 5, `${outcome} is covered`);
+  const refused = ROAD_REFUSALS.reduce(
+    (sum, why) => sum + outcomes.get(why),
+    0,
+  );
+  return `${outcomes.get("built")} roads built (${refused} refused by both) and ${outcomes.get("removed")} removed`;
 }
 
 /** What the game answers, or the word "refused" if it throws. */
@@ -873,6 +996,7 @@ const cities = compareSavedCities();
 const imports = compareImports();
 const asked = compareSurveys();
 const earthworks = compareEarthworks();
+const roads = compareRoads();
 const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
@@ -881,5 +1005,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${roads}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );
