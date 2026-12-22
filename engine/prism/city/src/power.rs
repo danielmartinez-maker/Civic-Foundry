@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+use prism_domain::compat::city_save::SupplyTotals;
 use prism_domain::js_math::round;
 
 use crate::road_groups::{RoadGroups, largest};
@@ -12,20 +13,10 @@ use crate::utilities::{Consumer, POWER_CAPACITY, Utilities, Utility, UtilityKind
 const MAINTENANCE_CYCLE: u64 = 2_400;
 const MAINTENANCE_TICKS: u64 = 10;
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Totals {
-    pub production: f64,
-    pub demand: f64,
-    pub served: f64,
-    pub unserved: f64,
-    pub service_ratio: f64,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Rating {
-    pub power: Totals,
-    pub water: Totals,
+    pub power: SupplyTotals,
+    pub water: SupplyTotals,
     /// Row by row.
     pub buildings: Vec<BuildingRating>,
     /// In order of their names.
@@ -254,9 +245,9 @@ impl Network {
         }
     }
 
-    fn totals(&self, served: f64) -> Totals {
+    fn totals(&self, served: f64) -> SupplyTotals {
         let demand = self.total_demand;
-        Totals {
+        SupplyTotals {
             production: self.capacity.iter().sum(),
             demand,
             served,

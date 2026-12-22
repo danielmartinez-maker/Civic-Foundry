@@ -197,7 +197,7 @@ pub struct GeographyEntity {
     pub kind: GeographyKind,
     pub parent_id: Option<String>,
     pub boundary: Polygon2,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub sort_key: String,
 }

@@ -52,6 +52,7 @@ marked in the table or under Evidence.
 | Who goes to work and to shops, whether they walk, cycle, take transit or drive, and where they cross streets | `city/src/travel/`, `city/src/city/travel.rs`, `domain/src/travel.rs` | `simulation/mobility/`, `TripGenerationSystem.ts`, `MultimodalRoutingGraph.ts`, `JourneyPlanner.ts`, and `generalizedTravelCost` in `SimulationCoreBase.ts` |
 | Crashes, road works and whatever else is in the way on streets, how streets wear down, and how long they take | `city/src/obstructions.rs`, `city/src/pavement.rs`, `city/src/city/streets.rs`, `domain/src/obstructions.rs` | `TransportationIncidentSystem` and `Transportation3RRuntime` in `TransportNetworkStore.ts`, `prepareTransportationRouting` and road works in `SimulationCoreBase.ts` |
 | The whole tick: every system above and below in the order of the game | `city/src/city/tick.rs` | `runLegacyV7Tick` in `LegacySimulationCoreBase.ts` and the systems that `SimulationCore.ts` adds |
+| Saving a city in the current format | `city/src/city/saving.rs`, `city/src/routing.rs`, `domain/src/compat/city_save.rs` | `serializeCore` in `save.ts` and the snapshots it takes |
 | Design storms, on new worlds and saved cities | `flood.rs`, `city/src/city.rs` | `world/hydrology/FloodModel.ts` |
 | Building and removing roads | `city/src/roads.rs` | `world/roads/RoadSystem.ts`, `data/roads.ts` |
 | Zoning cells, and what a change of roads or zones does to the land | `city/src/zones.rs`, `city/src/city.rs` | `simulation/zoning/ZoningSystem.ts`, `buildRoad`, `paintZone` and `bulldozeAt` in `simulation/core/` |
@@ -79,14 +80,12 @@ them. Port them if one ever does. Heat, green
 corridors and paving previews are told which cells have roads and buildings, because
 those are still in TypeScript. Terrain editing covers the ground itself. Checking for
 roads and buildings in the way, and paying, stay in `SimulationCore.ts` until those
-systems move. Rust also does not keep the older copy of the ground that saves carry
-in `legacyCompatibility`, so it cannot write a save yet.
+systems move.
 
 Roads, zones, parcels, buildings, utilities, services, calls, junctions, cars, parking,
 public transport, residents, businesses, owners, land, loans and money are held in Rust once a city
-is loaded, and change together or not at all. Zoning rules of single parcels are not. Rust
-reads from the save which parcels have them, so that it keeps their outlines, but cannot
-change them.
+is loaded, and change together or not at all. Zoning rules of single parcels are kept too, but
+Rust cannot change them.
 
 Rust refuses saves with a service off the map, of an unknown kind or in another
 department than its kind has. The game loads those. It also refuses saves from before
@@ -230,6 +229,13 @@ Not ported yet:
   ticks after streets have changed, so its routes are forgotten. And when it takes back an
   edit, it measures congestion again halfway through a tick's work, which slightly changes
   the journeys after it, so that is undone. In Rust a refused edit changes nothing.
+- 420 saves of 60 towns, in the current format and six older ones, held the same after Rust
+  loaded and saved them as after the game did. The game could load what Rust wrote and saved
+  the same again. The save is also compared after each of the 28,000 whole ticks above, and
+  in 24 cities on every kind of map. Whenever those towns are saved and loaded, both go on
+  from the save that Rust wrote. There are two differences on purpose. Rust also saves that a
+  new line of public transport has never run, which the game leaves out until it does. And in
+  a save from before V10, Rust notes the current tick for crashes at once.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how
@@ -240,7 +246,7 @@ Not ported yet:
   eleven are allowances for rounding or limits that another limit comes before. The others
   are the storey height, a tie between parcels that do not overlap, zoning that setbacks
   make stricter on a parcel with an older building, and keeping an owner whose building
-  still stands, which only a written save would show.
+  still stands, which could only be seen in a save when that was tried.
 - Of 107 deliberate mistakes in calls, vehicles, emergencies and waste, 84 make the
   comparison fail, as do 31 of 45 in the reports on districts and renewals. The other 37 are
   not noticed. Many are extra checks and allowances for rounding, but others are cases that

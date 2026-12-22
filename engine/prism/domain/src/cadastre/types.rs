@@ -34,12 +34,12 @@ pub struct ParcelEdge {
     pub id: String,
     pub from_node_id: String,
     pub to_node_id: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left_parcel_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub right_parcel_id: Option<String>,
     pub kind: ParcelEdgeKind,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub road_ref: Option<String>,
 }
 
@@ -54,7 +54,7 @@ pub struct Parcel {
     pub frontage_edge_ids: Vec<String>,
     pub access_edge_ids: Vec<String>,
     pub zoning_district_id: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_id: Option<String>,
     pub historical_parent_ids: Vec<String>,
 }

@@ -1,5 +1,6 @@
 //! How good services make a neighborhood, from `NeighborhoodQualitySystem.ts`.
 
+use prism_domain::compat::city_save::{Issue, Quality};
 use prism_world::js_math::clamp01;
 use serde::{Deserialize, Serialize};
 
@@ -21,17 +22,6 @@ pub struct CallOutcomes {
     pub healthcare: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Issue {
-    None,
-    Fire,
-    Police,
-    Healthcare,
-    Education,
-    Garbage,
-}
-
 impl From<Department> for Issue {
     fn from(department: Department) -> Self {
         match department {
@@ -42,20 +32,6 @@ impl From<Department> for Issue {
             Department::Garbage => Self::Garbage,
         }
     }
-}
-
-/// All values go from 0 to 1.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Quality {
-    pub fire_safety: f64,
-    pub police_safety: f64,
-    pub healthcare_access: f64,
-    pub education_access: f64,
-    pub garbage_cleanliness: f64,
-    #[serde(rename = "combinedServiceQuality")]
-    pub combined: f64,
-    pub primary_issue: Issue,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

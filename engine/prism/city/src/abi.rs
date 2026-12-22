@@ -464,6 +464,19 @@ pub unsafe extern "C" fn prism_city_utilities(
     unsafe { write_text(&saved, length_out) }
 }
 
+/// The whole city as a save that the game can load, a `SaveFile`, as text like
+/// `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_save(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let save = unsafe { &*city }.saved();
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&save, length_out) }
+}
+
 /// Opens a service facility, as a `ServiceKind` code. Returns 0, -1 for an
 /// unknown kind, or why not, from 1 in the order of `PlaceRefusal`.
 ///
@@ -2194,6 +2207,9 @@ pub unsafe extern "C" fn prism_city_operating_credit(
 struct FinanceReport<'a> {
     tax_rates: &'a ByZone,
     policy: &'a SavedPolicy,
+    /// Shares of the power and water that buildings need.
+    power: f64,
+    water: f64,
     #[serde(flatten)]
     conditions: &'a Conditions,
     /// As in a save.
@@ -2223,6 +2239,8 @@ pub unsafe extern "C" fn prism_city_finances(
     let report = FinanceReport {
         tax_rates: city.taxes().rates(),
         policy: city.policy().state(),
+        power: city.supply().power.service_ratio,
+        water: city.supply().water.service_ratio,
         conditions: city.conditions(),
         waiting_waste: city.old_waste().saved(city.world.terrain().grid.width),
         land_prices: prices,

@@ -1,0 +1,544 @@
+//! Writes the whole city as a save that the game can load, as `serializeCore` in
+//! `save.ts` does.
+
+use std::collections::{HashMap, HashSet};
+
+use prism_domain::compat::city_save::{
+    CachedProjection, CachedUtilities, Cells, GAME_VERSION, GarbageProjection, Items, Levels,
+    MobilityProjection, Neighborhoods, OldApproach, ParcelZoning, Quality, QueuedSewage,
+    SAVE_FORMAT, SaveClock, SaveFile, SavedBudget, SavedCity, SavedDuty, SavedEarthworks,
+    SavedFacilities, SavedFieldServices, SavedLevel, SavedPosting, SavedQuality, SavedRoad,
+    SavedRoads, SavedTreasury, SavedZonedCell, ServiceCache, ServiceDemand, ServicesProjection,
+    StoredWater, TaxProjection, TransitProjection, Transportation,
+};
+use prism_domain::property::SavedProperty;
+use prism_domain::transit::SavedTransit;
+use prism_domain::travel::SavedTravel;
+use prism_domain::world::types::{
+    Biome, ChannelSegment, FloodResult, GeographySnapshot, HydrologySnapshot,
+    LegacyTerrainSnapshot, SoilClass, SurfaceWaterClass, TerrainCell, TerrainFieldSnapshot,
+    TerrainPhysicalSample, VegetationClass, WatershedRecord, WorldFoundationMode,
+    WorldFoundationSnapshot, WorldGenerationConfig,
+};
+use prism_world::hydrology::Hydrology;
+use prism_world::js_number::to_fixed;
+use prism_world::terrain::Terrain;
+
+use super::{City, Settlement};
+use crate::lots::lot_id;
+use crate::roads::RoadKind;
+
+/// What the city keeps only for its saves.
+#[derive(Clone, Debug)]
+pub(super) struct Papers {
+    pub seed: i64,
+    pub rng_state: u32,
+    /// How fast the game runs.
+    pub speed: f64,
+    /// Before the first round, it has no cash, unlike the one that players see.
+    pub last_settlement: Settlement,
+    pub map: MapOrigin,
+}
+
+/// Where the map comes from.
+#[derive(Clone, Debug)]
+pub(super) struct MapOrigin {
+    mode: WorldFoundationMode,
+    seed: i64,
+    config: WorldGenerationConfig,
+    scenario_id: Option<String>,
+    geography: GeographySnapshot,
+    /// The ground as it was in cities from before the current maps.
+    legacy: Option<LegacyTerrainSnapshot>,
+    pub last_flood: Option<FloodResult>,
+}
+
+impl MapOrigin {
+    pub fn of(saved: &WorldFoundationSnapshot) -> Self {
+        Self {
+            mode: saved.mode,
+            seed: saved.seed,
+            config: saved.config.clone(),
+            scenario_id: saved.scenario_id.clone(),
+            geography: saved.geography.clone(),
+            legacy: saved.legacy_compatibility.clone(),
+            last_flood: saved.last_flood_result.clone(),
+        }
+    }
+}
+
+impl City {
+    /// The city as a save.
+    pub fn saved(&self) -> SaveFile {
+        SaveFile {
+            save_format: SAVE_FORMAT,
+            saved_with: GAME_VERSION,
+            city: self.saved_city(),
+        }
+    }
+
+    fn saved_city(&self) -> SavedCity {
+        let grid = &self.world.terrain().grid;
+        let width = grid.width;
+        let world = self.saved_world();
+        let terrain = world.legacy_compatibility.clone();
+        let terrain = terrain.unwrap_or_else(|| legacy_terrain(&world.terrain));
+        let utilities = self.utilities.saved(grid);
+        let mut intersections = self.junctions.saved_by_street(&self.network);
+        let field_services = self.services_without_lost_calls(&mut intersections);
+        let services = self.services.saved(grid);
+        let SavedTransit {
+            network: lines,
+            passengers,
+            vehicles,
+            operations,
+            fleet,
+        } = self.saved_transit();
+        let SavedTravel {
+            trip_generation,
+            choices,
+            crossings,
+        } = self.saved_travel();
+        let SavedProperty {
+            land,
+            ledger,
+            home_market,
+            mortgages,
+            construction,
+            permits,
+            displacements,
+            has_construction_debts: _,
+        } = self.property.saved();
+        SavedCity {
+            seed: self.papers.seed,
+            rng_state: self.papers.rng_state,
+            terrain: Some(terrain),
+            economy: SavedBudget {
+                last_settlement: self.papers.last_settlement,
+            },
+            clock: SaveClock {
+                tick: self.tick,
+                speed: self.papers.speed,
+            },
+            taxes: TaxProjection {
+                rates: *self.taxes.rates(),
+            },
+            garbage: GarbageProjection {
+                backlog: self.old_waste.saved(width),
+            },
+            cached: self.saved_conditions(),
+            development_policy: Some(*self.policy.state()),
+            development_market: Some(self.developers.saved(width)),
+            population: self.population,
+            housing_state: Some(self.residents.saved()),
+            households: Some(self.households.saved()),
+            household_life_cycle: Some(self.households.saved_life_cycle()),
+            world,
+            urban_fabric: self.parcels.snapshot(),
+            terrain_sculpting: Some(SavedEarthworks {
+                revision: self.world.terrain_revision(),
+                buildable_permissions: self.world.permissions().iter().map(|&it| it != 0).collect(),
+            }),
+            treasury: SavedTreasury {
+                balance: self.treasury.balance(),
+                transactions: self.saved_postings(),
+            },
+            roads: self.saved_roads(),
+            private_car_left_turn_bans: Some(self.network.bans()),
+            traffic: self.traffic.saved(&self.network),
+            intersections: Some(intersections),
+            pavement_wear: Some(self.saved_wear()),
+            transportation_3r: Some(Transportation {
+                intersections: self.junctions.saved(&self.network),
+                dynamic_routing: self.routing.saved(&self.network),
+                incidents: self.saved_obstructions(),
+                parking: self.saved_parking(),
+            }),
+            zoning: self.saved_zones(),
+            buildings: Items {
+                items: self.buildings.saved_on_lots(width),
+            },
+            utilities: SavedFacilities {
+                facilities: utilities.facilities,
+                next_id: utilities.next_id,
+            },
+            water_supply: utilities.stored_water.map(|levels| {
+                let level = |SavedLevel { facility_id, units }| StoredWater {
+                    facility_id,
+                    storage_units: units,
+                };
+                Levels {
+                    facilities: levels.into_iter().map(level).collect(),
+                }
+            }),
+            wastewater: utilities.queued_sewage.map(|levels| {
+                let level = |SavedLevel { facility_id, units }| QueuedSewage {
+                    facility_id,
+                    pending_units: units,
+                };
+                Levels {
+                    facilities: levels.into_iter().map(level).collect(),
+                }
+            }),
+            isolated_alternate_power_plant_ids: Some(utilities.isolated_plants),
+            services: ServicesProjection {
+                facilities: services.facilities,
+                funding: services.funding,
+                fiscal_payment_ratio: services.fiscal_payment_ratio,
+                next_facility_id: services.next_id,
+                jobs: field_services.jobs,
+                next_job_id: field_services.next_job_id,
+                vehicles: field_services.vehicles,
+                incidents: field_services.incidents,
+                incident_outcomes: field_services.incident_outcomes,
+                incident_rng_state: field_services.incident_rng_state,
+                next_incident_id: field_services.next_incident_id,
+                waste: field_services.waste,
+            },
+            service_cached: self.saved_service_review(),
+            civic_institutions: services.upkeep,
+            civic_resident_staff: services.resident_staff,
+            economy_domain: self.economy.saved(&self.network),
+            firm_accounts: Some(self.economy.saved_accounts()),
+            unemployment_duration: Some(self.economy.saved_unemployment()),
+            trip_generation,
+            crossings,
+            transit: TransitProjection {
+                network: lines,
+                mobility: MobilityProjection {
+                    passengers,
+                    vehicles,
+                    operations,
+                    choices,
+                },
+            },
+            transit_fleet: fleet,
+            zoning_v2: ParcelZoning {
+                parcel_assignments: self.parcel_rules.values().cloned().collect(),
+            },
+            buildings_v2: self.buildings.standing().to_vec(),
+            property_market: land,
+            real_estate: ledger,
+            property_markets: home_market,
+            mortgages,
+            development_finance: construction,
+            planning: permits,
+            redevelopment_safeguards: displacements,
+        }
+    }
+
+    fn building_name(&self, cell: usize) -> String {
+        format!("building:{}", lot_id(cell, self.world.terrain().grid.width))
+    }
+
+    /// What was measured for buildings that are still there, by their names.
+    fn by_building<T: Copy, S: From<T>>(&self, values: &HashMap<usize, T>) -> HashMap<String, S> {
+        let on_lots = self.buildings.on_lots();
+        let values = values.iter();
+        values
+            .filter(|(cell, _)| on_lots.contains_key(cell))
+            .map(|(&cell, &value)| (self.building_name(cell), value.into()))
+            .collect()
+    }
+
+    fn saved_conditions(&self) -> CachedProjection {
+        let supplied = self.supply.buildings.iter();
+        CachedProjection {
+            employment: *self.economy.employment(),
+            utilities: CachedUtilities {
+                power: self.supply.power,
+                water: self.supply.water,
+                per_building: supplied
+                    .map(|(&cell, &supplied)| (self.building_name(cell), supplied))
+                    .collect(),
+            },
+            garbage: self.conditions.waste,
+            demand: self.conditions.demand,
+            tax_revenue: self.conditions.revenue,
+            economy: self.conditions.settlement,
+        }
+    }
+
+    fn saved_service_review(&self) -> ServiceCache {
+        let quality: HashMap<String, Quality> = self.by_building(&self.quality);
+        let quality = quality.into_iter().map(|(building_id, quality)| {
+            let name = building_id.clone();
+            let quality = SavedQuality {
+                building_id,
+                quality,
+            };
+            (name, quality)
+        });
+        ServiceCache {
+            demand: ServiceDemand {
+                eligible_students: self.schooling.pupils,
+                per_building: self.by_building(&self.needs),
+            },
+            access_by_building: self.by_building(&self.access),
+            neighborhood: Neighborhoods {
+                per_building: quality.collect(),
+                average: self.conditions.service_quality,
+            },
+            education: self.schooling,
+            last_generated_waste: self.generated_waste,
+        }
+    }
+
+    fn saved_postings(&self) -> Vec<SavedPosting> {
+        let postings = self.treasury.postings().iter();
+        postings
+            .map(|posting| SavedPosting {
+                amount: posting.amount,
+                reason: posting.reason.clone(),
+                balance_after: posting.balance_after,
+            })
+            .collect()
+    }
+
+    fn saved_roads(&self) -> SavedRoads {
+        SavedRoads {
+            revision: self.roads.revision(),
+            cells: self
+                .taken(self.roads.cells())
+                .map(|(x, y, kind): (_, _, RoadKind)| SavedRoad {
+                    x,
+                    y,
+                    kind: kind.into(),
+                })
+                .collect(),
+        }
+    }
+
+    fn saved_zones(&self) -> Cells<SavedZonedCell> {
+        let zoned = self.taken(self.zones.cells());
+        Cells {
+            cells: zoned
+                .map(|(x, y, zone)| SavedZonedCell {
+                    x,
+                    y,
+                    zone: zone.into(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The cells that have something, with their column and row.
+    fn taken<T: Copy>(&self, cells: &[Option<T>]) -> impl Iterator<Item = (f64, f64, T)> {
+        let width = self.world.terrain().grid.width;
+        let cells = cells.iter().enumerate();
+        cells.filter_map(move |(cell, &kind)| {
+            Some(((cell % width) as f64, (cell / width) as f64, kind?))
+        })
+    }
+
+    /// Services without calls for buildings that are gone, as the game would drop them
+    /// in the next tick. Vehicles that were on their way start over.
+    fn services_without_lost_calls(
+        &self,
+        waiting: &mut HashMap<String, Vec<OldApproach>>,
+    ) -> SavedFieldServices {
+        let mut saved = self.saved_field_services();
+        let on_lots = self.buildings.on_lots();
+        let names: HashSet<_> = on_lots
+            .keys()
+            .map(|&cell| self.building_name(cell))
+            .collect();
+        let lost = saved
+            .jobs
+            .extract_if(.., |call| !names.contains(&call.target_building_id));
+        let lost: HashSet<_> = lost.map(|call| call.id).collect();
+
+        let mut stopped = HashSet::new();
+        for vehicle in &mut saved.vehicles {
+            let call = vehicle.current_job_id.take_if(|call| lost.contains(call));
+            if call.is_none() {
+                continue;
+            }
+            stopped.insert(vehicle.id.clone());
+            vehicle.edge_ids.clear();
+            vehicle.return_edge_ids.clear();
+            vehicle.current_edge_index = 0;
+            vehicle.edge_progress_ticks = 0.0;
+            vehicle.current_speed = 0.0;
+            vehicle.state = SavedDuty::Idle;
+            vehicle.accumulated_delay_ticks = 0;
+            vehicle.current_node_id = vehicle.home_node_id.clone();
+            vehicle.destination_node_id = None;
+            vehicle.queued_node_id = None;
+            vehicle.service_remaining_ticks = 0;
+        }
+        for approaches in waiting.values_mut() {
+            for approach in &mut *approaches {
+                let entries = &mut approach.entries;
+                entries.retain(|entry| !stopped.contains(&entry.vehicle_id));
+            }
+            approaches.retain(|approach| !approach.entries.is_empty());
+        }
+        waiting.retain(|_, approaches| !approaches.is_empty());
+
+        let is_known = |building: &String| names.contains(building);
+        saved.incidents.retain(|emergency| {
+            is_known(&emergency.target_building_id) && !lost.contains(&emergency.service_job_id)
+        });
+        let waste = &mut saved.waste;
+        waste.buildings.retain(|it| is_known(&it.building_id));
+        let cargo = waste
+            .job_cargo
+            .extract_if(.., |(call, _)| lost.contains(call));
+        let recovered = cargo.fold(0.0, |sum, (_, cargo)| sum + f64::max(0.0, cargo));
+        waste.processing_queue += recovered;
+        waste
+            .job_assignments
+            .retain(|(building, call)| is_known(building) && !lost.contains(call));
+        saved
+    }
+
+    fn saved_world(&self) -> WorldFoundationSnapshot {
+        let MapOrigin {
+            mode,
+            seed,
+            config,
+            scenario_id,
+            geography,
+            legacy,
+            last_flood,
+        } = self.papers.map.clone();
+        WorldFoundationSnapshot {
+            mode,
+            seed,
+            config,
+            scenario_id,
+            terrain: saved_terrain(self.world.terrain()),
+            hydrology: saved_hydrology(self.world.hydrology(), self.world.terrain()),
+            geography,
+            legacy_compatibility: legacy,
+            last_flood_result: last_flood,
+        }
+    }
+}
+
+fn saved_terrain(terrain: &Terrain) -> TerrainFieldSnapshot {
+    const SOILS: [SoilClass; 8] = [
+        SoilClass::Rock,
+        SoilClass::Gravel,
+        SoilClass::Sand,
+        SoilClass::Loam,
+        SoilClass::Clay,
+        SoilClass::Alluvium,
+        SoilClass::Peat,
+        SoilClass::FillDisturbed,
+    ];
+    const PLANTS: [VegetationClass; 5] = [
+        VegetationClass::None,
+        VegetationClass::Grass,
+        VegetationClass::Forest,
+        VegetationClass::Scrub,
+        VegetationClass::Wetland,
+    ];
+    const WATERS: [SurfaceWaterClass; 4] = [
+        SurfaceWaterClass::None,
+        SurfaceWaterClass::Lake,
+        SurfaceWaterClass::River,
+        SurfaceWaterClass::Coast,
+    ];
+    let sample = |cell: usize| TerrainPhysicalSample {
+        elevation_meters: terrain.elevation[cell],
+        slope: terrain.slope[cell],
+        aspect_radians: terrain.aspect[cell],
+        soil_class: SOILS[usize::from(terrain.soil[cell])],
+        soil_depth_meters: terrain.soil_depth[cell],
+        bearing_capacity_kpa: terrain.bearing_capacity[cell],
+        bedrock_depth_meters: terrain.bedrock_depth[cell],
+        groundwater_depth_meters: terrain.groundwater_depth[cell],
+        vegetation_class: PLANTS[usize::from(terrain.vegetation[cell])],
+        contamination_index: terrain.contamination[cell],
+        land_preparation_multiplier: terrain.preparation[cell],
+        surface_water: WATERS[usize::from(terrain.surface_water[cell])],
+        buildable: terrain.buildable[cell] != 0,
+    };
+    TerrainFieldSnapshot {
+        width: terrain.grid.width as u32,
+        height: terrain.grid.height as u32,
+        meters_per_cell: terrain.meters_per_cell,
+        samples: (0..terrain.grid.len()).map(sample).collect(),
+    }
+}
+
+/// The names are those that the game gives.
+fn saved_hydrology(hydrology: &Hydrology, terrain: &Terrain) -> HydrologySnapshot {
+    let channel_name = |cell: usize| format!("channel:{cell:06}");
+    let watershed_name = |position: usize| format!("watershed:{position:04}");
+    let Hydrology {
+        receiver,
+        accumulation,
+        watersheds,
+        ..
+    } = hydrology;
+    let capacities = hydrology.channel_capacity.iter().enumerate();
+    let channels = capacities.filter(|(_, capacity)| !capacity.is_nan());
+    HydrologySnapshot {
+        width: terrain.grid.width as u32,
+        height: terrain.grid.height as u32,
+        conditioned_elevation_meters: hydrology.conditioned_elevation.clone(),
+        // Below zero, water leaves the map.
+        receiver: receiver.iter().map(|&to| u32::try_from(to).ok()).collect(),
+        watersheds: (0..watersheds.outlet.len())
+            .map(|position| WatershedRecord {
+                id: watershed_name(position),
+                outlet_index: watersheds.outlet[position],
+                member_count: watersheds.members[position],
+                upstream_area_cells: accumulation[watersheds.outlet[position] as usize] as u32,
+                primary_channel_id: usize::try_from(watersheds.primary_channel[position])
+                    .ok()
+                    .map(channel_name),
+            })
+            .collect(),
+        channels: channels
+            .map(|(cell, &capacity)| ChannelSegment {
+                id: channel_name(cell),
+                from_index: cell as u32,
+                to_index: receiver[cell] as u32,
+                accumulation: accumulation[cell],
+                capacity_volume_m3: capacity,
+            })
+            .collect(),
+        flow_accumulation: accumulation.clone(),
+        watershed_ids: hydrology
+            .watershed
+            .iter()
+            .map(|&position| watershed_name(position as usize))
+            .collect(),
+        flood_susceptibility: hydrology.susceptibility.clone(),
+    }
+}
+
+/// The ground in the shape of the first saves, from `generatedLegacyTerrain` in
+/// `LegacyTerrainAdapter.ts`.
+fn legacy_terrain(terrain: &TerrainFieldSnapshot) -> LegacyTerrainSnapshot {
+    let elevations = || terrain.samples.iter().map(|sample| sample.elevation_meters);
+    let lowest = elevations().fold(f64::INFINITY, f64::min);
+    let highest = elevations().fold(f64::NEG_INFINITY, f64::max);
+    let range = f64::max(1e-9, highest - lowest);
+    let cell = |sample: &TerrainPhysicalSample| {
+        let water = sample.surface_water != SurfaceWaterClass::None;
+        TerrainCell {
+            elevation: to_fixed((sample.elevation_meters - lowest) / range, 6),
+            water,
+            buildable: sample.buildable,
+            biome: if water {
+                Biome::Water
+            } else if !sample.buildable && sample.soil_class == SoilClass::Rock {
+                Biome::Rock
+            } else if sample.vegetation_class == VegetationClass::Forest {
+                Biome::Forest
+            } else {
+                Biome::Grass
+            },
+        }
+    };
+    LegacyTerrainSnapshot {
+        width: terrain.width,
+        height: terrain.height,
+        cells: terrain.samples.iter().map(cell).collect(),
+    }
+}

@@ -11,6 +11,7 @@ use super::{City, Streets, add_loads};
 use crate::network::Network;
 use crate::obstructions::{CrashMarker, Detour, Effect, Risks, WorkSite, WorksRefusal};
 use crate::pavement::Resurfacing;
+use crate::routing::StreetTime;
 use crate::signals::Control;
 
 /// A junction where someone has to wait, for the map.
@@ -54,6 +55,7 @@ impl City {
         };
         let crashes = self.obstructions.happen(&risks, tick);
         self.measure_streets();
+        self.look_at_streets();
 
         self.field_services.forget_crashes(
             &self.obstructions,
@@ -85,6 +87,25 @@ impl City {
         self.street_costs = ways
             .map(|(way, (&ticks, effect))| cost(&self.network, way, ticks, effect))
             .collect();
+    }
+
+    /// Notes for saves how long streets take now.
+    pub(super) fn look_at_streets(&mut self) {
+        let network = &self.network;
+        let effects = self.obstructions.effects(network, self.tick);
+        let ways = self.street_ticks.iter().zip(&effects).enumerate();
+        let times = ways.map(|(way, (&ticks, effect))| {
+            let free = network.road_kind(way).free_flow_ticks();
+            StreetTime {
+                ends: network.ends_of(way),
+                free,
+                congestion: f64::max(0.0, ticks - free),
+                obstructions: effect.delay,
+                is_blocked: effect.is_closed() || effect.has_no_lanes,
+            }
+        });
+        let times = times.collect();
+        self.routing.look(network, times);
     }
 
     /// How long each carriageway takes a car or bicycle, in ticks.
@@ -181,6 +202,7 @@ impl City {
             None => self.obstructions.stop_works(network, way, tick)?,
         }
         self.price_streets();
+        self.look_at_streets();
         Ok(())
     }
 

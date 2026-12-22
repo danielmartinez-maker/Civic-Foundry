@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use prism_domain::compat::city_save::SavedAccess;
+use prism_domain::compat::city_save::{SavedAccess, Schooling};
 use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
 use serde::Serialize;
@@ -42,6 +42,18 @@ impl From<SavedAccess> for Access {
     }
 }
 
+impl From<Access> for SavedAccess {
+    fn from(access: Access) -> Self {
+        Self {
+            fire: Some(access.fire),
+            police: Some(access.police),
+            healthcare: Some(access.healthcare),
+            education: Some(access.education),
+            garbage: Some(access.garbage),
+        }
+    }
+}
+
 impl Access {
     pub fn of(&self, department: Department) -> f64 {
         match department {
@@ -62,24 +74,6 @@ impl Access {
             Department::Garbage => &mut self.garbage,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Schooling {
-    #[serde(rename = "eligibleStudents")]
-    pub pupils: f64,
-    #[serde(rename = "reachableStudents")]
-    pub reachable: f64,
-    #[serde(rename = "enrolledStudents")]
-    pub enrolled: f64,
-    pub effective_seats: f64,
-    #[serde(rename = "overcrowdedStudents")]
-    pub without_seat: f64,
-    #[serde(rename = "averageSchoolAccessTicks")]
-    pub average_ticks: f64,
-    #[serde(rename = "educationServiceRatio")]
-    pub quality: f64,
 }
 
 /// The streets as they are at one moment.
