@@ -132,10 +132,18 @@ pub fn normalize_ring(ring: &[WorldPoint]) -> Result<PolygonRing, P2AError> {
         .collect())
 }
 
+/// Area in square metres, with the game's rounding.
+///
+/// Whole centimetres would be exact, but a parcel's area has to equal the
+/// game's to the last bit, so this repeats its sum in metres.
 pub fn polygon_area(ring: &[WorldPoint]) -> Result<f64, P2AError> {
-    let ring = normalize_int_ring(ring)?;
-    let area2 = signed_area2(&ring)?;
-    Ok((area2.unsigned_abs() as f64) / (2.0 * CENTIMETERS_PER_METER.powi(2)))
+    let ring = normalize_ring(ring)?;
+    let mut twice_area = 0.0;
+    for (index, current) in ring.iter().enumerate() {
+        let next = ring[(index + 1) % ring.len()];
+        twice_area += current.x * next.y - next.x * current.y;
+    }
+    Ok(f64::abs(twice_area) / 2.0)
 }
 
 pub fn ring_self_intersects(ring: &[WorldPoint]) -> Result<bool, P2AError> {

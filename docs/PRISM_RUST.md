@@ -15,28 +15,36 @@ marked in the table or under Evidence.
 | Drainage, watersheds, channels, flood risk | `drainage.rs`, `hydrology.rs` | `world/hydrology/` |
 | Districts, neighborhoods, blocks | `geography.rs`, `geometry.rs` | `world/geography/`, part of `world/geometry/` |
 | Saved world and parcels: reading and checking | `domain/src/compat/`, `domain/src/world/`, `domain/src/cadastre/` | `save/save.ts`, `world/cadastre/` |
-| Parcel split; merge, easement and right of way (**not yet compared with the game**) | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
+| Parcel split, merge, easement and right of way (**one known difference**, below) | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
 | Road route finding with turns | `domain/src/routing.rs` | `simulation/transportation/MovementAwarePathfindingSystem.ts` |
-| Design storms | `flood.rs` | `world/hydrology/FloodModel.ts` |
+| Design storms, on new worlds and saved cities | `flood.rs`, `city.rs` | `world/hydrology/FloodModel.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
 World parts not ported: scenario overrides, imported elevation maps, making new
-parcels from roads and zones, climate, and terrain editing. The two crates also do
-not share a world yet, so a loaded city cannot be flooded in Rust. After
-the world come the rest of the simulation, saves, rendering and the interface.
+parcels from roads and zones, climate, and terrain editing. After the world come the rest of the simulation, saves, rendering and the interface.
 
 ## Evidence, 2026-12-22
 
-- 69 worlds, 1,500 more district maps, 987 storms and 13,688,149 values were
-  identical, bit for bit. Both versions rejected the same 12 bad storms.
+- 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
+  14,284,269 values were identical, bit for bit. Both versions rejected the same
+  12 bad storms and 4 broken saves. The saved cities include reshaped ground, V34
+  saves, and drainage that differs from what the ground would give.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
   need it. Test this when custom scenario borders are ported.
 
 For saves, parcels and routes, [Current save integration](prism/CURRENT_SAVE_INTEGRATION.md)
-lists what is compared. Parcel splits are compared with the live game. Merges,
-easements and right of way have Rust tests only.
+lists what is compared.
+
+Parcel edits are compared by making random edits to small cities, 60 each. The
+default run covers 12 cities and passes. A run over 150 cities, 9,000 edits, found
+**one real difference**: the game made a split that Rust refused, in city 111. Rust
+cuts polygons with its own method and the game uses Clipper2, and the two round
+slanted crossings differently. For the same reason, an edit that both refuse can
+give a different reason. Porting Clipper2 is the next step, and making parcels
+needs it too. To repeat the long run, build the inspector and set
+`PRISM_PARCEL_CITIES=150`.
 
 Median of 60 runs, Node 22.24.0, cloud development machine:
 

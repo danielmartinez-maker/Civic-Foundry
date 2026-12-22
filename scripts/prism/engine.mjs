@@ -37,6 +37,8 @@ const ERRORS = [
 
 // Order matches WorldError in engine/prism/world/src/world.rs.
 const WORLD_ERRORS = ["terrain", "preset", "drainage", "geography"];
+// Order matches CityError in engine/prism/world/src/city.rs.
+const CITY_ERRORS = ["save", "terrain", "drainage"];
 // Order matches Streams in engine/prism/world/src/terrain_generator.rs.
 const STREAMS = [
   "world.topography",
@@ -227,6 +229,58 @@ class PrismEngine {
     return this.#createWorld(width, height, metersPerCell, (out) =>
       prism_world_build(terrain, out),
     );
+  }
+
+  /** Loads the text of a save. Its `world` works like any other held world. */
+  loadCity(save) {
+    const {
+      memory,
+      prism_alloc,
+      prism_free,
+      prism_city_load,
+      prism_city_tick,
+      prism_city_world,
+      prism_world_height,
+      prism_world_meters_per_cell,
+      prism_world_width,
+    } = this.#exports;
+    const bytes = new TextEncoder().encode(save);
+    const words = Math.ceil(bytes.length / 8) + 1;
+    const input = prism_alloc(words);
+    const out = prism_alloc(1);
+    try {
+      new Uint8Array(memory.buffer, input, bytes.length).set(bytes);
+      const code = prism_city_load(input, bytes.length, out);
+      if (code !== 0)
+        throw new Error(
+          `Prism city: ${CITY_ERRORS[code - 1] ?? `error ${code}`}`,
+        );
+      const at = new Uint32Array(memory.buffer, out, 1)[0];
+      const world = prism_city_world(at);
+      const [width, height] = [
+        prism_world_width(world),
+        prism_world_height(world),
+      ];
+      return {
+        at,
+        tick: prism_city_tick(at),
+        world: {
+          at: world,
+          width,
+          height,
+          metersPerCell: prism_world_meters_per_cell(world),
+          count: width * height,
+        },
+      };
+    } finally {
+      prism_free(input, words);
+      prism_free(out, 1);
+    }
+  }
+
+  /** Releases a city and its world. */
+  freeCity(city) {
+    this.#exports.prism_city_free(city.at);
   }
 
   freeWorld(world) {

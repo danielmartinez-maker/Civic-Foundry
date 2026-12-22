@@ -6,6 +6,7 @@
 
 use std::{ptr, slice};
 
+use crate::city::City;
 use crate::flood::{self, FloodInput, FloodResult, Storm};
 use crate::geography::Kind;
 use crate::geometry::Point;
@@ -176,6 +177,87 @@ pub unsafe extern "C" fn prism_world_generate(
         .and_then(|preset| World::generate(seed, width, height, meters_per_cell, preset));
     // SAFETY: the caller guarantees the output.
     unsafe { finish_world(world, world_out) }
+}
+
+/// Reads a save as UTF-8 JSON. Returns 0 and writes a city to `city_out`, or a
+/// `CityError` code.
+///
+/// # Safety
+/// `save` must point to `length` readable bytes and `city_out` be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_load(
+    save: *const u8,
+    length: usize,
+    city_out: *mut *mut City,
+) -> i32 {
+    // SAFETY: the caller guarantees the bytes.
+    match City::load(unsafe { slice::from_raw_parts(save, length) }) {
+        Ok(city) => {
+            // SAFETY: the caller guarantees the output.
+            unsafe { city_out.write(Box::into_raw(Box::new(city))) };
+            0
+        }
+        Err(error) => error as i32,
+    }
+}
+
+/// The city's world, for the `prism_world_*` calls. The city still owns it, so
+/// never pass it to `prism_world_free`.
+///
+/// # Safety
+/// `city` must be live. The result is valid until the city is freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_world(city: *const City) -> *const World {
+    // SAFETY: the caller guarantees the handle is live.
+    unsafe { &raw const (*city).world }
+}
+
+/// The simulation tick, exact because loading rejects larger ones.
+///
+/// # Safety
+/// `city` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_tick(city: *const City) -> f64 {
+    // SAFETY: the caller guarantees the handle is live.
+    unsafe { &*city }.tick as f64
+}
+
+/// # Safety
+/// `city` must be live. Neither it nor its world may be used again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_free(city: *mut City) {
+    // SAFETY: the caller hands over a live handle.
+    drop(unsafe { Box::from_raw(city) });
+}
+
+/// Width of a world in cells.
+///
+/// # Safety
+/// `world` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_width(world: *const World) -> usize {
+    // SAFETY: the caller guarantees the handle is live.
+    unsafe { &*world }.terrain().grid.width
+}
+
+/// Height of a world in cells.
+///
+/// # Safety
+/// `world` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_height(world: *const World) -> usize {
+    // SAFETY: the caller guarantees the handle is live.
+    unsafe { &*world }.terrain().grid.height
+}
+
+/// Side of a cell in meters.
+///
+/// # Safety
+/// `world` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_meters_per_cell(world: *const World) -> f64 {
+    // SAFETY: the caller guarantees the handle is live.
+    unsafe { &*world }.terrain().meters_per_cell
 }
 
 /// # Safety

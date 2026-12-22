@@ -3,6 +3,7 @@
 pub mod commands;
 pub mod geometry;
 pub mod graph;
+pub mod id_order;
 #[path = "mutation_v2/mod.rs"]
 pub mod mutation;
 pub mod types;

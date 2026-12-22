@@ -25,6 +25,9 @@ dependencies = [
 [[package]]
 name = "prism-world"
 version = "0.1.0"
+dependencies = [
+ "prism-domain",
+]
 
 [[package]]
 name = "proc-macro2"

@@ -299,87 +299,11 @@ fn valid_world_fixture() -> WorldFoundationSnapshot {
 }
 
 #[test]
-fn canonical_graph_sorts_identity_and_set_like_membership_without_reordering_semantic_arrays() {
+fn import_keeps_every_row_and_list_in_the_order_the_save_gave() {
     let input = shared_snapshot_shuffled();
-    let boundary_before = input
-        .parcels
-        .iter()
-        .find(|parcel| parcel.id == "pb")
-        .unwrap()
-        .boundary_edge_ids
-        .clone();
-    let block_boundary_before = input.blocks[0].boundary.clone();
-    let easement_geometry_before = input.easements[0].geometry.clone();
-
     let graph =
-        CadastralGraph::try_from_snapshot(input).expect("valid shuffled snapshot should import");
-    let snapshot = graph.snapshot();
-
-    assert_eq!(
-        snapshot
-            .nodes
-            .iter()
-            .map(|row| row.id.as_str())
-            .collect::<Vec<_>>(),
-        vec!["n0", "n1", "n2", "n3", "n4", "n5"]
-    );
-    assert_eq!(
-        snapshot
-            .edges
-            .iter()
-            .map(|row| row.id.as_str())
-            .collect::<Vec<_>>(),
-        vec!["a0", "a1", "a2", "a3", "b0", "b1", "b2"]
-    );
-    assert_eq!(
-        snapshot
-            .parcels
-            .iter()
-            .map(|row| row.id.as_str())
-            .collect::<Vec<_>>(),
-        vec!["pa", "pb"]
-    );
-    assert_eq!(snapshot.blocks[0].parcel_ids, vec!["pa", "pb"]);
-    assert_eq!(snapshot.blocks[0].road_edge_ids, vec!["a0", "b0"]);
-    assert_eq!(
-        snapshot.parcels[0].historical_parent_ids,
-        vec!["root-a", "root-b"]
-    );
-    assert_eq!(
-        snapshot.parcels[1].historical_parent_ids,
-        vec!["old-a", "old-b"]
-    );
-    assert_eq!(snapshot.easements[0].parcel_ids, vec!["pa", "pb"]);
-    assert_eq!(
-        snapshot
-            .lineage
-            .iter()
-            .map(|row| (row.tick, row.id.as_str()))
-            .collect::<Vec<_>>(),
-        vec![(3, "event-a"), (3, "event-b"), (8, "event-z")]
-    );
-    assert_eq!(
-        snapshot.lineage[0].source_parcel_ids,
-        vec!["earlier-a", "earlier-b"]
-    );
-    assert_eq!(
-        snapshot.lineage[0].resulting_parcel_ids,
-        vec!["later-a", "later-b"]
-    );
-
-    assert_eq!(snapshot.parcels[1].boundary_edge_ids, boundary_before);
-    assert_eq!(snapshot.blocks[0].boundary, block_boundary_before);
-    assert_eq!(snapshot.easements[0].geometry, easement_geometry_before);
-    assert_eq!(graph.adjacent_parcel_ids("pa"), vec!["pb"]);
-    assert_eq!(
-        graph.parcel_polygon("pa").unwrap(),
-        vec![
-            point(0.0, 0.0),
-            point(20.0, 0.0),
-            point(20.0, 20.0),
-            point(0.0, 20.0)
-        ]
-    );
+        CadastralGraph::try_from_snapshot(input.clone()).expect("valid snapshot should import");
+    assert_eq!(graph.snapshot(), input);
 }
 
 #[test]
@@ -401,7 +325,7 @@ fn full_envelope_import_is_atomic_across_world_and_cadastre_validation() {
             .iter()
             .map(|row| row.id.as_str())
             .collect::<Vec<_>>(),
-        vec!["pa", "pb"]
+        vec!["pb", "pa"]
     );
 
     let mut invalid_cadastre = shared_snapshot_shuffled();
