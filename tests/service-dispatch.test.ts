@@ -289,7 +289,8 @@ test("CIV-03 mutual aid protects reserves until a fire ages or is urgent", () =>
   }
 });
 
-test('a responder that a closed street sends another way leaves its queue, so the save still loads', () => {
+/** A city whose fire engine waits at a junction on its way to a call, with more than one way there. */
+function cityWithQueuedEngine() {
   const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 1_000_000 });
   const line = (from: number, to: number, at: (step: number) => { x: number; y: number }) =>
     core.buildRoad(Array.from({ length: to - from + 1 }, (_, step) => at(from + step)), 'local');
@@ -304,6 +305,11 @@ test('a responder that a closed street sends another way leaves its queue, so th
   for (let step = 0; step < 200 && !queued(); step++) core.step(1);
   const engine = queued();
   assert.ok(engine, 'the fire engine waits at a junction');
+  return { core, engine };
+}
+
+test('a responder that a closed street sends another way leaves its queue, so the save still loads', () => {
+  const { core, engine } = cityWithQueuedEngine();
   const next = core.transportationGraph.getEdge(engine.edgeIds[engine.currentEdgeIndex + 1]!)!;
   const streets = core.transportation3R;
   const segment = streets.networkSnapshot().carriageways.find(({ id }) => id === streets.carriagewayIdForLegacyEdge(next.id))!.segmentId;
@@ -324,4 +330,16 @@ test('a responder that a closed street sends another way leaves its queue, so th
   const waiting = Object.values(core.intersections.snapshot()).flat().flatMap(({ entries }) => entries);
   assert.equal(waiting.some(({ vehicleId }) => vehicleId === engine.id), false);
   assert.doesNotThrow(() => hydrateCore(serializeCore(core)));
+});
+
+test('a failed road removal puts a queued responder back exactly as it was', () => {
+  const { core, engine } = cityWithQueuedEngine();
+  const onRoute = engine.edgeIds.slice(engine.currentEdgeIndex + 1).map((id) => core.transportationGraph.getNode(core.transportationGraph.getEdge(id)!.to)!);
+  const target = onRoute.find(({ x }) => x === 14)!;
+  core.rebuildCadastreFromLegacyState = () => {
+    throw new Error('the parcels are protected');
+  };
+  const before = structuredClone(serializeCore(core));
+  assert.throws(() => core.bulldozeAt(target.x, target.y), /the parcels are protected/);
+  assert.deepEqual(serializeCore(core), before);
 });
