@@ -1246,8 +1246,8 @@ export class MobilityScheduler {
     if (!ride) return "forward";
     const line = transit.getLine(lineId);
     if (!line) return "forward";
-    const fromStop = this.stopIdFromPlatform(ride.from);
-    const toStop = this.stopIdFromPlatform(ride.to);
+    const fromStop = this.stopIdFromPlatform(ride.from, lineId);
+    const toStop = this.stopIdFromPlatform(ride.to, lineId);
     const fromIndex = line.stopIds.indexOf(fromStop);
     const toIndex = line.stopIds.indexOf(toStop);
     if (fromIndex < 0 || toIndex < 0) return "forward";
@@ -1258,9 +1258,9 @@ export class MobilityScheduler {
     return nodeId.startsWith("stop:") ? nodeId.slice(5) : nodeId;
   }
 
-  private stopIdFromPlatform(nodeId: string): string {
-    const parts = nodeId.split(":");
-    return parts.slice(2).join(":");
+  private stopIdFromPlatform(nodeId: string, lineId: string): string {
+    // Lines and stops have colons in their names too.
+    return nodeId.slice(`platform:${lineId}:`.length);
   }
 
   private segmentTicks(

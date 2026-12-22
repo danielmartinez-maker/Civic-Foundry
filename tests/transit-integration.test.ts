@@ -79,6 +79,31 @@ test("competitive transit diverts weighted trips from cars and improves person a
   assert.equal(x.transitModeShare, 1);
   assert.ok(x.personAccessibility > 0.2);
 });
+test("people who board at the last stop of a line reach the first one", () => {
+  const s = scenario(20, 0, "brt"),
+    m = new MobilityScheduler();
+  const back = {
+    ...trip,
+    originRoadNodeId: trip.destinationRoadNodeId,
+    destinationRoadNodeId: trip.originRoadNodeId,
+  };
+  let queued: string[] = [];
+  for (let t = 0; t <= 600; t++) {
+    m.tick({
+      tick: t,
+      roadGraph: s.graph,
+      transit: s.transit,
+      pathfinding: s.path,
+      roadTravelTime: (e) => e.freeFlowTicks * 4,
+      generateTrips: () => (t === 100 ? [back] : []),
+      submitCarTrip: () => assert.fail("transit is faster"),
+    });
+    if (t === 100)
+      queued = m.passengers.snapshot().queues.map((it) => it.directionKey);
+  }
+  assert.deepEqual(queued, ["reverse"]);
+  assert.equal(m.snapshot().ridership, back.travelerWeight);
+});
 test("poor high-wait expensive transit does not magically beat car travel", () => {
   const s = scenario(600, 20),
     m = new MobilityScheduler();
