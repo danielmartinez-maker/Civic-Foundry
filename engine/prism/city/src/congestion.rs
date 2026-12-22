@@ -1,0 +1,152 @@
+//! How full streets are and how fast traffic moves, from `TrafficSystem.ts` and
+//! `TrafficAnalytics.ts`.
+
+use prism_world::host::pow;
+use prism_world::js_math::clamp01;
+use serde::Serialize;
+
+use crate::network::Network;
+use crate::roads::RoadKind;
+use crate::traffic::{Outcome, Purpose};
+
+const SLOWDOWN: f64 = 3.0;
+const SLOWDOWN_POWER: f64 = 4.0;
+/// Trips that take this many times as long as on empty roads count as delayed.
+const DELAYED: f64 = 1.25;
+const BOTTLENECKS: usize = 5;
+
+/// The traffic on a carriageway.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Congestion {
+    /// Travelers in vehicles.
+    pub weighted_vehicles: f64,
+    pub utilization: f64,
+    /// Share of the speed that is lost.
+    pub congestion: f64,
+    #[serde(rename = "averageSpeedCellsPerSecond")]
+    pub cells_per_second: f64,
+    #[serde(rename = "travelTimeTicks")]
+    pub ticks: f64,
+}
+
+impl Congestion {
+    pub fn of(road: RoadKind, weight: f64) -> Self {
+        let utilization = weight / road.capacity();
+        let slowdown = 1.0 + SLOWDOWN * pow(f64::max(0.0, utilization), SLOWDOWN_POWER);
+        let cells_per_second = road.cells_per_second() / slowdown;
+        Self {
+            weighted_vehicles: weight,
+            utilization,
+            congestion: clamp01(1.0 - cells_per_second / road.cells_per_second()),
+            cells_per_second,
+            ticks: road.free_flow_ticks() * slowdown,
+        }
+    }
+
+    fn weighted_congestion(&self) -> f64 {
+        self.congestion * self.weighted_vehicles
+    }
+}
+
+/// The game's `TrafficAnalyticsSnapshot`. Averages are by travelers.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrafficReport {
+    pub active_vehicle_count: usize,
+    pub average_commute_ticks: f64,
+    pub average_network_speed: f64,
+    pub congestion_index: f64,
+    pub delayed_trip_share: f64,
+    pub job_accessibility: f64,
+    pub commercial_accessibility: f64,
+    /// The carriageways that cost travelers the most speed, worst first.
+    pub worst_bottlenecks: Vec<usize>,
+}
+
+impl TrafficReport {
+    /// `streets` has one element per carriageway.
+    pub(crate) fn of<'a>(
+        network: &Network,
+        streets: &[Congestion],
+        outcomes: impl Iterator<Item = &'a Outcome> + Clone,
+        vehicles: usize,
+    ) -> Self {
+        // Sums have to add up in the game's order.
+        let ordered = || network.ways_by_ends().iter().map(|&way| &streets[way]);
+        let volume: f64 = total(ordered().map(|street| street.weighted_vehicles));
+        let average = |value: fn(&Congestion) -> f64| {
+            if volume == 0.0 {
+                return 0.0;
+            }
+            total(ordered().map(|street| value(street) * street.weighted_vehicles)) / volume
+        };
+
+        let is_commute = |outcome: &&Outcome| outcome.purpose == Purpose::Commute;
+        let commutes = outcomes
+            .clone()
+            .filter(is_commute)
+            .filter(|outcome| outcome.success);
+        let commuters = weight(commutes.clone());
+        let everyone = weight(outcomes.clone());
+        let delayed = weight(outcomes.clone().filter(|outcome| {
+            !outcome.success || outcome.actual_ticks > outcome.free_flow_ticks * DELAYED
+        }));
+
+        let mut worst: Vec<_> = network
+            .ways_by_ends()
+            .iter()
+            .copied()
+            .filter(|&way| streets[way].weighted_vehicles > 0.0)
+            .collect();
+        worst.sort_by(|&a, &b| {
+            let [a, b] = [a, b].map(|way| streets[way].weighted_congestion());
+            b.total_cmp(&a)
+        });
+        worst.truncate(BOTTLENECKS);
+        Self {
+            active_vehicle_count: vehicles,
+            average_commute_ticks: if commuters == 0.0 {
+                0.0
+            } else {
+                total(commutes.map(Outcome::weighted_ticks)) / commuters
+            },
+            average_network_speed: average(|street| street.cells_per_second),
+            congestion_index: clamp01(average(|street| street.congestion)),
+            delayed_trip_share: if everyone == 0.0 {
+                0.0
+            } else {
+                clamp01(delayed / everyone)
+            },
+            job_accessibility: accessibility(outcomes.clone(), Purpose::Commute),
+            commercial_accessibility: accessibility(outcomes, Purpose::Shopping),
+            worst_bottlenecks: worst,
+        }
+    }
+}
+
+/// How many trips of a kind arrive, and how quickly, from 0 to 1.
+fn accessibility<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone, purpose: Purpose) -> f64 {
+    let relevant = outcomes.filter(|outcome| outcome.purpose == purpose);
+    let everyone = weight(relevant.clone());
+    if everyone <= 0.0 {
+        return 1.0;
+    }
+    let arrived = relevant.filter(|outcome| outcome.success);
+    let arrivals = weight(arrived.clone());
+    if arrivals <= 0.0 {
+        return 0.0;
+    }
+    let average = total(arrived.map(Outcome::weighted_ticks)) / arrivals;
+    let quality = 1.0 - average / purpose.longest_ticks();
+    clamp01(clamp01(arrivals / everyone) * quality)
+}
+
+fn weight<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> f64 {
+    total(outcomes.map(|outcome| outcome.weight))
+}
+
+/// Unlike `sum`, begins at positive zero as the game does.
+fn total(values: impl Iterator<Item = f64>) -> f64 {
+    values.fold(0.0, |sum, value| sum + value)
+}

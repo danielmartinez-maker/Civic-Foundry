@@ -27,6 +27,7 @@ marked in the table or under Evidence.
 | Junctions, carriageways, turns and banned left turns | `city/src/network.rs` | `simulation/transportation/` (adapters and `TurnMovementBuilder.ts`) |
 | Finding routes, with and without turns | `city/src/routes.rs` | `simulation/traffic/PathfindingSystem.ts`, `simulation/transportation/MovementAwarePathfindingSystem.ts` |
 | Vehicles that wait at junctions, stops and traffic signals | `city/src/junctions.rs`, `city/src/signals.rs` | `IntersectionControlSystem` in `simulation/traffic/IntersectionSystem.ts` |
+| Cars on their way, and how full streets are | `city/src/traffic.rs`, `city/src/congestion.rs` | `TrafficSystem.ts` and `TrafficAnalytics.ts` in `simulation/traffic/` |
 | Design storms, on new worlds and saved cities | `flood.rs`, `city/src/city.rs` | `world/hydrology/FloodModel.ts` |
 | Building and removing roads | `city/src/roads.rs` | `world/roads/RoadSystem.ts`, `data/roads.ts` |
 | Zoning cells, and what a change of roads or zones does to the land | `city/src/zones.rs`, `city/src/city.rs` | `simulation/zoning/ZoningSystem.ts`, `buildRoad`, `paintZone` and `bulldozeAt` in `simulation/core/` |
@@ -46,15 +47,16 @@ roads and buildings in the way, and paying, stay in `SimulationCore.ts` until th
 systems move. Rust also does not keep the older copy of the ground that saves carry
 in `legacyCompatibility`, so it cannot write a save yet.
 
-Roads, zones, parcels, buildings, utilities, services, junctions and money are held in Rust
-once a city is loaded, and change together or not at all. Stops, depots, land deals and zoning
-rules of single parcels are not. Rust reads from the save where they are, so that it does
-not build over them (`city/src/occupancy.rs`), but cannot change them.
+Roads, zones, parcels, buildings, utilities, services, junctions, cars and money are held
+in Rust once a city is loaded, and change together or not at all. Stops, depots, land deals
+and zoning rules of single parcels are not. Rust reads from the save where they are, so
+that it does not build over them (`city/src/occupancy.rs`), but cannot change them.
 
 Rust refuses saves with a service off the map, of an unknown kind or in another
 department than its kind has. The game loads those. It also refuses saves from before
-V10 in which vehicles wait at a junction, because it does not read their trips yet, and
-saves where a vehicle is listed twice at junctions, or came at part of a tick.
+V10 in which vehicles wait at a junction, saves where a vehicle is listed twice at
+junctions or came at part of a tick, and saves where the streets of a car's trip do not
+follow each other or turn back.
 
 Not ported yet:
 
@@ -68,16 +70,19 @@ Not ported yet:
 - Choosing what to build and starting it, and aging and renovating buildings.
 - What an edit does to residents, firms, building projects and crash responses.
 - The cash report (`auditRecentCash`).
-- Vehicles that drive. Junctions are told who arrives, and how much of a street crashes and
-  road works leave open.
+- Who travels, and by which route. Cars are sent on their way from outside, which also
+  tells how much of a street crashes and road works leave open, how many other vehicles
+  use it, and where pedestrians cross.
+- Which roads people can reach and how loud traffic is (`collectRoadAccessAudit` and
+  `roadNoiseExposureAt`).
 - Lanes, incidents and bicycle trips on the street network.
 - The rest of the simulation, saves, rendering and the interface.
 
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  51,382,245 values were identical, bit for bit. Both versions rejected the same
-  12 bad storms and 74 broken saves. The saved cities include reshaped ground, V34
+  56,934,199 values were identical, bit for bit. Both versions rejected the same
+  12 bad storms and 86 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
   the same price, ground and drainage. Both refused the same 760, for the same
@@ -113,10 +118,14 @@ Not ported yet:
   queues. In between, streets were built, removed and built again, stops became signals and
   back, signals were timed, and emergency vehicles came. So did the same towns saved as V9
   and V23.
+- 12,500 ticks of cars in 50 towns, from quiet to jammed, had the same cars in the same
+  places, the same finished trips, and the same speed on every street. In between, streets
+  were built and removed under them, pedestrians crossed, and towns were saved and loaded.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
-  and buildings, 37 in utilities, 43 in services and 42 in junctions each make the comparison
-  or a Rust test fail. Two more in utilities and one in services change nothing. Two allowances for
+  and buildings, 37 in utilities, 43 in services, 42 in junctions and 49 in cars each make the
+  comparison or a Rust test fail. Two more in utilities, one in services and one in cars
+  change nothing. Two allowances for
   rounding in services and eleven more in lots and buildings are not noticed. Seven of the
   eleven are allowances for rounding or limits that another limit comes before. The others
   are the storey height, a tie between parcels that do not overlap, zoning that setbacks

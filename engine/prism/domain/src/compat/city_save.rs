@@ -110,6 +110,7 @@ struct CitySaveProjection {
     roads: SavedRoads,
     #[serde(default)]
     private_car_left_turn_bans: Option<Vec<String>>,
+    traffic: SavedTraffic,
     /// Read before V10 only.
     #[serde(default)]
     intersections: Option<HashMap<String, Vec<OldApproach>>>,
@@ -439,6 +440,65 @@ pub struct SavedWasteSite {
     pub landfill_used: f64,
 }
 
+/// A save's `traffic`: cars and how the last trips ended.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTraffic {
+    pub vehicles: Vec<SavedVehicle>,
+    pub outcomes: Vec<SavedOutcome>,
+    pub next_vehicle_id: u64,
+    /// The game rounds these down and does not go below zero.
+    pub completed_trips: f64,
+    pub failed_trips: f64,
+    pub congestion_epoch: f64,
+}
+
+/// The names of streets are not checked here.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedVehicle {
+    pub id: String,
+    pub trip_id: String,
+    pub purpose: SavedPurpose,
+    pub traveler_weight: f64,
+    pub origin_building_id: String,
+    pub destination_building_id: String,
+    pub edge_ids: Vec<String>,
+    pub current_edge_index: usize,
+    pub edge_progress_ticks: f64,
+    pub departure_tick: u64,
+    pub accumulated_delay_ticks: u64,
+    pub free_flow_ticks: f64,
+    pub status: SavedVehicleStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_node_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedVehicleStatus {
+    Moving,
+    Queued,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedPurpose {
+    Commute,
+    Shopping,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedOutcome {
+    pub trip_id: String,
+    pub purpose: SavedPurpose,
+    pub traveler_weight: f64,
+    pub success: bool,
+    pub free_flow_ticks: f64,
+    pub actual_travel_ticks: f64,
+}
+
 /// A save's `transportation3R.intersections`. The names are not checked here.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -639,6 +699,7 @@ pub struct ImportedCity {
     pub utilities: SavedUtilities,
     pub services: SavedServices,
     pub junctions: SavedJunctions,
+    pub traffic: SavedTraffic,
     pub occupancy: SavedOccupancy,
 }
 
@@ -765,6 +826,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         utilities,
         services,
         junctions,
+        traffic: save.traffic,
         occupancy,
     })
 }

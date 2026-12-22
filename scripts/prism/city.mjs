@@ -457,6 +457,49 @@ export class City {
     return this.#text((out) => prism_city_junctions(this.at, out));
   }
 
+  /** Sends a car on a trip, whose `route` has carriageways by position. */
+  submitTrip(trip) {
+    const { prism_city_submit_trip } = this.#exports;
+    const isValid = this.#withText(JSON.stringify(trip), (at, length) =>
+      prism_city_submit_trip(this.at, at, length),
+    );
+    if (!isValid) throw new Error("Prism city: invalid trip");
+  }
+
+  /**
+   * Moves cars on by a tick. `loads` has the travelers in other vehicles and
+   * `openShares` how much is open, by carriageway. `crossings` says for each
+   * junction whether pedestrians cross.
+   */
+  stepTraffic(tick, { loads, openShares, crossings }) {
+    const { prism_city_step_traffic } = this.#exports;
+    const streets = [...loads, ...openShares];
+    const words = streets.length + Math.ceil(crossings.length / 8);
+    const isValid = this.#buffer(words, (at, view) => {
+      view(Float64Array, streets.length).set(streets);
+      const flags = streets.length * 8;
+      view(Uint8Array, flags + crossings.length).set(crossings, flags);
+      return prism_city_step_traffic(this.at, tick, at, at + flags);
+    });
+    if (!isValid) throw new Error("Prism city: invalid tick");
+    this.tick = tick;
+  }
+
+  /** As a save's `traffic`. */
+  traffic() {
+    const { prism_city_traffic } = this.#exports;
+    return this.#text((out) => prism_city_traffic(this.at, out));
+  }
+
+  /**
+   * How full the `streets` are, by carriageway, and the game's traffic snapshot as
+   * `report`.
+   */
+  congestion() {
+    const { prism_city_congestion } = this.#exports;
+    return this.#text((out) => prism_city_congestion(this.at, out));
+  }
+
   /**
    * The carriageways of the cheapest route between two junctions, or null.
    * `costs` has one number per carriageway; without it the roads are empty.

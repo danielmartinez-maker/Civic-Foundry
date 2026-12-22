@@ -85,6 +85,8 @@ pub struct Network {
     /// For each junction, the carriageways that arrive and leave.
     arriving: Vec<Vec<usize>>,
     leaving: Vec<Vec<usize>>,
+    /// All carriageways, by where they begin and then where they end.
+    ways_by_ends: Vec<usize>,
     turns: Vec<Turn>,
     /// The turns at the end of each carriageway.
     turns_after: Vec<Range<usize>>,
@@ -131,6 +133,12 @@ impl Network {
             leaving[way.from].push(index);
         }
 
+        let mut ways_by_ends: Vec<_> = (0..carriageways.len()).collect();
+        ways_by_ends.sort_unstable_by_key(|&way: &usize| {
+            let Carriageway { from, to } = carriageways[way];
+            (from, to)
+        });
+
         let mut network = Self {
             width,
             junctions,
@@ -140,6 +148,7 @@ impl Network {
             carriageways,
             arriving,
             leaving,
+            ways_by_ends,
         };
         network.add_turns();
         network
@@ -208,12 +217,51 @@ impl Network {
 
     /// The turn that comes from, passes and goes to these cells.
     pub fn turn_through(&self, cells: TurnCells) -> Option<&Turn> {
-        let [from, at, to] = cells.map(|cell| self.junction_at[cell]);
-        let (from, at, to) = (from?, at?, to?);
-        let mut arriving = self.arriving[at].iter();
-        let &way = arriving.find(|&&way| self.carriageways[way].from == from)?;
-        let mut turns = self.turns_after(way).iter();
-        turns.find(|turn| self.carriageways[turn.to].to == to)
+        let [from, at, to] = cells;
+        let from = self.way_through([from, at])?;
+        let to = self.way_through([at, to])?;
+        let mut turns = self.turns_after(from).iter();
+        turns.find(|turn| turn.to == to)
+    }
+
+    /// The carriageway from one cell to the next.
+    pub fn way_through(&self, cells: [usize; 2]) -> Option<usize> {
+        let [from, to] = cells.map(|cell| self.junction_at[cell]);
+        self.way_between([from?, to?])
+    }
+
+    /// The carriageway from one junction to the next.
+    pub(crate) fn way_between(&self, junctions: [usize; 2]) -> Option<usize> {
+        let [from, to] = junctions;
+        let mut leaving = self.leaving[from].iter().copied();
+        leaving.find(|&way| self.carriageways[way].to == to)
+    }
+
+    /// The cells of a carriageway that a save calls an edge.
+    pub fn edge_cells(&self, name: &str) -> Option<[usize; 2]> {
+        let (from, to) = name.strip_prefix("e:")?.split_once('>')?;
+        let cells = [self.node_cell(from)?, self.node_cell(to)?];
+        self.way_through(cells).map(|_| cells)
+    }
+
+    /// The cell of a junction that a save calls a node.
+    fn node_cell(&self, name: &str) -> Option<usize> {
+        let (x, y) = name.strip_prefix("n:")?.split_once(',')?;
+        let (x, y): (usize, usize) = (x.parse().ok()?, y.parse().ok()?);
+        let cell = y.checked_mul(self.width)?.checked_add(x)?;
+        let is_there = cell < self.junction_at.len() && self.node_name(cell) == name;
+        is_there.then_some(cell)
+    }
+
+    /// Another name for a junction, which vehicles in saves use.
+    pub fn node_name(&self, cell: usize) -> String {
+        format!("n:{},{}", cell % self.width, cell / self.width)
+    }
+
+    /// Another name for a carriageway, which vehicles in saves use.
+    pub fn edge_name(&self, cells: [usize; 2]) -> String {
+        let [from, to] = cells.map(|cell| self.node_name(cell));
+        format!("e:{from}>{to}")
     }
 
     /// Bans the left turns that a save names.
@@ -301,6 +349,11 @@ impl Network {
 
     pub fn carriageways(&self) -> &[Carriageway] {
         &self.carriageways
+    }
+
+    /// All carriageways in the order of their other names, those of edges.
+    pub fn ways_by_ends(&self) -> &[usize] {
+        &self.ways_by_ends
     }
 
     pub fn arriving(&self, junction: usize) -> &[usize] {

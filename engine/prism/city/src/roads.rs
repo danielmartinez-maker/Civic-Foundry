@@ -36,6 +36,37 @@ impl RoadKind {
         }
     }
 
+    /// The speed on an empty road.
+    pub fn cells_per_second(self) -> f64 {
+        match self {
+            Self::Local => 1.5,
+            Self::Collector => 2.5,
+            Self::Arterial => 4.0,
+        }
+    }
+
+    /// Going one way.
+    pub fn lanes(self) -> u32 {
+        match self {
+            Self::Local => 1,
+            Self::Collector => 2,
+            Self::Arterial => 3,
+        }
+    }
+
+    /// Travelers that one lane lets through in a minute.
+    pub fn lane_capacity(self) -> f64 {
+        match self {
+            Self::Local | Self::Collector => 60.0,
+            Self::Arterial => 80.0,
+        }
+    }
+
+    /// Travelers that all lanes going one way let through in a minute.
+    pub fn capacity(self) -> f64 {
+        f64::from(self.lanes()) * self.lane_capacity()
+    }
+
     fn cost_per_cell(self) -> f64 {
         match self {
             Self::Local => 40.0,
