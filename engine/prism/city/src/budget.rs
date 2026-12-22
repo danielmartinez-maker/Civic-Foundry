@@ -58,6 +58,61 @@ pub fn interest_rate(settlement: &Settlement) -> f64 {
     clamp(0.045 + unpaid / 1_000_000.0, 0.03, 0.12)
 }
 
+/// A single settlement describes operating risk, without assuming a debt history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[repr(u8)]
+pub enum Grade {
+    Unrated = 0,
+    Distressed = 1,
+    Watch = 2,
+    Stable = 3,
+    Strong = 4,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperatingCredit {
+    pub grade: Grade,
+    pub settlement: Settlement,
+    pub recurring_gap: f64,
+    pub reserve_gap: f64,
+    pub rate: f64,
+}
+
+/// Missed payments take precedence over deficits. A balanced city needs
+/// one more round of operating costs in cash to qualify as strong.
+pub fn operating_credit(settlement: &Settlement) -> OperatingCredit {
+    let due = settlement.facility_operating_cost;
+    let recurring_gap = (-settlement.net_recurring_balance).max(0.0);
+    let reserve_gap = (due - settlement.cash_balance).max(0.0);
+    OperatingCredit {
+        grade: operating_grade(
+            due,
+            settlement.unpaid_operating_cost,
+            settlement.net_recurring_balance,
+            settlement.cash_balance,
+        ),
+        settlement: *settlement,
+        recurring_gap,
+        reserve_gap,
+        rate: interest_rate(settlement),
+    }
+}
+
+pub(crate) fn operating_grade(due: f64, unpaid: f64, net: f64, cash: f64) -> Grade {
+    if unpaid > 0.0 {
+        Grade::Distressed
+    } else if due == 0.0 {
+        Grade::Unrated
+    } else if net < 0.0 {
+        Grade::Watch
+    } else if cash < due {
+        Grade::Stable
+    } else {
+        Grade::Strong
+    }
+}
+
 /// What people know about a city before they come. All go from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Appeal {
@@ -96,6 +151,48 @@ impl Appeal {
 mod tests {
     use super::*;
     use prism_domain::compat::city_save::SavedTreasury;
+
+    #[test]
+    fn operating_credit_tracks_shortfall_recovery_and_reserve_boundary() {
+        let mut treasury = Treasury::from(SavedTreasury {
+            balance: 0.0,
+            transactions: Vec::new(),
+        });
+        let mut bill = Bill {
+            taxes: 0.0,
+            fares: 0.0,
+            utilities: 0.0,
+            services: 0.0,
+            transit: 0.0,
+        };
+        assert_eq!(
+            operating_credit(&settle(&mut treasury, &bill)).grade,
+            Grade::Unrated
+        );
+        bill.services = 100.0;
+        bill.taxes = 80.0;
+        let missed = settle(&mut treasury, &bill);
+        let report = operating_credit(&missed);
+        assert_eq!(report.grade, Grade::Distressed);
+        assert_eq!(report.rate, interest_rate(&missed));
+        assert_eq!(report.recurring_gap, 20.0);
+        assert_eq!(report, operating_credit(&missed));
+        assert_eq!(treasury.balance(), 0.0);
+        treasury.credit(119.0, "Grant".into());
+        assert_eq!(
+            operating_credit(&settle(&mut treasury, &bill)).grade,
+            Grade::Watch
+        );
+        bill.fares = 20.0;
+        assert_eq!(
+            operating_credit(&settle(&mut treasury, &bill)).grade,
+            Grade::Stable
+        );
+        bill.fares = 21.0;
+        let funded = settle(&mut treasury, &bill);
+        assert_eq!(operating_credit(&funded).grade, Grade::Strong);
+        assert_eq!(treasury.balance(), 100.0);
+    }
 
     #[test]
     fn a_poor_city_pays_what_it_can() {

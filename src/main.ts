@@ -8,7 +8,25 @@ import { UrbanFabricUiController } from "./ui/UrbanFabricUiController.ts";
 
 const root = document.getElementById("app");
 if (!root) throw new Error("Missing #app root");
-const app = new GameApp(root);
+async function loadOperatingGrade() {
+  const payload = document.getElementById("prism-wasm");
+  if (!payload?.textContent) return undefined;
+  const binary = atob(payload.textContent);
+  payload.remove();
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const { pow, hypot, cos, sin, log1p, exp, atan2 } = Math;
+  const { instance } = await WebAssembly.instantiate(bytes, {
+    Math: { pow, hypot, cos, sin, log1p, exp, atan2 },
+  });
+  const grade = instance.exports.prism_operating_grade;
+  if (typeof grade !== "function")
+    throw new Error("Missing Prism credit query");
+  return (due: number, unpaid: number, net: number, cash: number): number =>
+    Number(grade(due, unpaid, net, cash));
+}
+
+const app = new GameApp(root, await loadOperatingGrade());
 installClimateScenarioPreview(root, () => app.core);
 installStormSurfacePreview(
   root,

@@ -204,7 +204,10 @@ export class GameApp {
     }
   }
 
-  constructor(root: HTMLElement) {
+  private readonly operatingGrade?: (due: number, unpaid: number, net: number, cash: number) => number;
+
+  constructor(root: HTMLElement, operatingGrade?: (due: number, unpaid: number, net: number, cash: number) => number) {
+    if (operatingGrade) this.operatingGrade = operatingGrade;
     this.root = root;
     this.core = SimulationCore.createStarterCity();
     root.innerHTML = this.layoutHtml();
@@ -557,6 +560,19 @@ export class GameApp {
     const operating = document.createElement("p");
     operating.textContent = `Latest operating settlement snapshot: due ${money(settlement.facilityOperatingCost)} · paid ${money(settlement.paidOperatingCost)} · unpaid ${money(settlement.unpaidOperatingCost)}. This is a single settlement, not a sum across the cash window. Amounts are zero before the first settlement.`;
     host.replaceChildren(note, list, operating);
+    if (this.operatingGrade) {
+      const grade = this.operatingGrade(settlement.facilityOperatingCost, settlement.unpaidOperatingCost, settlement.netRecurringBalance, settlement.cashBalance);
+      const descriptions = [
+        "Unrated. No operating bill was due.",
+        "Distressed. The city could not pay its full operating bill.",
+        "Watch. Recurring income fell short by " + money(-settlement.netRecurringBalance) + ".",
+        "Stable. Set aside another " + money(settlement.facilityOperatingCost - settlement.cashBalance) + " to cover one full bill.",
+        "Strong. Recurring income covers costs and reserves cover another bill.",
+      ];
+      const credit = document.createElement("p");
+      credit.textContent = "Municipal operating credit — " + (descriptions[grade] ?? "Unavailable");
+      host.append(credit);
+    }
   }
 
   private bindTools(): void {
