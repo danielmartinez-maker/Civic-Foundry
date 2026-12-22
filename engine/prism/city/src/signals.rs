@@ -1,0 +1,173 @@
+//! Who may go at a junction, from `IntersectionControlSystem` in
+//! `IntersectionSystem.ts`.
+
+use prism_domain::compat::city_save::{SavedControl, SavedSignalTiming};
+use prism_domain::js_math::MAX_SAFE_INTEGER;
+
+use crate::network::TurnKind;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
+    /// Vehicles go one after the other, whichever way they come.
+    Stop,
+    Signal,
+}
+
+impl From<SavedControl> for Control {
+    fn from(saved: SavedControl) -> Self {
+        match saved {
+            SavedControl::Stop => Self::Stop,
+            SavedControl::Signal => Self::Signal,
+        }
+    }
+}
+
+impl From<Control> for SavedControl {
+    fn from(control: Control) -> Self {
+        match control {
+            Control::Stop => Self::Stop,
+            Control::Signal => Self::Signal,
+        }
+    }
+}
+
+/// How long each light is green in a cycle, in ticks. They follow each other in
+/// this order. Streets that run east and west are horizontal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SignalTiming {
+    horizontal: u64,
+    horizontal_left: u64,
+    vertical: u64,
+    vertical_left: u64,
+    /// When in the game's time the cycle begins.
+    offset: u64,
+}
+
+/// A green of no length, a cycle that is not the sum of its greens, or an offset
+/// beyond it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidTiming;
+
+impl Default for SignalTiming {
+    fn default() -> Self {
+        Self {
+            horizontal: 30,
+            horizontal_left: 10,
+            vertical: 30,
+            vertical_left: 10,
+            offset: 0,
+        }
+    }
+}
+
+/// Whether a turn has a green light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Light {
+    Green,
+    /// Only if nobody with a green light goes.
+    RightOnRed,
+    Red,
+}
+
+impl SignalTiming {
+    fn cycle(&self) -> u64 {
+        self.horizontal + self.horizontal_left + self.vertical + self.vertical_left
+    }
+
+    pub fn light(&self, turn: TurnKind, is_horizontal: bool, tick: u64) -> Light {
+        let cycle = self.cycle();
+        let phase = (tick % cycle + cycle - self.offset) % cycle;
+        let half = self.horizontal + self.horizontal_left;
+        let (since, green) = match (is_horizontal, phase.checked_sub(half)) {
+            (true, None) => (phase, self.horizontal),
+            (false, Some(since)) => (since, self.vertical),
+            // The other street's half.
+            _ if turn == TurnKind::Right => return Light::RightOnRed,
+            _ => return Light::Red,
+        };
+        match (turn, since < green) {
+            (TurnKind::Left, false) | (TurnKind::Through | TurnKind::Right, true) => Light::Green,
+            (TurnKind::Right, false) => Light::RightOnRed,
+            _ => Light::Red,
+        }
+    }
+}
+
+impl TryFrom<SavedSignalTiming> for SignalTiming {
+    type Error = InvalidTiming;
+
+    fn try_from(saved: SavedSignalTiming) -> Result<Self, InvalidTiming> {
+        let greens = [
+            saved.horizontal_through_ticks,
+            saved.horizontal_left_ticks,
+            saved.vertical_through_ticks,
+            saved.vertical_left_ticks,
+        ];
+        let limit = MAX_SAFE_INTEGER as u64;
+        let is_valid = saved.cycle_ticks <= limit
+            && greens.iter().all(|green| (1..=limit).contains(green))
+            && greens.iter().sum::<u64>() == saved.cycle_ticks
+            && saved.phase_offset_ticks < saved.cycle_ticks;
+        let [horizontal, horizontal_left, vertical, vertical_left] = greens;
+        is_valid
+            .then_some(Self {
+                horizontal,
+                horizontal_left,
+                vertical,
+                vertical_left,
+                offset: saved.phase_offset_ticks,
+            })
+            .ok_or(InvalidTiming)
+    }
+}
+
+impl From<SignalTiming> for SavedSignalTiming {
+    fn from(timing: SignalTiming) -> Self {
+        Self {
+            cycle_ticks: timing.cycle(),
+            horizontal_through_ticks: timing.horizontal,
+            horizontal_left_ticks: timing.horizontal_left,
+            vertical_through_ticks: timing.vertical,
+            vertical_left_ticks: timing.vertical_left,
+            phase_offset_ticks: timing.offset,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lights_follow_each_other() {
+        let timing = SignalTiming::default();
+        let green = |tick| {
+            let turns = [TurnKind::Through, TurnKind::Left];
+            let mut lights = Vec::new();
+            for is_horizontal in [true, false] {
+                for turn in turns {
+                    if timing.light(turn, is_horizontal, tick) == Light::Green {
+                        lights.push((is_horizontal, turn));
+                    }
+                }
+            }
+            lights
+        };
+        assert_eq!(green(0), [(true, TurnKind::Through)]);
+        assert_eq!(green(30), [(true, TurnKind::Left)]);
+        assert_eq!(green(40), [(false, TurnKind::Through)]);
+        assert_eq!(green(79), [(false, TurnKind::Left)]);
+        assert_eq!(green(80), [(true, TurnKind::Through)]);
+    }
+
+    #[test]
+    fn an_offset_moves_the_cycle() {
+        let timing = SignalTiming {
+            offset: 5,
+            ..SignalTiming::default()
+        };
+        assert_eq!(timing.light(TurnKind::Left, false, 4), Light::Green);
+        assert_eq!(timing.light(TurnKind::Through, true, 5), Light::Green);
+        assert_eq!(timing.light(TurnKind::Right, false, 5), Light::RightOnRed);
+    }
+}

@@ -71,6 +71,14 @@ const ISOLATION_REFUSALS = [
   "Select a live power station.",
   "This station has no alternate feeder frontage.",
 ];
+const JUNCTION_CONTROLS = ["stop", "signal"];
+// Order matches ControlRefusal in engine/prism/city/src/junctions.rs, and then
+// comes what prism_city_set_signal_timing adds.
+export const CONTROL_REFUSALS = [
+  "not a road junction",
+  "only intersections of three or more roads take signals",
+  "invalid timing",
+];
 // The code for parcels that cannot be made, where the game throws.
 const SURVEY_FAILED = ROAD_REFUSALS.length + 1;
 
@@ -389,6 +397,64 @@ export class City {
   /** Whether that is a left turn, which is the only kind that can be banned. */
   setTurnBan(turn, banned) {
     return this.#exports.prism_city_set_turn_ban(this.at, turn, banned) === 0;
+  }
+
+  /** As the game's `setJunctionControl`, by cell. */
+  setJunctionControl(x, y, control) {
+    const kind = JUNCTION_CONTROLS.indexOf(control);
+    const { prism_city_set_junction_control } = this.#exports;
+    const code = prism_city_set_junction_control(this.at, x, y, kind);
+    if (code < 0) throw new Error("Prism city: unknown control");
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: CONTROL_REFUSALS[code - 1] };
+  }
+
+  /** As the game's `setJunctionSignalTiming`, with one reason for all timings. */
+  setSignalTiming(x, y, timing) {
+    const { prism_city_set_signal_timing } = this.#exports;
+    const code = this.#withText(JSON.stringify(timing), (at, length) =>
+      prism_city_set_signal_timing(this.at, x, y, at, length),
+    );
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: CONTROL_REFUSALS[code - 1] };
+  }
+
+  /** Lets a vehicle wait to make a turn, by position. */
+  enqueueVehicle(turn, vehicle) {
+    const { prism_city_enqueue_vehicle } = this.#exports;
+    const isValid = this.#withText(JSON.stringify(vehicle), (at, length) =>
+      prism_city_enqueue_vehicle(this.at, turn, at, length),
+    );
+    if (!isValid) throw new Error("Prism city: invalid turn or vehicle");
+  }
+
+  removeVehicle(name) {
+    const { prism_city_remove_vehicle } = this.#exports;
+    this.#withText(name, (at, length) =>
+      prism_city_remove_vehicle(this.at, at, length),
+    );
+  }
+
+  /**
+   * Lets vehicles through a junction, by position. Returns the names of those that
+   * may go. `openShares` has one number per carriageway.
+   */
+  stepJunction(junction, tick, openShares) {
+    const { prism_city_step_junction } = this.#exports;
+    return this.#buffer(openShares.length, (at, view) => {
+      view(Float64Array, openShares.length).set(openShares);
+      return this.#text((out) =>
+        prism_city_step_junction(this.at, junction, tick, at, out),
+      );
+    });
+  }
+
+  /** As a save's `transportation3R.intersections`. */
+  junctions() {
+    const { prism_city_junctions } = this.#exports;
+    return this.#text((out) => prism_city_junctions(this.at, out));
   }
 
   /**

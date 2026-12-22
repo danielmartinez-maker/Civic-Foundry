@@ -7,8 +7,10 @@ import {
   serializeLegacyCore,
 } from "../../src/save/save.ts";
 import {
+  serializeCoreV9,
   serializeCoreV10,
   serializeCoreV11,
+  serializeCoreV23,
   serializeCoreV28,
 } from "../../src/save/saveV9.ts";
 import { SeededRandom } from "../../src/simulation/core/SeededRandom.ts";
@@ -52,6 +54,7 @@ import {
   DEPARTMENTS,
   RENEWAL_REFUSALS,
   ROAD_REFUSALS,
+  CONTROL_REFUSALS,
   SERVICE_REFUSALS,
   UTILITY_REFUSALS,
 } from "./city.mjs";
@@ -432,6 +435,58 @@ function addServices(city) {
   };
 }
 
+/** Adds a crossing where a car waits, another may go, and signals are timed. */
+function addCrossing(city) {
+  const middle = "j:legacy:4,4";
+  const cells = [
+    [3, 4],
+    [4, 4],
+    [5, 4],
+    [4, 3],
+    [4, 5],
+  ];
+  city.roads.cells = cells.map(([x, y]) => ({ x, y, type: "local" }));
+  // The game does not look at roads again if their number of changes is 0.
+  city.roads.revision = 1;
+  const east = `m:${middle}:c:s:legacy:3,4>4,4:j:legacy:3,4>${middle}>c:s:legacy:4,4>5,4:${middle}>j:legacy:5,4`;
+  const { intersections } = city.transportation3R;
+  const timing = {
+    cycleTicks: 8,
+    horizontalThroughTicks: 2,
+    horizontalLeftTicks: 2,
+    verticalThroughTicks: 2,
+    verticalLeftTicks: 2,
+    phaseOffsetTicks: 0,
+  };
+  Object.assign(intersections, {
+    controls: [{ junctionId: middle, controlType: "signal" }],
+    signalTimings: [{ junctionId: middle, timing }],
+    queues: [
+      {
+        movementId: east,
+        entries: [{ vehicleId: "a", travelerWeight: 1, queuedTick: 0 }],
+      },
+    ],
+    pendingReleased: [
+      {
+        junctionId: middle,
+        releases: [{ vehicleId: "b", movementId: east }],
+      },
+    ],
+    serviceCredits: [{ movementId: east, credit: 0 }],
+    lastSteppedTicks: [
+      { junctionId: middle, tick: 0 },
+      { junctionId: "j:legacy:0,0", tick: 0 },
+    ],
+  });
+  return {
+    ...intersections,
+    timing,
+    car: intersections.queues[0].entries[0],
+    releases: intersections.pendingReleased[0].releases,
+  };
+}
+
 function compareBrokenSaves() {
   const save = serializeCore(new SimulationCore({ width: 12, height: 9 }));
   const breaks = {
@@ -528,6 +583,39 @@ function compareBrokenSaves() {
   };
   for (const [name, damage] of Object.entries(serviceBreaks))
     breaks[name] = (city) => damage(addServices(city), city);
+  const nowhere = "j:legacy:0,0";
+  const junctionBreaks = {
+    transportation: (held, city) => delete city.transportation3R,
+    "control nowhere": ({ controls }) => (controls[0].junctionId = nowhere),
+    "unknown control": ({ controls }) => (controls[0].controlType = "yield"),
+    "timing nowhere": ({ signalTimings }) =>
+      (signalTimings[0].junctionId = nowhere),
+    "timed twice": ({ signalTimings }) => signalTimings.push(signalTimings[0]),
+    "timings of null": (held, city) =>
+      (city.transportation3R.intersections.signalTimings = null),
+    "wrong cycle": ({ timing }) => (timing.cycleTicks = 9),
+    "late cycle": ({ timing }) => (timing.phaseOffsetTicks = 8),
+    "no green": ({ timing }) =>
+      Object.assign(timing, { verticalLeftTicks: 0, cycleTicks: 6 }),
+    "queue nowhere": ({ queues }) => (queues[0].movementId = "m:nowhere"),
+    "no name": ({ car }) => (car.vehicleId = ""),
+    "no weight": ({ car }) => (car.travelerWeight = 0),
+    "before time": ({ car }) => (car.queuedTick = -1),
+    "released nowhere": ({ pendingReleased }) =>
+      (pendingReleased[0].junctionId = nowhere),
+    "released elsewhere": ({ pendingReleased }) =>
+      (pendingReleased[0].junctionId = "j:legacy:3,4"),
+    "released to nowhere": ({ releases }) =>
+      (releases[0].movementId = "m:nowhere"),
+    "waiting and released": ({ releases }) => (releases[0].vehicleId = "a"),
+    "credit nowhere": ({ serviceCredits }) =>
+      (serviceCredits[0].movementId = "m:nowhere"),
+    "negative credit": ({ serviceCredits }) => (serviceCredits[0].credit = -1),
+    "step before time": ({ lastSteppedTicks }) =>
+      (lastSteppedTicks[0].tick = -1),
+  };
+  for (const [name, damage] of Object.entries(junctionBreaks))
+    breaks[name] = (city) => damage(addCrossing(city), city);
   for (const [name, damage] of Object.entries(breaks)) {
     const city = structuredClone(save);
     damage(city);
@@ -540,12 +628,15 @@ function compareBrokenSaves() {
     (city) => addPlant(city, "power"),
     (city) => addPlant(city, "water"),
     addServices,
+    addCrossing,
   ]) {
     const city = structuredClone(save);
     add(city);
     const text = JSON.stringify(city);
-    hydrateCore(JSON.parse(text));
-    engine.freeCity(engine.loadCity(text));
+    const { intersections } = hydrateCore(JSON.parse(text)).transportation3R;
+    const held = engine.loadCity(text);
+    assertSame("junctions", intersections.snapshot(), held.junctions());
+    engine.freeCity(held);
   }
   for (const text of ["", "{", "null", '"\u00e9"'])
     assert.throws(() => engine.loadCity(text), /^Error: Prism city: save/u);
@@ -2018,6 +2109,230 @@ function compareStreets() {
   return `${STREET_PLANS * STREET_EDITS} street networks, ${found} routes (${lost} more have none)`;
 }
 
+const JUNCTION_TOWNS = 60;
+const JUNCTION_STEPS = 60;
+
+/** Four greens that make a cycle, or now and then something that is not one. */
+function randomTiming(random) {
+  const greens = Array.from({ length: 4 }, () => 1 + random.nextInt(24));
+  const cycleTicks = greens.reduce((sum, green) => sum + green, 0);
+  const timing = {
+    cycleTicks,
+    horizontalThroughTicks: greens[0],
+    horizontalLeftTicks: greens[1],
+    verticalThroughTicks: greens[2],
+    verticalLeftTicks: greens[3],
+    phaseOffsetTicks: random.nextInt(cycleTicks),
+  };
+  const mistakes = [
+    { cycleTicks: cycleTicks + 1 },
+    { phaseOffsetTicks: cycleTicks },
+    { phaseOffsetTicks: -1 },
+    { verticalLeftTicks: 0, cycleTicks: cycleTicks - greens[3] },
+    { horizontalThroughTicks: greens[0] + 0.5, cycleTicks: cycleTicks + 0.5 },
+  ];
+  return random.nextInt(5)
+    ? timing
+    : { ...timing, ...mistakes[random.nextInt(5)] };
+}
+
+/** Towns where vehicles wait at junctions while streets and signals change. */
+function compareJunctions() {
+  const random = new SeededRandom(6_021);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what) => happened.set(what, (happened.get(what) ?? 0) + 1);
+  for (let town = 0; town < JUNCTION_TOWNS; town++) {
+    const size = {
+      width: 4 + random.nextInt(9),
+      height: 4 + random.nextInt(4),
+    };
+    let core = new SimulationCore({
+      worldConfig: { ...size, preset: "plain" },
+      seed: 6_100 + town,
+      startingFunds: 1e7,
+    });
+    const types = pick([["local"], ["local", "collector", "arterial"]]);
+    let city = engine.loadCity(JSON.stringify(serializeCore(core)));
+    let tick = random.nextInt(2) * random.nextInt(9_000);
+    let vehicles = 0;
+    const away = [];
+    // Let go, but slow to leave.
+    const lingering = [];
+    for (let step = 0; step < JUNCTION_STEPS; step++) {
+      const name = `junctions ${town}, step ${step}`;
+      for (let road = step ? random.nextInt(8) - 6 : 6; road > 0; road--) {
+        const path = randomPath(random, size);
+        const type = pick(types);
+        core.buildRoad(path, type);
+        city.buildRoad(path, type);
+      }
+      const streets = core.transportation3R;
+      const { intersections } = streets;
+      const refresh = () =>
+        streets.refreshNetwork(core.roads, core.transportationGraph);
+      const waiting = intersections.queueLength();
+      if (random.nextInt(8) === 0) {
+        const { x, y } = pick([...core.roads.list(), { x: 0, y: 0 }]);
+        const type = core.roads.get(x, y)?.type;
+        core.bulldozeAt(x, y);
+        city.bulldozeAt(x, y);
+        // What was set there and who waited there must not come back.
+        if (type && random.nextInt(2)) {
+          refresh();
+          core.buildRoad([{ x, y }], type);
+          city.buildRoad([{ x, y }], type);
+          count("street built again");
+        }
+      }
+      refresh();
+      if (intersections.queueLength() < waiting)
+        count("vehicles gone with their street");
+      const { junctions, movements, carriageways } = streets.networkSnapshot();
+
+      for (let choice = 0; choice < 3; choice++) {
+        const { x, y } = pick([
+          ...junctions,
+          { x: random.nextInt(size.width + 1), y: random.nextInt(size.height) },
+        ]);
+        if (random.nextInt(4) === 0) {
+          const control = pick(["stop", "signal"]);
+          const result = streets.setJunctionControl(`n:${x},${y}`, control);
+          assertSame(
+            `${name} control`,
+            result,
+            city.setJunctionControl(x, y, control),
+          );
+          count(result.reason ?? control);
+        }
+        if (random.nextInt(4) === 0) {
+          const timing = random.nextInt(6) ? randomTiming(random) : null;
+          const result = streets.setJunctionSignalTiming(`n:${x},${y}`, timing);
+          if (!result.ok && !CONTROL_REFUSALS.includes(result.reason))
+            result.reason = "invalid timing";
+          assertSame(
+            `${name} timing`,
+            result,
+            city.setSignalTiming(x, y, timing),
+          );
+          count(result.reason ?? (timing ? "timed" : "timing taken back"));
+        }
+      }
+
+      tick += pick([0, 1, 1, 1, 2, 7, 45]);
+      for (
+        let car = movements.length && random.nextInt(junctions.length);
+        car > 0;
+        car--
+      ) {
+        const turn = random.nextInt(movements.length);
+        const isKnown = away.length && random.nextInt(5) === 0;
+        const kind = pick(["trip", "service-vehicle", "Tram"]);
+        const vehicle = {
+          vehicleId: isKnown
+            ? pick(pick([away, [...lingering, pick(away)]]))
+            : `${kind}:${++vehicles}`,
+          travelerWeight: pick([
+            1,
+            1,
+            1,
+            0.3,
+            2.5,
+            14,
+            random.nextInt(900) / 700 + 0.01,
+          ]),
+          queuedTick: Math.max(0, tick - random.nextInt(4)),
+          ...(random.nextInt(8) ? {} : { priority: "emergency" }),
+        };
+        intersections.enqueue(movements[turn].id, vehicle);
+        city.enqueueVehicle(turn, vehicle);
+        away.push(vehicle.vehicleId);
+      }
+      if (away.length && random.nextInt(3) === 0) {
+        const vehicle = pick(away);
+        intersections.removeVehicle(vehicle);
+        city.removeVehicle(vehicle);
+      }
+
+      const shares = new Map();
+      for (const { segmentId } of carriageways)
+        if (random.nextInt(10) === 0)
+          shares.set(segmentId, pick([0, 0.3, 0.5]));
+      const openShares = carriageways.map(
+        ({ segmentId }) => shares.get(segmentId) ?? 1,
+      );
+      for (const [junction, { id }] of junctions.entries()) {
+        if (random.nextInt(6) === 0) continue;
+        const released = intersections.stepJunction(id, tick, {
+          capacityMultiplierBySegment: Object.fromEntries(shares),
+        });
+        assertSame(
+          `${name} released at ${id}`,
+          released,
+          city.stepJunction(junction, tick, openShares),
+        );
+        if (released.length > 1) count("several released");
+        for (const vehicle of released) {
+          count(`released at a ${intersections.controlType(id)}`);
+          if (random.nextInt(8) === 0) {
+            lingering.push(vehicle);
+            continue;
+          }
+          intersections.removeVehicle(vehicle);
+          city.removeVehicle(vehicle);
+        }
+      }
+      const snapshot = intersections.snapshot();
+      assertSame(`${name} snapshot`, snapshot, city.junctions());
+
+      if (random.nextInt(12) === 0) {
+        const save = structuredClone(serializeCore(core));
+        // These vehicles make no trips, which this older copy would need.
+        save.intersections = {};
+        const text = JSON.stringify(save);
+        engine.freeCity(city);
+        core = hydrateCore(JSON.parse(text));
+        city = engine.loadCity(text);
+        assertSame(
+          `${name} loaded`,
+          core.transportation3R.intersections.snapshot(),
+          city.junctions(),
+        );
+        count("loaded");
+      }
+    }
+    engine.freeCity(city);
+    // The first did not save junctions this way, and the other no timings.
+    for (const save of [serializeCoreV9, serializeCoreV23]) {
+      const old = structuredClone(save(core));
+      old.intersections = {};
+      const text = JSON.stringify(old);
+      const held = engine.loadCity(text);
+      const { transportation3R } = hydrateCore(JSON.parse(text));
+      assertSame(
+        `junctions ${town}, ${save.name}`,
+        transportation3R.intersections.snapshot(),
+        held.junctions(),
+      );
+      engine.freeCity(held);
+    }
+  }
+  for (const what of [
+    ...CONTROL_REFUSALS,
+    "stop",
+    "signal",
+    "timed",
+    "timing taken back",
+    "vehicles gone with their street",
+    "several released",
+    "released at a stop",
+    "released at a signal",
+    "loaded",
+  ])
+    assert.ok(happened.get(what) > 20, `${what} is covered`);
+  return `${JUNCTION_TOWNS * JUNCTION_STEPS} rounds of junctions`;
+}
+
 /** What the game answers, or the word "refused" if it throws. */
 function outcome(ask) {
   try {
@@ -2404,6 +2719,7 @@ const sites = compareBuildingSites();
 const utilities = compareUtilities();
 const services = compareServices();
 const streets = compareStreets();
+const junctions = compareJunctions();
 const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
@@ -2412,5 +2728,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

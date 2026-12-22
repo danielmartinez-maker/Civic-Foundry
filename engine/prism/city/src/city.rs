@@ -23,6 +23,7 @@ use serde::Serialize;
 
 use crate::building_types::{Definition, TYPOLOGIES};
 use crate::buildings::{Buildings, InvalidBuilding};
+use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions, Queued};
 use crate::lots::{Lot, lots};
 use crate::massing::{Candidate, candidates};
 use crate::network::{InvalidTurnBan, Network};
@@ -32,6 +33,7 @@ use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::services::{InvalidServices, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
+use crate::signals::{Control, SignalTiming};
 use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
@@ -63,6 +65,9 @@ pub enum CityError {
     /// Service facilities off the map, or whose names, staff, patients or waste do
     /// not fit together.
     Services = 10,
+    /// Signals, vehicles or anything else at a junction or turn that is not there,
+    /// or that does not fit together.
+    Junctions = 11,
 }
 
 impl From<WorldError> for CityError {
@@ -107,6 +112,12 @@ impl From<InvalidUtilities> for CityError {
 impl From<InvalidServices> for CityError {
     fn from(_: InvalidServices) -> Self {
         Self::Services
+    }
+}
+
+impl From<InvalidJunctions> for CityError {
+    fn from(_: InvalidJunctions) -> Self {
+        Self::Junctions
     }
 }
 
@@ -217,6 +228,7 @@ pub struct City {
     /// Always built from `roads`, as are the groups.
     network: Network,
     road_groups: RoadGroups,
+    junctions: Junctions,
 }
 
 impl City {
@@ -228,6 +240,7 @@ impl City {
         let roads = Roads::load(&saved.roads, &world)?;
         let mut network = Network::build(&roads, world.terrain().grid.width);
         network.restore_bans(&saved.private_car_left_turn_bans)?;
+        let junctions = Junctions::load(saved.junctions, &network)?;
         let zones = Zones::load(&saved.zones, &world, &roads)?;
         let parcels = saved.land.mirror.cadastre;
         let grid = &world.terrain().grid;
@@ -244,6 +257,7 @@ impl City {
             utilities,
             services,
             occupancy,
+            junctions,
             network,
             world,
             parcels,
@@ -563,6 +577,7 @@ impl City {
             (self.roads, self.zones, self.treasury) = before;
         } else if self.roads.revision() != before.0.revision() {
             self.network.rebuild(&self.roads);
+            self.junctions.keep_existing(&self.network);
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
         }
         result
@@ -650,6 +665,49 @@ impl City {
 
     pub fn network(&self) -> &Network {
         &self.network
+    }
+
+    pub fn junctions(&self) -> &Junctions {
+        &self.junctions
+    }
+
+    /// See `Junctions::set_control`.
+    pub fn set_junction_control(
+        &mut self,
+        cell: usize,
+        control: Control,
+    ) -> Result<(), ControlRefusal> {
+        self.junctions.set_control(&self.network, cell, control)
+    }
+
+    /// See `Junctions::set_timing`.
+    pub fn set_signal_timing(
+        &mut self,
+        cell: usize,
+        timing: Option<SignalTiming>,
+    ) -> Result<(), ControlRefusal> {
+        self.junctions.set_timing(&self.network, cell, timing)
+    }
+
+    /// See `Junctions::enqueue`.
+    pub fn enqueue_vehicle(&mut self, turn: usize, vehicle: Queued) {
+        self.junctions.enqueue(&self.network, turn, vehicle);
+    }
+
+    /// See `Junctions::remove`.
+    pub fn remove_vehicle(&mut self, vehicle: &str) {
+        self.junctions.remove(vehicle);
+    }
+
+    /// See `Junctions::step`.
+    pub fn step_junction(
+        &mut self,
+        junction: usize,
+        tick: u64,
+        open_share: impl Fn(usize) -> f64,
+    ) -> Vec<&str> {
+        self.junctions
+            .step(&self.network, junction, tick, open_share)
     }
 }
 

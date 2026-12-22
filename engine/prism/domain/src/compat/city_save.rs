@@ -1,6 +1,6 @@
 //! Imports the land and geography projection of Civic Foundry saves.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -45,10 +45,14 @@ const NUMBERED_GAME_VERSIONS: [&str; 26] = [
 const OLDEST_NUMBERED_VERSION: usize = 9;
 /// Matches `SAVE_FORMAT` in `src/save/save.ts`.
 const SAVE_FORMAT: u32 = 1;
+/// First numbered version that saves `transportation3R`.
+const FIRST_WITH_JUNCTIONS: u32 = 10;
 /// First numbered version that saves `civicInstitutions`.
 const FIRST_WITH_UPKEEP: u32 = 11;
 /// First numbered version that saves `transitFleet`.
 const FIRST_WITH_FLEET: u32 = 12;
+/// First numbered version that saves `signalTimings`.
+const FIRST_WITH_SIGNAL_TIMINGS: u32 = 24;
 /// First numbered version that saves `waterSupply`.
 const FIRST_WITH_STORED_WATER: u32 = 26;
 /// First numbered version that saves `wastewater`.
@@ -106,6 +110,11 @@ struct CitySaveProjection {
     roads: SavedRoads,
     #[serde(default)]
     private_car_left_turn_bans: Option<Vec<String>>,
+    /// Read before V10 only.
+    #[serde(default)]
+    intersections: Option<HashMap<String, Vec<OldApproach>>>,
+    #[serde(default, rename = "transportation3R")]
+    transportation_3r: Option<Transportation>,
     zoning: Cells<SavedZonedCell>,
     buildings: Items<SavedLotBuilding>,
     utilities: SavedFacilities,
@@ -201,6 +210,16 @@ struct ParcelZoning {
 struct PropertyMarket {
     holdings: Vec<SavedHolding>,
     transactions: Vec<PropertyDeal>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Transportation {
+    intersections: SavedJunctions,
+}
+
+#[derive(Debug, Deserialize)]
+struct OldApproach {
+    entries: Vec<serde::de::IgnoredAny>,
 }
 
 /// A parcel in the property market and who owns it.
@@ -420,6 +439,116 @@ pub struct SavedWasteSite {
     pub landfill_used: f64,
 }
 
+/// A save's `transportation3R.intersections`. The names are not checked here.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedJunctions {
+    pub controls: Vec<SavedJunctionControl>,
+    /// Absent if all are as usual.
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub signal_timings: Option<Vec<SavedJunctionTiming>>,
+    pub queues: Vec<SavedQueue>,
+    pub pending_released: Vec<SavedReleases>,
+    pub service_credits: Vec<SavedCredit>,
+    pub last_stepped_ticks: Vec<SavedStep>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedJunctionControl {
+    pub junction_id: String,
+    pub control_type: SavedControl,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedControl {
+    Stop,
+    Signal,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedJunctionTiming {
+    pub junction_id: String,
+    pub timing: SavedSignalTiming,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedSignalTiming {
+    pub cycle_ticks: u64,
+    pub horizontal_through_ticks: u64,
+    pub horizontal_left_ticks: u64,
+    pub vertical_through_ticks: u64,
+    pub vertical_left_ticks: u64,
+    pub phase_offset_ticks: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedQueue {
+    pub movement_id: String,
+    pub entries: Vec<SavedQueued>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedQueued {
+    pub vehicle_id: String,
+    pub traveler_weight: f64,
+    pub queued_tick: u64,
+    #[serde(default)]
+    pub priority: SavedPriority,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedPriority {
+    #[default]
+    Normal,
+    Emergency,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedReleases {
+    pub junction_id: String,
+    pub releases: Vec<SavedRelease>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedRelease {
+    pub vehicle_id: String,
+    pub movement_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedCredit {
+    pub movement_id: String,
+    pub credit: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedStep {
+    pub junction_id: String,
+    pub tick: u64,
+}
+
+/// For a field that may be absent, but not null.
+fn not_null<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
 /// What must not be built over or change its parcel, besides buildings,
 /// utilities and services.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -509,6 +638,7 @@ pub struct ImportedCity {
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
     pub services: SavedServices,
+    pub junctions: SavedJunctions,
     pub occupancy: SavedOccupancy,
 }
 
@@ -610,6 +740,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             save.civic_resident_staff,
         )?,
     };
+    let junctions = read_junctions(marker, save.transportation_3r, save.intersections)?;
     let ruled = save.zoning_v2.parcel_assignments.into_iter();
     let deals = save.property_market.transactions.into_iter();
     let occupancy = SavedOccupancy {
@@ -633,6 +764,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         buildings: save.buildings_v2,
         utilities,
         services,
+        junctions,
         occupancy,
     })
 }
@@ -651,6 +783,30 @@ fn since<T>(
     field.map(Some).ok_or_else(|| P2AError::Decode {
         message: format!("missing {name}"),
     })
+}
+
+/// Before V10, saves only named the cells that a waiting vehicle came from. Its
+/// trip had the rest, and those are not read here yet.
+fn read_junctions(
+    marker: SaveMarker,
+    saved: Option<Transportation>,
+    old: Option<HashMap<String, Vec<OldApproach>>>,
+) -> Result<SavedJunctions, P2AError> {
+    let Some(Transportation { mut intersections }) =
+        since(marker, FIRST_WITH_JUNCTIONS, "transportation3R", saved)?
+    else {
+        let mut approaches = old.iter().flat_map(HashMap::values).flatten();
+        if approaches.any(|approach| !approach.entries.is_empty()) {
+            return Err(P2AError::Decode {
+                message: "vehicles that wait at junctions cannot be read from before V10".into(),
+            });
+        }
+        return Ok(SavedJunctions::default());
+    };
+    if marker.is_before(FIRST_WITH_SIGNAL_TIMINGS) {
+        intersections.signal_timings = None;
+    }
+    Ok(intersections)
 }
 
 /// Applies the same rules as `hydrateCoreV31` and `restoreTerrainSculpting`.

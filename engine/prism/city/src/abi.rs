@@ -5,6 +5,7 @@
 use std::{ptr, slice};
 
 use prism_domain::cadastre::resurvey::SurveyRefusal;
+use prism_domain::compat::city_save::{SavedQueued, SavedSignalTiming};
 use prism_domain::js_math::is_safe_integer;
 use prism_world::world::World;
 use serde::Serialize;
@@ -14,9 +15,11 @@ use crate::city::{
     BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceServiceRefusal,
     PlaceUtilityRefusal, RenewalRefusal,
 };
+use crate::junctions::{ControlRefusal, Queued, controllable};
 use crate::network::Network;
 use crate::roads::{RoadKind, RoadRefusal};
 use crate::services::{DEPARTMENTS, Department, ServiceKind};
+use crate::signals::{Control, SignalTiming};
 use crate::upkeep::{Asset, Operation, RenewalQuote};
 use crate::utilities::UtilityKind;
 use crate::zones::ZoneKind;
@@ -796,6 +799,168 @@ pub unsafe extern "C" fn prism_city_set_turn_ban(
     } else {
         -1
     }
+}
+
+/// Gives a junction at these coordinates stops (0) or signals (1). Returns 0, or
+/// a `ControlRefusal` from 1, or -1 if the control is unknown.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_junction_control(
+    city: *mut City,
+    x: f64,
+    y: f64,
+    control: u32,
+) -> i32 {
+    let control = match control {
+        0 => Control::Stop,
+        1 => Control::Signal,
+        _ => return UNKNOWN_KIND,
+    };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    control_code(match city.world.terrain().grid.cell_at(x, y) {
+        Some(cell) => city.set_junction_control(cell, control),
+        None => Err(ControlRefusal::NoJunction),
+    })
+}
+
+/// Times the signals of the junction at these coordinates by a
+/// `SavedSignalTiming`, given as JSON text, or as usual for `null`. Returns 0, or
+/// a `ControlRefusal` from 1, or 3 if the timing is invalid.
+///
+/// # Safety
+/// `city` must be live and unshared, and `timing` point to `length` readable
+/// bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_signal_timing(
+    city: *mut City,
+    x: f64,
+    y: f64,
+    timing: *const u8,
+    length: usize,
+) -> i32 {
+    // SAFETY: the caller guarantees the bytes.
+    let timing = unsafe { slice::from_raw_parts(timing, length) };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    let cell = match city.world.terrain().grid.cell_at(x, y) {
+        Some(cell) => controllable(city.network(), cell).map(|()| cell),
+        None => Err(ControlRefusal::NoJunction),
+    };
+    let cell = match cell {
+        Ok(cell) => cell,
+        refused => return control_code(refused.map(|_| ())),
+    };
+    let timing = serde_json::from_slice::<Option<SavedSignalTiming>>(timing)
+        .ok()
+        .and_then(|timing| timing.map(SignalTiming::try_from).transpose().ok());
+    match timing {
+        Some(timing) => control_code(city.set_signal_timing(cell, timing)),
+        None => 3,
+    }
+}
+
+fn control_code(result: Result<(), ControlRefusal>) -> i32 {
+    match result {
+        Ok(()) => 0,
+        Err(ControlRefusal::NoJunction) => 1,
+        Err(ControlRefusal::TooFewStreets) => 2,
+    }
+}
+
+/// Lets a vehicle, a `SavedQueued` as JSON text, wait to make a turn. Returns
+/// whether the turn and the vehicle are valid.
+///
+/// # Safety
+/// `city` must be live and unshared, and `vehicle` point to `length` readable
+/// bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_enqueue_vehicle(
+    city: *mut City,
+    turn: usize,
+    vehicle: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the bytes.
+    let vehicle = unsafe { slice::from_raw_parts(vehicle, length) };
+    let vehicle = serde_json::from_slice::<SavedQueued>(vehicle)
+        .ok()
+        .and_then(|vehicle| Queued::try_from(vehicle).ok());
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    let Some(vehicle) = vehicle.filter(|_| turn < city.network().turns().len()) else {
+        return false;
+    };
+    city.enqueue_vehicle(turn, vehicle);
+    true
+}
+
+/// Takes a vehicle away from its junction. Its name is UTF-8.
+///
+/// # Safety
+/// `city` must be live and unshared, and `vehicle` point to `length` readable
+/// bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_remove_vehicle(
+    city: *mut City,
+    vehicle: *const u8,
+    length: usize,
+) {
+    // SAFETY: the caller guarantees the bytes.
+    let vehicle = unsafe { slice::from_raw_parts(vehicle, length) };
+    if let Ok(vehicle) = str::from_utf8(vehicle) {
+        // SAFETY: the caller guarantees the handle is live and unshared.
+        unsafe { &mut *city }.remove_vehicle(vehicle);
+    }
+}
+
+/// Lets vehicles through a junction, by position, at a tick. `open_shares` has
+/// one element from 0 to 1 per carriageway, or is null if all are open. Returns
+/// the names of those that may go, as text like `prism_city_parcels`, or null if
+/// there is no such junction or tick.
+///
+/// # Safety
+/// `city` must be live and unshared, and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_step_junction(
+    city: *mut City,
+    junction: usize,
+    tick: f64,
+    open_shares: *const f64,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    let network = city.network();
+    if junction >= network.junctions().len() || !is_safe_integer(tick) || tick < 0.0 {
+        return ptr::null_mut();
+    }
+    let shares = (!open_shares.is_null())
+        // SAFETY: the caller guarantees the length.
+        .then(|| unsafe { slice::from_raw_parts(open_shares, network.carriageways().len()) });
+    let open_share = |way: usize| shares.map_or(1.0, |shares| shares[way]);
+    let released = city.step_junction(junction, tick as u64, open_share);
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&released, length_out) }
+}
+
+/// What waits at junctions and how they are controlled, a `SavedJunctions`, as
+/// text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_junctions(
+    city: *const City,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let saved = city.junctions().saved(city.network());
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&saved, length_out) }
 }
 
 /// Finds a route between two junctions. Turns count if `traffic` is not 0; it
