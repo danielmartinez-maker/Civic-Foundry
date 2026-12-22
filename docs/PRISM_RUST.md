@@ -12,7 +12,8 @@ and refresh the cash audit. A plain `npm run build` omits the module and grade.
 After the Prism build, inspect a save without opening the game with
 `node --experimental-strip-types scripts/prism/credit.mjs city.json`.
 
-The assessment uses the last operating settlement. An unpaid bill gives
+The assessment and adjacent bill use the economy snapshot published by the
+simulation tick and saved as `cached.economy`. An unpaid bill gives
 Distressed. No bill gives Unrated. A paid bill with a recurring deficit gives
 Watch, even if a grant replenished cash. Otherwise the grade is Stable below
 one bill in cash reserves and Strong at or above that threshold. The save

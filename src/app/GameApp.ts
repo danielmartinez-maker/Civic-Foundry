@@ -556,7 +556,10 @@ export class GameApp {
       amount.textContent = `In ${money(credits)} · Out ${money(debits)} · Net ${money(net)} · ${postings} postings`;
       list.append(label, amount);
     }
-    const settlement = this.core.economy.lastSettlement;
+    // Prism reads the published snapshot used for housing rates and saved reports.
+    const settlement = this.operatingGrade
+      ? this.core.economySnapshot
+      : this.core.economy.lastSettlement;
     const operating = document.createElement("p");
     operating.textContent = `Latest operating settlement snapshot: due ${money(settlement.facilityOperatingCost)} · paid ${money(settlement.paidOperatingCost)} · unpaid ${money(settlement.unpaidOperatingCost)}. This is a single settlement, not a sum across the cash window. Amounts are zero before the first settlement.`;
     host.replaceChildren(note, list, operating);
