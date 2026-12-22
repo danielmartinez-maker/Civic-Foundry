@@ -27,24 +27,6 @@ const TOLERANCE: f64 = 1e-9;
 /// Players control junctions from this many streets on.
 const FEWEST_STREETS: usize = 3;
 
-impl RoadKind {
-    fn lanes(self) -> u32 {
-        match self {
-            Self::Local => 1,
-            Self::Collector => 2,
-            Self::Arterial => 3,
-        }
-    }
-
-    /// Travelers that one lane lets through in a minute.
-    fn lane_capacity(self) -> f64 {
-        match self {
-            Self::Local | Self::Collector => 60.0,
-            Self::Arterial => 80.0,
-        }
-    }
-}
-
 /// A vehicle that waits to make a turn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Queued {
@@ -167,7 +149,7 @@ impl Junctions {
         for queue in saved.queues {
             let turn = turn(&queue.movement_id)?;
             for entry in queue.entries {
-                junctions.add(turn, entry.try_into()?);
+                junctions.enqueue(turn, entry.try_into()?);
             }
         }
         for releases in saved.pending_released {
@@ -337,11 +319,7 @@ impl Junctions {
     }
 
     /// Lets a vehicle wait to make a turn, unless it already waits somewhere.
-    pub fn enqueue(&mut self, network: &Network, turn: usize, vehicle: Queued) {
-        self.add(network.turn_cells(&network.turns()[turn]), vehicle);
-    }
-
-    fn add(&mut self, turn: TurnCells, vehicle: Queued) {
+    pub fn enqueue(&mut self, turn: TurnCells, vehicle: Queued) {
         if !self.vehicles.insert(vehicle.vehicle.clone()) {
             return;
         }
@@ -363,6 +341,21 @@ impl Junctions {
             released.retain(|released| released.vehicle != vehicle);
             !released.is_empty()
         });
+    }
+
+    /// Whether a vehicle waits here or may go.
+    pub fn holds(&self, vehicle: &str) -> bool {
+        self.vehicles.contains(vehicle)
+    }
+
+    /// The junctions with vehicles, by position.
+    pub fn busy(&self, network: &Network) -> Vec<usize> {
+        let waiting = self.queues.keys().map(|turn| turn[1]);
+        let cells = waiting.chain(self.released.keys().copied());
+        let mut busy: Vec<_> = cells.filter_map(|cell| network.junction_at(cell)).collect();
+        busy.sort_unstable();
+        busy.dedup();
+        busy
     }
 
     /// How many vehicles wait at a cell.
@@ -550,11 +543,6 @@ mod tests {
         Network::build(&Roads::from_cells(cells), 3)
     }
 
-    fn turn(network: &Network, cells: TurnCells) -> usize {
-        let is_it = |turn| network.turn_cells(turn) == cells;
-        network.turns().iter().position(is_it).unwrap()
-    }
-
     fn car(name: &str, since: u64) -> Queued {
         Queued {
             vehicle: name.into(),
@@ -581,13 +569,13 @@ mod tests {
     fn at_a_stop_the_first_to_come_goes_first_but_emergencies_go_before() {
         let network = crossing(RoadKind::Local);
         let mut junctions = Junctions::default();
-        let ways = [[3, 4, 5], [1, 4, 7], [5, 4, 3]].map(|cells| turn(&network, cells));
+        let ways = [[3, 4, 5], [1, 4, 7], [5, 4, 3]];
         let ambulance = Queued {
             is_emergency: true,
             ..car("c", 3)
         };
         for (way, vehicle) in ways.into_iter().zip([car("a", 2), car("b", 1), ambulance]) {
-            junctions.enqueue(&network, way, vehicle);
+            junctions.enqueue(way, vehicle);
         }
         let mut tick = 0;
         for expected in ["c", "b", "a"] {
@@ -604,7 +592,7 @@ mod tests {
         let network = crossing(RoadKind::Arterial);
         let mut junctions = Junctions::default();
         for (cells, name) in [([3, 4, 5], "east"), ([1, 4, 7], "south")] {
-            junctions.enqueue(&network, turn(&network, cells), car(name, 0));
+            junctions.enqueue(cells, car(name, 0));
         }
         let mut tick = 0;
         assert_eq!(next(&mut junctions, &network, &mut tick), ["east"]);
@@ -616,10 +604,8 @@ mod tests {
 
     #[test]
     fn vehicles_go_with_their_street() {
-        let network = crossing(RoadKind::Local);
         let mut junctions = Junctions::default();
-        let way = turn(&network, [3, 4, 5]);
-        junctions.enqueue(&network, way, car("a", 0));
+        junctions.enqueue([3, 4, 5], car("a", 0));
         let mut cells = vec![None; 9];
         for cell in [1, 3, 4, 7] {
             cells[cell] = Some(RoadKind::Local);

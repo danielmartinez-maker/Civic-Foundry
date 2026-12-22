@@ -5,21 +5,23 @@
 use std::{ptr, slice};
 
 use prism_domain::cadastre::resurvey::SurveyRefusal;
-use prism_domain::compat::city_save::{SavedQueued, SavedSignalTiming};
+use prism_domain::compat::city_save::{SavedPurpose, SavedQueued, SavedSignalTiming};
 use prism_domain::js_math::is_safe_integer;
 use prism_world::world::World;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::building_types::{DEFINITIONS, TYPOLOGIES};
 use crate::city::{
     BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceServiceRefusal,
     PlaceUtilityRefusal, RenewalRefusal,
 };
+use crate::congestion::{Congestion, TrafficReport};
 use crate::junctions::{ControlRefusal, Queued, controllable};
 use crate::network::Network;
 use crate::roads::{RoadKind, RoadRefusal};
 use crate::services::{DEPARTMENTS, Department, ServiceKind};
 use crate::signals::{Control, SignalTiming};
+use crate::traffic::{Surroundings, Trip};
 use crate::upkeep::{Asset, Operation, RenewalQuote};
 use crate::utilities::UtilityKind;
 use crate::zones::ZoneKind;
@@ -961,6 +963,123 @@ pub unsafe extern "C" fn prism_city_junctions(
     let saved = city.junctions().saved(city.network());
     // SAFETY: the caller guarantees the output.
     unsafe { write_text(&saved, length_out) }
+}
+
+/// A trip to submit, as JSON text.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SubmittedTrip {
+    id: String,
+    purpose: SavedPurpose,
+    traveler_weight: f64,
+    origin_building_id: String,
+    destination_building_id: String,
+    /// Carriageways by position.
+    route: Vec<usize>,
+}
+
+/// Sends a car on a `SubmittedTrip` at the city's tick. Returns whether the trip
+/// is valid.
+///
+/// # Safety
+/// `city` must be live and unshared, and `trip` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_submit_trip(
+    city: *mut City,
+    trip: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the bytes.
+    let trip = unsafe { slice::from_raw_parts(trip, length) };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    let ways = city.network().carriageways().len();
+    let Ok(submitted) = serde_json::from_slice::<SubmittedTrip>(trip) else {
+        return false;
+    };
+    let trip = Trip {
+        id: submitted.id,
+        purpose: submitted.purpose.into(),
+        weight: submitted.traveler_weight,
+        origin: submitted.origin_building_id,
+        destination: submitted.destination_building_id,
+    };
+    let is_known = submitted.route.iter().all(|&way| way < ways);
+    is_known && city.submit_trip(trip, &submitted.route).is_ok()
+}
+
+/// Moves cars on by a tick. `streets` has two elements for each carriageway: the
+/// travelers in other vehicles there, and how much of it is open, from 0 to 1.
+/// `crossings` says for each junction whether pedestrians cross. Returns whether
+/// the tick is valid.
+///
+/// # Safety
+/// `city` must be live and unshared, and the lengths must be as described.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_step_traffic(
+    city: *mut City,
+    tick: f64,
+    streets: *const f64,
+    crossings: *const u8,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return false;
+    }
+    let ways = city.network().carriageways().len();
+    let junctions = city.network().junctions().len();
+    // SAFETY: the caller guarantees the lengths.
+    let (loads, open_shares) = unsafe { slice::from_raw_parts(streets, ways * 2) }.split_at(ways);
+    // SAFETY: the caller guarantees the length.
+    let crossings = unsafe { slice::from_raw_parts(crossings, junctions) };
+    let crossings = (0..junctions).filter(|&at| crossings[at] != 0).collect();
+    let around = Surroundings {
+        loads,
+        open_shares,
+        crossings: &crossings,
+    };
+    city.step_traffic(tick as u64, &around);
+    true
+}
+
+/// Cars and recent trips, a `SavedTraffic`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_traffic(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let saved = city.traffic().saved(city.network());
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&saved, length_out) }
+}
+
+#[derive(Serialize)]
+struct Congested<'a> {
+    /// By carriageway.
+    streets: &'a [Congestion],
+    report: TrafficReport,
+}
+
+/// How full the streets are, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_congestion(
+    city: *const City,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let congested = Congested {
+        streets: city.traffic().streets(),
+        report: city.traffic().report(city.network()),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&congested, length_out) }
 }
 
 /// Finds a route between two junctions. Turns count if `traffic` is not 0; it

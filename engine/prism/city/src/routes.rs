@@ -23,14 +23,6 @@ pub struct Route {
 }
 
 impl RoadKind {
-    fn cells_per_second(self) -> f64 {
-        match self {
-            Self::Local => 1.5,
-            Self::Collector => 2.5,
-            Self::Arterial => 4.0,
-        }
-    }
-
     /// Time to cross one cell of empty road.
     pub fn free_flow_ticks(self) -> f64 {
         TICKS_PER_SECOND / self.cells_per_second()
@@ -96,20 +88,13 @@ impl Network {
         )?;
         let carriageways = junctions
             .windows(2)
-            .map(|pair| self.way_between(pair[0], pair[1]))
+            .map(|pair| self.way_between([pair[0], pair[1]]))
             .collect::<Option<_>>()?;
         Some(Route {
             junctions,
             carriageways,
             cost,
         })
-    }
-
-    fn way_between(&self, from: usize, to: usize) -> Option<usize> {
-        self.leaving(from)
-            .iter()
-            .copied()
-            .find(|&way| self.carriageways()[way].to == to)
     }
 
     /// The cheapest route for some traffic when turns take time and may be

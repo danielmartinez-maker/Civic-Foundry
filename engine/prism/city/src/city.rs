@@ -34,6 +34,7 @@ use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::services::{InvalidServices, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
+use crate::traffic::{InvalidTraffic, Surroundings, Traffic, Trip, TripRefusal};
 use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
@@ -68,6 +69,8 @@ pub enum CityError {
     /// Signals, vehicles or anything else at a junction or turn that is not there,
     /// or that does not fit together.
     Junctions = 11,
+    /// Cars that are not on a street, or share a name.
+    Traffic = 12,
 }
 
 impl From<WorldError> for CityError {
@@ -118,6 +121,12 @@ impl From<InvalidServices> for CityError {
 impl From<InvalidJunctions> for CityError {
     fn from(_: InvalidJunctions) -> Self {
         Self::Junctions
+    }
+}
+
+impl From<InvalidTraffic> for CityError {
+    fn from(_: InvalidTraffic) -> Self {
+        Self::Traffic
     }
 }
 
@@ -229,6 +238,7 @@ pub struct City {
     network: Network,
     road_groups: RoadGroups,
     junctions: Junctions,
+    traffic: Traffic,
 }
 
 impl City {
@@ -241,6 +251,7 @@ impl City {
         let mut network = Network::build(&roads, world.terrain().grid.width);
         network.restore_bans(&saved.private_car_left_turn_bans)?;
         let junctions = Junctions::load(saved.junctions, &network)?;
+        let traffic = Traffic::load(saved.traffic, &network)?;
         let zones = Zones::load(&saved.zones, &world, &roads)?;
         let parcels = saved.land.mirror.cadastre;
         let grid = &world.terrain().grid;
@@ -258,6 +269,7 @@ impl City {
             services,
             occupancy,
             junctions,
+            traffic,
             network,
             world,
             parcels,
@@ -578,6 +590,9 @@ impl City {
         } else if self.roads.revision() != before.0.revision() {
             self.network.rebuild(&self.roads);
             self.junctions.keep_existing(&self.network);
+            // It counts as part of the next tick.
+            self.traffic
+                .repair(&self.network, &mut self.junctions, self.tick + 1);
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
         }
         result
@@ -671,6 +686,22 @@ impl City {
         &self.junctions
     }
 
+    pub fn traffic(&self) -> &Traffic {
+        &self.traffic
+    }
+
+    /// See `Traffic::submit`.
+    pub fn submit_trip(&mut self, trip: Trip, route: &[usize]) -> Result<(), TripRefusal> {
+        self.traffic.submit(&self.network, trip, route, self.tick)
+    }
+
+    /// Moves the clock to a tick, then moves cars on.
+    pub fn step_traffic(&mut self, tick: u64, around: &Surroundings) {
+        self.tick = tick;
+        self.traffic
+            .step(&self.network, &mut self.junctions, tick, around);
+    }
+
     /// See `Junctions::set_control`.
     pub fn set_junction_control(
         &mut self,
@@ -691,7 +722,8 @@ impl City {
 
     /// See `Junctions::enqueue`.
     pub fn enqueue_vehicle(&mut self, turn: usize, vehicle: Queued) {
-        self.junctions.enqueue(&self.network, turn, vehicle);
+        let turn = self.network.turn_cells(&self.network.turns()[turn]);
+        self.junctions.enqueue(turn, vehicle);
     }
 
     /// See `Junctions::remove`.

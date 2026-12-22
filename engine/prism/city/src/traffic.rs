@@ -1,0 +1,717 @@
+//! Cars on their way, from `TrafficSystem.ts`.
+
+use std::collections::{HashSet, VecDeque};
+
+use prism_domain::cadastre::id_order::compare_ids;
+use prism_domain::compat::city_save::{
+    SavedOutcome, SavedPurpose, SavedTraffic, SavedVehicle, SavedVehicleStatus,
+};
+use prism_domain::js_math::MAX_SAFE_INTEGER;
+
+use crate::congestion::{Congestion, TrafficReport};
+use crate::junctions::{Junctions, Queued};
+use crate::network::Network;
+
+const TOLERANCE: f64 = 1e-9;
+const RECENT_OUTCOMES: usize = 128;
+/// Vehicles wait their turn where more streets than this leave.
+const STREETS_WITHOUT_QUEUE: usize = 2;
+const EPOCH_TICKS: u64 = 10;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    Commute,
+    Shopping,
+}
+
+impl Purpose {
+    /// Trips that take this long are of no use.
+    pub(crate) fn longest_ticks(self) -> f64 {
+        match self {
+            Self::Commute => 240.0,
+            Self::Shopping => 180.0,
+        }
+    }
+}
+
+impl From<SavedPurpose> for Purpose {
+    fn from(saved: SavedPurpose) -> Self {
+        match saved {
+            SavedPurpose::Commute => Self::Commute,
+            SavedPurpose::Shopping => Self::Shopping,
+        }
+    }
+}
+
+impl From<Purpose> for SavedPurpose {
+    fn from(purpose: Purpose) -> Self {
+        match purpose {
+            Purpose::Commute => Self::Commute,
+            Purpose::Shopping => Self::Shopping,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trip {
+    pub id: String,
+    pub purpose: Purpose,
+    /// How many travelers it stands for.
+    pub weight: f64,
+    /// The names of the buildings.
+    pub origin: String,
+    pub destination: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Vehicle {
+    id: String,
+    trip: Trip,
+    /// Next to each other. Vehicles are always on their way from one to the next.
+    cells: Vec<usize>,
+    /// The position in `cells` that it left last.
+    at: usize,
+    /// Ticks since then.
+    progress: f64,
+    departed: u64,
+    delay: u64,
+    free_flow_ticks: f64,
+    is_queued: bool,
+}
+
+impl Vehicle {
+    fn way(&self, network: &Network) -> usize {
+        way(network, &self.cells[self.at..])
+    }
+
+    fn move_on(&mut self) {
+        self.at += 1;
+        self.progress = 0.0;
+        self.is_queued = false;
+    }
+
+    fn arrive(self, tick: u64) -> Outcome {
+        let ticks = f64::max(self.free_flow_ticks, self.ticks_until(tick));
+        self.end(true, ticks)
+    }
+
+    fn fail(self, tick: u64) -> Outcome {
+        let ticks = f64::max(1.0, self.ticks_until(tick));
+        self.end(false, ticks)
+    }
+
+    fn ticks_until(&self, tick: u64) -> f64 {
+        tick as f64 - self.departed as f64 + 1.0
+    }
+
+    fn end(self, success: bool, actual_ticks: f64) -> Outcome {
+        Outcome {
+            trip: self.trip.id,
+            purpose: self.trip.purpose,
+            weight: self.trip.weight,
+            success,
+            free_flow_ticks: self.free_flow_ticks,
+            actual_ticks,
+        }
+    }
+}
+
+/// How a trip ended.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outcome {
+    pub trip: String,
+    pub purpose: Purpose,
+    pub weight: f64,
+    pub success: bool,
+    pub free_flow_ticks: f64,
+    pub actual_ticks: f64,
+}
+
+impl Outcome {
+    pub(crate) fn weighted_ticks(&self) -> f64 {
+        self.actual_ticks * self.weight
+    }
+}
+
+/// A saved vehicle is not on a street, turns back, or shares its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidTraffic;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TripRefusal {
+    /// The carriageways do not follow each other, or turn back.
+    BrokenRoute,
+    NoNamesLeft,
+}
+
+/// What is on the streets besides cars, during a step.
+pub struct Surroundings<'a> {
+    /// Travelers in other vehicles, by carriageway.
+    pub loads: &'a [f64],
+    /// See `Junctions::step`.
+    pub open_shares: &'a [f64],
+    /// Junctions where pedestrians cross.
+    pub crossings: &'a HashSet<usize>,
+}
+
+/// Positions in the network are those of the one that `repair` saw last.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Traffic {
+    /// In the order of their names, in which weights have to be added up.
+    vehicles: Vec<Vehicle>,
+    /// The last ones, oldest first.
+    outcomes: VecDeque<Outcome>,
+    next_number: u64,
+    completed: u64,
+    failed: u64,
+    /// Rises when routes should be looked for again.
+    epoch: u64,
+    /// One per carriageway.
+    streets: Vec<Congestion>,
+}
+
+impl Traffic {
+    pub fn load(saved: SavedTraffic, network: &Network) -> Result<Self, InvalidTraffic> {
+        let limit = MAX_SAFE_INTEGER as u64;
+        if !(1..=limit).contains(&saved.next_vehicle_id) {
+            return Err(InvalidTraffic);
+        }
+        let mut traffic = Self {
+            vehicles: Vec::with_capacity(saved.vehicles.len()),
+            outcomes: saved.outcomes.into_iter().map(load_outcome).collect(),
+            next_number: saved.next_vehicle_id,
+            completed: whole(saved.completed_trips),
+            failed: whole(saved.failed_trips),
+            epoch: whole(saved.congestion_epoch),
+            streets: Vec::new(),
+        };
+        let mut names = HashSet::new();
+        for saved in saved.vehicles {
+            let is_new = names.insert(saved.id.clone());
+            let number = given_number(&saved.id);
+            if !is_new || number.is_some_and(|number| number >= traffic.next_number as f64) {
+                return Err(InvalidTraffic);
+            }
+            let vehicle = load_vehicle(saved, network)?;
+            traffic.vehicles.push(vehicle);
+        }
+        traffic.vehicles.sort_by(|a, b| compare_ids(&a.id, &b.id));
+        traffic.refresh(network, &[]);
+        Ok(traffic)
+    }
+
+    /// As a save's `traffic`, with vehicles in the order of their names.
+    pub fn saved(&self, network: &Network) -> SavedTraffic {
+        SavedTraffic {
+            vehicles: self
+                .vehicles
+                .iter()
+                .map(|vehicle| save_vehicle(vehicle, network))
+                .collect(),
+            outcomes: self.outcomes.iter().map(save_outcome).collect(),
+            next_vehicle_id: self.next_number,
+            completed_trips: self.completed as f64,
+            failed_trips: self.failed as f64,
+            congestion_epoch: self.epoch as f64,
+        }
+    }
+
+    /// Sends a trip along carriageways. Nobody goes if it stands for nobody, and
+    /// without a route it has already arrived.
+    pub fn submit(
+        &mut self,
+        network: &Network,
+        trip: Trip,
+        route: &[usize],
+        tick: u64,
+    ) -> Result<(), TripRefusal> {
+        // Also if it is not a number, unlike the game.
+        if trip.weight.is_nan() || trip.weight <= 0.0 {
+            return Ok(());
+        }
+        let Some(&first) = route.first() else {
+            self.completed += 1;
+            self.record(Outcome {
+                trip: trip.id,
+                purpose: trip.purpose,
+                weight: trip.weight,
+                success: true,
+                free_flow_ticks: 0.0,
+                actual_ticks: 0.0,
+            });
+            return Ok(());
+        };
+        let ways = network.carriageways();
+        let follows = |pair: &[usize]| ways[pair[0]].to == ways[pair[1]].from;
+        let cells: Vec<_> = std::iter::once(ways[first].from)
+            .chain(route.iter().map(|&way| ways[way].to))
+            .map(|junction| network.junctions()[junction].cell)
+            .collect();
+        if !route.windows(2).all(follows) {
+            return Err(TripRefusal::BrokenRoute);
+        }
+        if self.next_number >= MAX_SAFE_INTEGER as u64 {
+            return Err(TripRefusal::NoNamesLeft);
+        }
+        let number = self.next_number;
+        self.next_number += 1;
+        let vehicle = Vehicle {
+            id: format!("vehicle:{number}"),
+            trip,
+            cells,
+            at: 0,
+            progress: 0.0,
+            departed: tick,
+            delay: 0,
+            free_flow_ticks: route.iter().fold(0.0, |sum, &way| {
+                sum + network.road_kind(way).free_flow_ticks()
+            }),
+            is_queued: false,
+        };
+        let place = self
+            .vehicles
+            .partition_point(|other| compare_ids(&other.id, &vehicle.id).is_lt());
+        self.vehicles.insert(place, vehicle);
+        Ok(())
+    }
+
+    /// Moves everybody on by a tick.
+    pub fn step(
+        &mut self,
+        network: &Network,
+        junctions: &mut Junctions,
+        tick: u64,
+        around: &Surroundings,
+    ) {
+        self.fail_lost(junctions, tick);
+        for vehicle in &mut self.vehicles {
+            vehicle.delay += u64::from(vehicle.is_queued);
+        }
+        self.pass_junctions(network, junctions, tick, around.open_shares);
+        self.refresh(network, around.loads);
+        if tick.is_multiple_of(EPOCH_TICKS) {
+            self.epoch += 1;
+        }
+
+        let mut arrived = Vec::new();
+        for (index, vehicle) in self.vehicles.iter_mut().enumerate() {
+            if vehicle.is_queued {
+                continue;
+            }
+            let way = vehicle.way(network);
+            let to = network.carriageways()[way].to;
+            let ticks = self.streets[way].ticks;
+            // Those already past the middle clear the junction.
+            let middle = ticks / 2.0;
+            if around.crossings.contains(&to)
+                && vehicle.progress < middle
+                && vehicle.progress + 1.0 >= middle
+            {
+                vehicle.delay += 1;
+                continue;
+            }
+            vehicle.progress += 1.0;
+            if vehicle.progress + TOLERANCE < ticks {
+                continue;
+            }
+            let Some(&next) = vehicle.cells.get(vehicle.at + 2) else {
+                arrived.push(index);
+                continue;
+            };
+            if network.leaving(to).len() <= STREETS_WITHOUT_QUEUE {
+                vehicle.move_on();
+                continue;
+            }
+            vehicle.is_queued = true;
+            vehicle.progress = ticks;
+            let from = vehicle.cells[vehicle.at];
+            let through = vehicle.cells[vehicle.at + 1];
+            junctions.enqueue(
+                [from, through, next],
+                Queued {
+                    vehicle: vehicle.id.clone(),
+                    weight: vehicle.trip.weight,
+                    since: tick,
+                    is_emergency: false,
+                },
+            );
+        }
+        for vehicle in self.take(arrived) {
+            self.completed += 1;
+            self.record(vehicle.arrive(tick));
+        }
+    }
+
+    /// Ends trips that wait at a junction which does not know them.
+    fn fail_lost(&mut self, junctions: &Junctions, tick: u64) {
+        let vehicles = self.vehicles.iter().enumerate();
+        let lost = vehicles
+            .filter(|(_, vehicle)| vehicle.is_queued && !junctions.holds(&vehicle.id))
+            .map(|(index, _)| index)
+            .collect();
+        for vehicle in self.take(lost) {
+            self.fail(vehicle, tick);
+        }
+    }
+
+    fn pass_junctions(
+        &mut self,
+        network: &Network,
+        junctions: &mut Junctions,
+        tick: u64,
+        open_shares: &[f64],
+    ) {
+        for junction in junctions.busy(network) {
+            let open_share = |way: usize| open_shares.get(way).copied().unwrap_or(1.0);
+            let released = junctions.step(network, junction, tick, open_share);
+            let released: Vec<_> = released.into_iter().map(String::from).collect();
+            for name in released {
+                // Other kinds of vehicles are not known here.
+                let Ok(index) = self
+                    .vehicles
+                    .binary_search_by(|vehicle| compare_ids(&vehicle.id, &name))
+                else {
+                    continue;
+                };
+                let vehicle = &mut self.vehicles[index];
+                if vehicle.is_queued {
+                    vehicle.move_on();
+                    junctions.remove(&name);
+                }
+            }
+        }
+    }
+
+    /// Works out how full streets are. `loads` is as in `Surroundings`, or empty.
+    pub fn refresh(&mut self, network: &Network, loads: &[f64]) {
+        let mut weights = vec![0.0; network.carriageways().len()];
+        for vehicle in &self.vehicles {
+            weights[vehicle.way(network)] += vehicle.trip.weight;
+        }
+        self.streets = weights
+            .into_iter()
+            .enumerate()
+            .map(|(way, weight)| {
+                let load = loads.get(way).copied().unwrap_or(0.0);
+                Congestion::of(network.road_kind(way), weight + f64::max(0.0, load))
+            })
+            .collect();
+    }
+
+    /// Ends trips that would have to pass a street which is gone. Others forget
+    /// the part of their way behind them if some of that is gone.
+    pub(crate) fn repair(&mut self, network: &Network, junctions: &mut Junctions, tick: u64) {
+        let is_gone = |&cell: &usize| network.junction_at(cell).is_none();
+        let mut stranded = Vec::new();
+        for (index, vehicle) in self.vehicles.iter_mut().enumerate() {
+            if vehicle.cells[vehicle.at..].iter().any(is_gone) {
+                stranded.push(index);
+            } else if vehicle.cells.iter().any(is_gone) {
+                vehicle.cells.drain(..vehicle.at);
+                vehicle.at = 0;
+            }
+        }
+        for vehicle in self.take(stranded) {
+            junctions.remove(&vehicle.id);
+            self.fail(vehicle, tick);
+        }
+        // The game keeps the numbers of old streets until the next step.
+        self.refresh(network, &[]);
+    }
+
+    /// Removes the vehicles at these positions, which must rise.
+    fn take(&mut self, positions: Vec<usize>) -> Vec<Vehicle> {
+        if positions.is_empty() {
+            return Vec::new();
+        }
+        let mut positions = positions.into_iter().peekable();
+        let mut index = 0;
+        self.vehicles
+            .extract_if(.., |_| {
+                let is_taken = positions.next_if_eq(&index).is_some();
+                index += 1;
+                is_taken
+            })
+            .collect()
+    }
+
+    fn fail(&mut self, vehicle: Vehicle, tick: u64) {
+        self.failed += 1;
+        self.record(vehicle.fail(tick));
+    }
+
+    fn record(&mut self, outcome: Outcome) {
+        self.outcomes.push_back(outcome);
+        while self.outcomes.len() > RECENT_OUTCOMES {
+            self.outcomes.pop_front();
+        }
+    }
+
+    /// One per carriageway.
+    pub fn streets(&self) -> &[Congestion] {
+        &self.streets
+    }
+
+    pub fn report(&self, network: &Network) -> TrafficReport {
+        let outcomes = self.outcomes.iter();
+        TrafficReport::of(network, &self.streets, outcomes, self.vehicles.len())
+    }
+}
+
+/// The carriageway between the first two cells of a route on streets.
+fn way(network: &Network, cells: &[usize]) -> usize {
+    network
+        .way_through([cells[0], cells[1]])
+        .expect("routes follow streets")
+}
+
+fn turns_back(cells: &[usize]) -> bool {
+    cells.windows(3).any(|cells| cells[0] == cells[2])
+}
+
+fn load_vehicle(saved: SavedVehicle, network: &Network) -> Result<Vehicle, InvalidTraffic> {
+    let mut cells = Vec::with_capacity(saved.edge_ids.len() + 1);
+    for name in &saved.edge_ids {
+        let [from, to] = network.edge_cells(name).ok_or(InvalidTraffic)?;
+        match cells.last() {
+            None => cells.push(from),
+            Some(&last) if last == from => {}
+            Some(_) => return Err(InvalidTraffic),
+        }
+        cells.push(to);
+    }
+    let at = saved.current_edge_index;
+    if at >= saved.edge_ids.len() || turns_back(&cells) {
+        return Err(InvalidTraffic);
+    }
+    let is_queued = saved.status == SavedVehicleStatus::Queued;
+    let expected = is_queued.then(|| network.node_name(cells[at + 1]));
+    // Nobody queues where the way ends.
+    if saved.queued_node_id != expected || is_queued && at + 2 >= cells.len() {
+        return Err(InvalidTraffic);
+    }
+    Ok(Vehicle {
+        id: saved.id,
+        trip: Trip {
+            id: saved.trip_id,
+            purpose: saved.purpose.into(),
+            weight: saved.traveler_weight,
+            origin: saved.origin_building_id,
+            destination: saved.destination_building_id,
+        },
+        cells,
+        at,
+        progress: saved.edge_progress_ticks,
+        departed: saved.departure_tick,
+        delay: saved.accumulated_delay_ticks,
+        free_flow_ticks: saved.free_flow_ticks,
+        is_queued,
+    })
+}
+
+fn save_vehicle(vehicle: &Vehicle, network: &Network) -> SavedVehicle {
+    let edges = vehicle.cells.windows(2);
+    SavedVehicle {
+        id: vehicle.id.clone(),
+        trip_id: vehicle.trip.id.clone(),
+        purpose: vehicle.trip.purpose.into(),
+        traveler_weight: vehicle.trip.weight,
+        origin_building_id: vehicle.trip.origin.clone(),
+        destination_building_id: vehicle.trip.destination.clone(),
+        edge_ids: edges
+            .map(|cells| network.edge_name([cells[0], cells[1]]))
+            .collect(),
+        current_edge_index: vehicle.at,
+        edge_progress_ticks: vehicle.progress,
+        departure_tick: vehicle.departed,
+        accumulated_delay_ticks: vehicle.delay,
+        free_flow_ticks: vehicle.free_flow_ticks,
+        status: if vehicle.is_queued {
+            SavedVehicleStatus::Queued
+        } else {
+            SavedVehicleStatus::Moving
+        },
+        queued_node_id: vehicle
+            .is_queued
+            .then(|| network.node_name(vehicle.cells[vehicle.at + 1])),
+    }
+}
+
+fn load_outcome(saved: SavedOutcome) -> Outcome {
+    Outcome {
+        trip: saved.trip_id,
+        purpose: saved.purpose.into(),
+        weight: saved.traveler_weight,
+        success: saved.success,
+        free_flow_ticks: saved.free_flow_ticks,
+        actual_ticks: saved.actual_travel_ticks,
+    }
+}
+
+fn save_outcome(outcome: &Outcome) -> SavedOutcome {
+    SavedOutcome {
+        trip_id: outcome.trip.clone(),
+        purpose: outcome.purpose.into(),
+        traveler_weight: outcome.weight,
+        success: outcome.success,
+        free_flow_ticks: outcome.free_flow_ticks,
+        actual_travel_ticks: outcome.actual_ticks,
+    }
+}
+
+/// The number in a name that the game made, however large.
+fn given_number(name: &str) -> Option<f64> {
+    let digits = name.strip_prefix("vehicle:")?;
+    let is_number = digits.bytes().all(|byte| byte.is_ascii_digit());
+    if !is_number || digits.starts_with('0') {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// As the game reads counters: rounded down, and not below zero.
+fn whole(value: f64) -> u64 {
+    value.floor().max(0.0) as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roads::{RoadKind, Roads};
+
+    /// A street of cells 0 to 4 with one more road off its middle.
+    fn street() -> Network {
+        let mut cells = vec![Some(RoadKind::Local); 5];
+        cells.extend([None, None, Some(RoadKind::Local), None, None]);
+        Network::build(&Roads::from_cells(cells), 5)
+    }
+
+    fn send(traffic: &mut Traffic, network: &Network, cells: &[usize]) {
+        let route: Vec<_> = cells.windows(2).map(|cells| way(network, cells)).collect();
+        let trip = Trip {
+            id: "trip:1".into(),
+            purpose: Purpose::Commute,
+            weight: 1.0,
+            origin: "a".into(),
+            destination: "b".into(),
+        };
+        traffic.submit(network, trip, &route, 0).unwrap();
+    }
+
+    fn empty(network: &Network) -> Traffic {
+        let saved = SavedTraffic {
+            vehicles: Vec::new(),
+            outcomes: Vec::new(),
+            next_vehicle_id: 1,
+            completed_trips: 0.0,
+            failed_trips: 0.0,
+            congestion_epoch: 0.0,
+        };
+        Traffic::load(saved, network).unwrap()
+    }
+
+    fn run(
+        traffic: &mut Traffic,
+        network: &Network,
+        junctions: &mut Junctions,
+        crossings: &HashSet<usize>,
+    ) {
+        for tick in 1..200 {
+            let around = Surroundings {
+                loads: &[],
+                open_shares: &[],
+                crossings,
+            };
+            traffic.step(network, junctions, tick, &around);
+        }
+    }
+
+    #[test]
+    fn a_car_waits_at_the_junction_and_arrives() {
+        let network = street();
+        let mut traffic = empty(&network);
+        let mut junctions = Junctions::default();
+        send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
+        run(&mut traffic, &network, &mut junctions, &HashSet::new());
+        let outcome = &traffic.outcomes[0];
+        assert!(outcome.success);
+        assert!(outcome.actual_ticks > outcome.free_flow_ticks + 10.0);
+        assert_eq!((traffic.completed, traffic.vehicles.len()), (1, 0));
+        assert_eq!(junctions, junctions_without_cars(&junctions));
+    }
+
+    fn junctions_without_cars(junctions: &Junctions) -> Junctions {
+        let mut without = junctions.clone();
+        without.remove("vehicle:1");
+        without
+    }
+
+    #[test]
+    fn there_is_no_car_without_a_number() {
+        let network = street();
+        let mut traffic = empty(&network);
+        traffic.next_number = MAX_SAFE_INTEGER as u64 - 1;
+        send(&mut traffic, &network, &[0, 1]);
+        let trip = traffic.vehicles[0].trip.clone();
+        let refusal = traffic.submit(&network, trip, &[0], 0);
+        assert_eq!(refusal, Err(TripRefusal::NoNamesLeft));
+        assert_eq!(traffic.vehicles.len(), 1);
+    }
+
+    /// The game loads all of these.
+    #[test]
+    fn saved_cars_need_a_way_that_makes_sense() {
+        let network = street();
+        let mut traffic = empty(&network);
+        send(&mut traffic, &network, &[0, 1, 2, 3]);
+        let saved = traffic.saved(&network);
+        let load = |change: fn(&mut SavedVehicle)| {
+            let mut saved = saved.clone();
+            change(&mut saved.vehicles[0]);
+            Traffic::load(saved, &network).map(|_| ())
+        };
+        assert_eq!(load(|_| {}), Ok(()));
+        let has_gap = load(|car| drop(car.edge_ids.remove(1)));
+        assert_eq!(has_gap, Err(InvalidTraffic));
+        let turns_back = load(|car| {
+            car.edge_ids.truncate(1);
+            car.edge_ids.push("e:n:1,0>n:0,0".into());
+        });
+        assert_eq!(turns_back, Err(InvalidTraffic));
+        let waits_at_the_end = load(|car| {
+            car.current_edge_index = 2;
+            car.status = SavedVehicleStatus::Queued;
+            car.queued_node_id = Some("n:3,0".into());
+        });
+        assert_eq!(waits_at_the_end, Err(InvalidTraffic));
+    }
+
+    #[test]
+    fn cars_stop_before_a_crossing() {
+        let network = street();
+        let mut traffic = empty(&network);
+        send(&mut traffic, &network, &[0, 1]);
+        let crossings = HashSet::from([network.junction_at(1).unwrap()]);
+        run(
+            &mut traffic,
+            &network,
+            &mut Junctions::default(),
+            &crossings,
+        );
+        assert_eq!(traffic.vehicles.len(), 1);
+    }
+
+    #[test]
+    fn a_trip_fails_if_its_street_goes() {
+        let network = street();
+        let mut traffic = empty(&network);
+        send(&mut traffic, &network, &[0, 1, 2, 3]);
+        send(&mut traffic, &network, &[0, 1]);
+        let cells = [0, 1, 2].map(|_| Some(RoadKind::Local));
+        let cells = cells.into_iter().chain([None; 7]).collect();
+        let network = Network::build(&Roads::from_cells(cells), 5);
+        traffic.repair(&network, &mut Junctions::default(), 9);
+        assert_eq!((traffic.failed, traffic.vehicles.len()), (1, 1));
+        assert_eq!(traffic.outcomes[0].actual_ticks, 10.0);
+    }
+}
