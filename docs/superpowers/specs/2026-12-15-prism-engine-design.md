@@ -3,7 +3,7 @@
 Status: proposal, 2026-12-15; status updated 2026-12-22. This document does not transfer authority.
 
 **Update, 2026-12-22.** Rust is now the chosen direction for new Prism work. The
-[flood trial](2026-12-22-prism-rust-flood-trial-design.md) is the proposed next
+[flood trial](2026-12-22-prism-rust-flood-trial-design.md) is the approved next
 step and replaces "Next stack: world shadow" below as the starting point. The
 authority gates, domain order and reference projections here still apply. The
 C++ mirror stays until the trial is accepted. Since this document was written,

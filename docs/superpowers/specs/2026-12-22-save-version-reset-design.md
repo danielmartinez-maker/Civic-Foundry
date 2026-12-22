@@ -1,6 +1,6 @@
 # Save version reset
 
-Status: design, awaiting owner approval, 2026-12-22. Nothing here is implemented.
+Status: design approved by the owner, 2026-12-22. Not implemented yet.
 The rules for raising the version are already in force: see
 [When the save version may go up](../../SAVE_FORMAT.md#when-the-save-version-may-go-up).
 

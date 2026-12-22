@@ -1,6 +1,6 @@
 # Prism in Rust: the flood trial
 
-Status: design, awaiting owner approval, 2026-12-22. Nothing here is implemented.
+Status: design approved by the owner, 2026-12-22. Not implemented yet.
 The owner chose Rust over C++ on 2026-12-22.
 
 ## Why

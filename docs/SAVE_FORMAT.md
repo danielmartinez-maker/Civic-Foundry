@@ -27,7 +27,7 @@ The save version tells the game how to read a file. It is not a feature counter 
 - Go up by exactly one. Only one bump may be in progress; other changes that also need one join it before it lands.
 - Never skip, reuse or redefine a number. Every older version must still load.
 
-Against these rules, V32, V33 and V34 would not have needed a new number, because a missing field simply means no bans, no history and no isolated feeders. V31 would have, because older cities need their building permissions worked out. Landed versions stay as they are. A [reset to a small number](superpowers/specs/2026-12-22-save-version-reset-design.md) is proposed but not implemented.
+Against these rules, V32, V33 and V34 would not have needed a new number, because a missing field simply means no bans, no history and no isolated feeders. V31 would have, because older cities need their building permissions worked out. Landed versions stay as they are. A [reset to a small number](superpowers/specs/2026-12-22-save-version-reset-design.md) is approved but not implemented yet.
 
 ## Recent versions
 
