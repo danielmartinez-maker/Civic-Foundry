@@ -80,6 +80,7 @@ mod parking;
 mod property;
 mod renewal;
 pub(crate) mod streets;
+mod tick;
 mod transit;
 mod travel;
 
@@ -483,6 +484,8 @@ pub struct City {
     field_services: FieldServices,
     obstructions: Obstructions,
     pavement: Pavement,
+    /// How many of those who study can graduate, from 0 to 1.
+    graduates: f64,
     /// How long each carriageway takes with its traffic, in ticks.
     street_ticks: Vec<f64>,
     /// The same with obstructions. Infinite if it is closed.
@@ -657,6 +660,7 @@ impl City {
             street_costs: Vec::new(),
             obstructions,
             pavement,
+            graduates: graduates(saved.schooling.eligible_students, saved.schooling.quality),
             congestion: traffic_report.congestion_index,
             travel_report,
             travel,
@@ -836,12 +840,27 @@ impl City {
         self.tick = tick;
         let consumers = self.consumers();
         let rating = self.rate_utilities(&consumers);
+        let (water, sewage) = self.pump(&consumers);
+        UtilityPass {
+            rating,
+            water,
+            sewage,
+        }
+    }
+
+    /// How much water plants would send to the buildings in use.
+    fn plan_water(&self, consumers: &[Consumer]) -> WaterPass {
         let sources = Sources::of(&self.world);
-        let water = water::plan(&self.utilities, &self.road_groups, &sources, &consumers);
+        water::plan(&self.utilities, &self.road_groups, &sources, consumers)
+    }
+
+    /// Lets water flow, and what comes back.
+    fn pump(&mut self, consumers: &[Consumer]) -> (WaterPass, SewagePass) {
+        let water = self.plan_water(consumers);
         let sewage = sewage::plan(
             &self.utilities,
             &self.road_groups,
-            &consumers,
+            consumers,
             &water,
             self.world.terrain().grid.width,
         );
@@ -854,11 +873,20 @@ impl City {
             plant.stored_water = water.storage_units;
             plant.queued_sewage = sewage.pending_units;
         }
-        UtilityPass {
-            rating,
-            water,
-            sewage,
-        }
+        (water, sewage)
+    }
+
+    /// Lets water flow. What arrived counts until the utilities are rated again.
+    fn supply_water(&mut self) {
+        let consumers = self.consumers();
+        let (water, _) = self.pump(&consumers);
+        let needs = consumers.iter().map(|it| it.definition.water_demand);
+        let needed: f64 = needs.sum();
+        self.conditions.water = if needed == 0.0 {
+            1.0
+        } else {
+            water.delivered_units as f64 / needed
+        };
     }
 
     fn rate_utilities(&mut self, consumers: &[Consumer]) -> Rating {
@@ -1004,6 +1032,7 @@ impl City {
         let streets = self.streets();
         let access = access(streets, &self.services, sites, &needs, &waste, open_calls);
         let schooling = schooling(streets, &self.services, sites, &needs);
+        self.graduates = graduates(schooling.pupils, schooling.quality);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
         self.conditions.service_quality = SavedServiceQuality {
             homes: neighborhoods.homes,
@@ -1764,6 +1793,11 @@ fn add_loads(loads: &mut [f64], others: &[f64]) {
     for (load, other) in loads.iter_mut().zip(others) {
         *load += other;
     }
+}
+
+/// Without pupils there are no schools to learn at.
+fn graduates(pupils: f64, quality: f64) -> f64 {
+    if pupils > 0.0 { quality } else { 0.0 }
 }
 
 fn used_cells(sites: &[Site]) -> impl Iterator<Item = usize> {

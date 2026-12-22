@@ -51,6 +51,7 @@ marked in the table or under Evidence.
 | Places to park, who has them, what they cost, and rules for kerbs | `city/src/parking.rs`, `city/src/city/parking.rs`, `domain/src/parking.rs` | `ParkingAuthoritySystem` and `deriveParkingFacilities` in `simulation/transportation/`, `advanceParking` in `SimulationCoreBase.ts` |
 | Who goes to work and to shops, whether they walk, cycle, take transit or drive, and where they cross streets | `city/src/travel/`, `city/src/city/travel.rs`, `domain/src/travel.rs` | `simulation/mobility/`, `TripGenerationSystem.ts`, `MultimodalRoutingGraph.ts`, `JourneyPlanner.ts`, and `generalizedTravelCost` in `SimulationCoreBase.ts` |
 | Crashes, road works and whatever else is in the way on streets, how streets wear down, and how long they take | `city/src/obstructions.rs`, `city/src/pavement.rs`, `city/src/city/streets.rs`, `domain/src/obstructions.rs` | `TransportationIncidentSystem` and `Transportation3RRuntime` in `TransportNetworkStore.ts`, `prepareTransportationRouting` and road works in `SimulationCoreBase.ts` |
+| The whole tick: every system above and below in the order of the game | `city/src/city/tick.rs` | `runLegacyV7Tick` in `LegacySimulationCoreBase.ts` and the systems that `SimulationCore.ts` adds |
 | Design storms, on new worlds and saved cities | `flood.rs`, `city/src/city.rs` | `world/hydrology/FloodModel.ts` |
 | Building and removing roads | `city/src/roads.rs` | `world/roads/RoadSystem.ts`, `data/roads.ts` |
 | Zoning cells, and what a change of roads or zones does to the land | `city/src/zones.rs`, `city/src/city.rs` | `simulation/zoning/ZoningSystem.ts`, `buildRoad`, `paintZone` and `bulldozeAt` in `simulation/core/` |
@@ -104,12 +105,7 @@ Not ported yet:
 
 - What utilities show in the inspector between passes, and the checks that no water got
   lost (`validateWaterSupply` and `validateWastewater`).
-- Using everywhere what trips change. Rust knows how easily people get around, what transit
-  cost and earned, and how long each street takes. Businesses, services and the budget are
-  still told these from outside, until all systems run together.
 - Deleting a stop. The game can (`removeStop`), but only takes stops off lines.
-- Running all systems in the order of the game. Until then, businesses and services are also
-  told from outside what taxes, jobs and utilities are like, although Rust knows it.
 - Single people with a name and age, whom the game makes from households to show them.
 - Which building to inspect first.
 - Joining parcels because they are worth more together. The game works out which ones, as
@@ -226,6 +222,14 @@ Not ported yet:
   real crashes and road works too, which the comparison made up before. There is one
   difference on purpose. When the game takes back an edit, it works out the traffic again at
   once. Rust does that at the next tick, as the game also does.
+- 28,000 whole ticks in 40 towns gave the same city, with nothing told to Rust from outside.
+  In between, players built, cleared and zoned land, opened facilities and stops, changed
+  taxes, budgets and policies, started road works, and saved and loaded. Four towns ran for
+  2,500 ticks. Another 180,000 ticks in 300 towns with other random edits were also the
+  same. Two things are done before each comparison. The game may use a route for up to ten
+  ticks after streets have changed, so its routes are forgotten. And when it takes back an
+  edit, it measures congestion again halfway through a tick's work, which slightly changes
+  the journeys after it, so that is undone. In Rust a refused edit changes nothing.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how

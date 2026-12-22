@@ -637,9 +637,17 @@ export class City {
     return this.#text((out) => prism_city_service_report(this.at, out));
   }
 
-  /** As the game's `bulldozeAt`. */
+  /** As the game's `bulldozeAt`, but `rehome` has to find homes for those who lost them. */
   bulldozeAt(x, y) {
-    const code = this.#exports.prism_city_clear(this.at, x, y);
+    return this.#cleared(this.#exports.prism_city_clear(this.at, x, y));
+  }
+
+  /** As the game's `bulldozeAt`. */
+  tearDown(x, y) {
+    return this.#cleared(this.#exports.prism_city_tear_down(this.at, x, y));
+  }
+
+  #cleared(code) {
     if (code === 1) return { ok: true, kind: "road" };
     if (code === 2) return { ok: true, kind: "zone" };
     if (code === 3) return { ok: true, kind: "building" };
@@ -906,6 +914,13 @@ export class City {
     this.tick = tick;
   }
 
+  /** Lets one tick pass. */
+  step() {
+    if (!this.#exports.prism_city_step(this.at))
+      throw new Error("Prism city: the tick failed");
+    this.tick += 1;
+  }
+
   /** Finds homes for those whose building is gone. */
   rehome(personAccessibility) {
     if (!this.#exports.prism_city_rehome(this.at, personAccessibility))
@@ -985,6 +1000,15 @@ export class City {
     const { prism_city_set_policy } = this.#exports;
     const isValid = this.#withText(JSON.stringify(policy), (at, length) =>
       prism_city_set_policy(this.at, at, length),
+    );
+    if (!isValid) throw new Error("Prism city: invalid policy");
+  }
+
+  /** Sets the policy, as the game's `setDevelopmentPolicy`. */
+  changePolicy(policy) {
+    const { prism_city_change_policy } = this.#exports;
+    const isValid = this.#withText(JSON.stringify(policy), (at, length) =>
+      prism_city_change_policy(this.at, at, length),
     );
     if (!isValid) throw new Error("Prism city: invalid policy");
   }

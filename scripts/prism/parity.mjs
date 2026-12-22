@@ -7894,6 +7894,274 @@ function compareImports() {
   return `${texts.length - count} imported maps (${count} refused by both)`;
 }
 
+const WHOLE_TOWNS = 40;
+
+/** Towns that live on their own, tick after tick, in the game's own order. */
+function compareWholeTicks() {
+  let ticks = 0;
+  const random = new SeededRandom(8_461);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < WHOLE_TOWNS; town++) {
+    const preset = pick(["plain", "plain", ...WORLD_FORM_PRESETS]);
+    let core =
+      town % 4 === 1
+        ? townWithLines(random, town)
+        : town % 4 === 2
+          ? townWithBusinesses(random, town)
+          : townWithServices(random, town, town % 3 > 0, preset);
+    const { width, height } = core.terrain;
+    let city;
+    // The game forgets the journeys on its map when it takes back an edit.
+    let remembered = 1;
+    const load = () => {
+      const text = JSON.stringify(serializeCore(core));
+      core = hydrateCore(JSON.parse(text));
+      if (city) engine.freeCity(city);
+      city = engine.loadCity(text);
+    };
+    const compare = (name) => {
+      core.pathfinding.cache.clear();
+      compareBuildings(name, core, city);
+      const save = JSON.parse(JSON.stringify(serializeCore(core)));
+      const { personAccessibility } = core.mobilitySnapshot;
+      const { treasury, population, housingState, cached } = save;
+      const { households, householdLifeCycle } = save;
+      assertSame(`${name} treasury`, treasury.balance, city.treasury().balance);
+      assertSame(`${name} utilities`, savedUtilities(core), city.utilities());
+      assertSame(`${name} services`, savedServices(core), city.services());
+      assertSame(`${name} calls`, fieldServices(core), city.fieldServices());
+      assertSame(`${name} economy`, economyReport(core), city.economyReport());
+      const travel = city.travel();
+      travel.journeys = travel.journeys.filter(
+        ({ trip }) => trip >= remembered,
+      );
+      assertSame(`${name} travel`, travelReport(core), travel);
+      assertSame(`${name} transit`, savedTransit(core), city.transit());
+      assertSame(`${name} cars`, core.traffic.snapshotState(), city.traffic());
+      const { parking } = core.transportation3R;
+      assertSame(`${name} parking`, parking.snapshot(), city.parking());
+      assertSame(`${name} streets`, streetsReport(core), city.streets());
+      assertSame(
+        `${name} people`,
+        { population, housingState, households, householdLifeCycle },
+        city.people(),
+      );
+      const finances = city.finances(personAccessibility);
+      const { utilities, garbage, demand, taxRevenue, economy } = cached;
+      const known = {
+        power: utilities.power.serviceRatio,
+        water: utilities.water.serviceRatio,
+        waste: garbage,
+        demand,
+        revenue: taxRevenue,
+        settlement: economy,
+        freightAccessibility: core.trafficSnapshot.jobAccessibility,
+      };
+      for (const [part, value] of Object.entries(known))
+        assertSame(`${name} ${part}`, value, finances[part]);
+      const { market } = city.projects(personAccessibility);
+      assertSame(`${name} developers`, save.developmentMarket, market);
+      const renewal = city.renewal();
+      for (const use of renewal.highestBestUse) use.bestStrategy ??= "none";
+      assertSame(`${name} renewal`, core.urbanFabricLive, renewal);
+      compareProperty(name, save, city);
+    };
+    const isKept = () => town % 5 === 0 || random.nextInt(3);
+    core.buildings.restore(core.buildings.list().filter(isKept));
+    /** Most often an empty cell beside a street. */
+    const spot = () => {
+      const cell = () => [random.nextInt(width), random.nextInt(height)];
+      if (random.nextInt(6) === 0) return cell();
+      const isTaken = (x, y) =>
+        core.roads.has(x, y) ||
+        core.zoning.get(x, y) ||
+        core.buildings.getAt(x, y) ||
+        core.isNonRoadOccupied(x, y);
+      const free = core.roads.list().flatMap(({ x, y }) =>
+        [
+          [x + 1, y],
+          [x - 1, y],
+          [x, y + 1],
+          [x, y - 1],
+        ].filter(([x, y]) => core.terrain.inBounds(x, y) && !isTaken(x, y)),
+      );
+      return pick([...free, cell()]);
+    };
+    // The first two are most often where they can reach everyone.
+    for (const type of ["power", "water", "power", "water", "landfill"])
+      for (let tries = random.nextInt(9); tries > 0; tries--)
+        if (core.placeUtility(type, ...spot()).ok) break;
+    if (town % 2)
+      for (const kind of Object.keys(SERVICE_DEFINITIONS))
+        core.placeServiceFacility(kind, ...spot());
+    const room = core.buildings.residentialCapacity();
+    core.population.restore(Math.floor(room * pick([1, 0.5, 0.9, 0])));
+    core.restoreHousingState();
+    core.reconcileHouseholds();
+    core.reconcileCanonicalBuildingProjection();
+    if (town % 10 === 0) {
+      const buildingsV2 = structuredClone(core.buildings.listV2());
+      wearDown(random, { buildingsV2 });
+      core.buildings.restoreV2(buildingsV2);
+    }
+    core.treasury.balance = pick([1e9, 1e5, 500]);
+    load();
+    compare(`whole ${town} loaded`);
+    const start = core.population.population;
+    const share = () => random.nextInt(1_000) / 999;
+    /** Does the same in both, and returns whether that worked. */
+    const both = (name, what, inGame, inRust) => {
+      const ok = inGame.ok ?? true;
+      assertSame(`${name} ${what} done`, ok, inRust.ok ?? true);
+      count(ok ? what : `${what} refused`);
+      return ok;
+    };
+    const edits = {
+      build: (name, x, y) => {
+        const path = random.nextInt(3)
+          ? [{ x, y }]
+          : randomPath(random, core.terrain);
+        const kind = pick(["local", "collector", "arterial"]);
+        const built = core.buildRoad(path, kind);
+        return both(name, "road", built, city.buildRoad(path, kind));
+      },
+      clear: (name) => {
+        const places = pick([core.roads, core.buildings, core.zoning]);
+        const { x, y } = pick([...places.list(), { x: 0, y: 0 }]);
+        const cleared = core.bulldozeAt(x, y);
+        const kind = `clear ${cleared.kind}`;
+        return both(name, kind, cleared, city.tearDown(x, y));
+      },
+      zone: (name, x, y) => {
+        const zone = pick(["residential", "commercial", "industrial"]);
+        const cells = [0, 1, 2, 3, 4].map((step) => ({ x: x + step, y }));
+        const { painted } = core.paintZone(cells, zone);
+        const zoned = city.paintZone(cells, zone).painted;
+        return both(name, "zone", { ok: painted > 0 }, { ok: zoned > 0 });
+      },
+      utility: (name, x, y) => {
+        const kind = pick(["power", "water", "landfill"]);
+        const placed = core.placeUtility(kind, x, y);
+        return both(name, "utility", placed, city.placeUtility(kind, x, y));
+      },
+      service: (name, x, y) => {
+        const kind = pick(Object.keys(SERVICE_DEFINITIONS));
+        const placed = core.placeServiceFacility(kind, x, y);
+        return both(name, "service", placed, city.placeService(kind, x, y));
+      },
+      stop: (name, x, y) => {
+        const kind = pick(["surface_stop", "metro_station"]);
+        const placed = core.transit.placeStop(kind, x, y, core.treasury);
+        return both(name, "stop", placed, city.placeStop(kind, x, y));
+      },
+      taxes: (name) => {
+        const rate = () => pick([0, 0.05, 0.1, share() / 4]);
+        const rates = {
+          residential: rate(),
+          commercial: rate(),
+          industrial: rate(),
+        };
+        core.taxes.restoreRates(rates);
+        return both(name, "taxes", {}, city.setTaxes(rates) ?? {});
+      },
+      policy: (name) => {
+        const policy = {
+          densityBonus: random.nextInt(2),
+          affordableHousingShare: pick([0, share() * 0.3]),
+          developmentFeeRate: pick([0, share() * 0.2]),
+          permittingCostReduction: share() * 0.5,
+          redevelopmentAffordableFloor: 0.75 + share() * 0.25,
+          lowerIncomeRelocationProtection: 0.5 + share() * 0.5,
+        };
+        core.setDevelopmentPolicy(policy);
+        return both(name, "policy", {}, city.changePolicy(policy) ?? {});
+      },
+      funding: (name) => {
+        const department = pick(DEPARTMENTS);
+        const percent = pick([50, 80, 100, 150]);
+        core.setServiceFunding(department, percent);
+        city.setFunding(department, percent);
+        return both(name, "funding", {}, {});
+      },
+      works: (name) => {
+        const { x, y } = pick([...core.roads.list(), { x: 0, y: 0 }]);
+        const [link] = core.roadWorksAt(x, y);
+        if (!link) return true;
+        const ticks = link.endTick ? null : 10 + random.nextInt(111);
+        const set = core.setRoadWorksAt(x, y, link.segmentId, ticks);
+        return both(
+          name,
+          "works",
+          set,
+          city.setRoadWorks({ x, y }, link, ticks),
+        );
+      },
+      load: (name) => {
+        load();
+        return both(name, "load", {}, {});
+      },
+    };
+    const isQuiet = town % 4 === 3;
+    // Land changes hands and buildings are renovated only once in 250 ticks.
+    const end = town % 10 ? 500 : 2_500;
+    ticks += end;
+    for (let tick = 1; tick <= end; tick++) {
+      const name = `whole ${town}, tick ${tick}`;
+      // The game may reuse a route for up to ten ticks after streets have changed.
+      core.pathfinding.cache.clear();
+      if (!isQuiet && random.nextInt(12) === 0) {
+        const edit = pick(Object.keys(edits));
+        const { trafficSnapshot } = core;
+        const ok = edits[edit](name, ...spot());
+        // The game measures congestion again when it takes back an edit.
+        if (!ok) core.trafficSnapshot = trafficSnapshot;
+        if (!core.mobility.streetJourneys().length)
+          remembered = core.tripGeneration.getNextTripId();
+        if (ok) compare(`${name} ${edit}`);
+        core.pathfinding.cache.clear();
+      }
+      core.step(1);
+      city.step();
+      if (tick % 50 === 0 || random.nextInt(25) === 0) compare(name);
+    }
+    const { homesSold, leasesSigned } = serializeCore(core).propertyMarkets;
+    count("homes sold", homesSold);
+    count("homes let", leasesSigned);
+    const live = core.urbanFabricLive;
+    count("trips", core.tripGeneration.getNextTripId());
+    count("calls", core.serviceDispatch.getNextJobId());
+    count("crashes", streetsReport(core).incidents.incidents.length);
+    count("renovated", live.renovationsCompleted);
+    count("grew", core.population.population > start ? 1 : 0);
+    engine.freeCity(city);
+  }
+  for (const what of [
+    "road",
+    "zone",
+    "clear road",
+    "clear building",
+    "clear zone",
+    "utility",
+    "service",
+    "stop",
+    "taxes",
+    "policy",
+    "funding",
+    "works",
+    "load",
+    "crashes",
+    "homes sold",
+    "homes let",
+    "renovated",
+    "grew",
+  ])
+    assert.ok(happened.get(what) > 5, `${what} is covered`);
+  return `${ticks} whole ticks in ${WHOLE_TOWNS} towns`;
+}
+
 const cities = compareSavedCities();
 const imports = compareImports();
 const asked = compareSurveys();
@@ -7917,6 +8185,7 @@ const parking = compareParking();
 const transit = compareTransit();
 const travel = compareTravel();
 const obstructions = compareObstructions();
+const wholeTicks = compareWholeTicks();
 const brokenSaves =
   compareBrokenSaves() +
   compareBrokenCalls() +
@@ -7936,5 +8205,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${parking}, ${transit}, ${travel}, ${obstructions}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${parking}, ${transit}, ${travel}, ${obstructions}, ${wholeTicks}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );
