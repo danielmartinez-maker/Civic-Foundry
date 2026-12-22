@@ -28,6 +28,7 @@ import { SERVICE_DEFINITIONS } from "../../src/data/services.ts";
 import { BUILDING_TYPOLOGIES } from "../../src/data/buildingTypologies.ts";
 import { ZONING_DISTRICTS } from "../../src/simulation/zoning/ZoningDistrictCatalog.ts";
 import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
+import { assessFireRisks } from "../../src/simulation/services/ServiceDemandSystem.ts";
 import { buildLaneGroups } from "../../src/simulation/transportation/LaneGroupBuilder.ts";
 import { MovementAwarePathfindingSystem } from "../../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
 import { buildRoutingTopology } from "../../src/simulation/transportation/RoutingTopology.ts";
@@ -2589,6 +2590,307 @@ function compareTraffic() {
   return `${TRAFFIC_TOWNS * TRAFFIC_STEPS} ticks of traffic`;
 }
 
+const COVERAGE_TOWNS = 80;
+const COVERAGE_STEPS = 15;
+
+/** A town with all kinds of buildings and services along several streets. */
+function townWithServices(random, town) {
+  const pick = (items) => items[random.nextInt(items.length)];
+  const [width, height] = [8 + random.nextInt(9), 8 + random.nextInt(7)];
+  const core = new SimulationCore({
+    worldConfig: { width, height, preset: "plain" },
+    seed: 9_300 + town,
+    startingFunds: 1e8,
+  });
+  const span = 2 + random.nextInt(2);
+  const zones = { residential: [], commercial: [], industrial: [] };
+  for (let y = 1; y < height; y += span) {
+    const street = [];
+    for (let x = 0; x < width; x++) {
+      if (random.nextInt(16)) street.push({ x, y });
+      const zone = random.nextInt(2)
+        ? "residential"
+        : pick(["residential", "commercial", "industrial"]);
+      if (random.nextInt(5)) zones[zone].push({ x, y: y + 1 });
+    }
+    core.buildRoad(street, pick(["local", "local", "collector", "arterial"]));
+  }
+  // Streets between the rows, so that there is more than one way.
+  for (let way = 1 + random.nextInt(4); way > 0; way--) {
+    const x = random.nextInt(width);
+    const cells = Array.from({ length: height }, (_, y) => ({ x, y }));
+    core.buildRoad(cells, "local");
+  }
+  const kinds = Object.keys(SERVICE_DEFINITIONS);
+  // Some towns have everything.
+  const wanted = town % 4 ? [] : [...kinds, ...kinds, ...kinds];
+  for (let service = random.nextInt(16); service > 0; service--)
+    wanted.push(random.nextInt(3) ? pick(kinds) : "elementary_school");
+  for (const kind of wanted)
+    core.placeServiceFacility(
+      kind,
+      random.nextInt(width),
+      2 + span * random.nextInt(Math.floor(height / span)),
+    );
+  for (const [zone, cells] of Object.entries(zones))
+    core.paintZone(cells, zone);
+  for (const lot of core.lots.list())
+    if (random.nextInt(8))
+      placeBuilding(random, core, 0, lot, pick(BUILDING_VARIANTS[lot.zone]));
+  return core;
+}
+
+/** The cell of a building, whose name is like `building:lot:3,4`. */
+function buildingCell(id, width) {
+  const [x, y] = id.split(":")[2].split(",").map(Number);
+  return x + y * width;
+}
+
+/** Measures services in the game, in the order of its own service pass. */
+function reviewServices(core, input, edgeCost) {
+  const { services, transportationGraph: graph, pathfinding } = core;
+  const occupied = core.buildings.occupied();
+  const demand = core.serviceDemand.evaluate(occupied, {
+    ...input,
+    priorAccessByBuilding: core.serviceAccessByBuilding,
+  });
+  const { serviceAccessibility } = core;
+  const ends = occupied.flatMap(({ x, y }) =>
+    serviceAccessibility.accessNodes(graph, x, y),
+  );
+  const routeLookup = pathfinding.createWeightedRouteBatch(
+    graph,
+    ends,
+    edgeCost,
+  );
+  const { utilizationByFacility, wasteByBuilding } = input;
+  const accessByBuilding = {};
+  for (const building of occupied) {
+    const needs = demand.perBuilding[building.id];
+    const wanted = {
+      ...needs,
+      education: needs.educationStudents,
+      garbage: Math.max(1, wasteByBuilding[building.id]),
+    };
+    accessByBuilding[building.id] = Object.fromEntries(
+      DEPARTMENTS.map((department) => [
+        department,
+        serviceAccessibility.evaluateBuilding(
+          department,
+          building,
+          wanted[department],
+          services,
+          graph,
+          pathfinding,
+          edgeCost,
+          { utilizationByFacility, routeLookup },
+        ).serviceAccess,
+      ]),
+    );
+  }
+  core.serviceAccessByBuilding = accessByBuilding;
+  const schooling = core.education.evaluate(
+    occupied,
+    demand.eligibleStudents,
+    services,
+    graph,
+    pathfinding,
+    edgeCost,
+    core.schoolQualityModel(),
+    true,
+    input.elementaryPupilsByHome,
+  );
+  const quality = core.neighborhoodQuality.evaluate(occupied, {
+    accessByBuilding,
+    incidentOutcome: input.incidentOutcome,
+    wasteByBuilding,
+  });
+  const byName = Object.keys(demand.perBuilding);
+  const { width } = core.terrain;
+  const { perBuilding, ...averages } = quality;
+  return {
+    cells: byName.map((id) => buildingCell(id, width)),
+    needs: byName.map((id) => demand.perBuilding[id]),
+    access: byName.map((id) => accessByBuilding[id]),
+    schooling,
+    neighborhoods: {
+      ...averages,
+      buildings: byName.map((id) => {
+        const { buildingId, ...rest } = perBuilding[id];
+        return rest;
+      }),
+    },
+  };
+}
+
+/** How well services reach buildings, with random needs and traffic. */
+function compareCoverage() {
+  const random = new SeededRandom(3_307);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < COVERAGE_TOWNS; town++) {
+    let core = hydrateCore(serializeCore(townWithServices(random, town)));
+    let city = engine.loadCity(JSON.stringify(serializeCore(core)));
+    const { width } = core.terrain;
+    let tick = random.nextInt(40_000);
+    for (let step = 0; step < COVERAGE_STEPS; step++) {
+      const name = `coverage ${town}, step ${step}`;
+      if (random.nextInt(8) === 0) {
+        const save = structuredClone(serializeCore(core));
+        const { accessByBuilding } = save.serviceCached;
+        for (const access of Object.values(accessByBuilding))
+          if (random.nextInt(4) === 0) delete access[pick(DEPARTMENTS)];
+        engine.freeCity(city);
+        city = engine.loadCity(JSON.stringify(save));
+        core = hydrateCore(save);
+      }
+      const { x, y } = pick([...core.buildings.occupied(), { x: 0, y: 0 }]);
+      if (random.nextInt(6) === 0) {
+        core.bulldozeAt(x, y);
+        city.bulldozeAt(x, y);
+      }
+      tick += 25 * random.nextInt(30);
+      core.clock.tick = tick;
+      const labor = { unemployedResidents: 40, residents: 900 };
+      core.civicInstitutions.advance(tick, labor);
+      core.civicInstitutions.advanceIntake(tick);
+      city.runServices(tick, labor);
+      const department = pick(DEPARTMENTS);
+      const percent = 50 + random.nextInt(100);
+      core.setServiceFunding(department, percent);
+      city.setFunding(department, percent);
+
+      const people = {
+        residents: random.nextInt(4) * random.nextInt(2_000),
+        workforce: random.nextInt(3) * random.nextInt(1_000),
+        unemployed: random.nextInt(900),
+      };
+      const occupied = core.buildings.occupied();
+      const situations = {};
+      const byBuilding = (value) =>
+        Object.fromEntries(
+          occupied.map(({ id, x, y }) => [
+            id,
+            value(situations[x + y * width]),
+          ]),
+        );
+      const hasPupils = random.nextInt(5);
+      const isCalm = random.nextInt(3) === 0;
+      const some = () =>
+        isCalm || random.nextInt(4) ? 0 : random.nextInt(300) / 100;
+      for (const { x, y, zone } of occupied)
+        situations[x + y * width] = {
+          elementaryPupils:
+            hasPupils && zone === "residential"
+              ? random.nextInt(isCalm ? 3 : pick([40, 400]))
+              : 0,
+          water: random.nextInt(5) / 4,
+          waste: isCalm ? 0 : random.nextInt(3) * random.nextInt(170) * 0.1,
+          unresolved: { fire: some(), police: some(), healthcare: some() },
+        };
+      const facilities = core.services.listFacilities();
+      const calls = new Map(
+        facilities.map(({ x, y }) => [
+          x + y * width,
+          isCalm ? 0 : pick([0, 1, 2, 3, 4, 100_000]),
+        ]),
+      );
+      const outcomes = {
+        fire: isCalm ? 1 : random.nextInt(5) / 4,
+        police: isCalm ? 1 : random.nextInt(7) / 6,
+        healthcare: isCalm ? 1 : random.nextInt(9) / 8,
+      };
+      const { carriageways } = core.transportation3R.networkSnapshot();
+      // Two ways are often equally long, up to the last digits.
+      const scale = isCalm ? 1 : pick([1, 2.3, 7.1, 30]);
+      const streetCosts = carriageways.map(() =>
+        random.nextInt(25) ? (1 + random.nextInt(3)) * scale : -1,
+      );
+      const costOf = new Map(
+        carriageways.map(({ id }, way) => [
+          core.transportation3R.legacyEdgeIdForCarriageway(id),
+          streetCosts[way],
+        ]),
+      );
+      const expected = reviewServices(
+        core,
+        {
+          population: people.residents,
+          workforce: people.workforce,
+          unemployed: people.unemployed,
+          elementaryPupilsByHome: new Map(
+            Object.entries(byBuilding((at) => at.elementaryPupils)),
+          ),
+          utilityByBuilding: byBuilding(({ water }) => ({ power: 1, water })),
+          wasteByBuilding: byBuilding(({ waste }) => waste),
+          unresolvedByBuilding: byBuilding(({ unresolved }) => unresolved),
+          utilizationByFacility: Object.fromEntries(
+            facilities.map(({ id, x, y }) => [id, calls.get(x + y * width)]),
+          ),
+          incidentOutcome: outcomes,
+        },
+        ({ id }) => costOf.get(id),
+      );
+      const risks = [
+        ...assessFireRisks(occupied, {
+          tick,
+          population: people.residents,
+          unresolvedByBuilding: byBuilding(({ unresolved }) => unresolved),
+          accessByBuilding: core.serviceAccessByBuilding,
+        }),
+      ].map(([id, { buildingId, ...risk }]) => {
+        return [buildingCell(id, width), risk];
+      });
+      const actual = city.reviewServices({
+        people,
+        situations,
+        openCalls: city
+          .services()
+          .facilities.map(({ x, y }) => calls.get(x + y * width)),
+        streetCosts,
+        outcomes,
+      });
+      assertSame(name, expected, actual);
+      const severity = core.terrain
+        .snapshot()
+        .map((_, cell) => situations[cell]?.unresolved.fire ?? 0);
+      const inOrder = (a, b) => a[0] - b[0];
+      assertSame(
+        `${name} fire risks`,
+        risks.sort(inOrder),
+        city.fireRisks(people.residents, tick, severity).sort(inOrder),
+      );
+      for (const [, { band }] of risks) count(`${band} risk`);
+      for (const { primaryIssue } of expected.neighborhoods.buildings)
+        count(`issue: ${primaryIssue}`);
+      for (const access of expected.access)
+        for (const share of Object.values(access))
+          count(share === 0 ? "out of reach" : "in reach");
+      const { schooling } = expected;
+      if (schooling.overcrowdedStudents > 0) count("too few seats");
+      if (schooling.enrolledStudents > 0) count("schooling");
+      if (schooling.reachableStudents < schooling.eligibleStudents)
+        count("no way to school");
+    }
+    engine.freeCity(city);
+  }
+  for (const what of [
+    "low risk",
+    "moderate risk",
+    "high risk",
+    ...[...DEPARTMENTS, "none"].map((issue) => `issue: ${issue}`),
+    "out of reach",
+    "in reach",
+    "too few seats",
+    "schooling",
+    "no way to school",
+  ])
+    assert.ok(happened.get(what) > 20, `${what} is covered`);
+  return `${COVERAGE_TOWNS * COVERAGE_STEPS} reviews of services`;
+}
+
 /** What the game answers, or the word "refused" if it throws. */
 function outcome(ask) {
   try {
@@ -2977,6 +3279,7 @@ const services = compareServices();
 const streets = compareStreets();
 const junctions = compareJunctions();
 const traffic = compareTraffic();
+const coverage = compareCoverage();
 const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
@@ -2985,5 +3288,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

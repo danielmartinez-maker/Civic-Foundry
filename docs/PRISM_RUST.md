@@ -35,6 +35,7 @@ marked in the table or under Evidence.
 | Lots, buildings on lots and parcels, bulldozing them | `city/src/lots.rs`, `city/src/buildings.rs` | `world/lots/LotSystem.ts`, `simulation/buildings/`, `reconcileCanonicalBuildingProjection` in `simulation/core/` |
 | Power, water and wastewater, and building the plants | `city/src/utilities.rs`, `city/src/power.rs`, `city/src/water.rs`, `city/src/sewage.rs`, `city/src/road_groups.rs` | `simulation/utilities/UtilitySystem.ts`, `data/utilities.ts` |
 | Service facilities: opening them, staff, wear and renewal, budgets, patients, waste sites | `city/src/services.rs`, `city/src/upkeep.rs`, `city/src/patients.rs`, `city/src/waste_sites.rs` | `simulation/services/ServiceFacilitySystem.ts`, `data/services.ts` |
+| What buildings need from services and how likely they are to burn, how well services and schools reach them, and how good neighborhoods are | `city/src/service_demand.rs`, `city/src/coverage.rs`, `city/src/neighborhoods.rs` | `ServiceDemandSystem.ts`, `ServiceAccessibilitySystem.ts`, `EducationSystem.ts` and `NeighborhoodQualitySystem.ts` in `simulation/services/` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
@@ -63,10 +64,12 @@ Not ported yet:
 - What utilities show in the inspector between passes, and the checks that no water got
   lost (`validateWaterSupply` and `validateWastewater`). Landfills can be built, but do not
   take waste yet.
-- Service vehicles, calls and incidents, access to services, schooling, collecting waste
-  from buildings, and closing a landfill. A renewed fleet does not reach the vehicles.
-  How many residents and unemployed there are, and what share of its costs the city pays,
-  comes from outside.
+- Service vehicles, calls and incidents, collecting waste from buildings, and closing a
+  landfill. A renewed fleet does not reach the vehicles. How many residents, unemployed
+  and pupils there are, what share of its costs the city pays, and what happens to calls
+  comes from outside, as does how long each street takes when services are measured.
+- The service reports of districts, which building to inspect first, and what good
+  neighborhoods do to the demand for homes and shops.
 - Choosing what to build and starting it, and aging and renovating buildings.
 - What an edit does to residents, firms, building projects and crash responses.
 - The cash report (`auditRecentCash`).
@@ -81,7 +84,7 @@ Not ported yet:
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  56,934,199 values were identical, bit for bit. Both versions rejected the same
+  57,288,999 values were identical, bit for bit. Both versions rejected the same
   12 bad storms and 86 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
@@ -121,11 +124,15 @@ Not ported yet:
 - 12,500 ticks of cars in 50 towns, from quiet to jammed, had the same cars in the same
   places, the same finished trips, and the same speed on every street. In between, streets
   were built and removed under them, pedestrians crossed, and towns were saved and loaded.
+- 1,200 times, the services of 80 towns were measured with random needs and traffic. Every
+  building had the same needs, fire risk, access, schooling and quality. In between,
+  buildings went, budgets changed, streets closed, and towns were saved and loaded.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
-  and buildings, 37 in utilities, 43 in services, 42 in junctions and 49 in cars each make the
-  comparison or a Rust test fail. Two more in utilities, one in services and one in cars
-  change nothing. Two allowances for
+  and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how
+  services reach buildings each make the comparison or a Rust test fail. Two more in
+  utilities, one in services, one in cars and four in how services reach buildings change
+  nothing. Two allowances for
   rounding in services and eleven more in lots and buildings are not noticed. Seven of the
   eleven are allowances for rounding or limits that another limit comes before. The others
   are the storey height, a tie between parcels that do not overlap, zoning that setbacks

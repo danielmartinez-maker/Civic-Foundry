@@ -19,18 +19,21 @@ use prism_world::hydrology::{Hydrology, NO_CHANNEL, Watersheds};
 use prism_world::terrain::{SurfaceWater, Terrain};
 use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::building_types::{Definition, TYPOLOGIES};
 use crate::buildings::{Buildings, InvalidBuilding};
+use crate::coverage::{Access, Schooling, Streets, access, schooling};
 use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions, Queued};
-use crate::lots::{Lot, lots};
+use crate::lots::{Lot, lot_cell, lot_id, lots};
 use crate::massing::{Candidate, candidates};
+use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::occupancy::{InvalidOccupancy, Occupancy};
 use crate::power::{Rating, rate};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
+use crate::service_demand::{FireRisk, Needs, People, Site, Situation, fire_risks, needs};
 use crate::services::{InvalidServices, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
@@ -192,6 +195,30 @@ pub enum RenewalRefusal {
     InsufficientFunds,
 }
 
+/// What the city knows from elsewhere when it measures its services.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceInput {
+    pub people: People,
+    /// By cell. Nothing happens at other buildings, and no water arrives there.
+    pub situations: HashMap<usize, Situation>,
+    /// One for each facility, in the order they were built.
+    pub open_calls: Vec<f64>,
+    /// One for each carriageway, in ticks. Below zero, it is closed.
+    pub street_costs: Vec<f64>,
+    pub outcomes: CallOutcomes,
+}
+
+/// How services do. The lists belong to the cells.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ServiceReview {
+    pub cells: Vec<usize>,
+    pub needs: Vec<Needs>,
+    pub access: Vec<Access>,
+    pub schooling: Schooling,
+    pub neighborhoods: Neighborhoods,
+}
+
 /// What utilities did in one pass.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct UtilityPass {
@@ -239,6 +266,8 @@ pub struct City {
     road_groups: RoadGroups,
     junctions: Junctions,
     traffic: Traffic,
+    /// How well services reached buildings when that was last measured, by cell.
+    access: HashMap<usize, Access>,
 }
 
 impl City {
@@ -259,7 +288,13 @@ impl City {
         let utilities = Utilities::load(saved.utilities, grid)?;
         let services = Services::load(saved.services, grid)?;
         let occupancy = Occupancy::load(saved.occupancy, grid, &parcels)?;
+        // Nothing depends on what is known about buildings that are gone.
+        let access = saved.access.into_iter().filter_map(|(building, access)| {
+            let lot = building.strip_prefix("building:")?;
+            Some((lot_cell(lot, grid)?, access.into()))
+        });
         Ok(Self {
+            access: access.collect(),
             tick: saved.land.tick,
             road_groups: RoadGroups::build(&roads, *grid),
             roads,
@@ -517,6 +552,63 @@ impl City {
         let is_shift = self.services.advance_shift(tick, unemployed, residents);
         self.services.advance_patients(tick);
         is_shift
+    }
+
+    /// Measures how well services reach the buildings in use, and what that does to
+    /// their neighborhoods.
+    pub fn review_services(&mut self, input: &ServiceInput) -> ServiceReview {
+        let sites = self.sites();
+        let at = |cell: usize| input.situations.get(&cell).copied().unwrap_or_default();
+        let waste = |cell: usize| f64::max(0.0, at(cell).waste);
+        let needs = needs(&sites, &input.people, at, |cell| self.access.get(&cell));
+        let streets = Streets {
+            network: &self.network,
+            grid: self.world.terrain().grid,
+            costs: &input.street_costs,
+        };
+        let busy = &input.open_calls;
+        let access = access(streets, &self.services, &sites, &needs, waste, busy);
+        let schooling = schooling(streets, &self.services, &sites, &needs);
+        let neighborhoods = neighborhoods(&sites, &access, &input.outcomes, waste);
+        let cells = sites.iter().map(|site| site.cell);
+        self.access = cells.clone().zip(access.iter().copied()).collect();
+        ServiceReview {
+            cells: cells.collect(),
+            needs,
+            access,
+            schooling,
+            neighborhoods,
+        }
+    }
+
+    /// How likely each building in use is to burn at a tick, by cell.
+    /// `unresolved` has the severity of open fires.
+    pub fn fire_risks(
+        &self,
+        residents: f64,
+        tick: u64,
+        unresolved: impl Fn(usize) -> f64,
+    ) -> Vec<(usize, FireRisk)> {
+        let sites = self.sites();
+        let access = |cell| self.access.get(&cell);
+        let risks = fire_risks(&sites, residents, tick, unresolved, access);
+        sites.iter().map(|site| site.cell).zip(risks).collect()
+    }
+
+    /// The buildings in use, in the order of their names.
+    fn sites(&self) -> Vec<Site> {
+        let width = self.world.terrain().grid.width;
+        let on_lots = self.buildings.on_lots().iter();
+        let mut sites: Vec<_> = on_lots
+            .filter(|(_, building)| building.status == LotBuildingStatus::Occupied)
+            .map(|(&cell, building)| Site {
+                cell,
+                definition: building.definition,
+                completion_tick: building.completion_tick,
+            })
+            .collect();
+        sites.sort_by_cached_key(|site| lot_id(site.cell, width));
+        sites
     }
 
     /// The buildings in use, row by row. Hot weather adds to the power they need.

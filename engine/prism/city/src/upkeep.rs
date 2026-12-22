@@ -178,6 +178,18 @@ impl Upkeep {
 }
 
 impl Service {
+    /// How well a school teaches this many pupils. Large classes learn less.
+    pub(crate) fn teaching_quality(&self, enrolled: f64) -> f64 {
+        let teachers = self.operation().teachers;
+        if teachers == 0 || enrolled <= 0.0 {
+            return 1.0;
+        }
+        let class = enrolled / f64::from(teachers);
+        let room = MOST_PUPILS_PER_TEACHER - PUPILS_PER_CLASSROOM;
+        let crowding = ((class - PUPILS_PER_CLASSROOM) / room).clamp(0.0, 1.0);
+        round3(1.0 - 0.25 * crowding)
+    }
+
     pub fn operation(&self) -> Operation {
         self.upkeep.operation(self.definition)
     }

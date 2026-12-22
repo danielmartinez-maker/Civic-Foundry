@@ -31,6 +31,13 @@ pub fn lot_id(cell: usize, map_width: usize) -> String {
     format!("lot:{},{}", cell % map_width, cell / map_width)
 }
 
+/// The cell of a lot with this name.
+pub(crate) fn lot_cell(name: &str, grid: &Grid) -> Option<usize> {
+    let (x, y) = name.strip_prefix("lot:")?.split_once(',')?;
+    let cell = grid.cell_at(x.parse().ok()?, y.parse().ok()?)?;
+    (lot_id(cell, grid.width) == name).then_some(cell)
+}
+
 /// The lots of all parcels, by cell.
 pub fn lots(parcels: &CadastralGraph, grid: &Grid) -> Vec<Lot> {
     let mut lots: BTreeMap<usize, (u8, &str, Lot)> = BTreeMap::new();

@@ -2,7 +2,7 @@
 //! `MovementAwarePathfindingSystem.ts`.
 
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use crate::network::{ALL_TRAFFIC, Network};
 use crate::roads::RoadKind;
@@ -67,6 +67,48 @@ impl Network {
         self.route(start, end, cost, |_| 0.0)
     }
 
+    /// The routes that `cheapest_route` finds from a start to all of these ends.
+    pub fn cheapest_routes(
+        &self,
+        start: usize,
+        ends: &HashSet<usize>,
+        cost: impl Fn(usize) -> f64,
+    ) -> HashMap<usize, Route> {
+        let mut routes = HashMap::new();
+        let mut left = ends.clone();
+        if left.is_empty() {
+            return routes;
+        }
+        let steps = |junction: usize, step: &mut dyn FnMut(usize, f64)| {
+            for &way in self.leaving(junction) {
+                step(self.carriageways()[way].to, cost(way));
+            }
+        };
+        let reach = |junction, cost, previous: &[_]| {
+            if left.remove(&junction) {
+                let route = retrace(start, junction, previous)
+                    .and_then(|junctions| self.follow(junctions, cost));
+                routes.extend(route.map(|route| (junction, route)));
+            }
+            left.is_empty()
+        };
+        explore(self.junctions().len(), start, |_| 0.0, steps, reach);
+        routes
+    }
+
+    /// The route through these junctions.
+    fn follow(&self, junctions: Vec<usize>, cost: f64) -> Option<Route> {
+        let carriageways = junctions
+            .windows(2)
+            .map(|pair| self.way_between([pair[0], pair[1]]))
+            .collect::<Option<_>>()?;
+        Some(Route {
+            junctions,
+            carriageways,
+            cost,
+        })
+    }
+
     fn route(
         &self,
         start: usize,
@@ -86,15 +128,7 @@ impl Network {
             distance,
             steps,
         )?;
-        let carriageways = junctions
-            .windows(2)
-            .map(|pair| self.way_between([pair[0], pair[1]]))
-            .collect::<Option<_>>()?;
-        Some(Route {
-            junctions,
-            carriageways,
-            cost,
-        })
+        self.follow(junctions, cost)
     }
 
     /// The cheapest route for some traffic when turns take time and may be
@@ -174,12 +208,7 @@ impl Network {
     }
 }
 
-/// Finds the cheapest path between numbered places. `steps` reports each place
-/// that can come next and its cost. `estimate` must never be more than the cost
-/// still to come.
-///
-/// Among equal paths, a place is reached from the lowest numbered one, because the
-/// game compares the names of the steps, and they begin with where a step starts.
+/// Finds the cheapest path between numbered places. See `explore`.
 fn search(
     places: usize,
     start: usize,
@@ -187,6 +216,31 @@ fn search(
     estimate: impl Fn(usize) -> f64,
     steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
 ) -> Option<(Vec<usize>, f64)> {
+    let mut found = None;
+    explore(places, start, estimate, steps, |place, cost, previous| {
+        if !is_end(place) {
+            return false;
+        }
+        found = retrace(start, place, previous).map(|path| (path, cost));
+        true
+    });
+    found
+}
+
+/// Goes to places from the nearest to the farthest. `steps` reports each place that
+/// can come next and its cost. `estimate` must never be more than the cost still
+/// to come. `reach` is told each place, its cost, and from where all places were
+/// reached so far, and returns whether to stop.
+///
+/// Among equal paths, a place is reached from the lowest numbered one, because the
+/// game compares the names of the steps, and they begin with where a step starts.
+fn explore(
+    places: usize,
+    start: usize,
+    estimate: impl Fn(usize) -> f64,
+    steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
+    mut reach: impl FnMut(usize, f64, &[Option<usize>]) -> bool,
+) {
     let mut best = vec![None; places];
     let mut previous: Vec<Option<usize>> = vec![None; places];
     let mut queue = BinaryHeap::new();
@@ -198,12 +252,12 @@ fn search(
     });
 
     while let Some(Candidate { place, cost, .. }) = queue.pop() {
-        let known: f64 = best[place]?;
+        let known: f64 = best[place].expect("queued places have a cost");
         if cost > known + TOLERANCE {
             continue;
         }
-        if is_end(place) {
-            return Some((retrace(start, place, &previous)?, known));
+        if reach(place, known, &previous) {
+            return;
         }
         steps(place, &mut |next, step| {
             if !is_open(step) {
@@ -226,7 +280,6 @@ fn search(
             }
         });
     }
-    None
 }
 
 fn is_open(cost: f64) -> bool {

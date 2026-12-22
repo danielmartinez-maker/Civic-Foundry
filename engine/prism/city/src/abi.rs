@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::building_types::{DEFINITIONS, TYPOLOGIES};
 use crate::city::{
     BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceServiceRefusal,
-    PlaceUtilityRefusal, RenewalRefusal,
+    PlaceUtilityRefusal, RenewalRefusal, ServiceInput,
 };
 use crate::congestion::{Congestion, TrafficReport};
 use crate::junctions::{ControlRefusal, Queued, controllable};
@@ -963,6 +963,64 @@ pub unsafe extern "C" fn prism_city_junctions(
     let saved = city.junctions().saved(city.network());
     // SAFETY: the caller guarantees the output.
     unsafe { write_text(&saved, length_out) }
+}
+
+/// Measures the services with a `ServiceInput` as JSON text, and returns a
+/// `ServiceReview` like `prism_city_parcels`, or null if the input is not valid.
+///
+/// # Safety
+/// `city` must be live and unshared, `input` point to `length` readable bytes, and
+/// `length_out` be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_review_services(
+    city: *mut City,
+    input: *const u8,
+    length: usize,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    // SAFETY: the caller guarantees the bytes.
+    let input = unsafe { slice::from_raw_parts(input, length) };
+    let input = serde_json::from_slice(input)
+        .ok()
+        .filter(|input: &ServiceInput| {
+            input.open_calls.len() == city.services().list().len()
+                && input.street_costs.len() == city.network().carriageways().len()
+        });
+    let Some(input) = input else {
+        return ptr::null_mut();
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&city.review_services(&input), length_out) }
+}
+
+/// How likely each building in use is to burn at a tick: pairs of a cell and a
+/// `FireRisk`, as text like `prism_city_parcels`. `unresolved` has the severity
+/// of open fires at each cell of the map. Returns null if the tick is not valid.
+///
+/// # Safety
+/// `city` must be live, `unresolved` have one element for each cell, and
+/// `length_out` be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_fire_risks(
+    city: *const City,
+    residents: f64,
+    tick: f64,
+    unresolved: *const f64,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return ptr::null_mut();
+    }
+    let cells = city.world.terrain().grid.len();
+    // SAFETY: the caller guarantees the length.
+    let unresolved = unsafe { slice::from_raw_parts(unresolved, cells) };
+    let risks = city.fire_risks(residents, tick as u64, |cell| unresolved[cell]);
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&risks, length_out) }
 }
 
 /// A trip to submit, as JSON text.
