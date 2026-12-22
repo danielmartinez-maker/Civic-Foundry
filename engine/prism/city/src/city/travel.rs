@@ -5,43 +5,11 @@ use std::collections::VecDeque;
 
 use prism_domain::travel::SavedTravel;
 
-use super::{City, Streets, add_loads, sites};
+use super::{City, Streets, sites};
 use crate::travel::{Demand, People, Places, Scene, StreetJourney, Travel, TravelReport};
 use crate::zones::ZoneKind;
 
 impl City {
-    /// Moves the clock to a tick, then works out how long streets take with everyone who
-    /// is on them now. `delays` has the ticks that crashes and road works add on each
-    /// carriageway, which are infinite where it is closed. Goes before anyone moves.
-    /// Returns whether there is one delay for each, and none is negative.
-    pub fn follow_traffic(&mut self, tick: u64, delays: &[f64]) -> bool {
-        let is_valid =
-            delays.len() == self.street_delays.len() && delays.iter().all(|&delay| delay >= 0.0);
-        if is_valid {
-            self.tick = tick;
-            self.street_delays = delays.to_vec();
-            // The order matters for the sums.
-            let mut loads = self.field_services.responders.loads(&self.network);
-            add_loads(&mut loads, &self.transit.loads(&self.network));
-            add_loads(&mut loads, &self.economy.loads(&self.network));
-            self.traffic.refresh(&self.network, &loads);
-            self.street_costs = self.crowded(|free, now, delay| f64::max(free, now) + delay);
-        }
-        is_valid
-    }
-
-    /// Something about each carriageway from the ticks it takes when it is empty, and
-    /// now, and the delay on it.
-    pub(super) fn crowded(&self, cost: impl Fn(f64, f64, f64) -> f64) -> Vec<f64> {
-        let ways = self.traffic.streets().iter().zip(&self.street_delays);
-        ways.enumerate()
-            .map(|(way, (street, &delay))| {
-                let free = self.network.road_kind(way).free_flow_ticks();
-                cost(free, street.ticks, delay)
-            })
-            .collect()
-    }
-
     /// Moves the clock to a tick, then runs transit, and lets people travel every hundred
     /// ticks.
     pub fn step_travel(&mut self, tick: u64) {
@@ -54,8 +22,7 @@ impl City {
     }
 
     fn send_travelers(&mut self) {
-        // As far as cars go, the game adds up the ticks in another way.
-        let car_costs = self.crowded(|free, now, delay| free + f64::max(0.0, now - free) + delay);
+        let car_costs = self.car_costs();
         let sites = sites(&self.buildings, self.world.terrain().grid.width);
         let cells = |is_wanted: fn(ZoneKind) -> bool| {
             let sites = sites.iter();

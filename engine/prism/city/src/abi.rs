@@ -12,6 +12,7 @@ use prism_domain::compat::city_save::{
 use prism_domain::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use prism_domain::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use prism_domain::js_math::is_safe_integer;
+use prism_domain::obstructions::{SavedObstructions, SavedWear};
 use prism_domain::parking::CurbRule;
 use prism_domain::transit::{DepotKind, StopKind, TransitMode};
 use prism_domain::travel::SavedTravel;
@@ -19,6 +20,7 @@ use prism_world::world::World;
 use serde::{Deserialize, Serialize};
 
 use crate::building_types::{DEFINITIONS, TYPOLOGIES};
+use crate::city::streets::{JunctionMarker, ResurfaceRefusal};
 use crate::city::{
     Auction, BuildRoadRefusal, City, CityInput, ClearRefusal, Cleared, Conditions,
     IsolationRefusal, PlaceDepotRefusal, PlaceRefusal, PlaceUtilityRefusal, RenewalRefusal,
@@ -32,14 +34,16 @@ use crate::households::PeopleSummary;
 use crate::junctions::{ControlRefusal, Queued, controllable};
 use crate::land_prices::{LandPrices, LotConditions, LotPrices};
 use crate::network::Network;
+use crate::obstructions::{CrashMarker, Detour, WorkSite, WorksRefusal};
 use crate::parking::CurbRefusal;
+use crate::pavement::Resurfacing;
 use crate::redevelopment::Redevelopment;
 use crate::residents::{Affordability, HousingReport, Moves};
 use crate::roads::{RoadKind, RoadRefusal};
 use crate::service_reports::ClosingRefusal;
 use crate::services::{DEPARTMENTS, Department, ServiceKind};
 use crate::signals::{Control, SignalTiming};
-use crate::traffic::{Surroundings, Trip};
+use crate::traffic::Trip;
 use crate::transit::StopsRefusal;
 use crate::travel::TravelReport;
 use crate::upkeep::{Asset, Operation, RenewalQuote};
@@ -748,27 +752,155 @@ pub unsafe extern "C" fn prism_city_parking(city: *const City, length_out: *mut 
     unsafe { write_text(&parking, length_out) }
 }
 
-/// Moves the clock to a tick, then works out how long streets take now. `delays` has the
-/// ticks that crashes and road works add on each carriageway, which are infinite where it
-/// is closed. Returns whether the tick is valid, and there is one delay for each
-/// carriageway, none below zero.
+/// Moves the clock to a tick, then lets cars park and leave, wears streets down, lets
+/// crashes happen, and works out how long streets take now. Returns whether the tick is
+/// valid.
 ///
 /// # Safety
-/// `city` must be live and unshared, and `delays` point to `length` numbers.
+/// `city` must be live and unshared.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn prism_city_follow_traffic(
-    city: *mut City,
-    tick: f64,
-    delays: *const f64,
-    length: usize,
-) -> bool {
+pub unsafe extern "C" fn prism_city_prepare_streets(city: *mut City, tick: f64) -> bool {
     if !is_safe_integer(tick) || tick < 0.0 {
         return false;
     }
-    // SAFETY: the caller guarantees the length.
-    let delays = unsafe { slice::from_raw_parts(delays, length) };
     // SAFETY: the caller guarantees the handle is live and unshared.
-    unsafe { &mut *city }.follow_traffic(tick as u64, delays)
+    unsafe { &mut *city }.prepare_streets(tick as u64);
+    true
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StreetsView {
+    incidents: SavedObstructions,
+    pavement_wear: Vec<SavedWear>,
+    /// How long each carriageway takes, in ticks, or null if it is closed.
+    costs: Vec<f64>,
+    junctions: Vec<JunctionMarker>,
+    crashes: Vec<CrashMarker>,
+    next_road_works_end: Option<u64>,
+}
+
+/// The state of the streets, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_streets(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let view = StreetsView {
+        incidents: city.saved_obstructions(),
+        pavement_wear: city.saved_wear(),
+        costs: city.street_costs().to_vec(),
+        junctions: city.junction_markers(),
+        crashes: city.crash_markers(),
+        next_road_works_end: city.next_works_end(),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&view, length_out) }
+}
+
+#[derive(Serialize)]
+struct StreetsAt {
+    pavement: Option<Resurfacing>,
+    works: Vec<WorksAt>,
+}
+
+#[derive(Serialize)]
+struct WorksAt {
+    #[serde(flatten)]
+    site: WorkSite,
+    /// The ways around that street, there and back.
+    detours: Option<[Detour; 2]>,
+}
+
+/// What can be done to the streets at a cell, as text like `prism_city_parcels`, or null
+/// if the cell is off the map.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_streets_at(
+    city: *const City,
+    x: f64,
+    y: f64,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let grid = &city.world.terrain().grid;
+    let Some(cell) = grid.cell_at(x, y) else {
+        return ptr::null_mut();
+    };
+    let sites = city.work_sites(cell).into_iter();
+    let view = StreetsAt {
+        pavement: city.resurfacing(cell),
+        works: sites
+            .map(|site| WorksAt {
+                detours: city.detours([cell, site.x + site.y * grid.width]),
+                site,
+            })
+            .collect(),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&view, length_out) }
+}
+
+/// Makes the streets at a cell as new. Returns 0 and writes the cost, or 1 if there are
+/// none, 2 if they are not worn, or 3 if the money is not there for the cost.
+///
+/// # Safety
+/// `city` must be live and unshared, and `cost_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_resurface(
+    city: *mut City,
+    x: f64,
+    y: f64,
+    cost_out: *mut u32,
+) -> i32 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    let cell = city.world.terrain().grid.cell_at(x, y);
+    let result = cell.map_or(Err(ResurfaceRefusal::NoStreets), |cell| {
+        city.resurface(cell)
+    });
+    let (code, cost) = match result {
+        Ok(cost) => (0, cost),
+        Err(ResurfaceRefusal::NoStreets) => (1, 0),
+        Err(ResurfaceRefusal::NotWorn) => (2, 0),
+        Err(ResurfaceRefusal::InsufficientFunds { cost }) => (3, cost),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { cost_out.write(cost) };
+    code
+}
+
+/// Starts road works between two cells for some ticks, or stops them if `duration` is not
+/// a number. Returns 0, or why not, as in `WorksRefusal`.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_road_works(
+    city: *mut City,
+    x: f64,
+    y: f64,
+    to_x: f64,
+    to_y: f64,
+    duration: f64,
+) -> i32 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    let grid = &city.world.terrain().grid;
+    let cells = [grid.cell_at(x, y), grid.cell_at(to_x, to_y)];
+    let [Some(from), Some(to)] = cells else {
+        return WorksRefusal::NoStreet as i32;
+    };
+    let duration = (!duration.is_nan()).then_some(duration);
+    match city.set_road_works([from, to], duration) {
+        Ok(()) => 0,
+        Err(refusal) => refusal as i32,
+    }
 }
 
 /// Moves the clock to a tick, then runs transit and sends people on trips. Returns whether
@@ -1503,32 +1635,19 @@ pub unsafe extern "C" fn prism_city_set_street_costs(
     unsafe { &mut *city }.set_street_costs(costs)
 }
 
-/// Moves service vehicles on by a tick, with what follows from it. `open_shares`
-/// says for each carriageway how much of it is open, from 0 to 1. Returns the crashes
-/// whose first helpers have arrived, as text like `prism_city_parcels`, or null if the
-/// tick is not valid.
+/// Moves service vehicles on by a tick, with what follows from it. Returns whether the
+/// tick is valid.
 ///
 /// # Safety
-/// `city` must be live and unshared, `open_shares` have one element for each
-/// carriageway, and `length_out` be writable.
+/// `city` must be live and unshared.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn prism_city_step_field_services(
-    city: *mut City,
-    tick: f64,
-    open_shares: *const f64,
-    length_out: *mut usize,
-) -> *mut u8 {
-    // SAFETY: the caller guarantees the handle is live and unshared.
-    let city = unsafe { &mut *city };
+pub unsafe extern "C" fn prism_city_step_field_services(city: *mut City, tick: f64) -> bool {
     if !is_safe_integer(tick) || tick < 0.0 {
-        return ptr::null_mut();
+        return false;
     }
-    let ways = city.network().carriageways().len();
-    // SAFETY: the caller guarantees the length.
-    let open_shares = unsafe { slice::from_raw_parts(open_shares, ways) };
-    let attended = city.step_field_services(tick as u64, open_shares);
-    // SAFETY: the caller guarantees the output.
-    unsafe { write_text(&attended, length_out) }
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.step_field_services(tick as u64);
+    true
 }
 
 #[derive(Serialize)]
@@ -2189,9 +2308,8 @@ pub unsafe extern "C" fn prism_city_submit_trip(
     is_known && city.submit_trip(trip, &submitted.route).is_ok()
 }
 
-/// Moves cars on by a tick. `streets` has two elements for each carriageway: the
-/// travelers in other vehicles there, and how much of it is open, from 0 to 1.
-/// `crossings` says for each junction whether pedestrians cross. Returns whether
+/// Moves cars on by a tick. `loads` has the travelers in vehicles that the city does not
+/// know of, for each carriageway. `crossings` says for each junction whether pedestrians cross. Returns whether
 /// the tick is valid.
 ///
 /// # Safety
@@ -2200,7 +2318,7 @@ pub unsafe extern "C" fn prism_city_submit_trip(
 pub unsafe extern "C" fn prism_city_step_traffic(
     city: *mut City,
     tick: f64,
-    streets: *const f64,
+    loads: *const f64,
     crossings: *const u8,
 ) -> bool {
     // SAFETY: the caller guarantees the handle is live and unshared.
@@ -2210,17 +2328,12 @@ pub unsafe extern "C" fn prism_city_step_traffic(
     }
     let ways = city.network().carriageways().len();
     let junctions = city.network().junctions().len();
-    // SAFETY: the caller guarantees the lengths.
-    let (loads, open_shares) = unsafe { slice::from_raw_parts(streets, ways * 2) }.split_at(ways);
+    // SAFETY: the caller guarantees the length.
+    let loads = unsafe { slice::from_raw_parts(loads, ways) };
     // SAFETY: the caller guarantees the length.
     let crossings = unsafe { slice::from_raw_parts(crossings, junctions) };
     let crossings = (0..junctions).filter(|&at| crossings[at] != 0).collect();
-    let around = Surroundings {
-        loads,
-        open_shares,
-        crossings: &crossings,
-    };
-    city.step_traffic(tick as u64, &around);
+    city.step_traffic(tick as u64, loads, &crossings);
     true
 }
 

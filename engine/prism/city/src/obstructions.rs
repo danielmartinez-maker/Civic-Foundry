@@ -1,0 +1,709 @@
+//! Crashes, road works and whatever else is in the way on streets, from
+//! `TransportationIncidentSystem` and `Transportation3RRuntime` in
+//! `TransportNetworkStore.ts`.
+
+use std::collections::{HashSet, VecDeque};
+
+use prism_domain::cadastre::id_order::compare_ids;
+use prism_domain::js_math::is_safe_integer;
+pub use prism_domain::obstructions::Obstruction;
+use prism_domain::obstructions::{NeededHelp, ObstructionKind, SavedObstructions};
+use prism_world::drainage::Grid;
+use serde::Serialize;
+
+use crate::calls::{CallKind, CrashSite};
+use crate::congestion::Congestion;
+use crate::junctions::Junctions;
+use crate::network::Network;
+use crate::pavement::Pavement;
+use crate::signals::Control;
+use crate::weather::{hash_unit, wetness};
+
+const TICKS_PER_CRASHES: u64 = 5;
+/// Crashes and road works are remembered this long after they are gone.
+const MEMORY_TICKS: u64 = 300;
+const RISK_PER_VEHICLE: f64 = 0.00006;
+const HIGHEST_RISK: f64 = 0.08;
+
+const FEWEST_WORK_TICKS: f64 = 10.0;
+const MOST_WORK_TICKS: f64 = 120.0;
+const MOST_WORKS: usize = 8;
+/// How much of a street road works leave open.
+const WORKS_OPEN_SHARE: f64 = 0.6;
+const WORKS_DELAY: f64 = 8.0;
+
+/// A detour is only looked for along this many streets.
+const MOST_STREETS_EXAMINED: usize = 2048;
+
+/// Saved obstructions that share a name or have impossible numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidObstructions;
+
+/// What obstructions do to a carriageway.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effect {
+    /// From 0 to 1.
+    pub open_share: f64,
+    /// Ticks that it takes longer to get through.
+    pub delay: f64,
+    /// Cars and bicycles find no lane that is open.
+    pub has_no_lanes: bool,
+}
+
+impl Effect {
+    const NONE: Self = Self {
+        open_share: 1.0,
+        delay: 0.0,
+        has_no_lanes: false,
+    };
+
+    pub fn is_closed(&self) -> bool {
+        self.open_share <= 0.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Minor,
+    Major,
+    Severe,
+}
+
+impl Severity {
+    const ALL: [Self; 3] = [Self::Minor, Self::Major, Self::Severe];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Minor => "minor",
+            Self::Major => "major",
+            Self::Severe => "severe",
+        }
+    }
+
+    /// Who has to come.
+    pub fn call(self) -> CallKind {
+        match self {
+            Self::Minor => CallKind::Police,
+            Self::Major | Self::Severe => CallKind::Medical,
+        }
+    }
+
+    /// As emergencies count it, from 0 to 1.
+    pub fn share(self) -> f64 {
+        match self {
+            Self::Minor => 0.3,
+            Self::Major => 0.6,
+            Self::Severe => 0.9,
+        }
+    }
+
+    /// How much of the street stays open, the delay, and how long it lasts.
+    fn effect(self) -> (f64, f64, u64) {
+        match self {
+            Self::Minor => (0.6, 4.0, 60),
+            Self::Major => (0.3, 10.0, 150),
+            Self::Severe => (0.0, 20.0, 90),
+        }
+    }
+}
+
+/// A crash that has just happened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Crash {
+    pub severity: Severity,
+    pub site: CrashSite,
+}
+
+/// Where a crash is on the map.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CrashMarker {
+    pub id: String,
+    pub x: usize,
+    pub y: usize,
+    pub severity: Severity,
+}
+
+/// What makes crashes more or less likely.
+pub(crate) struct Risks<'a> {
+    pub network: &'a Network,
+    pub junctions: &'a Junctions,
+    /// By carriageway.
+    pub traffic: &'a [Congestion],
+    pub pavement: &'a Pavement,
+    pub seed: u32,
+}
+
+/// A street at a cell where there can be road works.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkSite {
+    pub segment_id: String,
+    /// The other end of the street.
+    pub x: usize,
+    pub y: usize,
+    /// When the road works there end, if there are any.
+    pub end_tick: Option<u64>,
+}
+
+/// In the order of the game's checks. Codes are shared with `scripts/prism/`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum WorksRefusal {
+    NoStreet = 1,
+    /// There is nothing to stop.
+    NoWorks = 2,
+    Duration = 3,
+    /// There are road works already.
+    AlreadyThere = 4,
+    TooMany = 5,
+}
+
+/// Whether one can still get from one end of a street to the other without it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", content = "hops", rename_all = "kebab-case")]
+pub enum Detour {
+    AlreadyBlocked,
+    /// With how many streets it has.
+    Alternate(u32),
+    NoAlternate,
+    /// It takes too long to find out.
+    Incomplete,
+}
+
+/// In the order of their names. None that is there now or later is on a street or lane
+/// that is gone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Obstructions(Vec<Obstruction>);
+
+impl Obstructions {
+    pub fn load(saved: SavedObstructions, network: &Network) -> Result<Self, InvalidObstructions> {
+        let mut list = saved.incidents;
+        if !list.iter().all(is_possible) {
+            return Err(InvalidObstructions);
+        }
+        for it in &mut list {
+            it.lane_ids.sort();
+            it.lane_ids.dedup();
+        }
+        list.sort_by(|a, b| compare_ids(&a.id, &b.id));
+        if list.windows(2).any(|pair| pair[0].id == pair[1].id) {
+            return Err(InvalidObstructions);
+        }
+        let mut obstructions = Self(list);
+        obstructions.follow_roads(network, saved.current_tick);
+        Ok(obstructions)
+    }
+
+    /// As a save has them at a tick.
+    pub fn saved(&self, tick: u64) -> SavedObstructions {
+        SavedObstructions {
+            current_tick: tick,
+            incidents: self.0.clone(),
+        }
+    }
+
+    pub fn list(&self) -> &[Obstruction] {
+        &self.0
+    }
+
+    fn position(&self, name: &str) -> Result<usize, usize> {
+        self.0.binary_search_by(|it| compare_ids(&it.id, name))
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Obstruction> {
+        self.position(name).ok().map(|at| &self.0[at])
+    }
+
+    /// Replaces one of the same name.
+    fn insert(&mut self, obstruction: Obstruction) {
+        match self.position(&obstruction.id) {
+            Ok(at) => self.0[at] = obstruction,
+            Err(at) => self.0.insert(at, obstruction),
+        }
+    }
+
+    /// Those that are there at a tick.
+    pub fn active(&self, tick: u64) -> impl Iterator<Item = &Obstruction> {
+        self.0.iter().filter(move |it| is_active(it, tick))
+    }
+
+    /// Ends what is on a street or lane that is gone, and forgets what was still to
+    /// come there.
+    pub(crate) fn follow_roads(&mut self, network: &Network, tick: u64) {
+        self.0.retain_mut(|it| {
+            let has_place = || {
+                network.segment_way(&it.segment_id).is_some()
+                    && it.lane_ids.iter().all(|lane| network.has_lane(lane))
+            };
+            if it.end_tick <= tick || has_place() {
+                return true;
+            }
+            let was_there = it.start_tick <= tick;
+            it.end_tick = tick.max(it.start_tick + 1);
+            was_there && !is_works(it)
+        });
+    }
+
+    /// What they do to each carriageway at a tick.
+    pub fn effects(&self, network: &Network, tick: u64) -> Vec<Effect> {
+        let mut effects = vec![Effect::NONE; network.carriageways().len()];
+        let mut closed: Vec<(usize, HashSet<&str>)> = Vec::new();
+        for it in self.active(tick) {
+            // What has lost its street stays until the next tick.
+            let Some(way) = network.segment_way(&it.segment_id) else {
+                continue;
+            };
+            for way in [way, network.opposite(way)] {
+                effects[way].open_share *= it.capacity_multiplier;
+                effects[way].delay += it.traversal_penalty_ticks;
+                if it.lane_ids.is_empty() {
+                    continue;
+                }
+                let lanes = it.lane_ids.iter().map(String::as_str);
+                match closed.iter_mut().find(|(other, _)| *other == way) {
+                    Some((_, known)) => known.extend(lanes),
+                    None => closed.push((way, lanes.collect())),
+                }
+            }
+        }
+        for (way, lanes) in closed {
+            let mut all = network.lane_names(way);
+            effects[way].has_no_lanes = all.all(|lane| lanes.contains(lane.as_str()));
+        }
+        effects
+    }
+
+    /// Lets crashes happen by chance at a tick, and forgets old ones.
+    pub(crate) fn happen(&mut self, risks: &Risks, tick: u64) -> Vec<Crash> {
+        let Risks { network, seed, .. } = *risks;
+        self.0.retain(|it| {
+            let is_kept = it.kind != ObstructionKind::Crash && !is_works(it);
+            is_kept || it.end_tick.saturating_add(MEMORY_TICKS) >= tick
+        });
+        if !tick.is_multiple_of(TICKS_PER_CRASHES) {
+            return Vec::new();
+        }
+        let streets = network.carriageways().len() / 2;
+        let most = usize::min(6, 1 + streets / 40);
+        let active = self.active(tick);
+        let mut crashes = active
+            .filter(|it| it.kind == ObstructionKind::Crash)
+            .count();
+        let active = self.active(tick).filter(|it| !is_works(it));
+        let mut taken: HashSet<_> = active.map(|it| it.segment_id.clone()).collect();
+        let wetness = wetness(seed, tick);
+        let mut new = Vec::new();
+        for &way in network.ways_by_ends() {
+            if crashes >= most {
+                break;
+            }
+            let weight = risks.traffic[way].weighted_vehicles;
+            let segment = network.segment_name(way);
+            if weight <= 0.0 || taken.contains(&segment) {
+                continue;
+            }
+            let edge = network.edge_name(network.ends_of(way));
+            let roll = |what: &str| hash_unit(seed, tick, &format!("{what}|{edge}"));
+            if roll("crash") >= risks.of(way, wetness) {
+                continue;
+            }
+            let severity = match roll("severity") {
+                roll if roll < 0.05 + wetness * 0.05 => Severity::Severe,
+                roll if roll < 0.3 => Severity::Major,
+                _ => Severity::Minor,
+            };
+            let crash = Crash {
+                severity,
+                site: CrashSite {
+                    crash: format!("crash:{tick}:{segment}:{}", severity.name()),
+                    anchor: middle(network, way),
+                    lanes: network.lane_names(way).take(1).collect(),
+                    segment: segment.clone(),
+                },
+            };
+            self.insert(crash.obstruction(tick));
+            taken.insert(segment);
+            crashes += 1;
+            new.push(crash);
+        }
+        new
+    }
+
+    /// Lets one end at a tick, unless it ends sooner.
+    pub(crate) fn end_by(&mut self, name: &str, tick: u64) {
+        if let Ok(at) = self.position(name) {
+            let it = &mut self.0[at];
+            it.end_tick = it.end_tick.min(tick.max(it.start_tick + 1));
+        }
+    }
+
+    /// Crashes on the map.
+    pub fn crash_markers(&self, network: &Network, tick: u64) -> Vec<CrashMarker> {
+        let marker = |it: &Obstruction| {
+            let (_, severity) = it.id.rsplit_once(':')?;
+            let mut all = Severity::ALL.into_iter();
+            let severity = all.find(|it| it.name() == severity)?;
+            let cell = middle(network, network.segment_way(&it.segment_id)?);
+            let (x, y) = network.position(network.junction_at(cell)?);
+            Some(CrashMarker {
+                id: it.id.clone(),
+                x,
+                y,
+                severity,
+            })
+        };
+        let active = self.active(tick);
+        let crashes = active.filter(|it| it.kind == ObstructionKind::Crash);
+        crashes.filter_map(marker).collect()
+    }
+
+    /// Whether a call is for a crash that is known, and says the same about it.
+    pub(crate) fn has_crash(&self, site: &CrashSite, kind: CallKind) -> bool {
+        let mut lanes = site.lanes.clone();
+        lanes.sort();
+        self.get(&site.crash).is_some_and(|it| {
+            let help = match it.required_response {
+                NeededHelp::Police => Some(CallKind::Police),
+                NeededHelp::Medical => Some(CallKind::Medical),
+                NeededHelp::Fire => Some(CallKind::Fire),
+                NeededHelp::RoadService | NeededHelp::None => None,
+            };
+            it.kind == ObstructionKind::Crash
+                && it.segment_id == site.segment
+                && it.lane_ids == lanes
+                && site.tick() == Some(it.start_tick)
+                && help == Some(kind)
+        })
+    }
+
+    /// The streets at a cell, for the player to start road works on.
+    pub fn work_sites(&self, network: &Network, cell: usize, tick: u64) -> Vec<WorkSite> {
+        let leaving = network
+            .junction_at(cell)
+            .map_or(&[][..], |at| network.leaving(at));
+        leaving
+            .iter()
+            .map(|&way| {
+                let (x, y) = network.position(network.carriageways()[way].to);
+                let segment_id = network.segment_name(way);
+                let end_tick = self.works_end(&segment_id, tick);
+                WorkSite {
+                    segment_id,
+                    x,
+                    y,
+                    end_tick,
+                }
+            })
+            .collect()
+    }
+
+    /// When the road works on a street end, if there are any.
+    fn works_end(&self, segment: &str, tick: u64) -> Option<u64> {
+        self.get(&works_name(segment))
+            .filter(|it| is_works(it) && is_active(it, tick))
+            .map(|it| it.end_tick)
+    }
+
+    fn works(&self, tick: u64) -> impl Iterator<Item = &Obstruction> {
+        self.active(tick).filter(|it| is_works(it))
+    }
+
+    /// When the next road works end.
+    pub fn next_works_end(&self, tick: u64) -> Option<u64> {
+        self.works(tick).map(|it| it.end_tick).min()
+    }
+
+    /// Starts road works on the street of a carriageway.
+    pub(crate) fn start_works(
+        &mut self,
+        network: &Network,
+        way: usize,
+        tick: u64,
+        duration: f64,
+    ) -> Result<(), WorksRefusal> {
+        let end = tick as f64 + duration;
+        if !(FEWEST_WORK_TICKS..=MOST_WORK_TICKS).contains(&duration)
+            || !is_safe_integer(duration)
+            || !is_safe_integer(end)
+        {
+            return Err(WorksRefusal::Duration);
+        }
+        let segment_id = network.segment_name(way);
+        if self.works_end(&segment_id, tick).is_some() {
+            return Err(WorksRefusal::AlreadyThere);
+        }
+        if self.works(tick).count() >= MOST_WORKS {
+            return Err(WorksRefusal::TooMany);
+        }
+        self.insert(Obstruction {
+            id: works_name(&segment_id),
+            kind: ObstructionKind::Closure,
+            segment_id,
+            lane_ids: Vec::new(),
+            start_tick: tick,
+            end_tick: end as u64,
+            capacity_multiplier: WORKS_OPEN_SHARE,
+            traversal_penalty_ticks: WORKS_DELAY,
+            required_response: NeededHelp::None,
+        });
+        Ok(())
+    }
+
+    /// Stops the road works on the street of a carriageway.
+    pub(crate) fn stop_works(
+        &mut self,
+        network: &Network,
+        way: usize,
+        tick: u64,
+    ) -> Result<(), WorksRefusal> {
+        let segment = network.segment_name(way);
+        self.works_end(&segment, tick)
+            .ok_or(WorksRefusal::NoWorks)?;
+        self.0.retain(|it| it.id != works_name(&segment));
+        Ok(())
+    }
+
+    /// How much can come into the city at a cell of its border, if road works limit that.
+    pub fn import_limit(
+        &self,
+        network: &Network,
+        grid: &Grid,
+        cell: usize,
+        capacity: f64,
+        tick: u64,
+    ) -> Option<f64> {
+        self.is_narrow_entrance(network, grid, cell, tick)
+            .then(|| (capacity * WORKS_OPEN_SHARE).floor())
+    }
+
+    /// Whether everything that comes into the city at a cell has to pass road works.
+    fn is_narrow_entrance(&self, network: &Network, grid: &Grid, cell: usize, tick: u64) -> bool {
+        if self.works(tick).next().is_none() {
+            return false;
+        }
+        let Some(start) = network.junction_at(cell) else {
+            return false;
+        };
+        let has_works = |way| self.works_end(&network.segment_name(way), tick).is_some();
+        let gets_in = |is_open: &dyn Fn(usize) -> bool| {
+            let is_inside = |junction| {
+                let (x, y) = network.position(junction);
+                x > 0 && y > 0 && x + 1 < grid.width && y + 1 < grid.height
+            };
+            let mut reached = HashSet::from([start]);
+            let mut pending = vec![start];
+            while let Some(junction) = pending.pop() {
+                for &way in network.leaving(junction) {
+                    if !is_open(way) {
+                        continue;
+                    }
+                    let to = network.carriageways()[way].to;
+                    if is_inside(to) {
+                        return true;
+                    }
+                    if reached.insert(to) {
+                        pending.push(to);
+                    }
+                }
+            }
+            false
+        };
+        gets_in(&|_| true) && !gets_in(&|way| !has_works(way))
+    }
+
+    /// Whether there are ways around a street, for both directions, from that of the
+    /// carriageway.
+    pub fn detours(&self, network: &Network, way: usize, tick: u64) -> [Detour; 2] {
+        let effects = self.effects(network, tick);
+        let is_open = |way: usize| !effects[way].is_closed();
+        [way, network.opposite(way)].map(|way| detour(network, way, is_open))
+    }
+}
+
+/// Finds the way with the fewest streets that avoids the one of a carriageway.
+fn detour(network: &Network, closed: usize, is_open: impl Fn(usize) -> bool) -> Detour {
+    if !is_open(closed) {
+        return Detour::AlreadyBlocked;
+    }
+    let street = [closed, network.opposite(closed)];
+    let ends = network.carriageways()[closed];
+    let mut reached = HashSet::from([ends.from]);
+    let mut pending = VecDeque::from([(ends.from, 0)]);
+    let mut examined = 0;
+    while let Some((junction, hops)) = pending.pop_front() {
+        for &way in network.leaving(junction) {
+            examined += 1;
+            if examined > MOST_STREETS_EXAMINED {
+                return Detour::Incomplete;
+            }
+            let to = network.carriageways()[way].to;
+            if reached.contains(&to) || street.contains(&way) || !is_open(way) {
+                continue;
+            }
+            if to == ends.to {
+                return Detour::Alternate(hops + 1);
+            }
+            reached.insert(to);
+            pending.push_back((to, hops + 1));
+        }
+    }
+    Detour::NoAlternate
+}
+
+impl Risks<'_> {
+    /// How likely a crash is on a carriageway, from 0 to 1.
+    fn of(&self, way: usize, wetness: f64) -> f64 {
+        let network = self.network;
+        let to = network.carriageways()[way].to;
+        let streets = network.leaving(to).len();
+        let geometry = match streets {
+            0..=2 => 0.8,
+            3 => 1.15,
+            _ => 1.4,
+        };
+        let control = if streets <= 2 {
+            0.6
+        } else {
+            match self.junctions.control(network, to) {
+                Control::Signal => 0.7,
+                Control::Stop => 1.0,
+            }
+        };
+        let kph = |way| network.road_kind(way).cells_per_second() * 10.0 * 3.6;
+        let speed = f64::max(kph(way), kph(network.opposite(way))) / 50.0;
+        let wear = 1.0 - self.pavement.condition(network, way);
+        let risk = RISK_PER_VEHICLE
+            * self.traffic[way].weighted_vehicles
+            * (speed * speed)
+            * geometry
+            * control
+            * (1.0 + wear)
+            * (1.0 + wetness * 0.9);
+        f64::min(HIGHEST_RISK, risk)
+    }
+}
+
+impl Crash {
+    fn obstruction(&self, tick: u64) -> Obstruction {
+        let (open_share, delay, ticks) = self.severity.effect();
+        Obstruction {
+            id: self.site.crash.clone(),
+            kind: ObstructionKind::Crash,
+            segment_id: self.site.segment.clone(),
+            lane_ids: self.site.lanes.clone(),
+            start_tick: tick,
+            end_tick: tick + ticks,
+            capacity_multiplier: open_share,
+            traversal_penalty_ticks: delay,
+            required_response: match self.severity.call() {
+                CallKind::Police => NeededHelp::Police,
+                _ => NeededHelp::Medical,
+            },
+        }
+    }
+}
+
+fn is_possible(it: &Obstruction) -> bool {
+    !it.id.is_empty()
+        && !it.segment_id.is_empty()
+        && !it.lane_ids.iter().any(String::is_empty)
+        && it.start_tick < it.end_tick
+        && is_safe_integer(it.end_tick as f64)
+        && (0.0..=1.0).contains(&it.capacity_multiplier)
+        && it.traversal_penalty_ticks.is_finite()
+        && it.traversal_penalty_ticks >= 0.0
+}
+
+fn is_active(it: &Obstruction, tick: u64) -> bool {
+    (it.start_tick..it.end_tick).contains(&tick)
+}
+
+fn works_name(segment: &str) -> String {
+    format!("road-works:{segment}")
+}
+
+/// Whether the player had it put there.
+fn is_works(it: &Obstruction) -> bool {
+    it.kind == ObstructionKind::Closure && it.id == works_name(&it.segment_id)
+}
+
+/// The cell for the middle of a street, which is one of its ends.
+fn middle(network: &Network, way: usize) -> usize {
+    // To the east or south, cells have higher numbers.
+    let [from, to] = network.ends_of(way);
+    from.max(to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roads::{RoadKind, Roads};
+
+    /// Streets around a block, with one more that leads away from it. Rows of four cells.
+    fn block() -> Network {
+        let mut cells = vec![None; 12];
+        for cell in [0, 1, 2, 3, 4, 6, 8, 9, 10] {
+            cells[cell] = Some(RoadKind::Local);
+        }
+        Network::build(&Roads::from_cells(cells), 4)
+    }
+
+    fn way(network: &Network, from: usize, to: usize) -> usize {
+        network.way_through([from, to]).unwrap()
+    }
+
+    #[test]
+    fn road_works_slow_both_directions_until_they_end() {
+        let network = block();
+        let mut obstructions = Obstructions::default();
+        let there = way(&network, 0, 1);
+        obstructions.start_works(&network, there, 5, 10.0).unwrap();
+        for way in [there, way(&network, 1, 0)] {
+            let effect = obstructions.effects(&network, 14)[way];
+            assert_eq!((effect.open_share, effect.delay), (0.6, 8.0));
+            assert_eq!(obstructions.effects(&network, 15)[way], Effect::NONE);
+        }
+        let again = obstructions.start_works(&network, there, 14, 10.0);
+        assert_eq!(again, Err(WorksRefusal::AlreadyThere));
+        let late = obstructions.stop_works(&network, there, 15);
+        assert_eq!(late, Err(WorksRefusal::NoWorks));
+    }
+
+    #[test]
+    fn there_is_a_way_around_a_block_but_not_to_a_dead_end() {
+        let network = block();
+        let obstructions = Obstructions::default();
+        let around = obstructions.detours(&network, way(&network, 0, 1), 0);
+        assert_eq!(around, [Detour::Alternate(7); 2]);
+        let dead_end = obstructions.detours(&network, way(&network, 2, 3), 0);
+        assert_eq!(dead_end, [Detour::NoAlternate; 2]);
+    }
+
+    #[test]
+    fn crashes_end_with_their_street_but_road_works_are_forgotten() {
+        let network = block();
+        let street = way(&network, 2, 3);
+        let mut obstructions = Obstructions::default();
+        obstructions.start_works(&network, street, 5, 50.0).unwrap();
+        let segment = network.segment_name(street);
+        let crash = Crash {
+            severity: Severity::Major,
+            site: CrashSite {
+                crash: format!("crash:5:{segment}:major"),
+                anchor: 3,
+                lanes: network.lane_names(street).take(1).collect(),
+                segment,
+            },
+        };
+        obstructions.insert(crash.obstruction(5));
+
+        let mut cells = vec![None; 12];
+        cells[0] = Some(RoadKind::Local);
+        cells[1] = Some(RoadKind::Local);
+        let left = Network::build(&Roads::from_cells(cells), 4);
+        obstructions.follow_roads(&left, 9);
+        let ends: Vec<_> = obstructions.list().iter().map(|it| it.end_tick).collect();
+        assert_eq!(ends, [9]);
+    }
+}

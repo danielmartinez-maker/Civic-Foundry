@@ -50,6 +50,7 @@ marked in the table or under Evidence.
 | Public transport: stops, lines, depots, vehicles and the people who wait and ride | `city/src/transit/`, `city/src/city/transit.rs`, `domain/src/transit.rs` | `simulation/transit/`, `data/transit.ts` |
 | Places to park, who has them, what they cost, and rules for kerbs | `city/src/parking.rs`, `city/src/city/parking.rs`, `domain/src/parking.rs` | `ParkingAuthoritySystem` and `deriveParkingFacilities` in `simulation/transportation/`, `advanceParking` in `SimulationCoreBase.ts` |
 | Who goes to work and to shops, whether they walk, cycle, take transit or drive, and where they cross streets | `city/src/travel/`, `city/src/city/travel.rs`, `domain/src/travel.rs` | `simulation/mobility/`, `TripGenerationSystem.ts`, `MultimodalRoutingGraph.ts`, `JourneyPlanner.ts`, and `generalizedTravelCost` in `SimulationCoreBase.ts` |
+| Crashes, road works and whatever else is in the way on streets, how streets wear down, and how long they take | `city/src/obstructions.rs`, `city/src/pavement.rs`, `city/src/city/streets.rs`, `domain/src/obstructions.rs` | `TransportationIncidentSystem` and `Transportation3RRuntime` in `TransportNetworkStore.ts`, `prepareTransportationRouting` and road works in `SimulationCoreBase.ts` |
 | Design storms, on new worlds and saved cities | `flood.rs`, `city/src/city.rs` | `world/hydrology/FloodModel.ts` |
 | Building and removing roads | `city/src/roads.rs` | `world/roads/RoadSystem.ts`, `data/roads.ts` |
 | Zoning cells, and what a change of roads or zones does to the land | `city/src/zones.rs`, `city/src/city.rs` | `simulation/zoning/ZoningSystem.ts`, `buildRoad`, `paintZone` and `bulldozeAt` in `simulation/core/` |
@@ -103,7 +104,6 @@ Not ported yet:
 
 - What utilities show in the inspector between passes, and the checks that no water got
   lost (`validateWaterSupply` and `validateWastewater`).
-- Crashes: how they happen, and calling for help. Rust answers the calls that a save has.
 - Using everywhere what trips change. Rust knows how easily people get around, what transit
   cost and earned, and how long each street takes. Businesses, services and the budget are
   still told these from outside, until all systems run together.
@@ -116,15 +116,11 @@ Not ported yet:
   Rust does, but nothing in the game joins them yet (`executeSiteAssembly`).
 - Replacing a mortgage with a cheaper one, and what the inspector shows about owners,
   loans and permits.
-- What an edit does to crash responses.
 - The cash report (`auditRecentCash`).
-- Which streets crashes and road works slow down or close. That comes from outside. A crash
-  can close all lanes of a street to cars and bicycles but not to transit; Rust can only
-  close it to everyone for now.
 - Showing in the inspector how someone would get from one place to another.
 - Which roads people can reach and how loud traffic is (`collectRoadAccessAudit` and
   `roadNoiseExposureAt`).
-- Lanes and incidents on the street network.
+- The lanes of streets, for the map.
 - The rest of the simulation, saves, rendering and the interface.
 
 ## Evidence, 2026-12-22
@@ -222,6 +218,14 @@ Not ported yet:
   purpose. When the game takes back an edit, it forgets who walked and cycled lately, which
   it shows on the map. Rust keeps it. Few towns have someone who has to take another way
   than the rest because of a steep path to a stop.
+- 28,000 ticks of heavy traffic in 40 towns gave the same crashes, worn streets, road works,
+  calls for help and times that streets take. In between, streets were made as new, built and
+  cut, other things were in the way, and towns were saved and loaded. Every reason to refuse
+  road works or new asphalt came up, and the ways around closed streets were the same. Both
+  refused the same 42 broken saves. The traffic, calls, businesses and travel above now have
+  real crashes and road works too, which the comparison made up before. There is one
+  difference on purpose. When the game takes back an edit, it works out the traffic again at
+  once. Rust does that at the next tick, as the game also does.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how
@@ -262,6 +266,10 @@ Not ported yet:
   sets how often a new line runs, so what a line does before that is not tested.
 - Of 57 in parking, 55 make the comparison fail. The other two are an exact tie and the
   largest number that a save can have.
+- Of 118 in travel, 104 make the comparison fail and 14 are not noticed. It was 88 at first,
+  because every home had the usual mix of households. Most of the 14 are exact ties and
+  allowances for rounding. One is a gap: no journey here ends at a full car park, so that
+  nobody drives there then is not tested.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never

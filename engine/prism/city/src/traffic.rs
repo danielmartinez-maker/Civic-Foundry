@@ -11,6 +11,7 @@ use prism_domain::js_math::MAX_SAFE_INTEGER;
 use crate::congestion::{Congestion, TrafficReport};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
+use crate::obstructions::Effect;
 use crate::records::given_number;
 
 const TOLERANCE: f64 = 1e-9;
@@ -157,8 +158,8 @@ pub enum TripRefusal {
 pub struct Surroundings<'a> {
     /// Travelers in vehicles that the city does not know of, by carriageway.
     pub loads: &'a [f64],
-    /// See `Junctions::step`.
-    pub open_shares: &'a [f64],
+    /// What obstructions do to each carriageway.
+    pub effects: &'a [Effect],
     /// Junctions where pedestrians cross.
     pub crossings: &'a HashSet<usize>,
 }
@@ -296,7 +297,7 @@ impl Traffic {
         for vehicle in &mut self.vehicles {
             vehicle.delay += u64::from(vehicle.is_queued);
         }
-        self.pass_junctions(network, junctions, tick, around.open_shares);
+        self.pass_junctions(network, junctions, tick, around.effects);
         self.refresh(network, around.loads);
         if tick.is_multiple_of(EPOCH_TICKS) {
             self.epoch += 1;
@@ -368,10 +369,10 @@ impl Traffic {
         network: &Network,
         junctions: &mut Junctions,
         tick: u64,
-        open_shares: &[f64],
+        effects: &[Effect],
     ) {
         for junction in junctions.busy(network) {
-            let open_share = |way: usize| open_shares.get(way).copied().unwrap_or(1.0);
+            let open_share = |way: usize| effects[way].open_share;
             let released = junctions.step(network, junction, tick, open_share);
             let released: Vec<_> = released.into_iter().map(String::from).collect();
             for name in released {
@@ -570,6 +571,7 @@ fn whole(value: f64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::obstructions::Obstructions;
     use crate::roads::{RoadKind, Roads};
 
     /// A street of cells 0 to 4 with one more road off its middle.
@@ -609,10 +611,11 @@ mod tests {
         junctions: &mut Junctions,
         crossings: &HashSet<usize>,
     ) {
+        let effects = Obstructions::default().effects(network, 0);
         for tick in 1..200 {
             let around = Surroundings {
                 loads: &[],
-                open_shares: &[],
+                effects: &effects,
                 crossings,
             };
             traffic.step(network, junctions, tick, &around);

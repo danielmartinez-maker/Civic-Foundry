@@ -13,6 +13,7 @@ use crate::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::error::P2AError;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
+use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::parking::SavedParking;
 use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
@@ -60,6 +61,10 @@ const SAVE_FORMAT: u32 = 1;
 const FIRST_WITH_JUNCTIONS: u32 = 10;
 /// First numbered version that saves `curbRegulationOverrides`.
 const FIRST_WITH_CURB_RULES: u32 = 25;
+/// First numbered version where calls for crashes say where they are.
+const FIRST_WITH_CRASH_SITES: u32 = 23;
+/// First numbered version that saves `pavementWear`.
+const FIRST_WITH_WEAR: u32 = 28;
 /// First numbered version that saves `civicInstitutions`.
 const FIRST_WITH_UPKEEP: u32 = 11;
 /// First numbered version that saves `transitFleet`.
@@ -160,6 +165,8 @@ struct CitySaveProjection {
     /// Read before V10 only.
     #[serde(default)]
     intersections: Option<HashMap<String, Vec<OldApproach>>>,
+    #[serde(default)]
+    pavement_wear: Option<Vec<SavedWear>>,
     #[serde(default, rename = "transportation3R")]
     transportation_3r: Option<Transportation>,
     zoning: Cells<SavedZonedCell>,
@@ -282,9 +289,10 @@ struct ParcelZoning {
     parcel_assignments: Vec<ParcelReference>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct Transportation {
     intersections: SavedJunctions,
+    incidents: SavedObstructions,
     parking: SavedParking,
 }
 
@@ -1112,6 +1120,9 @@ pub struct ImportedCity {
     pub access: HashMap<String, SavedAccess>,
     pub field_services: SavedFieldServices,
     pub junctions: SavedJunctions,
+    pub obstructions: SavedObstructions,
+    /// Saves before V28 have none.
+    pub wear: Option<Vec<SavedWear>>,
     pub parking: SavedParking,
     pub traffic: SavedTraffic,
     pub transit: SavedTransit,
@@ -1251,7 +1262,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             save.civic_resident_staff,
         )?,
     };
-    let field_services = SavedFieldServices {
+    let mut field_services = SavedFieldServices {
         jobs: save.services.jobs,
         next_job_id: save.services.next_job_id,
         vehicles: save.services.vehicles,
@@ -1261,8 +1272,20 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         next_incident_id: save.services.next_incident_id,
         waste: save.services.waste,
     };
-    let (junctions, parking) =
-        read_transportation(marker, save.transportation_3r, save.intersections)?;
+    if marker.is_before(FIRST_WITH_CRASH_SITES) {
+        for call in &mut field_services.jobs {
+            call.roadway_target = None;
+        }
+        for emergency in &mut field_services.incidents {
+            emergency.roadway_target = None;
+        }
+    }
+    let Transportation {
+        intersections: junctions,
+        incidents: obstructions,
+        parking,
+    } = read_transportation(marker, save.transportation_3r, save.intersections)?;
+    let wear = since(marker, FIRST_WITH_WEAR, "pavementWear", save.pavement_wear)?;
     let ruled = save.zoning_v2.parcel_assignments.into_iter();
     let ruled_parcels = ruled.map(|assignment| assignment.parcel_id).collect();
     let property = SavedProperty {
@@ -1352,6 +1375,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         access: save.service_cached.access_by_building,
         field_services,
         junctions,
+        obstructions,
+        wear,
         parking,
         traffic: save.traffic,
         transit,
@@ -1382,11 +1407,8 @@ fn read_transportation(
     marker: SaveMarker,
     saved: Option<Transportation>,
     old: Option<HashMap<String, Vec<OldApproach>>>,
-) -> Result<(SavedJunctions, SavedParking), P2AError> {
-    let Some(Transportation {
-        mut intersections,
-        mut parking,
-    }) = since(marker, FIRST_WITH_JUNCTIONS, "transportation3R", saved)?
+) -> Result<Transportation, P2AError> {
+    let Some(mut transportation) = since(marker, FIRST_WITH_JUNCTIONS, "transportation3R", saved)?
     else {
         let mut approaches = old.iter().flat_map(HashMap::values).flatten();
         if approaches.any(|approach| !approach.entries.is_empty()) {
@@ -1397,12 +1419,12 @@ fn read_transportation(
         return Ok(Default::default());
     };
     if marker.is_before(FIRST_WITH_SIGNAL_TIMINGS) {
-        intersections.signal_timings = None;
+        transportation.intersections.signal_timings = None;
     }
     if marker.is_before(FIRST_WITH_CURB_RULES) {
-        parking.curb_regulation_overrides = None;
+        transportation.parking.curb_regulation_overrides = None;
     }
-    Ok((intersections, parking))
+    Ok(transportation)
 }
 
 /// Applies the same rules as `hydrateCoreV31` and `restoreTerrainSculpting`.

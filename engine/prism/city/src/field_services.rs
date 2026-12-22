@@ -6,22 +6,23 @@ use std::collections::{HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::cadastre::types::WorldPoint;
-use prism_domain::compat::city_save::{SavedCallStatus, SavedFieldServices};
+use prism_domain::compat::city_save::{SavedCallStatus, SavedDuty, SavedFieldServices};
 use prism_domain::world::import::WorldMirror;
 use prism_domain::world::types::GeographyKind;
 use prism_world::drainage::Grid;
-use serde::Serialize;
 
 use crate::buildings::Buildings;
-use crate::calls::{CallKind, Calls};
+use crate::calls::{Call, CallKind, Calls, CrashSite};
 use crate::collection::Collection;
 use crate::coverage::Streets;
-use crate::emergencies::Emergencies;
+use crate::emergencies::{Emergencies, EmergencyKind};
 use crate::junctions::Junctions;
 use crate::lots::{lot_cell, lot_id};
 use crate::network::Network;
+use crate::obstructions::{Crash, Obstructions};
 use crate::records::InvalidRecords;
 use crate::responders::{Event, Progress, Responders, scene_ticks};
+use crate::service_demand::Site;
 use crate::services::Services;
 
 /// Something refers to a call, vehicle, building or street that is not there, or two
@@ -63,15 +64,6 @@ impl Places<'_> {
     pub fn facility_name(&self, at: usize) -> String {
         self.services.list()[at].id.clone()
     }
-}
-
-/// A crash whose first helpers have arrived.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AttendedCrash {
-    pub crash: String,
-    /// The street is clear again at this tick, or sooner.
-    pub cleared_at: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,59 +167,142 @@ impl FieldServices {
     }
 
     /// Moves vehicles on by a tick, with everything that follows. `used` has the
-    /// buildings in use, and `open_shares` is as in `Surroundings`.
+    /// buildings in use.
     pub(crate) fn step(
         &mut self,
         streets: Streets,
         junctions: &mut Junctions,
         services: &mut Services,
         used: &HashSet<usize>,
-        open_shares: &[f64],
+        obstructions: &mut Obstructions,
         tick: u64,
-    ) -> Vec<AttendedCrash> {
+    ) {
         self.responders.sync(services);
         for call in std::mem::take(&mut self.lost_calls) {
             self.call_off(&call, streets, junctions, tick);
         }
+        let effects = obstructions.effects(streets.network, tick);
         let calls = &self.calls;
         let events = self
             .responders
-            .step(streets, junctions, services, calls, open_shares, tick);
+            .step(streets, junctions, services, calls, &effects, tick);
         for event in &events {
             self.calls.apply(event, tick);
         }
-        let attended = events
-            .iter()
-            .filter_map(|event| self.follow_up(event, services, tick))
-            .collect();
+        for event in &events {
+            self.follow_up(event, services, obstructions, tick);
+        }
         self.collection.advance(&self.calls, services, tick);
         let calls = &mut self.calls;
         let lost = self.emergencies.advance(used, calls, &streets.grid, tick);
         for call in lost {
             self.call_off(&call, streets, junctions, tick);
         }
-        attended
     }
 
-    /// Takes patients in, and tells when a crash will be cleared.
+    /// Takes patients in, and clears the street of a crash sooner with help there.
     fn follow_up(
         &self,
         event: &Event,
         services: &mut Services,
+        obstructions: &mut Obstructions,
         tick: u64,
-    ) -> Option<AttendedCrash> {
-        let call = self.calls.get(&event.call)?;
-        match (event.progress, call.status) {
-            (Progress::Arrived, SavedCallStatus::Servicing) => Some(AttendedCrash {
-                crash: call.crash.as_ref()?.crash.clone(),
-                cleared_at: tick + scene_ticks(services, event.facility, call).unsigned_abs(),
-            }),
-            (Progress::Completed, SavedCallStatus::Completed) if call.kind == CallKind::Medical => {
-                services.admit_from_ambulance(event.facility, tick, call.severity);
-                None
+    ) {
+        let Some(call) = self.calls.get(&event.call) else {
+            return;
+        };
+        match (event.progress, call.status, &call.crash) {
+            (Progress::Arrived, SavedCallStatus::Servicing, Some(site)) => {
+                let ticks = scene_ticks(services, event.facility, call).unsigned_abs();
+                obstructions.end_by(&site.crash, tick + ticks);
             }
-            _ => None,
+            (Progress::Completed, SavedCallStatus::Completed, _)
+                if call.kind == CallKind::Medical =>
+            {
+                services.admit_from_ambulance(event.facility, tick, call.severity);
+            }
+            _ => {}
         }
+    }
+
+    /// Sends help to a crash, in the name of the nearest building in use. Without any,
+    /// nobody comes.
+    pub(crate) fn report_crash(&mut self, crash: Crash, sites: &[Site], grid: &Grid, tick: u64) {
+        let Crash { severity, site } = crash;
+        let kind = match severity.call() {
+            CallKind::Police => EmergencyKind::Police,
+            _ => EmergencyKind::Medical,
+        };
+        let [x, y] = position(grid, site.anchor);
+        let distance = |cell: usize| {
+            let [to_x, to_y] = position(grid, cell);
+            to_x.abs_diff(x) + to_y.abs_diff(y)
+        };
+        let cells = sites.iter().map(|site| site.cell);
+        let nearest = cells.min_by_key(|&cell| (distance(cell), lot_id(cell, grid.width)));
+        match nearest {
+            Some(building) => {
+                let (emergencies, calls) = (&mut self.emergencies, &mut self.calls);
+                emergencies.start(kind, building, severity.share(), Some(site), calls, tick);
+            }
+            None => self.emergencies.miss(kind),
+        }
+    }
+
+    /// Whether the crashes that calls are for are known, and each has one open call.
+    /// The street of one can be gone once helpers are on their way home.
+    pub(crate) fn fits(&self, obstructions: &Obstructions, network: &Network) -> bool {
+        let is_driving_there = |call: &Call| {
+            let responders = self.responders.list().iter();
+            responders
+                .filter(|vehicle| vehicle.call.as_ref() == Some(&call.name))
+                .any(|vehicle| matches!(vehicle.duty, SavedDuty::Outbound | SavedDuty::Servicing))
+        };
+        let mut open = HashSet::new();
+        self.emergencies.all().into_iter().all(|emergency| {
+            let call = self.calls.get(&emergency.call);
+            let Some((site, call)) = emergency.crash.as_ref().zip(call) else {
+                return true;
+            };
+            let is_known = obstructions.has_crash(site, call.kind);
+            let is_open = self.calls.is_open(&call.name);
+            let is_served = is_driving_there(call);
+            if is_open && !open.insert(&site.crash) || !is_open && is_served {
+                return false;
+            }
+            if call.status == SavedCallStatus::Returning && !is_served {
+                return is_known || obstructions.get(&site.crash).is_none();
+            }
+            let has_road = network.junction_at(site.anchor).is_some();
+            let is_over = emergency.is_over && !is_open;
+            is_over || is_known && has_road
+        })
+    }
+
+    /// Calls off help for crashes that are forgotten, or whose street is gone. Returns
+    /// the calls.
+    pub(crate) fn forget_crashes(
+        &mut self,
+        obstructions: &Obstructions,
+        streets: Streets,
+        junctions: &mut Junctions,
+        tick: u64,
+    ) -> Vec<String> {
+        let is_there = |site: &CrashSite| {
+            let crash = obstructions.get(&site.crash);
+            crash.is_some_and(|crash| crash.segment_id == site.segment)
+                && streets.network.segment_way(&site.segment).is_some()
+        };
+        let open = self.calls.open().into_iter();
+        let is_cut_off = open.filter(|call| {
+            let site = call.crash.as_ref();
+            call.status != SavedCallStatus::Returning && site.is_some_and(|site| !is_there(site))
+        });
+        let cut_off: Vec<_> = is_cut_off.map(|call| call.name.clone()).collect();
+        for call in &cut_off {
+            self.call_off(call, streets, junctions, tick);
+        }
+        cut_off
     }
 
     /// Ends a call without success and calls its vehicle back.
@@ -246,18 +321,14 @@ impl FieldServices {
     }
 
     /// Settles what a change of the roads does to calls and vehicles.
-    pub(crate) fn follow_roads(&mut self, streets: Streets, junctions: &mut Junctions, tick: u64) {
-        let open = self.calls.open().into_iter();
-        let is_cut_off = open.filter(|call| {
-            let site = call.crash.as_ref();
-            call.status != SavedCallStatus::Returning
-                && site.is_some_and(|site| !streets.network.has_segment(&site.segment))
-        });
-        let cut_off: Vec<_> = is_cut_off.map(|call| call.name.clone()).collect();
-        for call in &cut_off {
-            self.call_off(call, streets, junctions, tick);
-        }
-        for call in &cut_off {
+    pub(crate) fn follow_roads(
+        &mut self,
+        obstructions: &Obstructions,
+        streets: Streets,
+        junctions: &mut Junctions,
+        tick: u64,
+    ) {
+        for call in &self.forget_crashes(obstructions, streets, junctions, tick) {
             self.emergencies.fail_call(call, tick);
         }
 
@@ -290,6 +361,11 @@ impl FieldServices {
         self.emergencies.forget_building(building, &calls);
         self.collection.forget_building(building, &calls);
     }
+}
+
+/// Column and row.
+fn position(grid: &Grid, cell: usize) -> [usize; 2] {
+    [cell % grid.width, cell / grid.width]
 }
 
 /// Which district each cell belongs to.

@@ -69,6 +69,8 @@ import {
   CONTROL_REFUSALS,
   SERVICE_REFUSALS,
   CURB_REFUSALS,
+  RESURFACE_REFUSALS,
+  WORKS_REFUSALS,
   TRANSIT_MODES,
   UTILITY_REFUSALS,
 } from "./city.mjs";
@@ -766,12 +768,8 @@ function compareClosings() {
       core.civicInstitutions.advance(tick, labor);
       core.civicInstitutions.advanceIntake(tick);
       city.runServices(tick, labor);
-      const { carriageways } = core.transportation3R.networkSnapshot();
       stepFieldServices(core, tick);
-      city.stepFieldServices(
-        tick,
-        carriageways.map(() => 1),
-      );
+      city.stepFieldServices(tick);
       compare(`closing ${town}, step ${step}`);
     }
     engine.freeCity(city);
@@ -2558,9 +2556,9 @@ function compareEconomy() {
     const { width } = core.terrain;
     let city;
     let costs = new Map();
-    let limits = {};
     let climate;
-    const cellOf = ({ x, y }) => x + y * width;
+    // Traffic would change them in Rust.
+    const sendCosts = () => city.setStreetCosts(streetCosts(core));
     const setCosts = () => {
       const streets = core.transportation3R;
       const { carriageways } = streets.networkSnapshot();
@@ -2574,7 +2572,7 @@ function compareEconomy() {
           ticks[way] < 0 ? Infinity : ticks[way],
         ]),
       );
-      city.setStreetCosts(ticks);
+      sendCosts();
     };
     const setClimate = () => {
       const isGood = random.nextInt(6) > 0;
@@ -2591,12 +2589,33 @@ function compareEconomy() {
           core.setCurbRegulationAt(x, y, rule);
           city.setCurbRule(x, y, rule);
         }
-      const gateways = core.roads.list().filter(() => random.nextInt(4) === 0);
-      limits = Object.fromEntries(
-        gateways.map((road) => [cellOf(road), random.nextInt(60)]),
-      );
+    };
+    // Road works that last long, at the border and elsewhere.
+    const closeEntrances = () => {
+      const { incidents } = core.transportation3R;
+      const { segments } = core.transportation3R.networkSnapshot();
+      incidents.advance(tick);
+      for (const { id, sourceLegacyCells } of segments) {
+        const isAtBorder = sourceLegacyCells.some((cell) => {
+          const [x, y] = cell.split(",").map(Number);
+          return x % (width - 1) === 0 || y % (core.terrain.height - 1) === 0;
+        });
+        if (random.nextInt(isAtBorder ? 2 : 9)) continue;
+        incidents.upsert({
+          id: `road-works:${id}`,
+          kind: "closure",
+          segmentId: id,
+          laneIds: [],
+          startTick: tick,
+          endTick: tick + 1 + random.nextInt(900),
+          capacityMultiplier: 0.6,
+          traversalPenaltyTicks: 8,
+          requiredResponse: "none",
+        });
+      }
     };
     const load = (serialize, change = () => {}) => {
+      closeEntrances();
       const save = structuredClone(serialize(core));
       change(save);
       const text = JSON.stringify(save);
@@ -2727,9 +2746,11 @@ function compareEconomy() {
         count(`bay ${answer}`);
         return answer;
       };
-      core.economyDomain.setGatewayImportWorkPolicy(
-        (gateway) => limits[cellOf(gateway)] ?? null,
-      );
+      core.transportation3R.incidents.advance(tick);
+      if (tick % 50 === 0)
+        for (const gateway of core.economyDomain.trade.listGateways())
+          if (core.gatewayImportWorkAllowance(gateway) !== null)
+            count("entrances with road works");
       const before = core.economyDomain.snapshot(tick);
       const after = core.economyDomain.tick({
         tick,
@@ -2744,10 +2765,7 @@ function compareEconomy() {
         height: core.terrain.height,
         ...climate,
       });
-      city.runEconomy(tick, {
-        ...climate,
-        importLimits: limits,
-      });
+      city.runEconomy(tick, climate);
       for (const [what, name] of [
         ["businessFormations", "openings"],
         ["businessClosures", "closures"],
@@ -2776,9 +2794,9 @@ function compareEconomy() {
       );
       city.stepTraffic(tick, {
         loads: carriageways.map(() => 0),
-        openShares: carriageways.map(() => 1),
         crossings: junctions.map(() => 0),
       });
+      sendCosts();
       if (random.nextInt(8) === 0 || tick % 50 < 2) {
         compare(name);
         assertSame(
@@ -2799,6 +2817,7 @@ function compareEconomy() {
     engine.freeCity(city);
   }
   for (const what of [
+    "entrances with road works",
     "older saves",
     "openings",
     "closures",
@@ -4789,6 +4808,35 @@ function congestion(core, carriageways) {
   return { streets, report: { ...report, worstBottlenecks } };
 }
 
+/**
+ * Sends a car between two nodes on some way through the streets. Returns its edges,
+ * or nothing if there is no way.
+ */
+function sendCar(random, core, city, nodes, trip) {
+  const { transportation3R: streets, transportationGraph: graph } = core;
+  const costs = new Map();
+  const route = streets.findLegacyRoute(graph, ...nodes, {
+    permissions: VEHICLE_PERMISSION.privateCar,
+    destinationAccessible: true,
+    edgeCost: ({ id }) => {
+      if (!costs.has(id)) costs.set(id, 1 + random.nextInt(9));
+      return costs.get(id);
+    },
+  });
+  if (!route) return undefined;
+  const { edgeIds } = route;
+  const freeFlowTicks = edgeIds.reduce(
+    (sum, id) => sum + graph.getEdge(id).freeFlowTicks,
+    0,
+  );
+  core.traffic.submitTrip(trip, route, core.clock.tick, freeFlowTicks);
+  const { carriageways } = streets.networkSnapshot();
+  const position = new Map(carriageways.map(({ id }, index) => [id, index]));
+  const wayOf = (id) => position.get(streets.carriagewayIdForLegacyEdge(id));
+  city.submitTrip({ ...trip, route: edgeIds.map(wayOf) });
+  return edgeIds;
+}
+
 /** Towns where cars drive, queue and arrive while their streets change. */
 function compareTraffic() {
   const random = new SeededRandom(7_707);
@@ -4811,8 +4859,10 @@ function compareTraffic() {
         randomPath(random, size),
         pick(["local", "local", "collector", "arterial"]),
       );
-    let city = engine.loadCity(JSON.stringify(serializeCore(core)));
     let tick = random.nextInt(2) * random.nextInt(9_000);
+    core.clock.tick = tick;
+    blockStreets(random, core, TRAFFIC_STEPS);
+    let city = engine.loadCity(JSON.stringify(serializeCore(core)));
     let trips = 0;
     // Some towns are quiet, and in others the streets are full.
     const crowd = pick([1, 4, 40]);
@@ -4838,28 +4888,11 @@ function compareTraffic() {
         assertSame(`${name} edited`, traffic.snapshotState(), city.traffic());
       }
       const { junctions, carriageways } = streets.networkSnapshot();
-      const position = new Map(
-        carriageways.map(({ id }, index) => [id, index]),
-      );
       for (let car = random.nextInt(4) - 1; car > 0 && junctions[0]; car--) {
         const nodes = [pick(junctions), pick(junctions)].map(
           ({ x, y }) => `n:${x},${y}`,
         );
-        const costs = new Map();
-        const route = streets.findLegacyRoute(
-          core.transportationGraph,
-          ...nodes,
-          {
-            permissions: VEHICLE_PERMISSION.privateCar,
-            destinationAccessible: true,
-            edgeCost: ({ id }) => {
-              if (!costs.has(id)) costs.set(id, 1 + random.nextInt(9));
-              return costs.get(id);
-            },
-          },
-        );
-        if (!route) continue;
-        const trip = {
+        const route = sendCar(random, core, city, nodes, {
           id: `trip:${++trips}`,
           purpose: pick(["commute", "shopping"]),
           travelerWeight: pick([
@@ -4870,33 +4903,17 @@ function compareTraffic() {
           ]),
           originBuildingId: `building:${random.nextInt(9)}`,
           destinationBuildingId: `building:${random.nextInt(9)}`,
-        };
-        const { edgeIds } = route;
-        traffic.submitTrip(
-          trip,
-          route,
-          core.clock.tick,
-          edgeIds.reduce(
-            (sum, id) =>
-              sum + core.transportationGraph.getEdge(id).freeFlowTicks,
-            0,
-          ),
-        );
-        const wayOf = (id) =>
-          position.get(streets.carriagewayIdForLegacyEdge(id));
-        city.submitTrip({ ...trip, route: edgeIds.map(wayOf) });
-        count(edgeIds.length ? "sent" : "already there");
+        });
+        if (route) count(route.length ? "sent" : "already there");
       }
 
-      const shares = new Map();
-      const loads = carriageways.map(({ segmentId }) => {
-        if (random.nextInt(20) === 0) shares.set(segmentId, pick([0, 0.4]));
-        return random.nextInt(9) ? 0 : pick([3, 0.1, random.nextInt(90) / 7]);
-      });
+      const loads = carriageways.map(() =>
+        random.nextInt(9) ? 0 : pick([3, 0.1, random.nextInt(90) / 7]),
+      );
       const crossings = junctions.map(() => Number(random.nextInt(12) === 0));
-      streets.incidentCapacityMultipliers = () => Object.fromEntries(shares);
       tick += random.nextInt(40) ? 1 : 1 + random.nextInt(30);
       core.clock.tick = tick;
+      streets.incidents.advance(tick);
       const nodeOf = ({ x, y }) => `n:${x},${y}`;
       traffic.step(
         core.transportationGraph,
@@ -4910,10 +4927,7 @@ function compareTraffic() {
         ),
         new Set(junctions.filter((_, at) => crossings[at]).map(nodeOf)),
       );
-      const openShares = carriageways.map(
-        ({ segmentId }) => shares.get(segmentId) ?? 1,
-      );
-      city.stepTraffic(tick, { loads, openShares, crossings });
+      city.stepTraffic(tick, { loads, crossings });
       const state = traffic.snapshotState();
       assertSame(`${name} cars`, state, city.traffic());
       assertSame(
@@ -4923,11 +4937,16 @@ function compareTraffic() {
       );
       const crowded = congestion(core, carriageways);
       assertSame(`${name} streets`, crowded, city.congestion());
+      const known = city.streets().incidents;
+      assertSame(`${name} blocks`, streets.incidents.snapshot(), known);
+      const held = Object.values(streets.incidentCapacityMultipliers());
+      count("streets blocked", held.filter((share) => share < 1).length);
       if (crowded.report.delayedTripShare > 0) count("delayed trips");
       if (crowded.report.worstBottlenecks.length === 5) count("bottlenecks");
       count("queued", state.vehicles.filter((v) => v.queuedNodeId).length);
 
       if (random.nextInt(40) === 0) {
+        blockStreets(random, core, TRAFFIC_STEPS);
         const save = structuredClone(serializeCore(core));
         // Some arrive sooner than on empty roads, or fail before they left.
         for (const car of save.traffic.vehicles) {
@@ -5137,6 +5156,306 @@ function townWithLines(random, town) {
   return core;
 }
 
+const STREET_TOWNS = 40;
+const STREET_TICKS = 700;
+
+/** Towns with so much traffic that streets wear down and cars crash. */
+function compareObstructions() {
+  const random = new SeededRandom(8_118);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < STREET_TOWNS; town++) {
+    let core = townWithServices(random, town);
+    let city;
+    let tick = 50 * random.nextInt(90);
+    core.clock.tick = tick;
+    const load = () => {
+      core.transportation3R.incidents.advance(tick);
+      if (random.nextInt(2)) blockStreets(random, core, 200);
+      const text = JSON.stringify(serializeCore(core));
+      core = hydrateCore(JSON.parse(text));
+      if (city) engine.freeCity(city);
+      city = engine.loadCity(text);
+    };
+    const compare = (name) => {
+      assertSame(name, streetsReport(core), city.streets());
+      assertSame(`${name} calls`, fieldServices(core), city.fieldServices());
+      assertSame(
+        `${name} junctions`,
+        core.transportation3R.intersections.snapshot(),
+        city.junctions(),
+      );
+    };
+    const compareCell = (name, { x, y }) => {
+      const { pavement, works } = city.streetsAt(x, y);
+      assertSame(`${name} wear`, core.pavementMaintenanceAt(x, y), pavement);
+      const links = core.roadWorksAt(x, y);
+      const known = links.map((link) => ({
+        ...link,
+        detours: core
+          .previewRoadClosureAt(x, y, link.segmentId)
+          .directions.map(({ status, hops }) =>
+            hops === null ? { status } : { status, hops },
+          ),
+      }));
+      assertSame(`${name} works`, known, works);
+      for (const { detours } of known)
+        for (const { status } of detours) count(status);
+      return links;
+    };
+    const work = (name) => {
+      const at = pick(core.roads.list());
+      const links = compareCell(name, at);
+      const { x, y } = at;
+      const nowhere = { segmentId: "s:legacy:0,0>9,9", x: x + 1, y: y + 1 };
+      const link = links.length && random.nextInt(9) ? pick(links) : nowhere;
+      const ticks = pick([
+        null,
+        10,
+        120,
+        9,
+        121,
+        30.5,
+        10 + random.nextInt(99),
+      ]);
+      const result = core.setRoadWorksAt(x, y, link.segmentId, ticks);
+      const mine = city.setRoadWorks(at, link, ticks);
+      assertSame(`${name} changed`, result, mine);
+      count(result.reason ?? (ticks ? "works started" : "works stopped"));
+      compare(`${name} after`);
+    };
+    const resurface = (name) => {
+      const at = pick([...core.roads.list(), { x: 0, y: 0 }]);
+      compareCell(name, at);
+      const { balance } = core.treasury;
+      if (random.nextInt(4) === 0) {
+        core.treasury.balance = 1;
+        load();
+      }
+      const result = core.resurfaceRoadAt(at.x, at.y);
+      assertSame(`${name} done`, result, city.resurface(at.x, at.y));
+      count(result.reason ?? "resurfaced");
+      const { balance: left } = core.treasury;
+      assertSame(`${name} paid`, left, city.treasury().balance);
+      if (core.treasury.balance < 2) {
+        core.treasury.balance = balance;
+        load();
+      }
+      compare(`${name} after`);
+    };
+    load();
+    compare(`streets ${town} loaded`);
+    let trips = 0;
+    const crowd = pick([5, 50, 200]);
+    for (const end = tick + STREET_TICKS; tick < end;) {
+      const name = `streets ${town}, tick ${tick + 1}`;
+      // The game may reuse a route for up to ten ticks after streets have changed.
+      core.pathfinding.cache.clear();
+      const chance = random.nextInt(600);
+      if (chance < 4) {
+        const places = random.nextInt(3) ? core.roads : core.buildings;
+        const { x, y } = pick([...places.list(), { x: 0, y: 0 }]);
+        const before = core.transportation3R.pavementSnapshot().length;
+        const known =
+          core.transportation3R.incidents.snapshot().incidents.length;
+        // Taking back an edit refreshes the traffic in the game.
+        const { ok } = core.bulldozeAt(x, y);
+        city.bulldozeAt(x, y);
+        const after = core.transportation3R.pavementSnapshot().length;
+        const left =
+          core.transportation3R.incidents.snapshot().incidents.length;
+        count("worn streets gone", before - after);
+        count("obstructions gone", known - left);
+        if (ok) compare(`${name} cleared`);
+      } else if (chance < 6) {
+        const path = randomPath(random, core.terrain);
+        const { ok } = core.buildRoad(path, "local");
+        city.buildRoad(path, "local");
+        if (ok) compare(`${name} built`);
+      } else if (chance < 9) {
+        load();
+        compare(`${name} loaded`);
+      } else if (chance < 30)
+        for (let more = pick([1, 1, 1, 20]); more > 0; more--)
+          work(`${name}, ${more} road works`);
+      else if (chance < 45) resurface(`${name} resurfacing`);
+
+      const { nodes } = core.transportationGraph;
+      const homes = core.buildings.occupied();
+      if (random.nextInt(3) === 0 && homes.length && nodes.length)
+        sendCar(random, core, city, [pick(nodes).id, pick(nodes).id], {
+          id: `trip:${++trips}`,
+          purpose: "commute",
+          travelerWeight: 1 + random.nextInt(crowd * 4) / 4,
+          originBuildingId: pick(homes).id,
+          destinationBuildingId: pick(homes).id,
+        });
+
+      tick += 1;
+      core.clock.tick = tick;
+      const labor = { unemployedResidents: 40, residents: 900 };
+      core.civicInstitutions.advance(tick, labor);
+      core.civicInstitutions.advanceIntake(tick);
+      city.runServices(tick, labor);
+      core.refreshTransportationGraph();
+      core.prepareTransportationRouting();
+      city.prepareStreets(tick);
+      const { incidents } = core.transportation3R;
+      for (const { id, startTick } of incidents.snapshot().incidents)
+        if (id.startsWith("crash:") && startTick === tick)
+          count(id.split(":").at(-1));
+      if (random.nextInt(4) === 0) compare(name);
+
+      for (const { type } of stepFieldServices(core, tick)) count(type);
+      city.stepFieldServices(tick);
+      const { junctions, carriageways } =
+        core.transportation3R.networkSnapshot();
+      core.traffic.step(
+        core.transportationGraph,
+        core.intersections,
+        tick,
+        core.serviceVehicles.edgeLoads(),
+        new Set(),
+      );
+      city.stepTraffic(tick, {
+        loads: carriageways.map(() => 0),
+        crossings: junctions.map(() => 0),
+      });
+      if (tick % 10 === 0) compareServiceRound(random, name, core, city);
+      if (random.nextInt(4) === 0) {
+        compare(`${name} driven`);
+        assertSame(
+          `${name} cars`,
+          core.traffic.snapshotState(),
+          city.traffic(),
+        );
+      }
+    }
+    count("worn streets", core.transportation3R.pavementSnapshot().length);
+    engine.freeCity(city);
+  }
+  for (const what of [
+    ...RESURFACE_REFUSALS,
+    ...WORKS_REFUSALS,
+    "works started",
+    "works stopped",
+    "resurfaced",
+    "already-blocked",
+    "alternate",
+    "no-alternate",
+    "minor",
+    "major",
+    "severe",
+    "arrived",
+    "completed",
+    "worn streets",
+    "worn streets gone",
+    "obstructions gone",
+  ])
+    assert.ok(happened.get(what) > 3, `${what} is covered`);
+  return `${STREET_TOWNS * STREET_TICKS} ticks of worn and blocked streets`;
+}
+
+/** Saves with impossible crashes, road works or wear. */
+function compareBrokenObstructions() {
+  const random = new SeededRandom(98);
+  const core = townWithServices(random, 1);
+  core.clock.tick = 500;
+  core.transportation3R.incidents.advance(500);
+  reportCrash(random, core);
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  const segments = core.transportation3R.networkSnapshot().segments;
+  save.pavementWear = segments
+    .slice(0, 2)
+    .map(({ id }, at) => ({ segmentId: id, wearBasisPoints: 40 + at }));
+  const all = (damage) => (save) => damage(save.transportation3R.incidents);
+  const incident = (damage) => all((it) => damage(it.incidents[0]));
+  const wear = (damage) => (save) => damage(save.pavementWear[0]);
+  const fire = (damage) => (save) =>
+    damage(save.services.incidents.at(-1).roadwayTarget);
+  const job = (damage) => (save) =>
+    damage(save.services.jobs.at(-1).roadwayTarget);
+  const both = (damage) => (save) => {
+    fire(damage)(save);
+    job(damage)(save);
+  };
+  const breaks = {
+    "nothing wrong": () => {},
+    "no obstructions": (save) => delete save.transportation3R.incidents,
+    "no list": all((it) => delete it.incidents),
+    "null for one": all((it) => (it.incidents = [null])),
+    "no tick": all((it) => delete it.currentTick),
+    "a tick below zero": all((it) => (it.currentTick = -1)),
+    "half a tick": all((it) => (it.currentTick = 4.5)),
+    "the same twice": all((it) => it.incidents.push({ ...it.incidents[0] })),
+    "no name": incident((it) => (it.id = "")),
+    "no segment": incident((it) => (it.segmentId = "")),
+    "no lanes": incident((it) => delete it.laneIds),
+    "a nameless lane": incident((it) => (it.laneIds = [""])),
+    "an end before the start": incident((it) => (it.endTick = it.startTick)),
+    "a start at half a tick": incident((it) => (it.startTick += 0.5)),
+    "a start below zero": incident((it) => (it.startTick = -1)),
+    "an end too late": incident((it) => (it.endTick = 2 ** 53)),
+    "more than open": incident((it) => (it.capacityMultiplier = 1.1)),
+    "less than closed": incident((it) => (it.capacityMultiplier = -0.1)),
+    "no number for open": incident((it) => (it.capacityMultiplier = null)),
+    "a negative delay": incident((it) => (it.traversalPenaltyTicks = -1)),
+    "an endless delay": incident((it) => (it.traversalPenaltyTicks = null)),
+    "no crash for the call": all((it) => (it.incidents = [])),
+    "road works for the call": incident((it) => (it.kind = "closure")),
+    "another start": incident((it) => (it.startTick += 1)),
+    "other help": incident((it) => (it.requiredResponse = "fire")),
+    "other lanes": incident((it) => (it.laneIds = [])),
+    "another segment": incident((it) => (it.segmentId = segments[1].id)),
+    "a street that is gone": incident((it) => {
+      it.segmentId = "s:legacy:90,90>91,90";
+    }),
+    "a badly named crash": both((it) => (it.crashId = "crash:4")),
+    "a crash of another kind": both((it) => (it.crashId += "s")),
+    "an anchor elsewhere": both((it) => (it.anchorNodeId = "n:0,0")),
+    "no lanes for the call": both((it) => (it.laneIds = [])),
+    "a lane twice for the call": both((it) => it.laneIds.push(it.laneIds[0])),
+    "a call for another segment": both((it) => {
+      it.segmentId = segments[1].id;
+    }),
+    "worn below nothing": wear((it) => (it.wearBasisPoints = -1)),
+    "worn by nothing": wear((it) => (it.wearBasisPoints = 0)),
+    "half a part worn": wear((it) => (it.wearBasisPoints = 1.5)),
+    "worn too much": wear((it) => (it.wearBasisPoints = 6001)),
+    "worn without a street": wear((it) => (it.segmentId = "s:legacy:9,9>9,9")),
+    "a nameless worn street": wear((it) => delete it.segmentId),
+    "worn twice": ({ pavementWear }) =>
+      pavementWear.push({ ...pavementWear[0] }),
+    "null for wear": (save) => (save.pavementWear = null),
+    "no wear": (save) => delete save.pavementWear,
+  };
+  return compareBroken(save, breaks, {});
+}
+
+/** Turns some households into others with as many people, a home at a time. */
+function mixHouseholds(random, core) {
+  const { cohorts, ...rest } = core.households.snapshot();
+  const sameSize = [
+    ["young_single", "single", "senior_single"],
+    ["couple", "senior_couple"],
+  ];
+  const mixed = new Map();
+  for (const cohort of cohorts) {
+    const kinds = sameSize.find((all) => all.includes(cohort.type));
+    const type =
+      kinds && random.nextInt(2)
+        ? kinds[random.nextInt(kinds.length)]
+        : cohort.type;
+    const key = [cohort.buildingId, cohort.band, cohort.tenure, type].join("|");
+    const known = mixed.get(key);
+    if (known) known.households += cohort.households;
+    else mixed.set(key, { ...cohort, type });
+  }
+  core.households.restore({ ...rest, cohorts: [...mixed.values()] });
+}
+
 /** Towns where people choose how to get to work and to shops. */
 function compareTravel() {
   const random = new SeededRandom(3_317);
@@ -5162,41 +5481,19 @@ function compareTravel() {
       known = core.tripGeneration.getNextTripId();
       count("journeys forgotten");
     };
-    // What crashes do to segments.
-    let effects = new Map();
     const isQuiet = random.nextInt(3) === 0;
-    const setEffects = () => {
-      const { carriageways } = core.transportation3R.networkSnapshot();
-      effects = new Map();
-      for (const { segmentId } of carriageways)
-        if (!isQuiet && random.nextInt(24) === 0)
-          effects.set(segmentId, {
-            capacityMultiplier: pick([0, 0.4, 1]),
-            traversalPenaltyTicks: random.nextInt(50) / 3,
-            closedLaneIds: [],
-          });
-    };
     const load = (change = () => {}) => {
+      core.transportation3R.incidents.advance(tick);
+      if (!isQuiet) blockStreets(random, core, 250);
       const save = JSON.parse(JSON.stringify(serializeCore(core)));
       change(save);
       const text = JSON.stringify(save);
       core = hydrateCore(JSON.parse(text));
       if (city) engine.freeCity(city);
       city = engine.loadCity(text);
-      const { incidents } = core.transportation3R;
-      const { effectsForSegment } = incidents;
-      incidents.hasActive = () => effects.size > 0;
-      incidents.effectsForSegment = (id) =>
-        effects.get(id) ?? effectsForSegment.call(incidents, id);
-      incidents.capacityMultipliers = () =>
-        Object.fromEntries(
-          [...effects].map(([id, it]) => [id, it.capacityMultiplier]),
-        );
-      core.economyDomain.setGatewayImportWorkPolicy(() => null);
       // Edits would also find homes for new people, at prices Rust does not know here.
       const { housingRelocationSnapshot } = core;
       core.housingRelocation.reconcile = () => housingRelocationSnapshot;
-      effects = new Map();
     };
     const people = () => {
       const capacity = core.buildings.residentialCapacity();
@@ -5211,6 +5508,8 @@ function compareTravel() {
         });
         core.reconcileHouseholds();
       }
+      // Otherwise every home has all kinds of households in their usual shares.
+      if (random.nextInt(3)) mixHouseholds(random, core);
     };
     const compare = (name) => {
       const travel = city.travel();
@@ -5220,6 +5519,8 @@ function compareTravel() {
       assertSame(`${name} cars`, core.traffic.snapshotState(), city.traffic());
       const { parking } = core.transportation3R;
       assertSame(`${name} parking`, parking.snapshot(), city.parking());
+      assertSame(`${name} streets`, streetsReport(core), city.streets());
+      assertSame(`${name} calls`, fieldServices(core), city.fieldServices());
     };
     const addLines = () => {
       for (let line = random.nextInt(4); line > 0; line--) {
@@ -5256,23 +5557,22 @@ function compareTravel() {
         const places = random.nextInt(4) ? core.roads : core.buildings;
         const { x, y } = pick([...places.list(), { x: 0, y: 0 }]);
         const before = core.mobility.crossingWindows().length;
-        if (core.bulldozeAt(x, y).ok) count("cleared");
+        // Taking back an edit refreshes the traffic in the game.
+        const { ok } = core.bulldozeAt(x, y);
+        if (ok) count("cleared");
         city.bulldozeAt(x, y);
         forget();
         count(
           "crossings gone",
           before - core.mobility.crossingWindows().length,
         );
-        const { carriageways } = core.transportation3R.networkSnapshot();
-        const left = new Set(carriageways.map(({ segmentId }) => segmentId));
-        for (const id of effects.keys()) if (!left.has(id)) effects.delete(id);
-        compare(`${name} cleared`);
+        if (ok) compare(`${name} cleared`);
       } else if (random.nextInt(200) === 0) {
         const path = randomPath(random, core.terrain);
-        core.buildRoad(path, "local");
+        const { ok } = core.buildRoad(path, "local");
         city.buildRoad(path, "local");
         forget();
-        compare(`${name} built`);
+        if (ok) compare(`${name} built`);
       } else if (random.nextInt(250) === 0) {
         if (random.nextInt(2)) addLines();
         if (random.nextInt(2)) people();
@@ -5282,7 +5582,17 @@ function compareTravel() {
         });
         compare(`${name} loaded`);
         count("loaded");
-      } else if (random.nextInt(60) === 0) setEffects();
+      } else if (random.nextInt(60) === 0) {
+        const { x, y } = pick([...core.roads.list(), { x: 0, y: 0 }]);
+        for (const link of core.roadWorksAt(x, y)) {
+          const ticks = link.endTick ? null : 10 + random.nextInt(111);
+          assertSame(
+            `${name} road works`,
+            core.setRoadWorksAt(x, y, link.segmentId, ticks),
+            city.setRoadWorks({ x, y }, link, ticks),
+          );
+        }
+      }
       if (random.nextInt(50) === 0)
         assertSame(
           `${name} settled`,
@@ -5301,21 +5611,10 @@ function compareTravel() {
           core.mobility.vehicles.edgeLoads(),
           core.economyDomain.freightVehicles.edgeLoads(),
         );
-      core.traffic.refreshMetrics(core.transportationGraph, loads());
-      core.advanceParking();
-      streets.updateCosts(
-        core.transportationGraph,
-        core.traffic.edgeMetrics,
-        tick,
-      );
-      const effectOf = ({ segmentId }) => effects.get(segmentId);
-      const delays = carriageways.map((way) => {
-        const effect = effectOf(way);
-        if (effect?.capacityMultiplier === 0) return Infinity;
-        return effect?.traversalPenaltyTicks ?? 0;
-      });
-      city.followTraffic(tick, delays);
-      city.advanceParking(tick);
+      core.prepareTransportationRouting();
+      city.prepareStreets(tick);
+      stepFieldServices(core, tick);
+      city.stepFieldServices(tick);
 
       const climate = {
         utilityRatio: 1,
@@ -5338,7 +5637,7 @@ function compareTravel() {
         ...climate,
       });
       core.employmentSnapshot = economy.employment;
-      city.runEconomy(tick, { ...climate, importLimits: {} });
+      city.runEconomy(tick, climate);
 
       stepTravel(core);
       city.stepTravel(tick);
@@ -5365,15 +5664,12 @@ function compareTravel() {
       );
       city.stepTraffic(tick, {
         loads: carriageways.map(() => 0),
-        openShares: carriageways.map(
-          (way) => effectOf(way)?.capacityMultiplier ?? 1,
-        ),
         crossings: junctions.map(() => 0),
       });
       if (random.nextInt(9) === 0) {
         compare(`${name} driven`);
         assertSame(
-          `${name} streets`,
+          `${name} congestion`,
           congestion(core, carriageways),
           city.congestion(),
         );
@@ -5635,7 +5931,6 @@ function compareParking() {
       );
       city.stepTraffic(tick, {
         loads: carriageways.map(() => 0),
-        openShares: carriageways.map(() => 1),
         crossings: junctions.map(() => 0),
       });
       if (random.nextInt(4) === 0) compare(name);
@@ -6156,14 +6451,64 @@ function reportCrash(random, core) {
   );
 }
 
-/**
- * The part of the game's tick that moves service vehicles. Returns the crashes that
- * helpers have reached.
- */
+/** Puts things in the way on many streets, now and in the next ticks. */
+function blockStreets(random, core, ticks) {
+  const pick = (items) => items[random.nextInt(items.length)];
+  const { incidents } = core.transportation3R;
+  const { segments, carriageways } = core.transportation3R.networkSnapshot();
+  const { tick } = core.clock;
+  incidents.advance(tick);
+  const known = incidents.snapshot().incidents.length;
+  for (let block = random.nextInt(segments.length + 1); block > 0; block--) {
+    const { id: segmentId } = pick(segments);
+    const ways = carriageways.filter((way) => way.segmentId === segmentId);
+    const lanes = ways.flatMap(({ laneIds }) => laneIds);
+    const startTick = Math.max(0, tick + random.nextInt(ticks) - 20);
+    incidents.upsert({
+      id: `${pick(["block", "Block", "10"])}:${known + block}`,
+      kind: pick(["breakdown", "closure", "hazard"]),
+      segmentId,
+      laneIds: pick([
+        [],
+        lanes,
+        [...ways[0].laneIds].reverse(),
+        lanes.filter(() => random.nextInt(2)),
+      ]),
+      startTick,
+      endTick: startTick + 1 + random.nextInt(ticks),
+      capacityMultiplier: pick([0, 0.4, 0.7, 1]),
+      traversalPenaltyTicks: random.nextInt(50) / 3,
+      requiredResponse: pick(["none", "road-service"]),
+    });
+  }
+}
+
+/** As `city.streets()`. */
+function streetsReport(core) {
+  const { transportation3R: streets } = core;
+  const { junctions, crashes } = streets.transportMarkers();
+  return {
+    incidents: streets.incidents.snapshot(),
+    pavementWear: streets.pavementSnapshot(),
+    costs: streetCosts(core).map((ticks) => (ticks < 0 ? null : ticks)),
+    junctions: junctions.map(({ x, y, timing }) => ({ x, y, timing })),
+    crashes,
+    nextRoadWorksEnd: streets.nextRoadWorksExpiry(core.clock.tick),
+  };
+}
+
+/** How long each carriageway takes in the game, or -1 if it is closed. */
+function streetCosts(core) {
+  const { transportation3R: streets, transportationGraph: graph } = core;
+  return streets.networkSnapshot().carriageways.map(({ id }) => {
+    const edge = graph.getEdge(streets.legacyEdgeIdForCarriageway(id));
+    const ticks = core.roadTravelTime(edge);
+    return ticks === Infinity ? -1 : ticks;
+  });
+}
+
+/** The part of the game's tick that moves service vehicles. */
 function stepFieldServices(core, tick) {
-  const attended = [];
-  core.transportation3R.incidents.shortenIncident = (crash, clearedAt) =>
-    attended.push({ crash, clearedAt });
   core.serviceVehicles.syncFleet(core.services);
   for (const id of core.incidents.takeRestoredExpiredFireJobs()) {
     const job = core.serviceDispatch.getJob(id);
@@ -6191,7 +6536,7 @@ function stepFieldServices(core, tick) {
     core.serviceDispatch,
     (job) => core.retireExpiredFireJob(job),
   );
-  return { attended, events };
+  return events;
 }
 
 /** What the game measured in its last service pass, as `reviewServices`. */
@@ -6240,6 +6585,61 @@ function compareServiceReports(name, core, city) {
   return { reports, renewals: renewals() };
 }
 
+/** Lets both look after everyone, with random needs, and send vehicles out. */
+function compareServiceRound(random, name, core, city) {
+  const { tick } = core.clock;
+  const people = {
+    residents: random.nextInt(4) * random.nextInt(2_000),
+    workforce: random.nextInt(3) * random.nextInt(1_000),
+    unemployed: 0,
+  };
+  people.unemployed = random.nextInt(people.workforce + 1);
+  const pupils = {};
+  const water = {};
+  const pupilsByHome = new Map();
+  const utilities = {};
+  for (const { id, x, y, zone } of core.buildings.occupied()) {
+    const cell = x + y * core.terrain.width;
+    water[cell] = random.nextInt(5) / 4;
+    utilities[id] = { power: 1, water: water[cell] };
+    if (zone !== "residential") continue;
+    pupils[cell] = random.nextInt(40);
+    pupilsByHome.set(id, pupils[cell]);
+  }
+  const { employmentSnapshot } = core;
+  const { population } = core.population;
+  core.population.population = people.residents;
+  core.employmentSnapshot = {
+    ...employmentSnapshot,
+    workforce: people.workforce,
+    employed: people.workforce - people.unemployed,
+  };
+  core.elementaryPupilsByHome = () => pupilsByHome;
+  core.serviceDemandUtilities = () => utilities;
+  core.evaluateServiceLoop();
+  core.population.population = population;
+  core.employmentSnapshot = employmentSnapshot;
+  const { review, ...waste } = city.runServiceRound(tick, {
+    people,
+    elementaryPupils: pupils,
+    water,
+  });
+  assertSame(`${name} review`, lastReview(core), review);
+  assertSame(
+    `${name} waste`,
+    {
+      generatedWaste: core.lastServiceGeneratedWaste,
+      wasteBacklog: core.wasteCollection.totalBacklog(),
+      processedWaste: core.wasteCollection.processedTotal,
+    },
+    waste,
+  );
+  const { waste: balance, serviceQuality } = city.finances(1);
+  const { waste: known, serviceQuality: quality } = financeReport(core);
+  assertSame(`${name} balance`, known, balance);
+  assertSame(`${name} quality`, quality, serviceQuality);
+}
+
 /** Towns where fires, crimes, patients, crashes and waste need vehicles. */
 function compareCalls() {
   const random = new SeededRandom(2_911);
@@ -6253,6 +6653,7 @@ function compareCalls() {
     // How long streets take in the game, by the names of their edges.
     let costs = new Map();
     const load = (change = () => {}) => {
+      blockStreets(random, core, 90);
       for (let crash = random.nextInt(4); crash > 0; crash--)
         reportCrash(random, core);
       const homes = core.buildings.occupied();
@@ -6283,6 +6684,8 @@ function compareCalls() {
         costs.get(id) ?? freeFlowTicks;
       setCosts();
     };
+    // Traffic would change them in Rust.
+    const sendCosts = () => city.setStreetCosts(streetCosts(core));
     const setCosts = () => {
       const streets = core.transportation3R;
       const { carriageways } = streets.networkSnapshot();
@@ -6296,7 +6699,7 @@ function compareCalls() {
           ticks[way] < 0 ? Infinity : ticks[way],
         ]),
       );
-      city.setStreetCosts(ticks);
+      sendCosts();
     };
     core = townWithServices(random, town);
     let tick = random.nextInt(2) * random.nextInt(9_000);
@@ -6308,6 +6711,11 @@ function compareCalls() {
         `${name} junctions`,
         core.transportation3R.intersections.snapshot(),
         city.junctions(),
+      );
+      assertSame(
+        `${name} streets blocked`,
+        core.transportation3R.incidents.snapshot(),
+        city.streets().incidents,
       );
       assertSame(`${name} saved`, savedServices(core), city.services());
     };
@@ -6386,22 +6794,14 @@ function compareCalls() {
 
       const { junctions, carriageways } =
         core.transportation3R.networkSnapshot();
-      const shares = new Map();
-      for (const { segmentId } of carriageways)
-        if (random.nextInt(20) === 0) shares.set(segmentId, pick([0, 0.4]));
-      core.transportation3R.incidentCapacityMultipliers = () =>
-        Object.fromEntries(shares);
-      const openShares = carriageways.map(
-        ({ segmentId }) => shares.get(segmentId) ?? 1,
-      );
-      const { attended, events } = stepFieldServices(core, tick);
-      assertSame(
-        `${name} crashes`,
-        attended,
-        city.stepFieldServices(tick, openShares),
-      );
-      count("crashes reached", attended.length);
-      for (const { type } of events) count(type);
+      core.transportation3R.incidents.advance(tick);
+      const events = stepFieldServices(core, tick);
+      city.stepFieldServices(tick);
+      for (const { type, jobId } of events) {
+        count(type);
+        const { roadwayTarget } = core.serviceDispatch.getJob(jobId);
+        if (type === "arrived" && roadwayTarget) count("crashes reached");
+      }
       compare(name);
 
       // Cars see service vehicles on the same streets.
@@ -6414,7 +6814,8 @@ function compareCalls() {
       );
       const none = carriageways.map(() => 0);
       const crossings = junctions.map(() => 0);
-      city.stepTraffic(tick, { loads: none, openShares, crossings });
+      city.stepTraffic(tick, { loads: none, crossings });
+      sendCosts();
       assertSame(
         `${name} streets`,
         congestion(core, carriageways),
@@ -6422,56 +6823,7 @@ function compareCalls() {
       );
 
       if (tick % 10 === 0) {
-        const people = {
-          residents: random.nextInt(4) * random.nextInt(2_000),
-          workforce: random.nextInt(3) * random.nextInt(1_000),
-          unemployed: 0,
-        };
-        people.unemployed = random.nextInt(people.workforce + 1);
-        const pupils = {};
-        const water = {};
-        const pupilsByHome = new Map();
-        const utilities = {};
-        for (const { id, x, y, zone } of core.buildings.occupied()) {
-          const cell = x + y * core.terrain.width;
-          water[cell] = random.nextInt(5) / 4;
-          utilities[id] = { power: 1, water: water[cell] };
-          if (zone !== "residential") continue;
-          pupils[cell] = random.nextInt(40);
-          pupilsByHome.set(id, pupils[cell]);
-        }
-        const { employmentSnapshot } = core;
-        const { population } = core.population;
-        core.population.population = people.residents;
-        core.employmentSnapshot = {
-          ...employmentSnapshot,
-          workforce: people.workforce,
-          employed: people.workforce - people.unemployed,
-        };
-        core.elementaryPupilsByHome = () => pupilsByHome;
-        core.serviceDemandUtilities = () => utilities;
-        core.evaluateServiceLoop();
-        core.population.population = population;
-        core.employmentSnapshot = employmentSnapshot;
-        const { review, ...waste } = city.runServiceRound(tick, {
-          people,
-          elementaryPupils: pupils,
-          water,
-        });
-        assertSame(`${name} review`, lastReview(core), review);
-        assertSame(
-          `${name} waste`,
-          {
-            generatedWaste: core.lastServiceGeneratedWaste,
-            wasteBacklog: core.wasteCollection.totalBacklog(),
-            processedWaste: core.wasteCollection.processedTotal,
-          },
-          waste,
-        );
-        const { waste: balance, serviceQuality } = city.finances(1);
-        const { waste: known, serviceQuality: quality } = financeReport(core);
-        assertSame(`${name} balance`, known, balance);
-        assertSame(`${name} quality`, quality, serviceQuality);
+        compareServiceRound(random, name, core, city);
         compare(`${name} round`);
       }
       if (random.nextInt(10) === 0) {
@@ -7564,6 +7916,7 @@ const renewal = compareRenewal();
 const parking = compareParking();
 const transit = compareTransit();
 const travel = compareTravel();
+const obstructions = compareObstructions();
 const brokenSaves =
   compareBrokenSaves() +
   compareBrokenCalls() +
@@ -7574,6 +7927,7 @@ const brokenSaves =
   compareBrokenProperty() +
   compareBrokenTransit() +
   compareBrokenTravel() +
+  compareBrokenObstructions() +
   compareBrokenParking();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
@@ -7582,5 +7936,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${parking}, ${transit}, ${travel}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${parking}, ${transit}, ${travel}, ${obstructions}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

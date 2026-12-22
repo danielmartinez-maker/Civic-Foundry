@@ -11,6 +11,7 @@ use crate::coverage::Streets;
 use crate::field_services::{InvalidFieldServices, Places};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
+use crate::obstructions::Effect;
 use crate::services::{Department, Services, moved_up};
 use crate::traffic::STREETS_WITHOUT_QUEUE;
 
@@ -424,14 +425,14 @@ impl Responders {
         unreachable
     }
 
-    /// Moves all vehicles on by a tick. `open_shares` is as in `Surroundings`.
+    /// Moves all vehicles on by a tick. `effects` are those of obstructions.
     pub(crate) fn step(
         &mut self,
         streets: Streets,
         junctions: &mut Junctions,
         services: &Services,
         calls: &Calls,
-        open_shares: &[f64],
+        effects: &[Effect],
         tick: u64,
     ) -> Vec<Event> {
         let mut events = Vec::new();
@@ -446,7 +447,7 @@ impl Responders {
                 junctions.remove(&vehicle.name);
             }
         }
-        self.pass_junctions(streets.network, junctions, open_shares, tick);
+        self.pass_junctions(streets.network, junctions, effects, tick);
 
         for vehicle in &mut self.0 {
             match vehicle.duty {
@@ -482,11 +483,11 @@ impl Responders {
         &mut self,
         network: &Network,
         junctions: &mut Junctions,
-        open_shares: &[f64],
+        effects: &[Effect],
         tick: u64,
     ) {
         for junction in junctions.busy(network) {
-            let open_share = |way: usize| open_shares.get(way).copied().unwrap_or(1.0);
+            let open_share = |way: usize| effects[way].open_share;
             let released = junctions.step(network, junction, tick, open_share);
             let released: Vec<_> = released.into_iter().map(String::from).collect();
             for name in released {

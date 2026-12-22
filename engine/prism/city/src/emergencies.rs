@@ -292,6 +292,15 @@ impl Emergencies {
         }
     }
 
+    /// Notes one that nobody could be called for.
+    pub(crate) fn miss(&mut self, kind: EmergencyKind) {
+        self.record(SavedEnding {
+            kind,
+            success: false,
+            response_ticks: 1,
+        });
+    }
+
     fn record(&mut self, ending: SavedEnding) {
         self.endings.push_back(ending);
         while self.endings.len() > RECENT_ENDINGS {

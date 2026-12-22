@@ -34,7 +34,7 @@ use crate::dispatch::send_waiting;
 use crate::economy::labor::Pool;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::emergencies::EmergencyKind;
-use crate::field_services::{AttendedCrash, FieldServices, InvalidFieldServices, Places};
+use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::homes::{Address, InvalidMarket, LivingQuality, Market, Quote, Room};
 use crate::households::{Households, InvalidHouseholds};
 use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions, Queued};
@@ -43,8 +43,10 @@ use crate::lots::{Lot, lot_cell, lot_id, lots};
 use crate::massing::{Candidate, candidates};
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
+use crate::obstructions::{InvalidObstructions, Obstructions};
 use crate::old_waste::{self, InvalidWaste, OldWaste};
 use crate::parking::{InvalidParking, Parking};
+use crate::pavement::{InvalidPavement, Pavement};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{Rating, rate};
 use crate::property::units::Units;
@@ -77,6 +79,7 @@ mod building;
 mod parking;
 mod property;
 mod renewal;
+pub(crate) mod streets;
 mod transit;
 mod travel;
 
@@ -137,6 +140,21 @@ pub enum CityError {
     Parking = 20,
     /// Impossible numbers about trips, or people who cross where no streets meet.
     Travel = 21,
+    /// Crashes, road works or worn streets with impossible numbers or the same name, or
+    /// calls for crashes that did not happen.
+    Obstructions = 22,
+}
+
+impl From<InvalidObstructions> for CityError {
+    fn from(_: InvalidObstructions) -> Self {
+        Self::Obstructions
+    }
+}
+
+impl From<InvalidPavement> for CityError {
+    fn from(_: InvalidPavement) -> Self {
+        Self::Obstructions
+    }
 }
 
 impl From<WorldError> for CityError {
@@ -463,11 +481,12 @@ pub struct City {
     junctions: Junctions,
     traffic: Traffic,
     field_services: FieldServices,
-    /// How long each carriageway takes now, in ticks. Infinite if it is closed.
-    /// Comes from outside.
+    obstructions: Obstructions,
+    pavement: Pavement,
+    /// How long each carriageway takes with its traffic, in ticks.
+    street_ticks: Vec<f64>,
+    /// The same with obstructions. Infinite if it is closed.
     street_costs: Vec<f64>,
-    /// Ticks that crashes and road works add. Also from outside.
-    street_delays: Vec<f64>,
     /// How much of the speed on all streets was lost in the last tick, from 0 to 1.
     congestion: f64,
     travel: Travel,
@@ -548,6 +567,11 @@ impl City {
         let mirror = &saved.land.mirror.world;
         let field_services =
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
+        let obstructions = Obstructions::load(saved.obstructions, &network)?;
+        let pavement = Pavement::load(&saved.wear.unwrap_or_default(), &network)?;
+        if !field_services.fits(&obstructions, &network) {
+            return Err(CityError::Obstructions);
+        }
         let economy = Economy::load(
             saved.businesses,
             *grid,
@@ -629,8 +653,10 @@ impl City {
             junctions,
             traffic,
             field_services,
+            street_ticks: Vec::new(),
             street_costs: Vec::new(),
-            street_delays: vec![0.0; network.carriageways().len()],
+            obstructions,
+            pavement,
             congestion: traffic_report.congestion_index,
             travel_report,
             travel,
@@ -639,7 +665,7 @@ impl City {
             parcels,
             treasury: saved.treasury.into(),
         };
-        city.street_costs = city.crowded(|free, now, _| f64::max(free, now));
+        city.measure_streets();
         if !city.has_known_owners() {
             return Err(CityError::Property);
         }
@@ -1072,8 +1098,8 @@ impl City {
     }
 
     /// Moves the clock to a tick, then service vehicles on, with everything that
-    /// follows from it. `open_shares` is as in `Surroundings`.
-    pub fn step_field_services(&mut self, tick: u64, open_shares: &[f64]) -> Vec<AttendedCrash> {
+    /// follows from it.
+    pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
         let used = self.sites().iter().map(|site| site.cell).collect();
         self.field_services.step(
@@ -1085,9 +1111,9 @@ impl City {
             &mut self.junctions,
             &mut self.services,
             &used,
-            open_shares,
+            &mut self.obstructions,
             tick,
-        )
+        );
     }
 
     /// How likely each building in use is to burn at a tick, by cell.
@@ -1123,7 +1149,10 @@ impl City {
     /// Moves the clock to a tick, then runs businesses, jobs and freight.
     pub fn run_economy(&mut self, tick: u64, input: &EconomyInput) {
         self.tick = tick;
-        let width = self.world.terrain().grid.width;
+        let grid = &self.world.terrain().grid;
+        let width = grid.width;
+        let obstructions = &self.obstructions;
+        let network = &self.network;
         let around = economy::Surroundings {
             network: &self.network,
             groups: &self.road_groups,
@@ -1134,6 +1163,9 @@ impl City {
             population: self.population,
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff(),
+            import_limits: &|cell, capacity| {
+                obstructions.import_limit(network, grid, cell, capacity, tick)
+            },
         };
         self.economy.run(tick, input, &around, |firm, truck| {
             self.parking.unload(firm, width, truck, tick)
@@ -1466,6 +1498,7 @@ impl City {
             self.rebuild_network();
             self.junctions.keep_existing(&self.network);
             self.field_services.follow_roads(
+                &self.obstructions,
                 Streets {
                     network: &self.network,
                     grid: self.world.terrain().grid,
@@ -1488,46 +1521,12 @@ impl City {
         result
     }
 
-    /// New streets are empty at first.
-    fn rebuild_network(&mut self) {
-        let cells = |network: &Network, way: usize| {
-            let way = network.carriageways()[way];
-            [way.from, way.to].map(|junction| network.junctions()[junction].cell)
-        };
-        let before: HashMap<_, _> = (0..self.street_costs.len())
-            .map(|way| {
-                let known = (self.street_costs[way], self.street_delays[way]);
-                (cells(&self.network, way), known)
-            })
-            .collect();
-        self.network.rebuild(&self.roads);
-        let free = free_costs(&self.network).into_iter().enumerate();
-        (self.street_costs, self.street_delays) = free
-            .map(|(way, free)| {
-                let known = before.get(&cells(&self.network, way));
-                known.copied().unwrap_or((free, 0.0))
-            })
-            .unzip();
-    }
-
     fn streets(&self) -> Streets<'_> {
         Streets {
             network: &self.network,
             grid: self.world.terrain().grid,
             costs: &self.street_costs,
         }
-    }
-
-    /// Sets how long each carriageway takes, in ticks. Below zero, it is closed.
-    /// Returns whether there is one cost for each.
-    pub fn set_street_costs(&mut self, costs: &[f64]) -> bool {
-        let is_valid = costs.len() == self.street_costs.len();
-        if is_valid {
-            let costs = costs.iter();
-            let costs = costs.map(|&cost| if cost < 0.0 { f64::INFINITY } else { cost });
-            self.street_costs = costs.collect();
-        }
-        is_valid
     }
 
     pub fn set_funding(&mut self, department: Department, percent: f64) -> f64 {
@@ -1658,28 +1657,31 @@ impl City {
         self.traffic.submit(&self.network, trip, route, self.tick)
     }
 
-    /// Moves the clock to a tick, then moves cars on.
-    pub fn step_traffic(&mut self, tick: u64, around: &Surroundings) {
+    /// Moves the clock to a tick, then moves cars on. `loads` has travelers in vehicles
+    /// that the city does not know of, by carriageway, and `crossings` more junctions
+    /// where pedestrians cross.
+    pub fn step_traffic(&mut self, tick: u64, loads: &[f64], crossings: &HashSet<usize>) {
         self.tick = tick;
+        let outside = loads;
         // The order matters for the sums.
         let mut loads = self.field_services.responders.loads(&self.network);
-        add_loads(&mut loads, around.loads);
+        add_loads(&mut loads, outside);
         add_loads(&mut loads, &self.transit.loads(&self.network));
         add_loads(&mut loads, &self.economy.loads(&self.network));
         let network = &self.network;
-        let crossings = self.travel.crossings(tick);
-        let crossings = crossings.filter_map(|cell| network.junction_at(cell));
-        let crossings = crossings.chain(around.crossings.iter().copied()).collect();
+        let on_foot = self.travel.crossings(tick);
+        let on_foot = on_foot.filter_map(|cell| network.junction_at(cell));
         let around = Surroundings {
             loads: &loads,
-            crossings: &crossings,
-            ..*around
+            effects: &self.obstructions.effects(network, tick),
+            crossings: &on_foot.chain(crossings.iter().copied()).collect(),
         };
         self.traffic
-            .step(&self.network, &mut self.junctions, tick, &around);
-        let report = self.traffic.report(&self.network);
+            .step(network, &mut self.junctions, tick, &around);
+        let report = self.traffic.report(network);
         self.conditions.freight_accessibility = report.job_accessibility;
         self.congestion = report.congestion_index;
+        self.measure_streets();
     }
 
     /// See `Junctions::set_control`.
@@ -1762,13 +1764,6 @@ fn add_loads(loads: &mut [f64], others: &[f64]) {
     for (load, other) in loads.iter_mut().zip(others) {
         *load += other;
     }
-}
-
-/// How long carriageways take without traffic.
-fn free_costs(network: &Network) -> Vec<f64> {
-    let ways = 0..network.carriageways().len();
-    ways.map(|way| network.road_kind(way).free_flow_ticks())
-        .collect()
 }
 
 fn used_cells(sites: &[Site]) -> impl Iterator<Item = usize> {

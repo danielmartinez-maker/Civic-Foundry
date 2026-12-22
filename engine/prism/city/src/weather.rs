@@ -16,7 +16,7 @@ pub fn wetness(seed: u32, tick: u64) -> f64 {
 }
 
 /// A number in `0.0..1.0` that is always the same for a seed, tick and ASCII key.
-fn hash_unit(seed: u32, tick: u64, key: &str) -> f64 {
+pub(crate) fn hash_unit(seed: u32, tick: u64, key: &str) -> f64 {
     let text = format!("{tick}|{key}");
     let mut hash = text.bytes().fold(0x811c_9dc5 ^ seed, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)

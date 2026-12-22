@@ -96,6 +96,20 @@ export const RENEWAL_REFUSALS = [
   "quote changed",
   "insufficient funds",
 ];
+// Order matches ResurfaceRefusal in engine/prism/city/src/city/streets.rs.
+export const RESURFACE_REFUSALS = [
+  "no connected road links",
+  "no resurfacing needed",
+  "insufficient funds",
+];
+// Order matches WorksRefusal in engine/prism/city/src/obstructions.rs.
+export const WORKS_REFUSALS = [
+  "Choose a road link touching this cell.",
+  "There is no active work zone on this link.",
+  "Work zones last 10 to 120 whole simulation ticks.",
+  "This link already has a work zone.",
+  "At most eight work zones can run at once.",
+];
 // Order matches ClosingRefusal in engine/prism/city/src/service_reports.rs.
 export const CLOSING_REFUSALS = [
   "Landfill unavailable.",
@@ -446,18 +460,55 @@ export class City {
   }
 
   /**
-   * Moves the clock to a tick, then works out how long streets take with everyone who
-   * is on them. `delays` has the ticks that crashes and road works add on each
-   * carriageway, which are infinite where it is closed.
+   * Moves the clock to a tick, then lets cars park and leave, wears streets down, lets
+   * crashes happen, and works out how long streets take now.
    */
-  followTraffic(tick, delays) {
-    const { prism_city_follow_traffic } = this.#exports;
-    const isValid = this.#buffer(delays.length, (at, view) => {
-      view(Float64Array, delays.length).set(delays);
-      return prism_city_follow_traffic(this.at, tick, at, delays.length);
-    });
-    if (!isValid) throw new Error("Prism city: invalid tick or delays");
+  prepareStreets(tick) {
+    if (!this.#exports.prism_city_prepare_streets(this.at, tick))
+      throw new Error("Prism city: invalid tick");
     this.tick = tick;
+  }
+
+  /**
+   * `incidents` and `pavementWear` as in a save, how long carriageways take as `costs`,
+   * `junctions` and `crashes` for the map, and when the next road works end. Closed
+   * streets cost `null`.
+   */
+  streets() {
+    const { prism_city_streets } = this.#exports;
+    return this.#text((out) => prism_city_streets(this.at, out));
+  }
+
+  /** The wear of the streets at a cell, and `works` for road works with detours. */
+  streetsAt(x, y) {
+    const { prism_city_streets_at } = this.#exports;
+    return this.#text((out) => prism_city_streets_at(this.at, x, y, out));
+  }
+
+  /** As the game's `resurfaceRoadAt`. */
+  resurface(x, y) {
+    return this.#buffer(1, (at, view) => {
+      const code = this.#exports.prism_city_resurface(this.at, x, y, at);
+      const [cost] = view(Uint32Array, 1);
+      return code === 0
+        ? { ok: true, cost }
+        : { ok: false, cost, reason: RESURFACE_REFUSALS[code - 1] };
+    });
+  }
+
+  /** Road works between two cells for some ticks, or none any more for `null`. */
+  setRoadWorks(from, to, duration) {
+    const code = this.#exports.prism_city_set_road_works(
+      this.at,
+      from.x,
+      from.y,
+      to.x,
+      to.y,
+      duration ?? NaN,
+    );
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: WORKS_REFUSALS[code - 1] };
   }
 
   /** Moves the clock to a tick, then runs transit and sends people on trips. */
@@ -722,21 +773,11 @@ export class City {
     if (!isValid) throw new Error("Prism city: one cost per carriageway");
   }
 
-  /**
-   * Moves service vehicles on by a tick, with what follows from it. `openShares` says
-   * how much of each carriageway is open. Returns the crashes that helpers have
-   * reached, and when they will be cleared.
-   */
-  stepFieldServices(tick, openShares) {
-    const { prism_city_step_field_services } = this.#exports;
-    const attended = this.#buffer(openShares.length, (at, view) => {
-      view(Float64Array, openShares.length).set(openShares);
-      return this.#text((out) =>
-        prism_city_step_field_services(this.at, tick, at, out),
-      );
-    });
+  /** Moves service vehicles on by a tick, with what follows from it. */
+  stepFieldServices(tick) {
+    if (!this.#exports.prism_city_step_field_services(this.at, tick))
+      throw new Error("Prism city: invalid tick");
     this.tick = tick;
-    return attended;
   }
 
   /**
@@ -971,17 +1012,16 @@ export class City {
   }
 
   /**
-   * Moves cars on by a tick. `loads` has the travelers in other vehicles and
-   * `openShares` how much is open, by carriageway. `crossings` says for each
-   * junction whether pedestrians cross.
+   * Moves cars on by a tick. `loads` has the travelers in vehicles that the city does
+   * not know of, by carriageway. `crossings` says for each junction whether
+   * pedestrians cross.
    */
-  stepTraffic(tick, { loads, openShares, crossings }) {
+  stepTraffic(tick, { loads, crossings }) {
     const { prism_city_step_traffic } = this.#exports;
-    const streets = [...loads, ...openShares];
-    const words = streets.length + Math.ceil(crossings.length / 8);
+    const words = loads.length + Math.ceil(crossings.length / 8);
     const isValid = this.#buffer(words, (at, view) => {
-      view(Float64Array, streets.length).set(streets);
-      const flags = streets.length * 8;
+      view(Float64Array, loads.length).set(loads);
+      const flags = loads.length * 8;
       view(Uint8Array, flags + crossings.length).set(crossings, flags);
       return prism_city_step_traffic(this.at, tick, at, at + flags);
     });

@@ -10,6 +10,7 @@ pub mod economy;
 pub mod error;
 pub mod households;
 pub mod js_math;
+pub mod obstructions;
 pub mod parity;
 pub mod parking;
 pub mod property;
