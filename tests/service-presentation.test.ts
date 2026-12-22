@@ -286,6 +286,64 @@ test("service vehicle render position is derived from its authoritative route pr
   assert.equal(position!.y, (from.y + to.y) / 2);
 });
 
+test("service vehicles stand at the scene and drive home on their way back", () => {
+  const core = seededCore();
+  const graph = core.transportationGraph;
+  graph.rebuildIfNeeded(core.roads);
+  const edge = (from: number, to: number) =>
+    graph.edges.find(
+      (it) => it.from === `n:${from},8` && it.to === `n:${to},8`,
+    )!.id;
+  const vehicle = {
+    ...core.serviceVehicles
+      .listVehicles()
+      .find(({ vehicleType }) => vehicleType === "fire_engine")!,
+    edgeIds: [edge(5, 6), edge(6, 7), edge(7, 8)],
+    returnEdgeIds: [edge(8, 7), edge(7, 6), edge(6, 5)],
+    currentJobId: "service-job:1",
+    destinationNodeId: "n:8,8",
+    homeNodeId: "n:5,8",
+  };
+  const ticks = graph.getEdge(edge(7, 6))!.freeFlowTicks;
+  const atScene = {
+    ...vehicle,
+    state: "servicing" as const,
+    currentEdgeIndex: 0,
+    edgeProgressTicks: 0,
+    currentNodeId: "n:8,8",
+  };
+  const returning = {
+    ...vehicle,
+    state: "returning" as const,
+    currentEdgeIndex: 1,
+    edgeProgressTicks: ticks / 2,
+    currentNodeId: "n:7,8",
+  };
+  const travelTicks = new Map<string, number>();
+  assert.deepEqual(locateServiceVehicle(atScene, graph, travelTicks), {
+    x: 8,
+    y: 8,
+  });
+  assert.deepEqual(locateServiceVehicle(returning, graph, travelTicks), {
+    x: 6.5,
+    y: 8,
+  });
+
+  const assets = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+  const sprite = (state: typeof atScene | typeof returning) => {
+    core.serviceVehicles.restore([state]);
+    return vehicleCommands(core, assets, 0).find(({ key }) =>
+      key.startsWith("service:"),
+    )!;
+  };
+  const arrived = sprite(atScene);
+  assert.equal(arrived.approach, undefined);
+  assert.match(arrived.assetId, /_o0$/, "it still faces the way it came");
+  const home = sprite(returning);
+  assert.equal(home.approach?.node, "n:6,8");
+  assert.match(home.assetId, /_o2$/, "it faces the way it drives");
+});
+
 test("healthcare inspector exposes the aged citywide ambulance queue without mutating it", () => {
   const core = seededCore();
   assert.equal(core.placeServiceFacility("clinic", 15, 7).ok, true);

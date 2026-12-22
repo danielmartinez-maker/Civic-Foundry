@@ -29,7 +29,10 @@ import {
   type SpriteCommand,
   type SpriteFallback,
 } from "./passes/RenderOrder.ts";
-import { locateServiceVehicle } from "./ServiceVehicleRenderer.ts";
+import {
+  locateServiceVehicle,
+  serviceVehicleEdge,
+} from "./ServiceVehicleRenderer.ts";
 import { locateTransitVehicle } from "./TransitVehicleRenderer.ts";
 
 function vehicleAssetId(
@@ -141,8 +144,7 @@ export function vehicleCommands(
       continue;
     const location = locateServiceVehicle(vehicle, graph, travelTicks);
     if (!location) continue;
-    const edgeId = vehicle.edgeIds[vehicle.currentEdgeIndex];
-    const edge = edgeId ? graph.getEdge(edgeId) : undefined;
+    const edge = serviceVehicleEdge(vehicle, graph);
     const from = edge ? graph.getNode(edge.from) : undefined;
     const to = edge ? graph.getNode(edge.to) : undefined;
     push(
