@@ -288,12 +288,46 @@ impl Network {
         (!turns_back(&cells)).then_some(cells)
     }
 
-    /// Whether the street between two cells is there that a save calls a segment.
-    pub(crate) fn has_segment(&self, name: &str) -> bool {
-        let ends = name
-            .strip_prefix("s:legacy:")
-            .and_then(|ends| ends.split_once('>'));
-        ends.is_some_and(|(from, to)| self.edge_cells(&format!("e:n:{from}>n:{to}")).is_some())
+    /// A carriageway of the street that a save calls a segment, if it is there.
+    pub(crate) fn segment_way(&self, name: &str) -> Option<usize> {
+        let (from, to) = name.strip_prefix("s:legacy:")?.split_once('>')?;
+        let way = self.way_through(self.edge_cells(&format!("e:n:{from}>n:{to}"))?)?;
+        (self.segment_name(way) == name).then_some(way)
+    }
+
+    /// Whether a lane is there.
+    pub(crate) fn has_lane(&self, name: &str) -> bool {
+        let find = || {
+            let (way, _) = name.strip_prefix("l:c:")?.rsplit_once(':')?;
+            let (_, junctions) = way.split_once(":j:legacy:")?;
+            let (from, to) = junctions.split_once(">j:legacy:")?;
+            self.way_through(self.edge_cells(&format!("e:n:{from}>n:{to}"))?)
+        };
+        find().is_some_and(|way| self.lane_names(way).any(|lane| lane == name))
+    }
+
+    /// The name of the street that a carriageway belongs to.
+    pub(crate) fn segment_name(&self, way: usize) -> String {
+        let Carriageway { from, to } = self.carriageways[way];
+        let [a, b] = [from.min(to), from.max(to)].map(|junction| self.position(junction));
+        format!("s:legacy:{},{}>{},{}", a.0, a.1, b.0, b.1)
+    }
+
+    /// The names of the lanes of a carriageway, from the first.
+    pub(crate) fn lane_names(&self, way: usize) -> impl Iterator<Item = String> {
+        let name = self.carriageway_name(way);
+        (0..self.road_kind(way).lanes()).map(move |lane| format!("l:{name}:{lane}"))
+    }
+
+    /// The cells at the ends of a carriageway.
+    pub(crate) fn ends_of(&self, way: usize) -> [usize; 2] {
+        let Carriageway { from, to } = self.carriageways[way];
+        [from, to].map(|junction| self.junctions[junction].cell)
+    }
+
+    /// The carriageway back.
+    pub(crate) fn opposite(&self, way: usize) -> usize {
+        way ^ 1
     }
 
     /// Bans the left turns that a save names.
@@ -338,9 +372,8 @@ impl Network {
 
     fn carriageway_name(&self, way: usize) -> String {
         let Carriageway { from, to } = self.carriageways[way];
-        let [a, b] = [from.min(to), from.max(to)].map(|junction| self.position(junction));
         let [from, to] = [from, to].map(|junction| self.junction_name(junction));
-        format!("c:s:legacy:{},{}>{},{}:{from}>{to}", a.0, a.1, b.0, b.1)
+        format!("c:{}:{from}>{to}", self.segment_name(way))
     }
 
     /// The cells of all junctions, by the names that saves use.

@@ -68,8 +68,6 @@ pub struct EconomyInput {
     /// How well people get around, from 0 to 1.
     pub person_accessibility: f64,
     pub tax_rate: f64,
-    /// How much road works let in through gateways, by cell. The others have no limit.
-    pub import_limits: HashMap<usize, f64>,
 }
 
 /// The city around the firms.
@@ -87,6 +85,9 @@ pub struct Surroundings<'a> {
     pub pools: &'a dyn Fn() -> Vec<Pool>,
     /// Residents who work for the city.
     pub civic_staff: u64,
+    /// How much of what a gateway could let in road works allow, by its cell. `None` for
+    /// no limit.
+    pub import_limits: &'a dyn Fn(usize, f64) -> Option<f64>,
 }
 
 /// Saved businesses that refer to something which is not there, share a name, or do
@@ -411,7 +412,7 @@ impl Economy {
         if tick.is_multiple_of(TICKS_PER_ORDERS) {
             self.order_supplies(tick);
             self.offer_exports(tick, around);
-            self.send_trucks(tick, input, around);
+            self.send_trucks(tick, around);
         }
     }
 
@@ -832,7 +833,7 @@ impl Economy {
     }
 
     /// Finds a sender for every order that waits, the most urgent first.
-    fn send_trucks(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
+    fn send_trucks(&mut self, tick: u64, around: &Surroundings) {
         let network = around.network;
         let mut waiting: Vec<_> = self.orders.waiting().copied().collect();
         waiting.sort_by(|a, b| b.priority.total_cmp(&a.priority));
@@ -843,7 +844,13 @@ impl Economy {
         let ends = doors.iter().flatten().copied().collect();
         // The cheapest routes from each junction, once someone needs them.
         let mut routes: HashMap<usize, HashMap<usize, Route>> = HashMap::new();
-        let mut limits = input.import_limits.clone();
+        let gateways = self.gateways.iter();
+        let mut limits: HashMap<_, _> = gateways
+            .filter_map(|gateway| {
+                let cell = gateway.cell(self.grid.width);
+                Some((cell, (around.import_limits)(cell, GATEWAY_CAPACITY)?))
+            })
+            .collect();
         for (order, doors) in waiting.iter().zip(&doors) {
             if !self.trucks.can_send() {
                 break;

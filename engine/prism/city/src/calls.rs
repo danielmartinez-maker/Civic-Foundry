@@ -1,7 +1,10 @@
 //! Calls that service vehicles answer, from `ServiceDispatchSystem.ts`. `dispatch`
 //! decides who goes.
 
+use std::collections::HashSet;
+
 use prism_domain::compat::city_save::{SavedCall, SavedCallKind, SavedCallStatus, SavedCrashSite};
+use prism_domain::js_math::is_safe_integer;
 
 use crate::field_services::{InvalidFieldServices, Places};
 use crate::records::{Record, Records};
@@ -64,14 +67,37 @@ impl CrashSite {
         saved: SavedCrashSite,
         places: &Places,
     ) -> Result<Self, InvalidFieldServices> {
-        Ok(Self {
-            anchor: places
-                .node(&saved.anchor_node_id)
-                .ok_or(InvalidFieldServices)?,
+        let anchor = places.node(&saved.anchor_node_id);
+        let site = Self {
+            anchor: anchor.ok_or(InvalidFieldServices)?,
             crash: saved.crash_id,
             segment: saved.segment_id,
             lanes: saved.lane_ids,
-        })
+        };
+        let anchor = saved.anchor_node_id.strip_prefix("n:");
+        let ends = site.segment.strip_prefix("s:legacy:");
+        let mut ends = ends.into_iter().flat_map(|ends| ends.split('>'));
+        let lanes: HashSet<_> = site.lanes.iter().collect();
+        let is_sound = site.tick().is_some()
+            && ends.any(|end| Some(end) == anchor)
+            && lanes.len() == site.lanes.len()
+            && !lanes.contains(&String::new());
+        if is_sound {
+            Ok(site)
+        } else {
+            Err(InvalidFieldServices)
+        }
+    }
+
+    /// When the crash happened. `None` if its name does not say so.
+    pub(crate) fn tick(&self) -> Option<u64> {
+        let (tick, place) = self.crash.strip_prefix("crash:")?.split_once(':')?;
+        let (segment, severity) = place.rsplit_once(':')?;
+        let is_known = matches!(severity, "minor" | "major" | "severe");
+        let is_number = !tick.is_empty() && tick.bytes().all(|byte| byte.is_ascii_digit());
+        let tick = tick.parse().ok()?;
+        let is_named_well = segment == self.segment && is_known && is_number;
+        (is_named_well && is_safe_integer(tick as f64)).then_some(tick)
     }
 
     pub(crate) fn saved(&self, places: &Places) -> SavedCrashSite {
