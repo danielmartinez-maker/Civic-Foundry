@@ -1,0 +1,17 @@
+//! Terrain, drainage and flooding, ported from `src/world/`.
+//!
+//! TypeScript remains authoritative. Results must match it bit for bit, so
+//! this code keeps its order of floating-point operations.
+
+mod abi;
+pub mod drainage;
+pub mod flood;
+pub mod host;
+pub mod hydrology;
+pub mod js_math;
+pub mod js_number;
+pub mod random;
+pub mod soil;
+pub mod terrain;
+pub mod terrain_generator;
+pub mod world;

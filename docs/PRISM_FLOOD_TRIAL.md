@@ -1,6 +1,6 @@
 # Prism flood trial
 
-Rust in `engine/prism/flood` calculates the same design storm as
+Rust in `engine/prism/` calculates the same design storm as
 `src/world/hydrology/FloodModel.ts`. TypeScript stays in charge: the game does
 not load the Rust code. Design:
 [the flood trial](superpowers/specs/2026-12-22-prism-rust-flood-trial-design.md).
@@ -32,17 +32,5 @@ today's game objects. Swapping only the flood calculation into the current game
 is therefore not worth doing. Rust pays off once it also holds the terrain and
 drainage data, so the world data should move before individual calculations.
 
-## Commands
-
-Install Rust with [rustup](https://rustup.rs). The version is pinned in
-`engine/prism/rust-toolchain.toml`.
-
-- `npm run prism:test`: formatting, lint, Rust tests and the exact comparison.
-- `npm run prism:bench`: the speed table above.
-
-## Rules for the Rust code
-
-- Keep the TypeScript order of operations, including the order cells are visited.
-- Use `js_math` for min and max. Rust's own versions treat "not a number" and
-  negative zero differently.
-- Keep unsafe code in `abi.rs`, the WebAssembly boundary.
+This page records the trial. The code has since moved to `engine/prism/world`; see
+[Prism in Rust](PRISM_RUST.md) for current status, commands and rules.

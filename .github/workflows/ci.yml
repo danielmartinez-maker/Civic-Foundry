@@ -72,7 +72,7 @@ jobs:
       - name: Install the pinned Rust toolchain
         working-directory: engine/prism
         run: rustup toolchain install
-      - name: Rust tests and flood parity with TypeScript
+      - name: Rust tests and exact parity with TypeScript
         run: npm run prism:test
 
   native-msvc:

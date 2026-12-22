@@ -1,4 +1,4 @@
-/** Checks that Rust and TypeScript flooding agree on every bit. */
+/** Checks that Rust and TypeScript worlds and floods agree on every bit. */
 import assert from "node:assert/strict";
 
 import { FloodModel } from "../../src/world/hydrology/FloodModel.ts";
@@ -9,11 +9,11 @@ import {
   sealedSurface,
   SOILS,
   WORLD_FORM_PRESETS,
-} from "./flood-cases.mjs";
-import { floodCells, loadFloodEngine } from "./flood-engine.mjs";
+} from "./cases.mjs";
+import { floodCells, loadPrismEngine } from "./engine.mjs";
 
 const model = new FloodModel();
-const engine = await loadFloodEngine();
+const engine = await loadPrismEngine();
 
 const STORMS = [
   { id: "none", rainfallMm: 0, durationHours: 2 },
@@ -27,6 +27,7 @@ const STORMS = [
 ];
 
 const seen = {
+  worlds: 0,
   comparisons: 0,
   values: 0,
   soils: new Set(),
@@ -35,28 +36,47 @@ const seen = {
   exported: 0,
 };
 
-function assertIdentical(label, expected, actual) {
-  assert.deepEqual(Object.keys(actual), Object.keys(expected), label);
-  for (const [field, value] of Object.entries(expected)) {
-    const pairs = Array.isArray(value)
-      ? value.map((item, index) => [item, actual[field][index]])
-      : [[value, actual[field]]];
-    assert.equal(
-      Array.isArray(value) ? actual[field].length : 1,
-      pairs.length,
-      `${label} ${field} length`,
-    );
-    pairs.forEach(([left, right], index) => {
-      if (!Object.is(left, right))
-        assert.fail(
-          `${label} ${field}[${index}]: TypeScript ${left}, Rust ${right}`,
-        );
-    });
-    seen.values += pairs.length;
+/** Compares nested data, telling -0 from 0 and one NaN from a number. */
+function assertSame(label, expected, actual) {
+  if (typeof expected !== "object" || expected === null) {
+    if (!Object.is(expected, actual))
+      assert.fail(`${label}: TypeScript ${expected}, Rust ${actual}`);
+    seen.values += 1;
+    return;
   }
+  assert.equal(typeof actual, "object", label);
+  assert.deepEqual(
+    Object.keys(actual ?? {}).sort(),
+    Object.keys(expected).sort(),
+    label,
+  );
+  for (const key of Object.keys(expected))
+    assertSame(`${label}.${key}`, expected[key], actual[key]);
 }
 
-function compareWorld(name, { terrain, hydrology }, storms = STORMS) {
+/** Compares the worlds, then returns the one that Rust holds. */
+function holdWorld(name, { seed, config, registry, terrain, hydrology }) {
+  const snapshot = terrain.snapshotAuthoritative();
+  const world = config
+    ? engine.generateWorld(seed, config)
+    : engine.buildWorld(snapshot);
+  assertSame(`${name} terrain`, snapshot, engine.worldTerrain(world));
+  assertSame(
+    `${name} drainage`,
+    hydrology.snapshotAuthoritative(),
+    engine.worldHydrology(world),
+  );
+  if (registry) {
+    const { "world.boundaries": _, ...streams } = registry.snapshot();
+    assertSame(`${name} streams`, streams, engine.worldStreams(world));
+  }
+  seen.worlds += 1;
+  return world;
+}
+
+function compareWorld(name, source, storms = STORMS) {
+  const { terrain, hydrology } = source;
+  const world = holdWorld(name, source);
   const surfaces = [
     ["open", undefined],
     ["sealed", { imperviousFractionAt: () => 1 }],
@@ -69,13 +89,18 @@ function compareWorld(name, { terrain, hydrology }, storms = STORMS) {
     for (const storm of storms) {
       const label = `${name}/${surfaceName}/${storm.id}`;
       const expected = model.run(storm, terrain, hydrology, surface);
-      assertIdentical(label, expected, engine.run(storm, cells));
-      assertIdentical(`${label}/again`, expected, engine.run(storm, cells));
+      assertSame(label, expected, engine.run(storm, cells));
+      assertSame(
+        `${label}/held`,
+        expected,
+        engine.floodWorld(world, storm, cells.impervious),
+      );
       seen.comparisons += 1;
       seen.overbank += Number(expected.overbankFloodVolume > 0);
       seen.exported += Number(expected.exportedVolume > 0);
     }
   }
+  engine.freeWorld(world);
 }
 
 function compareRejections() {
@@ -119,6 +144,27 @@ function compareRejections() {
       `Rust accepted ${name}`,
     );
   }
+  const flat = { width: 4, height: 4, metersPerCell: 30, preset: "plain" };
+  const ground = world.terrain.snapshotAuthoritative();
+  const [first, ...rest] = ground.samples;
+  const worldCases = [
+    () => engine.generateWorld(1, { ...flat, width: 0 }),
+    () => engine.generateWorld(1, { ...flat, metersPerCell: Number.NaN }),
+    () => engine.generateWorld(1, { ...flat, preset: "crater" }),
+    () => engine.buildWorld({ ...ground, height: 8 }),
+    () =>
+      engine.buildWorld({
+        ...ground,
+        samples: [{ ...first, elevationMeters: Number.NaN }, ...rest],
+      }),
+    () =>
+      engine.buildWorld({
+        ...ground,
+        samples: [{ ...first, soilClass: "cheese" }, ...rest],
+      }),
+  ];
+  for (const attempt of worldCases)
+    assert.throws(attempt, /^Error: Prism world: /u);
   // A rejected storm must not affect the next one.
   compareWorld("after rejection", world);
   return cases.length;
@@ -129,9 +175,27 @@ compareWorld("1x1 water", mosaicWorld(1, 1, 1, 1));
 for (const seed of [2, 3, 4])
   compareWorld(`mosaic ${seed}`, mosaicWorld(seed, 47, 31));
 for (const preset of WORLD_FORM_PRESETS)
-  for (const seed of [7, 42, 90210])
+  for (const seed of [0, 7, 42, -3, 90210])
     compareWorld(`${preset} ${seed}`, generatedWorld(preset, seed, 40, 24));
+for (const [width, height] of [
+  [1, 1],
+  [1, 9],
+  [9, 1],
+  [2, 2],
+  [23, 57],
+])
+  for (const preset of WORLD_FORM_PRESETS)
+    compareWorld(
+      `${preset} ${width}x${height}`,
+      generatedWorld(preset, 11, width, height),
+      STORMS.slice(2, 3),
+    );
 compareWorld("starter", generatedWorld("river_valley", 42, 120, 72));
+compareWorld(
+  "large generated",
+  generatedWorld("coastal_lowland", 5, 400, 400),
+  STORMS.slice(2, 3),
+);
 compareWorld("large", mosaicWorld(6, 400, 400), STORMS.slice(1, 3));
 const rejected = compareRejections();
 
@@ -139,5 +203,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Flood parity passed: ${seen.comparisons} storms and ${seen.values} values identical, ${rejected} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected} bad inputs rejected by both.`,
 );
