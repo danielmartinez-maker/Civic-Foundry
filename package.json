@@ -43,6 +43,10 @@
     "desktop:icon": "python tools/render_app_icon.py",
     "desktop:dir": "npm run desktop:icon && electron-builder --win --x64 --dir",
     "desktop:dist": "npm run desktop:icon && electron-builder --win --x64",
+    "prism:build": "cd engine/prism && cargo build --release --locked --target wasm32-unknown-unknown",
+    "prism:check": "cd engine/prism && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked",
+    "prism:test": "npm run prism:check && npm run prism:build && node --experimental-strip-types --no-warnings scripts/prism/flood-parity.mjs",
+    "prism:bench": "npm run prism:build && node --experimental-strip-types --no-warnings scripts/prism/flood-bench.mjs",
     "test:desktop:smoke": "node scripts/desktop-smoke.mjs"
   },
   "dependencies": {
