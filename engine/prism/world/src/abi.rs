@@ -7,6 +7,8 @@
 use std::{ptr, slice};
 
 use crate::flood::{self, FloodInput, FloodResult, Storm};
+use crate::geography::Kind;
+use crate::geometry::Point;
 use crate::terrain::Terrain;
 use crate::terrain_generator::Preset;
 use crate::world::{World, WorldError};
@@ -229,8 +231,57 @@ pub unsafe extern "C" fn prism_world_column(world: *const World, column: u32) ->
         19 => hydrology.watersheds.outlet.as_ptr().cast(),
         20 => hydrology.watersheds.members.as_ptr().cast(),
         21 => hydrology.watersheds.primary_channel.as_ptr().cast(),
-        _ => ptr::null(),
+        _ => world.generated().map_or(ptr::null(), |generated| {
+            let geography = &generated.geography;
+            match column {
+                22 => geography.kind.as_ptr().cast(),
+                23 => geography.parent.as_ptr().cast(),
+                24 => geography.ordinal.as_ptr().cast(),
+                25 => geography.point_starts.as_ptr().cast(),
+                26 => geography.points.as_ptr().cast(),
+                _ => ptr::null(),
+            }
+        }),
     }
+}
+
+/// Districts and other areas held, or zero if this world was not generated.
+///
+/// # Safety
+/// `world` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_area_count(world: *const World) -> usize {
+    // SAFETY: the caller guarantees the handle is live.
+    unsafe { &*world }
+        .generated()
+        .map_or(0, |generated| generated.geography.len())
+}
+
+/// The narrowest area at a point, or -1. `kind` is a `Kind` code, or -1 for any.
+///
+/// # Safety
+/// `world` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_area_at(
+    world: *const World,
+    x: f64,
+    y: f64,
+    kind: i32,
+) -> i32 {
+    let kind = match kind {
+        -1 => None,
+        0 => Some(Kind::Region),
+        1 => Some(Kind::Municipality),
+        2 => Some(Kind::District),
+        3 => Some(Kind::Neighborhood),
+        4 => Some(Kind::Block),
+        _ => return -1,
+    };
+    // SAFETY: the caller guarantees the handle is live.
+    unsafe { &*world }
+        .generated()
+        .and_then(|generated| generated.geography.area_at(Point { x, y }, kind))
+        .map_or(-1, |area| area as i32)
 }
 
 /// # Safety
@@ -242,21 +293,23 @@ pub unsafe extern "C" fn prism_world_watershed_count(world: *const World) -> usi
 }
 
 /// State of a generation stream after use: topography, soils, groundwater,
-/// vegetation. Zero, which is never a real state, if there is none.
+/// vegetation, boundaries. Zero, which is never a real state, if there is none.
 ///
 /// # Safety
 /// `world` must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn prism_world_stream_state(world: *const World, stream: u32) -> u32 {
     // SAFETY: the caller guarantees the handle is live.
-    let Some(streams) = (unsafe { &*world }).streams() else {
+    let Some(generated) = (unsafe { &*world }).generated() else {
         return 0;
     };
+    let streams = &generated.streams;
     match stream {
         0 => streams.topography.state(),
         1 => streams.soils.state(),
         2 => streams.groundwater.state(),
         3 => streams.vegetation.state(),
+        4 => streams.boundaries.state(),
         _ => 0,
     }
 }

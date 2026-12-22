@@ -1,6 +1,6 @@
 /** Times Rust and TypeScript on the same maps in one process. */
 import { FloodModel } from "../../src/world/hydrology/FloodModel.ts";
-import { generatedGround, generatedWorld, mosaicWorld } from "./cases.mjs";
+import { generatedWorld, mosaicWorld } from "./cases.mjs";
 import { floodCells, loadPrismEngine } from "./engine.mjs";
 
 const WARMUP = 15;
@@ -78,9 +78,9 @@ for (const [width, height] of [
   const config = { width, height, metersPerCell: 30, preset: "river_valley" };
   const heldWorld = () => engine.freeWorld(engine.generateWorld(42, config));
   report(
-    `generate ${width}x${height}, terrain and drainage`,
+    `generate a whole world, ${width}x${height}`,
     measure([
-      ["TypeScript", () => generatedGround(42, config)],
+      ["TypeScript", () => generatedWorld("river_valley", 42, width, height)],
       ["Rust, holding the world", heldWorld],
     ]),
   );
