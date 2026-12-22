@@ -14,6 +14,9 @@ marked in the table or under Evidence.
 | Terrain generation, soils, plants | `terrain.rs`, `terrain_generator.rs`, `soil.rs` | `world/terrain/`, `world/generation/WorldGenerator.ts` |
 | Drainage, watersheds, channels, flood risk | `drainage.rs`, `hydrology.rs` | `world/hydrology/` |
 | Raising, lowering and leveling the ground | `earthworks.rs` | `world/foundation/WorldFoundation.ts` |
+| Seasons, local heat, warming scenarios | `climate.rs` | `world/foundation/WorldFoundation.ts` |
+| Green corridors | `green.rs` | `world/foundation/WorldFoundation.ts` |
+| Ground and watershed surveys, building suitability, paving preview | `survey.rs` | `world/foundation/WorldFoundation.ts`, `world/terrain/SoilModel.ts`, `world/hydrology/HydrologyModel.ts` |
 | Districts, neighborhoods, blocks | `geography.rs`, `geometry.rs` | `world/geography/`, part of `world/geometry/` |
 | Saved world and parcels: reading and checking | `domain/src/compat/`, `domain/src/world/`, `domain/src/cadastre/` | `save/save.ts`, `world/cadastre/` |
 | Making blocks and parcels from roads and zones | `domain/src/cadastre/generation.rs` | `world/cadastre/ParcelGenerationSystem.ts` |
@@ -23,8 +26,9 @@ marked in the table or under Evidence.
 | Design storms, on new worlds and saved cities | `flood.rs`, `city.rs` | `world/hydrology/FloodModel.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
-World parts not ported: scenario overrides, imported elevation maps, climate,
-surveys and land suitability. Terrain editing covers the ground itself. Checking for
+World parts not ported: scenario overrides and imported elevation maps. Heat, green
+corridors and paving previews are told which cells have roads and buildings, because
+those are still in TypeScript. Terrain editing covers the ground itself. Checking for
 roads and buildings in the way, and paying, stay in `SimulationCore.ts` until those
 systems move. Rust also does not keep the older copy of the ground that saves carry
 in `legacyCompatibility`, so it cannot write a save yet. After the world come the rest of the simulation, saves, rendering
@@ -33,14 +37,18 @@ and the interface.
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  19,677,896 values were identical, bit for bit. Both versions rejected the same
+  21,088,740 values were identical, bit for bit. Both versions rejected the same
   12 bad storms and 7 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
-  the same price, ground and drainage. Both refused the same 789, for the same
+  the same price, ground and drainage. Both refused the same 760, for the same
   reasons. Not covered: amounts too large to count exactly, which needs cells
   kilometers wide, and running out of revisions.
-- Eleven deliberate mistakes in terrain editing each make the comparison fail.
+- 52,043 questions about climate and surveys, over every cell of 40 maps, had the same
+  answers. Not covered: watersheds that end in a river or inland, because maps in the
+  game have neither.
+- Eleven deliberate mistakes in terrain editing, and 18 in climate and surveys, each
+  make the comparison fail.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
@@ -98,5 +106,5 @@ Install Rust with [rustup](https://rustup.rs). The version is pinned in
 - Take `sin`, `cos`, `exp`, `log1p`, `atan2`, `hypot` and `pow` from `host`. It
   calls JavaScript's own `Math`, whose last bit can differ between engines.
   Do not copy V8's sine and cosine: they come from glibc and are LGPL-licensed.
-- Keep unsafe code in `abi.rs`, the WebAssembly boundary. `host.rs` only declares
+- Keep unsafe code in `abi.rs` and `abi/`, the WebAssembly boundary. `host.rs` only declares
   the imported functions.

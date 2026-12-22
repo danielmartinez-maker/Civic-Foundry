@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { WORLD_FORM_PRESETS } from "../../src/world/generation/WorldGenerationConfig.ts";
+import { Surveys } from "./surveys.mjs";
 
 export const PRISM_WASM = new URL(
   "../../engine/prism/target/wasm32-unknown-unknown/release/prism_world.wasm",
@@ -319,6 +320,11 @@ class PrismEngine {
       return sample;
     });
     return { width, height, metersPerCell, samples };
+  }
+
+  /** Questions about cells of a held world. Free the result when done. */
+  surveys(world) {
+    return new Surveys(this.#exports, world);
   }
 
   /** As the game's `terrainSculptingSnapshot`. */

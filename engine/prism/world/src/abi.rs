@@ -1,8 +1,11 @@
-//! Raw WebAssembly boundary. The only module in this crate with unsafe code.
+//! Raw WebAssembly boundary. Only this module and those
+//! inside it have unsafe code.
 //!
 //! The host reserves buffers, writes inputs, makes a call and reads outputs.
 //! Buffers are allocated as `f64` words so that every element type used here is
 //! aligned. World and terrain handles are owned by the host until released.
+
+mod surveys;
 
 use std::{ptr, slice};
 

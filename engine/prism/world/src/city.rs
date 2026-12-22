@@ -5,14 +5,16 @@ use std::collections::HashMap;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::compat::city_save::{SavedEarthworks, import_city_save_json};
 use prism_domain::world::types::{
-    HydrologySnapshot, SurfaceWaterClass, TerrainFieldSnapshot, WorldFoundationMode,
-    WorldFoundationSnapshot,
+    HydrologySnapshot, SurfaceWaterClass, TerrainFieldSnapshot, WorldFormPreset,
+    WorldFoundationMode, WorldFoundationSnapshot,
 };
 
+use crate::climate::Climate;
 use crate::drainage::{NO_RECEIVER, downstream_order};
 use crate::hydrology::{Hydrology, NO_CHANNEL, Watersheds};
 use crate::terrain::{SurfaceWater, Terrain};
-use crate::world::{GroundHistory, World, WorldError};
+use crate::terrain_generator::Preset;
+use crate::world::{GroundHistory, Origin, World, WorldError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -59,8 +61,14 @@ fn load_world(
 ) -> Result<World, CityError> {
     let terrain = load_terrain(&saved.terrain)?;
     let hydrology = load_hydrology(&saved.hydrology)?;
-    let world = World::from_parts(terrain, hydrology)?
-        .with_ground_costs(saved.mode == WorldFoundationMode::Generated1r);
+    let world = World::from_parts(terrain, hydrology)?.with_origin(Origin {
+        climate: Climate {
+            // As JavaScript's `seed >>> 0`.
+            seed: saved.seed as u32,
+            preset: load_preset(saved.config.preset),
+        },
+        has_ground_costs: saved.mode == WorldFoundationMode::Generated1r,
+    });
     Ok(match earthworks {
         None => world,
         Some(SavedEarthworks {
@@ -71,6 +79,17 @@ fn load_world(
             revision,
         }),
     })
+}
+
+fn load_preset(saved: WorldFormPreset) -> Preset {
+    match saved {
+        WorldFormPreset::Plain => Preset::Plain,
+        WorldFormPreset::RiverValley => Preset::RiverValley,
+        WorldFormPreset::Basin => Preset::Basin,
+        WorldFormPreset::RollingUplands => Preset::RollingUplands,
+        WorldFormPreset::RidgeEdge => Preset::RidgeEdge,
+        WorldFormPreset::CoastalLowland => Preset::CoastalLowland,
+    }
 }
 
 fn load_terrain(saved: &TerrainFieldSnapshot) -> Result<Terrain, CityError> {

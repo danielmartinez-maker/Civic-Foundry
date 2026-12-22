@@ -8,6 +8,7 @@ import {
 } from "../../src/save/save.ts";
 import { SeededRandom } from "../../src/simulation/core/SeededRandom.ts";
 import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
+import { compareClimateScenario } from "../../src/world/foundation/WorldFoundation.ts";
 import { FloodModel } from "../../src/world/hydrology/FloodModel.ts";
 import { HydrologyModel } from "../../src/world/hydrology/HydrologyModel.ts";
 import { TerrainGrid } from "../../src/world/terrain/TerrainGrid.ts";
@@ -19,6 +20,7 @@ import {
   WORLD_FORM_PRESETS,
 } from "./cases.mjs";
 import { floodCells, loadPrismEngine } from "./engine.mjs";
+import { ANSWERS } from "./surveys.mjs";
 
 const model = new FloodModel();
 const engine = await loadPrismEngine();
@@ -367,6 +369,7 @@ function varyGround(random, save) {
   for (const sample of save.world.terrain.samples) {
     sample.contaminationIndex = random.nextInt(5) / 4;
     sample.soilDepthMeters = 1 + random.nextInt(2);
+    sample.bedrockDepthMeters = 1 + random.nextInt(12);
     sample.groundwaterDepthMeters = 1 + random.nextInt(4) / 2;
   }
   return save;
@@ -481,7 +484,230 @@ function compareEarthworks() {
   return `${done} earthworks (${LANDS * JOBS - done} refused by both)`;
 }
 
+/** What the game answers, or the word "refused" if it throws. */
+function outcome(ask) {
+  try {
+    return ask();
+  } catch {
+    return "refused";
+  }
+}
+
+/** Cooling with height stops at ten degrees, so raise a cell past that. */
+function compareMountain() {
+  const { world } = new SimulationCore({
+    worldConfig: { width: 9, height: 9 },
+  });
+  const held = engine.generateWorld(world.seed, world.config);
+  const job = { x: 4, y: 4, radius: 0, operation: "raise", amountMeters: 10 };
+  for (let step = 0; step < 170; step++) {
+    assert.ok(world.sculptTerrain(job).ok);
+    assert.ok(engine.sculptWorld(held, job).ok);
+  }
+  assert.ok(world.terrain.getPhysical(4, 4).elevationMeters > 1_600);
+  const surveys = engine.surveys(held);
+  const weather = world.seasonalWeather(0, 0);
+  assertSame(
+    "heat on a mountain",
+    world.heatExposureAt(4, 4, weather, () => false),
+    surveys.heat(4, 4, weather, new Uint8Array(held.count)),
+  );
+  surveys.free();
+  engine.freeWorld(held);
+}
+
+/** Asks both sides about every cell of varied land, and about bad cells. */
+function compareSurveys() {
+  const random = new SeededRandom(77);
+  const found = new Set();
+  let asked = 0;
+  for (let land = 0; land < 40; land++) {
+    const size = {
+      width: 1 + random.nextInt(30),
+      height: 1 + random.nextInt(20),
+    };
+    const seed = random.nextInt(2 ** 31) - (land % 5 === 0 ? 2 ** 30 : 0);
+    const fresh = new SimulationCore({
+      seed,
+      ...(land % 4 === 3
+        ? { terrain: TerrainGrid.generate(size.width, size.height, land) }
+        : {
+            worldConfig: {
+              ...size,
+              preset: WORLD_FORM_PRESETS[land % WORLD_FORM_PRESETS.length],
+            },
+          }),
+    });
+    const save = structuredClone(serializeCore(fresh));
+    if (land % 2) varyGround(random, save);
+    const text = JSON.stringify(save);
+    const { world } = hydrateCore(JSON.parse(text));
+    const city = engine.loadCity(text);
+    const surveys = engine.surveys(city.world);
+    const count = size.width * size.height;
+    const flags = Uint8Array.from({ length: count }, () => {
+      const pick = random.nextInt(5);
+      return pick > 2 ? 0 : pick;
+    });
+    const flagAt = (x, y) => flags[y * size.width + x];
+    const isFlagged = (x, y) => flagAt(x, y) > 0;
+    const barrierAt = (x, y) => [undefined, "road", "building"][flagAt(x, y)];
+
+    const tick = random.nextInt(5_000);
+    const wetness = random.nextInt(11) / 10;
+    const compare = (question, expected, answer) => {
+      const label = `land ${land} ${question}`;
+      const game = outcome(expected);
+      assertSame(label, game, outcome(answer));
+      asked += 1;
+      return game;
+    };
+    for (const [when, wet] of [
+      ...Array.from({ length: 24 }, (_, step) => [step * 53, wetness]),
+      [-1, 0],
+      [0.5, 0],
+      [Number.NaN, 0],
+      [0, 1.1],
+      [0, Number.NaN],
+    ])
+      compare(
+        `weather ${when} ${wet}`,
+        () => world.seasonalWeather(when, wet),
+        () => surveys.weather(when, wet),
+      );
+
+    const weather = world.seasonalWeather(tick, wetness);
+    const places = [
+      ...Array.from({ length: count }, (_, cell) => [
+        cell % size.width,
+        Math.floor(cell / size.width),
+      ]),
+      [-1, 0],
+      [0, size.height],
+      [0.5, 0],
+      [Number.NaN, 0],
+    ];
+    for (const [x, y] of places) {
+      const at = `${x},${y}`;
+      const heat = compare(
+        `heat ${at}`,
+        () => world.heatExposureAt(x, y, weather, isFlagged),
+        () => surveys.heat(x, y, weather, flags),
+      );
+      compare(
+        `corridor ${at}`,
+        () => world.greenCorridorAt(x, y, barrierAt),
+        () => surveys.greenCorridor(x, y, flags),
+      )?.reconnectionPoints.forEach(({ barrier }) => found.add(barrier));
+      const basin = compare(
+        `watershed ${at}`,
+        () => world.watershedSurveyAt(x, y),
+        () => surveys.watershed(x, y),
+      );
+      if (basin) found.add(basin.outletKind);
+      compare(
+        `ground ${at}`,
+        () => {
+          const survey = world.geologicalSurveyAt(x, y);
+          if (!survey) return null;
+          survey.constraints.forEach((limit) => found.add(limit));
+          const {
+            inPlaceVolumeM3,
+            dryCutDepthMeters,
+            dryCutVolumeM3,
+            constraints,
+          } = survey;
+          return {
+            inPlaceVolumeM3,
+            dryCutDepthMeters,
+            dryCutVolumeM3,
+            constraints,
+          };
+        },
+        () => surveys.ground(x, y),
+      );
+      const advice = compare(
+        `suitability ${at}`,
+        () => world.suitabilityAt(x, y),
+        () => surveys.suitability(x, y),
+      );
+      if (advice !== "refused")
+        for (const reason of [
+          advice.status,
+          ...advice.rejectionReasons,
+          ...advice.constraints,
+        ])
+          found.add(reason);
+
+      const years = random.nextInt(53) - 1;
+      const scenario = ["baseline", "moderate", "high", "extreme"][
+        random.nextInt(4)
+      ];
+      compare(
+        `scenario ${scenario} ${years} ${at}`,
+        () => compareClimateScenario(tick, years, scenario, () => heat),
+        () => surveys.climateScenario(tick, years, scenario, () => heat),
+      );
+      const request = {
+        x,
+        y,
+        rainfallMm: random.nextInt(310) + (random.nextInt(8) ? 0 : 0.5),
+        durationHours: random.nextInt(26),
+        proposedImperviousPercent: random.nextInt(4) * 34,
+      };
+      const preview = compare(
+        `paving ${JSON.stringify(request)}`,
+        () => world.previewStormSurfaceImpact(request, isFlagged),
+        () => surveys.previewPaving(request, flags),
+      );
+      if (!preview.ok) found.add(preview.reason);
+    }
+    surveys.free();
+    engine.freeCity(city);
+  }
+  // Previews stop at 20,000 cells.
+  for (const [width, allowed] of [
+    [200, true],
+    [201, false],
+  ]) {
+    const { world } = new SimulationCore({
+      worldConfig: { width, height: 100 },
+    });
+    const held = engine.generateWorld(world.seed, world.config);
+    const surveys = engine.surveys(held);
+    const request = {
+      x: 5,
+      y: 5,
+      rainfallMm: 50,
+      durationHours: 1,
+      proposedImperviousPercent: 40,
+    };
+    const expected = world.previewStormSurfaceImpact(request, () => false);
+    assert.equal(expected.ok, allowed);
+    if (!expected.ok) found.add(expected.reason);
+    assertSame(
+      `preview on ${width} columns`,
+      expected,
+      surveys.previewPaving(request, new Uint8Array(held.count)),
+    );
+    surveys.free();
+    engine.freeWorld(held);
+  }
+  compareMountain();
+  // Maps here have no rivers, and drainage always finds an edge or water.
+  const possible = Object.values(ANSWERS)
+    .flat()
+    .filter((answer) => answer && !["river", "internal"].includes(answer));
+  assert.deepEqual(
+    possible.filter((answer) => !found.has(answer)),
+    [],
+    "every answer that maps can give is covered",
+  );
+  return asked;
+}
+
 const cities = compareSavedCities();
+const asked = compareSurveys();
 const earthworks = compareEarthworks();
 const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
@@ -491,5 +717,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${earthworks}, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${earthworks}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

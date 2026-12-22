@@ -45,7 +45,15 @@ impl Grid {
         self.len() == 0
     }
 
-    fn is_boundary(self, index: usize) -> bool {
+    /// The cell at coordinates from outside, which may not be on the map.
+    pub fn cell_at(self, x: f64, y: f64) -> Option<usize> {
+        let on_map =
+            |value: f64, size: usize| value.fract() == 0.0 && value >= 0.0 && value < size as f64;
+        (on_map(x, self.width) && on_map(y, self.height))
+            .then(|| y as usize * self.width + x as usize)
+    }
+
+    pub fn is_boundary(self, index: usize) -> bool {
         let (x, y) = (index % self.width, index / self.width);
         x == 0 || y == 0 || x == self.width - 1 || y == self.height - 1
     }
