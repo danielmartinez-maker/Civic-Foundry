@@ -180,7 +180,7 @@ Source policy, deterministic generation/validation, manifest/reference integrity
 
 ### Native Prism
 
-The C++ mirror's projections and bridge are tested by the `native-msvc` and `native-clang-sanitized` jobs in `.github/workflows/ci.yml`. The Rust workspace in `engine/prism/` is tested by `npm run prism:test` and the `prism-rust` CI job: formatting, lint, unit tests, and an exact comparison with the TypeScript flood model. It is not part of `verify:fast`, so other work does not need Rust. See the [flood trial](PRISM_FLOOD_TRIAL.md).
+The C++ mirror's projections and bridge are tested by the `native-msvc` and `native-clang-sanitized` jobs in `.github/workflows/ci.yml`. The Rust workspace in `engine/prism/` is tested by `npm run prism:test` and the `prism-rust` CI job: formatting, lint, unit tests, and an exact comparison with the TypeScript terrain, drainage and flood code. It is not part of `verify:fast`, so other work does not need Rust. See [Prism in Rust](PRISM_RUST.md).
 
 ## City dashboards (Housing dock presentation)
 

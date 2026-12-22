@@ -1,13 +1,13 @@
-/** Times Rust and TypeScript flooding on the same maps in one process. */
+/** Times Rust and TypeScript on the same maps in one process. */
 import { FloodModel } from "../../src/world/hydrology/FloodModel.ts";
-import { generatedWorld, mosaicWorld } from "./flood-cases.mjs";
-import { floodCells, loadFloodEngine } from "./flood-engine.mjs";
+import { generatedGround, generatedWorld, mosaicWorld } from "./cases.mjs";
+import { floodCells, loadPrismEngine } from "./engine.mjs";
 
 const WARMUP = 15;
 const RUNS = 60;
 const STORM = { id: "bench", rainfallMm: 80, durationHours: 2 };
 const model = new FloodModel();
-const engine = await loadFloodEngine();
+const engine = await loadPrismEngine();
 
 function percentile(sorted, share) {
   return sorted[
@@ -34,6 +34,14 @@ function measure(variants) {
   });
 }
 
+function report(title, results) {
+  console.log(`\n${title}`);
+  for (const { name, median, p95 } of results)
+    console.log(
+      `  ${name.padEnd(24)} median ${median.toFixed(2).padStart(6)} ms  p95 ${p95.toFixed(2).padStart(6)} ms  ${(results[0].median / median).toFixed(1)}x`,
+    );
+}
+
 console.log(
   `Node ${process.version}, ${RUNS} runs after ${WARMUP} warm-up runs`,
 );
@@ -43,6 +51,7 @@ for (const [name, { terrain, hydrology }] of [
   ["mosaic 400x400", mosaicWorld(6, 400, 400)],
 ]) {
   const cells = floodCells(terrain, hydrology);
+  const world = engine.buildWorld(terrain.snapshotAuthoritative());
   const results = measure([
     ["TypeScript", () => model.run(STORM, terrain, hydrology)],
     [
@@ -50,6 +59,7 @@ for (const [name, { terrain, hydrology }] of [
       () => engine.run(STORM, floodCells(terrain, hydrology)),
     ],
     ["Rust, from ready arrays", () => engine.run(STORM, cells)],
+    ["Rust, holding the world", () => engine.floodWorld(world, STORM)],
   ]);
   const loaded = engine.load(cells);
   results.push(
@@ -57,9 +67,21 @@ for (const [name, { terrain, hydrology }] of [
       ["Rust, calculation only", () => engine.calculate(loaded, STORM)],
     ]),
   );
-  console.log(`\n${name}`);
-  for (const { name: label, median, p95 } of results)
-    console.log(
-      `  ${label.padEnd(24)} median ${median.toFixed(2).padStart(6)} ms  p95 ${p95.toFixed(2).padStart(6)} ms  ${(results[0].median / median).toFixed(1)}x`,
-    );
+  report(name, results);
+  engine.freeWorld(world);
+}
+
+for (const [width, height] of [
+  [120, 72],
+  [400, 400],
+]) {
+  const config = { width, height, metersPerCell: 30, preset: "river_valley" };
+  const heldWorld = () => engine.freeWorld(engine.generateWorld(42, config));
+  report(
+    `generate ${width}x${height}, terrain and drainage`,
+    measure([
+      ["TypeScript", () => generatedGround(42, config)],
+      ["Rust, holding the world", heldWorld],
+    ]),
+  );
 }

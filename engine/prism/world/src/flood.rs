@@ -1,13 +1,8 @@
-//! The flood calculation. See the crate documentation for the matching rule.
+//! Design storms, from `FloodModel.ts`.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
-
+use crate::drainage::{DrainageError, downstream_order, receiver_index};
 use crate::js_math::{clamp01, max, min};
 use crate::soil::SoilClass;
-
-/// Marks a cell that drains off the map.
-pub const NO_RECEIVER: i32 = -1;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Storm {
@@ -61,7 +56,27 @@ pub enum FloodError {
     ReceiverCycle = 8,
 }
 
+impl From<DrainageError> for FloodError {
+    fn from(error: DrainageError) -> Self {
+        match error {
+            DrainageError::Receiver => Self::Receiver,
+            DrainageError::Cycle | DrainageError::UndrainedFlat => Self::ReceiverCycle,
+        }
+    }
+}
+
 pub fn run(storm: Storm, input: FloodInput<'_>) -> Result<FloodResult, FloodError> {
+    validate_storm(storm)?;
+    validate_dimensions(input)?;
+    run_in_order(storm, input, &downstream_order(input.receiver)?)
+}
+
+/// `order` must come from `downstream_order` for the same receivers.
+pub(crate) fn run_in_order(
+    storm: Storm,
+    input: FloodInput<'_>,
+    order: &[u32],
+) -> Result<FloodResult, FloodError> {
     validate_storm(storm)?;
     let count = validate_dimensions(input)?;
     let cell_area = input.meters_per_cell * input.meters_per_cell;
@@ -85,7 +100,14 @@ pub fn run(storm: Storm, input: FloodInput<'_>) -> Result<FloodResult, FloodErro
         totals.infiltration += infiltration;
         *local = max(0.0, rainfall_per_cell - infiltration);
     }
-    route(input, cell_area, &volume, &mut depth_meters, &mut totals)?;
+    route(
+        input,
+        order,
+        cell_area,
+        &volume,
+        &mut depth_meters,
+        &mut totals,
+    )?;
 
     let accounted = totals.infiltration + totals.retained + totals.overbank + totals.exported;
     totals.balance_error = totals.rainfall - accounted;
@@ -150,80 +172,46 @@ fn infiltration_at(
     Ok((infiltration_mm / 1000.0) * cell_area)
 }
 
-/// Moves runoff downstream, always taking the lowest-numbered ready cell. That
-/// order decides floating-point rounding, so it must match TypeScript.
 fn route(
     input: FloodInput<'_>,
+    order: &[u32],
     cell_area: f64,
     local_runoff: &[f64],
     depth_meters: &mut [f64],
     totals: &mut FloodTotals,
 ) -> Result<(), FloodError> {
-    let count = local_runoff.len();
-    let mut waiting_on = vec![0_u32; count];
-    for &target in input.receiver {
-        if let Some(target) = receiver_index(target, count)? {
-            waiting_on[target] += 1;
-        }
-    }
-    let mut ready: BinaryHeap<Reverse<usize>> = (0..count)
-        .filter(|index| waiting_on[*index] == 0)
-        .map(Reverse)
-        .collect();
-    let mut incoming = vec![0.0; count];
-    let mut visited = 0;
-    while let Some(Reverse(index)) = ready.pop() {
-        visited += 1;
-        let target = receiver_index(input.receiver[index], count)?;
+    let mut incoming = vec![0.0; local_runoff.len()];
+    for &index in order {
+        let index = index as usize;
         let volume = local_runoff[index] + incoming[index];
+        // A NaN volume continues, as in TypeScript.
+        if volume <= 0.0 {
+            continue;
+        }
         let capacity = input.channel_capacity[index];
-        // Written this way so that a NaN volume continues, as in TypeScript.
-        let dry = volume <= 0.0;
-        if !dry {
-            if input.water[index] != 0 {
-                totals.retained += volume;
-            } else if !capacity.is_nan() {
-                let retained = min(volume, capacity);
-                totals.retained += retained;
-                let overflow = max(0.0, volume - retained);
-                if overflow > 0.0 {
-                    totals.overbank += overflow;
-                    depth_meters[index] = overflow / cell_area;
-                }
-            } else if let Some(target) = target {
-                incoming[target] += volume;
-            } else {
-                totals.exported += volume;
+        if input.water[index] != 0 {
+            totals.retained += volume;
+        } else if !capacity.is_nan() {
+            let retained = min(volume, capacity);
+            totals.retained += retained;
+            let overflow = max(0.0, volume - retained);
+            if overflow > 0.0 {
+                totals.overbank += overflow;
+                depth_meters[index] = overflow / cell_area;
             }
-        }
-        if let Some(target) = target {
-            waiting_on[target] -= 1;
-            if waiting_on[target] == 0 {
-                ready.push(Reverse(target));
-            }
+        } else if let Some(target) = receiver_index(input.receiver[index], incoming.len())? {
+            incoming[target] += volume;
+        } else {
+            totals.exported += volume;
         }
     }
-    if visited == count {
-        Ok(())
-    } else {
-        Err(FloodError::ReceiverCycle)
-    }
-}
-
-fn receiver_index(receiver: i32, count: usize) -> Result<Option<usize>, FloodError> {
-    if receiver == NO_RECEIVER {
-        return Ok(None);
-    }
-    usize::try_from(receiver)
-        .ok()
-        .filter(|index| *index < count)
-        .map(Some)
-        .ok_or(FloodError::Receiver)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drainage::NO_RECEIVER;
 
     const STORM: Storm = Storm {
         rainfall_mm: 90.0,

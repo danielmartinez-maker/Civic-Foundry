@@ -1,0 +1,409 @@
+import { readFile } from "node:fs/promises";
+
+import { WORLD_FORM_PRESETS } from "../../src/world/generation/WorldGenerationConfig.ts";
+
+export const PRISM_WASM = new URL(
+  "../../engine/prism/target/wasm32-unknown-unknown/release/prism_world.wasm",
+  import.meta.url,
+);
+
+// Order matches SoilClass::from_code in engine/prism/world/src/soil.rs.
+export const SOILS = [
+  "rock",
+  "gravel",
+  "sand",
+  "loam",
+  "clay",
+  "alluvium",
+  "peat",
+  "fill_disturbed",
+];
+// Order matches the enums in engine/prism/world/src/terrain.rs.
+const VEGETATION = ["none", "grass", "forest", "scrub", "wetland"];
+const SURFACE_WATER = ["none", "lake", "river", "coast"];
+const NO_RECEIVER = -1;
+
+// Order matches FloodError in engine/prism/world/src/flood.rs.
+const ERRORS = [
+  "rainfall",
+  "duration",
+  "saturation",
+  "dimensions",
+  "impervious",
+  "soil",
+  "receiver",
+  "receiver-cycle",
+];
+
+// Order matches WorldError in engine/prism/world/src/world.rs.
+const WORLD_ERRORS = ["terrain", "preset", "drainage"];
+// Order matches Streams in engine/prism/world/src/terrain_generator.rs.
+const STREAMS = [
+  "world.topography",
+  "world.soils",
+  "world.groundwater",
+  "world.vegetation",
+];
+
+const flag = {
+  encode: (value) => Number(value),
+  decode: (value) => value === 1,
+};
+const named = (names) => ({
+  encode: (name) => {
+    const code = names.indexOf(name);
+    if (code < 0) throw new Error(`Prism world: unknown ${name}`);
+    return code;
+  },
+  decode: (code) => names[code],
+});
+// Order matches prism_terrain_column and prism_world_column in abi.rs.
+const TERRAIN_COLUMNS = [
+  ["elevationMeters", Float64Array],
+  ["slope", Float64Array],
+  ["aspectRadians", Float64Array],
+  ["soilClass", Uint8Array, named(SOILS)],
+  ["soilDepthMeters", Float64Array],
+  ["bearingCapacityKpa", Float64Array],
+  ["bedrockDepthMeters", Float64Array],
+  ["groundwaterDepthMeters", Float64Array],
+  ["vegetationClass", Uint8Array, named(VEGETATION)],
+  ["contaminationIndex", Float64Array],
+  ["landPreparationMultiplier", Float64Array],
+  ["surfaceWater", Uint8Array, named(SURFACE_WATER)],
+  ["buildable", Uint8Array, flag],
+];
+const COLUMN = {
+  conditionedElevation: 13,
+  receiver: 14,
+  accumulation: 15,
+  watershed: 16,
+  susceptibility: 17,
+  channelCapacity: 18,
+  watershedOutlet: 19,
+  watershedMembers: 20,
+  watershedPrimaryChannel: 21,
+};
+
+/** Flattens the game's terrain and drainage into the arrays Rust reads. */
+export function floodCells(terrain, hydrology, surface) {
+  const { width, height, metersPerCell } = terrain;
+  if (hydrology.width !== width || hydrology.height !== height)
+    throw new Error("Prism flood: dimensions");
+  const count = width * height;
+  const soil = new Uint8Array(count);
+  const water = new Uint8Array(count);
+  const impervious = surface ? new Float64Array(count) : null;
+  for (let y = 0, index = 0; y < height; y++)
+    for (let x = 0; x < width; x++, index++) {
+      const sample = terrain.getPhysical(x, y);
+      const code = SOILS.indexOf(sample.soilClass);
+      if (code < 0) throw new Error("Prism flood: soil");
+      soil[index] = code;
+      water[index] = sample.surfaceWater === "none" ? 0 : 1;
+      if (impervious) impervious[index] = surface.imperviousFractionAt(x, y);
+    }
+  const drainage = hydrology.snapshotAuthoritative();
+  const receiver = new Int32Array(count);
+  for (let index = 0; index < count; index++)
+    receiver[index] = drainage.receiver[index] ?? NO_RECEIVER;
+  const channelCapacity = new Float64Array(count).fill(Number.NaN);
+  for (const channel of drainage.channels)
+    channelCapacity[channel.fromIndex] = channel.capacityVolumeM3;
+  return {
+    width,
+    height,
+    metersPerCell,
+    soil,
+    water,
+    receiver,
+    channelCapacity,
+    impervious,
+  };
+}
+
+export async function loadPrismEngine() {
+  const { instance } = await WebAssembly.instantiate(
+    await readFile(PRISM_WASM),
+    { Math },
+  );
+  return new PrismEngine(instance.exports);
+}
+
+function checkFlood(code) {
+  if (code !== 0)
+    throw new Error(`Prism flood: ${ERRORS[code - 1] ?? `error ${code}`}`);
+}
+
+function watershedId(basin) {
+  return `watershed:${String(basin).padStart(4, "0")}`;
+}
+
+function channelId(index) {
+  return `channel:${String(index).padStart(6, "0")}`;
+}
+
+class PrismEngine {
+  #exports;
+  #capacity = 0;
+  #buffers = [];
+
+  constructor(exports) {
+    this.#exports = exports;
+  }
+
+  /** Copies the inputs in, so `calculate` can be timed on its own. */
+  load(cells) {
+    const count = cells.width * cells.height;
+    const { impervious } = cells;
+    for (const values of [
+      cells.soil,
+      cells.water,
+      cells.receiver,
+      cells.channelCapacity,
+      ...(impervious ? [impervious] : []),
+    ])
+      if (values.length !== count) throw new Error("Prism flood: dimensions");
+    this.#reserve(count);
+    const [soil, water, receiver, capacity, sealed] = this.#buffers;
+    const { buffer } = this.#exports.memory;
+    new Uint8Array(buffer, soil.at, count).set(cells.soil);
+    new Uint8Array(buffer, water.at, count).set(cells.water);
+    new Int32Array(buffer, receiver.at, count).set(cells.receiver);
+    new Float64Array(buffer, capacity.at, count).set(cells.channelCapacity);
+    if (impervious) new Float64Array(buffer, sealed.at, count).set(impervious);
+    return { ...cells, count };
+  }
+
+  /** Generates a world that Rust then holds. Free it when done. */
+  generateWorld(seed, { width, height, metersPerCell, preset }) {
+    return this.#createWorld(width, height, metersPerCell, (out) =>
+      this.#exports.prism_world_generate(
+        seed,
+        width,
+        height,
+        metersPerCell,
+        WORLD_FORM_PRESETS.indexOf(preset),
+        out,
+      ),
+    );
+  }
+
+  /** Copies in a game TerrainField and works out its drainage. */
+  buildWorld({ width, height, metersPerCell, samples }) {
+    const { prism_terrain_new, prism_terrain_column, prism_world_build } =
+      this.#exports;
+    const codes = TERRAIN_COLUMNS.map(([field, Type, codec]) =>
+      Type.from(samples, (sample) =>
+        codec ? codec.encode(sample[field]) : sample[field],
+      ),
+    );
+    if (samples.length !== width * height)
+      throw new Error("Prism world: terrain");
+    const terrain = prism_terrain_new(width, height, metersPerCell);
+    if (terrain === 0) throw new Error("Prism world: terrain");
+    codes.forEach((values, column) => {
+      const at = prism_terrain_column(terrain, column);
+      new values.constructor(
+        this.#exports.memory.buffer,
+        at,
+        values.length,
+      ).set(values);
+    });
+    return this.#createWorld(width, height, metersPerCell, (out) =>
+      prism_world_build(terrain, out),
+    );
+  }
+
+  freeWorld(world) {
+    this.#exports.prism_world_free(world.at);
+  }
+
+  worldTerrain(world) {
+    const { width, height, metersPerCell, count } = world;
+    const columns = TERRAIN_COLUMNS.map(([field, Type, codec], column) => [
+      field,
+      this.#column(world, column, Type, count),
+      codec,
+    ]);
+    const samples = Array.from({ length: count }, (_, index) => {
+      const sample = {};
+      for (const [field, values, codec] of columns)
+        sample[field] = codec ? codec.decode(values[index]) : values[index];
+      return sample;
+    });
+    return { width, height, metersPerCell, samples };
+  }
+
+  /** The held drainage, in the shape of the game's HydrologySnapshot. */
+  worldHydrology(world) {
+    const { width, height, count } = world;
+    const cells = (column, Type) =>
+      Array.from(this.#column(world, column, Type, count));
+    const basins = this.#exports.prism_world_watershed_count(world.at);
+    const perBasin = (column, Type) =>
+      this.#column(world, column, Type, basins);
+    const flowAccumulation = cells(COLUMN.accumulation, Float64Array);
+    const receiver = cells(COLUMN.receiver, Int32Array).map((target) =>
+      target === NO_RECEIVER ? null : target,
+    );
+    const capacity = cells(COLUMN.channelCapacity, Float64Array);
+    const members = perBasin(COLUMN.watershedMembers, Uint32Array);
+    const primary = perBasin(COLUMN.watershedPrimaryChannel, Int32Array);
+    return {
+      width,
+      height,
+      conditionedElevationMeters: cells(
+        COLUMN.conditionedElevation,
+        Float64Array,
+      ),
+      receiver,
+      watersheds: Array.from(
+        perBasin(COLUMN.watershedOutlet, Uint32Array),
+        (outletIndex, basin) => ({
+          id: watershedId(basin),
+          outletIndex,
+          memberCount: members[basin],
+          upstreamAreaCells: flowAccumulation[outletIndex],
+          primaryChannelId:
+            primary[basin] < 0 ? null : channelId(primary[basin]),
+        }),
+      ),
+      channels: capacity.flatMap((capacityVolumeM3, index) =>
+        Number.isNaN(capacityVolumeM3)
+          ? []
+          : [
+              {
+                id: channelId(index),
+                fromIndex: index,
+                toIndex: receiver[index],
+                accumulation: flowAccumulation[index],
+                capacityVolumeM3,
+              },
+            ],
+      ),
+      flowAccumulation,
+      watershedIds: cells(COLUMN.watershed, Uint32Array).map(watershedId),
+      floodSusceptibility: cells(COLUMN.susceptibility, Float64Array),
+    };
+  }
+
+  /** Random stream states after generation, keyed as the game names them. */
+  worldStreams(world) {
+    return Object.fromEntries(
+      STREAMS.map((name, stream) => [
+        name,
+        this.#exports.prism_world_stream_state(world.at, stream) >>> 0,
+      ]),
+    );
+  }
+
+  /** Runs a storm on held data, so only sealing and results are copied. */
+  floodWorld(world, event, impervious = null) {
+    const { count } = world;
+    if (impervious && impervious.length !== count)
+      throw new Error("Prism flood: dimensions");
+    this.#reserve(count);
+    const [, , , , sealed, depth, totals] = this.#buffers;
+    if (impervious)
+      new Float64Array(this.#exports.memory.buffer, sealed.at, count).set(
+        impervious,
+      );
+    checkFlood(
+      this.#exports.prism_world_flood(
+        world.at,
+        event.rainfallMm,
+        event.durationHours,
+        event.saturationFactor ?? 1,
+        impervious ? sealed.at : 0,
+        depth.at,
+        totals.at,
+      ),
+    );
+    return this.read(world, event);
+  }
+
+  calculate(loaded, event) {
+    const [soil, water, receiver, capacity, sealed, depth, totals] =
+      this.#buffers;
+    const code = this.#exports.prism_flood_run(
+      loaded.width,
+      loaded.height,
+      loaded.metersPerCell,
+      event.rainfallMm,
+      event.durationHours,
+      event.saturationFactor ?? 1,
+      soil.at,
+      water.at,
+      receiver.at,
+      capacity.at,
+      loaded.impervious ? sealed.at : 0,
+      depth.at,
+      totals.at,
+    );
+    checkFlood(code);
+  }
+
+  read(loaded, event) {
+    const { buffer } = this.#exports.memory;
+    const [, , , , , depth, totals] = this.#buffers;
+    const [
+      rainfallVolume,
+      infiltrationVolume,
+      retainedChannelSurfaceVolume,
+      overbankFloodVolume,
+      exportedVolume,
+      balanceError,
+    ] = new Float64Array(buffer, totals.at, 6);
+    return {
+      eventId: event.id,
+      depthMeters: Array.from(new Float64Array(buffer, depth.at, loaded.count)),
+      rainfallVolume,
+      infiltrationVolume,
+      retainedChannelSurfaceVolume,
+      overbankFloodVolume,
+      exportedVolume,
+      balanceError,
+    };
+  }
+
+  run(event, cells) {
+    const loaded = this.load(cells);
+    this.calculate(loaded, event);
+    return this.read(loaded, event);
+  }
+
+  #createWorld(width, height, metersPerCell, create) {
+    const { prism_alloc, prism_free, memory } = this.#exports;
+    const out = prism_alloc(1);
+    try {
+      const code = create(out);
+      if (code !== 0)
+        throw new Error(
+          `Prism world: ${WORLD_ERRORS[code - 1] ?? `error ${code}`}`,
+        );
+      const at = new Uint32Array(memory.buffer, out, 1)[0];
+      return { at, width, height, metersPerCell, count: width * height };
+    } finally {
+      prism_free(out, 1);
+    }
+  }
+
+  #column(world, column, Type, length) {
+    const at = this.#exports.prism_world_column(world.at, column);
+    return new Type(this.#exports.memory.buffer, at, length);
+  }
+
+  #reserve(count) {
+    if (count <= this.#capacity) return;
+    const { prism_alloc, prism_free } = this.#exports;
+    for (const { at, words } of this.#buffers) prism_free(at, words);
+    this.#capacity = 0;
+    const bytes = Math.ceil(count / 8);
+    const halves = Math.ceil(count / 2);
+    this.#buffers = [bytes, bytes, halves, count, count, count, 6].map(
+      (words) => ({ at: prism_alloc(words), words }),
+    );
+    this.#capacity = count;
+  }
+}
