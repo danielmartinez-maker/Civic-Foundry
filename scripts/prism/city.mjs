@@ -50,7 +50,7 @@ export const UTILITY_REFUSALS = [
   "road access required",
   "insufficient funds",
 ];
-// Order matches PlaceServiceRefusal in engine/prism/city/src/city.rs.
+// Order matches PlaceRefusal in engine/prism/city/src/city.rs.
 export const SERVICE_REFUSALS = [
   "service facility ID space exhausted",
   "unbuildable terrain",
@@ -58,6 +58,30 @@ export const SERVICE_REFUSALS = [
   "cell occupied",
   "road access required",
   "insufficient funds",
+];
+// Order matches prism_city_place_depot in engine/prism/city/src/abi.rs.
+export const STOP_REFUSALS = [
+  "transit stop ID space exhausted",
+  ...SERVICE_REFUSALS.slice(1),
+];
+export const DEPOT_REFUSALS = [
+  "transit depot ID space exhausted",
+  ...SERVICE_REFUSALS.slice(1),
+  "clear the zone first",
+  "would breach operating reserve",
+];
+// Order matches the kinds in engine/prism/city/src/abi.rs.
+const STOP_KINDS = ["surface_stop", "metro_station"];
+const DEPOT_KINDS = ["bus_depot", "rail_yard"];
+export const TRANSIT_MODES = ["bus", "brt", "tram", "metro"];
+const LINE_SETTINGS = ["headway", "fare", "fleetLimit", "enabled"];
+// Order matches StopsRefusal in engine/prism/city/src/transit/mod.rs.
+export const LINE_STOPS_REFUSALS = [
+  "unknown line",
+  "line requires at least two stops",
+  "duplicate stop in line",
+  "unknown stop",
+  "incompatible stop type",
 ];
 // Order matches RenewalRefusal in engine/prism/city/src/city.rs.
 export const RENEWAL_REFUSALS = [
@@ -289,6 +313,81 @@ export class City {
     return code === 0
       ? { ok: true }
       : { ok: false, reason: SERVICE_REFUSALS[code - 1] };
+  }
+
+  /** As the game's `placeStop`, without the cost. */
+  placeStop(type, x, y) {
+    const kind = STOP_KINDS.indexOf(type);
+    const code = this.#exports.prism_city_place_stop(this.at, kind, x, y);
+    if (code < 0) throw new Error("Prism city: unknown stop");
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: STOP_REFUSALS[code - 1] };
+  }
+
+  /** As the game's `placeTransitDepot`, without the cost. */
+  placeDepot(type, x, y) {
+    const kind = DEPOT_KINDS.indexOf(type);
+    const code = this.#exports.prism_city_place_depot(this.at, kind, x, y);
+    if (code < 0) throw new Error("Prism city: unknown depot");
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: DEPOT_REFUSALS[code - 1] };
+  }
+
+  /** The number of a new line. */
+  createLine(mode, name = "") {
+    const kind = TRANSIT_MODES.indexOf(mode);
+    const line = this.#withText(name, (at, length) =>
+      this.#exports.prism_city_create_line(this.at, kind, at, length),
+    );
+    if (line === 0) throw new Error("Prism city: no such line");
+    return line;
+  }
+
+  /** As the game's `setTransitLineStops`, with numbers for names. */
+  setLineStops(line, stops) {
+    const code = this.#buffer(Math.max(1, stops.length), (at, view) => {
+      view(Float64Array, stops.length).set(stops);
+      return this.#exports.prism_city_set_line_stops(
+        this.at,
+        line,
+        at,
+        stops.length,
+      );
+    });
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: LINE_STOPS_REFUSALS[code - 1] };
+  }
+
+  /** Sets the headway, fare, fleet limit or whether a line runs. Returns it. */
+  setLine(line, setting, value) {
+    const code = LINE_SETTINGS.indexOf(setting);
+    const set = this.#exports.prism_city_set_line(this.at, line, code, value);
+    if (Number.isNaN(set)) throw new Error("Prism city: no such line");
+    return setting === "enabled" ? set === 1 : set;
+  }
+
+  /** Lets a `TransitPassengerCohort` wait. Returns whether it is valid. */
+  queuePassengers(cohort) {
+    const accepted = this.#withText(JSON.stringify(cohort), (at, length) =>
+      this.#exports.prism_city_queue_passengers(this.at, at, length),
+    );
+    return Boolean(accepted);
+  }
+
+  /** Moves the clock to a tick, then runs all lines. */
+  stepTransit(tick) {
+    if (!this.#exports.prism_city_step_transit(this.at, tick))
+      throw new Error("Prism city: invalid tick");
+    this.tick = tick;
+  }
+
+  /** As a save has it, but with ledgers and schedules for all lines. */
+  transit() {
+    const { prism_city_transit } = this.#exports;
+    return this.#text((out) => prism_city_transit(this.at, out));
   }
 
   /** As the game's `setServiceFunding`. */

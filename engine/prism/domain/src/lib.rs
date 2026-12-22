@@ -13,4 +13,5 @@ pub mod js_math;
 pub mod parity;
 pub mod property;
 mod spatial;
+pub mod transit;
 pub mod world;
