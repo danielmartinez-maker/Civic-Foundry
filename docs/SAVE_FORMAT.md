@@ -5,6 +5,32 @@ Current canonical persistence envelope:
 - `saveVersion: 34`
 - `gameVersion: "0.34.0-alternate-feeder-isolation"`
 
+## When the save version may go up
+
+The save version tells the game how to read a file. It is not a feature counter or a release number. **Leave it alone unless at least one of these is true:**
+
+1. A field that is already saved is removed or renamed, or its type, unit or meaning changes.
+2. New saved state has no truthful default. Loading an older city needs a calculation or conversion, not just "missing means none, off or default".
+
+**These never raise it:**
+
+- a new optional setting, list or history whose absence has a truthful meaning;
+- anything derived or recalculated after loading;
+- UI, tuning, performance, refactoring, tests or documentation;
+- finishing a roadmap item, or making a release.
+
+**Adding a field without raising the version.** Leave the field out of the save when it holds its default, as `parking.meterRateMultiplier` does. Document what a missing field means. Validate the field when present, before any state is restored. Test the round trip, corrupt input, a save without the field, and continued play. Only add fields: rule 1 covers everything else. An older build may ignore a field it does not know, so use this route only for state the player could set again or the game could rebuild.
+
+**When a bump is justified:**
+
+- Name the rule (1 or 2) in the reservation's `reason` and in the pull request.
+- Go up by exactly one. Only one bump may be in progress; other changes that also need one join it before it lands.
+- Never skip, reuse or redefine a number. Every older version must still load.
+
+Against these rules, V32, V33 and V34 would not have needed a new number, because a missing field simply means no bans, no history and no isolated feeders. V31 would have, because older cities need their building permissions worked out. Landed versions stay as they are. A [reset to a small number](superpowers/specs/2026-12-22-save-version-reset-design.md) is approved but not implemented yet.
+
+## Recent versions
+
 Save V34 adds `isolatedAlternatePowerPlantIds`: sorted unique IDs of existing power stations whose alternate feeder exports the player isolated. V33 or older ignore this top-level field and default to no isolation. Primary generation and geometry are unchanged. See [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md).
 
 Save V33 stores a bounded ordered unemployment cohort history and last observation tick. V32 and older start with no observation. See [estimated unemployment duration](ECO05_UNEMPLOYMENT_DURATION.md).

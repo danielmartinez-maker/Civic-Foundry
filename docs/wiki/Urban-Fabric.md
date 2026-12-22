@@ -47,7 +47,7 @@ Private development is intended to depend on feasibility and market conditions, 
 
 Urban Fabric supports building condition, effective age, maintenance need, deterioration, renovation/adaptive reuse, distress, redevelopment, demolition, and grandfathered/nonconforming behavior. Redevelopment is constrained by economics and displacement/relocation safeguards.
 
-Buildings age every 50 ticks, renovation projects advance every 10 ticks, and an annual (250-tick) market pass evaluates highest-and-best-use and starts renovation or adaptive reuse when that beats holding. See [Known Issues](Known-Issues-and-Technical-Debt.md#urban-fabric-live-loop--now-driven-by-the-kernel-tick) for cadence details and remaining gaps.
+Buildings age every 50 ticks, renovation projects advance every 10 ticks, and an annual (250-tick) market pass evaluates highest-and-best-use and starts renovation or adaptive reuse when that beats holding. See [Live kernel scheduling](../ARCHITECTURE.md#live-kernel-scheduling) for cadence details.
 
 ## Parcel mutation
 

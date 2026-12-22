@@ -86,6 +86,8 @@
 
 **Save V27** — persistence envelope (`saveVersion: 27`, `gameVersion: 0.27.0-wastewater`): Save V26 plus the top-level `wastewater` field with each placed water facility's pending-queue level (always emitted, empty when none is placed); older saves migrate with every queue empty and continue unchanged on a surplus city.
 
+**Save V28 to V34** — each adds one field to the version before it: V28 pavement wear, V29 resident civic staff, V30 crossing reservations, V31 terrain sculpting, V32 private-car left-turn bans, V33 unemployment duration, V34 isolated alternate power feeders.
+
 **Wastewater** — the Phase 9.2 live-core integer wastewater pass owned by `WastewaterSystem`: 80% of delivered water (`floor(delivered × 4/5)` per building) returns as inflow, is collected treatment-first into each water facility's bounded pending queue (150 units), treated at catalogue capacity and discharged, conserving exactly; inflow no facility can accept discharges untreated. Untreated discharge is a Phase 10 input only and changes no ratio in 9.2.
 
 **Curb regulation** — the rule governing a street segment's curb spaces (free, metered, permit, no parking, time-limited or loading), owned by `ParkingAuthoritySystem`. By default it is derived per building (retail and non-low commercial metered, high residential permit-priced, industrial time-limited, other residential/commercial free); a player override replaces it for the spaces on that one segment only, priced through the existing metered/permit table, and clearing the override restores the derived regulation.
@@ -132,7 +134,7 @@
 
 **IsometricCamera** — projection/input contract for world/canvas conversion, pan, zoom, rotation, and picking.
 
-**Prism Engine** — long-horizon umbrella architecture concept; not currently an integrated authoritative `PrismEngine` runtime object.
+**Prism Engine** — the programme to move simulation out of TypeScript one domain at a time. Not an authoritative runtime object today: the C++ mirror only re-encodes and hashes snapshots, and Rust is the chosen direction for new work.
 
 **Implemented** — accepted current behavior backed by code and verification.
 

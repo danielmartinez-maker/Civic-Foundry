@@ -20,7 +20,7 @@ Existing world terrain/foundation, presentation and save tests cover paid quotes
 
 `tests/presentation-contract.test.ts` rejects blank and whitespace-only signal timing drafts before numeric conversion. `tests/smoke/bug04_interface_smoke.py` exercises road releases outside terrain, road and zoning releases over the HUD, category changes that disarm hidden tools, all housing policy percentage fields, explicit numeric zero, and retained transit service drafts after rejected placement. Existing mouse, touch, keyboard, budget and inspector cases remain in that smoke.
 
-The default `phase3_smoke.py`, `phase4_smoke.py` and `phase5_smoke.py` entry points test the current workspace and V30 persistence. Phase 3 seeds occupied independent parcels for its traffic scenario so that completed-trip checks do not depend on business entry. Phase 4 uses independent zoned parcels and still requires at least ten occupied buildings, active service vehicles and dispatch jobs. Phase 5 checks BRT route edits, boardings, fares and exact save restoration. Each script honors `CIVIC_FOUNDRY_CHROMIUM` and writes its screenshot to the system temporary directory. Run these scripts after `npm run build` with the dependencies in [TEST_MATRIX.md](TEST_MATRIX.md).
+The default `phase3_smoke.py`, `phase4_smoke.py` and `phase5_smoke.py` entry points test the current workspace and current save persistence. Phase 3 seeds occupied independent parcels for its traffic scenario so that completed-trip checks do not depend on business entry. Phase 4 uses independent zoned parcels and still requires at least ten occupied buildings, active service vehicles and dispatch jobs. Phase 5 checks BRT route edits, boardings, fares and exact save restoration. Each script honors `CIVIC_FOUNDRY_CHROMIUM` and writes its screenshot to the system temporary directory. Run these scripts after `npm run build` with the dependencies in [TEST_MATRIX.md](TEST_MATRIX.md).
 
 ## TRN-07: parcel journey estimates
 
@@ -180,7 +180,7 @@ Source policy, deterministic generation/validation, manifest/reference integrity
 
 ### Native Prism
 
-No Rust workspace is present on current `main`. Prism-native/Rust checks remain branch-specific while Prism is a non-authoritative mirror/target program. They become a permanent mainline contract only after an accepted native workspace is integrated.
+The C++ mirror's projections and bridge are tested by the `native-msvc` and `native-clang-sanitized` jobs in `.github/workflows/ci.yml`. No Rust workspace is present on `main` yet. Rust is the chosen direction for new Prism work; its checks join the mainline contract only when an accepted Rust workspace lands ([flood trial design](superpowers/specs/2026-12-22-prism-rust-flood-trial-design.md)).
 
 ## City dashboards (Housing dock presentation)
 
@@ -346,7 +346,7 @@ The MOB-06 tests in `tests/transit-vehicles.test.ts`, `tests/transit-integration
 - whole births and deaths happen, and households still match housing;
 - in a saturated live city births happen over 400 months, bounded by the deaths and vacancies that made room for them;
 - the panel shows life events;
-- Save V24 (the current envelope, carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
+- the current save envelope (carrying the V20 households and V21 life-cycle fields) round-trips and continues identically;
 - V20 migration invents no events;
 - forged household saves (a cohort in a nonexistent building, tripled cohort weight, empty cohorts over housed residents, 10^15 births, and the same totals with the last month tick — and the clock tick too — inflated to loosen the bound) are rejected through `hydrateCore` with the live core untouched, while a genuine save taken after months of life cycle round-trips and continues identically.
 
@@ -366,7 +366,7 @@ The MOB-06 tests in `tests/transit-vehicles.test.ts`, `tests/transit-integration
 `tests/economy-integration.test.ts` checks the live city:
 
 - households follow housing every tick, and the panel and inspector show them;
-- Save V24 (the current envelope, carrying the V20 households field) round-trips and continues identically;
+- the current save envelope (carrying the V20 households field) round-trips and continues identically;
 - V19 migration forms households from the placed residents;
 - the `households-match-housing` invariant validates households per building against placements, plus housed plus unplaced against the population, every 50 ticks on the live core;
 - immediately after an outside-tick housing mutation (bulldozing a residential building, executing a site assembly), a save still loads and continues identically, because the mutation reconciles households synchronously;

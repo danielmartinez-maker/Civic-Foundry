@@ -1,6 +1,14 @@
 # Prism Engine: a gated native migration program
 
-Status: proposal, 2026-12-15. This document does not transfer authority.
+Status: proposal, 2026-12-15; status updated 2026-12-22. This document does not transfer authority.
+
+**Update, 2026-12-22.** Rust is now the chosen direction for new Prism work. The
+[flood trial](2026-12-22-prism-rust-flood-trial-design.md) is the approved next
+step and replaces "Next stack: world shadow" below as the starting point. The
+authority gates, domain order and reference projections here still apply. The
+C++ mirror stays until the trial is accepted. Since this document was written,
+C++ mirrors of all 11 reference projections landed on `main`. They re-encode and
+hash TypeScript snapshots and calculate no gameplay.
 
 ## Present boundary
 
@@ -105,10 +113,11 @@ each top-level snapshot value (including terrain, geography, hydrology,
 lastFloodResult, legacyCompatibility and metadata), using the same algorithm. The reference fixtures cover a
 minimal legacy world, generated world, flood and V9 reload. Spatial indexes and
 render data are excluded; cell arrays retain cell-index order and geography,
-watershed and channel records are sorted by ID. These are reference-side results
-only: no native world mirror exists yet. Do not emit a C005 world evidence
+watershed and channel records are sorted by ID. These are reference-side results.
+The C++ mirror reproduces their encoding and hashes but does not calculate world
+state, so it is not evidence of world parity. Do not emit a C005 world evidence
 skeleton, placeholder native values, or parity claims. Produce C005 world
-evidence only after a native world mirror exists.
+evidence only after native code calculates world state.
 
 **Proposed, pending maintainer confirmation:** compare canonical values exactly,
 without epsilon comparisons. Reject non-finite numbers; normalize negative zero
@@ -142,12 +151,12 @@ Each section hash covers only the JSON value of its named top-level key. Version
 The last two rows extend generator precision to values that may have finer
 intermediate resolution; their suitability for cross-runtime parity needs
 maintainer review. The existing native ownership status remains unowned.
-Persistence: `serializeCore` currently emits V20 (`src/save/save.ts:54`); the
+Persistence: `serializeCore` in `src/save/save.ts` defines the current save version; the
 native boundary explicitly remains a normalized V9 copy
 (`src/native/NativeEngineBridge.ts:176`, `docs/cpp/NATIVE_ENGINE.md:55`). Do
-not present it as a V20 save or use it for player saves. V9 fixtures can support
+not present it as a current save or use it for player saves. V9 fixtures can support
 shadow experiments only within their represented state; domain acceptance for
-current gameplay requires a separately reviewed V20-compatible boundary and
+current gameplay requires a separately reviewed boundary for the current save and
 round-trip, corruption, migration and continuation evidence. No save version
 changes in this first slice.
 
@@ -167,7 +176,7 @@ diagnostics, and leave TypeScript and player saves untouched. A future cutover
 must ship a rehearsed recovery path for the single owner and current saves,
 including checkpoint restoration and continuation checks, before Gate C.
 
-Open decisions: confirmation of world projection coverage and numeric precision; V20
+Open decisions: confirmation of world projection coverage and numeric precision; current-save
 boundary design; representative scenarios and approved performance ceilings;
 the reviewed recovery procedure after an accepted authority transition.
 
@@ -189,13 +198,13 @@ hash reset even if the resulting physical footprint matches.
 | Field | Decimal places | Rationale |
 | --- | ---: | --- |
 | Coordinates (nodes, rings, centroids, easements) | 6 | One micrometre grid, finer than the geometry system's centimetre grid. |
-| Parcel area in square metres | 6 | At most 0.0000005 m� rounding per value, 100,000 times smaller than the 0.05 m� conservation tolerance. |
+| Parcel area in square metres | 6 | At most 0.0000005 m² rounding per value, 100,000 times smaller than the 0.05 m² conservation tolerance. |
 | Lineage ticks | integer | Discrete authoritative value, unchanged. |
 
 Numbers use scaled integers and the world projection's half-away-from-zero rule;
 non-finite and out-of-range values are rejected. Coordinate rounding is not a
 universal bound on area error: that also depends on perimeter and vertex count.
-The native implementation, matching fixtures across runtimes, and parity and
+A C++ encoder reproduces these hashes; native calculation and parity and
 performance validation remain future work; this reference does not transfer
 authority to the native engine.
 
@@ -316,12 +325,16 @@ or authority transfer.
 
 ### First-wave reference status
 
-| Domain | TypeScript reference |
+| Domain | TypeScript reference and C++ encoder |
 | --- | --- |
 | World | v2 |
 | Cadastre | v1 |
 | Buildings | v1 |
 | Transportation | v1 |
 | Population | v1 |
+| Households | v1 |
+| Real estate | v1 |
+| Property markets | v1 |
 | Economy | v1 |
 | Services | v1 |
+| Utilities | v1 |

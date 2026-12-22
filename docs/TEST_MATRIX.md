@@ -1,6 +1,6 @@
 # Civic Foundry Test Matrix
 
-This matrix is the canonical map from repository contracts to local commands and CI evidence. The single permanent workflow is `.github/workflows/ci.yml`.
+This matrix is the canonical map from repository contracts to local commands and CI evidence. The permanent workflows are `.github/workflows/ci.yml` and `.github/workflows/desktop-windows.yml` (Windows packaging).
 
 ## Verification tiers
 
