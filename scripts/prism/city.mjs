@@ -4,6 +4,8 @@
 export const ROAD_KINDS = [null, "local", "collector", "arterial"];
 // Order matches ZoneKind in engine/prism/city/src/zones.rs. Zero is no zone.
 const ZONE_KINDS = [null, "residential", "commercial", "industrial"];
+// Order matches DISTRICTS in engine/prism/city/src/zoning_rules.rs.
+const DISTRICTS = ["R2", "R5", "MU4", "MU8", "C6", "IND"];
 // Order matches prism_city_build_road in engine/prism/city/src/abi.rs, and the
 // text matches the game's.
 export const ROAD_REFUSALS = [
@@ -58,9 +60,50 @@ export class City {
 
   /** As a save's `urbanFabric`. */
   parcels() {
-    const { memory, prism_city_parcels, prism_city_text_free } = this.#exports;
+    const { prism_city_parcels } = this.#exports;
+    return this.#text((out) => prism_city_parcels(this.at, out));
+  }
+
+  /**
+   * The largest building a district would allow on a parcel, and the buildings
+   * that would fit, as the game's `ParcelDevelopmentEnvelope` and
+   * `DevelopmentCandidate`s. The parcel is given by its position.
+   */
+  buildingOptions(parcel, districtId) {
+    const { prism_city_building_options } = this.#exports;
+    const district = DISTRICTS.indexOf(districtId);
+    const [envelope, candidates] = this.#text((out) =>
+      prism_city_building_options(this.at, parcel, district, out),
+    );
+    return { envelope, candidates };
+  }
+
+  /**
+   * Lots as [cell, zone, cell of the road they face]. Buildings on lots are as a
+   * save's `buildings.items`, and standing ones as its `buildingsV2`.
+   */
+  buildings() {
+    const { prism_city_buildings } = this.#exports;
+    const [lots, onLots, standing] = this.#text((out) =>
+      prism_city_buildings(this.at, out),
+    );
+    return { lots, onLots, standing };
+  }
+
+  /** The kinds of buildings, as in `src/data/`. */
+  buildingTypes() {
+    const [definitions, typologies] = this.#text(
+      this.#exports.prism_city_building_types,
+    );
+    return { definitions, typologies };
+  }
+
+  /** Reads the JSON that a call hands over, and frees it. */
+  #text(call) {
+    const { memory, prism_city_text_free } = this.#exports;
     return this.#buffer(1, (out, view) => {
-      const text = prism_city_parcels(this.at, out);
+      const text = call(out);
+      if (text === 0) throw new Error("Prism city: nothing to read");
       const [length] = view(Uint32Array, 1);
       try {
         const bytes = new Uint8Array(memory.buffer, text, length);
@@ -129,12 +172,12 @@ export class City {
     });
   }
 
-  /** As the game's `bulldozeAt`, except that it cannot remove buildings. */
+  /** As the game's `bulldozeAt`. */
   bulldozeAt(x, y) {
     const code = this.#exports.prism_city_clear(this.at, x, y);
     if (code === 1) return { ok: true, kind: "road" };
     if (code === 2) return { ok: true, kind: "zone" };
-    if (code === -1) throw new Error("Prism city: a building is not ported");
+    if (code === 3) return { ok: true, kind: "building" };
     if (code === -SURVEY_FAILED) throw new Error("Prism city: survey failed");
     const reason =
       code === 0

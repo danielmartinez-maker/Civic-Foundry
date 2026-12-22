@@ -6,6 +6,7 @@ use prism_domain::cadastre::generation::generate_parcels;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
 use prism_domain::compat::city_save::{SavedEarthworks, import_city_save_json};
+use prism_domain::error::P2AError;
 use prism_domain::world::types::{
     HydrologySnapshot, TerrainFieldSnapshot, WorldFormPreset, WorldFoundationMode,
     WorldFoundationSnapshot,
@@ -17,11 +18,16 @@ use prism_world::terrain::{SurfaceWater, Terrain};
 use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 
+use crate::building_types::TYPOLOGIES;
+use crate::buildings::{Buildings, InvalidBuilding};
+use crate::lots::{Lot, lots};
+use crate::massing::{Candidate, candidates};
 use crate::network::{InvalidTurnBan, Network};
-use crate::occupancy::{InvalidOccupancy, Occupancy, Occupant};
+use crate::occupancy::{InvalidOccupancy, Occupancy};
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::treasury::Treasury;
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
+use crate::zoning_rules::{District, Envelope};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -39,6 +45,8 @@ pub enum CityError {
     Zones = 6,
     /// Something saved stands off the map or refers to a missing parcel.
     Occupancy = 7,
+    /// A saved building is of an unknown kind, misplaced or misnamed.
+    Buildings = 8,
 }
 
 impl From<WorldError> for CityError {
@@ -68,6 +76,12 @@ impl From<MisplacedZone> for CityError {
     }
 }
 
+impl From<InvalidBuilding> for CityError {
+    fn from(_: InvalidBuilding) -> Self {
+        Self::Buildings
+    }
+}
+
 impl From<InvalidOccupancy> for CityError {
     fn from(_: InvalidOccupancy) -> Self {
         Self::Occupancy
@@ -91,14 +105,14 @@ impl From<SurveyRefusal> for BuildRoadRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cleared {
     Road(RoadKind),
+    /// What it was used for.
+    Building(ZoneKind),
     Zone(ZoneKind),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClearRefusal {
     Nothing,
-    /// The game would remove it. Rust cannot yet.
-    Building,
     /// Something beside the road would have none left.
     RequiredFrontage,
     Survey(SurveyRefusal),
@@ -118,6 +132,7 @@ pub struct City {
     parcels: CadastralGraph,
     roads: Roads,
     zones: Zones,
+    buildings: Buildings,
     occupancy: Occupancy,
     /// Always built from `roads`.
     network: Network,
@@ -134,11 +149,14 @@ impl City {
         network.restore_bans(&saved.private_car_left_turn_bans)?;
         let zones = Zones::load(&saved.zones, &world, &roads)?;
         let parcels = saved.land.mirror.cadastre;
-        let occupancy = Occupancy::load(saved.occupancy, &world.terrain().grid, &parcels)?;
+        let grid = &world.terrain().grid;
+        let buildings = Buildings::load(saved.lot_buildings, saved.buildings, grid, &parcels)?;
+        let occupancy = Occupancy::load(saved.occupancy, grid, &parcels)?;
         Ok(Self {
             tick: saved.land.tick,
             roads,
             zones,
+            buildings,
             occupancy,
             network,
             world,
@@ -197,15 +215,14 @@ impl City {
         })
     }
 
-    /// Bulldozes the road or zone at a cell of the map.
+    /// Bulldozes the road, building or zone at a cell of the map, whichever it
+    /// has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
             return Err(ClearRefusal::RequiredFrontage);
         }
-        if self.roads.cells()[cell].is_none()
-            && self.occupancy.cells()[cell] == Some(Occupant::Building)
-        {
-            return Err(ClearRefusal::Building);
+        if self.roads.cells()[cell].is_none() && self.buildings.on_lots().contains_key(&cell) {
+            return self.clear_building(cell);
         }
         self.edit_land(|city| {
             if let Some(kind) = city.roads.remove(cell) {
@@ -218,8 +235,21 @@ impl City {
         })
     }
 
+    /// The parcels stay as they are.
+    fn clear_building(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
+        let mut buildings = self.buildings.clone();
+        let removed = buildings.remove(cell).ok_or(ClearRefusal::Nothing)?;
+        let map_width = self.world.terrain().grid.width;
+        buildings
+            .settle(&self.parcels, &self.lots(), map_width)
+            .map_err(SurveyRefusal::Invalid)?;
+        self.buildings = buildings;
+        self.occupancy.release_empty_holdings(&self.buildings);
+        Ok(Cleared::Building(removed.definition.zone))
+    }
+
     fn is_occupied(&self, cell: usize) -> bool {
-        self.occupancy.cells()[cell].is_some()
+        self.occupancy.facilities()[cell] || self.buildings.on_lots().contains_key(&cell)
     }
 
     /// Whether something next to a road has no other road beside it.
@@ -270,8 +300,12 @@ impl City {
                 .buildable_cell(f64::from(x), f64::from(y))
                 .is_some()
         })?;
-        let protected = self.occupancy.protected_parcels();
-        if let Some(parcels) = resurvey(&self.parcels, made, protected, self.tick)? {
+        let protected = self.occupancy.protected_parcels(&self.buildings);
+        let changed = resurvey(&self.parcels, made, &protected, self.tick)?;
+        let parcels = changed.as_ref().unwrap_or(&self.parcels);
+        let lots = lots(parcels, &self.world.terrain().grid);
+        self.buildings.settle(parcels, &lots, width)?;
+        if let Some(parcels) = changed {
             self.parcels = parcels;
         }
         Ok(())
@@ -290,8 +324,34 @@ impl City {
         &self.zones
     }
 
+    /// Where the market can build, by map cell.
+    pub fn lots(&self) -> Vec<Lot> {
+        lots(&self.parcels, &self.world.terrain().grid)
+    }
+
+    pub fn buildings(&self) -> &Buildings {
+        &self.buildings
+    }
+
     pub fn parcels(&self) -> &CadastralGraph {
         &self.parcels
+    }
+
+    /// The largest building that a district would allow on a parcel, by position,
+    /// and the buildings of all kinds that would fit. `None` without that parcel.
+    pub fn building_options(
+        &self,
+        parcel: usize,
+        district: &'static District,
+    ) -> Option<Result<(Envelope, Vec<Candidate>), P2AError>> {
+        let parcel = self.parcels.list_parcels().get(parcel)?;
+        let kinds: Vec<_> = TYPOLOGIES.iter().collect();
+        Some(
+            Envelope::of(parcel, &self.parcels, district).and_then(|envelope| {
+                let candidates = candidates(parcel, &envelope, &kinds)?;
+                Ok((envelope, candidates))
+            }),
+        )
     }
 
     pub fn network(&self) -> &Network {

@@ -7,7 +7,8 @@ use prism_world::world::World;
 use crate::roads::Roads;
 
 /// Codes are shared with `scripts/prism/`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 #[repr(u8)]
 pub enum ZoneKind {
     Residential = 1,
@@ -23,6 +24,12 @@ impl ZoneKind {
             3 => Some(Self::Industrial),
             _ => None,
         }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Residential, Self::Commercial, Self::Industrial]
+            .into_iter()
+            .find(|kind| kind.name() == name)
     }
 
     /// Also the zoning district of parcels made from such cells.
@@ -41,6 +48,16 @@ impl From<SavedZoneKind> for ZoneKind {
             SavedZoneKind::Residential => Self::Residential,
             SavedZoneKind::Commercial => Self::Commercial,
             SavedZoneKind::Industrial => Self::Industrial,
+        }
+    }
+}
+
+impl From<ZoneKind> for SavedZoneKind {
+    fn from(kind: ZoneKind) -> Self {
+        match kind {
+            ZoneKind::Residential => Self::Residential,
+            ZoneKind::Commercial => Self::Commercial,
+            ZoneKind::Industrial => Self::Industrial,
         }
     }
 }

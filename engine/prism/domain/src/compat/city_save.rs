@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
@@ -96,7 +97,7 @@ struct CitySaveProjection {
     #[serde(default)]
     private_car_left_turn_bans: Option<Vec<String>>,
     zoning: Cells<SavedZonedCell>,
-    buildings: Items<Place>,
+    buildings: Items<SavedLotBuilding>,
     utilities: Facilities,
     services: Facilities,
     transit: SavedTransit,
@@ -105,7 +106,7 @@ struct CitySaveProjection {
     #[serde(rename = "zoningV2")]
     zoning_v2: ParcelZoning,
     #[serde(rename = "buildingsV2")]
-    buildings_v2: Vec<ParcelBuilding>,
+    buildings_v2: Vec<Building>,
     property_market: PropertyMarket,
 }
 
@@ -147,7 +148,16 @@ struct ParcelZoning {
 
 #[derive(Debug, Deserialize)]
 struct PropertyMarket {
-    holdings: Vec<ParcelReference>,
+    holdings: Vec<SavedHolding>,
+    transactions: Vec<PropertyDeal>,
+}
+
+/// A parcel in the property market and who owns it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedHolding {
+    pub parcel_id: String,
+    pub owner_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,7 +168,7 @@ struct ParcelReference {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ParcelBuilding {
+struct PropertyDeal {
     parcel_ids: Vec<String>,
 }
 
@@ -177,7 +187,7 @@ pub struct SavedZonedCell {
     pub zone: SavedZoneKind,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SavedZoneKind {
     Residential,
@@ -185,14 +195,16 @@ pub enum SavedZoneKind {
     Industrial,
 }
 
-/// What must not be built over or change its parcel, whichever system owns it.
+/// What must not be built over or change its parcel, besides buildings.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedOccupancy {
-    pub buildings: Vec<Place>,
     /// Also transit stops and depots.
     pub facilities: Vec<Place>,
-    /// Parcels with a building, an owner or zoning rules of their own.
-    pub parcel_ids: BTreeSet<String>,
+    /// Parcels with zoning rules of their own.
+    pub ruled_parcels: BTreeSet<String>,
+    pub holdings: Vec<SavedHolding>,
+    /// Parcels that were ever sold.
+    pub traded_parcels: BTreeSet<String>,
 }
 
 /// Loading checks that the balance is not negative.
@@ -267,6 +279,8 @@ pub struct ImportedCity {
     /// Names of turns, not checked against the roads here.
     pub private_car_left_turn_bans: Vec<String>,
     pub zones: Vec<SavedZonedCell>,
+    pub lot_buildings: Vec<SavedLotBuilding>,
+    pub buildings: Vec<Building>,
     pub occupancy: SavedOccupancy,
 }
 
@@ -321,11 +335,9 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             });
         }
     };
-    let deals = save.zoning_v2.parcel_assignments.into_iter();
-    let deals = deals.chain(save.property_market.holdings);
-    let built_on = save.buildings_v2.into_iter();
+    let ruled = save.zoning_v2.parcel_assignments.into_iter();
+    let deals = save.property_market.transactions.into_iter();
     let occupancy = SavedOccupancy {
-        buildings: save.buildings.items,
         facilities: [
             save.utilities.facilities,
             save.services.facilities,
@@ -333,10 +345,9 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             depots,
         ]
         .concat(),
-        parcel_ids: deals
-            .map(|deal| deal.parcel_id)
-            .chain(built_on.flat_map(|building| building.parcel_ids))
-            .collect(),
+        ruled_parcels: ruled.map(|assignment| assignment.parcel_id).collect(),
+        holdings: save.property_market.holdings,
+        traded_parcels: deals.flat_map(|deal| deal.parcel_ids).collect(),
     };
     Ok(ImportedCity {
         land: ImportedLand {
@@ -349,6 +360,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         roads: save.roads,
         private_car_left_turn_bans,
         zones: save.zoning.cells,
+        lot_buildings: save.buildings.items,
+        buildings: save.buildings_v2,
         occupancy,
     })
 }
