@@ -97,3 +97,21 @@ fn native_geometry_matches_typescript_boolean_fixture() {
         assert_eq!(actual, case.expected, "{}", case.name);
     }
 }
+
+/// An outline that folds back along its own line. Clipper2 never finishes it.
+#[test]
+fn a_shape_that_would_never_finish_is_refused() {
+    let ring = |points: &[(f64, f64)]| -> PolygonRing {
+        points.iter().map(|&(x, y)| WorldPoint { x, y }).collect()
+    };
+    let parcel = ring(&[(10.0, 40.0), (50.0, 40.0), (50.0, 60.0), (10.0, 60.0)]);
+    let folded = ring(&[
+        (-20.0, -20.0),
+        (-30.0, -20.0),
+        (30.0, -20.0),
+        (30.0, 20.0),
+        (-20.0, 0.0),
+        (0.0, -20.0),
+    ]);
+    assert!(polygon_intersection(&parcel, &folded).is_err());
+}

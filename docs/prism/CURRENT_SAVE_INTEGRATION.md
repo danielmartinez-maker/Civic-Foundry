@@ -38,7 +38,7 @@ Place the built inspector on your path or use its full path. The edits file cont
 
 The checkpoint carries the world/cadastre hash. Each committed event carries its resulting cadastre hash. Replay validates the checkpoint and executes each edit in order before it returns a state. A journal can continue at the same simulation tick with a higher phase or ordinal. The tests compare a native split/replay with the actual live game’s cadastral mutation service.
 
-The inspector also accepts `--edit-batch <edits.json|->`, with a `cadastre` and a list of `commands`. It reports each result and the parcels after it, including refused edits. The parcel tests use it to compare random edits with the game; [Prism in Rust](../PRISM_RUST.md#evidence-2026-12-22) gives the results and one known difference.
+The inspector also accepts `--edit-batch <edits.json|->`, with a `cadastre` and a list of `commands`. It reports each result and the parcels after it, including refused edits. The parcel tests use it to compare random edits with the game; [Prism in Rust](../PRISM_RUST.md#evidence-2026-12-22) gives the results. `--polygon-batch <polygons.json|->` does the same for combining polygons.
 
 This spatial history is a first Chrono-Lattice slice. Complete-city checkpoints, typed deltas for other domains, crash-consistent segment storage, retention, and production Save migration are separate remaining gates.
 
