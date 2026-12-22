@@ -6,6 +6,8 @@
 mod abi;
 pub mod drainage;
 pub mod flood;
+pub mod geography;
+pub mod geometry;
 pub mod host;
 pub mod hydrology;
 pub mod js_math;

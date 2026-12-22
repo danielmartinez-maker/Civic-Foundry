@@ -35,6 +35,11 @@ impl SeededRandom {
         f64::from(self.0) / 4_294_967_296.0
     }
 
+    /// A whole number in `0..limit`.
+    pub fn next_below(&mut self, limit: u32) -> usize {
+        (self.next_f64() * f64::from(limit)).floor() as usize
+    }
+
     pub fn state(&self) -> u32 {
         self.0
     }

@@ -2,6 +2,7 @@
 
 use crate::drainage::DrainageError;
 use crate::flood::{self, FloodError, FloodInput, FloodResult, Storm};
+use crate::geography::{Geography, GeographyError};
 use crate::hydrology::Hydrology;
 use crate::terrain::{InvalidTerrain, Terrain};
 use crate::terrain_generator::{self, Preset, Streams};
@@ -12,6 +13,7 @@ pub enum WorldError {
     Terrain = 1,
     Preset = 2,
     Drainage = 3,
+    Geography = 4,
 }
 
 impl From<InvalidTerrain> for WorldError {
@@ -26,12 +28,24 @@ impl From<DrainageError> for WorldError {
     }
 }
 
+impl From<GeographyError> for WorldError {
+    fn from(_: GeographyError) -> Self {
+        Self::Geography
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct World {
     terrain: Terrain,
     hydrology: Hydrology,
     /// Present only when this world was generated here.
-    streams: Option<Streams>,
+    generated: Option<Generated>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Generated {
+    pub geography: Geography,
+    pub streams: Streams,
 }
 
 impl World {
@@ -45,9 +59,11 @@ impl World {
         let mut streams = Streams::new(seed);
         let terrain =
             terrain_generator::generate(&mut streams, width, height, meters_per_cell, preset)?;
+        let world = Self::from_terrain(terrain)?;
+        let geography = Geography::generate(width, height, &mut streams.boundaries)?;
         Ok(Self {
-            streams: Some(streams),
-            ..Self::from_terrain(terrain)?
+            generated: Some(Generated { geography, streams }),
+            ..world
         })
     }
 
@@ -57,7 +73,7 @@ impl World {
         Ok(Self {
             hydrology: Hydrology::build(&terrain)?,
             terrain,
-            streams: None,
+            generated: None,
         })
     }
 
@@ -69,8 +85,8 @@ impl World {
         &self.hydrology
     }
 
-    pub fn streams(&self) -> Option<&Streams> {
-        self.streams.as_ref()
+    pub fn generated(&self) -> Option<&Generated> {
+        self.generated.as_ref()
     }
 
     pub fn flood(

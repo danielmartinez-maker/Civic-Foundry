@@ -37,7 +37,7 @@ impl Preset {
     }
 }
 
-/// Random streams that shape the ground. Their states continue after
+/// Random streams that shape a new world. Their states continue after
 /// generation, so the caller can keep them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Streams {
@@ -45,6 +45,7 @@ pub struct Streams {
     pub soils: SeededRandom,
     pub groundwater: SeededRandom,
     pub vegetation: SeededRandom,
+    pub boundaries: SeededRandom,
 }
 
 impl Streams {
@@ -54,6 +55,7 @@ impl Streams {
             soils: SeededRandom::stream(seed, "world.soils"),
             groundwater: SeededRandom::stream(seed, "world.groundwater"),
             vegetation: SeededRandom::stream(seed, "world.vegetation"),
+            boundaries: SeededRandom::stream(seed, "world.boundaries"),
         }
     }
 }

@@ -10,19 +10,22 @@ game does not load any Rust code yet.**
 | --- | --- | --- |
 | Terrain generation, soils, plants | `terrain.rs`, `terrain_generator.rs`, `soil.rs` | `world/terrain/`, `world/generation/WorldGenerator.ts` |
 | Drainage, watersheds, channels, flood risk | `drainage.rs`, `hydrology.rs` | `world/hydrology/` |
+| Districts, neighborhoods, blocks | `geography.rs`, `geometry.rs` | `world/geography/`, part of `world/geometry/` |
 | Design storms | `flood.rs` | `world/hydrology/FloodModel.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
-World parts not ported: district borders, scenario overrides, imported elevation
-maps, land parcels, climate, loading saved drainage, and terrain editing. After
+World parts not ported: scenario overrides, imported elevation maps, land parcels,
+climate, loading a saved world, and terrain editing. After
 the world come the rest of the simulation, saves, rendering and the interface.
 
 ## Evidence, 2026-12-22
 
-- 69 worlds, 987 storms and 11,799,803 values were identical, bit for bit. Both
-  versions rejected the same 12 bad storms.
-- Deliberate mistakes in rounding, neighbour order, channel distance and the
-  random stream each make the comparison fail.
+- 69 worlds, 1,500 more district maps, 987 storms and 13,688,149 values were
+  identical, bit for bit. Both versions rejected the same 12 bad storms.
+- Deliberate mistakes in rounding, neighbour order, channel distance, the random
+  stream and shared district borders each make the comparison fail.
+- **Not covered:** retrying or rejecting a district split. Rectangular maps never
+  need it. Test this when custom scenario borders are ported.
 
 Median of 60 runs, Node 22.24.0, cloud development machine:
 
@@ -31,8 +34,8 @@ Median of 60 runs, Node 22.24.0, cloud development machine:
 | Storm | Starter, 120 × 72 | 2.84 ms | 0.26 ms | 10.7x |
 | Storm | Generated, 400 × 400 | 69.26 ms | 7.39 ms | 9.4x |
 | Storm | Mosaic, 400 × 400 | 71.70 ms | 8.61 ms | 8.3x |
-| Generate terrain and drainage | 120 × 72 | 48.14 ms | 6.03 ms | 8.0x |
-| Generate terrain and drainage | 400 × 400 | 818.62 ms | 114.74 ms | 7.1x |
+| Generate a whole world | 120 × 72 | 42.56 ms | 6.07 ms | 7.0x |
+| Generate a whole world | 400 × 400 | 827.90 ms | 117.47 ms | 7.0x |
 
 Storm times include copying the result back to JavaScript. Generation times leave
 the world in Rust. The [flood trial](PRISM_FLOOD_TRIAL.md) showed only 1.3 to 1.5

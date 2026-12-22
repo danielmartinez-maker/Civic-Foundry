@@ -1,6 +1,7 @@
 /** Checks that Rust and TypeScript worlds and floods agree on every bit. */
 import assert from "node:assert/strict";
 
+import { SeededRandom } from "../../src/simulation/core/SeededRandom.ts";
 import { FloodModel } from "../../src/world/hydrology/FloodModel.ts";
 import { HydrologyModel } from "../../src/world/hydrology/HydrologyModel.ts";
 import {
@@ -54,8 +55,63 @@ function assertSame(label, expected, actual) {
     assertSame(`${label}.${key}`, expected[key], actual[key]);
 }
 
+function compareAreas(name, geography, world) {
+  const expected = geography.snapshot();
+  assertSame(`${name} areas`, expected, engine.worldGeography(world));
+  const { width, height } = world;
+  // Vertices and edges are shared, so they test how ties are settled.
+  const points = [
+    { x: -1, y: 0 },
+    { x: width / 2, y: height / 2 },
+    ...expected.entities.flatMap(({ boundary }) => boundary.points),
+  ];
+  for (const point of points)
+    for (const kind of [undefined, "district", "block"]) {
+      const area = geography.entityAt(point, kind);
+      assertSame(
+        `${name} area at ${point.x},${point.y} ${kind}`,
+        area?.id,
+        expected.entities[engine.areaAt(world, point, kind)]?.id,
+      );
+    }
+}
+
+/** Many small maps, because district splits retry on awkward shapes. */
+function compareDistricts(count) {
+  const random = new SeededRandom(99);
+  let rejected = 0;
+  for (let index = 0; index < count; index++) {
+    const seed = random.nextInt(2 ** 31);
+    const [width, height] = [1 + random.nextInt(40), 1 + random.nextInt(40)];
+    const name = `districts ${seed} ${width}x${height}`;
+    let source;
+    try {
+      source = generatedWorld("plain", seed, width, height);
+    } catch (error) {
+      assert.throws(
+        () =>
+          engine.generateWorld(seed, {
+            width,
+            height,
+            metersPerCell: 30,
+            preset: "plain",
+          }),
+        /^Error: Prism world: geography/u,
+        `${name}: TypeScript rejected it with ${error}`,
+      );
+      rejected += 1;
+      continue;
+    }
+    const world = engine.generateWorld(seed, source.config);
+    compareAreas(name, source.geography, world);
+    engine.freeWorld(world);
+  }
+  return `${count} district maps (${rejected} rejected by both)`;
+}
+
 /** Compares the worlds, then returns the one that Rust holds. */
-function holdWorld(name, { seed, config, registry, terrain, hydrology }) {
+function holdWorld(name, source) {
+  const { seed, config, registry, terrain, hydrology, geography } = source;
   const snapshot = terrain.snapshotAuthoritative();
   const world = config
     ? engine.generateWorld(seed, config)
@@ -67,8 +123,12 @@ function holdWorld(name, { seed, config, registry, terrain, hydrology }) {
     engine.worldHydrology(world),
   );
   if (registry) {
-    const { "world.boundaries": _, ...streams } = registry.snapshot();
-    assertSame(`${name} streams`, streams, engine.worldStreams(world));
+    assertSame(
+      `${name} streams`,
+      registry.snapshot(),
+      engine.worldStreams(world),
+    );
+    compareAreas(name, geography, world);
   }
   seen.worlds += 1;
   return world;
@@ -197,11 +257,12 @@ compareWorld(
   STORMS.slice(2, 3),
 );
 compareWorld("large", mosaicWorld(6, 400, 400), STORMS.slice(1, 3));
+const districts = compareDistricts(1500);
 const rejected = compareRejections();
 
 // The cases above only prove something if they reach every branch.
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected} bad inputs rejected by both.`,
 );

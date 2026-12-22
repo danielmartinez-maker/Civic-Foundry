@@ -36,13 +36,22 @@ const ERRORS = [
 ];
 
 // Order matches WorldError in engine/prism/world/src/world.rs.
-const WORLD_ERRORS = ["terrain", "preset", "drainage"];
+const WORLD_ERRORS = ["terrain", "preset", "drainage", "geography"];
 // Order matches Streams in engine/prism/world/src/terrain_generator.rs.
 const STREAMS = [
   "world.topography",
   "world.soils",
   "world.groundwater",
   "world.vegetation",
+  "world.boundaries",
+];
+// Order matches Kind in engine/prism/world/src/geography.rs.
+const AREA_KINDS = [
+  "region",
+  "municipality",
+  "district",
+  "neighborhood",
+  "block",
 ];
 
 const flag = {
@@ -83,6 +92,11 @@ const COLUMN = {
   watershedOutlet: 19,
   watershedMembers: 20,
   watershedPrimaryChannel: 21,
+  areaKind: 22,
+  areaParent: 23,
+  areaOrdinal: 24,
+  areaPointStarts: 25,
+  areaPoints: 26,
 };
 
 /** Flattens the game's terrain and drainage into the arrays Rust reads. */
@@ -286,6 +300,63 @@ class PrismEngine {
       watershedIds: cells(COLUMN.watershed, Uint32Array).map(watershedId),
       floodSusceptibility: cells(COLUMN.susceptibility, Float64Array),
     };
+  }
+
+  /** The held districts, in the shape of the game's GeographySnapshot. */
+  worldGeography(world) {
+    const areas = this.#exports.prism_world_area_count(world.at);
+    const kinds = this.#column(world, COLUMN.areaKind, Uint8Array, areas);
+    const parents = this.#column(world, COLUMN.areaParent, Int32Array, areas);
+    const ordinals = this.#column(
+      world,
+      COLUMN.areaOrdinal,
+      Uint32Array,
+      areas,
+    );
+    const starts = this.#column(
+      world,
+      COLUMN.areaPointStarts,
+      Uint32Array,
+      areas + 1,
+    );
+    const points = this.#column(
+      world,
+      COLUMN.areaPoints,
+      Float64Array,
+      starts[areas] * 2,
+    );
+    const entities = [];
+    kinds.forEach((code, area) => {
+      const kind = AREA_KINDS[code];
+      const parent = entities[parents[area]];
+      const ordinal = String(ordinals[area]).padStart(3, "0");
+      entities.push({
+        id: parent ? `${kind}:${parent.id}:${ordinal}` : "region:0",
+        kind,
+        parentId: parent?.id ?? null,
+        boundary: {
+          points: Array.from(
+            { length: starts[area + 1] - starts[area] },
+            (_, offset) => {
+              const at = (starts[area] + offset) * 2;
+              return { x: points[at], y: points[at + 1] };
+            },
+          ),
+        },
+        sortKey: `${parent?.sortKey ?? ""}.${ordinal}`,
+      });
+    });
+    return { entities };
+  }
+
+  /** Position in `worldGeography` of the narrowest area here, or -1. */
+  areaAt(world, { x, y }, kind) {
+    return this.#exports.prism_world_area_at(
+      world.at,
+      x,
+      y,
+      kind === undefined ? -1 : AREA_KINDS.indexOf(kind),
+    );
   }
 
   /** Random stream states after generation, keyed as the game names them. */
