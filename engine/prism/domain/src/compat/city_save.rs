@@ -126,6 +126,7 @@ struct CitySaveProjection {
     #[serde(default)]
     isolated_alternate_power_plant_ids: Option<Vec<String>>,
     services: ServicesProjection,
+    service_cached: ServiceCache,
     #[serde(default)]
     civic_institutions: Option<SavedUpkeep>,
     #[serde(default)]
@@ -440,6 +441,23 @@ pub struct SavedWasteSite {
     pub landfill_used: f64,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceCache {
+    access_by_building: HashMap<String, SavedAccess>,
+}
+
+/// How well each department serves a building. Older saves can lack some.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedAccess {
+    pub fire: Option<f64>,
+    pub police: Option<f64>,
+    pub healthcare: Option<f64>,
+    pub education: Option<f64>,
+    pub garbage: Option<f64>,
+}
+
 /// A save's `traffic`: cars and how the last trips ended.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -698,6 +716,8 @@ pub struct ImportedCity {
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
     pub services: SavedServices,
+    /// How well services reached buildings, by name, when that was last measured.
+    pub access: HashMap<String, SavedAccess>,
     pub junctions: SavedJunctions,
     pub traffic: SavedTraffic,
     pub occupancy: SavedOccupancy,
@@ -825,6 +845,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         buildings: save.buildings_v2,
         utilities,
         services,
+        access: save.service_cached.access_by_building,
         junctions,
         traffic: save.traffic,
         occupancy,

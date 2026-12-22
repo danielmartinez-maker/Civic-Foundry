@@ -457,6 +457,31 @@ export class City {
     return this.#text((out) => prism_city_junctions(this.at, out));
   }
 
+  /**
+   * Measures how well services reach the buildings in use. `input` is a
+   * `ServiceInput` of `city.rs`. The lists in the answer belong to its `cells`.
+   */
+  reviewServices(input) {
+    const { prism_city_review_services } = this.#exports;
+    return this.#withText(JSON.stringify(input), (at, length) =>
+      this.#text((out) => prism_city_review_services(this.at, at, length, out)),
+    );
+  }
+
+  /**
+   * How likely each building in use is to burn, as pairs of a cell and the risk.
+   * `unresolved` has the severity of open fires at each cell.
+   */
+  fireRisks(residents, tick, unresolved) {
+    const { prism_city_fire_risks } = this.#exports;
+    return this.#buffer(unresolved.length, (at, view) => {
+      view(Float64Array, unresolved.length).set(unresolved);
+      return this.#text((out) =>
+        prism_city_fire_risks(this.at, residents, tick, at, out),
+      );
+    });
+  }
+
   /** Sends a car on a trip, whose `route` has carriageways by position. */
   submitTrip(trip) {
     const { prism_city_submit_trip } = this.#exports;
