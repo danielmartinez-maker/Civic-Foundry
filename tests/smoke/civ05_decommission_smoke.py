@@ -39,9 +39,9 @@ with sync_playwright() as playwright:
         expect(action).to_have_count(0)
         assert page.evaluate("() => !window.__civicApp.core.services.getAt(11,6) && !!window.__civicApp.core.services.getAt(14,6)")
         page.evaluate("() => window.__civicApp.save()")
-        expect(page.locator("#notification")).to_contain_text("Saved")
+        expect(page.locator("#notification")).to_contain_text("City saved")
         page.evaluate("() => window.__civicApp.load()")
-        expect(page.locator("#notification")).to_contain_text("Loaded")
+        expect(page.locator("#notification")).to_contain_text("City loaded")
         assert page.evaluate("() => !window.__civicApp.core.services.getAt(11,6) && !!window.__civicApp.core.services.getAt(14,6)")
         assert not errors, errors
         print("CIV05_DECOMMISSION_PASS", width, height)

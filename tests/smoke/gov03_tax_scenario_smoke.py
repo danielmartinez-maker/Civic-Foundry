@@ -51,7 +51,7 @@ def main() -> None:
             expected = [prior[0], {"residential":0,"commercial":0.25,"industrial":0.125}, prior[2]]
             assert page.evaluate("() => [window.__civicApp.core.treasury.balance, window.__civicApp.core.taxes.getRates(), window.__civicApp.core.taxRevenue]") == expected
             page.get_by_test_id("save").click()
-            expect(page.locator("#notification")).to_contain_text("Saved")
+            expect(page.locator("#notification")).to_contain_text("City saved")
             industrial.fill("24")
             page.get_by_test_id("load").click()
             expect(page.locator("#notification")).to_contain_text("City loaded")

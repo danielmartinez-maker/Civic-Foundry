@@ -30,7 +30,7 @@ def main() -> None:
                 return [core.terrain.width, core.terrain.height, core.treasury.balance];
             }""")
             page.get_by_test_id("save").click()
-            expect(page.locator("#notification")).to_contain_text("Saved")
+            expect(page.locator("#notification")).to_contain_text("City saved")
             page.get_by_test_id("tab-city").click()
             page.get_by_text("Start from a local terrain raster", exact=True).click()
             start = page.get_by_role("button", name="Start imported city")

@@ -81,7 +81,7 @@ def main() -> None:
             assert page.evaluate("window.__civicApp.core.economyDomain.snapshot().activeFirms > 0")
             assert advisor.evaluate("el => el.scrollWidth <= el.clientWidth")
             page.get_by_test_id("save").click()
-            expect(page.locator("#notification")).to_contain_text("Saved")
+            expect(page.locator("#notification")).to_contain_text("City saved")
             expected = page.evaluate("""async () => {
               const {serializeCore} = await import('/src/save/save.js');
               const {deriveEconomyAdvice} = await import('/src/ui/EconomyPanel.js');
