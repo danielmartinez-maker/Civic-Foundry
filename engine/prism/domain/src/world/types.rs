@@ -80,6 +80,15 @@ pub struct TerrainPhysicalSample {
     pub buildable: bool,
 }
 
+impl TerrainPhysicalSample {
+    /// Dry and level enough to build on, whatever `buildable` permits.
+    #[must_use]
+    pub fn can_be_built_on(&self) -> bool {
+        const MAX_BUILDABLE_SLOPE: f64 = 0.7;
+        self.surface_water == SurfaceWaterClass::None && self.slope <= MAX_BUILDABLE_SLOPE
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerrainFieldSnapshot {

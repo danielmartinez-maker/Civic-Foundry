@@ -13,6 +13,7 @@ marked in the table or under Evidence.
 | --- | --- | --- |
 | Terrain generation, soils, plants | `terrain.rs`, `terrain_generator.rs`, `soil.rs` | `world/terrain/`, `world/generation/WorldGenerator.ts` |
 | Drainage, watersheds, channels, flood risk | `drainage.rs`, `hydrology.rs` | `world/hydrology/` |
+| Raising, lowering and leveling the ground | `earthworks.rs` | `world/foundation/WorldFoundation.ts` |
 | Districts, neighborhoods, blocks | `geography.rs`, `geometry.rs` | `world/geography/`, part of `world/geometry/` |
 | Saved world and parcels: reading and checking | `domain/src/compat/`, `domain/src/world/`, `domain/src/cadastre/` | `save/save.ts`, `world/cadastre/` |
 | Making blocks and parcels from roads and zones | `domain/src/cadastre/generation.rs` | `world/cadastre/ParcelGenerationSystem.ts` |
@@ -22,16 +23,24 @@ marked in the table or under Evidence.
 | Design storms, on new worlds and saved cities | `flood.rs`, `city.rs` | `world/hydrology/FloodModel.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
-World parts not ported: scenario overrides, imported elevation maps, climate, and
-terrain editing. After the world come the rest of the simulation, saves, rendering
+World parts not ported: scenario overrides, imported elevation maps, climate,
+surveys and land suitability. Terrain editing covers the ground itself. Checking for
+roads and buildings in the way, and paying, stay in `SimulationCore.ts` until those
+systems move. Rust also does not keep the older copy of the ground that saves carry
+in `legacyCompatibility`, so it cannot write a save yet. After the world come the rest of the simulation, saves, rendering
 and the interface.
 
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  14,284,269 values were identical, bit for bit. Both versions rejected the same
-  12 bad storms and 4 broken saves. The saved cities include reshaped ground, V34
+  19,677,896 values were identical, bit for bit. Both versions rejected the same
+  12 bad storms and 7 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
+- 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
+  the same price, ground and drainage. Both refused the same 789, for the same
+  reasons. Not covered: amounts too large to count exactly, which needs cells
+  kilometers wide, and running out of revisions.
+- Eleven deliberate mistakes in terrain editing each make the comparison fail.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never

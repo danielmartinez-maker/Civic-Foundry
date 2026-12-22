@@ -10,6 +10,7 @@ import { SeededRandom } from "../../src/simulation/core/SeededRandom.ts";
 import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
 import { FloodModel } from "../../src/world/hydrology/FloodModel.ts";
 import { HydrologyModel } from "../../src/world/hydrology/HydrologyModel.ts";
+import { TerrainGrid } from "../../src/world/terrain/TerrainGrid.ts";
 import {
   generatedWorld,
   mosaicWorld,
@@ -341,6 +342,10 @@ function compareBrokenSaves() {
     size: (city) => city.world.terrain.samples.pop(),
     soil: (city) => (city.world.terrain.samples[0].soilClass = "cheese"),
     receiver: (city) => (city.world.hydrology.receiver[0] = 5000),
+    earthworks: (city) => delete city.terrainSculpting,
+    revision: (city) => (city.terrainSculpting.revision = -1),
+    permission: (city) =>
+      (city.terrainSculpting.buildablePermissions[0] = false),
   };
   for (const [name, damage] of Object.entries(breaks)) {
     const city = structuredClone(save);
@@ -354,7 +359,130 @@ function compareBrokenSaves() {
   return Object.keys(breaks).length;
 }
 
+const LANDS = 40;
+const JOBS = 40;
+
+/** Pollutes the ground, and lets some digs end exactly on a limit. */
+function varyGround(random, save) {
+  for (const sample of save.world.terrain.samples) {
+    sample.contaminationIndex = random.nextInt(5) / 4;
+    sample.soilDepthMeters = 1 + random.nextInt(2);
+    sample.groundwaterDepthMeters = 1 + random.nextInt(4) / 2;
+  }
+  return save;
+}
+
+/** Random jobs, most of them possible and some not, for one stretch of land. */
+function randomJob(random, { width, height }) {
+  const pick = (items) => items[random.nextInt(items.length)];
+  const operation = pick(["raise", "raise", "lower", "lower", "level"]);
+  const request = {
+    x: random.nextInt(width),
+    y: random.nextInt(height),
+    radius: random.nextInt(4),
+    operation,
+  };
+  if (operation !== "level")
+    request.amountMeters = pick([
+      0.001,
+      0.5,
+      1,
+      1,
+      2,
+      10,
+      random.nextInt(3_000) / 1_000,
+      random.nextInt(10_000) / 1_000,
+    ]);
+  const spoil = random.nextInt(60);
+  if (spoil === 0) request.x = pick([-1, width, 0.5, Number.NaN]);
+  if (spoil === 1) request.radius = pick([-1, 4, 0.5]);
+  if (spoil === 2) request.operation = "flatten";
+  if (spoil === 3)
+    request.amountMeters = pick([0, -1, 10.5, 0.0005, Number.NaN]);
+  return request;
+}
+
+/** Reshapes land on both sides, comparing each quote and the land after it. */
+function compareEarthworks() {
+  const random = new SeededRandom(2024);
+  const outcomes = new Map();
+  let done = 0;
+  for (let land = 0; land < LANDS; land++) {
+    const size = {
+      width: 4 + random.nextInt(36),
+      height: 4 + random.nextInt(24),
+    };
+    // Every fourth land is an old map, where the ground has no extra cost.
+    const fresh = new SimulationCore({
+      ...(land % 4 === 3
+        ? { terrain: TerrainGrid.generate(size.width, size.height, land) }
+        : {
+            worldConfig: {
+              ...size,
+              preset: WORLD_FORM_PRESETS[land % WORLD_FORM_PRESETS.length],
+            },
+          }),
+      seed: 500 + land,
+    });
+    // Land made here must allow building wherever the game does, too.
+    const generated = land % 2 === 0;
+    const save = serializeCore(fresh);
+    const text = JSON.stringify(
+      generated ? save : varyGround(random, structuredClone(save)),
+    );
+    const core = hydrateCore(JSON.parse(text));
+    const { world } = core;
+    const city = engine.loadCity(text);
+    const held = generated
+      ? engine.generateWorld(world.seed, world.config)
+      : city.world;
+    for (let job = 0; job < JOBS; job++) {
+      const request = randomJob(random, size);
+      const name = `land ${land}, job ${job}`;
+      const expected = world.quoteTerrainSculpt(request);
+      assertSame(
+        `${name} quote`,
+        expected,
+        engine.quoteEarthworks(held, request),
+      );
+      world.sculptTerrain(request);
+      assertSame(`${name} result`, expected, engine.sculptWorld(held, request));
+      assertSame(
+        `${name} edits`,
+        world.terrainSculptingSnapshot(),
+        engine.worldEarthworks(held),
+      );
+      outcomes.set(expected.reason, (outcomes.get(expected.reason) ?? 0) + 1);
+      if (!expected.ok) continue;
+      done += 1;
+      assertSame(
+        `${name} ground`,
+        world.terrain.snapshotAuthoritative(),
+        engine.worldTerrain(held),
+      );
+      assertSame(
+        `${name} drainage`,
+        world.hydrology.snapshotAuthoritative(),
+        engine.worldHydrology(held),
+      );
+    }
+    // Saving and loading must not lose what later edits need.
+    const reloaded = engine.loadCity(JSON.stringify(serializeCore(core)));
+    assertSame(
+      `land ${land} reloaded`,
+      world.terrainSculptingSnapshot(),
+      engine.worldEarthworks(reloaded.world),
+    );
+    engine.freeCity(reloaded);
+    if (generated) engine.freeWorld(held);
+    engine.freeCity(city);
+  }
+  assert.ok(outcomes.size >= 7, "most reasons to refuse are covered");
+  return `${done} earthworks (${LANDS * JOBS - done} refused by both)`;
+}
+
 const cities = compareSavedCities();
+const earthworks = compareEarthworks();
 const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
@@ -363,5 +491,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${earthworks}, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

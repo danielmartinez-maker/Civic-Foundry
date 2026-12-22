@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::cadastre::commands::CadastralCommand;
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::{prism_cadastral_hash_v1, prism_canonical_hash_v1};
-use crate::compat::city_save::{ImportedCity, SaveMarker};
+use crate::compat::city_save::{ImportedCity, SaveMarker, SavedEarthworks};
 use crate::compat::envelope::DecodedP2AEnvelope;
 use crate::error::P2AError;
 use crate::world::types::WorldFoundationSnapshot;
@@ -28,6 +28,8 @@ pub struct ChronoCheckpoint {
     canonical_hash: String,
     world: WorldFoundationSnapshot,
     cadastre: CadastralSnapshot,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    earthworks: Option<SavedEarthworks>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -83,6 +85,7 @@ impl ChronoJournal {
             canonical_hash: prism_canonical_hash_v1(&city.mirror),
             world: city.mirror.world.snapshot().clone(),
             cadastre: city.mirror.cadastre.snapshot(),
+            earthworks: city.earthworks.clone(),
         };
         Self {
             city,
@@ -162,6 +165,7 @@ pub fn replay(history: ChronoHistory) -> Result<ChronoJournal, ChronoError> {
         marker: checkpoint.marker,
         tick: checkpoint.tick,
         mirror,
+        earthworks: checkpoint.earthworks,
     });
     journal.history.events.reserve(history.events.len());
     for event in history.events {

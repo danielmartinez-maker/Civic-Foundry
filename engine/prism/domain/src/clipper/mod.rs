@@ -14,7 +14,7 @@ mod math;
 mod output;
 mod sweep;
 
-pub use math::{Point, round_half_up};
+pub use math::Point;
 
 /// Largest coordinate, either way, that cannot overflow. In centimeters it is
 /// over 5,000 km.

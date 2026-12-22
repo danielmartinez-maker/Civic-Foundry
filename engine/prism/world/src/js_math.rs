@@ -1,7 +1,9 @@
-//! `Math.min` and `Math.max` as JavaScript defines them.
+//! `Math.min`, `Math.max` and other number rules as JavaScript defines them.
 //!
 //! Rust's `f64::min` and `f64::max` drop NaN and leave the sign of zero
 //! unspecified. JavaScript propagates NaN and orders -0 below +0.
+
+pub use prism_domain::js_math::{MAX_SAFE_INTEGER, is_safe_integer, round};
 
 pub fn min(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {

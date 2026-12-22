@@ -6,6 +6,7 @@
 mod abi;
 pub mod city;
 pub mod drainage;
+pub mod earthworks;
 pub mod flood;
 pub mod geography;
 pub mod geometry;

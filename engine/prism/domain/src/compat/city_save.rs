@@ -41,6 +41,8 @@ const NUMBERED_GAME_VERSIONS: [&str; 26] = [
 const OLDEST_NUMBERED_VERSION: usize = 9;
 /// Matches `SAVE_FORMAT` in `src/save/save.ts`.
 const SAVE_FORMAT: u32 = 1;
+/// First numbered version that saves `terrainSculpting`.
+const FIRST_WITH_EARTHWORKS: u32 = 31;
 
 /// How a save says which format it uses. Cities saved before format 1 carry a
 /// V number instead.
@@ -73,6 +75,18 @@ struct CitySaveProjection {
     clock: SaveClock,
     world: WorldFoundationSnapshot,
     urban_fabric: CadastralSnapshot,
+    #[serde(default)]
+    terrain_sculpting: Option<SavedEarthworks>,
+}
+
+/// What reshaping the ground needs beyond the ground itself.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedEarthworks {
+    /// Number of edits so far.
+    pub revision: u64,
+    /// Where building is allowed once the ground is dry and level enough.
+    pub buildable_permissions: Vec<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -85,6 +99,8 @@ pub struct ImportedCity {
     pub marker: SaveMarker,
     pub tick: u64,
     pub mirror: P2AMirror,
+    /// Absent from saves older than V31, which were never reshaped.
+    pub earthworks: Option<SavedEarthworks>,
 }
 
 /// Read world and cadastre directly from the supported city-save formats.
@@ -104,10 +120,38 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         cadastre: save.urban_fabric,
     }
     .try_into()?;
+    let earthworks = read_earthworks(marker, save.terrain_sculpting, &mirror)?;
     Ok(ImportedCity {
         marker,
         tick: save.clock.tick,
         mirror,
+        earthworks,
+    })
+}
+
+/// Applies the same rules as `hydrateCoreV31` and `restoreTerrainSculpting`.
+fn read_earthworks(
+    marker: SaveMarker,
+    saved: Option<SavedEarthworks>,
+    mirror: &P2AMirror,
+) -> Result<Option<SavedEarthworks>, P2AError> {
+    if matches!(marker, SaveMarker::SaveVersion(version) if version < FIRST_WITH_EARTHWORKS) {
+        return Ok(None);
+    }
+    let samples = &mirror.world.snapshot().terrain.samples;
+    let valid = saved.filter(|saved| {
+        saved.revision <= JS_MAX_SAFE_INTEGER_U64
+            && saved.buildable_permissions.len() == samples.len()
+            && saved
+                .buildable_permissions
+                .iter()
+                .zip(samples)
+                .all(|(&permitted, sample)| {
+                    !sample.can_be_built_on() || permitted == sample.buildable
+                })
+    });
+    valid.map(Some).ok_or_else(|| P2AError::Decode {
+        message: "missing or invalid terrainSculpting".into(),
     })
 }
 

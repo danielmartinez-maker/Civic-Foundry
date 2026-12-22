@@ -139,8 +139,7 @@ pub fn generate(
         terrain.bedrock_depth[index] = bedrock_depth;
         terrain.groundwater_depth[index] = groundwater;
         terrain.vegetation[index] = vegetation as u8;
-        terrain.preparation[index] =
-            preparation_multiplier(soil, slope, bedrock_depth, groundwater);
+        terrain.preparation[index] = preparation_multiplier(&terrain, index, 0.0);
         terrain.surface_water[index] = water as u8;
         terrain.buildable[index] = u8::from(is_buildable(slope, water));
     }
