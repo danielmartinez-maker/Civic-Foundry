@@ -76,7 +76,7 @@ def main() -> None:
             ]
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V34")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             assert page.evaluate("window.__civicApp.core.treasury.balance") == hit["cash"] - 45
             assert page.evaluate("window.__civicApp.core.transportation3R.pavementSnapshot()") == [
                 {"segmentId": hit["secondId"], "wearBasisPoints": 120},

@@ -80,7 +80,7 @@ def main() -> None:
             page.get_by_test_id("save").click()
             assert page.evaluate("() => JSON.parse(localStorage.getItem('civic-foundry-save-v7')).clock.tick") == 10
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             # Load recenters on the smaller map; restore the same target pixel.
             page.evaluate("() => window.__civicApp.focusMapCell(18, 8)")
             page.mouse.click(hit["x"], hit["y"])

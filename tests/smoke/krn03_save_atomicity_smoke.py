@@ -48,7 +48,7 @@ def main() -> None:
                     const app = window.__civicApp;
                     const { SimulationCore } = await import(origin+'/src/simulation/core/SimulationCore.js');
                     const { TerrainGrid } = await import(origin+'/src/world/terrain/TerrainGrid.js');
-                    const { hydrateCore, serializeCore } = await import(origin+'/src/save/save.js');
+                    const { hydrateCore, serializeCore, serializeLegacyCore } = await import(origin+'/src/save/save.js');
                     const terrain = new TerrainGrid(10, 8, Array.from({length:80}, () => ({
                       elevation:.5, water:false, buildable:true, biome:'grass',
                     })));
@@ -64,9 +64,14 @@ def main() -> None:
                     const records = corrupt.wastewater.facilities;
                     if (records.length !== 1) throw Error('Missing fixture wastewater record');
                     records.push({ ...records[0], facilityId: 'utility:corrupt' });
-                    const late = JSON.stringify(corrupt);
+                    const bad = {
+                      syntax: '{',
+                      late: JSON.stringify(corrupt),
+                      newer: JSON.stringify({ ...JSON.parse(valid), saveFormat: 2 }),
+                    };
+                    const old = JSON.stringify(serializeLegacyCore(live));
                     window.__krn03 = {
-                      live, valid, control, late, slot,
+                      live, valid, control, bad, old, slot,
                       snapshot: core => JSON.stringify(serializeCore(core)),
                     };
                 }""",
@@ -74,11 +79,15 @@ def main() -> None:
             )
 
             notice = page.locator('#notification[role="status"]')
-            for kind, reason in (("syntax", None), ("late", "unknown water facility")):
+            for kind, reason in (
+                ("syntax", None),
+                ("late", "unknown water facility"),
+                ("newer", "This city was saved by a newer version of Civic Foundry."),
+            ):
                 page.evaluate(
                     """kind => {
                         const t = window.__krn03;
-                        localStorage.setItem(t.slot, kind === 'late' ? t.late : '{');
+                        localStorage.setItem(t.slot, t.bad[kind]);
                     }""",
                     kind,
                 )
@@ -92,7 +101,7 @@ def main() -> None:
                         return {
                           sameCore: core === t.live,
                           sameSnapshot: t.snapshot(core) === t.valid,
-                          sameStoredPayload: localStorage.getItem(t.slot) === (kind === 'late' ? t.late : '{')
+                          sameStoredPayload: localStorage.getItem(t.slot) === t.bad[kind]
                         };
                     }""",
                     kind,
@@ -113,18 +122,34 @@ def main() -> None:
             page.evaluate("() => { const t = window.__krn03; localStorage.setItem(t.slot, t.valid); }")
             page.get_by_test_id("load").click()
             expect(notice).to_have_attribute("data-kind", "ok")
-            expect(notice).to_contain_text("Loaded V34")
+            expect(notice).to_contain_text("City loaded")
             assert page.evaluate(
                 """() => {
                     const t = window.__krn03, core = window.__civicApp.core;
                     return core !== t.live && t.snapshot(core) === t.valid;
                 }"""
             ), "A valid city could not be loaded after rejection"
+
+            page.evaluate("() => { const t = window.__krn03; t.live = window.__civicApp.core; localStorage.setItem(t.slot, t.old); }")
+            page.get_by_test_id("load").click()
+            page.wait_for_function("() => window.__civicApp.core !== window.__krn03.live")
+            expect(notice).to_contain_text("City loaded at tick 3.")
+            page.get_by_test_id("save").click()
+            expect(notice).to_contain_text("City saved at tick 3.")
+            assert page.evaluate(
+                """async ({origin}) => {
+                    const { decodeBrowserCitySave } = await import(origin+'/src/app/GameApp.js');
+                    const t = window.__krn03;
+                    const stored = localStorage.getItem('civic-foundry-save-compressed') ?? localStorage.getItem(t.slot);
+                    return JSON.parse(t.old).saveVersion === 34 && await decodeBrowserCitySave(stored) === t.valid;
+                }""",
+                {"origin": ORIGIN},
+            ), "A V34 city was not saved again as format 1"
             assert not errors, errors
         finally:
             browser.close()
 
-    print("KRN-03 smoke passed: early/late rejection, atomic continuation, valid recovery")
+    print("KRN-03 smoke passed: early/late rejection, atomic continuation, newer format refusal, valid and V34 recovery")
 
 
 if __name__ == "__main__":

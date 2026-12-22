@@ -52,7 +52,7 @@ def main() -> None:
             expect(inspector).to_contain_text("limit new imports to 36 units")
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             if not panel.is_visible():
                 page.mouse.click(hit["x"], hit["y"])
             expect(inspector).to_contain_text("limit new imports to 36 units")

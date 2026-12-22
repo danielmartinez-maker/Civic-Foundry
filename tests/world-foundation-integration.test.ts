@@ -835,7 +835,7 @@ test("V28 resumes cooling across a power pass; the frozen legacy oracle retains 
     "live cooling does not change legacy parity",
   );
   const saved = serializeCore(live);
-  assert.equal(saved.saveVersion, 34);
+  assert.equal(saved.saveFormat, 1);
   const restored = hydrateCore(structuredClone(saved));
   assert.deepEqual(restored.utilitySnapshot, live.utilitySnapshot);
   assert.deepEqual(serializeCore(restored), saved);
@@ -1044,7 +1044,7 @@ test("ENV-07 comparison leaves Save V29 and the next utility pass bit-identical"
     collectClimateScenarioPreview(twin, 12, 2, 25, "high"),
   );
   assert.deepEqual(serializeCore(core), before);
-  assert.equal(before.saveVersion, 34);
+  assert.equal(before.saveFormat, 1);
   core.step(10);
   twin.step(10);
   assert.deepEqual(serializeCore(core), serializeCore(twin));
@@ -1241,7 +1241,7 @@ test("WLD-02 surveys follow sculpting, rollback and V31 continuation without per
   core.step(101);
   restored.step(101);
   assert.deepEqual(serializeCore(core), serializeCore(restored));
-  assert.equal(serializeCore(core).saveVersion, 34);
+  assert.equal(serializeCore(core).saveFormat, 1);
 });
 
 test("WLD-02 basin areas partition the map and diagonal reaches use physical distance", () => {

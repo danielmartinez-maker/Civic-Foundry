@@ -120,37 +120,17 @@ test('HTML escaping neutralizes user-controlled transit names', async () => {
   assert.equal(module.escapeHtml(`<img src=x onerror="boom()"> O'Reilly & Co.`), '&lt;img src=x onerror=&quot;boom()&quot;&gt; O&#39;Reilly &amp; Co.');
 });
 
-test('GameApp retains historical save slots and derives its save version labels from the save object', async () => {
+test('GameApp retains historical save slots and shows no save version numbers', async () => {
   const source = await readFile(new URL('../src/app/GameApp.ts', import.meta.url), 'utf8');
   assert.match(source, /civic-foundry-save-v7/);
   assert.match(source, /civic-foundry-save-v6/);
-  assert.match(source, /formatSaveTitle\(serializeCore\(this\.core\)\.saveVersion\)/);
-  assert.match(source, /formatSavedMessage\(saved\.saveVersion/);
-  assert.match(source, /formatLoadedMessage\(loadedSaveVersion/);
-  assert.doesNotMatch(source, /Saved V\d|Loaded V\d|Save V\d+ format/);
+  assert.doesNotMatch(source, /saveVersion|Saved V|Loaded V|Save V/);
 });
 
-test('save flash messages are formatted from the save version they describe', async () => {
-  const module = await import('../src/ui/Hud.ts') as {
-    formatSavedMessage?: (saveVersion: number, tick: number) => string;
-    formatLoadedMessage?: (saveVersion: number, tick: number) => string;
-    formatSaveTitle?: (saveVersion: number) => string;
-  };
-  assert.equal(typeof module.formatSavedMessage, 'function');
-  assert.equal(typeof module.formatLoadedMessage, 'function');
-  assert.equal(typeof module.formatSaveTitle, 'function');
-  const { formatSavedMessage, formatLoadedMessage, formatSaveTitle } = module as {
-    formatSavedMessage: (saveVersion: number, tick: number) => string;
-    formatLoadedMessage: (saveVersion: number, tick: number) => string;
-    formatSaveTitle: (saveVersion: number) => string;
-  };
-  // Arbitrary versions prove the label follows its input, not a hard-coded current version.
-  assert.equal(formatSavedMessage(7, 42), 'Saved V7 at tick 42.');
-  assert.equal(formatLoadedMessage(11, 42), 'Loaded V11 at tick 42.');
-  assert.equal(formatSaveTitle(99), 'Save city (Save V99 format)');
-  const core = new SimulationCore({ terrain: flatTerrain(), seed: 23 });
-  const saved = serializeCurrent(core);
-  assert.equal(formatSavedMessage(saved.saveVersion, core.clock.tick), `Saved V${saved.saveVersion} at tick ${core.clock.tick}.`);
+test('save messages name the city and tick only', async () => {
+  const { formatSavedMessage, formatLoadedMessage } = await import('../src/ui/Hud.ts');
+  assert.equal(formatSavedMessage(42), 'City saved at tick 42.');
+  assert.equal(formatLoadedMessage(42), 'City loaded at tick 42.');
 });
 
 test('fatal kernel tick errors put the kernel into fail-stop mode instead of allowing continued mutation', () => {

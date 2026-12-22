@@ -1,7 +1,8 @@
 {
-  "schemaVersion": 1,
-  "baselineVersion": 30,
-  "allocations": [
+  "schemaVersion": 2,
+  "baselineFormat": 1,
+  "allocations": [],
+  "legacyAllocations": [
     {
       "version": 31,
       "taskId": "WLD-01",

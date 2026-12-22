@@ -107,7 +107,7 @@ def main() -> None:
             page.get_by_test_id("start-city").click()
             page.wait_for_function("() => !!window.__civicApp")
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             saved = page.evaluate("""id => {
                 const core = window.__civicApp.core;
                 return {condition: core.civicInstitutions.record(id), available: core.serviceVehicles.availableVehicleIds(id).length,

@@ -31,7 +31,7 @@ def main() -> None:
             page.evaluate("() => window.__civicApp.save()")
             expect(page.locator("#notification")).to_contain_text("Saved")
             page.evaluate("() => window.__civicApp.load()")
-            expect(page.locator("#notification")).to_contain_text("Loaded V34")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             expect(panel).to_contain_text(output)
             print("ECO05_DURATION_SMOKE_PASS", width, height)
             page.close()

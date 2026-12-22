@@ -5,7 +5,11 @@ import {
   TerrainGrid,
   type TerrainCell,
 } from "../src/world/terrain/TerrainGrid.ts";
-import { serializeCore, hydrateCore } from "../src/save/save.ts";
+import {
+  serializeCore,
+  serializeLegacyCore,
+  hydrateCore,
+} from "../src/save/save.ts";
 import type { Building } from "../src/simulation/buildings/BuildingSystem.ts";
 
 function flatTerrain(width = 30, height = 18): TerrainGrid {
@@ -72,7 +76,7 @@ function serviceCore(): SimulationCore {
 test("current Save V9 round-trips authoritative public-service state and active service vehicles", () => {
   const core = serviceCore();
   const save = serializeCore(core);
-  assert.equal(save.saveVersion, 34);
+  assert.equal(save.saveFormat, 1);
   assert.ok(save.services.facilities.length >= 5);
   assert.ok(save.services.jobs.length > 0);
   assert.ok(save.services.vehicles.length > 0);
@@ -101,7 +105,7 @@ test("V3 migration initializes public-service state at defaults without invented
     ],
     "local",
   );
-  const v4 = serializeCore(core) as any;
+  const v4 = serializeLegacyCore(core) as any;
   const v3: any = { ...v4, saveVersion: 3, gameVersion: "0.3.0-rebuild" };
   delete v3.services;
   delete v3.serviceCached;

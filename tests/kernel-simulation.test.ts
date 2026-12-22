@@ -268,7 +268,7 @@ test("KRN-04 replay audit validates live saves, late-tick rollback and determini
   const report = JSON.parse(first.stdout) as {
     schemaVersion: number;
     seed: number;
-    saveVersion: number;
+    saveFormat: number;
     checkpoints: { tick: number; phase: string; hash: string }[];
     roundTrips: number[];
     recovery: {
@@ -284,7 +284,7 @@ test("KRN-04 replay audit validates live saves, late-tick rollback and determini
   };
   assert.equal(report.schemaVersion, 1);
   assert.equal(report.seed, 73);
-  assert.ok(report.saveVersion >= 29);
+  assert.equal(report.saveFormat, 1);
   assert.deepEqual(report.roundTrips, [91, 183]);
   assert.deepEqual(report.recovery, {
     attemptedTick: 101,

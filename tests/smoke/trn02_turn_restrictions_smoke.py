@@ -67,7 +67,7 @@ def main() -> None:
             expect(turn).to_be_focused()
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V34")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             state = page.evaluate("""() => {
               const core = window.__civicApp.core;
               const route = (permissions) => core.transportation3R.findLegacyRoute(

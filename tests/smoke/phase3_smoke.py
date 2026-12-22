@@ -107,7 +107,7 @@ def main() -> None:
             power: app.core.utilitySnapshot.power.serviceRatio,
             water: app.core.utilitySnapshot.water.serviceRatio,
             garbage: app.core.garbageSnapshot.serviceRatio,
-            saveVersion: (await import('http://civic.test/src/save/save.js')).serializeCore(app.core).saveVersion,
+            saveFormat: (await import('http://civic.test/src/save/save.js')).serializeCore(app.core).saveFormat,
           };
         }
         """)
@@ -131,7 +131,7 @@ def main() -> None:
         }
         """)
         page.locator('[data-testid="save"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Saved V')")
+        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('City saved')")
 
         mutated = page.evaluate("""
         () => {
@@ -145,7 +145,7 @@ def main() -> None:
         assert mutated["roads"] == saved["roads"] - 1
 
         page.locator('[data-testid="load"]').click()
-        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('Loaded V')")
+        page.wait_for_function("() => document.querySelector('#notification')?.textContent?.includes('City loaded')")
         restored = page.evaluate("""
         () => {
           const c = window.__civicApp.core;

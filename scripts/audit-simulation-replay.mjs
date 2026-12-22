@@ -536,7 +536,7 @@ function audit({ seed, ticks, faultTick, scenario, faultStage, timeline }) {
     fixture: `${scenario}-v1`,
     scenario,
     seed,
-    saveVersion: serializeCore(control).saveVersion,
+    saveFormat: serializeCore(control).saveFormat,
     commands: commandLog.map(({ tick, label }) => ({ tick, label })),
     checkpoints,
     roundTrips,

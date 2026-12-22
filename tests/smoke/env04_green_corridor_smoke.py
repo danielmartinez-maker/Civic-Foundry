@@ -64,7 +64,7 @@ def main() -> None:
             expect(inspector).to_contain_text("No single-tile road or building link")
             page.get_by_test_id("save").click()
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             expect(inspect_green()).to_contain_text("73 of 81 local tiles · 1 patch")
             print("ENV04_GREEN_CORRIDOR_SMOKE_PASS", width, height)
             page.close()

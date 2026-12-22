@@ -38,7 +38,7 @@ The civic integration tests also compare graduation flow with and without school
 
 ## UX-06: keyboard guidance and reduced-motion contract
 
-Primary build tools, simulation-speed buttons, dock tabs, and save/load actions expose descriptive tooltips on hover and keyboard focus. Each icon-only button retains a concise accessible name and links to a real off-screen description via `aria-describedby`; the visual popup uses the same content and does not intercept pointer events. Tooltip text is presentation-only; the save control may read the current save-format version, but no tooltip changes authoritative state or dispatches a command.
+Primary build tools, simulation-speed buttons, dock tabs, and save/load actions expose descriptive tooltips on hover and keyboard focus. Each icon-only button retains a concise accessible name and links to a real off-screen description via `aria-describedby`; the visual popup uses the same content and does not intercept pointer events. Tooltip text is presentation-only; no tooltip changes authoritative state or dispatches a command.
 
 Keyboard shortcuts act only when a form control, button, or editable text target does not own the keystroke. In particular, Space must activate a focused button without toggling the simulation, while Space from the map/document context retains the global pause/play shortcut.
 
@@ -48,7 +48,7 @@ The OS `prefers-reduced-motion: reduce` preference removes decorative transition
 
 ## KRN-01 identifier and allocation contracts
 
-`tests/repository_policy.test.ts` covers the save allocation gate: exact accepted task/PIN/branch ownership, blocked-claim retention, duplicate and out-of-sequence reservations, fixed bootstrap baseline, manifest mismatch, allocated serializer advances, archived landed claims and explicit release history. `npm run policy:check` validates the real JSON record against a small seeded core's public serializer and `package.json`; it is included in `verify:fast`. No save version or runtime state changes for this gate.
+`tests/repository_policy.test.ts` covers the save allocation gate: exact accepted task/PIN/branch ownership, blocked-claim retention, duplicate and out-of-sequence reservations, fixed bootstrap baseline, the rule each reservation must name, kept V31 to V34 history, manifest mismatch, allocated serializer advances, archived landed claims and explicit release history. `npm run policy:check` validates the real JSON record against a small seeded core's public serializer and `package.json`; it is included in `verify:fast`. No save version or runtime state changes for this gate.
 
 Run `node --experimental-strip-types --test tests/repository_policy.test.ts tests/save-v9-adversarial.test.ts` for the focused policy and existing owner-counter regressions, followed by `npm run verify:fast`.
 
@@ -536,12 +536,7 @@ The economy integration tests pin the production interval boundary, rates and pr
 
 ## Save V12 and 5R acceptance
 
-Current default persistence is whatever `serializeCore` in `src/save/save.ts` writes — today:
-
-```text
-saveVersion: 27
-gameVersion: 0.27.0-wastewater
-```
+Current persistence is save format 1. `tests/save-v9.test.ts` checks that it holds exactly the V34 city data, that V34 and format 1 cities continue identically after loading, and that mixed, malformed and newer markers are refused. `tests/smoke/krn03_save_atomicity_smoke.py` checks in the browser that a refused file leaves the running city and stored save unchanged.
 
 The 5R tests are in `tests/transit-integration.test.ts`. They cover these acceptance criteria:
 

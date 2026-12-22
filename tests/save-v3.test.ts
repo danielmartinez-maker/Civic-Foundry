@@ -5,7 +5,12 @@ import {
   type TerrainCell,
 } from "../src/world/terrain/TerrainGrid.ts";
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
-import { hydrateCore, serializeCore, type SaveV3 } from "../src/save/save.ts";
+import {
+  hydrateCore,
+  serializeCore,
+  serializeLegacyCore,
+  type SaveV3,
+} from "../src/save/save.ts";
 import {
   fixtureBuildingId,
   seedOccupiedParcelSites,
@@ -111,7 +116,7 @@ test("current Save V9 round-trips authoritative city and active traffic state", 
   const core = managedCore();
   assert.ok(core.traffic.activeVehicles.length > 0);
   const save = serializeCore(core);
-  assert.equal(save.saveVersion, 34);
+  assert.equal(save.saveFormat, 1);
   const hydrated = hydrateCore(JSON.parse(JSON.stringify(save)));
   assert.deepEqual(serializeCore(hydrated), save);
 });
@@ -134,7 +139,7 @@ test("hydrate rejects corrupt active traffic edge references before returning a 
 });
 
 test("V2 migration initializes empty traffic state without inventing successful history", () => {
-  const v3 = serializeCore(managedCore());
+  const v3 = serializeLegacyCore(managedCore());
   const {
     traffic: _traffic,
     intersections: _intersections,

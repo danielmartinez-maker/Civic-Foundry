@@ -163,7 +163,7 @@ function benchmark(options) {
       heapDeltaBytes: heapAfterBytes - heapBeforeBytes,
       finalTick: core.clock.tick,
       saveHash,
-      saveVersion: save.saveVersion,
+      saveFormat: save.saveFormat,
     });
   }
   const hashes = samples.map((sample) => sample.saveHash);

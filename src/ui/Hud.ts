@@ -163,17 +163,12 @@ export function percent(value: number): string {
   return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
 }
 
-/** Save-version labels come from the save being written or loaded, never a hard-coded number. */
-export function formatSavedMessage(saveVersion: number, tick: number): string {
-  return `Saved V${saveVersion} at tick ${tick}.`;
+export function formatSavedMessage(tick: number): string {
+  return `City saved at tick ${tick}.`;
 }
 
-export function formatLoadedMessage(saveVersion: number, tick: number): string {
-  return `Loaded V${saveVersion} at tick ${tick}.`;
-}
-
-export function formatSaveTitle(saveVersion: number): string {
-  return `Save city (Save V${saveVersion} format)`;
+export function formatLoadedMessage(tick: number): string {
+  return `City loaded at tick ${tick}.`;
 }
 
 const STAT_GROUPS: readonly (readonly [title: string, stats: readonly (readonly [id: string, label: string])[]])[] = [

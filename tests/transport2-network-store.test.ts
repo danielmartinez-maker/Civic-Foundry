@@ -26,7 +26,7 @@ import {
   type Transportation3RConsistencyInput,
 } from "../src/simulation/transportation/TransportNetworkStore.ts";
 import { LegacySimulationCore } from "../src/simulation/core/LegacySimulationCore.ts";
-import { hydrateCore, serializeCore } from "../src/save/save.ts";
+import { GAME_VERSION, hydrateCore, serializeCore } from "../src/save/save.ts";
 import { serializeCoreV22, serializeCoreV31 } from "../src/save/saveV9.ts";
 import { IncidentSystem } from "../src/simulation/services/IncidentSystem.ts";
 import {
@@ -1347,7 +1347,7 @@ test("snapshot restore preserves exact canonical bytes and revisions", () => {
       if (facility.id.startsWith("inv:curb:")) facility.curbRegulation = "none";
     }
     const restored = hydrateCore(tampered);
-    assert.equal(serializeCore(restored).saveVersion, save.saveVersion);
+    assert.equal(serializeCore(restored).saveFormat, save.saveFormat);
     assert.equal(
       restored.transportation3R.parking.destinationState(shop.id).pricePerTrip,
       0,
@@ -2918,8 +2918,8 @@ test("snapshot restore preserves exact canonical bytes and revisions", () => {
       "crash responder should be dispatched",
     );
     const save = serializeCore(core);
-    assert.equal(save.saveVersion, 34);
-    assert.equal(save.gameVersion, "0.34.0-alternate-feeder-isolation");
+    assert.equal(save.saveFormat, 1);
+    assert.equal(save.savedWith, GAME_VERSION);
     const savedIncident = save.services.incidents.find(
       (incident) => incident.id === incidentId,
     )!;
@@ -2982,7 +2982,7 @@ test("snapshot restore preserves exact canonical bytes and revisions", () => {
       }),
     };
     const restored = hydrateCore(migrated);
-    assert.equal(serializeCore(restored).saveVersion, 34);
+    assert.equal(serializeCore(restored).saveFormat, 1);
     const restoredIncident = restored.incidents.getIncident(incidentId)!;
     assert.equal(restoredIncident.roadwayTarget, undefined);
     assert.equal(
@@ -5102,7 +5102,7 @@ test("TRN-02 directional turn policy changes new private routes without blocking
   assert.ok(route(core, VEHICLE_PERMISSION.privateCar, true));
   assert.equal(core.treasury.balance, startBalance);
   const saved = serializeCore(core);
-  assert.equal(saved.saveVersion, 34);
+  assert.equal(saved.saveFormat, 1);
   const restored = hydrateCore(structuredClone(saved));
   assert.deepEqual(serializeCore(restored), saved);
   assert.equal(route(restored, VEHICLE_PERMISSION.privateCar), null);
@@ -5230,7 +5230,7 @@ test("TRN-06 partial work zones affect live routing and capacity, expire and sur
     "an equally short detour bypasses the work zone",
   );
   const saved = serializeCore(core);
-  assert.equal(saved.saveVersion, 34);
+  assert.equal(saved.saveFormat, 1);
   assert.equal(saved.treasury.balance, before.treasury.balance);
   assert.deepEqual(
     saved.transportation3R.intersections,

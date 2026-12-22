@@ -54,7 +54,7 @@ def main() -> None:
             expect(page.locator("#notification")).to_contain_text("Saved")
             industrial.fill("24")
             page.get_by_test_id("load").click()
-            expect(page.locator("#notification")).to_contain_text("Loaded V")
+            expect(page.locator("#notification")).to_contain_text("City loaded")
             expect(industrial).to_have_value("12.5")
             expect(apply).to_be_disabled()
             print("GOV03_TAX_SCENARIO_SMOKE_PASS", width, height)
