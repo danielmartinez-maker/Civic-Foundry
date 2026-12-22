@@ -71,7 +71,7 @@ impl Turn {
 pub struct InvalidTurnBan;
 
 /// The cells a turn comes from, passes and goes to.
-type TurnCells = [usize; 3];
+pub type TurnCells = [usize; 3];
 
 /// All lists are in the order of the game's names.
 #[derive(Clone, Debug, PartialEq)]
@@ -201,9 +201,19 @@ impl Network {
         }
     }
 
-    fn turn_cells(&self, turn: &Turn) -> TurnCells {
+    pub fn turn_cells(&self, turn: &Turn) -> TurnCells {
         let [from, to] = [turn.from, turn.to].map(|way| self.carriageways[way]);
         [from.from, from.to, to.to].map(|junction| self.junctions[junction].cell)
+    }
+
+    /// The turn that comes from, passes and goes to these cells.
+    pub fn turn_through(&self, cells: TurnCells) -> Option<&Turn> {
+        let [from, at, to] = cells.map(|cell| self.junction_at[cell]);
+        let (from, at, to) = (from?, at?, to?);
+        let mut arriving = self.arriving[at].iter();
+        let &way = arriving.find(|&&way| self.carriageways[way].from == from)?;
+        let mut turns = self.turns_after(way).iter();
+        turns.find(|turn| self.carriageways[turn.to].to == to)
     }
 
     /// Bans the left turns that a save names.
@@ -253,7 +263,24 @@ impl Network {
         format!("c:s:legacy:{},{}>{},{}:{from}>{to}", a.0, a.1, b.0, b.1)
     }
 
-    fn junction_name(&self, junction: usize) -> String {
+    /// The cells of all junctions, by the names that saves use.
+    pub fn cells_by_name(&self) -> HashMap<String, usize> {
+        let junctions = self.junctions.iter().enumerate();
+        junctions
+            .map(|(index, junction)| (self.junction_name(index), junction.cell))
+            .collect()
+    }
+
+    /// All turns, by the names that saves use.
+    pub fn turns_by_name(&self) -> HashMap<String, TurnCells> {
+        let turns = self.turns.iter();
+        turns
+            .map(|turn| (self.turn_name(turn), self.turn_cells(turn)))
+            .collect()
+    }
+
+    /// The game's name for a junction, which saves use.
+    pub fn junction_name(&self, junction: usize) -> String {
         let (x, y) = self.position(junction);
         format!("j:legacy:{x},{y}")
     }
@@ -290,6 +317,11 @@ impl Network {
 
     pub fn turns_after(&self, way: usize) -> &[Turn] {
         &self.turns[self.turns_after[way].clone()]
+    }
+
+    /// Whether a carriageway runs east or west.
+    pub fn is_horizontal(&self, way: usize) -> bool {
+        self.heading(way).0 != 0
     }
 
     /// The kind of road a carriageway runs on: that of the cell it leaves.

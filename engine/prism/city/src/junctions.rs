@@ -1,0 +1,631 @@
+//! Vehicles that wait at junctions until it is their turn, from
+//! `IntersectionControlSystem` in `IntersectionSystem.ts`.
+//!
+//! What is kept here belongs to cells of the map, so it lasts for as long as the
+//! streets do, however often the network is built again.
+
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+
+use prism_domain::cadastre::id_order::compare_ids;
+use prism_domain::compat::city_save::{
+    SavedCredit, SavedJunctionControl, SavedJunctionTiming, SavedJunctions, SavedPriority,
+    SavedQueue, SavedQueued, SavedRelease, SavedReleases, SavedStep,
+};
+use prism_domain::js_math::MAX_SAFE_INTEGER;
+
+use crate::network::{Network, Turn, TurnCells};
+use crate::roads::RoadKind;
+use crate::signals::{Control, InvalidTiming, Light, SignalTiming};
+
+const TICKS_PER_MINUTE: f64 = 600.0;
+/// How much of a lane's traffic gets through where everybody stops.
+const STOP_SHARE: f64 = 0.5;
+const MOST_CREDIT_TICKS: f64 = 10.0;
+/// Weights this close to nothing are.
+const TOLERANCE: f64 = 1e-9;
+/// Players control junctions from this many streets on.
+const FEWEST_STREETS: usize = 3;
+
+impl RoadKind {
+    fn lanes(self) -> u32 {
+        match self {
+            Self::Local => 1,
+            Self::Collector => 2,
+            Self::Arterial => 3,
+        }
+    }
+
+    /// Travelers that one lane lets through in a minute.
+    fn lane_capacity(self) -> f64 {
+        match self {
+            Self::Local | Self::Collector => 60.0,
+            Self::Arterial => 80.0,
+        }
+    }
+}
+
+/// A vehicle that waits to make a turn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Queued {
+    pub vehicle: String,
+    /// How many travelers are still to get through.
+    pub weight: f64,
+    pub since: u64,
+    pub is_emergency: bool,
+}
+
+impl Queued {
+    /// Who goes first.
+    fn order(&self, other: &Self) -> Ordering {
+        other
+            .is_emergency
+            .cmp(&self.is_emergency)
+            .then_with(|| self.since.cmp(&other.since))
+            .then_with(|| compare_ids(&self.vehicle, &other.vehicle))
+    }
+}
+
+impl TryFrom<SavedQueued> for Queued {
+    type Error = InvalidVehicle;
+
+    fn try_from(saved: SavedQueued) -> Result<Self, InvalidVehicle> {
+        let is_valid = !saved.vehicle_id.is_empty()
+            && saved.traveler_weight.is_finite()
+            && saved.traveler_weight > 0.0
+            && saved.queued_tick <= MAX_SAFE_INTEGER as u64;
+        is_valid
+            .then_some(Self {
+                vehicle: saved.vehicle_id,
+                weight: saved.traveler_weight,
+                since: saved.queued_tick,
+                is_emergency: saved.priority == SavedPriority::Emergency,
+            })
+            .ok_or(InvalidVehicle)
+    }
+}
+
+/// A vehicle that may go, and the turn it makes.
+#[derive(Clone, Debug, PartialEq)]
+struct Released {
+    vehicle: String,
+    turn: TurnCells,
+}
+
+/// Something saved names no junction or turn, or does not fit together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidJunctions;
+
+impl From<InvalidVehicle> for InvalidJunctions {
+    fn from(_: InvalidVehicle) -> Self {
+        Self
+    }
+}
+
+impl From<InvalidTiming> for InvalidJunctions {
+    fn from(_: InvalidTiming) -> Self {
+        Self
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlRefusal {
+    NoJunction,
+    TooFewStreets,
+}
+
+/// The vehicle has no name or no weight, or came at no real time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidVehicle;
+
+/// Junctions and turns are given by position in the network, which must be the
+/// one that `keep_existing` saw last.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Junctions {
+    /// What the player chose, by cell.
+    controls: HashMap<usize, Control>,
+    timings: HashMap<usize, SignalTiming>,
+    /// In the order they go. Never empty.
+    queues: HashMap<TurnCells, Vec<Queued>>,
+    /// Vehicles that may go but have not left yet, by cell and in the order of
+    /// their names. Never empty.
+    released: HashMap<usize, Vec<Released>>,
+    /// How many travelers a turn may still let through.
+    credits: HashMap<TurnCells, f64>,
+    last_steps: HashMap<usize, u64>,
+    /// Everyone in `queues` and `released`.
+    vehicles: HashSet<String>,
+}
+
+impl Junctions {
+    pub fn load(saved: SavedJunctions, network: &Network) -> Result<Self, InvalidJunctions> {
+        let mut junctions = Self::default();
+        let cells = network.cells_by_name();
+        // Only busy cities need the names of all turns.
+        let is_quiet = saved.queues.is_empty()
+            && saved.pending_released.is_empty()
+            && saved.service_credits.is_empty();
+        let turns = if is_quiet {
+            HashMap::new()
+        } else {
+            network.turns_by_name()
+        };
+        let cell = |name: &str| cells.get(name).copied().ok_or(InvalidJunctions);
+        let turn = |name: &str| turns.get(name).copied().ok_or(InvalidJunctions);
+
+        for control in saved.controls {
+            let cell = cell(&control.junction_id)?;
+            junctions.controls.insert(cell, control.control_type.into());
+        }
+        for saved in saved.signal_timings.into_iter().flatten() {
+            let timing = saved.timing.try_into()?;
+            let old = junctions.timings.insert(cell(&saved.junction_id)?, timing);
+            if old.is_some() {
+                return Err(InvalidJunctions);
+            }
+        }
+        for queue in saved.queues {
+            let turn = turn(&queue.movement_id)?;
+            for entry in queue.entries {
+                junctions.add(turn, entry.try_into()?);
+            }
+        }
+        for releases in saved.pending_released {
+            let cell = cell(&releases.junction_id)?;
+            let mut released = Vec::with_capacity(releases.releases.len());
+            for release in releases.releases {
+                let turn = turn(&release.movement_id)?;
+                let vehicle = release.vehicle_id;
+                if turn[1] != cell || !junctions.vehicles.insert(vehicle.clone()) {
+                    return Err(InvalidJunctions);
+                }
+                released.push(Released { vehicle, turn });
+            }
+            if released.is_empty() {
+                continue;
+            }
+            released.sort_by(|a, b| compare_ids(&a.vehicle, &b.vehicle));
+            if junctions.released.insert(cell, released).is_some() {
+                return Err(InvalidJunctions);
+            }
+        }
+        for credit in saved.service_credits {
+            if credit.credit < 0.0 {
+                return Err(InvalidJunctions);
+            }
+            let turn = turn(&credit.movement_id)?;
+            junctions.credits.insert(turn, credit.credit);
+        }
+        for step in saved.last_stepped_ticks {
+            // The game keeps those of junctions that are gone, and drops them here.
+            if let Some(&cell) = cells.get(&step.junction_id) {
+                junctions.last_steps.insert(cell, safe(step.tick)?);
+            }
+        }
+        Ok(junctions)
+    }
+
+    /// As in a save, in the order of names.
+    pub fn saved(&self, network: &Network) -> SavedJunctions {
+        let mut saved = SavedJunctions::default();
+        let mut timings = Vec::new();
+        for (index, junction) in network.junctions().iter().enumerate() {
+            let cell = junction.cell;
+            let junction_id = || network.junction_name(index);
+            if let Some(&control) = self.controls.get(&cell) {
+                saved.controls.push(SavedJunctionControl {
+                    junction_id: junction_id(),
+                    control_type: control.into(),
+                });
+            }
+            if let Some(&timing) = self.timings.get(&cell) {
+                timings.push(SavedJunctionTiming {
+                    junction_id: junction_id(),
+                    timing: timing.into(),
+                });
+            }
+            if let Some(released) = self.released.get(&cell) {
+                let release = |released: &Released| {
+                    let turn = network.turn_through(released.turn)?;
+                    Some(SavedRelease {
+                        vehicle_id: released.vehicle.clone(),
+                        movement_id: network.turn_name(turn),
+                    })
+                };
+                saved.pending_released.push(SavedReleases {
+                    junction_id: junction_id(),
+                    releases: released.iter().filter_map(release).collect(),
+                });
+            }
+            if let Some(&tick) = self.last_steps.get(&cell) {
+                saved.last_stepped_ticks.push(SavedStep {
+                    junction_id: junction_id(),
+                    tick,
+                });
+            }
+        }
+        saved.signal_timings = (!timings.is_empty()).then_some(timings);
+        for turn in network.turns() {
+            let cells = network.turn_cells(turn);
+            if let Some(queue) = self.queues.get(&cells) {
+                saved.queues.push(SavedQueue {
+                    movement_id: network.turn_name(turn),
+                    entries: queue.iter().map(save_queued).collect(),
+                });
+            }
+            if let Some(&credit) = self.credits.get(&cells) {
+                saved.service_credits.push(SavedCredit {
+                    movement_id: network.turn_name(turn),
+                    credit,
+                });
+            }
+        }
+        saved
+    }
+
+    /// Forgets what belongs to streets that are gone, with the vehicles there.
+    pub(crate) fn keep_existing(&mut self, network: &Network) {
+        let has_junction = |cell: usize| network.junction_at(cell).is_some();
+        let has_turn = |cells: TurnCells| network.turn_through(cells).is_some();
+        self.controls.retain(|&cell, _| has_junction(cell));
+        self.timings.retain(|&cell, _| has_junction(cell));
+        self.last_steps.retain(|&cell, _| has_junction(cell));
+        self.credits.retain(|&cells, _| has_turn(cells));
+        let vehicles = &mut self.vehicles;
+        self.queues.retain(|&cells, queue| {
+            let stays = has_turn(cells);
+            if !stays {
+                for queued in queue {
+                    vehicles.remove(&queued.vehicle);
+                }
+            }
+            stays
+        });
+        self.released.retain(|_, released| {
+            released.retain(|released| {
+                let stays = has_turn(released.turn);
+                if !stays {
+                    vehicles.remove(&released.vehicle);
+                }
+                stays
+            });
+            !released.is_empty()
+        });
+    }
+
+    /// Where an arterial arrives, there are signals unless the player chose stops.
+    pub fn control(&self, network: &Network, junction: usize) -> Control {
+        let cell = network.junctions()[junction].cell;
+        let mut arriving = network.arriving(junction).iter();
+        self.controls.get(&cell).copied().unwrap_or_else(|| {
+            if arriving.any(|&way| network.road_kind(way) == RoadKind::Arterial) {
+                Control::Signal
+            } else {
+                Control::Stop
+            }
+        })
+    }
+
+    pub fn set_control(
+        &mut self,
+        network: &Network,
+        cell: usize,
+        control: Control,
+    ) -> Result<(), ControlRefusal> {
+        controllable(network, cell)?;
+        self.controls.insert(cell, control);
+        Ok(())
+    }
+
+    pub fn timing(&self, cell: usize) -> SignalTiming {
+        self.timings.get(&cell).copied().unwrap_or_default()
+    }
+
+    /// `None` goes back to the usual timing. Without signals it has no effect.
+    pub fn set_timing(
+        &mut self,
+        network: &Network,
+        cell: usize,
+        timing: Option<SignalTiming>,
+    ) -> Result<(), ControlRefusal> {
+        controllable(network, cell)?;
+        match timing {
+            Some(timing) => self.timings.insert(cell, timing),
+            None => self.timings.remove(&cell),
+        };
+        Ok(())
+    }
+
+    /// Lets a vehicle wait to make a turn, unless it already waits somewhere.
+    pub fn enqueue(&mut self, network: &Network, turn: usize, vehicle: Queued) {
+        self.add(network.turn_cells(&network.turns()[turn]), vehicle);
+    }
+
+    fn add(&mut self, turn: TurnCells, vehicle: Queued) {
+        if !self.vehicles.insert(vehicle.vehicle.clone()) {
+            return;
+        }
+        let queue = self.queues.entry(turn).or_default();
+        let place = queue.partition_point(|other| other.order(&vehicle).is_le());
+        queue.insert(place, vehicle);
+    }
+
+    /// Takes a vehicle away, because it has left or is gone.
+    pub fn remove(&mut self, vehicle: &str) {
+        if !self.vehicles.remove(vehicle) {
+            return;
+        }
+        self.queues.retain(|_, queue| {
+            queue.retain(|queued| queued.vehicle != vehicle);
+            !queue.is_empty()
+        });
+        self.released.retain(|_, released| {
+            released.retain(|released| released.vehicle != vehicle);
+            !released.is_empty()
+        });
+    }
+
+    /// How many vehicles wait at a cell.
+    pub fn queue_length(&self, cell: usize) -> usize {
+        let queues = self.queues.iter();
+        queues
+            .filter(|(turn, _)| turn[1] == cell)
+            .map(|(_, queue)| queue.len())
+            .sum()
+    }
+
+    /// Lets vehicles through a junction and returns who may go, in the order of
+    /// their names. Until they have all been removed, nobody else goes.
+    /// `open_share` says how much of a carriageway is free of crashes, from 0 to 1.
+    pub fn step(
+        &mut self,
+        network: &Network,
+        junction: usize,
+        tick: u64,
+        open_share: impl Fn(usize) -> f64,
+    ) -> Vec<&str> {
+        let cell = network.junctions()[junction].cell;
+        if !self.released.contains_key(&cell) {
+            let last = self.last_steps.insert(cell, tick);
+            if last == Some(tick) {
+                return Vec::new();
+            }
+            let elapsed = last.map_or(1, |last| tick.saturating_sub(last).max(1));
+            let released = self.release(network, junction, tick, elapsed as f64, open_share);
+            if released.is_empty() {
+                return Vec::new();
+            }
+            self.released.insert(cell, released);
+        }
+        let released = self.released[&cell].iter();
+        released.map(|released| released.vehicle.as_str()).collect()
+    }
+
+    fn release(
+        &mut self,
+        network: &Network,
+        junction: usize,
+        tick: u64,
+        elapsed: f64,
+        open_share: impl Fn(usize) -> f64,
+    ) -> Vec<Released> {
+        let waiting: Vec<(TurnCells, Turn)> = network
+            .arriving(junction)
+            .iter()
+            .flat_map(|&way| network.turns_after(way))
+            .map(|turn| (network.turn_cells(turn), *turn))
+            .filter(|(cells, _)| self.queues.contains_key(cells))
+            .collect();
+        if waiting.is_empty() {
+            return Vec::new();
+        }
+        let capacity = |turn: &Turn, lanes: u32| {
+            let lane = network.road_kind(turn.from).lane_capacity();
+            f64::from(lanes) * lane * open_share(turn.from) / TICKS_PER_MINUTE
+        };
+
+        let mut released = Vec::new();
+        match self.control(network, junction) {
+            Control::Stop => {
+                let ways: HashSet<_> = waiting.iter().map(|(_, turn)| turn.from).collect();
+                for (cells, turn) in &waiting {
+                    let per_tick = capacity(turn, 1) * STOP_SHARE / ways.len() as f64;
+                    self.add_credit(*cells, per_tick, elapsed);
+                }
+                self.discharge_first(waiting.iter().map(|&(cells, _)| cells), &mut released);
+            }
+            Control::Signal => {
+                let timing = self.timing(network.junctions()[junction].cell);
+                let mut on_red = Vec::new();
+                for (cells, turn) in waiting {
+                    let light = timing.light(turn.kind, network.is_horizontal(turn.from), tick);
+                    if light == Light::Red {
+                        continue;
+                    }
+                    let lanes = network.road_kind(turn.from).lanes();
+                    self.add_credit(cells, capacity(&turn, lanes), elapsed);
+                    if light == Light::Green {
+                        self.discharge(cells, &mut released);
+                    } else {
+                        on_red.push(cells);
+                    }
+                }
+                if released.is_empty() {
+                    self.discharge_first(on_red.into_iter(), &mut released);
+                }
+            }
+        }
+        released.sort_by(|a, b| compare_ids(&a.vehicle, &b.vehicle));
+        released
+    }
+
+    fn add_credit(&mut self, turn: TurnCells, per_tick: f64, elapsed: f64) {
+        let most = f64::max(1.0, per_tick * MOST_CREDIT_TICKS);
+        let credit = self.credits.entry(turn).or_default();
+        *credit = most.min(*credit + per_tick * elapsed);
+    }
+
+    /// Lets the turn go whose first vehicle comes before all others.
+    fn discharge_first(
+        &mut self,
+        turns: impl Iterator<Item = TurnCells>,
+        released: &mut Vec<Released>,
+    ) {
+        let first = turns.min_by(|a, b| self.queues[a][0].order(&self.queues[b][0]));
+        if let Some(turn) = first {
+            self.discharge(turn, released);
+        }
+    }
+
+    /// Lets vehicles through while the credit lasts. A large one can take several
+    /// steps.
+    fn discharge(&mut self, turn: TurnCells, released: &mut Vec<Released>) {
+        let Some(queue) = self.queues.get_mut(&turn) else {
+            return;
+        };
+        let credit = self.credits.entry(turn).or_default();
+        let mut gone = 0;
+        while gone < queue.len() && *credit > TOLERANCE {
+            let first = &mut queue[gone];
+            if first.weight > *credit + TOLERANCE {
+                first.weight -= *credit;
+                *credit = 0.0;
+                break;
+            }
+            *credit = f64::max(0.0, *credit - first.weight);
+            gone += 1;
+        }
+        released.extend(queue.drain(..gone).map(|queued| Released {
+            vehicle: queued.vehicle,
+            turn,
+        }));
+        if queue.is_empty() {
+            self.queues.remove(&turn);
+        }
+    }
+}
+
+/// Whether the player can control the junction at a cell.
+pub fn controllable(network: &Network, cell: usize) -> Result<(), ControlRefusal> {
+    let junction = network
+        .junction_at(cell)
+        .ok_or(ControlRefusal::NoJunction)?;
+    if network.arriving(junction).len() < FEWEST_STREETS {
+        return Err(ControlRefusal::TooFewStreets);
+    }
+    Ok(())
+}
+
+fn save_queued(queued: &Queued) -> SavedQueued {
+    SavedQueued {
+        vehicle_id: queued.vehicle.clone(),
+        traveler_weight: queued.weight,
+        queued_tick: queued.since,
+        priority: if queued.is_emergency {
+            SavedPriority::Emergency
+        } else {
+            SavedPriority::Normal
+        },
+    }
+}
+
+fn safe(tick: u64) -> Result<u64, InvalidJunctions> {
+    if tick > MAX_SAFE_INTEGER as u64 {
+        return Err(InvalidJunctions);
+    }
+    Ok(tick)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roads::Roads;
+
+    /// A crossing of two streets, whose middle is cell 4.
+    fn crossing(kind: RoadKind) -> Network {
+        let mut cells = vec![None; 9];
+        for cell in [1, 3, 4, 5, 7] {
+            cells[cell] = Some(kind);
+        }
+        Network::build(&Roads::from_cells(cells), 3)
+    }
+
+    fn turn(network: &Network, cells: TurnCells) -> usize {
+        let is_it = |turn| network.turn_cells(turn) == cells;
+        network.turns().iter().position(is_it).unwrap()
+    }
+
+    fn car(name: &str, since: u64) -> Queued {
+        Queued {
+            vehicle: name.into(),
+            weight: 1.0,
+            since,
+            is_emergency: false,
+        }
+    }
+
+    /// Steps until someone may go.
+    fn next(junctions: &mut Junctions, network: &Network, tick: &mut u64) -> Vec<String> {
+        let junction = network.junction_at(4).unwrap();
+        for _ in 0..1000 {
+            *tick += 1;
+            let released = junctions.step(network, junction, *tick, |_| 1.0);
+            if !released.is_empty() {
+                return released.into_iter().map(String::from).collect();
+            }
+        }
+        panic!("nobody may go");
+    }
+
+    #[test]
+    fn at_a_stop_the_first_to_come_goes_first_but_emergencies_go_before() {
+        let network = crossing(RoadKind::Local);
+        let mut junctions = Junctions::default();
+        let ways = [[3, 4, 5], [1, 4, 7], [5, 4, 3]].map(|cells| turn(&network, cells));
+        let ambulance = Queued {
+            is_emergency: true,
+            ..car("c", 3)
+        };
+        for (way, vehicle) in ways.into_iter().zip([car("a", 2), car("b", 1), ambulance]) {
+            junctions.enqueue(&network, way, vehicle);
+        }
+        let mut tick = 0;
+        for expected in ["c", "b", "a"] {
+            assert_eq!(next(&mut junctions, &network, &mut tick), [expected]);
+            // Nobody else goes until it has left.
+            assert_eq!(next(&mut junctions, &network, &mut tick), [expected]);
+            junctions.remove(expected);
+        }
+        assert_eq!(junctions.queue_length(4), 0);
+    }
+
+    #[test]
+    fn at_a_signal_only_the_street_with_a_green_light_goes() {
+        let network = crossing(RoadKind::Arterial);
+        let mut junctions = Junctions::default();
+        for (cells, name) in [([3, 4, 5], "east"), ([1, 4, 7], "south")] {
+            junctions.enqueue(&network, turn(&network, cells), car(name, 0));
+        }
+        let mut tick = 0;
+        assert_eq!(next(&mut junctions, &network, &mut tick), ["east"]);
+        assert!(tick < 30);
+        junctions.remove("east");
+        assert_eq!(next(&mut junctions, &network, &mut tick), ["south"]);
+        assert!((40..70).contains(&tick));
+    }
+
+    #[test]
+    fn vehicles_go_with_their_street() {
+        let network = crossing(RoadKind::Local);
+        let mut junctions = Junctions::default();
+        let way = turn(&network, [3, 4, 5]);
+        junctions.enqueue(&network, way, car("a", 0));
+        let mut cells = vec![None; 9];
+        for cell in [1, 3, 4, 7] {
+            cells[cell] = Some(RoadKind::Local);
+        }
+        let network = Network::build(&Roads::from_cells(cells), 3);
+        junctions.keep_existing(&network);
+        assert_eq!(junctions, Junctions::default());
+    }
+}
