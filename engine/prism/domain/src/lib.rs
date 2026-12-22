@@ -11,5 +11,6 @@ pub mod error;
 pub mod households;
 pub mod js_math;
 pub mod parity;
+pub mod property;
 mod spatial;
 pub mod world;

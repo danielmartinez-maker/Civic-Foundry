@@ -1,7 +1,7 @@
 //! What each cell of land is zoned for, from the cell half of `ZoningSystem.ts`.
 
 use prism_domain::cadastre::generation::ZonedCell;
-use prism_domain::compat::city_save::{SavedZoneKind, SavedZonedCell};
+use prism_domain::compat::city_save::{ByZone, SavedZoneKind, SavedZonedCell};
 use prism_world::world::World;
 
 use crate::roads::Roads;
@@ -30,6 +30,15 @@ impl ZoneKind {
         [Self::Residential, Self::Commercial, Self::Industrial]
             .into_iter()
             .find(|kind| kind.name() == name)
+    }
+
+    /// The value for buildings of this zone.
+    pub fn pick(self, values: &ByZone) -> f64 {
+        match self {
+            Self::Residential => values.residential,
+            Self::Commercial => values.commercial,
+            Self::Industrial => values.industrial,
+        }
     }
 
     /// Also the zoning district of parcels made from such cells.

@@ -7,7 +7,7 @@ use std::{ptr, slice};
 
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_domain::compat::city_save::{
-    ByZone, SavedPolicy, SavedPurpose, SavedQueued, SavedSignalTiming,
+    ByZone, SavedDevelopmentMarket, SavedPolicy, SavedPurpose, SavedQueued, SavedSignalTiming,
 };
 use prism_domain::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use prism_domain::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::building_types::{DEFINITIONS, TYPOLOGIES};
 use crate::city::{
-    BuildRoadRefusal, City, CityInput, ClearRefusal, Cleared, Conditions, IsolationRefusal,
-    PlaceServiceRefusal, PlaceUtilityRefusal, RenewalRefusal, RoundInput, ServiceInput,
-    ServiceReview,
+    Auction, BuildRoadRefusal, City, CityInput, ClearRefusal, Cleared, Conditions,
+    IsolationRefusal, PlaceServiceRefusal, PlaceUtilityRefusal, RenewalRefusal, RoundInput,
+    ServiceInput, ServiceReview,
 };
 use crate::congestion::{Congestion, TrafficReport};
 use crate::economy::labor::LaborReport;
@@ -28,6 +28,7 @@ use crate::households::PeopleSummary;
 use crate::junctions::{ControlRefusal, Queued, controllable};
 use crate::land_prices::{LandPrices, LotConditions, LotPrices};
 use crate::network::Network;
+use crate::redevelopment::Redevelopment;
 use crate::residents::{Affordability, HousingReport, Moves};
 use crate::roads::{RoadKind, RoadRefusal};
 use crate::service_reports::ClosingRefusal;
@@ -1397,6 +1398,120 @@ pub unsafe extern "C" fn prism_city_run_round(
     };
     city.run_city_round(tick as u64, &input);
     true
+}
+
+/// Lets developers compete for places to build, and starts what has a permit and a loan.
+/// Returns whether both numbers are valid, and parcels can be measured.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_build(
+    city: *mut City,
+    tick: f64,
+    person_accessibility: f64,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    is_safe_integer(tick)
+        && tick >= 0.0
+        && person_accessibility.is_finite()
+        && city.build(tick as u64, person_accessibility).is_ok()
+}
+
+/// Finds homes for those whose building is gone. Returns whether the number is valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_rehome(city: *mut City, person_accessibility: f64) -> bool {
+    if person_accessibility.is_finite() {
+        // SAFETY: the caller guarantees the handle is live and unshared.
+        unsafe { &mut *city }.rehome(person_accessibility);
+    }
+    person_accessibility.is_finite()
+}
+
+/// A month of land sales, rents and loans. Returns whether the tick is valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_run_property_month(city: *mut City, tick: f64) -> bool {
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return false;
+    }
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.run_property_month(tick as u64);
+    true
+}
+
+/// A `SavedProperty`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_property(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let report = unsafe { &*city }.property().saved();
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&report, length_out) }
+}
+
+/// Opens finished buildings, and pays developers back. Returns whether the tick is
+/// valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_advance_projects(city: *mut City, tick: f64) -> bool {
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return false;
+    }
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.advance_projects(tick as u64);
+    true
+}
+
+/// Makes what stands on parcels match the buildings on lots, at the end of a tick.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_settle_buildings(city: *mut City) {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.settle_buildings();
+}
+
+/// Who builds, what they compete for, and which homes could make way.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildingReport<'a> {
+    /// As in a save.
+    market: SavedDevelopmentMarket,
+    auction: &'a Auction,
+    redevelopment: Redevelopment,
+}
+
+/// A `BuildingReport`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_projects(
+    city: *const City,
+    person_accessibility: f64,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let report = BuildingReport {
+        market: city.developers().saved(city.world.terrain().grid.width),
+        auction: city.auction(),
+        redevelopment: city.redevelopment(person_accessibility),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&report, length_out) }
 }
 
 /// Sets tax rates, from a `ByZone` as JSON text. Returns whether they are valid.

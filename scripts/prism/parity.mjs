@@ -10,6 +10,8 @@ import {
   serializeCoreV9,
   serializeCoreV10,
   serializeCoreV11,
+  serializeCoreV14,
+  serializeCoreV21,
   serializeCoreV23,
   serializeCoreV28,
 } from "../../src/save/saveV9.ts";
@@ -24,6 +26,7 @@ import {
   normalizePoint,
   polygonArea,
 } from "../../src/world/cadastre/Geometry.ts";
+import { DEVELOPMENT_FINANCE_RULES } from "../../src/data/economy.ts";
 import { SERVICE_DEFINITIONS } from "../../src/data/services.ts";
 import { BUILDING_TYPOLOGIES } from "../../src/data/buildingTypologies.ts";
 import { ZONING_DISTRICTS } from "../../src/simulation/zoning/ZoningDistrictCatalog.ts";
@@ -1190,14 +1193,12 @@ function compareFinances() {
     for (let plant = random.nextInt(9); plant > 0; plant--)
       build(pick(["power", "water", "landfill"]));
     let city;
-    let premiums = new Map();
     let transit = { operatingCost: 0, fareRevenue: 0 };
     let personAccessibility = 1;
     const setOutlook = () => {
       personAccessibility = pick([share(), share(), 0.52, 1, 0]);
       core.mobilitySnapshot = { ...core.mobilitySnapshot, personAccessibility };
       core.mobility.consumeFiscalDelta = () => transit;
-      core.propertyMarkets.rentPremium = (id) => premiums.get(id) ?? 1;
     };
     const load = (change = () => {}) => {
       const save = structuredClone(serializeCore(core));
@@ -1254,7 +1255,10 @@ function compareFinances() {
               pick(BUILDING_VARIANTS[lot.zone]),
             );
         core.reconcileHouseholds();
-        load(shuffle);
+        load((save) => {
+          shuffle(save);
+          shuffleListings(random, save);
+        });
         count("saves loaded");
       }
       if (random.nextInt(4) === 0) {
@@ -1279,10 +1283,6 @@ function compareFinances() {
         city.setPolicy(policy);
       }
       if (random.nextInt(3) === 0) {
-        premiums = new Map();
-        for (const { id, zone } of core.buildings.occupied())
-          if (zone === "residential" && random.nextInt(2))
-            premiums.set(id, pick([0.5 + share(), 4 * share()]));
         transit = {
           operatingCost: pick([0, share() * 900]),
           fareRevenue: pick([0, share() * 900]),
@@ -1298,12 +1298,6 @@ function compareFinances() {
         personAccessibility,
         transitCost: transit.operatingCost,
         transitFares: transit.fareRevenue,
-        rentPremiums: Object.fromEntries(
-          [...premiums].map(([id, premium]) => [
-            buildingCell(id, width),
-            premium,
-          ]),
-        ),
       });
       compare(name);
       assertSame(
@@ -1341,6 +1335,504 @@ function compareFinances() {
   return `${FINANCE_TOWNS * FINANCE_ROUNDS} rounds of finances`;
 }
 
+/** The numbers of a project that are the same in all that `crowd` adds. */
+const PRO_FORMA = {
+  landAcquisition: 0,
+  demolition: 0,
+  hardCost: 0,
+  sitePreparation: 0,
+  softCost: 0,
+  fees: 0,
+  delayTicks: 0,
+  leaseUpTicks: 100,
+  netOperatingIncome: 0,
+  capRate: 0.05,
+  value: 0,
+  equity: 0,
+  rate: 0.05,
+  debtServiceCoverage: 1,
+  irr: 0,
+  equityMultiple: 1,
+};
+/** The names of owners start like this. */
+const OWNERS = [
+  "firm:",
+  "landlord:",
+  "investor:",
+  "institutional:",
+  "household:",
+  "developer:other-",
+  "city:",
+  "municipal-",
+  "government:",
+];
+const BUILDER_TOWNS = 60;
+const AUCTIONS = 60;
+
+/** What the last auction in the game was about, in the form that Rust gives it. */
+function lastAuction(core, opportunities) {
+  const places = opportunities.map(({ lotId, definitionId, candidateId }) =>
+    [lotId, definitionId, candidateId].join(),
+  );
+  const developers = core.developerMarket.listDevelopers().map(({ id }) => id);
+  const shorten = (bid) => {
+    const { id, zone, buildingId, riskPenalty, ...rest } = bid;
+    const { definitionId, lotId, physicalCandidateId, developerId } = bid;
+    // Whoever is not ready to take a risk does not bid.
+    assert.equal(riskPenalty, 0);
+    return {
+      ...rest,
+      opportunity: places.indexOf(
+        [lotId, definitionId, physicalCandidateId].join(),
+      ),
+      developer: developers.indexOf(developerId),
+    };
+  };
+  const { developerMarket: market } = core;
+  return {
+    opportunities: opportunities.map((opportunity) => {
+      const { definitionId, candidateId, ...project } = opportunity;
+      const { typologyId, siteId, zone, ...rest } = project;
+      const known = ["lotId", ...PROJECT_FIELDS].map((name) => [
+        name,
+        rest[name],
+      ]);
+      const place = candidateId
+        ? { definitionId, candidateId }
+        : { definitionId };
+      return { ...place, ...Object.fromEntries(known) };
+    }),
+    bids: market.lastBids().map((bid) => {
+      const { lotId, definitionId, developerId, ...rest } = shorten(bid);
+      const { physicalCandidateId, ...numbers } = rest;
+      return numbers;
+    }),
+    awards: market.lastAwards().map((award) => {
+      const { definitionId, awardTick, ...rest } = shorten(award);
+      return rest;
+    }),
+    decisions: market.lastAwards().map(({ lotId }) => {
+      const { stage, reason } = market.auditLot(lotId).outcome;
+      return stage === "cleared" ? { stage } : { stage, reason };
+    }),
+  };
+}
+
+const PROJECT_FIELDS = [
+  "legal",
+  "feasible",
+  "landValue",
+  "accessScore",
+  "achievableRent",
+  "rentableCapacity",
+  "grossPotentialRent",
+  "vacancyRate",
+  "effectiveGrossIncome",
+  "operatingExpenses",
+  "propertyTaxes",
+  "netOperatingIncome",
+  "hardConstructionCost",
+  "softCosts",
+  "sitePreparationCost",
+  "preFinanceDevelopmentCost",
+  "marketFinancingCost",
+  "totalDevelopmentCost",
+  "capRate",
+  "stabilizedValue",
+  "yieldOnCost",
+  "returnOnCost",
+  "residualLandValue",
+  "riskScore",
+  "rejectionReasons",
+];
+
+/** Which homes the game would replace, as in `Redevelopment` in Rust. */
+function redevelopment(core) {
+  core.refreshLandHousingMarket();
+  core.refreshHousingTenure();
+  core.refreshHousingChoice();
+  const { parcels, ...totals } = core.refreshRedevelopmentPressure();
+  const { decisions, opportunities, ...room } =
+    core.refreshRedevelopmentExecution();
+  assert.equal(
+    opportunities.length,
+    decisions.filter(({ reason }) => reason === "admitted").length,
+  );
+  return {
+    ...totals,
+    ...room,
+    parcels: parcels.map(
+      ({ buildingId, existingDefinitionId, ...parcel }) => parcel,
+    ),
+    decisions: decisions.map(({ lotId, reason }) => [lotId, reason]),
+  };
+}
+
+/** Towns where developers compete, build, replace homes and get their money back. */
+function compareBuilders() {
+  const random = new SeededRandom(9_173);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const share = () => random.nextInt(1_000) / 999;
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < BUILDER_TOWNS; town++) {
+    let core = townWithServices(
+      random,
+      town,
+      town % 4 > 0,
+      town % 3 ? "plain" : pick(WORLD_FORM_PRESETS),
+    );
+    const { width, height } = core.terrain;
+    // Room to build. Some towns start empty.
+    const isKept = () => town % 4 !== 1 && random.nextInt(3);
+    core.buildings.restore(core.buildings.list().filter(isKept));
+    core.utilities.restore(
+      ["power", "water"].map((type, at) => ({
+        id: `utility:${at + 1}`,
+        type,
+        x: random.nextInt(width),
+        y: random.nextInt(height),
+      })),
+      3,
+    );
+    let city;
+    let opportunities;
+    let personAccessibility = 1;
+    const setOutlook = () => {
+      core.mobilitySnapshot = { ...core.mobilitySnapshot, personAccessibility };
+      const { developerMarket: market } = core;
+      const allocate = market.allocate.bind(market);
+      market.allocate = (list, context) => {
+        opportunities = list;
+        return allocate(list, context);
+      };
+    };
+    const load = (change, serialize = serializeCore) => {
+      const save = structuredClone(serialize(core));
+      change(save);
+      const text = JSON.stringify(save);
+      core = hydrateCore(JSON.parse(text));
+      if (city) engine.freeCity(city);
+      city = engine.loadCity(text);
+      setOutlook();
+    };
+    const good = () => (random.nextInt(8) ? 0.8 + share() / 5 : share());
+    /** Permits that somebody asked for long ago. */
+    const permitSome = ({ planning, clock: { tick } }) => {
+      const known = new Set(planning.entitlements.map(({ key }) => key));
+      const places = [
+        ...core.cadastre.listParcels().map(({ id }) => id),
+        ...core.lots.list().map(({ id }) => id),
+      ];
+      for (const lotId of places)
+        for (const zone of ["residential", "commercial", "industrial"])
+          for (const { id: definitionId } of BUILDING_VARIANTS[zone]) {
+            const key = `${lotId}|${definitionId}`;
+            if (known.has(key) || !random.nextInt(4)) continue;
+            planning.filed++;
+            planning.entitlements.push({
+              key,
+              lotId,
+              definitionId,
+              zone,
+              variance: false,
+              filedTick: tick,
+              zoningTick: tick,
+              reviewTick: tick,
+              permitTick: tick,
+              expiresTick: tick + 50 + random.nextInt(400),
+            });
+          }
+    };
+    const shuffle = (save) => {
+      const { neighborhood } = save.serviceCached;
+      neighborhood.citywideServiceQuality = good();
+      neighborhood.commercialServiceQuality = good();
+      for (const name of ["power", "water"])
+        save.cached.utilities[name].serviceRatio = good();
+      for (const zone of ["residential", "commercial", "industrial"])
+        save.cached.demand[zone] = good();
+      for (const developer of save.developmentMarket.developers)
+        if (random.nextInt(4) === 0) {
+          developer.availableCapital = random.nextInt(
+            pick([30_000, 60_000, 120_000, 60_000_000]),
+          );
+          developer.maxConcurrentProjects = 1 + random.nextInt(9);
+        }
+      shuffleListings(random, save);
+      shuffleOwners(random, save);
+      permitSome(save);
+      crowd(random, save);
+    };
+    const compare = (name) => {
+      const { market, redevelopment: homes } =
+        city.projects(personAccessibility);
+      assertSame(`${name} homes to replace`, redevelopment(core), homes);
+      core.reconcileCanonicalBuildingProjection();
+      compareBuildings(name, core, city);
+      const save = JSON.parse(JSON.stringify(serializeCore(core)));
+      assertSame(`${name} developers`, save.developmentMarket, market);
+      assertSame(
+        `${name} people`,
+        save.housingState,
+        city.people().housingState,
+      );
+      compareProperty(name, save, city);
+    };
+    core.population.restore(
+      Math.floor(core.buildings.residentialCapacity() * pick([1, share()])),
+    );
+    core.restoreHousingState();
+    core.reconcileHouseholds();
+    load(shuffle);
+    let tick = 0;
+    for (let auction = 0; auction < AUCTIONS; auction++) {
+      const name = `builders ${town}, auction ${auction}`;
+      if (random.nextInt(6) === 0) {
+        const old = pick([
+          serializeCoreV11,
+          serializeCoreV14,
+          serializeCoreV21,
+        ]);
+        if (random.nextInt(4)) load(shuffle);
+        else load(forgetConstructionDebts, old);
+        count("saves loaded");
+      }
+      if (random.nextInt(6) === 0) {
+        personAccessibility = pick([good(), 0.3, 0.6, 1]);
+        setOutlook();
+      }
+      if (random.nextInt(8) === 0) {
+        const rate = () => pick([0, 0.05, share() / 4]);
+        const rates = {
+          residential: rate(),
+          commercial: rate(),
+          industrial: rate(),
+        };
+        core.taxes.restoreRates(rates);
+        city.setTaxes(rates);
+        const policy = {
+          densityBonus: random.nextInt(2),
+          affordableHousingShare: pick([0, share() * 0.3]),
+          developmentFeeRate: pick([0, share() * 0.2]),
+          permittingCostReduction: share() * 0.5,
+          redevelopmentAffordableFloor: 0.75 + share() * 0.25,
+          lowerIncomeRelocationProtection: 0.5 + share() * 0.5,
+        };
+        core.developmentPolicy.restore(policy);
+        city.setPolicy(policy);
+      }
+      if (random.nextInt(15) === 0) {
+        const building = pick([...core.buildings.list(), undefined]);
+        if (building) {
+          const { x, y, zone } = building;
+          count(`${building.status} torn down`);
+          assert.ok(core.bulldozeAt(x, y).ok);
+          city.bulldozeAt(x, y);
+          if (zone === "residential") {
+            city.rehome(personAccessibility);
+            compare(`${name} torn down`);
+          }
+        }
+      }
+      tick += 10;
+      core.clock.tick = tick;
+      const stakes = core.developerMarket.listCommitments().length;
+      core.buildings.tick(tick);
+      core.developerMarket.advance(tick);
+      count("paid", stakes - core.developerMarket.listCommitments().length);
+      city.advanceProjects(tick);
+      if (random.nextInt(3) === 0) {
+        core.population.update(core.buildings.residentialCapacity(), 0.9);
+        city.grow(0.9);
+      }
+      const before = core.buildings.list().length;
+
+      core.evaluateDevelopmentMarket();
+      city.build(tick, personAccessibility);
+      const last = city.projects(personAccessibility).auction;
+      const known = lastAuction(core, opportunities);
+      for (const part of ["opportunities", "bids", "awards", "decisions"])
+        assertSame(`${name} ${part}`, known[part], last[part]);
+      core.reconcileCanonicalBuildingProjection();
+      city.settleBuildings();
+      compare(name);
+      if (tick % 50 === 0) {
+        core.advanceRealEstate();
+        city.runPropertyMonth(tick);
+        const save = JSON.parse(JSON.stringify(serializeCore(core)));
+        compareProperty(`${name} month`, save, city);
+      }
+      const { decisions } = last;
+      for (const { stage, reason } of decisions) count(reason ?? stage);
+      const approved = decisions.filter(({ stage }) => stage === "cleared");
+      const added = core.buildings.list().length - before;
+      count("replaced", approved.length - added);
+      for (const { rejectionReasons } of opportunities)
+        for (const reason of rejectionReasons) count(reason);
+      for (const [, verdict] of redevelopment(core).decisions) count(verdict);
+      core.reconcileHouseholds();
+      city.followResidents();
+    }
+    engine.freeCity(city);
+  }
+  if (process.env.SEEN) console.log(happened);
+  for (const what of [
+    "saves loaded",
+    "paid",
+    "replaced",
+    "occupied torn down",
+    "construction torn down",
+    "concept",
+    "variance",
+    "planning-review",
+    "permit",
+    "no-contractor",
+    "no-lender",
+    "no-equity",
+    "lower-income-protection",
+    "active-commitment",
+    "affordable-capacity",
+    "physical-capacity",
+    "unplaced-residents",
+  ])
+    assert.ok(happened.has(what), `${what} is covered`);
+  return `${BUILDER_TOWNS * AUCTIONS} auctions`;
+}
+
+/** What homes ask, and how many were taken a month ago. */
+function shuffleListings(random, save) {
+  const premium = () => 6_000 + random.nextInt(12_001);
+  save.propertyMarkets.listings = save.buildings.items
+    .filter(({ zone }) => zone === "residential" && random.nextInt(4))
+    .map(({ id }) => ({
+      buildingId: id,
+      rentPremium: premium(),
+      pricePremium: premium(),
+      rented: random.nextInt(30),
+      owned: random.nextInt(12),
+      leases: random.nextInt(9),
+      sales: random.nextInt(9),
+    }));
+}
+
+/** Who owns the parcels under buildings, and sales that are not in the ledger yet. */
+function shuffleOwners(random, save) {
+  const pick = (items) => items[random.nextInt(items.length)];
+  const { propertyMarket: land } = save;
+  const parcels = save.buildingsV2.flatMap(({ parcelIds }) => parcelIds);
+  const known = new Set(land.holdings.map(({ parcelId }) => parcelId));
+  const ownerOf = (parcelId) =>
+    pick([
+      `owner:${parcelId}`,
+      `owner:${parcelId}`,
+      `${pick(OWNERS)}${random.nextInt(9)}`,
+      pick(save.developmentMarket.developers).id,
+    ]);
+  for (const parcelId of new Set(parcels))
+    if (!known.has(parcelId) && random.nextInt(4))
+      land.holdings.push({
+        parcelId,
+        ownerId: ownerOf(parcelId),
+        reservationValue: 1,
+      });
+  if (!land.holdings.length) return;
+  for (let left = random.nextInt(4); left > 0; left--) {
+    const holding = pick(land.holdings);
+    const buyerId = ownerOf(holding.parcelId);
+    if (buyerId === holding.ownerId) continue;
+    const price = random.nextInt(9) ? random.nextInt(9_000_000) / 100 : 0;
+    land.transactions.push({
+      id: `property:tx:${land.nextTransactionId++}`,
+      tick: save.clock.tick,
+      parcelIds: [holding.parcelId],
+      buyerId,
+      sellerId: holding.ownerId,
+      purpose: "assembly",
+      price,
+      landValue: price,
+      improvementValue: 0,
+    });
+    holding.ownerId = buyerId;
+  }
+}
+
+/** Saves before V22 did not have the loans of developers in the ledger. */
+function forgetConstructionDebts(save) {
+  for (const project of save.developmentFinance?.projects ?? []) {
+    delete project.postedDrawCents;
+    delete project.postedInterestCents;
+  }
+  for (const owner of save.realEstate?.owners ?? [])
+    delete owner.constructionDebtCents;
+}
+
+/** Adds large projects that keep contractors and lenders busy. */
+function crowd(random, save) {
+  const { developmentFinance: finance, developmentMarket: market } = save;
+  const { tick } = save.clock;
+  const { contractors, lenders } = DEVELOPMENT_FINANCE_RULES;
+  const isFree = (key) => (item) =>
+    finance.projects.every((project) => project[key] !== item.id);
+  const free = contractors.filter(isFree("contractorId"));
+  const banks = lenders.filter(isFree("lenderId"));
+  const staked = new Set(market.commitments.map(({ lotId }) => lotId));
+  const buildings = save.buildings.items.filter(
+    ({ lotId, developerId }) => !staked.has(lotId) && !developerId,
+  );
+  let left = random.nextInt(6);
+  while (left-- && free.length && banks.length && buildings.length) {
+    const [building] = buildings.splice(random.nextInt(buildings.length), 1);
+    const contractor = free.pop();
+    const lender = banks.pop();
+    const { id: buildingId, lotId, definitionId } = building;
+    const developer =
+      market.developers[random.nextInt(market.developers.length)];
+    const awardId = `development:crowd:${tick}:${lotId}`;
+    finance.admitted++;
+    const ticks = 10 + random.nextInt(90);
+    const equity = random.nextInt(100_000);
+    const loan = lender.maxExposure - random.nextInt(200_000);
+    developer.committedCapital += equity;
+    const common = { awardId, buildingId, developerId: developer.id };
+    market.commitments.push({
+      ...common,
+      lotId,
+      definitionId,
+      equity,
+      awardTick: tick,
+      completionTick: tick + ticks,
+      releaseTick: tick + ticks + random.nextInt(60),
+      expectedReturn: 0.1,
+    });
+    finance.projects.push({
+      ...common,
+      lenderId: lender.id,
+      contractorId: contractor.id,
+      crews: contractor.crews - random.nextInt(3),
+      startTick: tick,
+      completionTick: tick + ticks,
+      escalation: 0,
+      proForma: {
+        ...PRO_FORMA,
+        loan,
+        interestCarry: random.nextInt(300_000),
+        totalCost: loan + equity,
+        scheduleTicks: ticks,
+      },
+      postedDrawCents: 0,
+      postedInterestCents: 0,
+    });
+  }
+}
+
+function compareProperty(name, save, city) {
+  const property = city.property();
+  for (const part of Object.keys(property))
+    assertSame(`${name} ${part}`, save[part], property[part]);
+}
+
 /** Damages the budget of a town. */
 function compareBrokenFinances() {
   const random = new SeededRandom(89);
@@ -1369,6 +1861,344 @@ function compareBrokenFinances() {
     assert.throws(() => hydrateCore(JSON.parse(text)), Error, name);
     assert.throws(() => engine.loadCity(text), /^Error: Prism city: /u, name);
   }
+  engine.freeCity(engine.loadCity(JSON.stringify(save)));
+  return Object.keys(breaks).length;
+}
+
+/** Saves with owners, homes, loans or permits that cannot be right. */
+function compareBrokenProperty() {
+  const random = new SeededRandom(101);
+  const core = townWithServices(random, 1, false);
+  core.reconcileHouseholds();
+  core.reconcileCanonicalBuildingProjection();
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  shuffleListings(random, save);
+  while (save.propertyMarket.transactions.length < 2)
+    shuffleOwners(random, save);
+  while (save.developmentFinance.projects.length < 2) crowd(random, save);
+  const { transactions } = save.propertyMarket;
+  const [{ id: buildingId }] = save.buildings.items.filter(
+    ({ zone }) => zone === "residential",
+  );
+  const owner = (ownerId, rest) => ({
+    ownerId,
+    kind: "household",
+    cash: 0,
+    debt: 0,
+    constructionDebtCents: 0,
+    purchases: 0,
+    sales: 0,
+    ...rest,
+  });
+  save.realEstate.owners = [
+    owner("firm:a", { kind: "firm", cash: 100, debt: 50 }),
+    owner("household:b"),
+  ];
+  save.realEstate.balances.lenders = -100;
+  save.realEstate.lastPostedTransaction = 1;
+  save.propertyMarkets.comparables = [
+    { tick: 0, buildingId, units: 1, pricePerUnit: 9, appraisalPerUnit: 9 },
+  ];
+  const mortgage = {
+    loanId: "mortgage:1",
+    buildingId,
+    band: "middle",
+    principal: 1_000_000,
+    balance: 900_000,
+    rate: 50_000,
+    payment: 5_000,
+    originatedTick: 0,
+    monthsPaid: 3,
+  };
+  save.mortgages.loans = [mortgage, { ...mortgage, loanId: "mortgage:2" }];
+  save.mortgages.nextLoan = 3;
+  const permit = {
+    key: "lot:1,1|residential_cottage",
+    lotId: "lot:1,1",
+    definitionId: "residential_cottage",
+    zone: "residential",
+    variance: false,
+    filedTick: 1,
+    zoningTick: 2,
+    reviewTick: 3,
+    permitTick: 4,
+    expiresTick: 5,
+  };
+  const approval = {
+    awardId: "development:1",
+    key: permit.key,
+    variance: false,
+    filedTick: 1,
+    permitTick: 2,
+    startTick: 3,
+  };
+  Object.assign(save.planning, {
+    entitlements: [permit],
+    approvals: [approval],
+    filed: 3,
+    variances: 1,
+    started: 1,
+    expired: 1,
+  });
+  const eviction = {
+    tick: 0,
+    buildingId,
+    awardId: "development:1",
+    displacedRenters: 1,
+    displacedOwners: 1,
+    assistance: 1,
+    buyouts: 1,
+    loansRepaid: 1,
+  };
+  save.redevelopmentSafeguards.cases = [eviction];
+  save.redevelopmentSafeguards.approved = 1;
+
+  const set = (path, value) => (save) => {
+    const names = path.split(".");
+    const last = names.pop();
+    names.reduce((part, name) => part[name], save)[last] = value;
+  };
+  const twice = (path) => (save) => {
+    const list = path.split(".").reduce((part, name) => part[name], save);
+    list.push(structuredClone(list[0]));
+  };
+  const crews = (count) => (save) => {
+    const { projects } = save.developmentFinance;
+    projects[1].contractorId = projects[0].contractorId;
+    projects[0].crews = projects[1].crews = count;
+  };
+  const loans = (save) => {
+    const { projects } = save.developmentFinance;
+    projects[1].lenderId = projects[0].lenderId;
+  };
+  const project = "developmentFinance.projects.0";
+  const count = (path, highest) => ({
+    [`${path} below zero`]: set(path, -1),
+    [`half of ${path}`]: set(path, 0.5),
+    [`${path} beyond all numbers`]: set(path, 2 ** 53),
+    ...(highest === undefined
+      ? {}
+      : { [`${path} too high`]: set(path, highest) }),
+  });
+  const breaks = {
+    "nothing wrong": () => {},
+    ...count("realEstate.owners.0.debt"),
+    ...count("realEstate.owners.0.purchases"),
+    ...count("realEstate.owners.0.sales"),
+    ...count("realEstate.owners.0.constructionDebtCents", 5),
+    ...count("realEstate.lastPostedTransaction", transactions.length + 1),
+    ...count("realEstate.transfers"),
+    ...count("realEstate.transferVolume"),
+    ...count("realEstate.transferTaxes"),
+    "money from nowhere": set("realEstate.owners.1.cash", 7),
+    "money from lenders": set("realEstate.balances.lenders", 7),
+    "an owner of no kind": set("realEstate.owners.0.kind", "ghost"),
+    "an owner without a name": set("realEstate.owners.1.ownerId", ""),
+    "an owner twice": twice("realEstate.owners"),
+    ...count("propertyMarkets.listings.0.rentPremium", 18_001),
+    ...count("propertyMarkets.listings.0.pricePremium", 5_999),
+    ...count("propertyMarkets.listings.0.rented"),
+    ...count("propertyMarkets.listings.0.owned"),
+    ...count("propertyMarkets.listings.0.leases"),
+    ...count("propertyMarkets.listings.0.sales"),
+    "a listing twice": twice("propertyMarkets.listings"),
+    ...count("propertyMarkets.priceIndex", 16_001),
+    "a price index that is too low": set("propertyMarkets.priceIndex", 5_999),
+    ...count("propertyMarkets.leasesSigned"),
+    ...count("propertyMarkets.homesSold"),
+    ...count("propertyMarkets.rentCollected"),
+    ...count("propertyMarkets.saleVolume"),
+    ...count("propertyMarkets.comparables.0.tick"),
+    ...count("propertyMarkets.comparables.0.units", 0),
+    ...count("propertyMarkets.comparables.0.pricePerUnit"),
+    ...count("propertyMarkets.comparables.0.appraisalPerUnit", 0),
+    "too many sales": ({ propertyMarkets: { comparables } }) => {
+      while (comparables.length < 49) comparables.push({ ...comparables[0] });
+    },
+    ...count("mortgages.nextLoan", 2),
+    ...count("mortgages.originated"),
+    ...count("mortgages.originatedVolume"),
+    ...count("mortgages.cashPurchases"),
+    ...count("mortgages.interestPaid"),
+    ...count("mortgages.principalRepaid"),
+    ...count("mortgages.prepaid"),
+    ...count("mortgages.rejectedApplications.upper"),
+    ...count("mortgages.loans.0.principal", 899_999),
+    ...count("mortgages.loans.0.balance", 0),
+    ...count("mortgages.loans.0.rate", 1_000_001),
+    ...count("mortgages.loans.0.payment", 4_166),
+    ...count("mortgages.loans.0.originatedTick"),
+    ...count("mortgages.loans.0.monthsPaid", 721),
+    "a loan twice": twice("mortgages.loans"),
+    "a loan with another name": set("mortgages.loans.0.loanId", "loan:1"),
+    "a loan of nobody": set("mortgages.loans.0.band", "rich"),
+    ...count(`${project}.crews`, 9),
+    ...count(`${project}.startTick`, 1),
+    ...count(`${project}.completionTick`, 1),
+    ...count(`${project}.postedDrawCents`, 1),
+    ...count(`${project}.postedInterestCents`, 1),
+    ...count(`${project}.proForma.delayTicks`, 1),
+    ...count(`${project}.proForma.scheduleTicks`, 1),
+    "too much escalation": set(`${project}.escalation`, 0.31),
+    "escalation below zero": set(`${project}.escalation`, -0.1),
+    "a loan below zero": set(`${project}.proForma.loan`, -1),
+    "a loan for more than the costs": set(`${project}.proForma.totalCost`, 9),
+    "interest below zero": set(`${project}.proForma.interestCarry`, -1),
+    "more interest than loan": set(`${project}.proForma.interestCarry`, 1e8),
+    "a value without a number": set(`${project}.proForma.value`, null),
+    "an unknown lender": set(`${project}.lenderId`, "lender:nobody"),
+    "an unknown contractor": set(`${project}.contractorId`, "contractor:no"),
+    "a project of another developer": set(`${project}.developerId`, "firm:a"),
+    "a project without an award": set(`${project}.awardId`, "development:9"),
+    "a project twice": twice("developmentFinance.projects"),
+    "more crews than there are": crews(5),
+    "loans of more than a lender has": loans,
+    ...count("developmentFinance.admitted", 1),
+    ...count("developmentFinance.completed", 9),
+    ...count("developmentFinance.cancelled", 9),
+    ...count("developmentFinance.deferredForContractors"),
+    ...count("developmentFinance.refusedFinancing"),
+    ...count("developmentFinance.refusedEquity"),
+    ...count("planning.entitlements.0.filedTick", 3),
+    ...count("planning.entitlements.0.zoningTick", 0),
+    ...count("planning.entitlements.0.reviewTick", 1),
+    ...count("planning.entitlements.0.permitTick", 2),
+    ...count("planning.entitlements.0.expiresTick", 3),
+    "a permit for another lot": set("planning.entitlements.0.lotId", "lot:2,1"),
+    "a permit twice": twice("planning.entitlements"),
+    "a permit in no zone": set("planning.entitlements.0.zone", "park"),
+    ...count("planning.approvals.0.filedTick", 3),
+    ...count("planning.approvals.0.permitTick", 0),
+    ...count("planning.approvals.0.startTick", 1),
+    "an approval of nothing": set("planning.approvals.0.awardId", ""),
+    "an approval twice": twice("planning.approvals"),
+    ...count("planning.filed", 2),
+    ...count("planning.variances", 4),
+    ...count("planning.expired", 2),
+    ...count("planning.started", 2),
+    ...count("planning.financingFailed"),
+    ...count("redevelopmentSafeguards.cases.0.tick"),
+    ...count("redevelopmentSafeguards.cases.0.displacedRenters"),
+    ...count("redevelopmentSafeguards.cases.0.displacedOwners"),
+    ...count("redevelopmentSafeguards.cases.0.assistance"),
+    ...count("redevelopmentSafeguards.cases.0.buyouts"),
+    ...count("redevelopmentSafeguards.cases.0.loansRepaid"),
+    ...count("redevelopmentSafeguards.approved", 0),
+    ...count("redevelopmentSafeguards.displacedRenters"),
+    ...count("redevelopmentSafeguards.displacedOwners"),
+    ...count("redevelopmentSafeguards.assistancePaid"),
+    ...count("redevelopmentSafeguards.buyoutsPaid"),
+    ...count("redevelopmentSafeguards.blocked.net-loss-of-homes"),
+    "too many evictions": ({ redevelopmentSafeguards: safeguards }) => {
+      safeguards.approved = 25;
+      safeguards.cases = Array(25).fill(eviction);
+    },
+    "a sale out of order": set("propertyMarket.transactions.0.id", "deal:1"),
+    "a sale to the same": set(
+      "propertyMarket.transactions.0.buyerId",
+      transactions[0].sellerId,
+    ),
+    "a sale below zero": set("propertyMarket.transactions.0.price", -1),
+  };
+  const harmless = [];
+  for (const [name, damage] of Object.entries(breaks)) {
+    const broken = structuredClone(save);
+    damage(broken);
+    const text = JSON.stringify(broken);
+    const inGame = isAccepted(() => hydrateCore(JSON.parse(text)));
+    const inRust = isAccepted(() => engine.freeCity(engine.loadCity(text)));
+    assert.deepEqual([name, inRust], [name, inGame]);
+    if (inGame) harmless.push(name);
+  }
+  assert.deepEqual(harmless, ["nothing wrong"]);
+  return Object.keys(breaks).length - harmless.length;
+}
+
+function isAccepted(load) {
+  try {
+    load();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Saves with impossible developers, or money in buildings that are not there. */
+function compareBrokenDevelopers() {
+  const random = new SeededRandom(97);
+  const core = townWithServices(random, 1, false);
+  core.reconcileHouseholds();
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  const [building, other] = save.buildings.items;
+  const { developers } = save.developmentMarket;
+  const equity = 1_000;
+  developers[0].availableCapital -= equity;
+  developers[0].committedCapital = equity;
+  delete building.developerId;
+  save.developmentMarket.commitments = [
+    {
+      awardId: "development:0",
+      buildingId: building.id,
+      lotId: building.lotId,
+      definitionId: building.definitionId,
+      developerId: developers[0].id,
+      equity,
+      awardTick: 0,
+      completionTick: 1,
+      releaseTick: 100,
+      expectedReturn: 0.1,
+    },
+  ];
+  const developer = (name, value) => (market) => {
+    market.developers[1][name] = value;
+  };
+  const stake = (change) => (market) =>
+    Object.assign(market.commitments[0], change);
+  const again = (change) => (market) => {
+    market.commitments.push({ ...market.commitments[0], ...change });
+    market.developers[0].committedCapital += equity;
+  };
+  const elsewhere = { buildingId: other.id, lotId: other.lotId };
+  const breaks = {
+    "no money": developer("availableCapital", -1),
+    "money without a number": developer("availableCapital", null),
+    "money in nothing": developer("committedCapital", 5),
+    "hurdle below zero": developer("hurdleRate", -0.1),
+    "too much debt": developer("maxLeverage", 1),
+    "debt below zero": developer("maxLeverage", -0.1),
+    "loans below zero": developer("financingSpread", -0.1),
+    "too much risk": developer("riskTolerance", 1.1),
+    "half a project": developer("maxConcurrentProjects", 1.5),
+    "no projects": developer("maxConcurrentProjects", 0),
+    "tiny projects": developer("minimumProjectCost", -1),
+    "same developer twice": (market) =>
+      market.developers.push(structuredClone(market.developers[1])),
+    "nobody's stake": stake({ developerId: "nobody" }),
+    "stake in nothing": stake({ buildingId: "building:lot:0,0" }),
+    "stake on another lot": stake({ lotId: other.lotId }),
+    "stake in another kind": stake({ definitionId: "commercial_tower" }),
+    "less than no stake": stake({ equity: -1 }),
+    "another stake": stake({ equity: 999 }),
+    "award before the start": stake({ awardTick: -1 }),
+    "finished before the award": stake({ awardTick: 2 }),
+    "paid before the finish": stake({ releaseTick: 0 }),
+    "return without a number": stake({ expectedReturn: null }),
+    "two stakes in a building": again({ awardId: "development:1" }),
+    "the same award twice": again({
+      ...elsewhere,
+      definitionId: other.definitionId,
+    }),
+  };
+  for (const [name, damage] of Object.entries(breaks)) {
+    const broken = structuredClone(save);
+    damage(broken.developmentMarket);
+    const text = JSON.stringify(broken);
+    const inGame = isAccepted(() => hydrateCore(JSON.parse(text)));
+    const inRust = isAccepted(() => engine.freeCity(engine.loadCity(text)));
+    assert.deepEqual([name, inRust], [name, inGame]);
+    assert.ok(!inGame, name);
+  }
+  hydrateCore(structuredClone(save));
   engine.freeCity(engine.loadCity(JSON.stringify(save)));
   return Object.keys(breaks).length;
 }
@@ -3894,11 +4724,11 @@ const COVERAGE_TOWNS = 80;
 const COVERAGE_STEPS = 15;
 
 /** A town with all kinds of buildings and services along several streets. */
-function townWithServices(random, town, hasServices = true) {
+function townWithServices(random, town, hasServices = true, preset = "plain") {
   const pick = (items) => items[random.nextInt(items.length)];
   const [width, height] = [8 + random.nextInt(9), 8 + random.nextInt(7)];
   const core = new SimulationCore({
-    worldConfig: { width, height, preset: "plain" },
+    worldConfig: { width, height, preset },
     seed: 9_300 + town,
     startingFunds: 1e8,
   });
@@ -5008,12 +5838,15 @@ const closings = compareClosings();
 const people = comparePeople();
 const economy = compareEconomy();
 const finances = compareFinances();
+const builders = compareBuilders();
 const brokenSaves =
   compareBrokenSaves() +
   compareBrokenCalls() +
   compareBrokenPeople() +
   compareBrokenEconomy() +
-  compareBrokenFinances();
+  compareBrokenFinances() +
+  compareBrokenDevelopers() +
+  compareBrokenProperty();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
 
@@ -5021,5 +5854,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

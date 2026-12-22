@@ -253,18 +253,22 @@ impl Purchase {
         let yield_rate = (0.045 + 0.4 * interest_rate).clamp(0.05, 0.09);
         let price = asking_rent * 12.0 / yield_rate;
         let loan = price * LOAN_TO_VALUE;
-        let rate = interest_rate / 12.0;
-        let payment = if rate == 0.0 {
-            loan / LOAN_MONTHS
-        } else {
-            let growth = pow(1.0 + rate, LOAN_MONTHS);
-            loan * rate * growth / (growth - 1.0)
-        };
+        let payment = level_payment(loan, interest_rate, LOAN_MONTHS);
         Self {
             price,
             monthly_cost: payment + price * YEARLY_UPKEEP_RATE / 12.0,
         }
     }
+}
+
+/// What to pay each month to be rid of a loan after that many months.
+pub fn level_payment(loan: f64, yearly_rate: f64, months: f64) -> f64 {
+    let rate = yearly_rate / 12.0;
+    if rate == 0.0 {
+        return loan / months;
+    }
+    let growth = pow(1.0 + rate, months);
+    loan * rate * growth / (growth - 1.0)
 }
 
 /// A rate, rent or quality that is not a number, or below zero where that makes no
@@ -275,6 +279,7 @@ pub struct InvalidMarket;
 /// All homes of the city.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Market {
+    pub interest_rate: f64,
     /// Two for each building, in the order of their addresses, rentals first.
     offers: Vec<Offer>,
     /// One for each building.
@@ -318,6 +323,7 @@ impl Market {
         });
         let offers: Vec<_> = offers.collect();
         Ok(Self {
+            interest_rate,
             ranked: BANDS.map(|band| TENURES.map(|wanted| rank(&offers, band, wanted))),
             offers,
             purchases,
@@ -332,6 +338,14 @@ impl Market {
     pub fn buildings(&self) -> impl Iterator<Item = (&Offer, &Offer, &Purchase)> {
         let pairs = self.offers.as_chunks::<2>().0.iter().zip(&self.purchases);
         pairs.map(|([rental, owned], purchase)| (rental, owned, purchase))
+    }
+
+    /// The rent for a home in a building, and what one costs. None if nobody lives there.
+    pub fn prices_at(&self, address: Address) -> Option<(f64, f64)> {
+        let pairs = self.offers.as_chunks::<2>().0;
+        let at = pairs.binary_search_by_key(&address, |[rental, _]| rental.address);
+        let at = at.ok()?;
+        Some((pairs[at][0].monthly_cost, self.purchases[at].price))
     }
 
     pub fn offer(&self, address: Address, tenure: Tenure) -> Option<&Offer> {

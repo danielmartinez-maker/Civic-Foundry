@@ -29,6 +29,7 @@ use crate::building_types::{Definition, TYPOLOGIES};
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::coverage::{Access, Schooling, Streets, access, schooling};
 use crate::demand::{DemandInput, demand};
+use crate::developers::{Developers, InvalidDevelopers};
 use crate::dispatch::send_waiting;
 use crate::economy::labor::Pool;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
@@ -46,6 +47,8 @@ use crate::occupancy::{InvalidOccupancy, Occupancy};
 use crate::old_waste::{self, InvalidWaste, OldWaste};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{Rating, rate};
+use crate::property::units::Units;
+use crate::property::{InvalidProperty, Property};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
@@ -66,6 +69,11 @@ use crate::water::{self, Sources, WaterPass};
 use crate::weather::wetness;
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
 use crate::zoning_rules::{District, Envelope};
+
+mod building;
+mod property;
+
+pub use building::{Auction, Decision};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -106,6 +114,11 @@ pub enum CityError {
     Economy = 15,
     /// Taxes or rules for builders out of their range, or waste where no building can be.
     Finances = 16,
+    /// Developers with impossible numbers, or money in buildings that are not there.
+    Developers = 17,
+    /// Owners, homes for sale, loans or permits with impossible numbers, or that do not
+    /// fit together.
+    Property = 18,
 }
 
 impl From<WorldError> for CityError {
@@ -186,6 +199,18 @@ impl From<InvalidHouseholds> for CityError {
 impl From<InvalidEconomy> for CityError {
     fn from(_: InvalidEconomy) -> Self {
         Self::Economy
+    }
+}
+
+impl From<InvalidProperty> for CityError {
+    fn from(_: InvalidProperty) -> Self {
+        Self::Property
+    }
+}
+
+impl From<InvalidDevelopers> for CityError {
+    fn from(_: InvalidDevelopers) -> Self {
+        Self::Developers
     }
 }
 
@@ -316,8 +341,6 @@ pub struct CityInput {
     /// Of trips by bus since the last round.
     pub transit_cost: f64,
     pub transit_fares: f64,
-    /// What landlords ask, as a multiple of the usual rent. One if not named. By cell.
-    pub rent_premiums: HashMap<usize, f64>,
 }
 
 impl CityInput {
@@ -326,10 +349,6 @@ impl CityInput {
         self.person_accessibility.is_finite()
             && is_amount(self.transit_cost)
             && is_amount(self.transit_fares)
-            && self
-                .rent_premiums
-                .values()
-                .all(|&premium| is_amount(premium))
     }
 }
 
@@ -426,6 +445,12 @@ pub struct City {
     policy: Policy,
     old_waste: OldWaste,
     conditions: Conditions,
+    developers: Developers,
+    /// Not saved.
+    auction: Auction,
+    property: Property,
+    /// The homes in all buildings, and the tick when they were counted.
+    units: Option<(u64, Vec<Units>)>,
 }
 
 impl City {
@@ -481,6 +506,13 @@ impl City {
         let households = Households::load(&saved.people, &residents, grid, saved.land.tick)?;
         let finances = saved.finances;
         let policy = finances.policy.map_or(Ok(Policy::default()), Policy::new);
+        let developers = match saved.developers {
+            Some(market) => Developers::load(market, grid, &buildings)?,
+            None => Developers::default(),
+        };
+        let tick = saved.land.tick;
+        let has_ledger = saved.property.ledger.is_some();
+        let property = Property::load(saved.property, &developers, grid, tick as i64)?;
         let traffic_report = traffic.report(&network);
         let conditions = Conditions {
             power: finances.power,
@@ -492,7 +524,9 @@ impl City {
             settlement: finances.settlement,
             freight_accessibility: traffic_report.job_accessibility,
         };
-        Ok(Self {
+        let mut city = Self {
+            property,
+            units: None,
             needs,
             access,
             population,
@@ -504,6 +538,8 @@ impl City {
             policy: policy?,
             old_waste: OldWaste::load(&finances.waiting_waste, grid)?,
             conditions,
+            developers,
+            auction: Auction::default(),
             tick: saved.land.tick,
             road_groups: RoadGroups::build(&roads, *grid),
             roads,
@@ -520,7 +556,18 @@ impl City {
             world,
             parcels,
             treasury: saved.treasury.into(),
-        })
+        };
+        if !city.has_known_owners() {
+            return Err(CityError::Property);
+        }
+        if !has_ledger {
+            // Everyone gets an account. At first, it does not matter what homes cost.
+            city.price_homes(1.0);
+            city.residents.recount(city.population, &city.market);
+            city.run_property_month(tick);
+            city.market = Market::default();
+        }
+        Ok(city)
     }
 
     /// Builds a road along a path and returns its cost. Zones under it go, and
@@ -607,6 +654,14 @@ impl City {
             .forget_building(cell, &mut self.junctions);
         self.residents.displace(cell);
         self.economy.forget_building(cell, self.tick);
+        let ended = self.developers.abandon(cell);
+        let was_unfinished = removed.status == LotBuildingStatus::Construction;
+        self.property.end_projects(
+            ended.as_slice(),
+            was_unfinished,
+            &self.developers,
+            self.tick as i64,
+        );
         Ok(Cleared::Building(removed.definition.zone))
     }
 
@@ -1115,7 +1170,7 @@ impl City {
     }
 
     /// Works out what homes cost now.
-    pub fn price_homes(&mut self, person_accessibility: f64, premiums: &HashMap<usize, f64>) {
+    pub fn price_homes(&mut self, person_accessibility: f64) {
         let prices = self.land_prices(person_accessibility);
         let rent_factor = self.policy.rent_factor();
         let width = self.world.terrain().grid.width;
@@ -1127,7 +1182,8 @@ impl City {
             let rent = prices
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
-            let premium = premiums.get(&site.cell).copied().unwrap_or(1.0);
+            let address = Address::new(site.cell, width);
+            let premium = self.property.home_market.rent_premium(address);
             let quote = Quote {
                 cell: site.cell,
                 asking_rent: site.definition.base_rent * rent * rent_factor * premium,
@@ -1138,7 +1194,7 @@ impl City {
                     utility_ratio: lot.utility_ratio,
                 },
             };
-            Some((Address::new(site.cell, width), site.definition, quote))
+            Some((address, site.definition, quote))
         });
         let rate = interest_rate(&self.conditions.settlement);
         self.market = Market::new(rate, quotes.collect()).expect("all prices are numbers");
@@ -1159,7 +1215,7 @@ impl City {
         let buildings = consumers.iter().map(|consumer| consumer.definition);
         self.conditions.revenue = self.taxes.revenue(buildings);
 
-        self.price_homes(input.person_accessibility, &input.rent_premiums);
+        self.price_homes(input.person_accessibility);
         self.settle_residents(Moves::IfNeeded);
         let affordability = self.residents.affordability(self.population, &self.market);
         let employment = *self.economy.employment();
@@ -1201,7 +1257,7 @@ impl City {
             affordability: affordability.affordability_index,
         };
         self.grow(appeal.attractiveness());
-        self.price_homes(input.person_accessibility, &input.rent_premiums);
+        self.price_homes(input.person_accessibility);
         self.settle_residents(Moves::Free);
     }
 

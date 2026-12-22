@@ -1,0 +1,230 @@
+//! Permits to build, and how long they take.
+
+use std::collections::{BTreeMap, HashSet};
+
+use prism_domain::cadastre::id_order::id_key;
+use prism_domain::js_math::round;
+use prism_domain::property::{SavedApproval, SavedPermit, SavedPlanning};
+
+use super::{InvalidProperty, are_counts};
+use crate::building_types::{Definition, Intensity};
+use crate::policy::Policy;
+use crate::zones::ZoneKind;
+
+const CONCEPT_TICKS: i64 = 5;
+const ZONING_TICKS: i64 = 10;
+/// The hearing for a building that is larger than zoning wants.
+const HEARING_TICKS: i64 = 60;
+const REVIEW_TICKS: f64 = 30.0;
+const PERMIT_TICKS: f64 = 10.0;
+const VALID_TICKS: i64 = 500;
+
+/// How far a permit is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Stage {
+    Concept,
+    Zoning,
+    Variance,
+    PlanningReview,
+    Permit,
+    /// Decided. Whoever gets a loan can build.
+    Financing,
+}
+
+fn stage(permit: &SavedPermit, tick: i64) -> Stage {
+    if tick < permit.filed_tick + CONCEPT_TICKS {
+        Stage::Concept
+    } else if tick < permit.zoning_tick {
+        if permit.variance {
+            Stage::Variance
+        } else {
+            Stage::Zoning
+        }
+    } else if tick < permit.review_tick {
+        Stage::PlanningReview
+    } else if tick < permit.permit_tick {
+        Stage::Permit
+    } else {
+        Stage::Financing
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Permits {
+    /// By place and kind of building.
+    requests: BTreeMap<String, SavedPermit>,
+    /// By award, until the developer has the money back.
+    approvals: BTreeMap<String, SavedApproval>,
+    filed: i64,
+    variances: i64,
+    expired: i64,
+    started: i64,
+    financing_failed: i64,
+}
+
+fn key(place: &str, kind: &Definition) -> String {
+    format!("{place}|{}", kind.id)
+}
+
+impl Permits {
+    pub fn load(saved: SavedPlanning) -> Result<Self, InvalidProperty> {
+        let counts = [
+            saved.filed,
+            saved.variances,
+            saved.expired,
+            saved.started,
+            saved.financing_failed,
+        ];
+        let count = saved.entitlements.len();
+        let approval_count = saved.approvals.len();
+        let are_valid = saved.entitlements.iter().all(is_valid)
+            && saved.approvals.iter().all(|it| {
+                let ticks = [it.filed_tick, it.permit_tick, it.start_tick];
+                !it.award_id.is_empty() && ticks.is_sorted() && are_counts(ticks)
+            });
+        let requests: BTreeMap<_, _> = saved
+            .entitlements
+            .into_iter()
+            .map(|permit| (permit.key.clone(), permit))
+            .collect();
+        let approvals: BTreeMap<_, _> = saved
+            .approvals
+            .into_iter()
+            .map(|approval| (approval.award_id.clone(), approval))
+            .collect();
+        let is_valid = are_valid
+            && requests.len() == count
+            && approvals.len() == approval_count
+            && are_counts(counts)
+            && saved.variances <= saved.filed
+            && saved.started + saved.expired + count as i64 <= saved.filed;
+        is_valid
+            .then_some(Self {
+                requests,
+                approvals,
+                filed: saved.filed,
+                variances: saved.variances,
+                expired: saved.expired,
+                started: saved.started,
+                financing_failed: saved.financing_failed,
+            })
+            .ok_or(InvalidProperty)
+    }
+
+    pub fn saved(&self) -> SavedPlanning {
+        let mut entitlements: Vec<_> = self.requests.values().cloned().collect();
+        entitlements.sort_by_cached_key(|permit| id_key(&permit.key));
+        let mut approvals: Vec<_> = self.approvals.values().cloned().collect();
+        approvals.sort_by_cached_key(|approval| id_key(&approval.award_id));
+        SavedPlanning {
+            entitlements,
+            approvals,
+            filed: self.filed,
+            variances: self.variances,
+            expired: self.expired,
+            started: self.started,
+            financing_failed: self.financing_failed,
+        }
+    }
+
+    /// Drops permits that nobody used in time.
+    pub fn expire(&mut self, tick: i64) {
+        let before = self.requests.len();
+        self.requests.retain(|_, permit| tick < permit.expires_tick);
+        self.expired += (before - self.requests.len()) as i64;
+    }
+
+    /// How far the permit for a building is. Asks for one if nobody has.
+    pub fn stage(
+        &mut self,
+        place: &str,
+        kind: &'static Definition,
+        tick: i64,
+        policy: &Policy,
+    ) -> Stage {
+        let key = key(place, kind);
+        if let Some(permit) = self.requests.get(&key) {
+            return stage(permit, tick);
+        }
+        let permit = request(place, kind, tick, policy);
+        self.filed += 1;
+        self.variances += i64::from(permit.variance);
+        let first = stage(&permit, tick);
+        self.requests.insert(key, permit);
+        first
+    }
+
+    /// Uses the permit for a building that has a loan.
+    pub fn start(&mut self, place: &str, kind: &Definition, award_id: &str, tick: i64) {
+        if let Some(permit) = self.requests.remove(&key(place, kind)) {
+            let approval = SavedApproval {
+                award_id: award_id.into(),
+                key: permit.key,
+                variance: permit.variance,
+                filed_tick: permit.filed_tick,
+                permit_tick: permit.permit_tick,
+                start_tick: tick,
+            };
+            self.approvals.insert(award_id.into(), approval);
+            self.started += 1;
+        }
+    }
+
+    pub fn note_failed_loan(&mut self) {
+        self.financing_failed += 1;
+    }
+
+    /// Forgets projects that have ended.
+    pub fn keep_awards(&mut self, awards: &HashSet<&str>) {
+        self.approvals.retain(|id, _| awards.contains(id.as_str()));
+    }
+}
+
+fn is_valid(permit: &SavedPermit) -> bool {
+    let ticks = [
+        permit.filed_tick,
+        permit.zoning_tick,
+        permit.review_tick,
+        permit.permit_tick,
+        permit.expires_tick,
+    ];
+    let names = [permit.lot_id.as_str(), permit.definition_id.as_str()];
+    permit.key == names.join("|") && ticks.is_sorted() && are_counts(ticks)
+}
+
+fn request(place: &str, kind: &Definition, tick: i64, policy: &Policy) -> SavedPermit {
+    let usual_limit = match kind.zone {
+        ZoneKind::Residential if policy.state().density_bonus == 1.0 => Intensity::High,
+        ZoneKind::Residential | ZoneKind::Commercial => Intensity::Medium,
+        ZoneKind::Industrial => Intensity::High,
+    };
+    let variance = kind.intensity > usual_limit;
+    let share = 1.0 - policy.state().permitting_cost_reduction.clamp(0.0, 0.5);
+    let zoning_tick = tick
+        + CONCEPT_TICKS
+        + if variance {
+            HEARING_TICKS
+        } else {
+            ZONING_TICKS
+        };
+    // Nobody reviews small buildings.
+    let review = if kind.intensity == Intensity::Low {
+        0
+    } else {
+        round(REVIEW_TICKS * share) as i64
+    };
+    let permit_tick = zoning_tick + review + round(PERMIT_TICKS * share) as i64;
+    SavedPermit {
+        key: key(place, kind),
+        lot_id: place.into(),
+        definition_id: kind.id.into(),
+        zone: kind.zone.into(),
+        variance,
+        filed_tick: tick,
+        zoning_tick,
+        review_tick: zoning_tick + review,
+        permit_tick,
+        expires_tick: permit_tick + VALID_TICKS,
+    }
+}

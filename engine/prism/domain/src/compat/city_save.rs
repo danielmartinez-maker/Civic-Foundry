@@ -13,6 +13,10 @@ use crate::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::error::P2AError;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
+use crate::property::{
+    SavedConstructionFinance, SavedDeal, SavedDisplacements, SavedHomeMarket, SavedMortgages,
+    SavedPlanning, SavedProperty, SavedPropertyLedger,
+};
 use crate::world::types::WorldFoundationSnapshot;
 
 /// Game version that each numbered save must carry, starting at V9.
@@ -57,6 +61,15 @@ const FIRST_WITH_FLEET: u32 = 12;
 const FIRST_WITH_ACCOUNTS: u32 = 13;
 /// First numbered version that saves `households`.
 const FIRST_WITH_HOUSEHOLDS: u32 = 20;
+/// The first save with accounts of owners.
+const FIRST_WITH_LEDGER: u32 = 14;
+const FIRST_WITH_HOME_MARKET: u32 = 15;
+const FIRST_WITH_MORTGAGES: u32 = 16;
+const FIRST_WITH_CONSTRUCTION_LOANS: u32 = 17;
+const FIRST_WITH_PERMITS: u32 = 18;
+const FIRST_WITH_DISPLACEMENTS: u32 = 19;
+/// The first save where the ledger has loans for construction.
+const FIRST_WITH_CONSTRUCTION_DEBTS: u32 = 22;
 /// First numbered version that saves `householdLifeCycle`.
 const FIRST_WITH_LIFE_CYCLE: u32 = 21;
 /// First numbered version that saves `signalTimings`.
@@ -117,6 +130,8 @@ struct CitySaveProjection {
     cached: CachedProjection,
     #[serde(default)]
     development_policy: Option<SavedPolicy>,
+    #[serde(default)]
+    development_market: Option<SavedDevelopmentMarket>,
     population: f64,
     #[serde(default)]
     housing_state: Option<SavedHousing>,
@@ -166,6 +181,18 @@ struct CitySaveProjection {
     #[serde(rename = "buildingsV2")]
     buildings_v2: Vec<Building>,
     property_market: PropertyMarket,
+    #[serde(default)]
+    real_estate: Option<SavedPropertyLedger>,
+    #[serde(default)]
+    property_markets: Option<SavedHomeMarket>,
+    #[serde(default)]
+    mortgages: Option<SavedMortgages>,
+    #[serde(default)]
+    development_finance: Option<SavedConstructionFinance>,
+    #[serde(default)]
+    planning: Option<SavedPlanning>,
+    #[serde(default)]
+    redevelopment_safeguards: Option<SavedDisplacements>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -246,7 +273,7 @@ struct ParcelZoning {
 #[derive(Debug, Deserialize)]
 struct PropertyMarket {
     holdings: Vec<SavedHolding>,
-    transactions: Vec<PropertyDeal>,
+    transactions: Vec<SavedDeal>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -271,12 +298,6 @@ pub struct SavedHolding {
 #[serde(rename_all = "camelCase")]
 struct ParcelReference {
     parcel_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PropertyDeal {
-    parcel_ids: Vec<String>,
 }
 
 /// Coordinates are not checked against the map here.
@@ -571,6 +592,50 @@ pub struct SavedPolicy {
     pub permitting_cost_reduction: f64,
     pub redevelopment_affordable_floor: f64,
     pub lower_income_relocation_protection: f64,
+}
+
+/// Someone who builds, and what they put up with.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedDeveloper {
+    pub id: String,
+    pub available_capital: f64,
+    /// In buildings that are not finished and full yet.
+    pub committed_capital: f64,
+    /// The least return on the costs of a project.
+    pub hurdle_rate: f64,
+    /// The largest share of the costs to borrow.
+    pub max_leverage: f64,
+    /// Interest on top of the usual rate.
+    pub financing_spread: f64,
+    pub risk_tolerance: f64,
+    pub max_concurrent_projects: f64,
+    pub minimum_project_cost: f64,
+    /// Added to the score of a bid.
+    pub preferences: ByZone,
+}
+
+/// What a developer has put into a building.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedCommitment {
+    pub award_id: String,
+    pub building_id: String,
+    pub lot_id: String,
+    pub definition_id: String,
+    pub developer_id: String,
+    pub equity: f64,
+    pub award_tick: u64,
+    pub completion_tick: u64,
+    /// When the developer gets the money back.
+    pub release_tick: u64,
+    pub expected_return: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedDevelopmentMarket {
+    pub developers: Vec<SavedDeveloper>,
+    pub commitments: Vec<SavedCommitment>,
 }
 
 /// How good services are for homes and for shops, from 0 to 1.
@@ -1073,6 +1138,9 @@ pub struct ImportedCity {
     pub people: SavedPeople,
     pub businesses: SavedBusinesses,
     pub finances: SavedFinances,
+    /// Saves before V7 have none.
+    pub developers: Option<SavedDevelopmentMarket>,
+    pub property: SavedProperty,
 }
 
 /// Firms and those who work for them. Older saves lack some of it.
@@ -1202,12 +1270,40 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     };
     let junctions = read_junctions(marker, save.transportation_3r, save.intersections)?;
     let ruled = save.zoning_v2.parcel_assignments.into_iter();
-    let deals = save.property_market.transactions.into_iter();
+    let deals = save.property_market.transactions;
     let occupancy = SavedOccupancy {
         transit: [save.transit.network.stops, depots].concat(),
         ruled_parcels: ruled.map(|assignment| assignment.parcel_id).collect(),
         holdings: save.property_market.holdings,
-        traded_parcels: deals.flat_map(|deal| deal.parcel_ids).collect(),
+        traded_parcels: deals
+            .iter()
+            .flat_map(|deal| deal.parcel_ids.clone())
+            .collect(),
+    };
+    let property = SavedProperty {
+        ledger: since(marker, FIRST_WITH_LEDGER, "realEstate", save.real_estate)?,
+        home_market: since(
+            marker,
+            FIRST_WITH_HOME_MARKET,
+            "propertyMarkets",
+            save.property_markets,
+        )?,
+        mortgages: since(marker, FIRST_WITH_MORTGAGES, "mortgages", save.mortgages)?,
+        construction: since(
+            marker,
+            FIRST_WITH_CONSTRUCTION_LOANS,
+            "developmentFinance",
+            save.development_finance,
+        )?,
+        permits: since(marker, FIRST_WITH_PERMITS, "planning", save.planning)?,
+        displacements: since(
+            marker,
+            FIRST_WITH_DISPLACEMENTS,
+            "redevelopmentSafeguards",
+            save.redevelopment_safeguards,
+        )?,
+        has_construction_debts: !marker.is_before(FIRST_WITH_CONSTRUCTION_DEBTS),
+        deals,
     };
     let people = SavedPeople {
         population: save.population,
@@ -1249,6 +1345,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     };
     Ok(ImportedCity {
         finances,
+        developers: save.development_market,
+        property,
         people,
         businesses,
         land: ImportedLand {

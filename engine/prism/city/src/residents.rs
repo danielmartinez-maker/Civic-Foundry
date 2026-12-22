@@ -173,13 +173,18 @@ impl Residents {
         &self.report
     }
 
+    /// Counts everyone again, where they are.
+    pub fn recount(&mut self, population: f64, market: &Market) {
+        self.report = self.new_report(population, market);
+    }
+
     /// Brings residents in line with the population and the homes there are. The
     /// population is a whole number, so that the sums always come close enough.
     pub fn settle(&mut self, population: f64, market: &Market, moves: Moves) {
         if !self.has_started {
             self.start(population, market);
         } else if moves == Moves::IfNeeded && (self.count() - population).abs() <= TOTAL_TOLERANCE {
-            self.report = self.new_report(population, market);
+            self.recount(population, market);
         } else {
             self.run_round(population, market, moves == Moves::Free);
         }
@@ -282,6 +287,16 @@ impl Residents {
     /// Residents in a building's homes of one tenure.
     pub(crate) fn residents_of(&self, address: Address, tenure: Tenure) -> f64 {
         BANDS.iter().fold(0.0, |sum, &band| {
+            sum + self.living_in(&Home {
+                address,
+                band,
+                tenure,
+            })
+        })
+    }
+
+    pub fn in_band(&self, address: Address, band: Band) -> f64 {
+        TENURES.iter().fold(0.0, |sum, &tenure| {
             sum + self.living_in(&Home {
                 address,
                 band,
