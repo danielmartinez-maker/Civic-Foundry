@@ -288,3 +288,58 @@ test("CIV-03 mutual aid protects reserves until a fire ages or is urgent", () =>
     assert.equal(f.dispatch.getJob(job)?.assignedFacilityId, "service:1");
   }
 });
+
+/** A city whose fire engine waits at a junction on its way to a call, with more than one way there. */
+function cityWithQueuedEngine() {
+  const core = new SimulationCore({ terrain: flatTerrain(), startingFunds: 1_000_000 });
+  const line = (from: number, to: number, at: (step: number) => { x: number; y: number }) =>
+    core.buildRoad(Array.from({ length: to - from + 1 }, (_, step) => at(from + step)), 'local');
+  for (const y of [3, 7]) assert.equal(line(2, 18, (x) => ({ x, y })).ok, true);
+  for (const x of [2, 8, 12, 18]) assert.equal(line(3, 7, (y) => ({ x, y })).ok, true);
+  assert.equal(core.placeServiceFacility('fire_station', 3, 8).ok, true);
+  const home: Building = { ...building('building:lot:17,8', 17, 8), lotId: 'lot:17,8', definitionId: 'residential_small' };
+  core.buildings.restore([home]);
+  core.incidents.createIncident('fire', home, 0.5, core.clock.tick, core.serviceDispatch);
+
+  const queued = () => core.serviceVehicles.listVehicles().find((vehicle) => vehicle.queuedNodeId);
+  for (let step = 0; step < 200 && !queued(); step++) core.step(1);
+  const engine = queued();
+  assert.ok(engine, 'the fire engine waits at a junction');
+  return { core, engine };
+}
+
+test('a responder that a closed street sends another way leaves its queue, so the save still loads', () => {
+  const { core, engine } = cityWithQueuedEngine();
+  const next = core.transportationGraph.getEdge(engine.edgeIds[engine.currentEdgeIndex + 1]!)!;
+  const streets = core.transportation3R;
+  const segment = streets.networkSnapshot().carriageways.find(({ id }) => id === streets.carriagewayIdForLegacyEdge(next.id))!.segmentId;
+  const { currentTick, incidents } = streets.incidents.snapshot();
+  streets.incidents.restore({
+    currentTick,
+    incidents: [...incidents, {
+      id: `crash:${core.clock.tick}:${segment}:severe`, kind: 'crash', segmentId: segment, laneIds: [],
+      startTick: core.clock.tick, endTick: core.clock.tick + 200, capacityMultiplier: 0,
+      traversalPenaltyTicks: 0, requiredResponse: 'none',
+    }],
+  });
+  core.step(1);
+
+  const rerouted = core.serviceVehicles.getVehicle(engine.id)!;
+  assert.equal(rerouted.edgeIds.includes(next.id), false);
+  assert.equal(rerouted.queuedNodeId, undefined);
+  const waiting = Object.values(core.intersections.snapshot()).flat().flatMap(({ entries }) => entries);
+  assert.equal(waiting.some(({ vehicleId }) => vehicleId === engine.id), false);
+  assert.doesNotThrow(() => hydrateCore(serializeCore(core)));
+});
+
+test('a failed road removal puts a queued responder back exactly as it was', () => {
+  const { core, engine } = cityWithQueuedEngine();
+  const onRoute = engine.edgeIds.slice(engine.currentEdgeIndex + 1).map((id) => core.transportationGraph.getNode(core.transportationGraph.getEdge(id)!.to)!);
+  const target = onRoute.find(({ x }) => x === 14)!;
+  core.rebuildCadastreFromLegacyState = () => {
+    throw new Error('the parcels are protected');
+  };
+  const before = structuredClone(serializeCore(core));
+  assert.throws(() => core.bulldozeAt(target.x, target.y), /the parcels are protected/);
+  assert.deepEqual(serializeCore(core), before);
+});

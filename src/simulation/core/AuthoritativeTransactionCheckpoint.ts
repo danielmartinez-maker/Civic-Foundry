@@ -54,7 +54,6 @@ export function captureAuthoritativeTransactionCheckpoint(
       nextTripId: core.tripGeneration.getNextTripId(),
     }),
     traffic: core.traffic.snapshotState(),
-    intersections: core.intersections.snapshot(),
     services: Object.freeze({
       facilities: core.services.listFacilities(),
       funding: core.services.fundingSnapshot(),
@@ -178,7 +177,6 @@ export function restoreAuthoritativeTransactionCheckpoint(
     checkpoint.tripGeneration.nextTripId,
   );
   core.traffic.restoreState(checkpoint.traffic);
-  core.intersections.restore(checkpoint.intersections);
   core.services.restore(
     checkpoint.services.facilities,
     checkpoint.services.funding,
