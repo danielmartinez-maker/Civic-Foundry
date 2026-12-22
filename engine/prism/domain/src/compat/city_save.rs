@@ -17,6 +17,9 @@ use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
+use crate::transit::{
+    SavedFleet, SavedLedgers, SavedLines, SavedPassengers, SavedTransit, SavedTransitVehicles,
+};
 use crate::world::types::WorldFoundationSnapshot;
 
 /// Game version that each numbered save must carry, starting at V9.
@@ -173,7 +176,7 @@ struct CitySaveProjection {
     firm_accounts: Option<SavedAccounts>,
     #[serde(default)]
     unemployment_duration: Option<SavedUnemployment>,
-    transit: SavedTransit,
+    transit: TransitProjection,
     #[serde(default)]
     transit_fleet: Option<SavedFleet>,
     #[serde(rename = "zoningV2")]
@@ -250,18 +253,16 @@ struct QueuedSewage {
 }
 
 #[derive(Debug, Deserialize)]
-struct SavedTransit {
-    network: SavedStops,
+struct TransitProjection {
+    network: SavedLines,
+    mobility: MobilityProjection,
 }
 
 #[derive(Debug, Deserialize)]
-struct SavedStops {
-    stops: Vec<Place>,
-}
-
-#[derive(Debug, Deserialize)]
-struct SavedFleet {
-    depots: Vec<Place>,
+struct MobilityProjection {
+    passengers: SavedPassengers,
+    vehicles: SavedTransitVehicles,
+    operations: SavedLedgers,
 }
 
 #[derive(Debug, Deserialize)]
@@ -284,13 +285,6 @@ struct OldApproach {
 #[serde(rename_all = "camelCase")]
 struct ParcelReference {
     parcel_id: String,
-}
-
-/// Coordinates are not checked against the map here.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-pub struct Place {
-    pub x: f64,
-    pub y: f64,
 }
 
 /// Coordinates are not checked against the map here.
@@ -1024,16 +1018,6 @@ fn not_null<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 
-/// What must not be built over or change its parcel, besides buildings,
-/// utilities and services.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SavedOccupancy {
-    /// Transit stops and depots.
-    pub transit: Vec<Place>,
-    /// Parcels with zoning rules of their own.
-    pub ruled_parcels: BTreeSet<String>,
-}
-
 /// Loading checks that the balance is not negative.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct SavedTreasury {
@@ -1117,7 +1101,9 @@ pub struct ImportedCity {
     pub field_services: SavedFieldServices,
     pub junctions: SavedJunctions,
     pub traffic: SavedTraffic,
-    pub occupancy: SavedOccupancy,
+    pub transit: SavedTransit,
+    /// Parcels with zoning rules of their own.
+    pub ruled_parcels: BTreeSet<String>,
     pub people: SavedPeople,
     pub businesses: SavedBusinesses,
     pub finances: SavedFinances,
@@ -1183,8 +1169,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         save.private_car_left_turn_bans,
     )?
     .unwrap_or_default();
-    let depots = since(marker, FIRST_WITH_FLEET, "transitFleet", save.transit_fleet)?
-        .map_or_else(Vec::new, |fleet| fleet.depots);
+    let transit = SavedTransit {
+        network: save.transit.network,
+        passengers: save.transit.mobility.passengers,
+        vehicles: save.transit.mobility.vehicles,
+        operations: save.transit.mobility.operations,
+        fleet: since(marker, FIRST_WITH_FLEET, "transitFleet", save.transit_fleet)?,
+    };
     let stored_water = since(
         marker,
         FIRST_WITH_STORED_WATER,
@@ -1253,10 +1244,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     };
     let junctions = read_junctions(marker, save.transportation_3r, save.intersections)?;
     let ruled = save.zoning_v2.parcel_assignments.into_iter();
-    let occupancy = SavedOccupancy {
-        transit: [save.transit.network.stops, depots].concat(),
-        ruled_parcels: ruled.map(|assignment| assignment.parcel_id).collect(),
-    };
+    let ruled_parcels = ruled.map(|assignment| assignment.parcel_id).collect();
     let property = SavedProperty {
         land: save.property_market,
         ledger: since(marker, FIRST_WITH_LEDGER, "realEstate", save.real_estate)?,
@@ -1345,7 +1333,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         field_services,
         junctions,
         traffic: save.traffic,
-        occupancy,
+        transit,
+        ruled_parcels,
     })
 }
 
