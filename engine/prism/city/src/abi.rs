@@ -4,14 +4,18 @@
 
 use std::{ptr, slice};
 
+use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_world::world::World;
 
-use crate::city::City;
+use crate::city::{BuildRoadRefusal, City, ClearRefusal, Cleared};
 use crate::network::Network;
 use crate::roads::{RoadKind, RoadRefusal};
+use crate::zones::ZoneKind;
 
-/// Not a kind of road.
+/// Not a kind of road or zone.
 const UNKNOWN_KIND: i32 = -1;
+const PROTECTED_PARCEL: i32 = 7;
+const SURVEY_FAILED: i32 = 8;
 const NO_ROUTE: i32 = -1;
 
 /// Reads a save as UTF-8 JSON. Returns 0 and writes a city to `city_out`, or a
@@ -91,9 +95,68 @@ pub unsafe extern "C" fn prism_city_road_revision(city: *const City) -> f64 {
     unsafe { &*city }.roads().revision() as f64
 }
 
+/// The zone of each cell, row by row, as `ZoneKind` codes or 0 for none. Needs
+/// one element per cell of the city's world.
+///
+/// # Safety
+/// `city` must be live and `out` large enough.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_zones(city: *const City, out: *mut u8) {
+    // SAFETY: the caller guarantees the handle is live.
+    let cells = unsafe { &*city }.zones().cells();
+    // SAFETY: the caller guarantees the length.
+    let out = unsafe { slice::from_raw_parts_mut(out, cells.len()) };
+    for (slot, zone) in out.iter_mut().zip(cells) {
+        *slot = zone.map_or(0, |kind| kind as u8);
+    }
+}
+
+/// The parcels as UTF-8 JSON, as in a save's `urbanFabric`. Writes the length
+/// in bytes. Free the text with `prism_city_text_free`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_parcels(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let parcels = unsafe { &*city }.parcels();
+    let text = serde_json::to_vec(&parcels.snapshot())
+        .expect("parcels are plain data")
+        .into_boxed_slice();
+    // SAFETY: the caller guarantees the output.
+    unsafe { length_out.write(text.len()) };
+    Box::into_raw(text).cast()
+}
+
+/// # Safety
+/// `text` and `length` must come from `prism_city_parcels`, and be freed once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_text_free(text: *mut u8, length: usize) {
+    // SAFETY: the caller hands back a boxed slice of this length.
+    drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(text, length)) });
+}
+
+/// # Safety
+/// `cells` must hold `2 * count` readable elements.
+unsafe fn read_cells(cells: *const f64, count: usize) -> Vec<(f64, f64)> {
+    // SAFETY: the caller guarantees the length. A pair has the layout of `[f64; 2]`.
+    unsafe { slice::from_raw_parts(cells.cast::<[f64; 2]>(), count) }
+        .iter()
+        .map(|&[x, y]| (x, y))
+        .collect()
+}
+
+fn survey_code(refusal: &SurveyRefusal) -> i32 {
+    match refusal {
+        SurveyRefusal::ProtectedParcel => PROTECTED_PARCEL,
+        SurveyRefusal::Invalid(_) => SURVEY_FAILED,
+    }
+}
+
 /// Builds a road along `cells` pairs of coordinates. Returns 0, or why not: 1 to
-/// 5 in the order of `RoadRefusal`. Writes the cost, which is 0 unless the road
-/// was built or only money was missing.
+/// 5 in the order of `RoadRefusal`, 6 if something is in the way, 7 if a
+/// protected parcel would change, 8 if the parcels cannot be made. Writes the
+/// cost, which is 0 unless the road was built or only money was missing.
 ///
 /// # Safety
 /// `city` must be live and unshared, `path` hold `2 * cells` elements, and
@@ -109,40 +172,77 @@ pub unsafe extern "C" fn prism_city_build_road(
     let Some(kind) = RoadKind::from_code(kind) else {
         return UNKNOWN_KIND;
     };
-    // SAFETY: the caller guarantees the length. A pair has the layout of `[f64; 2]`.
-    let path: Vec<_> = unsafe { slice::from_raw_parts(path.cast::<[f64; 2]>(), cells) }
-        .iter()
-        .map(|&[x, y]| (x, y))
-        .collect();
+    // SAFETY: the caller guarantees the length.
+    let path = unsafe { read_cells(path, cells) };
     // SAFETY: the caller guarantees the handle is live and unshared.
     let (code, cost) = match unsafe { &mut *city }.build_road(&path, kind) {
         Ok(cost) => (0, cost),
-        Err(RoadRefusal::EmptyPath) => (1, 0.0),
-        Err(RoadRefusal::RepeatedCell) => (2, 0.0),
-        Err(RoadRefusal::Unbuildable) => (3, 0.0),
-        Err(RoadRefusal::AlreadyThere) => (4, 0.0),
-        Err(RoadRefusal::InsufficientFunds { cost }) => (5, cost),
+        Err(BuildRoadRefusal::Road(refusal)) => match refusal {
+            RoadRefusal::EmptyPath => (1, 0.0),
+            RoadRefusal::RepeatedCell => (2, 0.0),
+            RoadRefusal::Unbuildable => (3, 0.0),
+            RoadRefusal::AlreadyThere => (4, 0.0),
+            RoadRefusal::InsufficientFunds { cost } => (5, cost),
+        },
+        Err(BuildRoadRefusal::Occupied) => (6, 0.0),
+        Err(BuildRoadRefusal::Survey(refusal)) => (survey_code(&refusal), 0.0),
     };
     // SAFETY: the caller guarantees the output.
     unsafe { cost_out.write(cost) };
     code
 }
 
-/// Removes the road at these coordinates. Returns its `RoadKind` code, or 0 if
-/// there was none.
+/// Zones `count` pairs of coordinates where that is possible. Returns 0 and
+/// writes how many were, or 7 or 8 as for a road, or -1 for an unknown zone.
+///
+/// # Safety
+/// `city` must be live and unshared, `cells` hold `2 * count` elements, and
+/// `painted_out` be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_paint_zone(
+    city: *mut City,
+    cells: *const f64,
+    count: usize,
+    kind: u32,
+    painted_out: *mut f64,
+) -> i32 {
+    let Some(kind) = ZoneKind::from_code(kind) else {
+        return UNKNOWN_KIND;
+    };
+    // SAFETY: the caller guarantees the length.
+    let cells = unsafe { read_cells(cells, count) };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    match unsafe { &mut *city }.paint_zone(&cells, kind) {
+        Ok(painted) => {
+            // SAFETY: the caller guarantees the output.
+            unsafe { painted_out.write(painted as f64) };
+            0
+        }
+        Err(refusal) => survey_code(&refusal),
+    }
+}
+
+/// Bulldozes the road or zone at these coordinates. Returns 1 for a road, 2 for
+/// a zone, 0 if there was neither, -1 for a building, -2 if something needs the
+/// road, or -7 or -8 for reasons 7 or 8 of building a road.
 ///
 /// # Safety
 /// `city` must be live and unshared.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn prism_city_remove_road(city: *mut City, x: f64, y: f64) -> i32 {
+pub unsafe extern "C" fn prism_city_clear(city: *mut City, x: f64, y: f64) -> i32 {
     // SAFETY: the caller guarantees the handle is live and unshared.
     let city = unsafe { &mut *city };
-    city.world
-        .terrain()
-        .grid
-        .cell_at(x, y)
-        .and_then(|cell| city.remove_road(cell))
-        .map_or(0, |kind| kind as i32)
+    let Some(cell) = city.world.terrain().grid.cell_at(x, y) else {
+        return 0;
+    };
+    match city.clear(cell) {
+        Ok(Cleared::Road(_)) => 1,
+        Ok(Cleared::Zone(_)) => 2,
+        Err(ClearRefusal::Nothing) => 0,
+        Err(ClearRefusal::Building) => -1,
+        Err(ClearRefusal::RequiredFrontage) => -2,
+        Err(ClearRefusal::Survey(refusal)) => -survey_code(&refusal),
+    }
 }
 
 /// Takes in money. Returns 0, or -1 if the amount is not a number that is zero

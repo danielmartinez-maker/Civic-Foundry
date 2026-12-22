@@ -2,6 +2,8 @@
 
 // Order matches RoadKind in engine/prism/city/src/roads.rs. Zero is no road.
 export const ROAD_KINDS = [null, "local", "collector", "arterial"];
+// Order matches ZoneKind in engine/prism/city/src/zones.rs. Zero is no zone.
+const ZONE_KINDS = [null, "residential", "commercial", "industrial"];
 // Order matches prism_city_build_road in engine/prism/city/src/abi.rs, and the
 // text matches the game's.
 export const ROAD_REFUSALS = [
@@ -10,7 +12,11 @@ export const ROAD_REFUSALS = [
   "unbuildable terrain",
   "road already exists",
   "insufficient funds",
+  "cell occupied",
+  "legacy land edit would change protected canonical parcel topology",
 ];
+// The code for parcels that cannot be made, where the game throws.
+const SURVEY_FAILED = ROAD_REFUSALS.length + 1;
 
 export class City {
   #exports;
@@ -24,18 +30,44 @@ export class City {
 
   /** As a save's `roads`. */
   roads() {
+    const { prism_city_roads, prism_city_road_revision } = this.#exports;
+    return {
+      revision: prism_city_road_revision(this.at),
+      cells: this.#cells(prism_city_roads, "type", ROAD_KINDS),
+    };
+  }
+
+  /** As a save's `zoning`. */
+  zones() {
+    const { prism_city_zones } = this.#exports;
+    return { cells: this.#cells(prism_city_zones, "zone", ZONE_KINDS) };
+  }
+
+  /** The cells that have something, row by row. */
+  #cells(write, field, kinds) {
     const { width, count } = this.world;
     return this.#buffer(Math.ceil(count / 8), (out, view) => {
-      this.#exports.prism_city_roads(this.at, out);
-      const cells = Array.from(view(Uint8Array, count), (kind, cell) => ({
+      write(this.at, out);
+      return Array.from(view(Uint8Array, count), (kind, cell) => ({
         x: cell % width,
         y: Math.floor(cell / width),
-        type: ROAD_KINDS[kind],
-      })).filter(({ type }) => type);
-      return {
-        revision: this.#exports.prism_city_road_revision(this.at),
-        cells,
-      };
+        [field]: kinds[kind],
+      })).filter((cell) => cell[field]);
+    });
+  }
+
+  /** As a save's `urbanFabric`. */
+  parcels() {
+    const { memory, prism_city_parcels, prism_city_text_free } = this.#exports;
+    return this.#buffer(1, (out, view) => {
+      const text = prism_city_parcels(this.at, out);
+      const [length] = view(Uint32Array, 1);
+      try {
+        const bytes = new Uint8Array(memory.buffer, text, length);
+        return JSON.parse(new TextDecoder().decode(bytes));
+      } finally {
+        prism_city_text_free(text, length);
+      }
     });
   }
 
@@ -61,32 +93,56 @@ export class City {
     }));
   }
 
-  /** As the game's `RoadSystem.placePath`. */
+  /** As the game's `buildRoad`. */
   buildRoad(path, type) {
-    return this.#buffer(path.length * 2 + 1, (at, view) => {
-      const numbers = view(Float64Array, path.length * 2 + 1);
-      numbers.set(
-        path.flatMap(({ x, y }) => [x, y]),
+    const [code, cost] = this.#editCells(
+      this.#exports.prism_city_build_road,
+      path,
+      ROAD_KINDS.indexOf(type),
+    );
+    return code === 0
+      ? { ok: true, cost }
+      : { ok: false, cost, reason: ROAD_REFUSALS[code - 1] };
+  }
+
+  /** As the game's `paintZone`. */
+  paintZone(cells, zone) {
+    const [code, painted] = this.#editCells(
+      this.#exports.prism_city_paint_zone,
+      cells,
+      ZONE_KINDS.indexOf(zone),
+    );
+    return { painted: code === 0 ? painted : 0 };
+  }
+
+  /** Passes cells to a call that writes a number and returns a code. */
+  #editCells(edit, cells, kind) {
+    return this.#buffer(cells.length * 2 + 1, (at, view) => {
+      view(Float64Array, cells.length * 2 + 1).set(
+        cells.flatMap(({ x, y }) => [x, y]),
         1,
       );
-      const code = this.#exports.prism_city_build_road(
-        this.at,
-        at + 8,
-        path.length,
-        ROAD_KINDS.indexOf(type),
-        at,
-      );
-      if (code < 0) throw new Error(`Prism city: unknown road ${type}`);
-      const [cost] = view(Float64Array, 1);
-      return code === 0
-        ? { ok: true, cost }
-        : { ok: false, cost, reason: ROAD_REFUSALS[code - 1] };
+      const code = edit(this.at, at + 8, cells.length, kind, at);
+      if (code < 0) throw new Error("Prism city: unknown road or zone");
+      if (code === SURVEY_FAILED) throw new Error("Prism city: survey failed");
+      return [code, view(Float64Array, 1)[0]];
     });
   }
 
-  /** The kind of road that was there, or null. */
-  removeRoad(x, y) {
-    return ROAD_KINDS[this.#exports.prism_city_remove_road(this.at, x, y)];
+  /** As the game's `bulldozeAt`, except that it cannot remove buildings. */
+  bulldozeAt(x, y) {
+    const code = this.#exports.prism_city_clear(this.at, x, y);
+    if (code === 1) return { ok: true, kind: "road" };
+    if (code === 2) return { ok: true, kind: "zone" };
+    if (code === -1) throw new Error("Prism city: a building is not ported");
+    if (code === -SURVEY_FAILED) throw new Error("Prism city: survey failed");
+    const reason =
+      code === 0
+        ? "nothing to bulldoze"
+        : code === -2
+          ? "road is required frontage"
+          : ROAD_REFUSALS[-code - 1];
+    return { ok: false, reason };
   }
 
   /**

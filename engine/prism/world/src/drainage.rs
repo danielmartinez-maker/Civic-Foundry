@@ -58,6 +58,12 @@ impl Grid {
         x == 0 || y == 0 || x == self.width - 1 || y == self.height - 1
     }
 
+    /// The up to four cells that share a side with a cell.
+    pub fn sides(self, index: usize) -> impl Iterator<Item = usize> {
+        self.neighbors(index)
+            .filter_map(|(neighbor, is_diagonal)| (!is_diagonal).then_some(neighbor))
+    }
+
     /// Neighbors clockwise from north, each with whether it is diagonal.
     fn neighbors(self, index: usize) -> impl Iterator<Item = (usize, bool)> {
         let (x, y) = (index % self.width, index / self.width);

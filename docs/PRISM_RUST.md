@@ -21,12 +21,14 @@ marked in the table or under Evidence.
 | Districts, neighborhoods, blocks | `geography.rs`, `geometry.rs` | `world/geography/`, part of `world/geometry/` |
 | Saved world and parcels: reading and checking | `domain/src/compat/`, `domain/src/world/`, `domain/src/cadastre/` | `save/save.ts`, `world/cadastre/` |
 | Making blocks and parcels from roads and zones | `domain/src/cadastre/generation.rs` | `world/cadastre/ParcelGenerationSystem.ts` |
+| Fitting new parcels to the ones a city has | `domain/src/cadastre/resurvey.rs` | `simulation/land/LegacyCadastreRebuildService.ts` |
 | Parcel split, merge, easement and right of way | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
 | Combining polygons: union, intersection, difference | `domain/src/clipper/` | the `clipper2-ts` package |
 | Junctions, carriageways, turns and banned left turns | `city/src/network.rs` | `simulation/transportation/` (adapters and `TurnMovementBuilder.ts`) |
 | Finding routes, with and without turns | `city/src/routes.rs` | `simulation/traffic/PathfindingSystem.ts`, `simulation/transportation/MovementAwarePathfindingSystem.ts` |
 | Design storms, on new worlds and saved cities | `flood.rs`, `city/src/city.rs` | `world/hydrology/FloodModel.ts` |
 | Building and removing roads | `city/src/roads.rs` | `world/roads/RoadSystem.ts`, `data/roads.ts` |
+| Zoning cells, and what a change of roads or zones does to the land | `city/src/zones.rs`, `city/src/city.rs` | `simulation/zoning/ZoningSystem.ts`, `buildRoad`, `paintZone` and `bulldozeAt` in `simulation/core/` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
@@ -39,17 +41,20 @@ roads and buildings in the way, and paying, stay in `SimulationCore.ts` until th
 systems move. Rust also does not keep the older copy of the ground that saves carry
 in `legacyCompatibility`, so it cannot write a save yet.
 
-Roads and money are held in Rust once a city is loaded. Not ported yet: checking for
-buildings in the way of a road, clearing zones under it, protecting a road that a
-building needs, and the cash report (`auditRecentCash`). The street network has no
+Roads, zones, parcels and money are held in Rust once a city is loaded, and change
+together or not at all. Buildings, facilities, stops, depots, land deals and zoning rules
+of single parcels are not. Rust reads from the save where they are, so that it does not
+build over them (`city/src/occupancy.rs`), but cannot change them. Not ported yet:
+bulldozing buildings, lots for development, what an edit does to residents and crash
+responses, and the cash report (`auditRecentCash`). The street network has no
 lanes, incidents or bicycle trips yet. After the world come the rest of the simulation, saves, rendering
 and the interface.
 
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  25,489,074 values were identical, bit for bit. Both versions rejected the same
-  12 bad storms and 11 broken saves. The saved cities include reshaped ground, V34
+  28,777,760 values were identical, bit for bit. Both versions rejected the same
+  12 bad storms and 14 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
   the same price, ground and drainage. Both refused the same 760, for the same
@@ -59,16 +64,17 @@ and the interface.
   answers. Not covered: watersheds that end inland, because no map has one.
 - 305 imported maps, from flat to mountainous and dry to flooded, gave the same world
   or the same refusal. 167 were refused, and every reason came up.
-- Building and removing roads at random in 30 towns, with money coming in and running
-  out and the ground being reshaped, gave the same roads, prices and ledger after every
-  step. 420 roads were built and 654 refused, for every reason there is. A city with
-  buildings and services loaded with the same roads and ledger.
+- Random changes of roads and zones in 30 towns and a living city, with money coming in
+  and running out and the ground being reshaped, gave the same roads, zones, parcels, land
+  history and ledger after every step. 382 roads were built and 601 refused, 430 areas
+  zoned, and 288 cells cleared. Every reason to refuse came up. Facilities, stops, depots,
+  buildings, split parcels, owners and easements were added along the way.
 - 360 random street networks, some with banned turns and changed roads, had the same
   junctions, streets and turns. Of 8,640 trips on empty and busy roads, 3,768 had a
   route, the same one with the same cost, and 4,872 had none on both sides. Not covered:
   streets that cost nothing, because the game never has any.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
-  14 in roads and money, and 15 in streets and routes each make the comparison fail.
+  14 in roads and money, 15 in streets and routes, and 26 in changes of the land each make the comparison or a Rust test fail.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
