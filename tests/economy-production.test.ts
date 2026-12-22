@@ -82,3 +82,31 @@ test("ECO-02 capacity does not bypass utilities, storage, demand or the legacy p
   });
   assert.equal(result.soldConsumerGoods, 0.5);
 });
+
+test("looking at the stock of a business that is still opening does not change it", () => {
+  const forming = { ...retailer, status: "forming" as const };
+  const inventories = new InventorySystem();
+  inventories.listForFirm(forming.id);
+  inventories.shortageRatio(forming.id);
+  assert.deepEqual(inventories.snapshotState().records, []);
+  inventories.syncFirm({ ...forming, status: "operating" });
+  assert.equal(inventories.get(forming.id, "consumer_goods").targetStock, 20);
+  assert.equal(inventories.get(forming.id, "consumer_goods").storageCapacity, 40);
+});
+
+test("a business whose stock was looked at too early in an older save orders goods again", () => {
+  const inventories = new InventorySystem();
+  const blank = { onHand: 0, targetStock: 0, storageCapacity: 100, reservedInbound: 0, reservedOutbound: 0 };
+  const kept = { ...blank, onHand: 3, targetStock: 20, storageCapacity: 40 };
+  inventories.restoreState({
+    records: [
+      { firmId: retailer.id, commodity: "consumer_goods", record: blank },
+      { firmId: "firm:other", commodity: "consumer_goods", record: kept },
+    ],
+    cargo: [],
+  });
+  inventories.syncFirm(retailer);
+  inventories.syncFirm({ ...retailer, id: "firm:other" });
+  assert.equal(inventories.get(retailer.id, "consumer_goods").targetStock, 20);
+  assert.deepEqual(inventories.get("firm:other", "consumer_goods"), kept);
+});

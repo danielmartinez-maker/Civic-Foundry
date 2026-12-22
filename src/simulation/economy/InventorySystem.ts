@@ -11,6 +11,14 @@ export type InventoryStateSnapshot = Readonly<{
 type MutableRecord = { onHand: number; targetStock: number; storageCapacity: number; reservedInbound: number; reservedOutbound: number };
 
 const commodities: readonly Commodity[] = ['industrial_inputs', 'manufactured_goods', 'consumer_goods'];
+/** What a business holds before it opens. */
+const BLANK_RECORD: InventoryRecord = Object.freeze({
+  onHand: 0,
+  targetStock: 0,
+  storageCapacity: 100,
+  reservedInbound: 0,
+  reservedOutbound: 0,
+});
 const key = (firmId: string, commodity: Commodity) => `${firmId}|${commodity}`;
 
 function consumerGoodsShelfLoss(firm: Firm, record: MutableRecord | undefined): number {
@@ -33,8 +41,18 @@ export class InventorySystem {
     const def = ARCHETYPES[firm.archetype];
     for (const commodity of commodities) {
       const k = key(firm.id, commodity);
-      if (this.records.has(k)) continue;
-      this.records.set(k, { onHand: 0, targetStock: def.targetStock[commodity] ?? 0, storageCapacity: def.storageCapacity, reservedInbound: 0, reservedOutbound: 0 });
+      const existing = this.records.get(k);
+      // Older versions left a blank record when a player looked at a business
+      // that was still opening. It would never order goods with that.
+      const isBlank =
+        existing?.targetStock === BLANK_RECORD.targetStock &&
+        existing.storageCapacity === BLANK_RECORD.storageCapacity;
+      if (existing && !isBlank) continue;
+      this.records.set(k, {
+        ...(existing ?? BLANK_RECORD),
+        targetStock: def.targetStock[commodity] ?? 0,
+        storageCapacity: def.storageCapacity,
+      });
     }
   }
 
@@ -43,7 +61,10 @@ export class InventorySystem {
     record.onHand = Math.max(0, Number.isFinite(quantity) ? quantity : 0);
   }
 
-  get(firmId: string, commodity: Commodity): InventoryRecord { return { ...this.ensure(firmId, commodity) }; }
+  /** Reading must not create a record, because the interface reads too. */
+  get(firmId: string, commodity: Commodity): InventoryRecord {
+    return { ...(this.records.get(key(firmId, commodity)) ?? BLANK_RECORD) };
+  }
   add(firmId: string, commodity: Commodity, quantity: number): number {
     const r = this.ensure(firmId, commodity); const amount = Math.max(0, quantity); const accepted = Math.min(amount, Math.max(0, r.storageCapacity - r.onHand)); r.onHand += accepted; return accepted;
   }
@@ -97,5 +118,5 @@ export class InventorySystem {
   restoreState(state: InventoryStateSnapshot): void { this.records.clear(); this.cargo.clear(); for (const item of state.records) this.records.set(key(item.firmId,item.commodity), { ...item.record }); for (const item of state.cargo) this.cargo.set(item.token.shipmentId, { ...item.token }); }
   removeFirm(firmId: string): void { for (const c of commodities) this.records.delete(key(firmId,c)); }
   private restoreConservedCargo(firmId: string, commodity: Commodity, quantity: number): void { const r = this.ensure(firmId, commodity); r.onHand += quantity; }
-  private ensure(firmId: string, commodity: Commodity): MutableRecord { const k=key(firmId,commodity); let r=this.records.get(k); if(!r){r={onHand:0,targetStock:0,storageCapacity:100,reservedInbound:0,reservedOutbound:0};this.records.set(k,r);} return r; }
+  private ensure(firmId: string, commodity: Commodity): MutableRecord { const k=key(firmId,commodity); let r=this.records.get(k); if(!r){r={...BLANK_RECORD};this.records.set(k,r);} return r; }
 }
