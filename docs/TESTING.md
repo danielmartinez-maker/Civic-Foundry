@@ -734,3 +734,7 @@ The focused transit-routing suite uses actual physical terrain and asserts the i
 ## WLD-02 geological and watershed surveys
 
 Existing world-foundation integration tests verify literal ground volumes, groundwater/bedrock/water/contamination constraints, a 7x7 convergent basin with hand-derived area and reach lengths, diagonal distance, basin partition, reordered channel stability and bounded malformed routes. They also verify current-state refresh after sculpting/rollback, seeded save neutrality/continuation and storm water balance. Presentation coverage exercises the real terrain inspection DTO. The dedicated `tests/smoke/wld02_surveys_smoke.py` checks both viewports, unchanged state on inspection, quantities after paid earthworks and V31 reload. No save fields or TS files are added.
+
+## Municipal operating credit
+
+`npm run prism:test` exercises municipal operating credit through WebAssembly on new, distressed and recovering saved cities. It compares the panel query with the report, checks the reserve boundary and verifies unchanged finances after repeated reads.

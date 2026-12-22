@@ -789,3 +789,7 @@ V9 persistence is covered by tests requiring:
 ## WLD-02 derived surveys
 
 Geological-material and watershed surveys add no save fields or version. V31 terrain strata and hydrology receivers/membership/accumulation remain authoritative; surveys recompute after hydration, edits and rollback. They neither allocate reserves nor change existing migration semantics. Selected malformed topology is reported as unavailable; this is a bounded read safeguard, not a replacement for general hydrology hydration validation.
+
+## Municipal operating credit
+
+Municipal operating credit is computed when read from the existing settlement. No grade or reserve estimate is saved, and loading does not change the settlement.

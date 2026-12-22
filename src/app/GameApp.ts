@@ -204,7 +204,10 @@ export class GameApp {
     }
   }
 
-  constructor(root: HTMLElement) {
+  private readonly operatingGrade?: (settlement: SimulationCore["economySnapshot"]) => number;
+
+  constructor(root: HTMLElement, operatingGrade?: (settlement: SimulationCore["economySnapshot"]) => number) {
+    if (operatingGrade) this.operatingGrade = operatingGrade;
     this.root = root;
     this.core = SimulationCore.createStarterCity();
     root.innerHTML = this.layoutHtml();
@@ -553,10 +556,27 @@ export class GameApp {
       amount.textContent = `In ${money(credits)} · Out ${money(debits)} · Net ${money(net)} · ${postings} postings`;
       list.append(label, amount);
     }
-    const settlement = this.core.economy.lastSettlement;
+    // Prism reads the published snapshot used for housing rates and saved reports.
+    const settlement = this.operatingGrade
+      ? this.core.economySnapshot
+      : this.core.economy.lastSettlement;
     const operating = document.createElement("p");
     operating.textContent = `Latest operating settlement snapshot: due ${money(settlement.facilityOperatingCost)} · paid ${money(settlement.paidOperatingCost)} · unpaid ${money(settlement.unpaidOperatingCost)}. This is a single settlement, not a sum across the cash window. Amounts are zero before the first settlement.`;
     host.replaceChildren(note, list, operating);
+    if (this.operatingGrade) {
+      const grade = this.operatingGrade(settlement);
+      const descriptions = [
+        "Unrated. No operating bill was due.",
+        "Distressed. The city could not pay its full operating bill.",
+        "Watch. Recurring income fell short by " + money(-settlement.netRecurringBalance) + ".",
+        "Stable. Set aside another " + money(settlement.facilityOperatingCost - settlement.cashBalance) + " to cover one full bill.",
+        "Strong. Recurring income covers costs and reserves cover another bill.",
+        "Unavailable. The settlement cannot be reconciled.",
+      ];
+      const credit = document.createElement("p");
+      credit.textContent = "Municipal operating credit — " + (descriptions[grade] ?? "Unavailable");
+      host.append(credit);
+    }
   }
 
   private bindTools(): void {

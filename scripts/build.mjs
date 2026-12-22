@@ -1,4 +1,13 @@
-import { access, copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import {
+  access,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
@@ -146,7 +155,8 @@ async function runAtlasRenderer(root, dist) {
   });
 }
 
-export async function build(root = repositoryRoot) {
+/** @param {string} [root] @param {string} [prismPath] */
+export async function build(root = repositoryRoot, prismPath) {
   root = resolve(root);
   const dist = join(root, "dist");
   // Both renames stay on the same filesystem. Nothing touches the last good
@@ -159,6 +169,14 @@ export async function build(root = repositoryRoot) {
     await mkdir(next);
     await runTypeScriptCompiler(root, next);
     await copyStaticFiles(root, next);
+    if (prismPath) {
+      const bytes = await readFile(prismPath);
+      await WebAssembly.compile(bytes);
+      const index = join(next, "index.html");
+      const html = await readFile(index, "utf8");
+      const payload = `<script id="prism-wasm" type="application/wasm">${bytes.toString("base64")}</script>`;
+      await writeFile(index, html.replace("</body>", payload + "</body>"));
+    }
     await copyOptionalVendorFiles(root, next);
     await copyHudFonts(root, next);
     await runAtlasRenderer(root, next);
@@ -205,7 +223,13 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    await build();
+    const prism = process.argv.includes("--prism")
+      ? join(
+          repositoryRoot,
+          "engine/prism/target/wasm32-unknown-unknown/release/prism_city.wasm",
+        )
+      : undefined;
+    await build(repositoryRoot, prism);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

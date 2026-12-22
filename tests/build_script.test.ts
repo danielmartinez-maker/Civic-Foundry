@@ -15,6 +15,19 @@ import test, { type TestContext } from "node:test";
 
 import { build } from "../scripts/build.mjs";
 
+test("Prism builds embed the selected offline WebAssembly module", async (t) => {
+  const root = await fixture(t, { previous: false, failure: null });
+  const wasm = join(root, "credit.wasm");
+  await writeFile(wasm, Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+  await writeFile(join(root, "index.html"), "<body></body>");
+  await build(root, wasm);
+  const html = await readFile(join(root, "dist", "index.html"), "utf8");
+  assert.match(
+    html,
+    /<script id="prism-wasm" type="application\/wasm">AGFzbQEAAAA=<\/script>/,
+  );
+});
+
 async function fixture(
   t: TestContext,
   {

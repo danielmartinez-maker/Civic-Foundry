@@ -289,6 +289,18 @@ class PrismEngine {
     );
   }
 
+  operatingGrade(s) {
+    return this.#exports.prism_operating_grade(
+      s.facilityOperatingCost,
+      s.unpaidOperatingCost,
+      s.netRecurringBalance,
+      s.cashBalance,
+      s.paidOperatingCost,
+      s.taxRevenue,
+      s.transitFareRevenue,
+    );
+  }
+
   /** Loads the text of a save. Its `world` works like any other held world. */
   loadCity(save) {
     const at = this.#read(save, "prism_city_load", (code) => {

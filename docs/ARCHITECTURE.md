@@ -491,3 +491,7 @@ MobilityScheduler owns the crossing schedule. Each routed walking or cycling cho
 No rendering input determines priority. Live overlays can still reflect later control edits and other vehicles. Emergency, freight and transit movement systems retain their own rules.
 
 UtilitySystem owns [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md) by stable plant ID. It gates alternate exports only, before allocating shared spare generation; primary capacity and road connectivity remain under their existing owners. Inspector controls call the typed simulation command and never write save state directly.
+
+## Municipal operating credit
+
+Prism?s Rust budget module derives municipal operating credit from the last settlement. The optional Budget query reads amounts only. Economy owns settlement and Treasury owns cash. The query makes no postings and has no checkpoint state.

@@ -132,7 +132,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | GOV-02 | AVAILABLE | - | - | - | - | debt service and bond issuance; procurement | - |
 | GOV-03 | AVAILABLE | - | - | - | - | Remaining: grants, transfers and broader tax policy. Budget now compares rate choices on live occupied taxable bases and records only reconciled actual collections. | Claim #595; implementation #600; see completed claims. |
 | GOV-04 | AVAILABLE | - | - | - | - | Remaining: pension obligations and broader fiscal rules. New transit depots, including rail yards, must protect one settlement of base utility and funded civic costs. Budget shows the current floor. | Claim [#538](https://github.com/danielmartinez-maker/Civic-Foundry/pull/538); implementation [#550](https://github.com/danielmartinez-maker/Civic-Foundry/pull/550); see completed claims. |
-| GOV-05 | CLAIMED | 14679 | Codex-Rust | 2026-12-22T16:33:35Z | feature/gov-05-14679-credit | Derived municipal operating credit assessment from settled accounts in engine/prism/city/src/budget.rs, Rust readout and tests. Broader audits remain. | - |
+| GOV-05 | REVIEW | 14679 | Codex-Rust | 2026-12-22T17:05:57Z | feature/gov-05-14679-credit | Rust operating credit, optional offline Budget readout and save report. Broader municipal audits remain. | Claim #675. verify:fast 1638 passed, 0 failed, 5 skipped. Debug WASM credit fixtures and Chromium Budget smoke passed. Native Rust tests await CI. |
 | GOV-06 | AVAILABLE | - | - | - | - | budget negotiations; municipal default and recovery | - |
 | POL-01 | AVAILABLE | - | - | - | - | Districts and constituencies; issue preferences | - |
 | POL-02 | AVAILABLE | - | - | - | - | turnout and elections; parties and coalitions | - |

@@ -1,5 +1,6 @@
 /** Checks that Rust and TypeScript worlds and floods agree on every bit. */
 import assert from "node:assert/strict";
+import { checkOperatingCredit } from "./credit-test.mjs";
 
 import {
   hydrateCore,
@@ -76,6 +77,7 @@ import { ANSWERS } from "./surveys.mjs";
 
 const model = new FloodModel();
 const engine = await loadPrismEngine();
+checkOperatingCredit(engine);
 
 const STORMS = [
   { id: "none", rainfallMm: 0, durationHours: 2 },

@@ -1891,6 +1891,36 @@ pub unsafe extern "C" fn prism_city_set_policy(
     serde_json::from_slice(policy).is_ok_and(|policy| city.set_policy(policy).is_ok())
 }
 
+/// Read-only Budget panel query. Codes follow the explicit values of budget::Grade.
+#[unsafe(no_mangle)]
+pub extern "C" fn prism_operating_grade(
+    due: f64,
+    unpaid: f64,
+    net: f64,
+    cash: f64,
+    paid: f64,
+    taxes: f64,
+    fares: f64,
+) -> u8 {
+    crate::budget::operating_grade(due, unpaid, net, cash, paid, taxes, fares) as u8
+}
+
+/// Operating credit from the last settlement, without recomputing land values.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_operating_credit(
+    city: *const City,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let report = crate::budget::operating_credit(&city.conditions().settlement);
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&report, length_out) }
+}
+
 /// The budget, what the last rounds found out, and what land is worth.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

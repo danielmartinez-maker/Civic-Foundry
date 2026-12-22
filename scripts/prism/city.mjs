@@ -908,6 +908,11 @@ export class City {
     if (!isValid) throw new Error("Prism city: invalid policy");
   }
 
+  operatingCredit() {
+    const { prism_city_operating_credit } = this.#exports;
+    return this.#text((out) => prism_city_operating_credit(this.at, out));
+  }
+
   /** The budget and the value of land, a `FinanceReport` of `abi.rs`. */
   finances(personAccessibility) {
     const { prism_city_finances } = this.#exports;

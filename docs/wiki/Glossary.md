@@ -165,3 +165,7 @@
 **In-place upper stratum** - material volume above the lesser soil/bedrock depth in a physical tile. It is not a proven recoverable reserve or extraction permission.
 
 **Contributing area** - physical area whose D8 drainage passes through a selected tile. Basin area includes every tile draining to the common outlet.
+
+## Municipal operating credit
+
+**Municipal operating credit** measures whether the city paid its latest operating bill, covered it with recurring income and retained cash for another bill.
