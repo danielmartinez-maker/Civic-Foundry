@@ -1,0 +1,496 @@
+//! Businesses and how they fare, from `FirmSystem.ts`, `BusinessLifecycleSystem.ts`
+//! and the entrepreneurs of `EconomyScheduler.ts`.
+
+use prism_domain::economy::{
+    Commodity, Financials, FirmKind, FirmStatus, FirmZone, Sector, Trouble,
+};
+use prism_world::js_math::clamp01;
+
+use crate::economy::accounts::Account;
+use crate::economy::names::Number;
+use crate::economy::orders::Supplier;
+use crate::economy::sectors::{Profile, SKILLS};
+use crate::economy::stocks::Stocks;
+use crate::zones::ZoneKind;
+
+pub const FIRM: &str = "firm:";
+pub const FIRST_HEALTH: f64 = 0.6;
+const DISTRESS_HEALTH: f64 = 0.28;
+const CLOSING_HEALTH: f64 = 0.08;
+const RECOVERY_HEALTH: f64 = 0.45;
+const HEALTH_PER_MARGIN: f64 = 0.012;
+const LOSSES_TO_DISTRESS: u64 = 2;
+const LOSSES_TO_CLOSE: u64 = 4;
+const RECOVERIES_TO_OPERATE: u64 = 2;
+/// Chances of success that are enough to open.
+pub const OPENING_SCORE: f64 = 0.35;
+/// How long a building stays empty after its business failed.
+const TICKS_TO_RELET: u64 = 500;
+const TAX_RATE_THAT_DETERS: f64 = 0.25;
+
+const SMALLEST_SCALE: f64 = 0.5;
+const LARGEST_SCALE: f64 = 2.0;
+
+const RETAIL_JOBS_PER_RESIDENT: f64 = 0.06;
+const INDUSTRIAL_JOBS_PER_WORKER: f64 = 0.5;
+/// The gap in a market that does not exist yet.
+const UNKNOWN_GAP: f64 = 0.3;
+const RETAILERS_PER_WHOLESALER: usize = 2;
+const MARKET_GAP_WEIGHT: f64 = 0.5;
+const LABOR_FIT_WEIGHT: f64 = 0.5;
+
+/// Goods that are used or made in a cycle.
+#[derive(Clone, Copy, Debug)]
+pub struct Flow {
+    pub commodity: Commodity,
+    pub units: f64,
+}
+
+#[derive(Debug)]
+pub struct Trade {
+    pub jobs: u32,
+    pub productivity: f64,
+    pub storage: f64,
+    /// By commodity.
+    pub target_stock: [f64; 3],
+    pub consumes: Flow,
+    /// Shops only sell.
+    pub produces: Option<Flow>,
+}
+
+impl Trade {
+    pub fn of(kind: FirmKind) -> &'static Self {
+        use Commodity::{ConsumerGoods, IndustrialInputs, ManufacturedGoods};
+        const fn flow(commodity: Commodity, units: f64) -> Flow {
+            Flow { commodity, units }
+        }
+        match kind {
+            FirmKind::RetailLocal => {
+                &const {
+                    Self {
+                        jobs: 8,
+                        productivity: 1.0,
+                        storage: 40.0,
+                        target_stock: [0.0, 0.0, 20.0],
+                        consumes: flow(ConsumerGoods, 2.0),
+                        produces: None,
+                    }
+                }
+            }
+            FirmKind::WholesaleLogistics => {
+                &const {
+                    Self {
+                        jobs: 8,
+                        productivity: 1.0,
+                        storage: 80.0,
+                        target_stock: [0.0, 30.0, 20.0],
+                        consumes: flow(ManufacturedGoods, 2.0),
+                        produces: Some(flow(ConsumerGoods, 2.0)),
+                    }
+                }
+            }
+            FirmKind::LightManufacturing => {
+                &const {
+                    Self {
+                        jobs: 14,
+                        productivity: 1.0,
+                        storage: 90.0,
+                        target_stock: [30.0, 15.0, 0.0],
+                        consumes: flow(IndustrialInputs, 2.0),
+                        produces: Some(flow(ManufacturedGoods, 2.0)),
+                    }
+                }
+            }
+            FirmKind::AssemblyManufacturing => {
+                &const {
+                    Self {
+                        jobs: 14,
+                        productivity: 1.2,
+                        storage: 120.0,
+                        target_stock: [40.0, 20.0, 0.0],
+                        consumes: flow(IndustrialInputs, 3.0),
+                        produces: Some(flow(ManufacturedGoods, 3.0)),
+                    }
+                }
+            }
+        }
+    }
+
+    /// The fewest and most jobs that such a firm can have.
+    pub fn job_range(&self) -> (u32, u32) {
+        let scaled = |scale| prism_domain::js_math::round(f64::from(self.jobs) * scale) as u32;
+        (scaled(SMALLEST_SCALE).max(1), scaled(LARGEST_SCALE))
+    }
+}
+
+pub fn zone_of(kind: FirmKind) -> FirmZone {
+    match kind {
+        FirmKind::RetailLocal | FirmKind::WholesaleLogistics => FirmZone::Commercial,
+        FirmKind::LightManufacturing | FirmKind::AssemblyManufacturing => FirmZone::Industrial,
+    }
+}
+
+pub fn is_manufacturer(kind: FirmKind) -> bool {
+    zone_of(kind) == FirmZone::Industrial
+}
+
+/// What is known about a building in use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Premises {
+    pub zone: ZoneKind,
+    pub completion_tick: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Firm {
+    pub number: Number,
+    /// Where its building is.
+    pub cell: usize,
+    pub kind: FirmKind,
+    pub status: FirmStatus,
+    pub job_capacity: u32,
+    pub filled_jobs: u32,
+    pub vacancies: u32,
+    pub productivity: f64,
+    /// From 0 to 1.
+    pub health: f64,
+    pub loss_cycles: u64,
+    pub recovery_cycles: u64,
+    pub formation_tick: u64,
+    pub closure_tick: Option<u64>,
+    pub margin: f64,
+    pub trouble: Option<Trouble>,
+    pub stocks: Stocks,
+    /// Since the last settlement.
+    pub financials: Option<Financials>,
+    /// Those that are open have one.
+    pub account: Option<Account>,
+    /// Who sold it goods last. Not saved.
+    pub supplier: Option<Supplier>,
+}
+
+impl Firm {
+    /// A founder who waits for a chance to open.
+    pub fn forming(number: Number, cell: usize, kind: FirmKind, tick: u64) -> Self {
+        let trade = Trade::of(kind);
+        Self {
+            number,
+            cell,
+            kind,
+            status: FirmStatus::Forming,
+            job_capacity: trade.jobs,
+            filled_jobs: 0,
+            vacancies: 0,
+            productivity: trade.productivity,
+            health: FIRST_HEALTH,
+            loss_cycles: 0,
+            recovery_cycles: 0,
+            formation_tick: tick,
+            closure_tick: None,
+            margin: 0.0,
+            trouble: None,
+            stocks: Stocks::default(),
+            financials: None,
+            account: None,
+            supplier: None,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        matches!(self.status, FirmStatus::Operating | FirmStatus::Distressed)
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.status == FirmStatus::Closed
+    }
+
+    pub fn trade(&self) -> &'static Trade {
+        Trade::of(self.kind)
+    }
+
+    pub fn sector(&self) -> Sector {
+        let known = self.account.as_ref().map(|account| account.sector);
+        known.unwrap_or_else(|| usual_sector(self.number, self.kind))
+    }
+
+    pub fn profile(&self) -> &'static Profile {
+        Profile::of(self.sector())
+    }
+
+    pub fn close(&mut self, tick: u64, trouble: Trouble) {
+        self.status = FirmStatus::Closed;
+        self.closure_tick = Some(tick);
+        self.filled_jobs = 0;
+        self.vacancies = 0;
+        self.trouble = Some(trouble);
+    }
+
+    /// Notes costs or income since the last settlement.
+    pub fn book(&mut self) -> &mut Financials {
+        self.financials.get_or_insert_default()
+    }
+
+    /// When and why it failed, if it did, and until when nobody else moves in.
+    pub fn failure(&self, tick: u64) -> Option<Failure> {
+        let closed = self.closure_tick.filter(|&closed| closed <= tick)?;
+        let reason = match self.trouble? {
+            Trouble::Losses => FailureReason::Losses,
+            Trouble::Insolvent => FailureReason::Insolvent,
+            _ => return None,
+        };
+        self.is_closed().then_some(Failure {
+            reason,
+            tick: closed,
+            relet_tick: closed + TICKS_TO_RELET,
+        })
+    }
+
+    /// Whether this is the building the firm moved into, and not a newer one.
+    pub fn was_in(&self, premises: &Premises) -> bool {
+        let is_same_zone = match zone_of(self.kind) {
+            FirmZone::Commercial => premises.zone == ZoneKind::Commercial,
+            FirmZone::Industrial => premises.zone == ZoneKind::Industrial,
+        };
+        is_same_zone && premises.completion_tick <= self.formation_tick
+    }
+
+    /// Judges the time since the last settlement. The firm may have to close.
+    pub fn judge(&mut self, values: &Financials, tick: u64) {
+        let margin = values.operating_margin;
+        let margin = if margin.is_finite() { margin } else { 0.0 };
+        let is_losing = margin < 0.0;
+        self.margin = margin;
+        self.health = clamp01(self.health + margin * HEALTH_PER_MARGIN);
+        self.loss_cycles = if is_losing { self.loss_cycles + 1 } else { 0 };
+        let is_recovering = !is_losing && self.health >= RECOVERY_HEALTH;
+        self.recovery_cycles = if is_recovering {
+            self.recovery_cycles + 1
+        } else {
+            0
+        };
+        if self.loss_cycles >= LOSSES_TO_CLOSE && self.health <= CLOSING_HEALTH {
+            self.close(tick, Trouble::Losses);
+        } else if self.status == FirmStatus::Distressed
+            && self.recovery_cycles >= RECOVERIES_TO_OPERATE
+        {
+            self.status = FirmStatus::Operating;
+            self.trouble = None;
+        } else if self.health <= DISTRESS_HEALTH || self.loss_cycles >= LOSSES_TO_DISTRESS {
+            self.status = FirmStatus::Distressed;
+            self.trouble = Some(largest_cost(values));
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FailureReason {
+    Losses,
+    Insolvent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub reason: FailureReason,
+    pub tick: u64,
+    pub relet_tick: u64,
+}
+
+/// The first of the largest, in the order of their names.
+fn largest_cost(values: &Financials) -> Trouble {
+    let costs = [
+        (Trouble::InputCost, values.input_cost),
+        (Trouble::LogisticsCost, values.logistics_cost),
+        (Trouble::ShortagePenalty, values.shortage_penalty),
+        (Trouble::TaxBurden, values.tax_cost),
+        (Trouble::UtilityCost, values.utility_cost),
+        (Trouble::WageCost, values.wage_cost),
+    ];
+    let larger = |best: (Trouble, f64), cost: (Trouble, f64)| {
+        if cost.1 > best.1 { cost } else { best }
+    };
+    costs.into_iter().reduce(larger).expect("there are costs").0
+}
+
+/// FNV-1a, starting from some other number too.
+fn hash(text: &str, start: u32) -> u32 {
+    text.bytes().fold(start, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
+    })
+}
+
+const HASH_START: u32 = 2_166_136_261;
+
+/// The kind of firm that starts in a building.
+pub fn kind_for(building_id: &str, zone: FirmZone, seed: u32) -> FirmKind {
+    let choices = match zone {
+        FirmZone::Commercial => [FirmKind::RetailLocal, FirmKind::WholesaleLogistics],
+        FirmZone::Industrial => [
+            FirmKind::LightManufacturing,
+            FirmKind::AssemblyManufacturing,
+        ],
+    };
+    choices[hash(building_id, HASH_START ^ seed) as usize % 2]
+}
+
+/// The sector of a firm that has not chosen any.
+pub fn usual_sector(number: Number, kind: FirmKind) -> Sector {
+    let choices: Vec<_> = Profile::open_to(kind).collect();
+    let hash = hash(&format!("{FIRM}{}", number.0), HASH_START);
+    choices[hash as usize % choices.len()].sector
+}
+
+/// What a founder knows about the city.
+#[derive(Clone, Copy, Debug)]
+pub struct Climate {
+    pub utility_ratio: f64,
+    /// Share of the workforce with work.
+    pub employment: f64,
+    pub accessibility: f64,
+    pub local_demand: f64,
+    pub tax_rate: f64,
+}
+
+/// How likely a firm is to do well, from 0 to 1.
+pub fn opening_score(climate: &Climate, opportunity: f64) -> f64 {
+    let tax = clamp01(climate.tax_rate / TAX_RATE_THAT_DETERS);
+    clamp01(
+        0.25 * clamp01(climate.utility_ratio)
+            + 0.2 * clamp01(climate.employment)
+            + 0.2 * clamp01(climate.accessibility)
+            + 0.2 * clamp01(climate.local_demand)
+            + 0.15 * clamp01(opportunity)
+            - 0.15 * tax,
+    )
+}
+
+/// The sector whose jobs the people without work fit best, and how good the chance is.
+/// `idle` counts those people by skill.
+pub fn opportunity<'a>(
+    firm: &Firm,
+    firms: impl Iterator<Item = &'a Firm>,
+    idle: &[u64; SKILLS],
+    population: f64,
+) -> (Sector, f64) {
+    let mut best = (None, -1.0);
+    for profile in Profile::open_to(firm.kind) {
+        let fit = labor_fit(profile, firm.job_capacity, idle);
+        if fit > best.1 + 1e-12 {
+            best = (Some(profile.sector), fit);
+        }
+    }
+    let (sector, fit) = best;
+    let gap = market_gap(firm.kind, firms, population);
+    let chance = clamp01(MARKET_GAP_WEIGHT * gap + LABOR_FIT_WEIGHT * f64::max(0.0, fit));
+    (sector.expect("a fit is never negative"), chance)
+}
+
+/// Share of the jobs in a sector that people without work could fill.
+fn labor_fit(profile: &Profile, jobs: u32, idle: &[u64; SKILLS]) -> f64 {
+    let fits = (0..SKILLS).map(|skill| {
+        let share = profile.skills[skill];
+        let needed = f64::max(1.0, f64::from(jobs) * share);
+        let qualified: u64 = idle[skill..].iter().sum();
+        share * f64::min(1.0, qualified as f64 / needed)
+    });
+    fits.fold(0.0, |sum, fit| sum + fit)
+}
+
+/// Demand that nobody serves yet, from 0 to 1.
+fn market_gap<'a>(kind: FirmKind, firms: impl Iterator<Item = &'a Firm>, population: f64) -> f64 {
+    let open = firms.filter(|firm| firm.is_open());
+    let jobs = |open: &mut dyn Iterator<Item = &'a Firm>| {
+        f64::from(open.map(|firm| firm.job_capacity).sum::<u32>())
+    };
+    match kind {
+        FirmKind::RetailLocal => {
+            let demand = population * RETAIL_JOBS_PER_RESIDENT;
+            let jobs = jobs(&mut open.filter(|firm| firm.kind == kind));
+            if demand <= 0.0 {
+                0.0
+            } else {
+                clamp01(1.0 - jobs / demand)
+            }
+        }
+        FirmKind::WholesaleLogistics => {
+            let (mut retailers, mut wholesalers) = (0_usize, 0_u32);
+            for firm in open {
+                retailers += usize::from(firm.kind == FirmKind::RetailLocal);
+                wholesalers += u32::from(firm.kind == kind);
+            }
+            if retailers == 0 {
+                return UNKNOWN_GAP;
+            }
+            let needed = retailers.div_ceil(RETAILERS_PER_WHOLESALER);
+            clamp01(1.0 - f64::from(wholesalers) / needed as f64)
+        }
+        FirmKind::LightManufacturing | FirmKind::AssemblyManufacturing => {
+            let capacity = population * 0.5 * INDUSTRIAL_JOBS_PER_WORKER;
+            let jobs = jobs(&mut open.filter(|firm| is_manufacturer(firm.kind)));
+            if capacity <= 0.0 {
+                UNKNOWN_GAP
+            } else {
+                clamp01(1.0 - jobs / capacity)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shop(status: FirmStatus) -> Firm {
+        Firm {
+            status,
+            ..Firm::forming(Number(1), 5, FirmKind::RetailLocal, 0)
+        }
+    }
+
+    fn margin(operating_margin: f64) -> Financials {
+        Financials {
+            operating_margin,
+            wage_cost: 2.0,
+            ..Financials::default()
+        }
+    }
+
+    #[test]
+    fn a_firm_that_keeps_losing_money_closes() {
+        let mut firm = shop(FirmStatus::Operating);
+        let mut states = Vec::new();
+        for tick in 1..=4 {
+            firm.judge(&margin(-12.0), tick);
+            states.push((firm.status, firm.trouble));
+        }
+        let distressed = (FirmStatus::Distressed, Some(Trouble::WageCost));
+        assert_eq!(states[0], (FirmStatus::Operating, None));
+        assert_eq!(states[1..3], [distressed, distressed]);
+        assert_eq!(states[3], (FirmStatus::Closed, Some(Trouble::Losses)));
+        assert_eq!(firm.failure(4).unwrap().relet_tick, 504);
+        assert_eq!(firm.failure(3), None);
+    }
+
+    #[test]
+    fn a_distressed_firm_recovers_after_two_good_cycles() {
+        let mut firm = shop(FirmStatus::Distressed);
+        firm.judge(&margin(1.0), 1);
+        assert_eq!(firm.status, FirmStatus::Distressed);
+        firm.judge(&margin(1.0), 2);
+        assert_eq!(firm.status, FirmStatus::Operating);
+        assert_eq!(firm.trouble, None);
+    }
+
+    #[test]
+    fn the_first_of_equal_costs_is_to_blame() {
+        assert_eq!(largest_cost(&Financials::default()), Trouble::InputCost);
+    }
+
+    #[test]
+    fn a_shop_has_no_chance_where_nobody_lives() {
+        let firm = shop(FirmStatus::Forming);
+        let chance = |population, idle| opportunity(&firm, [].into_iter(), &idle, population).1;
+        assert_eq!(chance(0.0, [0; 3]), 0.0);
+        assert_eq!(chance(1000.0, [20, 20, 20]), 1.0);
+    }
+}

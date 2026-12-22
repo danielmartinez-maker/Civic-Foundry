@@ -7,6 +7,7 @@ use std::{ptr, slice};
 
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_domain::compat::city_save::{SavedPurpose, SavedQueued, SavedSignalTiming};
+use prism_domain::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use prism_domain::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use prism_domain::js_math::is_safe_integer;
 use prism_world::world::World;
@@ -18,6 +19,8 @@ use crate::city::{
     PlaceUtilityRefusal, RenewalRefusal, RoundInput, ServiceInput, ServiceReview,
 };
 use crate::congestion::{Congestion, TrafficReport};
+use crate::economy::labor::LaborReport;
+use crate::economy::{EconomyReport, FirmReport};
 use crate::households::PeopleSummary;
 use crate::junctions::{ControlRefusal, Queued, controllable};
 use crate::network::Network;
@@ -1362,6 +1365,87 @@ pub unsafe extern "C" fn prism_city_people_report(
         affordability: residents.affordability(city.population(), city.market()),
         summary: city.households().summary(employment),
         pupils: city.households().pupils(),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&report, length_out) }
+}
+
+/// Runs businesses, jobs and freight for a tick. `input` is an `EconomyInput` as JSON
+/// text. Returns whether both are valid.
+///
+/// # Safety
+/// `city` must be live and unshared, and `input` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_run_economy(
+    city: *mut City,
+    tick: f64,
+    input: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    // SAFETY: the caller guarantees the bytes.
+    let input = unsafe { slice::from_raw_parts(input, length) };
+    let input = serde_json::from_slice(input);
+    let Some(input) = input.ok().filter(|_| is_safe_integer(tick) && tick >= 0.0) else {
+        return false;
+    };
+    city.run_economy(tick as u64, &input);
+    true
+}
+
+/// As in a save.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EconomyState {
+    economy_domain: SavedEconomy,
+    firm_accounts: SavedAccounts,
+    unemployment_duration: SavedUnemployment,
+}
+
+/// Businesses, their accounts and those without work, an `EconomyState`, as text like
+/// `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_economy(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let economy = city.economy();
+    let state = EconomyState {
+        economy_domain: economy.saved(city.network()),
+        firm_accounts: economy.saved_accounts(),
+        unemployment_duration: economy.saved_unemployment(),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&state, length_out) }
+}
+
+/// What the game derives from businesses.
+#[derive(Serialize)]
+struct BusinessReport<'a> {
+    city: EconomyReport,
+    labor: Option<&'a LaborReport>,
+    firms: Vec<FirmReport>,
+}
+
+/// A `BusinessReport`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_economy_report(
+    city: *const City,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let economy = city.economy();
+    let report = BusinessReport {
+        city: economy.report(city.tick),
+        labor: economy.labor_report(),
+        firms: economy.firm_reports(),
     };
     // SAFETY: the caller guarantees the output.
     unsafe { write_text(&report, length_out) }

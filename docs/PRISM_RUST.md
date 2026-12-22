@@ -40,6 +40,8 @@ marked in the table or under Evidence.
 | Reports on the services of districts, what to renew first, and closing landfills | `city/src/service_reports.rs` | `ServiceAccessibilitySystem.ts`, and `serviceProcurementQueue` and `decommissionEmptyLandfill` in `SimulationCore.ts` |
 | How many people live in the city, which homes they rent or buy, and when they move | `city/src/homes.rs`, `city/src/residents.rs`, `domain/src/households.rs` | `HousingTenureSystem.ts`, `HousingEconomics.ts`, `HousingRelocationSystem.ts` and `HousingChoiceSystem.ts` in `simulation/`, and `PopulationSystem.ts` |
 | Households: income, savings, debt, children, age and death | `city/src/households.rs` | `HouseholdRegistry` in `simulation/population/PopulationSystem.ts`, and `settleHouseholds`, `advanceLifeCycle` and `reconcileHouseholds` in `SimulationCoreBase.ts` |
+| Businesses: opening, hiring, making goods, trading, failing and paying for it all | `city/src/economy/`, `domain/src/economy.rs` | `simulation/economy/`, `data/economy.ts` |
+| Trucks that carry goods, and how full they make streets | `city/src/economy/trucks.rs`, `city/src/economy/orders.rs` | `FreightDemandSystem.ts` and `FreightVehicleSystem.ts` in `simulation/economy/` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
@@ -52,8 +54,8 @@ roads and buildings in the way, and paying, stay in `SimulationCore.ts` until th
 systems move. Rust also does not keep the older copy of the ground that saves carry
 in `legacyCompatibility`, so it cannot write a save yet.
 
-Roads, zones, parcels, buildings, utilities, services, calls, junctions, cars, residents and
-money are held in Rust once a city is loaded, and change together or not at all. Stops, depots, land deals
+Roads, zones, parcels, buildings, utilities, services, calls, junctions, cars, residents,
+businesses and money are held in Rust once a city is loaded, and change together or not at all. Stops, depots, land deals
 and zoning rules of single parcels are not. Rust reads from the save where they are, so
 that it does not build over them (`city/src/occupancy.rs`), but cannot change them.
 
@@ -64,7 +66,9 @@ junctions or came at part of a tick, and saves where the streets of a car's or a
 vehicle's trip do not follow each other or turn back. The same goes for calls and vehicles
 that contradict each other, such as two vehicles for one call. Rust also refuses saves where
 the people in homes and without one do not add up to the population. The game finds homes
-for the rest.
+for the rest. The same goes for trucks that are past the end of their route or do not carry
+what they should, gateways away from the edge of the map, and firms with more jobs than
+their building has.
 
 Not ported yet:
 
@@ -72,14 +76,15 @@ Not ported yet:
   lost (`validateWaterSupply` and `validateWastewater`).
 - Crashes: how they happen, and calling for help. Rust answers the calls that a save has.
 - What rent homes ask, how attractive the city is and how many people have jobs. These come
-  from outside, as do the numbers of residents, unemployed and pupils that services use,
-  what share of its costs the city pays, and how long each street takes when services are
-  measured.
+  from outside, as do the taxes, services and access to people that businesses notice, and
+  room for trucks at the curb. So do the numbers of residents, unemployed and pupils that
+  services use, what share of its costs the city pays, and how long each street takes when
+  services are measured.
 - Single people with a name and age, whom the game makes from households to show them.
 - Which building to inspect first, and what good neighborhoods do to the demand for homes
   and shops.
 - Choosing what to build and starting it, and aging and renovating buildings.
-- What an edit does to firms, building projects and crash responses.
+- What an edit does to building projects and crash responses.
 - The cash report (`auditRecentCash`).
 - Who travels, and by which route. Cars are sent on their way from outside, which also
   tells how much of a street crashes and road works leave open, how many other vehicles
@@ -149,6 +154,10 @@ Not ported yet:
   and built, prices changed, and towns were saved and loaded, also as V11. While the game
   loads a save that old, it forms households twice and counts them twice. The comparison
   leaves that out.
+- 120,000 ticks of business in 60 towns gave the same firms, goods, orders, trucks, jobs and
+  money. In between, 292 firms opened and 242 closed, buildings and roads went, trucks and
+  the ways out of town were lost, and towns were saved and loaded, also as V11.
+  Rust refused the same 47 broken saves as the game, and seven that the game loads.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how
@@ -168,6 +177,9 @@ Not ported yet:
 - Of 108 in homes, residents and households, 77 make the comparison fail and 31 are not
   noticed. Most of those are allowances for rounding, limits that the towns never reach, and
   numbers about a building that no longer exists.
+- Of 168 in businesses, goods and trucks, 144 make the comparison fail and 24 are not
+  noticed. Among the 24 are exact ties, checks on broken saves, and cases that the random
+  towns never reach, such as an order that is sent again after its truck was lost.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never

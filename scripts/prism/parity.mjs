@@ -1124,6 +1124,525 @@ function compareBrokenPeople() {
   return Object.keys(breaks).length;
 }
 
+const ECONOMY_TOWNS = 60;
+const ECONOMY_TICKS = 2_000;
+
+/** What the game derives from businesses, as in `BusinessReport` of `abi.rs`. */
+function economyReport(core) {
+  const { skilledLabor, supplierChoice, economyDomain } = core;
+  const firms = economyDomain.firms.list().map(({ id }) => {
+    const view = skilledLabor.firmView(id);
+    // What a job is follows from the sector.
+    const { occupation, ...hiring } = view ?? {};
+    const { originFirmId, ...supplier } = supplierChoice.lastSupplier(id) ?? {};
+    return {
+      id,
+      hiring: view ? hiring : null,
+      supplier: supplier.originId ? supplier : null,
+    };
+  });
+  const options = { includeStockSpoilage: true };
+  const { businessTurnover, ...city } = economyDomain.snapshot(
+    core.clock.tick,
+    options,
+  );
+  return {
+    city: {
+      ...city,
+      businessTurnover: {
+        ...businessTurnover,
+        nextApplicationTick: businessTurnover.nextApplicationTick ?? null,
+        latestEconomicExit: businessTurnover.latestEconomicExit ?? null,
+      },
+    },
+    labor: skilledLabor.latest(),
+    firms,
+  };
+}
+
+/** A town of rows of buildings along streets to both ends of the map. */
+function townWithBusinesses(random, town) {
+  const pick = (items) => items[random.nextInt(items.length)];
+  // In long towns, some live too far from work.
+  const width = town % 4 ? 8 + random.nextInt(9) : 50 + random.nextInt(9);
+  const height = town % 4 ? 8 + random.nextInt(9) : 5;
+  const core = new SimulationCore({
+    worldConfig: { width, height, preset: "plain" },
+    seed: 7_100 + town,
+    startingFunds: 1e8,
+  });
+  const zones = { residential: [], commercial: [], industrial: [] };
+  const cells = (y) => Array.from({ length: width }, (_, x) => ({ x, y }));
+  for (let y = 1; y + 1 < height; y += 3) {
+    core.buildRoad(
+      cells(y).slice(random.nextInt(2), width - random.nextInt(2)),
+      pick(["local", "arterial"]),
+    );
+    for (const row of [y - 1, y + 1])
+      for (const cell of cells(row)) {
+        const isFar = town % 4 === 0 && random.nextInt(8);
+        const isHome = isFar ? cell.x > 42 : random.nextInt(2);
+        const work = pick(["commercial", "commercial", "industrial"]);
+        if (random.nextInt(6)) zones[isHome ? "residential" : work].push(cell);
+      }
+  }
+  for (let way = random.nextInt(3); way > 0; way--) {
+    const x = random.nextInt(width);
+    const street = Array.from({ length: height }, (_, y) => ({ x, y }));
+    core.buildRoad(street, "local");
+  }
+  for (let service = random.nextInt(4); service > 0; service--)
+    core.placeServiceFacility(
+      pick(["clinic", "elementary_school", "fire_station"]),
+      random.nextInt(width),
+      pick([0, 2, 3]),
+    );
+  for (const [zone, cells] of Object.entries(zones))
+    core.paintZone(cells, zone);
+  for (const lot of core.lots.list())
+    if (random.nextInt(5))
+      placeBuilding(random, core, 0, lot, pick(BUILDING_VARIANTS[lot.zone]));
+  return core;
+}
+
+/** Towns where businesses open, hire, trade and fail. */
+function compareEconomy() {
+  const random = new SeededRandom(6_421);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const share = () => random.nextInt(1_000) / 999;
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < ECONOMY_TOWNS; town++) {
+    let core = townWithBusinesses(random, town);
+    const { width } = core.terrain;
+    let city;
+    let costs = new Map();
+    let bays = {};
+    let limits = {};
+    let climate;
+    const cellOf = ({ x, y }) => x + y * width;
+    const setCosts = () => {
+      const streets = core.transportation3R;
+      const { carriageways } = streets.networkSnapshot();
+      const scale = pick([1, 1, 2, 12]);
+      const ticks = carriageways.map(() =>
+        random.nextInt(60) ? (1 + random.nextInt(4)) * scale : -1,
+      );
+      costs = new Map(
+        carriageways.map(({ id }, way) => [
+          streets.legacyEdgeIdForCarriageway(id),
+          ticks[way] < 0 ? Infinity : ticks[way],
+        ]),
+      );
+      city.setStreetCosts(ticks);
+    };
+    const setClimate = () => {
+      const isGood = random.nextInt(6) > 0;
+      const ratio = () => (isGood ? 0.9 + share() / 5 : share());
+      climate = {
+        utilityRatio: ratio(),
+        serviceRatio: ratio(),
+        personAccessibility: ratio(),
+        taxRate: isGood ? share() / 9 : share() / 2,
+      };
+      const buildings = core.buildings.occupied();
+      const withBays = buildings.filter(() => random.nextInt(2));
+      bays = Object.fromEntries(
+        withBays.map((building) => [cellOf(building), random.nextInt(3)]),
+      );
+      const gateways = core.roads.list().filter(() => random.nextInt(4) === 0);
+      limits = Object.fromEntries(
+        gateways.map((road) => [cellOf(road), random.nextInt(60)]),
+      );
+    };
+    const load = (serialize, change = () => {}) => {
+      const save = structuredClone(serialize(core));
+      change(save);
+      const text = JSON.stringify(save);
+      core = hydrateCore(JSON.parse(text));
+      if (city) engine.freeCity(city);
+      city = engine.loadCity(text);
+      core.roadTravelTime = ({ id, freeFlowTicks }) =>
+        costs.get(id) ?? freeFlowTicks;
+      // Edits would also find homes for new people, at prices Rust does not know here.
+      const { housingRelocationSnapshot } = core;
+      core.housingRelocation.reconcile = () => housingRelocationSnapshot;
+      setCosts();
+      setClimate();
+    };
+    const people = () => {
+      const capacity = core.buildings.residentialCapacity();
+      const population = Math.floor(capacity * pick([1, 1, share(), 0]));
+      core.population.restore(population);
+      core.restoreHousingState();
+      core.households.restore({
+        cohorts: [],
+        formedHouseholds: 0,
+        lastSettledTick: -1,
+      });
+      core.reconcileHouseholds();
+    };
+    const compare = (name) => {
+      assertSame(
+        name,
+        {
+          economyDomain: core.economyDomain.snapshotState(),
+          firmAccounts: core.firmAccounts.snapshot(),
+          unemploymentDuration: core.unemploymentDuration.snapshot(),
+        },
+        city.economy(),
+      );
+      assertSame(`${name} report`, economyReport(core), city.economyReport());
+    };
+    let tick = 250 * random.nextInt(8);
+    core.clock.tick = tick;
+    people();
+    load(serializeCore);
+    compare(`economy ${town} loaded`);
+    for (const end = tick + ECONOMY_TICKS; tick < end;) {
+      const name = `economy ${town}, tick ${tick + 1}`;
+      // The game may reuse a route for up to ten ticks after streets have changed.
+      core.pathfinding.cache.clear();
+      let isEdited = true;
+      if (random.nextInt(250) === 0) {
+        const shops = core.buildings.list();
+        const { x, y } = pick(
+          random.nextInt(3)
+            ? core.roads.list()
+            : [
+                ...shops.filter(({ zone }) => zone !== "residential"),
+                { x: 0, y: 0 },
+              ],
+        );
+        const before = core.economyDomain.snapshotState();
+        const cleared = core.bulldozeAt(x, y);
+        city.bulldozeAt(x, y);
+        if (cleared.ok) count(`${cleared.kind} cleared`);
+        const after = core.economyDomain.snapshotState();
+        const trucks = (state) => state.freightVehicles.vehicles.length;
+        count("trucks lost", trucks(before) - trucks(after));
+        const gates = (state) => state.trade.gateways.length;
+        count("gateways lost", gates(before) - gates(after));
+      } else if (random.nextInt(250) === 0) {
+        const path = randomPath(random, core.terrain);
+        core.buildRoad(path, "local");
+        city.buildRoad(path, "local");
+      } else if (random.nextInt(400) === 0) {
+        const taken = new Set(core.buildings.list().map(({ lotId }) => lotId));
+        for (const lot of core.lots.list())
+          if (!taken.has(lot.id) && random.nextInt(2))
+            placeBuilding(
+              random,
+              core,
+              0,
+              lot,
+              pick(BUILDING_VARIANTS[lot.zone]),
+            );
+        people();
+        const isOld = random.nextInt(4) === 0;
+        if (isOld) count("older saves");
+        load(isOld ? serializeCoreV11 : serializeCore, (save) => {
+          const { freightVehicles, firms, inventories } = save.economyDomain;
+          if (random.nextInt(4) === 0)
+            freightVehicles.dispatchCapacity = random.nextInt(4);
+          for (const firm of firms.firms)
+            if (random.nextInt(20) === 0) firm.cashHealth = share() / 10;
+          for (const { record } of inventories.records)
+            if (random.nextInt(6) === 0) record.onHand += random.nextInt(60);
+          for (const account of save.firmAccounts?.accounts ?? [])
+            if (random.nextInt(20) === 0) account.debt += random.nextInt(1e6);
+        });
+      } else if (random.nextInt(100) === 0) setCosts();
+      else if (random.nextInt(400) === 0) setClimate();
+      else if (random.nextInt(100) === 0) {
+        const attractiveness = share();
+        core.population.update(
+          core.buildings.residentialCapacity(),
+          attractiveness,
+        );
+        city.grow(attractiveness);
+      } else isEdited = false;
+      if (isEdited) compare(`${name} edited`);
+
+      tick += 1;
+      core.clock.tick = tick;
+      const { population } = core.population;
+      if (random.nextInt(20) === 0) {
+        const { unemployed } = core.economyDomain.snapshotState().employment;
+        const labor = {
+          unemployedResidents: unemployed,
+          residents: population,
+        };
+        core.civicInstitutions.advance(tick, labor);
+        city.runServices(tick, labor);
+      }
+      const free = { ...bays };
+      core.economyDomain.setFreightLoadingPolicy((id) => {
+        const firm = core.economyDomain.firms.get(id);
+        if (!firm || firm.status === "closed") return "no-bay";
+        const cell = buildingCell(firm.buildingId, width);
+        if (free[cell] === undefined) return "no-bay";
+        if (free[cell] === 0) {
+          count("bays full");
+          return "full";
+        }
+        free[cell] -= 1;
+        return "loaded";
+      });
+      core.economyDomain.setGatewayImportWorkPolicy(
+        (gateway) => limits[cellOf(gateway)] ?? null,
+      );
+      const before = core.economyDomain.snapshot(tick);
+      const after = core.economyDomain.tick({
+        tick,
+        ...(tick % 250 ? {} : { buildings: core.buildings.occupied() }),
+        population,
+        graph: core.transportationGraph,
+        graphRevision: core.economyGraphRevision(),
+        pathfinding: core.pathfinding,
+        roadTravelTime: (edge) => core.roadTravelTime(edge),
+        localDemand: Math.max(0.25, Math.min(2, population / 100)),
+        width,
+        height: core.terrain.height,
+        ...climate,
+      });
+      city.runEconomy(tick, {
+        ...climate,
+        freeBays: bays,
+        importLimits: limits,
+      });
+      for (const [what, name] of [
+        ["businessFormations", "openings"],
+        ["businessClosures", "closures"],
+        ["cumulativeImports", "imports"],
+        ["cumulativeExports", "exports"],
+        ["wholesaleThroughput", "wholesale"],
+      ])
+        if (after[what] > before[what]) count(name);
+      if (tick % 50 === 0) {
+        const labor = core.skilledLabor.latest();
+        if (labor.outOfReachVacancies) count("jobs out of reach");
+        if (labor.overqualified) count("overqualified");
+      }
+
+      const { junctions, carriageways } =
+        core.transportation3R.networkSnapshot();
+      core.traffic.step(
+        core.transportationGraph,
+        core.intersections,
+        tick,
+        core.mergeEdgeLoads(
+          core.serviceVehicles.edgeLoads(),
+          core.economyDomain.freightVehicles.edgeLoads(),
+        ),
+        new Set(),
+      );
+      city.stepTraffic(tick, {
+        loads: carriageways.map(() => 0),
+        openShares: carriageways.map(() => 1),
+        crossings: junctions.map(() => 0),
+      });
+      if (random.nextInt(8) === 0 || tick % 50 < 2) {
+        compare(name);
+        assertSame(
+          `${name} streets`,
+          congestion(core, carriageways),
+          city.congestion(),
+        );
+      }
+    }
+    const { firms, orders } = core.economyDomain.snapshotState();
+    for (const { status, distressReason } of firms.firms)
+      count(distressReason ?? status);
+    for (const { status } of orders.orders) count(`order ${status}`);
+    for (const firm of firms.firms) {
+      const supplier = core.supplierChoice.lastSupplier(firm.id);
+      if (supplier) count(`supplied by ${supplier.originKind}`);
+    }
+    engine.freeCity(city);
+  }
+  for (const what of [
+    "older saves",
+    "openings",
+    "closures",
+    "imports",
+    "exports",
+    "wholesale",
+    "building cleared",
+    "road cleared",
+    "gateways lost",
+    "trucks lost",
+    "bays full",
+    "jobs out of reach",
+    "overqualified",
+    "supplied by firm",
+    "supplied by gateway",
+    "insolvent: debt above credit limit",
+    "sustained negative operating health",
+    "building removed",
+    "order cancelled",
+  ])
+    assert.ok(happened.get(what) > 10, `${what} is covered`);
+  return `${ECONOMY_TOWNS * ECONOMY_TICKS} ticks of business`;
+}
+
+/** Damages a town with businesses, orders and trucks. */
+function compareBrokenEconomy() {
+  const random = new SeededRandom(83);
+  const core = hydrateCore(serializeCore(townWithBusinesses(random, 1)));
+  core.roadTravelTime = () => 20;
+  for (let tick = 250; tick <= 520; tick++) {
+    core.clock.tick = tick;
+    core.economyDomain.tick({
+      tick,
+      ...(tick % 250 ? {} : { buildings: core.buildings.occupied() }),
+      population: 900,
+      graph: core.transportationGraph,
+      graphRevision: core.economyGraphRevision(),
+      pathfinding: core.pathfinding,
+      roadTravelTime: (edge) => core.roadTravelTime(edge),
+      localDemand: 2,
+      width: core.terrain.width,
+      height: core.terrain.height,
+      utilityRatio: 1,
+      serviceRatio: 1,
+      personAccessibility: 1,
+      taxRate: 0.1,
+    });
+  }
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  const nowhere = "building:lot:0,0";
+  const economy = (damage) => (save) => damage(save.economyDomain);
+  const firm = (damage) => economy(({ firms }) => damage(firms.firms[0]));
+  const stock = (damage) =>
+    economy(({ inventories }) => damage(inventories.records[0]));
+  const cargo = (damage) =>
+    economy(({ inventories }) => damage(inventories.cargo[0]));
+  const order = (damage) =>
+    economy(({ orders }) =>
+      damage(orders.orders.find(({ status }) => status === "dispatched")),
+    );
+  const truck = (damage) =>
+    economy(({ freightVehicles }) => damage(freightVehicles.vehicles[0]));
+  const shipment = (damage) => truck(({ shipment }) => damage(shipment));
+  const gateway = (damage) => economy(({ trade }) => damage(trade.gateways[0]));
+  const money = (damage) => economy((it) => damage(it.financials[0]));
+  const accounts = (damage) => (save) => damage(save.firmAccounts);
+  const account = (damage) => accounts((it) => damage(it.accounts[0]));
+  const waiting = (damage) => (save) => damage(save.unemploymentDuration);
+  const breaks = {
+    "firm nowhere": firm((it) => (it.buildingId = nowhere)),
+    "firm in another zone": firm(
+      (it) =>
+        (it.zone = it.zone === "industrial" ? "commercial" : "industrial"),
+    ),
+    "firm twice": economy(({ firms }) => firms.firms.push(firms.firms[0])),
+    "firm still to come": economy(({ firms }) => (firms.nextId = 1)),
+    "no next firm": economy(({ firms }) => (firms.nextId = 0)),
+    "stock of nobody": stock((it) => (it.firmId = "firm:999")),
+    "less than no goods": stock(({ record }) => (record.onHand = -1)),
+    "goods without a number": stock(({ record }) => (record.onHand = null)),
+    "cargo of nobody": cargo(({ token }) => (token.sourceFirmId = "firm:999")),
+    "cargo without a truck": cargo(({ token }) => (token.shipmentId = "it")),
+    "less than no cargo": cargo(({ token }) => (token.quantity = -1)),
+    "order for nobody": order((it) => {
+      it.destinationKind = "firm";
+      it.destinationId = "firm:999";
+    }),
+    "order for no gateway": order((it) => {
+      it.destinationKind = "gateway";
+      it.destinationId = "gateway:0:0";
+    }),
+    "order from nobody": order((it) => (it.originFirmId = "firm:999")),
+    "order twice": economy(({ orders }) =>
+      orders.orders.push(orders.orders[0]),
+    ),
+    "order still to come": economy(({ orders }) => (orders.nextOrderId = 1)),
+    "truck without an order": shipment((it) => (it.orderId = "order:999")),
+    "truck from nobody": shipment((it) => {
+      it.originKind = "firm";
+      it.originId = "firm:999";
+    }),
+    "truck from no gateway": shipment((it) => {
+      it.originKind = "gateway";
+      it.originId = "gateway:0:0";
+    }),
+    "truck to nobody": shipment((it) => {
+      it.destinationKind = "firm";
+      it.destinationId = "firm:999";
+    }),
+    "truck to no gateway": shipment((it) => {
+      it.destinationKind = "gateway";
+      it.destinationId = "gateway:0:0";
+    }),
+    "truck off the streets": truck(
+      (it) => (it.routeEdgeIds[0] = "e:n:0,0>n:0,1"),
+    ),
+    "truck twice": economy(({ freightVehicles: { vehicles } }) =>
+      vehicles.push(vehicles[0]),
+    ),
+    "truck still to come": economy(
+      ({ freightVehicles }) => (freightVehicles.nextVehicleId = 1),
+    ),
+    "gateway twice": economy(({ trade: { gateways } }) =>
+      gateways.push(gateways[0]),
+    ),
+    "shipment still to come": economy((it) => (it.nextShipmentId = 1)),
+    "money of nobody": money((it) => (it.firmId = "firm:999")),
+    "money twice": economy(({ financials }) => financials.push(financials[0])),
+    "money without a number": money(({ values }) => (values.revenue = null)),
+    "account of nobody": account((it) => (it.firmId = "firm:999")),
+    "account twice": accounts((it) => it.accounts.push(it.accounts[0])),
+    "account missing": accounts((it) => it.accounts.pop()),
+    "account of another sector": account(
+      (it) => (it.sector = it.sector === "retail" ? "machinery" : "retail"),
+    ),
+    "account in debt with itself": account((it) => (it.debt = -1)),
+    "cash in parts": account((it) => (it.cash += 0.5)),
+    "money from nowhere": account((it) => (it.cash += 1)),
+    "less than no revenue": account((it) => (it.cumulativeRevenue = -1)),
+    "less than no rent": account(({ last }) => (last.rent = -1)),
+    "less than no settlements": account((it) => (it.cycles = -1)),
+    "less than no payrolls": accounts(({ flows }) => (flows.payroll = -1)),
+    "less than nothing written off": accounts((it) => (it.writtenOff = -1)),
+    "less than no failures": accounts((it) => (it.insolvencies = -1)),
+    "waiting since later": waiting((it) => (it.lastTick = 1e6)),
+    "waiting for less than nothing": waiting((it) => (it.cohorts[0][0] = -1)),
+    "waiting for too long": waiting((it) => (it.cohorts[0][0] = 5e3)),
+    "nobody waiting": waiting((it) => (it.cohorts[0][1] = 0)),
+    "waiting twice": waiting((it) => it.cohorts.push(it.cohorts[0])),
+  };
+  for (const [name, damage] of Object.entries(breaks)) {
+    const broken = structuredClone(save);
+    damage(broken);
+    const text = JSON.stringify(broken);
+    assert.throws(() => hydrateCore(JSON.parse(text)), Error, name);
+    assert.throws(() => engine.loadCity(text), /^Error: Prism city: /u, name);
+  }
+  // The game would load these, and go on with something that cannot be.
+  const oddities = {
+    "truck past its way": truck((it) => (it.currentEdgeIndex = 1e3)),
+    "truck before its way": truck((it) => (it.currentEdgeIndex = -1)),
+    "gateway inland": gateway((it) => (it.id = "gateway:3:3")),
+    "gateway with more room": gateway((it) => (it.importCapacity = 90)),
+    "truck without its cargo": economy(({ inventories }) =>
+      inventories.cargo.pop(),
+    ),
+    "firm with too many jobs": firm((it) => (it.jobCapacity = 99)),
+    "firm in too good health": firm((it) => (it.cashHealth = 2)),
+  };
+  for (const [name, damage] of Object.entries(oddities)) {
+    const odd = structuredClone(save);
+    damage(odd);
+    const text = JSON.stringify(odd);
+    hydrateCore(JSON.parse(text));
+    assert.throws(() => engine.loadCity(text), /^Error: Prism city: /u, name);
+  }
+  engine.freeCity(engine.loadCity(JSON.stringify(save)));
+  return Object.keys(breaks).length;
+}
+
 /** Damages a town with calls, service vehicles and waste. */
 function compareBrokenCalls() {
   const random = new SeededRandom(77);
@@ -4234,8 +4753,12 @@ const coverage = compareCoverage();
 const calls = compareCalls();
 const closings = compareClosings();
 const people = comparePeople();
+const economy = compareEconomy();
 const brokenSaves =
-  compareBrokenSaves() + compareBrokenCalls() + compareBrokenPeople();
+  compareBrokenSaves() +
+  compareBrokenCalls() +
+  compareBrokenPeople() +
+  compareBrokenEconomy();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
 
@@ -4243,5 +4766,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );
