@@ -1,5 +1,6 @@
 //! Ground and drainage held together, so calculations need no conversion.
 
+use crate::climate::Climate;
 use crate::drainage::DrainageError;
 use crate::flood::{self, FloodError, FloodInput, FloodResult, Storm};
 use crate::geography::{Geography, GeographyError};
@@ -42,8 +43,7 @@ pub struct World {
     permissions: Vec<u8>,
     /// Number of times the ground was reshaped.
     terrain_revision: u64,
-    /// Maps from before generated ground cost the same to build on everywhere.
-    has_ground_costs: bool,
+    origin: Origin,
     /// Present only when this world was generated here.
     generated: Option<Generated>,
 }
@@ -52,6 +52,14 @@ pub struct World {
 pub struct Generated {
     pub geography: Geography,
     pub streams: Streams,
+}
+
+/// How a map came to be, which some of its rules depend on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Origin {
+    pub climate: Climate,
+    /// Maps from before generated ground cost the same to build on everywhere.
+    pub has_ground_costs: bool,
 }
 
 /// What reshaping the ground needs beyond the ground itself.
@@ -78,7 +86,10 @@ impl World {
         Ok(Self {
             // Generated ground may be built on anywhere that becomes suitable.
             permissions: vec![1; count],
-            has_ground_costs: true,
+            origin: Origin {
+                climate: Climate { seed, preset },
+                has_ground_costs: true,
+            },
             generated: Some(Generated { geography, streams }),
             ..world
         })
@@ -92,7 +103,8 @@ impl World {
     }
 
     /// Takes existing ground with drainage already worked out for it. Cells it
-    /// marks as buildable become the permitted ones.
+    /// marks as buildable become the permitted ones. Use `with_origin` unless it
+    /// is a plain old map with seed 0.
     pub fn from_parts(mut terrain: Terrain, hydrology: Hydrology) -> Result<Self, WorldError> {
         terrain.validate()?;
         if hydrology.receiver.len() != terrain.grid.len() {
@@ -105,7 +117,13 @@ impl World {
             hydrology,
             permissions,
             terrain_revision: 0,
-            has_ground_costs: false,
+            origin: Origin {
+                climate: Climate {
+                    seed: 0,
+                    preset: Preset::Plain,
+                },
+                has_ground_costs: false,
+            },
             generated: None,
         })
     }
@@ -122,11 +140,12 @@ impl World {
     }
 
     #[must_use]
-    pub fn with_ground_costs(self, has_ground_costs: bool) -> Self {
-        Self {
-            has_ground_costs,
-            ..self
-        }
+    pub fn with_origin(self, origin: Origin) -> Self {
+        Self { origin, ..self }
+    }
+
+    pub fn climate(&self) -> Climate {
+        self.origin.climate
     }
 
     pub(crate) fn replace_ground(&mut self, terrain: Terrain, hydrology: Hydrology) {
@@ -145,7 +164,7 @@ impl World {
 
     /// What building on a cell costs, relative to easy ground.
     pub fn preparation_multiplier_at(&self, cell: usize) -> f64 {
-        if self.has_ground_costs {
+        if self.origin.has_ground_costs {
             preparation_multiplier(&self.terrain, cell, self.hydrology.susceptibility[cell])
         } else {
             1.0

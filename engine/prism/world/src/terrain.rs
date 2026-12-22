@@ -5,7 +5,7 @@ use crate::host;
 use crate::js_math::{max, min};
 use crate::soil::SoilClass;
 
-const MAX_BUILDABLE_SLOPE: f64 = 0.7;
+pub const MAX_BUILDABLE_SLOPE: f64 = 0.7;
 
 /// Codes follow declaration order and are shared with `scripts/prism/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

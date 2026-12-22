@@ -96,15 +96,10 @@ impl World {
     pub fn quote_earthworks(&self, work: Earthworks) -> Result<Quote, Refusal> {
         let terrain = self.terrain();
         let grid = terrain.grid;
-        let on_map =
-            |value: f64, size: usize| value.fract() == 0.0 && value >= 0.0 && value < size as f64;
-        if !on_map(work.x, grid.width)
-            || !on_map(work.y, grid.height)
-            || work.radius.fract() != 0.0
-            || !(0.0..=MAX_RADIUS).contains(&work.radius)
-        {
-            return Err(Refusal::Request);
-        }
+        let center = grid
+            .cell_at(work.x, work.y)
+            .filter(|_| work.radius.fract() == 0.0 && (0.0..=MAX_RADIUS).contains(&work.radius))
+            .ok_or(Refusal::Request)?;
         if self.terrain_revision() as f64 >= MAX_SAFE_INTEGER {
             return Err(Refusal::RevisionsUsedUp);
         }
@@ -117,8 +112,9 @@ impl World {
             }
         }
 
-        let (x, y, radius) = (work.x as usize, work.y as usize, work.radius as usize);
-        let center = terrain.elevation[y * grid.width + x];
+        let (x, y) = (center % grid.width, center / grid.width);
+        let radius = work.radius as usize;
+        let center_elevation = terrain.elevation[center];
         let mut edits = Vec::new();
         let mut totals = Totals {
             cut_liters: 0.0,
@@ -128,7 +124,8 @@ impl World {
         for row in y.saturating_sub(radius)..=(y + radius).min(grid.height - 1) {
             for column in x.saturating_sub(radius)..=(x + radius).min(grid.width - 1) {
                 let cell = row * grid.width + column;
-                let elevation = target_elevation(terrain.elevation[cell], center, work.operation);
+                let elevation =
+                    target_elevation(terrain.elevation[cell], center_elevation, work.operation);
                 let change = elevation - terrain.elevation[cell];
                 if change.abs() < TOLERANCE {
                     continue;
