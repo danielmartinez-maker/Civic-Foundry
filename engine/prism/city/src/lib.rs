@@ -27,6 +27,7 @@ pub mod massing;
 pub mod neighborhoods;
 pub mod network;
 pub mod old_waste;
+pub mod parking;
 pub mod patients;
 pub mod policy;
 pub mod power;

@@ -12,6 +12,7 @@ use prism_domain::compat::city_save::{
 use prism_domain::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use prism_domain::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use prism_domain::js_math::is_safe_integer;
+use prism_domain::parking::CurbRule;
 use prism_domain::transit::{DepotKind, StopKind, TransitMode};
 use prism_world::world::World;
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,7 @@ use crate::households::PeopleSummary;
 use crate::junctions::{ControlRefusal, Queued, controllable};
 use crate::land_prices::{LandPrices, LotConditions, LotPrices};
 use crate::network::Network;
+use crate::parking::CurbRefusal;
 use crate::redevelopment::Redevelopment;
 use crate::residents::{Affordability, HousingReport, Moves};
 use crate::roads::{RoadKind, RoadRefusal};
@@ -634,6 +636,114 @@ pub unsafe extern "C" fn prism_city_transit(city: *const City, length_out: *mut 
     let transit = unsafe { &*city }.saved_transit();
     // SAFETY: the caller guarantees the output.
     unsafe { write_text(&transit, length_out) }
+}
+
+/// Moves the clock to a tick, then lets cars park and leave. Returns whether the tick
+/// is valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_advance_parking(city: *mut City, tick: f64) -> bool {
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return false;
+    }
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.advance_parking(tick as u64);
+    true
+}
+
+/// Multiplies what all parking costs. Returns whether the rate is valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_meter_rate(city: *mut City, rate: f64) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.set_meter_rate(rate).is_ok()
+}
+
+/// Sets the rule for the kerb along the road at these coordinates, or that of the
+/// buildings for `null`. The rule is JSON text. Returns 0, or why not: 1 if there is no
+/// road, 2 along arterials, or 3 for an unknown rule.
+///
+/// # Safety
+/// `city` must be live and unshared, and `rule` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_curb_rule(
+    city: *mut City,
+    x: f64,
+    y: f64,
+    rule: *const u8,
+    length: usize,
+) -> i32 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    // SAFETY: the caller guarantees the bytes.
+    let rule =
+        serde_json::from_slice::<Option<CurbRule>>(unsafe { slice::from_raw_parts(rule, length) });
+    let cell = city.world.terrain().grid.cell_at(x, y);
+    let cell = cell.filter(|&cell| city.roads().cells()[cell].is_some());
+    let (Some(cell), Ok(rule)) = (cell, &rule) else {
+        return if cell.is_none() { 1 } else { 3 };
+    };
+    match city.set_curb_rule(cell, *rule) {
+        Ok(()) => 0,
+        Err(CurbRefusal::NoRoad) => 1,
+        Err(CurbRefusal::Arterial) => 2,
+    }
+}
+
+/// Writes what a driver finds at the building on a cell: the free places, the price and
+/// the ticks to find one. Returns false if parking there has no limits.
+///
+/// # Safety
+/// `city` must be live, `cell` on the map, and `supply` point to 3 writable numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_parking_supply(
+    city: *const City,
+    cell: usize,
+    supply: *mut f64,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live.
+    let Some(found) = unsafe { &*city }.parking_supply(cell) else {
+        return false;
+    };
+    // SAFETY: the caller guarantees the output.
+    let supply = unsafe { slice::from_raw_parts_mut(supply, 3) };
+    supply.copy_from_slice(&[found.available as f64, found.price, found.search_ticks]);
+    true
+}
+
+/// Keeps a place at the building on a cell for the car of a trip, which is UTF-8.
+/// Returns whether there is one.
+///
+/// # Safety
+/// `city` must be live and unshared, `cell` on the map, and `trip` point to `length`
+/// readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_reserve_parking(
+    city: *mut City,
+    cell: usize,
+    trip: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the bytes.
+    let trip = String::from_utf8_lossy(unsafe { slice::from_raw_parts(trip, length) });
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.reserve_parking(cell, &trip)
+}
+
+/// A `SavedParking`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_parking(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let parking = unsafe { &*city }.saved_parking();
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&parking, length_out) }
 }
 
 /// Sets the budget of a department, as a `Department` code, in percent. Returns

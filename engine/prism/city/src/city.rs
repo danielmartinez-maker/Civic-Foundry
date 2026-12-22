@@ -44,6 +44,7 @@ use crate::massing::{Candidate, candidates};
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::old_waste::{self, InvalidWaste, OldWaste};
+use crate::parking::{InvalidParking, Parking};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{Rating, rate};
 use crate::property::units::Units;
@@ -72,6 +73,7 @@ use crate::zones::{MisplacedZone, ZoneKind, Zones};
 use crate::zoning_rules::{District, Envelope};
 
 mod building;
+mod parking;
 mod property;
 mod renewal;
 mod transit;
@@ -128,6 +130,9 @@ pub enum CityError {
     /// Stops, lines, passengers, vehicles or depots that refer to something which is
     /// not there, or do not fit together.
     Transit = 19,
+    /// Places to park that share a name, are not at a building, or do not fit the
+    /// vehicles or streets.
+    Parking = 20,
 }
 
 impl From<WorldError> for CityError {
@@ -238,6 +243,12 @@ impl From<InvalidPolicy> for CityError {
 impl From<InvalidWaste> for CityError {
     fn from(_: InvalidWaste) -> Self {
         Self::Finances
+    }
+}
+
+impl From<InvalidParking> for CityError {
+    fn from(_: InvalidParking) -> Self {
+        Self::Parking
     }
 }
 
@@ -433,6 +444,7 @@ pub struct City {
     utilities: Utilities,
     services: Services,
     transit: Transit,
+    parking: Parking,
     /// Parcels with zoning rules of their own.
     ruled_parcels: BTreeSet<String>,
     /// Always built from `roads`, as are the groups.
@@ -507,6 +519,7 @@ impl City {
                 },
             },
         )?;
+        let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let places = Places {
             grid,
             network: &network,
@@ -591,6 +604,7 @@ impl City {
             utilities,
             services,
             transit,
+            parking,
             ruled_parcels,
             junctions,
             traffic,
@@ -1096,7 +1110,9 @@ impl City {
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff(),
         };
-        self.economy.run(tick, input, &around);
+        self.economy.run(tick, input, &around, |firm, truck| {
+            self.parking.unload(firm, width, truck, tick)
+        });
     }
 
     pub fn market(&self) -> &Market {
@@ -1437,6 +1453,8 @@ impl City {
             self.traffic
                 .repair(&self.network, &mut self.junctions, self.tick + 1);
             self.transit.follow_roads(&self.network, self.tick + 1);
+            let width = self.world.terrain().grid.width;
+            self.parking.follow_roads(self.roads.cells(), width);
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
             self.economy
                 .follow_roads(&self.network, self.roads.revision());

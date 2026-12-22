@@ -13,6 +13,7 @@ use crate::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::error::P2AError;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
+use crate::parking::SavedParking;
 use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
@@ -56,6 +57,8 @@ const OLDEST_NUMBERED_VERSION: usize = 9;
 const SAVE_FORMAT: u32 = 1;
 /// First numbered version that saves `transportation3R`.
 const FIRST_WITH_JUNCTIONS: u32 = 10;
+/// First numbered version that saves `curbRegulationOverrides`.
+const FIRST_WITH_CURB_RULES: u32 = 25;
 /// First numbered version that saves `civicInstitutions`.
 const FIRST_WITH_UPKEEP: u32 = 11;
 /// First numbered version that saves `transitFleet`.
@@ -274,6 +277,7 @@ struct ParcelZoning {
 #[derive(Debug, Deserialize)]
 struct Transportation {
     intersections: SavedJunctions,
+    parking: SavedParking,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1012,7 +1016,7 @@ pub struct SavedStep {
 }
 
 /// For a field that may be absent, but not null.
-fn not_null<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+pub(crate) fn not_null<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)
@@ -1100,6 +1104,7 @@ pub struct ImportedCity {
     pub access: HashMap<String, SavedAccess>,
     pub field_services: SavedFieldServices,
     pub junctions: SavedJunctions,
+    pub parking: SavedParking,
     pub traffic: SavedTraffic,
     pub transit: SavedTransit,
     /// Parcels with zoning rules of their own.
@@ -1242,7 +1247,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         next_incident_id: save.services.next_incident_id,
         waste: save.services.waste,
     };
-    let junctions = read_junctions(marker, save.transportation_3r, save.intersections)?;
+    let (junctions, parking) =
+        read_transportation(marker, save.transportation_3r, save.intersections)?;
     let ruled = save.zoning_v2.parcel_assignments.into_iter();
     let ruled_parcels = ruled.map(|assignment| assignment.parcel_id).collect();
     let property = SavedProperty {
@@ -1332,6 +1338,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         access: save.service_cached.access_by_building,
         field_services,
         junctions,
+        parking,
         traffic: save.traffic,
         transit,
         ruled_parcels,
@@ -1356,13 +1363,15 @@ fn since<T>(
 
 /// Before V10, saves only named the cells that a waiting vehicle came from. Its
 /// trip had the rest, and those are not read here yet.
-fn read_junctions(
+fn read_transportation(
     marker: SaveMarker,
     saved: Option<Transportation>,
     old: Option<HashMap<String, Vec<OldApproach>>>,
-) -> Result<SavedJunctions, P2AError> {
-    let Some(Transportation { mut intersections }) =
-        since(marker, FIRST_WITH_JUNCTIONS, "transportation3R", saved)?
+) -> Result<(SavedJunctions, SavedParking), P2AError> {
+    let Some(Transportation {
+        mut intersections,
+        mut parking,
+    }) = since(marker, FIRST_WITH_JUNCTIONS, "transportation3R", saved)?
     else {
         let mut approaches = old.iter().flat_map(HashMap::values).flatten();
         if approaches.any(|approach| !approach.entries.is_empty()) {
@@ -1370,12 +1379,15 @@ fn read_junctions(
                 message: "vehicles that wait at junctions cannot be read from before V10".into(),
             });
         }
-        return Ok(SavedJunctions::default());
+        return Ok(Default::default());
     };
     if marker.is_before(FIRST_WITH_SIGNAL_TIMINGS) {
         intersections.signal_timings = None;
     }
-    Ok(intersections)
+    if marker.is_before(FIRST_WITH_CURB_RULES) {
+        parking.curb_regulation_overrides = None;
+    }
+    Ok((intersections, parking))
 }
 
 /// Applies the same rules as `hydrateCoreV31` and `restoreTerrainSculpting`.

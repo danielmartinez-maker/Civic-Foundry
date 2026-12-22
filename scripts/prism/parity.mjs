@@ -10,6 +10,7 @@ import {
   serializeCoreV9,
   serializeCoreV10,
   serializeCoreV11,
+  serializeCoreV24,
   serializeCoreV14,
   serializeCoreV21,
   serializeCoreV23,
@@ -36,6 +37,10 @@ import { assessFireRisks } from "../../src/simulation/services/ServiceDemandSyst
 import { buildLaneGroups } from "../../src/simulation/transportation/LaneGroupBuilder.ts";
 import { MovementAwarePathfindingSystem } from "../../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
 import { buildRoutingTopology } from "../../src/simulation/transportation/RoutingTopology.ts";
+import {
+  CURB_REGULATIONS,
+  ParkingAuthoritySystem,
+} from "../../src/simulation/transportation/TransportNetworkStore.ts";
 import { VEHICLE_PERMISSION } from "../../src/simulation/transportation/TransportNetworkTypes.ts";
 import {
   compareClimateScenario,
@@ -62,6 +67,7 @@ import {
   ROAD_REFUSALS,
   CONTROL_REFUSALS,
   SERVICE_REFUSALS,
+  CURB_REFUSALS,
   TRANSIT_MODES,
   UTILITY_REFUSALS,
 } from "./city.mjs";
@@ -2536,6 +2542,8 @@ function townWithBusinesses(random, town) {
   return core;
 }
 
+const { tryLoadFreight } = ParkingAuthoritySystem.prototype;
+
 /** Towns where businesses open, hire, trade and fail. */
 function compareEconomy() {
   const random = new SeededRandom(6_421);
@@ -2549,7 +2557,6 @@ function compareEconomy() {
     const { width } = core.terrain;
     let city;
     let costs = new Map();
-    let bays = {};
     let limits = {};
     let climate;
     const cellOf = ({ x, y }) => x + y * width;
@@ -2577,11 +2584,12 @@ function compareEconomy() {
         personAccessibility: ratio(),
         taxRate: isGood ? share() / 9 : share() / 2,
       };
-      const buildings = core.buildings.occupied();
-      const withBays = buildings.filter(() => random.nextInt(2));
-      bays = Object.fromEntries(
-        withBays.map((building) => [cellOf(building), random.nextInt(3)]),
-      );
+      for (const { x, y } of core.roads.list())
+        if (random.nextInt(3) === 0) {
+          const rule = pick(["loading", "loading", null]);
+          core.setCurbRegulationAt(x, y, rule);
+          city.setCurbRule(x, y, rule);
+        }
       const gateways = core.roads.list().filter(() => random.nextInt(4) === 0);
       limits = Object.fromEntries(
         gateways.map((road) => [cellOf(road), random.nextInt(60)]),
@@ -2625,6 +2633,8 @@ function compareEconomy() {
         city.economy(),
       );
       assertSame(`${name} report`, economyReport(core), city.economyReport());
+      const { parking } = core.transportation3R;
+      assertSame(`${name} parking`, parking.snapshot(), city.parking());
     };
     let tick = 250 * random.nextInt(8);
     core.clock.tick = tick;
@@ -2708,19 +2718,14 @@ function compareEconomy() {
         core.civicInstitutions.advance(tick, labor);
         city.runServices(tick, labor);
       }
-      const free = { ...bays };
-      core.economyDomain.setFreightLoadingPolicy((id) => {
-        const firm = core.economyDomain.firms.get(id);
-        if (!firm || firm.status === "closed") return "no-bay";
-        const cell = buildingCell(firm.buildingId, width);
-        if (free[cell] === undefined) return "no-bay";
-        if (free[cell] === 0) {
-          count("bays full");
-          return "full";
-        }
-        free[cell] -= 1;
-        return "loaded";
-      });
+      const { parking } = core.transportation3R;
+      core.advanceParking();
+      city.advanceParking(tick);
+      parking.tryLoadFreight = (...truck) => {
+        const answer = tryLoadFreight.apply(parking, truck);
+        count(`bay ${answer}`);
+        return answer;
+      };
       core.economyDomain.setGatewayImportWorkPolicy(
         (gateway) => limits[cellOf(gateway)] ?? null,
       );
@@ -2740,7 +2745,6 @@ function compareEconomy() {
       });
       city.runEconomy(tick, {
         ...climate,
-        freeBays: bays,
         importLimits: limits,
       });
       for (const [what, name] of [
@@ -2804,7 +2808,9 @@ function compareEconomy() {
     "road cleared",
     "gateways lost",
     "trucks lost",
-    "bays full",
+    "bay full",
+    "bay loaded",
+    "bay no-bay",
     "jobs out of reach",
     "overqualified",
     "supplied by firm",
@@ -4972,6 +4978,307 @@ function compareTraffic() {
   return `${TRAFFIC_TOWNS * TRAFFIC_STEPS} ticks of traffic`;
 }
 
+const PARKING_TOWNS = 60;
+const PARKING_TICKS = 700;
+const CURB_RULES = [...CURB_REGULATIONS, null];
+
+/** Towns where cars look for a place, stay and leave while kerbs change. */
+function compareParking() {
+  const random = new SeededRandom(5_150);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what) => happened.set(what, (happened.get(what) ?? 0) + 1);
+  for (let town = 0; town < PARKING_TOWNS; town++) {
+    let core = townWithServices(random, town, false);
+    const { width, height } = core.terrain;
+    const inUse = () => core.buildings.occupied();
+    let text = JSON.stringify(serializeCore(core));
+    core = hydrateCore(JSON.parse(text));
+    let city = engine.loadCity(text);
+    let tick = random.nextInt(500);
+    let trips = 0;
+    // In some towns there are far more cars than places.
+    const crowd = pick([2, 5, 20]);
+    const favorites = [pick(inUse()), pick(inUse()), pick(inUse())];
+    const compare = (name) => {
+      const { parking } = core.transportation3R;
+      assertSame(`${name} parking`, parking.snapshot(), city.parking());
+      for (const { id } of core.buildings.list()) {
+        const state = core.parkingState(id);
+        const supply = state && {
+          available: state.available,
+          pricePerTrip: state.pricePerTrip,
+          searchPenaltyTicks: state.searchPenaltyTicks,
+        };
+        const cell = buildingCell(id, width);
+        assertSame(`${name} at ${id}`, supply, city.parkingSupply(cell));
+        if (supply?.available === 0) count("nothing free");
+      }
+    };
+    for (let step = 0; step < PARKING_TICKS; step++) {
+      const name = `parking ${town}, step ${step}`;
+      const { parking } = core.transportation3R;
+      if (random.nextInt(25) === 0) {
+        const { x, y } = random.nextInt(9)
+          ? pick(core.roads.list())
+          : { x: random.nextInt(width), y: random.nextInt(height) };
+        const rule = pick(CURB_RULES);
+        const changed = core.setCurbRegulationAt(x, y, rule);
+        assert.deepEqual(city.setCurbRule(x, y, rule), changed);
+        count(changed.reason ?? `rule ${rule}`);
+      }
+      if (random.nextInt(90) === 0) {
+        const rate = pick([0, 0.3, 1, 1.7, 4, -1, 4.1, Number.NaN]);
+        const isSet = isAccepted(() => core.setParkingMeterRate(rate));
+        assert.equal(city.setMeterRate(rate), isSet);
+        count(isSet ? "new rate" : "bad rate");
+      }
+      if (random.nextInt(60) === 0) {
+        const rules = parking.curbRegulationOverrides().length;
+        const { failedTrips } = core.traffic;
+        const { x, y } = pick([
+          ...core.roads.list(),
+          ...(random.nextInt(3) ? [] : inUse()),
+        ]);
+        const path = randomPath(random, { width, height });
+        const kind = pick(["local", "arterial"]);
+        if (random.nextInt(3)) {
+          core.bulldozeAt(x, y);
+          city.bulldozeAt(x, y);
+        } else {
+          core.buildRoad(path, kind);
+          city.buildRoad(path, kind);
+        }
+        if (parking.curbRegulationOverrides().length < rules)
+          count("rule gone with its street");
+        if (core.traffic.failedTrips > failedTrips) count("lost on the way");
+      }
+
+      tick += random.nextInt(60) ? 1 : 1 + random.nextInt(70);
+      core.clock.tick = tick;
+      core.advanceParking();
+      city.advanceParking(tick);
+      const held = parking.snapshot();
+      for (const it of held.facilities)
+        if (!it.legal) count("gone but not empty");
+      const streets = core.transportation3R;
+      const { junctions, carriageways } = streets.networkSnapshot();
+      for (let car = random.nextInt(crowd); car > 0 && junctions[0]; car--) {
+        const building = pick(random.nextInt(4) ? favorites : inUse());
+        const { id: destinationBuildingId } = building ?? favorites[0];
+        const trip = {
+          id: `trip:${++trips}`,
+          purpose: pick(["commute", "shopping", "shopping"]),
+          travelerWeight: 1,
+          originBuildingId: "building:lot:0,0",
+          destinationBuildingId,
+        };
+        const cell = buildingCell(destinationBuildingId, width);
+        const kept = core.reserveCarTrip({ ...trip, sourceTripId: trip.id });
+        assert.equal(city.reserveParking(cell, trip.id), kept);
+        count(kept ? "place found" : "no place found");
+        if (random.nextInt(9) === 0) count("never left");
+        else if (kept) {
+          const [start, end] = [pick(junctions), pick(junctions)];
+          const route = streets.findLegacyRoute(
+            core.transportationGraph,
+            `n:${start.x},${start.y}`,
+            `n:${end.x},${end.y}`,
+            {
+              permissions: VEHICLE_PERMISSION.privateCar,
+              destinationAccessible: true,
+            },
+          );
+          if (!route) continue;
+          const position = new Map(
+            carriageways.map(({ id }, index) => [id, index]),
+          );
+          const ticks = route.edgeIds.map(
+            (id) => core.transportationGraph.getEdge(id).freeFlowTicks,
+          );
+          core.traffic.submitTrip(
+            trip,
+            route,
+            tick,
+            ticks.reduce((sum, it) => sum + it, 0),
+          );
+          city.submitTrip({
+            ...trip,
+            route: route.edgeIds.map((id) =>
+              position.get(streets.carriagewayIdForLegacyEdge(id)),
+            ),
+          });
+        }
+      }
+      core.traffic.step(
+        core.transportationGraph,
+        core.intersections,
+        tick,
+        {},
+        new Set(),
+      );
+      city.stepTraffic(tick, {
+        loads: carriageways.map(() => 0),
+        openShares: carriageways.map(() => 1),
+        crossings: junctions.map(() => 0),
+      });
+      if (random.nextInt(4) === 0) compare(name);
+
+      if (random.nextInt(120) === 0) {
+        const isOld = random.nextInt(4) === 0;
+        const serialize = isOld ? serializeCoreV24 : serializeCore;
+        const save = structuredClone(serialize(core));
+        const { facilities, reservations } = save.transportation3R.parking;
+        for (const it of facilities) {
+          if (random.nextInt(6) === 0) it.baseSearchTicks = random.nextInt(9);
+          if (random.nextInt(6) === 0) it.pricePerTrip /= 3;
+          if (random.nextInt(9) === 0) it.occupied = it.capacity;
+          if (random.nextInt(9) === 0) it.legal = !it.legal;
+        }
+        for (const it of reservations)
+          if (random.nextInt(9) === 0) it.releaseTick = tick + 9;
+        if (random.nextInt(2)) reservations.reverse();
+        if (isOld)
+          save.transportation3R.parking.curbRegulationOverrides = [
+            { segmentId: "0,0", regulation: "permit" },
+          ];
+        text = JSON.stringify(save);
+        engine.freeCity(city);
+        core = hydrateCore(JSON.parse(text));
+        city = engine.loadCity(text);
+        count(isOld ? "loaded an old save" : "loaded");
+        compare(`${name} loaded`);
+      }
+    }
+    engine.freeCity(city);
+  }
+  for (const what of [
+    ...CURB_RULES.map((rule) => `rule ${rule}`),
+    ...CURB_REFUSALS.slice(0, 2),
+    "new rate",
+    "bad rate",
+    "rule gone with its street",
+    "lost on the way",
+    "gone but not empty",
+    "place found",
+    "no place found",
+    "never left",
+    "nothing free",
+    "loaded",
+    "loaded an old save",
+  ])
+    assert.ok(happened.get(what) > 10, `${what} is covered`);
+  return `${PARKING_TOWNS * PARKING_TICKS} ticks of parking`;
+}
+
+/** Saves with impossible places to park. */
+function compareBrokenParking() {
+  const random = new SeededRandom(92);
+  const core = hydrateCore(serializeCore(townWithServices(random, 1, false)));
+  const roads = core.roads.list();
+  for (const { x, y } of roads.slice(0, 2)) {
+    core.setCurbRegulationAt(x, y, "permit");
+    assert.equal(core.curbRegulationOverrideAt(x, y), "permit");
+  }
+  core.setParkingMeterRate(2);
+  const [{ id }] = core.buildings.occupied();
+  for (const trip of [1, 2]) {
+    const car = { sourceTripId: `trip:${trip}`, destinationBuildingId: id };
+    assert.ok(core.reserveCarTrip(car));
+  }
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  const parking = (damage) => (save) => damage(save.transportation3R.parking);
+  const facility = (damage) =>
+    parking(({ facilities }) => damage(facilities[0]));
+  const reservation = (damage) =>
+    parking(({ reservations }) => damage(reservations[0]));
+  const rule = (damage) =>
+    parking(({ curbRegulationOverrides: [it] }) => damage(it));
+  const rules = (value) =>
+    parking((it) => (it.curbRegulationOverrides = value));
+  const twice = (items) => items.push(structuredClone(items[0]));
+  const street = `${roads[0].x},${roads[0].y}`;
+  const breaks = {
+    "nothing wrong": () => {},
+    "no parking": (save) => delete save.transportation3R.parking,
+    "no facilities": parking((it) => delete it.facilities),
+    "no reservations": parking((it) => delete it.reservations),
+    "a facility twice": parking(({ facilities }) => twice(facilities)),
+    "a facility without a name": facility((it) => (it.id = "")),
+    "a facility for nobody": facility((it) => (it.destinationId = "")),
+    "half a place": facility((it) => (it.capacity = 1.5)),
+    "fewer places than none": facility((it) => (it.capacity = -1)),
+    "too many places": facility((it) => (it.capacity = 2 ** 53)),
+    "more cars than places": facility((it) => (it.occupied = it.capacity + 1)),
+    "fewer cars than none": facility((it) => (it.occupied = -1)),
+    "money for parking": facility((it) => (it.pricePerTrip = -1)),
+    "no price": facility((it) => (it.pricePerTrip = null)),
+    "a search that saves time": facility((it) => (it.baseSearchTicks = -1)),
+    "a search without end": facility((it) => (it.baseSearchTicks = null)),
+    "an unknown rule": facility((it) => (it.curbRegulation = "free")),
+    "a car twice": parking(({ reservations }) => twice(reservations)),
+    "a car without a name": reservation((it) => (it.vehicleId = "")),
+    "a car nowhere": reservation((it) => (it.facilityId = "inv:lot:none")),
+    "a car at no building": reservation(
+      (it) => (it.facilityId = "inv:lot:building:lot:0,0"),
+    ),
+    "a stay until before the start": reservation((it) => (it.releaseTick = -1)),
+    "a stay for half a tick": reservation((it) => (it.releaseTick = 0.5)),
+    "a stay without end": reservation((it) => (it.releaseTick = null)),
+    "a stay for too long": reservation((it) => (it.releaseTick = 2 ** 53)),
+    "cars that take no place": parking(({ facilities }) => {
+      for (const it of facilities) it.occupied = Math.min(1, it.occupied);
+    }),
+    "a low rate": parking((it) => (it.meterRateMultiplier = -0.1)),
+    "a high rate": parking((it) => (it.meterRateMultiplier = 4.1)),
+    "no rate": parking((it) => (it.meterRateMultiplier = null)),
+    "null for rules": rules(null),
+    "an object for rules": rules({}),
+    "null for a rule": rules([null]),
+    "a list for a rule": rules([[]]),
+    "a rule nowhere": rule((it) => (it.segmentId = "")),
+    "a rule off the map": rule((it) => (it.segmentId = "900,1")),
+    "a rule without a street": rule((it) => (it.segmentId = "0,0")),
+    "a rule for a junction": rule((it) => (it.segmentId = `n:${street}`)),
+    "a rule along an arterial": (save) => {
+      const [x, y] = street.split(",").map(Number);
+      save.roads.cells.find((it) => it.x === x && it.y === y).type = "arterial";
+    },
+    "a rule twice": parking(({ curbRegulationOverrides }) =>
+      twice(curbRegulationOverrides),
+    ),
+    "a rule nobody knows": rule((it) => (it.regulation = "free")),
+    "no rule": rule((it) => (it.regulation = null)),
+  };
+  // The game takes these, but never makes them.
+  const oddities = {
+    "a facility with another name": facility((it) => (it.id = "garage")),
+    "a facility for another building": facility(
+      (it) => (it.destinationId = "building:lot:0,0"),
+    ),
+    "a rule with a zero before": rule((it) => (it.segmentId = `0${street}`)),
+  };
+  return compareBroken(save, breaks, oddities);
+}
+
+/** Loads a save with each kind of damage on both sides, and counts them. */
+function compareBroken(save, breaks, oddities) {
+  for (const [names, isOdd] of [
+    [breaks, false],
+    [oddities, true],
+  ])
+    for (const [name, damage] of Object.entries(names)) {
+      const broken = structuredClone(save);
+      damage(broken);
+      const text = JSON.stringify(broken);
+      const inGame = isAccepted(() => hydrateCore(JSON.parse(text)));
+      const inRust = isAccepted(() => engine.freeCity(engine.loadCity(text)));
+      const isFine = name === "nothing wrong";
+      assert.deepEqual([name, inGame, inRust], [name, isFine || isOdd, isFine]);
+    }
+  return Object.keys(breaks).length - 1;
+}
+
 const COVERAGE_TOWNS = 80;
 const COVERAGE_STEPS = 15;
 
@@ -6339,20 +6646,7 @@ function compareBrokenTransit() {
       ({ lastArrivals: [it] }) => (it.key = "transit-line:1|forward|00"),
     ),
   };
-  for (const [names, isOdd] of [
-    [breaks, false],
-    [oddities, true],
-  ])
-    for (const [name, damage] of Object.entries(names)) {
-      const broken = structuredClone(save);
-      damage(broken);
-      const text = JSON.stringify(broken);
-      const inGame = isAccepted(() => hydrateCore(JSON.parse(text)));
-      const inRust = isAccepted(() => engine.freeCity(engine.loadCity(text)));
-      const isFine = name === "nothing wrong";
-      assert.deepEqual([name, inGame, inRust], [name, isFine || isOdd, isFine]);
-    }
-  return Object.keys(breaks).length - 1;
+  return compareBroken(save, breaks, oddities);
 }
 
 /** What the game answers, or the word "refused" if it throws. */
@@ -6751,6 +7045,7 @@ const economy = compareEconomy();
 const finances = compareFinances();
 const builders = compareBuilders();
 const renewal = compareRenewal();
+const parking = compareParking();
 const transit = compareTransit();
 const brokenSaves =
   compareBrokenSaves() +
@@ -6760,7 +7055,8 @@ const brokenSaves =
   compareBrokenFinances() +
   compareBrokenDevelopers() +
   compareBrokenProperty() +
-  compareBrokenTransit();
+  compareBrokenTransit() +
+  compareBrokenParking();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
 
@@ -6768,5 +7064,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${transit}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${parking}, ${transit}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );
