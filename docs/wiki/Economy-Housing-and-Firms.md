@@ -41,7 +41,7 @@ Urban Fabric 2.0 already supplies canonical parcel/building/property foundations
   - plus a risk premium when the seller's spare stock barely covers the order.
 
   Congestion therefore changes who supplies whom. A shipment's logistics accounting still uses the route cost.
-- **Compatibility.** Only the live core keeps firm accounts, the skilled labor market, entrepreneurs and supplier choice. All four are functions of saved state, so Save V13 is unchanged. The V7 oracle is unchanged. V12 saves migrate with zero balances.
+- **Compatibility.** Only the live core keeps firm accounts, the skilled labor market, entrepreneurs and supplier choice. All four are functions of saved state, so they added no saved state beyond the V13 accounts. The V7 oracle is unchanged. V12 saves migrate with zero balances.
 
 ## Economy 2.0 target
 
@@ -53,13 +53,17 @@ Labor matching should consider skills, occupation, location/accessibility, wages
 
 Supplier choice should consider delivered generalized cost, including production price, distance, congestion, reliability, and inventory risk.
 
-## Real-estate capitalism target
+## Real-estate capitalism
+
+**Status: Implemented; acceptance review pending (7R).** Registered owners, a balanced property ledger, weighted housing units, rents, home sales, mortgages, development finance, contractor crews, planning permits and displacement safeguards are live. See the 7R entry in the [root README](../../README.md#current-runtime). The text below is the original target, kept for its remaining scope.
 
 Properties may be owned by households, landlords, developers, firms, institutional investors, or government. Future systems can model explicit/weighted housing units, rental listings and leases, for-sale markets, comparables/appraisal, mortgages, developer underwriting, lenders, contractors, approvals, construction capacity, and displacement safeguards.
 
 Developer finance may include acquisition, demolition, hard/soft cost, fees, financing, interest carry, schedule, lease-up/sales, NOI, value, debt/equity, IRR, equity multiple, and lender constraints.
 
-## Households and demographics target
+## Households and demographics
+
+**Status: in progress (8).** Residents live in weighted households with ages, education, activity, cars, savings and debt. Births, deaths, graduation, retirement and leaving home are live. Persistent individual people are not. The text below is the original target.
 
 Long-term state should move beyond one aggregate population count toward weighted people/cohorts and households with age, education, occupation, employment, income, health, tenure, vehicles, savings/debt, dependents, preferences, and relocation constraints.
 

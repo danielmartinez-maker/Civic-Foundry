@@ -55,6 +55,6 @@ Inherited systems consume a legacy terrain projection where needed, but `WorldFo
 
 ## Persistence
 
-Phase 1R introduced Save V8 for the complete World Foundation. Current Save V9 includes the inherited V8 world envelope before restoring Urban Fabric state.
+Phase 1R introduced Save V8 for the complete World Foundation. Every later version, including the current one, carries that world envelope and restores it before Urban Fabric state. V31 added terrain-sculpting revisions and buildability permissions.
 
 See `docs/ARCHITECTURE.md` and `docs/SAVE_FORMAT.md` for implementation and hydration details.

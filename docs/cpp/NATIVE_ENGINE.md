@@ -2,7 +2,9 @@
 
 ## Status
 
-**Transitional / shadow.** TypeScript remains authoritative for all gameplay domains. The native engine owns only deterministic migration infrastructure and a normalized copy of Save V9 when explicitly loaded.
+**Transitional / shadow.** TypeScript remains authoritative for all gameplay domains. The native engine owns only deterministic migration infrastructure and a normalized copy of Save V9 when explicitly loaded. It also re-encodes and hashes snapshots of 11 domains (world, cadastre, buildings, transportation, population, households, real estate, property markets, economy, services and utilities). It calculates no gameplay, and the game does not load it.
+
+Rust is the chosen direction for new Prism work ([flood trial design](../superpowers/specs/2026-12-22-prism-rust-flood-trial-design.md)). This C++ mirror and its CI gates stay in place until that trial is accepted; do not extend it to new domains.
 
 ## Toolchain
 
@@ -32,7 +34,7 @@ Sanitizer-capable builds can add `-DCIVIC_ENABLE_SANITIZERS=ON`.
 
 The stable C ABI uses opaque `cf_engine*` handles and caller-owned copies. Every returned `cf_buffer` must be released with `cf_buffer_free`. No STL type, native object pointer, or pointer into internal storage crosses the ABI.
 
-The Node-API module mirrors only batch operations: create/destroy, command batch submission, step, Save V9 load/save, snapshots, events, and domain hashes.
+The Node-API module mirrors only batch operations: create/destroy, command batch submission, step, Save V9 load/save, projection input loading, snapshots, events, and domain hashes.
 
 ## Command protocol
 
@@ -54,7 +56,7 @@ Native shadow execution is opt-in. `createShadowSimulationSessionIfEnabled` cons
 
 ## Persistence
 
-Native Save V9 parsing validates the current envelope, rejects non-finite numeric state and duplicate local IDs, validates the V9 Urban Fabric reference surface, and preserves the full compatibility envelope. It never serializes native object layouts, caches, or pointers and does not advance `saveVersion`.
+Native Save V9 parsing validates the V9 envelope (a historical layer, not the current player save), rejects non-finite numeric state and duplicate local IDs, validates the V9 Urban Fabric reference surface, and preserves the full compatibility envelope. It never serializes native object layouts, caches, or pointers and does not advance `saveVersion`.
 
 ## Domain hashes
 

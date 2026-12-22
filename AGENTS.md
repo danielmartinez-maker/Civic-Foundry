@@ -44,7 +44,7 @@ Node 22+ and Python 3. Run `npm ci` once per checkout or worktree.
 1. **Determinism.** Iterate in a stable, defined order (sorted IDs, never `Object.keys` order on data that came from user input, never `Math.random`, never wall-clock time). Use the kernel's seeded RNG streams.
 2. **One authority per piece of state.** `docs/ARCHITECTURE.md` names the system that owns each kind of state. Never create a second source of truth. Never write to another system's internal stores; go through its typed API.
 3. **Layer boundaries (`npm run architecture:check` enforces them).** `simulation` and `world` never import `app`, `ui` or `rendering`. `save` and `data` never import `app` or `ui`. `rendering` never imports `app` or `ui`. Rendering and UI are presentation only: they never create authoritative outcomes.
-4. **Saves.** Never change what an existing save version means. A change to persisted state adds a **new** save version: a `SaveVN` type with serialize and hydrate in `src/save/saveV9.ts`, chained in `src/save/save.ts`, a migration from the previous version, and round-trip, corruption and continuation tests. Validate IDs and references during hydration **before** you commit candidate state; a failed hydration must leave no partial state. Read the current version from `src/save/save.ts` (`serializeCore`), not from prose docs, some of which are stale.
+4. **Saves.** Never change what an existing save version means. Do not raise the version by default: most new state is an optional field that is left out at its default and needs no bump. Raise it only when a rule in [`docs/SAVE_FORMAT.md`](docs/SAVE_FORMAT.md#when-the-save-version-may-go-up) requires it, and name that rule in the PR. A justified bump needs a `SaveVN` type with serialize and hydrate in `src/save/saveV9.ts`, chained in `src/save/save.ts`, a migration from the previous version, and round-trip, corruption and continuation tests. Validate IDs and references during hydration **before** you commit candidate state; a failed hydration must leave no partial state. Read the current version from `src/save/save.ts` (`serializeCore`), not from prose docs, some of which are stale.
 5. **Strict TypeScript.** `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` are on. No `any`, no `@ts-ignore`, no non-null assertions to silence an error you have not understood.
 6. **Composition over inheritance.** No new mutable globals or singletons. Pass dependencies explicitly. Export only intentional public APIs.
 7. **Test first.** For a behavior change, write the failing test, run it and see it fail for the right reason, then write the minimal code to pass, then run the broader gate. Tests assert observable behavior and invariants, not implementation details.
@@ -64,10 +64,10 @@ Recent slices (for example `git show 1bc1a6b9 --stat`) follow the same shape. Lo
 1. Simulation change in the owning system, wired through `SimulationCore` / `SimulationCoreBase`.
 2. A kernel invariant when the slice adds a conservation or matching rule.
 3. Transaction checkpoint capture (`AuthoritativeTransactionCheckpoint.ts`) for any new authoritative state.
-4. A new save version with migration from the previous one; bump the version expectations in the older save tests and the Python smokes.
+4. Persistence, if the slice saves anything: an optional field by default, or a new save version only when [the rules](docs/SAVE_FORMAT.md#when-the-save-version-may-go-up) require it. A new version also needs a migration and updated version expectations in the older save tests and the Python smokes.
 5. UI exposure (panel or inspector) that only reads state.
 6. Docs: `README.md`, `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, `docs/TESTING.md`, `docs/MASTER_SPEC_AND_ROADMAP.md`, and the glossary when new terms appear.
-7. `package.json` version bump (`0.<save>.0-<slug>`), with the matching `package-lock.json` version fields.
+7. Only with a new save version: the `package.json` version (`0.<save>.0-<slug>`) and the matching `package-lock.json` version fields. Otherwise leave them unchanged.
 
 ## Git
 

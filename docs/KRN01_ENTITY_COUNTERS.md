@@ -18,7 +18,9 @@ The existing counter and reference tests in `tests/save-v9-adversarial.test.ts`,
 
 `docs/SAVE_VERSION_RESERVATIONS.json` is the reviewed repository allocation record. It is coordination metadata, never simulation state. Schema 1 has a frozen baseline of V30, the live envelope at its introduction; do not move the baseline when a new version lands. `npm run policy:check` calls the public `serializeCore` on a small seeded core, compares its game version with `package.json`, and requires one landed allocation for every version after the baseline. It rejects duplicate live versions and gaps.
 
-After the initial claim-only PR is accepted, reserve the next live version through a separate claim-update PR before implementing a persisted change. Refresh main, verify other claims and reservations, and merge that record before implementation. An allocation contains `version` (safe integer), `taskId`, five-digit string `pin`, exact implementation `branch`, `state`, and a nonempty `reason`. A `reserved` entry must match an accepted CLAIMED, IN_PROGRESS, REVIEW or BLOCKED task/PIN/branch row. Only one next-version reservation may be active. A blocked claim retains its reservation until explicitly released; it never expires automatically.
+First check that a new version is allowed at all: see [when the save version may go up](SAVE_FORMAT.md#when-the-save-version-may-go-up). The `reason` must name the rule that requires it.
+
+After the initial claim-only PR is accepted, reserve the next live version through a separate claim-update PR before implementing the change. Refresh main, verify other claims and reservations, and merge that record before implementation. An allocation contains `version` (safe integer), `taskId`, five-digit string `pin`, exact implementation `branch`, `state`, and a nonempty `reason`. A `reserved` entry must match an accepted CLAIMED, IN_PROGRESS, REVIEW or BLOCKED task/PIN/branch row. Only one next-version reservation may be active. A blocked claim retains its reservation until explicitly released; it never expires automatically.
 
 Example for a future accepted claim (replace every identity with its real merged claim):
 

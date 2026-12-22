@@ -90,13 +90,13 @@ Respect the authority model documented in `docs/ARCHITECTURE.md`.
 
 - `WorldFoundation` is the sole physical/geographic authority.
 - `CadastralGraph` is the canonical legal-land authority; `LotSystem` is only its derived compatibility facade.
-- The current save version is defined by `serializeCore` in `src/save/save.ts` — read the number there rather than trusting prose, and never repurpose an existing version.
+- The current save version is defined by `serializeCore` in `src/save/save.ts` — read the number there rather than trusting prose, and never repurpose an existing version. Raise it only when [the save version rules](docs/SAVE_FORMAT.md#when-the-save-version-may-go-up) require it.
 - Parcel zoning, envelopes, massing, lifecycle, renovation, highest-and-best-use, property holdings, and site assembly are owned by the Urban Fabric systems on the live core (`BuildableEnvelopeSystem`, `ZoningComplianceSystem`, `BuildingMassingSystem`, `BuildingLifecycleSystem`, `RenovationSystem`, `HighestBestUseSystem`, `PropertyMarketSystem`, `SiteAssemblySystem`), with `CadastralRuntimeMutationService` as the cross-domain land-transaction boundary.
 - `Transportation3RRuntime` is the transportation authority of the live core; the frozen V7 oracle keeps legacy transportation.
 - `CivicInstitutionSystem` is the service-operations authority of the live core; the frozen V7 oracle keeps funding-only services.
 - `TransitFleetSystem`, the live-only economy policies (`FirmAccountsSystem`, `SkilledLaborMarket`, `EntrepreneurshipSystem`, `SupplierChoiceSystem`), `RealEstateRegistry`, `PropertyMarkets`, `MortgageBook`, `DevelopmentFinanceBook`, `PlanningPipeline`, `RedevelopmentSafeguards`, and `HouseholdRegistry` are live-core authorities installed only in `SimulationCore` (see `src/simulation/core/SimulationCoreBase.ts`); their persisted state is the later envelope additions (`transitFleet`, `firmAccounts`, `realEstate`, `propertyMarkets`, `mortgages`, `developmentFinance`, `planning`, `redevelopmentSafeguards`, `households`, `householdLifeCycle`).
 - Rendering is a read-only presentation consumer and must not manufacture simulation outcomes.
-- Prism is a target/mirror program until a reviewed migration explicitly transfers authority.
+- Prism is a target/mirror program until a reviewed migration explicitly transfers authority. New Prism work targets Rust; do not extend the C++ mirror to new domains.
 - Simulation/world/save/data code must not depend on application or UI implementation details.
 - Simulation and world code must not depend on rendering.
 - Prefer composition, narrow typed interfaces, and explicit dependency passing over deep inheritance or new mutable globals.
