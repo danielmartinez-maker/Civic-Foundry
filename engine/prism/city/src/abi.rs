@@ -340,10 +340,30 @@ pub unsafe extern "C" fn prism_city_paint_zone(
 pub unsafe extern "C" fn prism_city_clear(city: *mut City, x: f64, y: f64) -> i32 {
     // SAFETY: the caller guarantees the handle is live and unshared.
     let city = unsafe { &mut *city };
+    clearing(city, x, y, City::clear)
+}
+
+/// Bulldozes what is at these coordinates, as `prism_city_clear`. Those who lose their
+/// home look for another at once.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_tear_down(city: *mut City, x: f64, y: f64) -> i32 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    clearing(unsafe { &mut *city }, x, y, City::tear_down)
+}
+
+fn clearing(
+    city: &mut City,
+    x: f64,
+    y: f64,
+    clear: impl Fn(&mut City, usize) -> Result<Cleared, ClearRefusal>,
+) -> i32 {
     let Some(cell) = city.world.terrain().grid.cell_at(x, y) else {
         return 0;
     };
-    match city.clear(cell) {
+    match clear(city, cell) {
         Ok(Cleared::Road(_)) => 1,
         Ok(Cleared::Zone(_)) => 2,
         Ok(Cleared::Building(_)) => 3,
@@ -1924,6 +1944,17 @@ pub unsafe extern "C" fn prism_city_build(
         && city.build(tick as u64, person_accessibility).is_ok()
 }
 
+/// Lets one tick pass. Returns whether that worked. If not, the city must not be used any
+/// more.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_step(city: *mut City) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.step().is_ok()
+}
+
 /// Finds homes for those whose building is gone. Returns whether the number is valid.
 ///
 /// # Safety
@@ -2108,6 +2139,23 @@ pub unsafe extern "C" fn prism_city_set_policy(
     // SAFETY: the caller guarantees the bytes.
     let policy = unsafe { slice::from_raw_parts(policy, length) };
     serde_json::from_slice(policy).is_ok_and(|policy| city.set_policy(policy).is_ok())
+}
+
+/// Sets the policy, as `prism_city_set_policy`, and lets it change what homes cost.
+///
+/// # Safety
+/// `city` must be live and unshared, and `policy` must be valid for `length` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_change_policy(
+    city: *mut City,
+    policy: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    // SAFETY: the caller guarantees the bytes.
+    let policy = unsafe { slice::from_raw_parts(policy, length) };
+    serde_json::from_slice(policy).is_ok_and(|policy| city.change_policy(policy).is_ok())
 }
 
 /// Read-only Budget panel query. Codes follow the explicit values of budget::Grade.

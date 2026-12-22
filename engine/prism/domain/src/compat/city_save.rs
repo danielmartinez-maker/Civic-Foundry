@@ -503,6 +503,7 @@ struct ServiceCache {
     demand: ServiceDemand,
     access_by_building: HashMap<String, SavedAccess>,
     neighborhood: SavedServiceQuality,
+    education: SavedSchooling,
 }
 
 #[derive(Debug, Deserialize)]
@@ -662,6 +663,16 @@ pub struct SavedFinances {
     /// Waste at buildings that no service collects, by name.
     pub waiting_waste: Vec<(String, f64)>,
     pub service_quality: SavedServiceQuality,
+}
+
+/// What schools did in the last round.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedSchooling {
+    pub eligible_students: f64,
+    /// From 0 to 1.
+    #[serde(rename = "educationServiceRatio")]
+    pub quality: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1135,6 +1146,8 @@ pub struct ImportedCity {
     /// Saves before V7 have none.
     pub developers: Option<SavedDevelopmentMarket>,
     pub property: SavedProperty,
+    /// How it was in the last round.
+    pub schooling: SavedSchooling,
 }
 
 /// Firms and those who work for them. Older saves lack some of it.
@@ -1352,6 +1365,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         service_quality: save.service_cached.neighborhood,
     };
     Ok(ImportedCity {
+        schooling: save.service_cached.education,
         finances,
         developers: save.development_market,
         property,

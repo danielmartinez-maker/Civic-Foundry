@@ -1,0 +1,138 @@
+//! Everything that happens in a tick, from `runLegacyV7Tick` in
+//! `LegacySimulationCoreBase.ts` and the systems that `SimulationCore.ts` adds to it.
+
+use std::collections::HashSet;
+
+use prism_domain::compat::city_save::SavedPolicy;
+use prism_domain::error::P2AError;
+
+use super::{City, CityInput, ClearRefusal, Cleared, Moves, RoundInput};
+use crate::economy::EconomyInput;
+use crate::policy::InvalidPolicy;
+use crate::service_demand::People;
+use crate::zones::ZoneKind;
+
+/// Services are measured, land is auctioned, renovations go on and water flows.
+const TICKS_PER_ROUND: u64 = 10;
+/// Taxes, bills, moves, sales and what else happens in a month.
+const TICKS_PER_MONTH: u64 = 50;
+const TICKS_PER_LAND_MARKET: u64 = 250;
+
+impl City {
+    /// Lets one tick pass. After an error, the city is between two ticks and must not be
+    /// used any more.
+    pub fn step(&mut self) -> Result<(), P2AError> {
+        let tick = self.tick + 1;
+        let is_round = tick.is_multiple_of(TICKS_PER_ROUND);
+        let is_month = tick.is_multiple_of(TICKS_PER_MONTH);
+
+        self.prepare_streets(tick);
+        let unemployed = self.economy.employment().unemployed;
+        self.run_services(tick, unemployed, self.population as u64);
+        self.step_field_services(tick);
+        self.run_economy(tick, &self.economy_input());
+        self.step_travel(tick);
+        self.step_traffic(tick, &vec![0.0; self.street_costs.len()], &HashSet::new());
+        self.advance_projects(tick);
+        if is_round {
+            let input = self.round_input();
+            self.run_service_round(tick, &input);
+            self.build(tick, self.person_accessibility())?;
+        }
+        if is_month {
+            let [transit_cost, transit_fares] = self.settle_transit();
+            let input = CityInput {
+                person_accessibility: self.person_accessibility(),
+                transit_cost,
+                transit_fares,
+            };
+            self.run_city_round(tick, &input);
+        }
+
+        self.follow_residents();
+        if is_round {
+            self.advance_renovations(tick);
+        }
+        if is_month {
+            self.age_buildings(tick)?;
+            if tick.is_multiple_of(TICKS_PER_LAND_MARKET) {
+                self.run_land_market(tick, self.person_accessibility())?;
+            }
+            self.run_property_month(tick);
+            self.settle_households(tick, self.employment_rate());
+            self.run_life_cycle(tick, self.graduates);
+        }
+        if is_round {
+            self.supply_water();
+        }
+        self.settle_buildings();
+        Ok(())
+    }
+
+    /// Bulldozes a cell between two ticks, as `clear`. Those who lose their home look for
+    /// another at once.
+    pub fn tear_down(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
+        let cleared = self.clear(cell)?;
+        if cleared == Cleared::Building(ZoneKind::Residential) {
+            self.rehome(self.person_accessibility());
+            self.follow_residents();
+        }
+        self.settle_buildings();
+        Ok(cleared)
+    }
+
+    /// Changes the policy between two ticks. That changes what homes cost.
+    pub fn change_policy(&mut self, policy: SavedPolicy) -> Result<(), InvalidPolicy> {
+        self.set_policy(policy)?;
+        self.price_homes(self.person_accessibility());
+        self.settle_residents(Moves::IfNeeded);
+        self.follow_residents();
+        Ok(())
+    }
+
+    /// How well people get around, from 0 to 1.
+    fn person_accessibility(&self) -> f64 {
+        self.travel_report.person_accessibility
+    }
+
+    /// The share of the workforce with work.
+    fn employment_rate(&self) -> f64 {
+        let jobs = self.economy.employment();
+        if jobs.workforce == 0 {
+            1.0
+        } else {
+            f64::min(1.0, jobs.employed as f64 / jobs.workforce as f64)
+        }
+    }
+
+    fn economy_input(&self) -> EconomyInput {
+        let rates = self.taxes.rates();
+        EconomyInput {
+            utility_ratio: f64::min(self.conditions.power, self.conditions.water),
+            service_ratio: self.service_quality(ZoneKind::Residential),
+            person_accessibility: self.person_accessibility(),
+            tax_rate: (rates.commercial + rates.industrial) / 2.0,
+        }
+    }
+
+    /// Rates the utilities, and finds out what services have to know.
+    fn round_input(&mut self) -> RoundInput {
+        let consumers = self.consumers();
+        self.rate_utilities(&consumers);
+        let jobs = self.economy.employment();
+        RoundInput {
+            people: People {
+                residents: self.population,
+                workforce: jobs.workforce as f64,
+                unemployed: jobs.workforce.saturating_sub(jobs.employed) as f64,
+            },
+            elementary_pupils: self.households.pupils().into_iter().collect(),
+            water: {
+                let water = self.plan_water(&consumers).buildings.into_iter();
+                water
+                    .map(|building| (building.cell, building.ratio))
+                    .collect()
+            },
+        }
+    }
+}
