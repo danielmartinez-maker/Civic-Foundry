@@ -84,21 +84,22 @@ Not ported yet:
 - On 60 more streets, with split parcels, land deals and several buildings of one kind to a
   parcel, everything was bulldozed a cell at a time: 1,713 clearings, with the same lots
   and buildings after each.
-- 4,200 passes of the utilities in 140 towns had the same power, water and wastewater for
+- 4,320 passes of the utilities in 240 towns had the same power, water and wastewater for
   every building and plant, at all times of the year. In between, plants were built, cut
   off, moved and drained, and roads joined and cut. Every status, source and reason to
-  refuse came up, but untreated sewage only 6 times.
+  refuse came up, but untreated sewage only 9 times.
 - 360 random street networks, some with banned turns and changed roads, had the same
   junctions, streets and turns. Of 8,640 trips on empty and busy roads, 3,768 had a
   route, the same one with the same cost, and 4,872 had none on both sides. Not covered:
   streets that cost nothing, because the game never has any.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
-  14 in roads and money, 15 in streets and routes, 26 in changes of the land and 41 in lots and
-  buildings each make the comparison or a Rust test fail. Eleven more in lots and buildings
-  do not. Seven are allowances for rounding or limits that another limit comes before. The
-  others are the storey height, a tie between parcels that do not overlap, zoning that
-  setbacks make stricter on a parcel with an older building, and keeping an owner whose
-  building still stands, which only a written save would show.
+  14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
+  and buildings and 37 in utilities each make the comparison or a Rust test fail. Two more
+  in utilities change nothing. Eleven more in lots and buildings are not noticed. Seven are
+  allowances for rounding or limits that another limit comes before. The others are the
+  storey height, a tie between parcels that do not overlap, zoning that setbacks make
+  stricter on a parcel with an older building, and keeping an owner whose building still
+  stands, which only a written save would show.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
