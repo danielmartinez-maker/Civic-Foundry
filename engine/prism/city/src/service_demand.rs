@@ -1,6 +1,7 @@
 //! What buildings need from services and how likely they are to burn, from
 //! `ServiceDemandSystem.ts`.
 
+use prism_domain::compat::city_save::SavedNeeds;
 use prism_world::js_math::clamp01;
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +57,30 @@ pub struct Needs {
     #[serde(rename = "educationStudents")]
     pub pupils: f64,
     pub garbage: f64,
+}
+
+impl Needs {
+    pub fn of(&self, department: Department) -> f64 {
+        match department {
+            Department::Fire => self.fire,
+            Department::Police => self.police,
+            Department::Healthcare => self.healthcare,
+            Department::Education => self.pupils,
+            Department::Garbage => self.garbage,
+        }
+    }
+}
+
+impl From<SavedNeeds> for Needs {
+    fn from(saved: SavedNeeds) -> Self {
+        Self {
+            fire: saved.fire,
+            police: saved.police,
+            healthcare: saved.healthcare,
+            pupils: saved.education_students,
+            garbage: saved.garbage,
+        }
+    }
 }
 
 /// Shares residents among homes by how many each has room for.

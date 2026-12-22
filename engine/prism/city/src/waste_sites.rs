@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::compat::city_save::{SavedWaste, SavedWasteSite};
 
-use crate::services::{Department, InvalidServices, ServiceKind, Services};
+use crate::services::{Department, InvalidServices, ServiceKind, Services, moved_up};
 
 /// What a landfill holds before it is full.
 pub const LANDFILL_VOLUME: f64 = 150_000.0;
@@ -92,6 +92,13 @@ impl WasteSites {
     pub fn site(&self, facility: usize) -> Option<&WasteSite> {
         let mut sites = self.sites.iter();
         sites.find(|(at, _)| *at == facility).map(|(_, site)| site)
+    }
+
+    pub(crate) fn forget_facility(&mut self, gone: usize) {
+        self.sites.retain(|(at, _)| *at != gone);
+        for (at, _) in &mut self.sites {
+            *at = moved_up(*at, gone);
+        }
     }
 
     fn site_mut(&mut self, facility: usize) -> Option<&mut WasteSite> {

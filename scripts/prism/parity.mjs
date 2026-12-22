@@ -52,6 +52,7 @@ import {
   WORLD_FORM_PRESETS,
 } from "./cases.mjs";
 import {
+  CLOSING_REFUSALS,
   DEPARTMENTS,
   RENEWAL_REFUSALS,
   ROAD_REFUSALS,
@@ -686,6 +687,186 @@ function compareBrokenSaves() {
   }
   for (const text of ["", "{", "null", '"\u00e9"'])
     assert.throws(() => engine.loadCity(text), /^Error: Prism city: save/u);
+  return Object.keys(breaks).length;
+}
+
+const CLOSING_TOWNS = 120;
+
+/** Towns with many landfills, some of which close, and with worn services. */
+function compareClosings() {
+  const random = new SeededRandom(5_113);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < CLOSING_TOWNS; town++) {
+    let core = townWithServices(random, town);
+    for (let site = 0; site < 12; site++) {
+      const { x, y } = pick(core.roads.list());
+      core.placeServiceFacility("landfill", x + pick([-1, 1]), y);
+      core.placeServiceFacility("landfill", x, y + pick([-1, 1]));
+    }
+    const run = (ticks) => {
+      for (; ticks > 0; ticks--) {
+        const tick = ++core.clock.tick;
+        stepFieldServices(core, tick);
+        if (tick % 10 === 0) core.evaluateServiceLoop();
+      }
+    };
+    if (random.nextInt(2)) run(100 + random.nextInt(200));
+    const save = structuredClone(serializeCore(core));
+    changeServices(random, save);
+    const { waste } = save.civicInstitutions;
+    waste.facilities = waste.facilities.flatMap((site) => {
+      const amount = pick(["intake", "residue", "landfillUsed"]);
+      const empty = { ...site, intake: 0, residue: 0, landfillUsed: 0 };
+      if (random.nextInt(3) === 0) return [];
+      return random.nextInt(5) ? empty : { ...empty, [amount]: site[amount] };
+    });
+    // Some landfills are staffed alike, so that one can take over from another.
+    if (random.nextInt(2))
+      for (const row of save.civicInstitutions.facilities)
+        Object.assign(row, { staff: 60, condition: 90, fleetCondition: 90 });
+    const text = JSON.stringify(save);
+    core = hydrateCore(JSON.parse(text));
+    core.roadTravelTime = ({ freeFlowTicks }) => freeFlowTicks;
+    const city = engine.loadCity(text);
+    const compare = (name) => {
+      assertSame(name, fieldServices(core), city.fieldServices());
+      assertSame(`${name} saved`, savedServices(core), city.services());
+      return compareServiceReports(name, core, city);
+    };
+    for (const { id, type } of core.services.listFacilities()) {
+      const name = `closing ${town}, ${id}`;
+      const closed = core.decommissionEmptyLandfill(id);
+      assertSame(name, closed, city.closeLandfill(id));
+      if (type === "landfill") count(closed.reason ?? "landfill closed");
+      else assert.ok(!closed.ok);
+      const { renewals } = compare(`${name} afterwards`);
+      if (renewals.total > 12) count("many renewals");
+    }
+    // What is left still belongs to the right facilities.
+    for (let step = 0; step < 20; step++) {
+      const tick = core.clock.tick + 1;
+      core.clock.tick = tick;
+      core.pathfinding.cache.clear();
+      const labor = { unemployedResidents: 40, residents: 900 };
+      core.civicInstitutions.advance(tick, labor);
+      core.civicInstitutions.advanceIntake(tick);
+      city.runServices(tick, labor);
+      const { carriageways } = core.transportation3R.networkSnapshot();
+      stepFieldServices(core, tick);
+      city.stepFieldServices(
+        tick,
+        carriageways.map(() => 1),
+      );
+      compare(`closing ${town}, step ${step}`);
+    }
+    engine.freeCity(city);
+  }
+  for (const what of [
+    "landfill closed",
+    "many renewals",
+    ...CLOSING_REFUSALS.slice(1),
+  ])
+    assert.ok(happened.get(what) > 10, `${what} is covered`);
+  return `${CLOSING_TOWNS} towns with landfills`;
+}
+
+/** Damages a town with calls, service vehicles and waste. */
+function compareBrokenCalls() {
+  const random = new SeededRandom(77);
+  const core = hydrateCore(serializeCore(townWithServices(random, 0)));
+  for (let crash = 0; crash < 6; crash++) reportCrash(random, core);
+  core.incidents.createIncident(
+    "fire",
+    core.buildings.occupied()[0],
+    1,
+    0,
+    core.serviceDispatch,
+  );
+  for (let tick = 1; tick <= 420; tick++) {
+    core.clock.tick = tick;
+    stepFieldServices(core, tick);
+    if (tick % 10 === 0) core.evaluateServiceLoop();
+  }
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  const crashCall = ({ jobs }) => jobs.find((job) => job.roadwayTarget);
+  const crash = ({ incidents }) => incidents.find((it) => it.roadwayTarget);
+  const away = ({ vehicles }) =>
+    vehicles.find((it) => it.edgeIds.length > 2 && it.currentJobId);
+  const nowhere = "building:lot:0,0";
+  const breaks = {
+    "call from nowhere": ({ jobs }) => (jobs[0].targetBuildingId = nowhere),
+    "call from off the map": ({ jobs }) =>
+      (jobs[0].targetBuildingId = "building:lot:99,0"),
+    "call to no facility": ({ jobs }) =>
+      (jobs[0].assignedFacilityId = "service:99"),
+    "call to no vehicle": ({ jobs }) =>
+      (jobs[0].assignedVehicleId = "service-vehicle:service:99:1"),
+    "vehicle from nowhere": ({ vehicles }) =>
+      (vehicles[0].facilityId = "service:99"),
+    "vehicle without its call": (it) => (away(it).currentJobId = "job"),
+    "vehicle off the streets": (it) => (away(it).edgeIds[0] = "e:n:0,0>n:0,1"),
+    "vehicle with a call that is over": (it) => {
+      const { currentJobId } = away(it);
+      const { jobs } = it;
+      jobs.find(({ id }) => id === currentJobId).status = "completed";
+    },
+    "way back off the streets": (it) =>
+      (away(it).returnEdgeIds = ["e:n:0,0>n:0,1"]),
+    "emergency nowhere": ({ incidents }) =>
+      (incidents[0].targetBuildingId = nowhere),
+    "emergency without a call": ({ incidents }) =>
+      (incidents[0].serviceJobId = "job"),
+    "two emergencies for a call": ({ incidents }) =>
+      (incidents[0].serviceJobId = incidents[1].serviceJobId),
+    "crash at another place": (it) =>
+      (crash(it).roadwayTarget = {
+        ...crash(it).roadwayTarget,
+        laneIds: ["lane"],
+      }),
+    "crash without a place": (it) => delete crash(it).roadwayTarget,
+    "call without a place": (it) => delete crashCall(it).roadwayTarget,
+    "crash of another kind": (it) => {
+      crash(it).kind = crash(it).kind === "police" ? "medical" : "police";
+    },
+    "crash at no junction": (it) => {
+      crash(it).roadwayTarget.anchorNodeId = "4,4";
+      crashCall(it).roadwayTarget.anchorNodeId = "4,4";
+    },
+    "too many endings": ({ incidentOutcomes }) => {
+      const ending = { kind: "fire", success: true, responseTicks: 1 };
+      while (incidentOutcomes.length < 129) incidentOutcomes.push(ending);
+    },
+    "ending of another kind": ({ incidentOutcomes }) =>
+      incidentOutcomes.push({ kind: "?", success: true, responseTicks: 1 }),
+    "ending before time": ({ incidentOutcomes }) =>
+      incidentOutcomes.push({ kind: "fire", success: true, responseTicks: -1 }),
+    "waste nowhere": ({ waste }) => (waste.buildings[0].buildingId = nowhere),
+    "less than no waste": ({ waste }) =>
+      (waste.buildings[0].currentCollectibleWaste = -1),
+    "less than no waste for nobody": ({ waste }) =>
+      (waste.processingQueue = -1),
+    "cargo without a call": ({ waste }) => (waste.jobCargo = [["job", 1]]),
+    "collection without a call": ({ waste }) =>
+      (waste.jobAssignments[0][1] = "job"),
+    "collection nowhere": ({ waste }) => (waste.jobAssignments[0][0] = nowhere),
+  };
+  for (const [name, damage] of Object.entries(breaks)) {
+    const broken = structuredClone(save);
+    damage(broken.services);
+    const text = JSON.stringify(broken);
+    assert.throws(() => hydrateCore(JSON.parse(text)), Error, name);
+    assert.throws(() => engine.loadCity(text), /^Error: Prism city: /u, name);
+  }
+  // The game would send help of another department. It never saves such calls.
+  const confused = structuredClone(save);
+  confused.services.jobs[0].department = "education";
+  hydrateCore(structuredClone(confused));
+  const text = JSON.stringify(confused);
+  assert.throws(() => engine.loadCity(text), /Prism city: field services/u);
+  engine.freeCity(engine.loadCity(JSON.stringify(save)));
   return Object.keys(breaks).length;
 }
 
@@ -1596,10 +1777,10 @@ function changeServices(random, save) {
   if (random.nextInt(2)) {
     const names = facilities.map(({ id }) => id);
     const renamed = JSON.stringify(save).replaceAll(
-      /"service:(\d+)"/gu,
-      (all, digits) =>
+      /"(service-vehicle:)?service:(\d+)(:\d+)?"/gu,
+      (all, before = "", digits, after = "") =>
         names.includes(`service:${digits}`) && digits % 3 === 0
-          ? `"Service-${digits * 7}b"`
+          ? `"${before}Service-${digits * 7}b${after}"`
           : all,
     );
     Object.assign(save, JSON.parse(renamed));
@@ -2843,13 +3024,13 @@ function compareCoverage() {
       ].map(([id, { buildingId, ...risk }]) => {
         return [buildingCell(id, width), risk];
       });
+      city.setStreetCosts(streetCosts);
       const actual = city.reviewServices({
         people,
         situations,
         openCalls: city
           .services()
           .facilities.map(({ x, y }) => calls.get(x + y * width)),
-        streetCosts,
         outcomes,
       });
       assertSame(name, expected, actual);
@@ -2889,6 +3070,425 @@ function compareCoverage() {
   ])
     assert.ok(happened.get(what) > 20, `${what} is covered`);
   return `${COVERAGE_TOWNS * COVERAGE_STEPS} reviews of services`;
+}
+
+const CALL_TOWNS = 40;
+const CALL_STEPS = 300;
+
+/** As a save's `services`, without the facilities. */
+function fieldServices(core) {
+  const { serviceDispatch, incidents, wasteCollection } = core;
+  return {
+    jobs: serviceDispatch.listJobs(),
+    nextJobId: serviceDispatch.getNextJobId(),
+    vehicles: core.serviceVehicles.listVehicles(),
+    incidents: incidents.listIncidents(),
+    incidentOutcomes: incidents.snapshotOutcomes(),
+    incidentRngState: incidents.getRandomState(),
+    nextIncidentId: incidents.getNextIncidentId(),
+    waste: wasteCollection.snapshot(),
+  };
+}
+
+/** Lets a crash happen that needs help. Its street may be gone later. */
+function reportCrash(random, core) {
+  const pick = (items) => items[random.nextInt(items.length)];
+  const { incidents } = core.transportation3R;
+  const { segments, carriageways } = core.transportation3R.networkSnapshot();
+  const occupied = core.buildings.occupied();
+  if (!segments.length || !occupied.length) return;
+  const { tick } = core.clock;
+  const { id: segmentId } = pick(segments);
+  const { laneIds } = pick(
+    carriageways.filter((way) => way.segmentId === segmentId),
+  );
+  const { currentTick, incidents: known } = incidents.snapshot();
+  const crash = {
+    id: `crash:${tick}:${segmentId}:minor`,
+    kind: "crash",
+    segmentId,
+    laneIds: [...laneIds],
+    startTick: tick,
+    endTick: tick + 1e6,
+    capacityMultiplier: 1,
+    traversalPenaltyTicks: 0,
+    requiredResponse: pick(["police", "medical"]),
+  };
+  if (known.some(({ id }) => id === crash.id)) return;
+  incidents.restore({ currentTick, incidents: [...known, crash] });
+  const ends = segmentId.slice("s:legacy:".length).split(">");
+  core.incidents.createIncident(
+    crash.requiredResponse,
+    pick(occupied),
+    pick([0.3, 0.6, 1]),
+    tick,
+    core.serviceDispatch,
+    {
+      crashId: crash.id,
+      segmentId,
+      anchorNodeId: `n:${pick(ends)}`,
+      laneIds: crash.laneIds,
+    },
+  );
+}
+
+/**
+ * The part of the game's tick that moves service vehicles. Returns the crashes that
+ * helpers have reached.
+ */
+function stepFieldServices(core, tick) {
+  const attended = [];
+  core.transportation3R.incidents.shortenIncident = (crash, clearedAt) =>
+    attended.push({ crash, clearedAt });
+  core.serviceVehicles.syncFleet(core.services);
+  for (const id of core.incidents.takeRestoredExpiredFireJobs()) {
+    const job = core.serviceDispatch.getJob(id);
+    if (job && job.status !== "completed" && job.status !== "failed")
+      core.retireExpiredFireJob(job);
+  }
+  const events = core.serviceVehicles.step(
+    core.transportationGraph,
+    core.intersections,
+    core.pathfinding,
+    (edge) => core.roadTravelTime(edge),
+    tick,
+  );
+  core.serviceDispatch.applyVehicleEvents(events, tick);
+  core.afterServiceVehicleEvents(events);
+  core.wasteCollection.applyTrackedJobs(
+    core.serviceDispatch,
+    core.services,
+    tick,
+  );
+  core.incidents.advance(
+    tick,
+    (id) => core.serviceDispatch.getJob(id),
+    core.buildings.occupied(),
+    core.serviceDispatch,
+    (job) => core.retireExpiredFireJob(job),
+  );
+  return { attended, events };
+}
+
+/** What the game measured in its last service pass, as `reviewServices`. */
+function lastReview(core) {
+  const { perBuilding: needs } = core.serviceDemandSnapshot;
+  const { perBuilding, ...averages } = core.neighborhoodSnapshot;
+  const byName = Object.keys(needs);
+  return {
+    cells: byName.map((id) => buildingCell(id, core.terrain.width)),
+    needs: byName.map((id) => needs[id]),
+    access: byName.map((id) => core.serviceAccessByBuilding[id]),
+    schooling: core.educationSnapshot,
+    neighborhoods: {
+      ...averages,
+      buildings: byName.map((id) => {
+        const { buildingId, ...rest } = perBuilding[id];
+        return rest;
+      }),
+    },
+  };
+}
+
+/** What the player can ask about services. Returns the game's answers. */
+function compareServiceReports(name, core, city) {
+  const reports = core.serviceDistrictReports();
+  assertSame(
+    `${name} district`,
+    reports.map(({ departments, ...report }) => ({
+      ...report,
+      departments: DEPARTMENTS.map((department) => departments[department]),
+    })),
+    city.districtReports(),
+  );
+  const renewals = (district) => {
+    const { total, items } = core.serviceProcurementQueue(district);
+    return {
+      total,
+      items: items.map(({ operationalBenefit, quote }) => {
+        const { affordable, ...rest } = quote;
+        return { quote: rest, operationalBenefit };
+      }),
+    };
+  };
+  for (const district of [undefined, reports[0]?.districtId])
+    assertSame(`${name} renewals`, renewals(district), city.renewals(district));
+  return { reports, renewals: renewals() };
+}
+
+/** Towns where fires, crimes, patients, crashes and waste need vehicles. */
+function compareCalls() {
+  const random = new SeededRandom(2_911);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < CALL_TOWNS; town++) {
+    let core;
+    let city;
+    // How long streets take in the game, by the names of their edges.
+    let costs = new Map();
+    const load = (change = () => {}) => {
+      for (let crash = random.nextInt(4); crash > 0; crash--)
+        reportCrash(random, core);
+      const homes = core.buildings.occupied();
+      for (let fire = random.nextInt(4); fire > 0 && homes.length; fire--)
+        core.incidents.createIncident(
+          "fire",
+          pick(homes),
+          pick([0.2, 0.7, 0.9]),
+          core.clock.tick,
+          core.serviceDispatch,
+        );
+      const save = structuredClone(serializeCore(core));
+      change(save);
+      // Waste that belongs to nobody.
+      if (random.nextInt(2))
+        save.services.waste.processingQueue = random.nextInt(900) / 7;
+      const text = JSON.stringify(save);
+      core = hydrateCore(JSON.parse(text));
+      if (city) engine.freeCity(city);
+      city = engine.loadCity(text);
+      const { carriageways } = core.transportation3R.networkSnapshot();
+      assertSame(
+        `calls ${town} streets loaded`,
+        congestion(core, carriageways),
+        city.congestion(),
+      );
+      core.roadTravelTime = ({ id, freeFlowTicks }) =>
+        costs.get(id) ?? freeFlowTicks;
+      setCosts();
+    };
+    const setCosts = () => {
+      const streets = core.transportation3R;
+      const { carriageways } = streets.networkSnapshot();
+      const scale = pick([1, 1, 4, 25]);
+      const ticks = carriageways.map(() =>
+        random.nextInt(30) ? (1 + random.nextInt(4)) * scale : -1,
+      );
+      costs = new Map(
+        carriageways.map(({ id }, way) => [
+          streets.legacyEdgeIdForCarriageway(id),
+          ticks[way] < 0 ? Infinity : ticks[way],
+        ]),
+      );
+      city.setStreetCosts(ticks);
+    };
+    core = townWithServices(random, town);
+    let tick = random.nextInt(2) * random.nextInt(9_000);
+    core.clock.tick = tick;
+    load();
+    const compare = (name) => {
+      assertSame(name, fieldServices(core), city.fieldServices());
+      assertSame(
+        `${name} junctions`,
+        core.transportation3R.intersections.snapshot(),
+        city.junctions(),
+      );
+      assertSame(`${name} saved`, savedServices(core), city.services());
+    };
+    compare(`calls ${town} loaded`);
+
+    for (let step = 0; step < CALL_STEPS; step++) {
+      const name = `calls ${town}, step ${step}`;
+      // The game may reuse a route for up to ten ticks after streets have changed.
+      core.pathfinding.cache.clear();
+      if (random.nextInt(40) === 0) {
+        const before = fieldServices(core);
+        const { x, y } = pick(
+          random.nextInt(3)
+            ? core.roads.list()
+            : [...core.buildings.list(), { x: 0, y: 0 }],
+        );
+        const cleared = core.bulldozeAt(x, y);
+        city.bulldozeAt(x, y);
+        if (cleared.ok) count(`${cleared.kind} cleared`);
+        const after = fieldServices(core);
+        const missing = before.jobs.length - after.jobs.length;
+        count("calls forgotten", missing);
+        const failed = ({ jobs }) =>
+          jobs.filter((job) => job.status === "failed").length;
+        if (!missing) count("crashes cut off", failed(after) - failed(before));
+        for (const [at, vehicle] of before.vehicles.entries())
+          if (
+            vehicle.edgeIds.join() !== after.vehicles[at].edgeIds.join() ||
+            vehicle.returnEdgeIds.join() !==
+              after.vehicles[at].returnEdgeIds.join()
+          )
+            count("sent another way");
+      } else if (random.nextInt(60) === 0) {
+        const path = randomPath(random, core.terrain);
+        core.buildRoad(path, "local");
+        city.buildRoad(path, "local");
+      } else if (random.nextInt(40) === 0) {
+        const department = pick(DEPARTMENTS);
+        const percent = pick([50, 100, 150]);
+        core.setServiceFunding(department, percent);
+        city.setFunding(department, percent);
+      } else if (random.nextInt(60) === 0) {
+        const kind = pick(Object.keys(SERVICE_DEFINITIONS));
+        const at = [
+          random.nextInt(core.terrain.width),
+          random.nextInt(core.terrain.height),
+        ];
+        core.placeServiceFacility(kind, ...at);
+        city.placeService(kind, ...at);
+      } else if (random.nextInt(60) === 0) {
+        const ratio = pick([0.3, 1]);
+        core.services.setFiscalPaymentRatio(ratio);
+        core.serviceVehicles.syncFleet(core.services);
+        city.setPaymentRatio(ratio);
+      } else if (random.nextInt(60) === 0) {
+        load((save) => {
+          for (const fire of save.services.incidents) {
+            if (fire.kind !== "fire" || random.nextInt(2)) continue;
+            fire.damage = pick([0.99, 1.2]);
+            // Older versions left the calls for such fires open.
+            if (fire.damage > 1) {
+              fire.status = "resolved";
+              count("fires lost in a save");
+            }
+          }
+        });
+      } else if (random.nextInt(20) === 0) setCosts();
+      compare(`${name} edited`);
+
+      tick += random.nextInt(25) ? 1 : 100 - (tick % 100);
+      core.clock.tick = tick;
+      const labor = { unemployedResidents: 40, residents: 900 };
+      core.civicInstitutions.advance(tick, labor);
+      core.civicInstitutions.advanceIntake(tick);
+      city.runServices(tick, labor);
+
+      const { junctions, carriageways } =
+        core.transportation3R.networkSnapshot();
+      const shares = new Map();
+      for (const { segmentId } of carriageways)
+        if (random.nextInt(20) === 0) shares.set(segmentId, pick([0, 0.4]));
+      core.transportation3R.incidentCapacityMultipliers = () =>
+        Object.fromEntries(shares);
+      const openShares = carriageways.map(
+        ({ segmentId }) => shares.get(segmentId) ?? 1,
+      );
+      const { attended, events } = stepFieldServices(core, tick);
+      assertSame(
+        `${name} crashes`,
+        attended,
+        city.stepFieldServices(tick, openShares),
+      );
+      count("crashes reached", attended.length);
+      for (const { type } of events) count(type);
+      compare(name);
+
+      // Cars see service vehicles on the same streets.
+      core.traffic.step(
+        core.transportationGraph,
+        core.intersections,
+        tick,
+        core.serviceVehicles.edgeLoads(),
+        new Set(),
+      );
+      const none = carriageways.map(() => 0);
+      const crossings = junctions.map(() => 0);
+      city.stepTraffic(tick, { loads: none, openShares, crossings });
+      assertSame(
+        `${name} streets`,
+        congestion(core, carriageways),
+        city.congestion(),
+      );
+
+      if (tick % 10 === 0) {
+        const people = {
+          residents: random.nextInt(4) * random.nextInt(2_000),
+          workforce: random.nextInt(3) * random.nextInt(1_000),
+          unemployed: 0,
+        };
+        people.unemployed = random.nextInt(people.workforce + 1);
+        const pupils = {};
+        const water = {};
+        const pupilsByHome = new Map();
+        const utilities = {};
+        for (const { id, x, y, zone } of core.buildings.occupied()) {
+          const cell = x + y * core.terrain.width;
+          water[cell] = random.nextInt(5) / 4;
+          utilities[id] = { power: 1, water: water[cell] };
+          if (zone !== "residential") continue;
+          pupils[cell] = random.nextInt(40);
+          pupilsByHome.set(id, pupils[cell]);
+        }
+        const { employmentSnapshot } = core;
+        const { population } = core.population;
+        core.population.population = people.residents;
+        core.employmentSnapshot = {
+          ...employmentSnapshot,
+          workforce: people.workforce,
+          employed: people.workforce - people.unemployed,
+        };
+        core.elementaryPupilsByHome = () => pupilsByHome;
+        core.serviceDemandUtilities = () => utilities;
+        core.evaluateServiceLoop();
+        core.population.population = population;
+        core.employmentSnapshot = employmentSnapshot;
+        const { review, ...waste } = city.runServiceRound(tick, {
+          people,
+          elementaryPupils: pupils,
+          water,
+        });
+        assertSame(`${name} review`, lastReview(core), review);
+        assertSame(
+          `${name} waste`,
+          {
+            generatedWaste: core.lastServiceGeneratedWaste,
+            wasteBacklog: core.wasteCollection.totalBacklog(),
+            processedWaste: core.wasteCollection.processedTotal,
+          },
+          waste,
+        );
+        compare(`${name} round`);
+      }
+      if (random.nextInt(10) === 0) {
+        const { reports } = compareServiceReports(name, core, city);
+        for (const { departments, ...report } of reports) {
+          count("unassessed", report.unassessedBuildings);
+          for (const row of Object.values(departments)) {
+            count("local calls", row.localCalls);
+            count("calls answered elsewhere", row.servingOtherDistricts);
+          }
+        }
+      }
+    }
+    const { jobs, incidents, vehicles } = fieldServices(core);
+    for (const { type, status } of jobs) count(`${type} ${status}`);
+    for (const { kind, spreadTriggered, damage } of incidents) {
+      count(kind);
+      if (spreadTriggered) count("fires spread");
+      if (damage >= 1) count("buildings lost");
+    }
+    for (const { queuedNodeId } of vehicles) if (queuedNodeId) count("queued");
+    engine.freeCity(city);
+  }
+  for (const what of [
+    "crashes reached",
+    "crashes cut off",
+    "building cleared",
+    "calls forgotten",
+    "road cleared",
+    "sent another way",
+    "failed",
+    "queued",
+    "fires spread",
+    "fires lost in a save",
+    "buildings lost",
+    "unassessed",
+    "local calls",
+    "calls answered elsewhere",
+    "fire_response completed",
+    "police_response completed",
+    "medical_response completed",
+    "garbage_collection completed",
+  ])
+    assert.ok(happened.get(what) > 10, `${what} is covered`);
+  return `${CALL_TOWNS * CALL_STEPS} ticks of calls`;
 }
 
 /** What the game answers, or the word "refused" if it throws. */
@@ -3280,7 +3880,9 @@ const streets = compareStreets();
 const junctions = compareJunctions();
 const traffic = compareTraffic();
 const coverage = compareCoverage();
-const brokenSaves = compareBrokenSaves();
+const calls = compareCalls();
+const closings = compareClosings();
+const brokenSaves = compareBrokenSaves() + compareBrokenCalls();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
 
@@ -3288,5 +3890,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

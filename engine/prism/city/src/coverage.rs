@@ -93,7 +93,7 @@ pub struct Streets<'a> {
 
 impl Streets<'_> {
     /// The junctions beside a cell.
-    fn doors(&self, cell: usize) -> Vec<usize> {
+    pub(crate) fn doors(&self, cell: usize) -> Vec<usize> {
         let mut doors: Vec<_> = self
             .grid
             .sides(cell)
