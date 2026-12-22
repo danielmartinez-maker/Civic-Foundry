@@ -2157,6 +2157,8 @@ function compareJunctions() {
     let tick = random.nextInt(2) * random.nextInt(9_000);
     let vehicles = 0;
     const away = [];
+    // Let go, but slow to leave.
+    const lingering = [];
     for (let step = 0; step < JUNCTION_STEPS; step++) {
       const name = `junctions ${town}, step ${step}`;
       for (let road = step ? random.nextInt(8) - 6 : 6; road > 0; road--) {
@@ -2172,8 +2174,16 @@ function compareJunctions() {
       const waiting = intersections.queueLength();
       if (random.nextInt(8) === 0) {
         const { x, y } = pick([...core.roads.list(), { x: 0, y: 0 }]);
+        const type = core.roads.get(x, y)?.type;
         core.bulldozeAt(x, y);
         city.bulldozeAt(x, y);
+        // What was set there and who waited there must not come back.
+        if (type && random.nextInt(2)) {
+          refresh();
+          core.buildRoad([{ x, y }], type);
+          city.buildRoad([{ x, y }], type);
+          count("street built again");
+        }
       }
       refresh();
       if (intersections.queueLength() < waiting)
@@ -2216,8 +2226,12 @@ function compareJunctions() {
         car--
       ) {
         const turn = random.nextInt(movements.length);
+        const isKnown = away.length && random.nextInt(5) === 0;
+        const kind = pick(["trip", "service-vehicle", "Tram"]);
         const vehicle = {
-          vehicleId: `${pick(["trip", "service-vehicle", "Bus"])}:${random.nextInt(9) ? ++vehicles : 1}`,
+          vehicleId: isKnown
+            ? pick(pick([away, [...lingering, pick(away)]]))
+            : `${kind}:${++vehicles}`,
           travelerWeight: pick([
             1,
             1,
@@ -2260,7 +2274,10 @@ function compareJunctions() {
         if (released.length > 1) count("several released");
         for (const vehicle of released) {
           count(`released at a ${intersections.controlType(id)}`);
-          if (random.nextInt(8) === 0) continue;
+          if (random.nextInt(8) === 0) {
+            lingering.push(vehicle);
+            continue;
+          }
           intersections.removeVehicle(vehicle);
           city.removeVehicle(vehicle);
         }
