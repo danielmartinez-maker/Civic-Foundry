@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::{ptr, slice};
 
 use prism_domain::cadastre::resurvey::SurveyRefusal;
-use prism_domain::compat::city_save::{SavedPurpose, SavedQueued, SavedSignalTiming};
+use prism_domain::compat::city_save::{
+    ByZone, SavedPolicy, SavedPurpose, SavedQueued, SavedSignalTiming,
+};
 use prism_domain::economy::{SavedAccounts, SavedEconomy, SavedUnemployment};
 use prism_domain::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use prism_domain::js_math::is_safe_integer;
@@ -15,14 +17,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::building_types::{DEFINITIONS, TYPOLOGIES};
 use crate::city::{
-    BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceServiceRefusal,
-    PlaceUtilityRefusal, RenewalRefusal, RoundInput, ServiceInput, ServiceReview,
+    BuildRoadRefusal, City, CityInput, ClearRefusal, Cleared, Conditions, IsolationRefusal,
+    PlaceServiceRefusal, PlaceUtilityRefusal, RenewalRefusal, RoundInput, ServiceInput,
+    ServiceReview,
 };
 use crate::congestion::{Congestion, TrafficReport};
 use crate::economy::labor::LaborReport;
 use crate::economy::{EconomyReport, FirmReport};
 use crate::households::PeopleSummary;
 use crate::junctions::{ControlRefusal, Queued, controllable};
+use crate::land_prices::{LandPrices, LotConditions, LotPrices};
 use crate::network::Network;
 use crate::residents::{Affordability, HousingReport, Moves};
 use crate::roads::{RoadKind, RoadRefusal};
@@ -1365,6 +1369,110 @@ pub unsafe extern "C" fn prism_city_people_report(
         affordability: residents.affordability(city.population(), city.market()),
         summary: city.households().summary(employment),
         pupils: city.households().pupils(),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&report, length_out) }
+}
+
+/// Collects taxes, pays bills and lets people come, leave and move. `input` is a
+/// `CityInput` as JSON text. Returns whether both are valid.
+///
+/// # Safety
+/// `city` must be live and unshared, and `input` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_run_round(
+    city: *mut City,
+    tick: f64,
+    input: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    // SAFETY: the caller guarantees the bytes.
+    let input = unsafe { slice::from_raw_parts(input, length) };
+    let input = serde_json::from_slice::<CityInput>(input);
+    let is_tick = is_safe_integer(tick) && tick >= 0.0;
+    let Some(input) = input.ok().filter(|it| is_tick && it.is_valid()) else {
+        return false;
+    };
+    city.run_city_round(tick as u64, &input);
+    true
+}
+
+/// Sets tax rates, from a `ByZone` as JSON text. Returns whether they are valid.
+///
+/// # Safety
+/// `city` must be live and unshared, and `rates` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_taxes(
+    city: *mut City,
+    rates: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    // SAFETY: the caller guarantees the bytes.
+    let rates = unsafe { slice::from_raw_parts(rates, length) };
+    serde_json::from_slice(rates).is_ok_and(|rates| city.set_taxes(rates).is_ok())
+}
+
+/// Sets the rules for builders, from a `SavedPolicy` as JSON text. Returns whether
+/// they are valid.
+///
+/// # Safety
+/// `city` must be live and unshared, and `policy` point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_set_policy(
+    city: *mut City,
+    policy: *const u8,
+    length: usize,
+) -> bool {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    // SAFETY: the caller guarantees the bytes.
+    let policy = unsafe { slice::from_raw_parts(policy, length) };
+    serde_json::from_slice(policy).is_ok_and(|policy| city.set_policy(policy).is_ok())
+}
+
+/// The budget, what the last rounds found out, and what land is worth.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FinanceReport<'a> {
+    tax_rates: &'a ByZone,
+    policy: &'a SavedPolicy,
+    #[serde(flatten)]
+    conditions: &'a Conditions,
+    /// As in a save.
+    waiting_waste: Vec<(String, f64)>,
+    land_prices: LandPrices,
+    /// Each lot by its cell.
+    lots: BTreeMap<usize, (LotConditions, LotPrices)>,
+}
+
+/// A `FinanceReport`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_finances(
+    city: *const City,
+    person_accessibility: f64,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let prices = city.land_prices(person_accessibility);
+    let lots = city.lots().into_iter().map(|lot| {
+        let conditions = city.lot_conditions(&lot, person_accessibility);
+        (lot.cell, (conditions, prices.at(lot.zone, &conditions)))
+    });
+    let report = FinanceReport {
+        tax_rates: city.taxes().rates(),
+        policy: city.policy().state(),
+        conditions: city.conditions(),
+        waiting_waste: city.old_waste().saved(city.world.terrain().grid.width),
+        land_prices: prices,
+        lots: lots.collect(),
     };
     // SAFETY: the caller guarantees the output.
     unsafe { write_text(&report, length_out) }

@@ -112,6 +112,11 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, 
 #[serde(rename_all = "camelCase")]
 struct CitySaveProjection {
     clock: SaveClock,
+    taxes: TaxProjection,
+    garbage: GarbageProjection,
+    cached: CachedProjection,
+    #[serde(default)]
+    development_policy: Option<SavedPolicy>,
     population: f64,
     #[serde(default)]
     housing_state: Option<SavedHousing>,
@@ -476,6 +481,122 @@ pub struct SavedWasteSite {
 struct ServiceCache {
     demand: ServiceDemand,
     access_by_building: HashMap<String, SavedAccess>,
+    neighborhood: SavedServiceQuality,
+}
+
+#[derive(Debug, Deserialize)]
+struct TaxProjection {
+    rates: ByZone,
+}
+
+#[derive(Debug, Deserialize)]
+struct GarbageProjection {
+    backlog: Vec<(String, f64)>,
+}
+
+/// Results that the game goes on to use after it loads a save.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedProjection {
+    utilities: CachedUtilities,
+    garbage: WasteBalance,
+    demand: ByZone,
+    tax_revenue: SavedRevenue,
+    economy: Settlement,
+}
+
+#[derive(Debug, Deserialize)]
+struct CachedUtilities {
+    power: CachedSupply,
+    water: CachedSupply,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedSupply {
+    service_ratio: f64,
+}
+
+/// One value for the buildings of each zone.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct ByZone {
+    pub residential: f64,
+    pub commercial: f64,
+    pub industrial: f64,
+}
+
+/// Taxes from the buildings of each zone.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct SavedRevenue {
+    pub residential: f64,
+    pub commercial: f64,
+    pub industrial: f64,
+    pub total: f64,
+}
+
+/// What the city earned and paid in a round.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settlement {
+    pub tax_revenue: f64,
+    /// Of utilities, services and transit together.
+    pub facility_operating_cost: f64,
+    pub utility_operating_cost: f64,
+    pub service_operating_cost: f64,
+    pub transit_operating_cost: f64,
+    pub transit_fare_revenue: f64,
+    pub paid_operating_cost: f64,
+    pub unpaid_operating_cost: f64,
+    pub net_recurring_balance: f64,
+    pub cash_balance: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WasteBalance {
+    pub generated: f64,
+    pub processed: f64,
+    pub backlog: f64,
+    pub service_ratio: f64,
+}
+
+/// What the city asks of builders. The ranges are not checked here.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPolicy {
+    /// 0 or 1.
+    pub density_bonus: f64,
+    pub affordable_housing_share: f64,
+    pub development_fee_rate: f64,
+    pub permitting_cost_reduction: f64,
+    pub redevelopment_affordable_floor: f64,
+    pub lower_income_relocation_protection: f64,
+}
+
+/// How good services are for homes and for shops, from 0 to 1.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedServiceQuality {
+    #[serde(rename = "citywideServiceQuality")]
+    pub homes: f64,
+    #[serde(rename = "commercialServiceQuality")]
+    pub shops: f64,
+}
+
+/// The city's budget, and what the last round found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedFinances {
+    pub tax_rates: ByZone,
+    pub policy: Option<SavedPolicy>,
+    pub revenue: SavedRevenue,
+    pub settlement: Settlement,
+    pub demand: ByZone,
+    /// Shares of the power and water that buildings need.
+    pub power: f64,
+    pub water: f64,
+    pub waste: WasteBalance,
+    /// Waste at buildings that no service collects, by name.
+    pub waiting_waste: Vec<(String, f64)>,
+    pub service_quality: SavedServiceQuality,
 }
 
 #[derive(Debug, Deserialize)]
@@ -951,6 +1072,7 @@ pub struct ImportedCity {
     pub occupancy: SavedOccupancy,
     pub people: SavedPeople,
     pub businesses: SavedBusinesses,
+    pub finances: SavedFinances,
 }
 
 /// Firms and those who work for them. Older saves lack some of it.
@@ -1113,7 +1235,20 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             save.unemployment_duration,
         )?,
     };
+    let finances = SavedFinances {
+        tax_rates: save.taxes.rates,
+        policy: save.development_policy,
+        revenue: save.cached.tax_revenue,
+        settlement: save.cached.economy,
+        demand: save.cached.demand,
+        power: save.cached.utilities.power.service_ratio,
+        water: save.cached.utilities.water.service_ratio,
+        waste: save.cached.garbage,
+        waiting_waste: save.garbage.backlog,
+        service_quality: save.service_cached.neighborhood,
+    };
     Ok(ImportedCity {
+        finances,
         people,
         businesses,
         land: ImportedLand {

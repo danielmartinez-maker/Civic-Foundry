@@ -647,6 +647,45 @@ export class City {
     return this.#text((out) => prism_city_economy_report(this.at, out));
   }
 
+  /**
+   * Taxes, bills, demand, and people who come, leave or move. `input` is a `CityInput`
+   * in Rust.
+   */
+  runRound(tick, input) {
+    const { prism_city_run_round } = this.#exports;
+    const isValid = this.#withText(JSON.stringify(input), (at, length) =>
+      prism_city_run_round(this.at, tick, at, length),
+    );
+    if (!isValid) throw new Error("Prism city: invalid round");
+    this.tick = tick;
+  }
+
+  /** Sets the tax rate of each zone. */
+  setTaxes(rates) {
+    const { prism_city_set_taxes } = this.#exports;
+    const isValid = this.#withText(JSON.stringify(rates), (at, length) =>
+      prism_city_set_taxes(this.at, at, length),
+    );
+    if (!isValid) throw new Error("Prism city: invalid taxes");
+  }
+
+  /** Sets the rules for builders, all of a save's `developmentPolicy`. */
+  setPolicy(policy) {
+    const { prism_city_set_policy } = this.#exports;
+    const isValid = this.#withText(JSON.stringify(policy), (at, length) =>
+      prism_city_set_policy(this.at, at, length),
+    );
+    if (!isValid) throw new Error("Prism city: invalid policy");
+  }
+
+  /** The budget and the value of land, a `FinanceReport` of `abi.rs`. */
+  finances(personAccessibility) {
+    const { prism_city_finances } = this.#exports;
+    return this.#text((out) =>
+      prism_city_finances(this.at, personAccessibility, out),
+    );
+  }
+
   /** Sends a car on a trip, whose `route` has carriageways by position. */
   submitTrip(trip) {
     const { prism_city_submit_trip } = this.#exports;

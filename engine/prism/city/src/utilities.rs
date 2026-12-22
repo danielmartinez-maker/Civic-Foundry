@@ -52,6 +52,14 @@ impl UtilityKind {
             Self::Landfill => 10_000.0,
         }
     }
+
+    pub fn operating_cost(self) -> f64 {
+        match self {
+            Self::Power => 260.0,
+            Self::Water => 170.0,
+            Self::Landfill => 140.0,
+        }
+    }
 }
 
 impl From<SavedUtilityKind> for UtilityKind {
@@ -218,6 +226,11 @@ impl Utilities {
             stored_water: levels(|plant| plant.stored_water),
             queued_sewage: levels(|plant| plant.queued_sewage),
         }
+    }
+
+    pub fn operating_cost(&self) -> f64 {
+        let costs = self.list.iter().map(|it| it.kind.operating_cost());
+        costs.fold(0.0, |sum, cost| sum + cost)
     }
 
     pub fn list(&self) -> &[Utility] {

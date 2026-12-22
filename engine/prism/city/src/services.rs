@@ -540,6 +540,12 @@ impl Services {
         };
     }
 
+    /// Of all departments.
+    pub fn total_operating_cost(&self) -> f64 {
+        let costs = DEPARTMENTS.map(|department| self.operating_cost(department));
+        costs.iter().fold(0.0, |sum, cost| sum + cost)
+    }
+
     /// What a department costs to run, before knowing whether the city can pay.
     pub fn operating_cost(&self, department: Department) -> f64 {
         self.list

@@ -42,6 +42,7 @@ marked in the table or under Evidence.
 | Households: income, savings, debt, children, age and death | `city/src/households.rs` | `HouseholdRegistry` in `simulation/population/PopulationSystem.ts`, and `settleHouseholds`, `advanceLifeCycle` and `reconcileHouseholds` in `SimulationCoreBase.ts` |
 | Businesses: opening, hiring, making goods, trading, failing and paying for it all | `city/src/economy/`, `domain/src/economy.rs` | `simulation/economy/`, `data/economy.ts` |
 | Trucks that carry goods, and how full they make streets | `city/src/economy/trucks.rs`, `city/src/economy/orders.rs` | `FreightDemandSystem.ts` and `FreightVehicleSystem.ts` in `simulation/economy/` |
+| Taxes, bills, demand, what people think of the city, rents, land prices and rules for builders | `city/src/taxes.rs`, `city/src/budget.rs`, `city/src/demand.rs`, `city/src/land_prices.rs`, `city/src/policy.rs`, `city/src/old_waste.rs` | `simulation/tax/`, `EconomySystem.ts`, `simulation/demand/`, `LandHousingMarketSystem.ts`, `DevelopmentPolicySystem.ts`, `simulation/garbage/`, and `evaluateCoreCityLoop` in `LegacySimulationCoreBase.ts` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
@@ -75,14 +76,13 @@ Not ported yet:
 - What utilities show in the inspector between passes, and the checks that no water got
   lost (`validateWaterSupply` and `validateWastewater`).
 - Crashes: how they happen, and calling for help. Rust answers the calls that a save has.
-- What rent homes ask, how attractive the city is and how many people have jobs. These come
-  from outside, as do the taxes, services and access to people that businesses notice, and
-  room for trucks at the curb. So do the numbers of residents, unemployed and pupils that
-  services use, what share of its costs the city pays, and how long each street takes when
-  services are measured.
+- How easily people get around, what landlords ask on top of the usual rent, what transit
+  costs and earns, room for trucks at the curb, and how long each street takes when services
+  are measured. These come from outside.
+- Running all systems in the order of the game. Until then, businesses and services are also
+  told from outside what taxes, jobs and utilities are like, although Rust knows it.
 - Single people with a name and age, whom the game makes from households to show them.
-- Which building to inspect first, and what good neighborhoods do to the demand for homes
-  and shops.
+- Which building to inspect first.
 - Choosing what to build and starting it, and aging and renovating buildings.
 - What an edit does to building projects and crash responses.
 - The cash report (`auditRecentCash`).
@@ -154,6 +154,9 @@ Not ported yet:
   and built, prices changed, and towns were saved and loaded, also as V11. While the game
   loads a save that old, it forms households twice and counts them twice. The comparison
   leaves that out.
+- 3,200 rounds of finances in 80 towns gave the same taxes, bills, demand, rents, land prices,
+  residents and money. In between, tax rates, rules and what landlords ask changed, cities
+  could not pay, and towns were saved and loaded. Rust refused the same ten broken saves.
 - 120,000 ticks of business in 60 towns gave the same firms, goods, orders, trucks, jobs and
   money. In between, 292 firms opened and 242 closed, buildings and roads went, trucks and
   the ways out of town were lost, and towns were saved and loaded, also as V11.
@@ -180,6 +183,8 @@ Not ported yet:
 - Of 168 in businesses, goods and trucks, 144 make the comparison fail and 24 are not
   noticed. Among the 24 are exact ties, checks on broken saves, and cases that the random
   towns never reach, such as an order that is sent again after its truck was lost.
+- Of 110 in finances, 100 make the comparison fail and 10 are not noticed: exact ties,
+  limits that the towns never reach, and the usual rules for saves without any.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never

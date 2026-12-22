@@ -1124,6 +1124,255 @@ function compareBrokenPeople() {
   return Object.keys(breaks).length;
 }
 
+const FINANCE_TOWNS = 80;
+const FINANCE_ROUNDS = 40;
+
+/** What the game knows about its budget and land, as in `FinanceReport` of `abi.rs`. */
+function financeReport(core) {
+  const { width } = core.terrain;
+  const { power, water } = core.utilitySnapshot;
+  const { citywideServiceQuality, commercialServiceQuality } =
+    core.neighborhoodSnapshot;
+  core.refreshLandHousingMarket();
+  const { landHousingMarket: market } = core;
+  const zones = Object.entries(market.snapshot().zones);
+  return {
+    taxRates: core.taxes.getRates(),
+    policy: core.developmentPolicySnapshot,
+    power: power.serviceRatio,
+    water: water.serviceRatio,
+    waste: core.garbageSnapshot,
+    serviceQuality: { citywideServiceQuality, commercialServiceQuality },
+    demand: core.demandSnapshot,
+    revenue: core.taxRevenue,
+    settlement: core.economySnapshot,
+    freightAccessibility: core.trafficSnapshot.jobAccessibility,
+    waitingWaste: core.garbage.snapshotBacklog(),
+    landPrices: Object.fromEntries(
+      zones.map(([name, { zone, ...prices }]) => [name, prices]),
+    ),
+    lots: Object.fromEntries(
+      core.lots.list().map((lot) => {
+        const conditions = core.localParcelContextForLot(lot);
+        const { roadAccessBonus: frontageAccessBonus } = conditions;
+        const at = { ...conditions, frontageAccessBonus };
+        const prices = market.parcelSignal(lot.zone, at);
+        return [lot.x + lot.y * width, [conditions, prices]];
+      }),
+    ),
+  };
+}
+
+/** Towns that tax, pay their bills and grow, on what people think of them. */
+function compareFinances() {
+  const random = new SeededRandom(4_808);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const share = () => random.nextInt(1_000) / 999;
+  const happened = new Map();
+  const count = (what, times = 1) =>
+    happened.set(what, (happened.get(what) ?? 0) + times);
+  for (let town = 0; town < FINANCE_TOWNS; town++) {
+    let core = townWithServices(random, town, town % 3 > 0);
+    const { width, height } = core.terrain;
+    const build = (kind) =>
+      core.utilities.restore(
+        [
+          ...core.utilities.listFacilities(),
+          {
+            id: `utility:${core.utilities.getNextId()}`,
+            type: kind,
+            x: random.nextInt(width),
+            y: random.nextInt(height),
+          },
+        ],
+        core.utilities.getNextId() + 1,
+      );
+    for (let plant = random.nextInt(9); plant > 0; plant--)
+      build(pick(["power", "water", "landfill"]));
+    let city;
+    let premiums = new Map();
+    let transit = { operatingCost: 0, fareRevenue: 0 };
+    let personAccessibility = 1;
+    const setOutlook = () => {
+      personAccessibility = pick([share(), share(), 0.52, 1, 0]);
+      core.mobilitySnapshot = { ...core.mobilitySnapshot, personAccessibility };
+      core.mobility.consumeFiscalDelta = () => transit;
+      core.propertyMarkets.rentPremium = (id) => premiums.get(id) ?? 1;
+    };
+    const load = (change = () => {}) => {
+      const save = structuredClone(serializeCore(core));
+      change(save);
+      const text = JSON.stringify(save);
+      core = hydrateCore(JSON.parse(text));
+      if (city) engine.freeCity(city);
+      city = engine.loadCity(text);
+      setOutlook();
+    };
+    // What the game measures elsewhere, and the city goes on with after it is loaded.
+    const shuffle = (save) => {
+      const { neighborhood } = save.serviceCached;
+      neighborhood.citywideServiceQuality = share();
+      neighborhood.commercialServiceQuality = share();
+      const { employment } = save.economyDomain;
+      employment.workforce = random.nextInt(4) * 90;
+      employment.employed = random.nextInt(employment.workforce + 1);
+      employment.totalJobs = employment.employed + random.nextInt(3) * 80;
+      for (const outcome of save.traffic.outcomes)
+        outcome.success = random.nextInt(2) > 0;
+      if (random.nextInt(2)) save.treasury.balance = random.nextInt(4_000);
+      else save.treasury.balance = 1e6;
+    };
+    const compare = (name) => {
+      assertSame(name, financeReport(core), city.finances(personAccessibility));
+      assertSame(
+        `${name} money`,
+        serializeCore(core).treasury,
+        city.treasury(),
+      );
+      const { housingState, population } = serializeCore(core);
+      const { population: residents, housingState: homes } = city.people();
+      assertSame(`${name} people`, population, residents);
+      assertSame(`${name} homes`, housingState, homes);
+    };
+    core.population.restore(
+      Math.floor(core.buildings.residentialCapacity() * share() * 1.1),
+    );
+    core.restoreHousingState();
+    load(shuffle);
+    compare(`finances ${town} loaded`);
+    let tick = 0;
+    for (let round = 0; round < FINANCE_ROUNDS; round++) {
+      const name = `finances ${town}, round ${round}`;
+      if (random.nextInt(9) === 0) {
+        for (const lot of core.lots.list())
+          if (!core.buildings.getAt(lot.x, lot.y) && random.nextInt(4) === 0)
+            placeBuilding(
+              random,
+              core,
+              0,
+              lot,
+              pick(BUILDING_VARIANTS[lot.zone]),
+            );
+        core.reconcileHouseholds();
+        load(shuffle);
+        count("saves loaded");
+      }
+      if (random.nextInt(4) === 0) {
+        const rates = {
+          residential: share() / 4,
+          commercial: share() / 4,
+          industrial: pick([0, 0.25, share() / 4]),
+        };
+        core.taxes.restoreRates(rates);
+        city.setTaxes(rates);
+      }
+      if (random.nextInt(4) === 0) {
+        const policy = {
+          densityBonus: random.nextInt(2),
+          affordableHousingShare: share() * 0.3,
+          developmentFeeRate: share() * 0.2,
+          permittingCostReduction: share() * 0.5,
+          redevelopmentAffordableFloor: 0.75 + share() * 0.25,
+          lowerIncomeRelocationProtection: 0.5 + share() * 0.5,
+        };
+        core.developmentPolicy.restore(policy);
+        city.setPolicy(policy);
+      }
+      if (random.nextInt(3) === 0) {
+        premiums = new Map();
+        for (const { id, zone } of core.buildings.occupied())
+          if (zone === "residential" && random.nextInt(2))
+            premiums.set(id, pick([0.5 + share(), 4 * share()]));
+        transit = {
+          operatingCost: pick([0, share() * 900]),
+          fareRevenue: pick([0, share() * 900]),
+        };
+        setOutlook();
+      }
+      tick += 50;
+      core.clock.tick = tick;
+      const before = core.population.population;
+      const { length: postings } = core.treasury.transactions;
+      core.evaluateCoreCityLoop();
+      city.runRound(tick, {
+        personAccessibility,
+        transitCost: transit.operatingCost,
+        transitFares: transit.fareRevenue,
+        rentPremiums: Object.fromEntries(
+          [...premiums].map(([id, premium]) => [
+            buildingCell(id, width),
+            premium,
+          ]),
+        ),
+      });
+      compare(name);
+      assertSame(
+        `${name} payment`,
+        core.services.fiscalPaymentRatio,
+        city.services().fiscalPaymentRatio,
+      );
+      const change = Math.sign(core.population.population - before);
+      if (change) count(change > 0 ? "people come" : "people leave");
+      const { unpaidOperatingCost, paidOperatingCost } = core.economySnapshot;
+      if (unpaidOperatingCost > 0 && paidOperatingCost > 0) count("unpaid");
+      if (core.treasury.transactions.length - postings > 2) count("fares");
+      const { serviceRatio, processed } = core.garbageSnapshot;
+      const isOld = !core.services.listFacilities().length;
+      if (isOld && serviceRatio < 1 && processed > 0) count("full landfills");
+      for (const lot of core.lots.list())
+        count(core.localParcelContextForLot(lot).zoningMaxIntensity);
+      core.reconcileHouseholds();
+      city.followResidents();
+    }
+    engine.freeCity(city);
+  }
+  for (const what of [
+    "saves loaded",
+    "people come",
+    "people leave",
+    "fares",
+    "unpaid",
+    "full landfills",
+    "low",
+    "medium",
+    "high",
+  ])
+    assert.ok(happened.get(what) > 20, `${what} is covered`);
+  return `${FINANCE_TOWNS * FINANCE_ROUNDS} rounds of finances`;
+}
+
+/** Damages the budget of a town. */
+function compareBrokenFinances() {
+  const random = new SeededRandom(89);
+  const core = townWithServices(random, 1, false);
+  core.evaluateCoreCityLoop();
+  const save = JSON.parse(JSON.stringify(serializeCore(core)));
+  const policy = (name, value) => (save) => {
+    save.developmentPolicy[name] = value;
+  };
+  const breaks = {
+    "taxes too high": (save) => (save.taxes.rates.commercial = 0.26),
+    "taxes below zero": (save) => (save.taxes.rates.residential = -0.01),
+    "taxes without a number": (save) => (save.taxes.rates.industrial = null),
+    "half a bonus": policy("densityBonus", 0.5),
+    "too many affordable homes": policy("affordableHousingShare", 0.31),
+    "fees too high": policy("developmentFeeRate", 0.21),
+    "permits too cheap": policy("permittingCostReduction", 0.6),
+    "floor too low": policy("redevelopmentAffordableFloor", 0.7),
+    "too little protection": policy("lowerIncomeRelocationProtection", 0.4),
+    "less than no waste": ({ garbage }) => (garbage.backlog[0][1] = -1),
+  };
+  for (const [name, damage] of Object.entries(breaks)) {
+    const broken = structuredClone(save);
+    damage(broken);
+    const text = JSON.stringify(broken);
+    assert.throws(() => hydrateCore(JSON.parse(text)), Error, name);
+    assert.throws(() => engine.loadCity(text), /^Error: Prism city: /u, name);
+  }
+  engine.freeCity(engine.loadCity(JSON.stringify(save)));
+  return Object.keys(breaks).length;
+}
+
 const ECONOMY_TOWNS = 60;
 const ECONOMY_TICKS = 2_000;
 
@@ -3645,7 +3894,7 @@ const COVERAGE_TOWNS = 80;
 const COVERAGE_STEPS = 15;
 
 /** A town with all kinds of buildings and services along several streets. */
-function townWithServices(random, town) {
+function townWithServices(random, town, hasServices = true) {
   const pick = (items) => items[random.nextInt(items.length)];
   const [width, height] = [8 + random.nextInt(9), 8 + random.nextInt(7)];
   const core = new SimulationCore({
@@ -3677,7 +3926,7 @@ function townWithServices(random, town) {
   const wanted = town % 4 ? [] : [...kinds, ...kinds, ...kinds];
   for (let service = random.nextInt(16); service > 0; service--)
     wanted.push(random.nextInt(3) ? pick(kinds) : "elementary_school");
-  for (const kind of wanted)
+  for (const kind of hasServices ? wanted : [])
     core.placeServiceFacility(
       kind,
       random.nextInt(width),
@@ -4314,6 +4563,10 @@ function compareCalls() {
           },
           waste,
         );
+        const { waste: balance, serviceQuality } = city.finances(1);
+        const { waste: known, serviceQuality: quality } = financeReport(core);
+        assertSame(`${name} balance`, known, balance);
+        assertSame(`${name} quality`, quality, serviceQuality);
         compare(`${name} round`);
       }
       if (random.nextInt(10) === 0) {
@@ -4754,11 +5007,13 @@ const calls = compareCalls();
 const closings = compareClosings();
 const people = comparePeople();
 const economy = compareEconomy();
+const finances = compareFinances();
 const brokenSaves =
   compareBrokenSaves() +
   compareBrokenCalls() +
   compareBrokenPeople() +
-  compareBrokenEconomy();
+  compareBrokenEconomy() +
+  compareBrokenFinances();
 const districts = compareDistricts(1500);
 const rejected = compareRejections();
 
@@ -4766,5 +5021,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

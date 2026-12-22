@@ -6,7 +6,10 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::generation::generate_parcels;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
-use prism_domain::compat::city_save::{SavedEarthworks, SavedFieldServices, import_city_save_json};
+use prism_domain::compat::city_save::{
+    ByZone, SavedEarthworks, SavedFieldServices, SavedPolicy, SavedRevenue, SavedServiceQuality,
+    Settlement, WasteBalance, import_city_save_json,
+};
 use prism_domain::error::P2AError;
 use prism_domain::js_math::{is_safe_integer, round};
 use prism_domain::world::types::{
@@ -21,22 +24,27 @@ use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
+use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
 use crate::building_types::{Definition, TYPOLOGIES};
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::coverage::{Access, Schooling, Streets, access, schooling};
+use crate::demand::{DemandInput, demand};
 use crate::dispatch::send_waiting;
 use crate::economy::labor::Pool;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::emergencies::EmergencyKind;
 use crate::field_services::{AttendedCrash, FieldServices, InvalidFieldServices, Places};
-use crate::homes::{Address, InvalidMarket, Market, Quote, Room};
+use crate::homes::{Address, InvalidMarket, LivingQuality, Market, Quote, Room};
 use crate::households::{Households, InvalidHouseholds};
 use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions, Queued};
+use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::lots::{Lot, lot_cell, lot_id, lots};
 use crate::massing::{Candidate, candidates};
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::occupancy::{InvalidOccupancy, Occupancy};
+use crate::old_waste::{self, InvalidWaste, OldWaste};
+use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{Rating, rate};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::road_groups::RoadGroups;
@@ -49,6 +57,7 @@ use crate::service_reports::{
 use crate::services::{Department, InvalidServices, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
+use crate::taxes::{InvalidRate, Taxes};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic, Trip, TripRefusal};
 use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
@@ -95,6 +104,8 @@ pub enum CityError {
     /// Businesses, orders, trucks or accounts that refer to something which is not
     /// there, or do not fit together.
     Economy = 15,
+    /// Taxes or rules for builders out of their range, or waste where no building can be.
+    Finances = 16,
 }
 
 impl From<WorldError> for CityError {
@@ -175,6 +186,24 @@ impl From<InvalidHouseholds> for CityError {
 impl From<InvalidEconomy> for CityError {
     fn from(_: InvalidEconomy) -> Self {
         Self::Economy
+    }
+}
+
+impl From<InvalidRate> for CityError {
+    fn from(_: InvalidRate) -> Self {
+        Self::Finances
+    }
+}
+
+impl From<InvalidPolicy> for CityError {
+    fn from(_: InvalidPolicy) -> Self {
+        Self::Finances
+    }
+}
+
+impl From<InvalidWaste> for CityError {
+    fn from(_: InvalidWaste) -> Self {
+        Self::Finances
     }
 }
 
@@ -278,6 +307,49 @@ const UNATTRACTIVE: f64 = 0.3;
 const TICKS_PER_WASTE: u64 = 50;
 const TICKS_PER_EMERGENCIES: u64 = 100;
 
+/// What `City::run_city_round` cannot know.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CityInput {
+    /// How well people reach where they want to go, from 0 to 1.
+    pub person_accessibility: f64,
+    /// Of trips by bus since the last round.
+    pub transit_cost: f64,
+    pub transit_fares: f64,
+    /// What landlords ask, as a multiple of the usual rent. One if not named. By cell.
+    pub rent_premiums: HashMap<usize, f64>,
+}
+
+impl CityInput {
+    pub fn is_valid(&self) -> bool {
+        let is_amount = |value: f64| value.is_finite() && value >= 0.0;
+        self.person_accessibility.is_finite()
+            && is_amount(self.transit_cost)
+            && is_amount(self.transit_fares)
+            && self
+                .rent_premiums
+                .values()
+                .all(|&premium| is_amount(premium))
+    }
+}
+
+/// What the last rounds found out about the city.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conditions {
+    /// Shares of the power and water that buildings need.
+    pub power: f64,
+    pub water: f64,
+    pub waste: WasteBalance,
+    /// Only counts if there are any services.
+    pub service_quality: SavedServiceQuality,
+    pub demand: ByZone,
+    pub revenue: SavedRevenue,
+    pub settlement: Settlement,
+    /// How well people get to work, which tells how well trucks do.
+    pub freight_accessibility: f64,
+}
+
 /// How services do. The lists belong to the cells.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ServiceReview {
@@ -350,6 +422,10 @@ pub struct City {
     economy: Economy,
     /// Empty until someone quotes prices.
     market: Market,
+    taxes: Taxes,
+    policy: Policy,
+    old_waste: OldWaste,
+    conditions: Conditions,
 }
 
 impl City {
@@ -403,6 +479,19 @@ impl City {
             None => Residents::default(),
         };
         let households = Households::load(&saved.people, &residents, grid, saved.land.tick)?;
+        let finances = saved.finances;
+        let policy = finances.policy.map_or(Ok(Policy::default()), Policy::new);
+        let traffic_report = traffic.report(&network);
+        let conditions = Conditions {
+            power: finances.power,
+            water: finances.water,
+            waste: finances.waste,
+            service_quality: finances.service_quality,
+            demand: finances.demand,
+            revenue: finances.revenue,
+            settlement: finances.settlement,
+            freight_accessibility: traffic_report.job_accessibility,
+        };
         Ok(Self {
             needs,
             access,
@@ -411,6 +500,10 @@ impl City {
             households,
             economy,
             market: Market::default(),
+            taxes: Taxes::new(finances.tax_rates)?,
+            policy: policy?,
+            old_waste: OldWaste::load(&finances.waiting_waste, grid)?,
+            conditions,
             tick: saved.land.tick,
             road_groups: RoadGroups::build(&roads, *grid),
             roads,
@@ -578,7 +671,7 @@ impl City {
     pub fn run_utilities(&mut self, tick: u64) -> UtilityPass {
         self.tick = tick;
         let consumers = self.consumers();
-        let rating = rate(&self.utilities, &self.road_groups, &consumers, tick);
+        let rating = self.rate_utilities(&consumers);
         let sources = Sources::of(&self.world);
         let water = water::plan(&self.utilities, &self.road_groups, &sources, &consumers);
         let sewage = sewage::plan(
@@ -602,6 +695,13 @@ impl City {
             water,
             sewage,
         }
+    }
+
+    fn rate_utilities(&mut self, consumers: &[Consumer]) -> Rating {
+        let rating = rate(&self.utilities, &self.road_groups, consumers, self.tick);
+        self.conditions.power = rating.power.service_ratio;
+        self.conditions.water = rating.water.service_ratio;
+        rating
     }
 
     /// Opens a service facility at these coordinates and pays for it.
@@ -742,6 +842,10 @@ impl City {
         let access = access(streets, &self.services, sites, &needs, &waste, open_calls);
         let schooling = schooling(streets, &self.services, sites, &needs);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
+        self.conditions.service_quality = SavedServiceQuality {
+            homes: neighborhoods.homes,
+            shops: neighborhoods.shops,
+        };
         let cells = sites.iter().map(|site| site.cell);
         self.needs = cells.clone().zip(needs.iter().copied()).collect();
         self.access = cells.clone().zip(access.iter().copied()).collect();
@@ -822,6 +926,11 @@ impl City {
             healthcare: outcome(EmergencyKind::Medical) * self.services.outcome_factor(),
         };
         let review = self.measure(&sites, needs, |cell| waste[&cell], &busy, &outcomes);
+        if !self.services.of(Department::Garbage).is_empty() {
+            let collection = &self.field_services.collection;
+            let backlog = collection.backlog(&self.services);
+            self.conditions.waste = old_waste::balance(generated, collection.processed(), backlog);
+        }
         (generated, review)
     }
 
@@ -899,9 +1008,7 @@ impl City {
     /// Lets people come to the city or leave it, by how attractive it is, from 0 to 1.
     /// `settle_residents` then finds them homes.
     pub fn grow(&mut self, attractiveness: f64) {
-        let sites = self.sites();
-        let rooms = homes(&sites).map(|site| site.definition.resident_capacity);
-        let capacity = f64::from(rooms.sum::<u32>());
+        let capacity = self.homes_room();
         let population = f64::min(self.population, capacity);
         let attractiveness = attractiveness.clamp(0.0, 1.0);
         self.population = if attractiveness < UNATTRACTIVE {
@@ -923,6 +1030,179 @@ impl City {
         let quotes: Option<_> = market.quotes.iter().map(quote).collect();
         self.market = Market::new(market.interest_rate, quotes.ok_or(InvalidMarket)?)?;
         Ok(())
+    }
+
+    pub fn conditions(&self) -> &Conditions {
+        &self.conditions
+    }
+
+    pub fn taxes(&self) -> &Taxes {
+        &self.taxes
+    }
+
+    pub fn set_taxes(&mut self, rates: ByZone) -> Result<(), InvalidRate> {
+        self.taxes = Taxes::new(rates)?;
+        Ok(())
+    }
+
+    pub fn policy(&self) -> &Policy {
+        &self.policy
+    }
+
+    pub fn set_policy(&mut self, policy: SavedPolicy) -> Result<(), InvalidPolicy> {
+        self.policy = Policy::new(policy)?;
+        Ok(())
+    }
+
+    pub fn old_waste(&self) -> &OldWaste {
+        &self.old_waste
+    }
+
+    /// How good services are for the buildings of a zone. Nobody misses what a new city
+    /// cannot have yet.
+    fn service_quality(&self, zone: ZoneKind) -> f64 {
+        const WITHOUT_SERVICES: f64 = 0.7;
+        if self.services.list().is_empty() {
+            WITHOUT_SERVICES
+        } else if zone == ZoneKind::Commercial {
+            self.conditions.service_quality.shops
+        } else {
+            self.conditions.service_quality.homes
+        }
+    }
+
+    pub fn land_prices(&self, person_accessibility: f64) -> LandPrices {
+        let jobs = self.economy.employment();
+        LandPrices::of(&MarketInput {
+            demand: self.conditions.demand,
+            population: self.population,
+            room: self.homes_room(),
+            filled_jobs: if jobs.total_jobs == 0 {
+                0.0
+            } else {
+                jobs.employed as f64 / jobs.total_jobs as f64
+            },
+            person_accessibility,
+            freight_accessibility: self.conditions.freight_accessibility,
+            service_quality: self.service_quality(ZoneKind::Residential),
+            utility_ratio: f64::min(self.conditions.power, self.conditions.water),
+        })
+    }
+
+    /// Residents for whom there are homes.
+    fn homes_room(&self) -> f64 {
+        let sites = self.sites();
+        let rooms = homes(&sites).map(|site| site.definition.resident_capacity);
+        f64::from(rooms.sum::<u32>())
+    }
+
+    pub fn lot_conditions(&self, lot: &Lot, person_accessibility: f64) -> LotConditions {
+        let has = |kind| self.utilities.list().iter().any(|it| it.kind == kind);
+        let has_utilities = has(UtilityKind::Power) && has(UtilityKind::Water);
+        LotConditions::of(
+            lot.zone,
+            self.roads.cells()[lot.road],
+            person_accessibility,
+            self.conditions.freight_accessibility,
+            self.service_quality(lot.zone),
+            if has_utilities {
+                f64::min(self.conditions.power, self.conditions.water)
+            } else {
+                0.0
+            },
+            &self.policy,
+        )
+    }
+
+    /// Works out what homes cost now.
+    pub fn price_homes(&mut self, person_accessibility: f64, premiums: &HashMap<usize, f64>) {
+        let prices = self.land_prices(person_accessibility);
+        let rent_factor = self.policy.rent_factor();
+        let width = self.world.terrain().grid.width;
+        let lots = self.lots();
+        let sites = self.sites();
+        let quotes = homes(&sites).filter_map(|site| {
+            let at = lots.binary_search_by_key(&site.cell, |lot| lot.cell).ok()?;
+            let lot = self.lot_conditions(&lots[at], person_accessibility);
+            let rent = prices
+                .at(ZoneKind::Residential, &lot)
+                .market_rent_multiplier;
+            let premium = premiums.get(&site.cell).copied().unwrap_or(1.0);
+            let quote = Quote {
+                cell: site.cell,
+                asking_rent: site.definition.base_rent * rent * rent_factor * premium,
+                quality: LivingQuality {
+                    person_accessibility: lot.person_accessibility,
+                    service_quality: lot.service_quality,
+                    neighborhood_quality: lot.neighborhood_quality,
+                    utility_ratio: lot.utility_ratio,
+                },
+            };
+            Some((Address::new(site.cell, width), site.definition, quote))
+        });
+        let rate = interest_rate(&self.conditions.settlement);
+        self.market = Market::new(rate, quotes.collect()).expect("all prices are numbers");
+    }
+
+    /// What the city does every fifty ticks: collects taxes, pays its bills, finds out
+    /// what is missing, and lets people come, leave and move.
+    pub fn run_city_round(&mut self, tick: u64, input: &CityInput) {
+        self.tick = tick;
+        let consumers = self.consumers();
+        self.rate_utilities(&consumers);
+        let sites = self.sites();
+        if self.services.of(Department::Garbage).is_empty() {
+            let landfills = self.utilities.of_kind(UtilityKind::Landfill);
+            let landfills = landfills.into_iter().map(|landfill| landfill.cell);
+            self.conditions.waste = self.old_waste.run(&sites, landfills, &self.road_groups);
+        }
+        let buildings = consumers.iter().map(|consumer| consumer.definition);
+        self.conditions.revenue = self.taxes.revenue(buildings);
+
+        self.price_homes(input.person_accessibility, &input.rent_premiums);
+        self.settle_residents(Moves::IfNeeded);
+        let affordability = self.residents.affordability(self.population, &self.market);
+        let employment = *self.economy.employment();
+        self.conditions.demand = demand(&DemandInput {
+            population: self.population,
+            affordable_room: affordability.effective_affordable_capacity,
+            employment: &employment,
+            power: self.conditions.power,
+            water: self.conditions.water,
+            waste: self.conditions.waste.service_ratio,
+            tax_rates: self.taxes.rates(),
+            person_accessibility: input.person_accessibility,
+            homes_quality: self.service_quality(ZoneKind::Residential),
+            shops_quality: self.service_quality(ZoneKind::Commercial),
+        });
+
+        let bill = Bill {
+            taxes: self.conditions.revenue.total,
+            fares: input.transit_fares,
+            utilities: self.utilities.operating_cost(),
+            services: self.services.total_operating_cost(),
+            transit: input.transit_cost,
+        };
+        let settlement = settle(&mut self.treasury, &bill);
+        self.conditions.settlement = settlement;
+        let paid_share = paid_share(&settlement);
+        self.set_payment_ratio(paid_share);
+
+        let appeal = Appeal {
+            power: self.conditions.power,
+            water: self.conditions.water,
+            employment: if employment.workforce == 0 {
+                1.0
+            } else {
+                employment.employed as f64 / employment.workforce as f64
+            },
+            paid_share,
+            service_quality: self.service_quality(ZoneKind::Residential),
+            affordability: affordability.affordability_index,
+        };
+        self.grow(appeal.attractiveness());
+        self.price_homes(input.person_accessibility, &input.rent_premiums);
+        self.settle_residents(Moves::Free);
     }
 
     /// Finds homes for the population. `follow_residents` has to come after it before
@@ -1237,6 +1517,8 @@ impl City {
         };
         self.traffic
             .step(&self.network, &mut self.junctions, tick, &around);
+        self.conditions.freight_accessibility =
+            self.traffic.report(&self.network).job_accessibility;
     }
 
     /// See `Junctions::set_control`.
