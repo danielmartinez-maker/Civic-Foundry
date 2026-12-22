@@ -112,6 +112,12 @@ fn travel_ticks(mode: TransitMode, free: f64, cost: f64) -> f64 {
     }
 }
 
+/// How long a metro takes from one station to the next.
+fn metro_ticks(from: usize, to: usize, grid: &Grid) -> u64 {
+    let ticks = distance(from, to, grid) * METRO_TICKS_PER_CELL;
+    ticks.max(SHORTEST_METRO_RIDE) as u64
+}
+
 fn distance(a: usize, b: usize, grid: &Grid) -> usize {
     let [a, b] = [a, b].map(|cell| (cell % grid.width, cell / grid.width));
     a.0.abs_diff(b.0) + a.1.abs_diff(b.1)
@@ -371,8 +377,7 @@ impl Transit {
         };
         let [from, to] = [&line.stops[vehicle.stop], next].map(|stop| self.stops[stop].cell);
         if line.mode == TransitMode::Metro {
-            let ticks = distance(from, to, &streets.grid) * METRO_TICKS_PER_CELL;
-            vehicle.duty = Duty::Tunnel(ticks.max(SHORTEST_METRO_RIDE) as u64);
+            vehicle.duty = Duty::Tunnel(metro_ticks(from, to, &streets.grid));
         } else {
             let Some(route) = streets.quickest(line.mode, from, to) else {
                 return false;
@@ -527,6 +532,14 @@ impl Vehicle {
 }
 
 impl Streets<'_> {
+    /// How long a ride from one stop to the next takes, if that is possible.
+    pub(crate) fn ride_ticks(&self, mode: TransitMode, from: usize, to: usize) -> Option<f64> {
+        if mode == TransitMode::Metro {
+            return Some(metro_ticks(from, to, &self.grid) as f64);
+        }
+        self.quickest(mode, from, to).map(|route| route.cost)
+    }
+
     /// The quickest way for a transit vehicle from any road at one cell to any road
     /// at another.
     fn quickest(&self, mode: TransitMode, from: usize, to: usize) -> Option<Route> {

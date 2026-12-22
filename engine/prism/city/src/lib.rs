@@ -49,6 +49,7 @@ pub mod signals;
 pub mod taxes;
 pub mod traffic;
 pub mod transit;
+pub mod travel;
 pub mod treasury;
 pub mod upkeep;
 pub mod uses;

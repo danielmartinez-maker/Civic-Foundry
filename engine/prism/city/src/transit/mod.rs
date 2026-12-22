@@ -5,7 +5,8 @@
 
 mod fleet;
 pub mod modes;
-mod passengers;
+pub(crate) mod passengers;
+mod performance;
 mod rerouting;
 pub(crate) mod saves;
 mod vehicles;
@@ -57,7 +58,7 @@ pub struct Line {
 }
 
 impl Line {
-    fn is_running(&self) -> bool {
+    pub(crate) fn is_running(&self) -> bool {
         self.is_enabled && self.stops.len() >= 2
     }
 }

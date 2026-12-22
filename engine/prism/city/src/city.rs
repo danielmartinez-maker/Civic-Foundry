@@ -62,8 +62,9 @@ use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
 use crate::taxes::{InvalidRate, Taxes};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic, Trip, TripRefusal};
-use crate::transit::saves::Land;
+use crate::transit::saves::{Land, lines_with_ledgers};
 use crate::transit::{InvalidTransit, Transit};
+use crate::travel::{InvalidTravel, Travel, TravelReport};
 use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
@@ -77,6 +78,7 @@ mod parking;
 mod property;
 mod renewal;
 mod transit;
+mod travel;
 
 pub use renewal::RenewalReport;
 pub use transit::PlaceDepotRefusal;
@@ -133,6 +135,8 @@ pub enum CityError {
     /// Places to park that share a name, are not at a building, or do not fit the
     /// vehicles or streets.
     Parking = 20,
+    /// Impossible numbers about trips, or people who cross where no streets meet.
+    Travel = 21,
 }
 
 impl From<WorldError> for CityError {
@@ -249,6 +253,12 @@ impl From<InvalidWaste> for CityError {
 impl From<InvalidParking> for CityError {
     fn from(_: InvalidParking) -> Self {
         Self::Parking
+    }
+}
+
+impl From<InvalidTravel> for CityError {
+    fn from(_: InvalidTravel) -> Self {
+        Self::Travel
     }
 }
 
@@ -456,6 +466,13 @@ pub struct City {
     /// How long each carriageway takes now, in ticks. Infinite if it is closed.
     /// Comes from outside.
     street_costs: Vec<f64>,
+    /// Ticks that crashes and road works add. Also from outside.
+    street_delays: Vec<f64>,
+    /// How much of the speed on all streets was lost in the last tick, from 0 to 1.
+    congestion: f64,
+    travel: Travel,
+    /// From the last tick.
+    travel_report: TravelReport,
     /// What buildings needed from services when that was last measured, by cell.
     needs: HashMap<usize, Needs>,
     /// How well services reached them then.
@@ -501,6 +518,7 @@ impl City {
         if !ruled_parcels.iter().all(is_known) {
             return Err(CityError::ZoningRules);
         }
+        let with_ledgers = lines_with_ledgers(&saved.transit.operations);
         let position = |cell: usize| [cell % grid.width, cell / grid.width].map(|at| at as f64);
         let transit = Transit::load(
             saved.transit,
@@ -519,6 +537,8 @@ impl City {
                 },
             },
         )?;
+        let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
+        let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let places = Places {
             grid,
@@ -609,12 +629,17 @@ impl City {
             junctions,
             traffic,
             field_services,
-            street_costs: free_costs(&network),
+            street_costs: Vec::new(),
+            street_delays: vec![0.0; network.carriageways().len()],
+            congestion: traffic_report.congestion_index,
+            travel_report,
+            travel,
             network,
             world,
             parcels,
             treasury: saved.treasury.into(),
         };
+        city.street_costs = city.crowded(|free, now, _| f64::max(free, now));
         if !city.has_known_owners() {
             return Err(CityError::Property);
         }
@@ -1453,6 +1478,7 @@ impl City {
             self.traffic
                 .repair(&self.network, &mut self.junctions, self.tick + 1);
             self.transit.follow_roads(&self.network, self.tick + 1);
+            self.travel.follow_roads(&self.network);
             let width = self.world.terrain().grid.width;
             self.parking.follow_roads(self.roads.cells(), width);
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
@@ -1468,17 +1494,20 @@ impl City {
             let way = network.carriageways()[way];
             [way.from, way.to].map(|junction| network.junctions()[junction].cell)
         };
-        let costs = self.street_costs.iter().enumerate();
-        let known: HashMap<_, _> = costs
-            .map(|(way, &cost)| (cells(&self.network, way), cost))
+        let before: HashMap<_, _> = (0..self.street_costs.len())
+            .map(|way| {
+                let known = (self.street_costs[way], self.street_delays[way]);
+                (cells(&self.network, way), known)
+            })
             .collect();
         self.network.rebuild(&self.roads);
-        self.street_costs = free_costs(&self.network);
-        for (way, cost) in self.street_costs.iter_mut().enumerate() {
-            if let Some(&known) = known.get(&cells(&self.network, way)) {
-                *cost = known;
-            }
-        }
+        let free = free_costs(&self.network).into_iter().enumerate();
+        (self.street_costs, self.street_delays) = free
+            .map(|(way, free)| {
+                let known = before.get(&cells(&self.network, way));
+                known.copied().unwrap_or((free, 0.0))
+            })
+            .unzip();
     }
 
     fn streets(&self) -> Streets<'_> {
@@ -1637,14 +1666,20 @@ impl City {
         add_loads(&mut loads, around.loads);
         add_loads(&mut loads, &self.transit.loads(&self.network));
         add_loads(&mut loads, &self.economy.loads(&self.network));
+        let network = &self.network;
+        let crossings = self.travel.crossings(tick);
+        let crossings = crossings.filter_map(|cell| network.junction_at(cell));
+        let crossings = crossings.chain(around.crossings.iter().copied()).collect();
         let around = Surroundings {
             loads: &loads,
+            crossings: &crossings,
             ..*around
         };
         self.traffic
             .step(&self.network, &mut self.junctions, tick, &around);
-        self.conditions.freight_accessibility =
-            self.traffic.report(&self.network).job_accessibility;
+        let report = self.traffic.report(&self.network);
+        self.conditions.freight_accessibility = report.job_accessibility;
+        self.congestion = report.congestion_index;
     }
 
     /// See `Junctions::set_control`.

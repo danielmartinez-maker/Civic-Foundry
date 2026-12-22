@@ -14,6 +14,7 @@ use crate::roads::{RoadKind, Roads};
 
 /// Kinds of traffic, as bits. Codes are shared with the game.
 pub const PRIVATE_CAR: u32 = 1;
+pub const BICYCLE: u32 = 1 << 6;
 pub const ALL_TRAFFIC: u32 = 0b111_1111;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
