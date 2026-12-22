@@ -1109,8 +1109,8 @@ function compareBuildings(name, core, city) {
 const withoutNulls = (value) =>
   JSON.parse(JSON.stringify(value), (_, item) => item ?? undefined);
 
-const UTILITY_TOWNS = 140;
-const UTILITY_STEPS = 30;
+const UTILITY_TOWNS = 240;
+const UTILITY_STEPS = 18;
 
 /** What the game says after a pass, in the form that Rust gives it. */
 function runUtilities(core, tick) {
@@ -1200,12 +1200,17 @@ function addWater(random, save) {
       ...save.utilities.facilities,
     ].map(({ x, y }) => y * width + x),
   );
+  const { channels } = save.world.hydrology;
   const wells = random.nextInt(30);
+  const isCoastal = random.nextInt(4) === 0;
   for (let well = 0; well < wells; well++) {
-    const cell = random.nextInt(samples.length);
+    const channel = channels[random.nextInt(2 * channels.length + 1)];
+    const cell = channel?.fromIndex ?? random.nextInt(samples.length);
     if (isTaken.has(cell)) continue;
     const kinds = ["lake", "river", "coast"];
-    samples[cell].surfaceWater = kinds[random.nextInt(kinds.length)];
+    samples[cell].surfaceWater = isCoastal
+      ? "coast"
+      : kinds[random.nextInt(kinds.length)];
     samples[cell].buildable = false;
     samples[cell].elevationMeters -= random.nextInt(70);
   }
@@ -1247,11 +1252,40 @@ function changeUtilities(random, save) {
   for (const plant of save.wastewater.facilities) plant.pendingUnits = level();
 }
 
+/** Two stations on one street, which together have too little to spare. */
+function compareSharedPower() {
+  const core = new SimulationCore({
+    worldConfig: { width: 24, height: 9, preset: "plain" },
+    seed: 3,
+    startingFunds: 1e6,
+  });
+  const row = (y) => Array.from({ length: 24 }, (_, x) => ({ x, y }));
+  for (const y of [3, 5]) assert.ok(core.buildRoad(row(y), "local").ok);
+  for (const x of [4, 9]) assert.ok(core.placeUtility("power", x, 4).ok);
+  core.paintZone([{ x: 2, y: 2 }], "industrial");
+  core.paintZone(row(6), "industrial");
+  const factory = BUILDING_VARIANTS.industrial.at(-1);
+  const random = new SeededRandom(1);
+  for (const lot of core.lots.list())
+    placeBuilding(random, core, 0, lot, factory);
+  const save = structuredClone(serializeCore(core));
+  for (const building of save.buildings.items) building.status = "occupied";
+  const text = JSON.stringify(save);
+  const loaded = hydrateCore(JSON.parse(text));
+  const city = engine.loadCity(text);
+  const expected = JSON.parse(JSON.stringify(runUtilities(loaded, 200)));
+  assertSame("shared power", expected, city.runUtilities(200));
+  const shared = expected.rating.stations.map(({ backup }) => backup);
+  assert.ok(shared[0] === 180 && shared[1] > 0 && shared[1] < 180, "shares");
+  engine.freeCity(city);
+}
+
 /**
  * Towns with streets that are joined and cut off again, and buildings between
  * them, whose utilities are built, isolated and run at all times of the year.
  */
 function compareUtilities() {
+  compareSharedPower();
   const random = new SeededRandom(1880);
   const pick = (items) => items[random.nextInt(items.length)];
   const happened = new Map();
@@ -1272,7 +1306,7 @@ function compareUtilities() {
       seed: 7_000 + town,
       startingFunds: town % 5 ? 1e6 : 60_000,
     });
-    const span = town % 3 === 1 ? 2 : 2 + random.nextInt(2);
+    const span = town % 3 ? 2 : 2 + random.nextInt(2);
     const streets = [];
     const zones = { residential: [], commercial: [], industrial: [] };
     for (let y = 1; y < height; y += span)
@@ -1283,10 +1317,13 @@ function compareUtilities() {
           pick(Object.values(zones)).push({ x, y: y + 1 });
       }
     core.buildRoad(streets, "local");
-    // In some towns, streets often have water to spare for others.
-    for (let plant = 0; town % 3 === 1 && plant < 8; plant++) {
-      const y = 2 + span * random.nextInt(Math.floor(height / span));
-      core.placeUtility("water", random.nextInt(width), y);
+    // In some towns, streets often have water or power to spare for others.
+    const spare = [undefined, "water", "power"][town % 3];
+    const row = () => 2 + span * random.nextInt(Math.floor(height / span));
+    const powered = row();
+    for (let plant = 0; spare && plant < 8; plant++) {
+      const y = spare === "power" && random.nextInt(4) ? powered : row();
+      core.placeUtility(spare, random.nextInt(width), y);
     }
     for (const [zone, cells] of Object.entries(zones))
       core.paintZone(cells, zone);
@@ -1294,7 +1331,7 @@ function compareUtilities() {
       if (random.nextInt(7) <= town % 7) continue;
       const kinds = BUILDING_VARIANTS[lot.zone];
       // Some towns have only the largest, which need the most water.
-      const definition = town % 6 ? pick(kinds) : kinds.at(-1);
+      const definition = town % 4 ? pick(kinds) : kinds.at(-1);
       placeBuilding(random, core, 0, lot, definition);
     }
 
