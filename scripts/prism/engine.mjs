@@ -38,6 +38,23 @@ const ERRORS = [
 
 // Order matches WorldError in engine/prism/world/src/world.rs.
 const WORLD_ERRORS = ["terrain", "preset", "drainage", "geography"];
+// Order matches RasterError in engine/prism/domain/src/world/raster.rs, and the
+// text matches the game's.
+export const RASTER_ERRORS = [
+  "Terrain raster exceeds the 1 MiB size limit.",
+  "Terrain raster must be valid JSON.",
+  "Terrain raster must be a JSON object.",
+  "Unsupported terrain raster format or field.",
+  "Terrain raster width and height must each be 8–128 cells.",
+  "Terrain raster cell spacing must be 5–250 meters.",
+  "Terrain raster seed must be an unsigned 32-bit integer.",
+  "Supply one finite elevation per cell, between −500 and 9,000 meters.",
+  "Supply one explicit water class per cell: none, lake, river, or coast.",
+  "Terrain raster target width and height must each be 8–128 cells.",
+  "Terrain raster target must keep the source aspect ratio.",
+  "Terrain raster target cell spacing must be 5–250 meters.",
+  "Leave at least one land cell on the map boundary for a regional road.",
+];
 // Order matches CityError in engine/prism/world/src/city.rs.
 const CITY_ERRORS = ["save", "terrain", "drainage"];
 // Order matches Streams in engine/prism/world/src/terrain_generator.rs.
@@ -252,49 +269,28 @@ class PrismEngine {
 
   /** Loads the text of a save. Its `world` works like any other held world. */
   loadCity(save) {
-    const {
-      memory,
-      prism_alloc,
-      prism_free,
-      prism_city_load,
-      prism_city_tick,
-      prism_city_world,
-      prism_world_height,
-      prism_world_meters_per_cell,
-      prism_world_width,
-    } = this.#exports;
-    const bytes = new TextEncoder().encode(save);
-    const words = Math.ceil(bytes.length / 8) + 1;
-    const input = prism_alloc(words);
-    const out = prism_alloc(1);
-    try {
-      new Uint8Array(memory.buffer, input, bytes.length).set(bytes);
-      const code = prism_city_load(input, bytes.length, out);
-      if (code !== 0)
-        throw new Error(
-          `Prism city: ${CITY_ERRORS[code - 1] ?? `error ${code}`}`,
-        );
-      const at = new Uint32Array(memory.buffer, out, 1)[0];
-      const world = prism_city_world(at);
-      const [width, height] = [
-        prism_world_width(world),
-        prism_world_height(world),
-      ];
-      return {
-        at,
-        tick: prism_city_tick(at),
-        world: {
-          at: world,
-          width,
-          height,
-          metersPerCell: prism_world_meters_per_cell(world),
-          count: width * height,
-        },
-      };
-    } finally {
-      prism_free(input, words);
-      prism_free(out, 1);
-    }
+    const at = this.#read(save, "prism_city_load", (code) => {
+      throw new Error(
+        `Prism city: ${CITY_ERRORS[code - 1] ?? `error ${code}`}`,
+      );
+    });
+    const { prism_city_tick, prism_city_world } = this.#exports;
+    return {
+      at,
+      tick: prism_city_tick(at),
+      world: this.#held(prism_city_world(at)),
+    };
+  }
+
+  /** Makes a world from the text of a player's elevation map. */
+  importWorld(text) {
+    const at = this.#read(text, "prism_world_import", (code) => {
+      throw new Error(RASTER_ERRORS[code - 1] ?? "Prism world: import");
+    });
+    return {
+      ...this.#held(at),
+      seed: this.#exports.prism_world_seed(at) >>> 0,
+    };
   }
 
   /** Releases a city and its world. */
@@ -541,6 +537,41 @@ class PrismEngine {
     const loaded = this.load(cells);
     this.calculate(loaded, event);
     return this.read(loaded, event);
+  }
+
+  /** Passes text to a call that makes something, and returns its address. */
+  #read(text, call, fail) {
+    const { memory, prism_alloc, prism_free } = this.#exports;
+    const bytes = new TextEncoder().encode(text);
+    const words = Math.ceil(bytes.length / 8) + 1;
+    const input = prism_alloc(words);
+    const out = prism_alloc(1);
+    try {
+      new Uint8Array(memory.buffer, input, bytes.length).set(bytes);
+      const code = this.#exports[call](input, bytes.length, out);
+      if (code !== 0) fail(code);
+      return new Uint32Array(memory.buffer, out, 1)[0];
+    } finally {
+      prism_free(input, words);
+      prism_free(out, 1);
+    }
+  }
+
+  #held(at) {
+    const {
+      prism_world_height,
+      prism_world_meters_per_cell,
+      prism_world_width,
+    } = this.#exports;
+    const width = prism_world_width(at);
+    const height = prism_world_height(at);
+    return {
+      at,
+      width,
+      height,
+      metersPerCell: prism_world_meters_per_cell(at),
+      count: width * height,
+    };
   }
 
   #earthworks(call, world, request) {

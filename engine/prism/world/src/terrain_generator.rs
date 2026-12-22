@@ -3,14 +3,14 @@
 
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
+use prism_domain::world::raster::TerrainRaster;
+
 use crate::host;
 use crate::js_math::{max, min};
 use crate::js_number::to_fixed;
 use crate::random::SeededRandom;
 use crate::soil::SoilClass;
-use crate::terrain::{
-    InvalidTerrain, SurfaceWater, Terrain, Vegetation, is_buildable, preparation_multiplier,
-};
+use crate::terrain::{InvalidTerrain, SurfaceWater, Terrain, Vegetation, preparation_multiplier};
 
 /// Codes follow `WORLD_FORM_PRESETS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +95,38 @@ pub fn generate(
         let (x, y) = (index % width, index / width);
         *elevation = to_fixed(relief.elevation(position(x, width), position(y, height)), 6);
     }
+    if preset == Preset::CoastalLowland {
+        let coast_starts_at = (width as f64 * 0.9).ceil();
+        for (index, water) in terrain.surface_water.iter_mut().enumerate() {
+            if (index % width) as f64 >= coast_starts_at {
+                *water = SurfaceWater::Coast as u8;
+            }
+        }
+    }
+    cover(&mut terrain, streams, preset);
+    Ok(terrain)
+}
+
+/// Uses imported heights and water instead of making them up. The land form is
+/// a plain, as in the game.
+pub fn import(streams: &mut Streams, raster: &TerrainRaster) -> Result<Terrain, InvalidTerrain> {
+    let mut terrain = Terrain::blank(raster.width, raster.height, raster.meters_per_cell)?;
+    if raster.elevation.len() != terrain.grid.len() || raster.water.len() != terrain.grid.len() {
+        return Err(InvalidTerrain);
+    }
+    // Unused, but drawn so that the stream ends where the game leaves it.
+    Relief::new(Preset::Plain, &mut streams.topography);
+    terrain.elevation.clone_from(&raster.elevation);
+    for (code, water) in terrain.surface_water.iter_mut().zip(&raster.water) {
+        *code = SurfaceWater::from(*water) as u8;
+    }
+    cover(&mut terrain, streams, Preset::Plain);
+    Ok(terrain)
+}
+
+/// Works out slopes, soils and plants for heights and water already in place.
+fn cover(terrain: &mut Terrain, streams: &mut Streams, preset: Preset) {
+    let width = terrain.grid.width;
     let lowest = terrain.elevation.iter().copied().fold(f64::INFINITY, min);
     let highest = terrain
         .elevation
@@ -102,7 +134,6 @@ pub fn generate(
         .copied()
         .fold(f64::NEG_INFINITY, max);
     let range = max(1e-9, highest - lowest);
-    let coast_starts_at = (width as f64 * 0.9).ceil();
 
     for index in 0..terrain.grid.len() {
         let (x, y) = (index % width, index / width);
@@ -110,11 +141,6 @@ pub fn generate(
         let height_share = (terrain.elevation[index] - lowest) / range;
         let across = x as f64 / max(1.0, width as f64 - 1.0);
         let groundwater = groundwater_depth(preset, height_share, across, &mut streams.groundwater);
-        let water = if preset == Preset::CoastalLowland && x as f64 >= coast_starts_at {
-            SurfaceWater::Coast
-        } else {
-            SurfaceWater::None
-        };
 
         let soils = &mut streams.soils;
         let soil = choose_soil(slope, groundwater, height_share, soils);
@@ -129,7 +155,12 @@ pub fn generate(
             soil.bearing_capacity_kpa() * (0.9 + soils.next_f64() * 0.2),
             5,
         );
-        let vegetation = choose_vegetation(water, groundwater, slope, &mut streams.vegetation);
+        let vegetation = choose_vegetation(
+            terrain.surface_water[index],
+            groundwater,
+            slope,
+            &mut streams.vegetation,
+        );
 
         terrain.slope[index] = slope;
         terrain.aspect[index] = aspect;
@@ -139,11 +170,10 @@ pub fn generate(
         terrain.bedrock_depth[index] = bedrock_depth;
         terrain.groundwater_depth[index] = groundwater;
         terrain.vegetation[index] = vegetation as u8;
-        terrain.preparation[index] = preparation_multiplier(&terrain, index, 0.0);
-        terrain.surface_water[index] = water as u8;
-        terrain.buildable[index] = u8::from(is_buildable(slope, water));
+        terrain.preparation[index] = preparation_multiplier(terrain, index, 0.0);
     }
-    Ok(terrain)
+    // Allowed everywhere. `World` leaves out what is wet or steep.
+    terrain.buildable.fill(1);
 }
 
 impl Relief {
@@ -245,15 +275,17 @@ fn choose_soil(
 
 /// Draws from the stream only on dry ground, as TypeScript does.
 fn choose_vegetation(
-    water: SurfaceWater,
+    water: u8,
     groundwater: f64,
     slope: f64,
     random: &mut SeededRandom,
 ) -> Vegetation {
+    const NONE: u8 = SurfaceWater::None as u8;
+    const COAST: u8 = SurfaceWater::Coast as u8;
     match water {
-        SurfaceWater::Coast => return Vegetation::None,
-        SurfaceWater::Lake | SurfaceWater::River => return Vegetation::Wetland,
-        SurfaceWater::None => {}
+        NONE => {}
+        COAST => return Vegetation::None,
+        _ => return Vegetation::Wetland,
     }
     if groundwater < 1.2 && slope < 0.2 {
         return Vegetation::Wetland;

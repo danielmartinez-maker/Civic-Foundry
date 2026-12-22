@@ -13,6 +13,7 @@ marked in the table or under Evidence.
 | --- | --- | --- |
 | Terrain generation, soils, plants | `terrain.rs`, `terrain_generator.rs`, `soil.rs` | `world/terrain/`, `world/generation/WorldGenerator.ts` |
 | Drainage, watersheds, channels, flood risk | `drainage.rs`, `hydrology.rs` | `world/hydrology/` |
+| Elevation maps that players import | `terrain_generator.rs`, `domain/src/world/raster.rs` | `world/generation/ScenarioWorldDefinition.ts` |
 | Raising, lowering and leveling the ground | `earthworks.rs` | `world/foundation/WorldFoundation.ts` |
 | Seasons, local heat, warming scenarios | `climate.rs` | `world/foundation/WorldFoundation.ts` |
 | Green corridors | `green.rs` | `world/foundation/WorldFoundation.ts` |
@@ -26,7 +27,9 @@ marked in the table or under Evidence.
 | Design storms, on new worlds and saved cities | `flood.rs`, `city.rs` | `world/hydrology/FloodModel.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
-World parts not ported: scenario overrides and imported elevation maps. Heat, green
+The world is ported, except for scenario options that only tests use: custom borders,
+and set heights, soils, groundwater, pollution and water. No screen in the game offers
+them. Port them if one ever does. Heat, green
 corridors and paving previews are told which cells have roads and buildings, because
 those are still in TypeScript. Terrain editing covers the ground itself. Checking for
 roads and buildings in the way, and paying, stay in `SimulationCore.ts` until those
@@ -37,7 +40,7 @@ and the interface.
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  21,088,740 values were identical, bit for bit. Both versions rejected the same
+  25,046,176 values were identical, bit for bit. Both versions rejected the same
   12 bad storms and 7 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
@@ -45,10 +48,11 @@ and the interface.
   reasons. Not covered: amounts too large to count exactly, which needs cells
   kilometers wide, and running out of revisions.
 - 52,043 questions about climate and surveys, over every cell of 40 maps, had the same
-  answers. Not covered: watersheds that end in a river or inland, because maps in the
-  game have neither.
-- Eleven deliberate mistakes in terrain editing, and 18 in climate and surveys, each
-  make the comparison fail.
+  answers. Not covered: watersheds that end inland, because no map has one.
+- 305 imported maps, from flat to mountainous and dry to flooded, gave the same world
+  or the same refusal. 167 were refused, and every reason came up.
+- Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, and 10 in imports,
+  each make the comparison fail.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never

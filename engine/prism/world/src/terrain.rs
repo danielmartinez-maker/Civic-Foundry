@@ -1,5 +1,7 @@
 //! Physical ground, from `TerrainField.ts` and `TerrainTypes.ts`.
 
+use prism_domain::world::types::SurfaceWaterClass;
+
 use crate::drainage::Grid;
 use crate::host;
 use crate::js_math::{max, min};
@@ -26,6 +28,17 @@ pub enum SurfaceWater {
     Lake,
     River,
     Coast,
+}
+
+impl From<SurfaceWaterClass> for SurfaceWater {
+    fn from(class: SurfaceWaterClass) -> Self {
+        match class {
+            SurfaceWaterClass::None => Self::None,
+            SurfaceWaterClass::Lake => Self::Lake,
+            SurfaceWaterClass::River => Self::River,
+            SurfaceWaterClass::Coast => Self::Coast,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,10 +171,6 @@ impl Terrain {
     }
 }
 
-pub fn is_buildable(slope: f64, water: SurfaceWater) -> bool {
-    water == SurfaceWater::None && slope <= MAX_BUILDABLE_SLOPE
-}
-
 /// Cost of preparing a cell for building, relative to easy ground. The cell must
 /// be valid, and `flood_susceptibility` finite.
 pub fn preparation_multiplier(terrain: &Terrain, cell: usize, flood_susceptibility: f64) -> f64 {
@@ -204,9 +213,11 @@ mod tests {
     }
 
     #[test]
-    fn steep_or_wet_ground_is_not_buildable() {
-        assert!(is_buildable(0.7, SurfaceWater::None));
-        assert!(!is_buildable(0.71, SurfaceWater::None));
-        assert!(!is_buildable(0.0, SurfaceWater::Coast));
+    fn only_permitted_dry_and_level_cells_are_buildable() {
+        let mut terrain = Terrain::blank(4, 1, 30.0).unwrap();
+        terrain.slope = vec![MAX_BUILDABLE_SLOPE, 0.71, 0.0, 0.0];
+        terrain.surface_water[2] = SurfaceWater::Coast as u8;
+        terrain.apply_permissions(&[1, 1, 1, 0]);
+        assert_eq!(terrain.buildable, [1, 0, 0, 0]);
     }
 }

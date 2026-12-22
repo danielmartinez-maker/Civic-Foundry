@@ -1,5 +1,7 @@
 //! Ground and drainage held together, so calculations need no conversion.
 
+use prism_domain::world::raster::TerrainRaster;
+
 use crate::climate::Climate;
 use crate::drainage::DrainageError;
 use crate::flood::{self, FloodError, FloodInput, FloodResult, Storm};
@@ -80,14 +82,32 @@ impl World {
         let mut streams = Streams::new(seed);
         let terrain =
             terrain_generator::generate(&mut streams, width, height, meters_per_cell, preset)?;
-        let count = terrain.grid.len();
+        Self::settle(terrain, streams, Climate { seed, preset })
+    }
+
+    /// Makes a world from a player's own heights and water.
+    pub fn import(raster: &TerrainRaster) -> Result<Self, WorldError> {
+        let mut streams = Streams::new(raster.seed);
+        let terrain = terrain_generator::import(&mut streams, raster)?;
+        let climate = Climate {
+            seed: raster.seed,
+            preset: Preset::Plain,
+        };
+        Self::settle(terrain, streams, climate)
+    }
+
+    /// Adds drainage and districts to ground that was just made.
+    fn settle(
+        terrain: Terrain,
+        mut streams: Streams,
+        climate: Climate,
+    ) -> Result<Self, WorldError> {
+        let grid = terrain.grid;
         let world = Self::from_terrain(terrain)?;
-        let geography = Geography::generate(width, height, &mut streams.boundaries)?;
+        let geography = Geography::generate(grid.width, grid.height, &mut streams.boundaries)?;
         Ok(Self {
-            // Generated ground may be built on anywhere that becomes suitable.
-            permissions: vec![1; count],
             origin: Origin {
-                climate: Climate { seed, preset },
+                climate,
                 has_ground_costs: true,
             },
             generated: Some(Generated { geography, streams }),
