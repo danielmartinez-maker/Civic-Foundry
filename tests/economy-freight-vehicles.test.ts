@@ -89,6 +89,15 @@ test("freight load increases authoritative traffic travel time", () => {
   assert.ok(loaded > base);
 });
 
+test("a truck on a closed street loses every tick it stands still", () => {
+  const { core, start, end, route } = setup();
+  const freight = new FreightVehicleSystem();
+  freight.dispatch(shipment(start.id, end.id, 2), route, 0);
+  for (let tick = 1; tick <= 3; tick++)
+    freight.step(core.transportationGraph, () => Infinity, tick);
+  assert.equal(freight.listVehicles()[0]!.delayTicks, 3);
+});
+
 test("completed vehicle releases all road load and emits delivered event", () => {
   const { core, start, end, route } = setup();
   const freight = new FreightVehicleSystem();
