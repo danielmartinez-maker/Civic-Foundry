@@ -176,6 +176,24 @@ function buildingFixture(overrides: Partial<BuildingV2> = {}): BuildingV2 {
     ...overrides,
   };
 }
+test("a light renovation finishes on a building older than a century", () => {
+  const building = buildingFixture({
+    lifecycle: lifecycleFixture({ condition: 40, effectiveAge: 150 }),
+  });
+  const proposal = renovation.propose(
+    building,
+    typology,
+    marketFixture(),
+    "light",
+  );
+  const started = renovation.start(building, proposal, 100, true);
+  const finished = renovation.tick(started, 100 + proposal.durationTicks);
+
+  assert.equal(finished.status, "occupied");
+  assert.equal(finished.lifecycle.condition, 68);
+  assert.equal(finished.lifecycle.effectiveAge, 135);
+});
+
 test("renovation cost uses the typology replacement-cost basis shared with the development pro forma", () => {
   const building = buildingFixture({
     lifecycle: lifecycleFixture({ condition: 40, effectiveAge: 30 }),

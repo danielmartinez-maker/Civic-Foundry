@@ -296,22 +296,27 @@ export class RenovationSystem {
     const targetCondition = requiredTarget(
       project.targetCondition,
       "condition",
+      100,
     );
     const targetStructuralCondition = requiredTarget(
       project.targetStructuralCondition,
       "structural condition",
+      100,
     );
     const targetSystemsCondition = requiredTarget(
       project.targetSystemsCondition,
       "systems condition",
+      100,
     );
     const targetExteriorCondition = requiredTarget(
       project.targetExteriorCondition,
       "exterior condition",
+      100,
     );
     const targetEffectiveAge = requiredTarget(
       project.targetEffectiveAge,
       "effective age",
+      Number.POSITIVE_INFINITY, // Buildings can be older than a century.
     );
     const lifecycle = completedLifecycle(
       building.lifecycle,
@@ -457,12 +462,16 @@ function validateTick(tick: number): void {
     throw new Error("tick must be a non-negative integer");
 }
 
-function requiredTarget(value: number | undefined, label: string): number {
+function requiredTarget(
+  value: number | undefined,
+  label: string,
+  maximum: number,
+): number {
   if (
     value === undefined ||
     !Number.isFinite(value) ||
     value < 0 ||
-    value > 100
+    value > maximum
   ) {
     throw new Error(`renovation project is missing valid target ${label}`);
   }
