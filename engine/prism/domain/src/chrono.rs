@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::cadastre::commands::CadastralCommand;
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::{prism_cadastral_hash_v1, prism_canonical_hash_v1};
-use crate::compat::city_save::{ImportedCity, SaveMarker, SavedEarthworks};
+use crate::compat::city_save::{ImportedLand, SaveMarker, SavedEarthworks};
 use crate::compat::envelope::DecodedP2AEnvelope;
 use crate::error::P2AError;
 use crate::world::types::WorldFoundationSnapshot;
@@ -72,23 +72,23 @@ pub enum ChronoError {
 }
 
 pub struct ChronoJournal {
-    city: ImportedCity,
+    land: ImportedLand,
     history: ChronoHistory,
 }
 
 impl ChronoJournal {
     #[must_use]
-    pub fn new(city: ImportedCity) -> Self {
+    pub fn new(land: ImportedLand) -> Self {
         let checkpoint = ChronoCheckpoint {
-            marker: city.marker,
-            tick: city.tick,
-            canonical_hash: prism_canonical_hash_v1(&city.mirror),
-            world: city.mirror.world.snapshot().clone(),
-            cadastre: city.mirror.cadastre.snapshot(),
-            earthworks: city.earthworks.clone(),
+            marker: land.marker,
+            tick: land.tick,
+            canonical_hash: prism_canonical_hash_v1(&land.mirror),
+            world: land.mirror.world.snapshot().clone(),
+            cadastre: land.mirror.cadastre.snapshot(),
+            earthworks: land.earthworks.clone(),
         };
         Self {
-            city,
+            land,
             history: ChronoHistory {
                 format_version: CHRONO_FORMAT_VERSION,
                 checkpoint,
@@ -98,8 +98,8 @@ impl ChronoJournal {
     }
 
     #[must_use]
-    pub fn city(&self) -> &ImportedCity {
-        &self.city
+    pub fn land(&self) -> &ImportedLand {
+        &self.land
     }
 
     #[must_use]
@@ -118,21 +118,21 @@ impl ChronoJournal {
         command: CadastralCommand,
     ) -> Result<(), ChronoError> {
         let previous = self.history.events.last().map(|event| event.sequence);
-        if sequence.tick < self.city.tick || previous.is_some_and(|last| sequence <= last) {
+        if sequence.tick < self.land.tick || previous.is_some_and(|last| sequence <= last) {
             return Err(ChronoError::OutOfOrder { sequence, previous });
         }
-        let result = command.apply(&mut self.city.mirror.cadastre);
+        let result = command.apply(&mut self.land.mirror.cadastre);
         if !result.committed {
             return Err(ChronoError::Rejected {
                 sequence,
                 reasons: result.rejection_reasons,
             });
         }
-        self.city.tick = sequence.tick;
+        self.land.tick = sequence.tick;
         self.history.events.push(ChronoEvent {
             sequence,
             command,
-            cadastre_hash: prism_cadastral_hash_v1(&self.city.mirror.cadastre),
+            cadastre_hash: prism_cadastral_hash_v1(&self.land.mirror.cadastre),
         });
         Ok(())
     }
@@ -161,7 +161,7 @@ pub fn replay(history: ChronoHistory) -> Result<ChronoJournal, ChronoError> {
         });
     }
 
-    let mut journal = ChronoJournal::new(ImportedCity {
+    let mut journal = ChronoJournal::new(ImportedLand {
         marker: checkpoint.marker,
         tick: checkpoint.tick,
         mirror,

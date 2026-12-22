@@ -8,13 +8,15 @@ use prism_domain::world::types::{
     HydrologySnapshot, TerrainFieldSnapshot, WorldFormPreset, WorldFoundationMode,
     WorldFoundationSnapshot,
 };
+use prism_world::climate::Climate;
+use prism_world::drainage::{NO_RECEIVER, downstream_order};
+use prism_world::hydrology::{Hydrology, NO_CHANNEL, Watersheds};
+use prism_world::terrain::{SurfaceWater, Terrain};
+use prism_world::terrain_generator::Preset;
+use prism_world::world::{GroundHistory, Origin, World, WorldError};
 
-use crate::climate::Climate;
-use crate::drainage::{NO_RECEIVER, downstream_order};
-use crate::hydrology::{Hydrology, NO_CHANNEL, Watersheds};
-use crate::terrain::{SurfaceWater, Terrain};
-use crate::terrain_generator::Preset;
-use crate::world::{GroundHistory, Origin, World, WorldError};
+use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
+use crate::treasury::Treasury;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -24,6 +26,8 @@ pub enum CityError {
     Terrain = 2,
     /// The saved drainage loops or does not fit the map.
     Drainage = 3,
+    /// A saved road is off the map or on ground where nothing can be built.
+    Roads = 4,
 }
 
 impl From<WorldError> for CityError {
@@ -35,11 +39,19 @@ impl From<WorldError> for CityError {
     }
 }
 
+impl From<MisplacedRoad> for CityError {
+    fn from(_: MisplacedRoad) -> Self {
+        Self::Roads
+    }
+}
+
 #[derive(Debug)]
 pub struct City {
     pub tick: u64,
     pub world: World,
     pub parcels: CadastralGraph,
+    pub treasury: Treasury,
+    pub roads: Roads,
 }
 
 impl City {
@@ -47,11 +59,20 @@ impl City {
     /// because that is what the game does.
     pub fn load(save: &[u8]) -> Result<Self, CityError> {
         let saved = import_city_save_json(save).map_err(|_| CityError::Save)?;
+        let world = load_world(saved.land.mirror.world.snapshot(), saved.land.earthworks)?;
         Ok(Self {
-            tick: saved.tick,
-            world: load_world(saved.mirror.world.snapshot(), saved.earthworks)?,
-            parcels: saved.mirror.cadastre,
+            tick: saved.land.tick,
+            roads: Roads::load(&saved.roads, &world)?,
+            world,
+            parcels: saved.land.mirror.cadastre,
+            treasury: saved.treasury.into(),
         })
+    }
+
+    /// See `Roads::place`.
+    pub fn build_road(&mut self, path: &[(f64, f64)], kind: RoadKind) -> Result<f64, RoadRefusal> {
+        self.roads
+            .place(path, kind, &self.world, &mut self.treasury)
     }
 }
 

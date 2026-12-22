@@ -1,10 +1,11 @@
 import { readFile } from "node:fs/promises";
 
 import { WORLD_FORM_PRESETS } from "../../src/world/generation/WorldGenerationConfig.ts";
+import { City } from "./city.mjs";
 import { Surveys } from "./surveys.mjs";
 
 export const PRISM_WASM = new URL(
-  "../../engine/prism/target/wasm32-unknown-unknown/release/prism_world.wasm",
+  "../../engine/prism/target/wasm32-unknown-unknown/release/prism_city.wasm",
   import.meta.url,
 );
 
@@ -55,8 +56,8 @@ export const RASTER_ERRORS = [
   "Terrain raster target cell spacing must be 5–250 meters.",
   "Leave at least one land cell on the map boundary for a regional road.",
 ];
-// Order matches CityError in engine/prism/world/src/city.rs.
-const CITY_ERRORS = ["save", "terrain", "drainage"];
+// Order matches CityError in engine/prism/city/src/city.rs.
+const CITY_ERRORS = ["save", "terrain", "drainage", "roads"];
 // Order matches Streams in engine/prism/world/src/terrain_generator.rs.
 const STREAMS = [
   "world.topography",
@@ -274,12 +275,8 @@ class PrismEngine {
         `Prism city: ${CITY_ERRORS[code - 1] ?? `error ${code}`}`,
       );
     });
-    const { prism_city_tick, prism_city_world } = this.#exports;
-    return {
-      at,
-      tick: prism_city_tick(at),
-      world: this.#held(prism_city_world(at)),
-    };
+    const world = this.#held(this.#exports.prism_city_world(at));
+    return new City(this.#exports, at, world);
   }
 
   /** Makes a world from the text of a player's elevation map. */

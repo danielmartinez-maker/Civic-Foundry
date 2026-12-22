@@ -4,7 +4,6 @@
 //! this code keeps its order of floating-point operations.
 
 mod abi;
-pub mod city;
 pub mod climate;
 pub mod drainage;
 pub mod earthworks;

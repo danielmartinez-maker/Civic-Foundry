@@ -24,7 +24,9 @@ marked in the table or under Evidence.
 | Parcel split, merge, easement and right of way | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
 | Combining polygons: union, intersection, difference | `domain/src/clipper/` | the `clipper2-ts` package |
 | Road route finding with turns | `domain/src/routing.rs` | `simulation/transportation/MovementAwarePathfindingSystem.ts` |
-| Design storms, on new worlds and saved cities | `flood.rs`, `city.rs` | `world/hydrology/FloodModel.ts` |
+| Design storms, on new worlds and saved cities | `flood.rs`, `city/src/city.rs` | `world/hydrology/FloodModel.ts` |
+| Building and removing roads | `city/src/roads.rs` | `world/roads/RoadSystem.ts`, `data/roads.ts` |
+| The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
 The world is ported, except for scenario options that only tests use: custom borders,
@@ -34,14 +36,18 @@ corridors and paving previews are told which cells have roads and buildings, bec
 those are still in TypeScript. Terrain editing covers the ground itself. Checking for
 roads and buildings in the way, and paying, stay in `SimulationCore.ts` until those
 systems move. Rust also does not keep the older copy of the ground that saves carry
-in `legacyCompatibility`, so it cannot write a save yet. After the world come the rest of the simulation, saves, rendering
+in `legacyCompatibility`, so it cannot write a save yet.
+
+Roads and money are held in Rust once a city is loaded. Not ported yet: checking for
+buildings in the way of a road, clearing zones under it, protecting a road that a
+building needs, and the cash report (`auditRecentCash`). After the world come the rest of the simulation, saves, rendering
 and the interface.
 
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  25,046,176 values were identical, bit for bit. Both versions rejected the same
-  12 bad storms and 7 broken saves. The saved cities include reshaped ground, V34
+  25,226,786 values were identical, bit for bit. Both versions rejected the same
+  12 bad storms and 9 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
   the same price, ground and drainage. Both refused the same 760, for the same
@@ -51,8 +57,12 @@ and the interface.
   answers. Not covered: watersheds that end inland, because no map has one.
 - 305 imported maps, from flat to mountainous and dry to flooded, gave the same world
   or the same refusal. 167 were refused, and every reason came up.
-- Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, and 10 in imports,
-  each make the comparison fail.
+- Building and removing roads at random in 30 towns, with money coming in and running
+  out and the ground being reshaped, gave the same roads, prices and ledger after every
+  step. 420 roads were built and 654 refused, for every reason there is. A city with
+  buildings and services loaded with the same roads and ledger.
+- Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
+  and 14 in roads and money each make the comparison fail.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
@@ -112,3 +122,5 @@ Install Rust with [rustup](https://rustup.rs). The version is pinned in
   Do not copy V8's sine and cosine: they come from glibc and are LGPL-licensed.
 - Keep unsafe code in `abi.rs` and `abi/`, the WebAssembly boundary. `host.rs` only declares
   the imported functions.
+- Put the simulation in `engine/prism/city`. It may use `world` and `domain`, which must
+  not use it.

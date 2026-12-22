@@ -1,6 +1,6 @@
 # Prism current-save integration
 
-The `prism-domain` crate in `engine/prism/domain` reads the world and land parcels of a saved city, edits parcels, and finds road routes. TypeScript stays in charge, and the game does not load it. See [Prism in Rust](../PRISM_RUST.md) for overall status.
+The `prism-domain` crate in `engine/prism/domain` reads the world, land parcels, roads and money of a saved city, edits parcels, and finds road routes. TypeScript stays in charge, and the game does not load it. See [Prism in Rust](../PRISM_RUST.md) for overall status.
 
 ## Inspect a city save
 
@@ -10,7 +10,7 @@ From the repository root, run:
 cargo +1.98.0 run --locked --manifest-path engine/prism/Cargo.toml -p prism-domain --bin prism-city-inspect -- city.json
 ```
 
-Use `-` in place of the filename to read JSON from standard input. The inspector validates the world and urban fabric data, then reports the save format or version, tick, spatial dimensions, parcel IDs, lineage count, and canonical spatial hash. It reads save format 1 and the numbered saves V9 through V34, and refuses mixed, invalid and newer save markers as the game does. Gameplay and the current save envelope remain owned by the existing runtime. The hash covers the world and cadastre projection.
+Use `-` in place of the filename to read JSON from standard input. The inspector validates the world, urban fabric, roads and treasury data, then reports the save format or version, tick, spatial dimensions, parcel IDs, lineage count, and canonical spatial hash. It reads save format 1 and the numbered saves V9 through V34, and refuses mixed, invalid and newer save markers as the game does. Gameplay and the current save envelope remain owned by the existing runtime. The hash covers the world and cadastre projection.
 
 The compatibility test generates its saves through the current TypeScript serializers and covers a played city in all 27 formats, a committed parcel split, reload, and rejection of malformed inputs. Prism is stricter than the game in one tested case: it refuses a parcel history tick of 2^53 or more. This command builds the inspector and runs the test:
 

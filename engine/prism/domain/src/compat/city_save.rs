@@ -7,6 +7,7 @@ use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::error::P2AError;
+use crate::js_math::MAX_SAFE_INTEGER;
 use crate::world::types::WorldFoundationSnapshot;
 
 /// Game version that each numbered save must carry, starting at V9.
@@ -77,6 +78,57 @@ struct CitySaveProjection {
     urban_fabric: CadastralSnapshot,
     #[serde(default)]
     terrain_sculpting: Option<SavedEarthworks>,
+    treasury: SavedTreasury,
+    roads: SavedRoads,
+}
+
+/// Loading checks that the balance is not negative.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct SavedTreasury {
+    pub balance: f64,
+    /// Oldest first.
+    pub transactions: Vec<SavedPosting>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPosting {
+    pub amount: f64,
+    pub reason: String,
+    pub balance_after: f64,
+}
+
+/// Coordinates are not checked against the map here.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct SavedRoads {
+    #[serde(deserialize_with = "road_revision")]
+    pub revision: u64,
+    pub cells: Vec<SavedRoad>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct SavedRoad {
+    pub x: f64,
+    pub y: f64,
+    #[serde(rename = "type")]
+    pub kind: SavedRoadKind,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedRoadKind {
+    Local,
+    Collector,
+    Arterial,
+}
+
+/// The game rounds down and does not go below zero.
+fn road_revision<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+    let revision = f64::deserialize(deserializer)?.floor().max(0.0);
+    if revision > MAX_SAFE_INTEGER {
+        return Err(serde::de::Error::custom("roads.revision is too large"));
+    }
+    Ok(revision as u64)
 }
 
 /// What reshaping the ground needs beyond the ground itself.
@@ -96,6 +148,14 @@ struct SaveClock {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportedCity {
+    pub land: ImportedLand,
+    pub treasury: SavedTreasury,
+    pub roads: SavedRoads,
+}
+
+/// The ground and who owns it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImportedLand {
     pub marker: SaveMarker,
     pub tick: u64,
     pub mirror: P2AMirror,
@@ -103,7 +163,7 @@ pub struct ImportedCity {
     pub earthworks: Option<SavedEarthworks>,
 }
 
-/// Read world and cadastre directly from the supported city-save formats.
+/// Read world, cadastre, money and roads directly from the supported city-save formats.
 /// The remaining domains continue to hydrate through the game's save reader.
 pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     let header: SaveHeader = serde_json::from_slice(bytes).map_err(decode_error)?;
@@ -115,6 +175,11 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             message: "clock.tick must be a safe integer".into(),
         });
     }
+    if save.treasury.balance < 0.0 {
+        return Err(P2AError::Decode {
+            message: "treasury.balance must not be negative".into(),
+        });
+    }
     let mirror = DecodedP2AEnvelope {
         world: save.world,
         cadastre: save.urban_fabric,
@@ -122,10 +187,14 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     .try_into()?;
     let earthworks = read_earthworks(marker, save.terrain_sculpting, &mirror)?;
     Ok(ImportedCity {
-        marker,
-        tick: save.clock.tick,
-        mirror,
-        earthworks,
+        land: ImportedLand {
+            marker,
+            tick: save.clock.tick,
+            mirror,
+            earthworks,
+        },
+        treasury: save.treasury,
+        roads: save.roads,
     })
 }
 
