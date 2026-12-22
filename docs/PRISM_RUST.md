@@ -15,14 +15,16 @@ marked in the table or under Evidence.
 | Drainage, watersheds, channels, flood risk | `drainage.rs`, `hydrology.rs` | `world/hydrology/` |
 | Districts, neighborhoods, blocks | `geography.rs`, `geometry.rs` | `world/geography/`, part of `world/geometry/` |
 | Saved world and parcels: reading and checking | `domain/src/compat/`, `domain/src/world/`, `domain/src/cadastre/` | `save/save.ts`, `world/cadastre/` |
+| Making blocks and parcels from roads and zones | `domain/src/cadastre/generation.rs` | `world/cadastre/ParcelGenerationSystem.ts` |
 | Parcel split, merge, easement and right of way | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
 | Combining polygons: union, intersection, difference | `domain/src/clipper/` | the `clipper2-ts` package |
 | Road route finding with turns | `domain/src/routing.rs` | `simulation/transportation/MovementAwarePathfindingSystem.ts` |
 | Design storms, on new worlds and saved cities | `flood.rs`, `city.rs` | `world/hydrology/FloodModel.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
-World parts not ported: scenario overrides, imported elevation maps, making new
-parcels from roads and zones, climate, and terrain editing. After the world come the rest of the simulation, saves, rendering and the interface.
+World parts not ported: scenario overrides, imported elevation maps, climate, and
+terrain editing. After the world come the rest of the simulation, saves, rendering
+and the interface.
 
 ## Evidence, 2026-12-22
 
@@ -42,6 +44,10 @@ Parcel edits are compared by making random edits to small cities, 60 each. The
 default run covers 12 cities. A run over 600 cities was also identical: 36,000
 edits, with the same parcels and the same reasons for refusing. To repeat it,
 build the inspector and set `PRISM_PARCEL_CITIES=600`.
+
+New blocks and parcels were identical for 3,000 random towns of up to 24 × 24 cells,
+with streets, stray roads, water and enclosed holes (`PRISM_TOWN_PLANS`, 400 by
+default).
 
 The polygon code is a port of Clipper2, which the game uses, and is compared with
 it directly. 160,000 random cases with crossing, touching and nearly flat shapes

@@ -9,22 +9,19 @@ use std::cmp::Ordering;
 /// Printable ASCII in root-collation order. The two cases of a letter share a rank.
 const RANKED: &[u8] = b" _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789abcdefghijklmnopqrstuvwxyz";
 
-/// Orders two identifiers as `left.localeCompare(right)` does for ASCII text.
+/// A sort key that puts ASCII identifiers in `localeCompare` order.
 ///
 /// Characters outside ASCII sort after it by code point. The game never makes
 /// such identifiers.
 #[must_use]
+pub fn id_key(id: &str) -> (Vec<u32>, Vec<bool>) {
+    id.chars().filter_map(rank).unzip()
+}
+
+/// Orders two identifiers as `left.localeCompare(right)` does.
+#[must_use]
 pub fn compare_ids(left: &str, right: &str) -> Ordering {
-    let ranks = |text: &str| text.chars().filter_map(rank).collect::<Vec<_>>();
-    let (left, right) = (ranks(left), ranks(right));
-    left.iter()
-        .map(|(letter, _)| letter)
-        .cmp(right.iter().map(|(letter, _)| letter))
-        .then_with(|| {
-            left.iter()
-                .map(|(_, upper)| upper)
-                .cmp(right.iter().map(|(_, upper)| upper))
-        })
+    id_key(left).cmp(&id_key(right))
 }
 
 /// The distinct identifiers in game order.
@@ -33,7 +30,7 @@ pub fn distinct_ids<'a>(ids: impl IntoIterator<Item = &'a String>) -> Vec<String
     let mut ids: Vec<String> = ids.into_iter().cloned().collect();
     ids.sort_unstable();
     ids.dedup();
-    ids.sort_by(|left, right| compare_ids(left, right));
+    ids.sort_by_cached_key(|id| id_key(id));
     ids
 }
 

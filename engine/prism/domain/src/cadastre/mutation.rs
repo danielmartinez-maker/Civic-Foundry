@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::P2AError;
 
-use super::geometry::{normalize_point, normalize_ring, polygon_area};
+use super::geometry::{normalize_point, normalize_ring, polygon_area, polygon_centroid};
 use super::graph::CadastralGraph;
 use super::id_order::{compare_ids, distinct_ids};
 use super::types::{
@@ -349,7 +349,7 @@ fn rebuild_snapshot(
             block_id: spec.block_id.clone(),
             boundary_edge_ids,
             area_m2: polygon_area(&spec.polygon).map_err(error_reason)?,
-            centroid: polygon_centroid(&spec.polygon)?,
+            centroid: polygon_centroid(&spec.polygon).map_err(error_reason)?,
             frontage_edge_ids,
             access_edge_ids,
             zoning_district_id: spec.zoning_district_id.clone(),
@@ -622,29 +622,6 @@ fn segment_parameter(point: WorldPoint, start: WorldPoint, end: WorldPoint) -> f
 
 fn distance(left: WorldPoint, right: WorldPoint) -> f64 {
     (right.x - left.x).hypot(right.y - left.y)
-}
-
-fn polygon_centroid(ring: &[WorldPoint]) -> Result<WorldPoint, String> {
-    let ring = normalize_ring(ring).map_err(error_reason)?;
-    let mut cross_sum = 0.0;
-    let mut x_sum = 0.0;
-    let mut y_sum = 0.0;
-    for index in 0..ring.len() {
-        let current = ring[index];
-        let next = ring[(index + 1) % ring.len()];
-        let cross = current.x * next.y - next.x * current.y;
-        cross_sum += cross;
-        x_sum += (current.x + next.x) * cross;
-        y_sum += (current.y + next.y) * cross;
-    }
-    if cross_sum.abs() <= GEOMETRY_EPSILON {
-        return Err("zero-area-ring".to_owned());
-    }
-    normalize_point(WorldPoint {
-        x: x_sum / (3.0 * cross_sum),
-        y: y_sum / (3.0 * cross_sum),
-    })
-    .map_err(error_reason)
 }
 
 fn mutation_sequence(snapshot: &CadastralSnapshot) -> u64 {
