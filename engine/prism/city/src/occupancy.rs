@@ -1,5 +1,5 @@
-//! What stands in the way of roads and zones besides buildings: facilities,
-//! stops, depots and land deals. Each part goes away once the system that owns
+//! What stands in the way of roads and zones besides buildings and
+//! utilities: service facilities, stops, depots and land deals. Each part goes away once the system that owns
 //! it is ported.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,8 +16,7 @@ pub struct InvalidOccupancy;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Occupancy {
-    /// Whether each map cell has a utility or service facility, transit stop or
-    /// depot.
+    /// Whether each map cell has a service facility, transit stop or depot.
     facilities: Vec<bool>,
     ruled_parcels: BTreeSet<String>,
     /// Owners by parcel.

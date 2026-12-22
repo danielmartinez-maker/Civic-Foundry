@@ -1,0 +1,313 @@
+//! Power stations, water plants and landfills, from `UtilitySystem.ts` and
+//! `src/data/utilities.ts`. `power`, `water` and `sewage` calculate what they
+//! supply.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use prism_domain::compat::city_save::{SavedLevel, SavedUtilities, SavedUtility, SavedUtilityKind};
+use prism_domain::js_math::MAX_SAFE_INTEGER;
+use prism_world::drainage::Grid;
+
+use crate::building_types::Definition;
+use crate::lots::lot_id;
+
+/// Of one power station, in units of `Definition::power_demand`.
+pub const POWER_CAPACITY: f64 = 180.0;
+/// Of one water plant in a pass, for both supply and treatment.
+pub const WATER_CAPACITY: u64 = 150;
+pub const WATER_STORAGE: u64 = 150;
+pub const SEWAGE_QUEUE: u64 = 150;
+
+/// Codes are shared with `scripts/prism/`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum UtilityKind {
+    Power = 1,
+    Water = 2,
+    Landfill = 3,
+}
+
+impl UtilityKind {
+    pub fn from_code(code: u32) -> Option<Self> {
+        match code {
+            1 => Some(Self::Power),
+            2 => Some(Self::Water),
+            3 => Some(Self::Landfill),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Power => "power",
+            Self::Water => "water",
+            Self::Landfill => "landfill",
+        }
+    }
+
+    pub fn construction_cost(self) -> f64 {
+        match self {
+            Self::Power => 18_000.0,
+            Self::Water => 12_000.0,
+            Self::Landfill => 10_000.0,
+        }
+    }
+}
+
+impl From<SavedUtilityKind> for UtilityKind {
+    fn from(saved: SavedUtilityKind) -> Self {
+        match saved {
+            SavedUtilityKind::Power => Self::Power,
+            SavedUtilityKind::Water => Self::Water,
+            SavedUtilityKind::Landfill => Self::Landfill,
+        }
+    }
+}
+
+impl From<UtilityKind> for SavedUtilityKind {
+    fn from(kind: UtilityKind) -> Self {
+        match kind {
+            UtilityKind::Power => Self::Power,
+            UtilityKind::Water => Self::Water,
+            UtilityKind::Landfill => Self::Landfill,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Utility {
+    pub id: String,
+    pub kind: UtilityKind,
+    pub cell: usize,
+    /// Whether a power station keeps its spare power from other groups of roads.
+    pub is_isolated: bool,
+    /// Only water plants use the levels.
+    pub stored_water: u64,
+    pub queued_sewage: u64,
+}
+
+impl Utility {
+    fn new(id: String, kind: UtilityKind, cell: usize) -> Self {
+        Self {
+            id,
+            kind,
+            cell,
+            is_isolated: false,
+            stored_water: WATER_STORAGE,
+            queued_sewage: 0,
+        }
+    }
+
+    /// The number in a name the game gave.
+    pub fn number(&self) -> Option<u64> {
+        number_in(&self.id)
+    }
+}
+
+/// Saved utilities off the map, or with names, isolation or levels that do not
+/// fit together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidUtilities;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Utilities {
+    /// In the order they were built.
+    list: Vec<Utility>,
+    /// For the name of the next one.
+    next_number: u64,
+}
+
+impl Utilities {
+    pub fn load(saved: SavedUtilities, grid: &Grid) -> Result<Self, InvalidUtilities> {
+        let next_number = saved.next_id;
+        if next_number < 1 || next_number > MAX_SAFE_INTEGER as u64 {
+            return Err(InvalidUtilities);
+        }
+        let mut ids = BTreeSet::new();
+        let mut list = Vec::with_capacity(saved.facilities.len());
+        for SavedUtility { id, kind, x, y } in saved.facilities {
+            let cell = grid.cell_at(x, y).ok_or(InvalidUtilities)?;
+            let is_reused = is_numbered(&id) && number_in(&id).is_none_or(|own| own >= next_number);
+            if is_reused || !ids.insert(id.clone()) {
+                return Err(InvalidUtilities);
+            }
+            list.push(Utility::new(id, kind.into(), cell));
+        }
+
+        let mut utilities = Self { list, next_number };
+        let isolated: BTreeSet<_> = saved.isolated_plants.iter().collect();
+        let mut found = 0;
+        for plant in utilities.of_kind_mut(UtilityKind::Power) {
+            plant.is_isolated = isolated.contains(&plant.id);
+            found += usize::from(plant.is_isolated);
+        }
+        if found != saved.isolated_plants.len() {
+            return Err(InvalidUtilities);
+        }
+        utilities.load_levels(saved.stored_water, WATER_STORAGE, |plant| {
+            &mut plant.stored_water
+        })?;
+        utilities.load_levels(saved.queued_sewage, SEWAGE_QUEUE, |plant| {
+            &mut plant.queued_sewage
+        })?;
+        Ok(utilities)
+    }
+
+    /// Every water plant must have one. Saves from before a level existed have
+    /// none at all.
+    fn load_levels(
+        &mut self,
+        saved: Option<Vec<SavedLevel>>,
+        most: u64,
+        field: fn(&mut Utility) -> &mut u64,
+    ) -> Result<(), InvalidUtilities> {
+        let Some(saved) = saved else { return Ok(()) };
+        let count = saved.len();
+        let mut levels: BTreeMap<_, _> = saved
+            .into_iter()
+            .map(|level| (level.facility_id, level.units))
+            .collect();
+        if levels.len() != count {
+            return Err(InvalidUtilities);
+        }
+        for plant in self.of_kind_mut(UtilityKind::Water) {
+            let units = levels.remove(&plant.id).ok_or(InvalidUtilities)?;
+            if units > most {
+                return Err(InvalidUtilities);
+            }
+            *field(plant) = units;
+        }
+        if levels.is_empty() {
+            Ok(())
+        } else {
+            Err(InvalidUtilities)
+        }
+    }
+
+    /// The parts of a save that come from here.
+    pub fn saved(&self, grid: &Grid) -> SavedUtilities {
+        let levels = |field: fn(&Utility) -> u64| {
+            let plants = self.of_kind(UtilityKind::Water).into_iter();
+            Some(
+                plants
+                    .map(|plant| SavedLevel {
+                        facility_id: plant.id.clone(),
+                        units: field(plant),
+                    })
+                    .collect(),
+            )
+        };
+        SavedUtilities {
+            facilities: self
+                .list
+                .iter()
+                .map(|utility| SavedUtility {
+                    id: utility.id.clone(),
+                    kind: utility.kind.into(),
+                    x: (utility.cell % grid.width) as f64,
+                    y: (utility.cell / grid.width) as f64,
+                })
+                .collect(),
+            next_id: self.next_number,
+            isolated_plants: self
+                .of_kind(UtilityKind::Power)
+                .into_iter()
+                .filter(|plant| plant.is_isolated)
+                .map(|plant| plant.id.clone())
+                .collect(),
+            stored_water: levels(|plant| plant.stored_water),
+            queued_sewage: levels(|plant| plant.queued_sewage),
+        }
+    }
+
+    pub fn list(&self) -> &[Utility] {
+        &self.list
+    }
+
+    pub fn is_at(&self, cell: usize) -> bool {
+        self.list.iter().any(|utility| utility.cell == cell)
+    }
+
+    pub fn has_names_left(&self) -> bool {
+        self.next_number < MAX_SAFE_INTEGER as u64
+    }
+
+    /// The caller has checked that it can stand there and has paid for it.
+    pub fn add(&mut self, kind: UtilityKind, cell: usize) {
+        let id = format!("utility:{}", self.next_number);
+        self.next_number += 1;
+        self.list.push(Utility::new(id, kind, cell));
+    }
+
+    pub fn power_station_at(&mut self, cell: usize) -> Option<&mut Utility> {
+        self.list
+            .iter_mut()
+            .find(|utility| utility.kind == UtilityKind::Power && utility.cell == cell)
+    }
+
+    /// In order of their names.
+    pub fn of_kind(&self, kind: UtilityKind) -> Vec<&Utility> {
+        let mut found: Vec<_> = self.list.iter().filter(|u| u.kind == kind).collect();
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        found
+    }
+
+    /// In order of their names.
+    pub fn of_kind_mut(&mut self, kind: UtilityKind) -> Vec<&mut Utility> {
+        let mut found: Vec<_> = self.list.iter_mut().filter(|u| u.kind == kind).collect();
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        found
+    }
+}
+
+/// Whether a name looks like `utility:12`.
+fn is_numbered(id: &str) -> bool {
+    id.strip_prefix("utility:").is_some_and(|digits| {
+        !digits.is_empty()
+            && !digits.starts_with('0')
+            && digits.bytes().all(|digit| digit.is_ascii_digit())
+    })
+}
+
+fn number_in(id: &str) -> Option<u64> {
+    is_numbered(id)
+        .then(|| id["utility:".len()..].parse().ok())
+        .flatten()
+}
+
+/// A building in use, and what it needs in a pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Consumer {
+    pub cell: usize,
+    pub definition: &'static Definition,
+    /// With cooling.
+    pub power_demand: f64,
+}
+
+impl Consumer {
+    pub fn water_demand(&self) -> u64 {
+        self.definition.water_demand as u64
+    }
+}
+
+/// Puts row-by-row consumers in the order of the buildings' names.
+pub fn by_name(consumers: &[Consumer], map_width: usize) -> Vec<Consumer> {
+    let mut sorted = consumers.to_vec();
+    sorted.sort_by_cached_key(|consumer| lot_id(consumer.cell, map_width));
+    sorted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_names_the_game_gave_have_numbers() {
+        assert_eq!(number_in("utility:12"), Some(12));
+        for id in ["utility:", "utility:012", "utility:1a", "plant:1", "12"] {
+            assert_eq!(number_in(id), None, "{id}");
+        }
+        let too_large = "utility:99999999999999999999999";
+        assert!(is_numbered(too_large) && number_in(too_large).is_none());
+    }
+}
