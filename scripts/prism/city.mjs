@@ -83,6 +83,12 @@ export const LINE_STOPS_REFUSALS = [
   "unknown stop",
   "incompatible stop type",
 ];
+// Order matches prism_city_set_curb_rule in engine/prism/city/src/abi.rs.
+export const CURB_REFUSALS = [
+  "not a road segment",
+  "arterial streets carry no curb parking",
+  "unknown curb regulation",
+];
 // Order matches RenewalRefusal in engine/prism/city/src/city.rs.
 export const RENEWAL_REFUSALS = [
   "asset unavailable",
@@ -388,6 +394,55 @@ export class City {
   transit() {
     const { prism_city_transit } = this.#exports;
     return this.#text((out) => prism_city_transit(this.at, out));
+  }
+
+  /** Moves the clock to a tick, then lets cars park and leave. */
+  advanceParking(tick) {
+    if (!this.#exports.prism_city_advance_parking(this.at, tick))
+      throw new Error("Prism city: invalid tick");
+    this.tick = tick;
+  }
+
+  /** As the game's `setParkingMeterRate`. Returns whether the rate is valid. */
+  setMeterRate(rate) {
+    return Boolean(this.#exports.prism_city_set_meter_rate(this.at, rate));
+  }
+
+  /** As the game's `setCurbRegulationAt`. */
+  setCurbRule(x, y, rule) {
+    const code = this.#withText(JSON.stringify(rule), (at, length) =>
+      this.#exports.prism_city_set_curb_rule(this.at, x, y, at, length),
+    );
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: CURB_REFUSALS[code - 1] };
+  }
+
+  /** What a driver finds at the building on a cell, or `null` without limits. */
+  parkingSupply(cell) {
+    const { prism_city_parking_supply } = this.#exports;
+    return this.#buffer(3, (at, view) => {
+      if (!prism_city_parking_supply(this.at, cell, at)) return null;
+      const [available, pricePerTrip, searchPenaltyTicks] = view(
+        Float64Array,
+        3,
+      );
+      return { available, pricePerTrip, searchPenaltyTicks };
+    });
+  }
+
+  /** Keeps a place at the building on a cell for the car of a trip, if it can. */
+  reserveParking(cell, trip) {
+    const kept = this.#withText(trip, (at, length) =>
+      this.#exports.prism_city_reserve_parking(this.at, cell, at, length),
+    );
+    return Boolean(kept);
+  }
+
+  /** As a save has it. */
+  parking() {
+    const { prism_city_parking } = this.#exports;
+    return this.#text((out) => prism_city_parking(this.at, out));
   }
 
   /** As the game's `setServiceFunding`. */

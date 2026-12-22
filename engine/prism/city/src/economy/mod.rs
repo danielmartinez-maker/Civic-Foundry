@@ -31,7 +31,7 @@ use crate::economy::labor::{Clearing, Hiring, LaborReport, Pool, Unemployment, W
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::stocks::{COMMODITIES, Conditions, price};
-use crate::economy::trucks::{Bay, Ending, Shipment, Trucks, shipment_id};
+use crate::economy::trucks::{Bay, Ending, Shipment, Trucks, shipment_id, truck_id};
 use crate::homes::Address;
 use crate::network::Network;
 use crate::road_groups::RoadGroups;
@@ -68,9 +68,6 @@ pub struct EconomyInput {
     /// How well people get around, from 0 to 1.
     pub person_accessibility: f64,
     pub tax_rate: f64,
-    /// Free loading bays, by the cell of the building. Those that are not named have no
-    /// bays.
-    pub free_bays: HashMap<usize, u64>,
     /// How much road works let in through gateways, by cell. The others have no limit.
     pub import_limits: HashMap<usize, f64>,
 }
@@ -380,13 +377,20 @@ impl Economy {
     }
 
     /// Everything that happens in a tick.
-    pub fn run(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
+    /// `unload` is given the cell of a firm and the name of a truck that wants a bay.
+    pub fn run(
+        &mut self,
+        tick: u64,
+        input: &EconomyInput,
+        around: &Surroundings,
+        unload: impl FnMut(usize, &str) -> Bay,
+    ) {
         let is_shift = tick.is_multiple_of(TICKS_PER_SHIFT);
         if is_shift && tick > 0 {
             self.firms.values_mut().for_each(Firm::spoil);
         }
         self.find_gateways(around.network, around.road_revision);
-        self.move_trucks(tick, input, around);
+        self.move_trucks(tick, around, unload);
         if tick.is_multiple_of(TICKS_PER_SETTLEMENT) {
             self.premises = premises(around.sites);
             self.follow_buildings(around.sites, tick);
@@ -469,19 +473,16 @@ impl Economy {
         }
     }
 
-    fn move_trucks(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
-        let mut bays = input.free_bays.clone();
+    fn move_trucks(
+        &mut self,
+        tick: u64,
+        around: &Surroundings,
+        mut unload: impl FnMut(usize, &str) -> Bay,
+    ) {
         let firms = &self.firms;
-        let arrive = |number| {
+        let arrive = |number, truck: Number| {
             let firm = firms.get(&number).filter(|firm| !firm.is_closed());
-            match firm.and_then(|firm| bays.get_mut(&firm.cell)) {
-                None => Bay::None,
-                Some(0) => Bay::Full,
-                Some(free) => {
-                    *free -= 1;
-                    Bay::Free
-                }
-            }
+            firm.map_or(Bay::None, |firm| unload(firm.cell, &truck_id(truck)))
         };
         let endings = self.trucks.step(around.network, around.costs, tick, arrive);
         self.end_shipments(endings);

@@ -26,6 +26,14 @@ pub enum Purpose {
 }
 
 impl Purpose {
+    /// How long a car stays parked.
+    pub(crate) fn parking_ticks(self) -> u64 {
+        match self {
+            Self::Commute => 480,
+            Self::Shopping => 120,
+        }
+    }
+
     /// Trips that take this long are of no use.
     pub(crate) fn longest_ticks(self) -> f64 {
         match self {
@@ -449,6 +457,16 @@ impl Traffic {
     }
 
     /// One per carriageway.
+    /// How trips ended lately, oldest first.
+    pub fn outcomes(&self) -> impl Iterator<Item = &Outcome> {
+        self.outcomes.iter()
+    }
+
+    /// The trips under way.
+    pub fn trips(&self) -> impl Iterator<Item = &Trip> {
+        self.vehicles.iter().map(|vehicle| &vehicle.trip)
+    }
+
     pub fn streets(&self) -> &[Congestion] {
         &self.streets
     }

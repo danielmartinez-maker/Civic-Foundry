@@ -146,13 +146,13 @@ impl Trucks {
     }
 
     /// Moves trucks on by a tick. `costs` says how long each carriageway takes, and
-    /// `arrive` is asked for a bay when a truck gets to a firm.
+    /// `arrive` is asked for a bay when a truck gets to a firm, by their numbers.
     pub fn step(
         &mut self,
         network: &Network,
         costs: &[f64],
         tick: u64,
-        mut arrive: impl FnMut(Number) -> Bay,
+        mut arrive: impl FnMut(Number, Number) -> Bay,
     ) -> Vec<Ending> {
         let mut endings = Vec::new();
         let mut is_gone = vec![false; self.list.len()];
@@ -220,7 +220,7 @@ impl Truck {
         network: &Network,
         costs: &[f64],
         tick: u64,
-        arrive: &mut impl FnMut(Number) -> Bay,
+        arrive: &mut impl FnMut(Number, Number) -> Bay,
     ) -> Option<Option<f64>> {
         if self.route.len() < 2 {
             return Some(Some(0.0));
@@ -243,7 +243,7 @@ impl Truck {
         let is_last = self.step + 2 == self.route.len();
         if let (true, Partner::Firm(firm)) = (is_last, self.shipment.to) {
             let is_patient = (self.progress as f64) < free.ceil() + LONGEST_WAIT;
-            if arrive(firm) == Bay::Full && is_patient {
+            if arrive(firm, self.number) == Bay::Full && is_patient {
                 self.delay += 1.0;
                 return None;
             }
@@ -253,6 +253,10 @@ impl Truck {
         self.step += 1;
         is_last.then(|| Some(f64::max(0.0, tick as f64 - self.expected_tick)))
     }
+}
+
+pub fn truck_id(number: Number) -> String {
+    format!("{TRUCK}{}", number.0)
 }
 
 fn load_truck(saved: &SavedTruck, grid: &Grid, network: &Network) -> Option<Truck> {
@@ -308,7 +312,7 @@ fn save_truck(truck: &Truck, network: &Network) -> SavedTruck {
     let (destination_kind, destination_id) = save_partner(shipment.to);
     let [origin_node_id, destination_node_id] = shipment.ends.map(|cell| network.node_name(cell));
     SavedTruck {
-        id: format!("{TRUCK}{}", truck.number.0),
+        id: truck_id(truck.number),
         shipment: SavedShipment {
             id: shipment_id(shipment.number),
             order_id: order_id(shipment.order),

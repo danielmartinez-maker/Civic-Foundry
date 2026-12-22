@@ -77,6 +77,7 @@ const CITY_ERRORS = [
   "developers",
   "property",
   "transit",
+  "parking",
 ];
 // Order matches Streams in engine/prism/world/src/terrain_generator.rs.
 const STREAMS = [

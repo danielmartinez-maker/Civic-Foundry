@@ -58,8 +58,8 @@ roads and buildings in the way, and paying, stay in `SimulationCore.ts` until th
 systems move. Rust also does not keep the older copy of the ground that saves carry
 in `legacyCompatibility`, so it cannot write a save yet.
 
-Roads, zones, parcels, buildings, utilities, services, calls, junctions, cars, public
-transport, residents, businesses, owners, land, loans and money are held in Rust once a city
+Roads, zones, parcels, buildings, utilities, services, calls, junctions, cars, parking,
+public transport, residents, businesses, owners, land, loans and money are held in Rust once a city
 is loaded, and change together or not at all. Zoning rules of single parcels are not. Rust
 reads from the save which parcels have them, so that it keeps their outlines, but cannot
 change them.
@@ -72,7 +72,8 @@ vehicle's trip do not follow each other or turn back. The same goes for calls an
 that contradict each other, such as two vehicles for one call. Rust also refuses saves where
 the people in homes and without one do not add up to the population. The game finds homes
 for the rest. The same goes for trucks that are past the end of their route or do not carry
-what they should, transit vehicles without a next stop, gateways away from the edge of the
+what they should, transit vehicles without a next stop, places to park that the game would
+name otherwise, gateways away from the edge of the
 map, firms with more jobs than their building has, and land sold at a tick too large to
 count exactly.
 
@@ -82,7 +83,7 @@ Not ported yet:
   lost (`validateWaterSupply` and `validateWastewater`).
 - Crashes: how they happen, and calling for help. Rust answers the calls that a save has.
 - How easily people get around, who takes public transport, what of its costs and fares goes
-  into the budget, room for trucks at the curb, and how long each street takes when services
+  into the budget, and how long each street takes when services
   are measured. These come from outside.
 - Deleting a stop. The game can (`removeStop`), but only takes stops off lines.
 - Running all systems in the order of the game. Until then, businesses and services are also
@@ -187,6 +188,10 @@ Not ported yet:
   changed, streets were built, cut and jammed, and towns were saved and loaded, also as V11.
   Both refused the same broken saves. The comparison forgets routes each tick, as with calls.
   People were sent on random journeys, because who travels is not ported yet.
+- 42,000 ticks of parking in 60 towns gave the same places, prices, search times and cars in
+  them, while kerb rules, meter rates, streets and buildings changed and towns were saved and
+  loaded, also as V24. Both refused the same broken saves. The businesses above now unload at
+  the same bays.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how
@@ -222,6 +227,11 @@ Not ported yet:
   noticed. Most of those are exact ties, checks on broken saves, and rules that the game
   never reaches: nobody spends more on upkeep than a building needs, so no upkeep ever
   makes one better.
+- Of 107 in public transport, 93 make the comparison fail and 14 are not noticed. Most of
+  those are exact ties and checks on broken saves. One is a gap in the comparison: it always
+  sets how often a new line runs, so what a line does before that is not tested.
+- Of 57 in parking, 55 make the comparison fail. The other two are an exact tie and the
+  largest number that a save can have.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
