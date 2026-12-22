@@ -1,0 +1,114 @@
+use std::env;
+use std::ffi::OsStr;
+use std::fs;
+use std::io::{self, Read};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use prism_domain::cadastre::commands::CadastralCommand;
+use prism_domain::canonical::hash::prism_canonical_hash_v1;
+use prism_domain::chrono::{ChronoHistory, ChronoJournal, ChronoSequence, replay};
+use prism_domain::compat::city_save::{ImportedCity, SaveMarker, import_city_save_json};
+use prism_domain::routing::route_batch;
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Deserialize)]
+struct PendingEdit {
+    sequence: ChronoSequence,
+    command: CadastralCommand,
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(output) => {
+            println!("{output}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<Value, String> {
+    const USAGE: &str = "usage: prism-city-inspect <save.json|->\n       prism-city-inspect --checkpoint <save.json|->\n       prism-city-inspect --replay <history.json|->\n       prism-city-inspect --append <history.json> <edits.json|->\n       prism-city-inspect --route-batch <routes.json|->";
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [source] => Ok(summarize(&read_city(source)?)),
+        [flag, source] if flag == "--checkpoint" => {
+            write_history(ChronoJournal::new(read_city(source)?))
+        }
+        [flag, source] if flag == "--replay" => Ok(summarize(read_history(source)?.city())),
+        [flag, history, edits] if flag == "--append" && history != "-" => {
+            let mut journal = read_history(history)?;
+            let edits: Vec<PendingEdit> = serde_json::from_slice(&read_input(edits)?)
+                .map_err(|error| format!("invalid ordered edits: {error}"))?;
+            for edit in edits {
+                journal
+                    .apply(edit.sequence, edit.command)
+                    .map_err(|error| format!("Chrono could not apply edit: {error:?}"))?;
+            }
+            write_history(journal)
+        }
+        [flag, source] if flag == "--route-batch" => {
+            let request = serde_json::from_slice(&read_input(source)?)
+                .map_err(|error| format!("invalid routing batch: {error}"))?;
+            let routes = route_batch(request)
+                .map_err(|error| format!("Prism could not route the batch: {error:?}"))?;
+            serde_json::to_value(routes)
+                .map_err(|error| format!("failed to serialize routes: {error}"))
+        }
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn read_input(source: &OsStr) -> Result<Vec<u8>, String> {
+    if source == "-" {
+        let mut buffer = Vec::new();
+        io::stdin()
+            .read_to_end(&mut buffer)
+            .map_err(|error| format!("failed to read standard input: {error}"))?;
+        Ok(buffer)
+    } else {
+        let path = PathBuf::from(source);
+        fs::read(&path).map_err(|error| format!("failed to read {}: {error}", path.display()))
+    }
+}
+
+fn read_city(path: &OsStr) -> Result<ImportedCity, String> {
+    import_city_save_json(&read_input(path)?)
+        .map_err(|error| format!("Prism could not import world and cadastre: {error:?}"))
+}
+
+fn read_history(path: &OsStr) -> Result<ChronoJournal, String> {
+    let history: ChronoHistory = serde_json::from_slice(&read_input(path)?)
+        .map_err(|error| format!("invalid Chrono history: {error}"))?;
+    replay(history).map_err(|error| format!("Chrono could not replay history: {error:?}"))
+}
+
+fn write_history(journal: ChronoJournal) -> Result<Value, String> {
+    serde_json::to_value(journal.into_history())
+        .map_err(|error| format!("failed to serialize Chrono history: {error}"))
+}
+
+fn summarize(city: &ImportedCity) -> Value {
+    let world = city.mirror.world.snapshot();
+    let cadastre = &city.mirror.cadastre;
+    let mut summary = serde_json::json!({
+        "tick": city.tick,
+        "canonicalHash": prism_canonical_hash_v1(&city.mirror),
+        "width": world.terrain.width,
+        "height": world.terrain.height,
+        "geographyEntities": world.geography.entities.len(),
+        "parcelIds": cadastre.list_parcels().iter().map(|parcel| &parcel.id).collect::<Vec<_>>(),
+        "lineageEvents": cadastre.list_lineage().len(),
+    });
+    let (name, number) = match city.marker {
+        SaveMarker::SaveVersion(number) => ("saveVersion", number),
+        SaveMarker::SaveFormat(number) => ("saveFormat", number),
+    };
+    summary[name] = number.into();
+    summary
+}

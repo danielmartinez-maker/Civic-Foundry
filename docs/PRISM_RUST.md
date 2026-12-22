@@ -6,16 +6,20 @@ game does not load any Rust code yet.**
 
 ## Ported and matching exactly
 
-| System | Rust, in `engine/prism/world/src/` | TypeScript, in `src/` |
+| System | Rust, in `engine/prism/world/src/` unless shown | TypeScript, in `src/` |
 | --- | --- | --- |
 | Terrain generation, soils, plants | `terrain.rs`, `terrain_generator.rs`, `soil.rs` | `world/terrain/`, `world/generation/WorldGenerator.ts` |
 | Drainage, watersheds, channels, flood risk | `drainage.rs`, `hydrology.rs` | `world/hydrology/` |
 | Districts, neighborhoods, blocks | `geography.rs`, `geometry.rs` | `world/geography/`, part of `world/geometry/` |
+| Saved world and parcels: reading and checking | `domain/src/compat/`, `domain/src/world/`, `domain/src/cadastre/` | `save/save.ts`, `world/cadastre/` |
+| Parcel split, merge, easement, right of way | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
+| Road route finding with turns | `domain/src/routing.rs` | `simulation/transportation/MovementAwarePathfindingSystem.ts` |
 | Design storms | `flood.rs` | `world/hydrology/FloodModel.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
-World parts not ported: scenario overrides, imported elevation maps, land parcels,
-climate, loading a saved world, and terrain editing. After
+World parts not ported: scenario overrides, imported elevation maps, making new
+parcels from roads and zones, climate, and terrain editing. The two crates also do
+not share a world yet, so a loaded city cannot be flooded in Rust. After
 the world come the rest of the simulation, saves, rendering and the interface.
 
 ## Evidence, 2026-12-22
@@ -26,6 +30,10 @@ the world come the rest of the simulation, saves, rendering and the interface.
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
   need it. Test this when custom scenario borders are ported.
+
+For saves, parcels and routes, [Current save integration](prism/CURRENT_SAVE_INTEGRATION.md)
+lists what is compared. Parcel splits are compared with the live game. Merges,
+easements and right of way have Rust tests only.
 
 Median of 60 runs, Node 22.24.0, cloud development machine:
 
