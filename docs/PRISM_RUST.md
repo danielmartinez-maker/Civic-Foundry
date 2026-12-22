@@ -18,6 +18,9 @@ Watch, even if a grant replenished cash. Otherwise the grade is Stable below
 one bill in cash reserves and Strong at or above that threshold. The save
 report also shows the housing rate implied by that settlement. This is a
 single-round measure and does not model bond defaults or issue debt.
+Both readouts withhold the grade if the bill, payments and recurring balance
+do not reconcile or if a money input is negative or nonfinite. A recurring
+deficit is a valid negative balance.
 
 ## Ported
 

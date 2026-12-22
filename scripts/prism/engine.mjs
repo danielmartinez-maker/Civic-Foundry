@@ -294,6 +294,9 @@ class PrismEngine {
       s.unpaidOperatingCost,
       s.netRecurringBalance,
       s.cashBalance,
+      s.paidOperatingCost,
+      s.taxRevenue,
+      s.transitFareRevenue,
     );
   }
 

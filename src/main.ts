@@ -2,6 +2,7 @@ import {
   installClimateScenarioPreview,
   installStormSurfacePreview,
 } from "./ui/Hud.ts";
+import type { EconomySnapshot } from "./simulation/economy/EconomySystem.ts";
 import { GameApp } from "./app/GameApp.ts";
 import { LandHousingUiController } from "./ui/LandHousingUiController.ts";
 import { UrbanFabricUiController } from "./ui/UrbanFabricUiController.ts";
@@ -22,8 +23,18 @@ async function loadOperatingGrade() {
   const grade = instance.exports.prism_operating_grade;
   if (typeof grade !== "function")
     throw new Error("Missing Prism credit query");
-  return (due: number, unpaid: number, net: number, cash: number): number =>
-    Number(grade(due, unpaid, net, cash));
+  return (s: EconomySnapshot): number =>
+    Number(
+      grade(
+        s.facilityOperatingCost,
+        s.unpaidOperatingCost,
+        s.netRecurringBalance,
+        s.cashBalance,
+        s.paidOperatingCost,
+        s.taxRevenue,
+        s.transitFareRevenue,
+      ),
+    );
 }
 
 const app = new GameApp(root, await loadOperatingGrade());

@@ -11,6 +11,9 @@ export function checkOperatingCredit(engine) {
     assert.equal(
       engine.operatingGrade({
         facilityOperatingCost: 100,
+        paidOperatingCost: 100,
+        taxRevenue: 100,
+        transitFareRevenue: 0,
         unpaidOperatingCost: 0,
         netRecurringBalance: 0,
         cashBalance,
@@ -19,6 +22,26 @@ export function checkOperatingCredit(engine) {
     );
   }
   const core = new SimulationCore({ width: 20, height: 20 });
+  for (const change of [
+    { paidOperatingCost: 1 },
+    { netRecurringBalance: 1 },
+    { cashBalance: Number.NaN },
+  ]) {
+    assert.equal(
+      engine.operatingGrade({ ...core.economySnapshot, ...change }),
+      5,
+    );
+  }
+  const broken = structuredClone(serializeCore(core));
+  broken.cached.economy.unpaidOperatingCost = -1;
+  const invalid = engine.loadCity(JSON.stringify(broken));
+  try {
+    assert.equal(invalid.operatingCredit().grade, "Invalid");
+    assert.match(creditSummary(invalid), /cannot be reconciled/);
+    assert.equal(engine.operatingGrade(broken.cached.economy), 5);
+  } finally {
+    engine.freeCity(invalid);
+  }
   function read() {
     const city = engine.loadCity(JSON.stringify(serializeCore(core)));
     try {

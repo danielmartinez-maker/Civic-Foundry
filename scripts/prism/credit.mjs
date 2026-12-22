@@ -5,6 +5,8 @@ export function creditSummary(city) {
   const { grade, settlement, recurringGap, reserveGap, rate } =
     city.operatingCredit();
   const lines = [`Municipal operating credit — ${grade}`];
+  if (grade === "Invalid")
+    return "Operating credit unavailable. The settlement cannot be reconciled.";
   if (grade === "Unrated")
     return lines
       .concat("No operating bill in the latest settlement.")

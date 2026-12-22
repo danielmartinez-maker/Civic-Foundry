@@ -1783,8 +1783,16 @@ pub unsafe extern "C" fn prism_city_set_policy(
 
 /// Read-only Budget panel query. Codes follow the explicit values of budget::Grade.
 #[unsafe(no_mangle)]
-pub extern "C" fn prism_operating_grade(due: f64, unpaid: f64, net: f64, cash: f64) -> u8 {
-    crate::budget::operating_grade(due, unpaid, net, cash) as u8
+pub extern "C" fn prism_operating_grade(
+    due: f64,
+    unpaid: f64,
+    net: f64,
+    cash: f64,
+    paid: f64,
+    taxes: f64,
+    fares: f64,
+) -> u8 {
+    crate::budget::operating_grade(due, unpaid, net, cash, paid, taxes, fares) as u8
 }
 
 /// Operating credit from the last settlement, without recomputing land values.

@@ -67,6 +67,7 @@ pub enum Grade {
     Watch = 2,
     Stable = 3,
     Strong = 4,
+    Invalid = 5,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -91,6 +92,9 @@ pub fn operating_credit(settlement: &Settlement) -> OperatingCredit {
             settlement.unpaid_operating_cost,
             settlement.net_recurring_balance,
             settlement.cash_balance,
+            settlement.paid_operating_cost,
+            settlement.tax_revenue,
+            settlement.transit_fare_revenue,
         ),
         settlement: *settlement,
         recurring_gap,
@@ -99,8 +103,24 @@ pub fn operating_credit(settlement: &Settlement) -> OperatingCredit {
     }
 }
 
-pub(crate) fn operating_grade(due: f64, unpaid: f64, net: f64, cash: f64) -> Grade {
-    if unpaid > 0.0 {
+pub(crate) fn operating_grade(
+    due: f64,
+    unpaid: f64,
+    net: f64,
+    cash: f64,
+    paid: f64,
+    taxes: f64,
+    fares: f64,
+) -> Grade {
+    if [due, unpaid, cash, paid, taxes, fares]
+        .into_iter()
+        .any(|v| !v.is_finite() || v < 0.0)
+        || !net.is_finite()
+        || due - paid != unpaid
+        || taxes + fares - due != net
+    {
+        Grade::Invalid
+    } else if unpaid > 0.0 {
         Grade::Distressed
     } else if due == 0.0 {
         Grade::Unrated
