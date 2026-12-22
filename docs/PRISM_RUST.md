@@ -4,7 +4,10 @@ The goal is to move the whole game to Rust. This page records what has moved.
 TypeScript stays in charge of everything until a system is switched over: **the
 game does not load any Rust code yet.**
 
-## Ported and matching exactly
+## Ported
+
+Everything here matches the game exactly where it has been compared. Gaps are
+marked in the table or under Evidence.
 
 | System | Rust, in `engine/prism/world/src/` unless shown | TypeScript, in `src/` |
 | --- | --- | --- |
@@ -12,7 +15,7 @@ game does not load any Rust code yet.**
 | Drainage, watersheds, channels, flood risk | `drainage.rs`, `hydrology.rs` | `world/hydrology/` |
 | Districts, neighborhoods, blocks | `geography.rs`, `geometry.rs` | `world/geography/`, part of `world/geometry/` |
 | Saved world and parcels: reading and checking | `domain/src/compat/`, `domain/src/world/`, `domain/src/cadastre/` | `save/save.ts`, `world/cadastre/` |
-| Parcel split, merge, easement, right of way | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
+| Parcel split; merge, easement and right of way (**not yet compared with the game**) | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
 | Road route finding with turns | `domain/src/routing.rs` | `simulation/transportation/MovementAwarePathfindingSystem.ts` |
 | Design storms | `flood.rs` | `world/hydrology/FloodModel.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
