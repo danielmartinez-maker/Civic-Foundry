@@ -1,0 +1,829 @@
+//! Who travels where and how, from `PersonTripSystem.ts` and `MobilityScheduler.ts`.
+//! People from every home go to work and to shops. They walk, cycle, take transit or
+//! drive, whatever costs them the least time and money.
+
+use std::collections::{HashSet, VecDeque};
+
+use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
+use prism_domain::travel::{
+    SavedChoices, SavedCrossing, SavedDecision, SavedTravel, SavedTripGeneration, TravelMode,
+};
+use prism_world::js_math::clamp01;
+use prism_world::random::SeededRandom;
+use prism_world::terrain::Terrain;
+use serde::Serialize;
+
+use crate::coverage::Streets;
+use crate::economy::names::Number;
+use crate::homes::Address;
+use crate::junctions::Junctions;
+use crate::network::{BICYCLE, Network, PRIVATE_CAR};
+use crate::parking::Parking;
+use crate::roads::RoadKind;
+use crate::routes::Route;
+use crate::signals::Control;
+use crate::traffic::{Purpose, Traffic, Trip};
+use crate::transit::Transit;
+use crate::transit::passengers::Cohort;
+
+pub(crate) use demand::Demand;
+use demand::Segment;
+use journeys::{CHANGE_TICKS, Journey, TransitMap};
+
+mod demand;
+mod journeys;
+
+/// People travel this often.
+const TICKS_PER_ROUND: u64 = 100;
+/// Share of the residents who go shopping in a round.
+const SHOPPERS: f64 = 0.25;
+/// Decisions and journeys that are remembered.
+const MEMORY: usize = 128;
+
+const WALK_TICKS: u64 = 18;
+const CYCLE_TICKS: u64 = 9;
+const CYCLE_EFFORT: f64 = 40.0;
+const LONGEST_WALK: f64 = 12.0;
+/// For those who cannot walk far. They also mind walks, waits and crowds more.
+const LONGEST_SHORT_WALK: f64 = 4.0;
+const LONGEST_RIDE: usize = 40;
+const REDUCED_CROWDING: f64 = 1.5;
+const REDUCED_WAITING: f64 = 1.5;
+const REDUCED_WALKING: f64 = 2.0;
+const REDUCED_CHANGING: f64 = 2.0;
+const FUEL_PER_CELL: f64 = 0.05;
+/// Ticks that people allow for delays if nothing moves at all.
+const MOST_DELAY: f64 = 20.0;
+/// Pedestrians look this long before they cross where there is no light.
+const LOOK_TICKS: f64 = 3.0;
+/// Only junctions of at least this many streets have crossings.
+const STREETS_WITH_CROSSING: usize = 3;
+
+/// When people cross at a junction, up to but not including the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Crossing {
+    cell: usize,
+    start: u64,
+    end: u64,
+}
+
+/// Someone's way on foot or by bicycle, to show on the map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StreetJourney {
+    /// The number of the trip.
+    pub trip: u64,
+    pub origin: usize,
+    pub destination: usize,
+    pub purpose: Purpose,
+    pub departed: u64,
+    pub is_cycling: bool,
+    pub weight: f64,
+    pub cells: Vec<usize>,
+}
+
+/// How people got around lately, and how transit does.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TravelReport {
+    pub car_mode_share: f64,
+    pub transit_mode_share: f64,
+    pub active_mode_share: f64,
+    pub unmet_share: f64,
+    /// How well people reach where they want to go, from 0 to 1.
+    pub person_accessibility: f64,
+    pub ridership: f64,
+    pub mean_wait_ticks: f64,
+    pub reliability: f64,
+    pub crowding: f64,
+    pub transit_operating_cost: f64,
+    pub transit_fare_revenue: f64,
+}
+
+/// Saved numbers that cannot be right, or crossings where there are none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidTravel;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Travel {
+    random: SeededRandom,
+    /// The number of the next trip.
+    next_trip: u64,
+    /// The last ones, oldest first.
+    decisions: VecDeque<SavedDecision>,
+    /// Ticks that crowds cost everyone who takes transit.
+    crowding: f64,
+    /// What the city has paid and got for transit so far.
+    paid: f64,
+    earned: f64,
+    crossings: Vec<Crossing>,
+    /// Not saved. The last ones, oldest first.
+    journeys: VecDeque<StreetJourney>,
+}
+
+/// Everyone and everything that travelers depend on. They only fill cars, transit
+/// and parking places.
+pub(crate) struct Scene<'a> {
+    /// With how long carriageways take for everything but cars.
+    pub streets: Streets<'a>,
+    /// How long they take for cars.
+    pub car_costs: &'a [f64],
+    pub terrain: &'a Terrain,
+    pub junctions: &'a Junctions,
+    /// Of streets, from 0 to 1.
+    pub congestion: f64,
+    /// Of transit, from 0 to 1.
+    pub reliability: f64,
+    pub traffic: &'a mut Traffic,
+    pub transit: &'a mut Transit,
+    pub parking: &'a mut Parking,
+}
+
+/// Where people travel from and to. The lists are in the order of the game's names.
+pub(crate) struct Places {
+    pub homes: Vec<usize>,
+    pub workplaces: Vec<usize>,
+    pub shops: Vec<usize>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PersonTrip {
+    number: Number,
+    /// The cells of the buildings.
+    origin: usize,
+    destination: usize,
+    weight: f64,
+    purpose: Purpose,
+    departed: u64,
+}
+
+impl PersonTrip {
+    fn name(&self) -> String {
+        format!("trip:{}", self.number.0)
+    }
+
+    /// With travelers who all drive.
+    fn by_car(&self, weight: f64, map_width: usize) -> Trip {
+        let building = |cell| Address::new(cell, map_width).building_id();
+        Trip {
+            id: self.name(),
+            purpose: self.purpose,
+            weight,
+            origin: building(self.origin),
+            destination: building(self.destination),
+        }
+    }
+}
+
+/// How to travel. Among equal costs, people prefer the first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Way {
+    Walk,
+    Cycle,
+    /// By the journey at this position.
+    Transit(usize),
+    Car,
+    Unmet,
+}
+
+impl Way {
+    fn mode(self) -> TravelMode {
+        match self {
+            Self::Walk => TravelMode::Walk,
+            Self::Cycle => TravelMode::Cycle,
+            Self::Transit(_) => TravelMode::Transit,
+            Self::Car => TravelMode::Car,
+            Self::Unmet => TravelMode::Unmet,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Choice {
+    way: Way,
+    cost: f64,
+    wait: f64,
+}
+
+/// All ways for a trip.
+struct Ways {
+    walk: Option<Route>,
+    cycle: Option<Route>,
+    car: Option<Route>,
+    /// The best journey, and if some people cannot use that, the best for them.
+    transit: Vec<Journey>,
+    /// The position of the journey for those who cannot walk far.
+    gentle: Option<usize>,
+    /// The road cell where they lead.
+    end: usize,
+}
+
+impl Ways {
+    /// Decides who goes which way, takes their places and lets them go. Nobody
+    /// drives without a parking place.
+    fn settle(
+        &self,
+        trip: &PersonTrip,
+        choices: &[Vec<Choice>],
+        weights: &[f64],
+        scene: &mut Scene,
+    ) -> Vec<Choice> {
+        let mut can_drive = true;
+        let mut has_parking = false;
+        // The game also plans journeys without a ride, but nobody can take them.
+        let can_ride = |at: usize| !self.transit[at].rides.is_empty();
+        loop {
+            let is_possible = |choice: &&Choice| match choice.way {
+                Way::Car => can_drive,
+                Way::Transit(at) => can_ride(at),
+                _ => true,
+            };
+            let picks: Vec<_> = choices
+                .iter()
+                .map(|choices| {
+                    choices.iter().find(is_possible).copied().unwrap_or(Choice {
+                        way: Way::Unmet,
+                        cost: f64::INFINITY,
+                        wait: 0.0,
+                    })
+                })
+                .collect();
+            let travelers = |way: Way| {
+                let picks = picks.iter().zip(weights);
+                let picks = picks.filter(|(pick, _)| pick.way == way);
+                picks.fold(0.0, |sum, (_, weight)| sum + weight)
+            };
+            let width = scene.streets.grid.width;
+            let drivers = travelers(Way::Car);
+            if drivers > 0.0 && !has_parking {
+                has_parking = scene.parking.reserve(trip.destination, width, &trip.name());
+                if !has_parking {
+                    can_drive = false;
+                    continue;
+                }
+            }
+            let journeys = 0..self.transit.len();
+            let mut riders: Vec<_> = journeys
+                .map(|at| (at, travelers(Way::Transit(at))))
+                .filter(|&(_, weight)| weight > 0.0)
+                .collect();
+            // The journey of the first segment comes first.
+            let first = |at: usize| {
+                let mut picks = picks.iter().zip(weights);
+                picks.position(|(pick, &weight)| pick.way == Way::Transit(at) && weight > 0.0)
+            };
+            riders.sort_by_key(|&(at, _)| first(at));
+            for (kind, (at, weight)) in ["", "-alt"].into_iter().zip(riders) {
+                let person = format!("person-{}", trip.name());
+                let mut rides = self.transit[at].rides.iter().copied();
+                scene.transit.queue(Cohort {
+                    name: format!("transit-passenger{kind}:{person}"),
+                    trip: person,
+                    weight,
+                    leg: rides.next().expect("only journeys with a ride are chosen"),
+                    transfers: rides.collect(),
+                    destination: self.end,
+                    waiting_since: trip.departed,
+                    paid: None,
+                });
+            }
+            if let Some(route) = self.car.as_ref().filter(|_| drivers > 0.0) {
+                let trip_by_car = trip.by_car(drivers, width);
+                // The game stops here when it runs out of names. This city goes on
+                // without the car.
+                let _ = scene.traffic.submit(
+                    scene.streets.network,
+                    trip_by_car,
+                    &route.carriageways,
+                    trip.departed,
+                );
+            }
+            return picks;
+        }
+    }
+}
+
+impl Travel {
+    pub(crate) fn load(
+        saved: SavedTravel,
+        network: &Network,
+        tick: u64,
+    ) -> Result<Self, InvalidTravel> {
+        let SavedTripGeneration {
+            rng_state,
+            next_trip_id,
+        } = saved.trip_generation;
+        let choices = saved.choices;
+        let is_amount = |value: f64| value.is_finite() && value >= 0.0;
+        let is_valid = (1..=MAX_SAFE_INTEGER as u64).contains(&next_trip_id)
+            && is_amount(choices.crowding_penalty_ticks)
+            && is_amount(choices.fiscal_operating_cursor)
+            && is_amount(choices.fiscal_fare_cursor);
+        let mut seen = HashSet::new();
+        let crossings = saved.crossings.unwrap_or_default().into_iter();
+        let crossings = crossings.map(|SavedCrossing { node, start, end }| {
+            let cell = network.node_cell(&node)?;
+            let is_valid = has_crossing(network, cell)
+                && end <= MAX_SAFE_INTEGER as u64
+                && end > tick
+                && [WALK_TICKS, CYCLE_TICKS].contains(&end.checked_sub(start)?)
+                && seen.insert((cell, start, end));
+            is_valid.then_some(Crossing { cell, start, end })
+        });
+        let crossings: Option<_> = crossings.collect();
+        let travel = Self {
+            random: SeededRandom::new(rng_state),
+            next_trip: next_trip_id,
+            decisions: choices.decisions.into(),
+            crowding: choices.crowding_penalty_ticks,
+            paid: choices.fiscal_operating_cursor,
+            earned: choices.fiscal_fare_cursor,
+            crossings: crossings.ok_or(InvalidTravel)?,
+            journeys: VecDeque::new(),
+        };
+        is_valid.then_some(travel).ok_or(InvalidTravel)
+    }
+
+    pub(crate) fn saved(&self, network: &Network) -> SavedTravel {
+        let crossings = self.crossings.iter().map(|crossing| SavedCrossing {
+            node: network.node_name(crossing.cell),
+            start: crossing.start,
+            end: crossing.end,
+        });
+        SavedTravel {
+            trip_generation: SavedTripGeneration {
+                rng_state: self.random.state(),
+                next_trip_id: self.next_trip,
+            },
+            choices: SavedChoices {
+                decisions: self.decisions.iter().copied().collect(),
+                crowding_penalty_ticks: self.crowding,
+                fiscal_operating_cursor: self.paid,
+                fiscal_fare_cursor: self.earned,
+            },
+            crossings: Some(crossings.collect()),
+        }
+    }
+
+    pub fn journeys(&self) -> &VecDeque<StreetJourney> {
+        &self.journeys
+    }
+
+    /// The cells where people cross now.
+    pub(crate) fn crossings(&self, tick: u64) -> impl Iterator<Item = usize> {
+        let crossings = self.crossings.iter();
+        crossings
+            .filter(move |crossing| crossing.start <= tick && tick < crossing.end)
+            .map(|crossing| crossing.cell)
+    }
+
+    /// Forgets crossings where fewer streets meet now.
+    pub(crate) fn follow_roads(&mut self, network: &Network) {
+        self.crossings
+            .retain(|crossing| has_crossing(network, crossing.cell));
+    }
+
+    /// What transit cost and earned since this was last asked. Fares that were paid
+    /// back are taken off the next ones.
+    pub(crate) fn settle_transit(&mut self, transit: &Transit) -> [f64; 2] {
+        let now = transit.performance(|_| true);
+        let cost = f64::max(0.0, now.cost - self.paid);
+        self.paid = now.cost;
+        let fares = f64::max(0.0, now.fares - self.earned);
+        if fares > 0.0 {
+            self.earned = now.fares;
+        }
+        [cost, fares]
+    }
+
+    /// Only counts some of the transit lines.
+    pub(crate) fn report(
+        &self,
+        transit: &Transit,
+        is_counted: impl Fn(Number) -> bool,
+    ) -> TravelReport {
+        let total = |value: &dyn Fn(&SavedDecision) -> f64| {
+            let decisions = self.decisions.iter();
+            decisions.fold(0.0, |sum, decision| sum + value(decision))
+        };
+        // Leaving a sum as it is and adding zero are the same.
+        let weight = |decision: &SavedDecision, is_counted: bool| {
+            if is_counted {
+                decision.traveler_weight
+            } else {
+                0.0
+            }
+        };
+        let everyone = total(&|it| it.traveler_weight);
+        let by = |mode| total(&|it| weight(it, it.mode == mode));
+        let share = |travelers: f64| {
+            if everyone <= 0.0 {
+                0.0
+            } else {
+                travelers / everyone
+            }
+        };
+        let is_met =
+            |it: &SavedDecision| it.mode != TravelMode::Unmet && it.chosen_cost.is_finite();
+        let quality = |it: &SavedDecision| {
+            clamp01(1.0 - it.chosen_cost / Purpose::from(it.purpose).longest_ticks())
+        };
+        let reached = total(&|it| {
+            if is_met(it) {
+                quality(it) * it.traveler_weight
+            } else {
+                0.0
+            }
+        });
+        let riders = by(TravelMode::Transit);
+        let waits =
+            total(&|it| it.expected_wait_ticks * weight(it, it.mode == TravelMode::Transit));
+        let wait = if riders <= 0.0 { 0.0 } else { waits / riders };
+        let performance = transit.performance(is_counted);
+        TravelReport {
+            car_mode_share: share(by(TravelMode::Car)),
+            transit_mode_share: share(riders),
+            active_mode_share: share(by(TravelMode::Walk) + by(TravelMode::Cycle)),
+            unmet_share: share(by(TravelMode::Unmet)),
+            person_accessibility: if everyone <= 0.0 {
+                1.0
+            } else if total(&|it| weight(it, is_met(it))) <= 0.0 {
+                0.0
+            } else {
+                reached / everyone
+            },
+            ridership: performance.arrivals,
+            mean_wait_ticks: wait + transit.pressure(),
+            reliability: performance.reliability,
+            crowding: performance.crowding,
+            transit_operating_cost: performance.cost,
+            transit_fare_revenue: performance.fares,
+        }
+    }
+
+    /// Whether people travel in a tick.
+    pub(crate) fn is_due(tick: u64) -> bool {
+        tick.is_multiple_of(TICKS_PER_ROUND)
+    }
+
+    /// Forgets those who have crossed.
+    pub(crate) fn advance(&mut self, tick: u64) {
+        self.crossings.retain(|crossing| crossing.end > tick);
+    }
+
+    /// Sends out everyone who travels in a round.
+    pub(crate) fn run(
+        &mut self,
+        tick: u64,
+        places: &Places,
+        demand: &Demand,
+        people: People,
+        mut scene: Scene,
+    ) {
+        let trips = self.trips(tick, places, demand, people);
+        if trips.is_empty() {
+            return;
+        }
+        let map = TransitMap::of(scene.transit, &scene.streets, scene.terrain);
+        for trip in trips {
+            self.travel(trip, demand, &map, &mut scene);
+        }
+    }
+
+    /// One trip from each home for each purpose, in the order of their names.
+    fn trips(
+        &mut self,
+        tick: u64,
+        places: &Places,
+        demand: &Demand,
+        people: People,
+    ) -> Vec<PersonTrip> {
+        let mut trips = Vec::new();
+        let homes = &places.homes;
+        let count = homes.len() as f64;
+        let mut add = |home: usize, to: &[usize], weight: f64, purpose| {
+            let offset = self.random.next_below(to.len() as u32);
+            // The game stops here when it runs out of numbers.
+            if weight <= 0.0 || self.next_trip >= MAX_SAFE_INTEGER as u64 {
+                return;
+            }
+            trips.push(PersonTrip {
+                number: Number(self.next_trip),
+                origin: homes[home],
+                destination: to[(home + offset) % to.len()],
+                weight,
+                purpose,
+                departed: tick,
+            });
+            self.next_trip += 1;
+        };
+        if !places.workplaces.is_empty() && people.employed > 0.0 {
+            let habits: Vec<_> = homes.iter().map(|&home| demand.commutes(home)).collect();
+            let total = habits.iter().fold(0.0, |sum, habit| sum + habit);
+            let is_even = habits.iter().all(|&habit| habit == 1.0);
+            for (home, habit) in habits.into_iter().enumerate() {
+                let weight = if is_even {
+                    people.employed / count
+                } else if total > 0.0 {
+                    people.employed * habit / total
+                } else {
+                    0.0
+                };
+                add(home, &places.workplaces, weight, Purpose::Commute);
+            }
+        }
+        let shoppers = round(people.population * SHOPPERS);
+        if !places.shops.is_empty() && shoppers > 0.0 {
+            for (home, &cell) in homes.iter().enumerate() {
+                let weight = shoppers / count * demand.shopping(cell);
+                add(home, &places.shops, weight, Purpose::Shopping);
+            }
+        }
+        trips.sort_by_key(|trip| trip.number);
+        trips
+    }
+
+    fn travel(&mut self, trip: PersonTrip, demand: &Demand, map: &TransitMap, scene: &mut Scene) {
+        let doors = [trip.origin, trip.destination].map(|cell| scene.streets.doors(cell));
+        let ends = scene.streets.network.connect(&doors[0], &doors[1]);
+        let mut decide = |mode, cost| {
+            self.note(SavedDecision {
+                mode,
+                traveler_weight: trip.weight,
+                purpose: trip.purpose.into(),
+                chosen_cost: cost,
+                expected_wait_ticks: 0.0,
+            });
+        };
+        let Some([start, end]) = ends else {
+            decide(TravelMode::Unmet, f64::INFINITY);
+            return;
+        };
+        if start == end {
+            decide(TravelMode::Walk, 0.0);
+            return;
+        }
+
+        let segments = demand.segments(trip.origin);
+        let ways = find_ways(&trip, [start, end], &segments, map, scene);
+        let weights = weights(trip.weight, &segments);
+        let choices = self.choices(&trip, &segments, &ways, scene);
+        let picks = ways.settle(&trip, &choices, &weights, scene);
+
+        let network = scene.streets.network;
+        for mode in [
+            TravelMode::Car,
+            TravelMode::Transit,
+            TravelMode::Walk,
+            TravelMode::Cycle,
+            TravelMode::Unmet,
+        ] {
+            let picks = || {
+                let picks = picks.iter().zip(&weights);
+                picks.filter(|(pick, _)| pick.way.mode() == mode)
+            };
+            let weight = picks().fold(0.0, |sum, (_, weight)| sum + weight);
+            if weight <= 0.0 {
+                continue;
+            }
+            let route = match mode {
+                TravelMode::Walk => ways.walk.as_ref(),
+                TravelMode::Cycle => ways.cycle.as_ref(),
+                _ => None,
+            };
+            if let Some(route) = route {
+                let cells = route.junctions.iter();
+                let journey = StreetJourney {
+                    trip: trip.number.0,
+                    origin: trip.origin,
+                    destination: trip.destination,
+                    purpose: trip.purpose,
+                    departed: trip.departed,
+                    is_cycling: mode == TravelMode::Cycle,
+                    weight,
+                    cells: cells.map(|&at| network.junctions()[at].cell).collect(),
+                };
+                self.plan_crossings(&journey, network, scene.junctions);
+                self.journeys.push_back(journey);
+                if self.journeys.len() > MEMORY {
+                    self.journeys.pop_front();
+                }
+            }
+            let average = |value: fn(&Choice) -> f64| {
+                picks().fold(0.0, |sum, (pick, weight)| sum + value(pick) * weight) / weight
+            };
+            self.note(SavedDecision {
+                mode,
+                traveler_weight: weight,
+                purpose: trip.purpose.into(),
+                chosen_cost: if mode == TravelMode::Unmet {
+                    f64::INFINITY
+                } else {
+                    average(|pick| pick.cost)
+                },
+                expected_wait_ticks: average(|pick| pick.wait),
+            });
+        }
+    }
+
+    fn note(&mut self, decision: SavedDecision) {
+        self.decisions.push_back(decision);
+        while self.decisions.len() > MEMORY {
+            self.decisions.pop_front();
+        }
+    }
+
+    /// For each segment, what it could do, best first.
+    fn choices(
+        &self,
+        trip: &PersonTrip,
+        segments: &[Segment],
+        ways: &Ways,
+        scene: &Scene,
+    ) -> Vec<Vec<Choice>> {
+        let crowding = self.crowding + scene.transit.pressure();
+        let width = scene.streets.grid.width;
+        let supply = scene.parking.supply(trip.destination, width);
+        let walk = |segment: &Segment| {
+            let cells = ways.walk.as_ref()?.cost;
+            let longest = if segment.is_reduced {
+                LONGEST_SHORT_WALK
+            } else {
+                LONGEST_WALK
+            };
+            (cells <= longest).then_some((Way::Walk, cells * WALK_TICKS as f64, 0.0))
+        };
+        let cycle = |segment: &Segment| {
+            let cells = ways.cycle.as_ref()?.cost;
+            let can_cycle = !segment.is_reduced && cells <= LONGEST_RIDE as f64;
+            let cost = cells * CYCLE_TICKS as f64 + CYCLE_EFFORT;
+            can_cycle.then_some((Way::Cycle, cost, 0.0))
+        };
+        let transit = |segment: &Segment| {
+            let at = if segment.is_reduced { ways.gentle? } else { 0 };
+            let journey = ways.transit.get(at)?;
+            let mind = |factor| if segment.is_reduced { factor } else { 1.0 };
+            let changes = journey.rides.len().saturating_sub(1) as f64;
+            let cost = journey.riding
+                + journey.waiting * mind(REDUCED_WAITING)
+                + journey.walking * mind(REDUCED_WALKING)
+                + changes * (CHANGE_TICKS * mind(REDUCED_CHANGING))
+                + (1.0 - scene.reliability) * MOST_DELAY
+                + journey.fare * segment.money_weight;
+            let cost = cost + crowding * mind(REDUCED_CROWDING);
+            Some((Way::Transit(at), cost, journey.waiting))
+        };
+        let car = |segment: &Segment| {
+            let route = ways.car.as_ref().filter(|_| segment.has_car)?;
+            let [search, price] = supply.map_or([0.0; 2], |it| [it.search_ticks, it.price]);
+            let fuel = route.carriageways.len() as f64 * FUEL_PER_CELL;
+            let cost = route.cost
+                + scene.congestion * MOST_DELAY
+                + search
+                + (price + fuel) * segment.money_weight;
+            Some((Way::Car, cost, 0.0))
+        };
+        let choices = segments.iter().map(|segment| {
+            let all = [
+                walk(segment),
+                cycle(segment),
+                transit(segment),
+                car(segment),
+            ];
+            let mut choices: Vec<_> = all
+                .into_iter()
+                .flatten()
+                .map(|(way, cost, wait)| Choice { way, cost, wait })
+                .collect();
+            choices.sort_by(|a, b| a.cost.total_cmp(&b.cost).then(a.way.cmp(&b.way)));
+            choices
+        });
+        choices.collect()
+    }
+
+    /// Notes when people on their way cross at junctions, so that cars wait.
+    fn plan_crossings(
+        &mut self,
+        journey: &StreetJourney,
+        network: &Network,
+        junctions: &Junctions,
+    ) {
+        let step = if journey.is_cycling {
+            CYCLE_TICKS
+        } else {
+            WALK_TICKS
+        };
+        let mut at = journey.departed as f64 + step as f64 / 2.0;
+        for cells in journey.cells.windows(3) {
+            let [before, cell, _] = cells[..] else {
+                continue;
+            };
+            if has_crossing(network, cell) {
+                let junction = network.junction_at(cell).expect("it is on a street");
+                at += match junctions.control(network, junction) {
+                    Control::Stop => LOOK_TICKS,
+                    Control::Signal => {
+                        let is_horizontal = before.abs_diff(cell) == 1;
+                        junctions.timing(cell).wait_to_cross(is_horizontal, at)
+                    }
+                };
+                let start = at.ceil() as u64;
+                let crossing = Crossing {
+                    cell,
+                    start,
+                    end: start + step,
+                };
+                if !self.crossings.contains(&crossing) {
+                    self.crossings.push(crossing);
+                }
+            }
+            at += step as f64;
+        }
+    }
+}
+
+/// How many people there are.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct People {
+    pub population: f64,
+    pub employed: f64,
+}
+
+fn has_crossing(network: &Network, cell: usize) -> bool {
+    let junction = network.junction_at(cell);
+    junction.is_some_and(|junction| network.leaving(junction).len() >= STREETS_WITH_CROSSING)
+}
+
+fn find_ways(
+    trip: &PersonTrip,
+    [start, end]: [usize; 2],
+    segments: &[Segment],
+    map: &TransitMap,
+    scene: &Scene,
+) -> Ways {
+    let network = scene.streets.network;
+    let costs = scene.streets.costs;
+    let supply = scene
+        .parking
+        .supply(trip.destination, scene.streets.grid.width);
+    let car = if supply.is_none_or(|supply| supply.available > 0) {
+        let cost = |way: usize| scene.car_costs[way];
+        network.cheapest_route_with_turns(start, end, PRIVATE_CAR, cost)
+    } else {
+        None
+    };
+    let best = map.plan(scene.transit, start, end, false);
+    let needs_gentle = best.as_ref().is_some_and(|best| best.is_steep)
+        && segments.iter().any(|segment| segment.is_reduced);
+    let gentle = if needs_gentle {
+        map.plan(scene.transit, start, end, true)
+    } else {
+        None
+    };
+    let gentle_at = if needs_gentle {
+        gentle.is_some().then_some(1)
+    } else {
+        Some(0)
+    };
+
+    let [from, to] = [start, end].map(|junction| network.position(junction));
+    let is_near = from.0.abs_diff(to.0) + from.1.abs_diff(to.1) <= LONGEST_RIDE;
+    let one_if = |is_open: bool| if is_open { 1.0 } else { f64::INFINITY };
+    let walk = |way: usize| one_if(costs[way].is_finite());
+    let is_calm = |junction: usize| network.junctions()[junction].kind != RoadKind::Arterial;
+    let cycle = |way: usize| {
+        let ends = network.carriageways()[way];
+        let is_open = scene.car_costs[way].is_finite();
+        one_if(is_open && is_calm(ends.from) && is_calm(ends.to))
+    };
+    let can_cycle = is_near && segments.iter().any(|segment| !segment.is_reduced);
+    Ways {
+        walk: is_near
+            .then(|| network.cheapest_route(start, end, walk))
+            .flatten(),
+        cycle: can_cycle
+            .then(|| network.cheapest_route_with_free_turns(start, end, BICYCLE, cycle))
+            .flatten(),
+        car,
+        transit: best.into_iter().chain(gentle).collect(),
+        gentle: gentle_at,
+        end: network.junctions()[end].cell,
+    }
+}
+
+/// Divides travelers by their shares. The last segment gets those who are left.
+fn weights(travelers: f64, segments: &[Segment]) -> Vec<f64> {
+    let total = segments
+        .iter()
+        .fold(0.0, |sum, segment| sum + segment.share);
+    let mut assigned = 0.0;
+    let weights = segments.iter().enumerate().map(|(at, segment)| {
+        let weight = if at + 1 == segments.len() {
+            travelers - assigned
+        } else {
+            travelers * segment.share / total
+        };
+        assigned += weight;
+        f64::max(0.0, weight)
+    });
+    weights.collect()
+}

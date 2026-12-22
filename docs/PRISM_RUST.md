@@ -47,6 +47,9 @@ marked in the table or under Evidence.
 | Finding routes, with and without turns | `city/src/routes.rs` | `simulation/traffic/PathfindingSystem.ts`, `simulation/transportation/MovementAwarePathfindingSystem.ts` |
 | Vehicles that wait at junctions, stops and traffic signals | `city/src/junctions.rs`, `city/src/signals.rs` | `IntersectionControlSystem` in `simulation/traffic/IntersectionSystem.ts` |
 | Cars on their way, and how full streets are | `city/src/traffic.rs`, `city/src/congestion.rs` | `TrafficSystem.ts` and `TrafficAnalytics.ts` in `simulation/traffic/` |
+| Public transport: stops, lines, depots, vehicles and the people who wait and ride | `city/src/transit/`, `city/src/city/transit.rs`, `domain/src/transit.rs` | `simulation/transit/`, `data/transit.ts` |
+| Places to park, who has them, what they cost, and rules for kerbs | `city/src/parking.rs`, `city/src/city/parking.rs`, `domain/src/parking.rs` | `ParkingAuthoritySystem` and `deriveParkingFacilities` in `simulation/transportation/`, `advanceParking` in `SimulationCoreBase.ts` |
+| Who goes to work and to shops, whether they walk, cycle, take transit or drive, and where they cross streets | `city/src/travel/`, `city/src/city/travel.rs`, `domain/src/travel.rs` | `simulation/mobility/`, `TripGenerationSystem.ts`, `MultimodalRoutingGraph.ts`, `JourneyPlanner.ts`, and `generalizedTravelCost` in `SimulationCoreBase.ts` |
 | Design storms, on new worlds and saved cities | `flood.rs`, `city/src/city.rs` | `world/hydrology/FloodModel.ts` |
 | Building and removing roads | `city/src/roads.rs` | `world/roads/RoadSystem.ts`, `data/roads.ts` |
 | Zoning cells, and what a change of roads or zones does to the land | `city/src/zones.rs`, `city/src/city.rs` | `simulation/zoning/ZoningSystem.ts`, `buildRoad`, `paintZone` and `bulldozeAt` in `simulation/core/` |
@@ -101,9 +104,9 @@ Not ported yet:
 - What utilities show in the inspector between passes, and the checks that no water got
   lost (`validateWaterSupply` and `validateWastewater`).
 - Crashes: how they happen, and calling for help. Rust answers the calls that a save has.
-- How easily people get around, who takes public transport, what of its costs and fares goes
-  into the budget, and how long each street takes when services
-  are measured. These come from outside.
+- Using everywhere what trips change. Rust knows how easily people get around, what transit
+  cost and earned, and how long each street takes. Businesses, services and the budget are
+  still told these from outside, until all systems run together.
 - Deleting a stop. The game can (`removeStop`), but only takes stops off lines.
 - Running all systems in the order of the game. Until then, businesses and services are also
   told from outside what taxes, jobs and utilities are like, although Rust knows it.
@@ -115,12 +118,13 @@ Not ported yet:
   loans and permits.
 - What an edit does to crash responses.
 - The cash report (`auditRecentCash`).
-- Who travels, and by which route. Cars are sent on their way from outside, which also
-  tells how much of a street crashes and road works leave open, how many other vehicles
-  use it, and where pedestrians cross.
+- Which streets crashes and road works slow down or close. That comes from outside. A crash
+  can close all lanes of a street to cars and bicycles but not to transit; Rust can only
+  close it to everyone for now.
+- Showing in the inspector how someone would get from one place to another.
 - Which roads people can reach and how loud traffic is (`collectRoadAccessAudit` and
   `roadNoiseExposureAt`).
-- Lanes, incidents and bicycle trips on the street network.
+- Lanes and incidents on the street network.
 - The rest of the simulation, saves, rendering and the interface.
 
 ## Evidence, 2026-12-22
@@ -206,11 +210,18 @@ Not ported yet:
   fares, delays, depots and repairs. In between, stops, depots and lines were added and
   changed, streets were built, cut and jammed, and towns were saved and loaded, also as V11.
   Both refused the same broken saves. The comparison forgets routes each tick, as with calls.
-  People were sent on random journeys, because who travels is not ported yet.
+  People were sent on random journeys here, so that all lines are busy.
 - 42,000 ticks of parking in 60 towns gave the same places, prices, search times and cars in
   them, while kerb rules, meter rates, streets and buildings changed and towns were saved and
   loaded, also as V24. Both refused the same broken saves. The businesses above now unload at
   the same bays.
+- 70,000 ticks of travel in 100 towns gave the same trips, choices, routes, waits, crossings
+  and costs, together with the same cars, transit, parking and businesses that follow from
+  them. In between, streets were jammed, closed, built and cut, lines were added, and towns
+  were saved and loaded. Both refused the same 35 broken saves. There is one difference on
+  purpose. When the game takes back an edit, it forgets who walked and cycled lately, which
+  it shows on the map. Rust keeps it. Few towns have someone who has to take another way
+  than the rest because of a steep path to a stop.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how

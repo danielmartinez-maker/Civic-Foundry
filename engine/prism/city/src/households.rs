@@ -19,7 +19,7 @@ use crate::homes::{Address, Band, BandProfile, Home, Tenure};
 use crate::residents::{NOBODY, Residents};
 
 /// In the order in which they move to the city.
-const KINDS: [HouseholdKind; 7] = [
+pub(crate) const KINDS: [HouseholdKind; 7] = [
     HouseholdKind::YoungSingle,
     HouseholdKind::Single,
     HouseholdKind::Couple,
@@ -30,16 +30,16 @@ const KINDS: [HouseholdKind; 7] = [
 ];
 
 /// The people in one household.
-struct Members {
-    children: f64,
+pub(crate) struct Members {
+    pub children: f64,
     /// From 18 to 24 years old.
-    youths: f64,
-    adults: f64,
+    pub youths: f64,
+    pub adults: f64,
     /// 65 years old or more.
-    seniors: f64,
+    pub seniors: f64,
 }
 
-const fn members(kind: HouseholdKind) -> &'static Members {
+pub(crate) const fn members(kind: HouseholdKind) -> &'static Members {
     const fn of(children: f64, youths: f64, adults: f64, seniors: f64) -> Members {
         Members {
             children,
@@ -63,7 +63,7 @@ const FAMILY_CHILDREN: f64 = 2.0;
 const PARENT_CHILDREN: f64 = 1.5;
 
 impl Members {
-    const fn count(&self) -> f64 {
+    pub(crate) const fn count(&self) -> f64 {
         self.children + self.youths + self.adults + self.seniors
     }
 }
@@ -144,7 +144,7 @@ fn first_savings(band: Band) -> f64 {
 }
 
 /// Share of the people of a band who arrive in each kind of household.
-fn arriving_shares(band: Band) -> [f64; 7] {
+pub(crate) fn arriving_shares(band: Band) -> [f64; 7] {
     let mut people = habits(band).mix;
     for (share, kind) in people.iter_mut().zip(KINDS) {
         *share *= members(kind).count();
@@ -352,6 +352,12 @@ impl Households {
             totals: self.events,
             last_month_tick: self.last_month_tick,
         }
+    }
+
+    /// How many households of each kind live where.
+    pub(crate) fn groups(&self) -> impl Iterator<Item = (Home, HouseholdKind, f64)> {
+        let groups = self.cohorts.iter();
+        groups.map(|((home, kind), group)| (home.0, *kind, group.households))
     }
 
     fn weight(&self, home: Named, kind: HouseholdKind) -> f64 {

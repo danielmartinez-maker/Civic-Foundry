@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
-use crate::network::{ALL_TRAFFIC, Network};
+use crate::network::{ALL_TRAFFIC, Network, TurnKind};
 use crate::roads::RoadKind;
 
 /// Costs this close are a tie.
@@ -140,6 +140,29 @@ impl Network {
         traffic: u32,
         cost: impl Fn(usize) -> f64,
     ) -> Option<Route> {
+        self.route_with_turns(start, end, traffic, cost, TurnKind::penalty_ticks)
+    }
+
+    /// As `cheapest_route_with_turns`, but turns take no time. For equal routes, it
+    /// may choose another one than `cheapest_route`.
+    pub fn cheapest_route_with_free_turns(
+        &self,
+        start: usize,
+        end: usize,
+        traffic: u32,
+        cost: impl Fn(usize) -> f64,
+    ) -> Option<Route> {
+        self.route_with_turns(start, end, traffic, cost, |_| 0.0)
+    }
+
+    fn route_with_turns(
+        &self,
+        start: usize,
+        end: usize,
+        traffic: u32,
+        cost: impl Fn(usize) -> f64,
+        penalty: impl Fn(TurnKind) -> f64,
+    ) -> Option<Route> {
         if start == end {
             return Some(Route {
                 junctions: vec![start],
@@ -179,7 +202,7 @@ impl Network {
                     let cost = cost(turn.to);
                     // The penalty must not reopen a street with a negative cost.
                     if turn.permissions() & traffic != 0 && is_open(cost) {
-                        step(place_after[turn.to], cost + turn.kind.penalty_ticks());
+                        step(place_after[turn.to], cost + penalty(turn.kind));
                     }
                 }
             }

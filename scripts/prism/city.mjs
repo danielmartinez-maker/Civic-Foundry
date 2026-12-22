@@ -445,6 +445,46 @@ export class City {
     return this.#text((out) => prism_city_parking(this.at, out));
   }
 
+  /**
+   * Moves the clock to a tick, then works out how long streets take with everyone who
+   * is on them. `delays` has the ticks that crashes and road works add on each
+   * carriageway, which are infinite where it is closed.
+   */
+  followTraffic(tick, delays) {
+    const { prism_city_follow_traffic } = this.#exports;
+    const isValid = this.#buffer(delays.length, (at, view) => {
+      view(Float64Array, delays.length).set(delays);
+      return prism_city_follow_traffic(this.at, tick, at, delays.length);
+    });
+    if (!isValid) throw new Error("Prism city: invalid tick or delays");
+    this.tick = tick;
+  }
+
+  /** Moves the clock to a tick, then runs transit and sends people on trips. */
+  stepTravel(tick) {
+    if (!this.#exports.prism_city_step_travel(this.at, tick))
+      throw new Error("Prism city: invalid tick");
+    this.tick = tick;
+  }
+
+  /**
+   * How people travel: `saved` as in a save, the game's mobility snapshot as `report`,
+   * and the last `journeys` on foot or by bicycle.
+   */
+  travel() {
+    const { prism_city_travel } = this.#exports;
+    return this.#text((out) => prism_city_travel(this.at, out));
+  }
+
+  /** As the mobility scheduler's `consumeFiscalDelta`. */
+  settleTransit() {
+    return this.#buffer(2, (at, view) => {
+      this.#exports.prism_city_settle_transit(this.at, at);
+      const [operatingCost, fareRevenue] = view(Float64Array, 2);
+      return { operatingCost, fareRevenue };
+    });
+  }
+
   /** As the game's `setServiceFunding`. */
   setFunding(department, percent) {
     const code = DEPARTMENTS.indexOf(department) + 1;

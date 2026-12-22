@@ -21,6 +21,7 @@ use crate::property::{
 use crate::transit::{
     SavedFleet, SavedLedgers, SavedLines, SavedPassengers, SavedTransit, SavedTransitVehicles,
 };
+use crate::travel::{SavedChoices, SavedCrossing, SavedTravel, SavedTripGeneration};
 use crate::world::types::WorldFoundationSnapshot;
 
 /// Game version that each numbered save must carry, starting at V9.
@@ -86,6 +87,8 @@ const FIRST_WITH_STORED_WATER: u32 = 26;
 const FIRST_WITH_SEWAGE: u32 = 27;
 /// First numbered version that saves `civicResidentStaff`.
 const FIRST_WITH_RESIDENT_STAFF: u32 = 29;
+/// First numbered version that saves `crossings`.
+const FIRST_WITH_CROSSINGS: u32 = 30;
 /// First numbered version that saves `terrainSculpting`.
 const FIRST_WITH_EARTHWORKS: u32 = 31;
 /// First numbered version that saves `privateCarLeftTurnBans`.
@@ -179,6 +182,9 @@ struct CitySaveProjection {
     firm_accounts: Option<SavedAccounts>,
     #[serde(default)]
     unemployment_duration: Option<SavedUnemployment>,
+    trip_generation: SavedTripGeneration,
+    #[serde(default)]
+    crossings: Option<Vec<SavedCrossing>>,
     transit: TransitProjection,
     #[serde(default)]
     transit_fleet: Option<SavedFleet>,
@@ -266,6 +272,8 @@ struct MobilityProjection {
     passengers: SavedPassengers,
     vehicles: SavedTransitVehicles,
     operations: SavedLedgers,
+    #[serde(flatten)]
+    choices: SavedChoices,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1107,6 +1115,7 @@ pub struct ImportedCity {
     pub parking: SavedParking,
     pub traffic: SavedTraffic,
     pub transit: SavedTransit,
+    pub travel: SavedTravel,
     /// Parcels with zoning rules of their own.
     pub ruled_parcels: BTreeSet<String>,
     pub people: SavedPeople,
@@ -1174,6 +1183,11 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         save.private_car_left_turn_bans,
     )?
     .unwrap_or_default();
+    let travel = SavedTravel {
+        trip_generation: save.trip_generation,
+        choices: save.transit.mobility.choices,
+        crossings: since(marker, FIRST_WITH_CROSSINGS, "crossings", save.crossings)?,
+    };
     let transit = SavedTransit {
         network: save.transit.network,
         passengers: save.transit.mobility.passengers,
@@ -1341,6 +1355,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         parking,
         traffic: save.traffic,
         transit,
+        travel,
         ruled_parcels,
     })
 }

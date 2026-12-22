@@ -15,4 +15,5 @@ pub mod parking;
 pub mod property;
 mod spatial;
 pub mod transit;
+pub mod travel;
 pub mod world;

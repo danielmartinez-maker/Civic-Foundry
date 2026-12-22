@@ -453,6 +453,14 @@ fn read_lines(
     Some(lines)
 }
 
+/// The lines that have a ledger. New lines get one when the city runs.
+pub(crate) fn lines_with_ledgers(saved: &SavedLedgers) -> HashSet<Number> {
+    let lines = saved.lines.iter();
+    lines
+        .filter_map(|ledger| Number::read(LINE, &ledger.line_id))
+        .collect()
+}
+
 fn read_ledgers(saved: SavedLedgers, lines: &mut BTreeMap<Number, Line>) -> Option<()> {
     let mut seen = HashSet::new();
     for SavedLedger { line_id, ledger } in saved.lines {

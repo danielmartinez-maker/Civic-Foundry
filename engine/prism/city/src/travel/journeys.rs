@@ -1,0 +1,329 @@
+//! Finding the best journey by transit, from `MultimodalRoutingGraph.ts` and
+//! `JourneyPlanner.ts`. People walk to a stop, ride, maybe change, and walk on.
+
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashSet};
+
+use prism_domain::transit::Direction;
+use prism_world::terrain::Terrain;
+
+use crate::coverage::Streets;
+use crate::economy::names::Number;
+use crate::network::Network;
+use crate::transit::Transit;
+use crate::transit::passengers::Leg;
+
+const TOLERANCE: f64 = 1e-9;
+/// Between a stop and a road beside it.
+const WALK_TICKS: f64 = 8.0;
+const ALIGHT_TICKS: f64 = 1.0;
+pub(super) const CHANGE_TICKS: f64 = 20.0;
+const TICKS_PER_FARE: f64 = 4.0;
+/// Nobody boards more often than this.
+const MOST_BOARDINGS: usize = 6;
+/// The steepest way to a stop that everyone can use.
+const GENTLE_SLOPE: f64 = 0.08;
+
+/// Where people can be, in the order of the game's names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Node {
+    Junction(usize),
+    /// Waiting for a line, or on it, at a stop.
+    Platform {
+        line: Number,
+        stop: Number,
+    },
+    Stop(Number),
+}
+
+/// In the order of the game's names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum StepKind {
+    Alight,
+    Board,
+    Ride,
+    Walk,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Step {
+    kind: StepKind,
+    to: usize,
+    ticks: f64,
+    fare: f64,
+    is_steep: bool,
+}
+
+/// A whole journey. Times are in ticks.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Journey {
+    pub walking: f64,
+    pub waiting: f64,
+    pub riding: f64,
+    pub fare: f64,
+    pub rides: Vec<Leg>,
+    /// Whether some people cannot use a way to a stop on it.
+    pub is_steep: bool,
+}
+
+/// All ways to get around by transit at one moment.
+pub(super) struct TransitMap {
+    /// Sorted. The junctions come first, in the order of the network.
+    nodes: Vec<Node>,
+    /// The steps from each node, in the order of the game's names.
+    steps: Vec<Vec<Step>>,
+}
+
+impl TransitMap {
+    pub fn of(transit: &Transit, streets: &Streets, terrain: &Terrain) -> Self {
+        let lines = || transit.lines().iter().filter(|(_, line)| line.is_running());
+        let platforms = lines().flat_map(|(&line, it)| {
+            let stops = it.stops.iter();
+            stops.map(move |&stop| Node::Platform { line, stop })
+        });
+        let mut nodes: Vec<_> = (0..streets.network.junctions().len())
+            .map(Node::Junction)
+            .chain(platforms)
+            .chain(transit.stops().keys().copied().map(Node::Stop))
+            .collect();
+        nodes.sort_unstable();
+        let mut map = Self {
+            steps: vec![Vec::new(); nodes.len()],
+            nodes,
+        };
+
+        for (&number, stop) in transit.stops() {
+            for junction in streets.doors(stop.cell) {
+                let road = streets.network.junctions()[junction].cell;
+                let rise = (terrain.elevation[stop.cell] - terrain.elevation[road]).abs();
+                let ends = [Node::Stop(number), Node::Junction(junction)];
+                let is_steep = rise / terrain.meters_per_cell > GENTLE_SLOPE + TOLERANCE;
+                for [from, to] in [ends, [ends[1], ends[0]]] {
+                    map.add(from, to, StepKind::Walk, WALK_TICKS, 0.0, is_steep);
+                }
+            }
+        }
+        for (&number, line) in lines() {
+            let platform = |stop| Node::Platform { line: number, stop };
+            for &stop in &line.stops {
+                let wait = line.headway as f64 / 2.0;
+                let ends = [Node::Stop(stop), platform(stop)];
+                map.add(ends[0], ends[1], StepKind::Board, wait, line.fare, false);
+                map.add(ends[1], ends[0], StepKind::Alight, ALIGHT_TICKS, 0.0, false);
+            }
+            for pair in line.stops.windows(2) {
+                for [from, to] in [[pair[0], pair[1]], [pair[1], pair[0]]] {
+                    let cells = [from, to].map(|stop| transit.stops()[&stop].cell);
+                    let ticks = streets.ride_ticks(line.mode, cells[0], cells[1]);
+                    if let Some(ticks) = ticks.filter(|&ticks| ticks > 0.0) {
+                        map.add(
+                            platform(from),
+                            platform(to),
+                            StepKind::Ride,
+                            ticks,
+                            0.0,
+                            false,
+                        );
+                    }
+                }
+            }
+        }
+        for steps in &mut map.steps {
+            steps.sort_unstable_by_key(|step| (step.kind, step.to));
+        }
+        map
+    }
+
+    fn at(&self, node: Node) -> usize {
+        self.nodes
+            .binary_search(&node)
+            .expect("all nodes are there")
+    }
+
+    fn add(&mut self, from: Node, to: Node, kind: StepKind, ticks: f64, fare: f64, is_steep: bool) {
+        let [from, to] = [from, to].map(|node| self.at(node));
+        self.steps[from].push(Step {
+            kind,
+            to,
+            ticks,
+            fare,
+            is_steep,
+        });
+    }
+
+    /// The journey between two junctions that costs the least time and money.
+    pub fn plan(
+        &self,
+        transit: &Transit,
+        start: usize,
+        end: usize,
+        avoids_slopes: bool,
+    ) -> Option<Journey> {
+        let state = |node: usize, boardings: usize| node * (MOST_BOARDINGS + 1) + boardings;
+        let states = state(self.nodes.len(), 0);
+        let mut best = vec![f64::INFINITY; states];
+        // From where a state was reached, and the kind of step.
+        let mut previous: Vec<Option<(usize, StepKind)>> = vec![None; states];
+        let mut queue = BinaryHeap::new();
+        best[state(start, 0)] = 0.0;
+        queue.push(Candidate {
+            state: state(start, 0),
+            cost: 0.0,
+        });
+        let mut found: Option<Candidate> = None;
+        while let Some(current) = queue.pop() {
+            if current.cost > best[current.state] + TOLERANCE {
+                continue;
+            }
+            let node = current.state / (MOST_BOARDINGS + 1);
+            let boardings = current.state % (MOST_BOARDINGS + 1);
+            let is_better = found.is_none_or(|found| {
+                current.cost < found.cost - TOLERANCE
+                    || (current.cost - found.cost).abs() <= TOLERANCE && current.state < found.state
+            });
+            if node == end {
+                if is_better {
+                    found = Some(current);
+                }
+                continue;
+            }
+            if found.is_some_and(|found| current.cost >= found.cost) {
+                continue;
+            }
+            for step in &self.steps[node] {
+                let is_boarding = step.kind == StepKind::Board;
+                let boardings_then = boardings + usize::from(is_boarding);
+                if avoids_slopes && step.is_steep || boardings_then > MOST_BOARDINGS {
+                    continue;
+                }
+                let mut ticks = step.ticks;
+                if is_boarding {
+                    ticks += step.fare * TICKS_PER_FARE;
+                    if boardings > 0 {
+                        ticks += CHANGE_TICKS;
+                    }
+                }
+                let next = state(step.to, boardings_then);
+                let cost = current.cost + ticks;
+                let known = best[next];
+                // Of steps to the same place, the names go by kind and then by start.
+                let name = |(from, kind): (usize, StepKind)| (kind, from);
+                let is_better = cost < known - TOLERANCE
+                    || (cost - known).abs() <= TOLERANCE
+                        && previous[next]
+                            .is_none_or(|before| name((current.state, step.kind)) < name(before));
+                if is_better {
+                    best[next] = cost;
+                    previous[next] = Some((current.state, step.kind));
+                    queue.push(Candidate { state: next, cost });
+                }
+            }
+        }
+
+        let mut at = found?.state;
+        let mut path = Vec::new();
+        while at != state(start, 0) {
+            let (from, kind) = previous[at]?;
+            let [from_node, node] = [from, at].map(|state| state / (MOST_BOARDINGS + 1));
+            let mut steps = self.steps[from_node].iter();
+            let step = steps.find(|step| step.kind == kind && step.to == node)?;
+            path.push((self.nodes[from_node], self.nodes[node], *step));
+            at = from;
+        }
+        path.reverse();
+        Some(journey(&path, transit))
+    }
+}
+
+fn journey(path: &[(Node, Node, Step)], transit: &Transit) -> Journey {
+    let ticks = |kind: StepKind| {
+        let steps = path.iter().filter(|(.., step)| step.kind == kind);
+        steps.fold(0.0, |sum, (.., step)| sum + step.ticks)
+    };
+    let mut rides: Vec<Leg> = Vec::new();
+    for (from, to, step) in path {
+        match (step.kind, from, to) {
+            (StepKind::Board, _, &Node::Platform { line, stop }) => rides.push(Leg {
+                line,
+                direction: Direction::Forward,
+                boarding: stop,
+                alighting: stop,
+            }),
+            (
+                StepKind::Ride,
+                &Node::Platform { line, stop: from },
+                &Node::Platform { stop: to, .. },
+            ) => {
+                let ride = rides.last_mut().expect("people board before they ride");
+                if ride.alighting == ride.boarding {
+                    let stops = &transit.lines()[&line].stops;
+                    let position = |stop| stops.iter().position(|&other| other == stop);
+                    if position(to) < position(from) {
+                        ride.direction = Direction::Reverse;
+                    }
+                }
+                ride.alighting = to;
+            }
+            _ => {}
+        }
+    }
+    Journey {
+        walking: ticks(StepKind::Walk),
+        waiting: ticks(StepKind::Board),
+        riding: ticks(StepKind::Ride),
+        fare: path.iter().fold(0.0, |sum, (.., step)| sum + step.fare),
+        rides,
+        is_steep: path.iter().any(|(.., step)| step.is_steep),
+    }
+}
+
+/// The greatest one is the one to look at first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Candidate {
+    state: usize,
+    cost: f64,
+}
+
+impl Eq for Candidate {}
+
+impl Ord for Candidate {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let by_cost = other.cost.total_cmp(&self.cost);
+        by_cost.then_with(|| other.state.cmp(&self.state))
+    }
+}
+
+impl PartialOrd for Candidate {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Network {
+    /// Two junctions beside two buildings, if possible connected ones.
+    pub(super) fn connect(&self, starts: &[usize], ends: &[usize]) -> Option<[usize; 2]> {
+        let nothing = [*starts.first()?, *ends.first()?];
+        let connected = starts.iter().find_map(|&start| {
+            let mut seen = HashSet::from([start]);
+            let mut queue = vec![start];
+            let mut next = 0;
+            if ends.contains(&start) {
+                return Some([start, start]);
+            }
+            while let Some(&junction) = queue.get(next) {
+                next += 1;
+                for &way in self.leaving(junction) {
+                    let to = self.carriageways()[way].to;
+                    if seen.insert(to) {
+                        if ends.contains(&to) {
+                            return Some([start, to]);
+                        }
+                        queue.push(to);
+                    }
+                }
+            }
+            None
+        });
+        Some(connected.unwrap_or(nothing))
+    }
+}

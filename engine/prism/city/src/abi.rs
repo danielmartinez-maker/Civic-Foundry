@@ -14,6 +14,7 @@ use prism_domain::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use prism_domain::js_math::is_safe_integer;
 use prism_domain::parking::CurbRule;
 use prism_domain::transit::{DepotKind, StopKind, TransitMode};
+use prism_domain::travel::SavedTravel;
 use prism_world::world::World;
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +41,7 @@ use crate::services::{DEPARTMENTS, Department, ServiceKind};
 use crate::signals::{Control, SignalTiming};
 use crate::traffic::{Surroundings, Trip};
 use crate::transit::StopsRefusal;
+use crate::travel::TravelReport;
 use crate::upkeep::{Asset, Operation, RenewalQuote};
 use crate::utilities::UtilityKind;
 use crate::zones::ZoneKind;
@@ -744,6 +746,104 @@ pub unsafe extern "C" fn prism_city_parking(city: *const City, length_out: *mut 
     let parking = unsafe { &*city }.saved_parking();
     // SAFETY: the caller guarantees the output.
     unsafe { write_text(&parking, length_out) }
+}
+
+/// Moves the clock to a tick, then works out how long streets take now. `delays` has the
+/// ticks that crashes and road works add on each carriageway, which are infinite where it
+/// is closed. Returns whether the tick is valid, and there is one delay for each
+/// carriageway, none below zero.
+///
+/// # Safety
+/// `city` must be live and unshared, and `delays` point to `length` numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_follow_traffic(
+    city: *mut City,
+    tick: f64,
+    delays: *const f64,
+    length: usize,
+) -> bool {
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return false;
+    }
+    // SAFETY: the caller guarantees the length.
+    let delays = unsafe { slice::from_raw_parts(delays, length) };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.follow_traffic(tick as u64, delays)
+}
+
+/// Moves the clock to a tick, then runs transit and sends people on trips. Returns whether
+/// the tick is valid.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_step_travel(city: *mut City, tick: f64) -> bool {
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return false;
+    }
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    unsafe { &mut *city }.step_travel(tick as u64);
+    true
+}
+
+#[derive(Serialize)]
+struct TravelView<'a> {
+    saved: SavedTravel,
+    report: &'a TravelReport,
+    journeys: Vec<JourneyView<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JourneyView<'a> {
+    trip: u64,
+    /// The cells of the buildings.
+    origin: usize,
+    destination: usize,
+    purpose: SavedPurpose,
+    departed: u64,
+    is_cycling: bool,
+    weight: f64,
+    cells: &'a [usize],
+}
+
+/// How people travel, as a `TravelView`, as text like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_travel(city: *const City, length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let journeys = city.street_journeys().iter().map(|journey| JourneyView {
+        trip: journey.trip,
+        origin: journey.origin,
+        destination: journey.destination,
+        purpose: journey.purpose.into(),
+        departed: journey.departed,
+        is_cycling: journey.is_cycling,
+        weight: journey.weight,
+        cells: &journey.cells,
+    });
+    let view = TravelView {
+        saved: city.saved_travel(),
+        report: city.travel_report(),
+        journeys: journeys.collect(),
+    };
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&view, length_out) }
+}
+
+/// Writes what transit cost and earned since this was last asked.
+///
+/// # Safety
+/// `city` must be live and unshared, and `out` have room for two numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_settle_transit(city: *mut City, out: *mut f64) {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let amounts = unsafe { &mut *city }.settle_transit();
+    // SAFETY: the caller guarantees the room.
+    unsafe { out.cast::<[f64; 2]>().write(amounts) };
 }
 
 /// Sets the budget of a department, as a `Department` code, in percent. Returns
