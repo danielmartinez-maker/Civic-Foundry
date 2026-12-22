@@ -47,10 +47,16 @@ const OLDEST_NUMBERED_VERSION: usize = 9;
 const SAVE_FORMAT: u32 = 1;
 /// First numbered version that saves `transitFleet`.
 const FIRST_WITH_FLEET: u32 = 12;
+/// First numbered version that saves `waterSupply`.
+const FIRST_WITH_STORED_WATER: u32 = 26;
+/// First numbered version that saves `wastewater`.
+const FIRST_WITH_SEWAGE: u32 = 27;
 /// First numbered version that saves `terrainSculpting`.
 const FIRST_WITH_EARTHWORKS: u32 = 31;
 /// First numbered version that saves `privateCarLeftTurnBans`.
 const FIRST_WITH_TURN_BANS: u32 = 32;
+/// First numbered version that saves `isolatedAlternatePowerPlantIds`.
+const FIRST_WITH_ISOLATION: u32 = 34;
 
 /// How a save says which format it uses. Cities saved before format 1 carry a
 /// V number instead.
@@ -98,7 +104,13 @@ struct CitySaveProjection {
     private_car_left_turn_bans: Option<Vec<String>>,
     zoning: Cells<SavedZonedCell>,
     buildings: Items<SavedLotBuilding>,
-    utilities: Facilities,
+    utilities: SavedFacilities,
+    #[serde(default)]
+    water_supply: Option<Levels<StoredWater>>,
+    #[serde(default)]
+    wastewater: Option<Levels<QueuedSewage>>,
+    #[serde(default)]
+    isolated_alternate_power_plant_ids: Option<Vec<String>>,
     services: Facilities,
     transit: SavedTransit,
     #[serde(default)]
@@ -123,6 +135,32 @@ struct Items<T> {
 #[derive(Debug, Deserialize)]
 struct Facilities {
     facilities: Vec<Place>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedFacilities {
+    facilities: Vec<SavedUtility>,
+    next_id: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct Levels<T> {
+    facilities: Vec<T>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredWater {
+    facility_id: String,
+    storage_units: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueuedSewage {
+    facility_id: String,
+    pending_units: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,10 +233,51 @@ pub enum SavedZoneKind {
     Industrial,
 }
 
-/// What must not be built over or change its parcel, besides buildings.
+/// Coordinates are not checked against the map here.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedUtility {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: SavedUtilityKind,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedUtilityKind {
+    Power,
+    Water,
+    Landfill,
+}
+
+/// What a water plant has stored or waiting.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedLevel {
+    pub facility_id: String,
+    pub units: u64,
+}
+
+/// The names, isolation and levels are not checked here.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedUtilities {
+    pub facilities: Vec<SavedUtility>,
+    pub next_id: u64,
+    /// Power stations that keep their spare power.
+    pub isolated_plants: Vec<String>,
+    /// Absent from saves older than V26, where plants start full.
+    pub stored_water: Option<Vec<SavedLevel>>,
+    /// Absent from saves older than V27, where nothing is waiting.
+    pub queued_sewage: Option<Vec<SavedLevel>>,
+}
+
+/// What must not be built over or change its parcel, besides buildings and
+/// utilities.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedOccupancy {
-    /// Also transit stops and depots.
+    /// For services, and transit stops and depots.
     pub facilities: Vec<Place>,
     /// Parcels with zoning rules of their own.
     pub ruled_parcels: BTreeSet<String>,
@@ -281,6 +360,7 @@ pub struct ImportedCity {
     pub zones: Vec<SavedZonedCell>,
     pub lot_buildings: Vec<SavedLotBuilding>,
     pub buildings: Vec<Building>,
+    pub utilities: SavedUtilities,
     pub occupancy: SavedOccupancy,
 }
 
@@ -317,34 +397,57 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     }
     .try_into()?;
     let earthworks = read_earthworks(marker, save.terrain_sculpting, &mirror)?;
-    let private_car_left_turn_bans = match save.private_car_left_turn_bans {
-        _ if marker.is_before(FIRST_WITH_TURN_BANS) => Vec::new(),
-        Some(bans) => bans,
-        None => {
-            return Err(P2AError::Decode {
-                message: "missing privateCarLeftTurnBans".into(),
-            });
-        }
-    };
-    let depots = match save.transit_fleet {
-        _ if marker.is_before(FIRST_WITH_FLEET) => Vec::new(),
-        Some(fleet) => fleet.depots,
-        None => {
-            return Err(P2AError::Decode {
-                message: "missing transitFleet".into(),
-            });
-        }
+    let private_car_left_turn_bans = since(
+        marker,
+        FIRST_WITH_TURN_BANS,
+        "privateCarLeftTurnBans",
+        save.private_car_left_turn_bans,
+    )?
+    .unwrap_or_default();
+    let depots = since(marker, FIRST_WITH_FLEET, "transitFleet", save.transit_fleet)?
+        .map_or_else(Vec::new, |fleet| fleet.depots);
+    let stored_water = since(
+        marker,
+        FIRST_WITH_STORED_WATER,
+        "waterSupply",
+        save.water_supply,
+    )?;
+    let queued_sewage = since(marker, FIRST_WITH_SEWAGE, "wastewater", save.wastewater)?;
+    let isolated_plants = since(
+        marker,
+        FIRST_WITH_ISOLATION,
+        "isolatedAlternatePowerPlantIds",
+        save.isolated_alternate_power_plant_ids,
+    )?;
+    let utilities = SavedUtilities {
+        facilities: save.utilities.facilities,
+        next_id: save.utilities.next_id,
+        isolated_plants: isolated_plants.unwrap_or_default(),
+        stored_water: stored_water.map(|levels| {
+            let level = |StoredWater {
+                             facility_id,
+                             storage_units,
+                         }| SavedLevel {
+                facility_id,
+                units: storage_units,
+            };
+            levels.facilities.into_iter().map(level).collect()
+        }),
+        queued_sewage: queued_sewage.map(|levels| {
+            let level = |QueuedSewage {
+                             facility_id,
+                             pending_units,
+                         }| SavedLevel {
+                facility_id,
+                units: pending_units,
+            };
+            levels.facilities.into_iter().map(level).collect()
+        }),
     };
     let ruled = save.zoning_v2.parcel_assignments.into_iter();
     let deals = save.property_market.transactions.into_iter();
     let occupancy = SavedOccupancy {
-        facilities: [
-            save.utilities.facilities,
-            save.services.facilities,
-            save.transit.network.stops,
-            depots,
-        ]
-        .concat(),
+        facilities: [save.services.facilities, save.transit.network.stops, depots].concat(),
         ruled_parcels: ruled.map(|assignment| assignment.parcel_id).collect(),
         holdings: save.property_market.holdings,
         traded_parcels: deals.flat_map(|deal| deal.parcel_ids).collect(),
@@ -362,7 +465,24 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         zones: save.zoning.cells,
         lot_buildings: save.buildings.items,
         buildings: save.buildings_v2,
+        utilities,
         occupancy,
+    })
+}
+
+/// A field that every save must have since a numbered version, and that older
+/// ones do not.
+fn since<T>(
+    marker: SaveMarker,
+    version: u32,
+    name: &str,
+    field: Option<T>,
+) -> Result<Option<T>, P2AError> {
+    if marker.is_before(version) {
+        return Ok(None);
+    }
+    field.map(Some).ok_or_else(|| P2AError::Decode {
+        message: format!("missing {name}"),
     })
 }
 

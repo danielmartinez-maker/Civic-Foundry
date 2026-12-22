@@ -5,17 +5,21 @@
 use std::{ptr, slice};
 
 use prism_domain::cadastre::resurvey::SurveyRefusal;
+use prism_domain::js_math::is_safe_integer;
 use prism_world::world::World;
 use serde::Serialize;
 
 use crate::building_types::{DEFINITIONS, TYPOLOGIES};
-use crate::city::{BuildRoadRefusal, City, ClearRefusal, Cleared};
+use crate::city::{
+    BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceUtilityRefusal,
+};
 use crate::network::Network;
 use crate::roads::{RoadKind, RoadRefusal};
+use crate::utilities::UtilityKind;
 use crate::zones::ZoneKind;
 use crate::zoning_rules::DISTRICTS;
 
-/// Not a kind of road or zone.
+/// Not a kind of road, zone or utility.
 const UNKNOWN_KIND: i32 = -1;
 const PROTECTED_PARCEL: i32 = 7;
 const SURVEY_FAILED: i32 = 8;
@@ -315,6 +319,97 @@ pub unsafe extern "C" fn prism_city_clear(city: *mut City, x: f64, y: f64) -> i3
         Err(ClearRefusal::RequiredFrontage) => -2,
         Err(ClearRefusal::Survey(refusal)) => -survey_code(&refusal),
     }
+}
+
+/// Builds a utility, as a `UtilityKind` code. Returns 0, -1 for an unknown kind,
+/// or why not, from 1 in the order of `PlaceUtilityRefusal`.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_place_utility(
+    city: *mut City,
+    kind: u32,
+    x: f64,
+    y: f64,
+) -> i32 {
+    let Some(kind) = UtilityKind::from_code(kind) else {
+        return UNKNOWN_KIND;
+    };
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    match unsafe { &mut *city }.place_utility(kind, x, y) {
+        Ok(()) => 0,
+        Err(PlaceUtilityRefusal::Zoned) => 1,
+        Err(PlaceUtilityRefusal::Occupied) => 2,
+        Err(PlaceUtilityRefusal::NoNamesLeft) => 3,
+        Err(PlaceUtilityRefusal::Unbuildable) => 4,
+        Err(PlaceUtilityRefusal::OnRoad) => 5,
+        Err(PlaceUtilityRefusal::Taken) => 6,
+        Err(PlaceUtilityRefusal::NoRoadBeside) => 7,
+        Err(PlaceUtilityRefusal::InsufficientFunds) => 8,
+    }
+}
+
+/// Decides whether the power station at these coordinates keeps its spare power.
+/// Returns 0, 1 if there is none, or 2 if it could not send any elsewhere.
+///
+/// # Safety
+/// `city` must be live and unshared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_isolate_station(
+    city: *mut City,
+    x: f64,
+    y: f64,
+    isolated: bool,
+) -> i32 {
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let city = unsafe { &mut *city };
+    let result = match city.world.terrain().grid.cell_at(x, y) {
+        Some(cell) => city.isolate_station(cell, isolated),
+        None => Err(IsolationRefusal::NoStation),
+    };
+    match result {
+        Ok(()) => 0,
+        Err(IsolationRefusal::NoStation) => 1,
+        Err(IsolationRefusal::NothingToIsolate) => 2,
+    }
+}
+
+/// Runs the utilities at a tick, and hands over a `city::UtilityPass` as text
+/// like `prism_city_parcels`. Null unless the tick is whole and not negative.
+///
+/// # Safety
+/// `city` must be live and unshared, and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_run_utilities(
+    city: *mut City,
+    tick: f64,
+    length_out: *mut usize,
+) -> *mut u8 {
+    if !is_safe_integer(tick) || tick < 0.0 {
+        return ptr::null_mut();
+    }
+    // SAFETY: the caller guarantees the handle is live and unshared.
+    let pass = unsafe { &mut *city }.run_utilities(tick as u64);
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&pass, length_out) }
+}
+
+/// The utilities, their levels and their isolation, a `SavedUtilities`, as text
+/// like `prism_city_parcels`.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_utilities(
+    city: *const City,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let saved = city.utilities().saved(&city.world.terrain().grid);
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&saved, length_out) }
 }
 
 /// Takes in money. Returns 0, or -1 if the amount is not a number that is zero

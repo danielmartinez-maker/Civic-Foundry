@@ -2,11 +2,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::generation::generate_parcels;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
 use prism_domain::compat::city_save::{SavedEarthworks, import_city_save_json};
 use prism_domain::error::P2AError;
+use prism_domain::js_math::round;
 use prism_domain::world::types::{
     HydrologySnapshot, TerrainFieldSnapshot, WorldFormPreset, WorldFoundationMode,
     WorldFoundationSnapshot,
@@ -17,15 +19,22 @@ use prism_world::hydrology::{Hydrology, NO_CHANNEL, Watersheds};
 use prism_world::terrain::{SurfaceWater, Terrain};
 use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
+use serde::Serialize;
 
-use crate::building_types::TYPOLOGIES;
+use crate::building_types::{Definition, TYPOLOGIES};
 use crate::buildings::{Buildings, InvalidBuilding};
 use crate::lots::{Lot, lots};
 use crate::massing::{Candidate, candidates};
 use crate::network::{InvalidTurnBan, Network};
 use crate::occupancy::{InvalidOccupancy, Occupancy};
+use crate::power::{Rating, rate};
+use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
+use crate::sewage::{self, SewagePass};
 use crate::treasury::Treasury;
+use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
+use crate::water::{self, Sources, WaterPass};
+use crate::weather::wetness;
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
 use crate::zoning_rules::{District, Envelope};
 
@@ -47,6 +56,8 @@ pub enum CityError {
     Occupancy = 7,
     /// A saved building is of an unknown kind, misplaced or misnamed.
     Buildings = 8,
+    /// Utilities off the map, or with names or levels that do not fit together.
+    Utilities = 9,
 }
 
 impl From<WorldError> for CityError {
@@ -82,6 +93,12 @@ impl From<InvalidBuilding> for CityError {
     }
 }
 
+impl From<InvalidUtilities> for CityError {
+    fn from(_: InvalidUtilities) -> Self {
+        Self::Utilities
+    }
+}
+
 impl From<InvalidOccupancy> for CityError {
     fn from(_: InvalidOccupancy) -> Self {
         Self::Occupancy
@@ -100,6 +117,35 @@ impl From<SurveyRefusal> for BuildRoadRefusal {
     fn from(refusal: SurveyRefusal) -> Self {
         Self::Survey(refusal)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceUtilityRefusal {
+    Zoned,
+    /// By something other than a road or utility.
+    Occupied,
+    NoNamesLeft,
+    Unbuildable,
+    OnRoad,
+    /// By another utility.
+    Taken,
+    NoRoadBeside,
+    InsufficientFunds,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IsolationRefusal {
+    NoStation,
+    /// It is not beside a second group of roads.
+    NothingToIsolate,
+}
+
+/// What utilities did in one pass.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct UtilityPass {
+    pub rating: Rating,
+    pub water: WaterPass,
+    pub sewage: SewagePass,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,9 +179,11 @@ pub struct City {
     roads: Roads,
     zones: Zones,
     buildings: Buildings,
+    utilities: Utilities,
     occupancy: Occupancy,
-    /// Always built from `roads`.
+    /// Always built from `roads`, as are the groups.
     network: Network,
+    road_groups: RoadGroups,
 }
 
 impl City {
@@ -151,12 +199,15 @@ impl City {
         let parcels = saved.land.mirror.cadastre;
         let grid = &world.terrain().grid;
         let buildings = Buildings::load(saved.lot_buildings, saved.buildings, grid, &parcels)?;
+        let utilities = Utilities::load(saved.utilities, grid)?;
         let occupancy = Occupancy::load(saved.occupancy, grid, &parcels)?;
         Ok(Self {
             tick: saved.land.tick,
+            road_groups: RoadGroups::build(&roads, *grid),
             roads,
             zones,
             buildings,
+            utilities,
             occupancy,
             network,
             world,
@@ -248,8 +299,127 @@ impl City {
         Ok(Cleared::Building(removed.definition.zone))
     }
 
+    /// Builds a utility at these coordinates and pays for it.
+    pub fn place_utility(
+        &mut self,
+        kind: UtilityKind,
+        x: f64,
+        y: f64,
+    ) -> Result<(), PlaceUtilityRefusal> {
+        let cell = self.world.terrain().grid.cell_at(x, y);
+        if cell.is_some_and(|cell| self.zones.cells()[cell].is_some()) {
+            return Err(PlaceUtilityRefusal::Zoned);
+        }
+        if cell.is_some_and(|cell| {
+            self.occupancy.facilities()[cell] || self.buildings.on_lots().contains_key(&cell)
+        }) {
+            return Err(PlaceUtilityRefusal::Occupied);
+        }
+        if !self.utilities.has_names_left() {
+            return Err(PlaceUtilityRefusal::NoNamesLeft);
+        }
+        let cell = self
+            .world
+            .buildable_cell(x, y)
+            .ok_or(PlaceUtilityRefusal::Unbuildable)?;
+        if self.roads.cells()[cell].is_some() {
+            return Err(PlaceUtilityRefusal::OnRoad);
+        }
+        if self.utilities.is_at(cell) {
+            return Err(PlaceUtilityRefusal::Taken);
+        }
+        if self.road_groups.beside(cell).is_empty() {
+            return Err(PlaceUtilityRefusal::NoRoadBeside);
+        }
+        self.treasury
+            .try_debit(kind.construction_cost(), format!("Build {}", kind.name()))
+            .map_err(|_| PlaceUtilityRefusal::InsufficientFunds)?;
+        self.utilities.add(kind, cell);
+        Ok(())
+    }
+
+    /// Decides whether the power station at a cell keeps its spare power from
+    /// the other groups of roads beside it.
+    pub fn isolate_station(&mut self, cell: usize, isolated: bool) -> Result<(), IsolationRefusal> {
+        let has_others = self.road_groups.beside(cell).len() > 1;
+        let station = self
+            .utilities
+            .power_station_at(cell)
+            .ok_or(IsolationRefusal::NoStation)?;
+        if isolated && !station.is_isolated && !has_others {
+            return Err(IsolationRefusal::NothingToIsolate);
+        }
+        station.is_isolated = isolated;
+        Ok(())
+    }
+
+    /// Moves the clock to a tick, then supplies the buildings in use with power
+    /// and water, and treats what comes back.
+    pub fn run_utilities(&mut self, tick: u64) -> UtilityPass {
+        self.tick = tick;
+        let consumers = self.consumers();
+        let rating = rate(&self.utilities, &self.road_groups, &consumers, tick);
+        let sources = Sources::of(&self.world);
+        let water = water::plan(&self.utilities, &self.road_groups, &sources, &consumers);
+        let sewage = sewage::plan(
+            &self.utilities,
+            &self.road_groups,
+            &consumers,
+            &water,
+            self.world.terrain().grid.width,
+        );
+        let plants = self.utilities.of_kind_mut(UtilityKind::Water);
+        for ((plant, water), sewage) in plants
+            .into_iter()
+            .zip(&water.facilities)
+            .zip(&sewage.facilities)
+        {
+            plant.stored_water = water.storage_units;
+            plant.queued_sewage = sewage.pending_units;
+        }
+        UtilityPass {
+            rating,
+            water,
+            sewage,
+        }
+    }
+
+    /// The buildings in use, row by row. Hot weather adds to the power they need.
+    fn consumers(&self) -> Vec<Consumer> {
+        let on_lots = self.buildings.on_lots();
+        let is_used = |cell| {
+            on_lots
+                .get(&cell)
+                .is_some_and(|building| building.status == LotBuildingStatus::Occupied)
+        };
+        let climate = self.world.climate();
+        let weather = climate
+            .weather(self.tick as f64, wetness(climate.seed, self.tick))
+            .expect("ticks are whole and wetness is a share");
+        on_lots
+            .iter()
+            .filter(|&(&cell, _)| is_used(cell))
+            .map(|(&cell, building)| {
+                let heat = self
+                    .world
+                    .heat_at(cell, weather.reference_temperature, |near| {
+                        is_used(near) || self.roads.cells()[near].is_some()
+                    });
+                let definition = building.definition;
+                Consumer {
+                    cell,
+                    definition,
+                    power_demand: definition.power_demand
+                        + cooling_demand(definition, heat.air_temperature),
+                }
+            })
+            .collect()
+    }
+
     fn is_occupied(&self, cell: usize) -> bool {
-        self.occupancy.facilities()[cell] || self.buildings.on_lots().contains_key(&cell)
+        self.occupancy.facilities()[cell]
+            || self.buildings.on_lots().contains_key(&cell)
+            || self.utilities.is_at(cell)
     }
 
     /// Whether something next to a road has no other road beside it.
@@ -283,6 +453,7 @@ impl City {
             (self.roads, self.zones, self.treasury) = before;
         } else if self.roads.revision() != before.0.revision() {
             self.network.rebuild(&self.roads);
+            self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
         }
         result
     }
@@ -333,6 +504,10 @@ impl City {
         &self.buildings
     }
 
+    pub fn utilities(&self) -> &Utilities {
+        &self.utilities
+    }
+
     pub fn parcels(&self) -> &CadastralGraph {
         &self.parcels
     }
@@ -359,6 +534,18 @@ impl City {
     }
 }
 
+/// Power for cooling, by the temperature outside.
+fn cooling_demand(definition: &Definition, celsius: f64) -> f64 {
+    const BALANCE_POINT_C: f64 = 24.0;
+    const SHARE_PER_DEGREE: f64 = 0.02;
+    const LARGEST_SHARE: f64 = 0.25;
+    if definition.zone == ZoneKind::Industrial {
+        return 0.0;
+    }
+    let share = f64::max(0.0, celsius - BALANCE_POINT_C) * SHARE_PER_DEGREE;
+    round(definition.power_demand * share.min(LARGEST_SHARE) * 100.0) / 100.0
+}
+
 fn load_world(
     saved: &WorldFoundationSnapshot,
     earthworks: Option<SavedEarthworks>,
@@ -371,7 +558,7 @@ fn load_world(
             seed: saved.seed as u32,
             preset: load_preset(saved.config.preset),
         },
-        has_ground_costs: saved.mode == WorldFoundationMode::Generated1r,
+        is_generated: saved.mode == WorldFoundationMode::Generated1r,
     });
     Ok(match earthworks {
         None => world,
@@ -437,6 +624,10 @@ fn load_hydrology(saved: &HydrologySnapshot) -> Result<Hydrology, CityError> {
         *channel_capacity
             .get_mut(channel.from_index as usize)
             .ok_or(CityError::Drainage)? = channel.capacity_volume_m3;
+        let receiver = receiver.get(channel.from_index as usize).copied();
+        if receiver.and_then(|cell| u32::try_from(cell).ok()) != Some(channel.to_index) {
+            return Err(CityError::Drainage);
+        }
         channel_starts.insert(channel.id.as_str(), channel.from_index as i32);
     }
 

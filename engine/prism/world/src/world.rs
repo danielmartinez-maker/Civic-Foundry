@@ -60,8 +60,9 @@ pub struct Generated {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Origin {
     pub climate: Climate,
-    /// Maps from before generated ground cost the same to build on everywhere.
-    pub has_ground_costs: bool,
+    /// Maps from before generated ground cost the same to build on everywhere,
+    /// and their water plants need no lake or river.
+    pub is_generated: bool,
 }
 
 /// What reshaping the ground needs beyond the ground itself.
@@ -108,7 +109,7 @@ impl World {
         Ok(Self {
             origin: Origin {
                 climate,
-                has_ground_costs: true,
+                is_generated: true,
             },
             generated: Some(Generated { geography, streams }),
             ..world
@@ -142,7 +143,7 @@ impl World {
                     seed: 0,
                     preset: Preset::Plain,
                 },
-                has_ground_costs: false,
+                is_generated: false,
             },
             generated: None,
         })
@@ -162,6 +163,10 @@ impl World {
     #[must_use]
     pub fn with_origin(self, origin: Origin) -> Self {
         Self { origin, ..self }
+    }
+
+    pub fn is_generated(&self) -> bool {
+        self.origin.is_generated
     }
 
     pub fn climate(&self) -> Climate {
@@ -192,7 +197,7 @@ impl World {
 
     /// What building on a cell costs, relative to easy ground.
     pub fn preparation_multiplier_at(&self, cell: usize) -> f64 {
-        if self.origin.has_ground_costs {
+        if self.origin.is_generated {
             preparation_multiplier(&self.terrain, cell, self.hydrology.susceptibility[cell])
         } else {
             1.0

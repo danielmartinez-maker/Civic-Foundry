@@ -4,6 +4,8 @@
 export const ROAD_KINDS = [null, "local", "collector", "arterial"];
 // Order matches ZoneKind in engine/prism/city/src/zones.rs. Zero is no zone.
 const ZONE_KINDS = [null, "residential", "commercial", "industrial"];
+// Order matches UtilityKind in engine/prism/city/src/utilities.rs.
+const UTILITY_KINDS = [null, "power", "water", "landfill"];
 // Order matches DISTRICTS in engine/prism/city/src/zoning_rules.rs.
 const DISTRICTS = ["R2", "R5", "MU4", "MU8", "C6", "IND"];
 // Order matches prism_city_build_road in engine/prism/city/src/abi.rs, and the
@@ -16,6 +18,23 @@ export const ROAD_REFUSALS = [
   "insufficient funds",
   "cell occupied",
   "legacy land edit would change protected canonical parcel topology",
+];
+// Order matches PlaceUtilityRefusal in engine/prism/city/src/city.rs. The game
+// gives no cost for the first two.
+export const UTILITY_REFUSALS = [
+  "clear the zone first",
+  "cell occupied",
+  "utility ID space exhausted",
+  "unbuildable terrain",
+  "road occupies cell",
+  "cell occupied",
+  "road access required",
+  "insufficient funds",
+];
+// Order matches IsolationRefusal in engine/prism/city/src/city.rs.
+const ISOLATION_REFUSALS = [
+  "Select a live power station.",
+  "This station has no alternate feeder frontage.",
 ];
 // The code for parcels that cannot be made, where the game throws.
 const SURVEY_FAILED = ROAD_REFUSALS.length + 1;
@@ -170,6 +189,45 @@ export class City {
       if (code === SURVEY_FAILED) throw new Error("Prism city: survey failed");
       return [code, view(Float64Array, 1)[0]];
     });
+  }
+
+  /** As the game's `placeUtility`, without the cost. */
+  placeUtility(type, x, y) {
+    const kind = UTILITY_KINDS.indexOf(type);
+    const code = this.#exports.prism_city_place_utility(this.at, kind, x, y);
+    if (code < 0) throw new Error("Prism city: unknown utility");
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: UTILITY_REFUSALS[code - 1] };
+  }
+
+  /** As the game's `setAlternatePowerIsolationAt`. */
+  isolateStation(x, y, isolated) {
+    const { prism_city_isolate_station } = this.#exports;
+    const code = prism_city_isolate_station(this.at, x, y, isolated);
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: ISOLATION_REFUSALS[code - 1] };
+  }
+
+  /**
+   * Supplies buildings at a tick, and moves the clock there. Has a `rating` for
+   * the game's `UtilitySnapshot`, a `water` and a `sewage` pass. Buildings and
+   * intakes are given by cell.
+   */
+  runUtilities(tick) {
+    const { prism_city_run_utilities } = this.#exports;
+    const pass = this.#text((out) =>
+      prism_city_run_utilities(this.at, tick, out),
+    );
+    this.tick = tick;
+    return pass;
+  }
+
+  /** The utilities, with their levels and isolation, as `SavedUtilities`. */
+  utilities() {
+    const { prism_city_utilities } = this.#exports;
+    return this.#text((out) => prism_city_utilities(this.at, out));
   }
 
   /** As the game's `bulldozeAt`. */

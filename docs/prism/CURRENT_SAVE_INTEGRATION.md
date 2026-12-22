@@ -1,6 +1,6 @@
 # Prism current-save integration
 
-The `prism-domain` crate in `engine/prism/domain` reads the world, land parcels, roads, zones, buildings and money of a saved city, and edits parcels. TypeScript stays in charge, and the game does not load it. See [Prism in Rust](../PRISM_RUST.md) for overall status.
+The `prism-domain` crate in `engine/prism/domain` reads the world, land parcels, roads, zones, buildings, utilities and money of a saved city, and edits parcels. TypeScript stays in charge, and the game does not load it. See [Prism in Rust](../PRISM_RUST.md) for overall status.
 
 ## Inspect a city save
 

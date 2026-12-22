@@ -1,0 +1,30 @@
+//! How wet the roads are, from `transportationWeatherWetness` in
+//! `TransportNetworkStore.ts`.
+
+/// The weather stays the same for this long.
+const WINDOW_TICKS: u64 = 240;
+const DRY_SHARE: f64 = 0.6;
+
+/// From 0, dry, to 1, a storm.
+pub fn wetness(seed: u32, tick: u64) -> f64 {
+    let roll = hash_unit(seed, tick / WINDOW_TICKS, "weather");
+    if roll < DRY_SHARE {
+        0.0
+    } else {
+        (roll - DRY_SHARE) / 0.4
+    }
+}
+
+/// A number in `0.0..1.0` that is always the same for a seed, tick and ASCII key.
+fn hash_unit(seed: u32, tick: u64, key: &str) -> f64 {
+    let text = format!("{tick}|{key}");
+    let mut hash = text.bytes().fold(0x811c_9dc5 ^ seed, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    hash ^= hash >> 16;
+    hash = hash.wrapping_mul(0x85eb_ca6b);
+    hash ^= hash >> 13;
+    hash = hash.wrapping_mul(0xc2b2_ae35);
+    hash ^= hash >> 16;
+    f64::from(hash) / 4_294_967_296.0
+}

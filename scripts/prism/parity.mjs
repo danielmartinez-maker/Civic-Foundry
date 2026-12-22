@@ -42,7 +42,7 @@ import {
   SOILS,
   WORLD_FORM_PRESETS,
 } from "./cases.mjs";
-import { ROAD_REFUSALS } from "./city.mjs";
+import { ROAD_REFUSALS, UTILITY_REFUSALS } from "./city.mjs";
 import { floodCells, loadPrismEngine, RASTER_ERRORS } from "./engine.mjs";
 import { ANSWERS } from "./surveys.mjs";
 
@@ -361,6 +361,22 @@ function compareSavedCities() {
   return `${names.length} saved cities`;
 }
 
+/** Adds a utility to a save, and returns its levels. */
+function addPlant(city, type) {
+  const facilityId = "utility:1";
+  city.utilities.facilities.push({ id: facilityId, type, x: 1, y: 1 });
+  city.utilities.nextId = 2;
+  const levels = [
+    { facilityId, storageUnits: 150 },
+    { facilityId, pendingUnits: 0 },
+  ];
+  if (type === "water") {
+    city.waterSupply.facilities.push(levels[0]);
+    city.wastewater.facilities.push(levels[1]);
+  }
+  return levels;
+}
+
 function compareBrokenSaves() {
   const save = serializeCore(new SimulationCore({ width: 12, height: 9 }));
   const breaks = {
@@ -384,6 +400,42 @@ function compareBrokenSaves() {
         overlayIds: [],
       }),
     road: (city) => city.roads.cells.push({ x: 12, y: 0, type: "local" }),
+    storage: (city) => delete city.waterSupply,
+    sewage: (city) => delete city.wastewater,
+    isolation: (city) => delete city.isolatedAlternatePowerPlantIds,
+    "no such plant": (city) =>
+      city.isolatedAlternatePowerPlantIds.push("utility:1"),
+    "isolated twice": (city) => {
+      addPlant(city, "power");
+      city.isolatedAlternatePowerPlantIds.push("utility:1", "utility:1");
+    },
+    "isolated water": (city) => {
+      addPlant(city, "water");
+      city.isolatedAlternatePowerPlantIds.push("utility:1");
+    },
+    "no number left": (city) => (city.utilities.nextId = 0),
+    "number in use": (city) => {
+      addPlant(city, "power");
+      city.utilities.nextId = 1;
+    },
+    "same name": (city) => {
+      addPlant(city, "power");
+      addPlant(city, "power");
+    },
+    "too much stored": (city) =>
+      (addPlant(city, "water")[0].storageUnits = 151),
+    "too much waiting": (city) =>
+      (addPlant(city, "water")[1].pendingUnits = 151),
+    "less than nothing": (city) =>
+      (addPlant(city, "water")[0].storageUnits = -1),
+    "level left out": (city) => {
+      addPlant(city, "water");
+      city.waterSupply.facilities = [];
+    },
+    "level of nothing": (city) =>
+      city.wastewater.facilities.push({ facilityId: "a", pendingUnits: 0 }),
+    "level twice": (city) =>
+      city.wastewater.facilities.push(addPlant(city, "water")[1]),
   };
   for (const [name, damage] of Object.entries(breaks)) {
     const city = structuredClone(save);
@@ -391,6 +443,14 @@ function compareBrokenSaves() {
     const text = JSON.stringify(city);
     assert.throws(() => hydrateCore(JSON.parse(text)), Error, name);
     assert.throws(() => engine.loadCity(text), /^Error: Prism city: /u, name);
+  }
+  // They are only broken where intended.
+  for (const type of ["power", "water"]) {
+    const city = structuredClone(save);
+    addPlant(city, type);
+    const text = JSON.stringify(city);
+    hydrateCore(JSON.parse(text));
+    engine.freeCity(engine.loadCity(text));
   }
   for (const text of ["", "{", "null", '"\u00e9"'])
     assert.throws(() => engine.loadCity(text), /^Error: Prism city: save/u);
@@ -862,6 +922,345 @@ function compareBuildings(name, core, city) {
 
 const withoutNulls = (value) =>
   JSON.parse(JSON.stringify(value), (_, item) => item ?? undefined);
+
+const UTILITY_TOWNS = 240;
+const UTILITY_STEPS = 18;
+
+/** What the game says after a pass, in the form that Rust gives it. */
+function runUtilities(core, tick) {
+  const { utilities } = core;
+  const occupied = core.buildings.occupied();
+  const cellOf = (x, y) => y * core.terrain.width + x;
+  const byCell = (list, rows) =>
+    list.map(({ id, x, y }) => ({ cell: cellOf(x, y), ...rows[id] }));
+  const byName = occupied.toSorted((a, b) => (a.id < b.id ? -1 : 1));
+  core.clock.tick = tick;
+  const { perBuilding, ...totals } = utilities.evaluate(
+    occupied,
+    core.coolingTemperaturesForUtilityPass(occupied),
+  );
+  const stations = utilities
+    .listFacilities()
+    .filter(({ type }) => type === "power")
+    .map(({ id }) => id)
+    .sort()
+    .map((facilityId) => {
+      const { tick: at, ...view } = utilities.powerMaintenanceView(facilityId);
+      assert.equal(at, tick);
+      const backup = utilities.powerBackupView(facilityId);
+      return { facilityId, ...view, backup };
+    });
+  core.utilitySnapshot = { ...totals, perBuilding };
+  core.advanceWaterSupply(tick);
+  core.advanceWastewater(tick);
+  const { tick: _w, ...water } = core.waterSupply.lastPass();
+  const { tick: _s, ...sewage } = core.wastewater.lastPass();
+  assert.equal(sewage.dischargedUnits, sewage.treatedUnits);
+  assert.equal(sewage.untreatedDischargeUnits, sewage.uncollectedUnits);
+  delete sewage.dischargedUnits;
+  delete sewage.untreatedDischargeUnits;
+  return {
+    rating: { ...totals, buildings: byCell(occupied, perBuilding), stations },
+    water: {
+      ...water,
+      perBuilding: undefined,
+      buildings: byCell(byName, water.perBuilding),
+      facilities: water.facilities.map(({ intake, ...row }) => {
+        if (!intake) return { ...row, intake };
+        const { x, y, ...source } = intake;
+        return { ...row, intake: { ...source, cell: cellOf(x, y) } };
+      }),
+    },
+    sewage: {
+      ...sewage,
+      perBuilding: undefined,
+      buildings: byCell(byName, sewage.perBuilding),
+      facilities: sewage.facilities.map(({ dischargedUnits, ...row }) => {
+        assert.equal(dischargedUnits, row.treatedUnits);
+        return row;
+      }),
+    },
+  };
+}
+
+/** The game's utilities, in the form that Rust gives them. */
+function savedUtilities(core) {
+  const { utilities, waterSupply, wastewater } = core;
+  const levels = (facilities, field) =>
+    facilities.map((row) => ({
+      facilityId: row.facilityId,
+      units: row[field],
+    }));
+  return {
+    facilities: utilities.listFacilities(),
+    nextId: utilities.getNextId(),
+    isolatedPlants: utilities.alternatePowerIsolationSnapshot(),
+    storedWater: levels(waterSupply.snapshot().facilities, "storageUnits"),
+    queuedSewage: levels(wastewater.snapshot().facilities, "pendingUnits"),
+  };
+}
+
+/**
+ * Digs lakes and rivers of all depths, where nothing is built. Also puts some
+ * towns below sea level, where it gets hotter than anywhere in the game.
+ */
+function addWater(random, save) {
+  const { width, samples } = save.world.terrain;
+  const isTaken = new Set(
+    [
+      ...save.roads.cells,
+      ...save.zoning.cells,
+      ...save.buildings.items,
+      ...save.utilities.facilities,
+    ].map(({ x, y }) => y * width + x),
+  );
+  const { channels } = save.world.hydrology;
+  const wells = random.nextInt(30);
+  const isCoastal = random.nextInt(4) === 0;
+  for (let well = 0; well < wells; well++) {
+    const channel = channels[random.nextInt(2 * channels.length + 1)];
+    const cell = channel?.fromIndex ?? random.nextInt(samples.length);
+    if (isTaken.has(cell)) continue;
+    const kinds = ["lake", "river", "coast"];
+    samples[cell].surfaceWater = isCoastal
+      ? "coast"
+      : kinds[random.nextInt(kinds.length)];
+    samples[cell].buildable = false;
+    samples[cell].elevationMeters -= random.nextInt(70);
+  }
+  if (random.nextInt(4) === 0)
+    for (const sample of samples) sample.elevationMeters -= 1_000;
+  // Saves have an older copy of the ground, which must agree.
+  const world = WorldFoundation.restore(save.world);
+  save.terrain.cells = world.legacyTerrain().snapshot();
+}
+
+/**
+ * Changes what water plants have stored and waiting, moves a utility, and makes
+ * another need maintenance at the same time as the first one.
+ */
+function changeUtilities(random, save) {
+  const { width, height } = save.world.terrain;
+  const moved = save.utilities.facilities[random.nextInt(8)];
+  if (moved) {
+    moved.x = random.nextInt(width);
+    moved.y = random.nextInt(height);
+  }
+  const [first, second] = save.utilities.facilities;
+  if (second?.id === "utility:2" && first.type === "power") {
+    second.id = "utility:241";
+    save.utilities.nextId = Math.max(save.utilities.nextId, 242);
+    for (const list of [
+      save.waterSupply.facilities,
+      save.wastewater.facilities,
+    ])
+      for (const plant of list)
+        if (plant.facilityId === "utility:2") plant.facilityId = second.id;
+    save.isolatedAlternatePowerPlantIds =
+      save.isolatedAlternatePowerPlantIds.filter((id) => id !== "utility:2");
+  }
+  const areFull = random.nextInt(4) === 0;
+  const level = () =>
+    areFull || random.nextInt(3) ? 150 : random.nextInt(151);
+  for (const plant of save.waterSupply.facilities) plant.storageUnits = level();
+  for (const plant of save.wastewater.facilities) plant.pendingUnits = level();
+}
+
+/** Two stations on one street, which together have too little to spare. */
+function compareSharedPower() {
+  const core = new SimulationCore({
+    worldConfig: { width: 24, height: 9, preset: "plain" },
+    seed: 3,
+    startingFunds: 1e6,
+  });
+  const row = (y) => Array.from({ length: 24 }, (_, x) => ({ x, y }));
+  for (const y of [3, 5]) assert.ok(core.buildRoad(row(y), "local").ok);
+  for (const x of [4, 9]) assert.ok(core.placeUtility("power", x, 4).ok);
+  core.paintZone([{ x: 2, y: 2 }], "industrial");
+  core.paintZone(row(6), "industrial");
+  const factory = BUILDING_VARIANTS.industrial.at(-1);
+  const random = new SeededRandom(1);
+  for (const lot of core.lots.list())
+    placeBuilding(random, core, 0, lot, factory);
+  const save = structuredClone(serializeCore(core));
+  for (const building of save.buildings.items) building.status = "occupied";
+  const text = JSON.stringify(save);
+  const loaded = hydrateCore(JSON.parse(text));
+  const city = engine.loadCity(text);
+  const expected = JSON.parse(JSON.stringify(runUtilities(loaded, 200)));
+  assertSame("shared power", expected, city.runUtilities(200));
+  const shared = expected.rating.stations.map(({ backup }) => backup);
+  assert.ok(shared[0] === 180 && shared[1] > 0 && shared[1] < 180, "shares");
+  engine.freeCity(city);
+}
+
+/**
+ * Towns with streets that are joined and cut off again, and buildings between
+ * them, whose utilities are built, isolated and run at all times of the year.
+ */
+function compareUtilities() {
+  compareSharedPower();
+  const random = new SeededRandom(1880);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const happened = new Map();
+  const count = (what) => happened.set(what, (happened.get(what) ?? 0) + 1);
+  for (let town = 0; town < UTILITY_TOWNS; town++) {
+    const [width, height] = [10 + random.nextInt(12), 9 + random.nextInt(8)];
+    const isOld = town % 6 === 5;
+    let core = new SimulationCore({
+      ...(isOld
+        ? { terrain: TerrainGrid.generate(width, height, town) }
+        : {
+            worldConfig: {
+              width,
+              height,
+              preset: WORLD_FORM_PRESETS[town % WORLD_FORM_PRESETS.length],
+            },
+          }),
+      seed: 7_000 + town,
+      startingFunds: town % 5 ? 1e6 : 60_000,
+    });
+    const span = town % 3 ? 2 : 2 + random.nextInt(2);
+    const streets = [];
+    const zones = { residential: [], commercial: [], industrial: [] };
+    for (let y = 1; y < height; y += span)
+      for (let x = 0; x < width; x++) {
+        if (random.nextInt(9) && core.terrain.isBuildable(x, y))
+          streets.push({ x, y });
+        if (random.nextInt(6) >= town % 5)
+          pick(Object.values(zones)).push({ x, y: y + 1 });
+      }
+    core.buildRoad(streets, "local");
+    // In some towns, streets often have water or power to spare for others.
+    const spare = [undefined, "water", "power"][town % 3];
+    const row = () => 2 + span * random.nextInt(Math.floor(height / span));
+    const powered = row();
+    for (let plant = 0; spare && plant < 8; plant++) {
+      const y = spare === "power" && random.nextInt(4) ? powered : row();
+      core.placeUtility(spare, random.nextInt(width), y);
+    }
+    for (const [zone, cells] of Object.entries(zones))
+      core.paintZone(cells, zone);
+    for (const lot of core.lots.list()) {
+      if (random.nextInt(7) <= town % 7) continue;
+      const kinds = BUILDING_VARIANTS[lot.zone];
+      // Some towns have only the largest, which need the most water.
+      const definition = town % 4 ? pick(kinds) : kinds.at(-1);
+      placeBuilding(random, core, 0, lot, definition);
+    }
+
+    let city;
+    const load = (change) => {
+      if (city) engine.freeCity(city);
+      const save = structuredClone(serializeCore(core));
+      change(random, save);
+      const text = JSON.stringify(save);
+      core = hydrateCore(JSON.parse(text));
+      city = engine.loadCity(text);
+    };
+    load(isOld ? changeUtilities : addWater);
+    let tick = random.nextInt(30_000) * 10;
+    for (let step = 0; step < UTILITY_STEPS; step++) {
+      const name = `utilities ${town}, step ${step}`;
+      const stations = core.utilities
+        .listFacilities()
+        .filter(({ type }) => type === "power");
+      const cells = core.terrain.snapshot().map((_, cell) => ({
+        x: cell % width,
+        y: Math.floor(cell / width),
+      }));
+      const spot = pick(
+        [
+          [{ x: random.nextInt(width + 1), y: random.nextInt(height) }],
+          core.utilities.listFacilities(),
+          cells.filter(
+            ({ x, y }) => !core.zoning.get(x, y) && !core.roads.has(x, y),
+          ),
+          cells.filter(
+            ({ x, y }) => !core.zoning.get(x, y) && !core.roads.has(x, y),
+          ),
+        ]
+          .filter(({ length }) => length)
+          .map(pick),
+      );
+      const { x, y } = spot;
+      const choice = random.nextInt(16);
+      if (choice < 6) {
+        const type = pick([
+          "power",
+          "power",
+          "power",
+          "water",
+          "water",
+          "landfill",
+        ]);
+        const { cost, ...placed } = core.placeUtility(type, x, y);
+        assertSame(`${name} placed`, placed, city.placeUtility(type, x, y));
+        count(placed.reason ?? "placed");
+      } else if (choice < 10) {
+        const { x, y } = pick([...stations, ...stations, spot]);
+        const isolated = random.nextInt(3) > 0;
+        const done = core.setAlternatePowerIsolationAt(x, y, isolated);
+        const same = city.isolateStation(x, y, isolated);
+        assertSame(`${name} isolated`, done, same);
+        count(done.reason ?? "isolated");
+      } else if (choice === 10) {
+        const cell = pick([{ x, y }, ...core.roads.list()]);
+        const cleared = core.bulldozeAt(cell.x, cell.y);
+        assertSame(`${name} cleared`, cleared, city.bulldozeAt(cell.x, cell.y));
+      } else if (choice === 11) {
+        const built = core.buildRoad([{ x, y }], "local");
+        assertSame(`${name} road`, built, city.buildRoad([{ x, y }], "local"));
+      } else if (choice < 14) {
+        load(changeUtilities);
+      }
+      // Often when a station is due for maintenance.
+      const due =
+        Number(pick([...stations, undefined])?.id.split(":")[1] ?? 1) - 1;
+      tick += 10 * (1 + random.nextInt(4));
+      if (random.nextInt(3) === 0)
+        tick = (Math.floor(tick / 2_400) + 1) * 2_400 + due * 10;
+      if (random.nextInt(20) === 0) tick += random.nextInt(10);
+      if (step === 0 && town % 2) tick = random.nextInt(2_400);
+
+      const expected = runUtilities(core, tick);
+      const pass = city.runUtilities(tick);
+      assertSame(`${name} pass`, JSON.parse(JSON.stringify(expected)), pass);
+      assertSame(`${name} saved`, savedUtilities(core), city.utilities());
+      for (const { status, backup } of pass.rating.stations) {
+        count(status);
+        if (backup) count("power sent elsewhere");
+      }
+      const { water, sewage } = pass;
+      if (water.alternateDeliveredUnits) count("water sent elsewhere");
+      if (water.spilledUnits) count("water spilled");
+      if (water.unservedUnits) count("water missing");
+      if (sewage.pendingUnits) count("sewage waiting");
+      if (sewage.uncollectedUnits) count("sewage released");
+      for (const { intake } of water.facilities)
+        count(`from ${intake?.kind ?? "nowhere"}`);
+    }
+    compareLand(`utilities ${town}`, core, city);
+    engine.freeCity(city);
+  }
+  for (const what of [
+    ...UTILITY_REFUSALS.filter((reason) => !reason.includes("ID space")),
+    "This station has no alternate feeder frontage.",
+    "Select a live power station.",
+    "deferred",
+    "offline",
+    "disconnected",
+    "power sent elsewhere",
+    "water sent elsewhere",
+    "sewage waiting",
+    "sewage released",
+    "from lake",
+    "from river",
+    "from channel",
+  ])
+    assert.ok(happened.has(what), `${what} is covered`);
+  return `${UTILITY_TOWNS * UTILITY_STEPS} passes of the utilities`;
+}
 
 const LIMITS = [
   "minimum-area",
@@ -1624,6 +2023,7 @@ const asked = compareSurveys();
 const earthworks = compareEarthworks();
 const land = compareLandEdits();
 const sites = compareBuildingSites();
+const utilities = compareUtilities();
 const streets = compareStreets();
 const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
@@ -1633,5 +2033,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${streets}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${streets}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );
