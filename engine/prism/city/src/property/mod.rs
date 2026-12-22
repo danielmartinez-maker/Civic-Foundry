@@ -4,19 +4,22 @@
 pub mod construction;
 pub mod displacement;
 pub mod home_market;
+pub mod land;
 pub mod ledger;
 pub mod mortgages;
 pub mod permits;
 pub mod units;
 
+use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
-use prism_domain::property::{SavedDeal, SavedProperty};
+use prism_domain::property::SavedProperty;
 use prism_world::drainage::Grid;
 
 use self::construction::ConstructionLoans;
 use self::displacement::Displacements;
 use self::home_market::HomeMarket;
-use self::ledger::{Deal, Ledger};
+use self::land::LandMarket;
+use self::ledger::Ledger;
 use self::mortgages::Mortgages;
 use self::permits::Permits;
 use crate::developers::Developers;
@@ -30,6 +33,7 @@ pub struct InvalidProperty;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Property {
+    pub land: LandMarket,
     pub ledger: Ledger,
     pub home_market: HomeMarket,
     pub mortgages: Mortgages,
@@ -43,12 +47,13 @@ impl Property {
         saved: SavedProperty,
         developers: &Developers,
         grid: &Grid,
+        parcels: &CadastralGraph,
         tick: i64,
     ) -> Result<Self, InvalidProperty> {
-        let deals = saved.deals.into_iter().zip(1..).map(load_deal);
-        let deals: Option<Vec<_>> = deals.collect();
+        let land = LandMarket::load(saved.land, parcels)?;
         let mut property = Self {
-            ledger: Ledger::load(saved.ledger, deals.ok_or(InvalidProperty)?)?,
+            ledger: Ledger::load(saved.ledger, land.deals())?,
+            land,
             home_market: match saved.home_market {
                 Some(saved) => HomeMarket::load(saved, grid)?,
                 None => HomeMarket::default(),
@@ -79,6 +84,7 @@ impl Property {
 
     pub fn saved(&self) -> SavedProperty {
         SavedProperty {
+            land: self.land.saved(),
             ledger: Some(self.ledger.saved()),
             home_market: Some(self.home_market.saved()),
             mortgages: Some(self.mortgages.saved()),
@@ -86,7 +92,6 @@ impl Property {
             permits: Some(self.permits.saved()),
             displacements: Some(self.displacements.saved().clone()),
             has_construction_debts: true,
-            deals: Vec::new(),
         }
     }
 
@@ -108,19 +113,6 @@ impl Property {
         }
         self.permits.keep_awards(&developers.awards());
     }
-}
-
-fn load_deal((saved, number): (SavedDeal, i64)) -> Option<Deal> {
-    let is_valid = saved.id == format!("property:tx:{number}")
-        && saved.price.is_finite()
-        && saved.price >= 0.0
-        && saved.buyer_id != saved.seller_id;
-    is_valid.then_some(Deal {
-        number,
-        buyer: saved.buyer_id,
-        seller: saved.seller_id,
-        price: saved.price,
-    })
 }
 
 /// Amounts and ticks that JavaScript holds exactly.

@@ -3,6 +3,7 @@
 //! it bit for bit.
 
 mod abi;
+pub mod best_use;
 pub mod budget;
 pub mod building_types;
 pub mod buildings;
@@ -34,6 +35,7 @@ pub mod projects;
 pub mod property;
 mod records;
 pub mod redevelopment;
+pub mod renovation;
 pub mod residents;
 pub mod responders;
 pub mod road_groups;
@@ -52,6 +54,7 @@ pub mod uses;
 pub mod utilities;
 pub mod waste_sites;
 pub mod water;
+pub mod wear;
 pub mod weather;
 pub mod zones;
 pub mod zoning_rules;

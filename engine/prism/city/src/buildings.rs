@@ -93,6 +93,22 @@ impl Buildings {
         &self.standing
     }
 
+    /// Their names, parcels and order must not change.
+    pub fn standing_mut(&mut self) -> &mut [Building] {
+        &mut self.standing
+    }
+
+    /// Positions in `standing` of the buildings that could touch each map cell, in order.
+    pub fn near_cells(&self, map_width: usize) -> HashMap<usize, Vec<usize>> {
+        let mut near: HashMap<_, Vec<_>> = HashMap::new();
+        for (position, building) in self.standing.iter().enumerate() {
+            for cell in cells_near(&building.footprint, map_width) {
+                near.entry(cell).or_default().push(position);
+            }
+        }
+        near
+    }
+
     /// Positions in `standing` of the first building on each map cell that has a building
     /// on its lot.
     pub fn by_cell(&self, map_width: usize) -> BTreeMap<usize, usize> {

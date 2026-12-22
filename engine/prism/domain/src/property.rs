@@ -258,21 +258,54 @@ pub struct SavedDisplacements {
     pub buyouts_paid: i64,
 }
 
+/// Who owns a parcel, and what they would sell it for, in whole currency.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedHolding {
+    pub parcel_id: String,
+    pub owner_id: String,
+    pub reservation_value: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DealPurpose {
+    Sale,
+    Redevelopment,
+    Assembly,
+    Renovation,
+}
+
 /// Land that was sold. Prices are in whole currency.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedDeal {
     pub id: String,
+    pub tick: i64,
     pub parcel_ids: Vec<String>,
     pub buyer_id: String,
     pub seller_id: String,
+    pub purpose: DealPurpose,
     pub price: f64,
+    pub land_value: f64,
+    pub improvement_value: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedLandMarket {
+    pub holdings: Vec<SavedHolding>,
+    /// The oldest first.
+    pub transactions: Vec<SavedDeal>,
+    pub next_transaction_id: i64,
 }
 
 /// All of the above. Older saves lack some of it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedProperty {
+    #[serde(rename = "propertyMarket")]
+    pub land: SavedLandMarket,
     #[serde(rename = "realEstate")]
     pub ledger: Option<SavedPropertyLedger>,
     #[serde(rename = "propertyMarkets")]
@@ -287,7 +320,4 @@ pub struct SavedProperty {
     /// Whether the loans of developers are in the ledger.
     #[serde(skip)]
     pub has_construction_debts: bool,
-    /// The oldest first.
-    #[serde(skip)]
-    pub deals: Vec<SavedDeal>,
 }

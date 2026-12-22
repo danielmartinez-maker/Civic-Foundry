@@ -72,6 +72,9 @@ use crate::zoning_rules::{District, Envelope};
 
 mod building;
 mod property;
+mod renewal;
+
+pub use renewal::RenewalReport;
 
 pub use building::{Auction, Decision};
 
@@ -414,6 +417,9 @@ pub struct City {
     pub tick: u64,
     pub world: World,
     pub treasury: Treasury,
+    renewal: RenewalReport,
+    /// Depth of the last flood on each cell, in meters. Empty if there was none.
+    flood_depths: Vec<f64>,
     parcels: CadastralGraph,
     roads: Roads,
     zones: Zones,
@@ -512,7 +518,7 @@ impl City {
         };
         let tick = saved.land.tick;
         let has_ledger = saved.property.ledger.is_some();
-        let property = Property::load(saved.property, &developers, grid, tick as i64)?;
+        let property = Property::load(saved.property, &developers, grid, &parcels, tick as i64)?;
         let traffic_report = traffic.report(&network);
         let conditions = Conditions {
             power: finances.power,
@@ -525,6 +531,12 @@ impl City {
             freight_accessibility: traffic_report.job_accessibility,
         };
         let mut city = Self {
+            renewal: RenewalReport::default(),
+            flood_depths: mirror
+                .snapshot()
+                .last_flood_result
+                .as_ref()
+                .map_or_default(|flood| flood.depth_meters.clone()),
             property,
             units: None,
             needs,
@@ -649,7 +661,7 @@ impl City {
             .settle(&self.parcels, &self.lots(), map_width)
             .map_err(SurveyRefusal::Invalid)?;
         self.buildings = buildings;
-        self.occupancy.release_empty_holdings(&self.buildings);
+        self.release_land();
         self.field_services
             .forget_building(cell, &mut self.junctions);
         self.residents.displace(cell);
@@ -1476,7 +1488,9 @@ impl City {
                 .buildable_cell(f64::from(x), f64::from(y))
                 .is_some()
         })?;
-        let protected = self.occupancy.protected_parcels(&self.buildings);
+        let protected = self
+            .occupancy
+            .protected_parcels(&self.buildings, &self.property.land);
         let changed = resurvey(&self.parcels, made, &protected, self.tick)?;
         let parcels = changed.as_ref().unwrap_or(&self.parcels);
         let lots = lots(parcels, &self.world.terrain().grid);

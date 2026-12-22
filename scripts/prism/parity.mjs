@@ -1701,6 +1701,209 @@ function compareBuilders() {
   return `${BUILDER_TOWNS * AUCTIONS} auctions`;
 }
 
+const RENEWAL_TOWNS = 60;
+const RENEWAL_YEARS = 12;
+
+/** How old and worn buildings are. */
+function wearDown(random, save) {
+  const share = () => random.nextInt(1_000) / 999;
+  for (const building of save.buildingsV2) {
+    if (random.nextInt(4) === 0) continue;
+    const { lifecycle, grossFloorAreaM2: area } = building;
+    const worst = random.nextInt(3) ? 0 : 60;
+    for (const part of [
+      "condition",
+      "structuralCondition",
+      "systemsCondition",
+      "exteriorCondition",
+    ])
+      lifecycle[part] = worst + share() * (100 - worst);
+    lifecycle.effectiveAge = share() * 160;
+    lifecycle.ageTicks = random.nextInt(30_000);
+    lifecycle.maintenanceBacklog = random.nextInt(2) ? area * share() * 900 : 0;
+    lifecycle.deferredMaintenanceTicks = random.nextInt(3) * 50;
+    lifecycle.vacancyDurationTicks = random.nextInt(3_000);
+    lifecycle.distressScore = share() * 100;
+    if (building.status === "occupied" && random.nextInt(12) === 0)
+      building.status = random.nextInt(2) ? "vacant" : "abandoned";
+  }
+}
+
+/** Towns whose buildings age and are renovated, and whose land changes in value. */
+function compareRenewal() {
+  const random = new SeededRandom(6_421);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const share = () => random.nextInt(1_000) / 999;
+  const happened = new Map();
+  const count = (what, times = 1) => {
+    if (times) happened.set(what, (happened.get(what) ?? 0) + times);
+  };
+  for (let town = 0; town < RENEWAL_TOWNS; town++) {
+    let core = townWithServices(
+      random,
+      town,
+      town % 4 > 0,
+      town % 3 ? "plain" : pick(WORLD_FORM_PRESETS),
+    );
+    const { width, height } = core.terrain;
+    if (town % 5)
+      core.utilities.restore(
+        ["power", "water"].map((type, at) => ({
+          id: `utility:${at + 1}`,
+          type,
+          x: random.nextInt(width),
+          y: random.nextInt(height),
+        })),
+        3,
+      );
+    let city;
+    let personAccessibility = 1;
+    const good = () => (random.nextInt(4) ? 0.8 + share() / 5 : share());
+    const load = (change) => {
+      const save = structuredClone(serializeCore(core));
+      change(save);
+      const text = JSON.stringify(save);
+      core = hydrateCore(JSON.parse(text));
+      if (city) engine.freeCity(city);
+      city = engine.loadCity(text);
+      core.mobilitySnapshot = { ...core.mobilitySnapshot, personAccessibility };
+    };
+    const shuffle = (save) => {
+      const { neighborhood } = save.serviceCached;
+      neighborhood.citywideServiceQuality = good();
+      neighborhood.commercialServiceQuality = good();
+      for (const name of ["power", "water"])
+        save.cached.utilities[name].serviceRatio = good();
+      for (const zone of ["residential", "commercial", "industrial"])
+        save.cached.demand[zone] = good();
+      shuffleOwners(random, save);
+      const { holdings } = save.propertyMarket;
+      const known = new Set(holdings.map(({ parcelId }) => parcelId));
+      for (const { id: parcelId } of core.cadastre.listParcels())
+        if (!known.has(parcelId) && random.nextInt(9) === 0)
+          holdings.push({
+            parcelId,
+            ownerId: `${pick(["owner:", "owner:", "firm:"])}${parcelId}`,
+            reservationValue: random.nextInt(1_000_000) / 100,
+          });
+      wearDown(random, save);
+    };
+    if (random.nextInt(3) === 0)
+      core.world.runDesignStorm({
+        id: "storm",
+        durationHours: 1 + random.nextInt(24),
+        rainfallMm: 20 + random.nextInt(300),
+      });
+    core.population.restore(
+      Math.floor(
+        core.buildings.residentialCapacity() *
+          pick([0, 0.05, 0.1, 0.2, share(), 1]),
+      ),
+    );
+    core.restoreHousingState();
+    core.reconcileHouseholds();
+    core.reconcileCanonicalBuildingProjection();
+    core.developmentPolicy.restore({
+      densityBonus: random.nextInt(2),
+      affordableHousingShare: 0,
+      developmentFeeRate: 0,
+      permittingCostReduction: 0.5,
+      redevelopmentAffordableFloor: 0.75,
+      lowerIncomeRelocationProtection: 0.5,
+    });
+    load(shuffle);
+    const loop = core.urbanFabricLoop;
+    assert.ok(loop, "the loop has a name");
+    let tick = 0;
+    const compare = (name) => {
+      const report = city.renewal();
+      for (const use of report.highestBestUse) use.bestStrategy ??= "none";
+      assertSame(`${name} report`, core.urbanFabricLive, report);
+      compareBuildings(name, core, city);
+      const save = JSON.parse(JSON.stringify(serializeCore(core)));
+      compareProperty(name, save, city);
+    };
+    for (let step = 1; step <= RENEWAL_YEARS * 25; step++) {
+      tick += 10;
+      core.clock.tick = tick;
+      const name = `renewal ${town}, tick ${tick}`;
+      if (random.nextInt(60) === 0) {
+        load(random.nextInt(3) ? () => {} : shuffle);
+        count("saves loaded");
+      }
+      if (random.nextInt(60) === 0) {
+        personAccessibility = pick([good(), 0.3, 0.6, 1]);
+        core.mobilitySnapshot = {
+          ...core.mobilitySnapshot,
+          personAccessibility,
+        };
+      }
+      if (random.nextInt(40) === 0) {
+        const building = pick([...core.buildings.list(), undefined]);
+        if (building && core.bulldozeAt(building.x, building.y).ok) {
+          city.bulldozeAt(building.x, building.y);
+          if (building.zone === "residential") city.rehome(personAccessibility);
+          compare(`${name} torn down`);
+        }
+      }
+      core.urbanFabricLoop.advanceRenovations(tick);
+      city.advanceRenovations(tick);
+      if (tick % 50 === 0) {
+        core.urbanFabricLoop.advanceLifecycle(tick);
+        city.ageBuildings(tick);
+        compare(`${name} aged`);
+      }
+      if (tick % 250 === 0) {
+        const before = { ...core.urbanFabricLive };
+        redevelopment(core); // The game keeps old prices until the next city round.
+        core.urbanFabricLoop.advanceMarket(tick);
+        city.runLandMarket(tick, personAccessibility);
+        compare(`${name} market`);
+        const { highestBestUse, ...after } = core.urbanFabricLive;
+        for (const { bestStrategy, alternatives } of highestBestUse) {
+          count(`best is ${bestStrategy}`);
+          for (const { strategy, eligible } of alternatives)
+            if (eligible) count(`${strategy} is possible`);
+        }
+        count("assemblies", after.assemblyCandidates);
+        for (const what of [
+          "renovationsStarted",
+          "conversionsStarted",
+          "holdingsRegistered",
+          "holdingsReleased",
+        ])
+          count(what, after[what] - before[what]);
+        for (const { project } of core.buildings.listV2())
+          if (project?.startedTick === tick)
+            count(`${project.kind} ${project.renovationScope}`);
+      }
+      const done = core.urbanFabricLive.renovationsCompleted;
+      assert.equal(city.renewal().renovationsCompleted, done);
+      if (tick === RENEWAL_YEARS * 250) count("renovationsCompleted", done);
+    }
+    engine.freeCity(city);
+  }
+  if (process.env.SEEN) console.log(happened);
+  for (const what of [
+    "saves loaded",
+    "best is none",
+    "best is hold",
+    "best is renovate",
+    "best is convert",
+    "best is redevelop",
+    "best is assemble",
+    "renovation light",
+    "renovation major",
+    "renovation gut",
+    "adaptive-reuse gut",
+    "renovationsCompleted",
+    "holdingsRegistered",
+    "holdingsReleased",
+  ])
+    assert.ok(happened.has(what), `${what} is covered`);
+  return `${RENEWAL_TOWNS * RENEWAL_YEARS} years of buildings and land`;
+}
+
 /** What homes ask, and how many were taken a month ago. */
 function shuffleListings(random, save) {
   const premium = () => 6_000 + random.nextInt(12_001);
@@ -2099,6 +2302,53 @@ function compareBrokenProperty() {
       transactions[0].sellerId,
     ),
     "a sale below zero": set("propertyMarket.transactions.0.price", -1),
+    "a sale for more than its parts": ({ propertyMarket: land }) => {
+      land.transactions[0].price += 0.02;
+    },
+    "land below zero": ({
+      propertyMarket: {
+        transactions: [sale],
+      },
+    }) => {
+      sale.landValue = sale.price + 1;
+      sale.improvementValue = -1;
+    },
+    "buildings below zero": ({
+      propertyMarket: {
+        transactions: [sale],
+      },
+    }) => {
+      sale.landValue = -1;
+      sale.improvementValue = sale.price + 1;
+    },
+    "a sale of nothing": set("propertyMarket.transactions.0.parcelIds", []),
+    "a sale of a parcel twice": twice(
+      "propertyMarket.transactions.0.parcelIds",
+    ),
+    "a sale of an unknown parcel": set(
+      "propertyMarket.transactions.0.parcelIds",
+      ["parcel:nowhere"],
+    ),
+    "a sale for no reason": set("propertyMarket.transactions.0.purpose", "fun"),
+    "a sale to nobody": set("propertyMarket.transactions.0.buyerId", " "),
+    "a sale by nobody": set("propertyMarket.transactions.0.sellerId", ""),
+    "a sale before time": set("propertyMarket.transactions.0.tick", -1),
+    "a sale during a tick": set("propertyMarket.transactions.0.tick", 0.5),
+    ...count("propertyMarket.nextTransactionId", 1),
+    "a parcel of nobody": set("propertyMarket.holdings.0.ownerId", " "),
+    "a parcel with two owners": twice("propertyMarket.holdings"),
+    "an owner of an unknown parcel": set(
+      "propertyMarket.holdings.0.parcelId",
+      "parcel:nowhere",
+    ),
+    "a parcel worth less than nothing": set(
+      "propertyMarket.holdings.0.reservationValue",
+      -1,
+    ),
+    "a parcel without a value": set(
+      "propertyMarket.holdings.0.reservationValue",
+      null,
+    ),
   };
   const harmless = [];
   for (const [name, damage] of Object.entries(breaks)) {
@@ -5839,6 +6089,7 @@ const people = comparePeople();
 const economy = compareEconomy();
 const finances = compareFinances();
 const builders = compareBuilders();
+const renewal = compareRenewal();
 const brokenSaves =
   compareBrokenSaves() +
   compareBrokenCalls() +
@@ -5854,5 +6105,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

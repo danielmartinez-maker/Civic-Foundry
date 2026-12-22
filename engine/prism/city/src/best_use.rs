@@ -1,0 +1,425 @@
+//! What to do with a building: keep it, renovate it, use it for something else, replace
+//! it or join its parcel with others. From `HighestBestUseSystem.ts`,
+//! `SiteAssemblySystem.ts` and the values in `SimulationCore.ts`.
+
+use std::cmp::Ordering;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::LazyLock;
+
+use prism_domain::buildings::{Building, Use};
+use prism_domain::cadastre::graph::CadastralGraph;
+use prism_domain::cadastre::id_order::{compare_ids, distinct_ids, id_key};
+use prism_domain::error::P2AError;
+use prism_world::js_math::{clamp, clamp01, max};
+use serde::Serialize;
+
+use crate::building_types::{TYPOLOGIES, Typology};
+use crate::property::land::LandMarket;
+use crate::renovation::LEAST_RETURN;
+use crate::wear::rent_factor;
+use crate::zones::ZoneKind;
+use crate::zoning_rules::{District, Envelope};
+
+/// Fees for permits and plans, as a share of what construction costs.
+const SOFT_COSTS: f64 = 0.15;
+/// Share of what a building would cost new that tearing it down costs.
+const DEMOLITION: f64 = 0.08;
+const MOST_PARCELS: usize = 4;
+/// Shares of the price of land that a sale costs, and holding it until then.
+const SALE_COSTS: f64 = 0.02;
+const HOLDING_COSTS: f64 = 0.01;
+/// How much larger joined parcels can be than the sum of them, in square meters.
+const AREA_TOLERANCE_M2: f64 = 0.01;
+
+/// What the market says about the place of a building.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub rent_multiplier: f64,
+    pub vacancy_rate: f64,
+    pub construction_cost_index: f64,
+    pub interest_rate: f64,
+}
+
+/// What a square meter of a kind of building earns in a year if nothing is vacant.
+pub fn rent_per_m2(typology: &Typology) -> f64 {
+    if let Some(kind) = typology.definition {
+        let area = if typology.cost_per_m2 > 0.0 {
+            kind.base_construction_cost / typology.cost_per_m2
+        } else {
+            0.0
+        };
+        let capacity = f64::from(kind.resident_capacity + kind.job_capacity);
+        return if area > 0.0 {
+            kind.base_rent * capacity / area
+        } else {
+            0.0
+        };
+    }
+    let kept = (1.0 - typology.base_vacancy) * (1.0 - typology.operating_expense_ratio);
+    if kept > 0.0 {
+        typology.cost_per_m2 * typology.base_cap_rate * 1.75 / kept
+    } else {
+        0.0
+    }
+}
+
+/// The average rent of the buildings that are mostly for a use. None if there are none.
+pub fn usual_rent(wanted: Use) -> Option<f64> {
+    static RENTS: LazyLock<HashMap<Use, f64>> = LazyLock::new(|| {
+        let mut totals: HashMap<Use, (f64, f64)> = HashMap::new();
+        for typology in TYPOLOGIES.iter().filter(|it| it.definition.is_some()) {
+            let (sum, count) = totals.entry(typology.primary_use).or_default();
+            *sum += rent_per_m2(typology);
+            *count += 1.0;
+        }
+        let averages = totals.into_iter();
+        averages
+            .map(|(it, (sum, count))| (it, sum / count))
+            .collect()
+    });
+    RENTS.get(&wanted).copied()
+}
+
+/// What a square meter of a building in this condition is worth.
+fn value_per_m2(typology: &Typology, place: &Place, condition: f64) -> f64 {
+    let vacancy = place.vacancy_rate + (typology.base_vacancy - 0.1);
+    let cap_rate = typology.base_cap_rate + typology.risk_weight * 0.015;
+    let income = rent_per_m2(typology)
+        * place.rent_multiplier
+        * rent_factor(condition)
+        * (1.0 - clamp(vacancy, 0.03, 0.35))
+        * (1.0 - typology.operating_expense_ratio);
+    max(0.0, income) / clamp(cap_rate, 0.045, 0.11)
+}
+
+/// What a building would be worth in this condition, and with this much maintenance to
+/// catch up on.
+pub fn value(
+    building: &Building,
+    typology: &Typology,
+    place: &Place,
+    condition: f64,
+    backlog: f64,
+) -> f64 {
+    let value = value_per_m2(typology, place, condition) * building.gross_floor_area_m2;
+    max(0.0, value - backlog)
+}
+
+/// Things to do with a building. The first is preferred if two are worth the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Strategy {
+    Hold,
+    Renovate,
+    Convert,
+    Redevelop,
+    Assemble,
+}
+
+/// What a strategy would bring. By default it is not possible.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Prospect {
+    pub net_value: f64,
+    pub expected_return: f64,
+    /// From 0 to 1.
+    pub risk: f64,
+}
+
+impl Default for Prospect {
+    fn default() -> Self {
+        Self {
+            net_value: 0.0,
+            expected_return: 0.0,
+            risk: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alternative {
+    pub strategy: Strategy,
+    pub net_value: f64,
+    pub expected_return: f64,
+    pub risk_score: f64,
+    pub risk_adjusted_return: f64,
+    pub eligible: bool,
+}
+
+/// What would be best for a building, and what else there is.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BestUse {
+    pub building_id: String,
+    pub parcel_ids: Vec<String>,
+    pub building_condition: f64,
+    /// None if nothing brings any money.
+    pub best_strategy: Option<Strategy>,
+    pub best_value: f64,
+    pub hold_value: f64,
+    pub redevelopment_premium: f64,
+    pub alternatives: Vec<Alternative>,
+}
+
+impl BestUse {
+    /// Compares keeping a building with `prospects`, each at most once.
+    pub fn of(building: &Building, hold_value: f64, prospects: &[(Strategy, Prospect)]) -> Self {
+        let others = prospects.iter().map(|&(strategy, prospect)| {
+            let risk_adjusted_return = prospect.expected_return * (1.0 - prospect.risk);
+            Alternative {
+                strategy,
+                net_value: prospect.net_value,
+                expected_return: prospect.expected_return,
+                risk_score: prospect.risk,
+                risk_adjusted_return,
+                eligible: prospect.net_value > 0.0 && risk_adjusted_return >= LEAST_RETURN,
+            }
+        });
+        let hold = Alternative {
+            strategy: Strategy::Hold,
+            net_value: hold_value,
+            expected_return: 0.0,
+            risk_score: 0.0,
+            risk_adjusted_return: 0.0,
+            eligible: hold_value > 0.0,
+        };
+        let mut alternatives: Vec<_> = std::iter::once(hold).chain(others).collect();
+        alternatives.sort_by_key(|it| it.strategy);
+        let eligible = alternatives.iter().filter(|it| it.eligible);
+        let best = eligible.min_by(|a, b| {
+            let by_value = b.net_value.partial_cmp(&a.net_value);
+            let by_value = by_value.unwrap_or(Ordering::Equal);
+            by_value.then(a.strategy.cmp(&b.strategy))
+        });
+        let mut redevelopment = alternatives.iter();
+        let redevelopment = redevelopment.find(|it| it.strategy == Strategy::Redevelop);
+        let mut parcel_ids = building.parcel_ids.clone();
+        parcel_ids.sort_by_cached_key(|id| id_key(id));
+        Self {
+            building_id: building.id.clone(),
+            parcel_ids,
+            building_condition: building.lifecycle.condition,
+            best_strategy: best.map(|it| it.strategy),
+            best_value: best.map_or(0.0, |it| it.net_value),
+            hold_value,
+            redevelopment_premium: redevelopment.map_or(0.0, |it| it.net_value) - hold_value,
+            alternatives,
+        }
+    }
+}
+
+/// Parcels that are worth more together.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Assembly {
+    /// How many parcels join the first.
+    pub added: usize,
+    /// How much more they are worth than all it costs to join them.
+    pub net_uplift: f64,
+    pub expected_return: f64,
+}
+
+/// Looks for parcels to join. The parcels, owners and buildings must not change.
+pub struct Assembler<'a> {
+    parcels: &'a CadastralGraph,
+    land: &'a LandMarket,
+    /// What tearing down the buildings of each parcel costs, by position.
+    demolitions: HashMap<&'a str, Vec<(usize, f64)>>,
+    neighbors: HashMap<String, Vec<String>>,
+    /// The most floor area for parcels, alone or joined.
+    room: HashMap<Vec<String>, f64>,
+}
+
+impl<'a> Assembler<'a> {
+    pub fn new(
+        parcels: &'a CadastralGraph,
+        land: &'a LandMarket,
+        standing: &'a [Building],
+    ) -> Self {
+        let mut demolitions: HashMap<_, Vec<_>> = HashMap::new();
+        for (position, building) in standing.iter().enumerate() {
+            let typology = Typology::by_id(&building.typology_id);
+            let new = typology.map_or(0.0, |it| building.gross_floor_area_m2 * it.cost_per_m2);
+            for parcel in &building.parcel_ids {
+                let costs = demolitions.entry(parcel.as_str()).or_default();
+                costs.push((position, new * DEMOLITION));
+            }
+        }
+        Self {
+            parcels,
+            land,
+            demolitions,
+            neighbors: HashMap::new(),
+            room: HashMap::new(),
+        }
+    }
+
+    /// The best parcels to join with a parcel, for buildings of a kind.
+    pub fn best(
+        &mut self,
+        seed: &str,
+        typology: &Typology,
+        place: &Place,
+    ) -> Result<Option<Assembly>, P2AError> {
+        let cost_per_m2 = typology.cost_per_m2 * place.construction_cost_index * (1.0 + SOFT_COSTS);
+        let margin = max(0.0, value_per_m2(typology, place, 100.0) - cost_per_m2);
+        let expected_return = if cost_per_m2 > 0.0 {
+            margin / cost_per_m2
+        } else {
+            0.0
+        };
+        let (parcels, land) = (self.parcels, self.land);
+        let (Some(parcel), Some(owner)) = (parcels.get_parcel(seed), land.owner_of(seed)) else {
+            return Ok(None);
+        };
+        let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+            return Ok(None);
+        };
+        if expected_return < LEAST_RETURN {
+            return Ok(None);
+        }
+        let district = District::of(zone);
+
+        let mut best: Option<(f64, Vec<String>)> = None;
+        for ids in self.connected(seed) {
+            let mut alone = Vec::with_capacity(ids.len());
+            for id in &ids {
+                alone.push(self.room_on(std::slice::from_ref(id), district)? * margin);
+            }
+            let apart = alone.iter().fold(0.0, |sum, value| sum + value);
+            let (mut premiums, mut sales, mut holding) = (0.0, 0.0, 0.0);
+            for (id, alone) in ids.iter().zip(&alone) {
+                if id == seed || land.owner_of(id) == Some(owner) {
+                    continue;
+                }
+                let price = land.value_of(id).unwrap_or(0.0);
+                premiums += max(0.0, price - alone);
+                sales += price * SALE_COSTS;
+                holding += price * HOLDING_COSTS;
+            }
+            let costs = premiums + sales + holding + self.demolition(seed, &ids);
+            // Joining parcels takes long to try, so first see if it could be worth it.
+            let areas = ids.iter().filter_map(|id| self.parcels.get_parcel(id));
+            let area = areas.fold(AREA_TOLERANCE_M2, |sum, parcel| sum + parcel.area_m2);
+            let stories = f64::from(district.max_stories);
+            let most = area * district.max_far.min(district.max_coverage_ratio * stories);
+            if most * margin * (1.0 + 1e-9) - apart <= costs {
+                continue;
+            }
+            let gain = self.room_on(&ids, district)? * margin - apart;
+            if gain <= costs {
+                continue;
+            }
+            let uplift = gain - costs;
+            let is_better = best.as_ref().is_none_or(|(other, others)| {
+                let by_value = other.partial_cmp(&uplift).unwrap_or(Ordering::Equal);
+                by_value
+                    .then_with(|| ids.len().cmp(&others.len()))
+                    .then_with(|| compare_ids(&ids.join("|"), &others.join("|")))
+                    .is_lt()
+            });
+            if is_better {
+                best = Some((uplift, ids));
+            }
+        }
+        Ok(best.map(|(net_uplift, ids)| Assembly {
+            added: ids.len() - 1,
+            net_uplift,
+            expected_return,
+        }))
+    }
+
+    /// What tearing down the buildings on other parcels than the first costs.
+    fn demolition(&self, seed: &str, ids: &[String]) -> f64 {
+        let others = ids.iter().filter(|&id| id != seed);
+        let costs = others.filter_map(|id| self.demolitions.get(id.as_str()));
+        let mut costs: Vec<_> = costs.flatten().collect();
+        costs.sort_by_key(|(position, _)| *position);
+        costs.dedup_by_key(|(position, _)| *position);
+        costs.into_iter().fold(0.0, |sum, (_, cost)| sum + cost)
+    }
+
+    /// All groups of parcels beside each other with this one, in the same block and zone,
+    /// that have owners.
+    fn connected(&mut self, seed: &str) -> BTreeSet<Vec<String>> {
+        let mut found = BTreeSet::new();
+        let mut open = vec![vec![seed.to_owned()]];
+        while let Some(ids) = open.pop() {
+            for id in &ids {
+                for neighbor in self.neighbors_of(id) {
+                    if ids.contains(neighbor) {
+                        continue;
+                    }
+                    let joined = distinct_ids(ids.iter().chain([neighbor]));
+                    if !found.contains(&joined) {
+                        if joined.len() < MOST_PARCELS {
+                            open.push(joined.clone());
+                        }
+                        found.insert(joined);
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    fn neighbors_of(&mut self, id: &str) -> &[String] {
+        let Self {
+            parcels,
+            land,
+            neighbors,
+            ..
+        } = self;
+        neighbors.entry(id.to_owned()).or_insert_with(|| {
+            let here = parcels.get_parcel(id);
+            let mut others = parcels.adjacent_parcel_ids(id);
+            others.retain(|other| {
+                land.owner_of(other).is_some()
+                    && here
+                        .zip(parcels.get_parcel(other))
+                        .is_some_and(|(here, other)| {
+                            here.block_id == other.block_id
+                                && here.zoning_district_id == other.zoning_district_id
+                        })
+            });
+            others
+        })
+    }
+
+    /// The most floor area that fits on parcels if they are joined. None fits if they
+    /// cannot be.
+    fn room_on(&mut self, ids: &[String], district: &'static District) -> Result<f64, P2AError> {
+        if let Some(&room) = self.room.get(ids) {
+            return Ok(room);
+        }
+        let room = if let [id] = ids {
+            most_floor_area(self.parcels, id, district)?
+        } else {
+            let mut joined = self.parcels.clone();
+            let result = joined.assemble_parcels(ids);
+            match result.resulting_parcel_ids.first() {
+                Some(id) => most_floor_area(&joined, id, district)?,
+                None => 0.0,
+            }
+        };
+        self.room.insert(ids.to_vec(), room);
+        Ok(room)
+    }
+}
+
+fn most_floor_area(
+    parcels: &CadastralGraph,
+    id: &str,
+    district: &'static District,
+) -> Result<f64, P2AError> {
+    let parcel = parcels.get_parcel(id).expect("the parcel is there");
+    Ok(Envelope::of(parcel, parcels, district)?.max_gross_floor_area_m2)
+}
+
+/// Returns and risks go from 0 to 1.
+pub fn share(value: f64) -> f64 {
+    if value.is_finite() {
+        clamp01(value)
+    } else {
+        0.0
+    }
+}

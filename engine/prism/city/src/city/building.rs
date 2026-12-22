@@ -222,7 +222,6 @@ impl City {
         self.buildings
             .settle(&self.parcels, &lots, width)
             .expect("the parcels are the same as before");
-        self.occupancy.release_empty_holdings(&self.buildings);
     }
 
     /// Everything that could be built on the parcels without a building.

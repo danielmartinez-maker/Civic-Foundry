@@ -14,7 +14,7 @@ use crate::error::P2AError;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::property::{
-    SavedConstructionFinance, SavedDeal, SavedDisplacements, SavedHomeMarket, SavedMortgages,
+    SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
 use crate::world::types::WorldFoundationSnapshot;
@@ -180,7 +180,7 @@ struct CitySaveProjection {
     zoning_v2: ParcelZoning,
     #[serde(rename = "buildingsV2")]
     buildings_v2: Vec<Building>,
-    property_market: PropertyMarket,
+    property_market: SavedLandMarket,
     #[serde(default)]
     real_estate: Option<SavedPropertyLedger>,
     #[serde(default)]
@@ -271,12 +271,6 @@ struct ParcelZoning {
 }
 
 #[derive(Debug, Deserialize)]
-struct PropertyMarket {
-    holdings: Vec<SavedHolding>,
-    transactions: Vec<SavedDeal>,
-}
-
-#[derive(Debug, Deserialize)]
 struct Transportation {
     intersections: SavedJunctions,
 }
@@ -284,14 +278,6 @@ struct Transportation {
 #[derive(Debug, Deserialize)]
 struct OldApproach {
     entries: Vec<serde::de::IgnoredAny>,
-}
-
-/// A parcel in the property market and who owns it.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SavedHolding {
-    pub parcel_id: String,
-    pub owner_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1046,9 +1032,6 @@ pub struct SavedOccupancy {
     pub transit: Vec<Place>,
     /// Parcels with zoning rules of their own.
     pub ruled_parcels: BTreeSet<String>,
-    pub holdings: Vec<SavedHolding>,
-    /// Parcels that were ever sold.
-    pub traded_parcels: BTreeSet<String>,
 }
 
 /// Loading checks that the balance is not negative.
@@ -1270,17 +1253,12 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     };
     let junctions = read_junctions(marker, save.transportation_3r, save.intersections)?;
     let ruled = save.zoning_v2.parcel_assignments.into_iter();
-    let deals = save.property_market.transactions;
     let occupancy = SavedOccupancy {
         transit: [save.transit.network.stops, depots].concat(),
         ruled_parcels: ruled.map(|assignment| assignment.parcel_id).collect(),
-        holdings: save.property_market.holdings,
-        traded_parcels: deals
-            .iter()
-            .flat_map(|deal| deal.parcel_ids.clone())
-            .collect(),
     };
     let property = SavedProperty {
+        land: save.property_market,
         ledger: since(marker, FIRST_WITH_LEDGER, "realEstate", save.real_estate)?,
         home_market: since(
             marker,
@@ -1303,7 +1281,6 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             save.redevelopment_safeguards,
         )?,
         has_construction_debts: !marker.is_before(FIRST_WITH_CONSTRUCTION_DEBTS),
-        deals,
     };
     let people = SavedPeople {
         population: save.population,

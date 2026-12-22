@@ -353,7 +353,7 @@ pub fn provided_parking(parcel_area: f64, footprint_area: f64, frontage_meters: 
 
 /// Whole spaces for floor area whose use is not known yet. The most demanding
 /// use counts.
-fn required_parking(floor_area: f64, uses: &[Use], rates: &ByUse) -> f64 {
+pub fn required_parking(floor_area: f64, uses: &[Use], rates: &ByUse) -> f64 {
     if floor_area <= 0.0 {
         return 0.0;
     }

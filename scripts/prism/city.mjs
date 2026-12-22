@@ -689,6 +689,33 @@ export class City {
     return this.#text((out) => this.#exports.prism_city_property(this.at, out));
   }
 
+  /** Goes on with renovations. */
+  advanceRenovations(tick) {
+    if (!this.#exports.prism_city_advance_renovations(this.at, tick))
+      throw new Error("Prism city: invalid tick");
+    this.tick = tick;
+  }
+
+  /** Lets buildings age. */
+  ageBuildings(tick) {
+    if (!this.#exports.prism_city_age_buildings(this.at, tick))
+      throw new Error("Prism city: buildings cannot age");
+    this.tick = tick;
+  }
+
+  /** A year of the land market. */
+  runLandMarket(tick, personAccessibility) {
+    const { prism_city_run_land_market } = this.#exports;
+    if (!prism_city_run_land_market(this.at, tick, personAccessibility))
+      throw new Error("Prism city: the land market cannot run");
+    this.tick = tick;
+  }
+
+  /** What happened to buildings and land, a `RenewalReport` of `city/renewal.rs`. */
+  renewal() {
+    return this.#text((out) => this.#exports.prism_city_renewal(this.at, out));
+  }
+
   /** Opens finished buildings, and pays developers back. */
   advanceProjects(tick) {
     if (!this.#exports.prism_city_advance_projects(this.at, tick))
