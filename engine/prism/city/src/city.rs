@@ -1,8 +1,10 @@
 //! A saved city, loaded ready to calculate with.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use prism_domain::cadastre::generation::generate_parcels;
 use prism_domain::cadastre::graph::CadastralGraph;
+use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
 use prism_domain::compat::city_save::{SavedEarthworks, import_city_save_json};
 use prism_domain::world::types::{
     HydrologySnapshot, TerrainFieldSnapshot, WorldFormPreset, WorldFoundationMode,
@@ -16,8 +18,10 @@ use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 
 use crate::network::{InvalidTurnBan, Network};
+use crate::occupancy::{InvalidOccupancy, Occupancy, Occupant};
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::treasury::Treasury;
+use crate::zones::{MisplacedZone, ZoneKind, Zones};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -31,6 +35,10 @@ pub enum CityError {
     Roads = 4,
     /// A turn that is saved as banned is not a left turn, or is there twice.
     TurnBans = 5,
+    /// A saved zone is on a road or on ground where nothing can be built.
+    Zones = 6,
+    /// Something saved stands off the map or refers to a missing parcel.
+    Occupancy = 7,
 }
 
 impl From<WorldError> for CityError {
@@ -54,13 +62,63 @@ impl From<InvalidTurnBan> for CityError {
     }
 }
 
+impl From<MisplacedZone> for CityError {
+    fn from(_: MisplacedZone) -> Self {
+        Self::Zones
+    }
+}
+
+impl From<InvalidOccupancy> for CityError {
+    fn from(_: InvalidOccupancy) -> Self {
+        Self::Occupancy
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BuildRoadRefusal {
+    /// A building, facility, stop or depot is in the way.
+    Occupied,
+    Road(RoadRefusal),
+    Survey(SurveyRefusal),
+}
+
+impl From<SurveyRefusal> for BuildRoadRefusal {
+    fn from(refusal: SurveyRefusal) -> Self {
+        Self::Survey(refusal)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cleared {
+    Road(RoadKind),
+    Zone(ZoneKind),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClearRefusal {
+    Nothing,
+    /// The game would remove it. Rust cannot yet.
+    Building,
+    /// Something beside the road would have none left.
+    RequiredFrontage,
+    Survey(SurveyRefusal),
+}
+
+impl From<SurveyRefusal> for ClearRefusal {
+    fn from(refusal: SurveyRefusal) -> Self {
+        Self::Survey(refusal)
+    }
+}
+
 #[derive(Debug)]
 pub struct City {
     pub tick: u64,
     pub world: World,
-    pub parcels: CadastralGraph,
     pub treasury: Treasury,
+    parcels: CadastralGraph,
     roads: Roads,
+    zones: Zones,
+    occupancy: Occupancy,
     /// Always built from `roads`.
     network: Network,
 }
@@ -74,30 +132,149 @@ impl City {
         let roads = Roads::load(&saved.roads, &world)?;
         let mut network = Network::build(&roads, world.terrain().grid.width);
         network.restore_bans(&saved.private_car_left_turn_bans)?;
+        let zones = Zones::load(&saved.zones, &world, &roads)?;
+        let parcels = saved.land.mirror.cadastre;
+        let occupancy = Occupancy::load(saved.occupancy, &world.terrain().grid, &parcels)?;
         Ok(Self {
             tick: saved.land.tick,
             roads,
+            zones,
+            occupancy,
             network,
             world,
-            parcels: saved.land.mirror.cadastre,
+            parcels,
             treasury: saved.treasury.into(),
         })
     }
 
-    /// See `Roads::place`.
-    pub fn build_road(&mut self, path: &[(f64, f64)], kind: RoadKind) -> Result<f64, RoadRefusal> {
-        let cost = self
-            .roads
-            .place(path, kind, &self.world, &mut self.treasury)?;
-        self.network.rebuild(&self.roads);
-        Ok(cost)
+    /// Builds a road along a path and returns its cost. Zones under it go, and
+    /// the parcels are surveyed again.
+    pub fn build_road(
+        &mut self,
+        path: &[(f64, f64)],
+        kind: RoadKind,
+    ) -> Result<f64, BuildRoadRefusal> {
+        let grid = &self.world.terrain().grid;
+        let cells: Vec<_> = path
+            .iter()
+            .filter_map(|&(x, y)| grid.cell_at(x, y))
+            .collect();
+        if cells.iter().any(|&cell| self.is_occupied(cell)) {
+            return Err(BuildRoadRefusal::Occupied);
+        }
+        self.edit_land(|city| {
+            let cost = city
+                .roads
+                .place(path, kind, &city.world, &mut city.treasury)
+                .map_err(BuildRoadRefusal::Road)?;
+            for cell in cells {
+                city.zones.clear(cell);
+            }
+            Ok(cost)
+        })
     }
 
-    /// See `Roads::remove`.
-    pub fn remove_road(&mut self, cell: usize) -> Option<RoadKind> {
-        let removed = self.roads.remove(cell)?;
-        self.network.rebuild(&self.roads);
-        Some(removed)
+    /// Zones the cells where that is possible, and returns how many, counting
+    /// ones that already had this zone and cells listed twice.
+    pub fn paint_zone(
+        &mut self,
+        cells: &[(f64, f64)],
+        kind: ZoneKind,
+    ) -> Result<usize, SurveyRefusal> {
+        let cells: Vec<_> = cells
+            .iter()
+            .filter_map(|&(x, y)| self.world.buildable_cell(x, y))
+            .filter(|&cell| self.roads.cells()[cell].is_none() && !self.is_occupied(cell))
+            .collect();
+        if cells.is_empty() {
+            return Ok(0);
+        }
+        self.edit_land(|city| {
+            for &cell in &cells {
+                city.zones.paint(cell, kind);
+            }
+            Ok(cells.len())
+        })
+    }
+
+    /// Bulldozes the road or zone at a cell of the map.
+    pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
+        if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
+            return Err(ClearRefusal::RequiredFrontage);
+        }
+        if self.roads.cells()[cell].is_none()
+            && self.occupancy.cells()[cell] == Some(Occupant::Building)
+        {
+            return Err(ClearRefusal::Building);
+        }
+        self.edit_land(|city| {
+            if let Some(kind) = city.roads.remove(cell) {
+                Ok(Cleared::Road(kind))
+            } else if let Some(kind) = city.zones.clear(cell) {
+                Ok(Cleared::Zone(kind))
+            } else {
+                Err(ClearRefusal::Nothing)
+            }
+        })
+    }
+
+    fn is_occupied(&self, cell: usize) -> bool {
+        self.occupancy.cells()[cell].is_some()
+    }
+
+    /// Whether something next to a road has no other road beside it.
+    fn is_required_frontage(&self, road: usize) -> bool {
+        let grid = &self.world.terrain().grid;
+        grid.sides(road)
+            .filter(|&cell| self.is_occupied(cell))
+            .any(|cell| {
+                !grid
+                    .sides(cell)
+                    .any(|other| other != road && self.roads.cells()[other].is_some())
+            })
+    }
+
+    /// Makes a change to roads or zones, then the parcels and streets that
+    /// follow from it. If any of it is refused, nothing has changed.
+    fn edit_land<T, E: From<SurveyRefusal>>(
+        &mut self,
+        edit: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let before = (
+            self.roads.clone(),
+            self.zones.clone(),
+            self.treasury.clone(),
+        );
+        let result = edit(self).and_then(|done| {
+            self.survey_parcels()?;
+            Ok(done)
+        });
+        if result.is_err() {
+            (self.roads, self.zones, self.treasury) = before;
+        } else if self.roads.revision() != before.0.revision() {
+            self.network.rebuild(&self.roads);
+        }
+        result
+    }
+
+    fn survey_parcels(&mut self) -> Result<(), SurveyRefusal> {
+        let terrain = self.world.terrain();
+        let width = terrain.grid.width;
+        let roads: HashSet<_> = (0..terrain.grid.len())
+            .filter(|&cell| self.roads.cells()[cell].is_some())
+            .map(|cell| ((cell % width) as i32, (cell / width) as i32))
+            .collect();
+        // Reshaping the ground can leave a zone where nothing can be built.
+        let made = generate_parcels(&self.zones.list(width), &roads, |(x, y)| {
+            self.world
+                .buildable_cell(f64::from(x), f64::from(y))
+                .is_some()
+        })?;
+        let protected = self.occupancy.protected_parcels();
+        if let Some(parcels) = resurvey(&self.parcels, made, protected, self.tick)? {
+            self.parcels = parcels;
+        }
+        Ok(())
     }
 
     /// See `Network::set_ban`.
@@ -107,6 +284,14 @@ impl City {
 
     pub fn roads(&self) -> &Roads {
         &self.roads
+    }
+
+    pub fn zones(&self) -> &Zones {
+        &self.zones
+    }
+
+    pub fn parcels(&self) -> &CadastralGraph {
+        &self.parcels
     }
 
     pub fn network(&self) -> &Network {

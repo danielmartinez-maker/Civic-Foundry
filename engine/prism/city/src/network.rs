@@ -8,6 +8,8 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
+use prism_world::drainage::Grid;
+
 use crate::roads::{RoadKind, Roads};
 
 /// Kinds of traffic, as bits. Codes are shared with the game.
@@ -103,9 +105,14 @@ impl Network {
             junction_at[junction.cell] = Some(index);
         }
 
+        let grid = Grid {
+            width,
+            height: junction_at.len() / width,
+        };
         let mut carriageways = Vec::new();
         for (index, junction) in junctions.iter().enumerate() {
-            let mut later: Vec<_> = neighbors(junction.cell, width, junction_at.len())
+            let mut later: Vec<_> = grid
+                .sides(junction.cell)
                 .filter_map(|cell| junction_at[cell])
                 .filter(|&other| other > index)
                 .collect();
@@ -294,18 +301,6 @@ impl Network {
 /// Names hold a cell as `x,y`, and text puts 10 before 2.
 fn name_order(cell: usize, width: usize) -> (String, String) {
     ((cell % width).to_string(), (cell / width).to_string())
-}
-
-fn neighbors(cell: usize, width: usize, count: usize) -> impl Iterator<Item = usize> {
-    let x = cell % width;
-    [
-        (cell >= width).then(|| cell - width),
-        (x + 1 < width).then_some(cell + 1),
-        Some(cell + width).filter(|&south| south < count),
-        (x > 0).then(|| cell - 1),
-    ]
-    .into_iter()
-    .flatten()
 }
 
 #[cfg(test)]

@@ -182,6 +182,14 @@ impl World {
         self.terrain_revision
     }
 
+    /// The cell at these coordinates, if it exists and can be built on.
+    pub fn buildable_cell(&self, x: f64, y: f64) -> Option<usize> {
+        self.terrain
+            .grid
+            .cell_at(x, y)
+            .filter(|&cell| self.terrain.buildable[cell] != 0)
+    }
+
     /// What building on a cell costs, relative to easy ground.
     pub fn preparation_multiplier_at(&self, cell: usize) -> f64 {
         if self.origin.has_ground_costs {

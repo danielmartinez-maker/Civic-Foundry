@@ -1,7 +1,7 @@
 //! Road cells, from `RoadSystem.ts` and `src/data/roads.ts`.
 //!
-//! These are the rules of roads alone. Whether something occupies a cell, or a
-//! building needs the road, is for the caller to check.
+//! These are the rules of roads alone. `City` checks whether something is in
+//! the way or needs the road.
 
 use prism_domain::compat::city_save::{SavedRoadKind, SavedRoads};
 use prism_domain::js_math::round;
@@ -81,7 +81,7 @@ impl Roads {
     pub fn load(saved: &SavedRoads, world: &World) -> Result<Self, MisplacedRoad> {
         let mut cells = vec![None; world.terrain().grid.len()];
         for road in &saved.cells {
-            let cell = buildable_cell(world, (road.x, road.y)).ok_or(MisplacedRoad)?;
+            let cell = world.buildable_cell(road.x, road.y).ok_or(MisplacedRoad)?;
             cells[cell] = Some(road.kind.into());
         }
         Ok(Self {
@@ -109,9 +109,9 @@ impl Roads {
         }
         let mut on_path = vec![false; self.cells.len()];
         let mut added = Vec::new();
-        for &point in path {
+        for &(x, y) in path {
             // Off the map nothing can be built, so only cells can repeat.
-            let cell = buildable_cell(world, point).ok_or(RoadRefusal::Unbuildable)?;
+            let cell = world.buildable_cell(x, y).ok_or(RoadRefusal::Unbuildable)?;
             if std::mem::replace(&mut on_path[cell], true) {
                 return Err(RoadRefusal::RepeatedCell);
             }
@@ -150,14 +150,6 @@ impl Roads {
     pub fn revision(&self) -> u64 {
         self.revision
     }
-}
-
-fn buildable_cell(world: &World, (x, y): (f64, f64)) -> Option<usize> {
-    let terrain = world.terrain();
-    terrain
-        .grid
-        .cell_at(x, y)
-        .filter(|&cell| terrain.buildable[cell] != 0)
 }
 
 fn round_currency(value: f64) -> f64 {

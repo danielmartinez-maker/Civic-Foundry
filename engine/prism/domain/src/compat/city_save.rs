@@ -1,5 +1,7 @@
 //! Imports the land and geography projection of Civic Foundry saves.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -42,6 +44,8 @@ const NUMBERED_GAME_VERSIONS: [&str; 26] = [
 const OLDEST_NUMBERED_VERSION: usize = 9;
 /// Matches `SAVE_FORMAT` in `src/save/save.ts`.
 const SAVE_FORMAT: u32 = 1;
+/// First numbered version that saves `transitFleet`.
+const FIRST_WITH_FLEET: u32 = 12;
 /// First numbered version that saves `terrainSculpting`.
 const FIRST_WITH_EARTHWORKS: u32 = 31;
 /// First numbered version that saves `privateCarLeftTurnBans`.
@@ -91,6 +95,104 @@ struct CitySaveProjection {
     roads: SavedRoads,
     #[serde(default)]
     private_car_left_turn_bans: Option<Vec<String>>,
+    zoning: Cells<SavedZonedCell>,
+    buildings: Items<Place>,
+    utilities: Facilities,
+    services: Facilities,
+    transit: SavedTransit,
+    #[serde(default)]
+    transit_fleet: Option<SavedFleet>,
+    #[serde(rename = "zoningV2")]
+    zoning_v2: ParcelZoning,
+    #[serde(rename = "buildingsV2")]
+    buildings_v2: Vec<ParcelBuilding>,
+    property_market: PropertyMarket,
+}
+
+#[derive(Debug, Deserialize)]
+struct Cells<T> {
+    cells: Vec<T>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Items<T> {
+    items: Vec<T>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Facilities {
+    facilities: Vec<Place>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SavedTransit {
+    network: SavedStops,
+}
+
+#[derive(Debug, Deserialize)]
+struct SavedStops {
+    stops: Vec<Place>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SavedFleet {
+    depots: Vec<Place>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ParcelZoning {
+    parcel_assignments: Vec<ParcelReference>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PropertyMarket {
+    holdings: Vec<ParcelReference>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ParcelReference {
+    parcel_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ParcelBuilding {
+    parcel_ids: Vec<String>,
+}
+
+/// Coordinates are not checked against the map here.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Coordinates are not checked against the map here.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct SavedZonedCell {
+    pub x: f64,
+    pub y: f64,
+    pub zone: SavedZoneKind,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedZoneKind {
+    Residential,
+    Commercial,
+    Industrial,
+}
+
+/// What must not be built over or change its parcel, whichever system owns it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SavedOccupancy {
+    pub buildings: Vec<Place>,
+    /// Also transit stops and depots.
+    pub facilities: Vec<Place>,
+    /// Parcels with a building, an owner or zoning rules of their own.
+    pub parcel_ids: BTreeSet<String>,
 }
 
 /// Loading checks that the balance is not negative.
@@ -164,6 +266,8 @@ pub struct ImportedCity {
     pub roads: SavedRoads,
     /// Names of turns, not checked against the roads here.
     pub private_car_left_turn_bans: Vec<String>,
+    pub zones: Vec<SavedZonedCell>,
+    pub occupancy: SavedOccupancy,
 }
 
 /// The ground and who owns it.
@@ -208,6 +312,32 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             });
         }
     };
+    let depots = match save.transit_fleet {
+        _ if marker.is_before(FIRST_WITH_FLEET) => Vec::new(),
+        Some(fleet) => fleet.depots,
+        None => {
+            return Err(P2AError::Decode {
+                message: "missing transitFleet".into(),
+            });
+        }
+    };
+    let deals = save.zoning_v2.parcel_assignments.into_iter();
+    let deals = deals.chain(save.property_market.holdings);
+    let built_on = save.buildings_v2.into_iter();
+    let occupancy = SavedOccupancy {
+        buildings: save.buildings.items,
+        facilities: [
+            save.utilities.facilities,
+            save.services.facilities,
+            save.transit.network.stops,
+            depots,
+        ]
+        .concat(),
+        parcel_ids: deals
+            .map(|deal| deal.parcel_id)
+            .chain(built_on.flat_map(|building| building.parcel_ids))
+            .collect(),
+    };
     Ok(ImportedCity {
         land: ImportedLand {
             marker,
@@ -218,6 +348,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         treasury: save.treasury,
         roads: save.roads,
         private_car_left_turn_bans,
+        zones: save.zoning.cells,
+        occupancy,
     })
 }
 

@@ -5,6 +5,8 @@
 mod abi;
 pub mod city;
 pub mod network;
+pub mod occupancy;
 pub mod roads;
 pub mod routes;
 pub mod treasury;
+pub mod zones;
