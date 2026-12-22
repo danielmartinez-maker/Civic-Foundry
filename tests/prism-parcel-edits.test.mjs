@@ -152,21 +152,12 @@ function applyInGame(system, command) {
   }
 }
 
-/** Refusals that depend on how a slanted cut rounds. Which one comes first may differ. */
-const SHAPE_REFUSALS = new Set([
-  "assembly-does-not-form-one-contiguous-polygon",
-  "open-boolean-boundary",
-  "parcel-overlap",
-  "parcel-self-intersection",
-  "polygon ring collapses below three unique points",
-  "right-of-way-area-not-conserved",
-  "right-of-way-must-leave-one-residual-parcel",
-  "right-of-way-outside-parcel",
-  "ring-too-small",
-]);
+/** The code before any detail. The two name one failure differently. */
 const refusal = ({ rejectionReasons }) => {
   const code = rejectionReasons[0]?.split(":")[0];
-  return SHAPE_REFUSALS.has(code) ? "shape" : code;
+  return code === "polygon ring collapses below three unique points"
+    ? "ring-too-small"
+    : code;
 };
 const comparable = ({ result, cadastre }) => ({
   result: { ...result, rejectionReasons: refusal(result) },

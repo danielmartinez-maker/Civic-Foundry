@@ -15,7 +15,8 @@ marked in the table or under Evidence.
 | Drainage, watersheds, channels, flood risk | `drainage.rs`, `hydrology.rs` | `world/hydrology/` |
 | Districts, neighborhoods, blocks | `geography.rs`, `geometry.rs` | `world/geography/`, part of `world/geometry/` |
 | Saved world and parcels: reading and checking | `domain/src/compat/`, `domain/src/world/`, `domain/src/cadastre/` | `save/save.ts`, `world/cadastre/` |
-| Parcel split, merge, easement and right of way (**one known difference**, below) | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
+| Parcel split, merge, easement and right of way | `domain/src/cadastre/` | `world/cadastre/CadastralMutationSystem.ts` |
+| Combining polygons: union, intersection, difference | `domain/src/clipper/` | the `clipper2-ts` package |
 | Road route finding with turns | `domain/src/routing.rs` | `simulation/transportation/MovementAwarePathfindingSystem.ts` |
 | Design storms, on new worlds and saved cities | `flood.rs`, `city.rs` | `world/hydrology/FloodModel.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
@@ -38,13 +39,18 @@ For saves, parcels and routes, [Current save integration](prism/CURRENT_SAVE_INT
 lists what is compared.
 
 Parcel edits are compared by making random edits to small cities, 60 each. The
-default run covers 12 cities and passes. A run over 150 cities, 9,000 edits, found
-**one real difference**: the game made a split that Rust refused, in city 111. Rust
-cuts polygons with its own method and the game uses Clipper2, and the two round
-slanted crossings differently. For the same reason, an edit that both refuse can
-give a different reason. Porting Clipper2 is the next step, and making parcels
-needs it too. To repeat the long run, build the inspector and set
-`PRISM_PARCEL_CITIES=150`.
+default run covers 12 cities. A run over 600 cities was also identical: 36,000
+edits, with the same parcels and the same reasons for refusing. To repeat it,
+build the inspector and set `PRISM_PARCEL_CITIES=600`.
+
+The polygon code is a port of Clipper2, which the game uses, and is compared with
+it directly. 160,000 random cases with crossing, touching and nearly flat shapes
+were identical (`PRISM_POLYGON_CASES`, 10,000 by default). In 17 of them Clipper2
+**never finishes** and would hang the game. Rust refuses those with
+`polygons-too-tangled`. It takes an outline that folds back along its own line, and
+no tool in the game lets a player draw one. Check for it before adding a tool that
+does. Growing and shrinking polygons (`offsetPolygon`) is not ported, and the game
+does not call it.
 
 Median of 60 runs, Node 22.24.0, cloud development machine:
 

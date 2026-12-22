@@ -6,11 +6,13 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use prism_domain::cadastre::commands::CadastralCommand;
+use prism_domain::cadastre::geometry::{PolygonOperation, combine_polygons};
 use prism_domain::cadastre::graph::CadastralGraph;
-use prism_domain::cadastre::types::CadastralSnapshot;
+use prism_domain::cadastre::types::{CadastralSnapshot, PolygonRing};
 use prism_domain::canonical::hash::prism_canonical_hash_v1;
 use prism_domain::chrono::{ChronoHistory, ChronoJournal, ChronoSequence, replay};
 use prism_domain::compat::city_save::{ImportedCity, SaveMarker, import_city_save_json};
+use prism_domain::error::P2AError;
 use prism_domain::routing::route_batch;
 use serde::Deserialize;
 use serde_json::Value;
@@ -19,6 +21,13 @@ use serde_json::Value;
 struct EditBatch {
     cadastre: CadastralSnapshot,
     commands: Vec<CadastralCommand>,
+}
+
+#[derive(Deserialize)]
+struct PolygonCase {
+    operation: PolygonOperation,
+    subject: Vec<PolygonRing>,
+    clip: Vec<PolygonRing>,
 }
 
 #[derive(Deserialize)]
@@ -41,7 +50,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<Value, String> {
-    const USAGE: &str = "usage: prism-city-inspect <save.json|->\n       prism-city-inspect --checkpoint <save.json|->\n       prism-city-inspect --replay <history.json|->\n       prism-city-inspect --append <history.json> <edits.json|->\n       prism-city-inspect --edit-batch <edits.json|->\n       prism-city-inspect --route-batch <routes.json|->";
+    const USAGE: &str = "usage: prism-city-inspect <save.json|->\n       prism-city-inspect --checkpoint <save.json|->\n       prism-city-inspect --replay <history.json|->\n       prism-city-inspect --append <history.json> <edits.json|->\n       prism-city-inspect --edit-batch <edits.json|->\n       prism-city-inspect --polygon-batch <polygons.json|->\n       prism-city-inspect --route-batch <routes.json|->";
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [source] => Ok(summarize(&read_city(source)?)),
@@ -61,6 +70,7 @@ fn run() -> Result<Value, String> {
             write_history(journal)
         }
         [flag, source] if flag == "--edit-batch" => edit_batch(&read_input(source)?),
+        [flag, source] if flag == "--polygon-batch" => polygon_batch(&read_input(source)?),
         [flag, source] if flag == "--route-batch" => {
             let request = serde_json::from_slice(&read_input(source)?)
                 .map_err(|error| format!("invalid routing batch: {error}"))?;
@@ -88,6 +98,20 @@ fn edit_batch(bytes: &[u8]) -> Result<Value, String> {
         })
         .collect();
     Ok(steps.into())
+}
+
+/// Combines the polygons of each case, or gives the reason that failed.
+fn polygon_batch(bytes: &[u8]) -> Result<Value, String> {
+    let cases: Vec<PolygonCase> =
+        serde_json::from_slice(bytes).map_err(|error| format!("invalid polygon batch: {error}"))?;
+    let results = cases.iter().map(|case| {
+        match combine_polygons(case.operation, &case.subject, &case.clip) {
+            Ok(rings) => serde_json::json!(rings),
+            Err(P2AError::Geometry { code, .. }) => code.into(),
+            Err(error) => format!("{error:?}").into(),
+        }
+    });
+    Ok(results.collect())
 }
 
 fn read_input(source: &OsStr) -> Result<Vec<u8>, String> {
