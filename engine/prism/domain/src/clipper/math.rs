@@ -1,6 +1,8 @@
 //! Exact integer tests, from `Core.ts`. Coordinates are small enough that
 //! `i128` holds every product, which is what the original falls back to.
 
+use crate::js_math::round;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Point {
     pub x: i64,
@@ -9,16 +11,6 @@ pub struct Point {
 
 fn product(left: i64, right: i64) -> i128 {
     i128::from(left) * i128::from(right)
-}
-
-/// JavaScript's `Math.round`: halves go up.
-pub fn round_half_up(value: f64) -> f64 {
-    let floor = value.floor();
-    if value - floor >= 0.5 {
-        floor + 1.0
-    } else {
-        floor
-    }
 }
 
 /// Turn direction at `b`: the sign tells left from right, zero is straight.
@@ -70,8 +62,8 @@ pub fn closest_on_segment(point: Point, start: Point, end: Point) -> Point {
         / (product(dx, dx) + product(dy, dy)) as f64;
     let along = along.clamp(0.0, 1.0);
     Point {
-        x: round_half_up(start.x as f64 + along * dx as f64) as i64,
-        y: round_half_up(start.y as f64 + along * dy as f64) as i64,
+        x: round(start.x as f64 + along * dx as f64) as i64,
+        y: round(start.y as f64 + along * dy as f64) as i64,
     }
 }
 
@@ -99,13 +91,6 @@ mod tests {
 
     fn point(x: i64, y: i64) -> Point {
         Point { x, y }
-    }
-
-    #[test]
-    fn halves_round_up_and_near_halves_do_not() {
-        assert_eq!(round_half_up(-2.5), -2.0);
-        assert_eq!(round_half_up(2.5), 3.0);
-        assert_eq!(round_half_up(0.499_999_999_999_999_94), 0.0);
     }
 
     #[test]

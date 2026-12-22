@@ -16,6 +16,7 @@ fn city() -> ImportedCity {
         marker: SaveMarker::SaveVersion(15),
         tick: 42,
         mirror: import_envelope_json(envelope.as_bytes()).unwrap(),
+        earthworks: None,
     }
 }
 

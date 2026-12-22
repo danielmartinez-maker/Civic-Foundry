@@ -118,10 +118,29 @@ impl Terrain {
         if valid { Ok(()) } else { Err(InvalidTerrain) }
     }
 
+    /// Marks the cells to build on: permitted, dry and level enough.
+    pub fn apply_permissions(&mut self, permissions: &[u8]) {
+        for (cell, permitted) in permissions.iter().enumerate() {
+            let suitable = self.surface_water[cell] == SurfaceWater::None as u8
+                && self.slope[cell] <= MAX_BUILDABLE_SLOPE;
+            self.buildable[cell] = u8::from(*permitted == 1 && suitable);
+        }
+    }
+
     /// Slope and downhill direction in radians at a cell.
     pub fn slope_and_aspect(&self, x: usize, y: usize) -> (f64, f64) {
+        self.slope_and_aspect_with(x, y, |cell| self.elevation[cell])
+    }
+
+    /// As `slope_and_aspect`, for elevations that are not in place yet.
+    pub fn slope_and_aspect_with(
+        &self,
+        x: usize,
+        y: usize,
+        elevation_at: impl Fn(usize) -> f64,
+    ) -> (f64, f64) {
         let Grid { width, height } = self.grid;
-        let at = |x: usize, y: usize| self.elevation[y * width + x];
+        let at = |x: usize, y: usize| elevation_at(y * width + x);
         let rise = |low: f64, high: f64, at_edge: bool| {
             (high - low) / (if at_edge { 1.0 } else { 2.0 } * self.meters_per_cell)
         };
@@ -143,20 +162,25 @@ pub fn is_buildable(slope: f64, water: SurfaceWater) -> bool {
     water == SurfaceWater::None && slope <= MAX_BUILDABLE_SLOPE
 }
 
-/// Cost of preparing clean, unflooded ground, relative to easy ground. Inputs
-/// must be finite and not negative.
-pub fn preparation_multiplier(
-    soil: SoilClass,
-    slope: f64,
-    bedrock_depth: f64,
-    groundwater_depth: f64,
-) -> f64 {
+/// Cost of preparing a cell for building, relative to easy ground. The cell must
+/// be valid, and `flood_susceptibility` finite.
+pub fn preparation_multiplier(terrain: &Terrain, cell: usize, flood_susceptibility: f64) -> f64 {
     let clamp = |value: f64, low: f64, high: f64| max(low, min(high, value));
-    let slope_factor = 1.0 + clamp(slope, 0.0, 1.5) * 0.85;
-    let groundwater_factor = 1.0 + clamp((2.5 - groundwater_depth) / 2.5, 0.0, 1.0) * 0.35;
-    let bedrock_factor = 1.0 + clamp((bedrock_depth - 5.0) / 15.0, 0.0, 1.0) * 0.18;
+    let dampness = (2.5 - terrain.groundwater_depth[cell]) / 2.5;
+    let depth_to_rock = (terrain.bedrock_depth[cell] - 5.0) / 15.0;
+    let slope_factor = 1.0 + clamp(terrain.slope[cell], 0.0, 1.5) * 0.85;
+    let groundwater_factor = 1.0 + clamp(dampness, 0.0, 1.0) * 0.35;
+    let contamination_factor = 1.0 + clamp(terrain.contamination[cell], 0.0, 1.0) * 0.6;
+    let bedrock_factor = 1.0 + clamp(depth_to_rock, 0.0, 1.0) * 0.18;
+    let flood_factor = 1.0 + clamp(flood_susceptibility, 0.0, 1.0) * 0.4;
+    let soil =
+        SoilClass::from_code(terrain.soil[cell]).map_or(f64::NAN, SoilClass::preparation_base);
     clamp(
-        soil.preparation_base() * slope_factor * groundwater_factor * bedrock_factor,
+        soil * slope_factor
+            * groundwater_factor
+            * contamination_factor
+            * bedrock_factor
+            * flood_factor,
         0.75,
         3.0,
     )

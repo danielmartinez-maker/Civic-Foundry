@@ -56,6 +56,23 @@ const AREA_KINDS = [
   "block",
 ];
 
+// Order matches Operation codes in engine/prism/world/src/abi.rs.
+const EARTHWORKS = ["raise", "lower", "level"];
+// Order matches Refusal in engine/prism/world/src/earthworks.rs, and the text
+// matches the game's.
+const REFUSALS = [
+  "invalid earthworks coordinates, brush or operation",
+  "terrain edit revision exhausted",
+  "step must be 0.001 to 10 meters in millimeters",
+  "earthworks are limited to 10 meters per cell and elevations -1000 to 8000 meters",
+  "permanent water occupies the work area",
+  "excavation would cross soil, bedrock or groundwater limits",
+  "earthwork volume exceeds safe bounds",
+  "earthwork cost or volume exceeds safe bounds",
+  "terrain is already at the requested elevation",
+  "the new ground has no valid drainage",
+];
+
 const flag = {
   encode: (value) => Number(value),
   decode: (value) => value === 1,
@@ -99,6 +116,7 @@ const COLUMN = {
   areaOrdinal: 24,
   areaPointStarts: 25,
   areaPoints: 26,
+  permission: 27,
 };
 
 /** Flattens the game's terrain and drainage into the arrays Rust reads. */
@@ -303,6 +321,27 @@ class PrismEngine {
     return { width, height, metersPerCell, samples };
   }
 
+  /** As the game's `terrainSculptingSnapshot`. */
+  worldEarthworks(world) {
+    return {
+      revision: this.#exports.prism_world_terrain_revision(world.at),
+      buildablePermissions: Array.from(
+        this.#column(world, COLUMN.permission, Uint8Array, world.count),
+        flag.decode,
+      ),
+    };
+  }
+
+  /** As the game's `quoteTerrainSculpt`. Changes nothing. */
+  quoteEarthworks(world, request) {
+    return this.#earthworks("prism_world_quote", world, request);
+  }
+
+  /** As the game's `WorldFoundation.sculptTerrain`. */
+  sculptWorld(world, request) {
+    return this.#earthworks("prism_world_sculpt", world, request);
+  }
+
   /** The held drainage, in the shape of the game's HydrologySnapshot. */
   worldHydrology(world) {
     const { width, height, count } = world;
@@ -496,6 +535,59 @@ class PrismEngine {
     const loaded = this.load(cells);
     this.calculate(loaded, event);
     return this.read(loaded, event);
+  }
+
+  #earthworks(call, world, request) {
+    const { memory, prism_alloc, prism_free, prism_quote_len } = this.#exports;
+    const words = prism_quote_len();
+    const out = prism_alloc(words);
+    try {
+      const code = this.#exports[call](
+        world.at,
+        request.x,
+        request.y,
+        request.radius,
+        EARTHWORKS.indexOf(request.operation),
+        request.amountMeters ?? 0,
+        out,
+      );
+      const ok = code === 0;
+      const [
+        revision,
+        cost,
+        cutVolumeM3,
+        fillVolumeM3,
+        edits,
+        impacts,
+        ...rows
+      ] = ok
+        ? new Float64Array(memory.buffer, out, words)
+        : [this.worldEarthworks(world).revision, 0, 0, 0, 0, 0];
+      const list = (from, count, size, fields) =>
+        Array.from({ length: count }, (_, index) => {
+          const [cell, ...values] = rows.slice(from + index * size);
+          return {
+            x: cell % world.width,
+            y: Math.floor(cell / world.width),
+            ...Object.fromEntries(
+              fields.map((field, at) => [field, values[at]]),
+            ),
+          };
+        });
+      return {
+        ok,
+        reason: ok ? null : (REFUSALS[code - 1] ?? `error ${code}`),
+        request,
+        revision,
+        cost,
+        cutVolumeM3,
+        fillVolumeM3,
+        edits: list(0, edits, 2, ["elevationMeters"]),
+        impacts: list(edits * 2, impacts, 3, ["slope", "aspectRadians"]),
+      };
+    } finally {
+      prism_free(out, words);
+    }
   }
 
   #createWorld(width, height, metersPerCell, create) {

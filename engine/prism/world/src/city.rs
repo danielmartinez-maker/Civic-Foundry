@@ -3,15 +3,16 @@
 use std::collections::HashMap;
 
 use prism_domain::cadastre::graph::CadastralGraph;
-use prism_domain::compat::city_save::import_city_save_json;
+use prism_domain::compat::city_save::{SavedEarthworks, import_city_save_json};
 use prism_domain::world::types::{
-    HydrologySnapshot, SurfaceWaterClass, TerrainFieldSnapshot, WorldFoundationSnapshot,
+    HydrologySnapshot, SurfaceWaterClass, TerrainFieldSnapshot, WorldFoundationMode,
+    WorldFoundationSnapshot,
 };
 
 use crate::drainage::{NO_RECEIVER, downstream_order};
 use crate::hydrology::{Hydrology, NO_CHANNEL, Watersheds};
 use crate::terrain::{SurfaceWater, Terrain};
-use crate::world::{World, WorldError};
+use crate::world::{GroundHistory, World, WorldError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -46,16 +47,30 @@ impl City {
         let saved = import_city_save_json(save).map_err(|_| CityError::Save)?;
         Ok(Self {
             tick: saved.tick,
-            world: load_world(saved.mirror.world.snapshot())?,
+            world: load_world(saved.mirror.world.snapshot(), saved.earthworks)?,
             parcels: saved.mirror.cadastre,
         })
     }
 }
 
-fn load_world(saved: &WorldFoundationSnapshot) -> Result<World, CityError> {
+fn load_world(
+    saved: &WorldFoundationSnapshot,
+    earthworks: Option<SavedEarthworks>,
+) -> Result<World, CityError> {
     let terrain = load_terrain(&saved.terrain)?;
     let hydrology = load_hydrology(&saved.hydrology)?;
-    Ok(World::from_parts(terrain, hydrology)?)
+    let world = World::from_parts(terrain, hydrology)?
+        .with_ground_costs(saved.mode == WorldFoundationMode::Generated1r);
+    Ok(match earthworks {
+        None => world,
+        Some(SavedEarthworks {
+            revision,
+            buildable_permissions,
+        }) => world.with_history(GroundHistory {
+            permissions: buildable_permissions.into_iter().map(u8::from).collect(),
+            revision,
+        }),
+    })
 }
 
 fn load_terrain(saved: &TerrainFieldSnapshot) -> Result<Terrain, CityError> {

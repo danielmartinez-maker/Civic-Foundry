@@ -7,8 +7,9 @@
 use std::cmp::Ordering;
 
 pub use crate::clipper::Operation as PolygonOperation;
-use crate::clipper::{self, MAX_COORDINATE, Path, Point, round_half_up};
+use crate::clipper::{self, MAX_COORDINATE, Path, Point};
 use crate::error::P2AError;
+use crate::js_math::round;
 
 use super::types::{PolygonRing, WorldPoint};
 
@@ -28,8 +29,7 @@ pub fn normalize_point(point: WorldPoint) -> Result<WorldPoint, P2AError> {
         return Err(geometry_error("non-finite-coordinate"));
     }
     // Adding zero turns -0 into 0.
-    let snap =
-        |value: f64| round_half_up(value * CENTIMETERS_PER_METER) / CENTIMETERS_PER_METER + 0.0;
+    let snap = |value: f64| round(value * CENTIMETERS_PER_METER) / CENTIMETERS_PER_METER + 0.0;
     let (x, y) = (snap(point.x), snap(point.y));
     if !x.is_finite() || !y.is_finite() {
         return Err(geometry_error("coordinate-overflow"));
@@ -219,7 +219,7 @@ fn to_path(ring: &[WorldPoint]) -> Result<Path, P2AError> {
     normalize_ring(ring)?
         .into_iter()
         .map(|point| {
-            let units = |value: f64| round_half_up(value * CENTIMETERS_PER_METER) as i64;
+            let units = |value: f64| round(value * CENTIMETERS_PER_METER) as i64;
             let point = Point {
                 x: units(point.x),
                 y: units(point.y),

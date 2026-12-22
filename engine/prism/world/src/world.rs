@@ -4,7 +4,7 @@ use crate::drainage::DrainageError;
 use crate::flood::{self, FloodError, FloodInput, FloodResult, Storm};
 use crate::geography::{Geography, GeographyError};
 use crate::hydrology::Hydrology;
-use crate::terrain::{InvalidTerrain, Terrain};
+use crate::terrain::{InvalidTerrain, Terrain, preparation_multiplier};
 use crate::terrain_generator::{self, Preset, Streams};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +38,12 @@ impl From<GeographyError> for WorldError {
 pub struct World {
     terrain: Terrain,
     hydrology: Hydrology,
+    /// Where building is allowed once the ground is dry and level enough.
+    permissions: Vec<u8>,
+    /// Number of times the ground was reshaped.
+    terrain_revision: u64,
+    /// Maps from before generated ground cost the same to build on everywhere.
+    has_ground_costs: bool,
     /// Present only when this world was generated here.
     generated: Option<Generated>,
 }
@@ -46,6 +52,13 @@ pub struct World {
 pub struct Generated {
     pub geography: Geography,
     pub streams: Streams,
+}
+
+/// What reshaping the ground needs beyond the ground itself.
+#[derive(Clone, Debug)]
+pub struct GroundHistory {
+    pub permissions: Vec<u8>,
+    pub revision: u64,
 }
 
 impl World {
@@ -59,9 +72,13 @@ impl World {
         let mut streams = Streams::new(seed);
         let terrain =
             terrain_generator::generate(&mut streams, width, height, meters_per_cell, preset)?;
+        let count = terrain.grid.len();
         let world = Self::from_terrain(terrain)?;
         let geography = Geography::generate(width, height, &mut streams.boundaries)?;
         Ok(Self {
+            // Generated ground may be built on anywhere that becomes suitable.
+            permissions: vec![1; count],
+            has_ground_costs: true,
             generated: Some(Generated { geography, streams }),
             ..world
         })
@@ -70,24 +87,69 @@ impl World {
     /// Takes existing ground and works out its drainage.
     pub fn from_terrain(terrain: Terrain) -> Result<Self, WorldError> {
         terrain.validate()?;
-        Ok(Self {
-            hydrology: Hydrology::build(&terrain)?,
-            terrain,
-            generated: None,
-        })
+        let hydrology = Hydrology::build(&terrain)?;
+        Self::from_parts(terrain, hydrology)
     }
 
-    /// Takes existing ground with drainage already worked out for it.
-    pub fn from_parts(terrain: Terrain, hydrology: Hydrology) -> Result<Self, WorldError> {
+    /// Takes existing ground with drainage already worked out for it. Cells it
+    /// marks as buildable become the permitted ones.
+    pub fn from_parts(mut terrain: Terrain, hydrology: Hydrology) -> Result<Self, WorldError> {
         terrain.validate()?;
         if hydrology.receiver.len() != terrain.grid.len() {
             return Err(WorldError::Drainage);
         }
+        let permissions = terrain.buildable.clone();
+        terrain.apply_permissions(&permissions);
         Ok(Self {
             terrain,
             hydrology,
+            permissions,
+            terrain_revision: 0,
+            has_ground_costs: false,
             generated: None,
         })
+    }
+
+    /// Continues from earlier edits. There must be one permission per cell.
+    #[must_use]
+    pub fn with_history(self, history: GroundHistory) -> Self {
+        debug_assert_eq!(history.permissions.len(), self.terrain.grid.len());
+        Self {
+            permissions: history.permissions,
+            terrain_revision: history.revision,
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn with_ground_costs(self, has_ground_costs: bool) -> Self {
+        Self {
+            has_ground_costs,
+            ..self
+        }
+    }
+
+    pub(crate) fn replace_ground(&mut self, terrain: Terrain, hydrology: Hydrology) {
+        self.terrain = terrain;
+        self.hydrology = hydrology;
+        self.terrain_revision += 1;
+    }
+
+    pub fn permissions(&self) -> &[u8] {
+        &self.permissions
+    }
+
+    pub fn terrain_revision(&self) -> u64 {
+        self.terrain_revision
+    }
+
+    /// What building on a cell costs, relative to easy ground.
+    pub fn preparation_multiplier_at(&self, cell: usize) -> f64 {
+        if self.has_ground_costs {
+            preparation_multiplier(&self.terrain, cell, self.hydrology.susceptibility[cell])
+        } else {
+            1.0
+        }
     }
 
     pub fn terrain(&self) -> &Terrain {

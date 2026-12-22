@@ -7,6 +7,7 @@
 use std::{ptr, slice};
 
 use crate::city::City;
+use crate::earthworks::{Earthworks, MAX_EDITS, MAX_IMPACTS, Operation, Quote, Refusal};
 use crate::flood::{self, FloodInput, FloodResult, Storm};
 use crate::geography::Kind;
 use crate::geometry::Point;
@@ -15,6 +16,8 @@ use crate::terrain_generator::Preset;
 use crate::world::{World, WorldError};
 
 const TOTALS_LEN: usize = 6;
+/// Six totals, two numbers per edit and three per impact.
+const QUOTE_LEN: usize = 6 + 2 * MAX_EDITS + 3 * MAX_IMPACTS;
 
 /// Reserves `words * 8` zeroed bytes. Release them with `prism_free`.
 #[unsafe(no_mangle)]
@@ -207,9 +210,9 @@ pub unsafe extern "C" fn prism_city_load(
 /// # Safety
 /// `city` must be live. The result is valid until the city is freed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn prism_city_world(city: *const City) -> *const World {
+pub unsafe extern "C" fn prism_city_world(city: *mut City) -> *mut World {
     // SAFETY: the caller guarantees the handle is live.
-    unsafe { &raw const (*city).world }
+    unsafe { &raw mut (*city).world }
 }
 
 /// The simulation tick, exact because loading rejects larger ones.
@@ -313,6 +316,7 @@ pub unsafe extern "C" fn prism_world_column(world: *const World, column: u32) ->
         19 => hydrology.watersheds.outlet.as_ptr().cast(),
         20 => hydrology.watersheds.members.as_ptr().cast(),
         21 => hydrology.watersheds.primary_channel.as_ptr().cast(),
+        27 => world.permissions().as_ptr(),
         _ => world.generated().map_or(ptr::null(), |generated| {
             let geography = &generated.geography;
             match column {
@@ -424,4 +428,123 @@ pub unsafe extern "C" fn prism_world_flood(
     };
     // SAFETY: the caller guarantees both outputs.
     unsafe { finish_flood(world.flood(storm, impervious), depth_out, totals_out) }
+}
+
+/// Number of times the ground was reshaped, exact because no more are allowed.
+///
+/// # Safety
+/// `world` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_terrain_revision(world: *const World) -> f64 {
+    // SAFETY: the caller guarantees the handle is live.
+    unsafe { &*world }.terrain_revision() as f64
+}
+
+/// Prices a job on the ground. `operation` is 0 to raise, 1 to lower and 2 to
+/// level. Returns 0 and fills `quote_out`, or a `Refusal` code.
+///
+/// The quote is its revision, cost, cut, fill, number of edits and number of
+/// impacts. The edits follow as cell and elevation, then the impacts as cell,
+/// slope and aspect.
+///
+/// # Safety
+/// `world` must be live. `quote_out` needs `prism_quote_len` elements.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_quote(
+    world: *const World,
+    x: f64,
+    y: f64,
+    radius: f64,
+    operation: u32,
+    meters: f64,
+    quote_out: *mut f64,
+) -> i32 {
+    let quote = earthworks(x, y, radius, operation, meters)
+        // SAFETY: the caller guarantees the handle is live.
+        .and_then(|work| unsafe { &*world }.quote_earthworks(work));
+    // SAFETY: the caller guarantees the output.
+    unsafe { finish_quote(quote, quote_out) }
+}
+
+/// Does the job that `prism_world_quote` prices. Pointers from
+/// `prism_world_column` are no longer valid afterwards.
+///
+/// # Safety
+/// As for `prism_world_quote`, and nothing else may be using the world.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_world_sculpt(
+    world: *mut World,
+    x: f64,
+    y: f64,
+    radius: f64,
+    operation: u32,
+    meters: f64,
+    quote_out: *mut f64,
+) -> i32 {
+    let quote = earthworks(x, y, radius, operation, meters)
+        // SAFETY: the caller guarantees the handle is live and unshared.
+        .and_then(|work| unsafe { &mut *world }.sculpt(work));
+    // SAFETY: the caller guarantees the output.
+    unsafe { finish_quote(quote, quote_out) }
+}
+
+/// Size of a quote, in `f64` words.
+#[unsafe(no_mangle)]
+pub extern "C" fn prism_quote_len() -> usize {
+    QUOTE_LEN
+}
+
+fn earthworks(
+    x: f64,
+    y: f64,
+    radius: f64,
+    operation: u32,
+    meters: f64,
+) -> Result<Earthworks, Refusal> {
+    let operation = match operation {
+        0 => Operation::Raise(meters),
+        1 => Operation::Lower(meters),
+        2 => Operation::Level,
+        _ => return Err(Refusal::Request),
+    };
+    Ok(Earthworks {
+        x,
+        y,
+        radius,
+        operation,
+    })
+}
+
+/// # Safety
+/// `quote_out` needs `QUOTE_LEN` elements.
+unsafe fn finish_quote(quote: Result<Quote, Refusal>, quote_out: *mut f64) -> i32 {
+    let quote = match quote {
+        Ok(quote) => quote,
+        Err(refusal) => return refusal as i32,
+    };
+    let totals = [
+        quote.revision as f64,
+        quote.cost,
+        quote.cut_m3,
+        quote.fill_m3,
+        quote.edits.len() as f64,
+        quote.impacts.len() as f64,
+    ];
+    let edits = quote
+        .edits
+        .iter()
+        .flat_map(|edit| [edit.cell as f64, edit.elevation]);
+    let impacts = quote
+        .impacts
+        .iter()
+        .flat_map(|impact| [impact.cell as f64, impact.slope, impact.aspect]);
+    // SAFETY: the caller guarantees the length.
+    let out = unsafe { slice::from_raw_parts_mut(quote_out, QUOTE_LEN) };
+    for (slot, value) in out
+        .iter_mut()
+        .zip(totals.into_iter().chain(edits).chain(impacts))
+    {
+        *slot = value;
+    }
+    0
 }
