@@ -8,7 +8,17 @@ import {
 } from "../../src/save/save.ts";
 import { SeededRandom } from "../../src/simulation/core/SeededRandom.ts";
 import { RandomStreamRegistry } from "../../src/simulation/kernel/RandomStreamRegistry.ts";
-import { BUILDING_DEFINITIONS } from "../../src/data/buildings.ts";
+import {
+  BUILDING_DEFINITIONS,
+  BUILDING_DEFINITION_BY_ID,
+  BUILDING_VARIANTS,
+} from "../../src/data/buildings.ts";
+import {
+  normalizePoint,
+  polygonArea,
+} from "../../src/world/cadastre/Geometry.ts";
+import { BUILDING_TYPOLOGIES } from "../../src/data/buildingTypologies.ts";
+import { ZONING_DISTRICTS } from "../../src/simulation/zoning/ZoningDistrictCatalog.ts";
 import { SimulationCore } from "../../src/simulation/core/SimulationCore.ts";
 import { buildLaneGroups } from "../../src/simulation/transportation/LaneGroupBuilder.ts";
 import { MovementAwarePathfindingSystem } from "../../src/simulation/transportation/MovementAwarePathfindingSystem.ts";
@@ -511,7 +521,7 @@ function compareEarthworks() {
 }
 
 const TOWNS = 30;
-const LAND_STEPS = 80;
+const LAND_STEPS = 100;
 
 /** A straight road, which may cross others, run off the map or be spoiled. */
 function randomPath(random, { width, height }) {
@@ -528,21 +538,48 @@ function randomPath(random, { width, height }) {
   return path;
 }
 
-/** Parcels that no change of roads or zones may reshape. */
-function protectedParcels(core) {
-  return JSON.stringify(
-    [
-      ...core.zoning.listParcelAssignments(),
-      ...core.propertyMarket.snapshot().holdings,
-    ]
-      .map(({ parcelId }) => parcelId)
-      .concat(core.buildings.listV2().flatMap(({ parcelIds }) => parcelIds))
-      .sort(),
-  );
+/** Sells a parcel, and then to its first owner. */
+function sellParcel(core, parcelId) {
+  for (const buyerId of ["owner:2", `owner:${parcelId}`])
+    core.propertyMarket.transact({
+      tick: 0,
+      parcelIds: [parcelId],
+      buyerId,
+      sellerId: core.propertyMarket.ownerOf(parcelId),
+      purpose: "sale",
+      price: 1,
+      landValue: 1,
+      improvementValue: 0,
+    });
+}
+
+function placeBuilding(random, core, step, { id, x, y, zone }, definition) {
+  const isDone = random.nextInt(2) === 0;
+  const terms = {
+    developerId: random.nextInt(2) ? "developer:1" : "",
+    projectCost: random.nextInt(9_000) / 7,
+    requiredEquity: 1 / 3,
+    awardScore: 0.1,
+  };
+  core.buildings.restore([
+    ...core.buildings.list(),
+    {
+      id: `building:${id}`,
+      lotId: id,
+      x,
+      y,
+      zone,
+      definitionId: definition.id,
+      status: isDone ? "occupied" : "construction",
+      constructionStartedTick: step,
+      completionTick: step + definition.constructionTicks,
+      ...(random.nextInt(3) ? terms : {}),
+    },
+  ]);
 }
 
 /** Adds something that only the game can place yet. Returns what, or null. */
-function placeSomething(random, core, { x, y }) {
+function placeSomething(random, core, step, { x, y }) {
   const pick = (items) => items[random.nextInt(items.length)];
   const parcel = pick([...core.cadastre.listParcels(), undefined]);
   const kinds = {
@@ -558,9 +595,10 @@ function placeSomething(random, core, { x, y }) {
       if (!parcel || core.propertyMarket.ownerOf(parcel.id)) return false;
       core.propertyMarket.registerHolding({
         parcelId: parcel.id,
-        ownerId: "owner:1",
+        ownerId: pick(["owner:1", `owner:${parcel.id}`]),
         reservationValue: 1_000,
       });
+      if (random.nextInt(4) === 0) sellParcel(core, parcel.id);
       return true;
     },
     // Nothing in the game sets owners or easements yet, but saves can have them.
@@ -601,26 +639,32 @@ function placeSomething(random, core, { x, y }) {
     building: () => {
       const lot = pick([...core.lots.list(), undefined]);
       if (!lot || core.buildings.getAt(lot.x, lot.y)) return false;
-      const { id, x, y, zone } = lot;
-      core.buildings.restore([
-        ...core.buildings.list(),
-        {
-          id: `building:${id}`,
-          lotId: id,
-          x,
-          y,
-          zone,
-          definitionId: BUILDING_DEFINITIONS[zone].id,
-          status: "occupied",
-          constructionStartedTick: 0,
-          completionTick: 0,
-        },
-      ]);
-      core.rebuildCadastreFromLegacyState();
-      return core.buildings.listV2().length > 0;
+      placeBuilding(random, core, step, lot, pick(BUILDING_VARIANTS[lot.zone]));
+      return true;
+    },
+    completion: () => {
+      const buildings = core.buildings.list();
+      const building = buildings.find((item) => item.status !== "occupied");
+      if (!building) return false;
+      building.status = "occupied";
+      core.buildings.restore(buildings);
+      return true;
+    },
+    // As when parcels are split or joined.
+    renaming: () => {
+      const buildings = core.buildings.listV2();
+      const building = pick([...buildings, undefined]);
+      if (!building) return false;
+      building.id = `building:old:${step}`;
+      building.status = pick(["construction", "vacant", "abandoned"]);
+      core.buildings.restoreV2(buildings);
+      return true;
     },
   };
-  const kind = pick(Object.keys(kinds));
+  const kind = pick([
+    ...Object.keys(kinds),
+    ...["building", "completion", "renaming"].flatMap((k) => [k, k, k, k]),
+  ]);
   return kinds[kind]() ? kind : null;
 }
 
@@ -635,10 +679,10 @@ function editLand(town, random, core, area, steps, count) {
     ])[0];
   const load = () => engine.loadCity(JSON.stringify(serializeCore(core)));
   let city = load();
-  let protects = protectedParcels(core);
+  compareBuildingTypes(city);
   for (let step = 0; step < steps; step++) {
     const name = `${town}, step ${step}`;
-    const choice = random.nextInt(20);
+    const choice = random.nextInt(24);
     if (choice < 7) {
       const path = move(randomPath(random, area));
       const type = pick(["local", "collector", "arterial"]);
@@ -661,14 +705,13 @@ function editLand(town, random, core, area, steps, count) {
       count(painted.painted ? "zoned" : "nothing zoned");
     } else if (choice < 16) {
       const { x, y } =
-        pick([core.roads.list(), core.zoning.list(), []]).at(
-          random.nextInt(30),
-        ) ?? randomCell();
-      if (core.buildings.getAt(x, y) && !core.roads.has(x, y)) {
-        assert.throws(() => city.bulldozeAt(x, y), /not ported/u, name);
-        count("building left alone");
-        continue;
-      }
+        pick([
+          core.roads.list(),
+          core.zoning.list(),
+          core.buildings.list(),
+          core.buildings.list().map(({ x, y }) => ({ x, y: y - 1 })),
+          [],
+        ]).at(random.nextInt(30)) ?? randomCell();
       const cleared = core.bulldozeAt(x, y);
       assertSame(`${name} bulldozed`, cleared, city.bulldozeAt(x, y));
       count(cleared.reason ?? `${cleared.kind} bulldozed`);
@@ -696,21 +739,92 @@ function editLand(town, random, core, area, steps, count) {
         { x: road.x + 1, y: road.y },
         { x: road.x, y: road.y + 1 },
       ]);
-      const placed = placeSomething(random, core, beside);
+      const placed = placeSomething(random, core, step, beside);
       if (!placed) continue;
       count(placed);
-      protects = null;
-    }
-    // Rust reads these when it loads a city, and does not change them yet.
-    const protectsNow = protectedParcels(core);
-    if (protects !== protectsNow) {
-      protects = protectsNow;
       engine.freeCity(city);
       city = load();
     }
     compareLand(name, core, city);
+    if (step % 5 === 0)
+      compareBuildingOptions(name, core, city, step % 4, count);
   }
   engine.freeCity(city);
+}
+
+/** What some parcels allow under every district, whatever they are zoned for. */
+function compareBuildingOptions(name, core, city, first, count) {
+  const parcels = core.cadastre.listParcels();
+  for (let index = first; index < parcels.length; index += 4) {
+    const parcel = parcels[index];
+    for (const [id, district] of Object.entries(ZONING_DISTRICTS)) {
+      const envelope = core.buildableEnvelopes.evaluate(
+        parcel.id,
+        core.cadastre,
+        district,
+      );
+      const candidates = core.buildingMassing
+        .generate(parcel, envelope, BUILDING_TYPOLOGIES)
+        .map(({ zoningLegal, ...candidate }) => candidate);
+      const limits = envelope.limitingConstraints.map(({ code }) => code);
+      assertSame(
+        `${name}, ${parcel.id} as ${id}`,
+        { envelope: { ...envelope, limitingConstraints: limits }, candidates },
+        city.buildingOptions(index, id),
+      );
+      count(candidates.length ? "parcel with buildings" : "parcel too small");
+      for (const code of limits) count(`limit ${code}`);
+      for (const { typologyId } of candidates) count(typologyId);
+    }
+  }
+}
+
+/**
+ * Every parcel the game makes has square corners and runs the same way around.
+ * This mirrors, turns and stretches them.
+ */
+function compareTurnedLand(name, town, core, count) {
+  const land = core.cadastre.snapshot();
+  const [size, angle] = [0.7 + (town % 7) / 5, town * 0.37];
+  const [cos, sin] = [Math.cos(angle) * size, Math.sin(angle) * size];
+  const mirror = town % 2 ? -1 : 1;
+  // Maps have no negative coordinates.
+  const turn = ({ x, y }) =>
+    normalizePoint({
+      x: 5_000 + (x * cos - y * sin) * mirror,
+      y: 5_000 + x * sin + y * cos,
+    });
+  const nodes = land.nodes.map(({ id, point }) => ({ id, point: turn(point) }));
+  const points = new Map(nodes.map(({ id, point }) => [id, point]));
+  const place = new Map(
+    land.nodes.map(({ id, point }) => [`${point.x},${point.y}`, id]),
+  );
+  const parcels = land.parcels.map((parcel) => {
+    const ring = core.cadastre.parcelPolygon(parcel.id);
+    const turned = ring.map(({ x, y }) => points.get(place.get(`${x},${y}`)));
+    return { ...parcel, areaM2: polygonArea(turned) };
+  });
+  core.cadastre.replaceSnapshot({ ...land, nodes, parcels, easements: [] });
+  const city = engine.loadCity(JSON.stringify(serializeCore(core)));
+  for (let first = 0; first < 4; first++)
+    compareBuildingOptions(name, core, city, first, count);
+  engine.freeCity(city);
+}
+
+function compareBuildingTypes(city) {
+  const typologies = BUILDING_TYPOLOGIES.map((typology) => {
+    const { name, legacyDefinitionId, baseRentPerM2ByUse, ...rest } = typology;
+    const [baseRentPerM2, ...others] = Object.values(baseRentPerM2ByUse);
+    assert.ok(others.every((rent) => rent === baseRentPerM2));
+    return {
+      ...rest,
+      baseRentPerM2,
+      definition: BUILDING_DEFINITION_BY_ID[legacyDefinitionId] ?? null,
+    };
+  });
+  const definitions = Object.values(BUILDING_VARIANTS).flat();
+  const expected = { definitions, typologies };
+  assertSame("kinds of buildings", expected, city.buildingTypes());
 }
 
 function compareLand(name, core, city) {
@@ -723,10 +837,155 @@ function compareLand(name, core, city) {
     JSON.parse(JSON.stringify(urbanFabric)),
     withoutNulls(city.parcels()),
   );
+  compareBuildings(name, core, city);
+}
+
+function compareBuildings(name, core, city) {
+  const { width } = core.terrain;
+  const lots = core.lots.list().map(({ x, y, zone, frontageRoadKey }) => {
+    const [roadX, roadY] = frontageRoadKey.split(",").map(Number);
+    return [y * width + x, zone, roadY * width + roadX];
+  });
+  const buildings = city.buildings();
+  assertSame(`${name} lots`, lots, buildings.lots);
+  assertSame(
+    `${name} buildings on lots`,
+    core.buildings.list(),
+    buildings.onLots,
+  );
+  assertSame(
+    `${name} standing buildings`,
+    core.buildings.listV2(),
+    buildings.standing,
+  );
 }
 
 const withoutNulls = (value) =>
   JSON.parse(JSON.stringify(value), (_, item) => item ?? undefined);
+
+const LIMITS = [
+  "minimum-area",
+  "minimum-frontage",
+  "disconnected-envelope",
+  "front-setback",
+  "rear-setback",
+  "side-setback",
+  "coverage",
+  "parking",
+  "far",
+  "height",
+];
+
+const BUILDING_SITES = 60;
+const rangeOf = (values) => [Math.min(...values), Math.max(...values)];
+const zoneOf = ({ zoningDistrictId }) => zoningDistrictId;
+
+/**
+ * Streets where parcels are joined and split, share buildings of one kind, and
+ * have owners. Then everything is bulldozed, a cell at a time.
+ */
+function compareBuildingSites() {
+  const random = new SeededRandom(78);
+  const pick = (items) => items[random.nextInt(items.length)];
+  const seenHere = { split: 0, shared: 0, legal: 0, illegal: 0, refused: 0 };
+  let cleared = 0;
+  for (let site = 0; site < BUILDING_SITES; site++) {
+    const core = new SimulationCore({
+      worldConfig: { width: 18, height: 6, preset: "plain" },
+      seed: site,
+      startingFunds: 1e6,
+    });
+    const row = (y) => Array.from({ length: 14 }, (_, x) => ({ x: x + 2, y }));
+    core.buildRoad(row(2), "local");
+    const cells = [...row(1), ...row(3)];
+    for (let start = 0; start < cells.length; start += 7) {
+      const zone = pick(["residential", "commercial", "industrial"]);
+      core.paintZone(cells.slice(start, start + 7), zone);
+    }
+
+    const lots = core.lots.list();
+    // The game does not survey split land again, so buildings keep their places.
+    const isSplit = site % 4 === 0;
+    for (let round = 0; isSplit && round < 3; round++)
+      for (const { id } of core.cadastre.listParcels()) {
+        const ring = core.cadastre.parcelPolygon(id);
+        const [left, right] = rangeOf(ring.map(({ x }) => x));
+        const [top, bottom] = rangeOf(ring.map(({ y }) => y));
+        // Often through the middle of a cell. Cut along the street, only one
+        // half can have a lot.
+        const x = left + 10 * (1 + random.nextInt((right - left) / 10));
+        const cut = random.nextInt(4)
+          ? [
+              { x, y: top },
+              { x, y: bottom },
+            ]
+          : [
+              { x: left, y: top + 10 },
+              { x: right, y: top + 10 },
+            ];
+        if (random.nextInt(2) && x < right) {
+          const split = core.cadastralMutations.splitParcel(id, cut);
+          if (split.committed) seenHere.split++;
+        }
+      }
+    const land = core.cadastre.snapshot();
+    const parcels = land.parcels.map((parcel) =>
+      random.nextInt(4) || !isSplit
+        ? parcel
+        : { ...parcel, frontageEdgeIds: [] },
+    );
+    core.cadastre.replaceSnapshot({ ...land, parcels });
+    for (const parcel of core.cadastre.listParcels()) {
+      const ownerId = pick([undefined, "owner:1", `owner:${parcel.id}`]);
+      if (!ownerId) continue;
+      const holding = { parcelId: parcel.id, ownerId, reservationValue: 1 };
+      core.propertyMarket.registerHolding(holding);
+      if (random.nextInt(3) === 0) sellParcel(core, parcel.id);
+    }
+    core.lots.rebuildFromCadastre(core.cadastre, zoneOf);
+    const favorite = random.nextInt(3);
+    for (const lot of lots) {
+      if (random.nextInt(4) === 0) continue;
+      const definition =
+        BUILDING_VARIANTS[lot.zone][
+          random.nextInt(3) ? favorite : random.nextInt(3)
+        ];
+      placeBuilding(random, core, site, lot, definition);
+    }
+    if (!isSplit) {
+      core.rebuildCadastreFromLegacyState();
+      const standing = core.buildings.listV2();
+      for (const building of standing) {
+        if (building.entitlement.legalNonconforming) seenHere.illegal++;
+        else seenHere.legal++;
+        if (building.id.includes("legacy")) seenHere.shared++;
+        if (random.nextInt(2)) building.id = `building:${random.nextInt(1e6)}`;
+        if (random.nextInt(4) === 0)
+          building.footprint = building.footprint.map(({ x, y }) =>
+            normalizePoint({ x: x + 0.01, y }),
+          );
+      }
+      core.buildings.restoreV2(standing);
+    }
+
+    const city = engine.loadCity(JSON.stringify(serializeCore(core)));
+    const name = `site ${site}`;
+    compareLand(name, core, city);
+    const order = [...cells, ...cells];
+    while (order.length) {
+      const [{ x, y }] = order.splice(random.nextInt(order.length), 1);
+      const result = core.bulldozeAt(x, y);
+      assertSame(`${name} bulldozed`, result, city.bulldozeAt(x, y));
+      compareLand(`${name} after ${x},${y}`, core, city);
+      if (result.ok) cleared++;
+      else seenHere.refused++;
+    }
+    engine.freeCity(city);
+  }
+  for (const [outcome, times] of Object.entries(seenHere))
+    assert.ok(times > 20, `${outcome} buildings are covered`);
+  return `${cleared} buildings and zones cleared on ${BUILDING_SITES} shared streets`;
+}
 
 /** Changes roads and zones in both, with money coming in and running out. */
 function compareLandEdits() {
@@ -753,6 +1012,7 @@ function compareLandEdits() {
     const area = { x: 0, y: 0, ...size };
     editLand(`town ${town}`, random, core, area, LAND_STEPS, count);
     const save = serializeCore(core);
+    compareTurnedLand(`town ${town} turned`, town, core, count);
     save.roads.revision += 0.75;
     // Of a cell that is listed twice, the later one counts.
     const [road] = save.roads.cells;
@@ -780,7 +1040,9 @@ function compareLandEdits() {
     "zone bulldozed",
     "nothing to bulldoze",
     "road is required frontage",
-    "building left alone",
+    "building bulldozed",
+    "completion",
+    "renaming",
     "reshaped",
     "utility",
     "service",
@@ -792,12 +1054,20 @@ function compareLandEdits() {
     "holding",
     "easement",
     "building",
+    "parcel with buildings",
+    "parcel too small",
+    ...BUILDING_TYPOLOGIES.map(({ id }) => id),
+    ...LIMITS.map((code) => `limit ${code}`),
     ...ROAD_REFUSALS,
   ])
     assert.ok(outcomes.get(outcome) > 2, `${outcome} is covered`);
   const total = (names) =>
     names.reduce((sum, name) => sum + outcomes.get(name), 0);
-  const removed = total(["road bulldozed", "zone bulldozed"]);
+  const removed = total([
+    "road bulldozed",
+    "zone bulldozed",
+    "building bulldozed",
+  ]);
   return `${outcomes.get("road built")} roads built (${total(ROAD_REFUSALS)} refused by both), ${outcomes.get("zoned")} areas zoned and ${removed} cells cleared`;
 }
 
@@ -1353,6 +1623,7 @@ const imports = compareImports();
 const asked = compareSurveys();
 const earthworks = compareEarthworks();
 const land = compareLandEdits();
+const sites = compareBuildingSites();
 const streets = compareStreets();
 const brokenSaves = compareBrokenSaves();
 const districts = compareDistricts(1500);
@@ -1362,5 +1633,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${streets}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${imports}, ${earthworks}, ${land}, ${sites}, ${streets}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

@@ -6,11 +6,14 @@ use std::{ptr, slice};
 
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_world::world::World;
+use serde::Serialize;
 
+use crate::building_types::{DEFINITIONS, TYPOLOGIES};
 use crate::city::{BuildRoadRefusal, City, ClearRefusal, Cleared};
 use crate::network::Network;
 use crate::roads::{RoadKind, RoadRefusal};
 use crate::zones::ZoneKind;
+use crate::zoning_rules::DISTRICTS;
 
 /// Not a kind of road or zone.
 const UNKNOWN_KIND: i32 = -1;
@@ -111,6 +114,19 @@ pub unsafe extern "C" fn prism_city_zones(city: *const City, out: *mut u8) {
     }
 }
 
+/// Hands over a value as UTF-8 JSON.
+///
+/// # Safety
+/// `length_out` must be writable.
+unsafe fn write_text(value: &impl Serialize, length_out: *mut usize) -> *mut u8 {
+    let text = serde_json::to_vec(value)
+        .expect("only plain data is handed over")
+        .into_boxed_slice();
+    // SAFETY: the caller guarantees the output.
+    unsafe { length_out.write(text.len()) };
+    Box::into_raw(text).cast()
+}
+
 /// The parcels as UTF-8 JSON, as in a save's `urbanFabric`. Writes the length
 /// in bytes. Free the text with `prism_city_text_free`.
 ///
@@ -119,17 +135,73 @@ pub unsafe extern "C" fn prism_city_zones(city: *const City, out: *mut u8) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn prism_city_parcels(city: *const City, length_out: *mut usize) -> *mut u8 {
     // SAFETY: the caller guarantees the handle is live.
-    let parcels = unsafe { &*city }.parcels();
-    let text = serde_json::to_vec(&parcels.snapshot())
-        .expect("parcels are plain data")
-        .into_boxed_slice();
+    let parcels = unsafe { &*city }.parcels().snapshot();
     // SAFETY: the caller guarantees the output.
-    unsafe { length_out.write(text.len()) };
-    Box::into_raw(text).cast()
+    unsafe { write_text(&parcels, length_out) }
+}
+
+/// Lots, buildings on lots, and buildings on parcels as text like
+/// `prism_city_parcels`. Lots are lists of a cell, a zone and the cell of a road.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_buildings(
+    city: *const City,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let lots: Vec<_> = city
+        .lots()
+        .into_iter()
+        .map(|lot| (lot.cell, lot.zone, lot.road))
+        .collect();
+    let buildings = city.buildings();
+    let on_lots = buildings.saved_on_lots(city.world.terrain().grid.width);
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&(lots, on_lots, buildings.standing()), length_out) }
+}
+
+/// What could be built on a parcel under a district, both given by position, as
+/// text like `prism_city_parcels`: a `zoning_rules::Envelope` and a list of
+/// `massing::Candidate`. Null if there is no such parcel or district, or its
+/// outline is invalid.
+///
+/// # Safety
+/// `city` must be live and `length_out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_building_options(
+    city: *const City,
+    parcel: usize,
+    district: usize,
+    length_out: *mut usize,
+) -> *mut u8 {
+    // SAFETY: the caller guarantees the handle is live.
+    let city = unsafe { &*city };
+    let options = DISTRICTS
+        .get(district)
+        .and_then(|district| city.building_options(parcel, district));
+    match options {
+        // SAFETY: the caller guarantees the output.
+        Some(Ok(options)) => unsafe { write_text(&options, length_out) },
+        _ => ptr::null_mut(),
+    }
+}
+
+/// The kinds of buildings, `building_types::Definition` and `Typology`, as text
+/// like `prism_city_parcels`.
+///
+/// # Safety
+/// `length_out` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_building_types(length_out: *mut usize) -> *mut u8 {
+    // SAFETY: the caller guarantees the output.
+    unsafe { write_text(&(&DEFINITIONS, &TYPOLOGIES), length_out) }
 }
 
 /// # Safety
-/// `text` and `length` must come from `prism_city_parcels`, and be freed once.
+/// `text` and `length` must come from one call of this module, and be freed once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn prism_city_text_free(text: *mut u8, length: usize) {
     // SAFETY: the caller hands back a boxed slice of this length.
@@ -222,8 +294,8 @@ pub unsafe extern "C" fn prism_city_paint_zone(
     }
 }
 
-/// Bulldozes the road or zone at these coordinates. Returns 1 for a road, 2 for
-/// a zone, 0 if there was neither, -1 for a building, -2 if something needs the
+/// Bulldozes what is at these coordinates. Returns 1 for a road, 2 for a zone,
+/// 3 for a building, 0 if there was nothing, -2 if something needs the
 /// road, or -7 or -8 for reasons 7 or 8 of building a road.
 ///
 /// # Safety
@@ -238,8 +310,8 @@ pub unsafe extern "C" fn prism_city_clear(city: *mut City, x: f64, y: f64) -> i3
     match city.clear(cell) {
         Ok(Cleared::Road(_)) => 1,
         Ok(Cleared::Zone(_)) => 2,
+        Ok(Cleared::Building(_)) => 3,
         Err(ClearRefusal::Nothing) => 0,
-        Err(ClearRefusal::Building) => -1,
         Err(ClearRefusal::RequiredFrontage) => -2,
         Err(ClearRefusal::Survey(refusal)) => -survey_code(&refusal),
     }

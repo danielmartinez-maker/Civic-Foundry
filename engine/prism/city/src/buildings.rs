@@ -1,0 +1,416 @@
+//! The buildings of a city, from `BuildingSystem.ts` and
+//! `reconcileCanonicalBuildingProjection` in `SimulationCoreBase.ts`.
+//!
+//! The market puts buildings on lots. Each also stands on a parcel, with a
+//! footprint, floors, wear and permits of its own.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use prism_domain::buildings::{
+    Building, BuildingStatus, Entitlement, Floor, Lifecycle, LotBuildingStatus, ProjectTerms,
+    SavedLotBuilding,
+};
+use prism_domain::cadastre::geometry::{PolygonOperation, combine_polygons, polygon_area};
+use prism_domain::cadastre::graph::CadastralGraph;
+use prism_domain::cadastre::id_order::id_key;
+use prism_domain::cadastre::types::{Parcel, WorldPoint};
+use prism_domain::error::P2AError;
+use prism_world::drainage::Grid;
+
+use crate::building_types::{Definition, Typology};
+use crate::lots::{CELL_METERS, Lot, ParcelMap, lot_id};
+use crate::massing::{gross_area_by_use, legal_use_mix, shrink, split_by_use};
+use crate::uses::ByUse;
+use crate::zones::ZoneKind;
+use crate::zoning_rules::{District, Envelope, Plan, provided_parking};
+
+/// Footprints that differ by less are the same, in square meters.
+const FOOTPRINT_TOLERANCE_M2: f64 = 0.01;
+
+/// Its lot is `lot:x,y` and its own name `building:lot:x,y`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LotBuilding {
+    pub definition: &'static Definition,
+    pub status: LotBuildingStatus,
+    pub construction_started_tick: u64,
+    pub completion_tick: u64,
+    pub terms: ProjectTerms,
+}
+
+/// A saved building of an unknown kind, off the map, with a wrong name, or on a
+/// parcel that does not exist.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidBuilding;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Buildings {
+    /// By map cell.
+    on_lots: BTreeMap<usize, LotBuilding>,
+    /// In order of their identifiers.
+    standing: Vec<Building>,
+}
+
+impl Buildings {
+    pub fn load(
+        on_lots: Vec<SavedLotBuilding>,
+        mut standing: Vec<Building>,
+        grid: &Grid,
+        parcels: &CadastralGraph,
+    ) -> Result<Self, InvalidBuilding> {
+        let on_lots = on_lots
+            .into_iter()
+            .map(|saved| load_lot_building(saved, grid))
+            .collect::<Option<_>>()
+            .ok_or(InvalidBuilding)?;
+        let mut ids = HashSet::new();
+        for building in &standing {
+            let mut own_parcels = HashSet::new();
+            let is_valid = ids.insert(building.id.as_str())
+                && !building.parcel_ids.is_empty()
+                && building
+                    .parcel_ids
+                    .iter()
+                    .all(|id| own_parcels.insert(id) && parcels.get_parcel(id).is_some());
+            if !is_valid {
+                return Err(InvalidBuilding);
+            }
+        }
+        standing.sort_by_cached_key(|building| id_key(&building.id));
+        Ok(Self { on_lots, standing })
+    }
+
+    /// The buildings on lots, by map cell.
+    pub fn on_lots(&self) -> &BTreeMap<usize, LotBuilding> {
+        &self.on_lots
+    }
+
+    /// The same buildings as they stand on parcels, in order of their identifiers.
+    pub fn standing(&self) -> &[Building] {
+        &self.standing
+    }
+
+    pub fn saved_on_lots(&self, map_width: usize) -> Vec<SavedLotBuilding> {
+        self.on_lots
+            .iter()
+            .map(|(&cell, building)| {
+                let lot_id = lot_id(cell, map_width);
+                SavedLotBuilding {
+                    id: format!("building:{lot_id}"),
+                    lot_id,
+                    x: (cell % map_width) as f64,
+                    y: (cell / map_width) as f64,
+                    zone: building.definition.zone.into(),
+                    definition_id: building.definition.id.into(),
+                    status: building.status,
+                    construction_started_tick: building.construction_started_tick,
+                    completion_tick: building.completion_tick,
+                    terms: building.terms.clone(),
+                }
+            })
+            .collect()
+    }
+
+    /// Removes the building on a lot. It still stands until `settle`.
+    pub fn remove(&mut self, cell: usize) -> Option<LotBuilding> {
+        self.on_lots.remove(&cell)
+    }
+
+    /// Makes what stands on parcels match the buildings on lots. Buildings that
+    /// were there keep what they are.
+    pub fn settle(
+        &mut self,
+        parcels: &CadastralGraph,
+        lots: &[Lot],
+        map_width: usize,
+    ) -> Result<(), P2AError> {
+        let mut in_order: Vec<_> = parcels.list_parcels().iter().collect();
+        in_order.sort_by_cached_key(|parcel| id_key(&parcel.id));
+        let map = ParcelMap::new(in_order, parcels)?;
+        let mut main_lots = main_lots(&map, lots, map_width)?;
+
+        let mut on_lots: Vec<_> = self
+            .on_lots
+            .iter()
+            .map(|(&cell, building)| (cell, lot_id(cell, map_width), building))
+            .collect();
+        on_lots.sort_by_cached_key(|(_, lot_id, _)| id_key(lot_id));
+        let mut before: Vec<_> = self.standing.iter().map(Some).collect();
+        let positions: HashMap<_, _> = self
+            .standing
+            .iter()
+            .enumerate()
+            .map(|(position, building)| (building.id.as_str(), position))
+            .collect();
+
+        let mut standing = Vec::with_capacity(on_lots.len());
+        for (cell, lot_id, building) in on_lots {
+            let Some(&parcel) = map.at(cell, map_width)?.first() else {
+                continue;
+            };
+            let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+                continue;
+            };
+            // Without lots, the first building is the main one.
+            let main = main_lots.entry(&parcel.id).or_insert(MainLot::Free);
+            let is_main = *main == MainLot::Free || *main == MainLot::At(cell);
+            let id = if is_main {
+                *main = MainLot::Taken;
+                format!("building:{}", parcel.id)
+            } else {
+                format!("building:{}:legacy:{lot_id}", parcel.id)
+            };
+
+            let named = positions
+                .get(id.as_str())
+                .copied()
+                .filter(|&position| before[position].is_some());
+            let known = match named {
+                Some(position) => Some(position),
+                None => find_alike(&before, parcel, building.definition, cell, map_width)?,
+            };
+            standing.push(match known.and_then(|position| before[position].take()) {
+                Some(known) => still_standing(known, building.status),
+                None => {
+                    let district = District::of(zone);
+                    let envelope = Envelope::of(parcel, parcels, district)?;
+                    newly_standing(id, building, (cell, map_width), parcel, &envelope)?
+                }
+            });
+        }
+
+        standing.sort_by_cached_key(|building: &Building| id_key(&building.id));
+        if let Some(pair) = standing.windows(2).find(|pair| pair[0].id == pair[1].id) {
+            return Err(P2AError::CadastreValidation {
+                code: "duplicate-building",
+                entity_id: Some(pair[0].id.clone()),
+            });
+        }
+        self.standing = standing;
+        Ok(())
+    }
+}
+
+fn load_lot_building(saved: SavedLotBuilding, grid: &Grid) -> Option<(usize, LotBuilding)> {
+    let cell = grid.cell_at(saved.x, saved.y)?;
+    let definition = Definition::by_id(&saved.definition_id)?;
+    let lot_id = lot_id(cell, grid.width);
+    let is_valid = definition.zone == saved.zone.into()
+        && saved.id.strip_prefix("building:") == Some(&lot_id)
+        && saved.lot_id == lot_id;
+    is_valid.then_some((
+        cell,
+        LotBuilding {
+            definition,
+            status: saved.status,
+            construction_started_tick: saved.construction_started_tick,
+            completion_tick: saved.completion_tick,
+            terms: saved.terms,
+        },
+    ))
+}
+
+/// The lot whose building carries a parcel's name.
+#[derive(Clone, Copy, PartialEq)]
+enum MainLot {
+    At(usize),
+    /// Whichever building comes first.
+    Free,
+    Taken,
+}
+
+/// The first lot of each parcel that has any, in order of their identifiers.
+fn main_lots<'a>(
+    map: &ParcelMap<'a>,
+    lots: &[Lot],
+    map_width: usize,
+) -> Result<HashMap<&'a str, MainLot>, P2AError> {
+    let mut lots = lots.to_vec();
+    lots.sort_by_cached_key(|lot| id_key(&lot_id(lot.cell, map_width)));
+    let mut main = HashMap::new();
+    for lot in lots {
+        for parcel in map.at(lot.cell, map_width)? {
+            main.entry(parcel.id.as_str())
+                .or_insert(MainLot::At(lot.cell));
+        }
+    }
+    Ok(main)
+}
+
+/// A building of this kind and shape on the parcel, under another name.
+fn find_alike(
+    before: &[Option<&Building>],
+    parcel: &Parcel,
+    definition: &'static Definition,
+    cell: usize,
+    map_width: usize,
+) -> Result<Option<usize>, P2AError> {
+    let typology = Typology::of(definition);
+    let mut footprint = None;
+    for (position, building) in before.iter().enumerate() {
+        let Some(building) = building else { continue };
+        if building.typology_id != typology.id || !building.parcel_ids.contains(&parcel.id) {
+            continue;
+        }
+        let footprint = match &mut footprint {
+            Some(footprint) => footprint,
+            empty => empty.insert(Shape::of(definition, cell, map_width)?.footprint),
+        };
+        if same_footprint(&building.footprint, footprint)? {
+            return Ok(Some(position));
+        }
+    }
+    Ok(None)
+}
+
+fn same_footprint(left: &[WorldPoint], right: &[WorldPoint]) -> Result<bool, P2AError> {
+    let mut shared = 0.0;
+    for ring in combine_polygons(PolygonOperation::Intersection, &[left], &[right])? {
+        shared += polygon_area(&ring)?;
+    }
+    let apart = polygon_area(left)? + polygon_area(right)? - 2.0 * shared;
+    Ok(apart.abs() <= FOOTPRINT_TOLERANCE_M2)
+}
+
+fn still_standing(known: &Building, status: LotBuildingStatus) -> Building {
+    let mut building = known.clone();
+    if building.status == BuildingStatus::Construction && status == LotBuildingStatus::Occupied {
+        building.status = BuildingStatus::Occupied;
+    }
+    building
+}
+
+/// How a building of the market stands in its cell, from
+/// `LegacyBuildingProjection.ts`.
+struct Shape {
+    footprint: Vec<WorldPoint>,
+    stories: u32,
+    gross_area: f64,
+}
+
+impl Shape {
+    fn of(definition: &Definition, cell: usize, map_width: usize) -> Result<Self, P2AError> {
+        let west = (cell % map_width) as f64 * CELL_METERS;
+        let north = (cell / map_width) as f64 * CELL_METERS;
+        let (east, south) = (west + CELL_METERS, north + CELL_METERS);
+        let corners = [(west, north), (east, north), (east, south), (west, south)];
+        let ground = corners.map(|(x, y)| WorldPoint { x, y });
+        let ground_area = CELL_METERS * CELL_METERS;
+
+        let gross_area = definition.reference_area();
+        let needed = (gross_area / ground_area).ceil() as u32;
+        let stories = Typology::of(definition).preferred_stories.max(needed);
+        let footprint_area = ground_area.min(gross_area / f64::from(stories));
+        Ok(Self {
+            footprint: shrink(&ground, footprint_area)?,
+            stories,
+            gross_area,
+        })
+    }
+}
+
+fn newly_standing(
+    id: String,
+    building: &LotBuilding,
+    (cell, map_width): (usize, usize),
+    parcel: &Parcel,
+    envelope: &Envelope,
+) -> Result<Building, P2AError> {
+    let typology = Typology::of(building.definition);
+    let Shape {
+        footprint,
+        stories,
+        gross_area,
+    } = Shape::of(building.definition, cell, map_width)?;
+    let footprint_area = polygon_area(&footprint)?;
+    let usable_area = gross_area * typology.efficiency_ratio;
+    let floor_height = typology.floor_height_meters;
+    let use_mix = legal_use_mix(typology, typology.allowed_uses).unwrap_or_default();
+    let floors = floors(stories, gross_area, usable_area, floor_height, &use_mix);
+    let plan = Plan {
+        footprint: &footprint,
+        far: gross_area / parcel.area_m2,
+        coverage_ratio: footprint_area / parcel.area_m2,
+        height_meters: f64::from(stories) * floor_height,
+        stories,
+        area_by_use: gross_area_by_use(&floors, gross_area, usable_area),
+        parking_spaces: provided_parking(parcel.area_m2, footprint_area, envelope.frontage_meters),
+    };
+    let is_legal = envelope.allows(&plan)?;
+    let started = building.construction_started_tick;
+    let entitlement = Entitlement {
+        approval_tick: started,
+        zoning_district_id: envelope.district_id.into(),
+        approved_far: if is_legal {
+            envelope.effective_far
+        } else {
+            plan.far
+        },
+        approved_height_meters: if is_legal {
+            envelope.max_height_meters
+        } else {
+            plan.height_meters
+        },
+        approved_uses: if is_legal {
+            envelope.permitted_uses.to_vec()
+        } else {
+            use_mix.positive().map(|(each, _)| each).collect()
+        },
+        legal_nonconforming: (!is_legal).then_some(true),
+    };
+    Ok(Building {
+        id,
+        parcel_ids: vec![parcel.id.clone()],
+        typology_id: typology.id.into(),
+        gross_floor_area_m2: gross_area,
+        usable_floor_area_m2: usable_area,
+        height_meters: plan.height_meters,
+        stories,
+        far: plan.far,
+        coverage_ratio: plan.coverage_ratio,
+        floors,
+        status: match building.status {
+            LotBuildingStatus::Occupied => BuildingStatus::Occupied,
+            LotBuildingStatus::Construction => BuildingStatus::Construction,
+        },
+        year_built: started,
+        // The game treats an empty name as none.
+        developer_id: building
+            .terms
+            .developer_id
+            .clone()
+            .filter(|id| !id.is_empty()),
+        owner_id: None,
+        project_cost: building.terms.project_cost.unwrap_or(0.0),
+        entitlement,
+        lifecycle: Lifecycle::NEW,
+        project: None,
+        footprint,
+    })
+}
+
+/// Floors that each take an equal part of what is left. New development divides
+/// the whole instead, which rounds differently.
+fn floors(
+    stories: u32,
+    gross_area: f64,
+    usable_area: f64,
+    floor_height: f64,
+    use_mix: &ByUse,
+) -> Vec<Floor> {
+    let (mut gross_left, mut usable_left) = (gross_area, usable_area);
+    (1..=stories)
+        .map(|level| {
+            let floors_left = f64::from(stories - level + 1);
+            let (gross, usable) = (gross_left / floors_left, usable_left / floors_left);
+            gross_left -= gross;
+            usable_left -= usable;
+            Floor {
+                level,
+                elevation_meters: f64::from(level - 1) * floor_height,
+                gross_area_m2: gross,
+                usable_area_m2: Some(usable),
+                uses: split_by_use(usable, use_mix),
+            }
+        })
+        .collect()
+}

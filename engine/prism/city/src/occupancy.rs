@@ -1,19 +1,14 @@
-//! What stands in the way of roads and zones: a read-only summary of buildings,
-//! facilities, stops, depots and land deals. Each part goes away once the
-//! system that owns it is ported.
+//! What stands in the way of roads and zones besides buildings: facilities,
+//! stops, depots and land deals. Each part goes away once the system that owns
+//! it is ported.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::compat::city_save::SavedOccupancy;
 use prism_world::drainage::Grid;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Occupant {
-    Building,
-    /// A utility or service facility, transit stop or depot.
-    Facility,
-}
+use crate::buildings::Buildings;
 
 /// Something saved off the map, or tied to a parcel that does not exist.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,9 +16,14 @@ pub struct InvalidOccupancy;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Occupancy {
-    /// One per map cell.
-    cells: Vec<Option<Occupant>>,
-    protected_parcels: BTreeSet<String>,
+    /// Whether each map cell has a utility or service facility, transit stop or
+    /// depot.
+    facilities: Vec<bool>,
+    ruled_parcels: BTreeSet<String>,
+    /// Owners by parcel.
+    holdings: BTreeMap<String, String>,
+    /// Can name parcels that are gone.
+    traded_parcels: BTreeSet<String>,
 }
 
 impl Occupancy {
@@ -32,35 +32,56 @@ impl Occupancy {
         grid: &Grid,
         parcels: &CadastralGraph,
     ) -> Result<Self, InvalidOccupancy> {
-        let mut cells = vec![None; grid.len()];
-        let facilities = (Occupant::Facility, saved.facilities);
-        for (occupant, places) in [facilities, (Occupant::Building, saved.buildings)] {
-            for place in places {
-                let cell = grid.cell_at(place.x, place.y).ok_or(InvalidOccupancy)?;
-                cells[cell] = Some(occupant);
-            }
+        let mut facilities = vec![false; grid.len()];
+        for place in saved.facilities {
+            let cell = grid.cell_at(place.x, place.y).ok_or(InvalidOccupancy)?;
+            facilities[cell] = true;
         }
-        if saved
-            .parcel_ids
-            .iter()
-            .any(|id| parcels.get_parcel(id).is_none())
-        {
+        let holdings: BTreeMap<_, _> = saved
+            .holdings
+            .into_iter()
+            .map(|holding| (holding.parcel_id, holding.owner_id))
+            .collect();
+        let mut known = saved.ruled_parcels.iter().chain(holdings.keys());
+        if known.any(|id| parcels.get_parcel(id).is_none()) {
             return Err(InvalidOccupancy);
         }
         Ok(Self {
-            cells,
-            protected_parcels: saved.parcel_ids,
+            facilities,
+            ruled_parcels: saved.ruled_parcels,
+            holdings,
+            traded_parcels: saved.traded_parcels,
         })
     }
 
-    /// What is at each map cell, row by row.
-    pub fn cells(&self) -> &[Option<Occupant>] {
-        &self.cells
+    /// Whether each map cell has a facility, row by row.
+    pub fn facilities(&self) -> &[bool] {
+        &self.facilities
     }
 
     /// Parcels with a building, an owner or zoning rules of their own. Their
     /// outlines must not change.
-    pub fn protected_parcels(&self) -> &BTreeSet<String> {
-        &self.protected_parcels
+    pub fn protected_parcels(&self, buildings: &Buildings) -> BTreeSet<String> {
+        let built_on = buildings.standing().iter().flat_map(|b| &b.parcel_ids);
+        built_on
+            .chain(&self.ruled_parcels)
+            .chain(self.holdings.keys())
+            .cloned()
+            .collect()
+    }
+
+    /// Takes parcels off the market that were never sold and have no building
+    /// left, as `releaseOrphanedHoldings` in `SimulationCore.ts` does.
+    pub fn release_empty_holdings(&mut self, buildings: &Buildings) {
+        let built_on: BTreeSet<_> = buildings
+            .standing()
+            .iter()
+            .flat_map(|building| &building.parcel_ids)
+            .collect();
+        self.holdings.retain(|parcel, owner| {
+            owner.strip_prefix("owner:") != Some(parcel)
+                || built_on.contains(parcel)
+                || self.traded_parcels.contains(parcel)
+        });
     }
 }
