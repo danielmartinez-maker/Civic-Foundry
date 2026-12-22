@@ -464,7 +464,8 @@ export class ServiceVehicleSystem {
     const events: ServiceVehicleEvent[] = [];
 
     for (const vehicle of this.vehicles.values()) {
-      if (vehicle.queuedNodeId) vehicle.accumulatedDelayTicks++;
+      const wasQueued = vehicle.queuedNodeId !== undefined;
+      if (wasQueued) vehicle.accumulatedDelayTicks++;
       if (
         (vehicle.state === "outbound" || vehicle.state === "returning") &&
         !this.ensureValidRoute(vehicle, graph, pathfinding, edgeCost, tick)
@@ -477,6 +478,10 @@ export class ServiceVehicleSystem {
           });
         intersections.removeVehicle(vehicle.id);
         this.resetIdle(vehicle);
+      } else if (wasQueued && !vehicle.queuedNodeId) {
+        // Rerouted away from its turn: an entry left behind would block the
+        // junction and make the save impossible to load.
+        intersections.removeVehicle(vehicle.id);
       }
     }
 
