@@ -6,6 +6,25 @@ export const ROAD_KINDS = [null, "local", "collector", "arterial"];
 const ZONE_KINDS = [null, "residential", "commercial", "industrial"];
 // Order matches UtilityKind in engine/prism/city/src/utilities.rs.
 const UTILITY_KINDS = [null, "power", "water", "landfill"];
+// Order matches ServiceKind in engine/prism/city/src/services.rs.
+const SERVICE_KINDS = [
+  null,
+  "fire_station",
+  "police_station",
+  "clinic",
+  "hospital",
+  "elementary_school",
+  "landfill",
+  "recycling_center",
+];
+// Order matches Department in engine/prism/city/src/services.rs.
+export const DEPARTMENTS = [
+  "fire",
+  "police",
+  "healthcare",
+  "education",
+  "garbage",
+];
 // Order matches DISTRICTS in engine/prism/city/src/zoning_rules.rs.
 const DISTRICTS = ["R2", "R5", "MU4", "MU8", "C6", "IND"];
 // Order matches prism_city_build_road in engine/prism/city/src/abi.rs, and the
@@ -29,6 +48,22 @@ export const UTILITY_REFUSALS = [
   "road occupies cell",
   "cell occupied",
   "road access required",
+  "insufficient funds",
+];
+// Order matches PlaceServiceRefusal in engine/prism/city/src/city.rs.
+export const SERVICE_REFUSALS = [
+  "service facility ID space exhausted",
+  "unbuildable terrain",
+  "road occupies cell",
+  "cell occupied",
+  "road access required",
+  "insufficient funds",
+];
+// Order matches RenewalRefusal in engine/prism/city/src/city.rs.
+export const RENEWAL_REFUSALS = [
+  "asset unavailable",
+  "renewal not needed",
+  "quote changed",
   "insufficient funds",
 ];
 // Order matches IsolationRefusal in engine/prism/city/src/city.rs.
@@ -230,6 +265,89 @@ export class City {
     return this.#text((out) => prism_city_utilities(this.at, out));
   }
 
+  /** As the game's `placeServiceFacility`, without the cost. */
+  placeService(type, x, y) {
+    const kind = SERVICE_KINDS.indexOf(type);
+    const code = this.#exports.prism_city_place_service(this.at, kind, x, y);
+    if (code < 0) throw new Error("Prism city: unknown service");
+    return code === 0
+      ? { ok: true }
+      : { ok: false, reason: SERVICE_REFUSALS[code - 1] };
+  }
+
+  /** As the game's `setServiceFunding`. */
+  setFunding(department, percent) {
+    const code = DEPARTMENTS.indexOf(department) + 1;
+    return this.#exports.prism_city_set_funding(this.at, code, percent);
+  }
+
+  /** The share of the services' running costs that the city could pay. */
+  setPaymentRatio(ratio) {
+    this.#exports.prism_city_set_payment_ratio(this.at, ratio);
+  }
+
+  /**
+   * Moves the clock to a tick, runs a shift if one is due and moves patients on.
+   * Returns whether there was a shift.
+   */
+  runServices(tick, { unemployedResidents, residents }) {
+    const { prism_city_run_services } = this.#exports;
+    const code = prism_city_run_services(
+      this.at,
+      tick,
+      unemployedResidents,
+      residents,
+    );
+    if (code < 0) throw new Error("Prism city: invalid tick or residents");
+    this.tick = tick;
+    return code === 1;
+  }
+
+  /** Whether the facility at a cell took the waste. */
+  deliverWaste(x, y, amount) {
+    const { prism_city_deliver_waste } = this.#exports;
+    return prism_city_deliver_waste(this.at, x, y, amount) === 1;
+  }
+
+  /** Works through waste for a tick. Returns how much is gone for good. */
+  processWaste() {
+    return this.#exports.prism_city_process_waste(this.at);
+  }
+
+  /** Whether the facility at a cell took a patient from an ambulance. */
+  admitPatient(x, y, severity) {
+    const { prism_city_admit_patient } = this.#exports;
+    return prism_city_admit_patient(this.at, x, y, severity) === 1;
+  }
+
+  /** As the game's `renewServiceFacilityAsset`, with a cost only if it was paid. */
+  renewService(quote) {
+    const { prism_city_renew_service } = this.#exports;
+    const result = this.#withText(JSON.stringify(quote), (at, length) =>
+      prism_city_renew_service(this.at, at, length),
+    );
+    if (result < -RENEWAL_REFUSALS.length)
+      throw new Error("Prism city: invalid quote");
+    return result < 0
+      ? { ok: false, reason: RENEWAL_REFUSALS[-result - 1] }
+      : { ok: true, cost: result };
+  }
+
+  /** The services, with staff, patients and waste, as `SavedServices`. */
+  services() {
+    const { prism_city_services } = this.#exports;
+    return this.#text((out) => prism_city_services(this.at, out));
+  }
+
+  /**
+   * How well each facility, in the order they were built, and each department,
+   * in the order of `DEPARTMENTS`, works.
+   */
+  serviceReport() {
+    const { prism_city_service_report } = this.#exports;
+    return this.#text((out) => prism_city_service_report(this.at, out));
+  }
+
   /** As the game's `bulldozeAt`. */
   bulldozeAt(x, y) {
     const code = this.#exports.prism_city_clear(this.at, x, y);
@@ -304,12 +422,20 @@ export class City {
   }
 
   credit(amount, reason) {
-    const bytes = new TextEncoder().encode(reason);
-    const code = this.#buffer(Math.ceil(bytes.length / 8), (at, view) => {
-      view(Uint8Array, bytes.length).set(bytes);
-      return this.#exports.prism_city_credit(this.at, amount, at, bytes.length);
-    });
+    const { prism_city_credit } = this.#exports;
+    const code = this.#withText(reason, (at, length) =>
+      prism_city_credit(this.at, amount, at, length),
+    );
     if (code !== 0) throw new Error("Prism city: invalid credit");
+  }
+
+  /** Lends `use` a text and its length in bytes. */
+  #withText(text, use) {
+    const bytes = new TextEncoder().encode(text);
+    return this.#buffer(Math.ceil(bytes.length / 8), (at, view) => {
+      view(Uint8Array, bytes.length).set(bytes);
+      return use(at, bytes.length);
+    });
   }
 
   /** Lends `use` a buffer and a way to look at it, which calls can outdate. */

@@ -1,6 +1,6 @@
-//! What stands in the way of roads and zones besides buildings and
-//! utilities: service facilities, stops, depots and land deals. Each part goes away once the system that owns
-//! it is ported.
+//! What stands in the way of roads and zones besides buildings, utilities and
+//! services: stops, depots and land deals. Each part goes away once the system
+//! that owns it is ported.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,8 +16,8 @@ pub struct InvalidOccupancy;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Occupancy {
-    /// Whether each map cell has a service facility, transit stop or depot.
-    facilities: Vec<bool>,
+    /// Whether each map cell has a transit stop or depot.
+    transit: Vec<bool>,
     ruled_parcels: BTreeSet<String>,
     /// Owners by parcel.
     holdings: BTreeMap<String, String>,
@@ -31,10 +31,10 @@ impl Occupancy {
         grid: &Grid,
         parcels: &CadastralGraph,
     ) -> Result<Self, InvalidOccupancy> {
-        let mut facilities = vec![false; grid.len()];
-        for place in saved.facilities {
+        let mut transit = vec![false; grid.len()];
+        for place in saved.transit {
             let cell = grid.cell_at(place.x, place.y).ok_or(InvalidOccupancy)?;
-            facilities[cell] = true;
+            transit[cell] = true;
         }
         let holdings: BTreeMap<_, _> = saved
             .holdings
@@ -46,16 +46,16 @@ impl Occupancy {
             return Err(InvalidOccupancy);
         }
         Ok(Self {
-            facilities,
+            transit,
             ruled_parcels: saved.ruled_parcels,
             holdings,
             traded_parcels: saved.traded_parcels,
         })
     }
 
-    /// Whether each map cell has a facility, row by row.
-    pub fn facilities(&self) -> &[bool] {
-        &self.facilities
+    /// Whether each map cell has a transit stop or depot, row by row.
+    pub fn transit(&self) -> &[bool] {
+        &self.transit
     }
 
     /// Parcels with a building, an owner or zoning rules of their own. Their

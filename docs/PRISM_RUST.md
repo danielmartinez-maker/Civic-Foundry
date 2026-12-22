@@ -32,6 +32,7 @@ marked in the table or under Evidence.
 | Zoning rules, and which buildings fit on a parcel | `city/src/zoning_rules.rs`, `city/src/massing.rs`, `city/src/building_types.rs` | `simulation/zoning/`, `BuildingMassingSystem.ts`, `data/buildings.ts`, `data/buildingTypologies.ts` |
 | Lots, buildings on lots and parcels, bulldozing them | `city/src/lots.rs`, `city/src/buildings.rs` | `world/lots/LotSystem.ts`, `simulation/buildings/`, `reconcileCanonicalBuildingProjection` in `simulation/core/` |
 | Power, water and wastewater, and building the plants | `city/src/utilities.rs`, `city/src/power.rs`, `city/src/water.rs`, `city/src/sewage.rs`, `city/src/road_groups.rs` | `simulation/utilities/UtilitySystem.ts`, `data/utilities.ts` |
+| Service facilities: opening them, staff, wear and renewal, budgets, patients, waste sites | `city/src/services.rs`, `city/src/upkeep.rs`, `city/src/patients.rs`, `city/src/waste_sites.rs` | `simulation/services/ServiceFacilitySystem.ts`, `data/services.ts` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
@@ -44,16 +45,23 @@ roads and buildings in the way, and paying, stay in `SimulationCore.ts` until th
 systems move. Rust also does not keep the older copy of the ground that saves carry
 in `legacyCompatibility`, so it cannot write a save yet.
 
-Roads, zones, parcels, buildings, utilities and money are held in Rust once a city is
-loaded, and change together or not at all. Service facilities, stops, depots, land deals
-and zoning rules of single parcels are not. Rust reads from the save where they are, so
-that it does not build over them (`city/src/occupancy.rs`), but cannot change them.
+Roads, zones, parcels, buildings, utilities, services and money are held in Rust once a
+city is loaded, and change together or not at all. Stops, depots, land deals and zoning
+rules of single parcels are not. Rust reads from the save where they are, so that it does
+not build over them (`city/src/occupancy.rs`), but cannot change them.
+
+Rust refuses saves with a service off the map, of an unknown kind or in another
+department than its kind has. The game loads those.
 
 Not ported yet:
 
 - What utilities show in the inspector between passes, and the checks that no water got
   lost (`validateWaterSupply` and `validateWastewater`). Landfills can be built, but do not
   take waste yet.
+- Service vehicles, calls and incidents, access to services, schooling, collecting waste
+  from buildings, and closing a landfill. A renewed fleet does not reach the vehicles.
+  How many residents and unemployed there are, and what share of its costs the city pays,
+  comes from outside.
 - Choosing what to build and starting it, and aging and renovating buildings.
 - What an edit does to residents, firms, building projects and crash responses.
 - The cash report (`auditRecentCash`).
@@ -63,8 +71,8 @@ Not ported yet:
 ## Evidence, 2026-12-22
 
 - 69 worlds, 24 saved cities, 1,500 more district maps, 1,371 storms and
-  28,777,760 values were identical, bit for bit. Both versions rejected the same
-  12 bad storms and 29 broken saves. The saved cities include reshaped ground, V34
+  50,494,505 values were identical, bit for bit. Both versions rejected the same
+  12 bad storms and 54 broken saves. The saved cities include reshaped ground, V34
   saves, and drainage that differs from what the ground would give.
 - 1,600 random jobs on 40 maps, new, saved and from before generated ground, gave
   the same price, ground and drainage. Both refused the same 760, for the same
@@ -88,18 +96,23 @@ Not ported yet:
   every building and plant, at all times of the year. In between, plants were built, cut
   off, moved and drained, and roads joined and cut. Every status, source and reason to
   refuse came up, but untreated sewage only 9 times.
+- 4,800 rounds of services in 60 towns had the same staff, condition, capacity, patients,
+  waste, budgets and renewal prices. In between, facilities opened, wore down and were
+  renewed, budgets and the number of residents changed, and patients and waste came in.
+  Every reason to refuse came up. So did the same towns saved as V10, V11 and V28.
 - 360 random street networks, some with banned turns and changed roads, had the same
   junctions, streets and turns. Of 8,640 trips on empty and busy roads, 3,768 had a
   route, the same one with the same cost, and 4,872 had none on both sides. Not covered:
   streets that cost nothing, because the game never has any.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
-  and buildings and 37 in utilities each make the comparison or a Rust test fail. Two more
-  in utilities change nothing. Eleven more in lots and buildings are not noticed. Seven are
-  allowances for rounding or limits that another limit comes before. The others are the
-  storey height, a tie between parcels that do not overlap, zoning that setbacks make
-  stricter on a parcel with an older building, and keeping an owner whose building still
-  stands, which only a written save would show.
+  and buildings, 37 in utilities and 43 in services each make the comparison or a Rust test
+  fail. Two more in utilities and one in services change nothing. Two allowances for
+  rounding in services and eleven more in lots and buildings are not noticed. Seven of the
+  eleven are allowances for rounding or limits that another limit comes before. The others
+  are the storey height, a tie between parcels that do not overlap, zoning that setbacks
+  make stricter on a parcel with an older building, and keeping an owner whose building
+  still stands, which only a written save would show.
 - Deliberate mistakes in rounding, neighbour order, channel distance, the random
   stream and shared district borders each make the comparison fail.
 - **Not covered:** retrying or rejecting a district split. Rectangular maps never
