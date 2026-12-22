@@ -2198,7 +2198,7 @@ export class SimulationCore extends LegacySimulationCore {
         const economics = tenure[buildingId];
         if (!economics) return 0;
         return kind === "renter"
-          ? this.postedAskingRent(buildingId, economics.askingRent)
+          ? economics.askingRent
           : economics.monthlyOwnerCost;
       },
     });

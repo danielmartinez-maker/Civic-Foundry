@@ -263,6 +263,20 @@ import { HOUSEHOLD_RULES, HOUSEHOLD_TYPES } from '../src/data/economy.ts';
     assert.deepEqual(core.realEstate.snapshot(),ledgerBefore,'no property-ledger owner or named-account balance moved');
     assert.equal(core.treasury.balance,treasuryBefore,'treasury cash did not move');
   });
+
+  test('8.1 tenants pay the rent their landlord asks, with the premium charged once',()=>{
+    const core=new SimulationCore({terrain:flatTerrain(),startingFunds:100_000,seed:9});
+    assert.equal(core.buildRoad([{x:2,y:4},{x:3,y:4},{x:4,y:4}],'local').ok,true);
+    assert.equal(core.paintZone([{x:2,y:3},{x:3,y:3}],'residential').painted,2);
+    core.placeUtility('power',2,5); core.placeUtility('water',3,5); core.placeUtility('landfill',4,5);
+    core.step(500);
+    const homes=Object.entries(core.housingTenureSnapshot.byBuilding);
+    assert.ok(homes.some(([id])=>core.propertyMarkets.rentPremium(id)!==1),'a landlord asks more or less than the appraisal');
+    let costOf:((buildingId:string,tenure:'renter'|'owner')=>number)|undefined;
+    core.households.settleMonth=(month)=>{costOf=month.housingCost;};
+    core.settleHouseholds();
+    for(const [id,home] of homes) assert.equal(costOf?.(id,'renter'),home.askingRent);
+  });
 }
 
 import { LIFE_CYCLE_RULES } from '../src/data/economy.ts';
