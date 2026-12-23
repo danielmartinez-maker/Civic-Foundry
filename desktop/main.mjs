@@ -10,14 +10,13 @@ import {
 // Application identity used by Windows for taskbar grouping, notifications and the installer.
 const APP_ID = "com.civicfoundry.desktop";
 const SMOKE = process.env.CIVIC_FOUNDRY_SMOKE === "1";
-const SPRITE_SHEETS = 8;
 const SMOKE_TIMEOUT_MS = 30_000;
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-/** Whether the game has all its pictures and has drawn the map with them. */
-function isReady({ canvas, controls, sheets, frames }) {
-  return canvas && controls > 0 && sheets === SPRITE_SHEETS && frames > 0;
+/** Whether the game has the pictures it needs and has drawn the map with them. */
+function isReady({ canvas, controls, sheets, isLoading, frames }) {
+  return canvas && controls > 0 && sheets > 0 && !isLoading && frames > 0;
 }
 
 /**
@@ -33,6 +32,7 @@ function runSmoke(window) {
     canvas: false,
     controls: 0,
     sheets: 0,
+    isLoading: true,
     frames: 0,
   };
   let finished = false;
@@ -60,11 +60,12 @@ function runSmoke(window) {
     try {
       state = await window.webContents.executeJavaScript(`(() => {
         const game = window.__civicApp;
-        const { sheets = 0, frames = 0 } = game ? JSON.parse(game.state()) : {};
+        const { sheets = 0, isLoading = true, frames = 0 } = game ? JSON.parse(game.state()) : {};
         return {
           canvas: !!document.querySelector('canvas'),
           controls: document.querySelectorAll('[data-testid]').length,
           sheets,
+          isLoading,
           frames,
         };
       })()`);

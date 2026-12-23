@@ -1,4 +1,12 @@
-import { access, copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import {
+  access,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rename,
+  rm,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
@@ -70,6 +78,18 @@ async function copyHudFonts(root, dist) {
     }
     await copyFile(source, join(fonts, file));
   }
+}
+
+/** Sheets rendered with Blender, which the build itself does not need. */
+async function copyRenderedSheets(root, dist) {
+  const rendered = join(root, "assets", "rendered");
+  if (!(await pathExists(rendered))) return;
+  for (const name of await readdir(rendered))
+    if (name.endsWith(".png"))
+      await copyFile(
+        join(rendered, name),
+        join(dist, "assets", "atlases", name),
+      );
 }
 
 function runCommand(command, args, { cwd, label }) {
@@ -218,6 +238,7 @@ export async function build(
     await copyStyles(root, next);
     await copyHudFonts(root, next);
     await runAtlasRenderer(root, next);
+    await copyRenderedSheets(root, next);
 
     let hadPrevious = false;
     try {

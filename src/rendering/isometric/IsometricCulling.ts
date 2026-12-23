@@ -1,3 +1,4 @@
+import { artScale } from "../assets/AssetManifestValidation.ts";
 import type { AssetManifestEntry } from "../assets/AssetTypes.ts";
 import type { Point } from "./IsometricProjection.ts";
 
@@ -27,10 +28,11 @@ export function isProjectedSpriteVisible(
   viewport: Viewport,
   margin = 32,
 ): boolean {
-  const left = anchor.x - entry.anchor.x * displayScale;
-  const top = anchor.y - entry.anchor.y * displayScale;
-  const right = left + entry.sourceRect.width * displayScale;
-  const bottom = top + entry.sourceRect.height * displayScale;
+  const scale = displayScale * 2 * artScale(entry);
+  const left = anchor.x - entry.anchor.x * scale;
+  const top = anchor.y - entry.anchor.y * scale;
+  const right = left + entry.sourceRect.width * scale;
+  const bottom = top + entry.sourceRect.height * scale;
   return (
     right >= -margin &&
     left <= viewport.width + margin &&

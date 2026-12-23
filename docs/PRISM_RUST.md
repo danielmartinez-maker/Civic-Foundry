@@ -76,6 +76,7 @@ marked in the table or under Evidence.
 | What tools do, cost and answer | `game/src/tools.rs` | `ui/ToolController.ts`, `app/GameApp.ts` |
 | Data views of the map and their legends | `game/src/overlays/`, `game/src/scene/charts.rs` | the overlay layers in `rendering/` |
 | The map: ground, streets, buildings, vehicles, people, lights, cranes and the camera | `game/src/scene/` | `rendering/gpu/`, `rendering/isometric/`, `rendering/assets/` and the vehicle renderers |
+| The models and paint of the map's rendered pictures. Blender renders them, through a short Python file | `art/src/` | none; see [the asset bible](art/ASSET_BIBLE.md#rendered-sheets) |
 | New cities: the starter city, the populated city and maps that players import | `city/src/city/founding.rs` | `createStarterCity`, `createLivingCity` and the constructor of `SimulationCore.ts` |
 | The page: buttons, keyboard, mouse, menus, lessons, saves in the browser, and WebGL | `web/` | `main.ts`, `app/GameApp.ts`, `ui/`, `rendering/gpu/GpuWorldRenderer.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |

@@ -1,5 +1,8 @@
 # Blender construction cranes
 
+> Rendered sheets have replaced this art in the game (see "Rendered sheets" in
+> [the asset bible](ASSET_BIBLE.md)). The game still draws the moving hoist.
+
 ART-04 / 63309 adds two tower cranes to the ten styles of medium and high construction sites during the structure and facade stages. The 40 affected frames retain their 128 by 192 source bounds and (64, 160) ground anchor. No atlas grows. All geometry, colors and motion are original Civic Foundry work under the same terms as the project art. No external assets are required.
 
 Run from the repository root with Blender 5.3. The optional argument after the separator saves an editable scene outside the checkout. Use a fresh output path.

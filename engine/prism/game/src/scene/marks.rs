@@ -1,7 +1,7 @@
 //! Small things that are drawn rather than pictures, from `GpuWorldRenderer.ts`: shadows,
 //! blocks in place of buildings, cranes, and the lamps of junctions and vehicles.
 
-use super::art::visual_hash;
+use super::art::{Sheet, visual_hash};
 use super::camera::{Lay, Point};
 use super::drawing::{Drawing, Outline, Paint, see_through, solid, stroke};
 use super::motion::{Beacon, Hoist};
@@ -9,13 +9,16 @@ use super::sprites::{Block, Sprite, StandIn};
 use super::street_life::Lamps;
 use prism_city::zones::ZoneKind;
 
-/// What buildings throw on the ground.
-pub fn shadows(objects: &[Sprite], lay: Lay) -> Drawing {
+/// What buildings throw on the ground that have no picture of it.
+pub fn shadows(objects: &[Sprite], lay: Lay, has: impl Fn(Sheet) -> bool) -> Drawing {
     let mut drawing = Drawing::default();
     for object in objects {
         let StandIn::Block(_, height) = object.stand_in else {
             continue;
         };
+        if object.picture.shadow().is_some_and(|it| has(it.sheet)) {
+            continue;
+        }
         let at = lay.logical(object.at);
         let reach = height * 0.82;
         let corners = [
@@ -128,13 +131,15 @@ pub fn beacon(beacon: Beacon, frame: Option<u32>, at: Point, drawing: &mut Drawi
 }
 
 /// The brake lights of a vehicle that shows some side.
-pub fn brake_lights(side: usize, at: Point, drawing: &mut Drawing) {
+pub fn brake_lights(sheet: Sheet, side: usize, at: Point, drawing: &mut Drawing) {
     let dx = if side == 0 || side == 3 { 1.0 } else { -1.0 };
     let dy = if side < 2 { 1.0 } else { -1.0 };
+    // Rendered cars are longer.
+    let rear = if sheet == Sheet::Cars { 6.2 } else { 4.0 };
     for end in [-1.0, 1.0] {
         let light = Point::new(
-            at.x - dx * 4.0 + end * dy * 1.7,
-            at.y - 2.0 - dy * 2.0 - end * dx * 0.85,
+            at.x - dx * rear + end * dy * 1.7,
+            at.y - 2.0 - dy * rear / 2.0 - end * dx * 0.85,
         );
         drawing.fill(Outline::circle(light, 1.5), see_through(0xff_321e, 0.45));
         drawing.fill(Outline::circle(light, 0.8), solid(0xff_5b42));
@@ -142,12 +147,17 @@ pub fn brake_lights(side: usize, at: Point, drawing: &mut Drawing) {
 }
 
 /// Dots over vehicles that wait and in place of missing pictures.
-pub fn vehicle_dots(vehicles: &[Sprite], lay: Lay, zoom: f64, has_pictures: bool) -> Drawing {
+pub fn vehicle_dots(
+    vehicles: &[Sprite],
+    lay: Lay,
+    zoom: f64,
+    has: impl Fn(Sheet) -> bool,
+) -> Drawing {
     let mut drawing = Drawing::default();
     for vehicle in vehicles {
         let at = lay.logical(vehicle.at);
         match vehicle.stand_in {
-            StandIn::Dot(color, radius) if !has_pictures => {
+            StandIn::Dot(color, radius) if !has(vehicle.picture.sheet) => {
                 let middle = Point::new(at.x, at.y - 2.0);
                 let dot = Outline::circle(middle, f64::max(1.5 / zoom, radius));
                 let edge = stroke(see_through(0x1d_2528, 0.75), 1.0);
@@ -164,12 +174,15 @@ pub fn vehicle_dots(vehicles: &[Sprite], lay: Lay, zoom: f64, has_pictures: bool
 }
 
 /// Roads without pictures.
-pub fn plain_roads(roads: &[Sprite], lay: Lay) -> Drawing {
+pub fn plain_roads(roads: &[Sprite], lay: Lay, has: impl Fn(Sheet) -> bool) -> Drawing {
     let mut drawing = Drawing::default();
     for road in roads {
         let StandIn::Road(kind) = road.stand_in else {
             continue;
         };
+        if has(road.picture.sheet) {
+            continue;
+        }
         let edge = stroke(see_through(0xc5_b7a7, 0.12), 1.0);
         let diamond = Outline::Polygon(lay.diamond(road.at).to_vec());
         drawing.fill_and_trace(diamond, solid(road_color(kind)), edge);

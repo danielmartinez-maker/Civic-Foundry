@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use prism_city::building_types::Intensity;
+use prism_city::building_types::{Definition, Intensity};
 use prism_city::city::City;
 use prism_city::city::on_street::{Ahead, Fleet, OnStreet};
 use prism_city::obstructions::Severity;
@@ -72,6 +72,11 @@ pub enum Rig {
 }
 
 impl Sprite {
+    /// The same place with another picture, or nothing without one.
+    pub fn with(&self, picture: Picture) -> Self {
+        Self::new(self.key.clone(), picture, self.at, StandIn::Nothing)
+    }
+
     fn new(key: String, picture: Picture, at: Point, stand_in: StandIn) -> Self {
         Self {
             key,
@@ -128,6 +133,9 @@ pub struct Stand<'a> {
     pub turn: usize,
 }
 
+/// Where buildings can have their street, and the side of them that faces south then. At a
+/// corner, the first one counts.
+const FRONTS: [((isize, isize), usize); 4] = [((0, 1), 0), ((1, 0), 3), ((0, -1), 2), ((-1, 0), 1)];
 const BESIDE: [(isize, isize); 4] = [(0, 1), (0, -1), (1, 0), (-1, 0)];
 
 impl Stand<'_> {
@@ -242,9 +250,9 @@ impl Stand<'_> {
                 ),
                 None => {
                     let zone = building.definition.zone;
-                    let thing = format!("{name}|{}", building.definition.id);
+                    let picture = self.finished(&name, building.definition);
                     (
-                        self.art.pick(Kind::Building(zone, intensity), &thing),
+                        picture.seen_from(self.visible_side(cell)),
                         StandIn::Block(Block::Zone(zone), height),
                     )
                 }
@@ -256,6 +264,28 @@ impl Stand<'_> {
             }
             (stage.is_some(), name, sprite)
         })
+    }
+
+    /// The pictures of what is being built, once it is finished.
+    pub fn coming(&self) -> impl Iterator<Item = Picture> {
+        let buildings = self.city.buildings().on_lots().iter();
+        let coming = buildings.filter(|(cell, _)| self.stage(**cell).is_some());
+        coming.map(|(&cell, building)| {
+            let name = format!("building:lot:{}", self.place(cell));
+            self.finished(&name, building.definition)
+        })
+    }
+
+    fn finished(&self, name: &str, definition: &Definition) -> Picture {
+        let kind = Kind::Building(definition.zone, definition.intensity);
+        self.art.pick(kind, &format!("{name}|{}", definition.id))
+    }
+
+    /// The side of a building that players see, so that its front stays at the street.
+    fn visible_side(&self, cell: usize) -> usize {
+        let mut fronts = FRONTS.iter();
+        let front = fronts.find(|(side, _)| self.road_beside(cell, *side).is_some());
+        (front.map_or(0, |&(_, side)| side) + self.turn) % 4
     }
 
     /// How far a building in a cell is. `None` once it is finished.
@@ -274,6 +304,7 @@ impl Stand<'_> {
         let mut all = Vec::new();
         let mut add = |prefix, name: &str, kind, cell, block, height| {
             let picture = self.art.pick(kind, name);
+            let picture = picture.seen_from(self.visible_side(cell));
             let key = format!("{prefix}:{name}");
             let stand_in = StandIn::Block(block, height);
             let sprite = Sprite::new(key, picture, self.point(cell), stand_in);

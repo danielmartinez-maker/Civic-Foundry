@@ -9,7 +9,6 @@ use prism_game::alerts;
 use prism_game::overlays::{Layer, View};
 use prism_game::panels::economy;
 use prism_game::panels::housing::Sample;
-use prism_game::scene::art::Sheet;
 use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
 use prism_game::scene::show::{Show, Wish};
@@ -130,9 +129,9 @@ pub fn start(city: City) -> Result<(), JsValue> {
         has_opened_taxes: false,
     };
     let app = Rc::new(RefCell::new(app));
+    app.borrow_mut().show.expect_sheets();
     app.borrow_mut().show_all();
     events::wire(&app)?;
-    load_sheets(&app)?;
     watch_context(&app)?;
     crate::hooks::expose(&app)?;
     run(app)
@@ -154,6 +153,9 @@ fn run(app: Shared) -> Result<(), JsValue> {
             request(step);
         }
         app.borrow_mut().frame(time);
+        if let Err(error) = load_sheets(&app) {
+            web_sys::console::error_1(&error);
+        }
     };
     let step = next
         .borrow_mut()
@@ -171,19 +173,26 @@ fn request(step: &Step) {
     }
 }
 
-/// Until a sheet is there, plain shapes stand for its pictures.
+/// Loads the sheets that the map needs now and did not need before.
 fn load_sheets(app: &Shared) -> Result<(), JsValue> {
-    for sheet in Sheet::ALL {
+    let wanted = app.borrow_mut().show.wanted();
+    for sheet in wanted {
         let image = HtmlImageElement::new()?;
-        let (app, loaded) = (app.clone(), image.clone());
+        let (own, loaded) = (app.clone(), image.clone());
         let done = Closure::once_into_js(move || {
-            let mut app = app.borrow_mut();
+            let mut app = own.borrow_mut();
             match app.painter.add_sheet(sheet, loaded) {
                 Ok(()) => app.show.add_sheet(sheet),
-                Err(error) => web_sys::console::error_1(&error),
+                Err(error) => {
+                    web_sys::console::error_1(&error);
+                    app.show.give_up(sheet);
+                }
             }
         });
+        let own = app.clone();
+        let failed = Closure::once_into_js(move || own.borrow_mut().show.give_up(sheet));
         image.set_onload(Some(done.unchecked_ref()));
+        image.set_onerror(Some(failed.unchecked_ref()));
         image.set_src(&format!("./assets/atlases/{}.png", sheet.name()));
     }
     Ok(())

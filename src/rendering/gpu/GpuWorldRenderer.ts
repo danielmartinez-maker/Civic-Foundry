@@ -52,6 +52,7 @@ import type {
 } from "../../world/terrain/TerrainGrid.ts";
 import { AssetRegistry } from "../assets/AssetRegistry.ts";
 import {
+  artScale,
   planManifestFrames,
   type SpriteAnchor,
 } from "../assets/AssetManifestValidation.ts";
@@ -67,7 +68,10 @@ import {
 } from "../isometric/IsometricProjection.ts";
 import { roadCommands, terrainCommands } from "../passes/GroundRenderPass.ts";
 import {
+  lotCommands,
+  ObjectCommandMemory,
   objectCommands,
+  shadowCommands,
   recreationZoningSignature,
 } from "../passes/ObjectRenderPass.ts";
 import type { BlockStyle, SpriteCommand } from "../passes/RenderOrder.ts";
@@ -75,9 +79,11 @@ import { vehicleCommands } from "../VehicleRenderer.ts";
 import {
   crossingTraffic,
   journeyPose,
-  streetRoutes,
+  routesAlong,
+  streetFrontages,
   signalLights,
   streetPose,
+  type StreetFrontage,
   type StreetRoute,
   traveledVehicleProgress,
   vehicleMotionFrame,
@@ -106,7 +112,7 @@ type IndexedDrawable = Readonly<{
   decorative: boolean;
 }>;
 type SpriteBucket = Bounds & {
-  nodes: IndexedDrawable[];
+  nodes: Set<IndexedDrawable>;
   visible: boolean | null;
 };
 type TerrainChunk = Bounds & {
@@ -125,6 +131,8 @@ type VehicleMotion = Readonly<{
 const EMPTY_PATH: readonly CellCoord[] = [];
 const TERRAIN_CHUNK_SIZE = 16;
 const SPRITE_BUCKET_SIZE = 384;
+/** Share of the view that stays drawn on each side of it. */
+const CULL_SPARE = 0.2;
 const HALF_TILE_WIDTH = DEFAULT_ISO_METRICS.tileWidth / 2;
 const HALF_TILE_HEIGHT = DEFAULT_ISO_METRICS.tileHeight / 2;
 const TILE_EDGES = [
@@ -161,6 +169,10 @@ const TILE_EDGES = [
     ],
   },
 ] as const;
+
+function removeWhere<T>(list: T[], isGone: (item: T) => boolean): void {
+  list.splice(0, list.length, ...list.filter((item) => !isGone(item)));
+}
 
 function intersects(a: Bounds, b: Bounds): boolean {
   return (
@@ -305,9 +317,10 @@ type GpuSpriteTexture = Readonly<{
 }>;
 
 /**
- * Loads each Pass A atlas exactly once and caches one sub-rectangle Texture per
- * manifest entry. Missing/failed atlases are recorded as diagnostics; callers
- * fall back to primitive drawing for any asset id without a texture.
+ * Loads each Pass A atlas once, when a picture of it is first asked for, and
+ * caches one sub-rectangle Texture per manifest entry. Missing/failed atlases are
+ * recorded as diagnostics; callers fall back to primitive drawing for any asset id
+ * without a texture that is not loading either.
  */
 class GpuAtlasTextures {
   private readonly manifest: AssetManifest;
@@ -315,7 +328,9 @@ class GpuAtlasTextures {
   private readonly textures = new Map<string, GpuSpriteTexture>();
   private readonly diagnosticSet = new Set<string>();
   private readonly validateSource: (source: ImageSource) => void;
-  private loading: Promise<void> | null = null;
+  private readonly requests = new Map<string, Promise<void>>();
+  private readonly loading = new Set<string>();
+  private plan: ReturnType<typeof planManifestFrames> | null = null;
   private generationValue = 0;
 
   /**
@@ -334,18 +349,32 @@ class GpuAtlasTextures {
         this.entries.set(entry.assetId, entry);
   }
 
-  /** Increments whenever the set of available textures changes; retained layers rebuild on change. */
+  /**
+   * Increments when new textures are there and no others are on their way, so
+   * atlases that are needed together cause a single redraw.
+   */
   get generation(): number {
     return this.generationValue;
   }
 
-  load(): Promise<void> {
-    this.loading ??= this.loadAll();
-    return this.loading;
+  async loadAll(): Promise<void> {
+    await Promise.all(
+      this.manifest.atlases.map(({ atlasId }) => this.request(atlasId)),
+    );
   }
 
+  /** The texture, if it is there. Otherwise its atlas starts to load. */
   texture(assetId: string): GpuSpriteTexture | null {
-    return this.textures.get(assetId) ?? null;
+    const texture = this.textures.get(assetId);
+    if (texture) return texture;
+    const entry = this.entries.get(assetId);
+    if (entry) void this.request(entry.atlasId);
+    return null;
+  }
+
+  isLoading(assetId: string): boolean {
+    const entry = this.entries.get(assetId);
+    return entry !== undefined && this.loading.has(entry.atlasId);
   }
 
   hasEntry(assetId: string): boolean {
@@ -360,55 +389,72 @@ class GpuAtlasTextures {
     this.diagnosticSet.add(`${assetId}: manifest entry missing`);
   }
 
-  private async loadAll(): Promise<void> {
-    const plan = planManifestFrames(this.manifest);
-    for (const error of plan.errors) this.diagnosticSet.add(error);
+  private request(atlasId: string): Promise<void> {
+    let request = this.requests.get(atlasId);
+    if (!request) {
+      request = this.load(atlasId);
+      this.requests.set(atlasId, request);
+    }
+    return request;
+  }
+
+  private async load(atlasId: string): Promise<void> {
     if (typeof Image === "undefined") {
       this.diagnosticSet.add(
         "Image constructor unavailable; raster atlases cannot load in this environment",
       );
       return;
     }
-    const sources = new Map<string, ImageSource>();
-    await Promise.all(
-      this.manifest.atlases.map(async (atlas) => {
-        try {
-          const image = await loadImage(atlas.url);
-          if (
-            image.naturalWidth < atlas.width ||
-            image.naturalHeight < atlas.height
-          ) {
-            this.diagnosticSet.add(
-              `atlas ${atlas.atlasId} is ${image.naturalWidth}x${image.naturalHeight}, manifest expects ${atlas.width}x${atlas.height}`,
-            );
-          }
-          const source = new ImageSource({
-            resource: image,
-            autoGenerateMipmaps: true,
-            scaleMode: "linear",
-          });
-          try {
-            this.validateSource(source);
-          } catch (error) {
-            source.destroy();
-            this.diagnosticSet.add(
-              `atlas not usable as a GPU texture: ${atlas.atlasId} (${atlas.url})${error instanceof Error && error.message ? `: ${error.message}` : ""}`,
-            );
-            return;
-          }
-          sources.set(atlas.atlasId, source);
-        } catch (error) {
-          this.diagnosticSet.add(
-            `atlas failed to load: ${atlas.atlasId} (${atlas.url})${error instanceof Error && error.message ? `: ${error.message}` : ""}`,
-          );
-        }
-      }),
-    );
+    this.loading.add(atlasId);
+    const source = await this.loadSource(atlasId);
+    if (source) this.addTextures(atlasId, source);
+    this.loading.delete(atlasId);
+    if (!this.loading.size) this.generationValue += 1;
+  }
 
-    for (const [assetId, planned] of plan.frames) {
-      const source = sources.get(planned.atlasId);
+  private async loadSource(atlasId: string): Promise<ImageSource | null> {
+    const atlas = this.manifest.atlases.find((it) => it.atlasId === atlasId);
+    if (!atlas) return null;
+    try {
+      const image = await loadImage(atlas.url);
+      if (
+        image.naturalWidth < atlas.width ||
+        image.naturalHeight < atlas.height
+      ) {
+        this.diagnosticSet.add(
+          `atlas ${atlas.atlasId} is ${image.naturalWidth}x${image.naturalHeight}, manifest expects ${atlas.width}x${atlas.height}`,
+        );
+      }
+      const source = new ImageSource({
+        resource: image,
+        autoGenerateMipmaps: true,
+        scaleMode: "linear",
+      });
+      try {
+        this.validateSource(source);
+        return source;
+      } catch (error) {
+        source.destroy();
+        this.diagnosticSet.add(
+          `atlas not usable as a GPU texture: ${atlas.atlasId} (${atlas.url})${error instanceof Error && error.message ? `: ${error.message}` : ""}`,
+        );
+      }
+    } catch (error) {
+      this.diagnosticSet.add(
+        `atlas failed to load: ${atlas.atlasId} (${atlas.url})${error instanceof Error && error.message ? `: ${error.message}` : ""}`,
+      );
+    }
+    return null;
+  }
+
+  private addTextures(atlasId: string, source: ImageSource): void {
+    if (!this.plan) {
+      this.plan = planManifestFrames(this.manifest);
+      for (const error of this.plan.errors) this.diagnosticSet.add(error);
+    }
+    for (const [assetId, planned] of this.plan.frames) {
       const entry = this.entries.get(assetId);
-      if (!source || !entry) continue;
+      if (planned.atlasId !== atlasId || !entry) continue;
       if (
         planned.frame.x + planned.frame.width > source.width ||
         planned.frame.y + planned.frame.height > source.height
@@ -431,7 +477,6 @@ class GpuAtlasTextures {
         }),
       );
     }
-    this.generationValue += 1;
   }
 }
 
@@ -462,24 +507,55 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Source art is authored at 2x: a 128x64 cell displays as a 64x32 logical tile. */
+/** People and the parts that are drawn on top of pictures count two pixels for a logical one. */
 const SOURCE_ART_SCALE = 0.5;
 
+type LayerItem = {
+  command: SpriteCommand;
+  /** The picture, or the block in its place. */
+  node: Container;
+  sprite: Sprite | null;
+  /** A moving part that is drawn right above the picture. */
+  part: Container | null;
+  bucket: SpriteBucket | null;
+  drawable: IndexedDrawable | null;
+};
+
+type LayerParts = Readonly<{
+  inlineFallback?: (command: SpriteCommand, at: Point) => Container | null;
+  /** A container that has to lie below this picture and above the last one. */
+  below?: (at: Point) => Container | null;
+  /** Called again only when the picture of the command changed. */
+  above?: (
+    sprite: Sprite,
+    entry: AssetManifestEntry,
+    key: string,
+  ) => Container | null;
+}>;
+
+// With more moves than this, listing all children again is cheaper.
+const MOST_MOVES = 64;
+
 /**
- * Keyed, retained sprite layer. Sprites are reused across syncs by command key;
- * children are re-inserted in command order so draw order always equals the
- * deterministic depth order of the command list. Commands whose texture is not
- * available are returned (or materialised inline via `inlineFallback`) so the
- * caller can draw the primitive fallback in their place.
+ * Keyed, retained sprite layer. A sync touches only what changed: an unchanged
+ * command object keeps its sprite, place and bounds as they are. Children keep
+ * the command order, so draw order always equals the deterministic depth order
+ * of the command list. Commands whose texture is not available are returned (or
+ * materialised inline via `inlineFallback`) so the caller can draw the
+ * primitive fallback in their place. While a texture is loading, what was there
+ * before stays.
  */
 class GpuSpriteLayer {
   readonly container: Container;
   private readonly atlases: GpuAtlasTextures;
-  private readonly sprites = new Map<string, Sprite>();
-  private readonly inlineFallbacks: Container[] = [];
+  private readonly items = new Map<string, LayerItem>();
   private readonly buckets: Map<string, SpriteBucket> | null;
+  private culledView: Bounds | null = null;
+  private culledZoom = 0;
   private visibleDrawablesValue = 0;
   private indexedDrawablesValue = 0;
+  private sprites = 0;
+  private isWaitingValue = false;
 
   constructor(
     container: Container,
@@ -487,12 +563,18 @@ class GpuSpriteLayer {
     spatialCull = false,
   ) {
     this.container = container;
+    // The GPU moves a group as a whole, and a change in one leaves others alone.
+    container.enableRenderGroup();
     this.atlases = atlases;
     this.buckets = spatialCull ? new Map() : null;
   }
 
+  /** Whether pictures were still loading at the last sync. */
+  get isWaiting(): boolean {
+    return this.isWaitingValue;
+  }
   get spriteCount(): number {
-    return this.sprites.size;
+    return this.sprites;
   }
   get visibleDrawables(): number {
     return this.visibleDrawablesValue;
@@ -502,90 +584,184 @@ class GpuSpriteLayer {
   }
 
   sprite(key: string): Sprite | undefined {
-    return this.sprites.get(key);
+    return this.items.get(key)?.sprite ?? undefined;
   }
 
   sync(
     commands: readonly SpriteCommand[],
     place: (command: SpriteCommand) => Point,
-    inlineFallback?: (command: SpriteCommand, at: Point) => Container | null,
-    decorate?: (sprite: Sprite, entry: AssetManifestEntry, key: string) => void,
+    { inlineFallback, below, above }: LayerParts = {},
   ): SpriteCommand[] {
-    this.container.removeChildren();
-    this.buckets?.clear();
-    this.visibleDrawablesValue = 0;
-    this.indexedDrawablesValue = 0;
-    for (const fallback of this.inlineFallbacks.splice(0)) fallback.destroy();
+    this.isWaitingValue = false;
     const misses: SpriteCommand[] = [];
+    const order: Container[] = [];
     const seen = new Set<string>();
+    this.culledView = null;
 
     for (const command of commands) {
+      const { key } = command;
+      let item = this.items.get(key);
+      if (item?.sprite && item.command === command) {
+        seen.add(key);
+        const under = below?.(item.node.position);
+        if (under) order.push(under);
+        order.push(item.node);
+        if (item.part) order.push(item.part);
+        continue;
+      }
       const at = place(command);
+      const under = below?.(at);
+      if (under) order.push(under);
       const resolved = this.atlases.texture(command.assetId);
       if (!resolved) {
         if (!this.atlases.hasEntry(command.assetId))
           this.atlases.noteMissingEntry(command.assetId);
-        misses.push(command);
-        const inline = inlineFallback?.(command, at) ?? null;
-        if (inline) {
-          this.inlineFallbacks.push(inline);
-          this.container.addChild(inline);
-          const h =
-            command.fallback.kind === "block" ? command.fallback.height : 0;
-          this.index(
-            inline,
-            at,
-            HALF_TILE_WIDTH + 1,
-            HALF_TILE_HEIGHT + h + 1,
-            HALF_TILE_WIDTH + 1,
-            HALF_TILE_HEIGHT + 1,
-            command.key.startsWith("tree:"),
-          );
+        if (this.atlases.isLoading(command.assetId)) {
+          this.isWaitingValue = true;
+          if (!item?.sprite || item.node.x !== at.x || item.node.y !== at.y)
+            continue;
+          seen.add(key);
+          order.push(item.node);
+          if (item.part) order.push(item.part);
+          continue;
         }
+        misses.push(command);
+        this.drop(key);
+        const node = inlineFallback?.(command, at) ?? null;
+        if (!node) continue;
+        node.position.set(at.x, at.y);
+        item = {
+          command,
+          node,
+          sprite: null,
+          part: null,
+          bucket: null,
+          drawable: null,
+        };
+        const h =
+          command.fallback.kind === "block" ? command.fallback.height : 0;
+        this.index(
+          item,
+          at,
+          HALF_TILE_WIDTH + 1,
+          HALF_TILE_HEIGHT + h + 1,
+          HALF_TILE_WIDTH + 1,
+          HALF_TILE_HEIGHT + 1,
+        );
+        this.items.set(key, item);
+        seen.add(key);
+        order.push(node);
         continue;
       }
-      seen.add(command.key);
-      let sprite = this.sprites.get(command.key);
-      if (!sprite) {
-        sprite = new Sprite(resolved.texture);
-        sprite.scale.set(SOURCE_ART_SCALE);
-        this.sprites.set(command.key, sprite);
-      } else if (sprite.texture !== resolved.texture) {
-        sprite.texture = resolved.texture;
+      seen.add(key);
+      if (item && !item.sprite) {
+        this.drop(key);
+        item = undefined;
       }
-      sprite.anchor.set(resolved.anchor.x, resolved.anchor.y);
-      sprite.position.set(at.x, at.y);
-      this.container.addChild(sprite);
-      decorate?.(sprite, resolved.entry, command.key);
-      if (this.buckets) {
-        const w = resolved.entry.sourceRect.width * SOURCE_ART_SCALE;
-        const h = resolved.entry.sourceRect.height * SOURCE_ART_SCALE;
-        this.index(
+      const isSame = item?.command.assetId === command.assetId;
+      const sprite = item?.sprite ?? new Sprite(resolved.texture);
+      if (!item) {
+        item = {
+          command,
+          node: sprite,
           sprite,
-          at,
-          w * resolved.anchor.x,
-          h * resolved.anchor.y,
-          w * (1 - resolved.anchor.x),
-          h * (1 - resolved.anchor.y),
-          command.key.startsWith("tree:"),
-        );
+          part: null,
+          bucket: null,
+          drawable: null,
+        };
+        this.items.set(key, item);
+        this.sprites++;
       }
+      item.command = command;
+      const scale = artScale(resolved.entry);
+      if (!isSame) {
+        sprite.texture = resolved.texture;
+        sprite.scale.set(scale);
+        sprite.anchor.set(resolved.anchor.x, resolved.anchor.y);
+        item.part?.destroy();
+        item.part = above?.(sprite, resolved.entry, key) ?? null;
+      }
+      sprite.position.set(at.x, at.y);
+      item.part?.position.set(at.x, at.y);
+      const w = resolved.entry.sourceRect.width * scale;
+      const h = resolved.entry.sourceRect.height * scale;
+      this.index(
+        item,
+        at,
+        w * resolved.anchor.x,
+        h * resolved.anchor.y,
+        w * (1 - resolved.anchor.x),
+        h * (1 - resolved.anchor.y),
+      );
+      order.push(sprite);
+      if (item.part) order.push(item.part);
     }
 
-    for (const [key, sprite] of this.sprites) {
-      if (seen.has(key)) continue;
-      sprite.destroy();
-      this.sprites.delete(key);
-    }
+    for (const key of this.items.keys()) if (!seen.has(key)) this.drop(key);
+    this.arrange(order);
     return misses;
   }
 
+  private drop(key: string): void {
+    const item = this.items.get(key);
+    if (!item) return;
+    this.unindex(item);
+    if (item.sprite) this.sprites--;
+    item.part?.destroy();
+    item.node.destroy();
+    this.items.delete(key);
+  }
+
+  /** Makes the children equal to `order` with as few changes as is reasonable. */
+  private arrange(order: readonly Container[]): void {
+    const { container } = this;
+    const wanted = new Set(order);
+    const gone = container.children.filter((child) => !wanted.has(child));
+    let moves = gone.length;
+    if (moves <= MOST_MOVES) {
+      for (const child of gone) container.removeChild(child);
+      for (let i = 0; i < order.length && moves <= MOST_MOVES; i++) {
+        const child = order[i]!;
+        if (container.children[i] === child) continue;
+        container.addChildAt(child, i);
+        moves++;
+      }
+    }
+    if (moves <= MOST_MOVES) return;
+    container.removeChildren();
+    for (const child of order) container.addChild(child);
+  }
+
+  /**
+   * Hides what is far outside the view. What lies a bit outside stays, so that
+   * small moves of the camera need no change at all.
+   */
   cull(view: Bounds, zoom: number): void {
     if (!this.buckets) return;
+    const last = this.culledView;
+    if (
+      last &&
+      zoom === this.culledZoom &&
+      view.left >= last.left &&
+      view.right <= last.right &&
+      view.top >= last.top &&
+      view.bottom <= last.bottom
+    )
+      return;
+    const spareX = (view.right - view.left) * CULL_SPARE;
+    const spareY = (view.bottom - view.top) * CULL_SPARE;
+    const wide = {
+      left: view.left - spareX,
+      right: view.right + spareX,
+      top: view.top - spareY,
+      bottom: view.bottom + spareY,
+    };
+    this.culledView = wide;
+    this.culledZoom = zoom;
     let visibleDrawables = 0;
     for (const bucket of this.buckets.values()) {
       // Broad-phase rejection avoids scanning stable offscreen buckets.
-      if (!intersects(bucket, view)) {
+      if (!intersects(bucket, wide)) {
         if (bucket.visible !== false) {
           for (const item of bucket.nodes) item.node.visible = false;
         }
@@ -597,7 +773,7 @@ class GpuSpriteLayer {
       for (const item of bucket.nodes) {
         const visible = isRetainedDrawableVisible(
           item.bounds,
-          view,
+          wide,
           zoom,
           item.decorative,
         );
@@ -608,23 +784,29 @@ class GpuSpriteLayer {
     this.visibleDrawablesValue = visibleDrawables;
   }
 
+  private unindex({ bucket, drawable }: LayerItem): void {
+    if (!bucket || !drawable) return;
+    bucket.nodes.delete(drawable);
+    this.indexedDrawablesValue--;
+  }
+
   // Keep retained painter order while indexing full individual sprite bounds:
   // tall artwork may cross bucket and viewport boundaries above its anchor.
   private index(
-    node: Container,
+    item: LayerItem,
     at: Point,
     left: number,
     top: number,
     right: number,
     bottom: number,
-    decorative: boolean,
   ): void {
     if (!this.buckets) return;
+    this.unindex(item);
     const key = `${Math.floor(at.x / SPRITE_BUCKET_SIZE)},${Math.floor(at.y / SPRITE_BUCKET_SIZE)}`;
     let bucket = this.buckets.get(key);
     if (!bucket) {
       bucket = {
-        nodes: [],
+        nodes: new Set(),
         visible: null,
         left: Infinity,
         top: Infinity,
@@ -639,8 +821,15 @@ class GpuSpriteLayer {
       right: at.x + right,
       bottom: at.y + bottom,
     };
-    bucket.nodes.push({ node, bounds, decorative });
+    const { node } = item;
+    const decorative = item.command.key.startsWith("tree:");
+    item.bucket = bucket;
+    item.drawable = { node, bounds, decorative };
+    bucket.nodes.add(item.drawable);
+    // A new node in a bucket out of view has to be hidden too.
+    bucket.visible = null;
     this.indexedDrawablesValue++;
+    // Bounds only grow. That can let too much through, but never hides anything.
     bucket.left = Math.min(bucket.left, bounds.left);
     bucket.top = Math.min(bucket.top, bounds.top);
     bucket.right = Math.max(bucket.right, bounds.right);
@@ -694,6 +883,11 @@ export class GpuWorldRenderer {
   private readonly streetBands: { beforeY: number; layer: Container }[] = [];
   private readonly frontStreetLayer = new Container();
   private readonly streetSprites: Sprite[] = [];
+  private frontages: readonly StreetFrontage[] = [];
+  private frontageCore: SimulationCore | null = null;
+  private frontagePaths = "";
+  private readonly objectMemory = new ObjectCommandMemory();
+  private blockShadows = "";
   private streetBlocks: readonly { route: StreetRoute; bounds: Bounds }[] = [];
   private visibleRoutes: StreetRoute[] = [];
   private motionTime = 0;
@@ -704,6 +898,16 @@ export class GpuWorldRenderer {
   >();
   private blockedCells = new Set<string>();
   private lastStreetFrame = -1;
+  private readonly lotSprites = new GpuSpriteLayer(
+    new Container(),
+    this.atlases,
+    true,
+  );
+  private readonly shadowSprites = new GpuSpriteLayer(
+    new Container(),
+    this.atlases,
+    true,
+  );
   private readonly shadowLayer = new Graphics();
   private readonly objectSprites = new GpuSpriteLayer(
     new Container(),
@@ -748,6 +952,8 @@ export class GpuWorldRenderer {
     turn: number;
     generation: number;
   }> | null = null;
+  private terrainIsWaiting = false;
+  private artGeneration = 0;
   private readonly terrainChunks = new Map<number, TerrainChunk>();
   private terrainTileCount = 0;
   private visibleTerrainChunks = 0;
@@ -812,7 +1018,6 @@ export class GpuWorldRenderer {
       this.frameDirty = true;
     });
     this.initializing = this.initialize();
-    void this.initializing.then(() => this.atlases.load());
   }
 
   get cellSize(): number {
@@ -923,7 +1128,7 @@ export class GpuWorldRenderer {
 
   async preloadAssets(): Promise<void> {
     await this.initializing;
-    await this.atlases.load();
+    await this.atlases.loadAll();
   }
 
   assetDiagnostics(): readonly string[] {
@@ -994,15 +1199,21 @@ export class GpuWorldRenderer {
         this.reduceMotion.matches,
       );
     }
+    const { generation } = this.atlases;
+    const hasNewArt = this.artGeneration !== generation;
+    this.artGeneration = generation;
     const terrainChanged = this.syncTerrain(core, size);
     const viewChanged = this.syncView(terrainChanged);
     const staticChanged = this.syncStaticScene(
       core,
       size,
       coreChanged || terrainChanged,
+      hasNewArt,
     );
     if (viewChanged || staticChanged) {
       this.roadSprites.cull(this.view, this.camera.zoom);
+      this.lotSprites.cull(this.view, this.camera.zoom);
+      this.shadowSprites.cull(this.view, this.camera.zoom);
       this.objectSprites.cull(this.view, this.camera.zoom);
     }
     if (coreChanged) this.trackJourney(null);
@@ -1015,12 +1226,12 @@ export class GpuWorldRenderer {
       core,
       size,
       coreChanged || terrainChanged,
-      staticChanged,
+      staticChanged || (hasNewArt && this.vehicleSprites.isWaiting),
     );
     const streetChanged = this.syncStreetLife(
       core,
       size,
-      viewChanged || staticChanged || motionChanged,
+      viewChanged || staticChanged || motionChanged || hasNewArt,
     );
     if (vehiclesChanged || streetChanged || viewChanged || staticChanged)
       this.drawBrakeLights();
@@ -1096,6 +1307,8 @@ export class GpuWorldRenderer {
       this.zoningLayer,
       this.roadSprites.container,
       this.roadLayer,
+      this.lotSprites.container,
+      this.shadowSprites.container,
       this.shadowLayer,
       this.objectSprites.container,
       this.frontStreetLayer,
@@ -1107,6 +1320,9 @@ export class GpuWorldRenderer {
       this.analyticsLayer,
       this.stopAccessLayer,
     );
+    // The camera moves whole groups, so a pan or zoom leaves every sprite alone.
+    this.world.enableRenderGroup();
+    this.terrainLayer.enableRenderGroup();
     this.application.stage.addChild(
       this.world,
       this.parcelOutline,
@@ -1194,7 +1410,7 @@ export class GpuWorldRenderer {
       key.terrain === core.terrain &&
       key.terrainRevision === terrainRevision &&
       key.turn === turn &&
-      key.generation === generation
+      (key.generation === generation || !this.terrainIsWaiting)
     )
       return false;
     this.terrainKey = {
@@ -1203,6 +1419,7 @@ export class GpuWorldRenderer {
       turn,
       generation,
     };
+    this.terrainIsWaiting = false;
     this.terrainRebuilds++;
     this.terrainTileCount = 0;
     const isLand = (x: number, y: number): boolean =>
@@ -1273,25 +1490,24 @@ export class GpuWorldRenderer {
         cell.water,
       );
       if (texture) {
-        chunk.tiles.addParticle(
-          new Particle({
-            texture: texture.texture,
-            x: at.x,
-            y: at.y,
-            anchorX: texture.anchor.x,
-            anchorY: texture.anchor.y,
-            scaleX: SOURCE_ART_SCALE,
-            scaleY: SOURCE_ART_SCALE,
-            tint: terrainTint(
-              cell,
-              east,
-              south,
-              cell.water ? coastInfluence(x, y, isLand) : 0,
-            ),
-          }),
+        // Options would be copied twice each, which is slow for a whole map.
+        const tile = new Particle(texture.texture);
+        tile.x = at.x;
+        tile.y = at.y;
+        tile.anchorX = texture.anchor.x;
+        tile.anchorY = texture.anchor.y;
+        tile.scaleX = tile.scaleY = artScale(texture.entry);
+        tile.tint = terrainTint(
+          cell,
+          east,
+          south,
+          cell.water ? coastInfluence(x, y, isLand) : 0,
         );
+        chunk.tiles.particleChildren.push(tile);
         this.terrainTileCount++;
       } else {
+        if (this.atlases.isLoading(command.assetId))
+          this.terrainIsWaiting = true;
         if (!this.atlases.hasEntry(command.assetId))
           this.atlases.noteMissingEntry(command.assetId);
         const biome =
@@ -1332,6 +1548,7 @@ export class GpuWorldRenderer {
           .stroke({ color: "#a5e4df", alpha: 0.21, width: 1 });
       }
     }
+    for (const { tiles } of this.terrainChunks.values()) tiles.update();
     return true;
   }
 
@@ -1412,9 +1629,12 @@ export class GpuWorldRenderer {
     core: SimulationCore,
     size: RendererWorldSize,
     reset: boolean,
+    hasNewArt: boolean,
   ): boolean {
     const roadsChanged =
-      reset || this.roadRevision !== core.roads.geometryRevision;
+      reset ||
+      (hasNewArt && this.roadSprites.isWaiting) ||
+      this.roadRevision !== core.roads.geometryRevision;
     const zoningChanged =
       reset || this.zoneRevision !== core.zoning.cellRevision;
     const markers = core.transportation3R.transportMarkers();
@@ -1438,6 +1658,10 @@ export class GpuWorldRenderer {
       roadsChanged ||
       recreationChanged ||
       stageChanged ||
+      (hasNewArt &&
+        (this.lotSprites.isWaiting ||
+          this.shadowSprites.isWaiting ||
+          this.objectSprites.isWaiting)) ||
       this.buildingRevision !== core.buildings.legacyRevision ||
       this.serviceRevision !== core.services.revision ||
       this.utilityRevision !== core.utilities.facilityRevision ||
@@ -1495,10 +1719,15 @@ export class GpuWorldRenderer {
       this.blockedCells = new Set(
         markers.crashes.map(({ x, y }) => `${x},${y}`),
       );
-      this.streetBlocks = streetRoutes(
-        core.roads.list(),
+      const paths = `${core.roads.geometryRevision}|${crashes}`;
+      if (this.frontageCore !== core || this.frontagePaths !== paths) {
+        this.frontageCore = core;
+        this.frontagePaths = paths;
+        this.frontages = streetFrontages(core.roads.list(), markers.crashes);
+      }
+      this.streetBlocks = routesAlong(
+        this.frontages,
         core.buildings.list(),
-        markers.crashes,
       ).map((route) => {
         const { x, y, dx, dy, distance } = route;
         const a = this.camera.worldToLogical(x, y, size);
@@ -1542,64 +1771,45 @@ export class GpuWorldRenderer {
         core,
         this.assetCatalog,
         this.camera.quarterTurns,
+        this.objectMemory,
+      );
+      const place = (command: SpriteCommand) =>
+        this.logicalPoint(command, size);
+      this.lotSprites.sync(lotCommands(commands, this.assetCatalog), place);
+      this.shadowSprites.sync(
+        shadowCommands(commands, this.assetCatalog),
+        place,
       );
       this.drawBuildingShadows(commands, size);
-      for (const { graphic } of this.hoists) graphic.destroy();
-      this.hoists.length = 0;
-      for (const { graphic } of this.signals) graphic.destroy();
-      this.signals.length = 0;
       // Interleave actors with retained object rows so only nearer facades occlude them.
-      for (const band of this.streetBands) {
-        band.layer.removeChildren();
-        band.layer.destroy();
-      }
-      this.streetBands.length = 0;
-      this.objectSprites.sync(
-        commands,
-        (command) => {
-          const at = this.logicalPoint(command, size);
-          if (
-            this.streetBlocks.length &&
-            at.y > (this.streetBands.at(-1)?.beforeY ?? -Infinity)
-          ) {
-            const layer = new Container();
-            this.objectSprites.container.addChild(layer);
-            this.streetBands.push({ beforeY: at.y, layer });
-          }
-          return at;
-        },
-        (command) => this.blockFallback(command, size),
-        (sprite, entry, key) => {
-          const height = craneHeight(entry);
-          const signal =
-            entry.category === "transport" && entry.subcategory === "signal";
-          if (height === undefined && !signal) return;
-          // Keep the rig immediately above its own site in depth order.
-          const graphic = new Graphics();
-          graphic.position.copyFrom(sprite.position);
-          graphic.scale.set(SOURCE_ART_SCALE);
-          this.objectSprites.container.addChild(graphic);
-          if (height === undefined) {
-            // Match the height variation in isometric_art._utility_variant.
-            const style = Number(/_v(\d+)_o/.exec(entry.assetId)?.[1] ?? 1) - 1;
-            this.signals.push({
-              sprite,
-              graphic,
-              node: key.replace("junction:", "n:"),
-              scale: style ? 0.8 + 0.035 * (style % 6) : 1,
-              phase: null,
-            });
-            return;
-          }
-          this.hoists.push({
-            sprite,
-            graphic,
-            height,
-            offset: visualHash32(key) % 240,
-            frame: -1,
-          });
-        },
+      const priorBands = new Map(
+        this.streetBands.map((band) => [band.beforeY, band]),
       );
+      this.streetBands.length = 0;
+      this.objectSprites.sync(commands, place, {
+        inlineFallback: (command) => this.blockFallback(command),
+        below: ({ y }) => {
+          if (
+            !this.streetBlocks.length ||
+            y <= (this.streetBands.at(-1)?.beforeY ?? -Infinity)
+          )
+            return null;
+          const band = priorBands.get(y) ?? {
+            beforeY: y,
+            layer: new Container(),
+          };
+          priorBands.delete(y);
+          this.streetBands.push(band);
+          return band.layer;
+        },
+        above: (sprite, entry, key) => this.movingPart(sprite, entry, key),
+      });
+      for (const { layer } of priorBands.values()) {
+        layer.removeChildren();
+        layer.destroy();
+      }
+      removeWhere(this.hoists, ({ graphic }) => graphic.destroyed);
+      removeWhere(this.signals, ({ graphic }) => graphic.destroyed);
     }
 
     if (!zoningChanged && !roadsChanged && !objectsChanged) return false;
@@ -1607,12 +1817,60 @@ export class GpuWorldRenderer {
     return true;
   }
 
+  /** Hoists of cranes and lights of signals. They stay right above their own site. */
+  private movingPart(
+    sprite: Sprite,
+    entry: AssetManifestEntry,
+    key: string,
+  ): Container | null {
+    const height = craneHeight(entry);
+    const signal =
+      entry.category === "transport" && entry.subcategory === "signal";
+    if (height === undefined && !signal) return null;
+    const graphic = new Graphics();
+    graphic.scale.set(SOURCE_ART_SCALE);
+    if (height === undefined) {
+      // Match the height variation in isometric_art._utility_variant.
+      const style = Number(/_v(\d+)_o/.exec(entry.assetId)?.[1] ?? 1) - 1;
+      this.signals.push({
+        sprite,
+        graphic,
+        node: key.replace("junction:", "n:"),
+        scale: style ? 0.8 + 0.035 * (style % 6) : 1,
+        phase: null,
+      });
+    } else {
+      this.hoists.push({
+        sprite,
+        graphic,
+        height,
+        offset: visualHash32(key) % 240,
+        frame: -1,
+      });
+    }
+    return graphic;
+  }
+
   private drawBuildingShadows(
     commands: readonly SpriteCommand[],
     size: RendererWorldSize,
   ): void {
+    // Rendered buildings bring their own.
+    const blocks = commands.filter(
+      ({ fallback, key, assetId }) =>
+        fallback.kind === "block" &&
+        !this.shadowSprites.sprite(key) &&
+        !this.atlases.isLoading(assetId),
+    );
+    const places = `${this.camera.quarterTurns}|${blocks
+      .map(({ x, y, fallback }) =>
+        fallback.kind === "block" ? `${x},${y},${fallback.height}` : "",
+      )
+      .join("|")}`;
+    if (places === this.blockShadows) return;
+    this.blockShadows = places;
     this.shadowLayer.clear();
-    for (const command of commands) {
+    for (const command of blocks) {
       if (command.fallback.kind !== "block") continue;
       const { x, y } = this.logicalPoint(command, size);
       const reach = command.fallback.height * 0.82;
@@ -1636,13 +1894,16 @@ export class GpuWorldRenderer {
     }
   }
 
-  private blockFallback(
-    command: SpriteCommand,
-    size: RendererWorldSize,
-  ): Graphics | null {
+  /** A plain block around its own origin. */
+  private blockFallback(command: SpriteCommand): Graphics | null {
     if (command.fallback.kind !== "block") return null;
     const palette = BLOCK_PALETTES[command.fallback.style];
-    const base = this.logicalDiamond(command.x, command.y, size);
+    const base = [
+      { x: 0, y: -HALF_TILE_HEIGHT },
+      { x: HALF_TILE_WIDTH, y: 0 },
+      { x: 0, y: HALF_TILE_HEIGHT },
+      { x: -HALF_TILE_WIDTH, y: 0 },
+    ];
     const height = command.fallback.height;
     const top = base.map((point) => ({ x: point.x, y: point.y - height }));
     const eastSide = [base[1]!, base[2]!, top[2]!, top[1]!];
@@ -2034,9 +2295,11 @@ export class GpuWorldRenderer {
       // Project the rear bumper and axle perpendicular to the isometric heading.
       const dx = approach.heading === 0 || approach.heading === 3 ? 1 : -1;
       const dy = approach.heading < 2 ? 1 : -1;
+      // Rendered cars are longer.
+      const rear = sprite.scale.x < SOURCE_ART_SCALE ? 6.2 : 4;
       for (const side of [-1, 1]) {
-        const x = sprite.x - dx * 4 + side * dy * 1.7;
-        const y = sprite.y - 2 - dy * 2 - side * dx * 0.85;
+        const x = sprite.x - dx * rear + side * dy * 1.7;
+        const y = sprite.y - 2 - (dy * rear) / 2 - side * dx * 0.85;
         this.brakeLayer
           .circle(x, y, 1.5)
           .fill({ color: 0xff321e, alpha: 0.45 })

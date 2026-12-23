@@ -10,7 +10,10 @@ import {
   terrainCommands,
 } from "../src/rendering/passes/GroundRenderPass.ts";
 import {
+  lotCommands,
+  ObjectCommandMemory,
   objectCommands,
+  shadowCommands,
   recreationZoningSignature,
   staticSceneSignature,
 } from "../src/rendering/passes/ObjectRenderPass.ts";
@@ -204,6 +207,64 @@ test("camera rotation changes road masks and draw order but never the building v
       .map((command) => command.key)
       .join();
   assert.notEqual(order(0), order(2));
+});
+
+test("rendered homes face their street however the camera is turned", () => {
+  // Which way each cell looks: south, west, north and east, as `_o0` to `_o3`.
+  const homes = [
+    { x: 4, y: 3, side: 0 },
+    { x: 5, y: 4, side: 1 },
+    { x: 4, y: 5, side: 2 },
+    { x: 3, y: 4, side: 3 },
+    { x: 8, y: 7, side: 0 },
+  ];
+  const core = new SimulationCore({
+    terrain: new TerrainGrid(
+      10,
+      8,
+      Array.from({ length: 80 }, () => ({
+        elevation: 0.5,
+        water: false,
+        buildable: true,
+        biome: "grass",
+      })),
+    ),
+    startingFunds: 1_000_000,
+  });
+  assert.ok(core.buildRoad([{ x: 4, y: 4 }], "local").ok);
+  core.buildings.restore(
+    homes.map(({ x, y }) => ({
+      id: `b:${x},${y}`,
+      lotId: `lot:${x},${y}`,
+      x,
+      y,
+      zone: "residential",
+      definitionId: "residential_cottage",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    })),
+  );
+  for (const turn of [0, 1, 2, 3] as const) {
+    const objects = objectCommands(core, catalog, turn);
+    const lots = lotCommands(objects, catalog);
+    const shadows = shadowCommands(objects, catalog);
+    for (const { x, y, side } of homes) {
+      const key = `building:b:${x},${y}`;
+      const home = objects.find((command) => command.key === key)!;
+      assert.match(home.assetId, new RegExp(`_o${(side + turn) % 4}$`));
+      const under = [lots, shadows].map(
+        (commands) => commands.find((command) => command.key === key)?.assetId,
+      );
+      assert.deepEqual(under, [
+        `lot_${home.assetId}`,
+        `shadow_${home.assetId}`,
+      ]);
+    }
+    assert.equal(lots.length, homes.length);
+    for (const command of [...lots, ...shadows])
+      assert.ok(manifestIds.has(command.assetId), command.assetId);
+  }
 });
 
 test("static scene signature tracks content and rotation but not repeated reads", () => {
@@ -664,4 +725,55 @@ test("signal masts follow offset through windows, protected turns and camera rot
   assert.equal(signalLights(timing, 17, 1), "horizontal");
   assert.equal(signalLights(timing, 29, 2), "red");
   assert.equal(signalLights(timing, 34, 3), "vertical");
+});
+
+test("remembered objects match a fresh list after every kind of change", () => {
+  const core = sceneCore();
+  const assets = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+  const memory = new ObjectCommandMemory();
+  const check = (turn: 0 | 1 | 2 | 3) => {
+    const commands = objectCommands(core, assets, turn, memory);
+    assert.deepEqual(commands, objectCommands(core, assets, turn));
+    return commands;
+  };
+  const first = check(0);
+  const again = check(0);
+  // Facilities and signs are few, so only buildings and plants are remembered.
+  const isMany = ({ key }: SpriteCommand) => /^(building|tree):/.test(key);
+  assert.ok(first.some(isMany));
+  first.forEach((command, i) => {
+    if (isMany(command)) assert.equal(again[i], command);
+  });
+
+  // One building changes: only its own command does.
+  const buildings = core.buildings.list();
+  core.buildings.restore(
+    buildings.map((it) =>
+      it.id === "b:occupied"
+        ? { ...it, definitionId: "residential_cottage" }
+        : it,
+    ),
+  );
+  const changed = check(0).filter(
+    (command) => isMany(command) && !first.includes(command),
+  );
+  assert.deepEqual(
+    changed.map(({ key }) => key),
+    ["building:b:occupied"],
+  );
+
+  // A demolished building leaves its cell to plants, and can come back.
+  core.buildings.restore([]);
+  check(0);
+  core.buildings.restore(buildings);
+  check(0);
+  for (const turn of [1, 2, 3, 0] as const) check(turn);
+
+  // Fronts and verges follow the streets, and places to play the zones.
+  assert.ok(core.buildRoad([{ x: 1, y: 3 }], "local").ok);
+  check(0);
+  core.zoning.clear(2, 3);
+  check(0);
+  core.buildings.restore([{ ...buildings[0]!, x: 6, y: 6 }]);
+  check(0);
 });

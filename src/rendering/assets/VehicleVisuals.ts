@@ -151,21 +151,25 @@ export type StreetRoute = Readonly<{
   seed: number;
 }>;
 
-// Decorative street life supplements tracked trips on uninterrupted frontages.
-export function streetRoutes(
+/** A short straight block of one street, without junctions. */
+export type StreetFrontage = Readonly<{
+  type: RoadCell["type"];
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  length: number;
+  seed: number;
+}>;
+
+/** Changes only with roads and crashes, so callers can keep it. */
+export function streetFrontages(
   roads: readonly RoadCell[],
-  buildings: readonly Pick<Building, "x" | "y" | "status">[],
   crashes: readonly Pick<RoadCell, "x" | "y">[] = [],
-): StreetRoute[] {
+): StreetFrontage[] {
   const blocked = new Set(crashes.map(({ x, y }) => `${x},${y}`));
   const grid = new Map(roads.map((r) => [`${r.x},${r.y}`, r]));
-  const occupied = new Set(
-    buildings
-      .filter((b) => b.status === "occupied")
-      .map((b) => `${b.x},${b.y}`),
-  );
-  const result: StreetRoute[] = [];
-  if (!occupied.size) return result;
+  const result: StreetFrontage[] = [];
   const ordered = [...roads].sort((a, b) => a.y - b.y || a.x - b.x);
   for (const [dx, dy] of [
     [1, 0],
@@ -193,41 +197,62 @@ export function streetRoutes(
           b = y + dy * start;
         start += length;
         const seed = visualHash32(`frontage|${a},${b}|${dx}`);
-        const sides = [1, -1].filter((side) => {
-          for (let i = 0; i < length; i++)
-            if (
-              occupied.has(
-                `${a + i * dx - side * dy},${b + i * dy + side * dx}`,
-              )
-            )
-              return true;
-          return false;
-        });
-        if (!sides.length) continue;
-        const add = (
-          mode: StreetRoute["mode"],
-          side: number,
-          direction: number,
-          offset: number,
-        ) => {
-          const from = direction === 1 ? 0 : length - 1;
-          result.push({
-            mode,
-            x: a + dx * from - dy * side * offset,
-            y: b + dy * from + dx * side * offset,
-            dx: dx * direction,
-            dy: dy * direction,
-            distance: length - 1,
-            seed: visualHash32(`${seed}|${mode}|${side}`),
-          });
-        };
-        for (const side of sides)
-          add("walk", side, seed % 2 ? side : -side, 0.415);
-        if (length >= 3) {
-          const direction = seed & 2 ? 1 : -1;
-          add("cycle", direction, direction, type === "local" ? 0.21 : 0.27);
-        }
+        result.push({ type, x: a, y: b, dx, dy, length, seed });
       }
+    }
+  }
+  return result;
+}
+
+// Decorative street life supplements tracked trips on uninterrupted frontages.
+export function streetRoutes(
+  roads: readonly RoadCell[],
+  buildings: readonly Pick<Building, "x" | "y" | "status">[],
+  crashes: readonly Pick<RoadCell, "x" | "y">[] = [],
+): StreetRoute[] {
+  return routesAlong(streetFrontages(roads, crashes), buildings);
+}
+
+export function routesAlong(
+  frontages: readonly StreetFrontage[],
+  buildings: readonly Pick<Building, "x" | "y" | "status">[],
+): StreetRoute[] {
+  const occupied = new Set(
+    buildings
+      .filter((b) => b.status === "occupied")
+      .map((b) => `${b.x},${b.y}`),
+  );
+  const result: StreetRoute[] = [];
+  if (!occupied.size) return result;
+  for (const { type, x, y, dx, dy, length, seed } of frontages) {
+    const sides = [1, -1].filter((side) => {
+      for (let i = 0; i < length; i++)
+        if (occupied.has(`${x + i * dx - side * dy},${y + i * dy + side * dx}`))
+          return true;
+      return false;
+    });
+    if (!sides.length) continue;
+    const add = (
+      mode: StreetRoute["mode"],
+      side: number,
+      direction: number,
+      offset: number,
+    ) => {
+      const from = direction === 1 ? 0 : length - 1;
+      result.push({
+        mode,
+        x: x + dx * from - dy * side * offset,
+        y: y + dy * from + dx * side * offset,
+        dx: dx * direction,
+        dy: dy * direction,
+        distance: length - 1,
+        seed: visualHash32(`${seed}|${mode}|${side}`),
+      });
+    };
+    for (const side of sides) add("walk", side, seed % 2 ? side : -side, 0.415);
+    if (length >= 3) {
+      const direction = seed & 2 ? 1 : -1;
+      add("cycle", direction, direction, type === "local" ? 0.21 : 0.27);
     }
   }
   return result;

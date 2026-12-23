@@ -33,7 +33,7 @@ test("only medium and high structural and facade frames carry a crane", () => {
   );
   assert.equal(
     sites.filter((e) => visuals.craneHeight(e) !== undefined).length,
-    40,
+    20,
   );
   for (const entry of PASS_A_ASSET_MANIFEST.entries) {
     const active =

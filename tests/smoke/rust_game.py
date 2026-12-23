@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # Where `npm run build` puts the game.
 GAME = Path(os.environ.get("CIVIC_FOUNDRY_GAME", ROOT / "dist")).resolve()
 ORIGIN = "http://civic.test"
-SHEETS = 8
+SHEETS = 21
+HAS_SHEETS = "() => window.__civicApp && !JSON.parse(window.__civicApp.state()).isLoading"
 
 
 def serve(route) -> None:
@@ -51,11 +52,14 @@ class Game:
         self.settle()
 
     def settle(self) -> None:
-        """Waits until the game has drawn what changed."""
-        self.page.evaluate(
+        """Waits until the game has drawn what changed, with all pictures that it needs."""
+        frames = (
             "() => new Promise(done => requestAnimationFrame("
-            "() => requestAnimationFrame(() => requestAnimationFrame(done))))",
+            "() => requestAnimationFrame(() => requestAnimationFrame(done))))"
         )
+        self.page.evaluate(frames)
+        self.page.wait_for_function(HAS_SHEETS)
+        self.page.evaluate(frames)
 
     def open_plain(self, width: int, height: int, seed: int, funds: float) -> None:
         self.call("openPlain", width, height, seed, funds)
@@ -118,9 +122,9 @@ def open_game(width: int = 1680, height: int = 1050, start: str = "play", may_fa
         page.route(ORIGIN + "/**", serve)
         page.goto(ORIGIN + "/")
         page.wait_for_function(
-            "count => window.__civicApp && JSON.parse(window.__civicApp.state()).sheets === count",
-            arg=SHEETS,
+            "() => window.__civicApp && JSON.parse(window.__civicApp.state()).sheets > 0",
         )
+        page.wait_for_function(HAS_SHEETS)
         page.locator(f'#city-menu [data-do="{start}"]').click()
         yield Game(page)
         browser.close()
