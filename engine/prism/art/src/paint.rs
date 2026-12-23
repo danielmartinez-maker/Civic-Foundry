@@ -5,6 +5,7 @@ use std::io;
 use std::path::Path;
 
 use prism_game::scene::art::{Catalog, Layout, Picture, Sheet, sheet_height};
+use prism_game::scene::extras::{Paving, RoadKind};
 use prism_game::scene::look;
 
 use crate::ground::{ForestFloor, Grass, Light, Street};
@@ -270,7 +271,14 @@ fn painted(picture: Picture) -> Image {
     let tile = |first: usize| ((slot - first) * 7) as i64;
     match picture.sheet {
         Sheet::Streets => {
-            let street = Street::new(slot / 16 % 2 == 1, slot % 16, slot / 32);
+            let kind = [RoadKind::Local, RoadKind::Collector][slot / 16 % 2];
+            let arm = |side: usize| (slot & 1 << side != 0).then_some(kind);
+            let arms = [0, 1, 2, 3].map(arm);
+            let street = Street::new(Paving { kind, arms }, slot / 32);
+            flat(|x, y| street.at(x, y))
+        }
+        Sheet::Avenues => {
+            let street = Street::new(Paving::shown(slot), slot);
             flat(|x, y| street.at(x, y))
         }
         _ if slot < 20 => {
@@ -396,7 +404,7 @@ pub fn preview(models: &[Model], folder: &Path, file: &Path) -> io::Result<()> {
 pub fn pack(catalog: &Catalog, sheet: Sheet, folder: &Path, file: &Path) -> io::Result<()> {
     let layout = sheet.layout();
     let mut all = Image::new(layout.columns * layout.width, sheet_height(catalog, sheet));
-    let is_painted = matches!(sheet, Sheet::Streets | Sheet::Ground);
+    let is_painted = matches!(sheet, Sheet::Streets | Sheet::Ground | Sheet::Avenues);
     let shots: Vec<_> = if is_painted {
         Vec::new()
     } else {
