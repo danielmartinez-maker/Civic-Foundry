@@ -364,7 +364,23 @@ fn cells_near(footprint: &[WorldPoint], map_width: usize) -> impl Iterator<Item 
     })
 }
 
-fn is_on(footprint: &[WorldPoint], ground: &[WorldPoint]) -> bool {
+fn is_on(footprint: &[WorldPoint], ground: &[WorldPoint; 4]) -> bool {
+    let [low, _, high, _] = ground;
+    let extent = |side: fn(&WorldPoint) -> f64| {
+        let sides = footprint.iter().map(side);
+        sides.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
+            (low.min(at), high.max(at))
+        })
+    };
+    let (west, east) = extent(|point| point.x);
+    let (north, south) = extent(|point| point.y);
+    // Nearly all buildings stand in one cell, and that is quick to see.
+    if east <= low.x || west >= high.x || south <= low.y || north >= high.y {
+        return false;
+    }
+    if west >= low.x && east <= high.x && north >= low.y && south <= high.y {
+        return polygon_area(footprint).is_ok_and(|area| area > OVERLAP_TOLERANCE_M2);
+    }
     let shared = polygon_intersection(footprint, ground).expect("footprints were measured before");
     let mut areas = shared.iter().map(|ring| polygon_area(ring));
     areas.any(|area| area.is_ok_and(|area| area > OVERLAP_TOLERANCE_M2))

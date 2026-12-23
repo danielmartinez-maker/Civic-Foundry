@@ -4,7 +4,6 @@
 //! queues at junctions will still be, and which lights will be green. Everything here follows
 //! from what is on the streets, so nothing of it is saved.
 
-use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use crate::congestion::Congestion;
@@ -12,6 +11,7 @@ use crate::junctions::{Junctions, STOP_SHARE, TICKS_PER_MINUTE};
 use crate::network::{Network, PRIVATE_CAR, Turn};
 use crate::obstructions::Effect;
 use crate::responders::EMERGENCY_DELAY;
+use crate::routes::Candidate;
 use crate::signals::Control;
 use crate::traffic::STREETS_WITHOUT_QUEUE;
 
@@ -89,6 +89,61 @@ struct Arrival {
     work: f64,
 }
 
+/// Those who get to one place, in the order of time.
+#[derive(Clone, Debug, Default)]
+struct Queue {
+    arrivals: Vec<Arrival>,
+    /// When each of them is through. Nobody is before someone who came earlier.
+    through: Vec<f64>,
+}
+
+impl Queue {
+    fn insert(&mut self, arrival: Arrival) {
+        let position = self
+            .arrivals
+            .partition_point(|other| other.at <= arrival.at);
+        self.arrivals.insert(position, arrival);
+        self.update(position);
+    }
+
+    fn remove(&mut self, arrival: &Arrival) {
+        if let Some(position) = self.arrivals.iter().position(|other| other == arrival) {
+            self.arrivals.remove(position);
+            self.update(position);
+        }
+    }
+
+    /// Lets everyone through again, from a position on.
+    fn update(&mut self, from: usize) {
+        self.through.truncate(from);
+        let mut free = self.through.last().copied().unwrap_or(0.0);
+        for arrival in &self.arrivals[from..] {
+            free = f64::max(free, arrival.at) + arrival.work;
+            self.through.push(free);
+        }
+    }
+
+    /// When those who are there before a time are through, and from how many carriageways
+    /// people wait then, with someone who comes from one more.
+    fn wait(&self, from: usize, at: f64) -> (f64, usize) {
+        let count = self.arrivals.partition_point(|arrival| arrival.at <= at);
+        let Some(&free) = self.through[..count].last() else {
+            return (at, 1);
+        };
+        // No more than four streets meet.
+        let mut waiting = [from; 4];
+        let mut streets = 1;
+        let before = self.arrivals[..count].iter().zip(&self.through);
+        for (arrival, _) in before.rev().take_while(|&(_, &through)| through > at) {
+            if !waiting[..streets].contains(&arrival.from) {
+                waiting[streets] = arrival.from;
+                streets += 1;
+            }
+        }
+        (f64::max(free, at), streets)
+    }
+}
+
 /// A way with its times. Times count from now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Plan {
@@ -116,7 +171,7 @@ pub(crate) struct Planner<'a> {
     cars: Vec<f64>,
     /// Who gets to each junction with stop signs, and after those, who gets to each turn, in
     /// the order of time.
-    arrivals: Vec<Vec<Arrival>>,
+    arrivals: Vec<Queue>,
 }
 
 impl<'a> Planner<'a> {
@@ -136,7 +191,7 @@ impl<'a> Planner<'a> {
             now,
             cars: vec![0.0; others.len() * SLOTS],
             others,
-            arrivals: vec![Vec::new(); places],
+            arrivals: vec![Queue::default(); places],
         }
     }
 
@@ -206,7 +261,7 @@ impl<'a> Planner<'a> {
         };
         let mut start = at;
         if !mover.has_siren {
-            let (free, approaches) = self.queue(place, from, at);
+            let (free, approaches) = self.arrivals[place].wait(from, at);
             start = free;
             if control == Control::Stop {
                 // Streets take turns, and none makes up for what the others leave.
@@ -222,32 +277,6 @@ impl<'a> Planner<'a> {
         let through = timing.get_through(kind, is_horizontal, now + start, arrival.work) - now;
         arrival.work *= timing.slowdown(kind, is_horizontal);
         (through, Some((place, arrival)))
-    }
-
-    /// When those who are there before a time are through, and from how many carriageways
-    /// people wait then, with someone who comes from one more.
-    fn queue(&self, place: usize, from: usize, at: f64) -> (f64, usize) {
-        let mut free = 0.0;
-        // No more than four streets meet.
-        let mut waiting = [from; 4];
-        let mut count = 1;
-        for arrival in &self.arrivals[place] {
-            if arrival.at > at {
-                break;
-            }
-            free = f64::max(free, arrival.at) + arrival.work;
-            if free > at && !waiting[..count].contains(&arrival.from) {
-                waiting[count] = arrival.from;
-                count += 1;
-            }
-        }
-        (f64::max(free, at), count)
-    }
-
-    fn arrive(&mut self, (place, arrival): (usize, Arrival)) {
-        let queue = &mut self.arrivals[place];
-        let position = queue.partition_point(|other| other.at <= arrival.at);
-        queue.insert(position, arrival);
     }
 
     /// When the carriageways of a way are passed. They must follow each other.
@@ -287,8 +316,8 @@ impl<'a> Planner<'a> {
     /// Lets others know of a car's plan.
     pub(crate) fn add(&mut self, plan: &Plan, weight: f64) {
         self.count(plan, weight);
-        for &arrival in &plan.arrivals {
-            self.arrive(arrival);
+        for &(place, arrival) in &plan.arrivals {
+            self.arrivals[place].insert(arrival);
         }
     }
 
@@ -296,10 +325,7 @@ impl<'a> Planner<'a> {
     pub(crate) fn remove(&mut self, plan: &Plan, weight: f64) {
         self.count(plan, -weight);
         for (place, arrival) in &plan.arrivals {
-            let queue = &mut self.arrivals[*place];
-            if let Some(position) = queue.iter().position(|other| other == arrival) {
-                queue.remove(position);
-            }
+            self.arrivals[*place].remove(arrival);
         }
     }
 
@@ -373,38 +399,6 @@ impl<'a> Planner<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Candidate {
-    expected: f64,
-    cost: f64,
-    place: usize,
-}
-
-impl PartialEq for Candidate {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-impl Eq for Candidate {}
-
-impl PartialOrd for Candidate {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Candidate {
-    /// The best is the greatest.
-    fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .expected
-            .total_cmp(&self.expected)
-            .then_with(|| other.cost.total_cmp(&self.cost))
-            .then_with(|| other.place.cmp(&self.place))
-    }
-}
-
 /// Finds the way with the least cost, and returns it with that cost. `step` is given a turn,
 /// the carriageway after it and when someone gets to the turn. At the start there is no turn.
 /// `cell_ticks` is the least that a carriageway can cost. Ways that cost more than `limit`
@@ -448,11 +442,7 @@ pub(crate) fn search(
                     at,
                     from: None,
                 });
-                queue.push(Candidate {
-                    expected: cost + estimate(way),
-                    cost,
-                    place: way,
-                });
+                queue.push(Candidate::new(way, cost, cost + estimate(way)));
             }
             None
         }
@@ -462,19 +452,15 @@ pub(crate) fn search(
                 at: left,
                 from: None,
             });
-            queue.push(Candidate {
-                expected: left + estimate(way),
-                cost: left,
-                place: way,
-            });
+            queue.push(Candidate::new(way, left, left + estimate(way)));
             Some(way)
         }
     };
     while let Some(candidate) = queue.pop() {
-        if candidate.expected > limit {
+        if candidate.expected() > limit {
             return None;
         }
-        let Candidate { cost, place, .. } = candidate;
+        let (place, cost) = (candidate.place, candidate.cost());
         let known = best[place].as_ref().expect("queued places are known");
         if cost > known.cost + TOLERANCE {
             continue;
@@ -495,6 +481,12 @@ pub(crate) fn search(
         }
         for turn in network.turn_numbers_after(place) {
             let way = network.turns()[turn].to;
+            // To work out a step takes longer than to see that it cannot be of use.
+            let least = cost + cell_ticks;
+            let is_known = |known: &Known| known.cost + TOLERANCE < least;
+            if best[way].as_ref().is_some_and(is_known) || least + estimate(way) > limit {
+                continue;
+            }
             let Some((then, dislike)) = step(Some(turn), way, at) else {
                 continue;
             };
@@ -513,11 +505,10 @@ pub(crate) fn search(
                     at: then,
                     from: Some(place),
                 });
-                queue.push(Candidate {
-                    expected: total + estimate(way),
-                    cost: total,
-                    place: way,
-                });
+                let expected = total + estimate(way);
+                if expected <= limit {
+                    queue.push(Candidate::new(way, total, expected));
+                }
             }
         }
     }
@@ -604,7 +595,7 @@ mod tests {
         planner.add(&plan, 4.0);
         assert!(planner.follow(start, &way, mover).ticks > plan.ticks);
         planner.remove(&plan, 4.0);
-        assert!(planner.arrivals.iter().all(Vec::is_empty));
+        assert!(planner.arrivals.iter().all(|it| it.arrivals.is_empty()));
         assert!((planner.follow(start, &way, mover).ticks - plan.ticks).abs() < 1e-6);
     }
 
@@ -633,22 +624,22 @@ mod tests {
 
     #[test]
     fn a_queue_is_gone_after_a_while() {
-        let network = ladder();
-        let (junctions, effects) = (Junctions::default(), open(&network));
-        let mut planner = planner(&network, &junctions, &effects);
-        for (from, at) in [(1, 10.0), (2, 12.0)] {
-            let arrival = Arrival {
-                from,
-                at,
-                work: 30.0,
-            };
-            planner.arrive((0, arrival));
+        let mut queue = Queue::default();
+        let arrive = |from, at| Arrival {
+            from,
+            at,
+            work: 30.0,
+        };
+        // They need not be told in the order of time.
+        for (from, at) in [(2, 12.0), (4, 11.0), (1, 10.0)] {
+            queue.insert(arrive(from, at));
         }
-        assert_eq!(planner.queue(0, 1, 5.0), (5.0, 1));
-        assert_eq!(planner.queue(0, 1, 11.0), (40.0, 1));
-        assert_eq!(planner.queue(0, 3, 20.0), (70.0, 3));
-        assert_eq!(planner.queue(0, 3, 50.0), (70.0, 2));
-        assert_eq!(planner.queue(0, 3, 80.0), (80.0, 1));
+        queue.remove(&arrive(4, 11.0));
+        assert_eq!(queue.wait(1, 5.0), (5.0, 1));
+        assert_eq!(queue.wait(1, 11.0), (40.0, 1));
+        assert_eq!(queue.wait(3, 20.0), (70.0, 3));
+        assert_eq!(queue.wait(3, 50.0), (70.0, 2));
+        assert_eq!(queue.wait(3, 80.0), (80.0, 1));
     }
 
     #[test]
