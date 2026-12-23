@@ -258,3 +258,65 @@ impl Services {
         &self.patients
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::ServiceKind;
+    use prism_domain::compat::city_save::{ByDepartment, SavedServices};
+    use prism_world::drainage::Grid;
+
+    fn clinic() -> Services {
+        let grid = Grid {
+            width: 1,
+            height: 1,
+        };
+        let nothing = SavedServices {
+            facilities: Vec::new(),
+            funding: ByDepartment {
+                fire: None,
+                police: None,
+                healthcare: None,
+                education: None,
+                garbage: None,
+            },
+            fiscal_payment_ratio: None,
+            next_id: 1,
+            upkeep: None,
+            resident_staff: None,
+        };
+        let mut services = Services::load(nothing, &grid).unwrap();
+        services.add(ServiceKind::Clinic.definition(), 0);
+        services
+    }
+
+    #[test]
+    fn three_of_a_thousand_residents_walk_in() {
+        let mut services = clinic();
+        services.receive_walk_ins(0, 999);
+        assert_eq!(services.patients().waiting(), 2);
+        services.receive_walk_ins(0, 1000);
+        assert_eq!(services.patients().waiting(), 5);
+    }
+
+    #[test]
+    fn patients_give_up_after_240_ticks_without_a_bed() {
+        let mut services = clinic();
+        let beds = services.beds(0);
+        for _ in 0..=beds {
+            assert!(services.admit_from_ambulance(0, 0, 1.0));
+        }
+        services.advance_patients(0);
+        assert_eq!(services.patients().at(0), (beds, 1));
+        services.advance_patients(239);
+        assert_eq!(services.patients().at(0), (beds, 1));
+        services.advance_patients(240);
+        assert_eq!(services.patients().at(0), (beds, 0));
+        assert_eq!(services.patients().turned_away, 1);
+        // The worst patients stay for 300 ticks.
+        services.advance_patients(299);
+        assert_eq!(services.patients().at(0).0, beds);
+        services.advance_patients(300);
+        assert_eq!(services.patients().at(0).0, 0);
+    }
+}

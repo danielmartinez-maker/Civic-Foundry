@@ -492,4 +492,69 @@ mod tests {
         assert_eq!(chance(0.0, [0; 3]), 0.0);
         assert_eq!(chance(1000.0, [20, 20, 20]), 1.0);
     }
+
+    /// The status after a settlement that changes the health to this.
+    fn status_at(health: f64, before: FirmStatus, cycles: [u64; 2]) -> FirmStatus {
+        let [loss_cycles, recovery_cycles] = cycles;
+        let mut firm = Firm {
+            health,
+            loss_cycles,
+            recovery_cycles,
+            ..shop(before)
+        };
+        let nearly_nothing = if loss_cycles > 0 { -1e-9 } else { 0.0 };
+        firm.judge(&margin(nearly_nothing), 1);
+        firm.status
+    }
+
+    #[test]
+    fn health_decides_how_a_firm_goes_on() {
+        use FirmStatus::{Closed, Distressed, Operating};
+        assert_eq!(status_at(0.281, Operating, [0, 0]), Operating);
+        assert_eq!(status_at(0.279, Operating, [0, 0]), Distressed);
+        assert_eq!(status_at(0.081, Distressed, [3, 0]), Distressed);
+        assert_eq!(status_at(0.079, Distressed, [3, 0]), Closed);
+        assert_eq!(status_at(0.449, Distressed, [0, 1]), Distressed);
+        assert_eq!(status_at(0.451, Distressed, [0, 1]), Operating);
+    }
+
+    #[test]
+    fn firms_can_shrink_to_half_and_grow_to_twice_their_size() {
+        assert_eq!(Trade::of(FirmKind::RetailLocal).job_range(), (4, 16));
+        assert_eq!(Trade::of(FirmKind::LightManufacturing).job_range(), (7, 28));
+    }
+
+    #[test]
+    fn markets_have_gaps_until_firms_fill_them() {
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} is not {b}");
+        let open = |kind| Firm {
+            status: FirmStatus::Operating,
+            ..Firm::forming(Number(2), 6, kind, 0)
+        };
+        let firms = [
+            open(FirmKind::RetailLocal),
+            open(FirmKind::LightManufacturing),
+        ];
+        let gap = |kind, population| market_gap(kind, firms.iter(), population);
+        // Shops have 0.06 jobs for each resident, and factories 0.25.
+        near(gap(FirmKind::RetailLocal, 200.0), 1.0 - 8.0 / 12.0);
+        near(
+            gap(FirmKind::AssemblyManufacturing, 100.0),
+            1.0 - 14.0 / 25.0,
+        );
+        near(gap(FirmKind::WholesaleLogistics, 100.0), 1.0);
+        near(
+            market_gap(FirmKind::WholesaleLogistics, [].iter(), 100.0),
+            0.3,
+        );
+        near(gap(FirmKind::AssemblyManufacturing, 0.0), 0.3);
+    }
+
+    #[test]
+    fn the_market_and_the_workforce_count_equally_for_a_founder() {
+        let firm = shop(FirmStatus::Forming);
+        let chance = |population, idle| opportunity(&firm, [].into_iter(), &idle, population).1;
+        assert!((chance(0.0, [20; 3]) - 0.5).abs() < 1e-9);
+        assert!((chance(1000.0, [0; 3]) - 0.5).abs() < 1e-9);
+    }
 }

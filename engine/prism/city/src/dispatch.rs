@@ -202,3 +202,50 @@ fn best_offer(
     }
     best
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calls::Response;
+
+    fn call(name: &str, kind: CallKind, severity: f64) -> Call {
+        Call {
+            name: String::from(name),
+            kind,
+            building: 0,
+            created: 100,
+            severity,
+            status: SavedCallStatus::Waiting,
+            response: Response {
+                facility: None,
+                vehicle: None,
+                started: None,
+                arrived: None,
+            },
+            completed: None,
+            delay: 0,
+            crash: None,
+        }
+    }
+
+    #[test]
+    fn patients_become_as_urgent_as_can_be_within_300_ticks() {
+        let patient = call("service-job:1", CallKind::Medical, 0.5);
+        let urgency = [100, 130, 249, 250, 500].map(|tick| patient.urgency(tick));
+        assert_eq!(urgency[..2], [0.5, 0.6]);
+        assert!(urgency[2] < 1.0);
+        assert_eq!(urgency[3..], [1.0, 1.0]);
+        let fire = call("service-job:2", CallKind::Fire, 0.5);
+        assert_eq!(fire.urgency(500), 0.5);
+    }
+
+    #[test]
+    fn the_most_urgent_call_is_first_and_then_the_oldest() {
+        let worse = call("service-job:3", CallKind::Fire, 0.7);
+        let first = call("service-job:1", CallKind::Fire, 0.5);
+        let second = call("service-job:2", CallKind::Fire, 0.5);
+        let mut calls = [&second, &worse, &first];
+        calls.sort_by(|a, b| a.order(b, 100));
+        assert_eq!(calls, [&worse, &first, &second]);
+    }
+}

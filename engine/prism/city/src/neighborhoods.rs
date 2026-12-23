@@ -117,3 +117,39 @@ fn average(values: impl Iterator<Item = f64>) -> Option<f64> {
     let (count, sum) = values.fold((0_u32, 0.0), |(count, sum), value| (count + 1, sum + value));
     (count > 0).then(|| sum / f64::from(count))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WELL: CallOutcomes = CallOutcomes {
+        fire: 1.0,
+        police: 1.0,
+        healthcare: 1.0,
+    };
+    const NEAR: Access = Access {
+        fire: 1.0,
+        police: 1.0,
+        healthcare: 1.0,
+        education: 1.0,
+        garbage: 1.0,
+    };
+
+    #[test]
+    fn a_department_is_an_issue_below_85_percent() {
+        let issue = |education| {
+            let access = Access { education, ..NEAR };
+            quality(&access, &WELL, 0.0).primary_issue
+        };
+        assert_eq!(issue(0.851), Issue::None);
+        assert_eq!(issue(0.849), Issue::Education);
+    }
+
+    #[test]
+    fn waste_makes_a_third_of_cleanliness() {
+        let cleanliness = |waste| quality(&NEAR, &WELL, waste).garbage_cleanliness;
+        assert!((cleanliness(12.0) - 0.825).abs() < 1e-9);
+        assert!((cleanliness(24.0) - 0.65).abs() < 1e-9);
+        assert!((cleanliness(48.0) - 0.65).abs() < 1e-9);
+    }
+}

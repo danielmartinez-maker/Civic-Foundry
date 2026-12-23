@@ -381,4 +381,20 @@ mod tests {
         firm.job_capacity = 4;
         assert_eq!(ledger.settle(&mut firm, &nothing, 0.0), Verdict::Solvent(4));
     }
+
+    #[test]
+    fn a_firm_grows_when_it_can_pay_for_the_jobs_and_two_payrolls() {
+        let firm = shop();
+        let profile = firm.profile();
+        // Two jobs for fifty cycles of upkeep each, and ten jobs for ten cycles.
+        let needed = 100.0 * profile.capex_per_job + 35.0 * profile.wage_multiplier;
+        let jobs_with = |cash| {
+            let mut account = Account::open(profile.sector);
+            account.cash = cash;
+            account.last.revenue = 1;
+            Ledger::default().resize(&firm, &mut account, profile)
+        };
+        assert_eq!(jobs_with(cents(needed) + 1), 10);
+        assert_eq!(jobs_with(cents(needed) - 2), 8);
+    }
 }
