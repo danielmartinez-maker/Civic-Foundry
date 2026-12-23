@@ -65,11 +65,39 @@ pub fn models(catalog: &Catalog) -> Vec<Model> {
     modeled.collect()
 }
 
+/// How much higher floors and doors are than they are modeled, so that they are as high as
+/// those of houses, which the scale of the map follows: a cell is 16 meters wide.
+fn raised(name: &str) -> f64 {
+    match name.strip_prefix("more_").unwrap_or(name) {
+        "res_high_slab_01" | "res_high_podium_01" | "res_high_tower_01" => 1.4,
+        "com_high_hotel_01" => 1.35,
+        "com_high_office_01" | "com_high_corporate_01" | "com_mid_hotel_01" => 1.3,
+        "com_mid_block_01" => 1.15,
+        "tower" | "office" => 1.3,
+        "shop" => 1.1,
+        "com_low_strip_01" | "com_low_office_01" | "factory" => 1.2,
+        "flats" | "store" | "workshop" | "depot" => 1.25,
+        name if name.starts_with("res_mid") || name.starts_with("com_mid") => 1.25,
+        name if name.starts_with("ind_low") || name.starts_with("ind_mid") => 1.25,
+        name if name.starts_with("ind_high") => 1.2,
+        name if name.starts_with("civic") || name.starts_with("utility") => 1.2,
+        _ => 1.0,
+    }
+}
+
 impl Model {
     pub fn build(&self) -> Scene {
-        if self.picture.sheet.is_extra() {
-            return self.build_extra();
-        }
+        let mut scene = if self.picture.sheet.is_extra() {
+            self.build_extra()
+        } else {
+            self.build_shared()
+        };
+        scene.raise(raised(&self.name));
+        scene
+    }
+
+    /// One of those that the reference shows too.
+    fn build_shared(&self) -> Scene {
         let mut scene = Scene::default();
         let (into, style) = (&mut scene, self.style);
         match self.name.as_str() {
@@ -538,6 +566,69 @@ mod tests {
             slots.dedup();
             assert!(slots.into_iter().eq(0..count), "{sheet:?}");
         }
+    }
+
+    /// How long, wide and high all parts together are.
+    fn size(parts: &[crate::scene::Part]) -> [f64; 3] {
+        let corners = || parts.iter().flat_map(|it| &it.corners);
+        [|it: &Spot| it.0, |it: &Spot| it.1, |it: &Spot| it.2].map(|along| {
+            let ends = corners().map(along).fold((f64::MAX, f64::MIN), |ends, it| {
+                (ends.0.min(it), ends.1.max(it))
+            });
+            ends.1 - ends.0
+        })
+    }
+
+    #[test]
+    fn all_things_have_the_same_scale() {
+        use prism_game::scene::extras::{PERSON, VEHICLE};
+
+        let all = models(&Catalog::rich());
+        let named = |name: &str| {
+            let found = all.iter().find(|it| it.name.starts_with(name));
+            size(&found.expect("it is on a sheet").build().parts)
+        };
+        let person = named("person_0_0")[2] * PERSON;
+        let mut low = Vec::new();
+        for model in &all {
+            let doors = model.build().doors;
+            for door in doors.into_iter().filter(|it| !(person..0.17).contains(it)) {
+                low.push((model.name.clone(), model.style, door));
+            }
+        }
+        assert!(low.is_empty(), "people of {person} at doors: {low:?}");
+
+        let mut yard = Scene::default();
+        crate::blocks::trailer(&mut yard, (0.0, 0.0), 0.0, 0, Some(0));
+        let truck = size(&yard.parts);
+        for car in all.iter().filter(|it| it.name.starts_with("car_")) {
+            let [length, width, height] = size(&car.build().parts).map(|it| it * VEHICLE);
+            // A person is 1.75 meters high, or a little less than that share of a car.
+            assert!(
+                length > 1.4 * person && length < 3.2 * person,
+                "{car:?} {length}"
+            );
+            assert!(height < 1.1 * person, "{car:?}");
+            // Two of them fit on the asphalt of a small street, which is 0.55 wide.
+            assert!(width < 0.55 / 2.0 * 0.7, "{car:?}");
+            assert!(truck[0] > length && truck[2] > height, "{car:?}");
+        }
+    }
+
+    #[test]
+    fn raising_a_building_only_lifts_what_keeps_its_size() {
+        let mut scene = Scene::default();
+        scene.cuboid((0.0, 0.1), (0.0, 0.1), (0.0, 0.2), 0, 0.0);
+        scene.cuboid((0.0, 0.1), (0.0, 0.1), (0.2, 0.25), 0, 0.0);
+        scene.keep(1);
+        scene.raise(1.5);
+        let ends = |at: usize| {
+            let ups = scene.parts[at].corners.iter().map(|it| it.2);
+            ups.fold((f64::MAX, f64::MIN), |it, up| (it.0.min(up), it.1.max(up)))
+        };
+        let close = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-9;
+        assert!(close(ends(0), (0.0, 0.3)), "{:?}", ends(0));
+        assert!(close(ends(1), (0.3, 0.35)), "{:?}", ends(1));
     }
 
     #[test]

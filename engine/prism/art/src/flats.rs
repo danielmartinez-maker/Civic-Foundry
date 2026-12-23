@@ -96,7 +96,7 @@ pub fn rowhouses(scene: &mut Scene, style: usize) {
         }
         // Stairs up to the door.
         let color = DOORS[(number + 1) % 10];
-        wall.door(scene, door, z, (0.05, 0.09), color, trim);
+        wall.door(scene, door, z, (0.05, 0.107), color, trim);
         for step in 0..3 {
             let step = f64::from(step);
             let (xs, ys) = (
@@ -196,7 +196,7 @@ pub fn walkup(scene: &mut Scene, style: usize) {
         let z = f64::from(floor) * 0.12;
         glass.cuboid(scene, (-0.045, 0.045), (z, z + 0.008), (0.0, 0.007), WHITE);
     }
-    glass.door(scene, 0.0, 0.0, (0.06, 0.1), DOORS[style], WHITE);
+    glass.door(scene, 0.0, 0.0, (0.06, 0.107), DOORS[style], WHITE);
     scene.cuboid(
         (-0.06, 0.06),
         (hall.0 - 0.05, hall.0),
@@ -318,7 +318,7 @@ pub fn courtyard(scene: &mut Scene, style: usize) {
         }
         balcony(scene, Wall::Front(0.1), (-0.06, 0.06), z, 0.05, rail);
     }
-    Wall::Front(0.1).door(scene, 0.0, 0.0, (0.07, 0.1), DOORS[style], WHITE);
+    Wall::Front(0.1).door(scene, 0.0, 0.0, (0.07, 0.107), DOORS[style], WHITE);
     // The garden with a fountain.
     let at = |z| Spot(0.0, -0.12, z);
     scene.paved((-0.12, 0.12), (-0.22, -0.02), PAVER, Some(0.04));
@@ -376,7 +376,7 @@ pub fn slab(scene: &mut Scene, style: usize) {
         xs: (-0.42, 0.42),
         ys: (-0.15, 0.15),
         z: 0.13,
-        floors: if look.form == 0 { 11 } else { 9 },
+        floors: if look.form == 0 { 9 } else { 8 },
         floor: FLOOR,
     };
     let face = Face::Windows {
@@ -497,7 +497,7 @@ pub fn podium(scene: &mut Scene, style: usize) {
         xs: mirrored((-0.12, 0.36), flip),
         ys: (-0.18, 0.28),
         z: deck,
-        floors: if look.form == 0 { 12 } else { 10 },
+        floors: if look.form == 0 { 9 } else { 8 },
         floor: 0.096,
     };
     let walls = Matte.on(look.color(&[0xef_e6d3, 0xd2_dadb, 0xe8_c9a8, 0xf4_f0e6, 0xc4_cfc4]));
@@ -585,7 +585,7 @@ pub fn tower(scene: &mut Scene, style: usize) {
         xs: (-0.22, 0.22),
         ys: (-0.22, 0.22),
         z: 0.0,
-        floors: if look.form == 0 { 16 } else { 14 },
+        floors: if look.form == 0 { 12 } else { 11 },
         floor: FLOOR,
     };
     let face = Face::Glass {

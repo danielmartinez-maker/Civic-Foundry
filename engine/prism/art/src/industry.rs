@@ -196,7 +196,7 @@ pub fn workshop(scene: &mut Scene, style: usize) {
         (0.0, 0.12),
         color,
     );
-    front.door(scene, 0.28 * flip, 0.0, (0.055, 0.1), color, CREAM);
+    front.door(scene, 0.28 * flip, 0.0, (0.055, 0.107), color, CREAM);
     for u in [-0.3, -0.18, -0.06] {
         front.window(scene, u * flip, 0.05, (0.09, 0.075), CREAM, None);
     }
@@ -296,7 +296,7 @@ pub fn repair(scene: &mut Scene, style: usize) {
                 style: 2,
             };
             let x = f64::midpoint(from, to);
-            car.park(scene, (x, -0.035), PI / 2.0, 0.62);
+            car.park(scene, (x, -0.035), PI / 2.0);
         } else {
             roll_door(scene, front, across, (0.0, 0.128), 0xdf_e2e0);
             for pane in 0..3 {
@@ -333,7 +333,7 @@ pub fn repair(scene: &mut Scene, style: usize) {
         scene,
         f64::midpoint(a, b) + 0.06,
         0.0,
-        (0.055, 0.1),
+        (0.055, 0.107),
         color,
         WHITE,
     );
@@ -388,7 +388,7 @@ pub fn repair(scene: &mut Scene, style: usize) {
             color: PAINTS[(at * 4 + look.form * 5 + 1) % 10],
             style: at,
         };
-        car.park(scene, (spot * flip, -0.29), PI / 2.0, 0.62);
+        car.park(scene, (spot * flip, -0.29), PI / 2.0);
     }
     let places = [(-0.35 * flip, 0.42), (0.02, 0.43), (0.33 * flip, 0.4)];
     trees(scene, &mut look, &places, (0.34, 0.46));
@@ -417,7 +417,7 @@ pub fn warehouse(scene: &mut Scene, style: usize) {
         scene.cuboid(deck.0, deck.1, (0.0, 0.03), CONCRETE, 0.0);
         scene.cuboid(deck.0, (ys.0 - 0.05, ys.0), (0.15, 0.157), color, 0.0);
     }
-    front.door(scene, 0.32 * flip, 0.0, (0.055, 0.1), color, WHITE);
+    front.door(scene, 0.32 * flip, 0.0, (0.055, 0.107), color, WHITE);
     sign(
         scene,
         front,
@@ -507,7 +507,7 @@ pub fn distribution(scene: &mut Scene, style: usize) {
             let x = f64::midpoint(from, to);
             let cab = (dock % 2 == 0).then_some(color);
             let load = if dock % 2 == 0 { 0xf2_f1ec } else { color };
-            trailer(scene, (x, -0.165), -PI / 2.0, load, cab);
+            trailer(scene, (x, -0.2), -PI / 2.0, load, cab);
         }
     }
     // Offices behind glass at the corner.
@@ -525,7 +525,7 @@ pub fn distribution(scene: &mut Scene, style: usize) {
     office.build(scene, face);
     office.roof(scene, parapet(Paint::from(color)));
     let x = 0.355 * flip;
-    Wall::Front(-0.07).door(scene, x, 0.0, (0.06, 0.1), 0x2f_3a42, WHITE);
+    Wall::Front(-0.07).door(scene, x, 0.0, (0.06, 0.107), 0x2f_3a42, WHITE);
     sign(
         scene,
         Wall::Front(-0.07),
@@ -548,7 +548,7 @@ pub fn distribution(scene: &mut Scene, style: usize) {
         color: PAINTS[(look.form * 4 + 3) % 10],
         style: 1,
     };
-    car.park(scene, (0.295 * flip, -0.26), PI / 2.0, 0.6);
+    car.park(scene, (0.295 * flip, -0.26), PI / 2.0);
     trees(
         scene,
         &mut look,
@@ -566,12 +566,12 @@ pub fn logistics(scene: &mut Scene, style: usize) {
     scene.dye(Dye::Third, color);
     for row in 0..3 {
         for column in 0..3 {
-            let x = (-0.33 + f64::from(column) * 0.165) * flip;
+            let x = (-0.35 + f64::from(column) * 0.2) * flip;
             let y = 0.31 - f64::from(row) * 0.13;
             let high = 1 + look.chance.below(3);
             for level in 0..high {
                 let paint = CONTAINERS[look.chance.below(6)];
-                container(scene, (x, y), level as f64 * 0.067, paint);
+                container(scene, (x, y), level as f64 * 0.069, paint);
             }
         }
     }
@@ -631,7 +631,7 @@ pub fn logistics(scene: &mut Scene, style: usize) {
     office.roof(scene, parapet(Paint::from(color)));
     let x = 0.325 * flip;
     cooler(scene, (x, 0.22), office.top() + 0.004);
-    Wall::Front(0.06).door(scene, x, 0.0, (0.06, 0.1), color, WHITE);
+    Wall::Front(0.06).door(scene, x, 0.0, (0.06, 0.107), color, WHITE);
     sign(
         scene,
         Wall::Front(0.06),
@@ -748,7 +748,7 @@ pub fn factory(scene: &mut Scene, style: usize) {
         color,
         6,
     );
-    Wall::Front(tower.ys.0).door(scene, 0.29 * flip, 0.0, (0.06, 0.1), color, CREAM);
+    Wall::Front(tower.ys.0).door(scene, 0.29 * flip, 0.0, (0.06, 0.107), color, CREAM);
     pipe(
         scene,
         &[
@@ -817,7 +817,7 @@ pub fn plant(scene: &mut Scene, style: usize) {
         (0.0, 0.16),
         color,
     );
-    front.door(scene, -0.06 * flip, 0.0, (0.055, 0.1), color, WHITE);
+    front.door(scene, -0.06 * flip, 0.0, (0.055, 0.107), color, WHITE);
     for (x, y) in [(0.06, 0.33), (0.18, 0.36)] {
         stack(scene, (x * flip, y), 0.036, 1.32, 0xe4_e0d6, 0xcb_4a38);
     }
@@ -987,7 +987,7 @@ pub fn processing(scene: &mut Scene, style: usize) {
     office.build(scene, face);
     office.roof(scene, parapet(Paint::from(color)));
     cooler(scene, (-0.27 * flip, -0.2), office.top() + 0.004);
-    Wall::Front(-0.32).door(scene, -0.27 * flip, 0.0, (0.055, 0.095), color, WHITE);
+    Wall::Front(-0.32).door(scene, -0.27 * flip, 0.0, (0.055, 0.107), color, WHITE);
     // Round tanks for gas.
     for x in [0.1, 0.24] {
         let at = |x: f64| Spot(x * flip, -0.17, 0.07);
@@ -1087,7 +1087,7 @@ pub fn manufacturing(scene: &mut Scene, style: usize) {
         (0.0, 0.115),
         color,
     );
-    front.door(scene, 0.1 * flip, 0.0, (0.055, 0.1), color, WHITE);
+    front.door(scene, 0.1 * flip, 0.0, (0.055, 0.107), color, WHITE);
     let across = mirrored((-0.2, 0.06), flip);
     sign(scene, front, across, (0.206, 0.06), color, 6);
     stack(scene, (0.32 * flip, 0.07), 0.03, 1.15, 0xe4_e0d6, color);

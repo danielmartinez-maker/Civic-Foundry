@@ -16,7 +16,6 @@ use crate::yard::{
 };
 
 const DOOR: (f64, f64) = (0.066, 0.135);
-const CAR: f64 = 0.66;
 
 /// Paths from the street to the door and the garage, and trees.
 fn front_yard(
@@ -317,7 +316,7 @@ pub fn family_house(scene: &mut Scene, style: usize) {
         } else {
             PI / 2.0
         };
-        car.park(scene, (x, -0.27), turn, CAR);
+        car.park(scene, (x, -0.27), turn);
     }
     if style.is_multiple_of(3) {
         pool(scene, (-0.05 * flip, 0.385), (0.22, 0.11));
@@ -419,7 +418,7 @@ pub fn ranch(scene: &mut Scene, style: usize) {
                 color: PAINTS[(style * 3 + 1) % 10],
                 style,
             };
-            car.park(scene, (drive, -0.34), -PI / 2.0, CAR);
+            car.park(scene, (drive, -0.34), -PI / 2.0);
         }
         let height = chance.between(0.36, 0.44);
         let kind = TREES[(style + 1) % 10];

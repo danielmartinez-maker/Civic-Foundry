@@ -2177,15 +2177,15 @@ export class GpuWorldRenderer {
         const px = (x - y) * 64;
         const py = (x + y + 0.052) * 32;
         const green = phase === axis;
-        const lamp = py - (green ? 17.5 : 25.5) * scale;
+        const lamp = py - (green ? 12.6 : 18.4) * scale;
         const color = green ? 0x43ffae : 0xff493c;
         graphic
-          .moveTo(px, py - 25.5 * scale)
-          .lineTo(px, py - 17.5 * scale)
-          .stroke({ width: 5, color: 0x18262e, cap: "round" })
-          .circle(px, lamp, 4)
+          .moveTo(px, py - 18.4 * scale)
+          .lineTo(px, py - 12.6 * scale)
+          .stroke({ width: 3.6, color: 0x18262e, cap: "round" })
+          .circle(px, lamp, 2.9)
           .fill({ color, alpha: 0.28 })
-          .circle(px, lamp, 2.3)
+          .circle(px, lamp, 1.7)
           .fill(color);
       }
     }

@@ -2574,16 +2574,17 @@ def _cone(c: Canvas, x: float, y: float, h: float = 7.0) -> None:
 
 
 def _signal_mast(c: Canvas, x: float, y: float, arm_dx: float, arm_dy: float) -> None:
-    c.ellipse_shadow(x, y, 0.04, 0.25)
-    c.line((x, y, 0), (x, y, 30), '#2f383c', 2.0)
-    c.line((x, y, 29), (x + arm_dx, y + arm_dy, 29), '#2f383c', 1.5)
+    # The games light the lamps at these heights.
+    c.ellipse_shadow(x, y, 0.03, 0.25)
+    c.line((x, y, 0), (x, y, 22), '#2f383c', 1.5)
+    c.line((x, y, 21), (x + arm_dx, y + arm_dy, 21), '#2f383c', 1.1)
     hx, hy = x + arm_dx, y + arm_dy
-    c.box(hx - 0.025, hy - 0.025, hx + 0.025, hy + 0.025, 15, 28, '#263034', outline=0.4)
-    for z, colour in ((25.5, '#ff4b3e'), (21.5, '#ffc93c'), (17.5, '#3ee08f')):
+    c.box(hx - 0.018, hy - 0.018, hx + 0.018, hy + 0.018, 11, 20.4, '#263034', outline=0.3)
+    for z, colour in ((18.4, '#ff4b3e'), (15.5, '#ffc93c'), (12.6, '#3ee08f')):
         px, py = c.P(hx + 0.026, hy + 0.026, z)
-        c.emit(f'<circle cx="{_f(px)}" cy="{_f(py)}" r="1.3" fill="{colour}"/>')
-    px, py = c.P(hx + 0.026, hy + 0.026, 17.5)
-    c.emit(f'<circle cx="{_f(px)}" cy="{_f(py)}" r="3.4" fill="#3ee08f" opacity=".28"/>')
+        c.emit(f'<circle cx="{_f(px)}" cy="{_f(py)}" r=".95" fill="{colour}"/>')
+    px, py = c.P(hx + 0.026, hy + 0.026, 12.6)
+    c.emit(f'<circle cx="{_f(px)}" cy="{_f(py)}" r="2.4" fill="#3ee08f" opacity=".28"/>')
 
 
 def transport_signal(c: Canvas) -> None:
@@ -2596,13 +2597,13 @@ def transport_signal(c: Canvas) -> None:
 
 
 def _stop_sign(c: Canvas, x: float, y: float) -> None:
-    c.ellipse_shadow(x, y, 0.03, 0.22)
-    c.line((x, y, 0), (x, y, 17), '#8c9497', 1.3)
-    cx, cy = c.P(x, y, 20)
-    r = 4.2
+    c.ellipse_shadow(x, y, 0.02, 0.22)
+    c.line((x, y, 0), (x, y, 11), '#8c9497', 1.0)
+    cx, cy = c.P(x, y, 12.6)
+    r = 2.5
     pts = ' '.join(f'{_f(cx + r * math.cos(math.pi / 8 + k * math.pi / 4))},{_f(cy + r * math.sin(math.pi / 8 + k * math.pi / 4))}'
                    for k in range(8))
-    c.emit(f'<polygon points="{pts}" fill="#d22f27" stroke="#f4f1ea" stroke-width=".9"/>')
+    c.emit(f'<polygon points="{pts}" fill="#d22f27" stroke="#f4f1ea" stroke-width=".6"/>')
 
 
 def transport_stop(c: Canvas) -> None:
