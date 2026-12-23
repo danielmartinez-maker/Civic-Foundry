@@ -33,7 +33,7 @@ impl Mul<f64> for Spot {
 }
 
 impl Spot {
-    fn cross(self, other: Self) -> Self {
+    pub fn cross(self, other: Self) -> Self {
         Self(
             self.1 * other.2 - self.2 * other.1,
             self.2 * other.0 - self.0 * other.2,
@@ -41,7 +41,7 @@ impl Spot {
         )
     }
 
-    fn length(self) -> f64 {
+    pub fn length(self) -> f64 {
         (self.0 * self.0 + self.1 * self.1 + self.2 * self.2).sqrt()
     }
 
@@ -50,7 +50,7 @@ impl Spot {
         self * (1.0 / self.length().max(1e-12))
     }
 
-    fn toward(self, other: Self, share: f64) -> Self {
+    pub fn toward(self, other: Self, share: f64) -> Self {
         self * (1.0 - share) + other * share
     }
 }
@@ -83,18 +83,109 @@ pub fn span(a: f64, b: f64) -> Span {
     (a.min(b), a.max(b))
 }
 
-fn middle((a, b): Span) -> f64 {
+pub fn middle((a, b): Span) -> f64 {
     (a + b) / 2.0
 }
+
+/// What the map can paint in another color. Of dyed parts, it only keeps how light they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dye {
+    /// Walls, the paint of vehicles and what people wear above their belt.
+    Main,
+    /// Roofs, the load of trucks and trousers.
+    Second,
+    /// Doors, stripes and hair.
+    Third,
+}
+
+/// For parts that always get another color on the map. Their faint tones tell them apart.
+pub const MAIN: Rgb = 0xe6_d8d8;
+pub const SECOND: Rgb = 0xd8_e6d8;
+pub const THIRD: Rgb = 0xd8_d8e8;
 
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
     pub parts: Vec<Part>,
+    /// Parts of these colors, or of lighter or darker ones, can be dyed.
+    dyes: Vec<(Dye, Rgb)>,
     /// How many times something was paved. Later ones lie on earlier ones.
     pavings: usize,
 }
 
 impl Scene {
+    /// One where the three colors above are dyed.
+    pub fn neutral() -> Self {
+        let dyes = vec![
+            (Dye::Main, MAIN),
+            (Dye::Second, SECOND),
+            (Dye::Third, THIRD),
+        ];
+        Self {
+            dyes,
+            ..Self::default()
+        }
+    }
+
+    pub fn dye(&mut self, dye: Dye, paint: impl Into<Paint>) {
+        self.dyes.push((dye, paint.into().color));
+    }
+
+    pub fn dye_of(&self, color: Rgb) -> Option<Dye> {
+        if [WHITE, 0xef_e6d0].contains(&color) {
+            return None;
+        }
+        let tone = |color: Rgb| {
+            let [red, green, blue] = linear(color);
+            let sum = red + green + blue + 1e-9;
+            Spot(red / sum, green / sum, blue / sum)
+        };
+        let distance = |of: Rgb| (tone(of) - tone(color)).length();
+        let light = |color: Rgb| linear(color).iter().sum::<f64>() + 1e-9;
+        // Many parts are gray, and most of them are not meant.
+        let is_same = |of: Rgb| {
+            let is_gray = (tone(of) - tone(0x80_8080)).length() < 0.012;
+            let is_near = (0.8..1.25).contains(&(light(of) / light(color)));
+            distance(of) < 0.012 && (is_near || !is_gray)
+        };
+        let near = self.dyes.iter().filter(|(_, of)| is_same(*of));
+        let nearest = near.min_by(|(_, a), (_, b)| distance(*a).total_cmp(&distance(*b)));
+        nearest.map(|&(dye, _)| dye)
+    }
+
+    /// A ball, or an egg with another height.
+    pub fn ball(&mut self, at: Spot, radius: f64, height: f64, paint: impl Into<Paint>) {
+        const AROUND: usize = 12;
+        const RINGS: usize = 7;
+        let rings = (0..RINGS).flat_map(|ring| {
+            let (up, out) = (-1.45 + 2.9 / (RINGS - 1) as f64 * ring as f64).sin_cos();
+            (0..AROUND).map(move |step| {
+                let (sine, cosine) = (step as f64 * TAU / AROUND as f64).sin_cos();
+                at + Spot(cosine * out * radius, sine * out * radius, up * height)
+            })
+        });
+        let side = (0..(RINGS - 1) * AROUND).map(|at| {
+            let next = at / AROUND * AROUND + (at + 1) % AROUND;
+            vec![at, next, next + AROUND, at + AROUND]
+        });
+        let last = (RINGS - 1) * AROUND;
+        let ends = [(0..AROUND).rev().collect(), (last..last + AROUND).collect()];
+        let faces = side.chain(ends).collect();
+        self.add(rings.collect(), faces, Skin::Plain(paint.into()))
+            .is_smooth = true;
+    }
+
+    /// A thin ring that stands along x, such as the wheel of a bicycle.
+    pub fn ring(&mut self, at: Spot, radius: f64, thickness: f64, paint: impl Into<Paint> + Copy) {
+        const STEPS: usize = 14;
+        let point = |step: usize| {
+            let (sine, cosine) = (step as f64 * TAU / STEPS as f64).sin_cos();
+            at + Spot(cosine * radius, 0.0, sine * radius)
+        };
+        for step in 0..STEPS {
+            self.rod(point(step), point(step + 1), thickness, paint, 5);
+        }
+    }
+
     pub fn add(&mut self, corners: Vec<Spot>, faces: Vec<Vec<usize>>, skin: Skin) -> &mut Part {
         self.parts.push(Part {
             corners,

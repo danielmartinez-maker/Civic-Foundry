@@ -7,7 +7,7 @@ use crate::blocks::{
 use crate::cars::{Car, PAINTS};
 use crate::color::Finish::{Brick, Glass, Glow, Matte, Metal, Satin, Water};
 use crate::color::{Paint, Rgb, shade};
-use crate::scene::{Scene, Spot, WHITE, Wall};
+use crate::scene::{Dye, Scene, Spot, WHITE, Wall};
 use crate::shops::{BRICKS, CREAM, SIGNS, awning, shopfront};
 use crate::yard::{PAVER, cooler, garden_table, pool};
 use std::f64::consts::PI;
@@ -48,6 +48,8 @@ pub fn block(scene: &mut Scene, style: usize) {
     plaza(scene);
     let brick = Brick.on(BRICKS[(style * 3 + 4) % 10]);
     let other = Matte.on(look.color(&[0xf0_e6cf, 0xd9_e0dc, 0xe8_cfae, 0xf4_efe4, 0xcb_d6d3]));
+    scene.dye(Dye::Second, brick);
+    scene.dye(Dye::Main, other);
     // Two houses that share a wall, one of them higher.
     let parts = [
         (mirrored((-0.44, 0.06), flip), 3, brick, CREAM),
@@ -133,6 +135,9 @@ pub fn midrise_office(scene: &mut Scene, style: usize) {
     let glass = Glass.on(GLASS[style]);
     let band = Paint::from(look.color(&[0xf1_eee4, 0xd9_c3a0, 0xc9_d4d6, 0xe6_ddcb, 0xb9_c2c0]));
     let accent = SIGNS[(style * 7 + 1) % 10];
+    scene.dye(Dye::Main, band);
+    scene.dye(Dye::Second, glass);
+    scene.dye(Dye::Third, accent);
     let main = Block {
         xs: mirrored((-0.42, 0.22), flip),
         ys: (-0.2, 0.18),
@@ -236,6 +241,8 @@ pub fn midrise_hotel(scene: &mut Scene, style: usize) {
     scene.paved((-0.6, 0.6), (-0.6, -0.24), PAVER, Some(0.083));
     let walls = Matte.on(look.color(&[0xf2_d9b0, 0xe9_a98c, 0xf4_efe2, 0xb9_d3cf, 0xec_c8c0]));
     let accent = look.color(&[0xb5_4f3c, 0x2d_7d8a, 0xd9_8a2f, 0x35_6bab, 0x8d_3f63]);
+    scene.dye(Dye::Main, walls);
+    scene.dye(Dye::Third, accent);
     let face = Face::Windows {
         wall: walls,
         trim: WHITE,
@@ -368,6 +375,9 @@ pub fn glass_tower(scene: &mut Scene, style: usize) {
     let glass = Glass.on(GLASS[style]);
     let post = Paint::from(look.color(&[0xe8_ebe9, 0xc9_a56a, 0x3c_4c58, 0xd9_dedd, 0x7c_5f48]));
     let accent = SIGNS[(style * 3 + 5) % 10];
+    scene.dye(Dye::Main, glass);
+    scene.dye(Dye::Second, post);
+    scene.dye(Dye::Third, accent);
     let face = Face::Glass {
         glass,
         post,
@@ -451,6 +461,8 @@ pub fn grand_hotel(scene: &mut Scene, style: usize) {
     plaza(scene);
     let walls = Matte.on(look.color(&[0xf0_e3ca, 0xd8_b48f, 0xf5_f1e8, 0xc9_d5da, 0xe5_bfa9]));
     let accent = look.color(&[0xc4_9a4a, 0x7c_3b46, 0x2d_7d8a, 0x34_4f7a, 0x5a_7f5a]);
+    scene.dye(Dye::Main, walls);
+    scene.dye(Dye::Third, accent);
     let base = Block {
         xs: (-0.42, 0.42),
         ys: (-0.27, 0.36),
@@ -571,6 +583,9 @@ pub fn headquarters(scene: &mut Scene, style: usize) {
     let glass = Glass.on(look.color(&[0x3f_7fa0, 0x5a_9c94, 0x6d_86ad, 0x8a_a3a0, 0x46_6f8f]));
     let steel = Satin.on(look.color(&[0xf1_f2ee, 0x3a_454d, 0xe3_dccb, 0x50_403a, 0xdb_e2e4]));
     let accent = SIGNS[(style * 3 + 2) % 10];
+    scene.dye(Dye::Main, glass);
+    scene.dye(Dye::Second, steel);
+    scene.dye(Dye::Third, accent);
     let tower = Block {
         xs: (-0.24, 0.24),
         ys: (-0.14, 0.3),

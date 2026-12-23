@@ -57,6 +57,7 @@ impl Handle {
             "frames": app.frames,
             "sheets": app.painter.sheet_count(),
             "isLoading": app.show.is_waiting(),
+            "isChanging": app.show.is_changing(),
             "isBroken": app.is_broken,
         });
         Ok(state.to_string())
@@ -64,7 +65,7 @@ impl Handle {
 
     /// All pictures and where they are on their sheets, as JSON.
     pub fn pictures(&self) -> String {
-        let catalog = Catalog::new();
+        let catalog = Catalog::rich();
         let pictures = catalog.entries().iter().map(|it| {
             let sheet = it.picture.sheet;
             let (layout, (x, y)) = (sheet.layout(), it.picture.corner());

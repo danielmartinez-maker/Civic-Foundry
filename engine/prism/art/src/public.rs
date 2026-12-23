@@ -9,7 +9,7 @@ use crate::blocks::{
 use crate::cars::{Car, PAINTS};
 use crate::color::Finish::{Brick, Glass, Glow, Matte, Metal, Satin, Water};
 use crate::color::{Paint, Rgb, shade};
-use crate::scene::{Scene, Span, Spot, WHITE, WINDOW, Wall};
+use crate::scene::{Dye, Scene, Span, Spot, WHITE, WINDOW, Wall};
 use crate::shops::CREAM;
 use crate::yard::{CONCRETE, PAVER, cooler, fence};
 
@@ -137,6 +137,7 @@ pub fn fire_station(scene: &mut Scene, style: usize) {
     let flip = look.flip();
     scene.lawn(900 + look.form, 0.0);
     let brick = Brick.on(look.color(&[0xb0_4a38, 0xa8_5a42]));
+    scene.dye(Dye::Main, brick);
     let red = 0xc8_352a;
     let garage = Block {
         xs: mirrored((-0.44, 0.16), flip),
@@ -267,6 +268,7 @@ pub fn police_station(scene: &mut Scene, style: usize) {
     scene.lawn(910 + look.form, 0.0);
     scene.paved((-0.6, 0.6), (-0.6, -0.14), CONCRETE, Some(0.15));
     let wall = Matte.on(look.color(&[0xe9_e6db, 0xd7_dde0]));
+    scene.dye(Dye::Main, wall);
     let blue = 0x2f_5a9e;
     let main = Block {
         xs: (-0.4, 0.4),
@@ -370,6 +372,7 @@ pub fn clinic(scene: &mut Scene, style: usize) {
     scene.lawn(920 + look.form, 0.0);
     scene.paved((-0.6, 0.6), (-0.6, -0.34), PAVER, Some(0.083));
     let teal = look.color(&[0x2a_9a94, 0x3f_8a6c]);
+    scene.dye(Dye::Third, teal);
     let wall = Matte.on(0xf4_f3ec);
     let face = Face::Windows {
         wall,
@@ -466,6 +469,8 @@ pub fn school(scene: &mut Scene, style: usize) {
     scene.paved((-0.6, 0.6), (-0.6, -0.4), PAVER, Some(0.083));
     let brick = Brick.on(look.color(&[0xc2_7050, 0xb5_8a62]));
     let color = look.color(&[0x2f_72a8, 0x3f_8a5c]);
+    scene.dye(Dye::Main, brick);
+    scene.dye(Dye::Third, color);
     let face = Face::Windows {
         wall: brick,
         trim: WHITE,
@@ -720,6 +725,8 @@ pub fn recycling_center(scene: &mut Scene, style: usize) {
     scene.paved((-0.46, 0.46), (-0.6, 0.44), CONCRETE, Some(0.23));
     let green = look.color(&[0x4d_9a4f, 0x2f_8f83]);
     let wall = Satin.on(look.color(&[0xee_efe8, 0xe6_e4d6]));
+    scene.dye(Dye::Main, wall);
+    scene.dye(Dye::Third, green);
     let hall = Block {
         xs: mirrored((-0.42, 0.14), flip),
         ys: (0.02, 0.4),
@@ -810,6 +817,7 @@ pub fn hospital(scene: &mut Scene, style: usize) {
     let flip = look.flip();
     scene.paved((-0.6, 0.6), (-0.6, 0.6), PAVER, Some(0.083));
     let teal = look.color(&[0x2a_8f9a, 0x35_6bab]);
+    scene.dye(Dye::Third, teal);
     let wall = Matte.on(0xf5_f3ec);
     let face = Face::Bands {
         band: wall,
@@ -944,6 +952,8 @@ pub fn bus_depot(scene: &mut Scene, style: usize) {
     scene.paved((-0.46, 0.46), (-0.6, 0.44), ASPHALT, None);
     let color = look.color(&[0xe0_8a2c, 0x2f_8f83]);
     let wall = Matte.on(look.color(&[0xf0_ebdd, 0xe3_e6e2]));
+    scene.dye(Dye::Main, wall);
+    scene.dye(Dye::Third, color);
     let hall = Block {
         xs: mirrored((-0.44, 0.2), flip),
         ys: (0.06, 0.4),
@@ -1048,6 +1058,7 @@ pub fn rail_yard(scene: &mut Scene, style: usize) {
     scene.lawn(980 + look.form, 0.3);
     scene.flat((-0.6, 0.6), (-0.3, 0.42), (0.0, 0.005), 0xa3_9a8au32);
     let color = look.color(&[0x3f_8a6c, 0xc8_5a35]);
+    scene.dye(Dye::Third, color);
     let tracks = [-0.22, -0.08, 0.1, 0.26];
     for y in tracks {
         for tie in 0..22 {
@@ -1211,6 +1222,7 @@ pub fn power(scene: &mut Scene, style: usize) {
     scene.lawn(990 + look.form, 0.1);
     scene.flat((-0.45, 0.45), (-0.42, 0.44), (0.0, 0.005), 0xb5_afa2u32);
     let color = look.color(&[0x3a_78b0, 0xe0_a32c]);
+    scene.dye(Dye::Third, color);
     let hall = Block {
         xs: mirrored((-0.42, 0.06), flip),
         ys: (0.06, 0.38),
@@ -1323,6 +1335,7 @@ pub fn water(scene: &mut Scene, style: usize) {
     let flip = look.flip();
     scene.lawn(1000 + look.form, 0.05);
     let color = look.color(&[0x3a_8fc0, 0x3f_9a94]);
+    scene.dye(Dye::Main, color);
     let (x, y) = (-0.24 * flip, 0.2);
     let at = |z: f64| Spot(x, y, z);
     scene.cone(at(0.0), at(0.06), (0.09, 0.05), CONCRETE, 20);

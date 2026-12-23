@@ -10,10 +10,10 @@ pub const PAINTS: [Rgb; 10] = [
 ];
 
 /// Where it is along the car, half the width below and above, and the heights of both.
-type Section = (f64, f64, f64, f64, f64);
+pub type Section = (f64, f64, f64, f64, f64);
 
 /// A body through sections of it, from the back to the front.
-fn body(scene: &mut Scene, sections: &[Section], paint: Paint, bevel: f64) {
+pub fn body(scene: &mut Scene, sections: &[Section], paint: Paint, bevel: f64) {
     let corners = sections.iter().flat_map(|&(x, low, high, z0, z1)| {
         [(-low, z0), (low, z0), (high, z1), (-high, z1)].map(|(y, z)| Spot(x, y, z))
     });

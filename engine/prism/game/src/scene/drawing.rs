@@ -78,6 +78,8 @@ pub enum Outline {
     Polygon(Vec<Point>),
     /// The middle and the two radii.
     Ellipse(Point, f64, f64),
+    /// The same, but it fades from the middle to nothing at its edge. Cannot be traced.
+    Haze(Point, f64, f64),
     /// The corner at the top left, the width and the height.
     Rectangle(Point, f64, f64),
 }

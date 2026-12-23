@@ -7,15 +7,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use prism_game::scene::art::{Catalog, Layout, Picture, Sheet};
+use prism_game::scene::extras::{CYCLISTS, PEOPLE_ANGLES, VEHICLE_ANGLES, WALKERS, first_lot};
 use serde::Serialize;
 
 use crate::cars::on_street;
 use crate::color::{Finish, Paint, linear, shade};
 use crate::kits::kit;
 use crate::paint::Image;
+use crate::people::{Work, cyclist, walker, worker};
 use crate::plants::plant;
-use crate::scene::{Part, Scene, Skin, Spot};
-use crate::{flats, homes, industry, offices, public, shops, sites};
+use crate::scene::{Dye, Part, Scene, Skin, Spot};
+use crate::{designs, flats, homes, industry, offices, public, shops, sites, traffic};
 
 /// Pixels of the map without zoom that a cell is wide.
 const CELL: f64 = 64.0;
@@ -41,14 +43,21 @@ pub fn models(catalog: &Catalog) -> Vec<Model> {
             Sheet::Midrise | Sheet::Workshops | Sheet::Factories => 4,
             Sheet::Towers | Sheet::Offices | Sheet::Public => 4,
             Sheet::Flora | Sheet::Sites => 1,
+            Sheet::Traffic | Sheet::Fleet => VEHICLE_ANGLES,
+            Sheet::People => PEOPLE_ANGLES,
+            sheet if first_lot(sheet).is_some() => 4,
             _ => return None,
         };
         let name = entry.name.strip_suffix("_o0")?;
         // The first style is the one without a number.
-        let (name, style) = name.rsplit_once("_v").unwrap_or((name, "01"));
+        let numbered = name.rsplit_once("_v").and_then(|(name, style)| {
+            let style: usize = style.parse().ok()?;
+            Some((name, style))
+        });
+        let (name, style) = numbered.unwrap_or((name, 1));
         Some(Model {
             name: name.to_owned(),
-            style: style.parse::<usize>().ok()? - 1,
+            style: style - 1,
             picture: entry.picture,
             sides,
         })
@@ -58,6 +67,9 @@ pub fn models(catalog: &Catalog) -> Vec<Model> {
 
 impl Model {
     pub fn build(&self) -> Scene {
+        if self.picture.sheet.is_extra() {
+            return self.build_extra();
+        }
         let mut scene = Scene::default();
         let (into, style) = (&mut scene, self.style);
         match self.name.as_str() {
@@ -117,6 +129,47 @@ impl Model {
     }
 }
 
+impl Model {
+    /// One of those that only this game has.
+    fn build_extra(&self) -> Scene {
+        let mut scene = Scene::neutral();
+        let (into, design) = (&mut scene, self.style);
+        let words: Vec<_> = self.name.splitn(2, '_').collect();
+        let number = |at: usize| -> usize {
+            let numbers = self.name.split('_').skip(1).map(|it| it.parse().ok());
+            numbers
+                .collect::<Option<Vec<_>>>()
+                .expect("both are numbers")[at]
+        };
+        match (words[0], words[1]) {
+            ("car", name) => traffic::car(into, name),
+            ("fleet", name) => traffic::of_fleet(into, name),
+            ("person", _) => {
+                let (person, pose) = (number(0), number(1));
+                match person.checked_sub(WALKERS) {
+                    None => walker(into, person, pose),
+                    Some(kind) if kind < CYCLISTS => cyclist(into, kind, pose),
+                    Some(kind) => {
+                        let work = [Work::Carrying, Work::Hammering, Work::Drilling];
+                        worker(into, work[kind - CYCLISTS], pose);
+                    }
+                }
+            }
+            (_, "house") => designs::house(into, design),
+            (_, "shop") => designs::shop(into, design),
+            (_, "flats") => designs::flats(into, design),
+            (_, "store") => designs::store(into, design),
+            (_, "workshop") => designs::workshop(into, design, false),
+            (_, "depot") => designs::workshop(into, design, true),
+            (_, "factory") => designs::factory(into, design),
+            (_, "tower") => designs::tower(into, design),
+            (_, "office") => designs::office(into, design),
+            (_, name) => unreachable!("there is no design {name}"),
+        }
+        scene
+    }
+}
+
 /// What a picture shows of a model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -126,14 +179,16 @@ pub enum Layer {
     /// The garden or yard.
     Flat,
     Shadow,
+    /// Which parts can be dyed.
+    Dyes,
 }
 
 #[derive(Clone, Debug)]
 pub struct Shot {
     pub layer: Layer,
     pub picture: Picture,
-    /// How many times it was turned clockwise.
-    pub side: usize,
+    /// How much of a whole turn clockwise it was turned.
+    pub turn: f64,
 }
 
 impl Shot {
@@ -157,21 +212,24 @@ pub fn shots(model: &Model, sheets: &[Sheet], alone: bool) -> Vec<Shot> {
             shots.extend(wanted.map(|picture| Shot {
                 layer,
                 picture,
-                side,
+                turn: side as f64 / model.sides as f64,
             }));
         };
         shoot(Layer::Solid, Some(picture));
         let below = |it: Option<Picture>| it.filter(|_| alone || picture.is_first_of_form());
         shoot(Layer::Flat, below(picture.lot()));
         // Cars move, so they carry their shadow with them.
-        let is_car = picture.sheet == Sheet::Cars;
         shoot(
             Layer::Shadow,
-            if is_car {
+            if picture.sheet.moves() {
                 Some(picture)
             } else {
                 below(picture.shadow())
             },
+        );
+        shoot(
+            Layer::Dyes,
+            Some(picture).filter(|it| it.sheet.dyes().is_some()),
         );
     }
     shots
@@ -193,6 +251,8 @@ struct Coat {
     color: [f64; 3],
     /// Its darkest and lightest tone, for finishes with a pattern.
     tones: [[f64; 3]; 2],
+    /// What says how it can be dyed.
+    dye: [f64; 3],
 }
 
 #[derive(Serialize)]
@@ -324,12 +384,13 @@ fn frame(shot: &Shot, folder: &Path) -> Frame {
             Layer::Solid => 72,
             Layer::Flat => 32,
             Layer::Shadow => 40,
+            Layer::Dyes => 12,
         },
-        turn: -(shot.side as f64) * PI / 2.0,
+        turn: -shot.turn * 2.0 * PI,
     }
 }
 
-fn coat(paint: Paint) -> Coat {
+fn coat(scene: &Scene, paint: Paint) -> Coat {
     let (low, high) = match paint.finish {
         Finish::Siding => (0.84, 1.05),
         Finish::Brick => (0.78, 1.14),
@@ -339,6 +400,12 @@ fn coat(paint: Paint) -> Coat {
         finish: paint.finish,
         color: linear(paint.color),
         tones: [low, high].map(|by| linear(shade(paint.color, by))),
+        dye: match scene.dye_of(paint.color) {
+            None => [0.0, 0.0, 0.0],
+            Some(Dye::Main) => [1.0, 0.0, 0.0],
+            Some(Dye::Second) => [0.0, 1.0, 0.0],
+            Some(Dye::Third) => [0.0, 0.0, 1.0],
+        },
     }
 }
 
@@ -382,7 +449,7 @@ pub fn write(scene: &Scene, shots: &[Shot], folder: &Path, file: &Path) -> io::R
         }
     }
     let job = Job {
-        paints: paints.into_iter().map(coat).collect(),
+        paints: paints.into_iter().map(|it| coat(scene, it)).collect(),
         parts,
         lawns,
         shots: shots.iter().map(|shot| frame(shot, folder)).collect(),
@@ -416,7 +483,7 @@ mod tests {
 
     #[test]
     fn every_picture_of_a_model_is_taken_once() {
-        let catalog = Catalog::new();
+        let catalog = Catalog::rich();
         let sheets = [
             Sheet::Homes,
             Sheet::Shops,
@@ -433,6 +500,18 @@ mod tests {
             Sheet::Sites,
             Sheet::Yards,
             Sheet::Shades,
+            Sheet::Traffic,
+            Sheet::Fleet,
+            Sheet::People,
+            Sheet::MoreHomes,
+            Sheet::MoreShops,
+            Sheet::MoreMidrise,
+            Sheet::MoreWorkshops,
+            Sheet::MoreFactories,
+            Sheet::MoreTowers,
+            Sheet::MoreOffices,
+            Sheet::MoreLots,
+            Sheet::MoreShades,
         ];
         let mut taken = Vec::new();
         for model in models(&catalog) {
@@ -454,7 +533,7 @@ mod tests {
                 .map(|it| it.slot)
                 .collect();
             slots.sort_unstable();
-            let each = if sheet == Sheet::Cars { 2 } else { 1 };
+            let each = 1 + usize::from(sheet.moves()) + usize::from(sheet.dyes().is_some());
             assert_eq!(slots.len(), count * each, "{sheet:?}");
             slots.dedup();
             assert!(slots.into_iter().eq(0..count), "{sheet:?}");
@@ -463,7 +542,7 @@ mod tests {
 
     #[test]
     fn models_are_the_same_each_time_and_stay_near_their_cell() {
-        for model in models(&Catalog::new()) {
+        for model in models(&Catalog::rich()) {
             let (one, other) = (model.build(), model.build());
             assert!(!one.parts.is_empty(), "{model:?}");
             assert_eq!(one.parts.len(), other.parts.len(), "{model:?}");
@@ -487,7 +566,7 @@ mod tests {
 
     #[test]
     fn styles_of_a_form_share_their_yard_and_shadow() {
-        let all = models(&Catalog::new());
+        let all = models(&Catalog::rich());
         for model in all.iter().filter(|it| !it.picture.is_first_of_form()) {
             let first = all.iter().find(|it| {
                 it.name == model.name

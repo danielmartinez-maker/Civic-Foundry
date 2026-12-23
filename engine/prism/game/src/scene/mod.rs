@@ -4,14 +4,18 @@ pub mod art;
 pub mod camera;
 pub mod charts;
 pub mod drawing;
+pub mod extras;
 pub mod ground;
+pub mod look;
 pub mod marks;
 pub mod mesh;
 pub mod motion;
+pub mod rides;
 pub mod show;
 pub mod sprites;
 pub mod street_life;
 pub mod view;
+pub mod works;
 
 use prism_city::city::City;
 
@@ -117,6 +121,10 @@ pub fn frame_text(show: &Show, is_new: bool) -> String {
             Part::Picture(it, at, opacity) => {
                 lines.push(format!("picture {} {}", picture(it, at), plain(opacity)));
             }
+            Part::Shown(shown) => {
+                let picture = picture(shown.picture, shown.at);
+                lines.push(format!("shown {picture} {}", plain(shown.opacity)));
+            }
             Part::Drawing(drawing, at, scale) => {
                 let place = format!("map {} {} {scale}", plain(at.x), plain(at.y));
                 lines.extend(drawing.0.iter().flat_map(|it| shape_text(&place, it)));
@@ -144,6 +152,9 @@ fn shape_text(place: &str, shape: &Shape) -> Vec<String> {
         Outline::Polygon(corners) => format!("poly {}", points(corners)),
         Outline::Ellipse(at, x, y) => {
             format!("ellipse {} {} {}", points(&[*at]), plain(*x), plain(*y))
+        }
+        Outline::Haze(at, x, y) => {
+            format!("haze {} {} {}", points(&[*at]), plain(*x), plain(*y))
         }
         Outline::Rectangle(at, width, height) => {
             format!(

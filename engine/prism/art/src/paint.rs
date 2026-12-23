@@ -5,6 +5,7 @@ use std::io;
 use std::path::Path;
 
 use prism_game::scene::art::{Catalog, Layout, Picture, Sheet, sheet_height};
+use prism_game::scene::look;
 
 use crate::ground::{ForestFloor, Grass, Light, Street};
 use crate::job::{Layer, Model, Shot, models, shots};
@@ -114,6 +115,55 @@ impl Image {
             pixel[3] = byte(alpha);
         }
         self
+    }
+
+    /// The same as the graphics card does on the map.
+    fn dye(&mut self, marks: &Self, factors: [[f32; 3]; 3]) {
+        let pixels = self.pixels.as_chunks_mut::<4>().0;
+        for (pixel, mark) in pixels.iter_mut().zip(marks.pixels.as_chunks::<4>().0) {
+            let [red, green, blue, _] = pixel.map(|it| f32::from(it) / 255.0);
+            let light = red * 0.3 + green * 0.59 + blue * 0.11;
+            for (factor, &share) in factors.iter().zip(mark) {
+                if *factor == [0.0; 3] {
+                    continue;
+                }
+                let share = f32::from(share) / 255.0;
+                for channel in 0..3 {
+                    let own = f32::from(pixel[channel]) * (1.0 - share);
+                    let dyed = (factor[channel] * light).min(1.0) * 255.0 * share;
+                    pixel[channel] = (own + dyed).round() as u8;
+                }
+            }
+        }
+    }
+
+    /// Joins squares of pixels, by how much of them is there. Edges keep the colors inside, so
+    /// that nothing shines through there.
+    fn smaller(&self, step: usize) -> Self {
+        let (width, height) = (self.width / step, self.height / step);
+        Self::from_fn(width, height, |x, y| {
+            let (mut sum, mut whole) = ([0.0; 3], 0.0);
+            // Beyond the edge, the nearest pixels count a little.
+            for (reach, weight) in [(0, 1.0), (step, 0.01)] {
+                let near = |at: usize, most: usize| {
+                    let from = (at * step).saturating_sub(reach);
+                    from..((at + 1) * step + reach).min(most)
+                };
+                for row in near(y, self.height) {
+                    for column in near(x, self.width) {
+                        let at = (row * self.width + column) * 4;
+                        let pixel = &self.pixels[at..at + 4];
+                        let share = f64::from(pixel[3]) / 255.0 * weight;
+                        whole += share;
+                        for channel in 0..3 {
+                            sum[channel] += f64::from(pixel[channel]) / 255.0 * share;
+                        }
+                    }
+                }
+            }
+            // Fewer levels make smaller files.
+            sum.map(|it| (it / whole.max(1e-9) * 15.0).round() / 15.0)
+        })
     }
 
     /// Steps of four levels are invisible here and make files half as large.
@@ -243,41 +293,78 @@ fn returned(shots: &[Shot], picture: Picture, folder: &Path) -> io::Result<Image
         Image::read(&shot.file(folder), picture.sheet)
     };
     match picture.sheet {
-        Sheet::Lots | Sheet::Yards => Ok(read(Layer::Flat)?.cut()),
-        Sheet::Shadows | Sheet::Shades => Ok(read(Layer::Shadow)?.shadow()),
-        Sheet::Cars => Ok(read(Layer::Solid)?.over(&read(Layer::Shadow)?.shadow())),
+        Sheet::Lots | Sheet::Yards | Sheet::MoreLots => Ok(read(Layer::Flat)?.cut()),
+        Sheet::Shadows | Sheet::Shades | Sheet::MoreShades => Ok(read(Layer::Shadow)?.shadow()),
+        sheet if sheet.moves() => Ok(read(Layer::Solid)?.over(&read(Layer::Shadow)?.shadow())),
         _ => read(Layer::Solid),
     }
 }
 
+/// Some that a model could have on the map.
+fn dyes_of(model: &Model) -> [[f32; 3]; 3] {
+    let name = format!("{}{}", model.name, model.style);
+    let dyes = match model.picture.sheet {
+        Sheet::Traffic => look::of_car(&name),
+        Sheet::Fleet => look::of_fleet(look::vehicle_of(model.picture), &name),
+        Sheet::People => look::of_person(&name),
+        _ => look::of_building(model.picture, &name),
+    };
+    let palette = look::palette();
+    dyes.map(|it| palette[usize::from(it)].factor())
+}
+
+/// The two sides of a model that a preview shows.
+fn previewed(model: &Model) -> Vec<usize> {
+    let sides = [0, 1 + model.sides / 8 * 2];
+    sides[..model.sides.min(2)].to_vec()
+}
+
+pub fn is_previewed(model: &Model, shot: &Shot) -> bool {
+    let sides = previewed(model).into_iter();
+    let turns = sides.map(|it| it as f64 / model.sides as f64);
+    turns.into_iter().any(|it| it == shot.turn)
+}
+
 /// Shows models on their lots, to judge them without rendering whole sheets.
 pub fn preview(models: &[Model], folder: &Path, file: &Path) -> io::Result<()> {
-    const CELL: (usize, usize) = (420, 360);
-    const COLUMNS: usize = 5;
-    const MIDDLE: (usize, usize) = (130, 296);
+    let is_small = models.iter().all(|it| it.picture.sheet.moves());
+    let (cell, columns, center) = if is_small {
+        ((180, 130), 10, (90, 85))
+    } else {
+        ((420, 360), 5, (130, 296))
+    };
     let shown = models
         .iter()
-        .flat_map(|it| (0..it.sides).map(move |side| (it, side)));
+        .flat_map(|it| previewed(it).into_iter().map(move |side| (it, side)));
     let shown: Vec<_> = shown.collect();
-    let rows = shown.len().div_ceil(COLUMNS);
-    let mut all = Image::from_fn(COLUMNS * CELL.0, rows * CELL.1, |_, _| [0.52, 0.65, 0.36]);
+    let rows = shown.len().div_ceil(columns);
+    let mut all = Image::from_fn(columns * cell.0, rows * cell.1, |_, _| [0.52, 0.65, 0.36]);
     for (at, (model, side)) in shown.into_iter().enumerate() {
         let picture = Picture {
             slot: model.picture.slot + side,
             ..model.picture
         };
         let shots = shots(model, &Sheet::ALL, true);
-        let corner = (at % COLUMNS * CELL.0, at / COLUMNS * CELL.1);
+        let corner = (at % columns * cell.0, at / columns * cell.1);
         let layers = [picture.lot(), picture.shadow(), Some(picture)];
         for picture in layers.into_iter().flatten() {
             let layout = picture.sheet.layout();
-            let image = returned(&shots, picture, folder)?;
+            let mut image = returned(&shots, picture, folder)?;
+            let mark = shots.iter().find(|it| it.layer == Layer::Dyes);
+            if let Some(mark) = mark.filter(|_| picture.sheet.dyes().is_some()) {
+                let mark = Shot {
+                    picture,
+                    ..mark.clone()
+                };
+                let marks = Image::read(&mark.file(folder), picture.sheet)?;
+                image.dye(&marks, dyes_of(model));
+            }
             // Soft shadows have fewer pixels.
             let zoom = (layout.scale * 3.0).round() as usize;
             for y in 0..layout.height * zoom {
                 for x in 0..layout.width * zoom {
-                    let left = corner.0 + MIDDLE.0 + x;
-                    let top = corner.1 + MIDDLE.1 + y;
+                    let left = corner.0 + center.0 + x;
+                    let top = corner.1 + center.1 + y;
                     let (Some(x), Some(y)) = (
                         left.checked_sub(layout.anchor.0 * zoom),
                         top.checked_sub(layout.anchor.1 * zoom),
@@ -285,9 +372,9 @@ pub fn preview(models: &[Model], folder: &Path, file: &Path) -> io::Result<()> {
                         continue;
                     };
                     let place = (y * all.width + x) * 4;
-                    let from = (top - corner.1 - MIDDLE.1) / zoom * layout.width;
-                    let from = (from + (left - corner.0 - MIDDLE.0) / zoom) * 4;
-                    let is_inside = x / CELL.0 == at % COLUMNS && y / CELL.1 == at / COLUMNS;
+                    let from = (top - corner.1 - center.1) / zoom * layout.width;
+                    let from = (from + (left - corner.0 - center.0) / zoom) * 4;
+                    let is_inside = x / cell.0 == at % columns && y / cell.1 == at / columns;
                     if !is_inside {
                         continue;
                     }
@@ -330,6 +417,61 @@ pub fn pack(catalog: &Catalog, sheet: Sheet, folder: &Path, file: &Path) -> io::
     }
     all.simplify();
     all.write(file)
+}
+
+/// Puts together what says how the pictures of a sheet can be dyed.
+pub fn pack_dyes(catalog: &Catalog, sheet: Sheet, folder: &Path, file: &Path) -> io::Result<()> {
+    // Large pictures do not need all of their pixels for that.
+    let step = if sheet.moves() { 1 } else { 2 };
+    let layout = sheet.layout();
+    let size = (layout.width / step, layout.height / step);
+    let height = sheet_height(catalog, sheet) / layout.height * size.1;
+    let mut all = Image::from_fn(layout.columns * size.0, height, |_, _| [0.0; 3]);
+    let models = models(catalog);
+    for model in models.iter().filter(|it| it.picture.sheet == sheet) {
+        for shot in shots(model, &[sheet], false) {
+            if shot.layer != Layer::Dyes {
+                continue;
+            }
+            let image = Image::read(&shot.file(folder), sheet)?;
+            let slot = shot.picture.slot;
+            let corner = (
+                slot % layout.columns * size.0,
+                slot / layout.columns * size.1,
+            );
+            all.put(&image.smaller(step), corner);
+        }
+    }
+    all.write(file)
+}
+
+/// How many pixels each building on a sheet is high at its walls.
+pub fn heights(catalog: &Catalog, sheet: Sheet, file: &Path) -> io::Result<Vec<usize>> {
+    let Layout {
+        columns,
+        width,
+        height,
+        anchor,
+        ..
+    } = sheet.layout();
+    let pixels = fs::read(file)?;
+    let count = sheet_height(catalog, sheet) / height * columns;
+    let of_slot = |slot: usize| {
+        let (left, top) = (slot % columns * width, slot / columns * height);
+        let mut highest = 0;
+        for y in 0..height {
+            for x in 0..width {
+                let at = (top + y) * columns * width + left + x;
+                if pixels[at * 4 + 3] > 127 {
+                    // The ground of a cell is 96 pixels wide on each side, and half as deep.
+                    let line = anchor.1 + 48 - x.abs_diff(anchor.0).min(96) / 2;
+                    highest = highest.max(line.saturating_sub(y));
+                }
+            }
+        }
+        highest
+    };
+    Ok((0..count).map(of_slot).collect())
 }
 
 #[cfg(test)]

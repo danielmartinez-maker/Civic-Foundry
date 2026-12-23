@@ -9,7 +9,7 @@ use crate::color::Finish::{Brick, Glass, Glow, Matte, Satin, Water};
 use crate::color::{Paint, Rgb, shade};
 use crate::plants::Tree::{Birch, Blossom, Maple, Oak};
 use crate::plants::{hedge, shrub, slim_tree, tree};
-use crate::scene::{Scene, Span, Spot, WHITE, WINDOW, Wall, span};
+use crate::scene::{Dye, Scene, Span, Spot, WHITE, WINDOW, Wall, span};
 use crate::yard::{PAVER, ROOFS, TREES, WALLS, cooler, flip, garden_table};
 
 pub const CREAM: Rgb = 0xef_e6d0;
@@ -111,6 +111,7 @@ pub fn corner_shop(scene: &mut Scene, style: usize) {
     } else {
         Brick.on(BRICKS[style])
     };
+    scene.dye(Dye::Main, walls);
     let (sign, frame) = (SIGNS[style], shade(SIGNS[style], 0.75));
     let (xs, ys) = ((-0.34, 0.34), (-0.24, 0.22));
     let y0 = ys.0;
@@ -362,6 +363,7 @@ pub fn small_office(scene: &mut Scene, style: usize) {
     scene.paved((-0.09, 0.09), (-0.36, -0.12), PAVER, Some(0.06));
     let (panel, frame) = (PANELS[style % 5], FRAMES[style * 3 % 5]);
     let accent = SIGNS[(style * 7 + 1) % 10];
+    scene.dye(Dye::Third, accent);
     let glass = Glass.on([0x5d_94b3, 0x6a_a39c, 0x7f_98b8][style % 3]);
     let is_tall = style.is_multiple_of(3);
     let floors = if is_tall { 3 } else { 2 };

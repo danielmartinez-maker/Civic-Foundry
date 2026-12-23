@@ -9,7 +9,7 @@ use crate::blocks::{
 use crate::cars::{Car, PAINTS};
 use crate::color::Finish::{Brick, Glass, Matte, Metal, Satin, Siding};
 use crate::color::{Paint, Rgb, shade};
-use crate::scene::{Gable, Scene, Span, Spot, WHITE, WINDOW, Wall, gable_roof};
+use crate::scene::{Dye, Gable, Scene, Span, Spot, WHITE, WINDOW, Wall, gable_roof};
 use crate::shops::{BRICKS, CREAM, SIGNS};
 use crate::yard::{CONCRETE, cooler};
 
@@ -183,6 +183,8 @@ pub fn workshop(scene: &mut Scene, style: usize) {
     ground(scene, &look, 800);
     let brick = Brick.on(BRICKS[(style * 3 + 5) % 10]);
     let color = SIGNS[(style * 3 + 1) % 10];
+    scene.dye(Dye::Main, brick);
+    scene.dye(Dye::Third, color);
     let (xs, ys) = ((-0.38, 0.38), (-0.08, 0.32));
     scene.cuboid(xs, ys, (0.0, 0.17), brick, 0.002);
     sawtooth(scene, xs, ys, 0.17, 4, brick, 0x7d_868a);
@@ -251,6 +253,8 @@ pub fn repair(scene: &mut Scene, style: usize) {
     scene.paved((-0.46, 0.46), (-0.6, 0.02), ASPHALT, None);
     let color = look.color(&[0xd2_452f, 0x2f_72a8, 0xe5_a52e, 0x3f_8a5c, 0xd9_622b]);
     let wall = Matte.on(look.color(&[0xf1_ede2, 0xe4_e6e2, 0xf0_e3c8, 0xdd_e2d6, 0xf4_efe6]));
+    scene.dye(Dye::Main, wall);
+    scene.dye(Dye::Third, color);
     let garage = Block {
         xs: mirrored((-0.42, 0.14), flip),
         ys: (0.0, 0.32),
@@ -396,6 +400,7 @@ pub fn warehouse(scene: &mut Scene, style: usize) {
     let flip = look.flip();
     ground(scene, &look, 820);
     let color = look.color(&[0x3f_6f8f, 0xb5_4f3c, 0x5a_7f5a, 0xc9_8a35, 0x6a_6f78]);
+    scene.dye(Dye::Main, color);
     let (xs, ys) = ((-0.4, 0.4), (-0.06, 0.34));
     metal_hall(scene, xs, ys, 0.2, HALLS[style], color);
     let front = Wall::Front(ys.0);
@@ -457,6 +462,8 @@ pub fn distribution(scene: &mut Scene, style: usize) {
     scene.paved((-0.6, 0.6), (-0.6, 0.0), ASPHALT, None);
     let wall = Satin.on(look.color(&[0xf0_f0ea, 0xdd_e4e6, 0xef_e6d2, 0xe2_e6dc, 0xf2_ece4]));
     let color = look.color(&[0xe0_782c, 0x2f_72a8, 0x4d_8f52, 0xc8_412f, 0x5b_5a9a]);
+    scene.dye(Dye::Main, wall);
+    scene.dye(Dye::Third, color);
     let hall = Block {
         xs: (-0.45, 0.45),
         ys: (-0.02, 0.4),
@@ -556,6 +563,7 @@ pub fn logistics(scene: &mut Scene, style: usize) {
     let flip = look.flip();
     scene.paved((-0.6, 0.6), (-0.6, 0.6), 0x8b_8d8a, Some(0.2));
     let color = look.color(&[0xe0_a32c, 0xc8_412f, 0x2f_72a8, 0x3f_8a5c, 0xd9_622b]);
+    scene.dye(Dye::Third, color);
     for row in 0..3 {
         for column in 0..3 {
             let x = (-0.33 + f64::from(column) * 0.165) * flip;
@@ -658,6 +666,8 @@ pub fn factory(scene: &mut Scene, style: usize) {
     ground(scene, &look, 850);
     let brick = Brick.on(BRICKS[(style * 3 + 1) % 10]);
     let color = SIGNS[(style * 2 + 3) % 10];
+    scene.dye(Dye::Main, brick);
+    scene.dye(Dye::Third, color);
     let hall = (mirrored((-0.44, 0.16), flip), (-0.04, 0.36));
     scene.cuboid(hall.0, hall.1, (0.0, 0.24), brick, 0.002);
     sawtooth(scene, hall.0, hall.1, 0.24, 4, brick, 0x6f_7b80);
@@ -766,6 +776,8 @@ pub fn plant(scene: &mut Scene, style: usize) {
     ground(scene, &look, 860);
     let color = look.color(&[0x3f_6f8f, 0xb5_4f3c, 0x5a_7f5a, 0xc9_8a35, 0x6b_5a86]);
     let wall = HALLS[(style + 1) % 5];
+    scene.dye(Dye::Main, wall);
+    scene.dye(Dye::Third, color);
     let halls = [
         (mirrored((-0.44, 0.1), flip), (-0.08, 0.2), 0.36),
         (mirrored((-0.44, -0.06), flip), (0.2, 0.42), 0.5),
@@ -857,6 +869,8 @@ pub fn processing(scene: &mut Scene, style: usize) {
     ground(scene, &look, 870);
     let color = look.color(&[0xe0_a32c, 0x3f_8a9a, 0xc8_5a35, 0x5a_8f52, 0x8a_5a86]);
     let body = look.color(&[0xe9_e8e1, 0xd5_dcdd, 0xec_e0ca, 0xdd_e2d6, 0xe2_dadf]);
+    scene.dye(Dye::Main, body);
+    scene.dye(Dye::Third, color);
     for (at, (x, y)) in [(-0.33, 0.28), (-0.15, 0.3), (-0.34, 0.1)]
         .into_iter()
         .enumerate()
@@ -999,6 +1013,8 @@ pub fn manufacturing(scene: &mut Scene, style: usize) {
     ground(scene, &look, 880);
     let color = look.color(&[0x2f_72a8, 0xd2_552f, 0x3f_8a5c, 0xe0_a32c, 0x5b_5a9a]);
     let wall = look.color(&[0xf0_efe8, 0xe0_e4e4, 0xee_e5d3, 0xe2_e6dc, 0xec_e6ea]);
+    scene.dye(Dye::Main, wall);
+    scene.dye(Dye::Third, color);
     let halls = [
         ((-0.45, 0.45), (0.16, 0.42), 0.38),
         (mirrored((-0.45, 0.17), flip), (-0.14, 0.08), 0.28),

@@ -37,7 +37,10 @@ def check_sheets(game) -> None:
     game.settle()
     assert loaded.count("public.png") == 1, loaded
     assert len(loaded) == len(set(loaded)), loaded
-    assert game.state()["sheets"] == before + len(loaded), (before, loaded)
+    # Marks say which parts of a sheet can have other colors. They come with their sheet.
+    sheets = [it for it in loaded if not it.endswith("dyes.png")]
+    assert {"public.png", "publicdyes.png"} <= set(loaded), loaded
+    assert game.state()["sheets"] == before + len(sheets), (before, loaded)
 
 
 def check_drawing(game) -> None:
