@@ -246,6 +246,9 @@ The names of these sheets start with "more", or are Traffic, Fleet and People.
   dyes from the name of what stands there, so a city looks the same after it is loaded.
 - `game/src/scene/heights.txt` says how high each picture is, for buildings that grow and for
   scaffolds. `--heights` writes it. Run that after every change of models.
+- White in the marks shines after dark. Lamps and signs are white, and windows are darker: the lighter
+  a window is marked, the later it is lit. Color beside the white is a dye. `Shine` in
+  `engine/prism/art/src/job.rs` chooses the windows.
 - `--only-dyes` makes the marks of sheets again and leaves their pictures as they are.
 - Variety is counted by a test: every kind of building, plant, car and person must come in at
   least 15 times as many looks as the reference has.

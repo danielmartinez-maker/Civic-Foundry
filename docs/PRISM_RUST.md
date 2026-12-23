@@ -146,6 +146,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Data views of the map and their legends | `game/src/overlays/`, `game/src/scene/charts.rs` | the overlay layers in `rendering/` |
 | The map: ground, streets, buildings, vehicles, people, lights, cranes and the camera | `game/src/scene/` | `rendering/gpu/`, `rendering/isometric/`, `rendering/assets/` and the vehicle renderers |
 | Looks that differ, lanes and turns of vehicles, building sites that grow, and buildings that are finished, torn down, replaced or renovated | `game/src/scene/{look,extras,rides,works}.rs`, `game/src/scene/show/lively.rs` | none |
+| Day and night: the time of day, how light it is, and what shines after dark. It follows the ticks of a city and is not saved. The page keeps the choice to always have day, and layers are always shown by day | `game/src/scene/daylight.rs`, `web/src/gl.rs` | none |
 | The models and paint of the map's rendered pictures. Blender renders them, through a short Python file | `art/src/` | none; see [the asset bible](art/ASSET_BIBLE.md#rendered-sheets) |
 | New cities: the starter city, the populated city and maps that players import | `city/src/city/founding.rs` | `createStarterCity`, `createLivingCity` and the constructor of `SimulationCore.ts` |
 | The page: buttons, keyboard, mouse, menus, lessons, saves in the browser, and WebGL | `web/` | `main.ts`, `app/GameApp.ts`, `ui/`, `rendering/gpu/GpuWorldRenderer.ts` |
