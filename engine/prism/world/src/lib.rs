@@ -1,9 +1,8 @@
-//! Terrain, drainage and flooding, ported from `src/world/`.
+//! Terrain, drainage and flooding.
 //!
-//! TypeScript remains authoritative. Results must match it bit for bit, so
-//! this code keeps its order of floating-point operations.
+//! The order of floating-point operations decides the last digits of maps. Changing it
+//! changes the maps that players know.
 
-mod abi;
 pub mod climate;
 pub mod drainage;
 pub mod earthworks;

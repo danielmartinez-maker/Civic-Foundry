@@ -1,4 +1,4 @@
-//! Seasons, local heat and warming scenarios, from `WorldFoundation.ts`.
+//! Seasons, local heat and warming scenarios.
 
 use prism_domain::math;
 use std::f64::consts::PI;
@@ -8,7 +8,6 @@ use crate::terrain::{SurfaceWater, Vegetation};
 use crate::terrain_generator::Preset;
 use crate::world::World;
 
-/// `PERSONHOOD_RULES.ticksPerYear` in `src/data/economy.ts`.
 const TICKS_PER_YEAR: f64 = 600.0;
 const TICKS_PER_SEASON: f64 = TICKS_PER_YEAR / 4.0;
 const MAX_SCENARIO_YEARS: f64 = 50.0;

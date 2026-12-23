@@ -1,5 +1,4 @@
 //! Patients of clinics and hospitals, who wait for a bed and then stay in it.
-//! From `CivicInstitutionSystem` in `ServiceFacilitySystem.ts`.
 
 use prism_domain::compat::city_save::{SavedPatients, SavedStay, SavedWaiting};
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};

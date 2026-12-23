@@ -1,4 +1,4 @@
-//! Finding ways with the time in mind, from `RoutePlanner` in `PathfindingSystem.ts`.
+//! Finding ways with the time in mind.
 //!
 //! Whoever plans a way knows where the cars that are on their way will be by then, how long
 //! queues at junctions will still be, and which lights will be green. Everything here follows

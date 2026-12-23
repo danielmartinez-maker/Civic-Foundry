@@ -1,4 +1,4 @@
-//! Who answers a call, from `assignWaiting` in `ServiceDispatchSystem.ts`.
+//! Who answers a call.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};

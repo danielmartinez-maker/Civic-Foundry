@@ -1,5 +1,4 @@
-//! Homes that make way for larger ones, from `RedevelopmentPressureSystem.ts` and
-//! `RedevelopmentExecutionSystem.ts`.
+//! Homes that make way for larger ones.
 
 use std::cmp::Ordering;
 

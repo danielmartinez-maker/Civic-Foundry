@@ -6,7 +6,7 @@
 
 **Status: Implemented production path.**
 
-Civic Foundry uses PixiJS 8/WebGL through `GpuWorldRenderer`. The browser build remains useful for development and smoke testing, while Electron hosts the same local built application for Windows desktop.
+Civic Foundry draws with WebGL 2, from `engine/prism/web`. The browser build remains useful for development and smoke testing, while Electron hosts the same local built application for Windows desktop.
 
 Legacy Canvas2D renderer/pass sources are migration references rather than the main production world path.
 

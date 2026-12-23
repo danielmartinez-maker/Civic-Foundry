@@ -26,7 +26,7 @@ use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
 use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
-use crate::building_types::{Definition, TYPOLOGIES};
+use crate::building_types::Definition;
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::congestion::TrafficReport;
 use crate::coverage::{Access, Classes, Streets, access, schooling};
@@ -37,12 +37,11 @@ use crate::economy::labor::Pool;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::emergencies::EmergencyKind;
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
-use crate::homes::{Address, InvalidMarket, LivingQuality, Market, Quote, Room};
+use crate::homes::{Address, LivingQuality, Market, Quote, Room};
 use crate::households::{Households, InvalidHouseholds};
-use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions, Queued};
+use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::lots::{Lot, lot_cell, lot_id, lots};
-use crate::massing::{Candidate, candidates};
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::obstructions::{InvalidObstructions, Obstructions};
@@ -66,7 +65,7 @@ use crate::services::{Department, InvalidServices, Service, ServiceKind, Service
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
 use crate::taxes::{Comparison, InvalidRate, Taxes};
-use crate::traffic::{InvalidTraffic, Surroundings, Traffic, Trip, TripRefusal};
+use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
 use crate::transit::saves::{Land, lines_with_ledgers};
 use crate::transit::{InvalidTransit, Transit};
 use crate::travel::{InvalidTravel, Travel, TravelReport};
@@ -75,7 +74,6 @@ use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
 use crate::water::{self, Sources, WaterPass};
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
-use crate::zoning_rules::{District, Envelope};
 use passes::Passes;
 pub use passes::{PlantView, SourceShare, Waterworks};
 pub use saving::watershed_name;
@@ -370,18 +368,6 @@ pub enum RenewalRefusal {
     InsufficientFunds,
 }
 
-/// What the city knows from elsewhere when it measures its services.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ServiceInput {
-    pub people: People,
-    /// By cell. Nothing happens at other buildings, and no water arrives there.
-    pub situations: HashMap<usize, Situation>,
-    /// One for each facility, in the order they were built.
-    pub open_calls: Vec<f64>,
-    pub outcomes: CallOutcomes,
-}
-
 /// What `City::run_service_round` cannot know.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -391,15 +377,6 @@ pub struct RoundInput {
     pub elementary_pupils: HashMap<usize, f64>,
     /// Share of the water a building needs that arrives.
     pub water: HashMap<usize, f64>,
-}
-
-/// Homes as the market sees them.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HousingMarket {
-    pub interest_rate: f64,
-    /// One for each residential building in use.
-    pub quotes: Vec<Quote>,
 }
 
 /// People leave a city that is less attractive than this.
@@ -466,14 +443,6 @@ pub struct ServiceReview {
     pub access: Vec<Access>,
     pub schooling: Schooling,
     pub neighborhoods: Neighborhoods,
-}
-
-/// What utilities did in one pass.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct UtilityPass {
-    pub rating: Rating,
-    pub water: WaterPass,
-    pub sewage: SewagePass,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -568,8 +537,7 @@ pub struct City {
 }
 
 impl City {
-    /// Reads a save file. Its drainage is kept as saved, not worked out again,
-    /// because that is what the game does.
+    /// Reads a save file. Its drainage is kept as saved, not worked out again.
     pub fn load(save: &[u8]) -> Result<Self, CityError> {
         let saved = import_city_save_json(save)?;
         let world = load_world(saved.land.mirror.world.snapshot(), saved.land.earthworks)?;
@@ -930,20 +898,6 @@ impl City {
         Ok(())
     }
 
-    /// Moves the clock to a tick, then supplies the buildings in use with power
-    /// and water, and treats what comes back.
-    pub fn run_utilities(&mut self, tick: u64) -> UtilityPass {
-        self.tick = tick;
-        let consumers = self.consumers();
-        let rating = self.rate_utilities(&consumers);
-        let (water, sewage) = self.pump(&consumers);
-        UtilityPass {
-            rating,
-            water,
-            sewage,
-        }
-    }
-
     /// How much water plants would send to the buildings in use.
     fn plan_water(&self, consumers: &[Consumer]) -> WaterPass {
         let sources = Sources::of(&self.world);
@@ -1115,16 +1069,6 @@ impl City {
         let is_shift = self.services.advance_shift(tick, unemployed, residents);
         self.services.advance_patients(tick);
         is_shift
-    }
-
-    /// Measures how well services reach the buildings in use, and what that does to
-    /// their neighborhoods.
-    pub fn review_services(&mut self, input: &ServiceInput) -> ServiceReview {
-        let sites = self.sites();
-        let at = |cell: usize| input.situations.get(&cell).copied().unwrap_or_default();
-        let needs = self.find_needs(&sites, &input.people, at);
-        let waste = |cell: usize| f64::max(0.0, at(cell).waste);
-        self.measure(&sites, needs, waste, &input.open_calls, &input.outcomes)
     }
 
     fn find_needs(
@@ -1336,19 +1280,6 @@ impl City {
             let coming = f64::max(1.0, (2.0 * attractiveness).floor());
             f64::min(capacity, population + coming)
         };
-    }
-
-    /// Sets what homes cost and what it is like to live there.
-    pub fn quote_homes(&mut self, market: &HousingMarket) -> Result<(), InvalidMarket> {
-        let width = self.world.terrain().grid.width;
-        let quote = |quote: &Quote| {
-            let building = self.buildings.on_lots().get(&quote.cell);
-            let definition = building.filter(|it| is_home(it))?.definition;
-            Some((Address::new(quote.cell, width), definition, *quote))
-        };
-        let quotes: Option<_> = market.quotes.iter().map(quote).collect();
-        self.market = Market::new(market.interest_rate, quotes.ok_or(InvalidMarket)?)?;
-        Ok(())
     }
 
     pub fn schooling(&self) -> &Schooling {
@@ -1812,30 +1743,8 @@ impl City {
         &self.services
     }
 
-    /// What arrives at facilities can also come from outside.
-    pub fn services_mut(&mut self) -> &mut Services {
-        &mut self.services
-    }
-
     pub fn parcels(&self) -> &CadastralGraph {
         &self.parcels
-    }
-
-    /// The largest building that a district would allow on a parcel, by position,
-    /// and the buildings of all kinds that would fit. `None` without that parcel.
-    pub fn building_options(
-        &self,
-        parcel: usize,
-        district: &'static District,
-    ) -> Option<Result<(Envelope, Vec<Candidate>), P2AError>> {
-        let parcel = self.parcels.list_parcels().get(parcel)?;
-        let kinds: Vec<_> = TYPOLOGIES.iter().collect();
-        Some(
-            Envelope::of(parcel, &self.parcels, district).and_then(|envelope| {
-                let candidates = candidates(parcel, &envelope, &kinds)?;
-                Ok((envelope, candidates))
-            }),
-        )
     }
 
     pub fn network(&self) -> &Network {
@@ -1853,11 +1762,6 @@ impl City {
     /// How traffic was in the last tick.
     pub fn traffic_report(&self) -> &TrafficReport {
         &self.traffic_report
-    }
-
-    /// See `Traffic::submit`.
-    pub fn submit_trip(&mut self, trip: Trip, route: &[usize]) -> Result<(), TripRefusal> {
-        self.traffic.submit(&self.network, trip, route, self.tick)
     }
 
     /// Moves the clock to a tick, then moves cars on. `loads` has travelers in vehicles
@@ -1903,28 +1807,6 @@ impl City {
         timing: Option<SignalTiming>,
     ) -> Result<(), ControlRefusal> {
         self.junctions.set_timing(&self.network, cell, timing)
-    }
-
-    /// See `Junctions::enqueue`.
-    pub fn enqueue_vehicle(&mut self, turn: usize, vehicle: Queued) {
-        let turn = self.network.turn_cells(&self.network.turns()[turn]);
-        self.junctions.enqueue(turn, vehicle);
-    }
-
-    /// See `Junctions::remove`.
-    pub fn remove_vehicle(&mut self, vehicle: &str) {
-        self.junctions.remove(vehicle);
-    }
-
-    /// See `Junctions::step`.
-    pub fn step_junction(
-        &mut self,
-        junction: usize,
-        tick: u64,
-        open_share: impl Fn(usize) -> f64,
-    ) -> Vec<&str> {
-        self.junctions
-            .step(&self.network, junction, tick, open_share)
     }
 }
 

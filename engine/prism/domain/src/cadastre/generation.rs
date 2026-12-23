@@ -1,9 +1,8 @@
-//! Makes blocks and parcels from zoned cells and roads, as
-//! `ParcelGenerationSystem.ts` does.
+//! Makes blocks and parcels.
 //!
-//! Zoned cells that touch form a block. Within it, cells of one zone that face
-//! a road on the same side form a parcel. Neither may enclose a hole, so a
-//! shape with one is cut in two until none is left.
+//! Zoned cells that touch form a block. Within it, cells of one zone that face a road on
+//! the same side form a parcel. Neither may enclose a hole, so a shape with one is cut in
+//! two until none is left.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 

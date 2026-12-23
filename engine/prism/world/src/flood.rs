@@ -1,4 +1,4 @@
-//! Design storms, from `FloodModel.ts`.
+//! Design storms.
 
 use crate::drainage::{DrainageError, downstream_order, receiver_index};
 use crate::js_math::{clamp01, max, min};
@@ -184,7 +184,7 @@ fn route(
     for &index in order {
         let index = index as usize;
         let volume = local_runoff[index] + incoming[index];
-        // A NaN volume continues, as in TypeScript.
+        // A NaN volume continues.
         if volume <= 0.0 {
             continue;
         }

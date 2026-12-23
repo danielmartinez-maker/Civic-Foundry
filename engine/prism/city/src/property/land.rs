@@ -1,5 +1,5 @@
-//! Who owns which parcel, what they would sell it for, and which land was sold, from
-//! `PropertyMarketSystem.ts`. Money is in whole currency.
+//! Who owns which parcel, what they would sell it for, and which land was sold. Money is in
+//! whole currency.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -135,8 +135,8 @@ impl LandMarket {
         changed
     }
 
-    /// Takes parcels off the market that were never sold and have no building left, as
-    /// `releaseOrphanedHoldings` in `SimulationCore.ts` does. Returns how many.
+    /// Takes parcels off the market that were never sold and have no building left.
+    /// Returns how many.
     pub fn release_empty(&mut self, buildings: &Buildings) -> usize {
         let standing = buildings.standing().iter();
         let built_on: BTreeSet<_> = standing.flat_map(|it| &it.parcel_ids).collect();

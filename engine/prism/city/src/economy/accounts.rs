@@ -1,5 +1,5 @@
-//! The money of firms, from `FirmAccountsSystem` in `EconomyScheduler.ts`. All of it
-//! moves between accounts, in whole cents, so that the sum stays zero.
+//! The money of firms. All of it moves between accounts, in whole cents, so that the sum
+//! stays zero.
 
 use prism_domain::economy::{
     Balances, Financials, FirmKind, SavedAccount, SavedAccounts, Sector, Statement,

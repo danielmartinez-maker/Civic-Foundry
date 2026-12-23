@@ -1,4 +1,4 @@
-//! Businesses, jobs, goods and freight, from `EconomyScheduler.ts`.
+//! Businesses, jobs, goods and freight.
 
 pub mod accounts;
 pub mod firms;
@@ -1392,10 +1392,6 @@ impl Economy {
     /// `None` until jobs are filled after loading.
     pub fn labor_report(&self) -> Option<&LaborReport> {
         self.clearing.as_ref().map(|clearing| &clearing.report)
-    }
-
-    pub fn firm_reports(&self) -> Vec<FirmReport> {
-        self.firms.values().map(|it| self.firm_report(it)).collect()
     }
 
     pub fn firm_report(&self, firm: &Firm) -> FirmReport {

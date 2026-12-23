@@ -1,12 +1,11 @@
 import { execFile } from "node:child_process";
-import { readdir, readFile, stat } from "node:fs/promises";
-import { extname, join, relative } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL("..", import.meta.url));
-const sourceRoots = ["src", "tests"];
 const maxTrackedBinaryBytes = 5 * 1024 * 1024;
 // Frozen history: format 1 replaced the V-numbered saves, of which V31-V34 were
 // allocated through this registry.
@@ -70,7 +69,9 @@ export function inspectSaveAllocationPolicy(
     !/^\d+\.\d+\.\d+$/u.test(envelope.savedWith) ||
     envelope.savedWith !== packageVersion
   ) {
-    fail("package version must be a plain x.y.z that matches GAME_VERSION");
+    fail(
+      "package version must be a plain x.y.z that matches GAME_VERSION in Rust",
+    );
   }
   if (
     !isRecord(registry) ||
@@ -266,28 +267,16 @@ export function inspectSourcePolicy(display, source) {
     failures.push(`${display}: Function constructor is prohibited`);
   }
 
-  const rawUserInterpolation = /\$\{\s*(?:line\.name|inspection\.title)\s*\}/;
-  if (display === "src/app/GameApp.ts" && rawUserInterpolation.test(source)) {
-    failures.push(
-      `${display}: user-controlled text must be escaped before HTML interpolation`,
-    );
-  }
-
   return failures;
 }
 
-async function collectTypeScriptFiles(directory) {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const files = [];
-
-  for (const entry of entries) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory())
-      files.push(...(await collectTypeScriptFiles(path)));
-    else if (extname(entry.name) === ".ts") files.push(path);
-  }
-
-  return files;
+/** What saves say about themselves, from the constants of the Rust game. */
+export function readSaveEnvelope(source) {
+  const [, format] =
+    /^pub const SAVE_FORMAT: u32 = (\d+);$/mu.exec(source) ?? [];
+  const [, savedWith] =
+    /^pub const GAME_VERSION: &str = "([^"]*)";$/mu.exec(source) ?? [];
+  return { saveFormat: Number(format), savedWith };
 }
 
 async function collectTrackedFiles() {
@@ -306,50 +295,32 @@ async function collectTrackedFiles() {
 export async function runRepositoryPolicy() {
   const failures = [];
 
-  const [serializedEnvelope, registry, manifest, roadmap] = await Promise.all([
-    execFileAsync(
-      process.execPath,
-      [
-        "--experimental-strip-types",
-        "--input-type=module",
-        "--eval",
-        `import { SimulationCore } from './src/simulation/core/SimulationCore.ts';
-         import { serializeCore } from './src/save/save.ts';
-         const { saveFormat, savedWith } = serializeCore(new SimulationCore({ width: 8, height: 8, seed: 1, terrainMode: 'legacy-flat' }));
-         console.log(JSON.stringify({ saveFormat, savedWith }));`,
-      ],
-      { cwd: root, encoding: "utf8" },
-    ),
+  const [saveSource, registry, manifest, roadmap] = await Promise.all([
+    readFile(join(root, "engine/prism/domain/src/compat/city_save.rs"), "utf8"),
     readFile(join(root, "docs/SAVE_VERSION_RESERVATIONS.json"), "utf8").then(
       JSON.parse,
     ),
     readFile(join(root, "package.json"), "utf8").then(JSON.parse),
     readFile(join(root, "docs/MASTER_SPEC_AND_ROADMAP.md"), "utf8"),
   ]);
-  const envelope = JSON.parse(serializedEnvelope.stdout);
   failures.push(
     ...inspectSaveAllocationPolicy(
       registry,
-      envelope,
+      readSaveEnvelope(saveSource),
       manifest.version,
       roadmap,
     ),
   );
 
-  for (const sourceRoot of sourceRoots) {
-    for (const path of await collectTypeScriptFiles(join(root, sourceRoot))) {
-      const source = await readFile(path, "utf8");
-      const display = relative(root, path).replaceAll("\\", "/");
-      failures.push(...inspectSourcePolicy(display, source));
-    }
-  }
-
   for (const display of await collectTrackedFiles()) {
     failures.push(...inspectRepositoryPathPolicy(display));
 
     const metadata = await stat(join(root, display));
-    if (metadata.isFile()) {
-      failures.push(...inspectRepositoryFilePolicy(display, metadata.size));
+    if (!metadata.isFile()) continue;
+    failures.push(...inspectRepositoryFilePolicy(display, metadata.size));
+    if (/\.m?js$/u.test(display)) {
+      const source = await readFile(join(root, display), "utf8");
+      failures.push(...inspectSourcePolicy(display, source));
     }
   }
 

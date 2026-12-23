@@ -1,4 +1,4 @@
-//! How good services make a neighborhood, from `NeighborhoodQualitySystem.ts`.
+//! How good services make a neighborhood.
 
 use prism_domain::compat::city_save::{Issue, Quality};
 use prism_world::js_math::clamp01;

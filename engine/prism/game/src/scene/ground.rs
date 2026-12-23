@@ -1,4 +1,4 @@
-//! The land and the water, from `GpuWorldRenderer.ts`.
+//! The land and the water.
 
 use prism_city::city::City;
 use prism_domain::world::types::Biome;

@@ -1,4 +1,4 @@
-//! What the city takes from buildings, from `TaxSystem.ts`.
+//! What the city takes.
 
 use prism_domain::compat::city_save::{ByZone, SavedRevenue};
 

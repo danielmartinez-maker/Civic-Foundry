@@ -1,5 +1,4 @@
-//! Businesses and how they fare, from `FirmSystem.ts`, `BusinessLifecycleSystem.ts`
-//! and the entrepreneurs of `EconomyScheduler.ts`.
+//! Businesses and how they fare.
 
 use prism_domain::economy::{
     Commodity, Financials, FirmKind, FirmStatus, FirmZone, Sector, Trouble,

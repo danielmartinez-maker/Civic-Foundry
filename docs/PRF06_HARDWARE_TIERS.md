@@ -1,5 +1,7 @@
 # PRF-06: Provisional Desktop Hardware Tiers
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 This slice adds **read-only, nonblocking** desktop compatibility advice. It does not make the gameplay faster, measure actual FPS, change simulation or save state, or certify any hardware for a target frame rate.
 
 ## Reference tiers

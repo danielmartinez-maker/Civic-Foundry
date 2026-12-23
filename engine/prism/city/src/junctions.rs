@@ -1,8 +1,7 @@
-//! Vehicles that wait at junctions until it is their turn, from
-//! `IntersectionControlSystem` in `IntersectionSystem.ts`.
+//! Vehicles that wait at junctions until it is their turn.
 //!
-//! What is kept here belongs to cells of the map, so it lasts for as long as the
-//! streets do, however often the network is built again.
+//! What is kept here belongs to cells of the map, so it lasts for as long as the streets
+//! do, however often the network is built again.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};

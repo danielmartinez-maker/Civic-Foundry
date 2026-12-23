@@ -10,69 +10,53 @@ A slice is one reviewable step of the roadmap in `docs/MASTER_SPEC_AND_ROADMAP.m
 ## 0. Before you write code
 
 - Read the owning system's section in `docs/ARCHITECTURE.md`. Name the **one** system that will own the new state.
-- Read the current save format from `SAVE_FORMAT` in `src/save/save.ts`. Keep it unless `docs/SAVE_FORMAT.md` ("When the save format may go up") requires a bump. Leave the game version alone.
+- Read the current save format from `SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`. Keep it unless `docs/SAVE_FORMAT.md` ("When the save format may go up") requires a bump. Leave the game version alone.
+- `docs/PRISM_RUST.md` says which module holds which system.
 - Write down the invariant the slice must keep (for example "household members equal housed residents").
 
 ## 1. Tests first (RED)
 
-Add focused tests in the most relevant `tests/*.test.ts` file (search for neighbouring behavior with `grep -l`). Cover:
+Add tests next to the rule, or in the crate's `tests/`. Cover:
 
-- the new behavior through the public `SimulationCore` API (`new SimulationCore({ width, height, seed })`, `core.step(n)`);
-- determinism: two cores with the same seed and inputs reach deep-equal snapshots;
-- the invariant, after several steps;
-- save round-trip: `hydrateCore(structuredClone(serializeCore(core)))` serializes back to the same save;
-- migration: a save without the new state (or one in the previous format, after a bump) hydrates into valid state;
-- corruption: malformed new fields throw during hydration and leave nothing half-applied;
-- continuation: save → load → step equals stepping the original.
+- the new behavior, with numbers that a reader can check by hand;
+- the invariant, after many ticks;
+- refusals: the city is as it was;
+- saves: what is saved opens as the same and goes on the same; a save without the new state opens; a save that contradicts itself is refused.
 
 Run each new test and watch it fail for the reason you expect.
 
 ## 2. Simulation (GREEN)
 
-- Implement inside the owning system under `src/simulation/<domain>/`. Expose `snapshot()` and `restore()` with plain serializable data.
-- Wire it in `src/simulation/core/SimulationCoreBase.ts` and `SimulationCore.ts` in a fixed, documented tick order.
-- Register any new kernel invariant with `this.kernel.invariants.register(...)` in `SimulationCoreBase.ts`.
-- Add capture and restore of the new state to `captureAuthoritativeTransactionCheckpoint` and `restoreAuthoritativeTransactionCheckpoint` in `src/simulation/core/AuthoritativeTransactionCheckpoint.ts`.
-- Stable ordering everywhere: sort by ID before iterating; use kernel RNG streams; no `Math.random`, no `Date.now`.
-
-## 2b. The same change in Rust
-
-Players run the game in `engine/prism`; the TypeScript game is what it is compared with. Until the TypeScript game is removed, make every change of behavior in both.
-
-- Port the rule to the crate that owns it. `docs/PRISM_RUST.md` lists the crates and what is meant to differ.
-- Port panels, texts and saved fields too. `engine/prism/web/` holds the page.
-- Run `npm run prism:test`. It plays the same cities in both games and fails at the first difference. If the new behavior never comes up in those cities, add a case to `scripts/prism/parity.mjs`.
+- Implement it in the module of `engine/prism/city` that owns the state. If it happens over time, call it from `city/src/city/tick.rs` in a fixed order.
+- An edit that can fail checks everything first, or works on a copy.
+- Sort before iterating a `HashMap`. Use the city's seeded random streams and `prism_domain::math`.
 
 ## 3. Persistence
 
-Skip this if the slice saves nothing. By default, add an optional field: leave it out of the save at its default, document what a missing field means, and validate it before restoring. Do not touch the save format or `package.json`.
+Skip this if the slice saves nothing. By default, add an optional field: leave it out of the save at its default, document what a missing field means, and check it while loading. Do not touch the save format or `package.json`.
 
-Only when the save format rules require a bump, reserve it in `docs/SAVE_VERSION_RESERVATIONS.json`, name the rule there and in the PR, and:
-
-- In `src/save/save.ts`: add the new envelope type, raise `SAVE_FORMAT`, and migrate the previous format in `hydrateCore`. Validate every new field **before** restoring it. Leave V1 to V34 in `src/save/saveV9.ts` untouched.
-- Update every test that asserts the format (`grep -rnE "saveFormat" tests`), including the Python smokes.
+Only when the save format rules require a bump, reserve it in `docs/SAVE_VERSION_RESERVATIONS.json`, name the rule there and in the PR, migrate the previous format in `engine/prism/domain/src/compat/`, and add a city in that format to `game/tests/saves/`.
 
 ## 4. Presentation
 
-Show the new state in the relevant panel under `src/ui/` (for example `LandHousingPanel.ts`, `Inspector.ts`). UI reads state only. Rendering never decides outcomes.
+Texts of panels and the Inspector are in `engine/prism/game`, the page in `engine/prism/web`. They read the city and never decide outcomes.
 
-## 5. Docs
+## 5. Played cities
 
-Update, in the style of the previous slice:
+`cargo test -p prism-game --test played` fails if played cities develop differently. If the slice is meant to do that, look at what differs with `PRISM_TEXTS`, record `futures.txt` again with `PRISM_RECORD=1`, and explain it in the PR. If the random player never uses the new edit, teach it to in `game/tests/played/player.rs`.
 
-- `README.md` (feature list; the save format only if it changed);
-- `docs/ARCHITECTURE.md` (owner, tick order, invariant, checkpoint);
-- `docs/SAVE_FORMAT.md` (new fields, what a missing field means, any new format and its migration);
-- `docs/TESTING.md` (new contracts);
+## 6. Docs
+
+- `README.md` (feature list);
+- `docs/ARCHITECTURE.md` (owner, order in the tick, invariant);
+- `docs/SAVE_FORMAT.md` (new fields, what a missing field means);
 - `docs/MASTER_SPEC_AND_ROADMAP.md` (slice status, known gaps);
 - `docs/wiki/Glossary.md` for new terms.
 
-## 6. Verify
+## 7. Verify
 
 ```bash
-node --experimental-strip-types --test tests/<your-file>.test.ts
-npm run format
-npm run verify:fast
+npm run verify
 ```
 
 All of it must pass. Report the real counts. If `verify:full` can run (Chromium installed), run it too; otherwise say it was not run.

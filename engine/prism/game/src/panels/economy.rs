@@ -1,4 +1,4 @@
-//! How businesses do and what the player could try, from `EconomyPanel.ts`.
+//! How businesses do and what the player could try.
 
 use prism_city::city::City;
 use prism_city::economy::accounts::{Ledger, profit};

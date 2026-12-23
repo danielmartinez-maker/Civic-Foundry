@@ -1,5 +1,4 @@
-//! Reshaping land that nobody uses, from `quoteTerrainSculpt` and `sculptTerrain` in
-//! `SimulationCore.ts`.
+//! Reshaping land that nobody uses.
 
 use prism_domain::cadastre::types::WorldPoint;
 use prism_world::earthworks::{Earthworks, Quote, Refusal};

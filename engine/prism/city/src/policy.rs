@@ -1,4 +1,4 @@
-//! What the city asks of builders, from `DevelopmentPolicySystem.ts`.
+//! What the city asks of builders.
 
 use prism_domain::compat::city_save::SavedPolicy;
 

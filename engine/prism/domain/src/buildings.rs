@@ -1,4 +1,4 @@
-//! Buildings as saves hold them, from `BuildingSystem.ts` and `BuildingTypes.ts`.
+//! Buildings as saves hold them.
 
 use serde::{Deserialize, Serialize};
 

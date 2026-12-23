@@ -1,5 +1,4 @@
-//! Rents and land values, from `LandHousingMarketSystem.ts` and
-//! `localParcelContextForLot` in `LegacySimulationCoreBase.ts`.
+//! Rents and land values.
 
 use prism_domain::compat::city_save::ByZone;
 use prism_world::js_math::{clamp, clamp01};

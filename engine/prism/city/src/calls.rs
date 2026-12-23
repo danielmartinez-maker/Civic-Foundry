@@ -1,5 +1,4 @@
-//! Calls that service vehicles answer, from `ServiceDispatchSystem.ts`. `dispatch`
-//! decides who goes.
+//! Calls that service vehicles answer. `dispatch` decides who goes.
 
 use std::collections::HashSet;
 

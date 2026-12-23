@@ -1,5 +1,5 @@
-//! Small things that are drawn rather than pictures, from `GpuWorldRenderer.ts`: shadows,
-//! blocks in place of buildings, cranes, and the lamps of junctions and vehicles.
+//! Small things that are drawn rather than pictures: shadows, blocks in place of buildings,
+//! cranes, and the lamps of junctions and vehicles.
 
 use super::art::{Sheet, visual_hash};
 use super::camera::{Lay, Point};
