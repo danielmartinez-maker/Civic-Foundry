@@ -1,6 +1,7 @@
 //! Shapes that make up a model. A cell of the map is 1 wide, `x` runs east, `y` north and
 //! `z` up. Buildings face south.
 
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::ops::{Add, Mul, Sub};
 
@@ -74,6 +75,8 @@ pub struct Part {
     pub is_smooth: bool,
     /// How wide edges are cut off, so that they catch light.
     pub bevel: f64,
+    /// Which of the things it belongs to that have the same size everywhere, such as cars.
+    pub thing: Option<usize>,
 }
 
 /// From one end to the other.
@@ -108,6 +111,8 @@ pub struct Scene {
     pub parts: Vec<Part>,
     /// Parts of these colors, or of lighter or darker ones, can be dyed.
     dyes: Vec<(Dye, Rgb)>,
+    /// How high its doors are.
+    pub doors: Vec<f64>,
     /// How many times something was paved. Later ones lie on earlier ones.
     pavings: usize,
 }
@@ -194,6 +199,7 @@ impl Scene {
             is_flat: false,
             is_smooth: false,
             bevel: 0.0,
+            thing: None,
         });
         self.parts.last_mut().expect("one was just added")
     }
@@ -339,6 +345,40 @@ impl Scene {
                 let Spot(x, y, z) = *corner * size;
                 *corner = at + Spot(x * cosine - y * sine, x * sine + y * cosine, z);
             }
+        }
+    }
+
+    /// Makes all since `first` a thing that keeps its size when a building is raised.
+    pub fn keep(&mut self, first: usize) {
+        for part in &mut self.parts[first..] {
+            part.thing = Some(first);
+        }
+    }
+
+    /// Makes floors, doors and all else higher, but only lifts what keeps its size.
+    pub fn raise(&mut self, by: f64) {
+        self.doors.iter_mut().for_each(|it| *it *= by);
+        let mut feet = HashMap::new();
+        for part in &self.parts {
+            let Some(thing) = part.thing else { continue };
+            let foot = feet.entry(thing).or_insert(f64::MAX);
+            *foot = part.corners.iter().fold(*foot, |low, it| low.min(it.2));
+        }
+        for part in &mut self.parts {
+            let lift = part.thing.map(|it| feet[&it] * (by - 1.0));
+            for corner in &mut part.corners {
+                corner.2 = lift.map_or(corner.2 * by, |lift| corner.2 + lift);
+            }
+        }
+    }
+
+    /// Stretches all since `first`, before it is put in its place.
+    pub fn stretch(&mut self, first: usize, [x, y, z]: [f64; 3]) {
+        for corner in self.parts[first..]
+            .iter_mut()
+            .flat_map(|it| &mut it.corners)
+        {
+            *corner = Spot(corner.0 * x, corner.1 * y, corner.2 * z);
         }
     }
 
@@ -505,6 +545,7 @@ impl Wall {
         trim: Rgb,
     ) {
         use crate::color::Finish::{Metal, Satin};
+        scene.doors.push(height);
         let part = |from: f64, to: f64| (across + width * from, across + width * to);
         let up = |from: f64, to: f64| (z + height * from, z + height * to);
         let frame = (across - width / 2.0 - 0.01, across + width / 2.0 + 0.01);

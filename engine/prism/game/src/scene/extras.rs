@@ -14,8 +14,11 @@ pub const VEHICLE_ANGLES: usize = 16;
 pub const PEOPLE_ANGLES: usize = 8;
 /// Pictures of a step, or of a turn of the pedals.
 pub const STRIDE: usize = 8;
-/// How large people are drawn. At the size of their pictures they look into upper floors.
-pub const PERSON: f64 = 0.86;
+/// How large vehicles are drawn. The scale of the map is that of its houses and streets, where
+/// a cell is 16 meters wide.
+pub const VEHICLE: f64 = 0.66;
+/// The same for people. A little more than their true size, or nobody would find them.
+pub const PERSON: f64 = 0.47;
 
 /// The shapes of private cars.
 pub const BODIES: [&str; 14] = [
@@ -113,7 +116,7 @@ impl Person {
 }
 
 /// How long one of the pictures of a step is there, and of a turn of the pedals.
-const STEP_MS: [f64; 2] = [82.0, 70.0];
+const STEP_MS: [f64; 2] = [64.0, 58.0];
 
 /// Someone in the street, who always looks the same for the same name.
 pub fn passerby(name: &str, pose: Pose, ms: f64, turn: usize) -> (Picture, Dyes) {

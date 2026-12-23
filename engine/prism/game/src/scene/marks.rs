@@ -106,9 +106,9 @@ pub fn lamps(lamps: Lamps, style: usize) -> Drawing {
     ];
     for (x, y, street) in posts {
         let foot = Point::new((x - y) * 64.0, (x + y + 0.052) * 32.0);
-        let red = Point::new(foot.x, foot.y - 25.5 * scale);
-        let green = Point::new(foot.x, foot.y - 17.5 * scale);
-        let mut housing = stroke(solid(0x18_262e), 5.0);
+        let red = Point::new(foot.x, foot.y - 18.4 * scale);
+        let green = Point::new(foot.x, foot.y - 12.6 * scale);
+        let mut housing = stroke(solid(0x18_262e), 3.6);
         housing.has_round_ends = true;
         drawing.trace(Outline::line(red, green), housing);
         let (lamp, color) = if lamps == street {
@@ -116,8 +116,8 @@ pub fn lamps(lamps: Lamps, style: usize) -> Drawing {
         } else {
             (red, 0xff_493c)
         };
-        drawing.fill(Outline::circle(lamp, 4.0), see_through(color, 0.28));
-        drawing.fill(Outline::circle(lamp, 2.3), solid(color));
+        drawing.fill(Outline::circle(lamp, 2.9), see_through(color, 0.28));
+        drawing.fill(Outline::circle(lamp, 1.7), solid(color));
     }
     drawing
 }

@@ -483,7 +483,16 @@ impl Stand<'_> {
                 sprite.look = if prefix == "tree" {
                     look::of_plant(&key)
                 } else {
-                    Look::dyed(look::of_kit(&key))
+                    let kind = if prefix == "furniture" {
+                        Kind::Furniture
+                    } else {
+                        Kind::Recreation
+                    };
+                    let number = pictures.iter().position(|&it| it == picture);
+                    Look {
+                        size: look::kit_size(kind, number.unwrap_or_default()),
+                        ..Look::dyed(look::of_kit(&key))
+                    }
                 };
             }
             all.push((false, key, sprite));

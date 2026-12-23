@@ -93,6 +93,7 @@ pub fn garden_bed(scene: &mut Scene, xs: Span, ys: Span, chance: &mut Chance) {
 
 /// A round table with chairs under a parasol.
 pub fn garden_table(scene: &mut Scene, (x, y): (f64, f64), color: Rgb) {
+    let first = scene.parts.len();
     let at = |z: f64| Spot(x, y, z);
     let around =
         |angle: f64, reach: f64, z: f64| Spot(x + angle.cos() * reach, y + angle.sin() * reach, z);
@@ -108,6 +109,7 @@ pub fn garden_table(scene: &mut Scene, (x, y): (f64, f64), color: Rgb) {
         let (xs, ys) = ((x - 0.011, x + 0.011), (y - 0.011, y + 0.011));
         scene.cuboid(xs, ys, (0.018, 0.028), Paint::from(0x8c_6b4c), 0.002);
     }
+    scene.keep(first);
 }
 
 pub fn pool(scene: &mut Scene, (x, y): (f64, f64), (width, height): (f64, f64)) {

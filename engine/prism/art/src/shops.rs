@@ -131,7 +131,7 @@ pub fn corner_shop(scene: &mut Scene, style: usize) {
     for panes in [(-0.31, -0.05), (0.05, 0.31)] {
         shopfront(scene, front, panes, (0.008, 0.125), frame, is_lit);
     }
-    front.door(scene, 0.0, 0.0, (0.07, 0.125), sign, CREAM);
+    front.door(scene, 0.0, 0.0, (0.07, 0.128), sign, CREAM);
     let (side, panes) = if flip > 0.0 {
         (right, (-0.2, 0.0))
     } else {
@@ -283,7 +283,7 @@ pub fn strip_mall(scene: &mut Scene, style: usize) {
             0x3f_464b,
             is_lit,
         );
-        front.door(scene, mid + 0.065, 0.009, (0.06, 0.108), sign, 0xe9_e5da);
+        front.door(scene, mid + 0.065, 0.009, (0.06, 0.128), sign, 0xe9_e5da);
         let (z, half) = (top - 0.05, width * 0.32);
         let board = ((mid - half, mid + half), (y0 - 0.023, y0 - 0.013));
         scene.cuboid(board.0, board.1, (z, z + 0.034), Satin.on(sign), 0.003);
@@ -325,7 +325,7 @@ pub fn strip_mall(scene: &mut Scene, style: usize) {
             style: spot,
         };
         let turn = chance.pick(&[PI / 2.0, -PI / 2.0]);
-        car.park(scene, (-0.32 + spot as f64 * 0.16, -0.175), turn, 0.62);
+        car.park(scene, (-0.32 + spot as f64 * 0.16, -0.175), turn);
     }
     // A sign on poles by the street.
     let x = 0.4 * flip;
@@ -456,7 +456,7 @@ pub fn small_office(scene: &mut Scene, style: usize) {
     // The way in.
     let wall = Wall::Front(y0);
     for u in [-0.035, 0.035] {
-        wall.door(scene, u, 0.0, (0.055, 0.095), accent, frame);
+        wall.door(scene, u, 0.0, (0.055, 0.128), accent, frame);
     }
     scene.cuboid((-0.1, 0.1), (y0 - 0.09, y0), (0.108, 0.118), accent, 0.002);
     for x in [-0.088, 0.088] {

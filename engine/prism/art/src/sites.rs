@@ -1,7 +1,7 @@
 //! Places where something is being built, in four stages for each density. Their crane is drawn
 //! by the map as far as it moves, so its arm lies where `crane_pose` of the map puts it.
 
-use crate::blocks::{Block, Look, container, mirrored, plain_window};
+use crate::blocks::{Block, CONTAINER, Look, container, mirrored, plain_window};
 use crate::chance::Chance;
 use crate::color::Finish::{Brick, Glass, Matte, Satin};
 use crate::color::Rgb;
@@ -25,9 +25,9 @@ struct Plan {
 
 fn plan(density: &str) -> Plan {
     let (half, floors, floor, crane) = match density {
-        "low" => (0.24, 2, 0.12, None),
-        "medium" => (0.32, 5, 0.12, Some(1.214)),
-        _ => (0.26, 11, 0.115, Some(1.7)),
+        "low" => (0.24, 2, 0.15, None),
+        "medium" => (0.32, 4, 0.148, Some(1.214)),
+        _ => (0.26, 9, 0.142, Some(1.7)),
     };
     let ys = if density == "low" {
         (-0.16, 0.24)
@@ -75,7 +75,7 @@ fn excavator(scene: &mut Scene, (x, y): (f64, f64), turn: f64) {
         0x50_565au32,
         0.004,
     );
-    scene.place(first, Spot(x, y, 0.004), turn, 1.0);
+    scene.place(first, Spot(x, y, 0.004), turn, 1.5);
 }
 
 fn heap(scene: &mut Scene, (x, y): (f64, f64), radius: f64, color: Rgb) {
@@ -300,21 +300,21 @@ fn yard(scene: &mut Scene, look: &mut Look, stage: &str) {
     hoarding(scene, color);
     if stage != "site" {
         container(scene, (-0.34, -0.36), 0.0, WHITE);
-        container(scene, (-0.34, -0.36), 0.067, color);
+        container(scene, (-0.34, -0.36), CONTAINER, color);
         plain_window(
             scene,
-            Wall::Front(-0.391),
+            Wall::Front(-0.405),
             -0.36,
-            0.09,
-            (0.03, 0.022),
+            CONTAINER + 0.032,
+            (0.036, 0.03),
             WHITE,
         );
         plain_window(
             scene,
-            Wall::Front(-0.391),
+            Wall::Front(-0.405),
             -0.31,
-            0.09,
-            (0.03, 0.022),
+            CONTAINER + 0.032,
+            (0.036, 0.03),
             WHITE,
         );
     }

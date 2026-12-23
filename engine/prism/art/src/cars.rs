@@ -4,6 +4,8 @@ use crate::color::Finish::{Glass, Glow, Metal, Satin};
 use crate::color::{Paint, Rgb};
 use crate::scene::{Scene, Skin, Spot};
 
+use prism_game::scene::extras::VEHICLE;
+
 pub const PAINTS: [Rgb; 10] = [
     0xf3_f3ef, 0xc8_392f, 0x2f_6fb0, 0xe9_b93a, 0x9a_a4ab, 0x3b_8f7a, 0x22_282e, 0xe0_6b2c,
     0x7f_b4d8, 0x7a_2f43,
@@ -38,12 +40,12 @@ pub struct Car {
 }
 
 impl Car {
-    /// Cars on streets have size 1, and those in yards are smaller, as those are cramped.
-    pub fn park(self, scene: &mut Scene, (x, y): (f64, f64), turn: f64, size: f64) {
+    /// In a yard, as large as the map shows cars on streets.
+    pub fn park(self, scene: &mut Scene, (x, y): (f64, f64), turn: f64) {
         let first = scene.parts.len();
         self.build(scene);
-        let z = if size < 1.0 { 0.003 } else { 0.0 };
-        scene.place(first, Spot(x, y, z), turn, size);
+        scene.place(first, Spot(x, y, 0.003), turn, VEHICLE);
+        scene.keep(first);
     }
 
     fn build(self, scene: &mut Scene) {
@@ -130,5 +132,5 @@ pub fn on_street(scene: &mut Scene, is_tall: bool, style: usize) {
         color,
         style,
     };
-    car.park(scene, (0.0, 0.0), 0.0, 1.0);
+    car.build(scene);
 }

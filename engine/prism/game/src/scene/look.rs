@@ -2,7 +2,7 @@
 //! and accents, and for plants their leaves and size. Only this game has it. All of it follows
 //! from the name of a thing, so that it looks the same each time.
 
-use super::art::{Model, Picture, Sheet, visual_hash};
+use super::art::{Kind, Model, Picture, Sheet, visual_hash};
 use super::camera::Point;
 use super::extras::{BODIES, FLEET, VEHICLE_ANGLES};
 
@@ -289,6 +289,18 @@ impl Look {
             dyes,
             ..Self::PLAIN
         }
+    }
+}
+
+/// How large street furniture and small places to play are drawn, in the order of their
+/// pictures. Their models are larger than all around them, each by another share.
+pub fn kit_size(kind: Kind, number: usize) -> f64 {
+    match kind {
+        // A planter, a bin and a bollard.
+        Kind::Furniture => [0.5, 0.45, 0.42][number % 3],
+        // A playground, a picnic table, a court, bars, bicycles, a trailhead, a park and a dog
+        // run.
+        _ => [0.65, 0.5, 0.72, 0.6, 0.52, 0.58, 0.65, 0.75][number % 8],
     }
 }
 
