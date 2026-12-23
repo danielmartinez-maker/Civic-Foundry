@@ -204,6 +204,32 @@ and the build copies them. Models, colors and layouts are Rust code in
   `PassAAssetManifest.ts` hold the same table, and `npm run prism:test` compares
   them. A sheet must stay below 5 MB.
 
+### One scale
+
+A cell is 16 meters wide: 0.0625 cells per meter on the ground and upward. Houses and
+streets follow that, and all else follows them.
+
+| Thing               | Size in cells       | In meters |
+| ------------------- | ------------------- | --------- |
+| Person in the game  | 0.12 to 0.13 high   | 2         |
+| Door                | at least as high    | over 2    |
+| Floor of a building | 0.12 to 0.16 high   | 2 to 2.6  |
+| Private car         | 0.18 to 0.29 long   | 3 to 4.6  |
+| Asphalt of a street | 0.55 and 0.68 wide  | 9 and 11  |
+| Container           | 0.19 × 0.09 × 0.086 | 3 long    |
+| Tree                | 0.26 to 0.74 high   | 4 to 12   |
+
+- People are a little too large, or nobody would find them. Floors, trucks and containers
+  are a little too small, so that towers and yards fit their cell.
+- Models of large buildings are lower than they should be. `raised` in
+  `engine/prism/art/src/job.rs` makes their floors and doors higher, while cars,
+  containers and tables in their yards keep their size.
+- Vehicles, people and street furniture are rendered larger than they are drawn. `VEHICLE`
+  and `PERSON` in `engine/prism/game/src/scene/extras.rs` and `kit_size` in `look.rs` say
+  how large they are on the map of the Rust game.
+- A test in `engine/prism/art` measures all models: people fit through every door, and cars
+  fit their lane and are the same size in yards as on streets.
+
 ### Sheets that only the Rust game has
 
 The names of these sheets start with "more", or are Traffic, Fleet and People. The TypeScript

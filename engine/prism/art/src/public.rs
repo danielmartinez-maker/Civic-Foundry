@@ -91,7 +91,9 @@ fn coach(
             scene.rod(at(y), at(y + 0.008), 0.017, DARK, 12);
         }
     }
+    scene.stretch(first, [1.25, 1.5, 1.35]);
     scene.place(first, Spot(x, y, 0.004), turn, 1.0);
+    scene.keep(first);
 }
 
 /// A sign that is seen from afar: a cross in the color of the place.
@@ -128,7 +130,7 @@ fn parked(scene: &mut Scene, look: &Look, xs: Span, y: f64, count: usize) {
             color: PAINTS[(spot * 3 + look.form * 2) % 10],
             style: spot,
         };
-        car.park(scene, (f64::midpoint(a, b), y), PI / 2.0, 0.6);
+        car.park(scene, (f64::midpoint(a, b), y), PI / 2.0);
     }
 }
 
@@ -224,21 +226,23 @@ pub fn fire_station(scene: &mut Scene, style: usize) {
     roof_machines(scene, (0.32 * flip, 0.12), house.top() + 0.004, brick);
     // An engine with its ladder in front of the first door.
     let x = -0.34 * flip;
+    let first = scene.parts.len();
     coach(scene, (x, -0.3), -PI / 2.0, 0.23, (red, WHITE));
     for side in [-0.012, 0.012] {
-        let at = |y| Spot(x + side, y, 0.118);
+        let at = |y| Spot(x + side, y, 0.156);
         scene.rod(at(-0.22), at(-0.39), 0.003, 0xd8_dcdcu32, 6);
     }
     for step in 0..7 {
         let y = -0.23 - f64::from(step) * 0.024;
         scene.rod(
-            Spot(x - 0.012, y, 0.118),
-            Spot(x + 0.012, y, 0.118),
+            Spot(x - 0.012, y, 0.156),
+            Spot(x + 0.012, y, 0.156),
             0.002,
             0xd8_dcdcu32,
             5,
         );
     }
+    scene.keep(first);
     scene.cuboid(
         (x - 0.024, x + 0.024),
         (-0.4, -0.39),
@@ -336,7 +340,8 @@ pub fn police_station(scene: &mut Scene, style: usize) {
             color: 0xf4_f4f0,
             style: 0,
         };
-        car.park(scene, (x, -0.3), PI / 2.0, 0.66);
+        let first = scene.parts.len();
+        car.park(scene, (x, -0.3), PI / 2.0);
         let roof = if at % 2 == 1 { 0.107 } else { 0.089 };
         scene.cuboid(
             (x - 0.022, x),
@@ -356,6 +361,8 @@ pub fn police_station(scene: &mut Scene, style: usize) {
             let door = (x + side - 0.0015, x + side + 0.0015);
             scene.cuboid(door, (-0.36, -0.26), (0.024, 0.048), blue, 0.0);
         }
+        // The lights stay on the roof.
+        scene.keep(first);
     }
     flag(scene, (0.17 * flip, -0.4), 0.38, blue);
     trees(
@@ -894,7 +901,7 @@ pub fn hospital(scene: &mut Scene, style: usize) {
     let front = Wall::Front(-0.2);
     let x = -0.14 * flip;
     for u in [x - 0.04, x + 0.04] {
-        front.door(scene, u, 0.0, (0.065, 0.1), 0x2f_3a42, WHITE);
+        front.door(scene, u, 0.0, (0.065, 0.107), 0x2f_3a42, WHITE);
     }
     scene.cuboid(
         (x - 0.13, x + 0.13),
@@ -925,14 +932,16 @@ pub fn hospital(scene: &mut Scene, style: usize) {
     );
     for x in [0.2, 0.32] {
         let x = x * flip;
+        let first = scene.parts.len();
         coach(scene, (x, -0.33), PI / 2.0, 0.15, (0xf6_f5ef, 0xd8_452f));
         scene.cuboid(
             (x - 0.02, x + 0.02),
             (-0.29, -0.28),
-            (0.104, 0.114),
+            (0.139, 0.151),
             Glow.on(0x4a_90ff),
             0.0,
         );
+        scene.keep(first);
     }
     let places = [
         (-0.42, -0.42),
@@ -1019,7 +1028,7 @@ pub fn bus_depot(scene: &mut Scene, style: usize) {
     office.build(scene, face);
     office.roof(scene, parapet(wall, color));
     let x = 0.32 * flip;
-    Wall::Front(0.0).door(scene, x, 0.0, (0.06, 0.1), color, WHITE);
+    Wall::Front(0.0).door(scene, x, 0.0, (0.06, 0.107), color, WHITE);
     sign(
         scene,
         Wall::Front(0.0),
@@ -1372,7 +1381,7 @@ pub fn water(scene: &mut Scene, style: usize) {
     };
     house.build(scene, face);
     house.roof(scene, parapet(brick, color));
-    Wall::Front(-0.26).door(scene, -0.25 * flip, 0.0, (0.06, 0.105), color, WHITE);
+    Wall::Front(-0.26).door(scene, -0.25 * flip, 0.0, (0.06, 0.107), color, WHITE);
     cooler(scene, (-0.3 * flip, -0.14), 0.164);
     pipe(
         scene,

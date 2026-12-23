@@ -8,7 +8,7 @@ use prism_city::city::City;
 use super::super::art::{Picture, Sheet};
 use super::super::camera::Point;
 use super::super::drawing::Drawing;
-use super::super::extras::{PERSON, passerby};
+use super::super::extras::{PERSON, VEHICLE, passerby};
 use super::super::look::Shown;
 use super::super::rides::{self, Ride, Spot};
 use super::super::sprites::{Rig, Sprite, Stand};
@@ -349,7 +349,10 @@ impl Show {
                     rides::beacon((beacon, frame), spot, picture, self.lay, &mut lights);
                 }
             }
-            let shown = Shown::new(picture, at).looking(sprite.look);
+            let shown = Shown {
+                size: VEHICLE,
+                ..Shown::new(picture, at).looking(sprite.look)
+            };
             Some(Loose::moving(shown, lights))
         });
         cars.collect()

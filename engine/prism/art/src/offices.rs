@@ -172,8 +172,8 @@ pub fn midrise_office(scene: &mut Scene, style: usize) {
         accent,
         6,
     );
-    wall.door(scene, x - 0.03, 0.0, (0.05, 0.095), 0x2f_3a42, WHITE);
-    wall.door(scene, x + 0.03, 0.0, (0.05, 0.095), 0x2f_3a42, WHITE);
+    wall.door(scene, x - 0.03, 0.0, (0.05, 0.107), 0x2f_3a42, WHITE);
+    wall.door(scene, x + 0.03, 0.0, (0.05, 0.107), 0x2f_3a42, WHITE);
     let cover = ((x - 0.12, x + 0.12), (corner.ys.0 - 0.09, corner.ys.0));
     scene.cuboid(cover.0, cover.1, (0.112, 0.122), accent, 0.002);
     for x in [x - 0.105, x + 0.105] {
@@ -213,7 +213,7 @@ pub fn midrise_office(scene: &mut Scene, style: usize) {
         } else {
             -PI / 2.0
         };
-        car.park(scene, (-0.35 + spot as f64 * 0.14, 0.355), turn, 0.6);
+        car.park(scene, (-0.35 + spot as f64 * 0.14, 0.355), turn);
     }
     for side in [-1.0, 1.0] {
         let xs = mirrored((-0.4, -0.12), flip);
@@ -332,7 +332,7 @@ pub fn midrise_hotel(scene: &mut Scene, style: usize) {
     scene.paved((-0.2, 0.2), (-0.6, -0.2), 0x6a_6e72, None);
     let wall = Wall::Front(long.ys.0);
     for u in [-0.035, 0.035] {
-        wall.door(scene, u, 0.0, (0.055, 0.1), 0x2f_3a42, 0xe6_c766);
+        wall.door(scene, u, 0.0, (0.055, 0.107), 0x2f_3a42, 0xe6_c766);
     }
     scene.cuboid((-0.17, 0.17), (-0.37, -0.2), (0.118, 0.134), accent, 0.003);
     for (x, y) in [(-0.15, -0.35), (0.15, -0.35)] {
@@ -343,7 +343,7 @@ pub fn midrise_hotel(scene: &mut Scene, style: usize) {
         color: 0x25_2a30,
         style: 0,
     };
-    car.park(scene, (0.02, -0.29), 0.0, 0.66);
+    car.park(scene, (0.02, -0.29), 0.0);
     pool(scene, (-0.14 * flip, 0.24), (0.36, 0.17));
     for x in [-0.36, 0.08] {
         garden_table(scene, (x * flip, 0.3), accent);
@@ -384,12 +384,12 @@ pub fn glass_tower(scene: &mut Scene, style: usize) {
         step: 0.06,
     };
     let tiers = [
-        ((-0.36, 0.36), (-0.27, 0.33), 4),
-        ((-0.29, 0.29), (-0.2, 0.27), 6),
+        ((-0.36, 0.36), (-0.27, 0.33), 3),
+        ((-0.29, 0.29), (-0.2, 0.27), 5),
         (
             mirrored((-0.2, 0.2), flip),
             (-0.12, 0.2),
-            if look.form == 0 { 5 } else { 3 },
+            if look.form == 0 { 4 } else { 2 },
         ),
     ];
     let mut z = 0.0;
@@ -427,7 +427,7 @@ pub fn glass_tower(scene: &mut Scene, style: usize) {
         4,
     );
     let at = |up: f64| Spot(0.04 * flip, 0.06, z + up);
-    scene.cone(at(0.075), at(0.24), (0.007, 0.002), 0xe6_e8e6u32, 8);
+    scene.cone(at(0.075), at(0.2), (0.007, 0.002), 0xe6_e8e6u32, 8);
     // The entrance.
     let wall = Wall::Front(-0.27);
     wall.cuboid(scene, (-0.1, 0.1), (0.0, 0.17), (0.0, 0.03), post);
@@ -486,7 +486,7 @@ pub fn grand_hotel(scene: &mut Scene, style: usize) {
         xs: (-0.38, 0.38),
         ys: (0.08, 0.32),
         z: deck,
-        floors: if look.form == 0 { 12 } else { 10 },
+        floors: if look.form == 0 { 9 } else { 8 },
         floor: 0.098,
     };
     let face = Face::Windows {
@@ -562,7 +562,7 @@ pub fn grand_hotel(scene: &mut Scene, style: usize) {
         color: 0xf0_c04c,
         style: 1,
     };
-    car.park(scene, (0.27 * flip, -0.4), 0.0, 0.7);
+    car.park(scene, (0.27 * flip, -0.4), 0.0);
     let places = [
         (-0.42, -0.42),
         (-0.27 * flip, -0.42),
@@ -590,7 +590,7 @@ pub fn headquarters(scene: &mut Scene, style: usize) {
         xs: (-0.24, 0.24),
         ys: (-0.14, 0.3),
         z: 0.13,
-        floors: if look.form == 0 { 14 } else { 12 },
+        floors: if look.form == 0 { 10 } else { 9 },
         floor: FLOOR,
     };
     let face = Face::Glass {
@@ -658,7 +658,7 @@ pub fn headquarters(scene: &mut Scene, style: usize) {
         accent,
         3,
     );
-    for (x, high) in [(-0.05, 0.26), (0.04, 0.2)] {
+    for (x, high) in [(-0.05, 0.22), (0.04, 0.17)] {
         let at = |up: f64| Spot(x * flip, 0.1, top + up);
         scene.cone(at(0.1), at(high), (0.006, 0.002), 0xe6_e8e6u32, 8);
     }

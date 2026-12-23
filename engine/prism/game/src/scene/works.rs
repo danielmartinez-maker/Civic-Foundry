@@ -187,7 +187,7 @@ fn around(height: f64) -> f64 {
 fn scaffolding(seed: u32, height: f64, drawing: &mut Drawing) {
     const REACH: f64 = 0.43;
     const BAYS: usize = 5;
-    const LEVEL: f64 = 9.0;
+    const LEVEL: f64 = 6.0;
     if height < 2.0 {
         return;
     }

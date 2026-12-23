@@ -388,28 +388,35 @@ pub fn trailer(scene: &mut Scene, (x, y): (f64, f64), turn: f64, color: Rgb, cab
             );
         }
     }
+    scene.stretch(first, [1.3, 1.45, 1.3]);
     scene.place(first, Spot(x, y, 0.004), turn, 1.0);
+    scene.keep(first);
 }
 
 pub const CONTAINERS: [Rgb; 6] = [
     0xc4_5a3c, 0x3c_7fa6, 0xe0_a33a, 0x5b_9a63, 0xd8_d3c6, 0x7c_5a86,
 ];
 
+/// How high containers are.
+pub const CONTAINER: f64 = 0.086;
+
 /// A steel box that lies along x.
 pub fn container(scene: &mut Scene, (x, y): (f64, f64), z: f64, color: Rgb) {
-    let (xs, ys) = ((x - 0.075, x + 0.075), (y - 0.031, y + 0.031));
-    scene.cuboid(xs, ys, (z, z + 0.066), Satin.on(color), 0.002);
+    let first = scene.parts.len();
+    let (xs, ys) = ((x - 0.097, x + 0.097), (y - 0.045, y + 0.045));
+    scene.cuboid(xs, ys, (z, z + CONTAINER), Satin.on(color), 0.002);
     for rib in 1..10 {
-        let x = xs.0 + f64::from(rib) * 0.015;
+        let x = xs.0 + f64::from(rib) * 0.0194;
         let ys = (ys.0 - 0.0012, ys.1 + 0.0012);
         scene.cuboid(
             (x - 0.001, x + 0.001),
             ys,
-            (z + 0.004, z + 0.062),
+            (z + 0.004, z + CONTAINER - 0.004),
             shade(color, 0.8),
             0.0,
         );
     }
+    scene.keep(first);
 }
 
 /// Trees at these places, of kinds that go with the form.

@@ -8,7 +8,7 @@ use prism_city::roads::RoadKind;
 use super::art::{Model, Picture, Sheet};
 use super::camera::{Lay, Point};
 use super::drawing::{Drawing, Outline, see_through, solid};
-use super::extras::{FLEET, VEHICLE_ANGLES, rear};
+use super::extras::{FLEET, VEHICLE, VEHICLE_ANGLES, rear};
 use super::motion::{Beacon, Pace};
 
 /// How far a vehicle turns within a tick at most.
@@ -65,9 +65,10 @@ impl Spot {
         (share * count).round().rem_euclid(count) as usize % VEHICLE_ANGLES
     }
 
-    /// A place on the vehicle: ahead of its middle, to its right and up.
+    /// A place on the model of the vehicle: ahead of its middle, to its right and up.
     fn on(self, [ahead, right, up]: [f64; 3], lay: Lay) -> Point {
         let (sin, cos) = self.facing.sin_cos();
+        let [ahead, right, up] = [ahead, right, up].map(|it| it * VEHICLE);
         let at = self.at + Point::new(cos * ahead - sin * right, sin * ahead + cos * right);
         lay.logical(at) - Point::new(0.0, up * RISE)
     }
@@ -147,8 +148,8 @@ pub fn brake_lights(spot: Spot, picture: Picture, lay: Lay, drawing: &mut Drawin
     }
     for side in [-0.062, 0.062] {
         let at = spot.on([behind, side, 0.05], lay);
-        drawing.fill(Outline::circle(at, 1.9), see_through(0xff_321e, 0.35));
-        drawing.fill(Outline::circle(at, 0.8), solid(0xff_5b42));
+        drawing.fill(Outline::circle(at, 1.4), see_through(0xff_321e, 0.35));
+        drawing.fill(Outline::circle(at, 0.6), solid(0xff_5b42));
     }
 }
 
@@ -172,7 +173,7 @@ pub fn beacon(
     };
     for (lobe, side) in beacon.lobes(frame).into_iter().zip([-side, side]) {
         let at = spot.on([ahead, side, up], lay);
-        for (radius, share) in [(5.0, 0.22), (2.6, 0.4), (1.1, 1.0)] {
+        for (radius, share) in [(4.0, 0.22), (2.0, 0.4), (0.8, 1.0)] {
             let paint = see_through(lobe.color, lobe.opacity * share);
             drawing.fill(Outline::circle(at, radius), paint);
         }

@@ -423,7 +423,7 @@ pub fn house(scene: &mut Scene, design: usize) {
                     color: PAINTS[(design * 7 + 3) % 10],
                     style: design,
                 };
-                car.park(scene, (x, -0.33), PI / 2.0, 0.66);
+                car.park(scene, (x, -0.33), PI / 2.0);
             }
         } else {
             glaze(scene, part, own_door, design % 4 == 1 && !is_modern);
@@ -783,7 +783,7 @@ pub fn flats(scene: &mut Scene, design: usize) {
         (0.0, 0.012),
         THIRD,
     );
-    wall.door(scene, x, 0.0, (0.06, 0.098), 0x3a_4a55, WHITE);
+    wall.door(scene, x, 0.0, (0.06, 0.107), 0x3a_4a55, WHITE);
     if design.is_multiple_of(2) {
         let wide = lead.xs.1 - lead.xs.0;
         balconies(scene, &lead, &[x - wide * 0.3, x + wide * 0.3], 0.13);
@@ -902,7 +902,7 @@ pub fn tower(scene: &mut Scene, design: usize) {
         (4, 5, 1),
     ];
     let (kind, walls, roof) = kinds[design % 10];
-    let floors = 9 + design * 3 % 4;
+    let floors = 7 + design * 3 % 4;
     let mut blocks = masses(kind, floors, 0.114);
     for block in &mut blocks {
         block.xs = mirrored(block.xs, flip);
@@ -976,7 +976,7 @@ pub fn office(scene: &mut Scene, design: usize) {
         (1, 3, 1),
     ];
     let (kind, walls, roof) = kinds[design % 10];
-    let floors = 10 + design * 5 % 4;
+    let floors = 8 + design * 5 % 4;
     let mut blocks = masses(kind, floors, 0.112);
     for block in &mut blocks {
         block.xs = mirrored(block.xs, flip);
@@ -1142,7 +1142,7 @@ pub fn shop(scene: &mut Scene, design: usize) {
                     color: PAINTS[(design + at * 3) % 10],
                     style: at,
                 };
-                car.park(scene, (-0.336 + at as f64 * 0.336, -0.3), PI / 2.0, 0.62);
+                car.park(scene, (-0.336 + at as f64 * 0.336, -0.3), PI / 2.0);
             }
         }
         // Round, for flowers or coffee.
@@ -1336,7 +1336,7 @@ pub fn workshop(scene: &mut Scene, design: usize, is_large: bool) {
         1 => {
             for (at, &color) in CONTAINERS.iter().take(3).enumerate() {
                 let z = if at == 2 { 0.07 } else { 0.004 };
-                container(scene, (x, -0.24 - 0.07 * (at % 2) as f64), z, color);
+                container(scene, (x, -0.24 - 0.095 * (at % 2) as f64), z, color);
             }
         }
         2 => {
@@ -1491,7 +1491,7 @@ pub fn factory(scene: &mut Scene, design: usize) {
             container(
                 scene,
                 (-0.3 * flip, -0.3),
-                0.004 + level as f64 * 0.067,
+                0.004 + level as f64 * 0.072,
                 paint,
             );
         }
