@@ -213,6 +213,7 @@ fn best_offer(
 mod tests {
     use super::*;
     use crate::calls::Response;
+    use prism_domain::compat::city_save::SavedCallStatus;
 
     fn call(name: &str, kind: CallKind, severity: f64) -> Call {
         Call {

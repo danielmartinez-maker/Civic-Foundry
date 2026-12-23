@@ -1,6 +1,5 @@
 //! How full streets are and how fast traffic moves.
 
-use prism_domain::math::pow;
 use prism_world::js_math::clamp01;
 use serde::Serialize;
 
@@ -8,8 +7,8 @@ use crate::network::Network;
 use crate::roads::RoadKind;
 use crate::traffic::{Outcome, Purpose};
 
+/// How much longer a full street takes. It rises with the fourth power of the traffic.
 const SLOWDOWN: f64 = 3.0;
-const SLOWDOWN_POWER: f64 = 4.0;
 /// Trips that take this many times as long as on empty roads count as delayed.
 const DELAYED: f64 = 1.25;
 const BOTTLENECKS: usize = 5;
@@ -32,7 +31,8 @@ pub struct Congestion {
 impl Congestion {
     pub fn of(road: RoadKind, weight: f64) -> Self {
         let utilization = weight / road.capacity();
-        let slowdown = 1.0 + SLOWDOWN * pow(f64::max(0.0, utilization), SLOWDOWN_POWER);
+        let square = f64::max(0.0, utilization) * utilization;
+        let slowdown = 1.0 + SLOWDOWN * square * square;
         let cells_per_second = road.cells_per_second() / slowdown;
         Self {
             weighted_vehicles: weight,

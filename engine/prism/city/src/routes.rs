@@ -21,6 +21,14 @@ pub struct Route {
     pub cost: f64,
 }
 
+/// Junctions to look for from any number of starts.
+#[derive(Clone, Debug)]
+pub struct Ends {
+    /// By junction.
+    contains: Vec<bool>,
+    count: usize,
+}
+
 /// How far some junctions are from a start. See `Network::reach`.
 #[derive(Clone, Debug)]
 pub struct Reach {
@@ -62,13 +70,9 @@ enum Place {
 impl Network {
     /// The quickest route on empty roads. Turns are free and never banned.
     pub fn quickest_route(&self, start: usize, end: usize) -> Option<Route> {
-        let target = self.position(end);
-        let distance = |junction| {
-            let (x, y) = self.position(junction);
-            (x.abs_diff(target.0) + y.abs_diff(target.1)) as f64
-        };
+        let distance = |junction| self.distance(junction, end);
         let cost = |way| self.road_kind(way).free_flow_ticks();
-        self.route(start, end, cost, distance)
+        self.route(start, end, f64::INFINITY, cost, distance)
     }
 
     /// The cheapest route where each carriageway has its own cost. Those without
@@ -79,7 +83,42 @@ impl Network {
         end: usize,
         cost: impl Fn(usize) -> f64,
     ) -> Option<Route> {
-        self.route(start, end, cost, |_| 0.0)
+        self.route(start, end, f64::INFINITY, cost, |_| 0.0)
+    }
+
+    /// The number of cells of the shortest route, if it is not longer than a limit.
+    pub fn cells_within(
+        &self,
+        limit: f64,
+        start: usize,
+        end: usize,
+        is_open: impl Fn(usize) -> bool,
+    ) -> Option<f64> {
+        let cost = |way| if is_open(way) { 1.0 } else { f64::INFINITY };
+        let route = self.route(start, end, limit, cost, |at| self.distance(at, end))?;
+        Some(route.cost)
+    }
+
+    /// As `cells_within`, for traffic that heeds bans on turns.
+    pub fn cells_with_turns_within(
+        &self,
+        limit: f64,
+        start: usize,
+        end: usize,
+        traffic: u32,
+        is_open: impl Fn(usize) -> bool,
+    ) -> Option<f64> {
+        let cost = |way| if is_open(way) { 1.0 } else { f64::INFINITY };
+        let least = |at| self.distance(at, end);
+        let free = |_| 0.0;
+        let route = self.route_with_turns([start, end], limit, traffic, cost, free, least)?;
+        Some(route.cost)
+    }
+
+    /// The least number of cells between two junctions, if there were streets everywhere.
+    fn distance(&self, from: usize, to: usize) -> f64 {
+        let [from, to] = [from, to].map(|junction| self.position(junction));
+        (from.0.abs_diff(to.0) + from.1.abs_diff(to.1)) as f64
     }
 
     /// The routes that `cheapest_route` finds from a start to all of these ends.
@@ -89,38 +128,74 @@ impl Network {
         ends: &HashSet<usize>,
         cost: impl Fn(usize) -> f64,
     ) -> HashMap<usize, Route> {
-        let reach = self.reach(start, ends, cost);
+        let reach = self.reach(start, &self.ends(ends.iter().copied()), cost);
         let routes = ends.iter();
         let routes = routes.filter_map(|&end| Some((end, self.route_within(&reach, end)?)));
         routes.collect()
     }
 
+    pub fn ends(&self, junctions: impl IntoIterator<Item = usize>) -> Ends {
+        let mut ends = Ends {
+            contains: vec![false; self.junctions().len()],
+            count: 0,
+        };
+        for junction in junctions {
+            let is_known = std::mem::replace(&mut ends.contains[junction], true);
+            ends.count += usize::from(!is_known);
+        }
+        ends
+    }
+
     /// How far these ends are from a start. That is much less work than all routes. Every
     /// street that is open must cost something.
-    pub fn reach(&self, start: usize, ends: &HashSet<usize>, cost: impl Fn(usize) -> f64) -> Reach {
+    pub fn reach(&self, start: usize, ends: &Ends, cost: impl Fn(usize) -> f64) -> Reach {
+        self.reach_along(start, ends, |junction, step| {
+            for &way in self.leaving(junction) {
+                step(self.carriageways()[way].to, cost(way));
+            }
+        })
+    }
+
+    /// How far it is from these junctions to an end.
+    pub fn reach_back(&self, end: usize, starts: &Ends, cost: impl Fn(usize) -> f64) -> Reach {
+        self.reach_along(end, starts, |junction, step| {
+            for &way in self.arriving(junction) {
+                step(self.carriageways()[way].from, cost(way));
+            }
+        })
+    }
+
+    fn reach_along(
+        &self,
+        start: usize,
+        ends: &Ends,
+        steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
+    ) -> Reach {
         let mut reach = Reach {
             start,
             costs: vec![None; self.junctions().len()],
             previous: Vec::new(),
         };
-        let mut left = ends.len();
+        let mut left = ends.count;
         if left == 0 {
             return reach;
         }
-        let steps = |junction: usize, step: &mut dyn FnMut(usize, f64)| {
-            for &way in self.leaving(junction) {
-                step(self.carriageways()[way].to, cost(way));
-            }
-        };
         let costs = &mut reach.costs;
         let arrive = |junction: usize, cost, _: &[_]| {
-            if costs[junction].is_none() && ends.contains(&junction) {
+            if ends.contains[junction] && costs[junction].is_none() {
                 costs[junction] = Some(cost);
                 left -= 1;
             }
             left == 0
         };
-        reach.previous = explore(self.junctions().len(), start, |_| 0.0, steps, arrive);
+        reach.previous = explore(
+            self.junctions().len(),
+            start,
+            f64::INFINITY,
+            |_| 0.0,
+            steps,
+            arrive,
+        );
         reach
     }
 
@@ -169,6 +244,7 @@ impl Network {
         &self,
         start: usize,
         end: usize,
+        limit: f64,
         cost: impl Fn(usize) -> f64,
         distance: impl Fn(usize) -> f64,
     ) -> Option<Route> {
@@ -181,6 +257,7 @@ impl Network {
             self.junctions().len(),
             start,
             |junction| junction == end,
+            limit,
             distance,
             steps,
         )?;
@@ -196,28 +273,19 @@ impl Network {
         traffic: u32,
         cost: impl Fn(usize) -> f64,
     ) -> Option<Route> {
-        self.route_with_turns(start, end, traffic, cost, TurnKind::penalty_ticks)
-    }
-
-    /// As `cheapest_route_with_turns`, but turns take no time. For equal routes, it
-    /// may choose another one than `cheapest_route`.
-    pub fn cheapest_route_with_free_turns(
-        &self,
-        start: usize,
-        end: usize,
-        traffic: u32,
-        cost: impl Fn(usize) -> f64,
-    ) -> Option<Route> {
-        self.route_with_turns(start, end, traffic, cost, |_| 0.0)
+        let penalty = TurnKind::penalty_ticks;
+        let least = |_| 0.0;
+        self.route_with_turns([start, end], f64::INFINITY, traffic, cost, penalty, least)
     }
 
     fn route_with_turns(
         &self,
-        start: usize,
-        end: usize,
+        [start, end]: [usize; 2],
+        limit: f64,
         traffic: u32,
         cost: impl Fn(usize) -> f64,
         penalty: impl Fn(TurnKind) -> f64,
+        distance: impl Fn(usize) -> f64,
     ) -> Option<Route> {
         if start == end {
             return Some(Route {
@@ -263,7 +331,11 @@ impl Network {
                 }
             }
         };
-        let (path, cost) = search(places.len(), start_place, is_end, |_| 0.0, steps)?;
+        let distance = |place: usize| match places[place] {
+            Place::Start(junction) => distance(junction),
+            Place::After(way) => distance(self.carriageways()[way].to),
+        };
+        let (path, cost) = search(places.len(), start_place, is_end, limit, distance, steps)?;
         let carriageways: Vec<_> = path
             .into_iter()
             .filter_map(|place| match places[place] {
@@ -292,23 +364,32 @@ fn search(
     places: usize,
     start: usize,
     is_end: impl Fn(usize) -> bool,
+    limit: f64,
     estimate: impl Fn(usize) -> f64,
     steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
 ) -> Option<(Vec<usize>, f64)> {
     let mut found = None;
-    explore(places, start, estimate, steps, |place, cost, previous| {
-        if !is_end(place) {
-            return false;
-        }
-        found = retrace(start, place, previous).map(|path| (path, cost));
-        true
-    });
+    explore(
+        places,
+        start,
+        limit,
+        estimate,
+        steps,
+        |place, cost, previous| {
+            if !is_end(place) {
+                return false;
+            }
+            found = retrace(start, place, previous).map(|path| (path, cost));
+            true
+        },
+    );
     found
 }
 
 /// Goes to places from the nearest to the farthest. `steps` reports each place that
 /// can come next and its cost. `estimate` must never be more than the cost still
-/// to come. `reach` is told each place, its cost, and from where all places were
+/// to come. Places are only looked for while that adds up to no more than `limit`.
+/// `reach` is told each place, its cost, and from where all places were
 /// reached so far, and returns whether to stop. Returns from where all were reached.
 ///
 /// Among equal paths, a place is reached from the lowest numbered one, because the
@@ -316,22 +397,23 @@ fn search(
 fn explore(
     places: usize,
     start: usize,
+    limit: f64,
     estimate: impl Fn(usize) -> f64,
     steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
     mut reach: impl FnMut(usize, f64, &[Option<usize>]) -> bool,
 ) -> Vec<Option<usize>> {
-    let mut best = vec![None; places];
+    let mut best = vec![f64::INFINITY; places];
     let mut previous: Vec<Option<usize>> = vec![None; places];
     let mut queue = BinaryHeap::new();
-    best[start] = Some(0.0);
-    queue.push(Candidate {
-        place: start,
-        cost: 0.0,
-        expected: estimate(start),
-    });
+    best[start] = 0.0;
+    queue.push(Candidate::new(start, 0.0, estimate(start)));
 
-    while let Some(Candidate { place, cost, .. }) = queue.pop() {
-        let known: f64 = best[place].expect("queued places have a cost");
+    while let Some(candidate) = queue.pop() {
+        if candidate.expected() > limit {
+            break;
+        }
+        let (place, cost) = (candidate.place, candidate.cost());
+        let known = best[place];
         if cost > known + TOLERANCE {
             continue;
         }
@@ -343,19 +425,14 @@ fn explore(
                 return;
             }
             let total = cost + step;
-            let is_better = best[next].is_none_or(|known| {
-                total < known - TOLERANCE
-                    || (total - known).abs() <= TOLERANCE
-                        && previous[next].is_none_or(|before| place < before)
-            });
+            let known = best[next];
+            let is_better = total < known - TOLERANCE
+                || (total - known).abs() <= TOLERANCE
+                    && previous[next].is_none_or(|before| place < before);
             if is_better {
-                best[next] = Some(total);
+                best[next] = total;
                 previous[next] = Some(place);
-                queue.push(Candidate {
-                    place: next,
-                    cost: total,
-                    expected: total + estimate(next),
-                });
+                queue.push(Candidate::new(next, total, total + estimate(next)));
             }
         });
     }
@@ -381,20 +458,38 @@ fn retrace(start: usize, end: usize, previous: &[Option<usize>]) -> Option<Vec<u
     Some(path)
 }
 
-/// The greatest candidate is the one to look at first.
-#[derive(Clone, Copy, Debug)]
+/// The greatest candidate is the one to look at first. Costs are kept as bits: these are
+/// in the order of the numbers, as none is negative, and comparing them is faster.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Candidate {
+    expected: u64,
+    cost: u64,
     place: usize,
-    cost: f64,
-    expected: f64,
+}
+
+impl Candidate {
+    fn new(place: usize, cost: f64, expected: f64) -> Self {
+        Self {
+            expected: expected.to_bits(),
+            cost: cost.to_bits(),
+            place,
+        }
+    }
+
+    fn expected(&self) -> f64 {
+        f64::from_bits(self.expected)
+    }
+
+    fn cost(&self) -> f64 {
+        f64::from_bits(self.cost)
+    }
 }
 
 impl Ord for Candidate {
     fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .expected
-            .total_cmp(&self.expected)
-            .then_with(|| other.cost.total_cmp(&self.cost))
+        let by_expected = other.expected.cmp(&self.expected);
+        by_expected
+            .then_with(|| other.cost.cmp(&self.cost))
             .then_with(|| other.place.cmp(&self.place))
     }
 }
@@ -404,14 +499,6 @@ impl PartialOrd for Candidate {
         Some(self.cmp(other))
     }
 }
-
-impl PartialEq for Candidate {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-impl Eq for Candidate {}
 
 #[cfg(test)]
 mod tests {
