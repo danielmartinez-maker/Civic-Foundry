@@ -41,7 +41,8 @@ use crate::homes::{Address, LivingQuality, Market, Quote, Room};
 use crate::households::{Households, InvalidHouseholds};
 use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
-use crate::lots::{Lot, lot_cell, lot_id, lots};
+use crate::lots::{Lot, Plots, lot_cell, lot_id};
+use crate::massing::Drafts;
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::obstructions::{InvalidObstructions, Obstructions};
@@ -475,6 +476,8 @@ pub struct City {
     renewal: RenewalReport,
     papers: Papers,
     parcels: CadastralGraph,
+    plots: Plots,
+    drafts: Drafts,
     roads: Roads,
     zones: Zones,
     buildings: Buildings,
@@ -570,6 +573,7 @@ impl City {
         let zones = Zones::load(&saved.zones, &world, &roads)?;
         let parcels = saved.land.mirror.cadastre;
         let grid = &world.terrain().grid;
+        let plots = Plots::new(&parcels, grid)?;
         let buildings = Buildings::load(saved.lot_buildings, saved.buildings, grid, &parcels)?;
         let utilities = Utilities::load(saved.utilities, grid)?;
         let services = Services::load(saved.services, grid)?;
@@ -723,6 +727,8 @@ impl City {
             network,
             world,
             parcels,
+            plots,
+            drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
         city.measure_streets();
@@ -820,7 +826,7 @@ impl City {
         let removed = buildings.remove(cell).ok_or(ClearRefusal::Nothing)?;
         let map_width = self.world.terrain().grid.width;
         buildings
-            .settle(&self.parcels, &self.lots(), map_width)
+            .settle(&self.parcels, &self.plots, map_width)
             .map_err(SurveyRefusal::Invalid)?;
         self.buildings = buildings;
         self.release_land();
@@ -1390,11 +1396,9 @@ impl City {
         let prices = self.outlook.prices;
         let rent_factor = self.policy.rent_factor();
         let width = self.world.terrain().grid.width;
-        let lots = self.lots();
         let sites = self.sites();
         let quotes = homes(&sites).filter_map(|site| {
-            let at = lots.binary_search_by_key(&site.cell, |lot| lot.cell).ok()?;
-            let lot = self.lot_conditions(&lots[at], person_accessibility);
+            let lot = self.lot_conditions(self.plots.lot_at(site.cell)?, person_accessibility);
             let rent = prices
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
@@ -1692,11 +1696,13 @@ impl City {
             .cloned()
             .collect();
         let changed = resurvey(&self.parcels, made, &protected, self.tick)?;
-        let parcels = changed.as_ref().unwrap_or(&self.parcels);
-        let lots = lots(parcels, &self.world.terrain().grid);
-        self.buildings.settle(parcels, &lots, width)?;
         if let Some(parcels) = changed {
-            self.parcels = parcels;
+            let plots = Plots::new(&parcels, &self.world.terrain().grid)?;
+            self.buildings.settle(&parcels, &plots, width)?;
+            (self.parcels, self.plots) = (parcels, plots);
+            self.drafts = Drafts::default();
+        } else if self.buildings.is_unsettled() {
+            self.buildings.settle(&self.parcels, &self.plots, width)?;
         }
         Ok(())
     }
@@ -1727,8 +1733,8 @@ impl City {
     }
 
     /// Where the market can build, by map cell.
-    pub fn lots(&self) -> Vec<Lot> {
-        lots(&self.parcels, &self.world.terrain().grid)
+    pub fn lots(&self) -> &[Lot] {
+        self.plots.lots()
     }
 
     pub fn buildings(&self) -> &Buildings {

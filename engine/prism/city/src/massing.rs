@@ -1,9 +1,10 @@
 //! The buildings that would fit on a parcel.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use prism_domain::buildings::{Floor, FloorUse, Use};
 use prism_domain::cadastre::geometry::{normalize_point, polygon_area, polygon_centroid};
+use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::cadastre::types::{Parcel, PolygonRing, WorldPoint};
 use prism_domain::error::P2AError;
@@ -12,7 +13,8 @@ use serde::Serialize;
 
 use crate::building_types::Typology;
 use crate::uses::ByUse;
-use crate::zoning_rules::{Envelope, Plan, provided_parking};
+use crate::zones::ZoneKind;
+use crate::zoning_rules::{District, Envelope, Plan, provided_parking};
 
 const EPSILON: f64 = 1e-9;
 /// Shares of the allowed floor area to try.
@@ -40,6 +42,41 @@ pub struct Candidate {
     pub gross_area_by_use: ByUse,
     pub required_parking_spaces: f64,
     pub parking_spaces: f64,
+}
+
+/// The buildings that would fit on the parcels that were asked about. They only change with
+/// the land and the kinds that are allowed, and take long to find.
+#[derive(Debug, Default)]
+pub(crate) struct Drafts(HashMap<usize, Draft>);
+
+#[derive(Debug)]
+struct Draft {
+    typologies: Vec<&'static str>,
+    candidates: Vec<Candidate>,
+}
+
+impl Drafts {
+    /// See `candidates`. `position` is that of the parcel in the list.
+    pub fn of(
+        &mut self,
+        position: usize,
+        parcels: &CadastralGraph,
+        zone: ZoneKind,
+        typologies: &[&'static Typology],
+    ) -> Result<&[Candidate], P2AError> {
+        let ids = || typologies.iter().map(|typology| typology.id);
+        let known = self.0.get(&position);
+        if !known.is_some_and(|it| it.typologies.iter().copied().eq(ids())) {
+            let parcel = &parcels.list_parcels()[position];
+            let envelope = Envelope::of(parcel, parcels, District::of(zone))?;
+            let draft = Draft {
+                typologies: ids().collect(),
+                candidates: candidates(parcel, &envelope, typologies)?,
+            };
+            self.0.insert(position, draft);
+        }
+        Ok(&self.0[&position].candidates)
+    }
 }
 
 /// Up to four sizes of each kind of building, smallest first. Kinds are in
