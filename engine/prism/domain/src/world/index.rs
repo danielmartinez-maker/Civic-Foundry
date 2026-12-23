@@ -1,5 +1,6 @@
 use crate::cadastre::types::WorldPoint;
 use crate::error::P2AError;
+use crate::math::hypot;
 use crate::spatial::{Bounds, BoundsIndex};
 
 use super::import::WorldMirror;
@@ -39,7 +40,7 @@ impl GeographyIndex {
                     .zip(points.iter().cycle().skip(1))
                     .take(points.len())
                 {
-                    let length = (end.x - start.x).hypot(end.y - start.y);
+                    let length = hypot(end.x - start.x, end.y - start.y);
                     point_margin = point_margin.max(2.0 * EDGE_EPSILON / length);
                 }
                 let bounds = Bounds::from_points(points.iter().map(|point| (point.x, point.y)))

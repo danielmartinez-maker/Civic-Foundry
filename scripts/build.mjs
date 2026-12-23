@@ -167,8 +167,7 @@ export async function compileRustGame(root, dist) {
   );
   const web = join(engine, "web");
   await copyFile(join(web, "index.html"), join(dist, "index.html"));
-  for (const name of ["math.js", "start.js"])
-    await copyFile(join(web, name), join(game, name));
+  await copyFile(join(web, "start.js"), join(game, "start.js"));
 }
 
 /** The game that the Rust one was ported from, to compare them. */

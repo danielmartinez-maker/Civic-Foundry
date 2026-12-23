@@ -1,0 +1,324 @@
+//! Plays a city at random, but always in the same way for the same seed.
+
+use prism_city::city::City;
+use prism_city::economy::names::Number;
+use prism_city::services::DEPARTMENTS;
+use prism_city::utilities::UtilityKind;
+use prism_domain::compat::city_save::{ByZone, SavedPolicy};
+use prism_domain::parking::CurbRule;
+use prism_domain::transit::TransitMode;
+use prism_game::inspect::editors::{self, EarthworksDraft};
+use prism_game::panels::lines::{self, Settings};
+use prism_game::tools::{self, TOOLS};
+use prism_world::random::SeededRandom;
+
+type Outcome = Result<(), String>;
+
+/// One thing that a player does, on or near a cell.
+type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
+
+const EDITS: [(&str, Edit); 19] = [
+    ("tool", use_tool),
+    ("tool", use_tool),
+    ("tool", use_tool),
+    ("line", add_line),
+    ("line stop", change_line),
+    ("line service", serve_line),
+    ("taxes", set_taxes),
+    ("policy", set_policy),
+    ("funding", set_funding),
+    ("meters", set_meters),
+    ("curb", set_curb),
+    ("signals", time_signals),
+    ("turn ban", ban_turn),
+    ("road works", work_on_road),
+    ("resurfacing", resurface),
+    ("renewal", renew),
+    ("closing", close_landfill),
+    ("feeder", isolate),
+    ("loan", replace_loan),
+];
+const EARTHWORKS: (&str, Edit) = ("earthworks", sculpt);
+
+fn pick<T: Copy>(random: &mut SeededRandom, items: &[T]) -> Option<T> {
+    let at = random.next_below(items.len().max(1) as u32);
+    items.get(at).copied()
+}
+
+fn refusal(why: impl std::fmt::Debug) -> String {
+    format!("{why:?}")
+}
+
+/// Does something. Returns what it was and whether it worked.
+pub fn play(city: &mut City, random: &mut SeededRandom) -> (&'static str, Outcome) {
+    let (name, edit) = if random.next_below(20) == 0 {
+        EARTHWORKS
+    } else {
+        EDITS[random.next_below(EDITS.len() as u32)]
+    };
+    let cell = some_cell(city, random);
+    (name, edit(city, random, cell))
+}
+
+/// Tries everything once.
+pub fn play_all(city: &mut City, random: &mut SeededRandom) -> Vec<(&'static str, Outcome)> {
+    let mut outcomes = Vec::new();
+    for (name, edit) in EDITS.into_iter().chain([EARTHWORKS]) {
+        let cell = some_cell(city, random);
+        outcomes.push((name, edit(city, random, cell)));
+    }
+    outcomes
+}
+
+/// Most often on or beside a road, where most things can be.
+fn some_cell(city: &City, random: &mut SeededRandom) -> usize {
+    let count = city.world.terrain().grid.len();
+    let width = city.world.terrain().grid.width;
+    let anywhere = random.next_below(count as u32);
+    let roads = city.roads().cells();
+    let is_road = |cell: &usize| roads[*cell].is_some();
+    let nearest = (anywhere..count).chain(0..anywhere).find(is_road);
+    let Some(road) = nearest.filter(|_| random.next_below(6) > 0) else {
+        return anywhere;
+    };
+    let near = match random.next_below(5) {
+        0 => road + 1,
+        1 => road + width,
+        2 => road.wrapping_sub(1),
+        3 => road.wrapping_sub(width),
+        _ => road,
+    };
+    if near < count { near } else { road }
+}
+
+fn use_tool(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let spec = &TOOLS[random.next_below(TOOLS.len() as u32)];
+    let grid = &city.world.terrain().grid;
+    let (width, count) = (grid.width, grid.len());
+    let across = random.next_below(5);
+    let down = random.next_below(4) * width;
+    let to = Some(cell + across + down).filter(|&to| to < count);
+    tools::drag(city, spec, [cell, to.unwrap_or(cell)])?;
+    Ok(())
+}
+
+fn sculpt(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let width = city.world.terrain().grid.width;
+    let operation = pick(random, &["raise", "lower", "level"]).unwrap_or_default();
+    let meters = pick(random, &["0.05", "0.25", "1"]).unwrap_or_default();
+    let radius = random.next_below(3);
+    let text = format!("{operation}\n{meters}\n{radius}");
+    let work = EarthworksDraft::read(&text).at(cell % width, cell / width);
+    let work = work.ok_or("no such work")?;
+    let done = city.sculpt(work);
+    done.map(|_| ())
+        .map_err(|it| editors::earthworks_refusal(it).to_owned())
+}
+
+fn add_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    if city.transit().lines().len() > 5 {
+        return Err("enough lines".to_owned());
+    }
+    let modes = [
+        TransitMode::Bus,
+        TransitMode::Brt,
+        TransitMode::Tram,
+        TransitMode::Metro,
+    ];
+    let mode = pick(random, &modes).ok_or("no mode")?;
+    let line = city.transit_mut().create_line(mode, "Line & <more>");
+    let line = line.ok_or("no number left")?;
+    let stops: Vec<_> = city.transit().stops().keys().copied().collect();
+    for _ in 0..3 {
+        // Stops of another kind are refused.
+        let _ = pick(random, &stops).map(|stop| lines::append(city, line, stop));
+    }
+    Ok(())
+}
+
+fn some_line(city: &City, random: &mut SeededRandom) -> Result<Number, String> {
+    let lines: Vec<_> = city.transit().lines().keys().copied().collect();
+    pick(random, &lines).ok_or_else(|| "no line".to_owned())
+}
+
+fn change_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let line = some_line(city, random)?;
+    let stops: Vec<_> = city.transit().stops().keys().copied().collect();
+    let stop = pick(random, &stops).ok_or("no stop")?;
+    if random.next_below(3) == 0 {
+        lines::remove(city, line, stop)
+    } else {
+        lines::append(city, line, stop)
+    }
+}
+
+fn serve_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let line = some_line(city, random)?;
+    let settings = Settings {
+        headway: 1.0 + random.next_below(70) as f64,
+        fare: random.next_below(40) as f64 / 4.0,
+        fleet: random.next_below(9) as f64,
+        is_enabled: random.next_below(5) > 0,
+    };
+    lines::apply(city, line, settings)
+}
+
+fn set_taxes(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let mut rate = || random.next_below(26) as f64 / 100.0;
+    let rates = ByZone {
+        residential: rate(),
+        commercial: rate(),
+        industrial: rate(),
+    };
+    city.set_taxes(rates).map_err(refusal)
+}
+
+fn set_policy(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let policy = SavedPolicy {
+        density_bonus: random.next_below(2) as f64,
+        affordable_housing_share: random.next_f64() * 0.3,
+        development_fee_rate: random.next_f64() * 0.2,
+        permitting_cost_reduction: random.next_f64() * 0.5,
+        redevelopment_affordable_floor: 0.75 + random.next_f64() * 0.25,
+        lower_income_relocation_protection: 0.5 + random.next_f64() * 0.5,
+    };
+    city.change_policy(policy).map_err(refusal)
+}
+
+fn set_funding(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let department = pick(random, &DEPARTMENTS).ok_or("no department")?;
+    let percent = pick(random, &[50.0, 80.0, 100.0, 150.0, 999.0]).unwrap_or_default();
+    city.set_funding(department, percent);
+    Ok(())
+}
+
+fn set_meters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let rate = pick(random, &[0.0, 0.5, 1.0, 2.5]).unwrap_or_default();
+    city.set_meter_rate(rate).map_err(refusal)
+}
+
+fn set_curb(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let rules = [
+        None,
+        Some(CurbRule::Loading),
+        Some(CurbRule::Metered),
+        Some(CurbRule::NoParking),
+        Some(CurbRule::Permit),
+        Some(CurbRule::TimeLimited),
+    ];
+    let rule = pick(random, &rules).flatten();
+    city.set_curb_rule(cell, rule).map_err(refusal)
+}
+
+/// The nearest cell from here on where something is.
+fn next(city: &City, cell: usize, is_wanted: impl Fn(usize) -> bool) -> Result<usize, String> {
+    let count = city.world.terrain().grid.len();
+    let mut cells = (cell..count).chain(0..cell);
+    let found = cells.find(|&it| is_wanted(it));
+    found.ok_or_else(|| "there is none".to_owned())
+}
+
+fn time_signals(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let at = next(city, cell, |it| city.junction(it).is_some())?;
+    let greens = [0; 4].map(|_| 1 + random.next_below(6));
+    let cycle: usize = greens.iter().sum();
+    let offset = random.next_below(cycle as u32);
+    let [ahead, left, across, across_left] = greens;
+    let fields = [cycle, offset, ahead, left, across, across_left];
+    let timing = editors::signal_timing(&fields.map(|it| it.to_string()))?;
+    let timing = (random.next_below(4) > 0).then_some(timing);
+    city.set_signal_timing(at, timing).map_err(refusal)
+}
+
+fn ban_turn(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let at = next(city, cell, |it| !city.left_turns(it).is_empty())?;
+    let turns = city.left_turns(at);
+    let turn = &turns[random.next_below(turns.len() as u32)];
+    let (turn, is_banned) = (turn.turn, turn.is_banned);
+    let is_done = city.set_turn_ban(turn, !is_banned);
+    is_done
+        .then_some(())
+        .ok_or_else(|| "no such turn".to_owned())
+}
+
+fn work_on_road(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let at = next(city, cell, |it| !city.work_sites(it).is_empty())?;
+    let width = city.world.terrain().grid.width;
+    let beside = [at + 1, at + width];
+    let to = pick(random, &beside).ok_or("nowhere")?;
+    let ticks = Some(10.0 + random.next_below(110) as f64);
+    let ticks = ticks.filter(|_| random.next_below(4) > 0);
+    city.set_road_works([at, to], ticks).map_err(refusal)
+}
+
+fn resurface(city: &mut City, _: &mut SeededRandom, cell: usize) -> Outcome {
+    let at = next(city, cell, |it| {
+        let known = city.resurfacing(it);
+        known.is_some_and(|it| it.cost > 0)
+    })?;
+    city.resurface(at).map(|_| ()).map_err(refusal)
+}
+
+fn renew(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let mut items = city.renewals(None).items;
+    items.retain(|it| it.quote.eligible);
+    if items.is_empty() {
+        return Err("nothing to renew".to_owned());
+    }
+    let quote = items
+        .swap_remove(random.next_below(items.len() as u32))
+        .quote;
+    city.renew_service(&quote).map(|_| ()).map_err(refusal)
+}
+
+fn close_landfill(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let sites = city.landfill_readiness();
+    let mut outcome = Err("no landfill".to_owned());
+    let first = random.next_below(sites.len().max(1) as u32);
+    for site in sites.iter().cycle().skip(first).take(sites.len()) {
+        let at = city.services().at(site.cell).ok_or("nothing there")?;
+        let name = city.services().list()[at].id.clone();
+        outcome = city.close_landfill(&name).map_err(refusal);
+        if outcome.is_ok() {
+            break;
+        }
+    }
+    outcome
+}
+
+fn isolate(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let is_power = |it: usize| city.feeder(it).is_some();
+    let at = next(city, cell, is_power)?;
+    city.isolate_station(at, random.next_below(2) == 0)
+        .map_err(refusal)
+}
+
+fn replace_loan(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let at = next(city, cell, |it| city.loan_offers_at(it, 0).count > 0)?;
+    let offers = city.loan_offers_at(at, 0).offers;
+    let offers: Vec<_> = offers.iter().filter(|it| it.terms.is_ok()).collect();
+    let offer = pick(random, &offers).ok_or("no offer")?;
+    city.accept_loan(at, offer).map_err(refusal)
+}
+
+/// Starts utilities where they reach people, so that a city can grow.
+pub fn found_utilities(city: &mut City, random: &mut SeededRandom) {
+    let width = city.world.terrain().grid.width;
+    for kind in [
+        UtilityKind::Power,
+        UtilityKind::Water,
+        UtilityKind::Landfill,
+    ] {
+        for _ in 0..20 {
+            let cell = some_cell(city, random);
+            let (x, y) = ((cell % width) as f64, (cell / width) as f64);
+            if city.place_utility(kind, x, y).is_ok() {
+                break;
+            }
+        }
+    }
+}
+
+pub fn names() -> impl Iterator<Item = &'static str> {
+    EDITS.iter().chain([&EARTHWORKS]).map(|it| it.0)
+}

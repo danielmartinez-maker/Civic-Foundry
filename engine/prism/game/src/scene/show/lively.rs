@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use prism_city::city::City;
+use prism_domain::math::hypot;
 
 use super::super::art::{Picture, Sheet};
 use super::super::camera::Point;
@@ -237,7 +238,7 @@ impl Show {
         };
         let way = pose.at - from;
         // Farther than anyone gets in a tick.
-        if way.x.hypot(way.y) > 0.5 {
+        if hypot(way.x, way.y) > 0.5 {
             return pose.at;
         }
         from + way * self.moment.phase
@@ -508,7 +509,7 @@ mod tests {
                 let start = ride.at(0.0);
                 let gap = start.at - before.at;
                 if ride.is_moving() {
-                    assert!(gap.x.hypot(gap.y) < 1e-9, "{}", car.sprite.key);
+                    assert!(hypot(gap.x, gap.y) < 1e-9, "{}", car.sprite.key);
                     driven += 1;
                     turned += usize::from(start.angle(0) != ride.at(1.0).angle(0));
                 }

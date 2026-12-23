@@ -1,6 +1,7 @@
 //! Districts, neighborhoods and blocks, from `AdministrativeBoundaryGenerator.ts`
 //! and `GeographyHierarchy.ts`.
 
+use prism_domain::math;
 use std::cmp::Ordering;
 use std::f64::consts::PI;
 
@@ -8,7 +9,6 @@ use crate::geometry::{
     EPSILON, InvalidPolygon, Point, area, bounds, centroid, contains, edges, midpoint,
     nearly_equal, normalize, segments_cross,
 };
-use crate::host;
 use crate::js_math::max;
 use crate::random::SeededRandom;
 
@@ -237,8 +237,8 @@ fn try_split(
 ) -> Result<Option<[Vec<Point>; 2]>, InvalidPolygon> {
     let center = centroid(polygon)?;
     let normal = Point {
-        x: host::cos(angle),
-        y: host::sin(angle),
+        x: math::cos(angle),
+        y: math::sin(angle),
     };
     let line = Line {
         normal,

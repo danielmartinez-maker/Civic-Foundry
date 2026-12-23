@@ -227,7 +227,7 @@ impl Network {
 
     /// The carriageway from one cell to the next.
     pub fn way_through(&self, cells: [usize; 2]) -> Option<usize> {
-        let [from, to] = cells.map(|cell| self.junction_at[cell]);
+        let [from, to] = cells.map(|cell| self.junction_at.get(cell).copied().flatten());
         self.way_between([from?, to?])
     }
 
@@ -525,6 +525,14 @@ mod tests {
         assert_eq!(kind([3, 4, 1]), TurnKind::Left);
         assert_eq!(kind([3, 4, 5]), TurnKind::Through);
         assert_eq!(kind([3, 4, 7]), TurnKind::Right);
+    }
+
+    #[test]
+    fn a_street_has_two_ends_on_the_map() {
+        let network = crossing();
+        assert!(network.way_through([4, 5]).is_some());
+        assert_eq!(network.way_through([4, 0]), None);
+        assert_eq!(network.way_through([7, 10]), None);
     }
 
     #[test]

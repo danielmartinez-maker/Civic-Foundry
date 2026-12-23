@@ -3,8 +3,8 @@
 
 use std::cmp::Ordering;
 
+use prism_domain::math::pow;
 use prism_world::drainage::Grid;
-use prism_world::host::pow;
 use prism_world::js_math::clamp01;
 use serde::Deserialize;
 

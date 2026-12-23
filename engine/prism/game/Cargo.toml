@@ -13,5 +13,9 @@ prism-city = { path = "../city" }
 prism-domain = { path = "../domain" }
 prism-world = { path = "../world" }
 
+[dev-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+
 [lints]
 workspace = true

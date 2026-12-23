@@ -3,6 +3,7 @@
 
 use prism_city::building_types::Intensity::{self, High, Low, Medium};
 use prism_city::zones::ZoneKind::{self, Commercial, Industrial, Residential};
+use prism_domain::math::atan2;
 
 use super::art::{Entry, Kind, Model, Picture, Sheet, visual_hash};
 use super::look::{Dyes, of_person};
@@ -153,7 +154,7 @@ pub fn of_fleet(vehicle: usize, angle: usize) -> Picture {
 
 /// The nearest of `count` pictures all around for something that faces some way on the map.
 pub fn angle((dx, dy): (f64, f64), turn: usize, count: usize) -> usize {
-    let share = dy.atan2(dx) / std::f64::consts::TAU + turn as f64 / 4.0;
+    let share = atan2(dy, dx) / std::f64::consts::TAU + turn as f64 / 4.0;
     (share * count as f64).round().rem_euclid(count as f64) as usize % count
 }
 

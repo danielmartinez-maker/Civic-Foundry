@@ -2,6 +2,8 @@
 
 use std::f64::consts::TAU;
 
+use prism_domain::math::hypot;
+
 use super::art::Sheet;
 use super::camera::{Camera, Point, TILE_WIDTH};
 use super::drawing::{Drawing, Outline, Paint, Stroke};
@@ -209,7 +211,7 @@ impl Mesh {
         let sides: Vec<Point> = (0..segments)
             .map(|at| {
                 let way = points[(at + 1) % count] - points[at];
-                let length = way.x.hypot(way.y);
+                let length = hypot(way.x, way.y);
                 Point::new(-way.y / length, way.x / length) * half
             })
             .collect();

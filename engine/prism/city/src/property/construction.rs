@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
+use prism_domain::math::pow;
 use prism_domain::property::{SavedConstructionFinance, SavedFinancing, Terms};
-use prism_world::host::pow;
 use prism_world::js_math::clamp01;
 use serde::Serialize;
 

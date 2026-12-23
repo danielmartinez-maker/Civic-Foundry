@@ -198,11 +198,17 @@ export function floodCells(terrain, hydrology, surface) {
   };
 }
 
+const OWN_MATH = ["sin", "cos", "exp", "log1p", "atan2", "hypot", "pow"];
+
 export async function loadPrismEngine() {
   const { instance } = await WebAssembly.instantiate(
     await readFile(PRISM_WASM),
-    { Math },
+    {},
   );
+  const { prism_math } = instance.exports;
+  // Rust brings its own, whose last digits differ from those of the JavaScript engine.
+  for (const [number, name] of OWN_MATH.entries())
+    Math[name] = (x, y = 0) => prism_math(number, x, y);
   return new PrismEngine(instance.exports);
 }
 

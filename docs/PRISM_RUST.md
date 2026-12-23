@@ -365,6 +365,14 @@ the world in Rust. The [flood trial](PRISM_FLOOD_TRIAL.md) showed only 1.3 to 1.
 times when the game's objects had to be converted for each storm, so data moves
 before calculations do.
 
+## Played cities
+
+`engine/prism/game/tests/played` checks Rust without TypeScript. It opens the same city in all
+27 save formats, refuses 785 damaged saves that the comparison made, and plays 19 cities at
+random. Every 60 ticks, fingerprints of the save, the panels, the Inspector, the data views and
+the picture must equal those in `game/tests/futures.txt`. `played/main.rs` says how to record
+them again when a change is meant to alter them.
+
 ## Commands
 
 Install Rust with [rustup](https://rustup.rs). The version is pinned in
@@ -378,10 +386,9 @@ Install Rust with [rustup](https://rustup.rs). The version is pinned in
 - Keep the TypeScript order of operations, including the order cells are visited.
 - Use `js_math` for min and max, and `js_number` for `toFixed`. Rust's versions
   treat "not a number", negative zero and ties differently.
-- Take `sin`, `cos`, `exp`, `log1p`, `atan2`, `hypot` and `pow` from `host`. It
-  calls JavaScript's own `Math`, whose last bit can differ between engines.
-  Do not copy V8's sine and cosine: they come from glibc and are LGPL-licensed.
-- Keep unsafe code in `abi.rs` and `abi/`, the WebAssembly boundary. `host.rs` only declares
-  the imported functions.
+- Take `sin`, `cos`, `exp`, `log1p`, `atan2`, `hypot` and `pow` from
+  `prism_domain::math`. Those of browsers and of Rust's standard library differ in the last
+  digit, and cities would drift apart. The comparison gives TypeScript the same ones.
+- Keep unsafe code in `abi.rs` and `abi/`, the WebAssembly boundary.
 - Put the simulation in `engine/prism/city`. It may use `world` and `domain`, which must
   not use it.
