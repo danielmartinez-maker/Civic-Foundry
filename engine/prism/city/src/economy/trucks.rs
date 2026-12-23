@@ -7,6 +7,7 @@ use prism_world::drainage::Grid;
 use crate::economy::names::{Number, Partner};
 use crate::economy::orders::{SHIPMENT, load_partner, order_id, read_order, save_partner};
 use crate::network::Network;
+use crate::planner::{Mover, Planner, Start};
 
 const TRUCK: &str = "freight-vehicle:";
 /// A truck waits this long for a loading bay, then unloads on the street.
@@ -137,6 +138,28 @@ impl Trucks {
             delay: 0.0,
         });
         self.next += 1;
+    }
+
+    /// Lets trucks that lose time go another way if that is clearly better.
+    pub(crate) fn divert(&mut self, planner: &Planner, network: &Network) {
+        for truck in &mut self.list {
+            let Some(way) = truck.way(network) else {
+                continue;
+            };
+            let cells = truck.route[truck.step + 1..].windows(2);
+            let ahead: Option<Vec<_>> = cells
+                .map(|cells| network.way_through([cells[0], cells[1]]))
+                .collect();
+            let free = network.road_kind(way).free_flow_ticks();
+            let start = Start::Along(way, f64::max(0.0, free - truck.progress as f64));
+            let mover = Mover::truck(truck.shipment.weight);
+            let ways = ahead.and_then(|ahead| planner.diversion(start, &ahead, mover));
+            if let Some(ways) = ways {
+                truck.route.truncate(truck.step + 2);
+                let ends = ways.iter().map(|&way| network.ends_of(way)[1]);
+                truck.route.extend(ends);
+            }
+        }
     }
 
     /// How much trucks add to the traffic on each carriageway.

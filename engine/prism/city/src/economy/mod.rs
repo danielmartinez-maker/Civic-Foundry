@@ -34,6 +34,7 @@ use crate::economy::stocks::{COMMODITIES, Conditions, price};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
 use crate::homes::Address;
 use crate::network::Network;
+use crate::planner::Planner;
 use crate::road_groups::RoadGroups;
 use crate::routes::Route;
 use crate::service_demand::Site;
@@ -412,6 +413,10 @@ impl Economy {
     /// See `Trucks::loads`.
     pub fn loads(&self, network: &Network) -> Vec<f64> {
         self.trucks.loads(network)
+    }
+
+    pub(crate) fn divert_trucks(&mut self, planner: &Planner, network: &Network) {
+        self.trucks.divert(planner, network);
     }
 
     /// Everything that happens in a tick.

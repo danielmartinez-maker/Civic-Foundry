@@ -453,6 +453,17 @@ impl Network {
         &self.turns[self.turns_after[way].clone()]
     }
 
+    /// The positions of the turns after a carriageway.
+    pub(crate) fn turn_numbers_after(&self, way: usize) -> Range<usize> {
+        self.turns_after[way].clone()
+    }
+
+    /// The position of the turn from one carriageway into another.
+    pub(crate) fn turn_between(&self, from: usize, to: usize) -> Option<usize> {
+        let mut turns = self.turn_numbers_after(from);
+        turns.find(|&turn| self.turns[turn].to == to)
+    }
+
     /// Whether a carriageway runs east or west.
     pub fn is_horizontal(&self, way: usize) -> bool {
         self.heading(way).0 != 0

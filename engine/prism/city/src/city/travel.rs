@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use prism_domain::travel::SavedTravel;
 
 use super::{City, Streets, sites};
+use crate::planner::Planner;
 use crate::travel::{Demand, People, Places, Scene, StreetJourney, Travel, TravelReport};
 use crate::zones::ZoneKind;
 
@@ -39,6 +40,11 @@ impl City {
             employed: self.economy.employment().employed as f64,
         };
         let terrain = self.world.terrain();
+        let effects = self.obstructions.effects(&self.network, self.tick);
+        let others = self.other_loads();
+        let junctions = &self.junctions;
+        let mut planner = Planner::new(&self.network, junctions, &effects, others, self.tick);
+        self.traffic.forecast(&mut planner, &self.network);
         let scene = Scene {
             streets: Streets {
                 network: &self.network,
@@ -46,6 +52,7 @@ impl City {
                 costs: &self.street_costs,
             },
             car_costs: &car_costs,
+            planner: &mut planner,
             terrain,
             junctions: &self.junctions,
             congestion: self.traffic_report.congestion_index,

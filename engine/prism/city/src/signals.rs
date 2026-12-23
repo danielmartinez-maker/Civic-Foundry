@@ -92,6 +92,53 @@ impl SignalTiming {
         }
     }
 
+    /// When the green begins that a turn needs, since the cycle began, and how long it is.
+    fn green(&self, turn: TurnKind, is_horizontal: bool) -> (u64, u64) {
+        let half = self.horizontal + self.horizontal_left;
+        match (is_horizontal, turn == TurnKind::Left) {
+            (true, false) => (0, self.horizontal),
+            (true, true) => (self.horizontal, self.horizontal_left),
+            (false, false) => (half, self.vertical),
+            (false, true) => (half + self.vertical, self.vertical_left),
+        }
+    }
+
+    /// When someone is through who comes at a time and needs this many ticks of green. Those
+    /// who turn right need no green, as they can go whenever there is a gap.
+    pub(crate) fn get_through(
+        &self,
+        turn: TurnKind,
+        is_horizontal: bool,
+        at: f64,
+        work: f64,
+    ) -> f64 {
+        if turn == TurnKind::Right {
+            return at + work;
+        }
+        let (start, green) = self.green(turn, is_horizontal);
+        let [cycle, green] = [self.cycle(), green].map(|ticks| ticks as f64);
+        let since = at - self.offset as f64 - start as f64;
+        let phase = (since % cycle + cycle) % cycle;
+        let mut work = work;
+        if phase < green {
+            if work <= green - phase {
+                return at + work;
+            }
+            work -= green - phase;
+        }
+        let next = at + cycle - phase;
+        let full = f64::max(0.0, (work / green).ceil() - 1.0);
+        next + full * cycle + (work - full * green)
+    }
+
+    /// How many times longer a queue takes because it only moves while there is green.
+    pub(crate) fn slowdown(&self, turn: TurnKind, is_horizontal: bool) -> f64 {
+        if turn == TurnKind::Right {
+            return 1.0;
+        }
+        self.cycle() as f64 / self.green(turn, is_horizontal).1 as f64
+    }
+
     pub fn light(&self, turn: TurnKind, is_horizontal: bool, tick: u64) -> Light {
         let cycle = self.cycle();
         let phase = (tick % cycle + cycle - self.offset) % cycle;

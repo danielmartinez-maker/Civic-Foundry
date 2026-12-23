@@ -1,0 +1,511 @@
+//! Finding ways with the time in mind, from `RoutePlanner` in `PathfindingSystem.ts`.
+//!
+//! Whoever plans a way knows where the cars that are on their way will be by then, how long
+//! queues at junctions will still be, and which lights will be green. Everything here follows
+//! from what is on the streets, so nothing of it is saved.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+use crate::congestion::Congestion;
+use crate::junctions::{Junctions, STOP_SHARE, TICKS_PER_MINUTE};
+use crate::network::{Network, PRIVATE_CAR, Turn};
+use crate::obstructions::Effect;
+use crate::responders::EMERGENCY_DELAY;
+use crate::signals::Control;
+use crate::traffic::STREETS_WITHOUT_QUEUE;
+
+/// Costs this close are a tie.
+const TOLERANCE: f64 = 1e-9;
+/// How exactly the planner knows when streets will be full.
+const SLOT_TICKS: f64 = 10.0;
+/// It looks this many slots ahead. After that, streets only have what is not a car.
+const SLOTS: usize = 40;
+/// The time on the fastest road, for a guess that is never too high.
+const FASTEST_CELL: f64 = 2.5;
+/// Another way must save this much of the time that is left, and this many ticks.
+const WORTHWHILE_SHARE: f64 = 0.8;
+const WORTHWHILE_TICKS: f64 = 10.0;
+
+/// Who looks for a way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Mover {
+    /// How much it adds to traffic.
+    pub weight: f64,
+    /// Whether it waits its turn at junctions.
+    pub queues: bool,
+    pub has_siren: bool,
+    /// Whether it heeds turns that are closed to private cars.
+    pub is_private: bool,
+}
+
+impl Mover {
+    pub(crate) fn car(weight: f64) -> Self {
+        Self {
+            weight,
+            queues: true,
+            has_siren: false,
+            is_private: true,
+        }
+    }
+
+    pub(crate) fn truck(weight: f64) -> Self {
+        Self {
+            weight,
+            queues: false,
+            has_siren: false,
+            is_private: false,
+        }
+    }
+
+    pub(crate) fn responder(weight: f64, has_siren: bool) -> Self {
+        Self {
+            weight,
+            queues: true,
+            has_siren,
+            is_private: false,
+        }
+    }
+
+    fn can_turn(&self, turn: &Turn) -> bool {
+        !self.is_private || turn.permissions() & PRIVATE_CAR != 0
+    }
+}
+
+/// Where a way begins.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Start {
+    Junction(usize),
+    /// On a carriageway, that many ticks before its end.
+    Along(usize, f64),
+}
+
+/// Someone who gets to a junction, and how long it takes to let them through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Arrival {
+    /// The carriageway they come on.
+    from: usize,
+    at: f64,
+    work: f64,
+}
+
+/// A way with its times. Times count from now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Plan {
+    /// Carriageways with when they are entered and left. The first may be the one that
+    /// someone is on.
+    stays: Vec<(usize, f64, f64)>,
+    arrivals: Vec<(usize, Arrival)>,
+    /// How long it takes. Infinite if something on it is closed.
+    pub ticks: f64,
+    /// The time, and what else there is to dislike.
+    pub cost: f64,
+}
+
+/// A step of a search: when it ends, and what there is to dislike about it.
+pub(crate) type Step = Option<(f64, f64)>;
+
+pub(crate) struct Planner<'a> {
+    network: &'a Network,
+    junctions: &'a Junctions,
+    effects: &'a [Effect],
+    now: u64,
+    /// What is on each carriageway besides cars.
+    others: Vec<f64>,
+    /// The cars on each carriageway, slot by slot.
+    cars: Vec<f64>,
+    /// Who gets to each junction with stop signs, and after those, who gets to each turn, in
+    /// the order of time.
+    arrivals: Vec<Vec<Arrival>>,
+}
+
+impl<'a> Planner<'a> {
+    /// `others` is what is on each carriageway besides cars.
+    pub(crate) fn new(
+        network: &'a Network,
+        junctions: &'a Junctions,
+        effects: &'a [Effect],
+        others: Vec<f64>,
+        now: u64,
+    ) -> Self {
+        let places = network.junctions().len() + network.turns().len();
+        Self {
+            network,
+            junctions,
+            effects,
+            now,
+            cars: vec![0.0; others.len() * SLOTS],
+            others,
+            arrivals: vec![Vec::new(); places],
+        }
+    }
+
+    /// The travelers on a carriageway at a time.
+    pub(crate) fn load(&self, way: usize, at: f64) -> f64 {
+        let slot = (at / SLOT_TICKS).floor();
+        let cars = if slot < SLOTS as f64 {
+            self.cars[way * SLOTS + slot as usize]
+        } else {
+            0.0
+        };
+        self.others[way] + f64::max(0.0, cars)
+    }
+
+    /// How full a carriageway is at a time, from 0 to 1.
+    pub(crate) fn bustle(&self, way: usize, at: f64) -> f64 {
+        f64::min(
+            1.0,
+            self.load(way, at) / self.network.road_kind(way).capacity(),
+        )
+    }
+
+    /// How long a carriageway takes with this many travelers in cars on it now.
+    pub(crate) fn ticks_with(&self, way: usize, weight: f64) -> f64 {
+        Congestion::of(self.network.road_kind(way), self.others[way] + weight).ticks
+    }
+
+    /// How long a carriageway takes someone who gets there at a time. Infinite if closed.
+    fn street_ticks(&self, way: usize, at: f64, mover: Mover) -> f64 {
+        let effect = &self.effects[way];
+        if effect.is_closed() || effect.has_no_lanes {
+            return f64::INFINITY;
+        }
+        let road = self.network.road_kind(way);
+        let free = road.free_flow_ticks();
+        let ticks = Congestion::of(road, self.load(way, at) + mover.weight).ticks + effect.delay;
+        if mover.has_siren {
+            free + (ticks - free) * EMERGENCY_DELAY
+        } else {
+            ticks
+        }
+    }
+
+    /// When someone who gets to a junction at a time is through, and what that adds to the
+    /// queue there. `turn` is the position of a turn.
+    fn pass(&self, turn: usize, at: f64, mover: Mover) -> (f64, Option<(usize, Arrival)>) {
+        let network = self.network;
+        let Turn { from, kind, .. } = network.turns()[turn];
+        let junction = network.carriageways()[from].to;
+        if !mover.queues || network.leaving(junction).len() <= STREETS_WITHOUT_QUEUE {
+            return (at, None);
+        }
+        let road = network.road_kind(from);
+        let lane = road.lane_capacity() * self.effects[from].open_share / TICKS_PER_MINUTE;
+        let control = self.junctions.control(network, junction);
+        let (place, rate) = match control {
+            Control::Stop => (junction, lane * STOP_SHARE),
+            Control::Signal => (
+                network.junctions().len() + turn,
+                f64::from(road.lanes()) * lane,
+            ),
+        };
+        let mut arrival = Arrival {
+            from,
+            at,
+            work: mover.weight / rate,
+        };
+        let mut start = at;
+        if !mover.has_siren {
+            let (free, approaches) = self.queue(place, from, at);
+            start = free;
+            if control == Control::Stop {
+                // Streets take turns, and none makes up for what the others leave.
+                arrival.work *= approaches as f64;
+            }
+        }
+        if control == Control::Stop {
+            return (start + arrival.work, Some((place, arrival)));
+        }
+        let timing = self.junctions.timing(network.junctions()[junction].cell);
+        let is_horizontal = network.is_horizontal(from);
+        let now = self.now as f64;
+        let through = timing.get_through(kind, is_horizontal, now + start, arrival.work) - now;
+        arrival.work *= timing.slowdown(kind, is_horizontal);
+        (through, Some((place, arrival)))
+    }
+
+    /// When those who are there before a time are through, and from how many carriageways
+    /// people wait then, with someone who comes from one more.
+    fn queue(&self, place: usize, from: usize, at: f64) -> (f64, usize) {
+        let mut free = 0.0;
+        let mut waiting = vec![from];
+        for arrival in &self.arrivals[place] {
+            if arrival.at > at {
+                break;
+            }
+            free = f64::max(free, arrival.at) + arrival.work;
+            if free > at && !waiting.contains(&arrival.from) {
+                waiting.push(arrival.from);
+            }
+        }
+        (f64::max(free, at), waiting.len())
+    }
+
+    fn arrive(&mut self, (place, arrival): (usize, Arrival)) {
+        let queue = &mut self.arrivals[place];
+        let position = queue.partition_point(|other| other.at <= arrival.at);
+        queue.insert(position, arrival);
+    }
+
+    /// When the carriageways of a way are passed. They must follow each other.
+    pub(crate) fn follow(&self, start: Start, ways: &[usize], mover: Mover) -> Plan {
+        let mut plan = Plan::default();
+        let mut before = None;
+        if let Start::Along(way, left) = start {
+            plan.stays.push((way, 0.0, left));
+            plan.ticks = left;
+            before = Some(way);
+        }
+        let mut dislike = 0.0;
+        for &way in ways {
+            let mut enter = plan.ticks;
+            if let Some(before) = before {
+                let turn = self.network.turn_between(before, way);
+                let Some(turn) = turn else {
+                    plan.ticks = f64::INFINITY;
+                    break;
+                };
+                let (through, arrival) = self.pass(turn, enter, mover);
+                plan.arrivals.extend(arrival);
+                enter = through;
+                dislike += self.network.turns()[turn].kind.penalty_ticks();
+            }
+            plan.ticks = enter + self.street_ticks(way, enter, mover);
+            if !plan.ticks.is_finite() {
+                break;
+            }
+            plan.stays.push((way, enter, plan.ticks));
+            before = Some(way);
+        }
+        plan.cost = plan.ticks + dislike;
+        plan
+    }
+
+    /// Lets others know of a car's plan.
+    pub(crate) fn add(&mut self, plan: &Plan, weight: f64) {
+        self.count(plan, weight);
+        for &arrival in &plan.arrivals {
+            self.arrive(arrival);
+        }
+    }
+
+    /// Forgets a plan that was added.
+    pub(crate) fn remove(&mut self, plan: &Plan, weight: f64) {
+        self.count(plan, -weight);
+        for (place, arrival) in &plan.arrivals {
+            let queue = &mut self.arrivals[*place];
+            if let Some(position) = queue.iter().position(|other| other == arrival) {
+                queue.remove(position);
+            }
+        }
+    }
+
+    /// Adds a weight to the slots of a plan, by how much of each it takes.
+    fn count(&mut self, plan: &Plan, weight: f64) {
+        let end = SLOTS as f64 * SLOT_TICKS;
+        for &(way, enter, leave) in &plan.stays {
+            let leave = f64::min(leave, end);
+            let mut from = enter;
+            while from < leave {
+                let slot = (from / SLOT_TICKS).floor();
+                let until = f64::min(leave, (slot + 1.0) * SLOT_TICKS);
+                self.cars[way * SLOTS + slot as usize] += weight * (until - from) / SLOT_TICKS;
+                from = until;
+            }
+        }
+    }
+
+    /// The best way to a junction, without the carriageway that it starts on.
+    pub(crate) fn best_way(&self, start: Start, end: usize, mover: Mover) -> Option<Vec<usize>> {
+        let step = |turn: Option<usize>, way: usize, at: f64| {
+            let (enter, dislike) = match turn {
+                Some(turn) => {
+                    let it = &self.network.turns()[turn];
+                    if !mover.can_turn(it) {
+                        return None;
+                    }
+                    (self.pass(turn, at, mover).0, it.kind.penalty_ticks())
+                }
+                None => (at, 0.0),
+            };
+            Some((enter + self.street_ticks(way, enter, mover), dislike))
+        };
+        let found = search(self.network, start, end, FASTEST_CELL, step);
+        found.map(|(ways, _)| ways)
+    }
+
+    /// Whether someone loses enough time on their way to look for another one.
+    pub(crate) fn is_held_up(&self, plan: &Plan) -> bool {
+        let mut stays = plan.stays.iter();
+        let lead = stays.next().map_or(0.0, |&(_, _, leave)| leave);
+        let free = stays.fold(lead, |sum, &(way, ..)| {
+            sum + self.network.road_kind(way).free_flow_ticks()
+        });
+        plan.ticks >= free + WORTHWHILE_TICKS
+    }
+
+    /// Another way for someone who follows `ahead`, if it is clearly better.
+    pub(crate) fn diversion(
+        &self,
+        start: Start,
+        ahead: &[usize],
+        mover: Mover,
+    ) -> Option<Vec<usize>> {
+        let network = self.network;
+        let end = network.carriageways()[*ahead.last()?].to;
+        let now = self.follow(start, ahead, mover);
+        if !self.is_held_up(&now) {
+            return None;
+        }
+        let ways = self.best_way(start, end, mover)?;
+        let other = self.follow(start, &ways, mover);
+        let is_better =
+            other.cost < now.cost * WORTHWHILE_SHARE && other.cost + WORTHWHILE_TICKS < now.cost;
+        (is_better && ways != ahead).then_some(ways)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Candidate {
+    expected: f64,
+    cost: f64,
+    place: usize,
+}
+
+impl PartialEq for Candidate {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Candidate {}
+
+impl PartialOrd for Candidate {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Candidate {
+    /// The best is the greatest.
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .expected
+            .total_cmp(&self.expected)
+            .then_with(|| other.cost.total_cmp(&self.cost))
+            .then_with(|| other.place.cmp(&self.place))
+    }
+}
+
+/// Finds the way with the least cost, and returns it with that cost. `step` is given a turn,
+/// the carriageway after it and when someone gets to the turn. At the start there is no turn.
+/// `cell_ticks` is the least that a carriageway can cost.
+///
+/// Among equal ways, a carriageway is reached from the lowest numbered one.
+pub(crate) fn search(
+    network: &Network,
+    start: Start,
+    end: usize,
+    cell_ticks: f64,
+    step: impl Fn(Option<usize>, usize, f64) -> Step,
+) -> Option<(Vec<usize>, f64)> {
+    struct Known {
+        cost: f64,
+        at: f64,
+        from: Option<usize>,
+    }
+    let target = network.position(end);
+    let estimate = |way: usize| {
+        let (x, y) = network.position(network.carriageways()[way].to);
+        (x.abs_diff(target.0) + y.abs_diff(target.1)) as f64 * cell_ticks
+    };
+    let mut best: Vec<Option<Known>> = Vec::new();
+    best.resize_with(network.carriageways().len(), || None);
+    let mut queue = BinaryHeap::new();
+    let first = match start {
+        Start::Junction(junction) => {
+            if junction == end {
+                return Some((Vec::new(), 0.0));
+            }
+            for &way in network.leaving(junction) {
+                let Some((at, dislike)) = step(None, way, 0.0).filter(|step| step.0.is_finite())
+                else {
+                    continue;
+                };
+                let cost = at + dislike;
+                best[way] = Some(Known {
+                    cost,
+                    at,
+                    from: None,
+                });
+                queue.push(Candidate {
+                    expected: cost + estimate(way),
+                    cost,
+                    place: way,
+                });
+            }
+            None
+        }
+        Start::Along(way, left) => {
+            best[way] = Some(Known {
+                cost: left,
+                at: left,
+                from: None,
+            });
+            queue.push(Candidate {
+                expected: left + estimate(way),
+                cost: left,
+                place: way,
+            });
+            Some(way)
+        }
+    };
+    while let Some(Candidate { cost, place, .. }) = queue.pop() {
+        let known = best[place].as_ref().expect("queued places are known");
+        if cost > known.cost + TOLERANCE {
+            continue;
+        }
+        let (cost, at) = (known.cost, known.at);
+        if network.carriageways()[place].to == end {
+            let mut ways = vec![place];
+            let mut way = place;
+            while let Some(from) = best[way].as_ref().and_then(|known| known.from) {
+                ways.push(from);
+                way = from;
+            }
+            ways.reverse();
+            if first.is_some() {
+                ways.remove(0);
+            }
+            return Some((ways, cost));
+        }
+        for turn in network.turn_numbers_after(place) {
+            let way = network.turns()[turn].to;
+            let Some((then, dislike)) = step(Some(turn), way, at) else {
+                continue;
+            };
+            let total = cost + (then - at) + dislike;
+            if !total.is_finite() {
+                continue;
+            }
+            let is_better = best[way].as_ref().is_none_or(|known| {
+                total < known.cost - TOLERANCE
+                    || (total - known.cost).abs() <= TOLERANCE
+                        && known.from.is_some_and(|before| place < before)
+            });
+            if is_better {
+                best[way] = Some(Known {
+                    cost: total,
+                    at: then,
+                    from: Some(place),
+                });
+                queue.push(Candidate {
+                    expected: total + estimate(way),
+                    cost: total,
+                    place: way,
+                });
+            }
+        }
+    }
+    None
+}
