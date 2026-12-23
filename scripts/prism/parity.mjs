@@ -2629,8 +2629,12 @@ function compareEconomy() {
       const streets = core.transportation3R;
       const { carriageways } = streets.networkSnapshot();
       const scale = pick([1, 1, 2, 12]);
+      // Below what the search for routes can tell apart, but costs must still add up.
+      const speck = random.nextInt(3) ? 0 : 1e-10;
       const ticks = carriageways.map(() =>
-        random.nextInt(60) ? (1 + random.nextInt(4)) * scale : -1,
+        random.nextInt(60)
+          ? (1 + random.nextInt(4)) * scale + random.nextInt(8) * speck
+          : -1,
       );
       costs = new Map(
         carriageways.map(({ id }, way) => [
