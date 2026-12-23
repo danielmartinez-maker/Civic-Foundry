@@ -353,7 +353,7 @@ export class BrowserWindow extends EventEmitter{
     super();
     Object.assign(this.webContents,{
       setWindowOpenHandler:()=>{},isLoadingMainFrame:()=>false,
-      executeJavaScript:async()=>({canvas:true,controls:1,sheets:8,frames:1})
+      executeJavaScript:async()=>({canvas:true,controls:1,sheets:15,frames:1})
     });
   }
   show(){state.shown++}
