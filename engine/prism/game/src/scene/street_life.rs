@@ -42,6 +42,10 @@ pub struct Pose {
     /// From 0 to 1.
     pub opacity: f64,
     pub picture: Picture,
+    /// Where they face on the map.
+    pub heading: (f64, f64),
+    pub is_cycling: bool,
+    pub is_moving: bool,
 }
 
 /// Strolls along all blocks without crossings where buildings are in use.
@@ -187,6 +191,9 @@ impl Stroll {
             ),
             opacity: f64::min(1.0, f64::min(time / FADE_MS, (duration - time) / FADE_MS)),
             picture: walker(self.is_cycling, outfit, pose, side),
+            heading: self.step,
+            is_cycling: self.is_cycling,
+            is_moving: true,
         }
     }
 }
@@ -417,6 +424,9 @@ impl Streets<'_> {
                     at: start + (end - start) * share,
                     opacity: 1.0,
                     picture: walker(journey.is_cycling, outfit, pose, side),
+                    heading,
+                    is_cycling: journey.is_cycling,
+                    is_moving: !is_waiting,
                 },
                 step,
                 doing: if is_yielding {

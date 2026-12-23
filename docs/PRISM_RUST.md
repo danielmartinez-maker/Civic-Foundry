@@ -76,6 +76,7 @@ marked in the table or under Evidence.
 | What tools do, cost and answer | `game/src/tools.rs` | `ui/ToolController.ts`, `app/GameApp.ts` |
 | Data views of the map and their legends | `game/src/overlays/`, `game/src/scene/charts.rs` | the overlay layers in `rendering/` |
 | The map: ground, streets, buildings, vehicles, people, lights, cranes and the camera | `game/src/scene/` | `rendering/gpu/`, `rendering/isometric/`, `rendering/assets/` and the vehicle renderers |
+| Looks that differ, lanes and turns of vehicles, building sites that grow, and buildings that are finished, torn down, replaced or renovated | `game/src/scene/{look,extras,rides,works}.rs`, `game/src/scene/show/lively.rs` | none; see [below](#what-only-the-rust-map-shows) |
 | The models and paint of the map's rendered pictures. Blender renders them, through a short Python file | `art/src/` | none; see [the asset bible](art/ASSET_BIBLE.md#rendered-sheets) |
 | New cities: the starter city, the populated city and maps that players import | `city/src/city/founding.rs` | `createStarterCity`, `createLivingCity` and the constructor of `SimulationCore.ts` |
 | The page: buttons, keyboard, mouse, menus, lessons, saves in the browser, and WebGL | `web/` | `main.ts`, `app/GameApp.ts`, `ui/`, `rendering/gpu/GpuWorldRenderer.ts` |
@@ -105,6 +106,19 @@ what they should, transit vehicles without a next stop, places to park that the 
 name otherwise, gateways away from the edge of the
 map, firms with more jobs than their building has, and land sold at a tick too large to
 count exactly.
+
+### What only the Rust map shows
+
+The game draws more than its reference. `Show::rich()` has more designs of buildings, colors
+that differ from house to house, vehicles that keep to their lane and turn in 16 directions,
+people with real steps, building sites that grow without steps, scaffolds, and short scenes
+when a building is finished, torn down or replaced. None of this changes the city: it only
+reads it, and what it shows at a tick depends on that tick and on names, never on chance.
+
+`Show::default()` still draws what the reference draws, and `npm run prism:test` compares
+that one. Rust tests check that both have the same objects, vehicles and people. The page
+itself always uses `Show::rich()`. Players who ask their system for less motion see
+building sites and scaffolds stand still, and no short scenes.
 
 Not ported yet:
 

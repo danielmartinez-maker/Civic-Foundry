@@ -67,7 +67,7 @@ def capture(game, name: str, cell: tuple[int, int]) -> None:
 
 
 def at_crossing(game, cell: tuple[int, int]) -> Image.Image:
-    """The crossing without what is around it."""
+    """A cell without what is around it."""
     game.settle()
     x, y = game.page.evaluate("([x, y]) => [...window.__civicApp.point(x, y)]", list(cell))
     return picture(game).crop((int(x) - 40, int(y) - 60, int(x) + 40, int(y) + 30))
@@ -94,6 +94,25 @@ def check_signals(game) -> None:
             assert ImageChops.difference(look, other).getbbox(), ("a signal did not change", at)
 
 
+def check_renovation(game) -> None:
+    """A building that is renovated has a scaffold until the work is done."""
+    save = game.save()
+    tick, building = save["clock"]["tick"], save["buildingsV2"][0]
+    x, y = (int(it) for it in building["id"].rsplit(":", 1)[-1].split(","))
+    looks = []
+    for is_renovated in (False, True):
+        if is_renovated:
+            building["status"] = "renovation"
+            building["project"] = {
+                "phase": "fit-out", "startedTick": tick - 50, "completionTick": tick + 50,
+                "progress": 0.5, "kind": "renovation", "renovationScope": "major",
+            }
+        game.load(save)
+        capture(game, "renovation", (x, y))
+        looks.append(at_crossing(game, (x, y)))
+    assert ImageChops.difference(*looks).getbbox(), "a renovation looks like nothing"
+
+
 def main() -> None:
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with open_game(1720, 1080, start="play-living") as game:
@@ -102,6 +121,7 @@ def main() -> None:
         game.call("setSpeed", 0)
         for name, cell in SCENES.items():
             capture(game, name, cell)
+        check_renovation(game)
         game.use("zone-residential", (57, 22), (57, 28))
         while not any(it["status"] == "construction" for it in game.save()["buildings"]["items"]):
             assert game.state()["tick"] < 3000, "nothing is being built"

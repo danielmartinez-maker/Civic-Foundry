@@ -3,7 +3,10 @@
 //! [`Show::update`] looks at the city and finds out whether there is anything new to see.
 //! [`Show::frame`] then lists what to draw, from back to front.
 
+mod lively;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use prism_city::city::City;
 use prism_city::obstructions::CrashMarker;
@@ -14,14 +17,18 @@ use super::art::{Catalog, Picture, SCALE, Sheet, Stage};
 use super::camera::{Camera, Lay, Point, TILE_HEIGHT, TILE_WIDTH};
 use super::drawing::{Drawing, Outline, see_through, solid, stroke};
 use super::ground::{Ground, Tile};
+use super::look::Shown;
 use super::motion::{Beacon, Pace, passed};
+use super::rides::Ride;
 use super::sprites::{Rig, Sprite, Stand, StandIn};
 use super::street_life::{
     Doing, JunctionControl, Lamps, Pose, Stroll, Traveler, Walks, controls, strolls,
 };
 use super::view::Bounds;
+use super::works::{Happening, Renovation, Scenery};
 use super::{charts, marks};
 use crate::overlays::View;
+use lively::Loose;
 
 /// Below this zoom, small things are not drawn.
 const DETAIL_ZOOM: f64 = 0.7;
@@ -72,6 +79,8 @@ pub enum Part<'a> {
     Tiles(&'a [Tile]),
     /// A picture and how much of what is below it shows through.
     Picture(Picture, Point, f64),
+    /// A picture that is dyed, cut or changed in another way.
+    Shown(Shown),
     /// Moved to a point after it was scaled.
     Drawing(&'a Drawing, Point, f64),
     /// Lies on the screen instead of the map.
@@ -79,10 +88,9 @@ pub enum Part<'a> {
 }
 
 /// How far a sheet of pictures is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Supply {
     /// Plain shapes stand for its pictures.
-    #[default]
     Missing,
     /// It comes when it is needed, so nothing stands for its pictures.
     Expected,
@@ -111,6 +119,8 @@ struct Car {
     at: Point,
     /// Where it comes from, while it moves.
     motion: Option<(Point, Pace)>,
+    /// Its way if vehicles turn smoothly.
+    ride: Option<Ride>,
 }
 
 impl Car {
@@ -148,6 +158,9 @@ struct Moment {
     strolls: Option<u64>,
     cranes: Option<u32>,
     beacons: Option<Option<u32>>,
+    /// Of building sites, and of buildings that change.
+    works: Option<u64>,
+    happenings: Option<u64>,
     /// Of the signals on the screen, in the order of the objects.
     lamps: Vec<Option<Lamps>>,
     selected: Option<(usize, usize)>,
@@ -155,7 +168,7 @@ struct Moment {
 }
 
 pub struct Show {
-    pub art: Catalog,
+    pub art: Rc<Catalog>,
     sheets: [Supply; Sheet::ALL.len()],
     /// The sheets with pictures that were on the map at some time.
     needs: [bool; Sheet::ALL.len()],
@@ -205,15 +218,26 @@ pub struct Show {
     selection: Drawing,
     rigs: Vec<Drawing>,
     crowd: Vec<(Pose, Point)>,
+    /// All below is only for what the reference does not have.
+    wear: Drawing,
+    /// Where people on journeys were a tick ago, by trip.
+    came_from: HashMap<u64, Point>,
+    renovations: HashMap<String, Renovation>,
+    happenings: Vec<Happening>,
+    /// How far building sites are, which goes on in ticks for who wants less movement.
+    work_time: f64,
+    /// What to draw in place of some objects, by their position.
+    scenes: HashMap<usize, Scenery>,
+    loose: Vec<Loose>,
 }
 
 impl Default for Show {
     fn default() -> Self {
         Self {
-            art: Catalog::new(),
-            sheets: Default::default(),
-            needs: Default::default(),
-            asked: Default::default(),
+            art: Rc::default(),
+            sheets: [Supply::Missing; Sheet::ALL.len()],
+            needs: [false; Sheet::ALL.len()],
+            asked: [false; Sheet::ALL.len()],
             is_ground_old: false,
             camera: Camera::default(),
             lay: Lay {
@@ -255,6 +279,13 @@ impl Default for Show {
             selection: Drawing::default(),
             rigs: Vec::new(),
             crowd: Vec::new(),
+            wear: Drawing::default(),
+            came_from: HashMap::new(),
+            renovations: HashMap::new(),
+            happenings: Vec::new(),
+            work_time: 0.0,
+            scenes: HashMap::new(),
+            loose: Vec::new(),
         }
     }
 }
@@ -307,7 +338,7 @@ impl Show {
 
     /// Forgets the city, before another one is shown.
     pub fn close(&mut self) {
-        let (art, mut camera) = (std::mem::take(&mut self.art), self.camera);
+        let (art, mut camera) = (self.art.clone(), self.camera);
         let (sheets, needs, asked) = (self.sheets, self.needs, self.asked);
         camera.cancel_focus();
         let (version, counts) = (self.version, self.counts);
@@ -342,6 +373,14 @@ impl Show {
     pub fn track(&mut self, trip: Option<u64>) {
         self.tracked = trip;
         self.version += 1;
+    }
+
+    fn people_sheet(&self) -> Sheet {
+        if self.art.is_rich() {
+            Sheet::People
+        } else {
+            Sheet::Vehicles
+        }
     }
 
     fn has(&self, sheet: Sheet) -> bool {
@@ -395,8 +434,13 @@ impl Show {
         let now = (city.tick, wish.edits, self.camera.turn());
         let is_later = self.seen != Some(now);
         if is_later || self.basis.is_none() {
-            let has_new_ground = self.stand(city);
-            self.drive(city, wish, has_new_ground);
+            let has_new_ground = self.stand(city, wish);
+            if self.art.is_rich() {
+                self.follow_renovations(city);
+                self.ride(city, wish);
+            } else {
+                self.drive(city, wish, has_new_ground);
+            }
             self.signal(city);
         } else if self.is_ground_old {
             self.renew_ground(city);
@@ -423,7 +467,8 @@ impl Show {
             self.version += 1;
             self.edge = edge;
         }
-        let moment = self.moment(wish);
+        self.settle(wish.now_ms);
+        let moment = self.moment(city, wish);
         if moment == self.moment {
             return false;
         }
@@ -442,9 +487,9 @@ impl Show {
 
     /// Builds again what stands still, as far as it has changed. Returns whether that
     /// includes the ground, as after a turn of the map.
-    fn stand(&mut self, city: &City) -> bool {
+    fn stand(&mut self, city: &City, wish: &Wish) -> bool {
         let turn = self.camera.turn();
-        let art = std::mem::take(&mut self.art);
+        let art = self.art.clone();
         let stand = Stand {
             city,
             art: &art,
@@ -487,6 +532,9 @@ impl Show {
             let roads = stand.roads();
             self.plain_roads = marks::plain_roads(&roads, self.lay, |it| self.expects(it));
             self.need(roads.iter().map(|it| it.picture));
+            if art.is_rich() {
+                self.wear = marks::wear(&roads, self.lay);
+            }
             self.roads = self.place(roads, false);
         }
         let mut has_changed = !same_roads || !same_zones;
@@ -502,10 +550,20 @@ impl Show {
             if !is_same {
                 has_changed = true;
                 self.counts.object_rebuilds += 1;
+                if art.is_rich() && before.is_some() && !wish.is_still {
+                    self.notice(&objects, wish);
+                } else {
+                    self.happenings.clear();
+                }
                 let below = |what: fn(Picture) -> Option<Picture>| {
-                    let sprites = objects.iter();
-                    let sprites = sprites.filter_map(|it| Some(it.with(what(it.picture)?)));
-                    self.place(sprites.collect(), false)
+                    let mut sprites = Vec::new();
+                    for it in &objects {
+                        match &it.work {
+                            Some(work) => sprites.extend(work.below(what).map(|at| it.with(at))),
+                            None => sprites.extend(what(it.picture).map(|at| it.with(at))),
+                        }
+                    }
+                    self.place(sprites, false)
                 };
                 let (lots, shadows) = (below(Picture::lot), below(Picture::shadow));
                 (self.lots, self.shadows) = (lots, shadows);
@@ -514,8 +572,9 @@ impl Show {
                 let shown = objects.iter().map(|it| it.picture).chain(stand.coming());
                 let with_ground = |it: Picture| [Some(it), it.lot(), it.shadow()];
                 self.need(shown.flat_map(with_ground).flatten());
-                if !self.strolls.is_empty() {
-                    self.needs[Sheet::Vehicles as usize] = true;
+                let has_works = objects.iter().any(|it| it.work.is_some());
+                if !self.strolls.is_empty() || has_works {
+                    self.needs[self.people_sheet() as usize] = true;
                 }
                 self.objects = self.place(objects, !self.strolls.is_empty());
             }
@@ -525,7 +584,6 @@ impl Show {
             self.version += 1;
         }
         self.basis = Some(basis);
-        self.art = art;
         !same_land
     }
 
@@ -549,7 +607,11 @@ impl Show {
             last = row.unwrap_or(last);
             let (bounds, block) = match sprite.stand_in {
                 _ if self.expects(sprite.picture.sheet) => {
-                    (Bounds::of_picture(sprite.picture, at), Drawing::default())
+                    let mut bounds = Bounds::of_picture(sprite.picture, at);
+                    if sprite.work.is_some() {
+                        bounds.include(Bounds::of_picture(sprite.finished(), at));
+                    }
+                    (bounds, Drawing::default())
                 }
                 StandIn::Block(block, height) => {
                     let base = self.lay.diamond(sprite.at).map(|it| it - at);
@@ -619,7 +681,12 @@ impl Show {
                 }
                 (from, pace)
             });
-            Car { sprite, at, motion }
+            Car {
+                sprite,
+                at,
+                motion,
+                ride: None,
+            }
         };
         let vehicles: Vec<_> = sprites.into_iter().map(&mut drive).collect();
         self.need(shown);
@@ -628,6 +695,10 @@ impl Show {
         }
         self.vehicles = vehicles;
         self.moving = moving;
+        self.start_tick(city, wish);
+    }
+
+    fn start_tick(&mut self, city: &City, wish: &Wish) {
         self.vehicle_tick = city.tick;
         self.motion_started = wish.now_ms;
         self.motion_ms = TICK_MS / f64::max(1.0, wish.speed);
@@ -665,7 +736,7 @@ impl Show {
             self.version += 1;
         }
         if !travelers.is_empty() {
-            self.needs[Sheet::Vehicles as usize] = true;
+            self.needs[self.people_sheet() as usize] = true;
         }
         self.travelers = travelers;
         self.crossed = crossed;
@@ -692,20 +763,25 @@ impl Show {
         travelers.chain(strolls).take(CROWD).collect()
     }
 
-    fn moment(&self, wish: &Wish) -> Moment {
+    fn moment(&self, city: &City, wish: &Wish) -> Moment {
         let view = self.view(wish.screen);
         let has_details = self.camera.zoom() >= DETAIL_ZOOM;
         let is_seen = |(_, bounds): &(Stroll, Bounds)| bounds.touches(view);
         let has_strolls =
-            has_details && self.has(Sheet::Vehicles) && self.strolls.iter().any(is_seen);
-        let phase = if self.vehicles.iter().any(|it| it.motion.is_some()) {
+            has_details && self.has(self.people_sheet()) && self.strolls.iter().any(is_seen);
+        let has_motion = self.vehicles.iter().any(|it| it.motion.is_some());
+        let phase = if has_motion || self.has_motion() {
             self.phase(wish)
         } else {
             1.0
         };
         let near = view.grown(LIGHT_REACH);
-        let is_lit =
-            |car: &Car| matches!(car.sprite.rig, Rig::Beacon(_)) && near.contains(car.at(phase));
+        let is_lit = |car: &Car| {
+            if car.ride.is_some() {
+                return self.is_lit(car, wish, phase);
+            }
+            matches!(car.sprite.rig, Rig::Beacon(_)) && near.contains(car.at(phase))
+        };
         let has_beacons = has_details && self.vehicles.iter().any(is_lit);
         let is_crane = |it: &Placed| {
             matches!(it.sprite.rig, Rig::Crane(_))
@@ -727,6 +803,14 @@ impl Show {
             strolls: has_strolls.then(|| self.street_frame()),
             cranes: (self.objects.iter().any(is_crane)).then(|| self.crane_frame()),
             lamps,
+            works: self.has_works(wish).then(|| {
+                if wish.is_still {
+                    city.tick
+                } else {
+                    self.street_frame()
+                }
+            }),
+            happenings: (!self.happenings.is_empty()).then_some((wish.now_ms * 0.06) as u64),
             beacons: has_beacons.then(|| is_running.then(|| Beacon::frame(wish.now_ms))),
             selected: wish.selected,
             path: wish.path.to_vec(),
@@ -757,7 +841,8 @@ impl Show {
         }
         let phase = self.moment.phase;
         let mut lights = Drawing::default();
-        if zoom >= DETAIL_ZOOM {
+        let is_rich = self.art.is_rich();
+        if zoom >= DETAIL_ZOOM && !is_rich {
             for car in &self.vehicles {
                 let ahead = car.sprite.ahead;
                 let ahead = ahead.filter(|_| self.has(car.sprite.picture.sheet));
@@ -779,9 +864,14 @@ impl Show {
             }
         }
         self.lights = lights;
-        let sprites: Vec<_> = self.vehicles.iter().map(|it| it.sprite.clone()).collect();
+        let mut sprites: Vec<_> = self.vehicles.iter().map(|it| it.sprite.clone()).collect();
+        if is_rich {
+            // Their brake lights say that they wait.
+            sprites.retain(|it| !self.expects(it.picture.sheet));
+            self.enliven(city, wish);
+        }
         self.dots = marks::vehicle_dots(&sprites, lay, zoom, |it| self.expects(it));
-        self.crowd = if self.has(Sheet::Vehicles) {
+        self.crowd = if !is_rich && self.has(Sheet::Vehicles) {
             self.people(wish, self.moment.strolls.unwrap_or(0))
         } else {
             Vec::new()
@@ -817,7 +907,7 @@ impl Show {
             .travelers
             .iter()
             .find(|(trip, _)| Some(*trip) == self.tracked);
-        let (Some(journey), Some((_, traveler))) = (journey, traveler) else {
+        let (Some(journey), Some(&(trip, traveler))) = (journey, traveler) else {
             return drawing;
         };
         let points = journey.cells.iter().map(|&cell| {
@@ -826,7 +916,8 @@ impl Show {
         });
         let way = Outline::Lines(vec![points.collect()]);
         drawing.trace(way, stroke(see_through(0x23_e5ef, 0.85), 2.0));
-        let at = self.lay.logical(traveler.pose.at) - Point::new(0.0, 4.0);
+        let at = self.on_the_way(trip, traveler.pose);
+        let at = self.lay.logical(at) - Point::new(0.0, 4.0);
         drawing.trace(Outline::circle(at, 8.0), stroke(solid(0xff_e16c), 1.6));
         drawing
     }
@@ -851,14 +942,40 @@ impl Show {
         parts.push(whole(&self.zones));
         let is_visible =
             |placed: &&Placed| placed.is_visible && self.has(placed.sprite.picture.sheet);
-        for road in self.roads.iter().filter(is_visible) {
-            parts.push(Part::Picture(road.sprite.picture, road.at, 1.0));
-        }
+        let is_rich = self.art.is_rich();
+        let roads = self.roads.iter().filter(is_visible);
+        parts.extend(roads.map(|it| self.lay_out(it, false)));
         parts.push(whole(&self.plain_roads));
-        for below in self.lots.iter().chain(&self.shadows).filter(is_visible) {
-            parts.push(Part::Picture(below.sprite.picture, below.at, 1.0));
+        if has_waves {
+            parts.push(whole(&self.wear));
         }
+        let lots = self.lots.iter().filter(is_visible);
+        parts.extend(lots.map(|it| self.lay_out(it, false)));
+        let shadows = self.shadows.iter().filter(is_visible);
+        parts.extend(shadows.map(|it| self.lay_out(it, true)));
         parts.push(whole(&self.plain_shadows));
+        if is_rich {
+            parts.extend(self.stand_out());
+        } else {
+            parts.extend(self.plain_objects());
+        }
+        for drawing in [&self.dots, &self.lights, &self.way, &self.chart.1] {
+            parts.push(whole(drawing));
+        }
+        parts.push(Part::Fixed(&self.edge));
+        parts.push(Part::Fixed(&self.selection));
+        parts.retain(|part| match part {
+            Part::Tiles(tiles) => !tiles.is_empty(),
+            Part::Drawing(drawing, ..) | Part::Fixed(drawing) => !drawing.0.is_empty(),
+            Part::Shown(shown) => shown.opacity > 0.0,
+            Part::Picture(..) => true,
+        });
+        parts
+    }
+
+    /// Objects with the people between them, and then vehicles, like the reference.
+    fn plain_objects(&self) -> Vec<Part<'_>> {
+        let mut parts = Vec::new();
         let mut people = self.people_by_row();
         for (position, placed) in self.objects.iter().enumerate() {
             parts.extend(people.remove(&Some(position)).unwrap_or_default());
@@ -880,16 +997,6 @@ impl Show {
                 parts.push(Part::Picture(car.sprite.picture, at, 1.0));
             }
         }
-        for drawing in [&self.dots, &self.lights, &self.way, &self.chart.1] {
-            parts.push(whole(drawing));
-        }
-        parts.push(Part::Fixed(&self.edge));
-        parts.push(Part::Fixed(&self.selection));
-        parts.retain(|part| match part {
-            Part::Tiles(tiles) => !tiles.is_empty(),
-            Part::Drawing(drawing, ..) | Part::Fixed(drawing) => !drawing.0.is_empty(),
-            Part::Picture(..) => true,
-        });
         parts
     }
 
@@ -975,7 +1082,7 @@ mod tests {
     }
 
     fn pictures(show: &Show) -> usize {
-        let is_picture = |part: &&Part| matches!(part, Part::Picture(..));
+        let is_picture = |part: &&Part| matches!(part, Part::Picture(..) | Part::Shown(_));
         show.frame().iter().filter(is_picture).count()
     }
 

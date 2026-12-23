@@ -9,12 +9,15 @@
 //! ```
 //!
 //! With `--preview <file>`, the words after it are parts of the names of models, such as
-//! `res_mid`, which are then shown in one picture instead.
+//! `res_mid`, which are then shown in one picture instead. With `--only-dyes`, it only makes
+//! the sheets that say what can be dyed. Afterwards, `--heights` writes how high all buildings
+//! on the finished sheets are.
 
 mod blocks;
 mod cars;
 mod chance;
 mod color;
+mod designs;
 mod flats;
 mod ground;
 mod homes;
@@ -23,11 +26,13 @@ mod job;
 mod kits;
 mod offices;
 mod paint;
+mod people;
 mod plants;
 mod public;
 mod scene;
 mod shops;
 mod sites;
+mod traffic;
 mod yard;
 
 use std::error::Error;
@@ -37,9 +42,9 @@ use std::{env, fs, thread};
 
 use prism_game::scene::art::{Catalog, Sheet};
 
-use crate::job::Model;
+use crate::job::{Layer, Model};
 
-const SHEETS: [Sheet; 17] = [
+const SHEETS: [Sheet; 29] = [
     Sheet::Ground,
     Sheet::Streets,
     Sheet::Homes,
@@ -57,6 +62,18 @@ const SHEETS: [Sheet; 17] = [
     Sheet::Sites,
     Sheet::Yards,
     Sheet::Shades,
+    Sheet::Traffic,
+    Sheet::Fleet,
+    Sheet::People,
+    Sheet::MoreHomes,
+    Sheet::MoreShops,
+    Sheet::MoreMidrise,
+    Sheet::MoreWorkshops,
+    Sheet::MoreFactories,
+    Sheet::MoreTowers,
+    Sheet::MoreOffices,
+    Sheet::MoreLots,
+    Sheet::MoreShades,
 ];
 
 struct Options {
@@ -66,6 +83,8 @@ struct Options {
     /// Where to show some models instead of making sheets, and which.
     preview: Option<PathBuf>,
     models: Vec<Model>,
+    only_dyes: bool,
+    heights: bool,
 }
 
 fn options(catalog: &Catalog) -> Result<Options, Box<dyn Error>> {
@@ -75,6 +94,8 @@ fn options(catalog: &Catalog) -> Result<Options, Box<dyn Error>> {
         sheets: Vec::new(),
         preview: None,
         models: job::models(catalog),
+        only_dyes: false,
+        heights: false,
     };
     let mut names = Vec::new();
     let mut words = env::args().skip(1);
@@ -84,6 +105,8 @@ fn options(catalog: &Catalog) -> Result<Options, Box<dyn Error>> {
             "--python" => options.python = value()?.into(),
             "--jobs" => options.jobs = value()?.parse::<usize>()?.max(1),
             "--preview" => options.preview = Some(value()?.into()),
+            "--only-dyes" => options.only_dyes = true,
+            "--heights" => options.heights = true,
             _ => names.push(word),
         }
     }
@@ -93,10 +116,6 @@ fn options(catalog: &Catalog) -> Result<Options, Box<dyn Error>> {
             let name = format!("{}_v{:02}", model.name, model.style + 1);
             names.iter().any(|it| name.contains(it))
         });
-        // Two sides say enough.
-        for model in &mut options.models {
-            model.sides = model.sides.min(2);
-        }
     } else {
         for name in names {
             let sheet = SHEETS.into_iter().find(|it| it.name() == name);
@@ -116,7 +135,12 @@ fn render(options: &Options, folder: &Path) -> Result<(), Box<dyn Error>> {
     let mut shares = vec![Vec::new(); options.jobs];
     let mut count = 0;
     for model in &options.models {
-        let shots = job::shots(model, &options.sheets, options.preview.is_some());
+        let mut shots = job::shots(model, &options.sheets, options.preview.is_some());
+        if options.preview.is_some() {
+            // Two sides say enough.
+            shots.retain(|it| paint::is_previewed(model, it));
+        }
+        shots.retain(|it| !options.only_dyes || it.layer == Layer::Dyes);
         if !shots.is_empty() {
             let file = folder.join(format!("{count}.json"));
             job::write(&model.build(), &shots, folder, &file)?;
@@ -149,7 +173,7 @@ fn hook(options: &Options) -> Command {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let catalog = Catalog::new();
+    let catalog = Catalog::rich();
     let options = options(&catalog)?;
     let output = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -169,6 +193,9 @@ fn make(
     folder: &Path,
     output: &Path,
 ) -> Result<(), Box<dyn Error>> {
+    if options.heights {
+        return measure(options, catalog, folder, output);
+    }
     render(options, folder)?;
     let mut command = hook(options);
     command.arg("save");
@@ -179,19 +206,53 @@ fn make(
         return finish(command);
     }
     for &sheet in &options.sheets {
-        let packed = folder.join(sheet.name());
-        paint::pack(catalog, sheet, folder, &packed)?;
-        command.arg(packed);
-        command.arg(output.join(format!("{}.png", sheet.name())));
+        if !options.only_dyes {
+            let packed = folder.join(sheet.name());
+            paint::pack(catalog, sheet, folder, &packed)?;
+            command.arg(packed);
+            command.arg(output.join(format!("{}.png", sheet.name())));
+        }
+        if let Some(name) = sheet.dyes() {
+            let packed = folder.join(name);
+            paint::pack_dyes(catalog, sheet, folder, &packed)?;
+            command.arg(packed);
+            command.arg(output.join(format!("{name}.png")));
+        }
     }
     finish(command)
+}
+
+/// Writes how high buildings are for the map, which lets them grow.
+fn measure(
+    options: &Options,
+    catalog: &Catalog,
+    folder: &Path,
+    output: &Path,
+) -> Result<(), Box<dyn Error>> {
+    let sheets: Vec<_> = SHEETS.into_iter().filter(|it| it.has_buildings()).collect();
+    let mut command = hook(options);
+    command.arg("load");
+    for sheet in &sheets {
+        command.arg(output.join(format!("{}.png", sheet.name())));
+        command.arg(folder.join(sheet.name()));
+    }
+    finish(command)?;
+    let mut text = String::new();
+    for sheet in sheets {
+        let heights = paint::heights(catalog, sheet, &folder.join(sheet.name()))?;
+        let heights: Vec<_> = heights.iter().map(ToString::to_string).collect();
+        text += &format!("{} {}\n", sheet.name(), heights.join(" "));
+    }
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../game/src/scene/heights.txt");
+    fs::write(file, text)?;
+    Ok(())
 }
 
 fn finish(mut save: Command) -> Result<(), Box<dyn Error>> {
     if save.status()?.success() {
         Ok(())
     } else {
-        Err("the pictures were not saved".into())
+        Err("the pictures were not read or saved".into())
     }
 }
 

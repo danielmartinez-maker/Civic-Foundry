@@ -123,6 +123,20 @@ test("Pass A manifest validates and contains complete Tier 1 coverage", () => {
   }
 });
 
+// Only the Rust game draws these, and its tests check what is on them.
+const RUST_SHEETS = [
+  ...["homes", "shops", "midrise", "workshops", "factories", "towers"],
+  ...["offices", "public", "flora"],
+]
+  .map((name) => `${name}dyes`)
+  .concat(
+    ["traffic", "fleet", "people"].flatMap((name) => [name, `${name}dyes`]),
+    ["homes", "shops", "midrise", "workshops", "factories", "towers", "offices"]
+      .map((name) => `more${name}`)
+      .flatMap((name) => [name, `${name}dyes`]),
+    ["morelots", "moreshades"],
+  );
+
 test("rendered sheets have the size, frames and scale that the game expects", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
   const folder = new URL("../assets/rendered/", import.meta.url);
@@ -133,7 +147,9 @@ test("rendered sheets have the size, frames and scale that the game expects", as
     readdirSync(folder)
       .filter((name) => name.endsWith(".png"))
       .sort(),
-    rendered.map(({ atlasId }) => `${atlasId}.png`).sort(),
+    [...rendered.map(({ atlasId }) => atlasId), ...RUST_SHEETS]
+      .map((name) => `${name}.png`)
+      .sort(),
   );
   for (const { atlasId, width, height } of rendered) {
     const png = readFileSync(new URL(`${atlasId}.png`, folder));

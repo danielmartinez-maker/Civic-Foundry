@@ -6,6 +6,7 @@ use prism_domain::world::types::Biome;
 use super::art::{Picture, Sheet};
 use super::camera::{Lay, Point, TILE_HEIGHT, TILE_WIDTH};
 use super::drawing::{Drawing, Outline, Stroke, rgb, see_through, solid, stroke};
+use super::look;
 use super::sprites::Stand;
 use super::view::Bounds;
 
@@ -18,6 +19,8 @@ pub struct Tile {
     pub picture: Picture,
     pub at: Point,
     pub tint: u32,
+    /// To the side, and up.
+    pub is_mirrored: [bool; 2],
 }
 
 /// A part of the map that is drawn as a whole or not at all.
@@ -213,6 +216,17 @@ fn plain_color(biome: Biome) -> u32 {
     }
 }
 
+/// Drier or more lush land.
+fn grown(tint: u32, lushness: f64) -> u32 {
+    let [_, red, green, blue] = tint.to_be_bytes().map(f64::from);
+    let dry = 1.0 - lushness;
+    rgb(
+        red * (0.9 + 0.1 * dry),
+        green * (0.97 + 0.03 * lushness),
+        blue * (0.88 + 0.12 * lushness),
+    )
+}
+
 impl Ground {
     /// Without pictures, cells have plain colors.
     pub fn of(stand: Stand, has: impl Fn(Sheet) -> bool) -> Self {
@@ -246,15 +260,31 @@ impl Ground {
             let is_water = land.is_water[cell];
             let diamond = lay.diamond(sprite.at);
             if has(sprite.picture.sheet) {
+                let is_rich = stand.art.is_rich();
                 chunk.tiles.push(Tile {
                     picture: sprite.picture,
                     at,
-                    tint: land.tint(cell),
+                    tint: if is_rich && !is_water {
+                        grown(land.tint(cell), look::lushness(x, y))
+                    } else {
+                        land.tint(cell)
+                    },
+                    is_mirrored: if is_rich {
+                        look::of_ground(&sprite.key)
+                    } else {
+                        [false; 2]
+                    },
                 });
             } else {
                 let color = solid(plain_color(stand.city.biome(cell)));
                 let edge = stroke(see_through(0x26_3a3c, 0.34), 1.0);
                 base.fill_and_trace(Outline::Polygon(diamond.to_vec()), color, edge);
+            }
+            if stand.art.is_rich() && stand.city.biome(cell) == Biome::Forest {
+                for share in [1.0, 0.8, 0.6, 0.4] {
+                    let shade = Outline::Ellipse(at, 22.0 * share, 11.0 * share);
+                    chunk.surface.fill(shade, see_through(0x1d_4a1c, 0.09));
+                }
             }
             let is_buildable = stand.city.world.terrain().buildable[cell] != 0;
             if !is_buildable && !is_water {

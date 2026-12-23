@@ -1,16 +1,17 @@
 //! What stands and drives on the map, in the order in which it is drawn, from
 //! `GroundRenderPass.ts`, `ObjectRenderPass.ts` and `VehicleRenderer.ts`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use prism_city::building_types::{Definition, Intensity};
+use prism_city::buildings::LotBuilding;
 use prism_city::city::City;
 use prism_city::city::on_street::{Ahead, Fleet, OnStreet};
 use prism_city::obstructions::Severity;
 use prism_city::roads::RoadKind;
 use prism_city::signals::Control;
 use prism_city::zones::ZoneKind;
-use prism_domain::buildings::LotBuildingStatus;
+use prism_domain::buildings::{Building, BuildingStatus, LotBuildingStatus};
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::compat::city_save::SavedResponderKind;
 use prism_domain::transit::TransitMode;
@@ -21,7 +22,10 @@ use super::art::{
     vehicle, visual_hash,
 };
 use super::camera::{Lay, Point};
+use super::extras;
+use super::look::{self, Dyes, Look, Shown};
 use super::motion::{Beacon, crane_height};
+use super::works::{Renovation, Work};
 
 /// The block that is drawn where the picture of a building is missing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +62,11 @@ pub struct Sprite {
     /// Which of the four sides a vehicle shows.
     pub side: usize,
     pub rig: Rig,
+    /// Where a vehicle faces on the map.
+    pub heading: (f64, f64),
+    /// Only this game has looks that differ, and sites that go on without steps.
+    pub look: Look,
+    pub work: Option<Box<Work>>,
 }
 
 /// What moves or shines on top of a picture.
@@ -74,7 +83,20 @@ pub enum Rig {
 impl Sprite {
     /// The same place with another picture, or nothing without one.
     pub fn with(&self, picture: Picture) -> Self {
-        Self::new(self.key.clone(), picture, self.at, StandIn::Nothing)
+        Self {
+            look: self.look,
+            work: self.work.clone(),
+            ..Self::new(self.key.clone(), picture, self.at, StandIn::Nothing)
+        }
+    }
+
+    /// What is there once all work is done.
+    pub fn finished(&self) -> Picture {
+        self.work.as_ref().map_or(self.picture, |it| it.finished)
+    }
+
+    pub fn shown(&self, at: Point) -> Shown {
+        Shown::new(self.picture, at).looking(self.look)
     }
 
     fn new(key: String, picture: Picture, at: Point, stand_in: StandIn) -> Self {
@@ -87,6 +109,9 @@ impl Sprite {
             ahead: None,
             side: 0,
             rig: Rig::None,
+            heading: (1.0, 0.0),
+            look: Look::PLAIN,
+            work: None,
         }
     }
 }
@@ -178,8 +203,13 @@ impl Stand<'_> {
         let tile = |cell: usize| {
             let biome = self.city.biome(cell);
             let place = self.place(cell);
-            let thing = format!("terrain:{}|{place}", super::art::ground_name(biome));
-            let picture = self.art.pick(Kind::Ground(biome), &thing);
+            // The shade below trees has soft edges there, and lies on grass.
+            let shown = match biome {
+                Biome::Forest if self.art.is_rich() => Biome::Grass,
+                _ => biome,
+            };
+            let thing = format!("terrain:{}|{place}", super::art::ground_name(shown));
+            let picture = self.art.pick(Kind::Ground(shown), &thing);
             let key = format!("terrain:{place}");
             let sprite = Sprite::new(
                 key.clone(),
@@ -216,7 +246,11 @@ impl Stand<'_> {
             let style = visual_hash(&format!("road|{place}")) as usize % STYLES;
             let key = format!("road:{place}");
             let picture = road(kind, open, style);
-            let sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Road(kind));
+            let mut sprite =
+                Sprite::new(key.clone(), picture, self.point(cell), StandIn::Road(kind));
+            if self.art.is_rich() {
+                sprite.look.tint = look::of_road(&key);
+            }
             (false, key, sprite)
         });
         in_order(sprites.collect(), lay)
@@ -262,8 +296,64 @@ impl Stand<'_> {
             if let Some(height) = stage.and_then(|stage| crane_height(intensity, stage)) {
                 sprite.rig = Rig::Crane(height);
             }
-            (stage.is_some(), name, sprite)
+            if !self.art.is_rich() {
+                return (stage.is_some(), name, sprite);
+            }
+            if stage.is_some() {
+                sprite.work = Some(Box::new(self.work(cell, &name, building)));
+            } else {
+                sprite.look = Look::dyed(self.dyes(&name, picture));
+            }
+            (false, name, sprite)
         })
+    }
+
+    fn dyes(&self, name: &str, picture: Picture) -> Dyes {
+        // Another design has other colors, but not another side.
+        let thing = format!("{name}|{}|{}", picture.sheet.name(), picture.slot / 4);
+        look::of_building(picture, &thing)
+    }
+
+    fn work(&self, cell: usize, name: &str, building: &LotBuilding) -> Work {
+        let intensity = building.definition.intensity;
+        let finished = self.finished(name, building.definition);
+        let finished = finished.seen_from(self.visible_side(cell));
+        let site = format!("{name}|construction");
+        let stages = Stage::ALL.map(|stage| self.art.pick(Kind::Site(intensity, stage), &site));
+        let [a, b, c, d] = stages.map(|it| self.art.height(it));
+        Work {
+            stages,
+            finished,
+            dyes: self.dyes(name, finished),
+            start: building.construction_started_tick as f64,
+            end: building.completion_tick as f64,
+            has_crane: crane_height(intensity, Stage::Structure).is_some(),
+            heights: [a, b, c, d, self.art.height(finished)],
+        }
+    }
+
+    /// The cells of buildings that are renovated now, by the name of what stands there.
+    pub fn renovations(&self) -> HashMap<String, Renovation> {
+        let standing = self.city.buildings().standing();
+        let is_renovated = |it: &Building| it.status == BuildingStatus::Renovation;
+        if !self.art.is_rich() || !standing.iter().any(is_renovated) {
+            return HashMap::new();
+        }
+        let by_cell = self.city.buildings().by_cell(self.lay().width).into_iter();
+        let renovations = by_cell.filter_map(|(cell, position)| {
+            let building = &standing[position];
+            let project = building
+                .project
+                .as_ref()
+                .filter(|_| is_renovated(building))?;
+            let renovation = Renovation {
+                start: project.started_tick?,
+                end: project.completion_tick?,
+            };
+            let name = format!("building:building:lot:{}", self.place(cell));
+            Some((name, renovation))
+        });
+        renovations.collect()
     }
 
     /// The pictures of what is being built, once it is finished.
@@ -307,7 +397,10 @@ impl Stand<'_> {
             let picture = picture.seen_from(self.visible_side(cell));
             let key = format!("{prefix}:{name}");
             let stand_in = StandIn::Block(block, height);
-            let sprite = Sprite::new(key, picture, self.point(cell), stand_in);
+            let mut sprite = Sprite::new(key, picture, self.point(cell), stand_in);
+            if self.art.is_rich() {
+                sprite.look = Look::dyed(self.dyes(name, picture));
+            }
             all.push((false, name.to_owned(), sprite));
         };
         for service in self.city.services().list() {
@@ -385,7 +478,14 @@ impl Stand<'_> {
             let place = self.place(cell);
             let picture = choose(pictures, &format!("{family}|{place}"));
             let key = format!("{prefix}:{place}");
-            let sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Nothing);
+            let mut sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Nothing);
+            if self.art.is_rich() {
+                sprite.look = if prefix == "tree" {
+                    look::of_plant(&key)
+                } else {
+                    Look::dyed(look::of_kit(&key))
+                };
+            }
             all.push((false, key, sprite));
         }
         all
@@ -484,6 +584,10 @@ impl Stand<'_> {
             sprite.is_queued = it.is_queued;
             sprite.ahead = it.ahead;
             sprite.side = side;
+            sprite.heading = it.heading;
+            if self.art.is_rich() {
+                (sprite.picture, sprite.look) = dressed(&key, model, &look);
+            }
             if let Fleet::Service(kind, duty) = fleet {
                 sprite.rig = Beacon::of(*kind, *duty).map_or(Rig::None, Rig::Beacon);
             }
@@ -491,6 +595,19 @@ impl Stand<'_> {
         });
         in_order(sprites.collect(), self.lay())
     }
+}
+
+/// The picture of a vehicle that faces east, and its paint. `owner` is who has all vehicles
+/// that look alike.
+fn dressed(key: &str, model: Model, owner: &str) -> (Picture, Look) {
+    if matches!(model, Model::Sedan | Model::Suv) {
+        let picture = extras::car(look::car_body(key), 0);
+        return (picture, Look::dyed(look::of_car(key)));
+    }
+    let all: Vec<_> = extras::fleet_of(model).collect();
+    let vehicle = all[visual_hash(&format!("fleet|{owner}")) as usize % all.len()];
+    let dyes = look::of_fleet(vehicle, owner);
+    (extras::of_fleet(vehicle, 0), Look::dyed(dyes))
 }
 
 /// Which side of itself something shows that faces some way.

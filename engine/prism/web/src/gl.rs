@@ -1,9 +1,11 @@
 //! Draws triangles with the graphics card.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use prism_game::scene::art::Sheet;
 use prism_game::scene::camera::Camera;
+use prism_game::scene::look::palette;
 use prism_game::scene::mesh::{Mesh, NO_SHEET, Vertex, sheet_number};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -14,46 +16,73 @@ use web_sys::{
 /// Behind the map.
 const BACKGROUND: [f32; 3] = [16.0 / 255.0, 31.0 / 255.0, 45.0 / 255.0];
 
+/// `COLORS` stands for the size of the palette.
 const VERTEX: &str = r"#version 300 es
 layout(location = 0) in vec2 at;
 layout(location = 1) in vec2 on_sheet;
 layout(location = 2) in float number;
 layout(location = 3) in vec4 color;
+layout(location = 4) in vec4 dyes;
 uniform vec2 screen;
 uniform vec2 pan;
 uniform float zoom;
+uniform vec3 palette[COLORS];
 out vec2 point;
 flat out float has_sheet;
 out vec4 tint;
+flat out mat3 paints;
+flat out vec3 is_dyed;
 void main() {
     vec2 place = (at * zoom + pan) / screen;
     gl_Position = vec4(place.x * 2.0 - 1.0, 1.0 - place.y * 2.0, 0.0, 1.0);
     point = on_sheet;
     has_sheet = number < 0.0 ? 0.0 : 1.0;
     tint = vec4(color.rgb * color.a, color.a);
+    paints = mat3(palette[int(dyes.x)], palette[int(dyes.y)], palette[int(dyes.z)]);
+    is_dyed = step(0.5, dyes.xyz);
 }";
 
 /// Colors are multiplied by their opacity already. Plain shapes have no sheet, but look at
-/// one anyway: how fast a point moves over it must be known before any choice.
+/// one anyway: how fast a point moves over it must be known before any choice. Dyed parts keep
+/// how light they are and nothing else of their color.
 const FRAGMENT: &str = r"#version 300 es
 precision mediump float;
 in highp vec2 point;
 flat in float has_sheet;
 in vec4 tint;
+flat in mat3 paints;
+flat in vec3 is_dyed;
 uniform sampler2D sheet;
+uniform sampler2D marks;
 out vec4 result;
 void main() {
-    vec4 found = texture(sheet, point / vec2(textureSize(sheet, 0)));
+    highp vec2 place = point / vec2(textureSize(sheet, 0));
+    vec4 found = texture(sheet, place);
+    vec3 mark = texture(marks, place).rgb * is_dyed;
+    float light = dot(found.rgb, vec3(0.3, 0.59, 0.11));
+    found.rgb = mix(found.rgb, min(paints[0] * light, found.a), mark.r);
+    found.rgb = mix(found.rgb, min(paints[1] * light, found.a), mark.g);
+    found.rgb = mix(found.rgb, min(paints[2] * light, found.a), mark.b);
     result = mix(vec4(1.0), found, has_sheet) * tint;
 }";
+
+/// A sheet of pictures, with what says how they can be dyed.
+struct Loaded {
+    sheet: Sheet,
+    image: HtmlImageElement,
+    marks: Option<HtmlImageElement>,
+}
 
 /// What is on the graphics card. It is lost with the context.
 struct Card {
     program: WebGlProgram,
     pan: Option<WebGlUniformLocation>,
-    sheet: Option<WebGlUniformLocation>,
     screen: Option<WebGlUniformLocation>,
     zoom: Option<WebGlUniformLocation>,
+    /// The pictures of each sheet and their marks.
+    textures: HashMap<i32, [Option<WebGlTexture>; 2]>,
+    /// For sheets without marks.
+    no_marks: Option<WebGlTexture>,
 }
 
 pub struct Painter {
@@ -61,7 +90,7 @@ pub struct Painter {
     gl: Gl,
     card: Card,
     /// To load them again if the context is lost.
-    sheets: Vec<(Sheet, HtmlImageElement)>,
+    sheets: Vec<Loaded>,
 }
 
 impl Painter {
@@ -86,8 +115,8 @@ impl Painter {
     /// After the browser gave the context back.
     pub fn restore(&mut self) -> Result<(), JsValue> {
         self.card = Card::new(&self.gl)?;
-        for (sheet, image) in &self.sheets {
-            upload(&self.gl, *sheet, image)?;
+        for loaded in &self.sheets {
+            self.card.upload(&self.gl, loaded)?;
         }
         Ok(())
     }
@@ -96,9 +125,19 @@ impl Painter {
         self.sheets.len()
     }
 
-    pub fn add_sheet(&mut self, sheet: Sheet, image: HtmlImageElement) -> Result<(), JsValue> {
-        upload(&self.gl, sheet, &image)?;
-        self.sheets.push((sheet, image));
+    pub fn add_sheet(
+        &mut self,
+        sheet: Sheet,
+        image: HtmlImageElement,
+        marks: Option<HtmlImageElement>,
+    ) -> Result<(), JsValue> {
+        let loaded = Loaded {
+            sheet,
+            image,
+            marks,
+        };
+        self.card.upload(&self.gl, &loaded)?;
+        self.sheets.push(loaded);
         Ok(())
     }
 
@@ -126,7 +165,12 @@ impl Painter {
         gl.uniform1f(self.card.zoom.as_ref(), camera.zoom() as f32);
         gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, bytes(mesh), Gl::DYNAMIC_DRAW);
         for (sheet, corners) in runs(mesh) {
-            gl.uniform1i(self.card.sheet.as_ref(), sheet);
+            if let Some(textures) = sheet.and_then(|it| self.card.textures.get(&it)) {
+                for (unit, texture) in (0..).zip(textures) {
+                    gl.active_texture(Gl::TEXTURE0 + unit);
+                    gl.bind_texture(Gl::TEXTURE_2D, texture.as_ref());
+                }
+            }
             gl.draw_arrays(Gl::TRIANGLES, corners.start as i32, corners.len() as i32);
         }
     }
@@ -135,7 +179,12 @@ impl Painter {
 impl Card {
     fn new(gl: &Gl) -> Result<Self, JsValue> {
         let program = gl.create_program().ok_or("no program")?;
-        for (kind, source) in [(Gl::VERTEX_SHADER, VERTEX), (Gl::FRAGMENT_SHADER, FRAGMENT)] {
+        let palette: Vec<_> = palette().iter().flat_map(|it| it.factor()).collect();
+        let vertex = VERTEX.replace("COLORS", &(palette.len() / 3).to_string());
+        for (kind, source) in [
+            (Gl::VERTEX_SHADER, &*vertex),
+            (Gl::FRAGMENT_SHADER, FRAGMENT),
+        ] {
             let shader = gl.create_shader(kind).ok_or("no shader")?;
             gl.shader_source(&shader, source);
             gl.compile_shader(&shader);
@@ -160,21 +209,44 @@ impl Card {
             (2, Gl::FLOAT),
             (1, Gl::FLOAT),
             (4, Gl::UNSIGNED_BYTE),
+            (4, Gl::UNSIGNED_BYTE),
         ]
         .into_iter()
         .enumerate()
         {
             let place = place as u32;
-            let is_color = kind == Gl::UNSIGNED_BYTE;
+            let is_small = kind == Gl::UNSIGNED_BYTE;
+            // Dyes are whole numbers.
+            let is_share = is_small && place == 3;
             gl.enable_vertex_attrib_array(place);
-            gl.vertex_attrib_pointer_with_i32(place, count, kind, is_color, stride, offset);
-            offset += if is_color { count } else { count * 4 };
+            gl.vertex_attrib_pointer_with_i32(place, count, kind, is_share, stride, offset);
+            offset += if is_small { count } else { count * 4 };
         }
         gl.enable(Gl::BLEND);
         gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_ALPHA);
+        let find = |name| gl.get_uniform_location(&program, name);
+        gl.uniform3fv_with_f32_array(find("palette").as_ref(), &palette);
+        gl.uniform1i(find("sheet").as_ref(), 0);
+        gl.uniform1i(find("marks").as_ref(), 1);
+        let no_marks = gl.create_texture();
+        gl.active_texture(Gl::TEXTURE1);
+        gl.bind_texture(Gl::TEXTURE_2D, no_marks.as_ref());
+        gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_u8_array(
+            Gl::TEXTURE_2D,
+            0,
+            Gl::RGBA as i32,
+            1,
+            1,
+            0,
+            Gl::RGBA,
+            Gl::UNSIGNED_BYTE,
+            Some(&[0; 4]),
+        )?;
+        smooth(gl);
         Ok(Self {
             pan: gl.get_uniform_location(&program, "pan"),
-            sheet: gl.get_uniform_location(&program, "sheet"),
+            textures: HashMap::new(),
+            no_marks,
             screen: gl.get_uniform_location(&program, "screen"),
             zoom: gl.get_uniform_location(&program, "zoom"),
             program,
@@ -183,7 +255,7 @@ impl Card {
 }
 
 /// Corners one after another that need no more than one sheet.
-fn runs(mesh: &Mesh) -> Vec<(i32, Range<usize>)> {
+fn runs(mesh: &Mesh) -> Vec<(Option<i32>, Range<usize>)> {
     let mut runs: Vec<(Option<f32>, Range<usize>)> = Vec::new();
     for (at, corner) in mesh.0.iter().enumerate() {
         let sheet = Some(corner.sheet).filter(|&it| it != NO_SHEET);
@@ -196,23 +268,54 @@ fn runs(mesh: &Mesh) -> Vec<(i32, Range<usize>)> {
         }
     }
     let runs = runs.into_iter();
-    runs.map(|(sheet, corners)| (sheet.unwrap_or(0.0) as i32, corners))
+    runs.map(|(sheet, corners)| (sheet.map(|it| it as i32), corners))
         .collect()
 }
 
-fn upload(gl: &Gl, sheet: Sheet, image: &HtmlImageElement) -> Result<(), JsValue> {
-    let texture: Option<WebGlTexture> = gl.create_texture();
-    gl.active_texture(Gl::TEXTURE0 + sheet_number(sheet) as u32);
-    gl.bind_texture(Gl::TEXTURE_2D, texture.as_ref());
+impl Card {
+    fn upload(&mut self, gl: &Gl, loaded: &Loaded) -> Result<(), JsValue> {
+        let image = Some(texture(
+            gl,
+            &loaded.image,
+            [Gl::RGBA, Gl::RGBA, Gl::UNSIGNED_BYTE],
+        )?);
+        let marks = match &loaded.marks {
+            // They need only a few colors.
+            Some(marks) => {
+                let kind = [Gl::RGB565, Gl::RGB, Gl::UNSIGNED_SHORT_5_6_5];
+                Some(texture(gl, marks, kind)?)
+            }
+            None => self.no_marks.clone(),
+        };
+        let number = sheet_number(loaded.sheet) as i32;
+        self.textures.insert(number, [image, marks]);
+        Ok(())
+    }
+}
+
+fn texture(
+    gl: &Gl,
+    image: &HtmlImageElement,
+    [inside, format, kind]: [u32; 3],
+) -> Result<WebGlTexture, JsValue> {
+    let texture = gl.create_texture().ok_or("no texture")?;
+    gl.active_texture(Gl::TEXTURE0);
+    gl.bind_texture(Gl::TEXTURE_2D, Some(&texture));
     gl.pixel_storei(Gl::UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     gl.tex_image_2d_with_u32_and_u32_and_html_image_element(
         Gl::TEXTURE_2D,
         0,
-        Gl::RGBA as i32,
-        Gl::RGBA,
-        Gl::UNSIGNED_BYTE,
+        inside as i32,
+        format,
+        kind,
         image,
     )?;
+    smooth(gl);
+    Ok(texture)
+}
+
+/// Lets the texture that was made last look fine at any size.
+fn smooth(gl: &Gl) {
     gl.generate_mipmap(Gl::TEXTURE_2D);
     for (setting, value) in [
         (Gl::TEXTURE_MIN_FILTER, Gl::LINEAR_MIPMAP_LINEAR),
@@ -222,7 +325,6 @@ fn upload(gl: &Gl, sheet: Sheet, image: &HtmlImageElement) -> Result<(), JsValue
     ] {
         gl.tex_parameteri(Gl::TEXTURE_2D, setting, value as i32);
     }
-    Ok(())
 }
 
 fn bytes(mesh: &Mesh) -> &[u8] {
