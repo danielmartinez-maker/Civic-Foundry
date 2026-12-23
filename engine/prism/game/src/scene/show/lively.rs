@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use prism_city::city::City;
 
-use super::super::art::{Picture, Sheet};
+use super::super::art::{Picture, Sheet, visual_hash};
 use super::super::camera::Point;
 use super::super::drawing::Drawing;
 use super::super::extras::{PERSON, VEHICLE, passerby};
@@ -183,7 +183,7 @@ impl Show {
         let mut drive = |sprite: Sprite| {
             let cell = sprite.at.y.round() as usize * width + sprite.at.x.round() as usize;
             let road = city.roads().cells().get(cell).copied().flatten();
-            let to = Spot::in_lane(sprite.at, sprite.heading, road);
+            let to = Spot::in_lane(sprite.at, sprite.heading, road, is_outer(&sprite));
             let from = before.get(&*sprite.key).filter(|_| is_smooth);
             let ride = from.map_or(Ride::standing(to), |ride| {
                 let is_stopping = self.has_to_brake(&sprite);
@@ -433,6 +433,13 @@ impl Show {
     }
 }
 
+/// Whether it takes the lane at the curb of an avenue: all large vehicles and half of the
+/// cars.
+fn is_outer(sprite: &Sprite) -> bool {
+    let is_car = sprite.picture.sheet == Sheet::Traffic;
+    !is_car || visual_hash(&format!("lane|{}", sprite.key)).is_multiple_of(2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::super::works::Work;
@@ -476,8 +483,12 @@ mod tests {
             all.sort();
             all
         };
+        let mut shown = keys(&rich);
+        let count = shown.len();
+        shown.retain(|it| !it.starts_with("tree:median:"));
+        assert!(shown.len() < count, "no trees on avenues");
         assert!(keys(&plain).len() > 100);
-        assert_eq!(keys(&plain), keys(&rich));
+        assert_eq!(keys(&plain), shown);
         assert_eq!(plain.travelers.len(), rich.travelers.len());
         assert_eq!(plain.strolls.len(), rich.strolls.len());
     }

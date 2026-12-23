@@ -134,7 +134,7 @@ const RUST_SHEETS = [
     ["homes", "shops", "midrise", "workshops", "factories", "towers", "offices"]
       .map((name) => `more${name}`)
       .flatMap((name) => [name, `${name}dyes`]),
-    ["morelots", "moreshades"],
+    ["morelots", "moreshades", "avenues"],
   );
 
 test("rendered sheets have the size, frames and scale that the game expects", async () => {

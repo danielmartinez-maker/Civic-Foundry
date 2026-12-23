@@ -342,6 +342,8 @@ Approximate carriageway occupancy of the source diamond:
 
 Curbs, sidewalks and markings must not imply a connection that does not exist in the mask.
 
+The Rust game also knows what kind of road is on each side. Its `avenues` sheet, painted by `prism-art`, has arterials with two lanes each way, a planted median, stop lines and crossings. Arterials and collectors narrow where a smaller road joins them. Median trees and the choice of lane are presentation only; the reference shows neither.
+
 ## Building families
 
 Pass A provides at least three materially distinct variants for each current zone × intensity combination:

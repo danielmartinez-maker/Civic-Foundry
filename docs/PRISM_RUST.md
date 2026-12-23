@@ -112,12 +112,14 @@ count exactly.
 
 The game draws more than its reference. `Show::rich()` has more designs of buildings, colors
 that differ from house to house, vehicles that keep to their lane and turn in 16 directions,
-people with real steps, building sites that grow without steps, scaffolds, and short scenes
+avenues with two lanes each way, plants and trees between them, and streets that narrow where
+a smaller one joins, people with real steps, building sites that grow without steps, scaffolds, and short scenes
 when a building is finished, torn down or replaced. None of this changes the city: it only
 reads it, and what it shows at a tick depends on that tick and on names, never on chance.
 
 `Show::default()` still draws what the reference draws, and `npm run prism:test` compares
-that one. Rust tests check that both have the same objects, vehicles and people. The page
+that one. Rust tests check that both have the same objects, vehicles and people, apart from the trees
+on avenues. The page
 itself always uses `Show::rich()`. Players who ask their system for less motion see
 building sites and scaffolds stand still, and no short scenes.
 
