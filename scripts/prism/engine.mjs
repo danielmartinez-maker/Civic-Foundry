@@ -5,7 +5,7 @@ import { City } from "./city.mjs";
 import { Surveys } from "./surveys.mjs";
 
 export const PRISM_WASM = new URL(
-  "../../engine/prism/target/wasm32-unknown-unknown/release/prism_city.wasm",
+  "../../engine/prism/target/wasm32-unknown-unknown/release/prism_game.wasm",
   import.meta.url,
 );
 

@@ -33,6 +33,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "prism-game"
+version = "0.1.0"
+dependencies = [
+ "prism-city",
+ "prism-domain",
+ "prism-world",
+]
+
+[[package]]
 name = "prism-world"
 version = "0.1.0"
 dependencies = [

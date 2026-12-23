@@ -12,7 +12,7 @@ use prism_domain::compat::city_save::{
     import_city_save_json,
 };
 use prism_domain::error::P2AError;
-use prism_domain::js_math::{is_safe_integer, round};
+use prism_domain::js_math::{is_safe_integer, round, total};
 use prism_domain::world::types::{
     HydrologySnapshot, TerrainFieldSnapshot, WorldFormPreset, WorldFoundationMode,
     WorldFoundationSnapshot,
@@ -28,7 +28,8 @@ use serde::{Deserialize, Serialize};
 use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
 use crate::building_types::{Definition, TYPOLOGIES};
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
-use crate::coverage::{Access, Streets, access, schooling};
+use crate::congestion::TrafficReport;
+use crate::coverage::{Access, Classes, Streets, access, schooling};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
 use crate::dispatch::send_waiting;
@@ -61,10 +62,10 @@ use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
     renewals,
 };
-use crate::services::{Department, InvalidServices, ServiceKind, Services};
+use crate::services::{Department, InvalidServices, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
-use crate::taxes::{InvalidRate, Taxes};
+use crate::taxes::{Comparison, InvalidRate, Taxes};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic, Trip, TripRefusal};
 use crate::transit::saves::{Land, lines_with_ledgers};
 use crate::transit::{InvalidTransit, Transit};
@@ -73,16 +74,25 @@ use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
 use crate::water::{self, Sources, WaterPass};
-use crate::weather::wetness;
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
 use crate::zoning_rules::{District, Envelope};
+use passes::Passes;
+pub use passes::{PlantView, SourceShare, Waterworks};
+pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
-mod building;
+pub mod building;
+pub mod earthworks;
+pub mod insight;
+pub mod on_street;
+mod outlook;
 mod parking;
+mod passes;
+pub mod persons;
 mod property;
 mod renewal;
 mod saving;
+pub mod sights;
 pub(crate) mod streets;
 mod tick;
 mod transit;
@@ -92,6 +102,7 @@ pub use renewal::RenewalReport;
 pub use transit::PlaceDepotRefusal;
 
 pub use building::{Auction, Decision};
+pub use outlook::HousingOutlook;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -505,8 +516,8 @@ pub struct City {
     /// The same with obstructions. Infinite if it is closed.
     street_costs: Vec<f64>,
     routing: Routing,
-    /// How much of the speed on all streets was lost in the last tick, from 0 to 1.
-    congestion: f64,
+    /// From the last tick, so its carriageways may be gone.
+    traffic_report: TrafficReport,
     travel: Travel,
     /// From the last tick.
     travel_report: TravelReport,
@@ -517,9 +528,13 @@ pub struct City {
     /// What that made of their neighborhoods.
     quality: HashMap<usize, Quality>,
     schooling: Schooling,
+    /// `None` until services are measured for the first time after a load.
+    classes: Option<Classes>,
     /// How much waste there was in the last service round.
     generated_waste: f64,
     supply: Supply,
+    /// Not saved.
+    passes: Passes,
     /// A whole number.
     population: f64,
     residents: Residents,
@@ -527,6 +542,7 @@ pub struct City {
     economy: Economy,
     /// Empty until someone quotes prices.
     market: Market,
+    outlook: HousingOutlook,
     taxes: Taxes,
     policy: Policy,
     old_waste: OldWaste,
@@ -662,7 +678,9 @@ impl City {
             access,
             quality: by_cell(quality.collect(), grid),
             schooling: saved.schooling,
+            classes: None,
             generated_waste: saved.generated_waste,
+            passes: Passes::default(),
             supply: Supply {
                 power: saved.supply.power,
                 water: saved.supply.water,
@@ -673,6 +691,7 @@ impl City {
             households,
             economy,
             market: Market::default(),
+            outlook: HousingOutlook::default(),
             taxes: Taxes::new(finances.tax_rates)?,
             policy: policy?,
             old_waste: OldWaste::load(&finances.waiting_waste, grid)?,
@@ -697,7 +716,7 @@ impl City {
             routing: Routing::load(saved.routing),
             obstructions,
             pavement,
-            congestion: traffic_report.congestion_index,
+            traffic_report,
             travel_report,
             travel,
             network,
@@ -709,12 +728,10 @@ impl City {
         if !city.has_known_owners() {
             return Err(CityError::Property);
         }
+        city.look_around();
         if !has_ledger {
-            // Everyone gets an account. At first, it does not matter what homes cost.
-            city.price_homes(1.0);
-            city.residents.recount(city.population, &city.market);
+            // Everyone gets an account.
             city.run_property_month(tick);
-            city.market = Market::default();
         }
         Ok(city)
     }
@@ -767,6 +784,13 @@ impl City {
             }
             Ok(cells.len())
         })
+    }
+
+    /// Whether a zone can go on a cell, as far as parcels allow it.
+    pub fn can_be_zoned(&self, cell: usize) -> bool {
+        self.world.terrain().buildable[cell] != 0
+            && self.roads.cells()[cell].is_none()
+            && !self.is_occupied(cell)
     }
 
     /// Bulldozes the road, building or zone at a cell of the map, whichever it
@@ -866,7 +890,10 @@ impl City {
         if isolated && !station.is_isolated && !has_others {
             return Err(IsolationRefusal::NothingToIsolate);
         }
-        station.is_isolated = isolated;
+        if station.is_isolated != isolated {
+            station.is_isolated = isolated;
+            self.forget_stations();
+        }
         Ok(())
     }
 
@@ -915,9 +942,9 @@ impl City {
     /// Lets water flow. What arrived counts until the utilities are rated again.
     fn supply_water(&mut self) {
         let consumers = self.consumers();
-        let (water, _) = self.pump(&consumers);
+        let (water, sewage) = self.pump(&consumers);
         let needs = consumers.iter().map(|it| it.definition.water_demand);
-        let demand = needs.sum();
+        let demand = total(needs);
         let served = water.delivered_units as f64;
         self.supply.water = SupplyTotals {
             production: water.production_units as f64,
@@ -933,6 +960,7 @@ impl City {
             (building.cell, Supplied { power, water })
         });
         self.supply.buildings = buildings.collect();
+        self.remember_water(water, sewage);
     }
 
     fn rate_utilities(&mut self, consumers: &[Consumer]) -> Rating {
@@ -946,6 +974,7 @@ impl City {
             water: rating.water,
             buildings: buildings.collect(),
         };
+        self.remember_stations(rating.stations.clone());
         rating
     }
 
@@ -1084,8 +1113,9 @@ impl City {
     ) -> ServiceReview {
         let streets = self.streets();
         let access = access(streets, &self.services, sites, &needs, &waste, open_calls);
-        let schooling = schooling(streets, &self.services, sites, &needs);
+        let (schooling, classes) = schooling(streets, &self.services, sites, &needs);
         self.schooling = schooling;
+        self.classes = Some(classes);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
         self.conditions.service_quality = SavedServiceQuality {
             homes: neighborhoods.homes,
@@ -1288,6 +1318,16 @@ impl City {
         Ok(())
     }
 
+    pub fn schooling(&self) -> &Schooling {
+        &self.schooling
+    }
+
+    /// How many pupils a school had when services were last measured.
+    pub fn pupils_at(&self, school: &Service) -> Option<f64> {
+        let classes = self.classes.as_ref()?;
+        Some(classes.get(&school.cell).copied().unwrap_or(0.0))
+    }
+
     pub fn conditions(&self) -> &Conditions {
         &self.conditions
     }
@@ -1374,9 +1414,16 @@ impl City {
         )
     }
 
-    /// Works out what homes cost now.
+    /// Works out what land and homes cost now.
     pub fn price_homes(&mut self, person_accessibility: f64) {
-        let prices = self.land_prices(person_accessibility);
+        self.outlook.prices = self.land_prices(person_accessibility);
+        self.appraise_homes(person_accessibility, true);
+    }
+
+    /// Works out what homes cost at the last prices for land. Landlords can ask for the
+    /// premiums that they found.
+    fn appraise_homes(&mut self, person_accessibility: f64, has_premiums: bool) {
+        let prices = self.outlook.prices;
         let rent_factor = self.policy.rent_factor();
         let width = self.world.terrain().grid.width;
         let lots = self.lots();
@@ -1388,7 +1435,11 @@ impl City {
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
             let address = Address::new(site.cell, width);
-            let premium = self.property.home_market.rent_premium(address);
+            let premium = if has_premiums {
+                self.property.home_market.rent_premium(address)
+            } else {
+                1.0
+            };
             let quote = Quote {
                 cell: site.cell,
                 asking_rent: site.definition.base_rent * rent * rent_factor * premium,
@@ -1465,6 +1516,7 @@ impl City {
         self.grow(appeal.attractiveness());
         self.price_homes(input.person_accessibility);
         self.settle_residents(Moves::Free);
+        self.review_homes(input.person_accessibility);
     }
 
     /// Finds homes for the population. `follow_residents` has to come after it before
@@ -1512,7 +1564,7 @@ impl City {
     }
 
     /// The buildings in use, in the order of their names.
-    fn sites(&self) -> Vec<Site> {
+    pub fn sites(&self) -> Vec<Site> {
         sites(&self.buildings, self.world.terrain().grid.width)
     }
 
@@ -1524,10 +1576,7 @@ impl City {
                 .get(&cell)
                 .is_some_and(|building| building.status == LotBuildingStatus::Occupied)
         };
-        let climate = self.world.climate();
-        let weather = climate
-            .weather(self.tick as f64, wetness(climate.seed, self.tick))
-            .expect("ticks are whole and wetness is a share");
+        let (weather, _) = self.weather();
         on_lots
             .iter()
             .filter(|&(&cell, _)| is_used(cell))
@@ -1694,6 +1743,18 @@ impl City {
         &self.zones
     }
 
+    /// The last bill, also if the city was loaded since.
+    pub fn last_settlement(&self) -> &Settlement {
+        &self.papers.last_settlement
+    }
+
+    /// What buildings would pay with other tax rates. `None` if a rate is invalid.
+    pub fn compare_taxes(&self, draft: ByZone) -> Option<Comparison> {
+        let buildings = self.buildings.on_lots().values();
+        let used = buildings.filter(|it| it.status == LotBuildingStatus::Occupied);
+        self.taxes.compare(used.map(|it| it.definition), draft)
+    }
+
     /// Where the market can build, by map cell.
     pub fn lots(&self) -> Vec<Lot> {
         lots(&self.parcels, &self.world.terrain().grid)
@@ -1749,6 +1810,11 @@ impl City {
         &self.traffic
     }
 
+    /// How traffic was in the last tick.
+    pub fn traffic_report(&self) -> &TrafficReport {
+        &self.traffic_report
+    }
+
     /// See `Traffic::submit`.
     pub fn submit_trip(&mut self, trip: Trip, route: &[usize]) -> Result<(), TripRefusal> {
         self.traffic.submit(&self.network, trip, route, self.tick)
@@ -1777,7 +1843,7 @@ impl City {
             .step(network, &mut self.junctions, tick, &around);
         let report = self.traffic.report(network);
         self.conditions.freight_accessibility = report.job_accessibility;
-        self.congestion = report.congestion_index;
+        self.traffic_report = report;
         self.measure_streets();
     }
 

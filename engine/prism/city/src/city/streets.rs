@@ -9,7 +9,9 @@ use serde::Serialize;
 
 use super::{City, Streets, add_loads};
 use crate::network::Network;
-use crate::obstructions::{CrashMarker, Detour, Effect, Risks, WorkSite, WorksRefusal};
+use crate::obstructions::{
+    CrashMarker, Detour, Effect, Obstructions, Risks, WorkSite, WorksRefusal,
+};
 use crate::pavement::Resurfacing;
 use crate::routing::StreetTime;
 use crate::signals::Control;
@@ -131,7 +133,11 @@ impl City {
                 (self.network.ends_of(way), known)
             })
             .collect();
+        let before: Vec<_> = (0..self.street_costs.len())
+            .map(|way| self.network.ends_of(way))
+            .collect();
         self.network.rebuild(&self.roads);
+        self.traffic.follow_streets(&before, &self.network);
         self.obstructions.follow_roads(&self.network, self.tick);
         self.pavement.follow_roads(&self.network);
         let effects = self.obstructions.effects(&self.network, self.tick);
@@ -246,6 +252,10 @@ impl City {
     /// The crashes on the streets now, for the map.
     pub fn crash_markers(&self) -> Vec<CrashMarker> {
         self.obstructions.crash_markers(&self.network, self.tick)
+    }
+
+    pub fn obstructions(&self) -> &Obstructions {
+        &self.obstructions
     }
 
     /// As a save has them.

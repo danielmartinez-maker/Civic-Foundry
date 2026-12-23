@@ -1,0 +1,316 @@
+//! Where players change lines of public transport, from `GameApp.ts` and
+//! `TransitPanel.ts`.
+
+use prism_city::city::City;
+use prism_city::economy::names::Number;
+use prism_city::transit::{Line, Stop, StopsRefusal, modes};
+use prism_domain::transit::StopKind;
+use prism_world::js_math::round;
+
+use super::escape;
+use super::transit::mode_name;
+use crate::inspect::transit::{recovery, reliability, stop_name};
+use crate::numbers::{fixed, plain, whole};
+
+const HEADWAYS: [f64; 2] = [20.0, 600.0];
+const FARES: [f64; 2] = [0.0, 20.0];
+const MOST_VEHICLES: f64 = 50.0;
+
+fn option(value: &str, label: &str) -> String {
+    format!(r#"<option value="{value}">{label}</option>"#)
+}
+
+fn or_empty(options: String, label: &str) -> String {
+    if options.is_empty() {
+        option("", label)
+    } else {
+        options
+    }
+}
+
+/// The lines that players can choose from.
+pub fn choices(city: &City) -> String {
+    let lines = city.transit().lines().iter();
+    let options = lines.map(|(number, line)| {
+        let label = format!("{} · {}", escape(&line.name), mode_name(line.mode));
+        option(&format!("transit-line:{}", number.0), &label)
+    });
+    or_empty(options.collect(), "No lines")
+}
+
+/// The vehicles that players can choose from.
+pub fn vehicles(city: &City) -> String {
+    let transit = city.transit();
+    let options = transit.vehicles().iter().map(|(number, vehicle)| {
+        let name = format!("transit-vehicle:{}", number.0);
+        let mode = mode_name(transit.lines()[&vehicle.line].mode);
+        option(&name, &format!("{name} · {mode}"))
+    });
+    or_empty(options.collect(), "No active vehicles")
+}
+
+/// What the form for a line shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Form {
+    /// Stops where the line can begin and end.
+    pub ends: String,
+    pub first: String,
+    pub last: String,
+    /// Stops that can be added.
+    pub others: String,
+    pub has_others: bool,
+    /// Stops of the line.
+    pub stops: String,
+    pub can_set_route: bool,
+    /// What is missing.
+    pub help: &'static str,
+    pub headway: String,
+    pub fare: String,
+    pub fleet: String,
+    pub is_enabled: bool,
+}
+
+impl Form {
+    pub fn of(city: &City, number: Option<Number>) -> Self {
+        let transit = city.transit();
+        let line = number.and_then(|number| transit.lines().get(&number));
+        let kind = line.map(|line| modes::mode(line.mode).stop);
+        let fitting = transit.stops().iter();
+        let fitting: Vec<_> = fitting.filter(|(_, it)| Some(it.kind) == kind).collect();
+        let width = city.world.terrain().grid.width;
+        let offer = |&(&number, stop): &(&Number, &Stop)| {
+            let kind = match stop.kind {
+                StopKind::SurfaceStop => "surface_stop",
+                StopKind::MetroStation => "metro_station",
+            };
+            let (x, y) = (stop.cell % width, stop.cell / width);
+            let name = stop_name(number);
+            option(&name, &format!("{name} · {kind} ({x},{y})"))
+        };
+        let route = line.map_or(&[][..], |line| &line.stops);
+        let others = fitting.iter().filter(|(number, _)| !route.contains(number));
+        let others: Vec<_> = others.map(offer).collect();
+        let can_set_route = fitting.len() >= 2;
+
+        let mut numbers = fitting.iter().map(|&(&number, _)| number);
+        let first = route.first().copied().or(numbers.clone().next());
+        let last = route.last().copied().filter(|&last| Some(last) != first);
+        let last = last
+            .or_else(|| numbers.clone().find(|&number| Some(number) != first))
+            .or_else(|| numbers.next());
+        let name = |stop: Option<Number>| stop.map(stop_name).unwrap_or_default();
+
+        let stops = route.iter().enumerate().map(|(at, &stop)| {
+            let name = stop_name(stop);
+            option(&name, &format!("{}. {name}", at + 1))
+        });
+        let help = match kind {
+            None => "Create a line to choose stops.",
+            Some(_) if can_set_route => "",
+            Some(StopKind::MetroStation) => "Place at least two metro stations for this line.",
+            Some(StopKind::SurfaceStop) => "Place at least two surface stops for this line.",
+        };
+        let [headway, fare, fleet] = line.map_or(["80", "2", "2"].map(str::to_owned), |line| {
+            [
+                line.headway.to_string(),
+                plain(line.fare),
+                line.ledger.fleet_limit.to_string(),
+            ]
+        });
+        Self {
+            ends: or_empty(fitting.iter().map(offer).collect(), "No compatible stops"),
+            first: name(first),
+            last: name(last),
+            has_others: !others.is_empty(),
+            others: or_empty(others.concat(), "No stops to append"),
+            stops: or_empty(stops.collect(), "No route stops"),
+            can_set_route,
+            help,
+            headway,
+            fare,
+            fleet,
+            is_enabled: line.is_some_and(|line| line.is_enabled),
+        }
+    }
+
+    /// One per line, in the order of the fields.
+    pub fn lines(&self) -> String {
+        [
+            &self.ends,
+            &self.first,
+            &self.last,
+            &self.others,
+            &self.has_others.to_string(),
+            &self.stops,
+            &self.can_set_route.to_string(),
+            self.help,
+            &self.headway,
+            &self.fare,
+            &self.fleet,
+            &self.is_enabled.to_string(),
+        ]
+        .join("\n")
+    }
+}
+
+/// How a line does, and public transport in the whole city.
+pub fn status(city: &City, number: Option<Number>) -> String {
+    let transit = city.transit();
+    let line = number.and_then(|number| Some((number, transit.lines().get(&number)?)));
+    let Some((number, line)) = line else {
+        let count = transit.stops().len();
+        return format!("No transit lines · {count} stops placed.");
+    };
+    let Line {
+        ledger, schedule, ..
+    } = line;
+    let fleet = transit.fleet().report(number);
+    let report = city.travel_report();
+    let more = |is_so: bool, text: String| if is_so { text } else { String::new() };
+    let contracted = more(
+        fleet.on_contract > 0,
+        format!(" ({} contracted)", fleet.on_contract),
+    );
+    let maintained = more(
+        fleet.in_maintenance > 0,
+        format!(" · {} in maintenance", fleet.in_maintenance),
+    );
+    let short = more(
+        schedule.unit_shortfall > 0,
+        format!(" · {} short: build a depot", schedule.unit_shortfall),
+    );
+    let left_behind = more(
+        schedule.left_behind_weight > 0.0,
+        format!(
+            " · {} riders left behind",
+            fixed(schedule.left_behind_weight, 0)
+        ),
+    );
+    let percent = |share: f64| whole(share * 100.0);
+    let spans = [
+        format!(
+            "{} · {} stops · {}/{} vehicles",
+            mode_name(line.mode),
+            line.stops.len(),
+            transit.vehicles_on(number),
+            ledger.fleet_limit
+        ),
+        format!(
+            "Ridership {} · reliability {}% · recovery {}%",
+            fixed(ledger.completed_passenger_weight, 0),
+            percent(reliability(ledger)),
+            percent(recovery(ledger))
+        ),
+        format!("Fleet {} units{contracted}{maintained}{short}", fleet.units),
+        format!(
+            "On time {}% · {} late · {} missed · {} bunched{left_behind}",
+            percent(schedule.on_time_share()),
+            schedule.late_departures,
+            schedule.missed_slots,
+            schedule.bunched_arrivals
+        ),
+        format!(
+            "City transit share {}% · walk & cycle {}% · access {}% · wait {} ticks",
+            percent(report.transit_mode_share),
+            percent(report.active_mode_share),
+            percent(report.person_accessibility),
+            fixed(report.mean_wait_ticks, 1)
+        ),
+    ];
+    let spans = spans.map(|text| format!("<span>{text}</span>"));
+    format!("<strong>{}</strong>{}", escape(&line.name), spans.concat())
+}
+
+/// What players can set for a line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    pub headway: f64,
+    pub fare: f64,
+    pub fleet: f64,
+    pub is_enabled: bool,
+}
+
+/// Changes all settings of a line, or says why none.
+pub fn apply(city: &mut City, number: Number, settings: Settings) -> Result<(), String> {
+    let tick = city.tick;
+    let transit = city.transit_mut();
+    let line = transit.lines().get(&number).ok_or("unknown line")?;
+    let Settings {
+        headway,
+        fare,
+        fleet,
+        is_enabled,
+    } = settings;
+    let is_whole = |value: f64| value.is_finite() && value.fract() == 0.0;
+    let is_within = |value: f64, [least, most]: [f64; 2]| value >= least && value <= most;
+    if !is_whole(headway) || !is_within(headway, HEADWAYS) {
+        let [least, most] = HEADWAYS;
+        return Err(format!(
+            "Headway must be a whole number from {least} to {most} ticks."
+        ));
+    }
+    let cents = fare * 100.0;
+    if !is_within(fare, FARES) || (cents - round(cents)).abs() > 1e-9 {
+        let [least, most] = FARES;
+        return Err(format!(
+            "Fare must be from ${least} to ${most}, to the nearest cent."
+        ));
+    }
+    if !is_whole(fleet) || !is_within(fleet, [0.0, MOST_VEHICLES]) {
+        return Err(format!(
+            "Fleet must be a whole number from 0 to {MOST_VEHICLES}."
+        ));
+    }
+    if is_enabled && line.stops.len() < 2 {
+        return Err("line requires at least two compatible stops".to_owned());
+    }
+    transit.set_headway(number, headway);
+    transit.set_fare(number, fare);
+    transit.set_fleet_limit(number, fleet);
+    transit.set_enabled(number, is_enabled, tick);
+    Ok(())
+}
+
+/// Lets a line go on to another stop.
+pub fn append(city: &mut City, line: Number, stop: Number) -> Result<(), String> {
+    let known = city.transit().lines().get(&line).ok_or("unknown line")?;
+    if known.stops.contains(&stop) {
+        return Err("stop already belongs to line".to_owned());
+    }
+    let stops = [known.stops.as_slice(), &[stop]].concat();
+    set_stops(city, line, &stops)
+}
+
+/// Takes a stop out of a line.
+pub fn remove(city: &mut City, line: Number, stop: Number) -> Result<(), String> {
+    let known = city.transit().lines().get(&line).ok_or("unknown line")?;
+    let mut stops = known.stops.clone();
+    stops.retain(|&it| it != stop);
+    if stops.len() < 2 {
+        return Err("line requires at least two stops".to_owned());
+    }
+    set_stops(city, line, &stops)
+}
+
+pub fn set_stops(city: &mut City, number: Number, stops: &[Number]) -> Result<(), String> {
+    let refusal = match city.set_line_stops(number, stops) {
+        Ok(()) => return Ok(()),
+        Err(refusal) => refusal,
+    };
+    let transit = city.transit();
+    Err(match refusal {
+        StopsRefusal::NoLine => "unknown line".to_owned(),
+        StopsRefusal::TooFew => "line requires at least two stops".to_owned(),
+        StopsRefusal::Twice => "duplicate stop in line".to_owned(),
+        StopsRefusal::NoStop => {
+            let mut stops = stops.iter();
+            let unknown = stops.find(|stop| !transit.stops().contains_key(stop));
+            let name = unknown.copied().map(stop_name).unwrap_or_default();
+            format!("unknown stop: {name}")
+        }
+        StopsRefusal::WrongKind => {
+            let mode = mode_name(transit.lines()[&number].mode);
+            format!("incompatible stop type for {mode}")
+        }
+    })
+}

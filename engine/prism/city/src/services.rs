@@ -38,6 +38,16 @@ pub const DEPARTMENTS: [Department; 5] = [
 ];
 
 impl Department {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Fire => "fire",
+            Self::Police => "police",
+            Self::Healthcare => "healthcare",
+            Self::Education => "education",
+            Self::Garbage => "garbage",
+        }
+    }
+
     pub fn from_code(code: u32) -> Option<Self> {
         DEPARTMENTS
             .into_iter()
@@ -204,6 +214,10 @@ static SERVICE_TYPES: [ServiceType; 7] = [
 ];
 
 impl ServiceKind {
+    pub fn all() -> impl Iterator<Item = &'static ServiceType> {
+        SERVICE_TYPES.iter()
+    }
+
     pub fn from_code(code: u32) -> Option<Self> {
         SERVICE_TYPES
             .iter()

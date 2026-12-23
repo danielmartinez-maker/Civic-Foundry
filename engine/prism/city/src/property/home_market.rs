@@ -67,6 +67,18 @@ pub struct Sale {
     pub price: i64,
 }
 
+/// What people ask for homes in a building.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Asking {
+    /// As a share of the usual rent.
+    pub rent_premium: f64,
+    /// In whole currency.
+    pub price: f64,
+    /// How often homes were rented and sold.
+    pub leases: i64,
+    pub sales: i64,
+}
+
 /// A building with homes to live in. Prices are in whole currency.
 #[derive(Clone, Debug)]
 pub struct Building<'a> {
@@ -172,6 +184,17 @@ impl HomeMarket {
     pub fn rent_premium(&self, address: Address) -> f64 {
         let listing = self.listings.get(&address);
         listing.map_or(1.0, |listing| listing.rent_premium as f64 / WHOLE)
+    }
+
+    /// See `asking_price`. `None` before the first month of a building.
+    pub fn asking(&self, address: Address, worth: f64) -> Option<Asking> {
+        let listing = self.listings.get(&address)?;
+        Some(Asking {
+            rent_premium: self.rent_premium(address),
+            price: self.asking_price(address, worth)?,
+            leases: listing.leases,
+            sales: listing.sales,
+        })
     }
 
     /// What sellers ask for a home, which should cost `worth` at its rent.

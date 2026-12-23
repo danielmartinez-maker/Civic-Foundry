@@ -699,11 +699,11 @@ fn stop_id(number: Number) -> String {
     format!("{STOP}{}", number.0)
 }
 
-fn line_id(number: Number) -> String {
+pub(crate) fn line_id(number: Number) -> String {
     format!("{LINE}{}", number.0)
 }
 
-fn vehicle_id(number: Number) -> String {
+pub(crate) fn vehicle_id(number: Number) -> String {
     format!("{VEHICLE}{}", number.0)
 }
 

@@ -1,0 +1,168 @@
+//! The firm in a building.
+
+use prism_city::city::City;
+use prism_city::economy::accounts::{Account, credit_limit, profit};
+use prism_city::economy::firms::Firm;
+use prism_city::economy::labor::Hiring;
+use prism_city::economy::sectors::{Occupation, Profile};
+use prism_city::economy::{FirmReport, SupplierReport};
+use prism_domain::economy::{Commodity, FirmKind, FirmStatus, PartnerKind};
+
+use crate::numbers::{fixed, whole};
+use crate::panels::economy::sector_name;
+
+pub fn lines(city: &City, cell: usize) -> Vec<String> {
+    let economy = city.economy();
+    let Some(firm) = economy.firm_at(cell) else {
+        return Vec::new();
+    };
+    let report = economy.firm_report(firm);
+    let mut lines = overview(firm, &report.id, economy.shipments_of(firm));
+    if let Some(account) = &firm.account {
+        lines.extend(money(firm, account));
+    }
+    lines.push(capacity(firm));
+    if firm.is_open() {
+        let activity = match firm.kind {
+            FirmKind::RetailLocal => "sales",
+            _ => "output",
+        };
+        lines.push(format!(
+            "Rated {activity}: {} units per production cycle at full staffing and services, before stock and demand limits.",
+            fixed(firm.rated_units(), 2)
+        ));
+    }
+    let FirmReport {
+        hiring, supplier, ..
+    } = report;
+    lines.extend(supplier.iter().flat_map(last_supplier));
+    if let Some((hiring, account)) = hiring.zip(firm.account.as_ref()) {
+        lines.extend(staff(&hiring, Profile::of(account.sector).occupation()));
+    }
+    lines
+}
+
+fn overview(firm: &Firm, id: &str, (arriving, leaving): (usize, usize)) -> Vec<String> {
+    let kind = match firm.kind {
+        FirmKind::RetailLocal => "retail_local",
+        FirmKind::WholesaleLogistics => "wholesale_logistics",
+        FirmKind::LightManufacturing => "light_manufacturing",
+        FirmKind::AssemblyManufacturing => "assembly_manufacturing",
+    };
+    let status = match firm.status {
+        FirmStatus::Forming => "forming",
+        FirmStatus::Operating => "operating",
+        FirmStatus::Distressed => "distressed",
+        FirmStatus::Closed => "closed",
+    };
+    let logistics = firm.financials.map_or(0.0, |it| it.logistics_cost);
+    let stock = |commodity| fixed(firm.stocks.get(commodity).on_hand, 1);
+    vec![
+        format!("Firm: {id} · {kind} · {status}"),
+        format!(
+            "Firm jobs: {}/{} · {} vacancies",
+            firm.filled_jobs, firm.job_capacity, firm.vacancies
+        ),
+        format!("Input shortage: {}%", whole(firm.stocks.shortage() * 100.0)),
+        format!("Logistics cost: {}", fixed(logistics, 2)),
+        format!("Operating margin: {}", fixed(firm.margin, 2)),
+        format!("Cash health: {}%", whole(firm.health * 100.0)),
+        format!(
+            "Inventory inputs / manufactured / consumer: {} / {} / {}",
+            stock(Commodity::IndustrialInputs),
+            stock(Commodity::ManufacturedGoods),
+            stock(Commodity::ConsumerGoods)
+        ),
+        format!("Active shipments in / out: {arriving} / {leaving}"),
+    ]
+}
+
+/// Cents as dollars.
+fn dollars(cents: i64) -> String {
+    format!("${}", fixed(cents as f64 / 100.0, 2))
+}
+
+fn money(firm: &Firm, account: &Account) -> [String; 3] {
+    let last = &account.last;
+    [
+        format!("Sector: {}", sector_name(account.sector)),
+        format!(
+            "Cash / debt: {} / {} of {} credit",
+            dollars(account.cash),
+            dollars(account.debt),
+            dollars(credit_limit(firm, account.sector))
+        ),
+        format!(
+            "Last cycle: revenue {} · payroll {} · rent {} · profit {}",
+            dollars(last.revenue),
+            dollars(last.payroll),
+            dollars(last.rent),
+            dollars(profit(last))
+        ),
+    ]
+}
+
+fn capacity(firm: &Firm) -> String {
+    let (jobs, usual) = (firm.job_capacity, firm.trade().jobs);
+    let change = if jobs > usual {
+        format!(" (expanded from {usual})")
+    } else if jobs < usual {
+        format!(" (contracted from {usual})")
+    } else {
+        String::new()
+    };
+    format!("Capacity: {jobs} jobs{change}")
+}
+
+fn last_supplier(supplier: &SupplierReport) -> [String; 3] {
+    let quote = &supplier.components;
+    let (name, handling) = match supplier.origin_kind {
+        PartnerKind::Gateway => (
+            "regional import",
+            format!(" · gateway handling {}", fixed(quote.handling_per_unit, 2)),
+        ),
+        PartnerKind::Firm => (supplier.origin_id.as_str(), String::new()),
+    };
+    let sign = if quote.supplier_adjustment < 0.0 {
+        "-"
+    } else {
+        "+"
+    };
+    [
+        format!(
+            "Last dispatched supplier: {name} · selection quote ${} per unit",
+            fixed(supplier.unit_delivered_cost, 2)
+        ),
+        format!(
+            "Supplier price {} ({sign}{} against commodity basis{handling}) · route {} · stock risk {} per unit",
+            fixed(quote.supplier_unit_price, 2),
+            fixed(quote.supplier_adjustment.abs(), 2),
+            fixed(quote.route_per_unit, 2),
+            fixed(quote.stock_risk_per_unit, 2)
+        ),
+        format!(
+            "Commodity basis if delivered: ${} per unit, excluding freight accounting.",
+            fixed(quote.booked_commodity_basis, 2)
+        ),
+    ]
+}
+
+fn staff(hiring: &Hiring, occupation: Occupation) -> [String; 2] {
+    let (jobs, filled) = (hiring.jobs, hiring.filled);
+    let occupation = match occupation {
+        Occupation::Sales => "Sales & service",
+        Occupation::Production => "Production",
+        Occupation::Logistics => "Logistics",
+    };
+    [
+        format!(
+            "Staff by skill (low / mid / high): {}/{} · {}/{} · {}/{}",
+            filled.low, jobs.low, filled.mid, jobs.mid, filled.high, jobs.high
+        ),
+        format!(
+            "Occupation: {occupation} · {} overqualified · {}-cell commute",
+            hiring.overqualified,
+            fixed(hiring.average_commute_cells, 1)
+        ),
+    ]
+}

@@ -60,8 +60,9 @@ pub struct TrafficReport {
     pub delayed_trip_share: f64,
     pub job_accessibility: f64,
     pub commercial_accessibility: f64,
-    /// The carriageways that cost travelers the most speed, worst first.
-    pub worst_bottlenecks: Vec<usize>,
+    /// The cells at the ends of the carriageways that cost travelers the most speed, worst
+    /// first.
+    pub worst_bottlenecks: Vec<[usize; 2]>,
 }
 
 impl TrafficReport {
@@ -120,7 +121,7 @@ impl TrafficReport {
             },
             job_accessibility: accessibility(outcomes.clone(), Purpose::Commute),
             commercial_accessibility: accessibility(outcomes, Purpose::Shopping),
-            worst_bottlenecks: worst,
+            worst_bottlenecks: worst.into_iter().map(|way| network.ends_of(way)).collect(),
         }
     }
 }

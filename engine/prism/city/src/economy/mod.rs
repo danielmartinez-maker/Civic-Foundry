@@ -31,7 +31,7 @@ use crate::economy::labor::{Clearing, Hiring, LaborReport, Pool, Unemployment, W
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::stocks::{COMMODITIES, Conditions, price};
-use crate::economy::trucks::{Bay, Ending, Shipment, Trucks, shipment_id, truck_id};
+use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
 use crate::homes::Address;
 use crate::network::Network;
 use crate::road_groups::RoadGroups;
@@ -336,6 +336,22 @@ impl Economy {
         }
     }
 
+    /// Whether goods come and go at a cell of the border, and how much in a cycle.
+    pub fn gateway_capacity(&self, cell: usize) -> Option<f64> {
+        let place = Place::of(cell, self.grid.width);
+        self.gateways.contains(&place).then_some(GATEWAY_CAPACITY)
+    }
+
+    /// Where goods come and go, and how much each can take in a cycle.
+    pub fn gateways(&self) -> impl Iterator<Item = (Place, f64)> {
+        self.gateways.iter().map(|&place| (place, GATEWAY_CAPACITY))
+    }
+
+    /// Those on their way, in the order of their names.
+    pub fn trucks(&self) -> impl Iterator<Item = &Truck> {
+        self.trucks.named()
+    }
+
     fn save_gateway(&self, place: Place) -> SavedGateway {
         let cell = place.cell(self.grid.width);
         let (x, y) = (cell % self.grid.width, cell / self.grid.width);
@@ -364,8 +380,29 @@ impl Economy {
         cargo.collect()
     }
 
+    /// The firm in a building, unless it closed.
+    pub fn firm_at(&self, cell: usize) -> Option<&Firm> {
+        self.firms().find(|it| it.cell == cell && !it.is_closed())
+    }
+
+    /// How many trucks are on their way to and from a firm.
+    pub fn shipments_of(&self, firm: &Firm) -> (usize, usize) {
+        let firm = Partner::Firm(firm.number);
+        let trucks = self.trucks.list().iter();
+        let count = |end: fn(&Shipment) -> Partner| {
+            let trucks = trucks.clone();
+            trucks.filter(|it| end(&it.shipment) == firm).count()
+        };
+        (count(|it| it.to), count(|it| it.from))
+    }
+
     pub fn firms(&self) -> impl Iterator<Item = &Firm> {
         self.firms.values()
+    }
+
+    /// What firms paid and owe altogether.
+    pub fn ledger(&self) -> &Ledger {
+        &self.ledger
     }
 
     pub fn employment(&self) -> &Employment {
@@ -785,7 +822,7 @@ impl Economy {
                 let end = around.network.junction_at(gateway.cell(self.grid.width));
                 let costs = routes
                     .iter()
-                    .filter_map(|routes| Some(routes.get(&end?)?.cost));
+                    .filter_map(|routes| Some(travel_time(routes.get(&end?)?, around)));
                 for cost in costs {
                     let is_better = best.is_none_or(|(known, least)| {
                         cost < least - TOLERANCE
@@ -869,7 +906,9 @@ impl Economy {
                 let Some(way) = self.best_way(&starts, doors, &routes, network) else {
                     continue;
                 };
-                let cost = offer.delivered_cost(order, way.cost);
+                let [start, end] = way.junctions;
+                let travel = travel_time(&routes[&start][&end], around);
+                let cost = offer.delivered_cost(order, travel);
                 if best.as_ref().is_none_or(|(_, _, least)| cost < *least) {
                     best = Some((offer, way, cost));
                 }
@@ -877,7 +916,7 @@ impl Economy {
             if let Some((offer, way, _)) = best {
                 let [start, end] = way.junctions;
                 let route = &routes[&start][&end];
-                self.send(order, &offer, route, network, tick);
+                self.send(order, &offer, route, around, tick);
                 if let Partner::Gateway(place) = offer.from
                     && let Some(left) = limits.get_mut(&place.cell(self.grid.width))
                 {
@@ -944,7 +983,16 @@ impl Economy {
         best
     }
 
-    fn send(&mut self, order: &Order, offer: &Offer, route: &Route, network: &Network, tick: u64) {
+    fn send(
+        &mut self,
+        order: &Order,
+        offer: &Offer,
+        route: &Route,
+        around: &Surroundings,
+        tick: u64,
+    ) {
+        let network = around.network;
+        let travel = travel_time(route, around);
         let cells = route.junctions.iter();
         let mut cells: Vec<_> = cells.map(|&at| network.junctions()[at].cell).collect();
         let ends = [cells[0], cells[cells.len() - 1]];
@@ -961,7 +1009,7 @@ impl Economy {
             to: order.destination,
             ends,
             created_tick: tick,
-            cost: route.cost,
+            cost: travel,
         };
         self.next_shipment += 1;
         let sender = offer.from.firm();
@@ -970,13 +1018,13 @@ impl Economy {
         }
         self.trucks.send(shipment, cells, route.cost, tick);
         self.orders.send(order.number, shipment.number);
-        self.totals.logistics_cost += route.cost;
+        self.totals.logistics_cost += travel;
         self.totals.shipments += 1;
         let payer = order.destination.firm().or(order.exporter);
         if let Some(firm) = payer.and_then(|number| self.firms.get_mut(&number)) {
-            firm.book().logistics_cost += route.cost * BOOKED_ROUTE_SHARE;
+            firm.book().logistics_cost += travel * BOOKED_ROUTE_SHARE;
             if order.exporter.is_none() {
-                firm.supplier = Some(Supplier::of(order, offer, route.cost, tick));
+                firm.supplier = Some(Supplier::of(order, offer, travel, tick));
             }
         }
     }
@@ -996,6 +1044,13 @@ fn cheapest_routes(
     around
         .network
         .cheapest_routes(start, ends, |way| around.costs[way])
+}
+
+/// Adds up the time of a route once more. The search may leave out a difference below its
+/// tolerance, and that can decide between two suppliers.
+fn travel_time(route: &Route, around: &Surroundings) -> f64 {
+    let ways = route.carriageways.iter();
+    ways.fold(0.0, |sum, &way| sum + around.costs[way])
 }
 
 /// The workforce and those of it who work for the city.
@@ -1335,24 +1390,25 @@ impl Economy {
     }
 
     pub fn firm_reports(&self) -> Vec<FirmReport> {
-        let report = |firm: &Firm| {
-            let clearing = self.clearing.as_ref();
-            let supplier = firm.supplier.map(|supplier| {
-                let (origin_kind, origin_id) = save_partner(supplier.from);
-                SupplierReport {
-                    origin_kind,
-                    origin_id,
-                    unit_delivered_cost: supplier.unit_cost,
-                    tick: supplier.tick,
-                    components: supplier.quote,
-                }
-            });
-            FirmReport {
-                id: firm_id(firm.number),
-                hiring: clearing.and_then(|clearing| clearing.firms.get(&firm.number).copied()),
-                supplier,
+        self.firms.values().map(|it| self.firm_report(it)).collect()
+    }
+
+    pub fn firm_report(&self, firm: &Firm) -> FirmReport {
+        let clearing = self.clearing.as_ref();
+        let supplier = firm.supplier.map(|supplier| {
+            let (origin_kind, origin_id) = save_partner(supplier.from);
+            SupplierReport {
+                origin_kind,
+                origin_id,
+                unit_delivered_cost: supplier.unit_cost,
+                tick: supplier.tick,
+                components: supplier.quote,
             }
-        };
-        self.firms.values().map(report).collect()
+        });
+        FirmReport {
+            id: firm_id(firm.number),
+            hiring: clearing.and_then(|clearing| clearing.firms.get(&firm.number).copied()),
+            supplier,
+        }
     }
 }

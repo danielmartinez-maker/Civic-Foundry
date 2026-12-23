@@ -190,6 +190,48 @@ pub(crate) fn renewals(services: &Services, is_shown: impl Fn(usize) -> bool) ->
     Renewals { total, items }
 }
 
+/// What keeps a landfill from closing, as far as storage goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LandfillReadiness {
+    pub cell: usize,
+    /// Waste that is not buried yet.
+    pub queued: f64,
+    pub buried: f64,
+    /// For more waste, at all other landfills.
+    pub room_elsewhere: f64,
+}
+
+impl LandfillReadiness {
+    /// Whether the others could not take what is queued and more.
+    pub fn lacks_replacement(&self) -> bool {
+        self.room_elsewhere <= self.queued
+    }
+}
+
+/// In the order of the game's names.
+pub(crate) fn landfill_readiness(services: &Services) -> Vec<LandfillReadiness> {
+    let list = services.by_name().into_iter();
+    let list = list.map(|at| (at, &services.list()[at]));
+    let landfills = list.filter(|(_, it)| it.definition == ServiceKind::Landfill.definition());
+    let sites = landfills.map(|(at, service)| {
+        let waste = services.waste().site(at).copied().unwrap_or_default();
+        let queued = waste.intake + waste.residue;
+        let room = f64::max(0.0, LANDFILL_VOLUME - waste.buried - queued);
+        (service.cell, queued, waste.buried, room)
+    });
+    let sites: Vec<_> = sites.collect();
+    let total = sites.iter().fold(0.0, |sum, (.., room)| sum + room);
+    let readiness = sites
+        .iter()
+        .map(|&(cell, queued, buried, room)| LandfillReadiness {
+            cell,
+            queued,
+            buried,
+            room_elsewhere: total - room,
+        });
+    readiness.collect()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClosingRefusal {
     /// There is no such landfill.

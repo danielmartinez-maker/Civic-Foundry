@@ -43,7 +43,7 @@
     "desktop:icon": "python tools/render_app_icon.py",
     "desktop:dir": "npm run desktop:icon && electron-builder --win --x64 --dir",
     "desktop:dist": "npm run desktop:icon && electron-builder --win --x64",
-    "prism:build": "cd engine/prism && cargo build --release --locked -p prism-city --target wasm32-unknown-unknown",
+    "prism:build": "cd engine/prism && cargo build --release --locked -p prism-game --target wasm32-unknown-unknown",
     "prism:check": "cd engine/prism && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked",
     "prism:test": "npm run prism:check && npm run prism:build && node --experimental-strip-types --no-warnings scripts/prism/parity.mjs && npm run prism:test:saves",
     "prism:test:saves": "cd engine/prism && cargo build --locked -p prism-domain --bin prism-city-inspect && cd ../.. && node --experimental-strip-types --test tests/prism-current-save.test.mjs tests/prism-parcel-edits.test.mjs tests/prism-parcel-making.test.mjs tests/prism-polygons.test.mjs",

@@ -22,7 +22,7 @@ const LONGEST_WAIT_FOR_AMBULANCE: f64 = 300.0;
 
 impl Call {
     /// From 0 to 1. Patients become more urgent while they wait.
-    fn urgency(&self, tick: u64) -> f64 {
+    pub fn urgency(&self, tick: u64) -> f64 {
         if self.kind == CallKind::Medical {
             let waited = self.waited(tick) as f64;
             f64::min(1.0, self.severity + waited / LONGEST_WAIT_FOR_AMBULANCE)
@@ -32,7 +32,7 @@ impl Call {
     }
 
     /// Who is answered first.
-    fn order(&self, other: &Self, tick: u64) -> Ordering {
+    pub(crate) fn order(&self, other: &Self, tick: u64) -> Ordering {
         let most_urgent = other.urgency(tick).total_cmp(&self.urgency(tick));
         most_urgent
             .then_with(|| self.created.cmp(&other.created))

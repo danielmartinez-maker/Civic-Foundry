@@ -75,6 +75,7 @@ impl City {
         let cleared = self.clear(cell)?;
         if cleared == Cleared::Building(ZoneKind::Residential) {
             self.rehome(self.person_accessibility());
+            self.review_homes(self.person_accessibility());
             self.follow_residents();
         }
         self.settle_buildings();
@@ -84,14 +85,15 @@ impl City {
     /// Changes the policy between two ticks. That changes what homes cost.
     pub fn change_policy(&mut self, policy: SavedPolicy) -> Result<(), InvalidPolicy> {
         self.set_policy(policy)?;
-        self.price_homes(self.person_accessibility());
+        self.appraise_homes(self.person_accessibility(), true);
         self.settle_residents(Moves::IfNeeded);
+        self.review_homes(self.person_accessibility());
         self.follow_residents();
         Ok(())
     }
 
     /// How well people get around, from 0 to 1.
-    fn person_accessibility(&self) -> f64 {
+    pub(super) fn person_accessibility(&self) -> f64 {
         self.travel_report.person_accessibility
     }
 
@@ -106,7 +108,7 @@ impl City {
     }
 
     /// The share of the workforce with work.
-    fn employment_rate(&self) -> f64 {
+    pub fn employment_rate(&self) -> f64 {
         let jobs = self.economy.employment();
         if jobs.workforce == 0 {
             1.0

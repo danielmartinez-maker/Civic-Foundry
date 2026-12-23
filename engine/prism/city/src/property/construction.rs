@@ -78,12 +78,12 @@ const CONTRACTORS: [Contractor; 3] = [
     },
 ];
 
-const ALL_CREWS: i64 = 18;
+pub const ALL_CREWS: i64 = 18;
 const MOST_CREWS: f64 = 8.0;
 /// What a crew builds, in whole currency.
 const CREW_VALUE: f64 = 100_000.0;
 /// When more than this share of the crews is busy, building gets slower and costs more.
-const BUSY: f64 = 0.6;
+pub const BUSY: f64 = 0.6;
 const LARGEST_ESCALATION: f64 = 0.3;
 const LONGEST_DELAY: f64 = 0.5;
 
@@ -132,6 +132,18 @@ struct Financing {
     escalation: f64,
     terms: Terms,
     posted: Posted,
+}
+
+/// Who pays for a building and who builds it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FinancedProject<'a> {
+    pub lender: &'static str,
+    pub contractor: &'static str,
+    pub crews: i64,
+    pub completion_tick: i64,
+    /// How much more it costs because builders are busy, as a share.
+    pub escalation: f64,
+    pub terms: &'a Terms,
 }
 
 /// What a developer has borrowed so far, and the interest on it.
@@ -261,6 +273,18 @@ impl ConstructionLoans {
         }
     }
 
+    pub fn project(&self, award: &str) -> Option<FinancedProject<'_>> {
+        let project = self.projects.get(award)?;
+        Some(FinancedProject {
+            lender: LENDERS[project.lender].id,
+            contractor: CONTRACTORS[project.contractor].id,
+            crews: project.crews,
+            completion_tick: project.completion_tick,
+            escalation: project.escalation,
+            terms: &project.terms,
+        })
+    }
+
     /// The projects with a loan, by award.
     pub fn awards(&self) -> impl Iterator<Item = &str> {
         self.projects.keys().map(String::as_str)
@@ -294,6 +318,24 @@ impl ConstructionLoans {
             && owed.values().all(|&amount| amount == 0)
     }
 
+    /// What each lender has lent, in the order of their names.
+    pub fn lending(&self) -> [Usage<f64>; 3] {
+        [2, 0, 1].map(|at| Usage {
+            id: LENDERS[at].id,
+            used: self.lent_by(at),
+            most: LENDERS[at].most_lent,
+        })
+    }
+
+    /// The crews of each contractor, in the order of their names.
+    pub fn crews(&self, tick: i64) -> [Usage<i64>; 3] {
+        [2, 1, 0].map(|at| Usage {
+            id: CONTRACTORS[at].id,
+            used: self.busy(at, tick),
+            most: CONTRACTORS[at].crews,
+        })
+    }
+
     fn lent_by(&self, lender: usize) -> f64 {
         let loans = self.projects.values().filter(|it| it.lender == lender);
         loans.fold(0.0, |sum, project| sum + project.terms.loan)
@@ -315,9 +357,8 @@ impl ConstructionLoans {
         let busy = [0, 1, 2].map(|contractor| self.busy(contractor, tick));
         let crews = crews_for(request.project.hard_construction_cost);
         let used = (busy.iter().sum::<i64>() + crews) as f64 / ALL_CREWS as f64;
-        let pressure = clamp01((used - BUSY) / (1.0 - BUSY));
-        let escalation = LARGEST_ESCALATION * pressure * pressure;
-        let delay = LONGEST_DELAY * pressure;
+        let escalation = escalation(used);
+        let delay = LONGEST_DELAY * pressure(used);
 
         let mut contractors = CONTRACTORS.iter().zip(busy);
         let contractor = contractors.position(|(it, busy)| it.crews - busy >= crews);
@@ -404,6 +445,24 @@ impl ConstructionLoans {
             self.settle(&award, tick, false, ledger);
         }
     }
+}
+
+/// How much of what a lender or a contractor has is in use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Usage<T> {
+    pub id: &'static str,
+    pub used: T,
+    pub most: T,
+}
+
+/// How short crews are, from 0 to 1, when this share of them is busy.
+fn pressure(used: f64) -> f64 {
+    clamp01((used - BUSY) / (1.0 - BUSY))
+}
+
+/// How much more building costs when this share of the crews is busy.
+pub fn escalation(used: f64) -> f64 {
+    LARGEST_ESCALATION * pressure(used) * pressure(used)
 }
 
 fn crews_for(hard_cost: f64) -> i64 {

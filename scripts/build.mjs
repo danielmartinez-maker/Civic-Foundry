@@ -226,7 +226,7 @@ if (
     const prism = process.argv.includes("--prism")
       ? join(
           repositoryRoot,
-          "engine/prism/target/wasm32-unknown-unknown/release/prism_city.wasm",
+          "engine/prism/target/wasm32-unknown-unknown/release/prism_game.wasm",
         )
       : undefined;
     await build(repositoryRoot, prism);

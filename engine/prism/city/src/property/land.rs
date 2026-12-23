@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::cadastre::graph::CadastralGraph;
-use prism_domain::cadastre::id_order::id_key;
+use prism_domain::cadastre::id_order::{compare_ids, id_key};
 use prism_domain::property::{SavedDeal, SavedHolding, SavedLandMarket};
 
 use super::{InvalidProperty, are_counts};
@@ -80,6 +80,16 @@ impl LandMarket {
 
     pub fn deals(&self) -> &[SavedDeal] {
         &self.deals
+    }
+
+    /// The last sale of a parcel.
+    pub fn last_deal(&self, parcel: &str) -> Option<&SavedDeal> {
+        let deals = self.deals.iter();
+        let deals = deals.filter(|deal| deal.parcel_ids.iter().any(|id| id == parcel));
+        deals.max_by(|a, b| {
+            let ticks = a.tick.cmp(&b.tick);
+            ticks.then_with(|| compare_ids(&a.id, &b.id))
+        })
     }
 
     /// Parcels that have an owner, in no order that means anything.

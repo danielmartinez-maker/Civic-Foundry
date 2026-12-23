@@ -1,0 +1,121 @@
+//! What the game tells players by itself, from `GameApp.ts`.
+
+use prism_city::city::City;
+use prism_domain::compat::city_save::SavedCallStatus;
+use prism_domain::obstructions::ObstructionKind;
+
+use crate::numbers::{fixed, plain, whole};
+
+/// Trouble that players should know about. The page tells of each once, until it is over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alert {
+    pub name: &'static str,
+    pub text: String,
+}
+
+fn percent(share: f64) -> String {
+    whole(share * 100.0) + "%"
+}
+
+/// All trouble there is now, the most urgent first.
+pub fn alerts(city: &City) -> Vec<Alert> {
+    let mut alerts = Vec::new();
+    let mut tell = |is_so: bool, name, text: String| {
+        if is_so {
+            alerts.push(Alert { name, text });
+        }
+    };
+    let conditions = city.conditions();
+    let travel = city.travel_report();
+
+    let calls = city.field_services().calls().open().into_iter();
+    let waiting = calls.filter(|it| it.status == SavedCallStatus::Waiting);
+    let waiting = waiting.count();
+    let plural = if waiting == 1 { "" } else { "s" };
+    tell(
+        waiting > 0,
+        "waiting-jobs",
+        format!("{waiting} public-service call{plural} waiting for dispatch."),
+    );
+    let pupils = city.schooling().without_seat;
+    tell(
+        pupils > 0.0,
+        "school-overcrowding",
+        format!("{} students lack effective school seats.", plain(pupils)),
+    );
+    let quality = conditions.service_quality.homes;
+    tell(
+        quality < 0.55,
+        "service-quality",
+        format!(
+            "Service quality is {}; inspect the service overlay for the weakest department.",
+            percent(quality)
+        ),
+    );
+    let backlog = conditions.waste.backlog;
+    tell(
+        backlog > 25.0,
+        "waste-backlog",
+        format!(
+            "Waste backlog is {}; add collection/processing capacity or improve access.",
+            fixed(backlog, 0)
+        ),
+    );
+    tell(
+        travel.crowding > 0.9,
+        "transit-crowding",
+        format!(
+            "Transit crowding is {}; increase fleet or reduce headways.",
+            percent(travel.crowding)
+        ),
+    );
+    let lines = city.transit().lines();
+    let missing = lines.values().map(|line| line.schedule.unit_shortfall);
+    let missing: u64 = missing.sum();
+    tell(
+        missing > 0,
+        "transit-fleet-short",
+        format!(
+            "Transit lines are {missing} vehicles short: the contract operator is full, so build a bus depot or rail yard."
+        ),
+    );
+    tell(
+        !lines.is_empty() && travel.reliability < 0.6,
+        "transit-reliability",
+        format!(
+            "Transit reliability is {}; inspect delayed lines and road congestion.",
+            percent(travel.reliability)
+        ),
+    );
+    alerts
+}
+
+/// When the last bad crash after a tick was, and what to say of it.
+pub fn crash_after(city: &City, tick: u64) -> Option<(u64, &'static str)> {
+    let crashes = city.obstructions().active(city.tick);
+    let bad = crashes
+        .filter(|it| it.kind == ObstructionKind::Crash && it.start_tick > tick)
+        .filter_map(|it| match it.id.rsplit_once(':')?.1 {
+            "severe" => Some((
+                it.start_tick,
+                "Severe crash: road closed, responders dispatched",
+            )),
+            "major" => Some((it.start_tick, "Crash: lanes blocked, responders dispatched")),
+            _ => None,
+        });
+    let bad: Vec<_> = bad.collect();
+    let last = bad.iter().map(|(start, _)| *start).max()?;
+    bad.last().map(|&(_, text)| (last, text))
+}
+
+/// How much traffic there is, for those who look into the game.
+pub fn traffic(city: &City) -> String {
+    let traffic = city.traffic();
+    format!(
+        "Edges {} · active {} · completed {} · failed {}",
+        traffic.streets().len(),
+        traffic.trips().count(),
+        traffic.finished()[0],
+        traffic.finished()[1]
+    )
+}

@@ -2,7 +2,7 @@
 //! `JourneyPlanner.ts`. People walk to a stop, ride, maybe change, and walk on.
 
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashSet};
+use std::collections::{BTreeMap, BinaryHeap, HashSet};
 
 use prism_domain::transit::Direction;
 use prism_world::terrain::Terrain;
@@ -13,9 +13,11 @@ use crate::network::Network;
 use crate::transit::Transit;
 use crate::transit::passengers::Leg;
 
+use super::WALK_TICKS;
+
 const TOLERANCE: f64 = 1e-9;
 /// Between a stop and a road beside it.
-const WALK_TICKS: f64 = 8.0;
+pub const DOOR_TICKS: f64 = 8.0;
 const ALIGHT_TICKS: f64 = 1.0;
 pub(super) const CHANGE_TICKS: f64 = 20.0;
 const TICKS_PER_FARE: f64 = 4.0;
@@ -23,6 +25,12 @@ const TICKS_PER_FARE: f64 = 4.0;
 const MOST_BOARDINGS: usize = 6;
 /// The steepest way to a stop that everyone can use.
 const GENTLE_SLOPE: f64 = 0.08;
+
+/// Whether everyone can get from a road cell to a stop beside it.
+pub(crate) fn is_gentle(terrain: &Terrain, stop: usize, road: usize) -> bool {
+    let rise = (terrain.elevation[stop] - terrain.elevation[road]).abs();
+    rise / terrain.meters_per_cell <= GENTLE_SLOPE + TOLERANCE
+}
 
 /// Where people can be, in the order of the game's names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -42,6 +50,9 @@ enum StepKind {
     Alight,
     Board,
     Ride,
+    /// Along a street.
+    Stroll,
+    /// Between a stop and a road beside it.
     Walk,
 }
 
@@ -56,7 +67,9 @@ struct Step {
 
 /// A whole journey. Times are in ticks.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Journey {
+pub struct Journey {
+    /// All of the times below, and those for getting off.
+    pub ticks: f64,
     pub walking: f64,
     pub waiting: f64,
     pub riding: f64,
@@ -66,8 +79,20 @@ pub(super) struct Journey {
     pub is_steep: bool,
 }
 
+/// A change from one line to another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Transfer {
+    pub from: Number,
+    pub to: Number,
+    pub to_stop: Number,
+    /// For the way between the stops.
+    pub ticks: f64,
+    /// Whether some people cannot use that way.
+    pub is_steep: bool,
+}
+
 /// All ways to get around by transit at one moment.
-pub(super) struct TransitMap {
+pub(crate) struct TransitMap {
     /// Sorted. The junctions come first, in the order of the network.
     nodes: Vec<Node>,
     /// The steps from each node, in the order of the game's names.
@@ -95,11 +120,10 @@ impl TransitMap {
         for (&number, stop) in transit.stops() {
             for junction in streets.doors(stop.cell) {
                 let road = streets.network.junctions()[junction].cell;
-                let rise = (terrain.elevation[stop.cell] - terrain.elevation[road]).abs();
                 let ends = [Node::Stop(number), Node::Junction(junction)];
-                let is_steep = rise / terrain.meters_per_cell > GENTLE_SLOPE + TOLERANCE;
+                let is_steep = !is_gentle(terrain, stop.cell, road);
                 for [from, to] in [ends, [ends[1], ends[0]]] {
-                    map.add(from, to, StepKind::Walk, WALK_TICKS, 0.0, is_steep);
+                    map.add(from, to, StepKind::Walk, DOOR_TICKS, 0.0, is_steep);
                 }
             }
         }
@@ -134,6 +158,20 @@ impl TransitMap {
         map
     }
 
+    /// Lets people walk along all streets that are open.
+    pub fn with_strolls(mut self, streets: &Streets) -> Self {
+        for (way, ends) in streets.network.carriageways().iter().enumerate() {
+            if streets.costs[way].is_finite() {
+                let [from, to] = [ends.from, ends.to].map(Node::Junction);
+                self.add(from, to, StepKind::Stroll, WALK_TICKS as f64, 0.0, false);
+            }
+        }
+        for steps in &mut self.steps {
+            steps.sort_unstable_by_key(|step| (step.kind, step.to));
+        }
+        self
+    }
+
     fn at(&self, node: Node) -> usize {
         self.nodes
             .binary_search(&node)
@@ -159,17 +197,100 @@ impl TransitMap {
         end: usize,
         avoids_slopes: bool,
     ) -> Option<Journey> {
+        self.search(transit, &[start], &[end], avoids_slopes)
+    }
+
+    /// Where people who arrive at a stop can change to a line of another mode, at the same
+    /// stop or one that is on the same road. The nearest stops come first.
+    pub fn transfers_at(&self, transit: &Transit, stop: Number) -> Vec<Transfer> {
+        let is_ride = |step: &Step| step.kind == StepKind::Ride;
+        let boards = |stop: Number| {
+            let steps = self.steps[self.at(Node::Stop(stop))].iter();
+            let steps = steps.filter(|step| step.kind == StepKind::Board);
+            steps.filter_map(|step| match self.nodes[step.to] {
+                Node::Platform { line, .. } => Some((line, step.to)),
+                _ => None,
+            })
+        };
+        let arrivals: Vec<_> = boards(stop)
+            .filter(|&(_, platform)| {
+                let mut steps = self.steps.iter().flatten();
+                steps.any(|step| is_ride(step) && step.to == platform)
+            })
+            .map(|(line, _)| line)
+            .collect();
+
+        // By stop, whether every way to it is steep.
+        let mut near = BTreeMap::new();
+        for first in &self.steps[self.at(Node::Stop(stop))] {
+            let Node::Junction(_) = self.nodes[first.to] else {
+                continue;
+            };
+            for second in &self.steps[first.to] {
+                if let Node::Stop(other) = self.nodes[second.to]
+                    && other != stop
+                {
+                    let is_steep = first.is_steep || second.is_steep;
+                    *near.entry(other).or_insert(true) &= is_steep;
+                }
+            }
+        }
+        let near = near.into_iter();
+        let near = near.map(|(other, is_steep)| (other, 2.0 * DOOR_TICKS, is_steep));
+        let mode = |line: Number| transit.lines()[&line].mode;
+        let mut transfers = Vec::new();
+        for (to_stop, ticks, is_steep) in std::iter::once((stop, 0.0, false)).chain(near) {
+            let onward: Vec<_> = boards(to_stop)
+                .filter(|&(_, platform)| self.steps[platform].iter().any(is_ride))
+                .collect();
+            for &from in &arrivals {
+                for &(to, _) in &onward {
+                    if mode(from) != mode(to) {
+                        transfers.push(Transfer {
+                            from,
+                            to,
+                            to_stop,
+                            ticks,
+                            is_steep,
+                        });
+                    }
+                }
+            }
+        }
+        transfers
+    }
+
+    /// The same between two stops.
+    pub fn plan_between_stops(
+        &self,
+        transit: &Transit,
+        stops: [Number; 2],
+        avoids_slopes: bool,
+    ) -> Option<Journey> {
+        let [start, end] = stops.map(|stop| self.at(Node::Stop(stop)));
+        self.search(transit, &[start], &[end], avoids_slopes)
+    }
+
+    /// The best journey from any of the starts to any of the ends. They are positions in
+    /// `nodes`, which are the same as those of junctions.
+    pub fn search(
+        &self,
+        transit: &Transit,
+        starts: &[usize],
+        ends: &[usize],
+        avoids_slopes: bool,
+    ) -> Option<Journey> {
         let state = |node: usize, boardings: usize| node * (MOST_BOARDINGS + 1) + boardings;
         let states = state(self.nodes.len(), 0);
         let mut best = vec![f64::INFINITY; states];
         // From where a state was reached, and the kind of step.
         let mut previous: Vec<Option<(usize, StepKind)>> = vec![None; states];
         let mut queue = BinaryHeap::new();
-        best[state(start, 0)] = 0.0;
-        queue.push(Candidate {
-            state: state(start, 0),
-            cost: 0.0,
-        });
+        for &start in starts {
+            let state = state(start, 0);
+            best[state] = 0.0;
+            queue.push(Candidate { state, cost: 0.0 });
+        }
         let mut found: Option<Candidate> = None;
         while let Some(current) = queue.pop() {
             if current.cost > best[current.state] + TOLERANCE {
@@ -181,7 +302,7 @@ impl TransitMap {
                 current.cost < found.cost - TOLERANCE
                     || (current.cost - found.cost).abs() <= TOLERANCE && current.state < found.state
             });
-            if node == end {
+            if ends.contains(&node) {
                 if is_better {
                     found = Some(current);
                 }
@@ -222,7 +343,8 @@ impl TransitMap {
 
         let mut at = found?.state;
         let mut path = Vec::new();
-        while at != state(start, 0) {
+        let is_start = |at: usize| starts.iter().any(|&start| state(start, 0) == at);
+        while !is_start(at) {
             let (from, kind) = previous[at]?;
             let [from_node, node] = [from, at].map(|state| state / (MOST_BOARDINGS + 1));
             let mut steps = self.steps[from_node].iter();
@@ -236,8 +358,8 @@ impl TransitMap {
 }
 
 fn journey(path: &[(Node, Node, Step)], transit: &Transit) -> Journey {
-    let ticks = |kind: StepKind| {
-        let steps = path.iter().filter(|(.., step)| step.kind == kind);
+    let ticks = |kinds: &[StepKind]| {
+        let steps = path.iter().filter(|(.., step)| kinds.contains(&step.kind));
         steps.fold(0.0, |sum, (.., step)| sum + step.ticks)
     };
     let mut rides: Vec<Leg> = Vec::new();
@@ -268,9 +390,10 @@ fn journey(path: &[(Node, Node, Step)], transit: &Transit) -> Journey {
         }
     }
     Journey {
-        walking: ticks(StepKind::Walk),
-        waiting: ticks(StepKind::Board),
-        riding: ticks(StepKind::Ride),
+        ticks: path.iter().fold(0.0, |sum, (.., step)| sum + step.ticks),
+        walking: ticks(&[StepKind::Walk, StepKind::Stroll]),
+        waiting: ticks(&[StepKind::Board]),
+        riding: ticks(&[StepKind::Ride]),
         fare: path.iter().fold(0.0, |sum, (.., step)| sum + step.fare),
         rides,
         is_steep: path.iter().any(|(.., step)| step.is_steep),

@@ -1,0 +1,366 @@
+//! What players do with a click or a drag on the map, from `ToolController.ts` and
+//! `GameApp.ts`.
+
+use std::ops::RangeInclusive;
+
+use prism_city::city::{
+    BuildRoadRefusal, City, ClearRefusal, PlaceDepotRefusal, PlaceRefusal, PlaceUtilityRefusal,
+};
+use prism_city::junctions::{ControlRefusal, controllable};
+use prism_city::roads::{RoadKind, RoadRefusal};
+use prism_city::services::ServiceKind;
+use prism_city::signals::Control;
+use prism_city::utilities::UtilityKind;
+use prism_city::zones::ZoneKind;
+use prism_domain::cadastre::resurvey::SurveyRefusal;
+use prism_domain::transit::{DepotKind, StopKind};
+
+const PROTECTED: &str = "legacy land edit would change protected canonical parcel topology";
+
+const NOTHING_ZONED: &str =
+    "No changes. Check roads, water, occupancy, existing zoning or protected parcels.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    Inspect,
+    Road(RoadKind),
+    Signal,
+    Zone(ZoneKind),
+    Utility(UtilityKind),
+    Service(ServiceKind),
+    Stop(StopKind),
+    Depot(DepotKind),
+    Bulldoze,
+}
+
+/// What a tool is and how the page shows it.
+#[derive(Clone, Copy, Debug)]
+pub struct ToolSpec {
+    pub tool: Tool,
+    pub id: &'static str,
+    pub label: &'static str,
+    pub key: char,
+}
+
+const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> ToolSpec {
+    ToolSpec {
+        tool,
+        id,
+        label,
+        key,
+    }
+}
+
+/// In the order of the toolbar.
+pub const TOOLS: [ToolSpec; 23] = [
+    spec(Tool::Inspect, "inspect", "Inspect", 'I'),
+    spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
+    spec(
+        Tool::Road(RoadKind::Collector),
+        "road-collector",
+        "Collector road",
+        'C',
+    ),
+    spec(
+        Tool::Road(RoadKind::Arterial),
+        "road-arterial",
+        "Arterial road",
+        'A',
+    ),
+    spec(Tool::Signal, "traffic-signal", "Traffic signal", 'S'),
+    spec(
+        Tool::Zone(ZoneKind::Residential),
+        "zone-residential",
+        "Residential zone",
+        '1',
+    ),
+    spec(
+        Tool::Zone(ZoneKind::Commercial),
+        "zone-commercial",
+        "Commercial zone",
+        '2',
+    ),
+    spec(
+        Tool::Zone(ZoneKind::Industrial),
+        "zone-industrial",
+        "Industrial zone",
+        '3',
+    ),
+    spec(
+        Tool::Utility(UtilityKind::Power),
+        "power",
+        "Power plant",
+        'P',
+    ),
+    spec(
+        Tool::Utility(UtilityKind::Water),
+        "water",
+        "Water works",
+        'W',
+    ),
+    spec(
+        Tool::Utility(UtilityKind::Landfill),
+        "landfill",
+        "Landfill",
+        'G',
+    ),
+    spec(
+        Tool::Service(ServiceKind::FireStation),
+        "service-fire",
+        "Fire station",
+        '4',
+    ),
+    spec(
+        Tool::Service(ServiceKind::PoliceStation),
+        "service-police",
+        "Police station",
+        '5',
+    ),
+    spec(
+        Tool::Service(ServiceKind::Clinic),
+        "service-clinic",
+        "Clinic",
+        '6',
+    ),
+    spec(
+        Tool::Service(ServiceKind::Hospital),
+        "service-hospital",
+        "Hospital",
+        '0',
+    ),
+    spec(
+        Tool::Service(ServiceKind::ElementarySchool),
+        "service-school",
+        "Elementary school",
+        '7',
+    ),
+    spec(
+        Tool::Service(ServiceKind::Landfill),
+        "service-landfill",
+        "Waste depot",
+        '8',
+    ),
+    spec(
+        Tool::Service(ServiceKind::RecyclingCenter),
+        "service-recycling",
+        "Recycling center",
+        '9',
+    ),
+    spec(
+        Tool::Stop(StopKind::SurfaceStop),
+        "transit-stop",
+        "Transit stop",
+        'T',
+    ),
+    spec(
+        Tool::Stop(StopKind::MetroStation),
+        "transit-metro-station",
+        "Metro station",
+        'M',
+    ),
+    spec(
+        Tool::Depot(DepotKind::BusDepot),
+        "transit-bus-depot",
+        "Bus depot",
+        'D',
+    ),
+    spec(
+        Tool::Depot(DepotKind::RailYard),
+        "transit-rail-yard",
+        "Rail yard",
+        'Y',
+    ),
+    spec(Tool::Bulldoze, "bulldoze", "Bulldoze", 'B'),
+];
+
+/// Uses a tool on a cell. Returns why that did nothing.
+pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static str> {
+    let width = city.world.terrain().grid.width;
+    let (x, y) = ((cell % width) as f64, (cell / width) as f64);
+    match tool {
+        Tool::Inspect => Ok(()),
+        Tool::Road(_) => Err("road tools require a path"),
+        Tool::Signal => switch_signal(city, cell),
+        Tool::Zone(kind) => match city.paint_zone(&[(x, y)], kind) {
+            Ok(0) | Err(SurveyRefusal::ProtectedParcel) => Err("cell cannot be zoned"),
+            Ok(_) => Ok(()),
+            Err(refusal) => Err(survey_refusal(&refusal)),
+        },
+        Tool::Utility(kind) => city.place_utility(kind, x, y).map_err(utility_refusal),
+        Tool::Service(kind) => city
+            .place_service(kind, x, y)
+            .map_err(|refusal| place_refusal(refusal, "service facility ID space exhausted")),
+        Tool::Stop(kind) => city
+            .place_stop(kind, x, y)
+            .map_err(|refusal| place_refusal(refusal, "transit stop ID space exhausted")),
+        Tool::Depot(kind) => city
+            .place_depot(kind, x, y)
+            .map_err(|refusal| match refusal {
+                PlaceDepotRefusal::Zoned => "clear the zone first",
+                PlaceDepotRefusal::NoReserve => "would breach operating reserve",
+                PlaceDepotRefusal::Place(refusal) => {
+                    place_refusal(refusal, "transit depot ID space exhausted")
+                }
+            }),
+        Tool::Bulldoze => match city.tear_down(cell) {
+            Ok(_) => Ok(()),
+            Err(ClearRefusal::Nothing) => Err("nothing to bulldoze"),
+            Err(ClearRefusal::RequiredFrontage) => Err("road is required frontage"),
+            Err(ClearRefusal::Survey(refusal)) => Err(survey_refusal(&refusal)),
+        },
+    }
+}
+
+/// From stop signs to signals and back.
+fn switch_signal(city: &mut City, cell: usize) -> Result<(), &'static str> {
+    let network = city.network();
+    let junction = network.junction_at(cell);
+    let junction = junction.filter(|_| controllable(network, cell).is_ok());
+    let junction = junction.ok_or("pick an intersection of three or more roads")?;
+    let next = match city.junctions().control(network, junction) {
+        Control::Signal => Control::Stop,
+        Control::Stop => Control::Signal,
+    };
+    city.set_junction_control(cell, next)
+        .map_err(|refusal| match refusal {
+            ControlRefusal::NoJunction => "not a road junction",
+            ControlRefusal::TooFewStreets => {
+                "only intersections of three or more roads take signals"
+            }
+        })
+}
+
+/// From one cell to another, first along the row and then along the column.
+pub fn path(width: usize, from: usize, to: usize) -> Vec<usize> {
+    let [from, to] = [from, to].map(|cell| (cell % width, cell / width));
+    let along = |from: usize, to: usize| {
+        let steps = 0..=from.abs_diff(to);
+        steps.map(move |step| if from < to { from + step } else { from - step })
+    };
+    let row = along(from.0, to.0).map(|x| from.1 * width + x);
+    let column = along(from.1, to.1).skip(1).map(|y| y * width + to.0);
+    row.chain(column).collect()
+}
+
+/// Builds a road, and returns why that failed.
+pub fn build_road(city: &mut City, kind: RoadKind, cells: &[usize]) -> Result<(), &'static str> {
+    let width = city.world.terrain().grid.width;
+    let cells = cells.iter();
+    let cells: Vec<_> = cells
+        .map(|cell| ((cell % width) as f64, (cell / width) as f64))
+        .collect();
+    match city.build_road(&cells, kind) {
+        Ok(_) => Ok(()),
+        Err(BuildRoadRefusal::Occupied) => Err("cell occupied"),
+        Err(BuildRoadRefusal::Survey(refusal)) => Err(survey_refusal(&refusal)),
+        Err(BuildRoadRefusal::Road(refusal)) => Err(match refusal {
+            RoadRefusal::EmptyPath => "empty path",
+            RoadRefusal::RepeatedCell => "duplicate cell in path",
+            RoadRefusal::Unbuildable => "unbuildable terrain",
+            RoadRefusal::AlreadyThere => "road already exists",
+            RoadRefusal::InsufficientFunds { .. } => "insufficient funds",
+        }),
+    }
+}
+
+/// The cells between two corners that a zone would go on, and how many others there are.
+pub fn zone_area(city: &City, kind: ZoneKind, corners: [usize; 2]) -> (Vec<usize>, usize) {
+    let width = city.world.terrain().grid.width;
+    let [a, b] = corners.map(|cell| (cell % width, cell / width));
+    let between = |a: usize, b: usize| -> RangeInclusive<usize> { a.min(b)..=a.max(b) };
+    let rows = between(a.1, b.1);
+    let cells = rows.flat_map(|y| between(a.0, b.0).map(move |x| y * width + x));
+    let is_new =
+        |cell: &usize| city.zones().cells()[*cell] != Some(kind) && city.can_be_zoned(*cell);
+    let (cells, others): (Vec<_>, Vec<_>) = cells.partition(is_new);
+    (cells, others.len())
+}
+
+/// Zones what it can between two corners. Returns how many cells it did, and how many not.
+pub fn paint_area(
+    city: &mut City,
+    kind: ZoneKind,
+    corners: [usize; 2],
+) -> Result<[usize; 2], &'static str> {
+    let width = city.world.terrain().grid.width;
+    let (cells, skipped) = zone_area(city, kind, corners);
+    let places: Vec<_> = cells
+        .iter()
+        .map(|cell| ((cell % width) as f64, (cell / width) as f64))
+        .collect();
+    let painted = match city.paint_zone(&places, kind) {
+        Ok(painted) => painted,
+        Err(SurveyRefusal::ProtectedParcel) => 0,
+        Err(refusal) => return Err(survey_refusal(&refusal)),
+    };
+    Ok([painted, skipped + cells.len() - painted])
+}
+
+/// Uses a tool from one cell to another, or on the last one if it takes only one. Returns
+/// what to tell the player: that it worked, or why not. Nothing if they only look.
+pub fn drag(city: &mut City, spec: &ToolSpec, cells: [usize; 2]) -> Result<String, &'static str> {
+    match spec.tool {
+        Tool::Road(kind) => {
+            let width = city.world.terrain().grid.width;
+            let path = path(width, cells[0], cells[1]);
+            build_road(city, kind, &path)?;
+            Ok(format!("Built {} road cells.", path.len()))
+        }
+        Tool::Zone(kind) => {
+            let [painted, skipped] = paint_area(city, kind, cells)?;
+            if painted == 0 {
+                return Err(NOTHING_ZONED);
+            }
+            Ok(format!("Zoned {painted} cells. Skipped {skipped}."))
+        }
+        Tool::Inspect => Ok(String::new()),
+        tool => {
+            apply(city, tool, cells[1])?;
+            Ok(format!("{} placed.", spec.label))
+        }
+    }
+}
+
+fn survey_refusal(refusal: &SurveyRefusal) -> &'static str {
+    match refusal {
+        SurveyRefusal::ProtectedParcel => PROTECTED,
+        // Where the game throws.
+        SurveyRefusal::Invalid(_) => "the parcels there cannot be made",
+    }
+}
+
+fn utility_refusal(refusal: PlaceUtilityRefusal) -> &'static str {
+    match refusal {
+        PlaceUtilityRefusal::Zoned => "clear the zone first",
+        PlaceUtilityRefusal::NoNamesLeft => "utility ID space exhausted",
+        PlaceUtilityRefusal::Unbuildable => "unbuildable terrain",
+        PlaceUtilityRefusal::OnRoad => "road occupies cell",
+        PlaceUtilityRefusal::Occupied | PlaceUtilityRefusal::Taken => "cell occupied",
+        PlaceUtilityRefusal::NoRoadBeside => "road access required",
+        PlaceUtilityRefusal::InsufficientFunds => "insufficient funds",
+    }
+}
+
+fn place_refusal(refusal: PlaceRefusal, no_names_left: &'static str) -> &'static str {
+    match refusal {
+        PlaceRefusal::NoNamesLeft => no_names_left,
+        PlaceRefusal::Unbuildable => "unbuildable terrain",
+        PlaceRefusal::OnRoad => "road occupies cell",
+        PlaceRefusal::Occupied => "cell occupied",
+        PlaceRefusal::NoRoadBeside => "road access required",
+        PlaceRefusal::InsufficientFunds => "insufficient funds",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_goes_along_the_row_first() {
+        // Cells of a map that is ten wide: from (1, 2) to (3, 0) and back.
+        assert_eq!(path(10, 21, 3), [21, 22, 23, 13, 3]);
+        assert_eq!(path(10, 3, 21), [3, 2, 1, 11, 21]);
+        assert_eq!(path(10, 5, 5), [5]);
+    }
+}

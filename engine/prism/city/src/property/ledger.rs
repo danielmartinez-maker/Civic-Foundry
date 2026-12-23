@@ -23,6 +23,18 @@ struct Owner {
 }
 
 impl Owner {
+    fn saved(&self, id: &str) -> SavedOwner {
+        SavedOwner {
+            owner_id: id.to_owned(),
+            kind: self.kind,
+            cash: self.cash,
+            debt: self.debt,
+            construction_debt_cents: self.construction_debt,
+            purchases: self.purchases,
+            sales: self.sales,
+        }
+    }
+
     /// Takes money from the owner, and borrows what they lack.
     fn pay(&mut self, amount: i64, lenders: &mut i64) {
         let missing = i64::max(0, amount - self.cash);
@@ -110,15 +122,7 @@ impl Ledger {
     pub fn saved(&self) -> SavedPropertyLedger {
         let mut owners: Vec<_> = self.owners.iter().collect();
         owners.sort_by_cached_key(|(id, _)| id_key(id));
-        let owners = owners.into_iter().map(|(id, owner)| SavedOwner {
-            owner_id: id.clone(),
-            kind: owner.kind,
-            cash: owner.cash,
-            debt: owner.debt,
-            construction_debt_cents: owner.construction_debt,
-            purchases: owner.purchases,
-            sales: owner.sales,
-        });
+        let owners = owners.into_iter().map(|(id, owner)| owner.saved(id));
         SavedPropertyLedger {
             owners: owners.collect(),
             balances: self.balances,
@@ -127,6 +131,10 @@ impl Ledger {
             transfer_volume: self.transfer_volume,
             transfer_taxes: self.transfer_taxes,
         }
+    }
+
+    pub fn account_of(&self, id: &str) -> Option<SavedOwner> {
+        self.owners.get(id).map(|owner| owner.saved(id))
     }
 
     pub fn has_owner(&self, id: &str) -> bool {

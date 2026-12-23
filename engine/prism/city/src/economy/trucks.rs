@@ -109,6 +109,11 @@ impl Trucks {
         &self.list
     }
 
+    /// In the order of names.
+    pub fn named(&self) -> impl Iterator<Item = &Truck> {
+        self.by_name().into_iter().map(|at| &self.list[at])
+    }
+
     /// Positions in the order of names.
     fn by_name(&self) -> Vec<usize> {
         let mut order: Vec<_> = (0..self.list.len()).collect();
@@ -208,7 +213,7 @@ impl Trucks {
 
 impl Truck {
     /// The carriageway it is on.
-    fn way(&self, network: &Network) -> Option<usize> {
+    pub(crate) fn way(&self, network: &Network) -> Option<usize> {
         let cells = self.route.get(self.step..self.step + 2)?;
         network.way_through([cells[0], cells[1]])
     }

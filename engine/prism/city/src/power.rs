@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use prism_domain::compat::city_save::SupplyTotals;
-use prism_domain::js_math::round;
+use prism_domain::js_math::{round, total};
 
 use crate::road_groups::{RoadGroups, largest};
 use crate::utilities::{Consumer, POWER_CAPACITY, Utilities, Utility, UtilityKind, WATER_CAPACITY};
@@ -248,7 +248,7 @@ impl Network {
     fn totals(&self, served: f64) -> SupplyTotals {
         let demand = self.total_demand;
         SupplyTotals {
-            production: self.capacity.iter().sum(),
+            production: total(self.capacity.iter().copied()),
             demand,
             served,
             unserved: f64::max(0.0, demand - served),

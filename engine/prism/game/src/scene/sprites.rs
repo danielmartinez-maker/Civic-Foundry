@@ -1,0 +1,475 @@
+//! What stands and drives on the map, in the order in which it is drawn, from
+//! `GroundRenderPass.ts`, `ObjectRenderPass.ts` and `VehicleRenderer.ts`.
+
+use std::collections::HashSet;
+
+use prism_city::building_types::Intensity;
+use prism_city::city::City;
+use prism_city::city::on_street::{Ahead, Fleet, OnStreet};
+use prism_city::obstructions::Severity;
+use prism_city::roads::RoadKind;
+use prism_city::signals::Control;
+use prism_city::zones::ZoneKind;
+use prism_domain::buildings::LotBuildingStatus;
+use prism_domain::cadastre::id_order::id_key;
+use prism_domain::compat::city_save::SavedResponderKind;
+use prism_domain::transit::TransitMode;
+use prism_domain::world::types::Biome;
+
+use super::art::{
+    Catalog, Civic, Kind, Marker, Model, Picture, Plant, STYLES, Stage, choose, road, stable_hash,
+    vehicle, visual_hash,
+};
+use super::camera::{Lay, Point};
+use super::motion::{Beacon, crane_height};
+
+/// The block that is drawn where the picture of a building is missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Block {
+    Zone(ZoneKind),
+    Construction,
+    Civic,
+    Utility,
+}
+
+/// What is drawn while a picture is missing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StandIn {
+    Nothing,
+    Ground(Biome),
+    Road(RoadKind),
+    Block(Block, f64),
+    /// A dot of some color and radius.
+    Dot(u32, f64),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sprite {
+    /// Says what this is from one frame to the next.
+    pub key: String,
+    pub picture: Picture,
+    /// In cells.
+    pub at: Point,
+    pub stand_in: StandIn,
+    /// Whether it waits to enter a junction.
+    pub is_queued: bool,
+    /// `None` for all that does not drive.
+    pub ahead: Option<Ahead>,
+    /// Which of the four sides a vehicle shows.
+    pub side: usize,
+    pub rig: Rig,
+}
+
+/// What moves or shines on top of a picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rig {
+    None,
+    /// Of some height in pixels of the picture.
+    Crane(f64),
+    /// The lamps of a junction.
+    Lamps,
+    Beacon(Beacon),
+}
+
+impl Sprite {
+    fn new(key: String, picture: Picture, at: Point, stand_in: StandIn) -> Self {
+        Self {
+            key,
+            picture,
+            at,
+            stand_in,
+            is_queued: false,
+            ahead: None,
+            side: 0,
+            rig: Rig::None,
+        }
+    }
+}
+
+/// Whether it is in front of all that is not, and its name among those as deep in the picture.
+type Named = (bool, String, Sprite);
+
+/// Puts those farther back first.
+fn in_order(mut sprites: Vec<Named>, lay: Lay) -> Vec<Sprite> {
+    // Whole cells and shares of them are never negative or without order.
+    let depth = |sprite: &Sprite| {
+        let turned = lay.turned(sprite.at);
+        turned.x + turned.y
+    };
+    sprites.sort_by_cached_key(|(is_front, name, sprite)| {
+        (*is_front, Depth(depth(sprite)), id_key(name))
+    });
+    sprites.into_iter().map(|(.., sprite)| sprite).collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Depth(f64);
+
+impl Eq for Depth {}
+
+impl Ord for Depth {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+impl PartialOrd for Depth {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// The map as the camera looks at it, with the pictures for it.
+#[derive(Clone, Copy)]
+pub struct Stand<'a> {
+    pub city: &'a City,
+    pub art: &'a Catalog,
+    /// How many quarters the map is turned.
+    pub turn: usize,
+}
+
+const BESIDE: [(isize, isize); 4] = [(0, 1), (0, -1), (1, 0), (-1, 0)];
+
+impl Stand<'_> {
+    pub fn lay(&self) -> Lay {
+        let grid = &self.city.world.terrain().grid;
+        Lay {
+            width: grid.width,
+            height: grid.height,
+            turn: self.turn,
+        }
+    }
+
+    fn position(&self, cell: usize) -> (usize, usize) {
+        let width = self.lay().width;
+        (cell % width, cell / width)
+    }
+
+    fn point(&self, cell: usize) -> Point {
+        let (x, y) = self.position(cell);
+        Point::new(x as f64, y as f64)
+    }
+
+    /// `x,y`, as in the names of things.
+    fn place(&self, cell: usize) -> String {
+        let (x, y) = self.position(cell);
+        format!("{x},{y}")
+    }
+
+    /// The road in a cell next to another one.
+    fn road_beside(&self, cell: usize, (dx, dy): (isize, isize)) -> Option<RoadKind> {
+        let lay = self.lay();
+        let (x, y) = self.position(cell);
+        let x = x.checked_add_signed(dx).filter(|&x| x < lay.width)?;
+        let y = y.checked_add_signed(dy).filter(|&y| y < lay.height)?;
+        self.city.roads().cells()[y * lay.width + x]
+    }
+
+    pub fn ground(&self) -> Vec<Sprite> {
+        let count = self.lay().width * self.lay().height;
+        let tile = |cell: usize| {
+            let biome = self.city.biome(cell);
+            let place = self.place(cell);
+            let thing = format!("terrain:{}|{place}", super::art::ground_name(biome));
+            let picture = self.art.pick(Kind::Ground(biome), &thing);
+            let key = format!("terrain:{place}");
+            let sprite = Sprite::new(
+                key.clone(),
+                picture,
+                self.point(cell),
+                StandIn::Ground(biome),
+            );
+            (false, key, sprite)
+        };
+        in_order((0..count).map(tile).collect(), self.lay())
+    }
+
+    pub fn roads(&self) -> Vec<Sprite> {
+        let lay = self.lay();
+        let roads = self.city.roads().cells().iter().enumerate();
+        let roads = roads.filter_map(|(cell, &kind)| Some((cell, kind?)));
+        let sprites = roads.map(|(cell, kind)| {
+            let (x, y) = self.position(cell);
+            let is_open = |side: (isize, isize), is_edge: bool| {
+                is_edge || self.road_beside(cell, side).is_some()
+            };
+            // Roads lead on at the edges of the map.
+            let sides = [
+                is_open((0, -1), y == 0),
+                is_open((1, 0), x + 1 == lay.width),
+                is_open((0, 1), y + 1 == lay.height),
+                is_open((-1, 0), x == 0),
+            ];
+            let mut open = 0;
+            for (side, is_open) in sides.into_iter().enumerate() {
+                open |= u32::from(is_open) << ((side + self.turn) % 4);
+            }
+            let place = self.place(cell);
+            let style = visual_hash(&format!("road|{place}")) as usize % STYLES;
+            let key = format!("road:{place}");
+            let picture = road(kind, open, style);
+            let sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Road(kind));
+            (false, key, sprite)
+        });
+        in_order(sprites.collect(), lay)
+    }
+
+    /// Buildings, markers at junctions, trees and all else that stands on the ground.
+    pub fn objects(&self) -> Vec<Sprite> {
+        let built = self.buildings().chain(self.facilities());
+        let all = built.chain(self.markers()).chain(self.greenery());
+        in_order(all.collect(), self.lay())
+    }
+
+    fn buildings(&self) -> impl Iterator<Item = Named> {
+        let buildings = self.city.buildings().on_lots().iter();
+        buildings.map(|(&cell, building)| {
+            let name = format!("building:lot:{}", self.place(cell));
+            let intensity = building.definition.intensity;
+            let height = match intensity {
+                Intensity::Low => 18.0,
+                Intensity::Medium => 27.0,
+                Intensity::High => 38.0,
+            };
+            let stage = self.stage(cell);
+            let (picture, stand_in) = match stage {
+                Some(stage) => (
+                    self.art.pick(
+                        Kind::Site(intensity, stage),
+                        &format!("{name}|construction"),
+                    ),
+                    StandIn::Block(Block::Construction, height * 0.55),
+                ),
+                None => {
+                    let zone = building.definition.zone;
+                    let thing = format!("{name}|{}", building.definition.id);
+                    (
+                        self.art.pick(Kind::Building(zone, intensity), &thing),
+                        StandIn::Block(Block::Zone(zone), height),
+                    )
+                }
+            };
+            let key = format!("building:{name}");
+            let mut sprite = Sprite::new(key, picture, self.point(cell), stand_in);
+            if let Some(height) = stage.and_then(|stage| crane_height(intensity, stage)) {
+                sprite.rig = Rig::Crane(height);
+            }
+            (stage.is_some(), name, sprite)
+        })
+    }
+
+    /// How far a building in a cell is. `None` once it is finished.
+    pub fn stage(&self, cell: usize) -> Option<Stage> {
+        let building = &self.city.buildings().on_lots()[&cell];
+        if building.status == LotBuildingStatus::Occupied {
+            return None;
+        }
+        let start = building.construction_started_tick as f64;
+        let duration = f64::max(1.0, building.completion_tick as f64 - start);
+        let progress = (self.city.tick as f64 - start) / duration;
+        Some(Stage::at(progress.clamp(0.0, 1.0)))
+    }
+
+    fn facilities(&self) -> Vec<Named> {
+        let mut all = Vec::new();
+        let mut add = |prefix, name: &str, kind, cell, block, height| {
+            let picture = self.art.pick(kind, name);
+            let key = format!("{prefix}:{name}");
+            let stand_in = StandIn::Block(block, height);
+            let sprite = Sprite::new(key, picture, self.point(cell), stand_in);
+            all.push((false, name.to_owned(), sprite));
+        };
+        for service in self.city.services().list() {
+            let kind = Kind::Civic(Civic::Service(service.definition.kind));
+            add("civic", &service.id, kind, service.cell, Block::Civic, 30.0);
+        }
+        for plant in self.city.utilities().list() {
+            let kind = Kind::Utility(plant.kind);
+            add("utility", &plant.id, kind, plant.cell, Block::Utility, 25.0);
+        }
+        for (number, depot) in self.city.transit().fleet().depots() {
+            let name = format!("transit-depot:{number}");
+            let kind = Kind::Civic(Civic::Depot(depot.kind));
+            add("depot", &name, kind, depot.cell, Block::Civic, 28.0);
+        }
+        all
+    }
+
+    /// Signals and signs at junctions, and crashes, which hide them.
+    fn markers(&self) -> Vec<Named> {
+        let network = self.city.network();
+        let crashes = self.city.crash_markers();
+        let width = self.lay().width;
+        let crash_cells: HashSet<_> = crashes.iter().map(|it| it.y * width + it.x).collect();
+        let mut all = Vec::new();
+        for (at, junction) in network.junctions().iter().enumerate() {
+            let cell = junction.cell;
+            if network.leaving(at).len() < 3 || crash_cells.contains(&cell) {
+                continue;
+            }
+            let control = self.city.junctions().control(network, at);
+            let key = format!("junction:{}", self.place(cell));
+            let picture = self.art.pick(Kind::Marker(Marker::Control(control)), &key);
+            let mut sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Nothing);
+            if control == Control::Signal {
+                sprite.rig = Rig::Lamps;
+            }
+            all.push((false, key, sprite));
+        }
+        for crash in crashes {
+            let marker = match crash.severity {
+                Severity::Minor => Marker::MinorCrash,
+                _ => Marker::SevereCrash,
+            };
+            let picture = self.art.pick(Kind::Marker(marker), &crash.id);
+            let at = Point::new(crash.x as f64, crash.y as f64);
+            let key = format!("crash:{}", crash.id);
+            let sprite = Sprite::new(key, picture, at, StandIn::Nothing);
+            all.push((false, crash.id, sprite));
+        }
+        all
+    }
+
+    /// Trees in forests, and along roads trees, benches and playgrounds.
+    fn greenery(&self) -> Vec<Named> {
+        let city = self.city;
+        let mut taken: HashSet<usize> = city.buildings().on_lots().keys().copied().collect();
+        taken.extend(city.services().list().iter().map(|it| it.cell));
+        taken.extend(city.utilities().list().iter().map(|it| it.cell));
+        taken.extend(city.transit().fleet().depots().values().map(|it| it.cell));
+        let forest = self.art.of(Kind::Plant(Plant::Large));
+        let mut all = Vec::new();
+        for (cell, road) in city.roads().cells().iter().enumerate() {
+            if road.is_some() || taken.contains(&cell) {
+                continue;
+            }
+            let (prefix, family, pictures) = match city.biome(cell) {
+                Biome::Forest => ("tree", "forest-tree", forest),
+                Biome::Grass => match self.beside_road(cell) {
+                    Some(it) => it,
+                    None => continue,
+                },
+                Biome::Rock | Biome::Water => continue,
+            };
+            let place = self.place(cell);
+            let picture = choose(pictures, &format!("{family}|{place}"));
+            let key = format!("{prefix}:{place}");
+            let sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Nothing);
+            all.push((false, key, sprite));
+        }
+        all
+    }
+
+    /// What is on some of the free cells beside roads: the kind of thing, what its choice is
+    /// named after, and what it can look like.
+    fn beside_road(&self, cell: usize) -> Option<(&'static str, &'static str, &[Picture])> {
+        let is_buildable = self.city.world.terrain().buildable[cell] != 0;
+        let mut roads = BESIDE.iter();
+        let mut roads = roads
+            .by_ref()
+            .filter_map(|&side| self.road_beside(cell, side));
+        if !is_buildable || roads.next().is_none() {
+            return None;
+        }
+        let plant = |plant| ("tree", "street-planting", self.art.of(Kind::Plant(plant)));
+        match visual_hash(&format!("verge|{}", self.place(cell))) % 15 {
+            0 => Some(plant(Plant::Young)),
+            1 => Some(plant(Plant::Mature)),
+            2 => Some(plant(Plant::Shrub)),
+            3 => Some((
+                "furniture",
+                "street-furniture",
+                self.art.of(Kind::Furniture),
+            )),
+            4 | 5 => {
+                let is_calm = BESIDE.iter().any(|&side| {
+                    let road = self.road_beside(cell, side);
+                    matches!(road, Some(RoadKind::Local | RoadKind::Collector))
+                });
+                let is_free = self.city.zones().cells()[cell].is_none();
+                (is_calm && is_free).then(|| {
+                    let pictures = self.art.of(Kind::Recreation);
+                    ("recreation", "recreation", pictures)
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub fn vehicles(&self) -> Vec<Sprite> {
+        let sprites = self.city.on_street().into_iter().filter_map(|it| {
+            let OnStreet { name, fleet, .. } = &it;
+            let (prefix, model, look, stand_in) = match fleet {
+                Fleet::Private => {
+                    let model = if stable_hash(name).is_multiple_of(3) {
+                        Model::Suv
+                    } else {
+                        Model::Sedan
+                    };
+                    let color = if it.is_queued { 0xff_d166 } else { 0xf5_f5f4 };
+                    ("traffic", model, name.clone(), StandIn::Dot(color, 2.6))
+                }
+                Fleet::Service(kind, _) => {
+                    let model = match kind {
+                        SavedResponderKind::FireEngine => Model::FireEngine,
+                        SavedResponderKind::Ambulance => Model::Ambulance,
+                        SavedResponderKind::PatrolCar => Model::Police,
+                        SavedResponderKind::GarbageTruck => Model::GarbageTruck,
+                    };
+                    let stand_in = StandIn::Dot(0x56_cfe1, 3.2);
+                    ("service", model, name.clone(), stand_in)
+                }
+                Fleet::Transit { mode, line } => {
+                    let model = match mode {
+                        TransitMode::Bus => Model::Bus,
+                        TransitMode::Brt => Model::Brt,
+                        TransitMode::Tram => Model::Tram,
+                        TransitMode::Metro => return None,
+                    };
+                    let stand_in = StandIn::Dot(0x9b_8afb, 3.5);
+                    ("transit", model, format!("line|{line}"), stand_in)
+                }
+                Fleet::Freight { weight, sender } => {
+                    let model = if *weight >= 4.0 {
+                        Model::FreightTruck
+                    } else if *weight >= 2.0 {
+                        Model::BoxTruck
+                    } else {
+                        Model::DeliveryVan
+                    };
+                    let stand_in = StandIn::Dot(0xf0_a35e, 3.8);
+                    ("freight", model, format!("origin|{sender}"), stand_in)
+                }
+            };
+            let style = visual_hash(&format!("vehicle|{look}")) as usize % STYLES;
+            let side = side_shown(it.heading, self.turn);
+            let key = format!("{prefix}:{name}");
+            let mut sprite = Sprite::new(
+                key.clone(),
+                vehicle(model, style, side),
+                Point::new(it.x, it.y),
+                stand_in,
+            );
+            sprite.is_queued = it.is_queued;
+            sprite.ahead = it.ahead;
+            sprite.side = side;
+            if let Fleet::Service(kind, duty) = fleet {
+                sprite.rig = Beacon::of(*kind, *duty).map_or(Rig::None, Rig::Beacon);
+            }
+            Some((false, key, sprite))
+        });
+        in_order(sprites.collect(), self.lay())
+    }
+}
+
+/// Which side of itself something shows that faces some way.
+pub(super) fn side_shown((dx, dy): (f64, f64), turn: usize) -> usize {
+    let side = if dx.abs() >= dy.abs() {
+        if dx >= 0.0 { 0 } else { 2 }
+    } else if dy >= 0.0 {
+        1
+    } else {
+        3
+    };
+    (side + turn) % 4
+}

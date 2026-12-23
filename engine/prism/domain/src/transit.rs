@@ -299,6 +299,16 @@ pub struct LineSchedule {
     pub unit_shortfall: u64,
 }
 
+impl LineSchedule {
+    /// From 0 to 1.
+    pub fn on_time_share(&self) -> f64 {
+        if self.arrivals == 0 {
+            return 1.0;
+        }
+        self.on_time_arrivals as f64 / self.arrivals as f64
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct SavedArrival {
     /// Like `transit-line:1|forward|2`, with the position of the stop.

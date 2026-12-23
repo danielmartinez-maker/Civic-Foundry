@@ -63,8 +63,18 @@ impl Unit {
         }
     }
 
-    fn is_in_service(&self) -> bool {
+    pub fn is_in_service(&self) -> bool {
         matches!(self.state, UnitState::InService(_))
+    }
+
+    /// Also while it waits for that.
+    pub fn is_in_maintenance(&self) -> bool {
+        matches!(self.state, UnitState::Maintenance | UnitState::AwaitingBay)
+    }
+
+    /// Whether it is ready and safe.
+    pub fn can_leave(&self) -> bool {
+        self.state == UnitState::Ready && self.condition >= UNSAFE
     }
 }
 
@@ -91,7 +101,43 @@ impl Default for Fleet {
     }
 }
 
+/// The units of a line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FleetReport {
+    pub units: usize,
+    pub ready: usize,
+    pub in_service: usize,
+    /// Those that wait for it too.
+    pub in_maintenance: usize,
+    pub on_contract: usize,
+    /// From 0 to 100, on average.
+    pub condition: f64,
+}
+
 impl Fleet {
+    pub fn report(&self, line: Number) -> FleetReport {
+        let mut units: Vec<_> = self.units.iter().collect();
+        units.retain(|(_, unit)| unit.line == line);
+        units.sort_by_key(|&(&number, _)| Number(number));
+        let count = |is_counted: fn(&Unit) -> bool| {
+            let units = units.iter();
+            units.filter(|(_, unit)| is_counted(unit)).count()
+        };
+        let conditions = units.iter().map(|(_, unit)| unit.condition);
+        FleetReport {
+            units: units.len(),
+            ready: count(|unit| unit.state == UnitState::Ready),
+            in_service: count(Unit::is_in_service),
+            in_maintenance: count(Unit::is_in_maintenance),
+            on_contract: count(|unit| unit.depot.is_none()),
+            condition: if units.is_empty() {
+                100.0
+            } else {
+                conditions.fold(0.0, |sum, it| sum + it) / units.len() as f64
+            },
+        }
+    }
+
     pub fn depots(&self) -> &BTreeMap<u64, Depot> {
         &self.depots
     }

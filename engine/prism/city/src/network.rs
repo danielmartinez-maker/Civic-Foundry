@@ -186,7 +186,7 @@ impl Network {
     }
 
     /// Steps east and south from one end of a carriageway to the other.
-    fn heading(&self, way: usize) -> (i64, i64) {
+    pub fn heading(&self, way: usize) -> (i64, i64) {
         let way = self.carriageways[way];
         let [from, to] = [way.from, way.to].map(|junction| self.position(junction));
         (to.0 as i64 - from.0 as i64, to.1 as i64 - from.1 as i64)
@@ -320,7 +320,7 @@ impl Network {
     }
 
     /// The cells at the ends of a carriageway.
-    pub(crate) fn ends_of(&self, way: usize) -> [usize; 2] {
+    pub fn ends_of(&self, way: usize) -> [usize; 2] {
         let Carriageway { from, to } = self.carriageways[way];
         [from, to].map(|junction| self.junctions[junction].cell)
     }

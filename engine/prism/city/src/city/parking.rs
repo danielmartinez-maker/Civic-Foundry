@@ -45,6 +45,10 @@ impl City {
     }
 
     /// See `Parking::supply`.
+    pub fn parking(&self) -> &Parking {
+        &self.parking
+    }
+
     pub fn parking_supply(&self, cell: usize) -> Option<Supply> {
         self.parking.supply(cell, self.width())
     }

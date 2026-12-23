@@ -29,6 +29,17 @@ struct Searching {
     from: Option<Address>,
 }
 
+/// People without a home who have lost and want the same.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Search {
+    pub band: Band,
+    pub wanted: Tenure,
+    pub is_displaced: bool,
+    /// Where they lost their home.
+    pub from: Option<Address>,
+    pub residents: f64,
+}
+
 /// What happened in one round, in residents.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Round {
@@ -158,6 +169,16 @@ impl Residents {
     /// Everyone with a home, in the order of the homes.
     pub fn housed(&self) -> &BTreeMap<Home, f64> {
         &self.housed
+    }
+
+    pub(crate) fn searching(&self) -> impl Iterator<Item = Search> {
+        self.searching.iter().map(|(who, &residents)| Search {
+            band: who.band,
+            wanted: who.wanted,
+            is_displaced: who.displaced.0,
+            from: who.from,
+            residents,
+        })
     }
 
     pub fn homeless(&self) -> f64 {
@@ -845,7 +866,7 @@ pub struct BuildingReport {
 }
 
 /// What homes cost those who live in them.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Affordability {
     pub population: f64,

@@ -28,10 +28,11 @@ use crate::transit::passengers::Cohort;
 
 pub(crate) use demand::Demand;
 use demand::Segment;
-use journeys::{CHANGE_TICKS, Journey, TransitMap};
+pub(crate) use journeys::TransitMap;
+use journeys::{CHANGE_TICKS, Journey};
 
 mod demand;
-mod journeys;
+pub mod journeys;
 
 /// People travel this often.
 const TICKS_PER_ROUND: u64 = 100;
@@ -40,8 +41,8 @@ const SHOPPERS: f64 = 0.25;
 /// Decisions and journeys that are remembered.
 const MEMORY: usize = 128;
 
-const WALK_TICKS: u64 = 18;
-const CYCLE_TICKS: u64 = 9;
+pub const WALK_TICKS: u64 = 18;
+pub const CYCLE_TICKS: u64 = 9;
 const CYCLE_EFFORT: f64 = 40.0;
 const LONGEST_WALK: f64 = 12.0;
 /// For those who cannot walk far. They also mind walks, waits and crowds more.
@@ -369,7 +370,7 @@ impl Travel {
     }
 
     /// The cells where people cross now.
-    pub(crate) fn crossings(&self, tick: u64) -> impl Iterator<Item = usize> {
+    pub fn crossings(&self, tick: u64) -> impl Iterator<Item = usize> {
         let crossings = self.crossings.iter();
         crossings
             .filter(move |crossing| crossing.start <= tick && tick < crossing.end)
@@ -393,6 +394,10 @@ impl Travel {
             self.earned = now.fares;
         }
         [cost, fares]
+    }
+
+    pub(crate) fn fares_credited(&self) -> f64 {
+        self.earned
     }
 
     /// Only counts some of the transit lines.

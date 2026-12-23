@@ -76,7 +76,7 @@ impl SignalTiming {
 
     /// How long people have to wait for a green light to cross a street. They go
     /// along with the traffic on the other one.
-    pub(crate) fn wait_to_cross(&self, is_horizontal: bool, at: f64) -> f64 {
+    pub fn wait_to_cross(&self, is_horizontal: bool, at: f64) -> f64 {
         let (start, green) = if is_horizontal {
             (0, self.horizontal)
         } else {

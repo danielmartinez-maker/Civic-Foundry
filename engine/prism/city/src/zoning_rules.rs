@@ -554,6 +554,13 @@ fn side(parcels: &CadastralGraph, edge: &str) -> Result<Side, P2AError> {
         })
 }
 
+/// How long the sides of a parcel along streets are together. Leaves out unknown sides.
+pub fn frontage_length(parcel: &Parcel, parcels: &CadastralGraph) -> f64 {
+    let sides = parcel.frontage_edge_ids.iter();
+    let sides = sides.filter_map(|edge| side(parcels, edge).ok());
+    sides.fold(0.0, |sum, it| sum + side_length(it))
+}
+
 fn side_length((start, end): Side) -> f64 {
     hypot(end.x - start.x, end.y - start.y)
 }

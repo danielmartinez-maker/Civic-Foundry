@@ -29,8 +29,8 @@ const FEWEST_WORK_TICKS: f64 = 10.0;
 const MOST_WORK_TICKS: f64 = 120.0;
 const MOST_WORKS: usize = 8;
 /// How much of a street road works leave open.
-const WORKS_OPEN_SHARE: f64 = 0.6;
-const WORKS_DELAY: f64 = 8.0;
+pub const WORKS_OPEN_SHARE: f64 = 0.6;
+pub const WORKS_DELAY: f64 = 8.0;
 
 /// A detour is only looked for along this many streets.
 const MOST_STREETS_EXAMINED: usize = 2048;
@@ -73,7 +73,7 @@ pub enum Severity {
 impl Severity {
     const ALL: [Self; 3] = [Self::Minor, Self::Major, Self::Severe];
 
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Minor => "minor",
             Self::Major => "major",

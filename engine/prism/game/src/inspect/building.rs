@@ -1,0 +1,164 @@
+//! Homes, shops and factories.
+
+use prism_city::city::City;
+use prism_city::service_demand::{FireCause, FireRisk, Risk};
+use prism_city::zones::ZoneKind;
+use prism_domain::buildings::LotBuildingStatus;
+use prism_domain::compat::city_save::Issue;
+
+use super::ground::position;
+use super::{Inspection, business, ground, homes, project};
+use crate::numbers::{fixed, whole};
+use crate::panels::rows::capitalized;
+
+fn percent(share: f64) -> String {
+    whole(share * 100.0) + "%"
+}
+
+pub fn building(city: &mut City, cell: usize) -> Inspection {
+    let building = &city.buildings().on_lots()[&cell];
+    let definition = building.definition;
+    let zone = definition.zone;
+    let is_used = building.status == LotBuildingStatus::Occupied;
+    let status = if is_used { "occupied" } else { "construction" };
+
+    let mut lines = vec![format!("Status: {status}")];
+    lines.extend(project::lines(city, cell));
+    lines.extend(business::lines(city, cell));
+    if is_used && zone == ZoneKind::Residential {
+        lines.extend(homes::lines(city, cell, definition));
+    }
+    let (power, water) = city.supplied(cell);
+    lines.extend([
+        format!("Residents capacity: {}", definition.resident_capacity),
+        format!("Jobs capacity: {}", definition.job_capacity),
+        format!("Power service: {}", percent(power)),
+    ]);
+    lines.extend(ground::heat(&city.heat(cell)));
+    if is_used {
+        lines.extend(noise(city, cell));
+        if zone != ZoneKind::Industrial {
+            lines.push(format!(
+                "Cooling load: +{} power units at current temperature (power balance updates every 10 ticks)",
+                fixed(city.cooling_at(cell), 2)
+            ));
+        }
+    }
+    lines.push(format!("Water service: {}", percent(water)));
+    if is_used {
+        lines.extend(water_meter(city, cell));
+    }
+    lines.extend(services(city, cell));
+    Inspection {
+        kind: "building",
+        title: format!("{} building", capitalized(zone.name())),
+        lines,
+    }
+}
+
+fn noise(city: &City, cell: usize) -> Vec<String> {
+    let Some(noise) = city.noise_at(cell) else {
+        return vec!["Relative road noise: no road segments within three tiles".to_owned()];
+    };
+    let mut lines = vec![format!(
+        "Relative road noise: {} / 100 (simulation estimate, not dB)",
+        fixed(noise.index, 1)
+    )];
+    if let Some([from, to]) = noise.loudest {
+        lines.push(format!(
+            "Strongest nearby road segment: {} to {}",
+            position(city, from),
+            position(city, to)
+        ));
+    }
+    lines
+}
+
+fn water_meter(city: &City, cell: usize) -> Vec<String> {
+    let Some((tick, water)) = city.water_meter(cell) else {
+        return vec!["Water meter: pending next supply pass".to_owned()];
+    };
+    let (demand, delivered) = (water.demand_units, water.delivered_units);
+    let backup = water.alternate_delivered_units;
+    vec![
+        format!(
+            "Water meter (tick {tick}): {delivered} of {demand} units delivered · {} unmet",
+            demand - delivered
+        ),
+        format!(
+            "Meter sources: {} primary · {backup} backup",
+            delivered - backup
+        ),
+    ]
+}
+
+fn issue_name(issue: Issue) -> &'static str {
+    match issue {
+        Issue::None => "none",
+        Issue::Fire => "fire",
+        Issue::Police => "police",
+        Issue::Healthcare => "healthcare",
+        Issue::Education => "education",
+        Issue::Garbage => "garbage",
+    }
+}
+
+fn services(city: &City, cell: usize) -> Vec<String> {
+    let quality = city.quality_at(cell);
+    let issue = quality.map_or(Issue::None, |it| it.primary_issue);
+    let access = city.access_at(cell).copied();
+    let access = access.map_or([0.0; 5], |it| {
+        [it.fire, it.police, it.healthcare, it.education, it.garbage]
+    });
+    let [fire, police, healthcare, education, waste] = access.map(percent);
+    let mut lines = vec![
+        format!("Waste backlog: {}", fixed(city.old_waste().at(cell), 1)),
+        format!(
+            "Service quality: {}",
+            percent(quality.map_or(0.0, |it| it.combined))
+        ),
+        format!("Primary service issue: {}", issue_name(issue)),
+        format!("Fire access: {fire}"),
+    ];
+    if let Some(risk) = city.fire_risk_at(cell) {
+        if city.has_fire_help(cell) {
+            lines.push("Fire response: cross-district mutual aid".to_owned());
+        }
+        lines.extend(fire_risk(&risk));
+    }
+    let waiting = city.field_services().collection().at(cell);
+    lines.extend([
+        format!("Police access: {police}"),
+        format!("Healthcare access: {healthcare}"),
+        format!("Education access: {education}"),
+        format!("Waste access: {waste}"),
+        format!("Collectible waste: {}", fixed(waiting, 1)),
+    ]);
+    lines
+}
+
+fn fire_risk(risk: &FireRisk) -> Vec<String> {
+    let band = match risk.band {
+        Risk::Low => "Low",
+        Risk::Moderate => "Moderate",
+        Risk::High => "High",
+    };
+    let mut lines = vec![format!(
+        "Fire risk: {band} ({}/100) · building age {} years",
+        whole(risk.score * 100.0),
+        fixed(risk.age_years, 1)
+    )];
+    let causes = risk.factors.iter().filter(|it| it.contribution > 0.0);
+    let causes = causes.take(2).map(|it| match it.name {
+        FireCause::BuildingAge => "Building age",
+        FireCause::FireAccessGap => "Fire access gap",
+        FireCause::Occupancy => "Occupancy",
+        FireCause::UnresolvedFireHistory => "Unresolved fire history",
+        FireCause::ZoneUse => "Zone and use",
+    });
+    let causes: Vec<_> = causes.collect();
+    if !causes.is_empty() {
+        lines.push(format!("Top fire-risk factors: {}", causes.join(" · ")));
+    }
+    lines
+}

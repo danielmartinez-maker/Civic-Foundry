@@ -70,7 +70,7 @@ pub struct Vehicle {
 
 impl Vehicle {
     /// The position of the stop it goes to, unless it is before the first.
-    pub(super) fn next_stop(&self) -> Option<usize> {
+    pub fn next_stop(&self) -> Option<usize> {
         match self.direction {
             Direction::Forward => Some(self.stop + 1),
             Direction::Reverse => self.stop.checked_sub(1),
@@ -93,7 +93,7 @@ impl Vehicle {
     }
 
     /// The carriageway it is on.
-    pub(super) fn way(&self, network: &Network) -> Option<usize> {
+    pub(crate) fn way(&self, network: &Network) -> Option<usize> {
         let Duty::Driving { route, step, .. } = &self.duty else {
             return None;
         };

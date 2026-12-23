@@ -59,6 +59,11 @@ pub(crate) const fn members(kind: HouseholdKind) -> &'static Members {
     }
 }
 
+/// How many people a household has.
+pub const fn size(kind: HouseholdKind) -> f64 {
+    members(kind).count()
+}
+
 const FAMILY_CHILDREN: f64 = 2.0;
 const PARENT_CHILDREN: f64 = 1.5;
 
@@ -112,7 +117,7 @@ const fn habits(band: Band) -> &'static Habits {
 /// Cars that the grown-ups of one household share at most.
 const MOST_CARS: f64 = 2.0;
 /// Share of the youths who study.
-const STUDYING_SHARE: f64 = 0.35;
+pub(crate) const STUDYING_SHARE: f64 = 0.35;
 /// Share of the usual income that is left when nobody has work.
 const JOBLESS_INCOME: f64 = 0.35;
 const PENSION: f64 = 0.6;
@@ -354,10 +359,24 @@ impl Households {
         }
     }
 
+    /// How many households of each kind there are where, and the cents that each has saved.
+    pub fn savings(&self) -> impl Iterator<Item = (Home, HouseholdKind, f64, f64)> {
+        let groups = self.cohorts.iter();
+        groups.map(|((home, kind), group)| (home.0, *kind, group.households, group.savings))
+    }
+
     /// How many households of each kind live where.
     pub(crate) fn groups(&self) -> impl Iterator<Item = (Home, HouseholdKind, f64)> {
         let groups = self.cohorts.iter();
         groups.map(|((home, kind), group)| (home.0, *kind, group.households))
+    }
+
+    /// How many households of each kind live in the same homes.
+    pub fn living_in(&self, home: Home) -> impl Iterator<Item = (HouseholdKind, f64)> {
+        let home = Named(home);
+        let kinds = (home, HouseholdKind::Couple)..=(home, HouseholdKind::YoungSingle);
+        let groups = self.cohorts.range(kinds);
+        groups.map(|((_, kind), group)| (*kind, group.households))
     }
 
     fn weight(&self, home: Named, kind: HouseholdKind) -> f64 {
@@ -913,6 +932,19 @@ pub struct ByKind {
 }
 
 impl ByKind {
+    /// In the order of the fields.
+    pub fn list(&self) -> [(HouseholdKind, f64); 7] {
+        [
+            (HouseholdKind::YoungSingle, self.young_single),
+            (HouseholdKind::Single, self.single),
+            (HouseholdKind::Couple, self.couple),
+            (HouseholdKind::Family, self.family),
+            (HouseholdKind::SingleParent, self.single_parent),
+            (HouseholdKind::SeniorSingle, self.senior_single),
+            (HouseholdKind::SeniorCouple, self.senior_couple),
+        ]
+    }
+
     fn add(&mut self, kind: HouseholdKind, households: f64) {
         *match kind {
             HouseholdKind::YoungSingle => &mut self.young_single,

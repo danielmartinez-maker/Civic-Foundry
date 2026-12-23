@@ -1,6 +1,6 @@
 //! Cars on their way, from `TrafficSystem.ts`.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use prism_domain::cadastre::id_order::compare_ids;
 use prism_domain::compat::city_save::{
@@ -71,6 +71,16 @@ pub struct Trip {
     /// The names of the buildings.
     pub origin: String,
     pub destination: String,
+}
+
+/// A car on its way, to show it on the map.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CarView<'a> {
+    pub id: &'a str,
+    pub way: usize,
+    /// Ticks on this carriageway.
+    pub progress: f64,
+    pub is_queued: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -425,8 +435,6 @@ impl Traffic {
             junctions.remove(&vehicle.id);
             self.fail(vehicle, tick);
         }
-        // The game keeps the numbers of old streets until the next step.
-        self.refresh(network, &[]);
     }
 
     /// Removes the vehicles at these positions, which must rise.
@@ -457,10 +465,14 @@ impl Traffic {
         }
     }
 
-    /// One per carriageway.
     /// How trips ended lately, oldest first.
     pub fn outcomes(&self) -> impl Iterator<Item = &Outcome> {
         self.outcomes.iter()
+    }
+
+    /// How many trips got to their end and how many did not, since the city began.
+    pub fn finished(&self) -> [u64; 2] {
+        [self.completed, self.failed]
     }
 
     /// The trips under way.
@@ -468,6 +480,28 @@ impl Traffic {
         self.vehicles.iter().map(|vehicle| &vehicle.trip)
     }
 
+    pub(crate) fn cars<'a>(&'a self, network: &'a Network) -> impl Iterator<Item = CarView<'a>> {
+        self.vehicles.iter().map(|vehicle| CarView {
+            id: &vehicle.id,
+            way: vehicle.way(network),
+            progress: vehicle.progress,
+            is_queued: vehicle.is_queued,
+        })
+    }
+
+    /// Keeps what was measured on streets when their numbers change. `before` has the ends
+    /// of each until now. New streets are empty.
+    pub(crate) fn follow_streets(&mut self, before: &[[usize; 2]], network: &Network) {
+        let known: HashMap<_, _> = before.iter().zip(&self.streets).collect();
+        let ways = 0..network.carriageways().len();
+        let streets = ways.map(|way| {
+            let known = known.get(&network.ends_of(way)).map(|&&street| street);
+            known.unwrap_or_else(|| Congestion::of(network.road_kind(way), 0.0))
+        });
+        self.streets = streets.collect();
+    }
+
+    /// How full each carriageway was when that was last measured.
     pub fn streets(&self) -> &[Congestion] {
         &self.streets
     }

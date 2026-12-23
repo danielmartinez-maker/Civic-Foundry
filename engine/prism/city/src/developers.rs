@@ -112,6 +112,17 @@ struct Commitment {
     expected_return: f64,
 }
 
+/// A building that a developer has money in.
+#[derive(Clone, Copy, Debug)]
+pub struct Stake<'a> {
+    pub cell: usize,
+    pub definition: &'static Definition,
+    pub developer_id: &'a str,
+    pub award_tick: u64,
+    /// When the developer has the money back.
+    pub release_tick: u64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Developers {
     /// In order of their identifiers.
@@ -180,9 +191,27 @@ impl Developers {
         }
     }
 
+    /// Who has money in a place, and for which building.
+    pub fn stake_in(&self, place: &str) -> Option<(&str, &'static Definition)> {
+        let mut commitments = self.commitments.values();
+        let commitment = commitments.find(|it| it.place == place)?;
+        let developer = &self.list[commitment.developer];
+        Some((&developer.id, commitment.definition))
+    }
+
+    pub fn bidder(&self, bid: &Bid) -> &str {
+        &self.list[bid.developer].id
+    }
+
     /// Whether a developer still has money in the building at a cell.
     pub fn has_stake(&self, cell: usize) -> bool {
         self.commitments.contains_key(&cell)
+    }
+
+    /// The award for the building in a cell, until its developer has the money back.
+    pub fn award_at(&self, cell: usize) -> Option<&str> {
+        let commitment = self.commitments.get(&cell)?;
+        Some(&commitment.award_id)
     }
 
     pub fn is_developer(&self, id: &str) -> bool {
@@ -209,6 +238,21 @@ impl Developers {
             (it.award_id.as_str(), schedule)
         });
         schedules.collect()
+    }
+
+    /// Who has what in which building, by award.
+    pub fn stakes(&self) -> HashMap<&str, Stake<'_>> {
+        let stakes = self.commitments.iter().map(|(&cell, it)| {
+            let stake = Stake {
+                cell,
+                definition: it.definition,
+                award_tick: it.award_tick,
+                release_tick: it.release_tick,
+                developer_id: &self.list[it.developer].id,
+            };
+            (it.award_id.as_str(), stake)
+        });
+        stakes.collect()
     }
 
     /// The cells of buildings, first those whose money comes back first.

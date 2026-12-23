@@ -266,6 +266,11 @@ fn cents(amount: f64) -> i64 {
     }
 }
 
+/// How much a firm can owe without any goods, in cents.
+pub fn credit_limit(firm: &Firm, sector: Sector) -> i64 {
+    payroll(firm.job_capacity, Profile::of(sector), CREDIT_LIMIT)
+}
+
 /// Wages for a number of settlements, if all jobs are filled.
 fn payroll(jobs: u32, profile: &Profile, settlements: f64) -> i64 {
     cents(
@@ -278,7 +283,7 @@ fn payroll(jobs: u32, profile: &Profile, settlements: f64) -> i64 {
 }
 
 /// Investments do not count.
-fn profit(lines: &Statement) -> i64 {
+pub fn profit(lines: &Statement) -> i64 {
     let costs = lines.inputs
         + lines.payroll
         + lines.rent

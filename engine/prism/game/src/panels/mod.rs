@@ -1,0 +1,43 @@
+//! Panels as HTML, from `src/ui/`.
+
+pub mod budget;
+pub mod climate;
+pub mod economy;
+pub mod finance;
+pub mod housing;
+pub mod hud;
+pub mod lines;
+pub mod people;
+pub mod policy;
+pub mod rows;
+pub mod transit;
+
+/// Text that shows as it is within HTML.
+pub fn escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            _ => escaped.push(character),
+        }
+    }
+    escaped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markup_shows_as_text() {
+        assert_eq!(
+            escape(r#"<b title="a">Tom & Ann's</b>"#),
+            "&lt;b title=&quot;a&quot;&gt;Tom &amp; Ann&#39;s&lt;/b&gt;"
+        );
+        assert_eq!(escape("Línea 4"), "Línea 4");
+    }
+}
