@@ -38,7 +38,7 @@ def page_point(page, x: int, y: int) -> tuple[float, float]:
 
 def main() -> None:
     if not (DIST / "src/main.js").is_file():
-        raise RuntimeError("dist build missing; run npm run build first")
+        raise RuntimeError("dist build missing; run npm run build:typescript first")
     for name in ATLAS_NAMES:
         path = DIST / "assets" / "atlases" / f"{name}.png"
         if not path.is_file() or path.stat().st_size < 100:

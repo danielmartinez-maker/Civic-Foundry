@@ -25,4 +25,4 @@ new state or save-format change is introduced.
 Local verification:
 - `node --experimental-strip-types --test tests/core-foundation.test.ts`
 - `npm run verify:fast`
-- `npm run build && python tests/smoke/gov05_recent_cash_audit_smoke.py`
+- `npm run build:typescript && python tests/smoke/gov05_recent_cash_audit_smoke.py`

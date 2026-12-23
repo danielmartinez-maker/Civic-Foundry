@@ -37,7 +37,7 @@ npm run verify:fast
 First build the current candidate, then run the existing Chromium+Playwright camera replay:
 
 ```sh
-npm run build
+npm run build:typescript
 python -m pip install playwright==1.55.0
 python -m playwright install chromium
 python tests/perf/camera_replay.py --runs 3 --frames 120 --graphics software --output camera-swiftshader.json

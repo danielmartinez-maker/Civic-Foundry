@@ -1,0 +1,318 @@
+//! The panel for the city: the weather to come, those on the streets and the player's
+//! own ground.
+
+use prism_city::city::City;
+use prism_city::city::sights::StormTest;
+use prism_domain::world::raster::{RasterError, TerrainRaster};
+use prism_domain::world::types::SurfaceWaterClass;
+use prism_game::numbers::plain;
+use prism_game::panels::{budget, climate, escape};
+use prism_game::scene::camera::Point;
+use prism_game::streets::{self, Kind};
+use prism_world::climate::Scenario;
+use web_sys::{Element, HtmlButtonElement};
+
+use crate::app::App;
+use crate::hud::Mood;
+use crate::page;
+
+/// How close the camera at least gets to those that the player looks for.
+const FINDER_ZOOM: f64 = 1.25;
+/// Streets of the living city.
+const MARKET_STREET: (usize, usize) = (56, 36);
+const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
+const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
+const IMPORT_STATUS: &str = "[data-terrain-import-status]";
+const IMPORT_START: &str = r#"[data-action="start-imported-city"]"#;
+
+fn show_lines(selector: &str, lines: &[String]) {
+    let line = |it: &String| format!("<p>{}</p>", escape(it));
+    page::write_html(selector, &lines.iter().map(line).collect::<String>());
+}
+
+/// Replaces a result, if there is one.
+fn replace_result(selector: &str, text: &str) {
+    if page::find::<Element>(selector).is_some_and(|it| it.has_child_nodes()) {
+        show_lines(selector, &[text.to_owned()]);
+    }
+}
+
+fn field(form: &Element, name: &str) -> f64 {
+    let field = page::find_in::<Element>(form, &format!(r#"[name="{name}"]"#));
+    let text = field.as_ref().map(page::value_of).unwrap_or_default();
+    // As in the game, an empty field is zero.
+    if text.is_empty() {
+        0.0
+    } else {
+        text.parse().unwrap_or(f64::NAN)
+    }
+}
+
+fn raster_error(error: &RasterError) -> &'static str {
+    match error {
+        RasterError::TooLarge => "Terrain raster exceeds the 1 MiB size limit.",
+        RasterError::Json => "Terrain raster must be valid JSON.",
+        RasterError::NotAnObject => "Terrain raster must be a JSON object.",
+        RasterError::Format => "Unsupported terrain raster format or field.",
+        RasterError::Size => "Terrain raster width and height must each be 8–128 cells.",
+        RasterError::Spacing => "Terrain raster cell spacing must be 5–250 meters.",
+        RasterError::Seed => "Terrain raster seed must be an unsigned 32-bit integer.",
+        RasterError::Elevation => {
+            "Supply one finite elevation per cell, between −500 and 9,000 meters."
+        }
+        RasterError::Water => {
+            "Supply one explicit water class per cell: none, lake, river, or coast."
+        }
+        RasterError::TargetSize => {
+            "Terrain raster target width and height must each be 8–128 cells."
+        }
+        RasterError::AspectRatio => "Terrain raster target must keep the source aspect ratio.",
+        RasterError::TargetSpacing => "Terrain raster target cell spacing must be 5–250 meters.",
+        RasterError::NoLandAtEdge => {
+            "Leave at least one land cell on the map boundary for a regional road."
+        }
+    }
+}
+
+/// Whether a road can lead out of the map.
+fn has_way_out(city: &City) -> bool {
+    let grid = &city.world.terrain().grid;
+    let buildable = &city.world.terrain().buildable;
+    let is_edge = |cell: usize| {
+        let (x, y) = (cell % grid.width, cell / grid.width);
+        x == 0 || y == 0 || x + 1 == grid.width || y + 1 == grid.height
+    };
+    (0..buildable.len()).any(|cell| is_edge(cell) && buildable[cell] != 0)
+}
+
+impl App {
+    pub fn show_street_counts(&self) {
+        for kind in Kind::ALL {
+            let count = streets::targets(&self.city, self.show.travelers(), kind).len();
+            let button =
+                page::find::<HtmlButtonElement>(&format!(r#"[data-find="{}"]"#, kind.id()));
+            if let Some(button) = button {
+                page::write_to(&button, &format!("{} ({count})", kind.label()));
+                button.set_disabled(count == 0);
+            }
+        }
+    }
+
+    /// Goes to the next one of a kind on the streets.
+    pub fn find_traveler(&mut self, name: &str) {
+        let Some(at) = Kind::ALL.iter().position(|it| it.id() == name) else {
+            return;
+        };
+        let targets = streets::targets(&self.city, self.show.travelers(), Kind::ALL[at]);
+        let count = targets.len();
+        if count == 0 {
+            self.show_street_counts();
+            let text = "That trip has ended. Choose another active journey.";
+            self.say(text, Mood::Good);
+            return;
+        }
+        let next = self.found[at] % count;
+        self.found[at] = next + 1;
+        let target = &targets[next];
+        self.open_panel(None);
+        self.pick_tool("inspect");
+        self.selected = Some(target.cell);
+        let zoom = self.show.camera.zoom();
+        if zoom < FINDER_ZOOM {
+            let corner = Point::new(0.0, 0.0);
+            self.show.camera.zoom_by(FINDER_ZOOM / zoom, corner);
+        }
+        self.look_at(target.cell, true);
+        self.show_inspector();
+        if let Some(trip) = target.trip {
+            let mode = Kind::ALL[at].id();
+            self.follow(&format!("trip:{trip}/{mode}"));
+        }
+        page::focus("#world");
+        self.say(
+            &format!("{} · {} of {count}", target.label, next + 1),
+            Mood::Good,
+        );
+    }
+
+    /// Whether a button was for the city panel.
+    pub fn city_click(&mut self, action: &str) -> bool {
+        match action {
+            "road-access-audit" => {
+                let html = budget::road_access(&self.city);
+                page::write_html("[data-road-access-audit]", &html);
+            }
+            "start-imported-city" => self.start_imported(),
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn use_selection(&mut self) {
+        let Some((x, y)) = self.selected else {
+            let text = "Inspect a map tile first, or enter its coordinates.";
+            show_lines(STORM, &[text.to_owned()]);
+            return;
+        };
+        let form = r#"[aria-label="Storm impact comparison"]"#;
+        page::set_value(&format!(r#"{form} [name="x"]"#), &x.to_string());
+        page::set_value(&format!(r#"{form} [name="y"]"#), &y.to_string());
+        let text = "Tile selected. Run the comparison to see its storm impact.";
+        show_lines(STORM, &[text.to_owned()]);
+    }
+
+    /// Whether a form was about the weather.
+    pub fn weather_submit(&mut self, form: &Element) -> bool {
+        let number = |name| field(form, name);
+        let (x, y) = (number("x"), number("y"));
+        match form.get_attribute("aria-label").as_deref() {
+            Some("Climate scenario comparison") => {
+                let path = page::find_in::<Element>(form, r#"[name="scenario"]"#);
+                let path = path.as_ref().map(page::value_of).unwrap_or_default();
+                let scenario = match path.as_str() {
+                    "baseline" => Scenario::Baseline,
+                    "high" => Scenario::High,
+                    _ => Scenario::Moderate,
+                };
+                let lines = climate::warming(&self.city, x, y, number("horizon"), scenario);
+                let outside = "That tile is outside the map. Enter coordinates from the Inspector.";
+                show_lines(WARMING, &lines.unwrap_or_else(|| vec![outside.to_owned()]));
+            }
+            Some("Storm impact comparison") => {
+                let test = StormTest {
+                    rainfall_mm: number("rain"),
+                    hours: number("hours"),
+                    sealed_percent: number("cover"),
+                };
+                show_lines(STORM, &climate::storm(&self.city, x, y, test));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// When the player types into a form about the weather.
+    pub fn weather_typed(&self, form: &Element) {
+        const TEXT: &str = "Run the comparison again to use the new inputs.";
+        match form.get_attribute("aria-label").as_deref() {
+            Some("Climate scenario comparison") => replace_result(WARMING, TEXT),
+            Some("Storm impact comparison") => replace_result(STORM, TEXT),
+            _ => {}
+        }
+    }
+
+    /// Results of another city would mislead.
+    pub fn forget_weather(&self) {
+        const TEXT: &str = "Run a new comparison after loading a city.";
+        replace_result(WARMING, TEXT);
+        replace_result(STORM, TEXT);
+    }
+
+    pub fn set_raster(&mut self, raster: Option<TerrainRaster>, message: &str) {
+        self.raster = raster;
+        page::write(IMPORT_STATUS, message);
+        page::set_disabled(IMPORT_START, self.raster.is_none());
+    }
+
+    pub fn read_raster(&mut self, bytes: &[u8]) {
+        match TerrainRaster::parse(bytes) {
+            Err(error) => self.set_raster(None, raster_error(&error)),
+            Ok(raster) => {
+                let wet = raster
+                    .water
+                    .iter()
+                    .filter(|&&it| it != SurfaceWaterClass::None)
+                    .count();
+                let text = format!(
+                    "{} × {} cells at {} m per cell · {wet} water cells. Ready to start a new city.",
+                    raster.width,
+                    raster.height,
+                    plain(raster.meters_per_cell)
+                );
+                self.set_raster(Some(raster), &text);
+            }
+        }
+    }
+
+    fn start_imported(&mut self) {
+        let Some(raster) = self.raster.take() else {
+            return;
+        };
+        match City::found_on_import(&raster) {
+            Err(_) => self.set_raster(None, "Could not start the imported city."),
+            Ok(city) if !has_way_out(&city) => self.set_raster(
+                None,
+                "Terrain needs at least one buildable edge cell to add a regional road.",
+            ),
+            Ok(city) => {
+                self.storage.forget_loads();
+                self.open_city(city);
+                self.set_speed(0.0);
+                self.set_raster(
+                    None,
+                    "Imported city started. Your previous save was not replaced.",
+                );
+                self.say(
+                    "Imported city started, paused. Connect a road at a buildable edge.",
+                    Mood::Good,
+                );
+            }
+        }
+    }
+
+    /// Opens a town that is already full of life. Returns whether that worked.
+    pub fn start_living(&mut self) -> bool {
+        let Ok(city) = City::living() else {
+            return false;
+        };
+        self.storage.forget_loads();
+        self.open_city(city);
+        self.look_at(MARKET_STREET, false);
+        self.say(
+            "Market Street is running. Open City to find cars, walkers and buses.",
+            Mood::Good,
+        );
+        true
+    }
+
+    /// Continues with another city.
+    pub fn open_city(&mut self, city: City) {
+        self.cancel_gesture();
+        self.show.close();
+        self.city = city;
+        self.edited();
+        self.found = Default::default();
+        self.round = None;
+        self.has_done("city-changed");
+        if self.is_broken {
+            self.city.set_speed(0.0);
+        }
+        self.is_broken = false;
+        self.forget_messages();
+        self.due = 0.0;
+        self.next_connection = 0;
+        self.selected = None;
+        self.parcel = None;
+        self.imports += 1;
+        page::set_value("#local-terrain-raster", "");
+        self.set_raster(None, "");
+        self.look_at_middle(false);
+
+        page::write("[data-transit-fare-result]", "No snapshot sampled yet.");
+        page::write_html("[data-road-access-audit]", "");
+        self.show_rates();
+        self.taxes_opened();
+        self.show_lines(None);
+        if self.panel.as_deref() == Some("budget") {
+            self.show_books();
+        }
+        if self.baseline.is_some() {
+            self.forget_housing(
+                "Baseline cleared after loading a city. Pin a new baseline to compare changes.",
+            );
+        }
+        self.show_policy();
+        self.show_inspector();
+        self.show_legend();
+    }
+}

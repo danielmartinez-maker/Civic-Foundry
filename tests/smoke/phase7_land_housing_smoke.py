@@ -92,7 +92,7 @@ def assert_construction_calendar(page) -> None:
 
 def main() -> None:
     if not (DIST / "src/main.js").is_file():
-        raise RuntimeError("dist build missing; run npm run build first")
+        raise RuntimeError("dist build missing; run npm run build:typescript first")
 
     html = (DIST / "index.html").read_text().replace("<head>", '<head><base href="http://civic.test/">', 1)
     errors: list[str] = []

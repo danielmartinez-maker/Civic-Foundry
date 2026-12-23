@@ -95,7 +95,7 @@ Civic Foundry uses one authoritative owner per fact.
 - Current transportation, transit, economy, housing, services, utilities, tax, and treasury systems remain playable through compatibility seams where their deeper 2.0 replacements have not yet earned authority.
 - `GpuWorldRenderer` is presentation-only. It reads authoritative state and cannot manufacture simulation outcomes or save facts.
 - Electron owns window/application hosting, not simulation state.
-- Prism is a gated native migration and mirror program until a reviewed migration explicitly transfers authority; there is no current repository-level authoritative `PrismEngine` object on `main`. The C++ mirror re-encodes and hashes snapshots of 11 domains; it calculates no gameplay, and the game does not load it. Rust is the chosen direction for new Prism work, starting with an approved [flood trial](docs/superpowers/specs/2026-12-22-prism-rust-flood-trial-design.md). See also the [Prism design](docs/superpowers/specs/2026-12-15-prism-engine-design.md).
+- The game that players run is written in Rust, in `engine/prism/`. The TypeScript simulation under `src/` is its reference: `npm run prism:test` compares both tick by tick, so until TypeScript is removed a gameplay change goes into both. See [Prism in Rust](docs/PRISM_RUST.md). The C++ mirror in `cpp/` re-encodes and hashes snapshots; the game does not load it.
 
 See `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, and the current roadmap/contributor documentation for the complete ownership model.
 
@@ -132,6 +132,7 @@ For keyboard zoning, select a starting tile with Inspect or use the map center. 
 The repository baseline uses:
 
 - Node.js 22;
+- Rust, in the version that `engine/prism/rust-toolchain.toml` names, for the game;
 - TypeScript 5.8.3 with strict production settings;
 - a separate no-emit test TypeScript project;
 - Node's built-in test runner with TypeScript strip-types;
@@ -149,6 +150,8 @@ Install JavaScript dependencies from the committed lockfile:
 ```bash
 npm ci
 ```
+
+Install Rust with [rustup](https://rustup.rs). The first build fetches the right version.
 
 ## Canonical verification
 
@@ -207,9 +210,6 @@ npm run assets:policy
 npm run assets:check
 npm run build
 npm run test:smoke
-npm run test:smoke:phase7
-npm run test:smoke:urban-fabric
-npm run test:smoke:isometric
 npm run test:smoke:portable
 npm run dev
 npm run desktop
@@ -221,7 +221,7 @@ The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
 
 ## Build and run
 
-`npm run build` compiles the application into `dist/`, copies pinned local browser runtime dependencies, and generates deterministic atlases. `npm run dev` serves the compiled browser build on port 5173. `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
+`npm run build` compiles the Rust game to WebAssembly in `dist/` and generates deterministic atlases. `npm run build:typescript` puts the TypeScript reference there instead, which the older browser smokes in `tests/smoke/` need. `npm run dev` serves the compiled browser build on port 5173. `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
 
 ### Windows x64 app
 
@@ -259,7 +259,3 @@ The target `main` protection settings are documented in `docs/repository/MAIN_BR
 ## Roadmap
 
 The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_ROADMAP.md) defines scope, work packages, dependencies, acceptance gates and the mandatory five-digit agent claim register. Use the [agent implementation prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md) to select and deliver a bounded slice. Current runtime claims must be verified against source and fresh evidence; design targets are not implementation claims.
-
-## Municipal operating credit
-
-Build with `npm run prism:build` followed by `npm run build -- --prism` for the optional [Rust operating credit report](docs/PRISM_RUST.md#municipal-operating-credit) in Budget.

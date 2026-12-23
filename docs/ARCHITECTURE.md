@@ -22,7 +22,9 @@ Electron desktop host (optional local shell)
 
 `SimulationCore` remains the public gameplay facade. `SimulationKernel` owns deterministic tick execution. `WorldFoundation` remains the sole physical/geographic authority. `CadastralGraph` owns legal parcels and their topology. `CadastralRuntimeMutationService` coordinates runtime geometry changes across the owners that reference parcel IDs. Legacy grid lots remain available only as a derived compatibility view.
 
-The Electron process is a local application host only. It does not own simulation state, persistence state, or gameplay authority, and the current desktop tranche exposes no generic IPC bridge. The browser development target and Electron desktop target execute the same built application and authoritative TypeScript simulation.
+The Electron process is a local application host only. It does not own simulation state, persistence state, or gameplay authority, and the current desktop tranche exposes no generic IPC bridge. The browser development target and Electron desktop target execute the same built application.
+
+Players run the Rust game in `engine/prism/`, compiled to WebAssembly. Its crates are `domain` (saves and shared types), `world` (ground, water and climate), `city` (the simulation), `game` (texts of panels and what the map shows, without a browser) and `web` (the page and WebGL). The systems that this page names in TypeScript are the reference that Rust is compared with tick by tick; [Prism in Rust](PRISM_RUST.md) lists where each one is in Rust. Ownership is the same in both.
 
 ## Populated sandbox
 
@@ -494,4 +496,4 @@ UtilitySystem owns [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION
 
 ## Municipal operating credit
 
-Prism?s Rust budget module derives municipal operating credit from the last settlement. The optional Budget query reads amounts only. Economy owns settlement and Treasury owns cash. The query makes no postings and has no checkpoint state.
+The municipal operating credit in Budget is derived from the last settlement. It only reads amounts. Economy owns settlement and Treasury owns cash. The query makes no postings and has no checkpoint state.

@@ -4,7 +4,7 @@ The permanent suite/command/platform matrix is `docs/TEST_MATRIX.md`. This docum
 
 ## UX-07 economy advisor
 
-`tests/economy-presentation.test.ts` covers distinct empty, forming and re-letting guidance; stable bounded priorities; observed stock shortages and distressed firms; skill versus grid-distance classifications; job shortage versus unfilled jobs; sub-percent shortages; missing derived labor data after load; deterministic immutable inputs; and unchanged save state after rendering. `tests/smoke/ux07_economy_advisor_smoke.py` opens the real drawer with the keyboard at 1600×1000, 1024×650 and 800×600, follows the suggested overlay, verifies neutral reads, steps a canonical occupied-neighborhood fixture through real economic formation, and compares save/load/continue with the unsaved run. It checks that labor guidance explicitly awaits its post-load update before matching the continued unsaved advice. Run after `npm run build` with the existing Playwright prerequisites.
+`tests/economy-presentation.test.ts` covers distinct empty, forming and re-letting guidance; stable bounded priorities; observed stock shortages and distressed firms; skill versus grid-distance classifications; job shortage versus unfilled jobs; sub-percent shortages; missing derived labor data after load; deterministic immutable inputs; and unchanged save state after rendering. `tests/smoke/ux07_economy_advisor_smoke.py` opens the real drawer with the keyboard at 1600×1000, 1024×650 and 800×600, follows the suggested overlay, verifies neutral reads, steps a canonical occupied-neighborhood fixture through real economic formation, and compares save/load/continue with the unsaved run. It checks that labor guidance explicitly awaits its post-load update before matching the continued unsaved advice. Run after `npm run build:typescript` with the existing Playwright prerequisites.
 
 ## GAM-01 populated city
 
@@ -20,7 +20,7 @@ Existing world terrain/foundation, presentation and save tests cover paid quotes
 
 `tests/presentation-contract.test.ts` rejects blank and whitespace-only signal timing drafts before numeric conversion. `tests/smoke/bug04_interface_smoke.py` exercises road releases outside terrain, road and zoning releases over the HUD, category changes that disarm hidden tools, all housing policy percentage fields, explicit numeric zero, and retained transit service drafts after rejected placement. Existing mouse, touch, keyboard, budget and inspector cases remain in that smoke.
 
-The default `phase3_smoke.py`, `phase4_smoke.py` and `phase5_smoke.py` entry points test the current workspace and current save persistence. Phase 3 seeds occupied independent parcels for its traffic scenario so that completed-trip checks do not depend on business entry. Phase 4 uses independent zoned parcels and still requires at least ten occupied buildings, active service vehicles and dispatch jobs. Phase 5 checks BRT route edits, boardings, fares and exact save restoration. Each script honors `CIVIC_FOUNDRY_CHROMIUM` and writes its screenshot to the system temporary directory. Run these scripts after `npm run build` with the dependencies in [TEST_MATRIX.md](TEST_MATRIX.md).
+The default `phase3_smoke.py`, `phase4_smoke.py` and `phase5_smoke.py` entry points test the current workspace and current save persistence. Phase 3 seeds occupied independent parcels for its traffic scenario so that completed-trip checks do not depend on business entry. Phase 4 uses independent zoned parcels and still requires at least ten occupied buildings, active service vehicles and dispatch jobs. Phase 5 checks BRT route edits, boardings, fares and exact save restoration. Each script honors `CIVIC_FOUNDRY_CHROMIUM` and writes its screenshot to the system temporary directory. Run these scripts after `npm run build:typescript` with the dependencies in [TEST_MATRIX.md](TEST_MATRIX.md).
 
 ## TRN-07: parcel journey estimates
 
@@ -44,7 +44,7 @@ Keyboard shortcuts act only when a form control, button, or editable text target
 
 The OS `prefers-reduced-motion: reduce` preference removes decorative transition and animation durations, animated control displacement, and smooth scrolling. The GPU renderer already reads the same media query and disables vehicle interpolation; there is no competing preference or authoritative simulation mutation.
 
-**Automated coverage:** `tests/desktop_gpu_runtime.test.ts` checks the static accessibility contracts; `tests/smoke/phase6_smoke.py` checks hover/focus tooltips, Space-event ownership, and the reduced-motion presentation in Chromium. Run `npm run verify:fast`, `npm run verify`, then `npm run test:smoke` or `npm run test:smoke:portable`.
+**Automated coverage:** `tests/desktop_gpu_runtime.test.ts` checks the static accessibility contracts; `tests/smoke/rust_play_smoke.py` checks hover/focus tooltips, Space-event ownership, and the reduced-motion presentation in Chromium. Run `npm run verify:fast`, `npm run verify`, then `npm run test:smoke` or `npm run test:smoke:portable`.
 
 ## KRN-01 identifier and allocation contracts
 
@@ -89,13 +89,13 @@ This is the preferred portable completion gate. It runs the compatibility core g
 
 ```bash
 npm run test:smoke
-npm run test:smoke:phase7
-npm run test:smoke:urban-fabric
-npm run test:smoke:isometric
-python tests/smoke/isometric_visual_smoke.py
+python tests/smoke/rust_housing_smoke.py
+python tests/smoke/rust_map_smoke.py
+python tests/smoke/rust_pictures_smoke.py
+python tests/smoke/rust_pavement_smoke.py
 ```
 
-`npm run test:smoke:portable` is the canonical aggregate for those browser/visual suites.
+`npm run test:smoke:portable` is the canonical aggregate for those browser/visual suites. They test the Rust game through `window.__civicApp`, whose methods are in `engine/prism/web/src/hooks.rs`. All other smokes in `tests/smoke/` test the TypeScript reference and need `npm run build:typescript` first.
 
 CI decomposes `verify:full` into the same constituent steps so cheap deterministic failures occur before Chromium installation while local and CI acceptance remain semantically aligned.
 
@@ -178,9 +178,9 @@ Machine-enforced engineering contracts such as source dependency boundaries, for
 
 Source policy, deterministic generation/validation, manifest/reference integrity, and runtime atlas readiness.
 
-### Native Prism
+### The Rust game and the C++ mirror
 
-The C++ mirror's projections and bridge are tested by the `native-msvc` and `native-clang-sanitized` jobs in `.github/workflows/ci.yml`. The Rust workspace in `engine/prism/` is tested by `npm run prism:test` and the `prism-rust` CI job: formatting, lint, unit tests, and an exact comparison with the TypeScript terrain, drainage, district and flood code. It is not part of `verify:fast`, so other work does not need Rust. See [Prism in Rust](PRISM_RUST.md).
+The C++ mirror's projections and bridge are tested by the `native-msvc` and `native-clang-sanitized` jobs in `.github/workflows/ci.yml`. The Rust workspace in `engine/prism/` is tested by `npm run prism:test` and the `prism-rust` CI job: formatting, lint, unit tests, and an exact comparison with the TypeScript simulation, panels and map. It is not part of `verify:fast`. See [Prism in Rust](PRISM_RUST.md).
 
 ## City dashboards (Housing dock presentation)
 
@@ -234,7 +234,7 @@ Urban Fabric continues to run the accepted physical-world coverage for geometry,
 
 `tests/smoke/urban_fabric_smoke.py` boots the compiled application and verifies the live authority/presentation/save boundary. The deterministic scenario builds a real road and residential district, establishes required utilities, advances live simulation, requires canonical cadastral/building state, exercises cadastre/zoning overlays and picking, serializes the public save API, verifies Save V9 identity, hydrates, and confirms canonical parcel/building IDs remain stable.
 
-This smoke is a permanent required component of `npm run test:smoke:portable`.
+`rust_housing_smoke.py` covers this in `npm run test:smoke:portable`.
 
 ## Transit operations panel
 
@@ -680,7 +680,7 @@ A tranche may be called green only after:
 
 ### TRN-07 stop journey estimates
 
-The transit routing and presentation tests cover direct and two-line trips, a walking-only connection, missing endpoints, line disablement and road removal without waiting for a simulation tick. They also assert that requesting an estimate does not alter the save, active routing diagnostics, or the next five simulation ticks, and that a reloaded city can make the same estimate. The optional player-control smoke is `python3 tests/smoke/trn07_stop_journey_smoke.py` after `npm run build`; it exercises the actual map Inspector, keyboard submission and prompt route invalidation at two viewport sizes.
+The transit routing and presentation tests cover direct and two-line trips, a walking-only connection, missing endpoints, line disablement and road removal without waiting for a simulation tick. They also assert that requesting an estimate does not alter the save, active routing diagnostics, or the next five simulation ticks, and that a reloaded city can make the same estimate. The optional player-control smoke is `python3 tests/smoke/trn07_stop_journey_smoke.py` after `npm run build:typescript`; it exercises the actual map Inspector, keyboard submission and prompt route invalidation at two viewport sizes.
 
 ### KRN-04 current-save replay and recovery audit
 

@@ -1,0 +1,36 @@
+//! The game on a page: what players see and do there, ported from `src/app/`.
+
+mod app;
+mod budget;
+mod city;
+mod events;
+mod gl;
+mod hooks;
+mod housing;
+mod hud;
+mod inspector;
+mod layers;
+mod map;
+mod menu;
+mod page;
+mod storage;
+mod transit;
+
+use prism_city::city::City;
+use wasm_bindgen::JsValue;
+use wasm_bindgen::prelude::wasm_bindgen;
+
+#[wasm_bindgen(start)]
+pub fn start() -> Result<(), JsValue> {
+    std::panic::set_hook(Box::new(|panic| {
+        web_sys::console::error_1(&panic.to_string().into());
+        hud::show_stopped();
+    }));
+    let root: web_sys::Element = page::find("#app").ok_or("no place for the game")?;
+    root.set_inner_html(include_str!("page.html"));
+    let city = City::starter().map_err(|error| error.0)?;
+    app::start(city).inspect_err(|error| {
+        let reason = error.as_string().unwrap_or_default();
+        root.set_text_content(Some(&format!("Civic Foundry cannot start. {reason}")));
+    })
+}

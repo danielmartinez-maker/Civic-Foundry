@@ -4,7 +4,7 @@ Build the exact candidate and baseline in separate clean checkouts. In each, run
 
 ```sh
 npm ci
-npm run build
+npm run build:typescript
 python -m pip install playwright==1.55.0
 python -m playwright install chromium
 python tests/perf/camera_replay.py --output camera-replay.json

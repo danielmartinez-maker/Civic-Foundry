@@ -1,0 +1,630 @@
+<div class="game-shell">
+  <header class="topbar">
+    <div class="brand-plate">
+      <h1>Civic Foundry</h1>
+      <div class="eyebrow">Mobility &amp; Transit</div>
+    </div>
+    <div class="counters">
+      <div class="counter counter-money">
+        <span class="counter-label">Treasury</span>
+        <strong data-hud="treasury">—</strong>
+        <em data-hud="net" data-trend>—</em>
+      </div>
+      <div class="counter">
+        <span class="counter-label">Citizens</span>
+        <strong data-hud="population">—</strong>
+        <em data-hud="jobs">—</em>
+      </div>
+      <div class="rci" title="Zone demand: residential, commercial, industrial" data-hud-demand>
+        <div class="rci-bar" data-zone="residential">
+          <span class="rci-fill" data-demand="residential"></span>
+          <b>R</b>
+        </div>
+        <div class="rci-bar" data-zone="commercial">
+          <span class="rci-fill" data-demand="commercial"></span>
+          <b>C</b>
+        </div>
+        <div class="rci-bar" data-zone="industrial">
+          <span class="rci-fill" data-demand="industrial"></span>
+          <b>I</b>
+        </div>
+      </div>
+      <div class="meters">
+        <div class="meter" data-meter="power" title="Power supplied">
+          <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 2.5L5 13.5h6l-1.5 8 9-11.5h-6z"/></svg>
+          <span class="meter-track">
+            <span class="meter-fill"></span>
+          </span>
+          <strong data-hud="power">—</strong>
+        </div>
+        <div class="meter" data-meter="water" title="Water supplied">
+          <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3s6.5 7.2 6.5 11.5a6.5 6.5 0 01-13 0C5.5 10.2 12 3 12 3z"/><path d="M9 15a3 3 0 003 3"/></svg>
+          <span class="meter-track">
+            <span class="meter-fill"></span>
+          </span>
+          <strong data-hud="water">—</strong>
+        </div>
+        <div class="meter" data-meter="garbage" title="Waste collected">
+          <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.5 9.5L10 5h4l2 3.5"/><path d="M14.5 7.3l2 1.2 1.2-2"/><path d="M18.5 12.5l2 3.6-2 3.4H14"/><path d="M15.6 21l-1.6-1.5 1.6-1.6"/><path d="M9.5 19.5H5.6l-2-3.5 2.2-4"/><path d="M3.8 13.3l2-1.3 1.3 2"/></svg>
+          <span class="meter-track">
+            <span class="meter-fill"></span>
+          </span>
+          <strong data-hud="garbage">—</strong>
+        </div>
+      </div>
+    </div>
+    <div class="clock">
+      <div class="speed-group" role="group" aria-label="Simulation speed">
+        <button class="speed-btn" data-speed="0" data-testid="speed-0" aria-label="Pause" aria-describedby="speed-help-0" data-tooltip="Pause. Pause the simulation. Space toggles playback when no control has focus." data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14M16 5v14"/></svg></button>
+        <span id="speed-help-0" class="sr-only">Pause the simulation. Space toggles playback when no control has focus.</span>
+        <button class="speed-btn active" data-speed="1" data-testid="speed-1" aria-label="Speed 1×" aria-describedby="speed-help-1" data-tooltip="Speed 1×. Run the simulation at 1× speed." data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4.5l12 7.5-12 7.5z"/></svg></button>
+        <span id="speed-help-1" class="sr-only">Run the simulation at 1× speed.</span>
+        <button class="speed-btn" data-speed="2" data-testid="speed-2" aria-label="Speed 2×" aria-describedby="speed-help-2" data-tooltip="Speed 2×. Run the simulation at 2× speed." data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5l9 7-9 7zM12 5l9 7-9 7z"/></svg></button>
+        <span id="speed-help-2" class="sr-only">Run the simulation at 2× speed.</span>
+        <button class="speed-btn" data-speed="4" data-testid="speed-4" aria-label="Speed 4×" aria-describedby="speed-help-4" data-tooltip="Speed 4×. Run the simulation at 4× speed." data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 6l6.5 6L2 18zM8.5 6L15 12l-6.5 6zM15 6l6.5 6-6.5 6z"/></svg></button>
+        <span id="speed-help-4" class="sr-only">Run the simulation at 4× speed.</span>
+      </div>
+      <span class="tick-readout">Tick <strong data-hud="tick">0</strong></span>
+    </div>
+    <div class="top-actions">
+      <button type="button" class="plate-btn menu-opener" data-do="menu">Menu</button>
+      <button class="plate-btn" data-action="outside-road" data-testid="outside-road" aria-label="Find outside road connection" data-tooltip="Go to the next outside road connection" data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 3L1.5 21M20 3l2.5 18"/><path d="M11 3v18M13 3v18"/><path d="M7 5v2.5M7 11v2.5M7 17v2.5M17 5v2.5M17 11v2.5M17 17v2.5"/></svg><span>Connections</span></button>
+      <button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="Save city" data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h12.5L20 7.5V20H4z"/><path d="M8 4v5h7V4M7.5 20v-6h9v6"/></svg><span>Save</span></button>
+      <span id="save-help" class="sr-only">Save city</span>
+      <button class="plate-btn" data-action="load" data-testid="load" aria-label="Load" aria-describedby="load-help" data-tooltip="Load the last saved city" data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 19V5h6l2 2.5h10V19z"/><path d="M12 10.5v6M9.2 13.5L12 10.5l2.8 3"/></svg><span>Load</span></button>
+      <span id="load-help" class="sr-only">Load the last saved city.</span>
+    </div>
+  </header>
+  <main class="stage">
+    <section class="canvas-wrap">
+      <canvas id="world" data-testid="world-canvas" tabindex="-1" aria-label="City map" aria-describedby="tool-caption"></canvas>
+      <canvas data-testid="land-housing-overlay-canvas" aria-hidden="true" style="position: absolute; inset: 0px; width: 100%; height: 100%; pointer-events: none;"></canvas>
+      <div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div>
+    </section>
+    <nav class="rail" aria-label="City panels">
+      <button class="rail-tab" data-dock-tab="city" data-testid="tab-city" aria-controls="dock-city" aria-expanded="false" aria-describedby="tab-help-city" data-tooltip="Open the City panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21h18"/><path d="M5 21V10h4v11M10 21V4h5v17M16 21v-8h4v8"/></svg><span>City</span></button>
+      <span id="tab-help-city" class="sr-only">Open the City panel. Activate again to close it.</span>
+      <button class="rail-tab" data-dock-tab="transit" data-testid="tab-transit" aria-controls="dock-transit" aria-expanded="false" aria-describedby="tab-help-transit" data-tooltip="Open the Transit panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="2.5" width="14" height="15" rx="3"/><path d="M5 10h14M8.5 21l1.5-3.5M15.5 21L14 17.5"/><circle cx="9" cy="14" r=".7"/><circle cx="15" cy="14" r=".7"/></svg><span>Transit</span></button>
+      <span id="tab-help-transit" class="sr-only">Open the Transit panel. Activate again to close it.</span>
+      <button class="rail-tab" data-dock-tab="economy" data-testid="tab-economy" aria-controls="dock-economy" aria-expanded="false" aria-describedby="tab-help-economy" data-tooltip="Open the Economy panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8.5L12 4l9 4.5v10L12 23l-9-4.5z" transform="translate(0 -1.5)"/><path d="M3 7l9 4.5L21 7M12 11.5V21"/></svg><span>Economy</span></button>
+      <span id="tab-help-economy" class="sr-only">Open the Economy panel. Activate again to close it.</span>
+      <button class="rail-tab" data-dock-tab="housing" data-testid="tab-housing" aria-controls="dock-housing" aria-expanded="false" aria-describedby="tab-help-housing" data-tooltip="Open the Housing panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8" cy="15" r="4.5"/><path d="M11.3 12l8.2-8.2M16.5 6.8l2.3 2.3M14 9.3l1.8 1.8"/></svg><span>Housing</span></button>
+      <span id="tab-help-housing" class="sr-only">Open the Housing panel. Activate again to close it.</span>
+      <button class="rail-tab" data-dock-tab="budget" data-testid="tab-budget" aria-controls="dock-budget" aria-expanded="false" aria-describedby="tab-help-budget" data-tooltip="Open the Budget panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="7" cy="18" r="2.2"/></svg><span>Budget</span></button>
+      <span id="tab-help-budget" class="sr-only">Open the Budget panel. Activate again to close it.</span>
+    </nav>
+    <aside class="drawer plate" data-drawer hidden>
+      <button type="button" class="panel-close" data-do="close-panel" aria-label="Close panel">Close</button>
+      <section class="dock-page" id="dock-city" data-dock="city" hidden>
+        <h2>City</h2>
+        <details class="panel-section">
+          <summary data-testid="climate-scenario-toggle">Climate scenario</summary>
+          <p class="legend">Illustrative warming, not a forecast. Today's land cover and buildings are held fixed.</p>
+          <form class="transit-panel" aria-label="Climate scenario comparison">
+            <label class="field-row">
+              <span>Tile X</span>
+              <input name="x" type="number" value="0" min="0" step="1" required>
+            </label>
+            <label class="field-row">
+              <span>Tile Y</span>
+              <input name="y" type="number" value="0" min="0" step="1" required>
+            </label>
+            <label class="field-row">
+              <span>Horizon</span>
+              <select name="horizon">
+                <option value="0">Now</option>
+                <option value="10">10 years</option>
+                <option value="25" selected>25 years</option>
+                <option value="50">50 years</option>
+              </select>
+            </label>
+            <label class="field-row">
+              <span>Path</span>
+              <select name="scenario">
+                <option value="baseline">Unforced baseline (+0 °C in 50 years)</option>
+                <option value="moderate" selected>Moderate warming (+2 °C in 50 years)</option>
+                <option value="high">High warming (+5 °C in 50 years)</option>
+              </select>
+            </label>
+            <button class="action-btn" type="submit">Compare warming</button>
+          </form>
+          <div class="legend" role="status" aria-atomic="true" data-testid="climate-scenario-result"></div>
+        </details>
+        <details class="panel-section">
+          <summary>Storm surface impact</summary>
+          <p class="legend">Compare one tile's surface against the same storm and current drainage. Nothing is built or flooded.</p>
+          <form class="transit-panel" aria-label="Storm impact comparison">
+            <button class="action-btn" type="button" data-use-selection>Use inspected tile</button>
+            <label class="field-row">Tile X<input name="x" type="number" min="0" value="0" required></label>
+            <label class="field-row">Tile Y<input name="y" type="number" min="0" value="0" required></label>
+            <label class="field-row">Rainfall (mm)<input name="rain" type="number" min="0" max="300" value="50" required></label>
+            <label class="field-row">Duration (hours)<input name="hours" type="number" min="1" max="24" value="2" required></label>
+            <label class="field-row">Proposed sealed surface (%)<input name="cover" type="number" min="0" max="100" value="0" required></label>
+            <button class="action-btn" type="submit">Compare surfaces</button>
+          </form>
+          <div class="legend" role="status" aria-atomic="true" data-testid="storm-surface-result"></div>
+        </details>
+        <section class="panel-section">
+          <h3>On the streets</h3>
+          <p class="legend">Choose a group to find a trip. Choose again for the next one. Counts show active journeys and vehicles, not individual residents.</p>
+          <div class="street-finder">
+            <button type="button" class="action-btn" data-find="car" data-testid="find-car" disabled>Cars</button>
+            <button type="button" class="action-btn" data-find="walk" data-testid="find-walk" disabled>Walking</button>
+            <button type="button" class="action-btn" data-find="cycle" data-testid="find-cycle" disabled>Cycling</button>
+            <button type="button" class="action-btn" data-find="bus" data-testid="find-bus" disabled>Surface transit</button>
+            <button type="button" class="action-btn" data-find="freight" data-testid="find-freight" disabled>Freight</button>
+            <button type="button" class="action-btn" data-find="service" data-testid="find-service" disabled>City services</button>
+          </div>
+        </section>
+        <div id="hud" class="stat-board">
+          <section class="stat-group">
+            <h3>Budget</h3>
+            <div class="hud-stat"><span>Treasury</span><strong data-hud="treasury">—</strong></div>
+            <div class="hud-stat"><span>Recurring balance</span><strong data-hud="net">—</strong></div>
+          </section>
+          <section class="stat-group">
+            <h3>People</h3>
+            <div class="hud-stat"><span>Population</span><strong data-hud="population">—</strong></div>
+            <div class="hud-stat"><span>Demand R / C / I</span><strong data-hud="demand">—</strong></div>
+            <div class="hud-stat"><span>Employed / jobs</span><strong data-hud="jobs">—</strong></div>
+          </section>
+          <section class="stat-group">
+            <h3>Utilities</h3>
+            <div class="hud-stat"><span>Power</span><strong data-hud="power">—</strong></div>
+            <div class="hud-stat"><span>Water</span><strong data-hud="water">—</strong></div>
+            <div class="hud-stat"><span>Water production / rated</span><strong data-hud="water-source-output">—</strong></div>
+            <div class="hud-stat"><span>Water works by source</span><strong data-hud="water-source-count">—</strong></div>
+            <div class="hud-stat"><span>Waste</span><strong data-hud="garbage">—</strong></div>
+          </section>
+          <section class="stat-group">
+            <h3>Traffic</h3>
+            <div class="hud-stat"><span>Vehicles</span><strong data-hud="vehicles">—</strong></div>
+            <div class="hud-stat"><span>Congestion</span><strong data-hud="congestion">—</strong></div>
+            <div class="hud-stat"><span>Job access</span><strong data-hud="access">—</strong></div>
+            <div class="hud-stat"><span>Average commute</span><strong data-hud="commute">—</strong></div>
+            <div class="hud-stat"><span>Road crashes</span><strong data-hud="crashes">—</strong></div>
+            <div class="hud-stat"><span>Parking occupied</span><strong data-hud="parking">—</strong></div>
+          </section>
+          <section class="stat-group">
+            <h3>Services</h3>
+            <div class="hud-stat"><span>Service quality</span><strong data-hud="service">—</strong></div>
+            <div class="hud-stat"><span>Education</span><strong data-hud="education">—</strong></div>
+            <div class="hud-stat"><span>Service fleet</span><strong data-hud="service-fleet">—</strong></div>
+            <div class="hud-stat"><span>Waiting calls</span><strong data-hud="service-jobs">—</strong></div>
+            <div class="hud-stat"><span>Public staff</span><strong data-hud="civic-staff">—</strong></div>
+            <div class="hud-stat"><span>Patients waiting</span><strong data-hud="patients">—</strong></div>
+          </section>
+          <section class="stat-group">
+            <h3>Transit</h3>
+            <div class="hud-stat"><span>Transit share</span><strong data-hud="transit-share">—</strong></div>
+            <div class="hud-stat"><span>Person access</span><strong data-hud="person-access">—</strong></div>
+            <div class="hud-stat"><span>Ridership</span><strong data-hud="ridership">—</strong></div>
+            <div class="hud-stat"><span>Transit wait</span><strong data-hud="transit-wait">—</strong></div>
+            <div class="hud-stat"><span>Reliability</span><strong data-hud="transit-reliability">—</strong></div>
+            <div class="hud-stat"><span>Crowding</span><strong data-hud="transit-crowding">—</strong></div>
+          </section>
+          <section class="stat-group">
+            <h3>Industry</h3>
+            <div class="hud-stat"><span>Firms</span><strong data-hud="firms">—</strong></div>
+            <div class="hud-stat"><span>Input shortage</span><strong data-hud="shortage">—</strong></div>
+            <div class="hud-stat"><span>Freight in transit</span><strong data-hud="freight">—</strong></div>
+            <div class="hud-stat"><span>Imports / exports</span><strong data-hud="trade">—</strong></div>
+          </section>
+        </div>
+        <details class="panel-section"> <summary>Start from a local terrain raster</summary> <p class="legend" id="terrain-import-help">Choose a Civic Foundry terrain JSON (up to 1 MiB). Elevation and water come from your file; soils, groundwater and other layers are simulated. Starting replaces unsaved play, not your saved city.</p> <label for="local-terrain-raster">Terrain raster JSON</label> <input id="local-terrain-raster" type="file" accept=".json,application/json" aria-describedby="terrain-import-help"> <button type="button" class="action-btn" data-action="download-terrain-example">Download example terrain</button> <p data-terrain-import-status role="status"></p> <button type="button" class="action-btn" data-action="start-imported-city" disabled>Start imported city</button> </details>
+        <div class="street-policy" data-testid="street-policy">
+          <h3>Street policy</h3>
+          <label class="field-row">
+            <span>Parking meter rate</span>
+            <select data-parking-rate data-testid="parking-meter-rate">
+              <option value="0">Free</option>
+              <option value="0.5">Half</option>
+              <option value="1" selected>Standard</option>
+              <option value="2">Double</option>
+              <option value="3">Triple</option>
+            </select>
+          </label>
+          <p class="legend" data-parking-status>Pricier parking pushes trips to transit and frees curb space downtown.</p>
+        </div>
+        <section class="panel-section" aria-label="Occupied parcel road access"><h3>Occupied parcel road access</h3> <button type="button" class="action-btn" data-action="road-access-audit">Check road access</button> <div data-road-access-audit data-testid="road-access-audit"></div> </section>
+        <div class="debug">
+          <h3>Traffic engine</h3>
+          <div data-debug="pathfinding"></div>
+          <div data-debug="traffic"></div>
+        </div>
+      </section>
+      <section class="dock-page" id="dock-transit" data-dock="transit" hidden><h2>Transit</h2><button type="button" class="action-btn guide-entry" data-do="coach-transit">Plan a bus route</button> <div class="transit-panel" data-testid="transit-panel">
+        <h3>New line</h3>
+        <label class="field-row">
+          <span>Mode</span>
+          <select data-transit-mode data-testid="transit-mode">
+            <option value="bus">Bus</option>
+            <option value="brt">BRT</option>
+            <option value="tram">Tram</option>
+            <option value="metro">Metro</option>
+          </select>
+        </label>
+        <label class="field-row">
+          <span>Name</span>
+          <input data-transit-name data-testid="transit-name" value="Crosstown">
+        </label>
+        <button class="action-btn" data-action="create-transit-line" data-testid="create-transit-line">Create line</button>
+        <h3>Route</h3>
+        <label class="field-row">
+          <span>Line</span>
+          <select data-transit-line data-testid="transit-line">
+          </select>
+        </label>
+        <div class="route-editor">
+          <label>
+            <span>From</span>
+            <select data-transit-origin data-testid="transit-origin" disabled>
+            </select>
+          </label>
+          <label>
+            <span>To</span>
+            <select data-transit-destination data-testid="transit-destination" disabled>
+            </select>
+          </label>
+        </div>
+        <button class="action-btn" data-action="set-transit-route" data-testid="set-transit-route" aria-describedby="transit-route-help" disabled>Set initial route</button>
+        <p id="transit-route-help" data-testid="transit-route-help" role="status"></p>
+        <label class="field-row">
+          <span>Add stop</span>
+          <select data-transit-append-stop data-testid="transit-append-stop" disabled>
+          </select>
+        </label>
+        <button class="action-btn" data-action="append-transit-stop" data-testid="append-transit-stop" disabled>Append stop</button>
+        <label class="field-row">
+          <span>Remove</span>
+          <select data-transit-remove-stop data-testid="transit-remove-stop">
+          </select>
+        </label>
+        <button class="action-btn ghost" data-action="remove-transit-stop" data-testid="remove-transit-stop">Remove stop</button>
+        <h3>Service</h3>
+        <div class="transit-config">
+          <label>
+            <span>Headway</span>
+            <input data-transit-headway data-testid="transit-headway" type="number" min="20" max="600" step="1" required>
+          </label>
+          <label>
+            <span>Fare</span>
+            <input data-transit-fare data-testid="transit-fare" type="number" min="0" max="20" step="0.01" required>
+          </label>
+          <label>
+            <span>Fleet</span>
+            <input data-transit-fleet data-testid="transit-fleet" type="number" min="0" max="50" step="1" required>
+          </label>
+        </div>
+        <label class="toggle-row">
+          <input data-transit-enabled data-testid="transit-enabled" type="checkbox">
+          <span>Line running</span>
+        </label>
+        <button class="action-btn" data-action="apply-transit-config" data-testid="apply-transit-config">Apply service settings</button>
+        <div class="transit-inspect-actions">
+          <button class="action-btn ghost" data-action="inspect-transit-line" data-testid="inspect-transit-line">Inspect line</button>
+          <select data-transit-vehicle data-testid="transit-vehicle">
+          </select>
+          <button class="action-btn ghost" data-action="inspect-transit-vehicle" data-testid="inspect-transit-vehicle">Inspect vehicle</button>
+        </div>
+        <div class="transit-summary" data-transit-summary data-testid="transit-summary"></div>
+        <h3>Operations</h3>
+        <h3>Fare settlement</h3>
+        <button class="action-btn" type="button" data-action="sample-transit-fare">Check fare settlement</button>
+        <p data-transit-fare-result data-testid="transit-fare-settlement" role="status">No snapshot sampled yet.</p>
+        <div class="transit-operations" data-transit-operations data-testid="transit-operations-panel" tabindex="-1"></div>
+      </div></section>
+      <section class="dock-page" id="dock-economy" data-dock="economy" hidden>
+        <h2>Economy</h2>
+        <div data-economy-summary data-testid="economy-panel" class="economy-summary"></div>
+      </section>
+      <section class="dock-page" id="dock-housing" data-dock="housing" hidden>
+        <h2>Housing</h2>
+        <div data-dock-host="housing">
+          <div data-testid="land-housing-panel" class="economy-summary"></div>
+          <section class="economy-summary" aria-label="Housing comparison">
+            <h3>Housing comparison</h3>
+            <button type="button" data-testid="pin-housing-baseline">Pin baseline</button>
+            <button type="button" data-testid="clear-housing-baseline" disabled>Clear baseline</button>
+            <p role="status" data-testid="housing-comparison-status">Pin a baseline to compare changes in this city.</p>
+            <div data-testid="housing-comparison"></div>
+          </section>
+          <div data-testid="households-people-panel" class="economy-summary"></div>
+          <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
+          <div data-policy-host></div>
+        </div>
+      </section>
+      <section class="dock-page" id="dock-budget" data-dock="budget" hidden><h2>Budget</h2><button type="button" class="action-btn guide-entry" data-do="coach-budget">Try a tax comparison</button> <div class="panel-section">
+        <h3>Tax rates</h3>
+        <label class="tax-row" data-zone="residential">
+          <span>Residential</span>
+          <input data-tax="residential" type="number" min="0" max="25" step="0.5" value="10">
+          <b>%</b>
+        </label>
+        <label class="tax-row" data-zone="commercial">
+          <span>Commercial</span>
+          <input data-tax="commercial" type="number" min="0" max="25" step="0.5" value="10">
+          <b>%</b>
+        </label>
+        <label class="tax-row" data-zone="industrial">
+          <span>Industrial</span>
+          <input data-tax="industrial" type="number" min="0" max="25" step="0.5" value="10">
+          <b>%</b>
+        </label>
+      </div> <details class="panel-section" data-tax-scenario>
+        <summary>Compare tax rates before applying</summary>
+        <p class="legend">Compare current and proposed rates on today's occupied properties. This is an assessment, not a forecast. Applying changes rates, not cash.</p>
+        <form data-tax-scenario-form><label class="tax-row">
+          <span>Residential draft rate</span>
+          <input data-draft-tax="residential" type="number" min="0" max="25" step="any" required>
+          <b>%</b>
+        </label><label class="tax-row">
+          <span>Commercial draft rate</span>
+          <input data-draft-tax="commercial" type="number" min="0" max="25" step="any" required>
+          <b>%</b>
+        </label><label class="tax-row">
+          <span>Industrial draft rate</span>
+          <input data-draft-tax="industrial" type="number" min="0" max="25" step="any" required>
+          <b>%</b>
+        </label> <button class="action-btn" type="submit">Compare rates</button> <button class="action-btn" type="button" data-action="apply-tax-scenario" disabled>Apply all rates</button> <button class="action-btn ghost" type="button" data-action="reset-tax-scenario">Reset draft</button> </form>
+        <p role="status" data-tax-scenario-status></p>
+        <div data-tax-scenario-summary data-testid="tax-scenario-summary" tabindex="-1"></div>
+      </details> <div class="panel-section">
+        <h3>Service funding</h3>
+        <label class="tax-row">
+          <span>Fire</span>
+          <input data-service-budget="fire" data-testid="budget-fire" type="number" min="50" max="150" step="5" value="100">
+          <b>%</b>
+        </label>
+        <label class="tax-row">
+          <span>Police</span>
+          <input data-service-budget="police" data-testid="budget-police" type="number" min="50" max="150" step="5" value="100">
+          <b>%</b>
+        </label>
+        <label class="tax-row">
+          <span>Healthcare</span>
+          <input data-service-budget="healthcare" data-testid="budget-healthcare" type="number" min="50" max="150" step="5" value="100">
+          <b>%</b>
+        </label>
+        <label class="tax-row">
+          <span>Education</span>
+          <input data-service-budget="education" data-testid="budget-education" type="number" min="50" max="150" step="5" value="100">
+          <b>%</b>
+        </label>
+        <label class="tax-row">
+          <span>Waste</span>
+          <input data-service-budget="garbage" data-testid="budget-garbage" type="number" min="50" max="150" step="5" value="100">
+          <b>%</b>
+        </label>
+      </div> <section class="panel-section" aria-labelledby="depot-reserve-heading"> <h3 id="depot-reserve-heading">Transit depot operating reserve</h3> <p class="legend">Applies only to new bus depots and rail yards. Protects one settlement of existing base utility and civic costs, not a forecast of total expenses.</p> <button class="action-btn" type="button" data-action="refresh-depot-reserve">Refresh depot reserve</button> <p role="status" data-depot-reserve data-testid="depot-operating-reserve"></p> </section> <section class="panel-section" aria-labelledby="recent-cash-audit-heading"> <h3 id="recent-cash-audit-heading">Recent cash audit</h3> <button class="action-btn" type="button" data-action="refresh-cash-audit">Refresh cash audit</button> <div data-cash-audit-result data-testid="recent-cash-audit"></div> <details data-testid="municipal-cash-statement">
+        <summary>Municipal cash statement</summary>
+        <div data-municipal-cash-statement></div>
+      </details> </section> </section>
+    </aside>
+    <aside class="sidecar">
+      <section class="inspector permit">
+        <header class="permit-head">
+          <h2><button type="button" class="disclosure" aria-controls="inspector-content" aria-expanded="true">Inspector</button></h2>
+        </header>
+        <div id="inspector-content">Pick Inspect (I), then click a cell.</div>
+      </section>
+      <section class="layers plate">
+        <h2><button type="button" class="disclosure" aria-controls="layer-options" aria-expanded="true"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"/></svg>Map layers</button></h2>
+        <div id="layer-options">
+          <label class="layer-row">
+            <span>Traffic</span>
+            <select id="overlay" data-testid="traffic-overlay">
+              <option value="none">Off</option>
+              <option value="congestion">Congestion</option>
+              <option value="speed">Speed</option>
+              <option value="volume">Volume</option>
+              <option value="bottlenecks">Bottlenecks</option>
+            </select>
+          </label>
+          <label class="layer-row">
+            <span>Services</span>
+            <select id="service-overlay" data-testid="service-overlay">
+              <option value="none">Off</option>
+              <option value="quality">Combined quality</option>
+              <option value="fire">Fire</option>
+              <option value="police">Police</option>
+              <option value="healthcare">Healthcare</option>
+              <option value="education">Education</option>
+              <option value="garbage">Waste</option>
+              <option value="landfill-readiness">Landfill closure readiness</option>
+            </select>
+          </label>
+          <label class="layer-row">
+            <span>Transit</span>
+            <select id="transit-overlay" data-testid="transit-overlay">
+              <option value="none">Off</option>
+              <option value="routes">Routes / modes</option>
+              <option value="access">Stop access</option>
+              <option value="ridership">Ridership</option>
+              <option value="crowding">Crowding</option>
+              <option value="wait">Average wait</option>
+              <option value="reliability">Reliability</option>
+              <option value="mode-share">Mode share</option>
+              <option value="accessibility">Person accessibility</option>
+            </select>
+          </label>
+          <label class="layer-row">
+            <span>Economy</span>
+            <select id="economy-overlay" data-testid="economy-overlay">
+              <option value="none">Off</option>
+              <option value="firm-health">Firm health</option>
+              <option value="jobs">Jobs</option>
+              <option value="production">Production stock</option>
+              <option value="shortages">Shortages</option>
+              <option value="freight-volume">Freight volume</option>
+              <option value="freight-routes">Freight routes</option>
+              <option value="logistics-delay">Logistics delay</option>
+              <option value="gateways">Gateways</option>
+              <option value="trade-flow">Trade flow</option>
+            </select>
+          </label>
+          <div data-dock-host="layers">
+            <label class="layer-row" data-urban-fabric-section>
+              <span>Land parcels</span>
+              <select id="urban-fabric-overlay" data-testid="urban-fabric-overlay" aria-label="Urban fabric overlay">
+                <option value="none">Off</option>
+                <option value="cadastre">Cadastre</option>
+                <option value="zoning-envelope">Zoning envelope</option>
+                <option value="redevelopment">Redevelopment</option>
+              </select>
+            </label>
+            <label class="layer-row" data-land-housing-section>
+              <span>Housing</span>
+              <select data-testid="land-housing-overlay" aria-label="Land and housing overlay">
+                <option value="none">Off</option>
+                <option value="affordability">Housing affordability</option>
+                <option value="occupancy">Residential occupancy</option>
+                <option value="tenure">Owner / renter tenure</option>
+                <option value="relocation-pressure">Relocation pressure</option>
+                <option value="redevelopment-pressure">Redevelopment pressure</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <p id="overlay-legend" class="legend"></p>
+        <button type="button" class="clear-layer" data-do="clear-layer" hidden></button>
+      </section>
+    </aside>
+    <div class="build-dock" data-active-group="inspect">
+      <div class="tool-caption" id="tool-caption" aria-live="polite">
+        <strong data-tool-name>Inspect</strong>
+        <span data-tool-hint>Click any cell or parcel to read it.</span>
+      </div>
+      <div class="tool-filters" role="group" aria-label="Show construction tools">
+        <button type="button" data-filter="" aria-pressed="true">All tools</button>
+        <button type="button" data-filter="roads" aria-pressed="false">Roads</button>
+        <button type="button" data-filter="zones" aria-pressed="false">Zones</button>
+        <button type="button" data-filter="utilities" aria-pressed="false">Utilities</button>
+        <button type="button" data-filter="services" aria-pressed="false">Services</button>
+        <button type="button" data-filter="transit" aria-pressed="false">Transit</button>
+      </div>
+      <div class="build-bar plate">
+        <div class="tool-group" data-group="inspect">
+          <div class="tool-group-tiles">
+            <button class="tool-tile active" data-tool="inspect" data-group="inspect" data-testid="tool-inspect" aria-label="Inspect (I)" aria-describedby="tool-help-inspect" data-tooltip="Inspect (I). Click any cell or parcel to read it." aria-pressed="true"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/></svg><kbd>I</kbd><span class="tool-label">Inspect</span></button>
+            <span id="tool-help-inspect" class="sr-only">Click any cell or parcel to read it.</span>
+          </div>
+          <span class="tool-group-label">Look</span>
+        </div>
+        <div class="tool-group" data-group="roads">
+          <div class="tool-group-tiles">
+            <button class="tool-tile" data-tool="road-local" data-group="roads" data-testid="tool-road-local" aria-label="Local road (R)" aria-describedby="tool-help-road-local" data-tooltip="Local road (R). Drag across the map to lay a two-lane street." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3L4 21M17 3l3 18"/><path d="M12 4v3M12 10.5v3M12 17v3"/></svg><kbd>R</kbd><span class="tool-label">Local road</span></button>
+            <span id="tool-help-road-local" class="sr-only">Drag across the map to lay a two-lane street.</span>
+            <button class="tool-tile" data-tool="road-collector" data-group="roads" data-testid="tool-road-collector" aria-label="Collector road (C)" aria-describedby="tool-help-road-collector" data-tooltip="Collector road (C). Drag to build a four-lane collector." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3L2 21M19 3l3 18"/><path d="M9.5 4v3M9.5 11v3M9.5 18v2M14.5 4v3M14.5 11v3M14.5 18v2"/></svg><kbd>C</kbd><span class="tool-label">Collector road</span></button>
+            <span id="tool-help-road-collector" class="sr-only">Drag to build a four-lane collector.</span>
+            <button class="tool-tile" data-tool="road-arterial" data-group="roads" data-testid="tool-road-arterial" aria-label="Arterial road (A)" aria-describedby="tool-help-road-arterial" data-tooltip="Arterial road (A). Drag to build a divided arterial." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 3L1.5 21M20 3l2.5 18"/><path d="M11 3v18M13 3v18"/><path d="M7 5v2.5M7 11v2.5M7 17v2.5M17 5v2.5M17 11v2.5M17 17v2.5"/></svg><kbd>A</kbd><span class="tool-label">Arterial road</span></button>
+            <span id="tool-help-road-arterial" class="sr-only">Drag to build a divided arterial.</span>
+            <button class="tool-tile" data-tool="traffic-signal" data-group="roads" data-testid="tool-traffic-signal" aria-label="Traffic signal (S)" aria-describedby="tool-help-traffic-signal" data-tooltip="Traffic signal (S). Click an intersection to switch between stop signs and signals." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="2" width="8" height="16" rx="2.5"/><circle cx="12" cy="6" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="12" cy="14" r="1.4"/><path d="M12 18v4M8 22h8"/></svg><kbd>S</kbd><span class="tool-label">Traffic signal</span></button>
+            <span id="tool-help-traffic-signal" class="sr-only">Click an intersection to switch between stop signs and signals.</span>
+          </div>
+          <span class="tool-group-label">Roads</span>
+        </div>
+        <div class="tool-group" data-group="zones">
+          <div class="tool-group-tiles">
+            <button class="tool-tile" data-tool="zone-residential" data-group="zones" data-testid="tool-zone-residential" aria-label="Residential zone (1)" aria-describedby="tool-help-zone-residential" data-tooltip="Residential zone (1). Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5.5h4V20"/></svg><kbd>1</kbd><span class="tool-label">Residential zone</span></button>
+            <span id="tool-help-zone-residential" class="sr-only">Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel.</span>
+            <button class="tool-tile" data-tool="zone-commercial" data-group="zones" data-testid="tool-zone-commercial" aria-label="Commercial zone (2)" aria-describedby="tool-help-zone-commercial" data-tooltip="Commercial zone (2). Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9l2-5h14l2 5"/><path d="M3 9c0 1.7 1.3 2.6 3 2.6S9 10.7 9 9c0 1.7 1.3 2.6 3 2.6s3-.9 3-2.6c0 1.7 1.3 2.6 3 2.6S21 10.7 21 9"/><path d="M5 12v8h14v-8M10 20v-5h4v5"/></svg><kbd>2</kbd><span class="tool-label">Commercial zone</span></button>
+            <span id="tool-help-zone-commercial" class="sr-only">Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel.</span>
+            <button class="tool-tile" data-tool="zone-industrial" data-group="zones" data-testid="tool-zone-industrial" aria-label="Industrial zone (3)" aria-describedby="tool-help-zone-industrial" data-tooltip="Industrial zone (3). Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20V10l5 3V10l5 3V5h3v-2h3v17z"/><path d="M7 17h2M12 17h2"/></svg><kbd>3</kbd><span class="tool-label">Industrial zone</span></button>
+            <span id="tool-help-zone-industrial" class="sr-only">Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel.</span>
+          </div>
+          <span class="tool-group-label">Zones</span>
+        </div>
+        <div class="tool-group" data-group="utilities">
+          <div class="tool-group-tiles">
+            <button class="tool-tile" data-tool="power" data-group="utilities" data-testid="tool-power" aria-label="Power plant (P)" aria-describedby="tool-help-power" data-tooltip="Power plant (P). Place on a road-connected cell to supply power." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 2.5L5 13.5h6l-1.5 8 9-11.5h-6z"/></svg><kbd>P</kbd><span class="tool-label">Power plant</span></button>
+            <span id="tool-help-power" class="sr-only">Place on a road-connected cell to supply power.</span>
+            <button class="tool-tile" data-tool="water" data-group="utilities" data-testid="tool-water" aria-label="Water works (W)" aria-describedby="tool-help-water" data-tooltip="Water works (W). Place on a road-connected cell to supply water." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3s6.5 7.2 6.5 11.5a6.5 6.5 0 01-13 0C5.5 10.2 12 3 12 3z"/><path d="M9 15a3 3 0 003 3"/></svg><kbd>W</kbd><span class="tool-label">Water works</span></button>
+            <span id="tool-help-water" class="sr-only">Place on a road-connected cell to supply water.</span>
+            <button class="tool-tile" data-tool="landfill" data-group="utilities" data-testid="tool-landfill" aria-label="Landfill (G)" aria-describedby="tool-help-landfill" data-tooltip="Landfill (G). Place a legacy landfill for waste capacity." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 20c2.5-6 5-9 8-9 2.2 0 3.3 2.2 5 2.2 2.4 0 3.6-3.2 5-3.2.9 0 1.5 1.1 2 2.2V20z"/><path d="M8 7l1.5-2M12 6V3.5M15.5 7.5l1.6-1.8"/></svg><kbd>G</kbd><span class="tool-label">Landfill</span></button>
+            <span id="tool-help-landfill" class="sr-only">Place a legacy landfill for waste capacity.</span>
+          </div>
+          <span class="tool-group-label">Utilities</span>
+        </div>
+        <div class="tool-group" data-group="services">
+          <div class="tool-group-tiles">
+            <button class="tool-tile" data-tool="service-fire" data-group="services" data-testid="tool-service-fire" aria-label="Fire station (4)" aria-describedby="tool-help-service-fire" data-tooltip="Fire station (4). Covers nearby blocks against fire." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21.5c-4 0-6.8-2.7-6.8-6.4 0-4.6 4.4-6.7 4.9-11.6 3 1.8 4.5 4.6 4.3 7.4 1-.6 1.8-1.7 2.1-3 1.5 1.6 2.3 4.4 2.3 7.2 0 3.7-2.8 6.4-6.8 6.4z"/><path d="M12 21.5c-1.7 0-2.9-1.2-2.9-2.8 0-2 1.7-2.9 2.9-4.7 1.2 1.8 2.9 2.7 2.9 4.7 0 1.6-1.2 2.8-2.9 2.8z"/></svg><kbd>4</kbd><span class="tool-label">Fire station</span></button>
+            <span id="tool-help-service-fire" class="sr-only">Covers nearby blocks against fire.</span>
+            <button class="tool-tile" data-tool="service-police" data-group="services" data-testid="tool-service-police" aria-label="Police station (5)" aria-describedby="tool-help-service-police" data-tooltip="Police station (5). Covers nearby blocks for safety." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.5l7.5 3v6c0 5-3.3 8.4-7.5 10-4.2-1.6-7.5-5-7.5-10v-6z"/><path d="M12 8l1.3 2.7 3 .4-2.2 2.1.5 3-2.6-1.4-2.6 1.4.5-3-2.2-2.1 3-.4z"/></svg><kbd>5</kbd><span class="tool-label">Police station</span></button>
+            <span id="tool-help-service-police" class="sr-only">Covers nearby blocks for safety.</span>
+            <button class="tool-tile" data-tool="service-clinic" data-group="services" data-testid="tool-service-clinic" aria-label="Clinic (6)" aria-describedby="tool-help-service-clinic" data-tooltip="Clinic (6). Brings healthcare to nearby residents." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 7v10M7 12h10"/></svg><kbd>6</kbd><span class="tool-label">Clinic</span></button>
+            <span id="tool-help-service-clinic" class="sr-only">Brings healthcare to nearby residents.</span>
+            <button class="tool-tile" data-tool="service-hospital" data-group="services" data-testid="tool-service-hospital" aria-label="Hospital (0)" aria-describedby="tool-help-service-hospital" data-tooltip="Hospital (0). Big healthcare campus: 80 beds and three ambulances, once it hires its 40 staff." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 21V9h5V3h6v6h5v12z"/><path d="M12 6v5M9.5 8.5h5M9 21v-4h6v4"/></svg><kbd>0</kbd><span class="tool-label">Hospital</span></button>
+            <span id="tool-help-service-hospital" class="sr-only">Big healthcare campus: 80 beds and three ambulances, once it hires its 40 staff.</span>
+            <button class="tool-tile" data-tool="service-school" data-group="services" data-testid="tool-service-school" aria-label="Elementary school (7)" aria-describedby="tool-help-service-school" data-tooltip="Elementary school (7). Adds school seats for nearby children." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 9L12 4.5 21.5 9 12 13.5z"/><path d="M6.5 11v5c1.5 1.6 3.5 2.4 5.5 2.4s4-.8 5.5-2.4v-5"/><path d="M21.5 9v6"/></svg><kbd>7</kbd><span class="tool-label">Elementary school</span></button>
+            <span id="tool-help-service-school" class="sr-only">Adds school seats for nearby children.</span>
+            <button class="tool-tile" data-tool="service-landfill" data-group="services" data-testid="tool-service-landfill" aria-label="Waste depot (8)" aria-describedby="tool-help-service-landfill" data-tooltip="Waste depot (8). Sends trucks to collect waste." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 16V8h11v8"/><path d="M13 11h4.5l3 3v2H13"/><circle cx="6" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/><path d="M5 5.5h5"/></svg><kbd>8</kbd><span class="tool-label">Waste depot</span></button>
+            <span id="tool-help-service-landfill" class="sr-only">Sends trucks to collect waste.</span>
+            <button class="tool-tile" data-tool="service-recycling" data-group="services" data-testid="tool-service-recycling" aria-label="Recycling center (9)" aria-describedby="tool-help-service-recycling" data-tooltip="Recycling center (9). Diverts waste from the landfill." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.5 9.5L10 5h4l2 3.5"/><path d="M14.5 7.3l2 1.2 1.2-2"/><path d="M18.5 12.5l2 3.6-2 3.4H14"/><path d="M15.6 21l-1.6-1.5 1.6-1.6"/><path d="M9.5 19.5H5.6l-2-3.5 2.2-4"/><path d="M3.8 13.3l2-1.3 1.3 2"/></svg><kbd>9</kbd><span class="tool-label">Recycling center</span></button>
+            <span id="tool-help-service-recycling" class="sr-only">Diverts waste from the landfill.</span>
+          </div>
+          <span class="tool-group-label">Services</span>
+        </div>
+        <div class="tool-group" data-group="transit">
+          <div class="tool-group-tiles">
+            <button class="tool-tile" data-tool="transit-stop" data-group="transit" data-testid="tool-transit-stop" aria-label="Transit stop (T)" aria-describedby="tool-help-transit-stop" data-tooltip="Transit stop (T). Place a bus, BRT or tram stop on a vacant buildable tile next to a road." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 10h16M8 17v3M16 17v3"/><circle cx="8" cy="13.5" r=".6"/><circle cx="16" cy="13.5" r=".6"/></svg><kbd>T</kbd><span class="tool-label">Transit stop</span></button>
+            <span id="tool-help-transit-stop" class="sr-only">Place a bus, BRT or tram stop on a vacant buildable tile next to a road.</span>
+            <button class="tool-tile" data-tool="transit-metro-station" data-group="transit" data-testid="tool-transit-metro-station" aria-label="Metro station (M)" aria-describedby="tool-help-transit-metro-station" data-tooltip="Metro station (M). Place a metro station." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M7.5 16V8l4.5 5 4.5-5v8"/></svg><kbd>M</kbd><span class="tool-label">Metro station</span></button>
+            <span id="tool-help-transit-metro-station" class="sr-only">Place a metro station.</span>
+            <button class="tool-tile" data-tool="transit-bus-depot" data-group="transit" data-testid="tool-transit-bus-depot" aria-label="Bus depot (D)" aria-describedby="tool-help-transit-bus-depot" data-tooltip="Bus depot (D). Stores and maintains 12 bus, BRT or tram units. Your own units cost a third less to run than the contract operator." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 21V9.5L12 4l9.5 5.5V21"/><path d="M6.5 21v-7.5h11V21"/><path d="M6.5 17h11M9.5 13.5v7.5M14.5 13.5v7.5"/></svg><kbd>D</kbd><span class="tool-label">Bus depot</span></button>
+            <span id="tool-help-transit-bus-depot" class="sr-only">Stores and maintains 12 bus, BRT or tram units. Your own units cost a third less to run than the contract operator.</span>
+            <button class="tool-tile" data-tool="transit-rail-yard" data-group="transit" data-testid="tool-transit-rail-yard" aria-label="Rail yard (Y)" aria-describedby="tool-help-transit-rail-yard" data-tooltip="Rail yard (Y). Stores and maintains 8 metro units, replacing contract-operator trains." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 18h20M2 13h20"/><path d="M5 11v9M10 11v9M15 11v9M20 11v9"/><path d="M6 8.5L12 4l6 4.5"/></svg><kbd>Y</kbd><span class="tool-label">Rail yard</span></button>
+            <span id="tool-help-transit-rail-yard" class="sr-only">Stores and maintains 8 metro units, replacing contract-operator trains.</span>
+          </div>
+          <span class="tool-group-label">Transit</span>
+        </div>
+        <div class="tool-group" data-group="demolish">
+          <div class="tool-group-tiles">
+            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone or building." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
+            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone or building.</span>
+          </div>
+          <span class="tool-group-label">Clear</span>
+        </div>
+      </div>
+    </div>
+    <div id="notification" class="notification" role="status"></div>
+    <section class="city-guide" hidden aria-label="First city tutorial">
+      <div aria-live="polite" aria-atomic="true">
+        <div class="guide-label"></div>
+        <h2></h2>
+        <p></p>
+      </div>
+      <div class="guide-actions">
+        <button type="button" data-do="lesson"></button>
+        <button type="button" data-do="lesson-back">Back</button>
+        <button type="button" data-do="lesson-next">Next</button>
+        <button type="button" data-do="lesson-end">End tutorial</button>
+      </div>
+    </section>
+    <section class="city-guide panel-guide" hidden aria-label="City guide">
+      <div aria-live="polite" aria-atomic="true">
+        <div class="guide-label"></div>
+        <h2></h2>
+        <p></p>
+      </div>
+      <div class="guide-actions">
+        <button type="button" data-do="coach"></button>
+        <button type="button" data-do="coach-end">End guide</button>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="city-menu" aria-labelledby="menu-title">
+  <p class="guide-label">City planning simulator</p>
+  <h2 id="menu-title">Civic Foundry</h2>
+  <p data-intro></p>
+  <div class="menu-actions">
+    <button type="button" data-do="tutorial">Start tutorial</button>
+    <button type="button" data-do="play-living">Play populated city</button>
+    <button type="button" data-do="play" data-testid="start-city">Play starter city</button>
+    <button type="button" data-do="load-saved" disabled>Load saved city</button>
+    <button type="button" data-do="coach-transit">Plan a bus route</button>
+    <button type="button" data-do="coach-budget">Try a tax comparison</button>
+  </div>
+  <small></small>
+</dialog>

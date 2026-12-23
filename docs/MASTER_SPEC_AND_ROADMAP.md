@@ -1977,7 +1977,7 @@ Domain acceptance: Vertical clearance and ownership constraints validated; excav
 
 ### ENG — Prism native engine (P0; Cross-cutting)
 
-Baseline: Gated native reference/shadow migration; TypeScript authority remains until approved transfer. Verify against current code and live PRs before implementation.
+Baseline: Players run the Rust game since [ADR 0004](adr/0004-rust-game.md); TypeScript is the reference that it is compared with. Verify against current code and live PRs before implementation.
 
 Target behavior: Native projection parity per domain; save bridge; deterministic differential tests; native scheduling; profiling; ownership cutover proposals; fallback and migration; ABI contracts; native packaging.
 

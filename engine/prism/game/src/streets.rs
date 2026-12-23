@@ -214,7 +214,7 @@ impl Passerby {
     /// What the page calls them.
     pub fn key(&self) -> String {
         let mode = if self.is_cycling { "cycle" } else { "walk" };
-        format!("trip:{}/{mode}", self.trip)
+        format!("person-trip:{}/{mode}", self.trip)
     }
 }
 
@@ -231,7 +231,7 @@ pub fn passersby(city: &City, travelers: &[(u64, Traveler)], cell: usize) -> Vec
         Passerby {
             trip: journey.trip,
             is_cycling: journey.is_cycling,
-            label: format!("{mode} - trip:{}", journey.trip),
+            label: format!("{mode} - person-trip:{}", journey.trip),
             detail: format!(
                 "{} · {from} → {to} · weight {weight} · {} · cell {}/{}",
                 purpose_name(journey.purpose),
@@ -246,6 +246,6 @@ pub fn passersby(city: &City, travelers: &[(u64, Traveler)], cell: usize) -> Vec
 
 /// The trip in a key of `Passerby::key`.
 pub fn trip_of(key: &str) -> Option<u64> {
-    let (trip, _) = key.strip_prefix("trip:")?.split_once('/')?;
+    let (trip, _) = key.strip_prefix("person-trip:")?.split_once('/')?;
     trip.parse().ok()
 }

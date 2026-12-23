@@ -29,7 +29,7 @@ tools:
 blender -b --factory-startup --python-exit-code 1 --python tools/blender_terrain_decals.py -- --projection tools/blender_terrain_decals.json
 npm run format
 npm run assets:check
-npm run build
+npm run build:typescript
 python tests/smoke/art03_terrain_decals_smoke.py
 ```
 
