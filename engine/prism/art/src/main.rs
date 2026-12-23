@@ -44,7 +44,7 @@ use prism_game::scene::art::{Catalog, Sheet};
 
 use crate::job::{Layer, Model};
 
-const SHEETS: [Sheet; 29] = [
+const SHEETS: [Sheet; 30] = [
     Sheet::Ground,
     Sheet::Streets,
     Sheet::Homes,
@@ -74,6 +74,7 @@ const SHEETS: [Sheet; 29] = [
     Sheet::MoreOffices,
     Sheet::MoreLots,
     Sheet::MoreShades,
+    Sheet::Avenues,
 ];
 
 struct Options {

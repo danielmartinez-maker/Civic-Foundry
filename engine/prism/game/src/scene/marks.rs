@@ -7,6 +7,7 @@ use super::drawing::{Drawing, Outline, Paint, see_through, solid, stroke};
 use super::motion::{Beacon, Hoist};
 use super::sprites::{Block, Sprite, StandIn};
 use super::street_life::Lamps;
+use prism_city::roads::RoadKind;
 use prism_city::zones::ZoneKind;
 
 /// What buildings throw on the ground that have no picture of it.
@@ -179,7 +180,14 @@ pub fn wear(road: &Sprite, lay: Lay) -> Drawing {
     let number = visual_hash(&format!("wear|{}", road.key));
     // Along and across the lane, in cells.
     let share = |shift: u32| f64::from(number >> shift & 31) / 31.0 - 0.5;
-    let middle = road.at + Point::new(share(4) * 0.3, share(9) * 0.3);
+    let place = Point::new(share(4) * 0.3, share(9) * 0.3);
+    // Not on the plants between the lanes of an avenue.
+    let into_lane = |it: f64| (0.135 + it.abs() * 0.4).copysign(it);
+    let middle = road.at
+        + match road.stand_in {
+            StandIn::Road(RoadKind::Arterial) => Point::new(into_lane(place.x), into_lane(place.y)),
+            _ => place,
+        };
     let on = |x: f64, y: f64| lay.logical(middle + Point::new(x, y));
     let at = on(0.0, 0.0);
     match number % 16 {
@@ -241,8 +249,7 @@ pub fn plain_roads(roads: &[Sprite], lay: Lay, has: impl Fn(Sheet) -> bool) -> D
     drawing
 }
 
-fn road_color(kind: prism_city::roads::RoadKind) -> u32 {
-    use prism_city::roads::RoadKind;
+fn road_color(kind: RoadKind) -> u32 {
     match kind {
         RoadKind::Local => 0x66_584f,
         RoadKind::Collector => 0x75_6054,

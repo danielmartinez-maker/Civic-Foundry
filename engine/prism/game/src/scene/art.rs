@@ -61,6 +61,7 @@ pub enum Sheet {
     MoreOffices,
     MoreLots,
     MoreShades,
+    Avenues,
 }
 
 /// How pictures lie on a sheet, in pixels.
@@ -86,7 +87,7 @@ const fn layout(columns: usize, size: (usize, usize), anchor: (usize, usize)) ->
 }
 
 impl Sheet {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::Terrain,
         Self::Roads,
         Self::Utilities,
@@ -120,6 +121,7 @@ impl Sheet {
         Self::MoreOffices,
         Self::MoreLots,
         Self::MoreShades,
+        Self::Avenues,
     ];
 
     pub fn name(self) -> &'static str {
@@ -157,6 +159,7 @@ impl Sheet {
             Self::MoreOffices => "moreoffices",
             Self::MoreLots => "morelots",
             Self::MoreShades => "moreshades",
+            Self::Avenues => "avenues",
         }
     }
 
@@ -232,6 +235,10 @@ impl Sheet {
             Self::Ground | Self::Streets | Self::Lots | Self::Yards | Self::MoreLots => {
                 rendered((198, 102), (99, 51), RENDERED)
             }
+            Self::Avenues => Layout {
+                columns: 16,
+                ..rendered((198, 102), (99, 51), RENDERED)
+            },
             Self::Homes | Self::Shops | Self::MoreHomes | Self::MoreShops => {
                 rendered((192, 192), (96, 138), RENDERED)
             }

@@ -45,10 +45,11 @@ fn turned_by(from: f64, to: f64) -> f64 {
 }
 
 impl Spot {
-    /// In the right lane of a street.
-    pub fn in_lane(middle: Point, heading: Way, road: Option<RoadKind>) -> Self {
+    /// On the right side of a street, and there in one of the two lanes of an avenue.
+    pub fn in_lane(middle: Point, heading: Way, road: Option<RoadKind>, is_outer: bool) -> Self {
         let lane = match road {
-            Some(RoadKind::Arterial) => 0.19,
+            Some(RoadKind::Arterial) if is_outer => 0.295,
+            Some(RoadKind::Arterial) => 0.135,
             Some(RoadKind::Collector) => 0.15,
             _ => 0.125,
         };
@@ -189,7 +190,7 @@ mod tests {
     const SOUTH: Way = (0.0, 1.0);
 
     fn spot(x: f64, y: f64, way: Way) -> Spot {
-        Spot::in_lane(Point::new(x, y), way, Some(RoadKind::Local))
+        Spot::in_lane(Point::new(x, y), way, Some(RoadKind::Local), false)
     }
 
     #[test]
@@ -197,6 +198,17 @@ mod tests {
         assert_eq!(spot(3.0, 4.0, EAST).at, Point::new(3.0, 4.125));
         assert_eq!(spot(3.0, 4.0, (-1.0, 0.0)).at, Point::new(3.0, 3.875));
         assert_eq!(spot(3.0, 4.0, SOUTH).at, Point::new(2.875, 4.0));
+    }
+
+    #[test]
+    fn avenues_have_two_lanes_each_way() {
+        let at = |is_outer| {
+            let road = Some(RoadKind::Arterial);
+            Spot::in_lane(Point::new(3.0, 4.0), EAST, road, is_outer)
+                .at
+                .y
+        };
+        assert!(4.0 < at(false) && at(false) + 0.15 < at(true) && at(true) < 4.38);
     }
 
     #[test]

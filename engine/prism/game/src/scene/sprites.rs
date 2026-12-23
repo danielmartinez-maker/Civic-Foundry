@@ -21,7 +21,7 @@ use super::art::{
     vehicle, visual_hash,
 };
 use super::camera::{Lay, Point};
-use super::extras;
+use super::extras::{self, Paving};
 use super::look::{self, Dyes, Look, Shown};
 use super::motion::{Beacon, crane_height};
 use super::works::{Renovation, Work};
@@ -221,26 +221,34 @@ impl Stand<'_> {
         in_order((0..count).map(tile).collect(), self.lay())
     }
 
+    /// The roads that one leads to on each side of the picture, from the north to the west.
+    fn arms(&self, cell: usize, kind: RoadKind) -> [Option<RoadKind>; 4] {
+        let (lay, (x, y)) = (self.lay(), self.position(cell));
+        // Roads lead on at the edges of the map.
+        let sides = [
+            ((0, -1), y == 0),
+            ((1, 0), x + 1 == lay.width),
+            ((0, 1), y + 1 == lay.height),
+            ((-1, 0), x == 0),
+        ];
+        let mut arms = [None; 4];
+        for (side, (way, is_edge)) in sides.into_iter().enumerate() {
+            let beside = self.road_beside(cell, way);
+            arms[(side + self.turn) % 4] = if is_edge { Some(kind) } else { beside };
+        }
+        arms
+    }
+
     pub fn roads(&self) -> Vec<Sprite> {
         let lay = self.lay();
         let roads = self.city.roads().cells().iter().enumerate();
         let roads = roads.filter_map(|(cell, &kind)| Some((cell, kind?)));
         let sprites = roads.map(|(cell, kind)| {
-            let (x, y) = self.position(cell);
-            let is_open = |side: (isize, isize), is_edge: bool| {
-                is_edge || self.road_beside(cell, side).is_some()
-            };
-            // Roads lead on at the edges of the map.
-            let sides = [
-                is_open((0, -1), y == 0),
-                is_open((1, 0), x + 1 == lay.width),
-                is_open((0, 1), y + 1 == lay.height),
-                is_open((-1, 0), x == 0),
-            ];
-            let mut open = 0;
-            for (side, is_open) in sides.into_iter().enumerate() {
-                open |= u32::from(is_open) << ((side + self.turn) % 4);
-            }
+            let (arms, open) = (self.arms(cell, kind), |arm: &Option<RoadKind>| {
+                arm.is_some()
+            });
+            let mask = arms.iter().map(open).enumerate();
+            let open = mask.fold(0, |mask, (side, is_open)| mask | u32::from(is_open) << side);
             let place = self.place(cell);
             let style = visual_hash(&format!("road|{place}")) as usize % STYLES;
             let key = format!("road:{place}");
@@ -249,6 +257,8 @@ impl Stand<'_> {
                 Sprite::new(key.clone(), picture, self.point(cell), StandIn::Road(kind));
             if self.art.is_rich() {
                 sprite.look.tint = look::of_road(&key);
+                let paving = Paving { kind, arms };
+                sprite.picture = paving.picture(style).unwrap_or(picture);
             }
             (false, key, sprite)
         });
@@ -463,7 +473,11 @@ impl Stand<'_> {
         let forest = self.art.of(Kind::Plant(Plant::Large));
         let mut all = Vec::new();
         for (cell, road) in city.roads().cells().iter().enumerate() {
-            if road.is_some() || taken.contains(&cell) {
+            if let Some(kind) = *road {
+                all.extend(self.median_tree(cell, kind));
+                continue;
+            }
+            if taken.contains(&cell) {
                 continue;
             }
             let (prefix, family, pictures) = match city.biome(cell) {
@@ -497,6 +511,23 @@ impl Stand<'_> {
             all.push((false, key, sprite));
         }
         all
+    }
+
+    /// A tree between the lanes of an avenue. Only this game has them.
+    fn median_tree(&self, cell: usize, kind: RoadKind) -> Option<Named> {
+        let arms = self.arms(cell, kind);
+        let is_planted = self.art.is_rich() && Paving { kind, arms }.straight().is_some();
+        let (x, y) = self.position(cell);
+        // Every other cell has one, so that crossings stay in view.
+        if !is_planted || (x + y) % 2 == 1 {
+            return None;
+        }
+        let key = format!("tree:median:{}", self.place(cell));
+        let pictures = self.art.of(Kind::Plant(Plant::Young));
+        let picture = choose(pictures, &format!("median|{key}"));
+        let mut sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Nothing);
+        sprite.look = look::of_plant(&key);
+        Some((false, key, sprite))
     }
 
     /// What is on some of the free cells beside roads: the kind of thing, what its choice is

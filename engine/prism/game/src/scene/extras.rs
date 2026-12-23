@@ -1,6 +1,7 @@
 //! Pictures on top of the first set: more buildings, and vehicles and people that turn smoothly.
 
 use prism_city::building_types::Intensity::{self, High, Low, Medium};
+pub use prism_city::roads::RoadKind;
 use prism_city::zones::ZoneKind::{self, Commercial, Industrial, Residential};
 use prism_domain::math::atan2;
 
@@ -201,6 +202,97 @@ pub fn first_lot(sheet: Sheet) -> Option<usize> {
     Some(MORE[..position].iter().map(|it| it.count * 4).sum())
 }
 
+/// A road in a cell, and the roads that it leads to on each side, from the north to the west.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paving {
+    pub kind: RoadKind,
+    pub arms: [Option<RoadKind>; 4],
+}
+
+/// How often straight avenues differ.
+const STRAIGHTS: usize = 5;
+/// The avenues with each kind of road on each side.
+const AVENUES: usize = 4 * 4 * 4 * 4;
+/// The same for collector streets, which do not get narrower toward an avenue.
+const COLLECTORS: usize = 3 * 3 * 3 * 3;
+/// All of them, and then the straight avenues again in other styles.
+const PAVINGS: usize = AVENUES + COLLECTORS + 2 * (STRAIGHTS - 1);
+
+impl Paving {
+    const KINDS: [RoadKind; 3] = [RoadKind::Local, RoadKind::Collector, RoadKind::Arterial];
+
+    /// Its picture, if it looks different from all that the reference has. `style` is any
+    /// number.
+    pub fn picture(self, style: usize) -> Option<Picture> {
+        let count = match self.kind {
+            RoadKind::Local => return None,
+            RoadKind::Collector if !self.arms.contains(&Some(RoadKind::Local)) => return None,
+            RoadKind::Collector => 3,
+            RoadKind::Arterial => 4,
+        };
+        let digit = |arm: Option<RoadKind>| {
+            let kind = Self::KINDS.iter().position(|&it| Some(it) == arm);
+            kind.map_or(0, |it| (it + 1).min(count - 1))
+        };
+        let code = self.arms.iter().rev();
+        let code = code.fold(0, |code, &arm| code * count + digit(arm));
+        let slot = if self.kind == RoadKind::Collector {
+            AVENUES + code
+        } else {
+            match (self.straight(), style % STRAIGHTS) {
+                (Some(way), style @ 1..) => {
+                    AVENUES + COLLECTORS + way * (STRAIGHTS - 1) + style - 1
+                }
+                _ => code,
+            }
+        };
+        Some(Picture {
+            sheet: Sheet::Avenues,
+            slot,
+        })
+    }
+
+    /// What one of the pictures shows.
+    pub fn shown(slot: usize) -> Self {
+        const WIDE: Option<RoadKind> = Some(RoadKind::Arterial);
+        let (kind, count, code) = if slot < AVENUES {
+            (RoadKind::Arterial, 4, slot)
+        } else if slot < AVENUES + COLLECTORS {
+            (RoadKind::Collector, 3, slot - AVENUES)
+        } else {
+            let is_across = slot - AVENUES - COLLECTORS >= STRAIGHTS - 1;
+            let arms = if is_across {
+                [None, WIDE, None, WIDE]
+            } else {
+                [WIDE, None, WIDE, None]
+            };
+            let kind = RoadKind::Arterial;
+            return Self { kind, arms };
+        };
+        let arms = [0, 1, 2, 3].map(|side| {
+            let digit = code / count_to(count, side) % count;
+            digit.checked_sub(1).map(|it| Self::KINDS[it])
+        });
+        Self { kind, arms }
+    }
+
+    /// Whether it is an avenue that goes straight on: 0 to the north and south, 1 to the east
+    /// and west.
+    pub fn straight(self) -> Option<usize> {
+        const WIDE: Option<RoadKind> = Some(RoadKind::Arterial);
+        match self.arms {
+            _ if self.kind != RoadKind::Arterial => None,
+            [WIDE, None, WIDE, None] => Some(0),
+            [None, WIDE, None, WIDE] => Some(1),
+            _ => None,
+        }
+    }
+}
+
+fn count_to(count: usize, side: usize) -> usize {
+    (0..side).map(|_| count).product()
+}
+
 /// All of these pictures, and what they can be chosen for.
 pub fn entries() -> Vec<(Option<Kind>, Entry)> {
     let mut all = Vec::new();
@@ -248,6 +340,13 @@ pub fn entries() -> Vec<(Option<Kind>, Entry)> {
             }
         }
     }
+    for slot in 0..PAVINGS {
+        let picture = Picture {
+            sheet: Sheet::Avenues,
+            slot,
+        };
+        add(None, format!("avenue_{slot:03}"), picture);
+    }
     all
 }
 
@@ -283,6 +382,24 @@ mod tests {
         assert_eq!(angle((0.0, -1.0), 0, 8), 6);
         assert_eq!(angle((1.0, 1.0), 1, 16), 6);
         assert_eq!(angle((1.0, -0.01), 0, 16), 0);
+    }
+
+    #[test]
+    fn pictures_show_the_roads_that_they_were_chosen_for() {
+        for slot in 0..PAVINGS {
+            let paving = Paving::shown(slot);
+            let is_plain =
+                paving.kind == RoadKind::Collector && !paving.arms.contains(&Some(RoadKind::Local));
+            let pictures: Vec<_> = (0..STRAIGHTS).map(|style| paving.picture(style)).collect();
+            assert_eq!(pictures.iter().all(Option::is_none), is_plain);
+            let is_there = pictures.iter().flatten().any(|it| it.slot == slot);
+            assert!(is_there || is_plain, "{slot}: {paving:?}");
+        }
+        let local = Paving {
+            kind: RoadKind::Local,
+            arms: [Some(RoadKind::Arterial); 4],
+        };
+        assert_eq!(local.picture(0), None);
     }
 
     #[test]
