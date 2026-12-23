@@ -25,7 +25,6 @@ test("the game that players get is the one in Rust", { skip }, async (t) => {
   const root = await fixture(t, { previous: false, failure: null });
   const files = {
     "engine/prism/web/index.html": "Rust page",
-    "engine/prism/web/math.js": "fixture math",
     "engine/prism/web/start.js": "fixture start",
     // Stands for Rust, and notes what it is asked to do.
     "bin/cargo": `#!/bin/sh
@@ -47,7 +46,6 @@ case "$1" in run) for last; do :; done; echo module > "$last/prism_web.js";; esa
   const made = (path: string) => readFile(join(root, "dist", path), "utf8");
   assert.equal(await made("index.html"), "Rust page");
   assert.equal(await made("game/start.js"), "fixture start");
-  assert.equal(await made("game/math.js"), "fixture math");
   assert.equal(await made("game/prism_web.js"), "module\n");
   assert.equal(await made("styles.css"), "next css");
   assert.equal(await made("assets/atlases/fixture.png"), "fixture atlas");

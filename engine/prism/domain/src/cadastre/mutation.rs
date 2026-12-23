@@ -3,6 +3,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::P2AError;
+use crate::math::hypot;
 
 use super::geometry::{normalize_point, normalize_ring, polygon_area, polygon_centroid};
 use super::graph::CadastralGraph;
@@ -621,7 +622,7 @@ fn segment_parameter(point: WorldPoint, start: WorldPoint, end: WorldPoint) -> f
 }
 
 fn distance(left: WorldPoint, right: WorldPoint) -> f64 {
-    (right.x - left.x).hypot(right.y - left.y)
+    hypot(right.x - left.x, right.y - left.y)
 }
 
 fn mutation_sequence(snapshot: &CadastralSnapshot) -> u64 {

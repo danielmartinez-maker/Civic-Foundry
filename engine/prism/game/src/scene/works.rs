@@ -4,6 +4,8 @@
 
 use std::f64::consts::TAU;
 
+use prism_domain::math::{cos, exp, sin};
+
 use super::art::{Picture, visual_hash};
 use super::camera::Point;
 use super::drawing::{Drawing, Outline, see_through, solid, stroke};
@@ -271,7 +273,8 @@ fn sparks(seed: u32, ms: f64, height: f64, drawing: &mut Drawing) {
     drawing.fill(Outline::circle(at, 4.5), see_through(0x8f_c8ff, 0.32));
     drawing.fill(Outline::circle(at, 1.3), solid(0xff_ffff));
     let rays = (0..4).map(|ray| {
-        let (sin, cos) = (random(seed, flicker * 5 + ray) * TAU).sin_cos();
+        let turn = random(seed, flicker * 5 + ray) * TAU;
+        let (sin, cos) = (sin(turn), cos(turn));
         let reach = 2.0 + 4.0 * random(seed, flicker * 5 + ray + 9);
         let end = at + Point::new(cos * reach, sin.abs() * reach * 0.8);
         vec![at + (end - at) * 0.4, end]
@@ -408,7 +411,7 @@ impl Happening {
         let mut scenery = Scenery::default();
         match self.change {
             Change::Finished => {
-                let swing = (-ms / 170.0).exp() * (ms / 62.0).cos();
+                let swing = exp(-ms / 170.0) * cos(ms / 62.0);
                 scenery.shown.extend(now_there.map(|(shown, _)| Shown {
                     stretch: 1.0 - 0.17 * swing,
                     ..shown
@@ -421,7 +424,7 @@ impl Happening {
                 let time = ms / SINK_MS;
                 scenery.shown.extend(now_there.map(|(shown, _)| shown));
                 let sunk = (height + 2.0) * time * time;
-                let shake = (ms / 16.0).sin() * 0.9 * (1.0 - time);
+                let shake = sin(ms / 16.0) * 0.9 * (1.0 - time);
                 scenery.shown.push(Shown {
                     at: before.at + Point::new(shake, sunk),
                     ..before.cut(Cut::Above(sunk))
@@ -460,7 +463,7 @@ fn ring(seed: u32, time: f64, drawing: &mut Drawing) {
     let reach = 0.42 + 0.3 * (1.0 - (1.0 - time).powi(3));
     for puff in 0..14 {
         let turn = f64::from(puff) / 14.0 * TAU + random(seed, puff);
-        let (sin, cos) = turn.sin_cos();
+        let (sin, cos) = (sin(turn), cos(turn));
         let at = away(cos * reach, sin * reach) - Point::new(0.0, 1.0 + time * 4.0);
         let radius = 2.2 + 2.6 * random(seed, puff + 50) + time * 2.5;
         cloud(at, radius, (1.0 - time).powi(2) * 0.9, drawing);
@@ -477,7 +480,7 @@ fn stars(seed: u32, time: f64, height: f64, drawing: &mut Drawing) {
         }
         let x = (random(seed, star + 80) - 0.5) * 50.0;
         let y = -height * (0.3 + 0.9 * random(seed, star + 90)) - age * 5.0;
-        let size = 3.4 * (age * TAU / 2.0).sin();
+        let size = 3.4 * sin(age * TAU / 2.0);
         let at = |dx: f64, dy: f64| Point::new(x + dx * size, y + dy * size);
         let color = solid(if star % 2 == 0 { 0xff_f3b8 } else { 0xff_ffff });
         for [dx, dy] in [[0.16, 1.0], [1.0, 0.16]] {

@@ -4,10 +4,10 @@
 
 use crate::drainage::NO_RECEIVER;
 use crate::flood::{FloodError, FloodResult, Storm};
-use crate::host;
 use crate::js_math::{is_safe_integer, min};
 use crate::terrain::{MAX_BUILDABLE_SLOPE, SurfaceWater};
 use crate::world::World;
+use prism_domain::math;
 
 /// Largest map on which a storm preview is quick enough.
 const MAX_PREVIEW_CELLS: usize = 20_000;
@@ -220,7 +220,7 @@ impl World {
         let across = (to % width) as f64 - (from % width) as f64;
         let down = (to / width) as f64 - (from / width) as f64;
         (from != to && across.abs() <= 1.0 && down.abs() <= 1.0)
-            .then(|| host::hypot(across, down) * terrain.meters_per_cell)
+            .then(|| math::hypot(across, down) * terrain.meters_per_cell)
     }
 
     fn outlet_kind(&self, outlet: usize) -> OutletKind {
@@ -325,7 +325,7 @@ impl World {
     }
 
     fn cell_area(&self) -> f64 {
-        host::pow(self.terrain().meters_per_cell, 2.0)
+        math::pow(self.terrain().meters_per_cell, 2.0)
     }
 }
 

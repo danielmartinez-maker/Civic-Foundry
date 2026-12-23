@@ -536,3 +536,20 @@ unsafe fn finish_quote(quote: Result<Quote, Refusal>, quote_out: *mut f64) -> i3
     }
     0
 }
+
+/// The game's own `Math`, for the TypeScript game to use when the two are compared. The
+/// functions are numbered as in `scripts/prism/engine.mjs`.
+#[unsafe(no_mangle)]
+pub extern "C" fn prism_math(function: u32, x: f64, y: f64) -> f64 {
+    use prism_domain::math::{atan2, cos, exp, hypot, log1p, pow, sin};
+    match function {
+        0 => sin(x),
+        1 => cos(x),
+        2 => exp(x),
+        3 => log1p(x),
+        4 => atan2(x, y),
+        5 => hypot(x, y),
+        6 => pow(x, y),
+        _ => f64::NAN,
+    }
+}

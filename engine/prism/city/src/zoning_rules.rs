@@ -12,7 +12,7 @@ use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::id_order::compare_ids;
 use prism_domain::cadastre::types::{Parcel, PolygonRing, WorldPoint};
 use prism_domain::error::P2AError;
-use prism_world::host::hypot;
+use prism_domain::math::hypot;
 use serde::Serialize;
 
 use crate::uses::ByUse;

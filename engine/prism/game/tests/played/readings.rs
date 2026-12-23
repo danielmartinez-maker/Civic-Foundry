@@ -1,0 +1,192 @@
+//! Everything that players can read about a city or see on its map.
+
+use std::fmt::Write;
+
+use prism_city::city::City;
+use prism_city::city::sights::StormTest;
+use prism_domain::compat::city_save::ByZone;
+use prism_game::alerts;
+use prism_game::inspect::{self, controls, editors, property};
+use prism_game::overlays::{Overlay, View};
+use prism_game::panels::housing::Sample;
+use prism_game::panels::hud::Hud;
+use prism_game::panels::{
+    budget, climate, economy, finance, housing, lines, people, policy, transit,
+};
+use prism_game::scene;
+use prism_game::scene::art::Sheet;
+use prism_game::scene::camera::Point;
+use prism_game::scene::show::{Show, Wish};
+use prism_world::climate::Scenario;
+use prism_world::random::SeededRandom;
+
+pub fn save(city: &City) -> String {
+    serde_json::to_string(&city.saved()).expect("JSON")
+}
+
+/// All panels. `start` is what homes were like when the city was opened.
+pub fn panels(city: &mut City, start: &Sample) -> String {
+    let mut parts = vec![
+        economy::html(city),
+        policy::html(city.policy()),
+        transit::operations_html(city.transit()),
+        transit::fare_settlement(city),
+        housing::html(city),
+        people::html(city),
+        finance::html(city),
+        Hud::of(city).lines(),
+        budget::depot_reserve(city),
+        budget::cash_audit(city),
+        budget::cash_statement(city),
+        budget::road_access(city),
+        budget::taxes(city, None).unwrap_or_default(),
+        start.changes_html(&Sample::of(city)),
+        lines::choices(city),
+        lines::vehicles(city),
+        lines::status(city, None),
+        alerts::traffic(city),
+    ];
+    let draft = ByZone {
+        residential: 0.05,
+        commercial: 0.11,
+        industrial: 0.0,
+    };
+    parts.push(budget::taxes(city, Some(draft)).unwrap_or_default());
+    let reports = city.district_reports();
+    parts.extend(reports.iter().flat_map(inspect::district::lines));
+    let numbers: Vec<_> = city.transit().lines().keys().copied().collect();
+    for number in numbers {
+        parts.push(lines::Form::of(city, Some(number)).lines());
+        parts.push(lines::status(city, Some(number)));
+        parts.extend(inspect::transit::line(city, number).map(|it| it.text()));
+    }
+    let numbers: Vec<_> = city.transit().stops().keys().copied().collect();
+    for number in numbers {
+        parts.extend(transit::transfers(city, number));
+    }
+    parts.extend(alerts::alerts(city).iter().map(|it| it.text.clone()));
+    parts.join("\n")
+}
+
+/// What the Inspector says about some cells, with all its forms.
+pub fn cells(city: &mut City, random: &mut SeededRandom) -> String {
+    let grid = &city.world.terrain().grid;
+    let (width, count) = (grid.width, grid.len() as u32);
+    let mut text = String::new();
+    let mut last = 0;
+    for turn in 0..12 {
+        // Bare ground has little to tell.
+        let mut cell = random.next_below(count);
+        for _ in 0..turn {
+            if city.standing_at(cell).is_some() || city.services().at(cell).is_some() {
+                break;
+            }
+            cell = random.next_below(count);
+        }
+        let mut add = |part: String| writeln!(text, "{part}").expect("room");
+        add(inspect::cell(city, cell).text());
+        let city = &*city;
+        add(inspect::parcel::html(city, cell).unwrap_or_default());
+        for control in [
+            controls::renewals,
+            controls::landfill,
+            controls::resurfacing,
+            controls::road_works,
+            controls::left_turns,
+            controls::feeder,
+            controls::stop_journey,
+            controls::parcel_journey,
+            editors::signals,
+            editors::curb,
+        ] {
+            add(control(city, cell));
+        }
+        let draft = editors::EarthworksDraft::read("raise\n0.5\n1");
+        add(editors::earthworks(city, cell, draft));
+        let parcel = city.parcel_at(cell).map(|it| it.id.as_str());
+        add(property::auction(city, cell, parcel));
+        add(property::loans(city, cell, 0));
+        add(controls::districts(city, cell, None, turn % 2 == 0));
+        add(controls::closure(city, [cell, cell + 1]));
+        let before = city.parcel_at(last).map(|it| it.id.as_str());
+        if let (Some(from), Some(to)) = (before, parcel) {
+            add(inspect::journey::between_parcels(city, [from, to]).join("\n"));
+        }
+        let stops: Vec<_> = city.transit().stops().keys().copied().collect();
+        if stops.len() > 1 {
+            let mut stop = || stops[random.next_below(stops.len() as u32)];
+            let stops = [stop(), stop()];
+            add(inspect::journey::between_stops(city, stops, turn % 2 == 0).join("\n"));
+        }
+        let (x, y) = ((cell % width) as f64, (cell / width) as f64);
+        let scenario = Scenario::from_code(turn % 3);
+        let warming = scenario.and_then(|it| climate::warming(city, x, y, 30.0, it));
+        add(warming.unwrap_or_default().join("\n"));
+        let test = StormTest {
+            rainfall_mm: 70.0,
+            hours: 2.0,
+            sealed_percent: 60.0,
+        };
+        add(climate::storm(city, x, y, test).join("\n"));
+        last = cell;
+    }
+    let numbers: Vec<_> = city.transit().vehicles().keys().copied().collect();
+    for number in numbers {
+        let vehicle = inspect::transit::vehicle(city, number);
+        text += &vehicle.map(|it| it.text()).unwrap_or_default();
+    }
+    text
+}
+
+/// All map views.
+pub fn overlays(city: &City) -> String {
+    let width = city.world.terrain().grid.width;
+    let views = (0..).map_while(View::from_code);
+    let texts = views.map(|view| Overlay::of(city, view).text(width));
+    texts.collect::<Vec<_>>().join("\n")
+}
+
+/// Has the pictures of every sheet, as the game has soon after it starts.
+pub fn show() -> Show {
+    let mut show = Show::default();
+    for sheet in Sheet::ALL {
+        show.add_sheet(sheet);
+    }
+    show
+}
+
+/// Shows the city on a map that is moved and turned, and describes all that is drawn.
+pub fn picture(city: &City, show: &mut Show, random: &mut SeededRandom, edits: u64) -> String {
+    let screen = Point::new(1280.0, 800.0);
+    let grid = &city.world.terrain().grid;
+    let (width, count) = (grid.width, grid.len() as u32);
+    let mut some_cell = || {
+        let cell = random.next_below(count);
+        (cell % width, cell / width)
+    };
+    let (selected, path) = (some_cell(), [some_cell(), some_cell()]);
+    let parcels = city.parcels().list_parcels();
+    let parcel = parcels.get(edits as usize % parcels.len().max(1));
+    let view = View::from_code(random.next_below(60) as u32);
+    let middle = Point::new(640.0, 400.0);
+    match random.next_below(4) {
+        0 => show.camera.zoom_by(1.3, middle),
+        1 => show.camera.zoom_by(0.8, middle),
+        2 => show.rotate(edits.is_multiple_of(2), middle),
+        _ => show.camera.move_by(Point::new(40.0, -25.0)),
+    }
+    let wish = Wish {
+        overlay: view,
+        parcel: parcel.map(|it| it.id.as_str()),
+        selected: Some(selected),
+        path: &path,
+        speed: 1.0,
+        tick_share: 0.4,
+        now_ms: city.tick as f64 * 617.0,
+        is_still: random.next_below(8) == 0,
+        screen,
+        edits,
+    };
+    let is_new = show.update(city, &wish);
+    scene::frame_text(show, is_new)
+}

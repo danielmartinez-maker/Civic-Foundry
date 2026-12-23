@@ -4,9 +4,9 @@
 //! These are the rules of the ground alone. Whether a road or building is in the
 //! way, and whether the city can pay, is for the caller to check.
 
+use prism_domain::math;
 use std::collections::BTreeMap;
 
-use crate::host;
 use crate::hydrology::Hydrology;
 use crate::js_math::{MAX_SAFE_INTEGER, is_safe_integer, max, round};
 use crate::terrain::{SurfaceWater, Terrain, preparation_multiplier};
@@ -205,7 +205,7 @@ impl World {
 
 impl Totals {
     fn add(&mut self, world: &World, cell: usize, change: f64) -> Result<(), Refusal> {
-        let cell_area = host::pow(world.terrain().meters_per_cell, 2.0);
+        let cell_area = math::pow(world.terrain().meters_per_cell, 2.0);
         let liters = round(change.abs() * cell_area * 1000.0);
         if !is_safe_integer(liters) {
             return Err(Refusal::Volume);

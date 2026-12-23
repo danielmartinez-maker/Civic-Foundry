@@ -4,6 +4,7 @@
 use std::f64::consts::{PI, TAU};
 
 use prism_city::roads::RoadKind;
+use prism_domain::math::{atan2, cos, hypot, sin};
 
 use super::art::{Model, Picture, Sheet};
 use super::camera::{Lay, Point};
@@ -56,7 +57,7 @@ impl Spot {
         Self {
             at: middle + Point::new(-way.1, way.0) * lane,
             way,
-            facing: way.1.atan2(way.0),
+            facing: atan2(way.1, way.0),
         }
     }
 
@@ -68,7 +69,7 @@ impl Spot {
 
     /// A place on the model of the vehicle: ahead of its middle, to its right and up.
     fn on(self, [ahead, right, up]: [f64; 3], lay: Lay) -> Point {
-        let (sin, cos) = self.facing.sin_cos();
+        let (sin, cos) = (sin(self.facing), cos(self.facing));
         let [ahead, right, up] = [ahead, right, up].map(|it| it * VEHICLE);
         let at = self.at + Point::new(cos * ahead - sin * right, sin * ahead + cos * right);
         lay.logical(at) - Point::new(0.0, up * RISE)
@@ -94,7 +95,7 @@ impl Ride {
 
     pub fn next(from: Spot, to: Spot, pace: Pace) -> Self {
         let way = to.at - from.at;
-        if way.x.hypot(way.y) > LONGEST {
+        if hypot(way.x, way.y) > LONGEST {
             return Self::standing(to);
         }
         let turn = turned_by(from.facing, to.facing).clamp(-TURN, TURN);
@@ -125,7 +126,7 @@ impl Ride {
         }
         let t = pace.way(phase);
         let way = to.at - from.at;
-        let distance = way.x.hypot(way.y);
+        let distance = hypot(way.x, way.y);
         let along = |way: Way| Point::new(way.0, way.1) * distance;
         let (start, end) = (along(from.way), along(to.way));
         let (t2, t3) = (t * t, t * t * t);
@@ -231,7 +232,7 @@ mod tests {
             for picture in 1..=6 {
                 let now = ride.at(f64::from(picture) / 6.0);
                 let (way, turn) = (now.at - last.at, turned_by(last.facing, now.facing));
-                assert!(way.x.hypot(way.y) < 0.12);
+                assert!(hypot(way.x, way.y) < 0.12);
                 assert!(turn.abs() < 0.2);
                 angles.push(now.angle(0));
                 last = now;

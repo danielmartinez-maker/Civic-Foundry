@@ -4,6 +4,7 @@ use prism_city::city::City;
 use prism_city::transit::Line;
 use prism_domain::cadastre::types::Parcel;
 use prism_domain::js_math::round;
+use prism_domain::math::hypot;
 use prism_domain::transit::{StopKind, TransitMode};
 use prism_world::js_math::max;
 
@@ -87,7 +88,7 @@ type Dash = Option<(f64, f64)>;
 /// `aside` moves the line to its right.
 fn line(from: Point, to: Point, aside: f64, dash: Dash) -> Option<Outline> {
     let way = to - from;
-    let length = way.x.hypot(way.y);
+    let length = hypot(way.x, way.y);
     if length == 0.0 {
         return None;
     }

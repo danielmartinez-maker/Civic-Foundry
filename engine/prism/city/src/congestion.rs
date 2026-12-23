@@ -1,7 +1,7 @@
 //! How full streets are and how fast traffic moves, from `TrafficSystem.ts` and
 //! `TrafficAnalytics.ts`.
 
-use prism_world::host::pow;
+use prism_domain::math::pow;
 use prism_world::js_math::clamp01;
 use serde::Serialize;
 

@@ -1,6 +1,7 @@
 //! Shapes to paint, without how they get to the screen.
 
 use prism_domain::js_math::round;
+use prism_domain::math::hypot;
 
 use super::camera::Point;
 
@@ -96,7 +97,7 @@ impl Outline {
     /// Pieces of a line of some length, with gaps between them.
     pub fn dashes(from: Point, to: Point, dash: f64, gap: f64) -> Self {
         let way = to - from;
-        let length = way.x.hypot(way.y);
+        let length = hypot(way.x, way.y);
         let mut pieces = Vec::new();
         let mut start = 0.0;
         while start < length {
