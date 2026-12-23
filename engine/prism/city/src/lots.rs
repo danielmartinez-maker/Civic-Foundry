@@ -1,5 +1,4 @@
-//! Map cells that can be built on: zoned, and beside a road. From
-//! `LotSystem.ts`.
+//! Map cells that can be built on: zoned, and beside a road.
 //!
 //! The market builds on lots, one map cell each. A parcel can hold several.
 

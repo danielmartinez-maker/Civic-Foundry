@@ -1,5 +1,4 @@
-//! Finding ways through the street network, from `PathfindingSystem.ts` and
-//! `MovementAwarePathfindingSystem.ts`.
+//! Finding ways through the street network.
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};

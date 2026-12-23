@@ -1,6 +1,5 @@
-//! Power stations, water plants and landfills, from `UtilitySystem.ts` and
-//! `src/data/utilities.ts`. `power`, `water` and `sewage` calculate what they
-//! supply.
+//! Power stations, water plants and landfills. `power`, `water` and `sewage` calculate what
+//! they supply.
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -1,11 +1,8 @@
-//! How streets are for those who use them, from `prepareTransportationRouting` and what
-//! the player does to streets in `SimulationCoreBase.ts`.
+//! How streets are for those who use them.
 
 use std::collections::HashMap;
 
-use prism_domain::compat::city_save::SavedSignalTiming;
 use prism_domain::obstructions::{SavedObstructions, SavedWear};
-use serde::Serialize;
 
 use super::{City, Streets, add_loads};
 use crate::network::Network;
@@ -15,21 +12,11 @@ use crate::obstructions::{
 use crate::pavement::Resurfacing;
 use crate::planner::Planner;
 use crate::routing::StreetTime;
-use crate::signals::Control;
 
 /// How often those who drive look for a better way, and when. They do so between two rounds
 /// of travelers.
 const TICKS_PER_LOOK: u64 = 20;
 const LOOK_AT: u64 = 10;
-
-/// A junction where someone has to wait, for the map.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct JunctionMarker {
-    pub x: usize,
-    pub y: usize,
-    /// `None` for stop signs.
-    pub timing: Option<SavedSignalTiming>,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResurfaceRefusal {
@@ -179,23 +166,6 @@ impl City {
             .unzip();
     }
 
-    /// How long each carriageway takes, in ticks. Infinite if it is closed.
-    pub fn street_costs(&self) -> &[f64] {
-        &self.street_costs
-    }
-
-    /// Sets how long each carriageway takes, in ticks. Below zero, it is closed.
-    /// Returns whether there is one cost for each.
-    pub fn set_street_costs(&mut self, costs: &[f64]) -> bool {
-        let is_valid = costs.len() == self.street_costs.len();
-        if is_valid {
-            let costs = costs.iter();
-            let costs = costs.map(|&cost| if cost < 0.0 { f64::INFINITY } else { cost });
-            self.street_costs = costs.collect();
-        }
-        is_valid
-    }
-
     /// What it takes to make the streets at a cell as new. `None` if there are none.
     pub fn resurfacing(&self, cell: usize) -> Option<Resurfacing> {
         self.pavement.resurfacing(&self.network, cell)
@@ -256,23 +226,6 @@ impl City {
         let grid = &self.world.terrain().grid;
         self.obstructions
             .import_limit(&self.network, grid, cell, capacity, self.tick)
-    }
-
-    /// Junctions of three streets or more, for the map.
-    pub fn junction_markers(&self) -> Vec<JunctionMarker> {
-        let junctions = self.network.junctions().iter().enumerate();
-        junctions
-            .filter(|&(at, _)| self.network.leaving(at).len() >= 3)
-            .map(|(at, junction)| {
-                let (x, y) = self.network.position(at);
-                let control = self.junctions.control(&self.network, at);
-                let timing = (control == Control::Signal).then(|| {
-                    let timing = self.junctions.timing(junction.cell);
-                    timing.into()
-                });
-                JunctionMarker { x, y, timing }
-            })
-            .collect()
     }
 
     /// The crashes on the streets now, for the map.

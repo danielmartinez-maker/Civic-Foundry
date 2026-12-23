@@ -1,5 +1,4 @@
-//! How buildings age and are renovated, and what land is worth, from the urban fabric
-//! loop in `SimulationCore.ts`.
+//! How buildings age and are renovated, and what land is worth.
 
 use std::collections::{BTreeMap, HashMap};
 

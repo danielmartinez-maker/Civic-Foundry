@@ -1,5 +1,4 @@
-//! Where players change lines of public transport, from `GameApp.ts` and
-//! `TransitPanel.ts`.
+//! Where players change lines of public transport.
 
 use prism_city::city::City;
 use prism_city::economy::names::Number;

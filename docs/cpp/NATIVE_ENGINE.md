@@ -2,9 +2,9 @@
 
 ## Status
 
-**Transitional / shadow.** The game that players run is the one in Rust ([ADR 0004](../adr/0004-rust-game.md)); the TypeScript game is its reference and the source of this mirror. The native engine owns only deterministic migration infrastructure and a normalized copy of Save V9 when explicitly loaded. It also re-encodes and hashes snapshots of 11 domains (world, cadastre, buildings, transportation, population, households, real estate, property markets, economy, services and utilities). It calculates no gameplay, and the game does not load it.
+**Transitional / shadow.** The game that players run is the one in Rust ([ADR 0004](../adr/0004-rust-game.md)); this mirror was made for the TypeScript game, which is [retired](../adr/0005-retire-typescript.md). The native engine owns only deterministic migration infrastructure and a normalized copy of Save V9 when explicitly loaded. It also re-encodes and hashes snapshots of 11 domains (world, cadastre, buildings, transportation, population, households, real estate, property markets, economy, services and utilities). It calculates no gameplay, and the game does not load it.
 
-This C++ mirror and its CI gates stay in place for now. Do not extend it to new domains.
+This C++ mirror stays in place for now. CI tests it only when it or its fixtures change. Do not extend it to new domains.
 
 ## Toolchain
 
@@ -40,8 +40,6 @@ The Node-API module mirrors only batch operations: create/destroy, command batch
 
 The native command wire protocol is explicitly versioned. Stack 0 accepts only command envelope version `1`, represented as `{ version, sequence, tick, type, payload }`. Missing or unsupported versions and missing payloads are rejected at the C ABI JSON boundary before a command enters the native engine. The native command queue independently rejects unsupported envelope versions so future native callers cannot bypass the protocol contract.
 
-TypeScript gameplay commands remain the semantic `{ sequence, tick, type, payload }` shape. `NativeEngineBridge` adds `version: 1` only when serializing the native transport copy, while `ShadowSimulationRunner` feeds the unversioned normalized semantic command to the authoritative TypeScript reference runtime. Sequence/tick values must be non-negative safe integers. Payloads are normalized to lossless JSON values before either runtime receives them: non-finite numbers, unsupported JavaScript values, accessors, sparse arrays, cycles, and invalid Unicode surrogate sequences are rejected, while negative zero is normalized to JSON `0`. Protocol metadata is intentionally excluded from the semantic kernel snapshot and domain hash so a transport-version field cannot change gameplay-state identity.
-
 The executable JSON contracts are recorded in:
 
 - `schemas/commands/command-envelope.schema.json`
@@ -49,10 +47,6 @@ The executable JSON contracts are recorded in:
 - `schemas/snapshots/kernel.schema.json`
 - `schemas/snapshots/domain-hash.schema.json`
 - `schemas/persistence/save-v9-native-boundary.schema.json`
-
-## Shadow activation
-
-Native shadow execution is opt-in. `createShadowSimulationSessionIfEnabled` constructs the native bridge only when `__CIVIC_NATIVE_SHADOW__` resolves to an enabled value (`true`, `"1"`, `"true"`, or `"on"`). Default-like or absent values leave the production TypeScript runtime unchanged. If either side throws during a paired step, the runner refuses further work and hash comparisons: it cannot establish that both sides still describe the same tick. Dispose it and rebuild both runtimes from the same authoritative checkpoint.
 
 ## Persistence
 

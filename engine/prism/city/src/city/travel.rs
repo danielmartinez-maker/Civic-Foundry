@@ -1,5 +1,4 @@
-//! How people get around in the city, from `SimulationCoreBase.ts` and
-//! `LegacySimulationCoreBase.ts`.
+//! How people get around in the city.
 
 use std::collections::VecDeque;
 

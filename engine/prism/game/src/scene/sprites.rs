@@ -1,5 +1,4 @@
-//! What stands and drives on the map, in the order in which it is drawn, from
-//! `GroundRenderPass.ts`, `ObjectRenderPass.ts` and `VehicleRenderer.ts`.
+//! What stands and drives on the map, in the order in which it is drawn.
 
 use std::collections::{HashMap, HashSet};
 

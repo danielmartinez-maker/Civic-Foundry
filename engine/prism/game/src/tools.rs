@@ -1,5 +1,4 @@
-//! What players do with a click or a drag on the map, from `ToolController.ts` and
-//! `GameApp.ts`.
+//! What players do with a click or a drag on the map.
 
 use std::ops::RangeInclusive;
 

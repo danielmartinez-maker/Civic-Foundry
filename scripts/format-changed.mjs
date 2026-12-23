@@ -15,7 +15,6 @@ const managedExtensions = new Set([
   ".json",
   ".md",
   ".mjs",
-  ".ts",
   ".yaml",
   ".yml",
 ]);
@@ -24,7 +23,6 @@ const prettierExtensions = new Set([
   ".js",
   ".json",
   ".mjs",
-  ".ts",
   ".yaml",
   ".yml",
 ]);

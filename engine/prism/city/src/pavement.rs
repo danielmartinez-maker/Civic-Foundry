@@ -1,5 +1,4 @@
-//! How traffic wears streets down, from `Transportation3RRuntime` in
-//! `TransportNetworkStore.ts`.
+//! How traffic wears streets down.
 
 use std::collections::BTreeMap;
 

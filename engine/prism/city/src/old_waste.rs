@@ -1,5 +1,5 @@
-//! Waste before the city has a service that collects it, from `GarbageSystem.ts`.
-//! Landfills then take what comes over the roads by itself.
+//! Waste before the city has a service that collects it. Landfills then take what comes
+//! over the roads by itself.
 
 use std::collections::BTreeMap;
 

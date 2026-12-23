@@ -92,7 +92,7 @@ Material texture must remain subordinate to silhouette and simulation readabilit
 
 ## Color system
 
-Current Pass A guidance is encoded by `PASS_A_ART_BIBLE` in `src/rendering/assets/PassAAssetManifest.ts`.
+The pictures follow this palette.
 
 Core philosophy:
 
@@ -161,9 +161,7 @@ Run `npm run assets:check` before accepting source-art or atlas-layout changes. 
 
 It parses the checked-in SVG contracts as XML and rejects malformed documents, missing or incorrect view boxes, unexpected sheet dimensions, remote or embedded linked resources, active SVG elements, DTDs and entity declarations. It also renders each deterministic procedural sheet in memory and verifies the exact expected frame count, row-major slot ordering, the translated shared diamond clip for terrain, and a separate pixel-aligned rectangular clip for every frame in the other sheets. Failed checks stop the asset build before any PNG output is written.
 
-At runtime, `validateAssetManifest` checks finite integral sheet dimensions, local PNG paths, positive integral source rectangles and footprint cells, in-bounds sprite anchors, unique asset IDs and non-overlapping atlas frames. Invalid atlas descriptors are excluded from preload, and invalid sprite entries fall back with diagnostics instead of being presented as valid art. Frames may touch at edges but may not overlap. The validator uses no simulation state and cannot change simulation results.
-
-Negative regressions are covered in `tests/isometric-assets.test.ts` and `tests/asset_policy.test.ts`; `npm run verify:fast` runs those tests, and `npm run assets:check` validates every generated sheet on the actual source set. Generated PNG atlases remain excluded from source control.
+Negative regressions are covered in `tests/asset_policy.test.mjs`; `npm run verify:fast` runs those tests, and `npm run assets:check` validates every generated sheet on the actual source set. Generated PNG atlases remain excluded from source control.
 
 Runtime atlas images are generated build outputs and are not authoritative source art.
 
@@ -200,9 +198,8 @@ and the build copies them. Models, colors and layouts are Rust code in
   game draws hangs on the jib.
 - The sun is at the left. Level ground keeps the color it was given, so painted
   streets and rendered gardens meet without a seam.
-- `Sheet` in `engine/prism/game/src/scene/art.rs` and `RENDERED_SHEETS` in
-  `PassAAssetManifest.ts` hold the same table, and `npm run prism:test` compares
-  them. A sheet must stay below 5 MB.
+- `Sheet` in `engine/prism/game/src/scene/art.rs` says where the pictures are. A
+  sheet must stay below 5 MB.
 
 ### One scale
 
@@ -232,10 +229,10 @@ streets follow that, and all else follows them.
 - A test in `engine/prism/art` measures all models: people fit through every door, and cars
   fit their lane and are the same size in yards as on streets.
 
-### Sheets that only the Rust game has
+### More sheets
 
-The names of these sheets start with "more", or are Traffic, Fleet and People. The TypeScript
-reference does not have them, and what the reference draws stays as it was.
+The names of these sheets start with "more", or are Traffic, Fleet and People.
+`Show::rich()` uses them, and that is what players see. `Show::default()` draws without them.
 
 | Sheet                                 | Slot size | What is on it                                                                               |
 | ------------------------------------- | --------- | ------------------------------------------------------------------------------------------- |
@@ -295,7 +292,7 @@ Building variants differ by massing, roof form, materials and site treatment (la
 
 ## Manifest contract
 
-`src/rendering/assets/PassAAssetManifest.ts` is authoritative for presentation metadata only.
+`engine/prism/game/src/scene/art.rs` is authoritative for presentation metadata only.
 
 Each entry supplies:
 
@@ -342,7 +339,7 @@ Approximate carriageway occupancy of the source diamond:
 
 Curbs, sidewalks and markings must not imply a connection that does not exist in the mask.
 
-The Rust game also knows what kind of road is on each side. Its `avenues` sheet, painted by `prism-art`, has arterials with two lanes each way, a planted median, stop lines and crossings. Arterials and collectors narrow where a smaller road joins them. Median trees and the choice of lane are presentation only; the reference shows neither.
+The game also knows what kind of road is on each side. The `avenues` sheet, painted by `prism-art`, has arterials with two lanes each way, a planted median, stop lines and crossings. Arterials and collectors narrow where a smaller road joins them. Median trees and the choice of lane are presentation only.
 
 ## Building families
 

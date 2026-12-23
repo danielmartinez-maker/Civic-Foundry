@@ -1,5 +1,4 @@
-//! Districts, neighborhoods and blocks, from `AdministrativeBoundaryGenerator.ts`
-//! and `GeographyHierarchy.ts`.
+//! Districts, neighborhoods and blocks.
 
 use prism_domain::math;
 use std::cmp::Ordering;

@@ -1,5 +1,4 @@
-//! How full streets are and how fast traffic moves, from `TrafficSystem.ts` and
-//! `TrafficAnalytics.ts`.
+//! How full streets are and how fast traffic moves.
 
 use prism_domain::math::pow;
 use prism_world::js_math::clamp01;

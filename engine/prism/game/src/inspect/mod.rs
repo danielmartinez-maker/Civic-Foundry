@@ -1,4 +1,4 @@
-//! What the Inspector says about something the player clicked, from `Inspector.ts`.
+//! What the Inspector says about something the player clicked.
 
 mod building;
 mod business;

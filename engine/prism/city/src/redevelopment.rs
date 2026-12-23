@@ -1,5 +1,4 @@
-//! Homes that make way for larger ones, from `RedevelopmentPressureSystem.ts` and
-//! `RedevelopmentExecutionSystem.ts`.
+//! Homes that make way for larger ones.
 
 use std::cmp::Ordering;
 
@@ -199,4 +198,112 @@ fn pressure_on(home: &Home) -> (Pressure, Option<&Project>) {
 
 fn by_size(a: f64, b: f64) -> Ordering {
     a.partial_cmp(&b).unwrap_or(Ordering::Equal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const POLICY: SavedPolicy = SavedPolicy {
+        density_bonus: 0.0,
+        affordable_housing_share: 0.0,
+        development_fee_rate: 0.0,
+        permitting_cost_reduction: 0.0,
+        redevelopment_affordable_floor: 0.0,
+        lower_income_relocation_protection: 0.5,
+    };
+    const STOCK: HousingStock = HousingStock {
+        population: 100.0,
+        capacity: 1000.0,
+        affordable_capacity: 1000.0,
+        homeless: 0.0,
+    };
+
+    fn project(id: &str, stabilized_value: f64) -> Project {
+        Project {
+            definition: Definition::by_id(id).unwrap(),
+            construction_ticks: 10,
+            legal: true,
+            feasible: true,
+            land_value: 10_000.0,
+            access_score: 1.0,
+            achievable_rent: 1.0,
+            rentable_capacity: 1.0,
+            gross_potential_rent: 1.0,
+            vacancy_rate: 0.0,
+            effective_gross_income: 1.0,
+            operating_expenses: 0.0,
+            property_taxes: 0.0,
+            net_operating_income: 1.0,
+            hard_construction_cost: 0.0,
+            soft_costs: 0.0,
+            site_preparation_cost: 0.0,
+            pre_finance_development_cost: 110_000.0,
+            market_financing_cost: 0.0,
+            total_development_cost: 110_000.0,
+            cap_rate: 0.05,
+            stabilized_value,
+            yield_on_cost: 0.0,
+            return_on_cost: 0.0,
+            residual_land_value: 1e9,
+            risk_score: 0.0,
+            obstacles: Vec::new(),
+        }
+    }
+
+    /// A small home that is worth 100,000. Something larger would be worth `gain` more than
+    /// that and all it costs: building it, tearing this down and moving ten residents.
+    fn home(gain: f64) -> Home {
+        let definition = crate::building_types::DEFINITIONS
+            .iter()
+            .filter(|it| it.resident_capacity > 0)
+            .min_by_key(|it| it.resident_capacity)
+            .unwrap();
+        let friction = definition.base_construction_cost * 0.08 + 10.0 * 250.0;
+        let worth = 200_000.0 + friction + gain;
+        Home {
+            cell: 0,
+            lot_id: String::from("lot:0,0"),
+            definition,
+            residents: 10.0,
+            lower_income_residents: 4.0,
+            affordability: 1.0,
+            has_stake: false,
+            now: project(definition.id, 100_000.0),
+            options: vec![project(definition.id, worth)],
+        }
+    }
+
+    fn verdict(home: Home, stock: &HousingStock, spare_homes: f64) -> Verdict {
+        plan(&[home], stock, &POLICY, |_| spare_homes).decisions[0].1
+    }
+
+    #[test]
+    fn replacing_a_home_pays_for_tearing_down_and_moving() {
+        let plan = plan(&[home(30_000.0)], &STOCK, &POLICY, |_| 2.0);
+        let pressure = &plan.parcels[0];
+        assert_eq!(pressure.displacement_cost, 2500.0);
+        assert!((pressure.net_redevelopment_value - 30_000.0).abs() < 1e-6);
+        assert!((pressure.pressure - 0.3).abs() < 1e-9);
+        assert_eq!(plan.decisions[0].1, Verdict::Admitted);
+        assert_eq!(plan.projects.len(), 1);
+    }
+
+    #[test]
+    fn a_home_stays_unless_the_gain_is_a_quarter_of_its_worth() {
+        assert_eq!(verdict(home(24_900.0), &STOCK, 2.0), Verdict::LowPressure);
+        assert_eq!(verdict(home(25_100.0), &STOCK, 2.0), Verdict::Admitted);
+    }
+
+    #[test]
+    fn a_home_stays_while_its_people_have_nowhere_to_go() {
+        let verdict = |stock: HousingStock, spare| verdict(home(30_000.0), &stock, spare);
+        assert_eq!(verdict(STOCK, 1.9), Verdict::LowerIncomeRelocation);
+        let homeless = 1.0;
+        let crowded = HousingStock { homeless, ..STOCK };
+        assert_eq!(verdict(crowded, 2.0), Verdict::UnplacedResidents);
+        let capacity = STOCK.population;
+        let full = HousingStock { capacity, ..STOCK };
+        assert_eq!(verdict(full, 2.0), Verdict::PhysicalCapacity);
+    }
 }

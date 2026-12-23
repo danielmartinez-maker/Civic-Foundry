@@ -17,14 +17,14 @@ Electron desktop host (optional local shell)
       → parcel zoning / envelopes / massing / BuildingV2 / property systems
       → legacy city compatibility domains
     → GpuWorldRenderer
-      → PixiJS WebGL                     read-only presentation
+      → WebGL 2                          read-only presentation
 ```
 
 `SimulationCore` remains the public gameplay facade. `SimulationKernel` owns deterministic tick execution. `WorldFoundation` remains the sole physical/geographic authority. `CadastralGraph` owns legal parcels and their topology. `CadastralRuntimeMutationService` coordinates runtime geometry changes across the owners that reference parcel IDs. Legacy grid lots remain available only as a derived compatibility view.
 
 The Electron process is a local application host only. It does not own simulation state, persistence state, or gameplay authority, and the current desktop tranche exposes no generic IPC bridge. The browser development target and Electron desktop target execute the same built application.
 
-Players run the Rust game in `engine/prism/`, compiled to WebAssembly. Its crates are `domain` (saves and shared types), `world` (ground, water and climate), `city` (the simulation), `game` (texts of panels and what the map shows, without a browser) and `web` (the page and WebGL). The systems that this page names in TypeScript are the reference that Rust is compared with tick by tick; [Prism in Rust](PRISM_RUST.md) lists where each one is in Rust. Ownership is the same in both.
+Players run the Rust game in `engine/prism/`, compiled to WebAssembly. Its crates are `domain` (saves and shared types), `world` (ground, water and climate), `city` (the simulation), `game` (texts of panels and what the map shows, without a browser) and `web` (the page and WebGL). This page uses the names that the systems had in the TypeScript game, which is [retired](adr/0005-retire-typescript.md). [Prism in Rust](PRISM_RUST.md#where-the-systems-of-the-old-game-are) says where each now is.
 
 ## Populated sandbox
 
@@ -396,7 +396,7 @@ The Task 13 runtime-mutation work does **not** change the schema: Save V9 remain
 
 `EconomyPanel.deriveEconomyAdvice` is a pure presentation read model over the existing `EconomyDomainSnapshot` and optional `SkilledLaborSnapshot`. It derives at most three stable priorities, preserving the distinction between observed conditions and suggested investigations. It owns no simulation state, command, cache, score or save fields. Detailed labor classifications are unavailable immediately after hydration until the labor owner next updates; the panel reports that gap instead of retaining stale diagnostics. See [UX-07 economy advisor](UX07_ECONOMY_ADVISOR.md).
 
-Rendering and UI remain read-only consumers of simulation authority. The production world renderer is `GpuWorldRenderer`, backed by PixiJS 8/WebGL and the existing `IsometricCamera` projection/input contract.
+Rendering and UI remain read-only consumers of simulation authority. The production world renderer is `engine/prism/web`, which draws with WebGL 2 what `game/src/scene` lays out, with the existing `IsometricCamera` projection/input contract.
 
 The renderer owns presentation-only GPU scene state for terrain, zoning, roads, structures, moving vehicles, overlays, parcel selection, and tool previews. It may derive visual geometry from authoritative snapshots, including `CadastralGraph.parcelPolygon()`, but it does not call simulation mutation APIs or create persistent state.
 
@@ -420,7 +420,7 @@ The Windows desktop runtime uses Electron as a hardened local host around the sa
 
 Electron owns application-window lifecycle only. No simulation state crosses into the Electron main process and no generic IPC surface exists in the current tranche.
 
-The renderer build remains browser-native ESM. The static build copies pinned PixiJS browser ESM into `dist/vendor/pixi.mjs`; `index.html` resolves the bare `pixi.js` specifier through a local import map. This approved exception is recorded in ADR 0002. No CDN module loading or compiler-only TypeScript path alias participates in production startup.
+The page is a WebAssembly program with one small loader, `engine/prism/web/start.js`. It loads nothing from other hosts.
 
 ## Determinism and validation invariants
 

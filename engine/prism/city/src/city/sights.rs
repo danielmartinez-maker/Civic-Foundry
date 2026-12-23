@@ -1,5 +1,4 @@
-//! What players can find out about a place, from `SimulationCoreBase.ts` and
-//! `TrafficAnalytics.ts`. Nothing here changes the city.
+//! What players can find out about a place. Nothing here changes the city.
 
 use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::parking::CurbRule;

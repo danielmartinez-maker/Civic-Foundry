@@ -1,5 +1,4 @@
-//! The kinds of buildings, from `src/data/buildings.ts` and
-//! `src/data/buildingTypologies.ts`.
+//! The kinds of buildings.
 
 use prism_domain::buildings::Use;
 use serde::Serialize;

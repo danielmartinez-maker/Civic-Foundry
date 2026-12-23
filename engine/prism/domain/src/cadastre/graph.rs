@@ -6,7 +6,7 @@ use crate::spatial::{Bounds, BoundsIndex};
 use super::geometry::normalize_ring;
 use super::types::{
     CadastralSnapshot, Easement, Parcel, ParcelEdge, ParcelLineageEvent, ParcelNode, PolygonRing,
-    UrbanBlock, WorldPoint,
+    WorldPoint,
 };
 use super::validator::validate_with_bounds;
 
@@ -63,11 +63,6 @@ impl CadastralGraph {
     }
 
     #[must_use]
-    pub fn get_block(&self, id: &str) -> Option<&UrbanBlock> {
-        self.blocks.get(id).map(|&row| &self.snapshot.blocks[row])
-    }
-
-    #[must_use]
     pub fn get_parcel(&self, id: &str) -> Option<&Parcel> {
         self.parcels.get(id).map(|&row| &self.snapshot.parcels[row])
     }
@@ -80,18 +75,8 @@ impl CadastralGraph {
     }
 
     #[must_use]
-    pub fn list_nodes(&self) -> &[ParcelNode] {
-        &self.snapshot.nodes
-    }
-
-    #[must_use]
     pub fn list_edges(&self) -> &[ParcelEdge] {
         &self.snapshot.edges
-    }
-
-    #[must_use]
-    pub fn list_blocks(&self) -> &[UrbanBlock] {
-        &self.snapshot.blocks
     }
 
     #[must_use]

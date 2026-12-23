@@ -1,4 +1,4 @@
-//! The buildings that would fit on a parcel, from `BuildingMassingSystem.ts`.
+//! The buildings that would fit on a parcel.
 
 use std::collections::HashSet;
 

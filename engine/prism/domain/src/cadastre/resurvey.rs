@@ -1,9 +1,8 @@
-//! Fits newly made parcels to the ones a city already has, as
-//! `LegacyCadastreRebuildService.ts` does.
+//! Fits newly made parcels to the ones a city already has.
 //!
-//! Every change of a road or zone makes all parcels anew. One whose outline is
-//! unchanged stays the parcel it was. The rest get new identities, and an entry
-//! in the city's land history says what they replaced.
+//! Every change of a road or zone makes all parcels anew. One whose outline is unchanged
+//! stays the parcel it was. The rest get new identities, and an entry in the city's land
+//! history says what they replaced.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 

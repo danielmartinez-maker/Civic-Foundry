@@ -1,4 +1,4 @@
-//! Overlays as they are drawn on the map, from `GpuWorldRenderer.ts`.
+//! Overlays as they are drawn on the map.
 
 use prism_city::city::City;
 use prism_city::transit::Line;

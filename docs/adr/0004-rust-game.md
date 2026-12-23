@@ -1,6 +1,6 @@
 # ADR 0004: Players Run the Game in Rust
 
-- Status: Accepted
+- Status: Accepted. [ADR 0005](0005-retire-typescript.md) has since removed the TypeScript game.
 - Date: 2026-12-23
 - Supersedes: the PixiJS renderer of ADR 0002. Its Electron host and WebGL stay.
 

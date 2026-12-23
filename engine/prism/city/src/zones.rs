@@ -1,4 +1,4 @@
-//! What each cell of land is zoned for, from the cell half of `ZoningSystem.ts`.
+//! What each cell of land is zoned for.
 
 use prism_domain::cadastre::generation::ZonedCell;
 use prism_domain::compat::city_save::{ByZone, SavedZoneKind, SavedZonedCell};

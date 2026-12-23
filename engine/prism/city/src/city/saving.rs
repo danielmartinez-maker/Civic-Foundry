@@ -1,5 +1,4 @@
-//! Writes the whole city as a save that the game can load, as `serializeCore` in
-//! `save.ts` does.
+//! Writes the whole city.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -545,8 +544,6 @@ pub fn watershed_name(position: usize) -> String {
     format!("watershed:{position:04}")
 }
 
-/// The ground in the shape of the first saves, from `generatedLegacyTerrain` in
-/// `LegacyTerrainAdapter.ts`.
 /// How high places are, from 0 for the lowest to 1 for the highest.
 fn relative_heights(meters: impl Iterator<Item = f64> + Clone) -> impl Fn(f64) -> f64 {
     let lowest = meters.clone().fold(f64::INFINITY, f64::min);
