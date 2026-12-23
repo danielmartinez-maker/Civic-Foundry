@@ -1,6 +1,6 @@
 # Maps, terrain and natural resources
 
-Status: awaiting owner approval. Nothing here is built.
+Status: approved by the owner on 2026-12-23.
 
 ## Intent
 
@@ -144,7 +144,8 @@ cliffs. It stays as it is, and a second choice in the menu shows what the new la
   with a slope below 10 %.
 - It is a terrain raster that ships with the game and opens as imported maps do today, so it
   needs no new generator preset or save format. It is made by a committed script or Rust tool
-  with a fixed seed. It starts empty but for one road from the edge, with the starter funds.
+  with a fixed seed. It starts empty but for one road from the southern edge, with the starter
+  funds. That road crosses the river on a causeway, as there are no bridges before stage 4.
 - In stage 3 it is remade at full size. Cities begun on this one keep their land.
 
 ### What would make it a failure
