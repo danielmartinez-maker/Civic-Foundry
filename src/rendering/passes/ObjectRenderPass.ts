@@ -1,5 +1,8 @@
 import type { SimulationCore } from "../../simulation/core/SimulationCore.ts";
-import { definitionForBuilding } from "../../simulation/buildings/BuildingSystem.ts";
+import {
+  definitionForBuilding,
+  type Building,
+} from "../../simulation/buildings/BuildingSystem.ts";
 import type { AssetRegistry } from "../assets/AssetRegistry.ts";
 import { constructionStageFor } from "../assets/ConstructionVisuals.ts";
 import { SpritePainter } from "../assets/SpritePainter.ts";
@@ -88,6 +91,37 @@ export function recreationZoningSignature(core: SimulationCore): string {
     .join("|");
 }
 
+type RememberedBuilding = Readonly<{ look: string; command: SpriteCommand }>;
+
+/**
+ * Remembers what `objectCommands` made, so that a change to one building does
+ * not make all others again. An unchanged object keeps the same command object.
+ * One memory belongs to one city and one catalog.
+ */
+export class ObjectCommandMemory {
+  private place = "";
+  private terrain: SimulationCore["terrain"] | null = null;
+  readonly buildings = new Map<string, RememberedBuilding>();
+  readonly planting = new Map<string, SpriteCommand>();
+
+  /** Forgets everything if roads, zones, land or the turn of the map changed. */
+  prepare(core: SimulationCore, turn: QuarterTurn): this {
+    const place = [
+      turn,
+      core.roads.geometryRevision,
+      core.zoning.cellRevision,
+      core.world.terrainEditRevision,
+    ].join("|");
+    if (place !== this.place || core.terrain !== this.terrain) {
+      this.place = place;
+      this.terrain = core.terrain;
+      this.buildings.clear();
+      this.planting.clear();
+    }
+    return this;
+  }
+}
+
 /**
  * Buildings, construction sites, civic/utility facilities and forest trees in
  * deterministic depth order. Variants come from stable identity (building id,
@@ -97,7 +131,9 @@ export function objectCommands(
   core: SimulationCore,
   assets: AssetQuerySource,
   turn: QuarterTurn,
+  memory = new ObjectCommandMemory(),
 ): SpriteCommand[] {
+  memory.prepare(core, turn);
   const size = { width: core.terrain.width, height: core.terrain.height };
   const commands: SpriteCommand[] = [];
   const buildingEntries = assets.query({ category: "building" });
@@ -107,11 +143,24 @@ export function objectCommands(
   const depots = core.transitFleet.listDepots();
   const roads = core.roads.list();
 
+  const remember = (building: Building, look: string, it: SpriteCommand) => {
+    memory.buildings.set(building.id, { look, command: it });
+    commands.push(it);
+  };
   for (const building of buildings) {
+    const stage =
+      building.status === "construction"
+        ? constructionStageFor(building, core.clock.tick)
+        : null;
+    const look = `${building.x},${building.y}|${building.zone}|${building.definitionId}|${stage}`;
+    const known = memory.buildings.get(building.id);
+    if (known?.look === look) {
+      commands.push(known.command);
+      continue;
+    }
     const rotated = rotateWorldPoint(building.x, building.y, size, turn);
     const intensity = definitionForBuilding(building).intensity;
-    if (building.status === "construction") {
-      const stage = constructionStageFor(building, core.clock.tick);
+    if (stage !== null) {
       const candidates = assets.query({
         category: "construction",
         intensity,
@@ -122,7 +171,7 @@ export function objectCommands(
         candidates,
         turn,
       );
-      commands.push({
+      remember(building, look, {
         key: `building:${building.id}`,
         assetId: entry?.assetId ?? `construction_${intensity}_${stage}`,
         x: building.x,
@@ -147,7 +196,7 @@ export function objectCommands(
         visibleSide(core, building.x, building.y, turn),
         buildingEntries,
       );
-      commands.push({
+      remember(building, look, {
         key: `building:${building.id}`,
         assetId: entry?.assetId ?? `building:${building.definitionId}`,
         x: building.x,
@@ -161,6 +210,13 @@ export function objectCommands(
         label: building.zone.slice(0, 1),
       });
     }
+  }
+
+  // Do not keep buildings that are long gone.
+  if (memory.buildings.size > 2 * buildings.length + 64) {
+    const standing = new Set(buildings.map(({ id }) => id));
+    for (const id of memory.buildings.keys())
+      if (!standing.has(id)) memory.buildings.delete(id);
   }
 
   for (const facility of services) {
@@ -301,7 +357,13 @@ export function objectCommands(
           !roadVerge.has(y * size.width + x))
       )
         continue;
-      if (occupied.has(`${x},${y}`)) continue;
+      const spot = `${x},${y}`;
+      if (occupied.has(spot)) continue;
+      const known = memory.planting.get(spot);
+      if (known) {
+        commands.push(known);
+        continue;
+      }
       const verge = cell.biome !== "forest";
       const placement = verge ? visualHash32(`verge|${x},${y}`) % 15 : 0;
       // Respect existing flora/furniture buckets. Recreation goes on
@@ -330,7 +392,7 @@ export function objectCommands(
       const key = `${isRecreation ? "recreation" : furnished ? "furniture" : "tree"}:${x},${y}`;
       if (!entry) continue;
       const rotated = rotateWorldPoint(x, y, size, turn);
-      commands.push({
+      const command: SpriteCommand = {
         key,
         assetId: entry.assetId,
         x,
@@ -338,23 +400,34 @@ export function objectCommands(
         depth: makeDepthKey("objects", rotated.x, rotated.y, 0, key),
         fallback: NO_FALLBACK,
         label: isRecreation ? "REC" : furnished ? "F" : "T",
-      });
+      };
+      memory.planting.set(spot, command);
+      commands.push(command);
     }
   }
 
   return sortSpriteCommands(commands);
 }
 
+// A command that lies below an unchanged object stays the same one.
+const lots = new WeakMap<SpriteCommand, SpriteCommand>();
+const shadows = new WeakMap<SpriteCommand, SpriteCommand>();
+
 function commandsBelow(
   objects: readonly SpriteCommand[],
   assets: Pick<AssetRegistry, "entry">,
   below: "lotAssetId" | "shadowAssetId",
+  known: WeakMap<SpriteCommand, SpriteCommand>,
 ): SpriteCommand[] {
   return objects.flatMap((command) => {
     const assetId = assets.entry(command.assetId)?.[below];
-    return assetId === undefined
-      ? []
-      : [{ ...command, assetId, fallback: NO_FALLBACK }];
+    if (assetId === undefined) return [];
+    let made = known.get(command);
+    if (made?.assetId !== assetId) {
+      made = { ...command, assetId, fallback: NO_FALLBACK };
+      known.set(command, made);
+    }
+    return [made];
   });
 }
 
@@ -363,7 +436,7 @@ export function lotCommands(
   objects: readonly SpriteCommand[],
   assets: Pick<AssetRegistry, "entry">,
 ): SpriteCommand[] {
-  return commandsBelow(objects, assets, "lotAssetId");
+  return commandsBelow(objects, assets, "lotAssetId", lots);
 }
 
 /** The rendered shadows of all objects that have one. They lie below all objects. */
@@ -371,7 +444,7 @@ export function shadowCommands(
   objects: readonly SpriteCommand[],
   assets: Pick<AssetRegistry, "entry">,
 ): SpriteCommand[] {
-  return commandsBelow(objects, assets, "shadowAssetId");
+  return commandsBelow(objects, assets, "shadowAssetId", shadows);
 }
 
 /**

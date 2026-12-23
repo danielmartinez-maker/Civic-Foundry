@@ -11,6 +11,7 @@ import {
 } from "../src/rendering/passes/GroundRenderPass.ts";
 import {
   lotCommands,
+  ObjectCommandMemory,
   objectCommands,
   shadowCommands,
   recreationZoningSignature,
@@ -724,4 +725,55 @@ test("signal masts follow offset through windows, protected turns and camera rot
   assert.equal(signalLights(timing, 17, 1), "horizontal");
   assert.equal(signalLights(timing, 29, 2), "red");
   assert.equal(signalLights(timing, 34, 3), "vertical");
+});
+
+test("remembered objects match a fresh list after every kind of change", () => {
+  const core = sceneCore();
+  const assets = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+  const memory = new ObjectCommandMemory();
+  const check = (turn: 0 | 1 | 2 | 3) => {
+    const commands = objectCommands(core, assets, turn, memory);
+    assert.deepEqual(commands, objectCommands(core, assets, turn));
+    return commands;
+  };
+  const first = check(0);
+  const again = check(0);
+  // Facilities and signs are few, so only buildings and plants are remembered.
+  const isMany = ({ key }: SpriteCommand) => /^(building|tree):/.test(key);
+  assert.ok(first.some(isMany));
+  first.forEach((command, i) => {
+    if (isMany(command)) assert.equal(again[i], command);
+  });
+
+  // One building changes: only its own command does.
+  const buildings = core.buildings.list();
+  core.buildings.restore(
+    buildings.map((it) =>
+      it.id === "b:occupied"
+        ? { ...it, definitionId: "residential_cottage" }
+        : it,
+    ),
+  );
+  const changed = check(0).filter(
+    (command) => isMany(command) && !first.includes(command),
+  );
+  assert.deepEqual(
+    changed.map(({ key }) => key),
+    ["building:b:occupied"],
+  );
+
+  // A demolished building leaves its cell to plants, and can come back.
+  core.buildings.restore([]);
+  check(0);
+  core.buildings.restore(buildings);
+  check(0);
+  for (const turn of [1, 2, 3, 0] as const) check(turn);
+
+  // Fronts and verges follow the streets, and places to play the zones.
+  assert.ok(core.buildRoad([{ x: 1, y: 3 }], "local").ok);
+  check(0);
+  core.zoning.clear(2, 3);
+  check(0);
+  core.buildings.restore([{ ...buildings[0]!, x: 6, y: 6 }]);
+  check(0);
 });
