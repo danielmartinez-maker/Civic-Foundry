@@ -7974,6 +7974,58 @@ function compareImports() {
   return `${texts.length - count} imported maps (${count} refused by both)`;
 }
 
+/** New cities are the same, and go on in the same way. */
+function compareNewCities() {
+  const random = new SeededRandom(2_024);
+  let cities = 0;
+  const compare = (name, core, city, ticks) => {
+    assertSame(`${name} at first`, wholeSave(core), city.save());
+    core.step(ticks);
+    for (let tick = 0; tick < ticks; tick++) city.step();
+    assertSame(`${name} later`, wholeSave(core), city.save());
+    engine.freeCity(city);
+    cities++;
+  };
+  compare(
+    "starter city",
+    SimulationCore.createStarterCity(),
+    engine.scenario(false),
+    120,
+  );
+  compare(
+    "living city",
+    SimulationCore.createLivingCity(),
+    engine.scenario(true),
+    600,
+  );
+  for (const preset of WORLD_FORM_PRESETS) {
+    const [width, height] = [random.nextInt(40) + 8, random.nextInt(40) + 8];
+    const seed = random.nextInt(2 ** 31) * 2 + 1;
+    const how = { seed, width, height, startingFunds: 1e5 };
+    const core = new SimulationCore({ ...how, worldConfig: { preset } });
+    const city = engine.newCity({ ...how, preset, funds: 1e5 });
+    compare(`${preset} city`, core, city, 60);
+  }
+  for (let imported = 0; imported < 12;) {
+    const text = randomRaster(random);
+    let draft;
+    try {
+      draft = parseTerrainRaster(text);
+    } catch {
+      assert.throws(() => engine.importCity(text), /cannot start/);
+      continue;
+    }
+    const core = new SimulationCore({
+      seed: draft.seed,
+      startingFunds: 250_000,
+      scenarioWorld: draft.scenario,
+    });
+    core.clock.setSpeed(0);
+    compare(`imported city ${++imported}`, core, engine.importCity(text), 60);
+  }
+  return `${cities} new cities`;
+}
+
 /** What the game shows in the panels that Rust can show too. */
 const PANEL_TEXTS = {
   economy: (core) =>
@@ -8922,8 +8974,16 @@ function compareWrittenSaves() {
     ]) {
       const name = `written ${town}, ${write.name}`;
       const save = structuredClone(write(core));
-      // Rust refuses saves from before V10 where someone waits.
-      if (write === serializeCoreV9) save.intersections = {};
+      // Before V10, only their trips say which way those go who wait.
+      if (write === serializeCoreV9)
+        for (const { entries } of Object.values(save.intersections).flat())
+          for (const entry of entries) {
+            // Few are let through just when a city is saved.
+            if (random.nextInt(2))
+              Object.assign(entry, { released: true, travelerWeight: 0 });
+            const state = entry.released ? "released" : "waiting";
+            count(`${state} before V10`);
+          }
       if (save.saveVersion < 22) forgetConstructionDebts(save);
       const text = JSON.stringify(save);
       const city = engine.loadCity(text);
@@ -8962,6 +9022,8 @@ function compareWrittenSaves() {
     "banned turns",
   ])
     assert.ok(happened.get(what) > 20, `${what} are covered`);
+  for (const what of ["released before V10", "waiting before V10"])
+    assert.ok(happened.has(what), `${what} is covered`);
   return `${saves} saves written`;
 }
 
@@ -9780,6 +9842,7 @@ function compareWholeTicks() {
 const cities = compareSavedCities();
 const written = compareWrittenSaves();
 const imports = compareImports();
+const newCities = compareNewCities();
 const asked = compareSurveys();
 const earthworks = compareEarthworks();
 const land = compareLandEdits();
@@ -9821,5 +9884,5 @@ const rejected = compareRejections();
 assert.equal(seen.soils.size, SOILS.length, "every soil is covered");
 assert.ok(seen.water > 0 && seen.overbank > 0 && seen.exported > 0);
 console.log(
-  `Parity passed: ${seen.worlds} worlds, ${cities}, ${written}, ${imports}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${parking}, ${transit}, ${travel}, ${obstructions}, ${wholeTicks}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
+  `Parity passed: ${seen.worlds} worlds, ${cities}, ${written}, ${imports}, ${newCities}, ${earthworks}, ${land}, ${sites}, ${utilities}, ${services}, ${streets}, ${junctions}, ${traffic}, ${coverage}, ${calls}, ${closings}, ${people}, ${economy}, ${finances}, ${builders}, ${renewal}, ${parking}, ${transit}, ${travel}, ${obstructions}, ${wholeTicks}, ${asked} questions about cells, ${districts}, ${seen.comparisons} storms and ${seen.values} values identical, ${rejected + brokenSaves} bad inputs rejected by both.`,
 );

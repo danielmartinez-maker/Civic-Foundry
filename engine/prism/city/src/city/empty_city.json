@@ -1,0 +1,514 @@
+{
+  "clock": {
+    "tick": 0,
+    "speed": 1
+  },
+  "roads": {
+    "revision": 0,
+    "cells": []
+  },
+  "zoning": {
+    "cells": []
+  },
+  "buildings": {
+    "items": []
+  },
+  "population": 0,
+  "taxes": {
+    "rates": {
+      "residential": 0.1,
+      "commercial": 0.1,
+      "industrial": 0.1
+    }
+  },
+  "utilities": {
+    "facilities": [],
+    "nextId": 1
+  },
+  "garbage": {
+    "backlog": []
+  },
+  "economy": {
+    "lastSettlement": {
+      "taxRevenue": 0,
+      "facilityOperatingCost": 0,
+      "utilityOperatingCost": 0,
+      "serviceOperatingCost": 0,
+      "transitOperatingCost": 0,
+      "transitFareRevenue": 0,
+      "paidOperatingCost": 0,
+      "unpaidOperatingCost": 0,
+      "netRecurringBalance": 0,
+      "cashBalance": 0
+    }
+  },
+  "cached": {
+    "employment": {
+      "workforce": 0,
+      "totalJobs": 0,
+      "employed": 0,
+      "unemployed": 0,
+      "vacancies": 0,
+      "unemploymentRate": 0
+    },
+    "utilities": {
+      "power": {
+        "production": 0,
+        "demand": 0,
+        "served": 0,
+        "unserved": 0,
+        "serviceRatio": 1
+      },
+      "water": {
+        "production": 0,
+        "demand": 0,
+        "served": 0,
+        "unserved": 0,
+        "serviceRatio": 1
+      },
+      "perBuilding": {}
+    },
+    "garbage": {
+      "generated": 0,
+      "processed": 0,
+      "backlog": 0,
+      "serviceRatio": 1
+    },
+    "demand": {
+      "residential": 0.7916666666666666,
+      "commercial": 0.4916666666666667,
+      "industrial": 0.6966666666666665
+    },
+    "taxRevenue": {
+      "residential": 0,
+      "commercial": 0,
+      "industrial": 0,
+      "total": 0
+    },
+    "economy": {
+      "taxRevenue": 0,
+      "facilityOperatingCost": 0,
+      "utilityOperatingCost": 0,
+      "serviceOperatingCost": 0,
+      "transitOperatingCost": 0,
+      "transitFareRevenue": 0,
+      "paidOperatingCost": 0,
+      "unpaidOperatingCost": 0,
+      "netRecurringBalance": 0,
+      "cashBalance": 1000
+    }
+  },
+  "tripGeneration": {
+    "nextTripId": 1
+  },
+  "traffic": {
+    "vehicles": [],
+    "outcomes": [],
+    "nextVehicleId": 1,
+    "completedTrips": 0,
+    "failedTrips": 0,
+    "congestionEpoch": 0
+  },
+  "intersections": {},
+  "services": {
+    "facilities": [],
+    "funding": {
+      "fire": 100,
+      "police": 100,
+      "healthcare": 100,
+      "education": 100,
+      "garbage": 100
+    },
+    "fiscalPaymentRatio": 1,
+    "nextFacilityId": 1,
+    "jobs": [],
+    "nextJobId": 1,
+    "vehicles": [],
+    "incidents": [],
+    "incidentOutcomes": [],
+    "nextIncidentId": 1,
+    "waste": {
+      "buildings": [],
+      "processingQueue": 0,
+      "processedTotal": 0,
+      "jobCargo": [],
+      "jobAssignments": []
+    }
+  },
+  "serviceCached": {
+    "demand": {
+      "eligibleStudents": 0,
+      "perBuilding": {}
+    },
+    "education": {
+      "eligibleStudents": 0,
+      "reachableStudents": 0,
+      "enrolledStudents": 0,
+      "effectiveSeats": 0,
+      "overcrowdedStudents": 0,
+      "averageSchoolAccessTicks": 0,
+      "educationServiceRatio": 1
+    },
+    "neighborhood": {
+      "perBuilding": {},
+      "citywideServiceQuality": 1,
+      "commercialServiceQuality": 1
+    },
+    "accessByBuilding": {},
+    "lastGeneratedWaste": 0
+  },
+  "transit": {
+    "network": {
+      "revision": 0,
+      "nextStopId": 1,
+      "nextLineId": 1,
+      "stops": [],
+      "lines": []
+    },
+    "mobility": {
+      "decisions": [],
+      "crowdingPenaltyTicks": 0,
+      "fiscalOperatingCursor": 0,
+      "fiscalFareCursor": 0,
+      "passengers": {
+        "nextSplitId": 1,
+        "queues": []
+      },
+      "vehicles": {
+        "nextVehicleId": 1,
+        "vehicles": []
+      },
+      "operations": {
+        "lines": []
+      }
+    }
+  },
+  "economyDomain": {
+    "firms": {
+      "firms": [],
+      "nextId": 1
+    },
+    "inventories": {
+      "records": [],
+      "cargo": []
+    },
+    "trade": {
+      "gateways": [],
+      "cumulativeImports": 0,
+      "cumulativeExports": 0,
+      "cumulativeImportValue": 0,
+      "cumulativeExportValue": 0
+    },
+    "orders": {
+      "orders": [],
+      "nextOrderId": 1
+    },
+    "freightVehicles": {
+      "nextVehicleId": 1,
+      "dispatchCapacity": 100,
+      "vehicles": []
+    },
+    "nextShipmentId": 1,
+    "lastGraphRevision": -1,
+    "financials": [],
+    "businessFormations": 0,
+    "businessClosures": 0,
+    "industrialOutput": 0,
+    "wholesaleThroughput": 0,
+    "retailSales": 0,
+    "freightDelayTotal": 0,
+    "freightDeliveries": 0,
+    "logisticsCostTotal": 0,
+    "logisticsShipments": 0,
+    "employment": {
+      "workforce": 0,
+      "totalJobs": 0,
+      "employed": 0,
+      "unemployed": 0,
+      "vacancies": 0,
+      "unemploymentRate": 0
+    }
+  },
+  "developmentMarket": {
+    "developers": [
+      {
+        "id": "industrial_specialist",
+        "availableCapital": 260000,
+        "committedCapital": 0,
+        "hurdleRate": 0.105,
+        "maxLeverage": 0.65,
+        "financingSpread": 0.025,
+        "riskTolerance": 0.8,
+        "maxConcurrentProjects": 3,
+        "minimumProjectCost": 0,
+        "preferences": {
+          "residential": -0.05,
+          "commercial": 0,
+          "industrial": 0.06
+        }
+      },
+      {
+        "id": "institutional_developer",
+        "availableCapital": 600000,
+        "committedCapital": 0,
+        "hurdleRate": 0.09,
+        "maxLeverage": 0.75,
+        "financingSpread": 0.018,
+        "riskTolerance": 0.85,
+        "maxConcurrentProjects": 4,
+        "minimumProjectCost": 100000,
+        "preferences": {
+          "residential": 0.02,
+          "commercial": 0.03,
+          "industrial": 0.03
+        }
+      },
+      {
+        "id": "local_builder",
+        "availableCapital": 120000,
+        "committedCapital": 0,
+        "hurdleRate": 0.1,
+        "maxLeverage": 0.55,
+        "financingSpread": 0.035,
+        "riskTolerance": 0.55,
+        "maxConcurrentProjects": 2,
+        "minimumProjectCost": 0,
+        "preferences": {
+          "residential": 0.05,
+          "commercial": 0,
+          "industrial": -0.05
+        }
+      },
+      {
+        "id": "urban_developer",
+        "availableCapital": 300000,
+        "committedCapital": 0,
+        "hurdleRate": 0.11,
+        "maxLeverage": 0.65,
+        "financingSpread": 0.03,
+        "riskTolerance": 0.7,
+        "maxConcurrentProjects": 3,
+        "minimumProjectCost": 0,
+        "preferences": {
+          "residential": 0.025,
+          "commercial": 0.04,
+          "industrial": -0.02
+        }
+      }
+    ],
+    "commitments": []
+  },
+  "developmentPolicy": {
+    "densityBonus": 0,
+    "affordableHousingShare": 0,
+    "developmentFeeRate": 0,
+    "permittingCostReduction": 0,
+    "redevelopmentAffordableFloor": 0.85,
+    "lowerIncomeRelocationProtection": 0.9
+  },
+  "housingState": {
+    "allocations": [],
+    "unplaced": [],
+    "totals": {
+      "movedResidents": 0,
+      "displacedResidents": 0,
+      "rehousedDisplacedResidents": 0,
+      "failedSearchResidents": 0
+    }
+  },
+  "urbanFabric": {
+    "nodes": [],
+    "edges": [],
+    "blocks": [],
+    "parcels": [],
+    "easements": [],
+    "lineage": []
+  },
+  "zoningV2": {
+    "parcelAssignments": []
+  },
+  "buildingsV2": [],
+  "propertyMarket": {
+    "holdings": [],
+    "transactions": [],
+    "nextTransactionId": 1
+  },
+  "transportation3R": {
+    "intersections": {
+      "controls": [],
+      "queues": [],
+      "pendingReleased": [],
+      "serviceCredits": [],
+      "lastSteppedTicks": []
+    },
+    "dynamicRouting": {
+      "costEpoch": 0,
+      "state": {
+        "travelTimeTicksByCarriageway": {},
+        "congestionPenaltyTicksByCarriageway": {},
+        "incidentPenaltyTicksByCarriageway": {},
+        "blockedCarriagewayIds": [],
+        "blockedMovementIds": []
+      }
+    },
+    "incidents": {
+      "currentTick": 0,
+      "incidents": []
+    },
+    "parking": {
+      "facilities": [],
+      "reservations": []
+    }
+  },
+  "civicInstitutions": {
+    "lastShiftTick": -1,
+    "facilities": [],
+    "healthcare": {
+      "stays": [],
+      "waiting": [],
+      "admitted": 0,
+      "turnedAway": 0,
+      "recentWaitTicks": 0
+    },
+    "waste": {
+      "facilities": [],
+      "recycled": 0,
+      "landfilled": 0
+    }
+  },
+  "transitFleet": {
+    "contractCapacity": 6,
+    "nextDepotId": 1,
+    "nextUnitId": 1,
+    "depots": [],
+    "units": [],
+    "runs": [],
+    "schedules": [],
+    "lastArrivals": []
+  },
+  "firmAccounts": {
+    "accounts": [],
+    "balances": {
+      "households": 0,
+      "landlords": 0,
+      "utilities": 0,
+      "lenders": 0,
+      "municipal": 0,
+      "region": 0
+    },
+    "flows": {
+      "revenue": 0,
+      "inputs": 0,
+      "payroll": 0,
+      "rent": 0,
+      "utilities": 0,
+      "logistics": 0,
+      "taxes": 0,
+      "interest": 0,
+      "capex": 0
+    },
+    "writtenOff": 0,
+    "insolvencies": 0
+  },
+  "realEstate": {
+    "owners": [],
+    "balances": {
+      "lenders": 0,
+      "municipal": 0,
+      "region": 0,
+      "households": 0
+    },
+    "lastPostedTransaction": 0,
+    "transfers": 0,
+    "transferVolume": 0,
+    "transferTaxes": 0
+  },
+  "propertyMarkets": {
+    "listings": [],
+    "comparables": [],
+    "priceIndex": 10000,
+    "leasesSigned": 0,
+    "homesSold": 0,
+    "rentCollected": 0,
+    "saleVolume": 0
+  },
+  "mortgages": {
+    "loans": [],
+    "nextLoan": 1,
+    "originated": 0,
+    "originatedVolume": 0,
+    "cashPurchases": 0,
+    "rejectedApplications": {
+      "lower": 0,
+      "middle": 0,
+      "upper": 0
+    },
+    "interestPaid": 0,
+    "principalRepaid": 0,
+    "prepaid": 0
+  },
+  "developmentFinance": {
+    "projects": [],
+    "admitted": 0,
+    "completed": 0,
+    "cancelled": 0,
+    "deferredForContractors": 0,
+    "refusedFinancing": 0,
+    "refusedEquity": 0
+  },
+  "planning": {
+    "entitlements": [],
+    "approvals": [],
+    "filed": 0,
+    "variances": 0,
+    "expired": 0,
+    "started": 0,
+    "financingFailed": 0
+  },
+  "redevelopmentSafeguards": {
+    "cases": [],
+    "approved": 0,
+    "blocked": {
+      "relocation-capacity": 0,
+      "lower-income-protection": 0,
+      "net-loss-of-homes": 0
+    },
+    "displacedRenters": 0,
+    "displacedOwners": 0,
+    "assistancePaid": 0,
+    "buyoutsPaid": 0
+  },
+  "households": {
+    "cohorts": [],
+    "formedHouseholds": 0,
+    "lastSettledTick": -1
+  },
+  "householdLifeCycle": {
+    "carriedBirths": 0,
+    "carriedDeaths": 0,
+    "totals": {
+      "births": 0,
+      "deaths": 0,
+      "graduations": 0,
+      "cameOfAge": 0,
+      "retirements": 0,
+      "leftHome": 0
+    },
+    "lastMonthTick": -1
+  },
+  "waterSupply": {
+    "facilities": []
+  },
+  "wastewater": {
+    "facilities": []
+  },
+  "pavementWear": [],
+  "civicResidentStaff": [],
+  "crossings": [],
+  "privateCarLeftTurnBans": [],
+  "unemploymentDuration": {
+    "lastTick": null,
+    "cohorts": []
+  },
+  "isolatedAlternatePowerPlantIds": []
+}

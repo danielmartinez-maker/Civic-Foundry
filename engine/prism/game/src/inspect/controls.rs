@@ -2,8 +2,11 @@
 //! `GameApp.ts`. Everything is empty where it does not apply.
 
 use prism_city::city::City;
+use prism_city::city::RenewalRefusal;
+use prism_city::city::streets::ResurfaceRefusal;
 use prism_city::economy::names::Number;
-use prism_city::obstructions::{Detour, WORKS_DELAY, WORKS_OPEN_SHARE};
+use prism_city::obstructions::{Detour, WORKS_DELAY, WORKS_OPEN_SHARE, WorksRefusal};
+use prism_city::parking::CurbRefusal;
 use prism_city::service_reports::{ClosingRefusal, Renewal, Renewals};
 use prism_city::services::ServiceKind;
 use prism_city::upkeep::{Asset, RenewalQuote};
@@ -105,9 +108,54 @@ fn is_affordable(city: &City, quote: &RenewalQuote) -> bool {
 }
 
 /// Without cents if there are none.
-fn short_dollars(value: f64) -> String {
+pub fn short_dollars(value: f64) -> String {
     let least = if value.fract() == 0.0 { 0 } else { 2 };
     format!("${}", grouped(value, least, 2))
+}
+
+/// What the player reads after renewing something.
+pub fn renewed(asset: Asset, result: Result<f64, RenewalRefusal>) -> Result<String, String> {
+    let reason = match result {
+        Ok(cost) => {
+            let what = match asset {
+                Asset::Building => "Building overhauled",
+                Asset::Fleet => "Fleet replaced",
+            };
+            return Ok(format!("{what} for {}.", short_dollars(cost)));
+        }
+        Err(RenewalRefusal::QuoteChanged) => {
+            return Err("Renewal quote changed. Review the updated terms.".to_owned());
+        }
+        Err(RenewalRefusal::Unavailable) => "asset unavailable",
+        Err(RenewalRefusal::NotNeeded) => "renewal not needed",
+        Err(RenewalRefusal::InsufficientFunds) => "insufficient funds",
+    };
+    Err(format!("Renewal unavailable: {reason}."))
+}
+
+pub fn resurfacing_refusal(refusal: ResurfaceRefusal) -> &'static str {
+    match refusal {
+        ResurfaceRefusal::NoStreets => "no connected road links",
+        ResurfaceRefusal::NotWorn => "no resurfacing needed",
+        ResurfaceRefusal::InsufficientFunds { .. } => "insufficient funds",
+    }
+}
+
+pub fn works_refusal(refusal: WorksRefusal) -> &'static str {
+    match refusal {
+        WorksRefusal::NoStreet => "Choose a road link touching this cell.",
+        WorksRefusal::NoWorks => "There is no active work zone on this link.",
+        WorksRefusal::Duration => "Work zones last 10 to 120 whole simulation ticks.",
+        WorksRefusal::AlreadyThere => "This link already has a work zone.",
+        WorksRefusal::TooMany => "At most eight work zones can run at once.",
+    }
+}
+
+pub fn curb_refusal(refusal: CurbRefusal) -> &'static str {
+    match refusal {
+        CurbRefusal::NoRoad => "not a road segment",
+        CurbRefusal::Arterial => "arterial streets carry no curb parking",
+    }
 }
 
 /// Closing an empty landfill.

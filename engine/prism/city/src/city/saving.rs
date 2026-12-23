@@ -1,7 +1,7 @@
 //! Writes the whole city as a save that the game can load, as `serializeCore` in
 //! `save.ts` does.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use prism_domain::compat::city_save::{
     CachedProjection, CachedUtilities, Cells, GAME_VERSION, GarbageProjection, Items, Levels,
@@ -23,6 +23,7 @@ use prism_domain::world::types::{
 use prism_world::hydrology::Hydrology;
 use prism_world::js_number::to_fixed;
 use prism_world::terrain::Terrain;
+use prism_world::world::World;
 
 use super::{City, Settlement};
 use crate::lots::lot_id;
@@ -43,13 +44,13 @@ pub(super) struct Papers {
 /// Where the map comes from.
 #[derive(Clone, Debug)]
 pub(super) struct MapOrigin {
-    mode: WorldFoundationMode,
-    seed: i64,
-    config: WorldGenerationConfig,
-    scenario_id: Option<String>,
-    geography: GeographySnapshot,
+    pub mode: WorldFoundationMode,
+    pub seed: i64,
+    pub config: WorldGenerationConfig,
+    pub scenario_id: Option<String>,
+    pub geography: GeographySnapshot,
     /// The ground as it was in cities from before the current maps.
-    legacy: Option<LegacyTerrainSnapshot>,
+    pub legacy: Option<LegacyTerrainSnapshot>,
     pub last_flood: Option<FloodResult>,
 }
 
@@ -82,6 +83,15 @@ impl City {
         let meters = &self.world.terrain().elevation;
         let height = relative_heights(meters.iter().copied());
         meters.iter().map(|&meters| height(meters)).collect()
+    }
+
+    /// How fast the game runs, as a multiple of the normal speed. 0 while it is paused.
+    pub fn speed(&self) -> f64 {
+        self.papers.speed
+    }
+
+    pub fn set_speed(&mut self, speed: f64) {
+        self.papers.speed = speed;
     }
 
     /// The city as a save.
@@ -248,7 +258,7 @@ impl City {
     }
 
     /// What was measured for buildings that are still there, by their names.
-    fn by_building<T: Copy, S: From<T>>(&self, values: &HashMap<usize, T>) -> HashMap<String, S> {
+    fn by_building<T: Copy, S: From<T>>(&self, values: &HashMap<usize, T>) -> BTreeMap<String, S> {
         let on_lots = self.buildings.on_lots();
         let values = values.iter();
         values
@@ -276,7 +286,7 @@ impl City {
     }
 
     fn saved_service_review(&self) -> ServiceCache {
-        let quality: HashMap<String, Quality> = self.by_building(&self.quality);
+        let quality: BTreeMap<String, Quality> = self.by_building(&self.quality);
         let quality = quality.into_iter().map(|(building_id, quality)| {
             let name = building_id.clone();
             let quality = SavedQuality {
@@ -351,7 +361,7 @@ impl City {
     /// in the next tick. Vehicles that were on their way start over.
     fn services_without_lost_calls(
         &self,
-        waiting: &mut HashMap<String, Vec<OldApproach>>,
+        waiting: &mut BTreeMap<String, Vec<OldApproach>>,
     ) -> SavedFieldServices {
         let mut saved = self.saved_field_services();
         let on_lots = self.buildings.on_lots();
@@ -410,26 +420,30 @@ impl City {
     }
 
     fn saved_world(&self) -> WorldFoundationSnapshot {
-        let MapOrigin {
-            mode,
-            seed,
-            config,
-            scenario_id,
-            geography,
-            legacy,
-            last_flood,
-        } = self.papers.map.clone();
-        WorldFoundationSnapshot {
-            mode,
-            seed,
-            config,
-            scenario_id,
-            terrain: saved_terrain(self.world.terrain()),
-            hydrology: saved_hydrology(self.world.hydrology(), self.world.terrain()),
-            geography,
-            legacy_compatibility: legacy,
-            last_flood_result: last_flood,
-        }
+        saved_world(&self.world, self.papers.map.clone())
+    }
+}
+
+pub(super) fn saved_world(world: &World, origin: MapOrigin) -> WorldFoundationSnapshot {
+    let MapOrigin {
+        mode,
+        seed,
+        config,
+        scenario_id,
+        geography,
+        legacy,
+        last_flood,
+    } = origin;
+    WorldFoundationSnapshot {
+        mode,
+        seed,
+        config,
+        scenario_id,
+        terrain: saved_terrain(world.terrain()),
+        hydrology: saved_hydrology(world.hydrology(), world.terrain()),
+        geography,
+        legacy_compatibility: legacy,
+        last_flood_result: last_flood,
     }
 }
 
