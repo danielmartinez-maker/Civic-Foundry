@@ -492,8 +492,10 @@ impl Services {
 
     /// Positions of one department, in the order of the game's names.
     pub(crate) fn of(&self, department: Department) -> Vec<usize> {
-        let mut order = self.by_name();
-        order.retain(|&at| self.list[at].definition.department == department);
+        let all = 0..self.list.len();
+        let own = all.filter(|&at| self.list[at].definition.department == department);
+        let mut order: Vec<_> = own.collect();
+        order.sort_by_cached_key(|&at| id_key(&self.list[at].id));
         order
     }
 

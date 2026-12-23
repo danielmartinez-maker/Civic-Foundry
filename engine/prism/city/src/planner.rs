@@ -228,17 +228,20 @@ impl<'a> Planner<'a> {
     /// people wait then, with someone who comes from one more.
     fn queue(&self, place: usize, from: usize, at: f64) -> (f64, usize) {
         let mut free = 0.0;
-        let mut waiting = vec![from];
+        // No more than four streets meet.
+        let mut waiting = [from; 4];
+        let mut count = 1;
         for arrival in &self.arrivals[place] {
             if arrival.at > at {
                 break;
             }
             free = f64::max(free, arrival.at) + arrival.work;
-            if free > at && !waiting.contains(&arrival.from) {
-                waiting.push(arrival.from);
+            if free > at && !waiting[..count].contains(&arrival.from) {
+                waiting[count] = arrival.from;
+                count += 1;
             }
         }
-        (f64::max(free, at), waiting.len())
+        (f64::max(free, at), count)
     }
 
     fn arrive(&mut self, (place, arrival): (usize, Arrival)) {
@@ -317,6 +320,12 @@ impl<'a> Planner<'a> {
 
     /// The best way to a junction, without the carriageway that it starts on.
     pub(crate) fn best_way(&self, start: Start, end: usize, mover: Mover) -> Option<Vec<usize>> {
+        self.way_within(f64::INFINITY, start, end, mover)
+    }
+
+    /// The best way, if it costs no more than a limit. Knowing that there is none is much
+    /// less work than finding it.
+    fn way_within(&self, limit: f64, start: Start, end: usize, mover: Mover) -> Option<Vec<usize>> {
         let step = |turn: Option<usize>, way: usize, at: f64| {
             let (enter, dislike) = match turn {
                 Some(turn) => {
@@ -330,7 +339,7 @@ impl<'a> Planner<'a> {
             };
             Some((enter + self.street_ticks(way, enter, mover), dislike))
         };
-        let found = search(self.network, start, end, FASTEST_CELL, step);
+        let found = search(self.network, start, end, FASTEST_CELL, limit, step);
         found.map(|(ways, _)| ways)
     }
 
@@ -357,10 +366,9 @@ impl<'a> Planner<'a> {
         if !self.is_held_up(&now) {
             return None;
         }
-        let ways = self.best_way(start, end, mover)?;
-        let other = self.follow(start, &ways, mover);
-        let is_better =
-            other.cost < now.cost * WORTHWHILE_SHARE && other.cost + WORTHWHILE_TICKS < now.cost;
+        let limit = f64::min(now.cost * WORTHWHILE_SHARE, now.cost - WORTHWHILE_TICKS);
+        let ways = self.way_within(limit + TOLERANCE, start, end, mover)?;
+        let is_better = self.follow(start, &ways, mover).cost < limit;
         (is_better && ways != ahead).then_some(ways)
     }
 }
@@ -399,7 +407,8 @@ impl Ord for Candidate {
 
 /// Finds the way with the least cost, and returns it with that cost. `step` is given a turn,
 /// the carriageway after it and when someone gets to the turn. At the start there is no turn.
-/// `cell_ticks` is the least that a carriageway can cost.
+/// `cell_ticks` is the least that a carriageway can cost. Ways that cost more than `limit`
+/// are not looked for.
 ///
 /// Among equal ways, a carriageway is reached from the lowest numbered one.
 pub(crate) fn search(
@@ -407,6 +416,7 @@ pub(crate) fn search(
     start: Start,
     end: usize,
     cell_ticks: f64,
+    limit: f64,
     step: impl Fn(Option<usize>, usize, f64) -> Step,
 ) -> Option<(Vec<usize>, f64)> {
     struct Known {
@@ -460,7 +470,11 @@ pub(crate) fn search(
             Some(way)
         }
     };
-    while let Some(Candidate { cost, place, .. }) = queue.pop() {
+    while let Some(candidate) = queue.pop() {
+        if candidate.expected > limit {
+            return None;
+        }
+        let Candidate { cost, place, .. } = candidate;
         let known = best[place].as_ref().expect("queued places are known");
         if cost > known.cost + TOLERANCE {
             continue;

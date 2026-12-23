@@ -975,7 +975,7 @@ pub struct SavedEmergency {
     pub roadway_target: Option<SavedCrashSite>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum SavedEmergencyKind {
     Fire,

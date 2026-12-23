@@ -171,13 +171,15 @@ impl Emergencies {
         calls: &mut Calls,
         tick: u64,
     ) {
+        let open = self.records.open();
+        let open: HashSet<_> = open.map(|it| (it.building, it.kind)).collect();
         for ((site, needs), risk) in sites.iter().zip(needs).zip(risks) {
             for (kind, exposure) in [
                 (EmergencyKind::Fire, needs.fire),
                 (EmergencyKind::Police, needs.police),
                 (EmergencyKind::Medical, needs.healthcare),
             ] {
-                if exposure <= 0.0 || self.is_at(kind, site.cell) {
+                if exposure <= 0.0 || open.contains(&(site.cell, kind)) {
                     continue;
                 }
                 let factor = match kind {

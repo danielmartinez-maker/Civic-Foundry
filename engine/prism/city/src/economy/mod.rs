@@ -36,7 +36,7 @@ use crate::homes::Address;
 use crate::network::Network;
 use crate::planner::Planner;
 use crate::road_groups::RoadGroups;
-use crate::routes::{Reach, Route};
+use crate::routes::{Ends, Reach, Route};
 use crate::service_demand::Site;
 use crate::zones::ZoneKind;
 
@@ -805,7 +805,7 @@ impl Economy {
             .collect();
         let ends = self.gateways.iter();
         let ends = ends.filter_map(|gate| around.network.junction_at(gate.cell(self.grid.width)));
-        let ends: HashSet<_> = ends.collect();
+        let ends = around.network.ends(ends);
         let commodity = Commodity::ManufacturedGoods;
         for firm in self.firms.values() {
             let stock = firm.stocks.get(commodity);
@@ -881,9 +881,10 @@ impl Economy {
             .iter()
             .map(|order| self.doors_of(order.destination, network))
             .collect();
-        let ends = doors.iter().flatten().copied().collect();
+        let ends = network.ends(doors.iter().flatten().copied());
         // From each junction, once someone needs it.
-        let mut drives: HashMap<usize, Drives> = HashMap::new();
+        let mut drives: Vec<Option<Drives>> = Vec::new();
+        drives.resize_with(network.junctions().len(), || None);
         let gateways = self.gateways.iter();
         let mut limits: HashMap<_, _> = gateways
             .filter_map(|gateway| {
@@ -902,30 +903,23 @@ impl Economy {
             for offer in self.offers(order, &limits) {
                 let starts = self.doors_of(offer.from, network);
                 for &start in &starts {
-                    drives
-                        .entry(start)
-                        .or_insert_with(|| Drives::from(start, &ends, around));
+                    drives[start].get_or_insert_with(|| Drives::from(start, &ends, around));
                 }
                 let Some(way) = self.best_way(&starts, doors, &drives, network) else {
                     continue;
                 };
-                let [start, end] = way.junctions;
-                let Some(travel) = drives[&start].times[end] else {
-                    continue;
-                };
-                let cost = offer.delivered_cost(order, travel);
+                let cost = offer.delivered_cost(order, way.time);
                 if best.as_ref().is_none_or(|(_, _, least)| cost < *least) {
                     best = Some((offer, way, cost));
                 }
             }
             if let Some((offer, way, _)) = best {
                 let [start, end] = way.junctions;
-                let drives = &drives[&start];
-                let route = network.route_within(&drives.reach, end);
-                let Some((route, travel)) = route.zip(drives.times[end]) else {
+                let reach = drives[start].as_ref().map(|drives| &drives.reach);
+                let Some(route) = reach.and_then(|reach| network.route_within(reach, end)) else {
                     continue;
                 };
-                self.send(order, &offer, &route, travel, network, tick);
+                self.send(order, &offer, &route, way.time, network, tick);
                 if let Partner::Gateway(place) = offer.from
                     && let Some(left) = limits.get_mut(&place.cell(self.grid.width))
                 {
@@ -963,7 +957,7 @@ impl Economy {
         &self,
         starts: &[usize],
         ends: &[usize],
-        drives: &HashMap<usize, Drives>,
+        drives: &[Option<Drives>],
         network: &Network,
     ) -> Option<Way> {
         let names = |junctions: [usize; 2]| {
@@ -971,8 +965,11 @@ impl Economy {
         };
         let mut best: Option<Way> = None;
         for &start in starts {
+            let Some(drives) = &drives[start] else {
+                continue;
+            };
             for &end in ends {
-                let Some(cost) = drives[&start].reach.cost_to(end) else {
+                let Some((cost, time)) = drives.reach.cost_to(end).zip(drives.times[end]) else {
                     continue;
                 };
                 let junctions = [start, end];
@@ -982,7 +979,11 @@ impl Economy {
                             && names(junctions) < names(best.junctions))
                 });
                 if is_better {
-                    best = Some(Way { junctions, cost });
+                    best = Some(Way {
+                        junctions,
+                        cost,
+                        time,
+                    });
                 }
             }
         }
@@ -1038,7 +1039,9 @@ impl Economy {
 /// A way between two junctions.
 struct Way {
     junctions: [usize; 2],
+    /// As the search for ways adds it up. See `Network::exact_costs`.
     cost: f64,
+    time: f64,
 }
 
 /// How far trucks drive from a junction.
@@ -1049,7 +1052,7 @@ struct Drives {
 }
 
 impl Drives {
-    fn from(start: usize, ends: &HashSet<usize>, around: &Surroundings) -> Self {
+    fn from(start: usize, ends: &Ends, around: &Surroundings) -> Self {
         let cost = |way: usize| around.costs[way];
         let reach = around.network.reach(start, ends, cost);
         let times = around.network.exact_costs(&reach, cost);
