@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use prism_game::scene::art::Sheet;
 use prism_game::scene::camera::Camera;
+use prism_game::scene::daylight::Daylight;
 use prism_game::scene::look::palette;
 use prism_game::scene::mesh::{Mesh, NO_SHEET, Vertex, sheet_number};
 use wasm_bindgen::{JsCast, JsValue};
@@ -32,6 +33,7 @@ flat out float has_sheet;
 out vec4 tint;
 flat out mat3 paints;
 flat out vec3 is_dyed;
+flat out float night;
 void main() {
     vec2 place = (at * zoom + pan) / screen;
     gl_Position = vec4(place.x * 2.0 - 1.0, 1.0 - place.y * 2.0, 0.0, 1.0);
@@ -40,11 +42,16 @@ void main() {
     tint = vec4(color.rgb * color.a, color.a);
     paints = mat3(palette[int(dyes.x)], palette[int(dyes.y)], palette[int(dyes.z)]);
     is_dyed = step(0.5, dyes.xyz);
+    night = dyes.w;
 }";
 
 /// Colors are multiplied by their opacity already. Plain shapes have no sheet, but look at
 /// one anyway: how fast a point moves over it must be known before any choice. Dyed parts keep
 /// how light they are and nothing else of their color.
+///
+/// White on a sheet of marks says that a lamp or a window shines after dark, and how light it
+/// is says how late: lamps are white, windows are darker. What is left of the mark without
+/// the white is a dye. By day, only dyes count.
 const FRAGMENT: &str = r"#version 300 es
 precision mediump float;
 in highp vec2 point;
@@ -52,18 +59,36 @@ flat in float has_sheet;
 in vec4 tint;
 flat in mat3 paints;
 flat in vec3 is_dyed;
+flat in float night;
+uniform vec3 ambient;
+uniform float lamps;
+uniform float late;
 uniform sampler2D sheet;
 uniform sampler2D marks;
 out vec4 result;
 void main() {
+    if (night > 1.5) {
+        float near = max(0.0, 1.0 - dot(point, point));
+        // Without opacity, it adds to what is there.
+        result = vec4(tint.rgb * near * near * lamps, 0.0);
+        return;
+    }
     highp vec2 place = point / vec2(textureSize(sheet, 0));
     vec4 found = texture(sheet, place);
-    vec3 mark = texture(marks, place).rgb * is_dyed;
+    vec3 mark = texture(marks, place).rgb;
+    float shine = min(mark.r, min(mark.g, mark.b));
+    mark = (mark - shine) / max(1.0 - shine, 0.01) * is_dyed;
     float light = dot(found.rgb, vec3(0.3, 0.59, 0.11));
     found.rgb = mix(found.rgb, min(paints[0] * light, found.a), mark.r);
     found.rgb = mix(found.rgb, min(paints[1] * light, found.a), mark.g);
     found.rgb = mix(found.rgb, min(paints[2] * light, found.a), mark.b);
     result = mix(vec4(1.0), found, has_sheet) * tint;
+    vec3 window = mix(vec3(1.0, 0.66, 0.3), vec3(1.0, 0.86, 0.6), shine);
+    // Lamps have a color of their own.
+    window = mix(window, min(found.rgb * 1.5, 1.0), smoothstep(0.85, 0.95, shine));
+    float lit = smoothstep(late, late + 0.1, shine) * lamps * has_sheet;
+    vec3 dark = result.rgb * mix(ambient, vec3(1.0), night);
+    result.rgb = mix(dark, window * result.a, lit);
 }";
 
 /// A sheet of pictures, with what says how they can be dyed.
@@ -79,6 +104,9 @@ struct Card {
     pan: Option<WebGlUniformLocation>,
     screen: Option<WebGlUniformLocation>,
     zoom: Option<WebGlUniformLocation>,
+    ambient: Option<WebGlUniformLocation>,
+    lamps: Option<WebGlUniformLocation>,
+    late: Option<WebGlUniformLocation>,
     /// The pictures of each sheet and their marks.
     textures: HashMap<i32, [Option<WebGlTexture>; 2]>,
     /// For sheets without marks.
@@ -143,7 +171,14 @@ impl Painter {
 
     /// `size` is that of the map on the page, and `density` how many real pixels each of its
     /// pixels has.
-    pub fn draw(&self, mesh: &Mesh, camera: &Camera, size: (f64, f64), density: f64) {
+    pub fn draw(
+        &self,
+        mesh: &Mesh,
+        camera: &Camera,
+        daylight: Daylight,
+        size: (f64, f64),
+        density: f64,
+    ) {
         let (width, height) = (
             (size.0 * density).round() as u32,
             (size.1 * density).round() as u32,
@@ -163,6 +198,14 @@ impl Painter {
         let pan = camera.pan();
         gl.uniform2f(self.card.pan.as_ref(), pan.x as f32, pan.y as f32);
         gl.uniform1f(self.card.zoom.as_ref(), camera.zoom() as f32);
+        let Daylight {
+            ambient: [red, green, blue],
+            lamps,
+            late,
+        } = daylight;
+        gl.uniform3f(self.card.ambient.as_ref(), red, green, blue);
+        gl.uniform1f(self.card.lamps.as_ref(), lamps);
+        gl.uniform1f(self.card.late.as_ref(), late);
         gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, bytes(mesh), Gl::DYNAMIC_DRAW);
         for (sheet, corners) in runs(mesh) {
             if let Some(textures) = sheet.and_then(|it| self.card.textures.get(&it)) {
@@ -244,6 +287,9 @@ impl Card {
         )?;
         smooth(gl);
         Ok(Self {
+            ambient: gl.get_uniform_location(&program, "ambient"),
+            lamps: gl.get_uniform_location(&program, "lamps"),
+            late: gl.get_uniform_location(&program, "late"),
             pan: gl.get_uniform_location(&program, "pan"),
             textures: HashMap::new(),
             no_marks,

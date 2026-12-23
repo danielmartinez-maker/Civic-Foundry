@@ -8,6 +8,7 @@ use prism_domain::math::{atan2, cos, hypot, sin};
 
 use super::art::{Model, Picture, Sheet};
 use super::camera::{Lay, Point};
+use super::daylight::Glow;
 use super::drawing::{Drawing, Outline, see_through, solid};
 use super::extras::{FLEET, VEHICLE, VEHICLE_ANGLES, rear};
 use super::motion::{Beacon, Pace};
@@ -17,7 +18,7 @@ const TURN: f64 = 0.3 * PI;
 /// Farther than this, vehicles are just somewhere else.
 const LONGEST: f64 = 1.5;
 /// How many pixels something is higher up for each cell above the ground.
-const RISE: f64 = 39.2;
+pub const RISE: f64 = 39.2;
 
 type Way = (f64, f64);
 
@@ -140,6 +141,25 @@ impl Ride {
             facing: from.facing + turned_by(from.facing, to.facing) * phase,
         }
     }
+}
+
+/// The light of a vehicle on the street before it and behind it.
+pub fn headlights(spot: Spot, picture: Picture, lay: Lay) -> [Glow; 2] {
+    let rear = rear(picture);
+    let glow = |ahead: f64, long: f64, wide: f64, color: u32, strength: f64| {
+        let at = spot.on([ahead, 0.0, 0.0], lay);
+        let reach = [[ahead + long, 0.0, 0.0], [ahead, wide, 0.0]];
+        Glow {
+            at,
+            reach: reach.map(|it| spot.on(it, lay) - at),
+            color,
+            strength,
+        }
+    };
+    [
+        glow(rear + 0.3, 0.42, 0.2, 0xff_efc8, 0.62),
+        glow(-rear - 0.03, 0.13, 0.13, 0xff_3020, 0.45),
+    ]
 }
 
 pub fn brake_lights(spot: Spot, picture: Picture, lay: Lay, drawing: &mut Drawing) {

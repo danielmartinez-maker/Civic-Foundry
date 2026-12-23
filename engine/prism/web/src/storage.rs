@@ -14,6 +14,9 @@ use crate::page;
 const PLAIN: &str = "civic-foundry-save-v7";
 const OLD: &str = "civic-foundry-save-v6";
 const PACKED: &str = "civic-foundry-save-compressed";
+/// What the player chose for the light on the map.
+const DAYLIGHT: &str = "civic-foundry-daylight";
+pub const ALWAYS_DAY: &str = "always-day";
 const PREFIX: &str = "civic-gzip:";
 /// Shorter saves are kept as they are.
 const LEAST_TO_PACK: usize = 900_000;
@@ -51,6 +54,22 @@ fn browser() -> Option<BrowserStorage> {
 
 fn kept(name: &str) -> Option<String> {
     browser()?.get_item(name).ok().flatten()
+}
+
+/// Whether the player wants that it is always day.
+pub fn is_always_day() -> bool {
+    kept(DAYLIGHT).as_deref() == Some(ALWAYS_DAY)
+}
+
+pub fn keep_daylight(is_always_day: bool) {
+    // Without storage, it holds until the game is closed.
+    if let Some(browser) = browser() {
+        let _ = if is_always_day {
+            browser.set_item(DAYLIGHT, ALWAYS_DAY)
+        } else {
+            browser.remove_item(DAYLIGHT)
+        };
+    }
 }
 
 /// Sends bytes through a `CompressionStream` or `DecompressionStream`.

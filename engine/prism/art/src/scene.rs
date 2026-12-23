@@ -77,6 +77,8 @@ pub struct Part {
     pub bevel: f64,
     /// Which of the things it belongs to that have the same size everywhere, such as cars.
     pub thing: Option<usize>,
+    /// How many windows a wall of glass has from west to east, from south to north and up.
+    pub panes: Option<[usize; 3]>,
 }
 
 /// From one end to the other.
@@ -200,6 +202,7 @@ impl Scene {
             is_smooth: false,
             bevel: 0.0,
             thing: None,
+            panes: None,
         });
         self.parts.last_mut().expect("one was just added")
     }
